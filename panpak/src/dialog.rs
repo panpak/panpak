@@ -308,10 +308,29 @@ pub fn ask_strict(title: &str, text: &str, ok: &str, cancel: &str) -> Answer {
     ask_with(title, text, ok, cancel, true)
 }
 
+/// Whether a window tool can open a window: `WAYLAND_DISPLAY` names a socket that is there (in `XDG_RUNTIME_DIR`, or a full path), or `DISPLAY` is a local X display
+/// (`:N`, the socket `/tmp/.X11-unix/XN`) whose socket is there or one on another host (`host:N`, taken as reachable).
+fn display_reachable() -> bool {
+    let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+    if let Some(w) = var("WAYLAND_DISPLAY") {
+        let p = if w.starts_with('/') { std::path::PathBuf::from(&w) } else { std::path::PathBuf::from(var("XDG_RUNTIME_DIR").unwrap_or_default()).join(&w) };
+        if std::fs::metadata(&p).is_ok() {
+            return true;
+        }
+    }
+    match var("DISPLAY") {
+        Some(d) => match d.strip_prefix(':') {
+            Some(n) => std::fs::metadata(format!("/tmp/.X11-unix/X{}", n.split('.').next().unwrap_or(n))).is_ok(),
+            None => true,
+        },
+        None => false,
+    }
+}
+
 fn ask_with(title: &str, text: &str, ok: &str, cancel: &str, strict: bool) -> Answer {
     // `zenity` and `kdialog` that cannot open a display end with status 1, the status of the second button: a question whose second answer changes files is not given to
     // a window tool without a display (it goes to the notification service).
-    if strict && ["WAYLAND_DISPLAY", "DISPLAY"].iter().all(|k| std::env::var_os(k).is_none_or(|v| v.is_empty())) {
+    if strict && !display_reachable() {
         return ask_by_notification(title, text, ok, cancel);
     }
     let kde = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.to_uppercase().contains("KDE"));

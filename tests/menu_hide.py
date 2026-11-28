@@ -179,6 +179,11 @@ def main():
         zen.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$PANPAK_FAKE_LOG"\nexit "${PANPAK_FAKE_ANSWER:-1}"\n')
         zen.chmod(0o755)
         log = tmp / 'zenity.log'
+        # A Wayland socket that is really there (a window tool is used only with a display that can be reached).
+        import socket
+        (tmp / 'run').mkdir(exist_ok=True)
+        wsock = socket.socket(socket.AF_UNIX)
+        wsock.bind(str(tmp / 'run/wayland-fake'))
         asked = lambda ans, **more: run('identity-lost', ID, binary=DEBUG, extra=dict({'WAYLAND_DISPLAY': 'wayland-fake', 'PANPAK_TEST_TOOLS_DIR': str(tools), 'PANPAK_FAKE_LOG': str(log), 'PANPAK_FAKE_ANSWER': str(ans)}, **more))
         asked(0)
         need(not log.exists(), 'nothing is asked while the entry is right')
@@ -198,6 +203,8 @@ def main():
         log.unlink()
         asked(1, WAYLAND_DISPLAY='', DBUS_SESSION_BUS_ADDRESS='unix:path=' + str(tmp / 'no-bus'))
         need(not entry.exists() and not log.exists(), 'without a display the window tool is not called and nothing is written')
+        asked(1, WAYLAND_DISPLAY='wayland-gone', DBUS_SESSION_BUS_ADDRESS='unix:path=' + str(tmp / 'no-bus'))
+        need(not entry.exists() and not log.exists(), 'a display whose socket is not there is no display: the window tool is not called')
         run('doctor', '--fix')
         print('all menu hide tests passed')
 
