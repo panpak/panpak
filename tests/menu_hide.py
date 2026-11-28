@@ -13,8 +13,8 @@ Everything happens in a scratch HOME.
   4. an entry that Panpak did not write is not replaced by `doctor --fix`;
   5. the start tells the person once: the mark `identity-told` is made at the first start that finds the problem, stays while it lasts, and goes when the entry
      is right again;
-  6. the question (a fake `zenity` in the debug build): the first button hides the app from the menu, the second (and a closed window) puts the entry back,
-     nothing is asked when the entry is right.
+  6. the question (a fake `zenity` in the debug build): the first button hides the app from the menu, the second (and a closed window) puts the entry back, a tool
+     that fails writes nothing, nothing is asked when the entry is right or when there is no graphical session and no session bus.
 """
 import json
 import os
@@ -139,7 +139,7 @@ def main():
         run('doctor', '--fix')
         need_doctor(True)
 
-        # 5. the mark of the start (the stub runs the installed app; with no window tool nothing is asked)
+        # 5. the mark of the start (the stub runs the installed app; with no display and no session bus in the environment nothing is asked and nothing is written)
         def start():
             p = subprocess.run([str(BIN / 'panpak-stub'), 'run', str(appdir / 'current')], env=env, capture_output=True, text=True, timeout=120)
             need('version 2' in p.stdout, f'the app started: {p.stdout}{p.stderr}')
@@ -162,17 +162,21 @@ def main():
         zen.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$PANPAK_FAKE_LOG"\nexit "${PANPAK_FAKE_ANSWER:-1}"\n')
         zen.chmod(0o755)
         log = tmp / 'zenity.log'
-        asked = lambda ans: run('identity-lost', ID, binary=DEBUG, extra={'PANPAK_TEST_TOOLS_DIR': str(tools), 'PANPAK_FAKE_LOG': str(log), 'PANPAK_FAKE_ANSWER': str(ans)})
+        asked = lambda ans: run('identity-lost', ID, binary=DEBUG, extra={'WAYLAND_DISPLAY': 'wayland-fake', 'PANPAK_TEST_TOOLS_DIR': str(tools), 'PANPAK_FAKE_LOG': str(log), 'PANPAK_FAKE_ANSWER': str(ans)})
         asked(0)
         need(not log.exists(), 'nothing is asked while the entry is right')
         entry.unlink()
         asked(0)       # the first button: hide it from the menu
-        need(log.exists() and 'Menu Hide' in log.read_text() and 'Hide it from the menu' in log.read_text() and 'Put the entry back' in log.read_text(), f'the question has the name and the two buttons: {log.read_text() if log.exists() else None}')
+        need(log.exists() and 'Menu Hide' in log.read_text() and 'Hide it from the menu' in log.read_text() and 'Put it back' in log.read_text(), f'the question has the name and the two buttons: {log.read_text() if log.exists() else None}')
         need('NoDisplay=true' in entry_text() and hidden_state.is_file(), 'the first button writes the entry out of the menu')
         run('show', ID)
         entry.unlink()
         asked(1)       # the second button, or a closed window: put the entry back
         need(entry.is_file() and 'NoDisplay' not in entry_text() and not hidden_state.exists(), 'the second button writes the plain entry')
+        entry.unlink()
+        asked(255)     # a window tool that fails (cannot open the display, killed) is no answer: nothing is written
+        need(not entry.exists(), 'a failed window tool writes nothing')
+        run('doctor', '--fix')
         print('all menu hide tests passed')
 
 

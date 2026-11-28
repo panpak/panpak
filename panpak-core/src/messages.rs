@@ -131,13 +131,14 @@ pub const NOT_STARTED_STOPPED: &str = "The app was stopped by the system.";
 pub const NOT_STARTED_DETAILS: &str = "Show details";
 // An app that the desktop does not know any more (its menu entry is gone or was hidden by a menu editor, or its launcher is gone): the question, shown once
 // for each app, and what is told after the person chose.
-pub const IDENTITY_TITLE: &str = "{name} lost its menu entry";
-pub const IDENTITY_BODY: &str = "The menu entry of {name} is gone or was hidden by another program, so the desktop no longer knows the app and some of its functions, such as notifications, are switched off. You can put the entry back, or keep the app out of the menu and keep all its functions.";
-pub const IDENTITY_RESTORE: &str = "Put the entry back";
+pub const IDENTITY_TITLE: &str = "{name} is no longer known to the desktop";
+pub const IDENTITY_BODY: &str = "The menu entry or the launcher of {name} is gone, or another program hid the entry, so the desktop no longer knows the app and some of its functions may stop working. You can put things back, or keep the app out of the menu and keep all its functions.";
+pub const IDENTITY_RESTORE: &str = "Put it back";
 pub const IDENTITY_HIDE: &str = "Hide it from the menu";
 pub const IDENTITY_DONE_RESTORED: &str = "{name} is back in the menu.";
 pub const IDENTITY_DONE_HIDDEN: &str = "{name} is out of the menu and keeps all its functions. To bring it back: panpak show {id}";
 pub const IDENTITY_FAILED: &str = "{name} could not be put right: {reason}";
+pub const MENU_HIDDEN_LIST: &str = "hidden from the menu";
 pub const ROLLBACK_DONE: &str = "{name} is back to version {old}. Your documents stay as they are.";
 pub const ROLLBACK_FAILED: &str = "{name} could not go back to version {old}: {reason}";
 pub const ROLLED_BACK: &str = "Back to {name} {old}. Your documents are not touched; settings changed by the newer version may not work in this one.";
@@ -270,6 +271,7 @@ pub const ALL: &[&str] = &[
     IDENTITY_DONE_RESTORED,
     IDENTITY_DONE_HIDDEN,
     IDENTITY_FAILED,
+    MENU_HIDDEN_LIST,
     ROLLBACK_DONE,
     ROLLBACK_FAILED,
     ROLLED_BACK,

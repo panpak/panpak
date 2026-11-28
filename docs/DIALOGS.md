@@ -1,6 +1,6 @@
 # Questions that Panpak asks, with and without `zenity` or `kdialog`
 
-Panpak asks a question in five places. Each one is a window with two buttons. A sixth message is not a question: the notification that an app did not start (below).
+Panpak asks a question in six places. Each one is a window with two buttons. A sixth message is not a question: the notification that an app did not start (below).
 
 | Question | When | Buttons |
 |---|---|---|
@@ -9,6 +9,9 @@ Panpak asks a question in five places. Each one is a window with two buttons. A 
 | {app} is in protected mode: update | the author reported a serious problem; the update asks for new permissions | Update / Not now |
 | Turn the internet back on for {app} | the menu action of protected mode | Turn on / Not now |
 | Update {app} | the update asks for new permissions | Update / Not now |
+| {app} is no longer known to the desktop | the start finds the menu entry of the app gone, written with `Hidden=true` (a menu editor did it) or its launcher gone; asked once for each app (docs/DESKTOP-INTEGRATION.md, section 4b) | Hide it from the menu / Put it back |
+
+The last question differs from the others in one rule: its second button, and a window that is closed, put the entry back (as before the menu editor), but a window tool that fails (it cannot open the display, it is killed) is no answer and nothing is written. With no graphical session and no session bus nothing is asked.
 
 ## With `zenity` or `kdialog`
 

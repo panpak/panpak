@@ -214,7 +214,7 @@ msgstr ""
 msgid "Put an icon in the notification area"
 msgstr ""
 
-msgid "Put the entry back"
+msgid "Put it back"
 msgstr ""
 
 msgid "Read everything in your home folder"
@@ -313,7 +313,7 @@ msgstr ""
 msgid "The links of this kind, in your browser or in other apps, are given to this app."
 msgstr ""
 
-msgid "The menu entry of {name} is gone or was hidden by another program, so the desktop no longer knows the app and some of its functions, such as notifications, are switched off. You can put the entry back, or keep the app out of the menu and keep all its functions."
+msgid "The menu entry or the launcher of {name} is gone, or another program hid the entry, so the desktop no longer knows the app and some of its functions may stop working. You can put things back, or keep the app out of the menu and keep all its functions."
 msgstr ""
 
 msgid "The new key is signed by the one before it, so the update is valid. The author's site does not confirm it, though: if anything looks strange to you, ask the author."
@@ -457,6 +457,9 @@ msgstr ""
 msgid "glibc {version} or newer (it uses symbols of that version)"
 msgstr ""
 
+msgid "hidden from the menu"
+msgstr ""
+
 msgid "it can talk to every service of your desktop"
 msgstr ""
 
@@ -580,6 +583,9 @@ msgstr ""
 msgid "{name} is in protected mode: you turned the internet back on. Your files are safe."
 msgstr ""
 
+msgid "{name} is no longer known to the desktop"
+msgstr ""
+
 msgid "{name} is not in protected mode: there is nothing to turn back on."
 msgstr ""
 
@@ -593,9 +599,6 @@ msgid "{name} is running in protected mode"
 msgstr ""
 
 msgid "{name} is updated"
-msgstr ""
-
-msgid "{name} lost its menu entry"
 msgstr ""
 
 msgid "{name} was not updated: {why}"

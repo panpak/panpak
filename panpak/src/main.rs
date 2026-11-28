@@ -3537,10 +3537,17 @@ fn restore_menu_entry(app_id: &str) -> Result<()> {
     let twin = dsk::twin_of(&man.app.id, wm_class).is_some();
     let text = entry_text(&store, app_id, &man.app.name, &launcher, &schemes, &mimes, wm_class, current_icon(&store, app_id).as_deref(), twin)?;
     write_replacing(&desktop, &text, 0o644, "desktop entry", &|t| desktop_is_ours(t, app_id, &launcher))?;
-    write_replacing(&launcher, &dsk::launcher_sh(app_id, &stub, &appdir.join("current"))?, 0o755, "launcher", &|t| launcher_is_ours(t, app_id))?;
-    if !schemes.is_empty() || !mimes.is_empty() {
+    // A launcher that the person or another program wrote is left as it is (the entry names it, and it starts the app as it did).
+    if fs::read_to_string(&launcher).map_or(true, |t| launcher_is_ours(&t, app_id)) {
+        write_replacing(&launcher, &dsk::launcher_sh(app_id, &stub, &appdir.join("current"))?, 0o755, "launcher", &|t| launcher_is_ours(t, app_id))?;
+    }
+    // An entry under the old name (`<id>.desktop`, before the prefix) is replaced by this one, as at the install.
+    let moved = remove_legacy_desktop(app_id, &launcher)?;
+    if !schemes.is_empty() || !mimes.is_empty() || moved {
         refresh_desktop_database(desktop.parent().unwrap());
     }
+    // Put right: the next break is asked again.
+    let _ = fs::remove_file(appdir.join("identity-told"));
     Ok(())
 }
 
@@ -3584,16 +3591,22 @@ fn cmd_identity_lost(app_id: &str) -> Result<()> {
     let vals = vec![("name", name.clone()), ("id", app_id.to_string())];
     // "Hide it from the menu" is the first button and "Put the entry back" the second: a window that is closed counts as the second, which puts things as they were
     // before the menu editor.
-    let answer = crate::dialog::ask(&fill(&tr(m::IDENTITY_TITLE), &vals), &fill(&tr(m::IDENTITY_BODY), &vals), &tr(m::IDENTITY_HIDE), &tr(m::IDENTITY_RESTORE));
+    // With no graphical session and no session bus there is nobody to ask.
+    if ["WAYLAND_DISPLAY", "DISPLAY", "DBUS_SESSION_BUS_ADDRESS"].iter().all(|k| std::env::var_os(k).is_none_or(|v| v.is_empty())) {
+        return Ok(());
+    }
+    let answer = crate::dialog::ask_strict(&fill(&tr(m::IDENTITY_TITLE), &vals), &fill(&tr(m::IDENTITY_BODY), &vals), &tr(m::IDENTITY_HIDE), &tr(m::IDENTITY_RESTORE));
     let hide = match answer {
         crate::dialog::Answer::Yes => true,
         crate::dialog::Answer::No => false,
         _ => return Ok(()),
     };
     let done = dsk::set_menu_hidden(&appdir, hide).and_then(|_| restore_menu_entry(app_id));
+    // The body of a notification can be read as markup by the desktop and the name is chosen by the author: the characters of markup are written as entities.
+    let safe = crate::remove::markup_safe(&name);
     let (title, body) = match &done {
-        Ok(()) => (name.clone(), fill(&tr(if hide { m::IDENTITY_DONE_HIDDEN } else { m::IDENTITY_DONE_RESTORED }), &vals)),
-        Err(e) => (name.clone(), fill(&tr(m::IDENTITY_FAILED), &[("name", name), ("reason", short_reason(e))])),
+        Ok(()) => (safe.clone(), fill(&tr(if hide { m::IDENTITY_DONE_HIDDEN } else { m::IDENTITY_DONE_RESTORED }), &[("name", safe.clone()), ("id", app_id.to_string())])),
+        Err(e) => (safe.clone(), fill(&tr(m::IDENTITY_FAILED), &[("name", safe), ("reason", crate::remove::markup_safe(&short_reason(e)))])),
     };
     crate::remove::notify(&title, &body);
     done

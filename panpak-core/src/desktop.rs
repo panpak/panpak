@@ -452,10 +452,19 @@ pub fn identity_problem(entry: &Path, launcher: &Path) -> Option<IdentityProblem
         Err(_) => return None,
         Ok(_) => {}
     }
-    if read_limited_path(entry, 1 << 20).is_some_and(|t| entry_says_hidden(&t)) {
+    if read_regular_nofollow(entry, 1 << 20).is_some_and(|t| entry_says_hidden(&t)) {
         return Some(IdentityProblem::EntryHidden);
     }
     fs::symlink_metadata(launcher).is_err().then_some(IdentityProblem::LauncherMissing)
+}
+
+/// The text of a regular file, read without following a link and without waiting on a pipe or a device: `None` for anything else.
+fn read_regular_nofollow(p: &Path, max: usize) -> Option<String> {
+    let mut f = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC).open(p).ok()?;
+    if !f.metadata().ok()?.file_type().is_file() {
+        return None;
+    }
+    String::from_utf8(read_limited(&mut f, max)?).ok()
 }
 
 fn read_limited_path(p: &Path, max: usize) -> Option<String> {
@@ -584,6 +593,25 @@ mod tests {
     }
 
     #[test]
+    fn the_lazy_rewrite_of_an_old_entry_keeps_the_choice_of_the_person() {
+        let lab = lab("lazyhidden");
+        let appdir = lab.store.join("apps").join("org.x");
+        fs::create_dir_all(&appdir).unwrap();
+        fs::write(&lab.launcher, "#!/bin/sh\n").unwrap();
+        // An entry of an older version of the template (the second line says version 1) and the choice in the state of Panpak.
+        let old = lab.current().replace(&format!("{VERSION_KEY}{DESKTOP_VERSION}"), &format!("{VERSION_KEY}1"));
+        fs::write(lab.entry_path(), &old).unwrap();
+        set_menu_hidden(&appdir, true).unwrap();
+        assert!(matches!(lab.refresh().unwrap(), Refresh::Rewritten));
+        let now = fs::read_to_string(lab.entry_path()).unwrap();
+        assert!(now.contains("\nNoDisplay=true\n") && !entry_says_hidden(&now), "{now}");
+        // Shown again: the next rewrite is plain.
+        set_menu_hidden(&appdir, false).unwrap();
+        assert!(matches!(refresh_entry_with(&lab.store, &lab.apps, &lab.launcher, "org.x", "X", &[], &[], None, None, false, true).unwrap(), Refresh::Rewritten));
+        assert!(!fs::read_to_string(lab.entry_path()).unwrap().contains("NoDisplay"));
+    }
+
+    #[test]
     fn hidden_true_is_read_in_the_entry_group_only() {
         assert!(entry_says_hidden("[Desktop Entry]\nType=Application\nHidden=true\n"));
         assert!(entry_says_hidden("[Desktop Entry]\nHidden = 1\n"));
@@ -611,6 +639,12 @@ mod tests {
         fs::write(&entry, "[Desktop Entry]\nType=Application\nNoDisplay=true\n").unwrap();
         assert_eq!(identity_problem(&entry, &launcher), Some(IdentityProblem::LauncherMissing));
         fs::write(&launcher, "#!/bin/sh\n").unwrap();
+        assert_eq!(identity_problem(&entry, &launcher), None);
+        // A link in the place of the entry is not read (it is not judged `Hidden`), and a pipe is not waited for.
+        let real = d.join("real.desktop");
+        fs::write(&real, "[Desktop Entry]\nHidden=true\n").unwrap();
+        fs::remove_file(&entry).unwrap();
+        std::os::unix::fs::symlink(&real, &entry).unwrap();
         assert_eq!(identity_problem(&entry, &launcher), None);
     }
 

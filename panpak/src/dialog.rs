@@ -299,6 +299,16 @@ fn lines(text: &str, f: impl Fn(&str) -> String) -> String {
 /// Ask `text` (plain text; line breaks are kept) with a window titled `title`, with the two buttons `ok` and `cancel`. Nothing the caller passes is read as
 /// markup.
 pub fn ask(title: &str, text: &str, ok: &str, cancel: &str) -> Answer {
+    ask_with(title, text, ok, cancel, false)
+}
+
+/// The same, for a question whose second answer changes files: only the exit status of a button counts (0 for the first, 1 for the second or a closed window); a tool
+/// that cannot start, cannot open the display or is killed is no answer at all (`Unanswered`).
+pub fn ask_strict(title: &str, text: &str, ok: &str, cancel: &str) -> Answer {
+    ask_with(title, text, ok, cancel, true)
+}
+
+fn ask_with(title: &str, text: &str, ok: &str, cancel: &str, strict: bool) -> Answer {
     let kde = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.to_uppercase().contains("KDE"));
     let order: [&str; 2] = if kde { ["kdialog", "zenity"] } else { ["zenity", "kdialog"] };
     let Some((tool, path)) = order.iter().find_map(|t| find_tool(t).map(|p| (*t, p))) else { return ask_by_notification(title, text, ok, cancel) };
@@ -308,7 +318,15 @@ pub fn ask(title: &str, text: &str, ok: &str, cancel: &str) -> Answer {
     } else {
         cmd.args(["--title", title, "--warningyesno", &lines(text, markup_safe).replace('\n', "<br>"), "--yes-label", ok, "--no-label", cancel]);
     }
-    if cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success()) {
+    let status = cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    if strict {
+        return match status.map(|s| s.code()) {
+            Ok(Some(0)) => Answer::Yes,
+            Ok(Some(1)) => Answer::No,
+            _ => Answer::Unanswered,
+        };
+    }
+    if status.is_ok_and(|s| s.success()) {
         Answer::Yes
     } else {
         Answer::No

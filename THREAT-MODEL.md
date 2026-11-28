@@ -386,7 +386,11 @@ Ubuntu 24.04 (closed list and direct checks; the stub itself was run only with t
   `org.freedesktop.Notifications` (opened by the proxy rules with the permission `notifications`) is not a portal interface and is not part of this rule. The install and the
   update write the entry before the launcher. A menu editor can take the identity from an app (it deletes the entry or writes `Hidden=true`): the app then keeps working, with the
   portals closed as above, `panpak doctor` says it and `panpak doctor --fix` puts the entry back, the first start asks the person once, and `panpak hide` takes the app out of the menu
-  with `NoDisplay=true`, which keeps the identity.
+  with `NoDisplay=true`, which keeps the identity (seen with the portals 1.21.1 and 1.22.1, with `Hidden=true`, a missing entry and a missing launcher taking it away; the
+  rule is GLib's: an entry that is hidden or whose program is missing is not loaded). The state of the choice (`apps/<id>/menu-hidden`) and the mark of the question
+  (`apps/<id>/identity-told`) are in the store, which the app cannot write, and the entry and the launcher are in the protected folders `~/.local/share/applications` and
+  `~/.local/bin`; the stub reads the entry at each start without following a link, `panpak identity-lost` is started by the outer stub only, and the name of the app in its
+  window and notification is written without markup.
 - *Documents.* The app sees only the files granted to `panpak.<id>`, in `$XDG_RUNTIME_DIR/doc`, with the rights
   the outer stub gave each file, and the user can revoke them in the desktop settings. The app never has the document portal.
 - *Addresses.* The portal's `OpenURI` is never given: the portal passes `mailto:a@b?attach=/home/user/.ssh/id_ed25519`

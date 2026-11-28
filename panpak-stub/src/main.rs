@@ -1896,9 +1896,12 @@ fn identity_check(store: &Path, app_id: &str) {
         }
         return;
     }
-    let made = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o644).custom_flags(libc::O_NOFOLLOW).open(&mark).is_ok();
+    // The mark only when there is a `panpak` to ask with: otherwise the question would never come.
     let panpak = dsk::stable_panpak(store);
-    if made && panpak.is_file() {
+    if !panpak.is_file() {
+        return;
+    }
+    if std::fs::OpenOptions::new().write(true).create_new(true).mode(0o644).custom_flags(libc::O_NOFOLLOW).open(&mark).is_ok() {
         spawn_detached(&panpak, &["identity-lost", app_id]);
     }
 }

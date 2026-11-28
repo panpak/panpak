@@ -607,23 +607,26 @@ msgstr "I servizi di file del tuo sistema (GVfs) aprono per l'app posizioni di r
 msgid "it reaches your files through the file services of your system"
 msgstr "raggiunge i tuoi file tramite i servizi di file del sistema"
 
-msgid "{name} lost its menu entry"
-msgstr "{name} ha perso la voce nel menu"
+msgid "{name} is no longer known to the desktop"
+msgstr "{name} non è più riconosciuta dal desktop"
 
-msgid "The menu entry of {name} is gone or was hidden by another program, so the desktop no longer knows the app and some of its functions, such as notifications, are switched off. You can put the entry back, or keep the app out of the menu and keep all its functions."
-msgstr "La voce di {name} nel menu è sparita o è stata nascosta da un altro programma: il desktop non riconosce più l'app e alcune funzioni, come le notifiche, sono spente. Puoi rimettere la voce, oppure tenere l'app fuori dal menu senza perdere nessuna funzione."
+msgid "The menu entry or the launcher of {name} is gone, or another program hid the entry, so the desktop no longer knows the app and some of its functions may stop working. You can put things back, or keep the app out of the menu and keep all its functions."
+msgstr "La voce nel menu o il lanciatore di {name} sono spariti, oppure un altro programma ha nascosto la voce: il desktop non riconosce più l'app e alcune funzioni potrebbero smettere di funzionare. Puoi rimettere tutto a posto, oppure tenere l'app fuori dal menu senza perdere nessuna funzione."
 
-msgid "Put the entry back"
-msgstr "Rimetti la voce"
+msgid "Put it back"
+msgstr "Rimetti a posto"
 
 msgid "Hide it from the menu"
-msgstr "Nascondila dal menu"
+msgstr "Nascondi dal menu"
 
 msgid "{name} is back in the menu."
 msgstr "{name} è di nuovo nel menu."
 
 msgid "{name} is out of the menu and keeps all its functions. To bring it back: panpak show {id}"
-msgstr "{name} è fuori dal menu e conserva tutte le funzioni. Per rimetterla: panpak show {id}"
+msgstr "{name} è fuori dal menu e conserva tutte le funzioni. Per riaverla nel menu: panpak show {id}"
 
 msgid "{name} could not be put right: {reason}"
-msgstr "{name} non è stato sistemato: {reason}"
+msgstr "Non è stato possibile sistemare {name}: {reason}"
+
+msgid "hidden from the menu"
+msgstr "nascosta dal menu"

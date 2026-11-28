@@ -395,7 +395,7 @@ pub fn cmd_list(json: bool) -> Result<()> {
                 status.push_str(&format!(" ({})", tr(if back_on { m::PROTECTED_LIST_NET } else { m::PROTECTED_LIST })));
             }
             if f.menu_hidden {
-                status.push_str(" (hidden from the menu)");
+                status.push_str(&format!(" ({})", tr(m::MENU_HIDDEN_LIST)));
             }
             if let Some((v, waits)) = &f.pending {
                 if *waits {

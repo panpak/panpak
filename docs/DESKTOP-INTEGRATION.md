@@ -343,8 +343,8 @@ the portals that need an identity (PANPAK-FORMAT.md, the identity).
   two ways (`panpak doctor --fix`, `panpak hide <id>`). `doctor` repairs nothing by itself. `panpak doctor --fix` writes the entry (visible, or `NoDisplay=true` for an app
   that was hidden with `panpak hide`) and the launcher again; an entry that Panpak did not write is not replaced (an error).
 - The first start that finds the problem asks the person once (`panpak identity-lost <id>`, started detached by the stub): "Hide it from the menu" (the first button) or "Put
-  the entry back" (the second button, and a closed window); with no window tool a notification with two buttons. The mark `identity-told` of the app folder keeps the question
-  from coming again and goes when the entry is right again. Nothing is written at a start without the person's answer.
+  it back" (the second button, and a closed window); with no window tool a notification with two buttons. The mark `identity-told` of the app folder keeps the question
+  from coming again and goes when the entry is right again. Nothing is written at a start without an answer of a window or a notification: a closed window counts as the second button (the entry comes back, as it was before the editor), but a window tool that fails or cannot open the display is no answer. With no graphical session and no session bus nothing is asked; the mark stays and `panpak doctor` still says it.
 - Not done: the same check for entries that other programs write in other folders for the same app (the portal also reads those).
 
 ## 5. `list` and `remove` messages (defect 39)
