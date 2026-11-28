@@ -11,7 +11,7 @@ Panpak asks a question in six places. Each one is a window with two buttons. A s
 | Update {app} | the update asks for new permissions | Update / Not now |
 | {app} is no longer known to the desktop | the start finds the menu entry of the app gone, written with `Hidden=true` (a menu editor did it) or its launcher gone; asked once for each app (docs/DESKTOP-INTEGRATION.md, section 4b) | Hide it from the menu / Put it back |
 
-The last question differs from the others in one rule: its second button, and a window that is closed, put the entry back (as before the menu editor), but a window tool that fails (it cannot start, it is killed) is no answer and nothing is written, and without a display that can be reached (`WAYLAND_DISPLAY`, `DISPLAY` naming a socket that is there) no window tool is used at all: the question goes to the notification service, and with no session bus nothing is asked.
+The last question differs from the others in one rule: its second button, and a window that is closed, put the entry back (as before the menu editor), but a window tool that fails (it cannot start, it is killed) is no answer and nothing is written, and without a display that can be reached (`WAYLAND_DISPLAY` or a local `DISPLAY` naming a socket that is there; a `DISPLAY` of another host, `host:N`, is taken as reachable) no window tool is used at all: the question goes to the notification service, and with no session bus nothing is asked.
 
 ## With `zenity` or `kdialog`
 
