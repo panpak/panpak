@@ -382,7 +382,8 @@ Ubuntu 24.04 (closed list and direct checks; the stub itself was run only with t
   `org.freedesktop.host.portal.Registry.Register`, which would let it choose any id that has a desktop file. The router reads the answer to its own
   `Register`: when the portal refuses the identity (for example because the entry `panpak.<id>.desktop` is missing or cannot be loaded), the app is without
   identity, and the router closes every portal interface except `Settings`, `Inhibit`, `OpenURI`, the file chooser and the requests and sessions of those
-  (`NotAllowed`), so an app is never known to a portal that keeps permissions by the same empty name as every other app in that state. The install and the
+  (`NotAllowed`), so an app is never known to a portal that keeps permissions by the same empty name as every other app in that state. The older service
+  `org.freedesktop.Notifications` (opened by the proxy rules with the permission `notifications`) is not a portal interface and is not part of this rule. The install and the
   update write the entry before the launcher.
 - *Documents.* The app sees only the files granted to `panpak.<id>`, in `$XDG_RUNTIME_DIR/doc`, with the rights
   the outer stub gave each file, and the user can revoke them in the desktop settings. The app never has the document portal.

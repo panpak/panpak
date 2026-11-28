@@ -696,7 +696,7 @@ fn cmd_apply(app_id: &str, yes: bool, accept_new: bool, at_start: bool, allow: p
         // The entry names the icon of the new tree now: the copies that an earlier panpak made in the user's hicolor are no longer used.
         icons::forget_legacy_told(&store, app_id);
     }
-    // The launcher after the entry, as at the install: an app that can be started has the entry that names it.
+    // The launcher after the entry (when the update writes one), as at the install.
     write_replacing(&launcher, &dsk::launcher_sh(app_id, &stub, &current_link)?, 0o755, "launcher", &|s| launcher_is_ours(s, app_id))?;
     if at_start {
         eprintln!("panpak: {app_id} updated from {} to {} (it was staged)", old_man.app.version, man.app.version);

@@ -141,7 +141,7 @@ The only list is in the proxy, where it already is. (One exception on purpose: t
 | `...Request.*`, `Request.Response` | app to portal; portal to app (signal) | passes through; the path matches because the unique name is kept |
 | `...Session.*`, `Session.Closed` | both | passes through |
 | `...Inhibit.*`, `Inhibit.StateChanged` | app to portal; portal to app | passes through |
-| `...Notification.*` | app to portal | passes through with the notifications permission; the portal sees `panpak.<id>` |
+| `...Notification.*` | app to portal | passes through with the notifications permission when the portal accepted the identity `panpak.<id>`; when it refused it, the router answers `NotAllowed` (the router reads the answer to its own `Register`; calls made before the answer wait, in order, at most 16 and 1 MiB per connection) |
 | `org.freedesktop.Notifications` (`Notify`, `CloseNotification`, ...) | app to the old service | passes through with the permission. Its signals (`ActionInvoked`, `NotificationClosed`) are not delivered today and are not after |
 | `org.kde.StatusNotifierWatcher.RegisterStatusNotifierItem` | app to watcher | passes through with the tray permission; the item is the app's unique name |
 | `org.kde.StatusNotifierItem`, `com.canonical.dbusmenu` on the app's unique name | host (shell or panel) to app | the host calls the unique name of the app's connection on the real bus; the proxy passes it to the router, the router to the app. Tested with a fake host (lab); the real GNOME and KDE hosts are in section 8 |

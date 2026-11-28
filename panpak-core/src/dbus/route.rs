@@ -46,6 +46,10 @@ const MAX_OPENS_PER_CLIENT: usize = 8;
 const MAX_SWALLOW: usize = 16;
 /// Calls to the portal that wait for the answer to `Register` (one connection).
 const MAX_HELD: usize = 16;
+/// The first number of the router's own messages; the messages of the app must be below it.
+const ROUTER_SERIAL_BASE: u32 = 0x4000_0001;
+/// The most bytes of calls that wait for the answer to `Register`, per connection; a call with file descriptors does not wait.
+const MAX_HELD_BYTES: usize = 1 << 20;
 const SETTINGS_IFACE: &str = "org.freedesktop.portal.Settings";
 const INHIBIT_IFACE: &str = "org.freedesktop.portal.Inhibit";
 const SESSION_IFACE: &str = "org.freedesktop.portal.Session";
@@ -273,7 +277,7 @@ const MAX_CALLS: usize = 4096;
 impl Client {
     fn next_serial(&mut self) -> u32 {
         // Serials of the router's own messages start high, so that they do not meet the app's.
-        self.serial = self.serial.wrapping_add(1).max(0x4000_0001);
+        self.serial = self.serial.wrapping_add(1).max(ROUTER_SERIAL_BASE);
         self.serial
     }
 }
@@ -307,7 +311,9 @@ impl<F> Router<F> {
     pub fn new_client(&mut self) -> ClientId {
         let id = self.next_client;
         self.next_client = self.next_client.wrapping_add(1).max(1);
-        self.clients.insert(id, Client::default());
+        // With an identity to register the connection is pending from the start: a call sent before the answer to `Hello` (clients may pipeline) waits too.
+        let identity = if self.cfg.portal_id.is_some() { Identity::Pending } else { Identity::Open };
+        self.clients.insert(id, Client { identity, ..Client::default() });
         id
     }
 
@@ -376,7 +382,10 @@ impl<F> Router<F> {
         let cl = self.clients.get_mut(&c)?;
         let serial = cl.next_serial();
         if cl.swallow.len() >= MAX_SWALLOW {
+            // The serial of `Register` is never dropped: its answer decides the identity.
+            let keep = cl.register;
             cl.swallow.clear();
+            cl.swallow.extend(keep);
         }
         cl.swallow.insert(serial);
         let mut m = new_message(CALL, serial);
@@ -703,9 +712,16 @@ impl<F> Router<F> {
                         if let Some(raw) = self.own_call(c, PORTAL, PORTAL_PATH, REGISTRY_IFACE, "Register", "sa{sv}", body) {
                             if let (Some(cl), Ok(rh)) = (self.clients.get_mut(&c), parse_head(&raw, 0, &self.lim)) {
                                 cl.register = Some(rh.msg.serial);
-                                cl.identity = Identity::Pending;
                             }
                             outs.push(up(c, raw));
+                        } else {
+                            // The call cannot be made: no identity, and the calls that wait are refused.
+                            if let Some(cl) = self.clients.get_mut(&c) {
+                                cl.identity = Identity::Refused;
+                            }
+                            for held in self.held.remove(&c).unwrap_or_default() {
+                                outs.extend(self.handle_app(c, held));
+                            }
                         }
                     }
                     if self.cfg.open_uri {
@@ -745,6 +761,12 @@ impl<F> Router<F> {
             outs.push(Out::Close(c, "big endian messages are not supported".into()));
             return outs;
         }
+        // The router numbers its own messages from this value up. A message of the app with such a number could be taken for the answer to one of the
+        // router's calls (the identity): no app counts that far.
+        if h.msg.serial >= ROUTER_SERIAL_BASE {
+            outs.push(Out::Close(c, "a message with a number in the range of the router".into()));
+            return outs;
+        }
         let m = h.msg.clone();
         let dest = m.destination.clone();
         match m.kind {
@@ -757,14 +779,20 @@ impl<F> Router<F> {
                     outs.push(Out::Log("the app called the host registry: refused".into()));
                     return outs;
                 }
-                match self.identity_gate(c, dest.as_deref(), &iface) {
+                // The order of the calls of one connection is kept: while an earlier call waits, the ones after it wait behind it.
+                let behind = self.clients.get(&c).is_some_and(|x| x.identity == Identity::Pending) && self.held.get(&c).is_some_and(|q| !q.is_empty());
+                let gate = if behind { Gate::Hold } else { self.identity_gate(c, dest.as_deref(), &iface) };
+                match gate {
                     Gate::Pass => {}
                     Gate::Hold => {
                         let q = self.held.entry(c).or_default();
-                        if q.len() < MAX_HELD {
+                        if q.len() < MAX_HELD && msg.fds.is_empty() && q.iter().map(|x| x.raw.len()).sum::<usize>() + msg.raw.len() <= MAX_HELD_BYTES {
                             q.push(msg);
-                        } else if let Some(raw) = self.error_msg(c, &m, "org.freedesktop.portal.Error.NotAllowed", NOT_ALLOWED_TEXT) {
-                            outs.push(app(c, raw));
+                        } else {
+                            if let Some(raw) = self.error_msg(c, &m, "org.freedesktop.portal.Error.NotAllowed", NOT_ALLOWED_TEXT) {
+                                outs.push(app(c, raw));
+                            }
+                            outs.push(Out::Log("a call that waits for the identity was refused: too many, too large, or with descriptors".into()));
                         }
                         return outs;
                     }
@@ -1025,14 +1053,14 @@ impl<F> Router<F> {
         outs.push(Out::Open { client: c, token: t, uri });
     }
 
-    /// The opener answered. `Ok` means the address was handed to the system; `Err(text)` says why not.
-    /// The destination is the portal: its well-known name, or the unique name of its owner (a GDBusProxy resolves the name once and then uses the owner).
     /// What to do with a call to a portal interface that needs the identity of the app. A call to the portals that stay open, to the documents portal, to a
     /// name or connection of this app, or from an app whose identity is known (or was never asked for) goes on. While the answer to `Register` is
     /// not there the call waits; when it says no, the call is refused with `NotAllowed`.
     fn identity_gate(&self, c: ClientId, dest: Option<&str>, iface: &str) -> Gate {
         let Some(cl) = self.clients.get(&c) else { return Gate::Pass };
-        if !iface.starts_with(PORTAL_IFACE_PREFIX) || OPEN_WITHOUT_IDENTITY.contains(&iface) || dest == Some(DOCUMENTS) {
+        // A call with no interface field is dispatched by member name: it is as closed as the interfaces are (the bus daemon excepted).
+        let portal_call = iface.starts_with(PORTAL_IFACE_PREFIX) || (iface.is_empty() && dest != Some(BUS));
+        if !portal_call || OPEN_WITHOUT_IDENTITY.contains(&iface) || dest == Some(DOCUMENTS) {
             return Gate::Pass;
         }
         if dest.is_some_and(|d| self.names.contains_key(d) || self.by_unique.contains_key(d)) {
@@ -1045,6 +1073,8 @@ impl<F> Router<F> {
         }
     }
 
+    /// The opener answered. `Ok` means the address was handed to the system; `Err(text)` says why not.
+    /// The destination is the portal: its well-known name, or the unique name of its owner (a GDBusProxy resolves the name once and then uses the owner).
     fn is_portal(&self, c: ClientId, dest: Option<&str>) -> bool {
         match dest {
             Some(PORTAL) => true,
@@ -1516,6 +1546,80 @@ mod tests {
         let c = connect(&mut r, 5);
         let outs = r.from_app(c, msg(notify(10)));
         assert_eq!(ups(&outs, c).len(), 1);
+    }
+
+    #[test]
+    fn the_app_cannot_pass_for_the_answer_to_register() {
+        // Its message with the number of the router's own call ends the connection; nothing reaches the host.
+        let mut r = R::new(config());
+        let (c, reg) = hello_pending(&mut r, 5);
+        let _ = reg;
+        let raw = call(ROUTER_SERIAL_BASE, BUS, BUS_PATH, BUS, "ListNames", "", vec![]);
+        let outs = r.from_app(c, msg(raw));
+        assert!(outs.iter().any(|o| matches!(o, Out::Close(..))) && ups(&outs, c).is_empty(), "{outs:?}");
+        // The closed portals are still closed (the answer to Register has not come).
+        assert!(r.from_app(c, msg(notify(10))).is_empty());
+    }
+
+    #[test]
+    fn a_call_before_the_answer_to_hello_waits_too() {
+        let mut r = R::new(config());
+        let c = r.new_client();
+        r.from_app(c, msg(bus_call(1, "Hello", "", vec![])));
+        assert!(r.from_app(c, msg(notify(2))).is_empty(), "a call sent with Hello must not reach the host");
+        let outs = r.from_up(c, msg(reply_to(1, ":1.5", "s", vec![Value::str(":1.5")])));
+        let reg = ups(&outs, c).iter().map(|raw| parsed(raw)).find(|m| m.member.as_deref() == Some("Register")).unwrap().serial;
+        let outs = r.from_up(c, msg(error_to(reg, ":1.5", "org.freedesktop.portal.Error.Failed")));
+        assert!(not_allowed(&outs, c, 2) && ups(&outs, c).is_empty(), "{outs:?}");
+    }
+
+    #[test]
+    fn a_call_without_an_interface_is_as_closed_as_the_interfaces() {
+        let mut r = R::new(config());
+        let (c, reg) = hello_pending(&mut r, 5);
+        let mut m = parsed(&notify(10));
+        m.interface = None;
+        assert!(r.from_app(c, msg(encode_message(&m).unwrap())).is_empty());
+        let outs = r.from_up(c, msg(error_to(reg, ":1.5", "org.freedesktop.portal.Error.Failed")));
+        assert!(not_allowed(&outs, c, 10), "{outs:?}");
+        let mut m = parsed(&notify(11));
+        m.interface = None;
+        let outs = r.from_app(c, msg(encode_message(&m).unwrap()));
+        assert!(ups(&outs, c).is_empty() && not_allowed(&outs, c, 11), "{outs:?}");
+    }
+
+    #[test]
+    fn waiting_calls_are_bounded_in_bytes_and_carry_no_descriptors() {
+        let mut r = R::new(config());
+        let (c, _reg) = hello_pending(&mut r, 5);
+        let big = call(30, PORTAL, PORTAL_PATH, "org.freedesktop.portal.Notification", "AddNotification", "s", vec![Value::str(&"x".repeat(MAX_HELD_BYTES))]);
+        assert!(not_allowed(&r.from_app(c, msg(big)), c, 30));
+        let with_fd = Msg { raw: notify(31), fds: vec![()] };
+        assert!(not_allowed(&r.from_app(c, with_fd), c, 31));
+    }
+
+    #[test]
+    fn the_serial_of_register_stays_when_the_router_has_many_calls_out() {
+        let mut r = R::new(Config { mpris_alias: Some(mpris_alias("org.example.App")), ..config() });
+        let (c, reg) = hello_pending(&mut r, 5);
+        for i in 0..40u32 {
+            r.from_app(c, msg(bus_call(100 + i, "RequestName", "su", vec![Value::str(&format!("org.mpris.MediaPlayer2.x{i}")), Value::U32(NAME_DO_NOT_QUEUE)])));
+        }
+        assert!(r.from_app(c, msg(notify(10))).is_empty());
+        let outs = r.from_up(c, msg(error_to(reg, ":1.5", "org.freedesktop.portal.Error.Failed")));
+        assert!(not_allowed(&outs, c, 10), "{outs:?}");
+    }
+
+    #[test]
+    fn the_calls_after_a_waiting_one_wait_behind_it() {
+        let mut r = R::new(config());
+        let (c, reg) = hello_pending(&mut r, 5);
+        let first = notify(10);
+        let close = call(11, PORTAL, "/org/freedesktop/portal/desktop/request/1_5/t", "org.freedesktop.portal.Request", "Close", "", vec![]);
+        assert!(r.from_app(c, msg(first.clone())).is_empty());
+        assert!(r.from_app(c, msg(close.clone())).is_empty(), "an open call must not overtake the one that waits");
+        let outs = r.from_up(c, msg(reply_to(reg, ":1.5", "", vec![])));
+        assert_eq!(unnumbered(ups(&outs, c)), unnumbered(vec![first, close]));
     }
 
     #[test]
