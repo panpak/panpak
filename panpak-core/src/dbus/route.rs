@@ -615,13 +615,16 @@ impl<F> Router<F> {
         }
         let at = reply_serial_offset(&msg.raw)?;
         let now = u32::from_le_bytes(msg.raw.get(at..at + 4)?.try_into().ok()?);
-        let cl = self.clients.get_mut(&c)?;
-        if cl.register_up != Some(now) {
+        if self.clients.get(&c)?.register_up != Some(now) {
             return None;
         }
-        cl.register_up = None;
-        cl.register = None;
         let h = parse_head(&msg.raw, msg.fds.len(), &self.lim).ok()?;
+        let cl = self.clients.get_mut(&c)?;
+        cl.register_up = None;
+        cl.calls.remove(&now);
+        if let Some(own) = cl.register.take() {
+            cl.swallow.remove(&own);
+        }
         let error = (h.msg.kind == ERROR).then(|| h.msg.error_name.clone().unwrap_or_default());
         let mut outs = Vec::new();
         cl.identity = match &error {
@@ -1646,17 +1649,23 @@ mod tests {
 
     #[test]
     fn the_answer_to_register_is_known_by_its_number_on_the_way_up() {
-        // The app has thousands of calls waiting (the table of numbers drops its oldest): the answer is still the answer.
+        // The app has thousands of calls on their way before it waits for a portal (the table of numbers drops its oldest entry, which is the one of
+        // Register): the answer is still the answer, and it is not given to the app.
         let mut r = R::new(config());
         let (c, reg) = hello_pending(&mut r, 5);
-        assert!(r.from_app(c, msg(notify(10))).is_empty());
+        // Calls to the bus daemon that is not asked to wait: they go up (a name that is not the app's), none is held (nothing waits yet) except the
+        // portal ones, so they are bus calls here.
+        let mut up = 0;
         for i in 0..(MAX_CALLS as u32 + 100) {
             let raw = bus_call(1000 + i, "NameHasOwner", "s", vec![Value::str("x.y")]);
-            r.from_app(c, msg(raw));
+            let outs = r.from_app(c, msg(raw));
+            up += ups(&outs, c).len();
         }
-        // The call that waits is behind nothing now (the ones after it wait too); the answer decides all.
+        assert_eq!(up, MAX_CALLS + 100, "the calls were not held");
+        assert!(r.from_app(c, msg(notify(10))).is_empty());
         let outs = r.from_up(c, msg(error_to(reg, ":1.5", "org.freedesktop.portal.Error.Failed")));
         assert!(not_allowed(&outs, c, 10), "{outs:?}");
+        assert_eq!(apps(&outs, c).len(), 1, "the answer to Register is not for the app: {outs:?}");
     }
 
     #[test]
