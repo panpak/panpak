@@ -4140,7 +4140,7 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
     // Only for an installed app: the person took it out of the menu with `panpak hide`.
     let menu_hidden = !given.is_file() && store_dir().is_ok_and(|s| dsk::is_menu_hidden(&s.join("apps").join(arg)));
     // What takes the identity with the portals from an installed app (its entry or its launcher), if anything.
-    let identity = if given.is_file() { None } else { desktop_path(arg).ok().zip(dirs::home_dir()).and_then(|(e, h)| dsk::identity_problem(&e, &h.join(".local/bin").join(arg))) };
+    let identity = if given.is_file() { None } else { desktop_path(&man.app.id).ok().zip(dirs::home_dir()).and_then(|(e, h)| dsk::identity_problem(&e, &h.join(".local/bin").join(&man.app.id))) };
     if json {
         let q = |s: &str| format!("{s:?}");
         println!(

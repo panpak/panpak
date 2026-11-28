@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 """`panpak hide` and `panpak show`, and the menu entry that the portals need (docs/DESKTOP-INTEGRATION.md, section 3).
 
-Usage: python3 tests/menu_hide.py        (build the release binaries and the debug `panpak` first)
+Usage: python3 tests/menu_hide.py        (build the release binaries and the debug `panpak` for musl first)
 Everything happens in a scratch HOME.
 
   1. a new install has an entry that the portals accept and a launcher; `doctor` has nothing to say about them;
@@ -26,7 +26,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 BIN = ROOT / 'target/x86_64-unknown-linux-musl/release'
-DEBUG = ROOT / 'target/debug'
+DEBUG = ROOT / 'target/x86_64-unknown-linux-musl/debug'
 sys.path.insert(0, str(ROOT / 'tests'))
 import isolation  # noqa: E402
 
@@ -36,7 +36,7 @@ FAKE_ZENITY = r'''#!/bin/sh
 printf "%s\n" "$*" >> "$PANPAK_FAKE_LOG"
 first=""; second=""; n=0
 while [ $# -gt 0 ]; do
-  if [ "$1" = "--extra-button" ]; then n=$((n+1)); if [ $n = 1 ]; then first="$2"; else second="$2"; fi; shift; fi
+  case "$1" in --extra-button=*) n=$((n+1)); if [ $n = 1 ]; then first="${1#--extra-button=}"; else second="${1#--extra-button=}"; fi;; esac
   shift
 done
 case "$PANPAK_FAKE_PRESS" in

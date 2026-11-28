@@ -357,7 +357,7 @@ pub fn ask_choice(title: &str, text: &str, first: &str, second: &str) -> Choice 
     if display_reachable() {
         if let Some(zenity) = find_tool("zenity") {
             let out = Command::new(zenity)
-                .args(["--question", "--switch", "--no-markup", "--title", title, "--text", &lines(text, clean), "--extra-button", first, "--extra-button", second, "--width", "460"])
+                .args(["--question".to_string(), "--switch".into(), "--no-markup".into(), format!("--title={title}"), format!("--text={}", lines(text, clean)), format!("--extra-button={first}"), format!("--extra-button={second}"), "--width=460".into()])
                 .stdin(Stdio::null())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null())
@@ -373,6 +373,10 @@ pub fn ask_choice(title: &str, text: &str, first: &str, second: &str) -> Choice 
 
 /// The label that `zenity` prints for an extra button is the choice; anything else (no output) is none.
 fn choice_from_output(out: &str, first: &str, second: &str) -> Choice {
+    // Two labels that cannot be told apart, or an empty one (a closed window prints nothing), are no way to know which button was pressed.
+    if first.trim().is_empty() || second.trim().is_empty() || first.trim() == second.trim() {
+        return Choice::Nothing;
+    }
     match out.trim() {
         l if l == first => Choice::First,
         l if l == second => Choice::Second,
@@ -397,11 +401,14 @@ mod tests {
     #[test]
     fn only_a_pressed_button_is_a_choice() {
         // zenity prints the label of the extra button that was pressed; a closed window, a tool that fails and a status of 1 print nothing.
-        assert_eq!(choice_from_output("Yes, keep it hidden\n", "Yes, keep it hidden", "No, put it back"), Choice::First);
-        assert_eq!(choice_from_output("No, put it back\n", "Yes, keep it hidden", "No, put it back"), Choice::Second);
+        assert_eq!(choice_from_output("Yes, keep it hidden\n", "Yes, keep it hidden", "No, put it back in the menu"), Choice::First);
+        assert_eq!(choice_from_output("No, put it back in the menu\n", "Yes, keep it hidden", "No, put it back in the menu"), Choice::Second);
         for none in ["", "\n", "  ", "something else\n", "Yes, keep it hidden and more"] {
-            assert_eq!(choice_from_output(none, "Yes, keep it hidden", "No, put it back"), Choice::Nothing, "{none:?}");
+            assert_eq!(choice_from_output(none, "Yes, keep it hidden", "No, put it back in the menu"), Choice::Nothing, "{none:?}");
         }
+        // Labels that cannot be told apart are no answer either.
+        assert_eq!(choice_from_output("Same\n", "Same", "Same"), Choice::Nothing);
+        assert_eq!(choice_from_output("", "", "No"), Choice::Nothing);
         // A notification: the two buttons are answers; ignored, dismissed, expired (all `Unanswered`) and no way to show it are not.
         assert_eq!(choice_from_answer(Answer::Yes), Choice::First);
         assert_eq!(choice_from_answer(Answer::No), Choice::Second);

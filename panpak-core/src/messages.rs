@@ -129,7 +129,7 @@ pub const NOT_STARTED_EXIT: &str = "The app closed right after starting (error c
 pub const NOT_STARTED_CRASH: &str = "The app crashed while starting.";
 pub const NOT_STARTED_STOPPED: &str = "The app was stopped by the system.";
 pub const NOT_STARTED_DETAILS: &str = "Show details";
-// An app that the desktop does not know any more (its menu entry is gone or was hidden by a menu editor, or its launcher is gone): the question, shown once
+// An app that the desktop does not know any more (its menu entry is gone or was hidden by a menu editor; a missing launcher alone is not asked): the question, shown once
 // for each app, and what is told after the person chose.
 pub const IDENTITY_TITLE: &str = "{name} is no longer in the menu";
 pub const IDENTITY_BODY: &str = "Do you want to keep it hidden? Answer and {name} will work fully again.";
