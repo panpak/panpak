@@ -1827,8 +1827,9 @@ one on unchanged to the proxy of the copy, or answers it from the state it keeps
   call to an `org.freedesktop.portal.*` interface other than `Settings`, `Inhibit`, `OpenURI`, `FileChooser`, `Request` and `Session` with
   `org.freedesktop.portal.Error.NotAllowed` and does not pass it on (`Notification` and every portal that is added later; the documents portal, which has
   its own rule, is not part of this; a call with no interface field counts as one of the closed interfaces). From `Hello` until the answer to `Register` has arrived, such a call waits (at most 16 per connection and 1 MiB, none with
-  file descriptors; the next is refused) and is decided when the answer comes. A message of the app whose serial is 0x40000001 or more (the range of the router's own
-  messages) MUST end the connection. A refusal is written to the log of the router (`PANPAK_DEBUG`);
+  file descriptors; the next is refused) and is decided when the answer comes. The router MUST recognise the answer to `Register` by the number the call had on its way to the host (not by the number of the app, which is put back on other
+  replies); a message of the app whose serial is 0x40000001 or more (the range of the router's own messages) MUST end the connection. Calls behind a waiting call, to any
+  destination, wait behind it in order; a call with no interface field to any destination other than the bus daemon counts as closed. A refusal is written to the log of the router (`PANPAK_DEBUG`);
 - `org.freedesktop.portal.OpenURI` goes to the address-opening channel (§9.3) and the router builds the method return and the `Response` (code 0 when the
   address was opened, 2 when it was refused or could not be opened, with the reason on the channel);
 - with `permissions.gvfs`, the proxy of the host bus lets the names `org.gtk.vfs` and `org.gtk.vfs.*` through (`--talk=org.gtk.vfs.*`), and nothing else of GVfs is added; the router forwards the app's calls to them as it does for any host name that the proxy allows;

@@ -268,6 +268,9 @@ struct Client {
     calls: std::collections::BTreeMap<u32, u32>,
     /// The call of `Register` and the answer to it.
     register: Option<u32>,
+    /// The number the call of `Register` has on its way to the host. Its answer is recognised by this number, before the numbers of the app are put back:
+    /// no call of the app and no other call of the router can pass for it, and it does not depend on the table of `calls`.
+    register_up: Option<u32>,
     identity: Identity,
 }
 
@@ -382,10 +385,7 @@ impl<F> Router<F> {
         let cl = self.clients.get_mut(&c)?;
         let serial = cl.next_serial();
         if cl.swallow.len() >= MAX_SWALLOW {
-            // The serial of `Register` is never dropped: its answer decides the identity.
-            let keep = cl.register;
             cl.swallow.clear();
-            cl.swallow.extend(keep);
         }
         cl.swallow.insert(serial);
         let mut m = new_message(CALL, serial);
@@ -599,9 +599,47 @@ impl<F> Router<F> {
 
     /// A message from the host for this connection (through the proxy).
     pub fn from_up(&mut self, c: ClientId, msg: Msg<F>) -> Vec<Out<F>> {
+        if let Some(outs) = self.register_answer(c, &msg) {
+            return self.number_up(outs);
+        }
         let msg = self.give_back_serial(c, msg);
         let outs = self.handle_up(c, msg);
         self.number_up(outs)
+    }
+
+    /// The answer to the router's own `Register`, if `msg` is it (by the number the call went up with): what the portal said decides the identity of the
+    /// connection, and the calls that waited are decided. The message is not for the app.
+    fn register_answer(&mut self, c: ClientId, msg: &Msg<F>) -> Option<Vec<Out<F>>> {
+        if !matches!(msg.raw.get(1), Some(&RETURN) | Some(&ERROR)) || msg.raw.first() != Some(&b'l') {
+            return None;
+        }
+        let at = reply_serial_offset(&msg.raw)?;
+        let now = u32::from_le_bytes(msg.raw.get(at..at + 4)?.try_into().ok()?);
+        let cl = self.clients.get_mut(&c)?;
+        if cl.register_up != Some(now) {
+            return None;
+        }
+        cl.register_up = None;
+        cl.register = None;
+        let h = parse_head(&msg.raw, msg.fds.len(), &self.lim).ok()?;
+        let error = (h.msg.kind == ERROR).then(|| h.msg.error_name.clone().unwrap_or_default());
+        let mut outs = Vec::new();
+        cl.identity = match &error {
+            None => Identity::Registered,
+            Some(e) if NO_REGISTER_ERRORS.contains(&e.as_str()) => Identity::Open,
+            Some(_) => Identity::Refused,
+        };
+        if let Some(e) = &error {
+            outs.push(Out::Log(format!("a call of the router failed: {e}")));
+            if cl.identity == Identity::Refused {
+                outs.push(Out::Log(format!("the portal did not accept the identity of the app ({e}): only Settings, Inhibit, OpenURI and the file chooser stay open")));
+            }
+        }
+        // The calls that waited are decided now.
+        for held in self.held.remove(&c).unwrap_or_default() {
+            outs.extend(self.handle_app(c, held));
+        }
+        Some(outs)
     }
 
     /// A reply from the host side carries the number this router gave to the call: put the number of the sender back.
@@ -627,9 +665,12 @@ impl<F> Router<F> {
                 continue;
             }
             let old = u32::from_le_bytes(m.raw[8..12].try_into().unwrap());
-            cl.up_serial += 1;
+            cl.up_serial = cl.up_serial.wrapping_add(1).max(1);
             let new = cl.up_serial;
             m.raw[8..12].copy_from_slice(&new.to_le_bytes());
+            if m.raw[1] == CALL && cl.register == Some(old) && cl.register_up.is_none() {
+                cl.register_up = Some(new);
+            }
             if m.raw[1] == CALL && m.raw[2] & 1 == 0 {
                 cl.calls.insert(new, old);
                 if cl.calls.len() > MAX_CALLS {
@@ -669,25 +710,6 @@ impl<F> Router<F> {
                 if cl.swallow.remove(&rs) {
                     if m.kind == ERROR {
                         outs.push(Out::Log(format!("a call of the router failed: {}", m.error_name.as_deref().unwrap_or("?"))));
-                    }
-                    if cl.register == Some(rs) {
-                        cl.register = None;
-                        let error = if m.kind == ERROR { Some(m.error_name.clone().unwrap_or_default()) } else { None };
-                        cl.identity = match &error {
-                            None => Identity::Registered,
-                            Some(e) if NO_REGISTER_ERRORS.contains(&e.as_str()) => Identity::Open,
-                            Some(_) => Identity::Refused,
-                        };
-                        if cl.identity == Identity::Refused {
-                            outs.push(Out::Log(format!(
-                                "the portal did not accept the identity of the app ({}): only Settings, Inhibit, OpenURI and the file chooser stay open",
-                                error.as_deref().unwrap_or("?")
-                            )));
-                        }
-                        // The calls that waited are decided now.
-                        for held in self.held.remove(&c).unwrap_or_default() {
-                            outs.extend(self.handle_app(c, held));
-                        }
                     }
                     return outs;
                 }
@@ -1620,6 +1642,21 @@ mod tests {
         assert!(r.from_app(c, msg(close.clone())).is_empty(), "an open call must not overtake the one that waits");
         let outs = r.from_up(c, msg(reply_to(reg, ":1.5", "", vec![])));
         assert_eq!(unnumbered(ups(&outs, c)), unnumbered(vec![first, close]));
+    }
+
+    #[test]
+    fn the_answer_to_register_is_known_by_its_number_on_the_way_up() {
+        // The app has thousands of calls waiting (the table of numbers drops its oldest): the answer is still the answer.
+        let mut r = R::new(config());
+        let (c, reg) = hello_pending(&mut r, 5);
+        assert!(r.from_app(c, msg(notify(10))).is_empty());
+        for i in 0..(MAX_CALLS as u32 + 100) {
+            let raw = bus_call(1000 + i, "NameHasOwner", "s", vec![Value::str("x.y")]);
+            r.from_app(c, msg(raw));
+        }
+        // The call that waits is behind nothing now (the ones after it wait too); the answer decides all.
+        let outs = r.from_up(c, msg(error_to(reg, ":1.5", "org.freedesktop.portal.Error.Failed")));
+        assert!(not_allowed(&outs, c, 10), "{outs:?}");
     }
 
     #[test]
