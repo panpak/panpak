@@ -384,7 +384,9 @@ Ubuntu 24.04 (closed list and direct checks; the stub itself was run only with t
   identity, and the router closes every portal interface except `Settings`, `Inhibit`, `OpenURI`, the file chooser and the requests and sessions of those
   (`NotAllowed`), so an app is never known to a portal that keeps permissions by the same empty name as every other app in that state. The app cannot pass for the answer to `Register`: a message of the app with a serial in the router's range ends the connection, and the answer is recognised by the number of the call on its way to the host. Known limit: while the portal does not answer, the closed calls wait, and the calls that the app makes after them wait behind them in order (no time limit; at most 16 calls and 1 MiB per connection). The older service
   `org.freedesktop.Notifications` (opened by the proxy rules with the permission `notifications`) is not a portal interface and is not part of this rule. The install and the
-  update write the entry before the launcher.
+  update write the entry before the launcher. A menu editor can take the identity from an app (it deletes the entry or writes `Hidden=true`): the app then keeps working, with the
+  portals closed as above, `panpak doctor` says it and `panpak doctor --fix` puts the entry back, the first start asks the person once, and `panpak hide` takes the app out of the menu
+  with `NoDisplay=true`, which keeps the identity.
 - *Documents.* The app sees only the files granted to `panpak.<id>`, in `$XDG_RUNTIME_DIR/doc`, with the rights
   the outer stub gave each file, and the user can revoke them in the desktop settings. The app never has the document portal.
 - *Addresses.* The portal's `OpenURI` is never given: the portal passes `mailto:a@b?attach=/home/user/.ssh/id_ed25519`

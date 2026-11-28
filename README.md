@@ -313,6 +313,7 @@ panpak build path/to/recipe-folder      # writes org.gnome.TextEditor.panpak in 
 panpak install path/to/recipe-folder/org.gnome.TextEditor.panpak     # asks whether to trust the key (`--trust-first-key` in a script)
 ~/.local/bin/org.gnome.TextEditor
 panpak list
+panpak hide org.gnome.TextEditor      # out of the menu, all functions kept (`panpak show` puts it back; do not use a menu editor for this)
 panpak remove org.gnome.TextEditor
 ```
 

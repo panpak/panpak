@@ -262,6 +262,10 @@ jobs:
         if: ${{ matrix.shard == 'scripts' }}
         timeout-minutes: 3
         run: python3 tests/with_timeout.py 120 tests/update_icons.py
+      - name: Hide and show, the entry the portals need, doctor --fix
+        if: ${{ matrix.shard == 'scripts' }}
+        timeout-minutes: 3
+        run: python3 tests/with_timeout.py 120 tests/menu_hide.py
 
   build-test:
     needs: changes

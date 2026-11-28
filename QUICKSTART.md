@@ -112,9 +112,12 @@ panpak install hello.panpak               # puts the runtime that comes with pan
 ```sh
 panpak list                          # id, name, version, disk space of the app and of its data, status
 panpak list --json                   # the same for scripts
+panpak hide org.example.hello        # take the app out of the menu; it keeps all its functions (`panpak show` puts it back)
 panpak remove org.example.hello      # launcher, entry, packages and trees go; your settings and data stay
 panpak remove --purge-data org.example.hello   # also deletes settings, data and cache, after asking (or --yes)
 ```
+
+To take a Panpak app out of the menu use `panpak hide`, not a menu editor: the desktop knows the app (notifications, and the portals that come later) by its menu entry, and an editor that deletes the entry or writes `Hidden=true` makes the desktop forget it. `panpak doctor` says when that happened and `panpak doctor --fix` puts the entry back; the first start after it asks you once what to do.
 
 The entry of an installed app in the menu also has a right-click action "Uninstall" (it asks in a dialog and never deletes your
 data; it uses `zenity` or `kdialog`, and without them a notification of the desktop with two buttons, also when the action is started from the menu: see `docs/DIALOGS.md`). An app installed before this

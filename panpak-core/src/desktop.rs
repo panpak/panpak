@@ -199,6 +199,9 @@ pub struct Entry<'a> {
     /// The app is in protected mode (see `release::menu_state`): the menu gets a second action to turn the internet back on (`Some(false)`) or off again
     /// (`Some(true)`).
     pub protected: Option<bool>,
+    /// The person took the app out of the menu with `panpak hide` (see [`is_menu_hidden`]): the entry carries `NoDisplay=true`, which keeps the identity of the
+    /// app with the portals (an entry with `Hidden=true`, or no entry, does not).
+    pub hidden: bool,
 }
 
 /// `MimeType` is made of the URL schemes and of `desktop.mime_types`; nothing else, and never
@@ -245,9 +248,10 @@ pub fn desktop_file(e: &Entry) -> Result<String> {
         Some(p) => path_text(p)?.to_string(),
         None => GENERIC_ICON.to_string(),
     };
+    let no_display = if e.hidden { "NoDisplay=true\n" } else { "" };
     let (name, twin) = if e.twin { (format!("{}{TWIN_SUFFIX}", e.name), format!("{TWIN_KEY}1\n")) } else { (e.name.to_string(), String::new()) };
     Ok(format!(
-        "[Desktop Entry]\n{VERSION_KEY}{DESKTOP_VERSION}\n{twin}Type=Application\nName={}\nExec={} %U\nIcon={}\nTerminal=false\nCategories=Utility;\n{mime}{class}{actions}{DESKTOP_MARKER}{}\n{action}",
+        "[Desktop Entry]\n{VERSION_KEY}{DESKTOP_VERSION}\n{twin}Type=Application\nName={}\nExec={} %U\nIcon={}\nTerminal=false\n{no_display}Categories=Utility;\n{mime}{class}{actions}{DESKTOP_MARKER}{}\n{action}",
         desktop_string(&name)?,
         desktop_exec_arg(path_text(e.launcher)?)?,
         desktop_string(&icon)?,
@@ -389,6 +393,71 @@ pub fn twin_of(app_id: &str, wm_class: Option<&str>) -> Option<PathBuf> {
     })
 }
 
+/// The file of `<app folder>` that says the person took the app out of the menu with `panpak hide`. It is the person's choice and lives in the state of
+/// Panpak, not only in the entry: an update that writes the entry again keeps `NoDisplay=true` because it reads this file.
+pub const MENU_HIDDEN: &str = "menu-hidden";
+
+/// Whether the person took the app out of the menu (a regular file of the app folder; a link or a folder of that name counts for nothing).
+pub fn is_menu_hidden(appdir: &Path) -> bool {
+    fs::symlink_metadata(appdir.join(MENU_HIDDEN)).is_ok_and(|m| m.file_type().is_file())
+}
+
+/// Take the app out of the menu (`true`) or put it back (`false`) in the state of Panpak. The entry is written again by the caller.
+pub fn set_menu_hidden(appdir: &Path, on: bool) -> Result<()> {
+    let path = appdir.join(MENU_HIDDEN);
+    if on {
+        write_file_atomic(&path, b"1\n", 0o644)?;
+    } else if let Err(e) = fs::remove_file(&path) {
+        if e.kind() != std::io::ErrorKind::NotFound {
+            return Err(e.into());
+        }
+    }
+    Ok(())
+}
+
+/// Why the portals would not know an app by its entry. The portal gives an app its identity only when `panpak.<id>.desktop` can be loaded: it must be there, it
+/// must not say `Hidden=true` (what "Delete" in a menu editor writes; `NoDisplay=true` is fine), and the program it names must be there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IdentityProblem {
+    /// There is no entry (removed by hand or by a menu editor).
+    EntryMissing,
+    /// The entry says `Hidden=true`.
+    EntryHidden,
+    /// The launcher that the entry names is not there.
+    LauncherMissing,
+}
+
+/// Whether the group `[Desktop Entry]` of `text` has `Hidden` set to true (the two spellings of a true value of the desktop file format).
+pub fn entry_says_hidden(text: &str) -> bool {
+    let mut in_group = false;
+    for l in text.lines() {
+        let l = l.trim();
+        if l.starts_with('[') {
+            in_group = l == "[Desktop Entry]";
+        } else if in_group {
+            if let Some((k, v)) = l.split_once('=') {
+                if k.trim() == "Hidden" && matches!(v.trim(), "true" | "1") {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// The problem that takes the identity from an app, if there is one. An entry that cannot be read (a link, too large, not text) is not judged.
+pub fn identity_problem(entry: &Path, launcher: &Path) -> Option<IdentityProblem> {
+    match fs::symlink_metadata(entry) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some(IdentityProblem::EntryMissing),
+        Err(_) => return None,
+        Ok(_) => {}
+    }
+    if read_limited_path(entry, 1 << 20).is_some_and(|t| entry_says_hidden(&t)) {
+        return Some(IdentityProblem::EntryHidden);
+    }
+    fs::symlink_metadata(launcher).is_err().then_some(IdentityProblem::LauncherMissing)
+}
+
 fn read_limited_path(p: &Path, max: usize) -> Option<String> {
     let mut f = fs::File::open(p).ok()?;
     String::from_utf8(read_limited(&mut f, max)?).ok()
@@ -490,7 +559,7 @@ pub fn refresh_entry_with(store: &Path, entry_dir: &Path, launcher: &Path, app_i
     ensure!(fs::symlink_metadata(&stub).is_ok(), "no stable stub in the store at {}", stub.display());
     let panpak = stable_panpak(store);
     let panpak = fs::metadata(&panpak).is_ok_and(|m| m.is_file()).then_some(panpak);
-    let text = desktop_file(&Entry { app_id, name, launcher, schemes, mime_types, wm_class, panpak: panpak.as_deref(), icon, twin, protected: crate::release::menu_state(&store.join("apps").join(app_id)) })?;
+    let text = desktop_file(&Entry { app_id, name, launcher, schemes, mime_types, wm_class, panpak: panpak.as_deref(), icon, twin, protected: crate::release::menu_state(&store.join("apps").join(app_id)), hidden: is_menu_hidden(&store.join("apps").join(app_id)) })?;
     // The launcher first: the entry must never name one that is older than itself.
     let current = store.join("apps").join(app_id).join("current");
     let sh = launcher_sh(app_id, &stub, &current)?;
@@ -511,7 +580,52 @@ mod tests {
     use super::*;
 
     fn entry<'a>(l: &'a Path, name: &'a str) -> Entry<'a> {
-        Entry { app_id: "org.x", name, launcher: l, schemes: &[], mime_types: &[], wm_class: None, panpak: None, icon: None, twin: false, protected: None }
+        Entry { app_id: "org.x", name, launcher: l, schemes: &[], mime_types: &[], wm_class: None, panpak: None, icon: None, twin: false, protected: None, hidden: false }
+    }
+
+    #[test]
+    fn hidden_true_is_read_in_the_entry_group_only() {
+        assert!(entry_says_hidden("[Desktop Entry]\nType=Application\nHidden=true\n"));
+        assert!(entry_says_hidden("[Desktop Entry]\nHidden = 1\n"));
+        assert!(!entry_says_hidden("[Desktop Entry]\nNoDisplay=true\nHidden=false\n"));
+        assert!(!entry_says_hidden("[Desktop Entry]\nName=Hidden=true\n[Desktop Action Uninstall]\nHidden=true\n"));
+        assert!(!entry_says_hidden(""));
+    }
+
+    #[test]
+    fn the_entry_says_no_display_only_when_the_person_hid_the_app() {
+        let l = Path::new("/home/u/.local/bin/org.x");
+        let shown = desktop_file(&entry(l, "X")).unwrap();
+        assert!(!shown.contains("NoDisplay"), "{shown}");
+        let hidden = desktop_file(&Entry { hidden: true, ..entry(l, "X") }).unwrap();
+        assert!(hidden.contains("\nNoDisplay=true\n") && !entry_says_hidden(&hidden), "{hidden}");
+    }
+
+    #[test]
+    fn the_identity_problems_are_told_in_order() {
+        let d = scratch("identity");
+        let (entry, launcher) = (d.join("panpak.org.x.desktop"), d.join("org.x"));
+        assert_eq!(identity_problem(&entry, &launcher), Some(IdentityProblem::EntryMissing));
+        fs::write(&entry, "[Desktop Entry]\nType=Application\nHidden=true\n").unwrap();
+        assert_eq!(identity_problem(&entry, &launcher), Some(IdentityProblem::EntryHidden));
+        fs::write(&entry, "[Desktop Entry]\nType=Application\nNoDisplay=true\n").unwrap();
+        assert_eq!(identity_problem(&entry, &launcher), Some(IdentityProblem::LauncherMissing));
+        fs::write(&launcher, "#!/bin/sh\n").unwrap();
+        assert_eq!(identity_problem(&entry, &launcher), None);
+    }
+
+    #[test]
+    fn the_menu_choice_lives_in_a_file_of_the_app_folder() {
+        let d = scratch("menuhidden");
+        assert!(!is_menu_hidden(&d));
+        set_menu_hidden(&d, true).unwrap();
+        assert!(is_menu_hidden(&d));
+        set_menu_hidden(&d, false).unwrap();
+        set_menu_hidden(&d, false).unwrap();
+        assert!(!is_menu_hidden(&d));
+        // A folder or a link of that name is not the choice.
+        fs::create_dir(d.join(MENU_HIDDEN)).unwrap();
+        assert!(!is_menu_hidden(&d));
     }
 
     #[test]
@@ -712,7 +826,7 @@ mod tests {
             self.apps.join("panpak.org.x.desktop")
         }
         fn current(&self) -> String {
-            let e = Entry { app_id: "org.x", name: "X", launcher: &self.launcher, schemes: &[], mime_types: &[], wm_class: None, panpak: None, icon: None, twin: false, protected: None };
+            let e = Entry { app_id: "org.x", name: "X", launcher: &self.launcher, schemes: &[], mime_types: &[], wm_class: None, panpak: None, icon: None, twin: false, protected: None, hidden: false };
             desktop_file(&e).unwrap()
         }
         fn refresh(&self) -> Result<Refresh> {

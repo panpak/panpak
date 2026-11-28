@@ -41,7 +41,7 @@ fn usage() -> &'static str {
     "usage:\n  panpak key new [-o <secret-file>]   (makes the signing key, the recovery commitment and the 24 words of the recovery key; never made by itself)\n  panpak keygen -o <secret-file>      (the same, for a script)\n  panpak licenses [package]\n  (secret key: --secret-file <f> or PANPAK_SECRET_FILE=<f>, else ~/.config/panpak/secret.key; file mode 0600; its recovery commitment is the file <key>.recovery, or --recovery / PANPAK_RECOVERY; a key is never made by itself: `panpak key new`)\n  panpak pack <folder> --stub <stub> [--secret-file <f>] [--rotate-from-file <f> | --recover-with <words-file>] [--recovery blake3:<hash>] [--sign-command <cmd> --public-key <key> --recovery <hash>] [--previous <package>] [--level <1-22>] [-o <out.panpak>]\n  panpak convert <app.AppImage> --id <reverse-dns> --stub <stub> [--secret-file <f>] [--name N] [--version V] [--entry E] [--icon <file.png>] [--permissions <file.toml>] [--wm-class <window class>] [--append <path in the tree>=<file>] [--update-url <url>] [--previous <package>] [--level <1-22>] [-o <out.panpak>]\n  panpak resign <package> --secret-file <f> [--id I] [--version V] [--revision N] [--update-url U] [--recovery <hash>] -o <out>   (the same files as a release of another identity, signed with your key: for tests and benchmarks)\n  panpak sbom [--export] <package | app id | https URL> [--allow-insecure-http] [--timeout <s>]   (the software bill of materials of a package, CycloneDX 1.6 JSON; --export completes it with the name, id and version, a serial number and the time, for a scanner; from a URL only the parts of the package that hold it are downloaded)\n  panpak init [folder]\n  panpak build [folder] [--secret-file <f>] [--stub <stub>] [-o <out.panpak>] [--update-lock]\n  panpak install-runtime <stub> --allow-unsigned      (not needed in the usual way: `build` and `install` install the panpak-stub that comes with this program; this is for another build)
   panpak install-runtime <release.tar.gz> --release-key <ed25519:...>
   panpak release --version V [--secret-file <f>] [--target T] [--out-dir D]\n  panpak install [--expect-key <key> | --trust-first-key] [--show-key] [--offline] [--despite-domain-mismatch] [--yes] [--accept-new-permissions] [--allow-downgrade] [--switch-channel] [--force-host] [--runtime <stub>] <package>   (the first install of an app says whom it trusts: the domain of the author confirms the key, or the key the author published, or the key of the file; --yes alone does not, unless the domain confirms)\n  panpak update [--stage] [--offline] [--despite-domain-mismatch] [--yes] [--accept-new-permissions] [--allow-downgrade] [--switch-channel] [--force-host] [--allow-insecure-http] [--timeout N] <app-id>\n  panpak apply [--yes] [--accept-new-permissions] [--at-start] <app-id>\n  panpak gc [--dry-run]   (take out of the store what no installed version reaches)\n  panpak config [show] | config set <background.updates|background.verify_mb|network.ca_file|trust.confirm_domain> <value>\n  panpak background [--force] [--exit] [--allow-insecure-http] <app-id>   (the check and the verification of one app; the stub starts it once a day, and with --exit when the last copy ends)\n  panpak list [--json]\n  panpak protected-action <update|internet-on|internet-off> [--accept-new-permissions] <app-id>   (the actions of protected mode, for a front end: one line of JSON)\n  panpak protected [--json] [<app-id>]   (the apps in protected mode: an installed version below the floor of its author)\n  panpak allow-internet [--undo] [--yes] <app-id>   (for scripts: turn the internet back on for an app in protected mode, or cancel it)\n  panpak remove [--purge-data] [--yes] <app-id>\n  panpak remove --ask <app-id>   (asks in a dialog; used by the menu action)\n  panpak data path <app-id>\n  panpak data clear [--yes] <app-id>\n  panpak data unlock <app-id>\n  panpak rollback <app-id>   (back to the last version that worked; else to the previous one)\n  panpak keep-previous [--off] <app-id>   (always keep the previous version, not only until the current one has worked)\n  panpak repair [--from <package>] [--allow-insecure-http] [--timeout N] <app-id>\n  panpak verify [--json] <app-id>   (read every file of the installed app against the signed index, now; changes nothing)
-  panpak open <app-id> [file] [--read-only | --write-rename]\n  panpak inspect [--json] <package or app id>\n  panpak permissions [--markdown]\n  panpak doctor [package]\n  panpak dbus-rules <package>\n  panpak desktop-integration install|remove\n  panpak dump-index <package> <out.raw>\n  panpak dump-manifest <package> <out.toml>"
+  panpak open <app-id> [file] [--read-only | --write-rename]\n  panpak inspect [--json] <package or app id>\n  panpak permissions [--markdown]\n  panpak doctor [--fix] [package or app id]\n  panpak hide <app-id>\n  panpak show <app-id>\n  panpak dbus-rules <package>\n  panpak desktop-integration install|remove\n  panpak dump-index <package> <out.raw>\n  panpak dump-manifest <package> <out.toml>"
 }
 
 /// `network.ca_file` of the settings replaces the built-in list of authorities; a file that cannot be used stops the download (it never falls back to the list).
@@ -3456,7 +3456,7 @@ fn reconcile_app(store: &Path, stub: &Path, id: &str) -> Result<()> {
 fn entry_text(store: &Path, app_id: &str, name: &str, launcher: &Path, schemes: &[String], mime_types: &[String], wm_class: Option<&str>, icon: Option<&Path>, twin: bool) -> Result<String> {
     let panpak = dsk::stable_panpak(store);
     let panpak = panpak.is_file().then_some(panpak);
-    dsk::desktop_file(&dsk::Entry { app_id, name, launcher, schemes, mime_types, wm_class, panpak: panpak.as_deref(), icon, twin, protected: panpak_core::release::menu_state(&store.join("apps").join(app_id)) })
+    dsk::desktop_file(&dsk::Entry { app_id, name, launcher, schemes, mime_types, wm_class, panpak: panpak.as_deref(), icon, twin, protected: panpak_core::release::menu_state(&store.join("apps").join(app_id)), hidden: dsk::is_menu_hidden(&store.join("apps").join(app_id)) })
 }
 
 /// Whether another app with the same id (or window class) is installed. When one is, the name of the entry gets " (Panpak)", and this says so,
@@ -3516,6 +3516,93 @@ fn refresh_menu_entry(app_id: &str) {
         write_replacing(&desktop, &text, 0o644, "desktop entry", &|s| desktop_is_ours(s, app_id, &launcher))
     })();
     let _ = done;
+}
+
+/// Put the menu entry and the launcher of an installed app where they are missing, and write the entry again as the state of Panpak says: visible, or with
+/// `NoDisplay=true` when the person took the app out of the menu (`panpak hide`). The portals know an app by its entry (docs/DESKTOP-INTEGRATION.md): without
+/// one, or with `Hidden=true` written by a menu editor, the app has no identity with them. An entry or a launcher that panpak did not write is left alone (an error).
+fn restore_menu_entry(app_id: &str) -> Result<()> {
+    let store = store_dir()?;
+    let appdir = store.join("apps").join(app_id);
+    let man = installed_manifest(&appdir).context("not installed")?;
+    let launcher = dirs::home_dir().context("no home dir")?.join(".local/bin").join(app_id);
+    let desktop = desktop_path(app_id)?;
+    ensure_stable_panpak(&store)?;
+    let stub = stable_stub_link(&store)?;
+    fs::create_dir_all(launcher.parent().unwrap())?;
+    // The entry first, then the launcher (the order of the install).
+    fs::create_dir_all(desktop.parent().unwrap())?;
+    let (schemes, mimes) = (manifest_schemes(&man), manifest_mime_types(&man));
+    let wm_class = manifest_wm_class(&man);
+    let twin = dsk::twin_of(&man.app.id, wm_class).is_some();
+    let text = entry_text(&store, app_id, &man.app.name, &launcher, &schemes, &mimes, wm_class, current_icon(&store, app_id).as_deref(), twin)?;
+    write_replacing(&desktop, &text, 0o644, "desktop entry", &|t| desktop_is_ours(t, app_id, &launcher))?;
+    write_replacing(&launcher, &dsk::launcher_sh(app_id, &stub, &appdir.join("current"))?, 0o755, "launcher", &|t| launcher_is_ours(t, app_id))?;
+    if !schemes.is_empty() || !mimes.is_empty() {
+        refresh_desktop_database(desktop.parent().unwrap());
+    }
+    Ok(())
+}
+
+/// `panpak hide <app-id>` and `panpak show <app-id>`: take the app out of the menu without taking away any function, or put it back. The choice is kept in the
+/// state of Panpak (`menu-hidden` in the app folder) and the entry says `NoDisplay=true`, which the portals accept as the entry of the app; an update, which
+/// writes the entry again, keeps it. This is the way to take a Panpak app out of the menu: a menu editor that deletes the entry or writes `Hidden=true` takes the
+/// identity with the portals from the app (`panpak doctor` says so, and `panpak doctor --fix` puts the entry back).
+fn cmd_menu(app_id: &str, hide: bool) -> Result<()> {
+    panpak_core::validate_app_id(app_id)?;
+    let store = store_dir()?;
+    let appdir = store.join("apps").join(app_id);
+    let man = installed_manifest(&appdir);
+    ensure_code!(man.is_some(), ErrorCode::E5001, "{app_id} is not installed (see `panpak list`)");
+    let name = man.map(|m| m.app.name).unwrap_or_default();
+    dsk::set_menu_hidden(&appdir, hide)?;
+    restore_menu_entry(app_id)?;
+    if hide {
+        println!("{name}: out of the menu. It keeps all its functions, and an update does not bring it back. `panpak show {app_id}` puts it back.");
+    } else {
+        println!("{name}: back in the menu.");
+    }
+    Ok(())
+}
+
+/// `panpak identity-lost <app-id>` (started detached by the stub, never by a person): the question that the person sees once for an app that the desktop no
+/// longer knows (see `panpak_core::desktop::identity_problem`): put the entry back, or keep the app out of the menu and keep all its functions. No window tool:
+/// nothing happens, and `panpak doctor` still says it.
+fn cmd_identity_lost(app_id: &str) -> Result<()> {
+    use panpak_core::i18n::{fill, tr};
+    use panpak_core::messages as m;
+    panpak_core::validate_app_id(app_id)?;
+    let store = store_dir()?;
+    let appdir = store.join("apps").join(app_id);
+    let Some(man) = installed_manifest(&appdir) else { return Ok(()) };
+    let launcher = dirs::home_dir().context("no home dir")?.join(".local/bin").join(app_id);
+    // Put right meanwhile (by the person, or by an update): nothing to ask.
+    if dsk::identity_problem(&desktop_path(app_id)?, &launcher).is_none() {
+        return Ok(());
+    }
+    let name: String = man.app.name.chars().filter(|c| !c.is_control()).collect();
+    let vals = vec![("name", name.clone()), ("id", app_id.to_string())];
+    // "Hide it from the menu" is the first button and "Put the entry back" the second: a window that is closed counts as the second, which puts things as they were
+    // before the menu editor.
+    let answer = crate::dialog::ask(&fill(&tr(m::IDENTITY_TITLE), &vals), &fill(&tr(m::IDENTITY_BODY), &vals), &tr(m::IDENTITY_HIDE), &tr(m::IDENTITY_RESTORE));
+    let hide = match answer {
+        crate::dialog::Answer::Yes => true,
+        crate::dialog::Answer::No => false,
+        _ => return Ok(()),
+    };
+    let done = dsk::set_menu_hidden(&appdir, hide).and_then(|_| restore_menu_entry(app_id));
+    let (title, body) = match &done {
+        Ok(()) => (name.clone(), fill(&tr(if hide { m::IDENTITY_DONE_HIDDEN } else { m::IDENTITY_DONE_RESTORED }), &vals)),
+        Err(e) => (name.clone(), fill(&tr(m::IDENTITY_FAILED), &[("name", name), ("reason", short_reason(e))])),
+    };
+    crate::remove::notify(&title, &body);
+    done
+}
+
+/// The first line of an error, without control characters and without the person's folders, at most 200 characters (as in the notices of a rollback).
+fn short_reason(e: &anyhow::Error) -> String {
+    let first = panpak_core::err_text(e).lines().next().unwrap_or("").to_string();
+    blocked_text(&first, &hidden_folders())
 }
 
 /// GNOME Shell reloads a changed entry about 5 seconds after the file changes, but keeps the old one for an app that
@@ -4024,10 +4111,12 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
     let fp = panpak_core::parse_pubkey(&key).map(|vk| panpak_core::fingerprint(&vk)).unwrap_or_else(|_| "?".into());
     let (lang, style) = (panpak_core::i18n::current(), perm_style());
     let items = perms::items_with(lang, &man, perms::documents_available());
+    // Only for an installed app: the person took it out of the menu with `panpak hide`.
+    let menu_hidden = !given.is_file() && store_dir().is_ok_and(|s| dsk::is_menu_hidden(&s.join("apps").join(arg)));
     if json {
         let q = |s: &str| format!("{s:?}");
         println!(
-            "{{\"id\":{},\"name\":{},\"version\":{},\"key_fingerprint\":{},\"isolation\":{},\"permissions\":{},\"modules_not_available\":[{}],\"sbom_coverage\":{}}}",
+            "{{\"id\":{},\"name\":{},\"version\":{},\"key_fingerprint\":{},\"isolation\":{},\"permissions\":{},\"modules_not_available\":[{}],\"sbom_coverage\":{},\"menu_hidden\":{}}}",
             q(&man.app.id),
             q(&man.app.name),
             q(&man.app.version),
@@ -4035,13 +4124,17 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
             q(if perms::top_level(&items) == Some(perms::Level::High) { "partial" } else { "full" }),
             perms::items_json(&items),
             unavailable.iter().map(|u| q(&u.lib)).collect::<Vec<_>>().join(","),
-            man.sbom.as_ref().map_or("null".to_string(), |s| q(&s.coverage))
+            man.sbom.as_ref().map_or("null".to_string(), |s| q(&s.coverage)),
+            menu_hidden
         );
         return Ok(());
     }
     println!("{} {} ({})", man.app.name, man.app.version, man.app.id);
     println!("signed with the key {fp}");
     println!("key: {key}");
+    if menu_hidden {
+        println!("menu: hidden from the menu by your choice; all its functions work (`panpak show {}` puts it back)", man.app.id);
+    }
     if let Some(d) = man.trust.as_ref().and_then(|t| t.domain.as_deref()) {
         println!("domain: {} (named by the author; `panpak install` asks it to confirm the key)", panpak_core::domain::ascii_form(d));
     }
@@ -4492,7 +4585,7 @@ fn cmd_install(pkg: &Path, yes: bool, accept_new: bool, runtime_opt: Option<&Pat
 /// `panpak doctor`: system and optional package status.
 /// Returns true if all OK, false if any check fails.
 /// Every KO prints the suggested fix; exit code left to the caller.
-fn cmd_doctor(pkg: Option<&Path>) -> Result<bool> {
+fn cmd_doctor(pkg: Option<&Path>, fix: bool) -> Result<bool> {
     let mut ok = true;
     let mut line = |good: bool, msg: &str| {
         println!("{} {msg}", if good { "OK  " } else { "KO  " });
@@ -4629,6 +4722,33 @@ fn cmd_doctor(pkg: Option<&Path>) -> Result<bool> {
         let Some(m) = installed_manifest(&appdir) else { continue };
         let forced = panpak_core::trust::read(&appdir).is_some_and(|t| t.forced_host);
         host_report(&m, forced, &facts, &mut line);
+    }
+    // The menu entry and the launcher of each app: the portals know an app by its entry (`Hidden=true` or a missing entry takes the identity away; `NoDisplay=true` does
+    // not), so a menu editor that deleted or hid the entry has switched off notifications and the portals of tomorrow for that app. Nothing is repaired unless `--fix`.
+    for id in protected::installed_ids() {
+        let appdir = store.join("apps").join(&id);
+        let Some(m) = installed_manifest(&appdir) else { continue };
+        let (Ok(entry), Some(home)) = (desktop_path(&id), dirs::home_dir()) else { continue };
+        let name: String = m.app.name.chars().filter(|c| !c.is_control()).collect();
+        match dsk::identity_problem(&entry, &home.join(".local/bin").join(&id)) {
+            None if dsk::is_menu_hidden(&appdir) => println!("NOTE {name}: out of the menu by your choice; all its functions work (`panpak show {id}` puts it back)"),
+            None => {}
+            Some(why) => {
+                let what = match why {
+                    dsk::IdentityProblem::EntryMissing => "its menu entry is missing",
+                    dsk::IdentityProblem::EntryHidden => "its menu entry says Hidden=true (a menu editor did it)",
+                    dsk::IdentityProblem::LauncherMissing => "its launcher is missing",
+                };
+                if fix {
+                    match restore_menu_entry(&id) {
+                        Ok(()) => line(true, &format!("{name}: {what}; written again")),
+                        Err(e) => line(false, &format!("{name}: {what}, and it could not be written again: {}", panpak_core::err_text(&e))),
+                    }
+                } else {
+                    line(false, &format!("{name}: {what}, so the desktop does not know the app and some functions (notifications, and the portals added later) are switched off. Put it right with `panpak doctor --fix`, or keep the app out of the menu without losing any function with `panpak hide {id}`"));
+                }
+            }
+        }
     }
     // Installed runtime.
     match best_runtime(&store) {
@@ -5138,7 +5258,7 @@ fn generic_code(sub: Option<&str>) -> ErrorCode {
         Some("pack" | "convert" | "dump-index" | "dump-manifest" | "dbus-rules") => ErrorCode::E0000,
         Some("keygen" | "release" | "install-runtime") => ErrorCode::E1000,
         Some("init" | "build") => ErrorCode::E6000,
-        Some("install" | "rollback" | "repair" | "verify" | "apply" | "gc" | "open" | "doctor" | "desktop-integration" | "data" | "list" | "remove" | "inspect" | "permissions") => ErrorCode::E2000,
+        Some("install" | "rollback" | "repair" | "verify" | "apply" | "gc" | "open" | "doctor" | "desktop-integration" | "data" | "list" | "remove" | "inspect" | "permissions" | "hide" | "show") => ErrorCode::E2000,
         Some("update") => ErrorCode::E4000,
         _ => ErrorCode::E5000,
     }
@@ -5166,7 +5286,7 @@ fn real_main() -> Result<()> {
     // The commands that open the store bring the launchers and entries of a copied store to it. Not the end-of-run jobs, nor the start-time apply.
     let opens_store = matches!(
         args.get(1).map(String::as_str),
-        Some("list" | "doctor" | "update" | "rollback" | "repair" | "verify" | "remove" | "open" | "permissions" | "data" | "gc" | "config" | "install" | "inspect")
+        Some("list" | "doctor" | "update" | "rollback" | "repair" | "verify" | "remove" | "open" | "permissions" | "data" | "gc" | "config" | "install" | "inspect" | "hide" | "show")
     ) || (args.get(1).map(String::as_str) == Some("apply") && !args.iter().any(|a| a == "--at-start"));
     if opens_store {
         reconcile_integration();
@@ -5525,8 +5645,17 @@ fn real_main() -> Result<()> {
             (None, _) => bail_code!(ErrorCode::E5002, "desktop-integration install|remove"),
         },
         Some("doctor") => {
+            let (mut fix, mut target) = (false, None);
+            for a in &args[2..] {
+                match a.as_str() {
+                    "--fix" => fix = true,
+                    x if x.starts_with('-') => bail_code!(ErrorCode::E5001, "unknown flag {x}\n{usage}", usage = usage()),
+                    x if target.is_none() => target = Some(x.to_string()),
+                    _ => bail_code!(ErrorCode::E5001, "doctor takes one package or app id\n{usage}", usage = usage()),
+                }
+            }
             // A package file, or the id of an installed app (its record and its tree are checked).
-            let pkg = args.get(2).map(|a| {
+            let pkg = target.as_ref().map(|a| {
                 let given = PathBuf::from(a);
                 if given.is_file() || a.contains('/') || panpak_core::validate_app_id(a).is_err() {
                     given
@@ -5534,7 +5663,7 @@ fn real_main() -> Result<()> {
                     store_dir().map(|s| s.join("apps").join(a).join("current")).unwrap_or(given)
                 }
             });
-            let rc = cmd_doctor(pkg.as_deref())?;
+            let rc = cmd_doctor(pkg.as_deref(), fix)?;
             if !rc {
                 std::process::exit(1);
             }
@@ -5733,6 +5862,11 @@ fn real_main() -> Result<()> {
         }
         Some("protected-start") => protected::cmd_start(args.get(2).ok_or_else(|| coded(ErrorCode::E5002, "protected-start <app-id>"))?),
         // Started by the stub, detached, when an app did not start (never by a person): the notification with the reason.
+        Some(w @ ("hide" | "show")) => match args.len() {
+            3 => cmd_menu(&args[2], w == "hide"),
+            _ => bail_code!(ErrorCode::E5002, "{w} <app-id>"),
+        },
+        Some("identity-lost") => cmd_identity_lost(args.get(2).ok_or_else(|| coded(ErrorCode::E5002, "identity-lost <app-id>"))?),
         Some("start-failed") => {
             let usage = || coded(ErrorCode::E5002, "start-failed <app-id> <reason> | start-failed <app-id> blocked <text>");
             let id = args.get(2).ok_or_else(usage)?;
@@ -6540,7 +6674,7 @@ mod tests {
         assert!(!launcher_is_ours("#!/bin/sh\necho mine\n", "org.x"));
         // Written before the marker existed.
         assert!(launcher_is_ours("#!/bin/sh\n# Generated by `panpak install`: do not edit.\n# Points to apps/<id>/current; x\n", "org.x"));
-        let d = dsk::desktop_file(&dsk::Entry { app_id: "org.x", name: "X", launcher: l, schemes: &[], mime_types: &[], wm_class: None, panpak: None, icon: None, twin: false, protected: None }).unwrap();
+        let d = dsk::desktop_file(&dsk::Entry { app_id: "org.x", name: "X", launcher: l, schemes: &[], mime_types: &[], wm_class: None, panpak: None, icon: None, twin: false, protected: None, hidden: false }).unwrap();
         assert!(desktop_is_ours(&d, "org.x", l));
         assert!(!desktop_is_ours(&d, "org.y", l));
         assert!(!desktop_is_ours("[Desktop Entry]\nType=Application\nName=Mine\nExec=/bin/mine\n", "org.x", l));

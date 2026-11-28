@@ -138,6 +138,8 @@ struct Facts {
     has_icon: bool,
     /// Protected mode (the installed version is below the floor its author set): `Some(true)` when the person turned the internet back on.
     protected: Option<bool>,
+    /// The person took the app out of the menu with `panpak hide`.
+    menu_hidden: bool,
     /// Where updates come from: the host of `[update].url` (`None` when the app has none) and who named the place (`author`).
     updates_host: Option<String>,
     updates_source: String,
@@ -219,6 +221,7 @@ impl Ctx {
             has_desktop: false,
             has_icon: false,
             protected: None,
+            menu_hidden: false,
             updates_host: None,
             updates_source: panpak_core::trust::SOURCE_AUTHOR.to_string(),
         };
@@ -241,6 +244,7 @@ impl Ctx {
                 }
                 f.updates_host = read_text(&d, OsStr::new("update.url")).and_then(|u| crate::update_host(u.trim()));
                 internet_back_on = matches!(d.lstat(OsStr::new(panpak_core::release::INTERNET_BACK_ON)), Ok(Some(st)) if st.kind == Kind::File);
+                f.menu_hidden = matches!(d.lstat(OsStr::new(panpak_core::desktop::MENU_HIDDEN)), Ok(Some(st)) if st.kind == Kind::File);
                 let bg = read_text(&d, OsStr::new(panpak_core::bgstate::FILE)).map(|t| panpak_core::bgstate::parse(&t)).unwrap_or_default();
                 if bg.damaged > 0 {
                     f.problems.push(format!("{} file(s) do not match the signed index (for example {}): run `panpak repair {id}`", bg.damaged, bg.damaged_first));
@@ -356,7 +360,7 @@ pub fn cmd_list(json: bool) -> Result<()> {
             let opt = |v: Option<u64>| v.map_or("null".to_string(), |n| n.to_string());
             let strs = |v: &[String]| format!("[{}]", v.iter().map(|s| json_str(s)).collect::<Vec<_>>().join(","));
             out.push_str(&format!(
-                "\n  {{\"id\":{},\"name\":{},\"version\":{},\"status\":{},\"problems\":{},\"package_bytes\":{},\"tree_bytes\":{},\"data_bytes\":{},\"cache_bytes\":{},\"permissions\":{},\"protected\":{},\"updates\":{},\"pending\":{},\"verified_round\":{},\"packages\":{}}}",
+                "\n  {{\"id\":{},\"name\":{},\"version\":{},\"status\":{},\"problems\":{},\"package_bytes\":{},\"tree_bytes\":{},\"data_bytes\":{},\"cache_bytes\":{},\"permissions\":{},\"protected\":{},\"menu_hidden\":{},\"updates\":{},\"pending\":{},\"verified_round\":{},\"packages\":{}}}",
                 json_str(&f.id),
                 f.name.as_deref().map_or("null".into(), json_str),
                 f.version.as_deref().map_or("null".into(), json_str),
@@ -368,6 +372,7 @@ pub fn cmd_list(json: bool) -> Result<()> {
                 opt(f.cache_bytes),
                 f.perms.as_deref().map_or("null".to_string(), panpak_core::permissions::items_json),
                 f.protected.map_or("null".to_string(), |b| format!("{{\"internet_back_on\":{b}}}")),
+                f.menu_hidden,
                 updates_json(&f.updates_source, f.updates_host.as_deref()),
                 f.pending.as_ref().map_or("null".to_string(), |(v, w)| format!("{{\"version\":{},\"waits_for_you\":{}}}", json_str(v), w)),
                 f.last_round.map_or("null".to_string(), |n| n.to_string()),
@@ -388,6 +393,9 @@ pub fn cmd_list(json: bool) -> Result<()> {
             let mut status = if f.problems.is_empty() { f.status().to_string() } else { format!("{}: {}", f.status(), f.problems.join(", ")) };
             if let Some(back_on) = f.protected {
                 status.push_str(&format!(" ({})", tr(if back_on { m::PROTECTED_LIST_NET } else { m::PROTECTED_LIST })));
+            }
+            if f.menu_hidden {
+                status.push_str(" (hidden from the menu)");
             }
             if let Some((v, waits)) = &f.pending {
                 if *waits {

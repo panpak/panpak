@@ -329,6 +329,24 @@ Decision rule: if (1) is enough, nothing is added. If only (2) or (3) helps, `in
 nothing helps for a favourite or running app, `install` and `update` print one line: "The menu may show the
 new entry after the next login." That is honest and costs nothing; hacking the Shell is not an option.
 
+## 4b. Hide, show and the entry the portals need
+
+The portals know an app by its entry `panpak.<id>.desktop`: the identity `panpak.<id>` is given only when the entry can be loaded. `NoDisplay=true` keeps it. **No entry,
+`Hidden=true` (what "Delete" of a menu editor writes, the same as "the app was deleted from the desktop") and a missing launcher take it away**; the router then closes
+the portals that need an identity (PANPAK-FORMAT.md, the identity).
+
+- `panpak hide <id>` / `panpak show <id>`: the way to take an app out of the menu. The choice is in the state of Panpak, the file `menu-hidden` of the app folder (not
+  only in the entry), and the entry is written with `NoDisplay=true` (created if it is missing). Every write of the entry (install, update, the lazy rewrite, `doctor
+  --fix`) reads that file, so an update does not bring the app back. `panpak list` says `(hidden from the menu)`, `list --json` and `inspect --json` have
+  `menu_hidden`, `inspect` and `doctor` say it in a line.
+- `panpak doctor` checks the entry and the launcher of every installed app: a missing entry, an entry with `Hidden=true` and a missing launcher are a `KO` line with the
+  two ways (`panpak doctor --fix`, `panpak hide <id>`). `doctor` repairs nothing by itself. `panpak doctor --fix` writes the entry (visible, or `NoDisplay=true` for an app
+  that was hidden with `panpak hide`) and the launcher again; an entry that Panpak did not write is not replaced (an error).
+- The first start that finds the problem asks the person once (`panpak identity-lost <id>`, started detached by the stub): "Hide it from the menu" (the first button) or "Put
+  the entry back" (the second button, and a closed window); with no window tool a notification with two buttons. The mark `identity-told` of the app folder keeps the question
+  from coming again and goes when the entry is right again. Nothing is written at a start without the person's answer.
+- Not done: the same check for entries that other programs write in other folders for the same app (the portal also reads those).
+
 ## 5. `list` and `remove` messages (defect 39)
 
 Already in place (from the code): `list` has a header, aligned columns and a line for an empty store; `remove`

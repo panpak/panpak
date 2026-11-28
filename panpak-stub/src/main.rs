@@ -1882,6 +1882,27 @@ fn refresh_menu_entry(store: &Path, tree: &Path, man: &panpak_core::Manifest) {
     }
 }
 
+/// The portals know an app by its menu entry (docs/DESKTOP-INTEGRATION.md): when the entry is gone or says `Hidden=true` (a menu editor did it), or the launcher is
+/// gone, the app has no identity with them. The first start that sees it asks the person once (`panpak identity-lost`: put the entry back, or keep the app out of the
+/// menu); the mark `identity-told` of the app folder keeps the question from coming again, and goes when the entry is right again. A failure is never told.
+fn identity_check(store: &Path, app_id: &str) {
+    use panpak_core::desktop as dsk;
+    use std::os::unix::fs::OpenOptionsExt;
+    let (Some(dir), Ok(launcher)) = (dirs::data_dir().map(|d| d.join("applications")), dsk::launcher_path(app_id)) else { return };
+    let mark = store.join("apps").join(app_id).join("identity-told");
+    if dsk::identity_problem(&dir.join(format!("panpak.{app_id}.desktop")), &launcher).is_none() {
+        if std::fs::symlink_metadata(&mark).is_ok() {
+            let _ = std::fs::remove_file(&mark);
+        }
+        return;
+    }
+    let made = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o644).custom_flags(libc::O_NOFOLLOW).open(&mark).is_ok();
+    let panpak = dsk::stable_panpak(store);
+    if made && panpak.is_file() {
+        spawn_detached(&panpak, &["identity-lost", app_id]);
+    }
+}
+
 static STARTED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
 
 /// With `PANPAK_DEBUG` set: print how long the start has taken up to this point. A tool to see where the
@@ -2406,6 +2427,7 @@ fn real_main() -> Result<()> {
     stage("package checked");
     if installed_mode {
         refresh_menu_entry(&store, &store.join("trees").join(hex(&ft.root)), &man);
+        identity_check(&store, &man.app.id);
         stage("menu entry checked");
     }
     let (chunks, entries) = parse_index(&raw_index)?;
