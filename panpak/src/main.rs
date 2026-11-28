@@ -3576,6 +3576,15 @@ fn cmd_menu(app_id: &str, hide: bool) -> Result<()> {
     Ok(())
 }
 
+/// What is wrong, in words, for `doctor` and `inspect`.
+fn identity_what(why: dsk::IdentityProblem) -> &'static str {
+    match why {
+        dsk::IdentityProblem::EntryMissing => "its menu entry is missing",
+        dsk::IdentityProblem::EntryHidden => "its menu entry says Hidden=true (a menu editor did it)",
+        dsk::IdentityProblem::LauncherMissing => "its launcher is missing",
+    }
+}
+
 /// `panpak identity-lost <app-id>` (started detached by the stub, never by a person): the question that the person sees once for an app that the desktop no
 /// longer knows (see `panpak_core::desktop::identity_problem`): put the entry back, or keep the app out of the menu and keep all its functions. Without a
 /// window tool or a display the question is a notification with two buttons; with nothing to ask with, nothing happens, and `panpak doctor` still says it.
@@ -3587,23 +3596,23 @@ fn cmd_identity_lost(app_id: &str) -> Result<()> {
     let appdir = store.join("apps").join(app_id);
     let Some(man) = installed_manifest(&appdir) else { return Ok(()) };
     let launcher = dirs::home_dir().context("no home dir")?.join(".local/bin").join(app_id);
-    // Put right meanwhile (by the person, or by an update): nothing to ask.
-    if dsk::identity_problem(&desktop_path(app_id)?, &launcher).is_none() {
+    // Asked only when the entry is gone or a menu editor hid it (`Hidden=true`). Put right meanwhile (by the person, or by an update), or only the launcher is missing
+    // (`panpak doctor` says it, and `doctor --fix` writes it): nothing to ask.
+    if !matches!(dsk::identity_problem(&desktop_path(app_id)?, &launcher), Some(dsk::IdentityProblem::EntryMissing | dsk::IdentityProblem::EntryHidden)) {
         return Ok(());
     }
     let name: String = man.app.name.chars().filter(|c| !c.is_control()).collect();
     let vals = vec![("name", name.clone()), ("id", app_id.to_string())];
-    // "Hide it from the menu" is the first button and "Put it back" the second: a window that is closed counts as the second, which puts things as they were
-    // before the menu editor.
     // With no graphical session and no session bus there is nobody to ask.
     if ["WAYLAND_DISPLAY", "DISPLAY", "DBUS_SESSION_BUS_ADDRESS"].iter().all(|k| std::env::var_os(k).is_none_or(|v| v.is_empty())) {
         return Ok(());
     }
-    let answer = crate::dialog::ask_strict(&fill(&tr(m::IDENTITY_TITLE), &vals), &fill(&tr(m::IDENTITY_BODY), &vals), &tr(m::IDENTITY_HIDE), &tr(m::IDENTITY_RESTORE));
-    let hide = match answer {
-        crate::dialog::Answer::Yes => true,
-        crate::dialog::Answer::No => false,
-        _ => return Ok(()),
+    // Only a button that was pressed is an answer. A closed window, an ignored or expired notification and a tool that fails write nothing: the app starts with the portals
+    // closed, the mark keeps the question from coming at every start, and `doctor` and `inspect` still say it.
+    let hide = match crate::dialog::ask_choice(&fill(&tr(m::IDENTITY_TITLE), &vals), &fill(&tr(m::IDENTITY_BODY), &vals), &tr(m::IDENTITY_HIDE), &tr(m::IDENTITY_RESTORE)) {
+        crate::dialog::Choice::First => true,
+        crate::dialog::Choice::Second => false,
+        crate::dialog::Choice::Nothing => return Ok(()),
     };
     let done = dsk::set_menu_hidden(&appdir, hide).and_then(|_| restore_menu_entry(app_id));
     // The body of a notification can be read as markup by the desktop and the name is chosen by the author: the characters of markup are written as entities.
@@ -4130,10 +4139,12 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
     let items = perms::items_with(lang, &man, perms::documents_available());
     // Only for an installed app: the person took it out of the menu with `panpak hide`.
     let menu_hidden = !given.is_file() && store_dir().is_ok_and(|s| dsk::is_menu_hidden(&s.join("apps").join(arg)));
+    // What takes the identity with the portals from an installed app (its entry or its launcher), if anything.
+    let identity = if given.is_file() { None } else { desktop_path(arg).ok().zip(dirs::home_dir()).and_then(|(e, h)| dsk::identity_problem(&e, &h.join(".local/bin").join(arg))) };
     if json {
         let q = |s: &str| format!("{s:?}");
         println!(
-            "{{\"id\":{},\"name\":{},\"version\":{},\"key_fingerprint\":{},\"isolation\":{},\"permissions\":{},\"modules_not_available\":[{}],\"sbom_coverage\":{},\"menu_hidden\":{}}}",
+            "{{\"id\":{},\"name\":{},\"version\":{},\"key_fingerprint\":{},\"isolation\":{},\"permissions\":{},\"modules_not_available\":[{}],\"sbom_coverage\":{},\"menu_hidden\":{},\"identity_problem\":{}}}",
             q(&man.app.id),
             q(&man.app.name),
             q(&man.app.version),
@@ -4142,13 +4153,21 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
             perms::items_json(&items),
             unavailable.iter().map(|u| q(&u.lib)).collect::<Vec<_>>().join(","),
             man.sbom.as_ref().map_or("null".to_string(), |s| q(&s.coverage)),
-            menu_hidden
+            menu_hidden,
+            identity.map_or("null".to_string(), |w| q(match w {
+                dsk::IdentityProblem::EntryMissing => "entry_missing",
+                dsk::IdentityProblem::EntryHidden => "entry_hidden",
+                dsk::IdentityProblem::LauncherMissing => "launcher_missing",
+            }))
         );
         return Ok(());
     }
     println!("{} {} ({})", man.app.name, man.app.version, man.app.id);
     println!("signed with the key {fp}");
     println!("key: {key}");
+    if let Some(why) = identity {
+        println!("menu: {why_text}, so the desktop does not know the app and some of its functions are switched off. `panpak doctor --fix` puts it right, or `panpak hide {id}` keeps the app out of the menu without losing any function", why_text = identity_what(why), id = man.app.id);
+    }
     if menu_hidden {
         println!("menu: hidden from the menu by your choice; all its functions work (`panpak show {}` puts it back)", man.app.id);
     }
@@ -4751,11 +4770,7 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool) -> Result<bool> {
             None if dsk::is_menu_hidden(&appdir) => println!("NOTE {name}: out of the menu by your choice; all its functions work (`panpak show {id}` puts it back)"),
             None => {}
             Some(why) => {
-                let what = match why {
-                    dsk::IdentityProblem::EntryMissing => "its menu entry is missing",
-                    dsk::IdentityProblem::EntryHidden => "its menu entry says Hidden=true (a menu editor did it)",
-                    dsk::IdentityProblem::LauncherMissing => "its launcher is missing",
-                };
+                let what = identity_what(why);
                 if fix {
                     match restore_menu_entry(&id) {
                         Ok(()) => line(true, &format!("{name}: {what}; written again")),

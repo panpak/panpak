@@ -1890,7 +1890,8 @@ fn identity_check(store: &Path, app_id: &str) {
     use std::os::unix::fs::OpenOptionsExt;
     let (Some(dir), Ok(launcher)) = (dirs::data_dir().map(|d| d.join("applications")), dsk::launcher_path(app_id)) else { return };
     let mark = store.join("apps").join(app_id).join("identity-told");
-    if dsk::identity_problem(&dir.join(format!("panpak.{app_id}.desktop")), &launcher).is_none() {
+    // The question is for a missing entry or one that a menu editor hid; a missing launcher alone is told by `panpak doctor` (and `--fix`), not asked.
+    if !matches!(dsk::identity_problem(&dir.join(format!("panpak.{app_id}.desktop")), &launcher), Some(dsk::IdentityProblem::EntryMissing | dsk::IdentityProblem::EntryHidden)) {
         if std::fs::symlink_metadata(&mark).is_ok() {
             let _ = std::fs::remove_file(&mark);
         }

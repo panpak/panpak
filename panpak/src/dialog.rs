@@ -299,13 +299,29 @@ fn lines(text: &str, f: impl Fn(&str) -> String) -> String {
 /// Ask `text` (plain text; line breaks are kept) with a window titled `title`, with the two buttons `ok` and `cancel`. Nothing the caller passes is read as
 /// markup.
 pub fn ask(title: &str, text: &str, ok: &str, cancel: &str) -> Answer {
-    ask_with(title, text, ok, cancel, false)
+    let kde = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.to_uppercase().contains("KDE"));
+    let order: [&str; 2] = if kde { ["kdialog", "zenity"] } else { ["zenity", "kdialog"] };
+    let Some((tool, path)) = order.iter().find_map(|t| find_tool(t).map(|p| (*t, p))) else { return ask_by_notification(title, text, ok, cancel) };
+    let mut cmd = Command::new(&path);
+    if tool == "zenity" {
+        cmd.args(["--question", "--no-markup", "--title", title, "--text", &lines(text, clean), "--ok-label", ok, "--cancel-label", cancel, "--width", "460"]);
+    } else {
+        cmd.args(["--title", title, "--warningyesno", &lines(text, markup_safe).replace('\n', "<br>"), "--yes-label", ok, "--no-label", cancel]);
+    }
+    if cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success()) {
+        Answer::Yes
+    } else {
+        Answer::No
+    }
 }
 
-/// The same, for a question whose second answer changes files: only the exit status of a button counts (0 for the first, 1 for the second or a closed window); a tool
-/// that cannot start or is killed is no answer at all (`Unanswered`), and without a display no window tool is used (its status for "no display" is 1, as for the second button).
-pub fn ask_strict(title: &str, text: &str, ok: &str, cancel: &str) -> Answer {
-    ask_with(title, text, ok, cancel, true)
+/// What a question of two buttons got when only a button that was pressed counts.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Choice {
+    First,
+    Second,
+    /// No button was pressed: the window was closed, the notification was ignored, dismissed or expired, the tool failed, or there was nothing to ask with.
+    Nothing,
 }
 
 /// Whether a window tool can open a window: `WAYLAND_DISPLAY` names a socket that is there (in an absolute `XDG_RUNTIME_DIR`, or a full path), or `DISPLAY` is a local
@@ -334,33 +350,42 @@ fn display_reachable() -> bool {
     }
 }
 
-fn ask_with(title: &str, text: &str, ok: &str, cancel: &str, strict: bool) -> Answer {
-    // `zenity` (a GTK tool: `gtk_init` exits with status 1) that cannot open a display ends with the status of the second button: a question whose second answer changes files is not given to
-    // a window tool without a display (it goes to the notification service).
-    if strict && !display_reachable() {
-        return ask_by_notification(title, text, ok, cancel);
+/// A question whose answers change files (`panpak identity-lost`): the answer is a button that was pressed, and nothing else. `zenity` shows the two buttons as extra
+/// buttons (no OK and no Cancel), and the label of the one that was pressed is its output, so a closed window, a tool that fails and a status of 1 for "no display" all give
+/// no output; without a window tool or a display the question is a notification with two buttons, and an ignored or expired notification is no answer.
+pub fn ask_choice(title: &str, text: &str, first: &str, second: &str) -> Choice {
+    if display_reachable() {
+        if let Some(zenity) = find_tool("zenity") {
+            let out = Command::new(zenity)
+                .args(["--question", "--switch", "--no-markup", "--title", title, "--text", &lines(text, clean), "--extra-button", first, "--extra-button", second, "--width", "460"])
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .output();
+            return match out {
+                Ok(o) => choice_from_output(&String::from_utf8_lossy(&o.stdout), first, second),
+                Err(_) => Choice::Nothing,
+            };
+        }
     }
-    let kde = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.to_uppercase().contains("KDE"));
-    let order: [&str; 2] = if kde { ["kdialog", "zenity"] } else { ["zenity", "kdialog"] };
-    let Some((tool, path)) = order.iter().find_map(|t| find_tool(t).map(|p| (*t, p))) else { return ask_by_notification(title, text, ok, cancel) };
-    let mut cmd = Command::new(&path);
-    if tool == "zenity" {
-        cmd.args(["--question", "--no-markup", "--title", title, "--text", &lines(text, clean), "--ok-label", ok, "--cancel-label", cancel, "--width", "460"]);
-    } else {
-        cmd.args(["--title", title, "--warningyesno", &lines(text, markup_safe).replace('\n', "<br>"), "--yes-label", ok, "--no-label", cancel]);
+    choice_from_answer(ask_by_notification(title, text, first, second))
+}
+
+/// The label that `zenity` prints for an extra button is the choice; anything else (no output) is none.
+fn choice_from_output(out: &str, first: &str, second: &str) -> Choice {
+    match out.trim() {
+        l if l == first => Choice::First,
+        l if l == second => Choice::Second,
+        _ => Choice::Nothing,
     }
-    let status = cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
-    if strict {
-        return match status.map(|s| s.code()) {
-            Ok(Some(0)) => Answer::Yes,
-            Ok(Some(1)) => Answer::No,
-            _ => Answer::Unanswered,
-        };
-    }
-    if status.is_ok_and(|s| s.success()) {
-        Answer::Yes
-    } else {
-        Answer::No
+}
+
+/// A notification answers with a button (`Yes` is the first, `No` the second); ignored, dismissed, expired and "no way to show it" are no answer.
+fn choice_from_answer(a: Answer) -> Choice {
+    match a {
+        Answer::Yes => Choice::First,
+        Answer::No => Choice::Second,
+        Answer::Unanswered | Answer::NoTool => Choice::Nothing,
     }
 }
 
@@ -368,6 +393,21 @@ fn ask_with(title: &str, text: &str, ok: &str, cancel: &str, strict: bool) -> An
 mod tests {
     use super::*;
     use panpak_core::dbus::Value;
+
+    #[test]
+    fn only_a_pressed_button_is_a_choice() {
+        // zenity prints the label of the extra button that was pressed; a closed window, a tool that fails and a status of 1 print nothing.
+        assert_eq!(choice_from_output("Yes, keep it hidden\n", "Yes, keep it hidden", "No, put it back"), Choice::First);
+        assert_eq!(choice_from_output("No, put it back\n", "Yes, keep it hidden", "No, put it back"), Choice::Second);
+        for none in ["", "\n", "  ", "something else\n", "Yes, keep it hidden and more"] {
+            assert_eq!(choice_from_output(none, "Yes, keep it hidden", "No, put it back"), Choice::Nothing, "{none:?}");
+        }
+        // A notification: the two buttons are answers; ignored, dismissed, expired (all `Unanswered`) and no way to show it are not.
+        assert_eq!(choice_from_answer(Answer::Yes), Choice::First);
+        assert_eq!(choice_from_answer(Answer::No), Choice::Second);
+        assert_eq!(choice_from_answer(Answer::Unanswered), Choice::Nothing);
+        assert_eq!(choice_from_answer(Answer::NoTool), Choice::Nothing);
+    }
 
     #[test]
     fn the_service_must_list_actions() {

@@ -13,8 +13,9 @@ Everything happens in a scratch HOME.
   4. an entry that Panpak did not write is not replaced by `doctor --fix`;
   5. the start tells the person once: the mark `identity-told` is made at the first start that finds the problem, stays while it lasts, and goes when the entry
      is right again;
-  6. the question (a fake `zenity` in the debug build): the first button hides the app from the menu, the second (and a closed window) puts the entry back, a tool
-     that fails writes nothing, nothing is asked when the entry is right or when there is no graphical session and no session bus.
+  6. the question (a fake `zenity` in the debug build, with two extra buttons and no OK or Cancel): the first button hides the app from the menu, the second puts the
+     entry back; a closed window, a tool that fails, no display and a display whose socket is gone write nothing; `inspect` and `doctor` still say what is wrong; nothing
+     is asked when the entry is right, when there is no graphical session and no session bus, or when only the launcher is missing.
 """
 import json
 import os
@@ -30,6 +31,21 @@ sys.path.insert(0, str(ROOT / 'tests'))
 import isolation  # noqa: E402
 
 ID = 'org.example.menuhide'
+
+FAKE_ZENITY = r'''#!/bin/sh
+printf "%s\n" "$*" >> "$PANPAK_FAKE_LOG"
+first=""; second=""; n=0
+while [ $# -gt 0 ]; do
+  if [ "$1" = "--extra-button" ]; then n=$((n+1)); if [ $n = 1 ]; then first="$2"; else second="$2"; fi; shift; fi
+  shift
+done
+case "$PANPAK_FAKE_PRESS" in
+  first) printf "%s\n" "$first"; exit 1;;
+  second) printf "%s\n" "$second"; exit 1;;
+  fail) exit 255;;
+  *) exit 1;;
+esac
+'''
 
 
 def need(cond, msg):
@@ -172,11 +188,12 @@ def main():
         need(not legacy.exists(), 'the entry under the old name is replaced')
         launcher.write_text(mine)
 
-        # 6. the question, with a fake window tool (a debug build looks for the tools in PANPAK_TEST_TOOLS_DIR)
+        # 6. the question, with a fake window tool (a debug build looks for the tools in PANPAK_TEST_TOOLS_DIR). The fake zenity is called as the real one is: two
+        # `--extra-button` labels, no OK and no Cancel; it prints the label of the button that PANPAK_FAKE_PRESS names ("first", "second") and nothing for a closed window.
         tools = tmp / 'tools'
         tools.mkdir()
         zen = tools / 'zenity'
-        zen.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$PANPAK_FAKE_LOG"\nexit "${PANPAK_FAKE_ANSWER:-1}"\n')
+        zen.write_text(FAKE_ZENITY)
         zen.chmod(0o755)
         log = tmp / 'zenity.log'
         # A Wayland socket that is really there (a window tool is used only with a display that can be reached).
@@ -184,27 +201,44 @@ def main():
         (tmp / 'run').mkdir(exist_ok=True)
         wsock = socket.socket(socket.AF_UNIX)
         wsock.bind(str(tmp / 'run/wayland-fake'))
-        asked = lambda ans, **more: run('identity-lost', ID, binary=DEBUG, extra=dict({'WAYLAND_DISPLAY': 'wayland-fake', 'PANPAK_TEST_TOOLS_DIR': str(tools), 'PANPAK_FAKE_LOG': str(log), 'PANPAK_FAKE_ANSWER': str(ans)}, **more))
-        asked(0)
+        asked = lambda press, **more: run('identity-lost', ID, binary=DEBUG, extra=dict({'WAYLAND_DISPLAY': 'wayland-fake', 'PANPAK_TEST_TOOLS_DIR': str(tools), 'PANPAK_FAKE_LOG': str(log), 'PANPAK_FAKE_PRESS': press}, **more))
+        asked('first')
         need(not log.exists(), 'nothing is asked while the entry is right')
         entry.unlink()
-        asked(0)       # the first button: hide it from the menu
-        need(log.exists() and 'Menu Hide' in log.read_text() and 'Hide it from the menu' in log.read_text() and 'Put it back' in log.read_text(), f'the question has the name and the two buttons: {log.read_text() if log.exists() else None}')
+        asked('first')       # "Yes, keep it hidden"
+        text = log.read_text()
+        need('Menu Hide' in text and text.count('--extra-button') == 2 and 'Yes, keep it hidden' in text and 'No, put it back in the menu' in text and '--switch' in text, f'the question has the name and the two buttons and no OK and Cancel: {text}')
         need('NoDisplay=true' in entry_text() and hidden_state.is_file(), 'the first button writes the entry out of the menu')
         run('show', ID)
         entry.unlink()
-        asked(1)       # the second button, or a closed window: put the entry back
+        asked('second')       # "No, put it back in the menu"
         need(entry.is_file() and 'NoDisplay' not in entry_text() and not hidden_state.exists(), 'the second button writes the plain entry')
+        # Nothing is written without a pressed button: a closed window, a tool that fails, no display and no bus, a display whose socket is gone.
         entry.unlink()
-        asked(255)     # a window tool that fails (cannot open the display, killed) is no answer: nothing is written
-        need(not entry.exists(), 'a failed window tool writes nothing')
-        # No display but a session bus (an ssh session, a service): a window tool that cannot open a display ends with status 1, the status of the second button, so it is
-        # not used at all; here the bus is not there either, so nothing is asked and nothing is written.
+        for how, press in [('closed window', 'none'), ('tool that fails', 'fail')]:
+            asked(press)
+            need(not entry.exists() and not hidden_state.exists(), f'{how}: nothing is written')
         log.unlink()
-        asked(1, WAYLAND_DISPLAY='', DBUS_SESSION_BUS_ADDRESS='unix:path=' + str(tmp / 'no-bus'))
+        asked('second', WAYLAND_DISPLAY='', DBUS_SESSION_BUS_ADDRESS='unix:path=' + str(tmp / 'no-bus'))
         need(not entry.exists() and not log.exists(), 'without a display the window tool is not called and nothing is written')
-        asked(1, WAYLAND_DISPLAY='wayland-gone', DBUS_SESSION_BUS_ADDRESS='unix:path=' + str(tmp / 'no-bus'))
-        need(not entry.exists() and not log.exists(), 'a display whose socket is not there is no display: the window tool is not called')
+        asked('second', WAYLAND_DISPLAY='wayland-gone', DBUS_SESSION_BUS_ADDRESS='unix:path=' + str(tmp / 'no-bus'))
+        need(not entry.exists() and not log.exists(), 'a display whose socket is not there: the window tool is not called, nothing is written')
+        # inspect and doctor still say it, with the two ways
+        p = run('inspect', ID)
+        need('menu entry is missing' in p.stdout and 'panpak doctor --fix' in p.stdout and f'panpak hide {ID}' in p.stdout, f'inspect says what is wrong and the two ways: {p.stdout}')
+        need(json.loads(run('inspect', '--json', ID).stdout)['identity_problem'] == 'entry_missing', 'inspect --json names the problem')
+        need_doctor(False)
+        # Only the launcher is missing: no question (doctor says it, --fix writes it)
+        run('doctor', '--fix')
+        launcher.unlink()
+        told.unlink(missing_ok=True)
+        start()
+        need(not told.exists(), 'a missing launcher alone makes no mark and asks nothing')
+        log.unlink(missing_ok=True)
+        asked('first')
+        need(not log.exists(), 'the question is not asked for a missing launcher alone')
+        mine = need_doctor(False)
+        need('launcher is missing' in mine[0], f'doctor says it: {mine}')
         run('doctor', '--fix')
         print('all menu hide tests passed')
 
