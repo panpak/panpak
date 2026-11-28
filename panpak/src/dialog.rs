@@ -303,12 +303,17 @@ pub fn ask(title: &str, text: &str, ok: &str, cancel: &str) -> Answer {
 }
 
 /// The same, for a question whose second answer changes files: only the exit status of a button counts (0 for the first, 1 for the second or a closed window); a tool
-/// that cannot start, cannot open the display or is killed is no answer at all (`Unanswered`).
+/// that cannot start or is killed is no answer at all (`Unanswered`), and without a display no window tool is used (its status for "no display" is 1, as for the second button).
 pub fn ask_strict(title: &str, text: &str, ok: &str, cancel: &str) -> Answer {
     ask_with(title, text, ok, cancel, true)
 }
 
 fn ask_with(title: &str, text: &str, ok: &str, cancel: &str, strict: bool) -> Answer {
+    // `zenity` and `kdialog` that cannot open a display end with status 1, the status of the second button: a question whose second answer changes files is not given to
+    // a window tool without a display (it goes to the notification service).
+    if strict && ["WAYLAND_DISPLAY", "DISPLAY"].iter().all(|k| std::env::var_os(k).is_none_or(|v| v.is_empty())) {
+        return ask_by_notification(title, text, ok, cancel);
+    }
     let kde = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.to_uppercase().contains("KDE"));
     let order: [&str; 2] = if kde { ["kdialog", "zenity"] } else { ["zenity", "kdialog"] };
     let Some((tool, path)) = order.iter().find_map(|t| find_tool(t).map(|p| (*t, p))) else { return ask_by_notification(title, text, ok, cancel) };

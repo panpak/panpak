@@ -3538,7 +3538,11 @@ fn restore_menu_entry(app_id: &str) -> Result<()> {
     let text = entry_text(&store, app_id, &man.app.name, &launcher, &schemes, &mimes, wm_class, current_icon(&store, app_id).as_deref(), twin)?;
     write_replacing(&desktop, &text, 0o644, "desktop entry", &|t| desktop_is_ours(t, app_id, &launcher))?;
     // A launcher that the person or another program wrote is left as it is (the entry names it, and it starts the app as it did).
-    if fs::read_to_string(&launcher).map_or(true, |t| launcher_is_ours(&t, app_id)) {
+    let write_launcher = match fs::symlink_metadata(&launcher) {
+        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+        Ok(_) => dsk::read_regular_nofollow(&launcher, 64 * 1024).is_some_and(|t| launcher_is_ours(&t, app_id)),
+    };
+    if write_launcher {
         write_replacing(&launcher, &dsk::launcher_sh(app_id, &stub, &appdir.join("current"))?, 0o755, "launcher", &|t| launcher_is_ours(t, app_id))?;
     }
     // An entry under the old name (`<id>.desktop`, before the prefix) is replaced by this one, as at the install.
@@ -3589,7 +3593,7 @@ fn cmd_identity_lost(app_id: &str) -> Result<()> {
     }
     let name: String = man.app.name.chars().filter(|c| !c.is_control()).collect();
     let vals = vec![("name", name.clone()), ("id", app_id.to_string())];
-    // "Hide it from the menu" is the first button and "Put the entry back" the second: a window that is closed counts as the second, which puts things as they were
+    // "Hide it from the menu" is the first button and "Put it back" the second: a window that is closed counts as the second, which puts things as they were
     // before the menu editor.
     // With no graphical session and no session bus there is nobody to ask.
     if ["WAYLAND_DISPLAY", "DISPLAY", "DBUS_SESSION_BUS_ADDRESS"].iter().all(|k| std::env::var_os(k).is_none_or(|v| v.is_empty())) {
@@ -3605,8 +3609,8 @@ fn cmd_identity_lost(app_id: &str) -> Result<()> {
     // The body of a notification can be read as markup by the desktop and the name is chosen by the author: the characters of markup are written as entities.
     let safe = crate::remove::markup_safe(&name);
     let (title, body) = match &done {
-        Ok(()) => (safe.clone(), fill(&tr(if hide { m::IDENTITY_DONE_HIDDEN } else { m::IDENTITY_DONE_RESTORED }), &[("name", safe.clone()), ("id", app_id.to_string())])),
-        Err(e) => (safe.clone(), fill(&tr(m::IDENTITY_FAILED), &[("name", safe), ("reason", crate::remove::markup_safe(&short_reason(e)))])),
+        Ok(()) => (name.clone(), fill(&tr(if hide { m::IDENTITY_DONE_HIDDEN } else { m::IDENTITY_DONE_RESTORED }), &[("name", safe.clone()), ("id", app_id.to_string())])),
+        Err(e) => (name.clone(), fill(&tr(m::IDENTITY_FAILED), &[("name", safe), ("reason", crate::remove::markup_safe(&short_reason(e)))])),
     };
     crate::remove::notify(&title, &body);
     done

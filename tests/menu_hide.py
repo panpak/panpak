@@ -145,6 +145,7 @@ def main():
             need('version 2' in p.stdout, f'the app started: {p.stdout}{p.stderr}')
         start()
         need(not told.exists(), 'a start with the entry right makes no mark')
+        plain_entry = entry_text()
         entry.unlink()
         start()
         need(told.is_file(), 'the first start without the entry makes the mark (and asks once)')
@@ -152,8 +153,24 @@ def main():
         start()
         need(told.stat().st_mtime_ns == before, 'the second start does not ask again')
         run('doctor', '--fix')
+        need(not told.exists(), 'doctor --fix clears the mark')
+        entry.unlink()
+        start()
+        need(told.is_file(), 'a new break makes the mark again')
+        entry.write_text(plain_entry)      # put right by hand (not by Panpak): the stub takes the mark away at the next start
         start()
         need(not told.exists(), 'the mark goes when the entry is right again')
+
+        # a launcher that is not Panpak's stays as it is; an entry under the old name is replaced
+        mine = launcher.read_text()
+        launcher.write_text('#!/bin/sh\n# my own wrapper\nexec true\n')
+        entry.unlink()
+        legacy = tmp / f'data/applications/{ID}.desktop'
+        legacy.write_text(f'[Desktop Entry]\nType=Application\nExec={launcher} %U\n')
+        run('doctor', '--fix')
+        need('my own wrapper' in launcher.read_text() and entry.is_file(), 'a launcher that Panpak did not write is left as it is and the entry is written')
+        need(not legacy.exists(), 'the entry under the old name is replaced')
+        launcher.write_text(mine)
 
         # 6. the question, with a fake window tool (a debug build looks for the tools in PANPAK_TEST_TOOLS_DIR)
         tools = tmp / 'tools'
@@ -162,7 +179,7 @@ def main():
         zen.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$PANPAK_FAKE_LOG"\nexit "${PANPAK_FAKE_ANSWER:-1}"\n')
         zen.chmod(0o755)
         log = tmp / 'zenity.log'
-        asked = lambda ans: run('identity-lost', ID, binary=DEBUG, extra={'WAYLAND_DISPLAY': 'wayland-fake', 'PANPAK_TEST_TOOLS_DIR': str(tools), 'PANPAK_FAKE_LOG': str(log), 'PANPAK_FAKE_ANSWER': str(ans)})
+        asked = lambda ans, **more: run('identity-lost', ID, binary=DEBUG, extra=dict({'WAYLAND_DISPLAY': 'wayland-fake', 'PANPAK_TEST_TOOLS_DIR': str(tools), 'PANPAK_FAKE_LOG': str(log), 'PANPAK_FAKE_ANSWER': str(ans)}, **more))
         asked(0)
         need(not log.exists(), 'nothing is asked while the entry is right')
         entry.unlink()
@@ -176,6 +193,11 @@ def main():
         entry.unlink()
         asked(255)     # a window tool that fails (cannot open the display, killed) is no answer: nothing is written
         need(not entry.exists(), 'a failed window tool writes nothing')
+        # No display but a session bus (an ssh session, a service): a window tool that cannot open a display ends with status 1, the status of the second button, so it is
+        # not used at all; here the bus is not there either, so nothing is asked and nothing is written.
+        log.unlink()
+        asked(1, WAYLAND_DISPLAY='', DBUS_SESSION_BUS_ADDRESS='unix:path=' + str(tmp / 'no-bus'))
+        need(not entry.exists() and not log.exists(), 'without a display the window tool is not called and nothing is written')
         run('doctor', '--fix')
         print('all menu hide tests passed')
 

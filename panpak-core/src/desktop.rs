@@ -459,7 +459,7 @@ pub fn identity_problem(entry: &Path, launcher: &Path) -> Option<IdentityProblem
 }
 
 /// The text of a regular file, read without following a link and without waiting on a pipe or a device: `None` for anything else.
-fn read_regular_nofollow(p: &Path, max: usize) -> Option<String> {
+pub fn read_regular_nofollow(p: &Path, max: usize) -> Option<String> {
     let mut f = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC).open(p).ok()?;
     if !f.metadata().ok()?.file_type().is_file() {
         return None;
@@ -645,6 +645,12 @@ mod tests {
         fs::write(&real, "[Desktop Entry]\nHidden=true\n").unwrap();
         fs::remove_file(&entry).unwrap();
         std::os::unix::fs::symlink(&real, &entry).unwrap();
+        assert_eq!(identity_problem(&entry, &launcher), None);
+        // A pipe in the place of the entry is not waited for.
+        fs::remove_file(&entry).unwrap();
+        let c = std::ffi::CString::new(entry.to_str().unwrap()).unwrap();
+        // SAFETY: mkfifo with a valid, NUL-terminated path.
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
         assert_eq!(identity_problem(&entry, &launcher), None);
     }
 

@@ -1,6 +1,6 @@
 # Questions that Panpak asks, with and without `zenity` or `kdialog`
 
-Panpak asks a question in six places. Each one is a window with two buttons. A sixth message is not a question: the notification that an app did not start (below).
+Panpak asks a question in six places. Each one is a window with two buttons. A seventh message is not a question: the notification that an app did not start (below).
 
 | Question | When | Buttons |
 |---|---|---|
@@ -11,7 +11,7 @@ Panpak asks a question in six places. Each one is a window with two buttons. A s
 | Update {app} | the update asks for new permissions | Update / Not now |
 | {app} is no longer known to the desktop | the start finds the menu entry of the app gone, written with `Hidden=true` (a menu editor did it) or its launcher gone; asked once for each app (docs/DESKTOP-INTEGRATION.md, section 4b) | Hide it from the menu / Put it back |
 
-The last question differs from the others in one rule: its second button, and a window that is closed, put the entry back (as before the menu editor), but a window tool that fails (it cannot open the display, it is killed) is no answer and nothing is written. With no graphical session and no session bus nothing is asked.
+The last question differs from the others in one rule: its second button, and a window that is closed, put the entry back (as before the menu editor), but a window tool that fails (it cannot start, it is killed) is no answer and nothing is written, and without a display (`WAYLAND_DISPLAY`, `DISPLAY`) no window tool is used at all: the question goes to the notification service, and with no session bus nothing is asked.
 
 ## With `zenity` or `kdialog`
 
@@ -38,6 +38,7 @@ The question is a notification with the same two buttons: of the notification se
 - "Uninstall": with no answer nothing is removed, and the question is not kept. Use the menu action again, or run `panpak remove <id>`.
 - "{app} doesn't start": the question stays **pending** until a button answers it. At the next start of the app it is asked again, and one line with the command (`panpak rollback <id>`)
   appears on the standard error of the start. The pending question is dropped when it is not the case any more (the version was proven, or you went back by command).
+- "{app} is no longer known to the desktop": with no answer nothing is written, and the question is not asked again for that break (the mark `identity-told` stays until the entry is right again); `panpak doctor` says what is wrong and `panpak doctor --fix` or `panpak hide <id>` is the answer in a terminal.
 - Protected mode and the update with new permissions: nothing changes without an answer; the next notice asks again. The button "Update now" answers only when the press comes from the notification service of the desktop: a signal that another program of the session sends is ignored.
 - Known limit (postponed until after the beta): if a question is not answered, its notification stays in the list of notifications of the desktop, and the question comes back at the next start of the app. Another start while the question still waits does not show the notification again: the desktop (GNOME Shell 51, measured on 2026-11-26) accepts a new `replaces_id` only from the process that made the notification, as long as that process is alive. To find a question that you did not see, open the list of notifications, or start the app again after the wait (5 minutes on the service, 1 minute on the portal).
 - With no tool, no notification service, no portal and no session bus: nothing is asked. The commands in the text of the messages (`panpak rollback`, `panpak update`, `panpak allow-internet`,

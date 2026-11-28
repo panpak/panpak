@@ -389,7 +389,7 @@ Ubuntu 24.04 (closed list and direct checks; the stub itself was run only with t
   with `NoDisplay=true`, which keeps the identity (seen with the portals 1.21.1 and 1.22.1, with `Hidden=true`, a missing entry and a missing launcher taking it away; the
   rule is GLib's: an entry that is hidden or whose program is missing is not loaded). The state of the choice (`apps/<id>/menu-hidden`) and the mark of the question
   (`apps/<id>/identity-told`) are in the store, which the app cannot write, and the entry and the launcher are in the protected folders `~/.local/share/applications` and
-  `~/.local/bin`; the stub reads the entry at each start without following a link, `panpak identity-lost` is started by the outer stub only, and the name of the app in its
+  `~/.local/bin`; the stub reads the entry at each start without following a link, `panpak identity-lost` is started by the outer stub only, a launcher that Panpak did not write is left as it is by `doctor --fix` (the entry then names it, so that program has the identity of the app: only a program of the same user can have put it there, KL-18), and the name of the app in its
   window and notification is written without markup.
 - *Documents.* The app sees only the files granted to `panpak.<id>`, in `$XDG_RUNTIME_DIR/doc`, with the rights
   the outer stub gave each file, and the user can revoke them in the desktop settings. The app never has the document portal.

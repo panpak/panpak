@@ -1896,7 +1896,7 @@ fn identity_check(store: &Path, app_id: &str) {
         }
         return;
     }
-    // The mark only when there is a `panpak` to ask with: otherwise the question would never come.
+    // The mark only when there is a `panpak` to ask with (the question is asked once for each break, and only if a graphical session or a session bus is there).
     let panpak = dsk::stable_panpak(store);
     if !panpak.is_file() {
         return;
