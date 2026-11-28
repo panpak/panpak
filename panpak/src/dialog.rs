@@ -308,20 +308,27 @@ pub fn ask_strict(title: &str, text: &str, ok: &str, cancel: &str) -> Answer {
     ask_with(title, text, ok, cancel, true)
 }
 
-/// Whether a window tool can open a window: `WAYLAND_DISPLAY` names a socket that is there (in `XDG_RUNTIME_DIR`, or a full path), or `DISPLAY` is a local X display
-/// (`:N`, the socket `/tmp/.X11-unix/XN`) whose socket is there or one on another host (`host:N`, taken as reachable).
+/// Whether a window tool can open a window: `WAYLAND_DISPLAY` names a socket that is there (in an absolute `XDG_RUNTIME_DIR`, or a full path), or `DISPLAY` is a local
+/// X display (`:N`) whose socket `/tmp/.X11-unix/XN` is there, or one on another host (`host:N`, taken as reachable). Only files of the kind socket count.
 fn display_reachable() -> bool {
+    use std::os::unix::fs::FileTypeExt;
     let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+    let is_socket = |p: &std::path::Path| std::fs::metadata(p).is_ok_and(|m| m.file_type().is_socket());
     if let Some(w) = var("WAYLAND_DISPLAY") {
-        let p = if w.starts_with('/') { std::path::PathBuf::from(&w) } else { std::path::PathBuf::from(var("XDG_RUNTIME_DIR").unwrap_or_default()).join(&w) };
-        if std::fs::metadata(&p).is_ok() {
+        let p = if w.starts_with('/') {
+            Some(std::path::PathBuf::from(&w))
+        } else {
+            var("XDG_RUNTIME_DIR").filter(|d| d.starts_with('/')).map(|d| std::path::PathBuf::from(d).join(&w))
+        };
+        if p.is_some_and(|p| is_socket(&p)) {
             return true;
         }
     }
     match var("DISPLAY") {
-        Some(d) => match d.strip_prefix(':') {
-            Some(n) => std::fs::metadata(format!("/tmp/.X11-unix/X{}", n.split('.').next().unwrap_or(n))).is_ok(),
-            None => true,
+        Some(d) => match d.split_once(':') {
+            Some(("", n)) => is_socket(std::path::Path::new(&format!("/tmp/.X11-unix/X{}", n.split('.').next().unwrap_or(n)))),
+            Some((host, _)) => host != "unix",
+            None => false,
         },
         None => false,
     }
