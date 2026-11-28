@@ -2,7 +2,8 @@
 # Requirements
 
 What a system needs to run Panpak apps, what each part gives, and what happens without it. `panpak doctor` checks a
-system and says which part is missing and how to fix it; `panpak doctor <package>` checks one package against the system.
+system and says which part is missing and how to fix it; `panpak doctor <package>` checks one package against the system. `panpak doctor` also checks that every
+installed app has its menu entry and its launcher and says what to do when one is missing; `panpak doctor --fix` puts back what is missing, and only when you run it.
 The tests and the distributions behind these statements are in [COMPATIBILITY.md](COMPATIBILITY.md) and
 [../distro-matrix.md](../distro-matrix.md); the sandbox rules in [../THREAT-MODEL.md](../THREAT-MODEL.md).
 
