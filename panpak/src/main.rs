@@ -3577,8 +3577,8 @@ fn cmd_menu(app_id: &str, hide: bool) -> Result<()> {
 }
 
 /// `panpak identity-lost <app-id>` (started detached by the stub, never by a person): the question that the person sees once for an app that the desktop no
-/// longer knows (see `panpak_core::desktop::identity_problem`): put the entry back, or keep the app out of the menu and keep all its functions. No window tool:
-/// nothing happens, and `panpak doctor` still says it.
+/// longer knows (see `panpak_core::desktop::identity_problem`): put the entry back, or keep the app out of the menu and keep all its functions. Without a
+/// window tool or a display the question is a notification with two buttons; with nothing to ask with, nothing happens, and `panpak doctor` still says it.
 fn cmd_identity_lost(app_id: &str) -> Result<()> {
     use panpak_core::i18n::{fill, tr};
     use panpak_core::messages as m;

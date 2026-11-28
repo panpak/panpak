@@ -328,7 +328,7 @@ fn display_reachable() -> bool {
 }
 
 fn ask_with(title: &str, text: &str, ok: &str, cancel: &str, strict: bool) -> Answer {
-    // `zenity` and `kdialog` that cannot open a display end with status 1, the status of the second button: a question whose second answer changes files is not given to
+    // `zenity` (a GTK tool: `gtk_init` exits with status 1) that cannot open a display ends with the status of the second button: a question whose second answer changes files is not given to
     // a window tool without a display (it goes to the notification service).
     if strict && !display_reachable() {
         return ask_by_notification(title, text, ok, cancel);
