@@ -3585,6 +3585,17 @@ fn identity_what(why: dsk::IdentityProblem) -> &'static str {
     }
 }
 
+/// The line of `doctor` and `inspect` for an app without its identity, in the person's language and in the words of the question.
+fn identity_line(why: dsk::IdentityProblem, name: &str, id: &str) -> String {
+    use panpak_core::messages as m;
+    let msg = match why {
+        dsk::IdentityProblem::EntryMissing => m::DOCTOR_ENTRY_MISSING,
+        dsk::IdentityProblem::EntryHidden => m::DOCTOR_ENTRY_HIDDEN,
+        dsk::IdentityProblem::LauncherMissing => m::DOCTOR_LAUNCHER_MISSING,
+    };
+    panpak_core::i18n::fill(&panpak_core::i18n::tr(msg), &[("name", name.to_string()), ("id", id.to_string())])
+}
+
 /// `panpak identity-lost <app-id>` (started detached by the stub, never by a person): the question that the person sees once for an app that the desktop no
 /// longer knows (see `panpak_core::desktop::identity_problem`): put the entry back, or keep the app out of the menu and keep all its functions. Without a
 /// window tool or a display the question is a notification with two buttons; with nothing to ask with, nothing happens, and `panpak doctor` still says it.
@@ -4166,7 +4177,7 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
     println!("signed with the key {fp}");
     println!("key: {key}");
     if let Some(why) = identity {
-        println!("menu: {why_text}, so the desktop does not know the app and some of its functions are switched off. `panpak doctor --fix` puts it right, or `panpak hide {id}` keeps the app out of the menu without losing any function", why_text = identity_what(why), id = man.app.id);
+        println!("menu: {}", identity_line(why, &man.app.name, &man.app.id));
     }
     if menu_hidden {
         println!("menu: hidden from the menu by your choice; all its functions work (`panpak show {}` puts it back)", man.app.id);
@@ -4777,7 +4788,7 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool) -> Result<bool> {
                         Err(e) => line(false, &format!("{name}: {what}, and it could not be written again: {}", panpak_core::err_text(&e))),
                     }
                 } else {
-                    line(false, &format!("{name}: {what}, so the desktop does not know the app and some functions (notifications, and the portals added later) are switched off. Put it right with `panpak doctor --fix`, or keep the app out of the menu without losing any function with `panpak hide {id}`"));
+                    line(false, &identity_line(why, &name, &id));
                 }
             }
         }

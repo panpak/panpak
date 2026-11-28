@@ -139,6 +139,10 @@ pub const IDENTITY_DONE_RESTORED: &str = "Done: {name} is back in the menu.";
 pub const IDENTITY_DONE_HIDDEN: &str = "Done: {name} stays hidden. To put it back in the menu: panpak show {id}";
 pub const IDENTITY_FAILED: &str = "{name} could not be put right: {reason}";
 pub const MENU_HIDDEN_LIST: &str = "hidden from the menu";
+// The lines of `panpak doctor` and `panpak inspect` for an app without its identity, in the words of the question (the technical detail is in the documentation).
+pub const DOCTOR_ENTRY_MISSING: &str = "{name} is no longer in the menu, so its notifications are off. To put it back in the menu: panpak doctor --fix. To keep it hidden with all its functions: panpak hide {id}";
+pub const DOCTOR_ENTRY_HIDDEN: &str = "{name} was hidden by a menu editor, so its notifications are off. To put it back in the menu: panpak doctor --fix. To keep it hidden with all its functions: panpak hide {id}";
+pub const DOCTOR_LAUNCHER_MISSING: &str = "The launcher of {name} is missing, so its notifications are off. To put it back: panpak doctor --fix";
 pub const ROLLBACK_DONE: &str = "{name} is back to version {old}. Your documents stay as they are.";
 pub const ROLLBACK_FAILED: &str = "{name} could not go back to version {old}: {reason}";
 pub const ROLLED_BACK: &str = "Back to {name} {old}. Your documents are not touched; settings changed by the newer version may not work in this one.";
@@ -272,6 +276,9 @@ pub const ALL: &[&str] = &[
     IDENTITY_DONE_HIDDEN,
     IDENTITY_FAILED,
     MENU_HIDDEN_LIST,
+    DOCTOR_ENTRY_MISSING,
+    DOCTOR_ENTRY_HIDDEN,
+    DOCTOR_LAUNCHER_MISSING,
     ROLLBACK_DONE,
     ROLLBACK_FAILED,
     ROLLED_BACK,

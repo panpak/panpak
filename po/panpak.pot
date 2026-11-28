@@ -316,6 +316,9 @@ msgstr ""
 msgid "The key is not shown because {domain} confirms it (--show-key shows it)."
 msgstr ""
 
+msgid "The launcher of {name} is missing, so its notifications are off. To put it back: panpak doctor --fix"
+msgstr ""
+
 msgid "The links of this kind, in your browser or in other apps, are given to this app."
 msgstr ""
 
@@ -589,6 +592,9 @@ msgstr ""
 msgid "{name} is no longer in the menu"
 msgstr ""
 
+msgid "{name} is no longer in the menu, so its notifications are off. To put it back in the menu: panpak doctor --fix. To keep it hidden with all its functions: panpak hide {id}"
+msgstr ""
+
 msgid "{name} is not in protected mode: there is nothing to turn back on."
 msgstr ""
 
@@ -599,6 +605,9 @@ msgid "{name} is running in protected mode"
 msgstr ""
 
 msgid "{name} is updated"
+msgstr ""
+
+msgid "{name} was hidden by a menu editor, so its notifications are off. To put it back in the menu: panpak doctor --fix. To keep it hidden with all its functions: panpak hide {id}"
 msgstr ""
 
 msgid "{name} was not updated: {why}"

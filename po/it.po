@@ -630,3 +630,12 @@ msgstr "Non è stato possibile sistemare {name}: {reason}"
 
 msgid "hidden from the menu"
 msgstr "nascosta dal menu"
+
+msgid "{name} is no longer in the menu, so its notifications are off. To put it back in the menu: panpak doctor --fix. To keep it hidden with all its functions: panpak hide {id}"
+msgstr "{name} non è più nel menu, e per questo le notifiche sono spente. Per rimetterla nel menu: panpak doctor --fix. Per tenerla nascosta con tutte le funzioni: panpak hide {id}"
+
+msgid "{name} was hidden by a menu editor, so its notifications are off. To put it back in the menu: panpak doctor --fix. To keep it hidden with all its functions: panpak hide {id}"
+msgstr "{name} è stata nascosta da un editor dei menu, e per questo le notifiche sono spente. Per rimetterla nel menu: panpak doctor --fix. Per tenerla nascosta con tutte le funzioni: panpak hide {id}"
+
+msgid "The launcher of {name} is missing, so its notifications are off. To put it back: panpak doctor --fix"
+msgstr "Manca il lanciatore di {name}, e per questo le notifiche sono spente. Per rimetterlo: panpak doctor --fix"
