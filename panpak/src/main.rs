@@ -670,7 +670,6 @@ fn cmd_apply(app_id: &str, yes: bool, accept_new: bool, at_start: bool, allow: p
     let (best_abi, _) = best_runtime(&store)?;
     let stub = stable_stub_link(&store)?;
     ensure_stable_panpak(&store)?;
-    write_replacing(&launcher, &dsk::launcher_sh(app_id, &stub, &current_link)?, 0o755, "launcher", &|s| launcher_is_ours(s, app_id))?;
     // The user folders and the URL schemes of the new version.
     let (xdg_found, xdg_problems) = resolve_xdg_dirs(man);
     print_xdg_dirs(&xdg_found, &xdg_problems);
@@ -697,6 +696,8 @@ fn cmd_apply(app_id: &str, yes: bool, accept_new: bool, at_start: bool, allow: p
         // The entry names the icon of the new tree now: the copies that an earlier panpak made in the user's hicolor are no longer used.
         icons::forget_legacy_told(&store, app_id);
     }
+    // The launcher after the entry, as at the install: an app that can be started has the entry that names it.
+    write_replacing(&launcher, &dsk::launcher_sh(app_id, &stub, &current_link)?, 0o755, "launcher", &|s| launcher_is_ours(s, app_id))?;
     if at_start {
         eprintln!("panpak: {app_id} updated from {} to {} (it was staged)", old_man.app.version, man.app.version);
     }
@@ -4459,7 +4460,8 @@ fn cmd_install(pkg: &Path, yes: bool, accept_new: bool, runtime_opt: Option<&Pat
 
     fs::create_dir_all(launcher.parent().unwrap())?;
     ensure_stable_panpak(&store)?;
-    write_replacing(&launcher, &dsk::launcher_sh(&man.app.id, &stub, &current)?, 0o755, "launcher", &|s| launcher_is_ours(s, &man.app.id))?;
+    // The entry first, then the launcher: the portals know an app by its entry (`panpak.<id>.desktop`), and the launcher is the way to start it, so an
+    // app that can be started always has the entry that names it (docs/DESKTOP-INTEGRATION.md, section 3).
     fs::create_dir_all(desktop.parent().unwrap())?;
     let schemes = manifest_schemes(&man);
     let mimes = manifest_mime_types(&man);
@@ -4468,6 +4470,8 @@ fn cmd_install(pkg: &Path, yes: bool, accept_new: bool, runtime_opt: Option<&Pat
     let before = fs::read_to_string(&desktop).ok();
     write_replacing(&desktop, &text, 0o644, "desktop entry", &|s| desktop_is_ours(s, &man.app.id, &launcher))?;
     note_stale_menu(before.as_deref(), &text);
+    panpak_core::failpoint!("install.entry_written");
+    write_replacing(&launcher, &dsk::launcher_sh(&man.app.id, &stub, &current)?, 0o755, "launcher", &|s| launcher_is_ours(s, &man.app.id))?;
     icons::forget_legacy_told(&store, &man.app.id);
     // An entry written under the old name by an earlier version is replaced by this one.
     let moved = remove_legacy_desktop(&man.app.id, &launcher)?;

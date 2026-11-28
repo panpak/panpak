@@ -453,6 +453,10 @@ Decisions on the three open questions (taken before the implementation):
 
 ### 8.1 What differs from the design
 
+- `install` and `update` write the entry first and the launcher second (each by a temporary file and a rename). The portals know an app by its entry
+  `panpak.<id>.desktop`, and the launcher is the way to start it, so a start that goes through the launcher always finds the entry (the test point
+  `install.entry_written` stops the command between the two writes: `tests/failpoints.py` checks that the entry is there and the launcher is not). The
+  lazy rewrite below keeps its order (the launcher first, the entry second): the entry it rewrites already exists.
 - The entry and the launcher share one version (`DESKTOP_VERSION`, in `panpak-core/src/desktop.rs`): the check reads the entry; when it
   is older, the launcher is rewritten first and the entry second. The launcher carries the number in `# X-Panpak-Desktop-Version: <n>`.
 - The check does not depend on the second line: it reads 128 bytes and looks for a complete `X-Panpak-Desktop-Version=<n>` line in them. A

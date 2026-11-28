@@ -1821,7 +1821,13 @@ one on unchanged to the proxy of the copy, or answers it from the state it keeps
   delivery of calls, replies and signals between the connections of all copies (a second launch finds the first by the app's id);
 - the identity: after `Hello` the router calls `org.freedesktop.host.portal.Registry.Register("panpak.<id>", {})` on that connection, as the first call, and
   keeps the reply from the app. A call of the app to that interface MUST be refused (`AccessDenied`). The portal accepts the identity only when
-  `panpak.<id>.desktop` exists (portal 1.21 and later);
+  `panpak.<id>.desktop` exists and can be loaded (portal 1.21 and later). The router reads the answer. When the portal accepts, nothing changes. When it
+  refuses the identity (any error other than "the portal does not have the call": `UnknownMethod`, `UnknownInterface`, `UnknownObject`, `ServiceUnknown`,
+  `NameHasNoOwner`, which mean a portal older than 1.20 that knows the app by its scope), the connection is without identity and the router answers every
+  call to an `org.freedesktop.portal.*` interface other than `Settings`, `Inhibit`, `OpenURI`, `FileChooser`, `Request` and `Session` with
+  `org.freedesktop.portal.Error.NotAllowed` and does not pass it on (`Notification` and every portal that is added later; the documents portal, which has
+  its own rule, is not part of this). While the answer to `Register` has not arrived, such a call waits (at most 16 per connection; the next is refused) and
+  is decided when the answer comes. A refusal is written to the log of the router (`PANPAK_DEBUG`);
 - `org.freedesktop.portal.OpenURI` goes to the address-opening channel (§9.3) and the router builds the method return and the `Response` (code 0 when the
   address was opened, 2 when it was refused or could not be opened, with the reason on the channel);
 - with `permissions.gvfs`, the proxy of the host bus lets the names `org.gtk.vfs` and `org.gtk.vfs.*` through (`--talk=org.gtk.vfs.*`), and nothing else of GVfs is added; the router forwards the app's calls to them as it does for any host name that the proxy allows;

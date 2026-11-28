@@ -184,7 +184,14 @@ def main():
                         fired = f'failpoint {name}' in p.stderr
                         if fired:
                             whole(store, e, {'version 1'})
+                            # The portals know an app by its entry, and the launcher starts it: at no point may the launcher be there without the entry.
+                            entry = Path(e['XDG_DATA_HOME']) / 'applications' / f'panpak.{ID}.desktop'
+                            launcher = Path(e['HOME']) / '.local/bin' / ID
+                            assert not (launcher.exists() and not entry.exists()), f'{name}: the launcher is there and the entry is not'
+                            if name == 'install.entry_written':
+                                assert entry.exists() and not launcher.exists(), f'{name}: the entry comes first, the launcher second'
                             run([BIN / 'panpak', 'install', '--yes', '--trust-first-key', '--runtime', BIN / 'panpak-stub', tmp / 'v1.panpak'], e)
+                            assert entry.exists() and launcher.exists(), f'{name}: install again did not write both'
                         assert whole(store, e, {'version 1'}) == 'version 1', f'{name}: install again did not finish'
                     elif cmd == 'update':
                         (serve / 'remote.panpak').write_bytes(v2)
