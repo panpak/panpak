@@ -23,9 +23,12 @@ ignore = [
     # in src/backend/vector/mod.rs; `conditional("avx512ifma,avx512vl", nightly)` on each specialised module). The advisory says it too: "4.0.0-4.1.3:
     # The crate must be compiled with nightly ...", workaround "compile on stable" (https://github.com/dalek-cryptography/curve25519-dalek/issues/934).
     # Panpak is built with the stable Rust pinned in rust-toolchain.toml: scripts/check-dalek-backend.sh, run in the CI after the release build, fails
-    # if Cargo.lock has another version than 4.1.x, if the build script gives `nightly`, or if the library holds an AVX-512 symbol. The one Nightly
-    # build is the fuzz job (fuzz/, not shipped, no signature checked there). To be removed with the update to curve25519-dalek >= 5.1.
-    { id = "RUSTSEC-2026-0620", reason = "the AVX-512 backend of curve25519-dalek 4.1.3 is compiled only on a Nightly rustc; Panpak is built with stable 1.99.1 (checked by scripts/check-dalek-backend.sh); remove with curve25519-dalek >= 5.1" },
+    # if Cargo.lock has another version than 4.1.x (or two versions), if the build script gives `nightly`, or if the library holds an AVX-512 symbol.
+    # The one Nightly build is the fuzz job (fuzz/, not shipped; fuzz_rotation checks signatures through trust::follow): it is built with the serial
+    # backend (`--cfg curve25519_dalek_backend="serial"`, README.md lines 105-113 of the crate), and the same script (`--serial`) fails if its library
+    # holds any vector code. So no build of Panpak, neither the shipped one (stable) nor the fuzz one (serial backend forced), uses the affected
+    # backend. To be removed with the update to curve25519-dalek >= 5.1.
+    { id = "RUSTSEC-2026-0620", reason = "no build of Panpak uses the AVX-512 backend of curve25519-dalek 4.1.3: it is compiled only on a Nightly rustc; the shipped build is stable 1.99.1 and the Nightly fuzz build forces the serial backend (both checked by scripts/check-dalek-backend.sh); remove with curve25519-dalek >= 5.1" },
 ]
 
 [licenses]
