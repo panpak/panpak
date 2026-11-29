@@ -329,6 +329,9 @@ jobs:
       - name: Release build (conformance and artifacts)
         timeout-minutes: 4
         run: cargo build --locked --release --target x86_64-unknown-linux-musl
+      - name: curve25519-dalek without its AVX-512 backend (the exception of RUSTSEC-2026-0620 in deny.toml)
+        timeout-minutes: 2
+        run: ./scripts/check-dalek-backend.sh
       - name: Format conformance (independent verifier)
         timeout-minutes: 3
         run: |

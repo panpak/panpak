@@ -18,6 +18,12 @@ ignore = [
     { id = "RUSTSEC-2026-0391", reason = "present only through backhand 0.25.5, which pins zstd 0.13 / zstd-safe 7; backhand uses only zstd::bulk, none of the affected APIs; revisit when backhand is updated" },
     { id = "RUSTSEC-2026-0398", reason = "present only through backhand 0.25.5, which pins zstd 0.13 / zstd-safe 7; backhand uses only zstd::bulk, none of the affected APIs; revisit when backhand is updated" },
     { id = "RUSTSEC-2026-0403", reason = "present only through backhand 0.25.5, which pins zstd 0.13 / zstd-safe 7; backhand uses only zstd::bulk, none of the affected APIs; revisit when backhand is updated" },
+    # 2026-11-29. RUSTSEC-2026-0620: wrong results of the AVX-512 backend of curve25519-dalek (here 4.1.3, through ed25519-dalek 2.2). In 4.1.3 that
+    # backend is compiled only with `cfg(nightly)`, which its build.rs sets only on a Nightly rustc (build.rs lines 38-44; `#[cfg(nightly)] pub mod ifma`
+    # in src/backend/vector/mod.rs; `conditional("avx512ifma,avx512vl", nightly)` on every specialised function). Panpak is built with the stable
+    # Rust pinned in rust-toolchain.toml: scripts/check-dalek-backend.sh, run in the CI after the release build, fails if the build script gives
+    # `nightly` or the library holds an AVX-512 symbol. To be removed with the update to curve25519-dalek >= 5.1.
+    { id = "RUSTSEC-2026-0620", reason = "the AVX-512 backend of curve25519-dalek 4.1.3 is compiled only on a Nightly rustc; Panpak is built with stable 1.99.1 (checked by scripts/check-dalek-backend.sh); remove with curve25519-dalek >= 5.1" },
 ]
 
 [licenses]

@@ -241,6 +241,7 @@ if [ "$level" = full ]; then
 	step "build for the tests that start the programs (debug, musl)" lowrun cargo build --locked --target x86_64-unknown-linux-musl -p panpak -p panpak-stub
 	step "cargo test (musl, with the canary bus)" lowrun python3 tests/with_timeout.py 600 cargo test --locked --no-fail-fast --target x86_64-unknown-linux-musl
 	step "release build" lowrun cargo build --locked --release --target x86_64-unknown-linux-musl
+	step "curve25519-dalek without its AVX-512 backend (the exception of RUSTSEC-2026-0620)" ./scripts/check-dalek-backend.sh
 	# The scripts that the workflow runs through the runner, in the order of the file, each once. The ones that need a tool this machine has not skip by themselves
 	# (the CI sets PANPAK_CI=1 and forbids that).
 	for t in $(grep -oE 'python3 tests/with_timeout\.py [0-9]+ tests/[a-z_0-9]+\.py' .github/workflows/ci.yml | awk '{print $3" "$4}' | awk '!seen[$2]++' | tr ' ' ':'); do
