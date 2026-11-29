@@ -163,6 +163,12 @@ def check(tmp, runtime):
         details = run([BIN / 'panpak', 'doctor', '--details'], env, ok=False).stdout
         assert reason in details, details
         print(f'  {name}: not recorded ({reason}), starts the normal way, the probe is not repeated, doctor says it {line!r}')
+    # The record goes with its version: after the app is removed, gc takes it out of the store.
+    record = records[0]
+    run([BIN / 'panpak', 'remove', '--purge-data', '--yes', app], env)
+    run([BIN / 'panpak', 'gc'], env)
+    assert not record.exists(), f'gc left {record}'
+    print('  gc: the record of a removed version is gone')
     print('env record PASS')
 
 
