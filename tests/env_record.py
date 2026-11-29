@@ -158,7 +158,7 @@ def check(tmp, runtime):
         p = run([home / '.local/bin' / app2], env)
         assert 'was not recorded' not in p.stderr, 'the probe ran again: a refusal is kept for the version'
         out = run([BIN / 'panpak', 'doctor'], env, ok=False).stdout
-        line = next((l for l in out.splitlines() if f'envrec{name}' in l or name in l and 'Fast start' in l), '')
+        line = next((l for l in out.splitlines() if name in l and 'Fast start' in l), '')
         assert 'Fast start is not available for this app: it starts the normal way.' in out, out
         details = run([BIN / 'panpak', 'doctor', '--details'], env, ok=False).stdout
         assert reason in details, details

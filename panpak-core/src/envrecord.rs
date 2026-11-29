@@ -26,10 +26,13 @@ const MAX_VARS: usize = 512;
 const MAX_VALUE: usize = 32 * 1024;
 const MAGIC: &[u8; 8] = b"PPENVR01";
 
-/// Names that are never taken from the script: the library path and everything the loader reads (`LD_*`), the variables of Panpak, the ones the runtime
-/// sets itself, the ones the AppImage runtime gives (`OWD`, `APPIMAGE`, `ARGV0`: of the launcher, not of the app) and the shell's own bookkeeping.
-const NEVER: &[&str] = &[
+/// Names that are never taken from the script: the library path and everything the loader reads (`LD_*`), the variables of Panpak, the folders the
+/// runtime sets itself, the ways to the session that the runtime gives or takes away (the buses, the agents, the display, the opener), the ones the
+/// AppImage runtime gives (`OWD`, `APPIMAGE`, `ARGV0`: of the launcher, not of the app) and the shell's own bookkeeping.
+pub const NEVER: &[&str] = &[
     "HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR", "XDG_CONFIG_DIRS", "TMPDIR", "SQLITE_TMPDIR",
+    "DBUS_SESSION_BUS_ADDRESS", "DBUS_SYSTEM_BUS_ADDRESS", "AT_SPI_BUS_ADDRESS", "SSH_AUTH_SOCK", "GPG_AGENT_INFO", "SSH_AGENT_PID", "WAYLAND_DISPLAY",
+    "DISPLAY", "XAUTHORITY", "BROWSER",
     "OWD", "APPIMAGE", "ARGV0", "PWD", "OLDPWD", "SHLVL", "_",
 ];
 const NEVER_PREFIXES: &[&str] = &["LD_", "PANPAK_"];
@@ -286,10 +289,12 @@ pub fn validate(frames: &[Observed], start: &BTreeMap<String, String>, launch_ar
     Ok(acc)
 }
 
-/// What a record is bound to: the same tree, the same start script, and the same session and language (the script may read them).
+/// What a record is bound to: the same tree, the same start script and the same part of the manifest that the start uses (`app.entry`, `[launch]`,
+/// `[env]`: two packages may share a tree), and the same session and language (the script may read them).
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Key {
     pub root: String,
+    pub manifest: String,
     pub entry_dev: u64,
     pub entry_ino: u64,
     pub entry_size: u64,
@@ -300,7 +305,7 @@ pub struct Key {
 
 impl Key {
     /// The key of a start: the root of the tree, the identity of the entry script, the kind of session and the language of this environment.
-    pub fn of(root: &str, entry: &Path, env: &dyn Fn(&str) -> Option<String>) -> std::io::Result<Key> {
+    pub fn of(root: &str, man: &crate::Manifest, entry: &Path, env: &dyn Fn(&str) -> Option<String>) -> std::io::Result<Key> {
         use std::os::unix::fs::MetadataExt;
         let m = std::fs::metadata(entry)?;
         let session = if env("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty()) {
@@ -311,8 +316,14 @@ impl Key {
             "none"
         };
         let lang = ["LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE"].iter().map(|k| format!("{k}={}", env(k).unwrap_or_default())).collect::<Vec<_>>().join(";");
-        Ok(Key { root: root.to_string(), entry_dev: m.dev(), entry_ino: m.ino(), entry_size: m.size(), entry_mtime: m.mtime(), session: session.into(), lang })
+        Ok(Key { root: root.to_string(), manifest: manifest_part(man), entry_dev: m.dev(), entry_ino: m.ino(), entry_size: m.size(), entry_mtime: m.mtime(), session: session.into(), lang })
     }
+}
+
+/// The BLAKE3 hash of the part of the manifest that a start uses: the entry, `[launch]` and `[env]`.
+pub fn manifest_part(man: &crate::Manifest) -> String {
+    let text = format!("{:?}\n{:?}\n{:?}", man.app.entry, man.launch.as_ref().map(|l| (&l.args, &l.env)), man.env);
+    crate::hex(blake3::hash(text.as_bytes()).as_bytes())
 }
 
 /// The file in the store: the key, and either the environment or why there is none.
@@ -469,6 +480,29 @@ mod tests {
     }
 
     #[test]
+    fn no_name_of_the_never_list_is_ever_recorded_whatever_its_value() {
+        let mut names: Vec<String> = NEVER.iter().map(|n| n.to_string()).collect();
+        names.extend(["LD_AUDIT", "LD_BIND_NOW", "PANPAK_APP_ID", "PANPAK_X"].map(String::from));
+        for name in names {
+            let acc = check(&[(name.as_str(), &format!("{T}/usr/lib"))]).unwrap();
+            assert!(!changed_names(&acc).contains(&name), "{name} was recorded");
+            assert!(never_recorded(&name), "{name}");
+        }
+        assert!(!never_recorded("GIO_MODULE_DIR") && !never_recorded("PATH") && !never_recorded("XDG_DATA_DIRS"));
+    }
+
+    #[test]
+    fn the_key_holds_the_part_of_the_manifest_that_the_start_uses() {
+        let base = |extra: &str| -> crate::Manifest {
+            toml::from_str(&format!("[app]\nid = \"org.example.a\"\nname = \"A\"\nversion = \"1\"\nentry = \"AppRun\"\n{extra}")).unwrap()
+        };
+        let a = manifest_part(&base(""));
+        assert_eq!(a, manifest_part(&base("")));
+        assert_ne!(a, manifest_part(&base("[launch]\nargs = [\"--x\"]\n")));
+        assert_ne!(a, manifest_part(&base("[env]\nFOO = \"bar\"\n")));
+    }
+
+    #[test]
     fn one_value_with_a_path_outside_the_tree_refuses_the_whole_record_and_names_it() {
         for (name, value) in [
             ("GIO_MODULE_DIR", "/usr/lib/gio/modules"),
@@ -584,7 +618,7 @@ mod tests {
     fn records_are_written_privately_and_read_only_when_whole_and_of_this_version() {
         let store = std::env::temp_dir().join(format!("panpak-envrecord-store-{}", std::process::id()));
         let _ = fs::remove_dir_all(&store);
-        let key = Key { root: "abc".into(), entry_dev: 1, entry_ino: 2, entry_size: 3, entry_mtime: 4, session: "wayland".into(), lang: "LANG=C".into() };
+        let key = Key { root: "abc".into(), manifest: "m".into(), entry_dev: 1, entry_ino: 2, entry_size: 3, entry_mtime: 4, session: "wayland".into(), lang: "LANG=C".into() };
         let r = Record { version: RECORD_VERSION, key: key.clone(), accepted: Some(Accepted { program: "p".into(), ..Default::default() }), refused: None };
         write(&store, &r).unwrap();
         use std::os::unix::fs::PermissionsExt;

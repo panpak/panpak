@@ -2617,13 +2617,12 @@ fn real_main() -> Result<()> {
     };
     // The environment of the start script, recorded once per version and used at the next starts instead of the script (PANPAK-FORMAT.md §7.5). Only for an
     // installed app in the view; a start with an option goes through the script (an option can make the script choose another program).
-    if view_usable && installed_mode && !probing {
+    // Nothing is read for a start with an option, nor for an entry that the signed index marks as an ELF program (most apps: no system call is added).
+    if view_usable && installed_mode && !probing && panpak_core::envrecord::args_allow_record(&app_args) && entry_is_script(&entries, &man.app.entry, &tree) {
         let rec = EnvStart { store: &store, root: &hex(&ft.root), tree: &tree, man: &man, host_dirs: &host_dirs, home: view_home.clone(), runtime_dir: runtime_dir.as_deref(), plan: &plan, launch_args: &launch_args };
         if let Some(acc) = recorded_environment(&rec, &cmd) {
-            if panpak_core::envrecord::args_allow_record(&app_args) {
-                cmd = command_from_record(&tree, &acc, &cmd, &launch_args, &app_args);
-                stage("the recorded environment of the start script is used");
-            }
+            cmd = command_from_record(&tree, &acc, &cmd, &launch_args, &app_args);
+            stage("the recorded environment of the start script is used");
         }
     }
     let open_arg = open_file.as_ref().map(|(p, w)| (p.as_path(), *w));
@@ -2665,6 +2664,14 @@ fn real_main() -> Result<()> {
     exec_filtered(&mut cmd, &man, protected != Some(false))
 }
 
+/// Is the entry a script (not an ELF program)? From the signed index when the entry is a file of it (no system call); a link is followed on the disk.
+fn entry_is_script(entries: &[Entry], entry: &str, tree: &Path) -> bool {
+    match entries.iter().find(|e| e.path == Path::new(entry)) {
+        Some(e) if matches!(e.kind, Kind::File { .. }) => !e.info.is_elf(),
+        _ => !is_elf(&tree.join(entry)).unwrap_or(true),
+    }
+}
+
 /// What `recorded_environment` needs of the start.
 struct EnvStart<'a> {
     store: &'a Path,
@@ -2684,13 +2691,9 @@ struct EnvStart<'a> {
 fn recorded_environment(r: &EnvStart, cmd: &Command) -> Option<panpak_core::envrecord::Accepted> {
     use panpak_core::envrecord::{self as er, Key, Record};
     let entry = r.tree.join(&r.man.app.entry);
-    let key = Key::of(r.root, &entry, &|k| std::env::var(k).ok()).ok()?;
+    let key = Key::of(r.root, r.man, &entry, &|k| std::env::var(k).ok()).ok()?;
     if let Some(rec) = er::read(r.store, r.root).filter(|rec| rec.key == key) {
         return rec.accepted.filter(|a| fs::metadata(r.tree.join(&a.program)).is_ok_and(|m| m.is_file()));
-    }
-    // No record for this key: only a script is probed.
-    if is_elf(&entry).unwrap_or(true) {
-        return None;
     }
     let refuse = |why: er::Refusal| {
         let detail = match (&why.var, &why.value) {
@@ -2738,7 +2741,9 @@ fn recorded_environment(r: &EnvStart, cmd: &Command) -> Option<panpak_core::envr
         Err(e) => return refuse(er::Refusal { reason: e, var: None, value: None }),
     };
     let set: std::collections::BTreeSet<String> = programs.into_iter().collect();
-    match er::validate(&frames, &start, r.launch_args, &set, r.tree) {
+    // The paths the recorder saw are the real ones (the view mounts the tree at its real path): the tree is compared by its real path too.
+    let real_tree = fs::canonicalize(r.tree).unwrap_or_else(|_| r.tree.to_path_buf());
+    match er::validate(&frames, &start, r.launch_args, &set, &real_tree) {
         Ok(acc) => {
             if let Err(e) = er::write(r.store, &Record { version: er::RECORD_VERSION, key, accepted: Some(acc.clone()), refused: None }) {
                 eprintln!("panpak: the environment of the start script was not kept: {}", panpak_core::err_text(&e));

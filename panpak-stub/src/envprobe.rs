@@ -42,8 +42,7 @@ pub fn recorder() -> Option<i32> {
     let exe = std::fs::read_link("/proc/self/exe").ok()?;
     // Only a copy that runs as a file of a tree (`.../trees/<root>/...`), never the stub at its own place: a variable left in an environment does not turn
     // a start into a recorder.
-    let in_tree = exe.ancestors().any(|a| a.parent().and_then(Path::file_name).is_some_and(|n| n == "trees") && a.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.len() == 64 && n.bytes().all(|b| b.is_ascii_hexdigit())));
-    if !in_tree {
+    if !exe_in_a_tree(&exe) {
         return None;
     }
     let frame = panpak_core::envrecord::encode(&panpak_core::envrecord::observe_self());
@@ -51,6 +50,16 @@ pub fn recorder() -> Option<i32> {
     let mut f = unsafe { std::fs::File::from_raw_fd(fd) };
     let ok = std::io::Write::write_all(&mut f, &frame).is_ok();
     Some(if ok { 0 } else { 1 })
+}
+
+/// Is `exe` a file below a folder `trees/<root of 64 hex digits>`, as the programs of an installed tree are?
+pub fn exe_in_a_tree(exe: &Path) -> bool {
+    exe.ancestors().skip(1).any(|a| a.parent().and_then(Path::file_name).is_some_and(|n| n == "trees") && a.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.len() == 64 && n.bytes().all(|b| b.is_ascii_hexdigit())))
+}
+
+/// Is `rel` a plain relative path (names only, no `..`, no `.`, not absolute), as a mount place inside the tree must be?
+fn plain_relative(rel: &str) -> bool {
+    !rel.is_empty() && !rel.starts_with('/') && rel.split('/').all(|c| !c.is_empty() && c != "." && c != "..")
 }
 
 /// Run the probe and return what the recorder wrote (or why nothing could be read).
@@ -68,13 +77,13 @@ fn run_inner(p: &Probe) -> Result<Result<Vec<u8>, String>> {
     ensure!(unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) } == 0, "pipe: {}", std::io::Error::last_os_error());
     // SAFETY: both were just made and are owned here.
     let (read_end, write_end) = unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) };
-    // SAFETY: fcntl on a descriptor owned here: the write end is inherited by bubblewrap and what it runs.
-    unsafe { libc::fcntl(write_end.as_raw_fd(), libc::F_SETFD, 0) };
+    // The write end keeps O_CLOEXEC in this process: other threads (the bus layer) start programs while the probe runs, and they must not get it. It is made
+    // inheritable in the child only, between fork and exec of bubblewrap (below).
 
     let mut binds = vec![view::Bind { path: tree.clone(), rw: false }, view::Bind { path: canon(&stub), rw: false }];
     binds.extend(p.store_paths.iter().filter(|q| q.exists()).map(|q| view::Bind { path: canon(q), rw: false }));
     let private = p.home.as_ref().map(|_| view::PrivateHome { data: p.host_dirs.root.clone(), cache: p.host_dirs.cache.clone() });
-    let mounts: Vec<view::Mount> = p.programs.iter().map(|rel| view::Mount::ro(stub.clone(), tree.join(rel))).collect();
+    let mounts: Vec<view::Mount> = p.programs.iter().filter(|rel| plain_relative(rel)).map(|rel| view::Mount::ro(stub.clone(), tree.join(rel))).collect();
     let mut env_set = p.env_set.clone();
     env_set.retain(|(k, _)| k != panpak_core::envrecord::RECORD_FD_VAR);
     env_set.push((panpak_core::envrecord::RECORD_FD_VAR.to_string(), write_end.as_raw_fd().to_string()));
@@ -101,8 +110,10 @@ fn run_inner(p: &Probe) -> Result<Result<Vec<u8>, String>> {
         dbus_wait: None,
     };
     let fd = view::job_memfd(&job)?;
-    // SAFETY: the memfd was just made; it is closed when this value goes.
+    // SAFETY: the memfd was just made; it is closed when this value goes. Close-on-exec here, inheritable in the child only, as the pipe.
     let job_fd = unsafe { OwnedFd::from_raw_fd(fd) };
+    // SAFETY: fcntl on a descriptor owned here.
+    unsafe { libc::fcntl(job_fd.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) };
     let plan = view::ViewPlan {
         root: view::root_layout(Path::new("/")),
         runtime_dir: p.runtime_dir.map(Path::to_path_buf),
@@ -126,13 +137,29 @@ fn run_inner(p: &Probe) -> Result<Result<Vec<u8>, String>> {
         fd: job_fd.as_raw_fd(),
     };
     let args = view::bwrap_args(&plan);
-    let mut child = Command::new(panpak_core::BWRAP).args(&args).stdin(Stdio::null()).stdout(Stdio::null()).spawn().with_context(|| format!("cannot run {}", panpak_core::BWRAP))?;
+    let inherit = [write_end.as_raw_fd(), job_fd.as_raw_fd()];
+    let mut cmd = Command::new(panpak_core::BWRAP);
+    cmd.args(&args).stdin(Stdio::null()).stdout(Stdio::null());
+    // SAFETY: only fcntl, which is async-signal-safe, between fork and exec.
+    unsafe {
+        use std::os::unix::process::CommandExt;
+        cmd.pre_exec(move || {
+            for fd in inherit {
+                if libc::fcntl(fd, libc::F_SETFD, 0) != 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+            }
+            Ok(())
+        });
+    }
+    let mut child = cmd.spawn().with_context(|| format!("cannot run {}", panpak_core::BWRAP))?;
     drop(write_end);
     drop(job_fd);
-    let reader = std::thread::spawn(move || {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
         let mut out = Vec::new();
         let _ = std::fs::File::from(read_end).take(panpak_core::envrecord::MAX_OBSERVED as u64 + 1).read_to_end(&mut out);
-        out
+        let _ = tx.send(out);
     });
     let began = Instant::now();
     loop {
@@ -147,5 +174,32 @@ fn run_inner(p: &Probe) -> Result<Result<Vec<u8>, String>> {
         }
         std::thread::sleep(Duration::from_millis(10));
     }
-    Ok(Ok(reader.join().unwrap_or_default()))
+    // The view ended; the pipe ends with it. A process of the host that still held the write end would keep it open: the read has a bound too.
+    match rx.recv_timeout(Duration::from_secs(2)) {
+        Ok(out) => Ok(Ok(out)),
+        Err(_) => Ok(Err("the record of the start could not be read to its end".into())),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_file_of_a_tree_of_the_store_is_a_recorder() {
+        let root = "a".repeat(64);
+        assert!(exe_in_a_tree(Path::new(&format!("/home/u/.local/share/panpak/trees/{root}/usr/bin/gimp-3.2"))));
+        assert!(!exe_in_a_tree(Path::new(&format!("/home/u/.local/share/panpak/trees/{root}"))), "the folder itself is no file of it");
+        assert!(!exe_in_a_tree(Path::new("/home/u/.local/share/panpak/runtimes/1/panpak-stub")), "the stub at its own place");
+        assert!(!exe_in_a_tree(Path::new("/home/u/.local/share/panpak/trees/abc/usr/bin/x")), "not a root");
+        assert!(!exe_in_a_tree(Path::new(&format!("/home/u/x/{root}/usr/bin/y"))), "not below trees/");
+    }
+
+    #[test]
+    fn a_program_of_the_report_is_mounted_only_at_a_plain_place_of_the_tree() {
+        assert!(plain_relative("usr/bin/gimp-3.2"));
+        for bad in ["", "/usr/bin/x", "usr/../../etc/x", "usr/./x", "usr//x"] {
+            assert!(!plain_relative(bad), "{bad}");
+        }
+    }
 }

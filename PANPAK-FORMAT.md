@@ -1040,6 +1040,7 @@ Reference-implementation layout (paths under
   bin/panpak              # the CLI, for the menu action "Uninstall"; written by `install-runtime`
   packages/<id>@<ver>@<root>.rec  # the record of an installed version (§6.3); `@` is in no app id, the version is escaped (`%XX`), the whole root is in the name; the store keeps no copy of the package
   abi-cache/             # the cached resolutions (§7)
+  captured/<root_hash>.toml  # the environment of the start script of that tree, or why there is none (§7.5); 0600, folder 0700
   staging/<id>/<root>/   # the chunks of an update that is being downloaded, one file per chunk
   apps/<id>/current -> ../../packages/<record>
   apps/<id>/previous -> ...   # a record again, for rollback
@@ -1211,6 +1212,7 @@ The settings are `~/.config/panpak/config.toml` (`panpak config`, `panpak config
 - **records**: the ones that `current`, `previous` or `pending` of an app name. Every other record goes (one version of rollback), as does a `.rec.tmp<pid>` of a dead process, and a `*.panpak` in `packages/` that no link names (a package kept by a store from before step 8a: there is no compatibility with that layout);
 - **trees**: `trees/<root>` and its marks (`.readonly`, `.lock`) live while a kept record has that root; leftovers of an interrupted make or repair (`.partial`, `.damaged<pid>`) go;
 - **farms**: `farms/<root>` lives while any record with its root lives. (The farm is named by the root, and a tree is shared by every version with that root, so it cannot be told apart by version.)
+- **records of a start script**: `captured/<root>.toml` (§7.5) lives while any record with its root lives, as the farm;
 - **blobs**: a blob (`<hash>-<size>`) that no tree links (link count 1) goes, and so does the work folder of a dead process (`.work-<pid>-<time>`);
 - **caches and leftovers**: an entry of the ABI cache whose farm is gone, or that is older than 30 days (it is rebuilt at the next start); a download folder in `staging/<id>/<root>` that nothing wrote to for 7 days (at once for an app that is not installed); a runtime `runtimes/<n>` that neither the stable link, nor the best runtime, nor a launcher or entry of an installed app names. Time is used only here, where it decides nothing but space.
 
@@ -1537,6 +1539,8 @@ runs. A probe that does not end within 20 seconds is ended. Then the start goes 
   `XDG_CACHE_HOME`, `XDG_RUNTIME_DIR`, `XDG_CONFIG_DIRS`, `TMPDIR`, `SQLITE_TMPDIR`), the variables of the AppImage launcher (`OWD`, `APPIMAGE`, `ARGV0`) and
   of the shell (`PWD`, `OLDPWD`, `SHLVL`, `_`); the working folder is not taken either (the program starts in the folder of the person, §7.4);
 - `APPDIR` only when it is the root of the tree;
+- never taken either: the ways to the session that the runtime gives or takes away (`DBUS_SESSION_BUS_ADDRESS`, `DBUS_SYSTEM_BUS_ADDRESS`, `AT_SPI_BUS_ADDRESS`,
+  `SSH_AUTH_SOCK`, `GPG_AGENT_INFO`, `SSH_AGENT_PID`, `WAYLAND_DISPLAY`, `DISPLAY`, `XAUTHORITY`, `BROWSER`);
 - any other variable the script changed: every entry of its value (between `:`) that has a `/` is an absolute path inside the tree, with no `.` or `..`
   name; a plain word is taken as it is; entries put in front of the value of the start are kept as entries in front (the rest is the value of the start
   at the next starts); `G_RESOURCE_OVERLAYS` has the form `<resource>=<folder>`, and only the folder is a path; a variable the script removed is removed;
@@ -1544,14 +1548,22 @@ runs. A probe that does not end within 20 seconds is ended. Then the start goes 
 One value that breaks a rule refuses the record.
 
 **The record.** `<store>/captured/<root>.toml`, mode 0600, written by a temporary file and a rename; an app cannot write the store. It is bound to the root
-of the tree, to the identity of the entry script (device, inode, size, time), to the kind of session (Wayland, X11, none) and to the language; another key
-gives a new probe (an update has a new root). A refused record is kept with its reason, so that the probe is not repeated at every start; `gc` removes
-the records whose root is gone.
+of the tree, to the part of the manifest that the start uses (`app.entry`, `[launch]`, `[env]`: two packages may share a tree), to the identity of the entry
+script (device, inode, size, time), to the kind of session (Wayland, X11, none) and to the language; another key gives a new probe (an update has a new
+root). A refused record is kept with its reason, so that the probe is not repeated at every start, also when the probe itself failed (it did not end in
+time, bubblewrap could not run); to try again, remove the file (`panpak doctor --details` names the reason). `gc` removes the records whose root is gone.
 
 **Its use.** A start that has a record for its key, in the view, with no argument that begins with `-` (an option can make a script choose another
 program; a file whose name begins with `-` goes through the script too), runs the program of the record with the arguments it put in front, the fixed
-arguments and the person's, and the environment the runtime builds with the changes of the record on top. Any other start runs the script as before:
-nothing is worse than without the record. `panpak doctor` and `panpak inspect` say, for an app whose record was refused, "Fast start is not available for
+arguments and the person's, and the environment the runtime builds with the changes of the record on top. Any other start runs the script as before.
+Nothing is read for a start with an option or for an entry that the signed index marks as an ELF program.
+
+**Limits.** The probe sees no argument of the person: a script that acts otherwise when it is given arguments is recorded as it acts with none (an option
+always goes through the script; a file does not), and arguments that a script puts after the ones it was given are kept in front. What the script does at
+each start besides preparing the environment (a file it writes, a value it reads from a file of the person) stops at the record starts; after a refused
+record the script runs twice at the first start, in the probe and in the start. An app that needs the `LD_LIBRARY_PATH` or the `LD_PRELOAD` of its script
+(a library found only through a folder that the script names) loses it at the record starts: the library path is the runtime's (§7.1), which has every
+library of the tree in the farm. `panpak doctor` and `panpak inspect` say, for an app whose record was refused, "Fast start is not available for
 this app: it starts the normal way." (translated); `panpak doctor --details` adds the reason, with the variable and the value.
 
 ## 8. Out of scope of v1 [INFORMATIVE]
