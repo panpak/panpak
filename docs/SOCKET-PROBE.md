@@ -42,7 +42,8 @@ the kernel and not counted. The summary is written again every two seconds while
 change, so a log of a killed app still ends with one (the last counts).
 
 The probe measures the sandbox as it is without the isolated view: with `PANPAK_SOCKET_PROBE` set, the
-stub applies Landlock itself and does not start bubblewrap.
+stub applies Landlock itself and does not start bubblewrap. So a package whose programs find their loader at `/t`, the tree in the view
+(`[launch].tree_interpreters`, PANPAK-FORMAT.md §7.4, a conversion of GIMP 3.2 for one), cannot be probed: the stub refuses it with `PANPAK-E2009`.
 
 ## What four apps do (30 seconds of use, Xvfb, isolated HOME)
 

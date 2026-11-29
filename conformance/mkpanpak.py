@@ -34,7 +34,7 @@ CRITICAL_SECTIONS = {
     "abi": {"needs", "prefer_host", "modules"},
     "permissions": {"x11", "audio", "network", "network_allow_tcp", "network_bind_tcp", "sockets_allow", "home_paths", "xdg_dirs",
                     "portal", "notifications", "tray", "mpris", "devices", "exec_written", "gvfs", "dbus_own"},
-    "launch": {"args", "env"},
+    "launch": {"args", "env", "tree_interpreters"},
     "runtime": {"min_runtime", "stub_hash"},
     "trust": {"root", "threshold", "recovery", "domain", "chain"},
     "host": {"arch", "glibc", "kernel", "landlock", "display", "portals", "bus"},

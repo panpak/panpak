@@ -150,18 +150,20 @@ def check(tmp, host, off, host_interp, loader, rel_loader, with_interp):
     launcher = home / '.local/bin' / ID
     # A folder outside the tree that the view shows as the host has it.
     elsewhere = Path('/usr/share')
-    if VIEW:
-        p = run([launcher], env, ok=False, cwd=elsewhere)
-        assert p.returncode == 0, f'the app did not start from {elsewhere}:\n{p.stdout}{p.stderr}'
-        assert p.stdout.strip() == str(elsewhere), p.stdout
-        print(f'  started from {elsewhere}, outside the tree, in the view: it printed {p.stdout.strip()}')
-    else:
-        print('  SKIP the start in the view: no usable bubblewrap here')
     # Without the view (the socket probe runs the app without it): refused before the app runs, with the reason.
     probe_env = dict(env, PANPAK_SOCKET_PROBE=str(tmp / 'probe.log'))
     p = run([launcher], probe_env if VIEW else env, ok=False, cwd=elsewhere)
     assert p.returncode != 0 and 'cannot start without the isolated view' in p.stderr and 'PANPAK-E2009' in p.stderr, f'{p.returncode}\n{p.stdout}{p.stderr}'
     print('  without the view: refused, PANPAK-E2009, with the reason')
+    if not VIEW:
+        # The start from another folder is the point of the test: it fails in the CI (isolation.skip), it is not skipped there.
+        isolation.remove_owned(runtime, tmp.parent)
+        isolation.skip('no usable bubblewrap: the start in the isolated view was not tried')
+    p = run([launcher], env, ok=False, cwd=elsewhere)
+    assert p.returncode == 0, f'the app did not start from {elsewhere}:\n{p.stdout}{p.stderr}'
+    assert p.stdout.strip() == str(elsewhere), p.stdout
+    print(f'  started from {elsewhere}, outside the tree, in the view: it printed {p.stdout.strip()}')
+    assert isolation.remove_owned(runtime, tmp.parent), f'the runtime folder {runtime} is left'
     print('convert interp PASS')
 
 

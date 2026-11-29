@@ -1501,7 +1501,7 @@ made at the time and never stored, and refuses a signed document that is not of 
 **The rule.** In the isolated view (§9.2) the tree of the app is reachable at `/t`: a symbolic link, made by the runtime for every app, to the tree at its
 real path. It is a fixed path, the same for every version and every start, while the real path changes with the root of the tree and with the home of the
 user. The link adds no access: it leads to the same read-only tree that the view already shows, and the tree's own relative links (the farm, §7.1) still
-resolve from the real path. A link at the top of the host's `/` with the name `t` is not put in the view. Outside the view (layer 3 of §9.2) there is no `/t`.
+resolve from the real path. A link at the top of the host's `/` with the name `t` is not put in the view. Outside the view (layer 3 of §9.2) the runtime gives no `/t`.
 
 **What uses it.** Some AppImages name the loader of the C library that they carry by a path relative to the working folder (`PT_INTERP` =
 `.//usr/lib64/ld-linux-x86-64.so.2`: GIMP 3.2, 130 programs of 139): the kernel finds the loader only when the program is started from the root of the
@@ -1512,7 +1512,7 @@ moves the program headers. A relative interpreter of any other form (`./X`, `X`)
 programs. With the rewrite such a program starts from any working folder, as a native one does.
 
 **The critical key.** `pack` reads the interpreter of every ELF file of the tree and writes `launch.tree_interpreters`, the number of programs whose
-interpreter is under `/t/`, when there is at least one (a value given by the author is replaced). It names, in a warning, an interpreter under `/t/` that
+interpreter is under `/t/`, when there is at least one (a value given by the author is replaced; a value of 0 makes the manifest invalid, `PANPAK-E0007`). It names, in a warning, an interpreter under `/t/` that
 is no file of the tree. The key is critical (§3.1.9), so a Reader that does not know it refuses the package (`PANPAK-E0002`, "update panpak") instead
 of starting programs that cannot find their loader. A runtime that knows it MUST NOT start such a package without the isolated view, and MUST say why
 (`PANPAK-E2009`): every such program would end with "No such file or directory". `panpak inspect` shows the number (`tree_interpreters` in `--json`).

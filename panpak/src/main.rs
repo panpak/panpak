@@ -2025,7 +2025,8 @@ fn cmd_pack(dir: &Path, stub: &Path, secret: &str, trust: &TrustArgs, out: Optio
                     PathBuf::from(std::ffi::OsString::from_vec(i[panpak_core::interp::TREE_LINK.len() + 1..].to_vec()))
                 };
                 if !paths.contains(target.as_path()) {
-                    eprintln!("panpak pack: WARNING: {} names the interpreter {} and the tree has no {}: the program cannot start", prog.display(), String::from_utf8_lossy(i), target.display());
+                    let shown: String = String::from_utf8_lossy(i).chars().map(|c| if c.is_control() { '?' } else { c }).take(200).collect();
+                    eprintln!("panpak pack: WARNING: {} names the interpreter {shown} and the tree has no such file: the program cannot start", prog.display());
                 }
             }
             let n = u32::try_from(under_t.len()).context("too many programs")?;

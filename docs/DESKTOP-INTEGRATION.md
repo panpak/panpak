@@ -599,7 +599,7 @@ The first run of the harness with the desktop binaries showed two defects of the
 |---|---|---|
 | The folder of the tree | `temp_dir()/panpak-convert-<pid>`: a predictable name in the shared `/tmp`, removed and made again (a race), left behind when an error came before the end | `mkdtemp` (0700) in `panpak/convert/` of the cache folder (on disk, not `/tmp`), removed by a guard on every way out |
 | Folders of the AppImage | `create_dir_all(path)`: follows links | `TreeWriter::make_dir`: `mkdirat`/`openat` with `O_NOFOLLOW`, name by name, mode 0755 |
-| Files of the AppImage | `create_dir_all(parent)`, `File::create(path)` (follows a link, truncates), `set_permissions(path)` | `create_new_file` (`O_EXCL \| O_NOFOLLOW`), mode set on the open file |
+| Files of the AppImage | `create_dir_all(parent)`, `File::create(path)` (follows a link, truncates), `set_permissions(path)` | `create_new_rw_file` (`O_EXCL \| O_NOFOLLOW`, read and write: `convert` rewrites the interpreter through the same descriptor), mode set on the open file |
 | Links of the AppImage | `create_dir_all(parent)`, `symlink(path)` | `symlinkat` on the folder descriptor |
 | Wrapper scripts `bin/.panpak-run`, `bin/.panpak-exec` | `create_dir_all(bin)`, `fs::write`, `set_permissions` on the path, all through a link `bin` | `replace_file` through folder descriptors; a `bin` that is a link makes `convert` fail |
 | `panpak.toml` | `fs::write(tree/panpak.toml)`: an AppImage with a link of that name made `convert` overwrite the file the link points to | `replace_file`: the link itself is removed, then the file is made with `O_EXCL` |

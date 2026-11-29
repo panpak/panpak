@@ -61,7 +61,7 @@ pub fn read(f: &File) -> io::Result<Option<Interp>> {
     let mut ph = vec![0u8; phsize * phnum];
     match f.read_exact_at(&mut ph, phoff) {
         Ok(()) => {}
-        Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
+        Err(e) if unreadable(&e) => return Ok(None),
         Err(e) => return Err(e),
     }
     for i in 0..phnum {
@@ -80,7 +80,7 @@ pub fn read(f: &File) -> io::Result<Option<Interp>> {
         let mut raw = vec![0u8; size as usize];
         match f.read_exact_at(&mut raw, offset) {
             Ok(()) => {}
-            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
+            Err(e) if unreadable(&e) => return Ok(None),
             Err(e) => return Err(e),
         }
         let ends_with_nul = raw.last() == Some(&0);
@@ -89,6 +89,12 @@ pub fn read(f: &File) -> io::Result<Option<Interp>> {
         return Ok(Some(Interp { offset, size, path: raw, ends_with_nul }));
     }
     Ok(None)
+}
+
+/// An offset past the end of the file, or one that the kernel does not take (above `i64::MAX`: `EINVAL`), comes from a damaged or hostile
+/// header: that file has no interpreter to read (the kernel would refuse to run it), and the conversion goes on.
+fn unreadable(e: &io::Error) -> bool {
+    matches!(e.kind(), io::ErrorKind::UnexpectedEof | io::ErrorKind::InvalidInput)
 }
 
 /// Does this interpreter path lead into the tree through the link of the view (`/t/...`)?
@@ -117,7 +123,9 @@ pub fn rewrite(f: &File) -> io::Result<Rewrite> {
     }
     let shown = || String::from_utf8_lossy(&i.path).chars().map(|c| if c.is_control() { '?' } else { c }).take(200).collect::<String>();
     let rest = i.path.strip_prefix(RELATIVE);
-    let plain = rest.is_some_and(|r| !r.is_empty() && r[0] != b'/' && r.split(|&b| b == b'/').all(|c| c != b".." && c != b"."));
+    let plain = rest.is_some_and(|r| {
+        !r.is_empty() && r[0] != b'/' && r.iter().all(|&b| b >= 0x20 && b != 0x7f) && r.split(|&b| b == b'/').all(|c| c != b".." && c != b".")
+    });
     if !plain || !i.ends_with_nul {
         return Ok(Rewrite::Left(shown()));
     }
@@ -228,6 +236,7 @@ mod tests {
             ("empty", b".//\0", ".//"),
             ("triple", b".///usr/ld.so\0", ".///usr/ld.so"),
             ("nonul", b".//usr/ld.so", ".//usr/ld.so"),
+            ("control", b".//usr/\x1b[2Jld.so\0", ".//usr/?[2Jld.so"),
         ] {
             let before = elf64(interp, 300);
             let (p, f) = file(tag, &before);
@@ -254,6 +263,24 @@ mod tests {
             assert_eq!(fs::read(&p).unwrap(), bytes);
             let _ = fs::remove_file(&p);
         }
+    }
+
+    #[test]
+    fn offsets_that_the_kernel_cannot_read_are_no_interpreter_and_the_file_is_left_alone() {
+        // e_phoff and p_offset at 2^63 and above: pread gives EINVAL, not a short read.
+        let mut b = elf64(GIMP, 300);
+        b[64 + 8..64 + 16].copy_from_slice(&(1u64 << 63).to_le_bytes());
+        let (p, f) = file("einval-seg", &b);
+        assert_eq!(read(&f).unwrap(), None);
+        assert_eq!(rewrite(&f).unwrap(), Rewrite::Untouched);
+        assert_eq!(fs::read(&p).unwrap(), b);
+        let _ = fs::remove_file(&p);
+        let mut b = elf64(GIMP, 300);
+        b[0x20..0x28].copy_from_slice(&u64::MAX.to_le_bytes());
+        let (p, f) = file("einval-ph", &b);
+        assert_eq!(read(&f).unwrap(), None);
+        assert_eq!(fs::read(&p).unwrap(), b);
+        let _ = fs::remove_file(&p);
     }
 
     #[test]
