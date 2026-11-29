@@ -25,6 +25,8 @@ pub const PROTECTED_LINE: &str = "{name} is in protected mode: no internet. Your
 pub const PROTECTED_LINE_NET: &str = "{name} is in protected mode: you turned the internet back on. Your files are safe.";
 pub const PROTECTED_WAITS: &str = "Panpak will download the fixed version as soon as it can, and the mode will end by itself.";
 pub const LINKS_BLOCKED: &str = "{name} is in protected mode: links do not open until you update.";
+// A start refused because the programs of the app need the isolated view (their loader is at /t, PANPAK-FORMAT.md 7.4) and it is not available.
+pub const START_NEEDS_VIEW: &str = "{name} does not start on this system: it needs Panpak's protection, which is not available here. To see why: panpak doctor";
 pub const UPDATE_NOW: &str = "Update now";
 pub const PROTECTED_LIST: &str = "protected mode: no internet and no downloaded programs until updated";
 pub const PROTECTED_LIST_NET: &str = "protected mode: you turned the internet back on; no downloaded programs until updated";
@@ -170,6 +172,7 @@ pub const ALL: &[&str] = &[
     PROTECTED_LINE_NET,
     PROTECTED_WAITS,
     LINKS_BLOCKED,
+    START_NEEDS_VIEW,
     UPDATE_NOW,
     PROTECTED_LIST,
     PROTECTED_LIST_NET,

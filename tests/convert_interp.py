@@ -8,8 +8,8 @@ The AppImage of the test has two copies of the host's `pwd`:
 - `usr/bin/other`: a relative interpreter of another form (`./...`), which is left as it is and named by `convert`.
 
 Checked: the bytes of the converted files (`pwd` differs from the input in the two bytes `./` -> `/t` only, `other` not at all), two conversions give the
-same index, the manifest says `tree_interpreters = 1` and lists it as critical, `inspect` says it, the app started from a folder outside the tree prints
-that folder (in the isolated view), and the same app without the view is refused with a message that says why.
+same index, the manifest has no field for it, the app started from a folder outside the tree prints
+that folder (in the isolated view), and the same app without the view is refused in the words of the person (PANPAK-E2009).
 """
 import os
 from pathlib import Path
@@ -127,15 +127,10 @@ def check(tmp, runtime, host, off, host_interp, loader, rel_loader, with_interp)
     assert idx[0].read_bytes() == idx[1].read_bytes(), 'two conversions of the same AppImage gave different files'
     print('  two conversions: the same index')
 
+    # No field of the manifest says it: /t is a rule of the view (PANPAK-FORMAT.md section 7.4).
     man = tmp / 'm.toml'
     run([BIN / 'panpak', 'dump-manifest', pkg, man], env)
-    text = man.read_text()
-    assert 'tree_interpreters = 1' in text and '"launch.tree_interpreters"' in text, text
-    p = run([BIN / 'panpak', 'inspect', pkg], env)
-    assert 'interpreters: 1 program(s) find their loader at /t/...' in p.stdout, p.stdout
-    p = run([BIN / 'panpak', 'inspect', '--json', pkg], env)
-    assert '"tree_interpreters":1' in p.stdout, p.stdout
-    print('  the manifest names it as critical, inspect says it')
+    assert 'tree_interpreters' not in man.read_text(), man.read_text()
 
     run([BIN / 'panpak', 'install', '--yes', '--trust-first-key', '--runtime', BIN / 'panpak-stub', pkg], env)
     trees = [t for t in (home / '.local/share/panpak/trees').iterdir() if t.is_dir()]
@@ -154,7 +149,7 @@ def check(tmp, runtime, host, off, host_interp, loader, rel_loader, with_interp)
     # Without the view (the socket probe runs the app without it): refused before the app runs, with the reason.
     probe_env = dict(env, PANPAK_SOCKET_PROBE=str(tmp / 'probe.log'))
     p = run([launcher], probe_env if VIEW else env, ok=False, cwd=elsewhere)
-    assert p.returncode != 0 and 'cannot start without the isolated view' in p.stderr and 'PANPAK-E2009' in p.stderr, f'{p.returncode}\n{p.stdout}{p.stderr}'
+    assert p.returncode != 0 and "does not start on this system: it needs Panpak's protection, which is not available here. To see why: panpak doctor" in p.stderr and 'PANPAK-E2009' in p.stderr and '/t' not in p.stderr.split('PANPAK-E2009')[-1], f'{p.returncode}\n{p.stdout}{p.stderr}'
     print('  without the view: refused, PANPAK-E2009, with the reason')
     if not VIEW:
         # The start from another folder is the point of the test: it fails in the CI (isolation.skip), it is not skipped there.

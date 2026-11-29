@@ -230,9 +230,6 @@ fn launch(l: &Launch) -> Result<()> {
             launch_text("launch.env", v)?;
         }
     }
-    if l.tree_interpreters == Some(0) {
-        return Err(bad_field("launch.tree_interpreters", "must be at least 1 (pack leaves it out when no program names /t)"));
-    }
     Ok(())
 }
 
@@ -664,13 +661,6 @@ mod tests {
         for n in PLACEHOLDERS {
             assert!(validate_manifest(&launch_manifest(&format!("[\"${{{n}}}\"]"), "")).is_ok(), "{n}");
         }
-    }
-
-    #[test]
-    fn the_count_of_programs_under_t_is_at_least_one() {
-        assert!(validate_manifest(&with("[launch]\ntree_interpreters = 130\n")).is_ok());
-        let e = validate_manifest(&with("[launch]\ntree_interpreters = 0\n")).expect_err("zero");
-        assert_eq!(code_of(&e, ErrorCode::E0000), ErrorCode::E0007);
     }
 
     #[test]

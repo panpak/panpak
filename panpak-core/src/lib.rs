@@ -414,9 +414,6 @@ pub struct Abi {
 pub struct Launch {
     pub args: Option<Vec<String>>,
     pub env: Option<std::collections::BTreeMap<String, String>>,
-    /// How many programs of the tree name their interpreter under `/t`, the link to the tree that the runtime makes in the isolated view
-    /// (PANPAK-FORMAT.md §7.4). Written by `pack`; an author does not give it. A package with it starts only in the isolated view.
-    pub tree_interpreters: Option<u32>,
 }
 /// A path under the user's home, outside the private app folders.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -659,7 +656,7 @@ const FORMAT_KEYS: &[&str] = &["min_panpak", "critical", "compression", "chunkin
 pub(crate) const SBOM_KEYS: &[&str] = &["hash", "coverage"];
 const ABI_KEYS: &[&str] = &["needs", "prefer_host", "modules"];
 const PERM_KEYS: &[&str] = &["x11", "audio", "network", "network_allow_tcp", "network_bind_tcp", "sockets_allow", "home_paths", "xdg_dirs", "portal", "notifications", "tray", "mpris", "devices", "exec_written", "gvfs", "dbus_own"];
-const LAUNCH_KEYS: &[&str] = &["args", "env", "tree_interpreters"];
+const LAUNCH_KEYS: &[&str] = &["args", "env"];
 const RUNTIME_KEYS: &[&str] = &["min_runtime", "stub_hash"];
 
 /// The critical paths of a manifest that is about to be signed: every key used in a critical section (`permissions.network`), and `env`.
@@ -746,11 +743,6 @@ pub fn require_format(man: &Manifest) -> Result<()> {
 /// The whole `[format]` check, on a manifest whose signature is verified: the level, the compression and every critical path must be known
 /// to this panpak, or it refuses and says to update. The stub and the client both run it (it is part of `verify`).
 pub fn check_format(man: &Manifest) -> Result<()> {
-    check_format_with(man, &known_critical)
-}
-
-/// `check_format` with the list of critical paths that a reader knows given: a test asks what an older reader does.
-fn check_format_with(man: &Manifest, known_critical: &dyn Fn(&str) -> bool) -> Result<()> {
     require_format(man)?;
     let f = man.format.as_ref().expect("checked");
     let newer = |what: String| coded(ErrorCode::E0002, format!("{what}: update panpak to the latest version"));
@@ -1844,21 +1836,6 @@ mod tests {
         let mut m = with_format("");
         m.format.as_mut().unwrap().critical = vec!["Permissions.X".into()];
         assert_eq!(code_in(&check_format(&m).unwrap_err()), ErrorCode::E0003);
-    }
-
-    #[test]
-    fn a_reader_that_does_not_know_the_programs_under_t_refuses_the_package_with_a_clear_message() {
-        let m = with_format("[launch]\ntree_interpreters = 3\n");
-        let mut m2 = m.clone();
-        m2.format.as_mut().unwrap().critical = critical_paths(&m);
-        assert_eq!(m2.format.as_ref().unwrap().critical, ["launch.tree_interpreters"]);
-        assert!(check_format(&m2).is_ok(), "this panpak knows it");
-        // A reader made before the key: the launch keys it knew were `args` and `env`.
-        let older = |p: &str| p != "launch.tree_interpreters" && known_critical(p);
-        let e = check_format_with(&m2, &older).unwrap_err();
-        assert_eq!(code_in(&e), ErrorCode::E0002);
-        let t = format!("{e:#}");
-        assert!(t.contains("`launch.tree_interpreters`") && t.contains("update panpak"), "{t}");
     }
 
     #[test]

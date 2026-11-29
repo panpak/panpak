@@ -10,7 +10,8 @@
 use std::{
     fs::File,
     io,
-    os::unix::fs::FileExt,
+    os::unix::fs::{FileExt, OpenOptionsExt},
+    path::Path,
 };
 
 /// Where the tree of the app is reachable in the isolated view (a link to the tree that the runtime makes for every app).
@@ -100,6 +101,25 @@ fn unreadable(e: &io::Error) -> bool {
 /// Does this interpreter path lead into the tree through the link of the view (`/t/...`)?
 pub fn in_tree(path: &[u8]) -> bool {
     path.starts_with(IN_TREE)
+}
+
+/// How many files of the tree name their interpreter under `/t`: the files that the signed index marks as ELF, opened without following a link. The
+/// runtime asks it only where `/t` is missing (a start without the isolated view, `doctor` on a machine without it), so a start in the view pays
+/// nothing; a file that cannot be read is not counted.
+pub fn programs_in_tree(tree: &Path, entries: &[crate::Entry]) -> usize {
+    entries
+        .iter()
+        .filter(|e| matches!(e.kind, crate::Kind::File { .. }) && e.info.is_elf())
+        .filter(|e| {
+            std::fs::OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+                .open(tree.join(&e.path))
+                .ok()
+                .and_then(|f| read(&f).ok().flatten())
+                .is_some_and(|i| in_tree(&i.path))
+        })
+        .count()
 }
 
 /// What `rewrite` did with one file.
@@ -281,6 +301,30 @@ mod tests {
         assert_eq!(read(&f).unwrap(), None);
         assert_eq!(fs::read(&p).unwrap(), b);
         let _ = fs::remove_file(&p);
+    }
+
+    #[test]
+    fn the_programs_under_t_are_counted_from_the_elf_files_of_the_index() {
+        let tree = std::env::temp_dir().join(format!("panpak-interp-count-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tree);
+        fs::create_dir_all(tree.join("bin")).unwrap();
+        fs::write(tree.join("bin/a"), elf64(b"/t/lib/ld.so\0", 200)).unwrap();
+        fs::write(tree.join("bin/b"), elf64(b"/t/lib/ld.so\0", 200)).unwrap();
+        fs::write(tree.join("bin/c"), elf64(b"/lib64/ld-linux-x86-64.so.2\0", 200)).unwrap();
+        fs::write(tree.join("bin/d"), elf64(b".//lib/ld.so\0", 200)).unwrap();
+        std::os::unix::fs::symlink("a", tree.join("bin/l")).unwrap();
+        let elf = crate::FileInfo { flags: crate::FILE_ELF, ..Default::default() };
+        let file = |p: &str, info: crate::FileInfo| crate::Entry { path: PathBuf::from(p), mode: 0o755, kind: crate::Kind::File { chunks: vec![] }, info };
+        let entries = vec![
+            file("bin/a", elf.clone()),
+            file("bin/b", Default::default()), // not marked ELF by the index: not read
+            file("bin/c", elf.clone()),
+            file("bin/d", elf.clone()),
+            file("bin/l", elf.clone()), // a link where the index says file: not followed
+            file("bin/missing", elf.clone()),
+        ];
+        assert_eq!(programs_in_tree(&tree, &entries), 1);
+        let _ = fs::remove_dir_all(&tree);
     }
 
     #[test]

@@ -218,10 +218,6 @@ def check_launch(man):
         if not (len(k) <= 128 and ENV_NAME.fullmatch(k)) or k in FORBIDDEN_ENV or k.startswith(FORBIDDEN_ENV_PREFIXES):
             raise Fail(f"invalid manifest field launch.env: {k[:40]!r}")
         check_launch_text("launch.env", v)
-    # The number of programs whose interpreter is under /t (PANPAK-FORMAT.md section 7.4): an integer from 1.
-    t = launch.get("tree_interpreters")
-    if t is not None and (not isinstance(t, int) or isinstance(t, bool) or t < 1 or t > 0xFFFFFFFF):
-        raise Fail("invalid manifest field launch.tree_interpreters")
 
 
 def check_home_paths(man):
@@ -330,7 +326,7 @@ KNOWN_CRITICAL = {
     "release": {"revision", "floor", "security", "channel", "history"},
     "permissions": {"x11", "audio", "network", "network_allow_tcp", "network_bind_tcp", "sockets_allow", "home_paths", "xdg_dirs",
                     "portal", "notifications", "tray", "mpris", "devices", "exec_written", "gvfs", "dbus_own"},
-    "launch": {"args", "env", "tree_interpreters"},
+    "launch": {"args", "env"},
     "abi": {"needs", "prefer_host", "modules"},
     "runtime": {"min_runtime", "stub_hash"},
     "trust": {"root", "threshold", "recovery", "domain", "chain"},

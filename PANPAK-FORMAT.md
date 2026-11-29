@@ -344,7 +344,6 @@ no control character and no NUL.
 | `desktop.schemes` | At most 8 items, see §3.1.4 |
 | `desktop.mime_types` | At most 128 items, see §3.1.4 |
 | `launch.args`, `launch.env` | At most 64 items each, see §3.1.2 |
-| `launch.tree_interpreters` | An integer from 1, written by `pack`, see §7.4 |
 
 Paths and symlink targets in the index MUST NOT contain a control character
 (U+0000..U+001F, U+007F..U+009F) either.
@@ -354,8 +353,7 @@ other bad field as `PANPAK-E0007` (docs/ERRORS.md).
 
 ### 3.1.2 Launch fields and home paths [NORMATIVE]
 
-**`[launch]`.** `tree_interpreters` is written by `pack`, never by an author: the number of programs of the tree whose interpreter
-is under `/t` (§7.4); it is critical, and a package with it starts only in the isolated view. `args` is a list of strings put before the arguments the user
+**`[launch]`.** `args` is a list of strings put before the arguments the user
 gives; `env` is a table of variable names and string values added to the
 environment of the app. The runtime passes `args` to the executable as a vector:
 there is no shell and no word splitting. In every `args` item and every `env`
@@ -1511,11 +1509,13 @@ two bytes `./` become `/t`, so the length, the layout and the rest of the file a
 moves the program headers. A relative interpreter of any other form (`./X`, `X`) would need a longer path: it is left as it is, and `convert` names the
 programs. With the rewrite such a program starts from any working folder, as a native one does.
 
-**The critical key.** `pack` reads the interpreter of every ELF file of the tree and writes `launch.tree_interpreters`, the number of programs whose
-interpreter is under `/t/`, when there is at least one (a value given by the author is replaced; a value of 0 makes the manifest invalid, `PANPAK-E0007`). It names, in a warning, an interpreter under `/t/` that
-is no file of the tree. The key is critical (§3.1.9), so a Reader that does not know it refuses the package (`PANPAK-E0002`, "update panpak") instead
-of starting programs that cannot find their loader. A runtime that knows it MUST NOT start such a package without the isolated view, and MUST say why
-(`PANPAK-E2009`): every such program would end with "No such file or directory". `panpak inspect` shows the number (`tree_interpreters` in `--json`).
+**No field of the manifest.** `/t` is part of the isolated view of every runtime, so a package that uses it declares nothing: the rule is the
+view's ("in the view the tree of the app is at `/t`"). A runtime MUST NOT start without the isolated view a package with a program whose interpreter
+is under `/t/`, and MUST say so (`PANPAK-E2009`, in the words of the person: the app needs the protection of Panpak, which is not available here;
+`panpak doctor` gives the details, the number of such programs and why the view is missing): every such program would end with "No such file or
+directory". The runtime finds those programs only on a start without the view: it reads the interpreter of the files that the signed index marks as ELF;
+a start in the view reads nothing. `pack` names, in a warning, an interpreter under `/t/` that is no file of the tree. `convert` says how many
+interpreters it rewrote.
 
 ## 8. Out of scope of v1 [INFORMATIVE]
 

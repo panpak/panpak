@@ -1995,7 +1995,7 @@ fn cmd_pack(dir: &Path, stub: &Path, secret: &str, trust: &TrustArgs, out: Optio
             .collect();
         // What each file is is read here, once, and signed with the index; the ELF files give their libraries.
         let mut elfs: Vec<panpak_core::modules::ElfFile> = Vec::new();
-        // The programs whose interpreter is under `/t`, the link to the tree in the isolated view (PANPAK-FORMAT.md §7.4), and that interpreter.
+        // The programs whose interpreter is under `/t`, the tree in the isolated view (PANPAK-FORMAT.md §7.4), and that interpreter.
         let mut under_t: Vec<(PathBuf, Vec<u8>)> = Vec::new();
         for p in payload.iter_mut() {
             if let (Some(src), None, Kind::File { .. }) = (&p.source, &p.data, &p.entry.kind) {
@@ -2015,8 +2015,7 @@ fn cmd_pack(dir: &Path, stub: &Path, secret: &str, trust: &TrustArgs, out: Optio
                 }
             }
         }
-        // A program that names its interpreter under `/t` starts only in the isolated view: the manifest says how many there are (a critical key, so a reader
-        // that does not know the link refuses the package), and an interpreter that names no file of the tree is said now.
+        // A program that names its interpreter under `/t` (the tree in the isolated view, PANPAK-FORMAT.md §7.4) whose interpreter is no file of the tree is said now.
         {
             let paths: std::collections::HashSet<&Path> = payload.iter().map(|p| p.entry.path.as_path()).collect();
             for (prog, i) in &under_t {
@@ -2028,12 +2027,6 @@ fn cmd_pack(dir: &Path, stub: &Path, secret: &str, trust: &TrustArgs, out: Optio
                     let shown: String = String::from_utf8_lossy(i).chars().map(|c| if c.is_control() { '?' } else { c }).take(200).collect();
                     eprintln!("panpak pack: WARNING: {} names the interpreter {shown} and the tree has no such file: the program cannot start", prog.display());
                 }
-            }
-            let n = u32::try_from(under_t.len()).context("too many programs")?;
-            match (&mut man.launch, n) {
-                (Some(l), _) => l.tree_interpreters = (n > 0).then_some(n),
-                (None, 0) => {}
-                (None, _) => man.launch = Some(panpak_core::Launch { args: None, env: None, tree_interpreters: Some(n) }),
             }
         }
         // The report of the modules: what the programs need, and what only modules need (PANPAK-FORMAT.md §7.2).
@@ -4203,12 +4196,10 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
     let menu_hidden = !given.is_file() && store_dir().is_ok_and(|s| dsk::is_menu_hidden(&s.join("apps").join(arg)));
     // What takes the identity with the portals from an installed app (its entry or its launcher), if anything.
     let identity = if given.is_file() { None } else { desktop_path(&man.app.id).ok().zip(dirs::home_dir()).and_then(|(e, h)| dsk::identity_problem(&e, &h.join(".local/bin").join(&man.app.id))) };
-    // Programs that name their loader under `/t` (rewritten by `convert` from a path relative to the working folder): the app starts only in the isolated view.
-    let tree_interpreters = man.launch.as_ref().and_then(|l| l.tree_interpreters).unwrap_or(0);
     if json {
         let q = |s: &str| format!("{s:?}");
         println!(
-            "{{\"id\":{},\"name\":{},\"version\":{},\"key_fingerprint\":{},\"isolation\":{},\"permissions\":{},\"modules_not_available\":[{}],\"sbom_coverage\":{},\"menu_hidden\":{},\"identity_problem\":{},\"tree_interpreters\":{}}}",
+            "{{\"id\":{},\"name\":{},\"version\":{},\"key_fingerprint\":{},\"isolation\":{},\"permissions\":{},\"modules_not_available\":[{}],\"sbom_coverage\":{},\"menu_hidden\":{},\"identity_problem\":{}}}",
             q(&man.app.id),
             q(&man.app.name),
             q(&man.app.version),
@@ -4222,8 +4213,7 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
                 dsk::IdentityProblem::EntryMissing => "entry_missing",
                 dsk::IdentityProblem::EntryHidden => "entry_hidden",
                 dsk::IdentityProblem::LauncherMissing => "launcher_missing",
-            })),
-            tree_interpreters
+            }))
         );
         return Ok(());
     }
@@ -4248,12 +4238,6 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
         if let Some(line) = scripts_with_own_library_path(&opened) {
             println!("{line}");
         }
-    }
-    if tree_interpreters > 0 {
-        println!(
-            "interpreters: {tree_interpreters} program(s) find their loader at {}/..., the tree in the isolated view (convert rewrote them from a path relative to the working folder); the app starts only in the view",
-            panpak_core::interp::TREE_LINK
-        );
     }
     println!();
     let lines = perms::render_block(lang, style, &man, perms::Enforced::detect(), perms::documents_available());
@@ -4850,6 +4834,21 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool) -> Result<bool> {
                 } else {
                     line(false, &identity_line(why, &name, &id));
                 }
+            }
+        }
+    }
+    // Without the isolated view an app whose programs find their loader at `/t` does not start (PANPAK-E2009, PANPAK-FORMAT.md §7.4): the start says it in plain words,
+    // the details are here. The ELF files of the tree are read only on a machine without the view.
+    if !panpak_core::view_status().usable() {
+        for id in protected::installed_ids() {
+            let appdir = store.join("apps").join(&id);
+            let Ok(rec) = panpak_core::durable::resolve_link(&appdir.join("current")) else { continue };
+            let Ok(o) = panpak_core::record::open_verified(&rec) else { continue };
+            let Ok((_, entries)) = panpak_core::parse_index(&o.raw_index) else { continue };
+            let n = panpak_core::interp::programs_in_tree(&store.join("trees").join(panpak_core::hex(&o.footer.root)), &entries);
+            if n > 0 {
+                let name: String = o.manifest.app.name.chars().filter(|c| !c.is_control()).collect();
+                line(false, &format!("{name}: {n} of its programs find their loader at {}/..., the tree of the app in the isolated view, which is not available here (see the line of the isolated view above); it does not start until the view works", panpak_core::interp::TREE_LINK));
             }
         }
     }

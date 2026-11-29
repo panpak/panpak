@@ -574,6 +574,9 @@ msgstr ""
 msgid "{name} didn't start"
 msgstr ""
 
+msgid "{name} does not start on this system: it needs Panpak's protection, which is not available here. To see why: panpak doctor"
+msgstr ""
+
 msgid "{name} doesn't start"
 msgstr ""
 

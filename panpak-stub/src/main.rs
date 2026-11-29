@@ -2448,6 +2448,10 @@ fn real_main() -> Result<()> {
         materialize(&mut f, &store, &ft.root, &chunks, &entries)?
     };
     stage("tree ready");
+    // Programs that name their interpreter under `/t` find it only in the isolated view, where `/t` is the link to the tree (PANPAK-FORMAT.md §7.4). The files
+    // are read only on a start without the view (or under the socket probe, which runs without it): a start in the view does not count them.
+    let in_view = view_usable && !std::env::var_os("PANPAK_SOCKET_PROBE").is_some_and(|v| !v.is_empty());
+    without_view_refused(&man, &tree, &entries, in_view)?;
 
     // On cache hit, no bundle inventory or transitive parsing when warm.
     // Signature/pin/stub/index verified above; Landlock applied below.
@@ -2468,8 +2472,6 @@ fn real_main() -> Result<()> {
     // environment is read from the real folders, found through the search paths and a generated `fonts.conf`.
     // The socket probe (a measurement) runs the app without the view, so it gets the folders as the host has them.
     let probing = std::env::var_os("PANPAK_SOCKET_PROBE").is_some_and(|v| !v.is_empty());
-    // Programs that name their interpreter under `/t` find it only in the isolated view, where `/t` is the link to the tree (PANPAK-FORMAT.md §7.4).
-    without_view_refused(&man, view_usable && !probing)?;
     let view_home = if view_usable && !probing { view_home() } else { None };
     let layered = view_home.is_some();
     if !layered {
@@ -2648,20 +2650,20 @@ fn real_main() -> Result<()> {
 }
 
 /// A package whose programs name their interpreter under `/t` cannot start without the isolated view: there is no `/t` outside it, and every such
-/// program would end with "No such file or directory". Refused before anything of the app runs, with what to do.
-fn without_view_refused(man: &panpak_core::Manifest, in_view: bool) -> Result<()> {
-    let n = man.launch.as_ref().and_then(|l| l.tree_interpreters);
-    match n {
-        Some(n) if !in_view => Err(coded(
-            ErrorCode::E2009,
-            format!(
-                "{} cannot start without the isolated view: {n} of its programs find their loader at {}, which exists only in the view. `panpak doctor` says why the view is not available here",
-                man.app.name.chars().filter(|c| !c.is_control()).collect::<String>(),
-                panpak_core::interp::TREE_LINK
-            ),
-        )),
-        _ => Ok(()),
+/// program would end with "No such file or directory". Refused before anything of the app runs, in the words of the person (the details are in
+/// `panpak doctor`). In the view nothing is read; without it the ELF files of the signed index are read (`interp::programs_in_tree`).
+fn without_view_refused(man: &panpak_core::Manifest, tree: &Path, entries: &[Entry], in_view: bool) -> Result<()> {
+    if in_view {
+        return Ok(());
     }
+    let n = panpak_core::interp::programs_in_tree(tree, entries);
+    stage("programs under /t counted");
+    if n == 0 {
+        return Ok(());
+    }
+    use panpak_core::{i18n::{fill, tr}, messages as m};
+    let name: String = man.app.name.chars().filter(|c| !c.is_control()).collect();
+    Err(coded(ErrorCode::E2009, fill(&tr(m::START_NEEDS_VIEW), &[("name", name)])))
 }
 
 /// The last step before the app: the seccomp filter, then the exec. Nothing may come between the two, and every
@@ -3206,15 +3208,38 @@ mod tests {
     #[test]
     fn programs_under_t_are_refused_without_the_view_and_others_are_not() {
         let (_, key) = test_keypair();
-        let man = |extra: &str| -> panpak_core::Manifest { toml::from_str(std::str::from_utf8(&fake_toml(&key, extra)).unwrap()).unwrap() };
-        let t = man("[launch]\ntree_interpreters = 130\n");
-        assert!(without_view_refused(&t, true).is_ok(), "in the view /t is there");
-        let e = without_view_refused(&t, false).unwrap_err();
+        let man: panpak_core::Manifest = toml::from_str(std::str::from_utf8(&fake_toml(&key, "")).unwrap()).unwrap();
+        // An ELF64 with one PT_INTERP segment right after its program header.
+        let elf = |interp: &[u8]| {
+            let mut b = vec![0u8; 120];
+            b[0..4].copy_from_slice(b"\x7fELF");
+            b[4] = 2;
+            b[5] = 1;
+            b[0x20..0x28].copy_from_slice(&64u64.to_le_bytes());
+            b[0x36..0x38].copy_from_slice(&56u16.to_le_bytes());
+            b[0x38..0x3a].copy_from_slice(&1u16.to_le_bytes());
+            b[64..68].copy_from_slice(&3u32.to_le_bytes());
+            b[72..80].copy_from_slice(&120u64.to_le_bytes());
+            b[96..104].copy_from_slice(&(interp.len() as u64).to_le_bytes());
+            b.extend_from_slice(interp);
+            b
+        };
+        let tree = tmpdir("needs-view");
+        fs::create_dir_all(tree.join("bin")).unwrap();
+        fs::write(tree.join("bin/t"), elf(b"/t/lib/ld.so\0")).unwrap();
+        fs::write(tree.join("bin/abs"), elf(b"/lib64/ld-linux-x86-64.so.2\0")).unwrap();
+        let entry = |p: &str| Entry { path: PathBuf::from(p), mode: 0o755, kind: Kind::File { chunks: vec![] }, info: panpak_core::FileInfo { flags: panpak_core::FILE_ELF, ..Default::default() } };
+        let under_t = vec![entry("bin/t"), entry("bin/abs")];
+        let plain = vec![entry("bin/abs")];
+        // In the view nothing is read: a tree that does not exist gives no error.
+        assert!(without_view_refused(&man, Path::new("/nonexistent-tree"), &under_t, true).is_ok(), "in the view /t is there and nothing is read");
+        let e = without_view_refused(&man, &tree, &under_t, false).unwrap_err();
         assert_eq!(panpak_core::code_of(&e, ErrorCode::E0000), ErrorCode::E2009, "{e:#}");
         let text = format!("{e:#}");
-        assert!(text.contains("Hello cannot start without the isolated view") && text.contains("130") && text.contains("/t") && text.contains("panpak doctor"), "{text}");
-        let plain = man("");
-        assert!(without_view_refused(&plain, false).is_ok(), "a package without the key starts as before");
+        // In the language of the person (the test may run in another one): the name, the way to the details, and none of the details.
+        assert!(text.starts_with("Hello ") && text.contains("panpak doctor") && !text.contains("/t") && !text.contains("loader"), "the details are for doctor: {text}");
+        assert!(without_view_refused(&man, &tree, &plain, false).is_ok(), "a package with no program under /t starts without the view as before");
+        let _ = fs::remove_dir_all(&tree);
     }
 
     /// Input for `sign_and_assemble` (struct instead of 8 positional params).
