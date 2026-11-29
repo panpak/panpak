@@ -89,7 +89,8 @@ def check(tmp, runtime, host, off, host_interp, loader, rel_loader, with_interp)
     home = tmp / 'home'
     home.mkdir()
     isolation.require_isolated_home(home, tmp)
-    env = {'PATH': os.environ['PATH'], 'HOME': str(home), 'XDG_RUNTIME_DIR': runtime, 'PANPAK_TEST_REAL_HOME': str(home), 'LC_ALL': 'C'}
+    # No daily job after a start: a detached process that writes in the store would race with the removal of the work folder at the end.
+    env = {'PATH': os.environ['PATH'], 'HOME': str(home), 'XDG_RUNTIME_DIR': runtime, 'PANPAK_TEST_REAL_HOME': str(home), 'LC_ALL': 'C', 'PANPAK_NO_BACKGROUND': '1'}
     key = tmp / 'secret.key'
     run([BIN / 'panpak', 'keygen', '-o', key], env)
 
@@ -146,9 +147,10 @@ def check(tmp, runtime, host, off, host_interp, loader, rel_loader, with_interp)
     launcher = home / '.local/bin' / ID
     # A folder outside the tree that the view shows as the host has it.
     elsewhere = Path('/usr/share')
-    # Without the view (the socket probe runs the app without it): refused before the app runs, with the reason.
+    # Without the view (the socket probe runs the app without it): refused before the app runs, with the reason. The package file is started
+    # itself (the same check of the stub): a refused start of the installed app would also start the notice of a blocked start, a detached process.
     probe_env = dict(env, PANPAK_SOCKET_PROBE=str(tmp / 'probe.log'))
-    p = run([launcher], probe_env if VIEW else env, ok=False, cwd=elsewhere)
+    p = run([pkg], probe_env if VIEW else env, ok=False, cwd=elsewhere)
     assert p.returncode != 0 and "does not start on this system: it needs Panpak's protection, which is not available here. To see why: panpak doctor" in p.stderr and 'PANPAK-E2009' in p.stderr and '/t' not in p.stderr.split('PANPAK-E2009')[-1], f'{p.returncode}\n{p.stdout}{p.stderr}'
     print('  without the view: refused, PANPAK-E2009, with the reason')
     if not VIEW:
