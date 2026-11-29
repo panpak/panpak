@@ -1506,7 +1506,7 @@ resolve from the real path. A link at the top of the host's `/` with the name `t
 **What uses it.** Some AppImages name the loader of the C library that they carry by a path relative to the working folder (`PT_INTERP` =
 `.//usr/lib64/ld-linux-x86-64.so.2`: GIMP 3.2, 130 programs of 139): the kernel finds the loader only when the program is started from the root of the
 tree, so their start script changes to that folder first, and every program that the app starts must be started from there too. `panpak convert`
-rewrites every interpreter of the form `.//X` (with `X` not empty, not starting with `/`, and with no `.` or `..` component), in place, to `/t/X`: the
+rewrites every interpreter of the form `.//X` (with `X` not empty, not starting with `/`, with no `.` or `..` component and no control byte), in place, to `/t/X`: the
 two bytes `./` become `/t`, so the length, the layout and the rest of the file are the same, and the same input gives the same bytes. It uses no tool that
 moves the program headers. A relative interpreter of any other form (`./X`, `X`) would need a longer path: it is left as it is, and `convert` names the
 programs. With the rewrite such a program starts from any working folder, as a native one does.

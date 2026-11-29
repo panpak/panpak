@@ -76,18 +76,19 @@ def main():
         return bytes(b)
 
     with tempfile.TemporaryDirectory(prefix='panpak-convert-interp-', dir=disk_dir()) as tmp:
+        runtime = isolation.owned_mkdtemp('interp-rt-')
         try:
-            check(Path(tmp), host, off, host_interp, loader, rel_loader, with_interp)
+            check(Path(tmp), runtime, host, off, host_interp, loader, rel_loader, with_interp)
         finally:
-            # The installed tree is read-only: make it removable, the test owns it.
+            # The installed tree is read-only: make it removable, the test owns it. The runtime folder goes on every way out (a skip, a failure).
             subprocess.run(['chmod', '-R', 'u+w', tmp], check=False)
+            isolation.remove_owned(runtime, tmp)
 
 
-def check(tmp, host, off, host_interp, loader, rel_loader, with_interp):
+def check(tmp, runtime, host, off, host_interp, loader, rel_loader, with_interp):
     home = tmp / 'home'
     home.mkdir()
     isolation.require_isolated_home(home, tmp)
-    runtime = isolation.owned_mkdtemp('interp-rt-')
     env = {'PATH': os.environ['PATH'], 'HOME': str(home), 'XDG_RUNTIME_DIR': runtime, 'PANPAK_TEST_REAL_HOME': str(home), 'LC_ALL': 'C'}
     key = tmp / 'secret.key'
     run([BIN / 'panpak', 'keygen', '-o', key], env)
@@ -157,13 +158,11 @@ def check(tmp, host, off, host_interp, loader, rel_loader, with_interp):
     print('  without the view: refused, PANPAK-E2009, with the reason')
     if not VIEW:
         # The start from another folder is the point of the test: it fails in the CI (isolation.skip), it is not skipped there.
-        isolation.remove_owned(runtime, tmp.parent)
         isolation.skip('no usable bubblewrap: the start in the isolated view was not tried')
     p = run([launcher], env, ok=False, cwd=elsewhere)
     assert p.returncode == 0, f'the app did not start from {elsewhere}:\n{p.stdout}{p.stderr}'
     assert p.stdout.strip() == str(elsewhere), p.stdout
     print(f'  started from {elsewhere}, outside the tree, in the view: it printed {p.stdout.strip()}')
-    assert isolation.remove_owned(runtime, tmp.parent), f'the runtime folder {runtime} is left'
     print('convert interp PASS')
 
 
