@@ -241,7 +241,8 @@ pub fn merge_binds(binds: Vec<Bind>) -> Vec<Bind> {
 const SYSTEM_DIRS: &[&str] = &["usr", "etc", "sys", "nix/store", "gnu/store"];
 
 /// Names at the top of `/` that are never put into the view, even as symbolic links.
-const HIDDEN_TOP: &[&str] = &["var", "opt", "srv", "mnt", "media", "root", "boot", "snap", "tmp", "run", "dev", "proc", "nix", "gnu"];
+/// `t` is the link to the tree of the app (`panpak_core::interp::TREE_LINK`), made by the view itself.
+const HIDDEN_TOP: &[&str] = &["var", "opt", "srv", "mnt", "media", "root", "boot", "snap", "tmp", "run", "dev", "proc", "nix", "gnu", "t"];
 
 /// The part of the host that is put into the view: what the app needs of the system, and nothing
 /// that is not needed. Everything else of `/` is a new empty tmpfs.
@@ -355,6 +356,8 @@ pub struct ViewPlan {
     /// The manifest asks for no network at all (`network` false, no TCP port): the view gets a network
     /// namespace of its own with only the loopback interface, which also stops UDP.
     pub no_network: bool,
+    /// The tree of the app: the view has the link `/t` to it, a fixed path for every version (PANPAK-FORMAT.md §7.4). None: no link.
+    pub tree_link: Option<PathBuf>,
     pub stub: PathBuf,
     pub fd: i32,
 }
@@ -394,6 +397,11 @@ fn view_args(plan: &ViewPlan) -> Vec<OsString> {
     }
     for (target, dest) in &plan.root.links {
         a.extend([os("--symlink"), target.as_os_str().into(), dest.as_os_str().into()]);
+    }
+    // The tree at a fixed path, the same for every version and every start (PANPAK-FORMAT.md §7.4): a link in the new root, so the tree is still
+    // read through its real path, and its own relative links (the farm) lead where they do there. `root_layout` never copies a host link of that name.
+    if let Some(t) = &plan.tree_link {
+        a.extend([os("--symlink"), t.as_os_str().into(), os(panpak_core::interp::TREE_LINK)]);
     }
     a.extend(["--tmpfs", "/var", "--symlink", "../run", "/var/run", "--symlink", "../run/lock", "/var/lock"].map(os));
     if let Some(t) = &plan.var_tmp {
@@ -714,6 +722,7 @@ mod tests {
             shared_shm: None,
             x11_access: false,
             no_network: false,
+            tree_link: Some("/home/u/.local/share/panpak/trees/abc".into()),
             stub: "/home/u/.local/share/panpak/runtimes/1/panpak-stub".into(),
             fd: 7,
         }
@@ -812,7 +821,7 @@ mod tests {
             std::fs::create_dir_all(d.join(sub)).unwrap();
         }
         std::fs::remove_dir(d.join("home")).unwrap();
-        for (target, name) in [("usr/bin", "bin"), ("usr/lib", "lib"), ("usr/lib64", "lib64"), ("var/home", "home"), ("var/opt", "opt2"), ("run/media", "media2")] {
+        for (target, name) in [("usr/bin", "bin"), ("usr/lib", "lib"), ("usr/lib64", "lib64"), ("var/home", "home"), ("var/opt", "opt2"), ("run/media", "media2"), ("srv", "t")] {
             std::os::unix::fs::symlink(target, d.join(name)).unwrap();
         }
         d
@@ -835,6 +844,23 @@ mod tests {
             assert!(!a.iter().any(|s| s == hidden), "{hidden} is in the view");
         }
         assert!(!a.iter().any(|s| s.contains("daemon-socket") || s.contains("lxd")));
+        let _ = std::fs::remove_dir_all(&host);
+    }
+
+    #[test]
+    fn the_tree_is_at_t_in_every_view_and_a_host_link_of_that_name_is_not_copied() {
+        let a = strings(&plan());
+        let t = pos(&a, &["--symlink", "/home/u/.local/share/panpak/trees/abc", "/t"]).expect("the link to the tree");
+        assert_eq!(a.iter().filter(|s| *s == "/t").count(), 1, "one /t only");
+        // After the root binds (in the new tmpfs root), before the root is made read-only.
+        assert!(pos(&a, &["--ro-bind", "/usr", "/usr"]).unwrap() < t && t < pos(&a, &["--remount-ro", "/"]).unwrap());
+        let mut p = plan();
+        p.tree_link = None;
+        assert!(!strings(&p).iter().any(|s| s == "/t"));
+        // A host with its own `/t` link: the view keeps the one to the tree only.
+        let host = fake_host("tlink");
+        let l = root_layout(&host);
+        assert!(!l.links.iter().any(|(_, d)| d == Path::new("/t")), "{:?}", l.links);
         let _ = std::fs::remove_dir_all(&host);
     }
 

@@ -1,0 +1,268 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! The interpreter of an ELF program (its `PT_INTERP`), and the one rewrite of it that `panpak convert` makes. PANPAK-FORMAT.md §7.4.
+//!
+//! Some AppImages name the loader of the C library they carry by a path relative to the working folder
+//! (`.//usr/lib64/ld-linux-x86-64.so.2`, GIMP 3.2): the kernel then finds the loader only when the program is started from the
+//! root of the tree, so their start script changes to that folder first. In the isolated view the tree is also reachable at the
+//! fixed path `/t` (a link made by the runtime), so `convert` rewrites such an interpreter, in place, to `/t/usr/lib64/...`:
+//! the two bytes `./` become `/t`, and the length, the layout and the rest of the file stay as they are. Any other relative
+//! form would need a longer path and is left as it is.
+use std::{
+    fs::File,
+    io,
+    os::unix::fs::FileExt,
+};
+
+/// Where the tree of the app is reachable in the isolated view (a link to the tree that the runtime makes for every app).
+pub const TREE_LINK: &str = "/t";
+
+/// The relative form that is rewritten, and what it becomes: the same number of bytes.
+const RELATIVE: &[u8] = b".//";
+const IN_TREE: &[u8] = b"/t/";
+
+/// `PT_INTERP`.
+const PT_INTERP: u32 = 3;
+/// More program headers than this: not a program this module reads.
+const MAX_PHDRS: usize = 128;
+/// The longest interpreter segment read (the kernel takes at most `PATH_MAX`).
+const MAX_INTERP: u64 = 4096;
+
+/// The interpreter of a program: where its segment is in the file, how long it is, and the path (the bytes before the first NUL).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Interp {
+    pub offset: u64,
+    pub size: u64,
+    pub path: Vec<u8>,
+    /// The kernel refuses a segment whose last byte is not a NUL.
+    pub ends_with_nul: bool,
+}
+
+/// The interpreter of the ELF file `f` (32 or 64 bits, little-endian), or `None` for a file that is not such an ELF or has none.
+pub fn read(f: &File) -> io::Result<Option<Interp>> {
+    let mut h = [0u8; 64];
+    match f.read_exact_at(&mut h, 0) {
+        Ok(()) => {}
+        Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
+        Err(e) => return Err(e),
+    }
+    if &h[0..4] != b"\x7fELF" || h[5] != 1 {
+        return Ok(None);
+    }
+    let u16_at = |o: usize| u16::from_le_bytes([h[o], h[o + 1]]) as usize;
+    let (phoff, phsize, phnum, wide) = match h[4] {
+        2 => (u64::from_le_bytes(h[0x20..0x28].try_into().expect("8 bytes")), u16_at(0x36), u16_at(0x38), true),
+        1 => (u32::from_le_bytes(h[0x1c..0x20].try_into().expect("4 bytes")) as u64, u16_at(0x2a), u16_at(0x2c), false),
+        _ => return Ok(None),
+    };
+    let min = if wide { 56 } else { 32 };
+    if phnum == 0 || phnum > MAX_PHDRS || phsize < min || phsize > 256 {
+        return Ok(None);
+    }
+    let mut ph = vec![0u8; phsize * phnum];
+    match f.read_exact_at(&mut ph, phoff) {
+        Ok(()) => {}
+        Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
+        Err(e) => return Err(e),
+    }
+    for i in 0..phnum {
+        let p = &ph[i * phsize..(i + 1) * phsize];
+        if u32::from_le_bytes(p[0..4].try_into().expect("4 bytes")) != PT_INTERP {
+            continue;
+        }
+        let (offset, size) = if wide {
+            (u64::from_le_bytes(p[8..16].try_into().expect("8 bytes")), u64::from_le_bytes(p[32..40].try_into().expect("8 bytes")))
+        } else {
+            (u32::from_le_bytes(p[4..8].try_into().expect("4 bytes")) as u64, u32::from_le_bytes(p[16..20].try_into().expect("4 bytes")) as u64)
+        };
+        if size == 0 || size > MAX_INTERP {
+            return Ok(None);
+        }
+        let mut raw = vec![0u8; size as usize];
+        match f.read_exact_at(&mut raw, offset) {
+            Ok(()) => {}
+            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
+            Err(e) => return Err(e),
+        }
+        let ends_with_nul = raw.last() == Some(&0);
+        let end = raw.iter().position(|&b| b == 0).unwrap_or(raw.len());
+        raw.truncate(end);
+        return Ok(Some(Interp { offset, size, path: raw, ends_with_nul }));
+    }
+    Ok(None)
+}
+
+/// Does this interpreter path lead into the tree through the link of the view (`/t/...`)?
+pub fn in_tree(path: &[u8]) -> bool {
+    path.starts_with(IN_TREE)
+}
+
+/// What `rewrite` did with one file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Rewrite {
+    /// Not an ELF program, or its interpreter is an absolute path: nothing to do.
+    Untouched,
+    /// `.//X` became `/t/X`.
+    Rewritten,
+    /// A relative interpreter of another form (or one that leaves the tree): left as it is. The text, for the note of `convert`.
+    Left(String),
+}
+
+/// Rewrite in place the interpreter of `f` (opened for reading and writing) when it has the form `.//X`, with `X` a plain path
+/// inside the tree (no `..`, not empty): it becomes `/t/X`, the same number of bytes, at the same place. Nothing else of the file
+/// changes, so the result is the same bytes every time.
+pub fn rewrite(f: &File) -> io::Result<Rewrite> {
+    let Some(i) = read(f)? else { return Ok(Rewrite::Untouched) };
+    if i.path.first() == Some(&b'/') {
+        return Ok(Rewrite::Untouched);
+    }
+    let shown = || String::from_utf8_lossy(&i.path).chars().map(|c| if c.is_control() { '?' } else { c }).take(200).collect::<String>();
+    let rest = i.path.strip_prefix(RELATIVE);
+    let plain = rest.is_some_and(|r| !r.is_empty() && r[0] != b'/' && r.split(|&b| b == b'/').all(|c| c != b".." && c != b"."));
+    if !plain || !i.ends_with_nul {
+        return Ok(Rewrite::Left(shown()));
+    }
+    f.write_all_at(&IN_TREE[..RELATIVE.len() - 1], i.offset)?;
+    // Read back: the segment must now name the same file under `/t`.
+    let after = read(f)?;
+    let want: Vec<u8> = IN_TREE.iter().chain(rest.unwrap_or_default()).copied().collect();
+    if after.as_ref().map(|a| &a.path) != Some(&want) {
+        return Err(io::Error::other("the interpreter did not read back as written"));
+    }
+    Ok(Rewrite::Rewritten)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{fs, io::Write, path::PathBuf};
+
+    /// An ELF64 with one program header of type PT_INTERP whose segment (the bytes `interp`) starts at `at`.
+    fn elf64(interp: &[u8], at: usize) -> Vec<u8> {
+        let mut b = vec![0u8; at.max(64 + 56)];
+        b[0..4].copy_from_slice(b"\x7fELF");
+        b[4] = 2;
+        b[5] = 1;
+        b[6] = 1;
+        b[0x20..0x28].copy_from_slice(&64u64.to_le_bytes());
+        b[0x36..0x38].copy_from_slice(&56u16.to_le_bytes());
+        b[0x38..0x3a].copy_from_slice(&1u16.to_le_bytes());
+        b[64..68].copy_from_slice(&PT_INTERP.to_le_bytes());
+        b[64 + 8..64 + 16].copy_from_slice(&(at as u64).to_le_bytes());
+        b[64 + 32..64 + 40].copy_from_slice(&(interp.len() as u64).to_le_bytes());
+        b.truncate(at);
+        b.extend_from_slice(interp);
+        b.extend_from_slice(b"rest of the file");
+        b
+    }
+
+    /// The same as an ELF32.
+    fn elf32(interp: &[u8], at: usize) -> Vec<u8> {
+        let mut b = vec![0u8; at.max(52 + 32)];
+        b[0..4].copy_from_slice(b"\x7fELF");
+        b[4] = 1;
+        b[5] = 1;
+        b[6] = 1;
+        b[0x1c..0x20].copy_from_slice(&52u32.to_le_bytes());
+        b[0x2a..0x2c].copy_from_slice(&32u16.to_le_bytes());
+        b[0x2c..0x2e].copy_from_slice(&1u16.to_le_bytes());
+        b[52..56].copy_from_slice(&PT_INTERP.to_le_bytes());
+        b[52 + 4..52 + 8].copy_from_slice(&(at as u32).to_le_bytes());
+        b[52 + 16..52 + 20].copy_from_slice(&(interp.len() as u32).to_le_bytes());
+        b.truncate(at);
+        b.extend_from_slice(interp);
+        b
+    }
+
+    fn file(tag: &str, bytes: &[u8]) -> (PathBuf, File) {
+        let p = std::env::temp_dir().join(format!("panpak-interp-{tag}-{}", std::process::id()));
+        let mut f = File::create(&p).unwrap();
+        f.write_all(bytes).unwrap();
+        (p.clone(), fs::OpenOptions::new().read(true).write(true).open(&p).unwrap())
+    }
+
+    const GIMP: &[u8] = b".//usr/lib64/ld-linux-x86-64.so.2\0";
+
+    #[test]
+    fn the_relative_form_of_gimp_becomes_the_same_path_under_t_and_only_two_bytes_change() {
+        let before = elf64(GIMP, 4096);
+        let (p, f) = file("gimp", &before);
+        assert_eq!(rewrite(&f).unwrap(), Rewrite::Rewritten);
+        let after = fs::read(&p).unwrap();
+        assert_eq!(after.len(), before.len());
+        let changed: Vec<usize> = (0..after.len()).filter(|&i| after[i] != before[i]).collect();
+        assert_eq!(changed, vec![4096, 4097], "only `./` changes");
+        assert_eq!(read(&f).unwrap().unwrap().path, b"/t/usr/lib64/ld-linux-x86-64.so.2");
+        assert!(in_tree(&read(&f).unwrap().unwrap().path));
+        // A second pass finds an absolute path and leaves the file alone.
+        assert_eq!(rewrite(&f).unwrap(), Rewrite::Untouched);
+        assert_eq!(fs::read(&p).unwrap(), after);
+        let _ = fs::remove_file(&p);
+    }
+
+    #[test]
+    fn the_same_input_gives_the_same_bytes() {
+        let (p1, f1) = file("repro1", &elf64(GIMP, 200));
+        let (p2, f2) = file("repro2", &elf64(GIMP, 200));
+        rewrite(&f1).unwrap();
+        rewrite(&f2).unwrap();
+        assert_eq!(fs::read(&p1).unwrap(), fs::read(&p2).unwrap());
+        let _ = fs::remove_file(&p1);
+        let _ = fs::remove_file(&p2);
+    }
+
+    #[test]
+    fn an_elf32_is_rewritten_too() {
+        let (p, f) = file("e32", &elf32(b".//lib/ld-linux.so.2\0", 128));
+        assert_eq!(rewrite(&f).unwrap(), Rewrite::Rewritten);
+        assert_eq!(read(&f).unwrap().unwrap().path, b"/t/lib/ld-linux.so.2");
+        let _ = fs::remove_file(&p);
+    }
+
+    #[test]
+    fn other_relative_forms_are_left_as_they_are_and_said() {
+        for (tag, interp, shown) in [
+            ("dot", &b"./usr/lib64/ld.so\0"[..], "./usr/lib64/ld.so"),
+            ("bare", b"lib/ld.so\0", "lib/ld.so"),
+            ("up", b".//../lib64/ld.so\0", ".//../lib64/ld.so"),
+            ("dotdir", b".//./lib64/ld.so\0", ".//./lib64/ld.so"),
+            ("empty", b".//\0", ".//"),
+            ("triple", b".///usr/ld.so\0", ".///usr/ld.so"),
+            ("nonul", b".//usr/ld.so", ".//usr/ld.so"),
+        ] {
+            let before = elf64(interp, 300);
+            let (p, f) = file(tag, &before);
+            assert_eq!(rewrite(&f).unwrap(), Rewrite::Left(shown.to_string()), "{tag}");
+            assert_eq!(fs::read(&p).unwrap(), before, "{tag}: not written");
+            let _ = fs::remove_file(&p);
+        }
+    }
+
+    #[test]
+    fn absolute_interpreters_files_that_are_not_elf_and_libraries_are_untouched() {
+        for (tag, bytes) in [
+            ("abs", elf64(b"/lib64/ld-linux-x86-64.so.2\0", 300)),
+            ("text", b"#!/bin/sh\necho hi\n".to_vec()),
+            ("short", b"\x7fEL".to_vec()),
+            ("lib", {
+                let mut b = elf64(b"x\0", 300);
+                b[64..68].copy_from_slice(&1u32.to_le_bytes()); // PT_LOAD, no PT_INTERP
+                b
+            }),
+        ] {
+            let (p, f) = file(tag, &bytes);
+            assert_eq!(rewrite(&f).unwrap(), Rewrite::Untouched, "{tag}");
+            assert_eq!(fs::read(&p).unwrap(), bytes);
+            let _ = fs::remove_file(&p);
+        }
+    }
+
+    #[test]
+    fn a_segment_outside_the_file_is_no_interpreter() {
+        let mut b = elf64(GIMP, 300);
+        b[64 + 8..64 + 16].copy_from_slice(&(1u64 << 40).to_le_bytes());
+        let (p, f) = file("outside", &b);
+        assert_eq!(read(&f).unwrap(), None);
+        assert_eq!(rewrite(&f).unwrap(), Rewrite::Untouched);
+        let _ = fs::remove_file(&p);
+    }
+}

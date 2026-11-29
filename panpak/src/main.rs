@@ -1995,10 +1995,16 @@ fn cmd_pack(dir: &Path, stub: &Path, secret: &str, trust: &TrustArgs, out: Optio
             .collect();
         // What each file is is read here, once, and signed with the index; the ELF files give their libraries.
         let mut elfs: Vec<panpak_core::modules::ElfFile> = Vec::new();
+        // The programs whose interpreter is under `/t`, the link to the tree in the isolated view (PANPAK-FORMAT.md §7.4), and that interpreter.
+        let mut under_t: Vec<(PathBuf, Vec<u8>)> = Vec::new();
         for p in payload.iter_mut() {
             if let (Some(src), None, Kind::File { .. }) = (&p.source, &p.data, &p.entry.kind) {
                 p.entry.info = file_info_of(src, p.entry.mode)?;
                 if p.entry.info.is_elf() {
+                    let interp = panpak_core::interp::read(&File::open(src).with_context(|| format!("read {}", src.display()))?).with_context(|| format!("read {}", src.display()))?;
+                    if let Some(i) = interp.filter(|i| panpak_core::interp::in_tree(&i.path)) {
+                        under_t.push((p.entry.path.clone(), i.path));
+                    }
                     let needs = elf_needs(src).with_context(|| format!("scan {}", src.display()))?;
                     set.extend(needs.iter().cloned());
                     elfs.push(panpak_core::modules::ElfFile {
@@ -2007,6 +2013,26 @@ fn cmd_pack(dir: &Path, stub: &Path, secret: &str, trust: &TrustArgs, out: Optio
                         needs,
                     });
                 }
+            }
+        }
+        // A program that names its interpreter under `/t` starts only in the isolated view: the manifest says how many there are (a critical key, so a reader
+        // that does not know the link refuses the package), and an interpreter that names no file of the tree is said now.
+        {
+            let paths: std::collections::HashSet<&Path> = payload.iter().map(|p| p.entry.path.as_path()).collect();
+            for (prog, i) in &under_t {
+                let target: PathBuf = {
+                    use std::os::unix::ffi::OsStringExt;
+                    PathBuf::from(std::ffi::OsString::from_vec(i[panpak_core::interp::TREE_LINK.len() + 1..].to_vec()))
+                };
+                if !paths.contains(target.as_path()) {
+                    eprintln!("panpak pack: WARNING: {} names the interpreter {} and the tree has no {}: the program cannot start", prog.display(), String::from_utf8_lossy(i), target.display());
+                }
+            }
+            let n = u32::try_from(under_t.len()).context("too many programs")?;
+            match (&mut man.launch, n) {
+                (Some(l), _) => l.tree_interpreters = (n > 0).then_some(n),
+                (None, 0) => {}
+                (None, _) => man.launch = Some(panpak_core::Launch { args: None, env: None, tree_interpreters: Some(n) }),
             }
         }
         // The report of the modules: what the programs need, and what only modules need (PANPAK-FORMAT.md §7.2).
@@ -2938,6 +2964,7 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
     let mut desktop: Option<PathBuf> = None;
     let mut dropped_links: Vec<(PathBuf, String)> = Vec::new();
     let mut made_links: Vec<PathBuf> = Vec::new();
+    let (mut interp_rewritten, mut interp_left): (Vec<PathBuf>, Vec<(PathBuf, String)>) = (Vec::new(), Vec::new());
     for node in fs.files() {
         let rel = node.fullpath.strip_prefix("/").unwrap_or(&node.fullpath);
         if rel.as_os_str().is_empty() {
@@ -2948,7 +2975,14 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
             backhand::InnerNode::Dir(_) => tw.make_dir(rel)?,
             backhand::InnerNode::File(h) => {
                 let mut r = fs.file(h).reader();
-                tw.write_from(rel, &mut r, node.header.permissions as u32 & 0o7777)?;
+                let file = tw.write_from(rel, &mut r, node.header.permissions as u32 & 0o7777)?;
+                // A program that names its loader relative to the working folder (`.//usr/lib64/ld-linux-x86-64.so.2`) starts only from the root of the
+                // tree; in the isolated view the tree is also at `/t`, so the interpreter is rewritten to that path, in place (PANPAK-FORMAT.md §7.4).
+                match panpak_core::interp::rewrite(&file).with_context(|| format!("read the interpreter of {}", rel.display()))? {
+                    panpak_core::interp::Rewrite::Rewritten => interp_rewritten.push(rel.to_path_buf()),
+                    panpak_core::interp::Rewrite::Left(i) => interp_left.push((rel.to_path_buf(), i)),
+                    panpak_core::interp::Rewrite::Untouched => {}
+                }
             }
             backhand::InnerNode::Symlink(s) => {
                 // A link that points outside the tree (absolute, or climbing above the root) is not taken: the runtime refuses it, and it would point at
@@ -2972,6 +3006,22 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
     // `link_escapes` looks at one link by itself. Two links that are each inside can lead out together (`d/e/l -> ..` and `x -> d/e/l/../../secret`), and what
     // is read from the tree by path below (the desktop file, the icons, the entry) would follow them. Every link is checked again as the file system follows it.
     dropped_links.extend(tw.drop_escaping_links(&made_links)?);
+    if !interp_rewritten.is_empty() {
+        println!(
+            "convert: the interpreter of {} program(s) was relative to the working folder (.//...) and now names the tree at {}/... (the app starts only in the isolated view)",
+            interp_rewritten.len(),
+            panpak_core::interp::TREE_LINK
+        );
+    }
+    if !interp_left.is_empty() {
+        let shown: Vec<String> = interp_left.iter().take(10).map(|(p, i)| format!("{} -> {i}", p.display())).collect();
+        println!(
+            "convert: NOTE: {} program(s) name a relative interpreter of another form, left as it is (such a program starts only from one folder): {}{}",
+            interp_left.len(),
+            shown.join(", "),
+            if interp_left.len() > 10 { ", ..." } else { "" }
+        );
+    }
     // Parse .desktop: Name, Exec, Version.
     let mut dname: Option<String> = None;
     let mut dexec: Option<String> = None;
@@ -4152,10 +4202,12 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
     let menu_hidden = !given.is_file() && store_dir().is_ok_and(|s| dsk::is_menu_hidden(&s.join("apps").join(arg)));
     // What takes the identity with the portals from an installed app (its entry or its launcher), if anything.
     let identity = if given.is_file() { None } else { desktop_path(&man.app.id).ok().zip(dirs::home_dir()).and_then(|(e, h)| dsk::identity_problem(&e, &h.join(".local/bin").join(&man.app.id))) };
+    // Programs that name their loader under `/t` (rewritten by `convert` from a path relative to the working folder): the app starts only in the isolated view.
+    let tree_interpreters = man.launch.as_ref().and_then(|l| l.tree_interpreters).unwrap_or(0);
     if json {
         let q = |s: &str| format!("{s:?}");
         println!(
-            "{{\"id\":{},\"name\":{},\"version\":{},\"key_fingerprint\":{},\"isolation\":{},\"permissions\":{},\"modules_not_available\":[{}],\"sbom_coverage\":{},\"menu_hidden\":{},\"identity_problem\":{}}}",
+            "{{\"id\":{},\"name\":{},\"version\":{},\"key_fingerprint\":{},\"isolation\":{},\"permissions\":{},\"modules_not_available\":[{}],\"sbom_coverage\":{},\"menu_hidden\":{},\"identity_problem\":{},\"tree_interpreters\":{}}}",
             q(&man.app.id),
             q(&man.app.name),
             q(&man.app.version),
@@ -4169,7 +4221,8 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
                 dsk::IdentityProblem::EntryMissing => "entry_missing",
                 dsk::IdentityProblem::EntryHidden => "entry_hidden",
                 dsk::IdentityProblem::LauncherMissing => "launcher_missing",
-            }))
+            })),
+            tree_interpreters
         );
         return Ok(());
     }
@@ -4194,6 +4247,12 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
         if let Some(line) = scripts_with_own_library_path(&opened) {
             println!("{line}");
         }
+    }
+    if tree_interpreters > 0 {
+        println!(
+            "interpreters: {tree_interpreters} program(s) find their loader at {}/..., the tree in the isolated view (convert rewrote them from a path relative to the working folder); the app starts only in the view",
+            panpak_core::interp::TREE_LINK
+        );
     }
     println!();
     let lines = perms::render_block(lang, style, &man, perms::Enforced::detect(), perms::documents_available());

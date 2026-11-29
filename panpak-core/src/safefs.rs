@@ -193,6 +193,17 @@ impl Dir {
         Ok(File::from(unsafe { OwnedFd::from_raw_fd(fd) }))
     }
 
+    /// As `create_new_file`, but open for reading as well: what was written can be read back through the same descriptor.
+    pub fn create_new_rw_file(&self, name: &OsStr, mode: u32) -> io::Result<File> {
+        let c = cname(name)?;
+        // SAFETY: openat(2) relative to a descriptor this value owns; O_EXCL with O_CREAT never opens an existing entry.
+        let fd = cvt(unsafe {
+            libc::openat(self.fd.as_raw_fd(), c.as_ptr(), libc::O_RDWR | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC, (mode & 0o7777) as libc::c_uint)
+        })?;
+        // SAFETY: `fd` was just returned by openat and is owned here.
+        Ok(File::from(unsafe { OwnedFd::from_raw_fd(fd) }))
+    }
+
     /// Make the link `name` with the text `target`. It fails if anything is already there.
     pub fn symlink(&self, name: &OsStr, target: &OsStr) -> io::Result<()> {
         let (c, t) = (cname(name)?, CString::new(target.as_bytes()).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?);

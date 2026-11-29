@@ -344,6 +344,7 @@ no control character and no NUL.
 | `desktop.schemes` | At most 8 items, see §3.1.4 |
 | `desktop.mime_types` | At most 128 items, see §3.1.4 |
 | `launch.args`, `launch.env` | At most 64 items each, see §3.1.2 |
+| `launch.tree_interpreters` | An integer from 1, written by `pack`, see §7.4 |
 
 Paths and symlink targets in the index MUST NOT contain a control character
 (U+0000..U+001F, U+007F..U+009F) either.
@@ -353,7 +354,8 @@ other bad field as `PANPAK-E0007` (docs/ERRORS.md).
 
 ### 3.1.2 Launch fields and home paths [NORMATIVE]
 
-**`[launch]`.** `args` is a list of strings put before the arguments the user
+**`[launch]`.** `tree_interpreters` is written by `pack`, never by an author: the number of programs of the tree whose interpreter
+is under `/t` (§7.4); it is critical, and a package with it starts only in the isolated view. `args` is a list of strings put before the arguments the user
 gives; `env` is a table of variable names and string values added to the
 environment of the app. The runtime passes `args` to the executable as a vector:
 there is no shell and no word splitting. In every `args` item and every `env`
@@ -1494,6 +1496,27 @@ from the signed manifest, a `serialNumber` that is a function of the root of the
 time of the export, or `SOURCE_DATE_EPOCH` when it is set, so that an export can be reproduced). The export reads only the manifest and the SBOM (a range request for a URL), is
 made at the time and never stored, and refuses a signed document that is not of the form that `pack` writes. This is the way to give the SBOM of a package to a scanner.
 
+### 7.4 The tree at `/t` and the interpreter of a program [NORMATIVE]
+
+**The rule.** In the isolated view (§9.2) the tree of the app is reachable at `/t`: a symbolic link, made by the runtime for every app, to the tree at its
+real path. It is a fixed path, the same for every version and every start, while the real path changes with the root of the tree and with the home of the
+user. The link adds no access: it leads to the same read-only tree that the view already shows, and the tree's own relative links (the farm, §7.1) still
+resolve from the real path. A link at the top of the host's `/` with the name `t` is not put in the view. Outside the view (layer 3 of §9.2) there is no `/t`.
+
+**What uses it.** Some AppImages name the loader of the C library that they carry by a path relative to the working folder (`PT_INTERP` =
+`.//usr/lib64/ld-linux-x86-64.so.2`: GIMP 3.2, 130 programs of 139): the kernel finds the loader only when the program is started from the root of the
+tree, so their start script changes to that folder first, and every program that the app starts must be started from there too. `panpak convert`
+rewrites every interpreter of the form `.//X` (with `X` not empty, not starting with `/`, and with no `.` or `..` component), in place, to `/t/X`: the
+two bytes `./` become `/t`, so the length, the layout and the rest of the file are the same, and the same input gives the same bytes. It uses no tool that
+moves the program headers. A relative interpreter of any other form (`./X`, `X`) would need a longer path: it is left as it is, and `convert` names the
+programs. With the rewrite such a program starts from any working folder, as a native one does.
+
+**The critical key.** `pack` reads the interpreter of every ELF file of the tree and writes `launch.tree_interpreters`, the number of programs whose
+interpreter is under `/t/`, when there is at least one (a value given by the author is replaced). It names, in a warning, an interpreter under `/t/` that
+is no file of the tree. The key is critical (§3.1.9), so a Reader that does not know it refuses the package (`PANPAK-E0002`, "update panpak") instead
+of starting programs that cannot find their loader. A runtime that knows it MUST NOT start such a package without the isolated view, and MUST say why
+(`PANPAK-E2009`): every such program would end with "No such file or directory". `panpak inspect` shows the number (`tree_interpreters` in `--json`).
+
 ## 8. Out of scope of v1 [INFORMATIVE]
 
 zstd dictionaries, Landlock-filtered networking (requires ABI >= 4,
@@ -1651,7 +1674,7 @@ ssh-agent, audio servers) with independent layers, and uses every layer the mach
    minimal one (the nodes of §9, a devpts of its own, and the GPU folder `dri` of the host); a new `/proc`; a new tmpfs for `/run`; `/tmp` a new tmpfs of the view with a size cap of 256 MiB (it is memory; `--size`), `/dev/shm` as in §9.4; the private home of the app (§9.1) mounted at `$HOME` (writable),
    with the cache of the app as `~/.cache`, the `home_paths` as declared, the environment of the user listed in §9.1 (read-only), the Xauthority file with `x11 = true`, a file opened with
    `panpak open` as granted, and from the store the tree, the library folder `farms/<root>`, the loader and
-   the stub (read-only); a new tmpfs for `$XDG_RUNTIME_DIR`
+   the stub (read-only); the link `/t` to the tree of the app, for every app (§7.4; a link of the host's `/` with that name is not put in the view); a new tmpfs for `$XDG_RUNTIME_DIR`
    with only the sockets of the policy below and, with `permissions.gvfs`, the FUSE tree of GVfs (§3.1.5) as a bind mount; the folder in `/run` that holds the target of `/etc/resolv.conf` read-only (name resolution);
    the X11 socket of `$DISPLAY` only with `x11 = true`. The view uses its own user, PID and mount
    namespaces, and its own IPC namespace unless `x11 = true`. It shares the network namespace of the host when the

@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT OR Apache-2.0
+"""`panpak convert` rewrites an interpreter relative to the working folder (`.//X`) to `/t/X`, and the view has `/t` (PANPAK-FORMAT.md §7.4).
+
+The AppImage of the test has two copies of the host's `pwd`:
+- `usr/bin/pwd` (the same name: a multi-call coreutils picks the command by name): its interpreter is `.//<L>`, a copy of the host loader at `<L>` in the tree, of the same length as the host's interpreter, so the
+  program starts only from the root of the tree (the shape of GIMP 3.2: `.//usr/lib64/ld-linux-x86-64.so.2`);
+- `usr/bin/other`: a relative interpreter of another form (`./...`), which is left as it is and named by `convert`.
+
+Checked: the bytes of the converted files (`pwd` differs from the input in the two bytes `./` -> `/t` only, `other` not at all), two conversions give the
+same index, the manifest says `tree_interpreters = 1` and lists it as critical, `inspect` says it, the app started from a folder outside the tree prints
+that folder (in the isolated view), and the same app without the view is refused with a message that says why.
+"""
+import os
+from pathlib import Path
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+
+import isolation
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'tests'))
+from incremental import BIN  # noqa: E402
+
+ID = 'org.example.interp'
+VIEW = subprocess.run(['/usr/bin/bwrap', '--unshare-user', '--ro-bind', '/', '/', '/usr/bin/true'], capture_output=True).returncode == 0
+
+
+def disk_dir():
+    d = ROOT / 'target' / 'test-work'
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def run(args, env, ok=True, **kw):
+    p = subprocess.run([str(x) for x in args], env=env, capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL, **kw)
+    if ok:
+        assert p.returncode == 0, f'{args}:\n{p.stdout}{p.stderr}'
+    return p
+
+
+def interp_of(data):
+    """(offset, size) of the PT_INTERP segment of an ELF64 little-endian file, or None."""
+    if data[:4] != b'\x7fELF' or data[4] != 2 or data[5] != 1:
+        return None
+    phoff = struct.unpack_from('<Q', data, 0x20)[0]
+    phes, phn = struct.unpack_from('<HH', data, 0x36)
+    for i in range(phn):
+        b = phoff + i * phes
+        if struct.unpack_from('<I', data, b)[0] == 3:
+            return struct.unpack_from('<Q', data, b + 8)[0], struct.unpack_from('<Q', data, b + 32)[0]
+    return None
+
+
+def main():
+    pwd = Path(shutil.which('pwd') or '/usr/bin/pwd').resolve()
+    host = pwd.read_bytes()
+    at = interp_of(host)
+    if at is None:
+        isolation.skip(f'{pwd} has no interpreter (a static build): nothing to rewrite')
+    off, size = at
+    host_interp = host[off:off + size].rstrip(b'\0')
+    loader = Path(host_interp.decode()).resolve()
+    # The loader in the tree at a path L such that `.//L` has the length of the host's interpreter: the file keeps its size.
+    n = len(host_interp) - 3
+    rel_loader = ('ld/' + 'l' * (n - 3)) if n > 3 else None
+    assert rel_loader and len('.//' + rel_loader) == len(host_interp), host_interp
+
+    def with_interp(text):
+        b = bytearray(host)
+        assert len(text) == len(host_interp)
+        b[off:off + len(text)] = text
+        return bytes(b)
+
+    with tempfile.TemporaryDirectory(prefix='panpak-convert-interp-', dir=disk_dir()) as tmp:
+        try:
+            check(Path(tmp), host, off, host_interp, loader, rel_loader, with_interp)
+        finally:
+            # The installed tree is read-only: make it removable, the test owns it.
+            subprocess.run(['chmod', '-R', 'u+w', tmp], check=False)
+
+
+def check(tmp, host, off, host_interp, loader, rel_loader, with_interp):
+    home = tmp / 'home'
+    home.mkdir()
+    isolation.require_isolated_home(home, tmp)
+    runtime = isolation.owned_mkdtemp('interp-rt-')
+    env = {'PATH': os.environ['PATH'], 'HOME': str(home), 'XDG_RUNTIME_DIR': runtime, 'PANPAK_TEST_REAL_HOME': str(home), 'LC_ALL': 'C'}
+    key = tmp / 'secret.key'
+    run([BIN / 'panpak', 'keygen', '-o', key], env)
+
+    src = tmp / 'src'
+    (src / 'usr/bin').mkdir(parents=True)
+    (src / rel_loader).parent.mkdir(parents=True)
+    shutil.copyfile(loader, src / rel_loader)
+    (src / rel_loader).chmod(0o755)
+    where_in = with_interp(b'.//' + rel_loader.encode())
+    other_in = with_interp(b'./' + b'x' * (len(host_interp) - 2))
+    (src / 'usr/bin/pwd').write_bytes(where_in)
+    (src / 'usr/bin/other').write_bytes(other_in)
+    for p in ('usr/bin/pwd', 'usr/bin/other'):
+        (src / p).chmod(0o755)
+    (src / 'where.desktop').write_text('[Desktop Entry]\nType=Application\nName=Where\nExec=pwd\nIcon=where\n')
+    image = tmp / 'where.squashfs'
+    run(['mksquashfs', src, image, '-noappend', '-no-progress', '-quiet', '-all-root'], os.environ)
+
+    def convert(out):
+        return run([BIN / 'panpak', 'convert', image, '--id', ID, '--stub', BIN / 'panpak-stub', '--secret-file', key, '--entry', 'usr/bin/pwd', '-o', out], env)
+
+    pkg = tmp / 'where.panpak'
+    p = convert(pkg)
+    said = p.stdout + p.stderr
+    assert 'the interpreter of 1 program(s) was relative to the working folder' in said, said
+    assert 'NOTE: 1 program(s) name a relative interpreter of another form' in said and 'usr/bin/other -> ./xx' in said, said
+    print('  convert: one interpreter rewritten, the other relative form left and named')
+
+    # The same AppImage converted again: the same index (the same bytes of every file).
+    pkg2 = tmp / 'where2.panpak'
+    convert(pkg2)
+    idx = [tmp / 'i1.raw', tmp / 'i2.raw']
+    run([BIN / 'panpak', 'dump-index', pkg, idx[0]], env)
+    run([BIN / 'panpak', 'dump-index', pkg2, idx[1]], env)
+    assert idx[0].read_bytes() == idx[1].read_bytes(), 'two conversions of the same AppImage gave different files'
+    print('  two conversions: the same index')
+
+    man = tmp / 'm.toml'
+    run([BIN / 'panpak', 'dump-manifest', pkg, man], env)
+    text = man.read_text()
+    assert 'tree_interpreters = 1' in text and '"launch.tree_interpreters"' in text, text
+    p = run([BIN / 'panpak', 'inspect', pkg], env)
+    assert 'interpreters: 1 program(s) find their loader at /t/...' in p.stdout, p.stdout
+    p = run([BIN / 'panpak', 'inspect', '--json', pkg], env)
+    assert '"tree_interpreters":1' in p.stdout, p.stdout
+    print('  the manifest names it as critical, inspect says it')
+
+    run([BIN / 'panpak', 'install', '--yes', '--trust-first-key', '--runtime', BIN / 'panpak-stub', pkg], env)
+    trees = [t for t in (home / '.local/share/panpak/trees').iterdir() if t.is_dir()]
+    assert len(trees) == 1, trees
+    tree = trees[0]
+    where_out = (tree / 'usr/bin/pwd').read_bytes()
+    assert len(where_out) == len(where_in)
+    changed = [i for i in range(len(where_in)) if where_in[i] != where_out[i]]
+    assert changed == [off, off + 1] and where_out[off:off + 3] == b'/t/', changed
+    assert (tree / 'usr/bin/other').read_bytes() == other_in, 'the other relative form was changed'
+    print('  installed tree: `pwd` differs in the two bytes ./ -> /t only, `other` is the input')
+
+    launcher = home / '.local/bin' / ID
+    # A folder outside the tree that the view shows as the host has it.
+    elsewhere = Path('/usr/share')
+    if VIEW:
+        p = run([launcher], env, ok=False, cwd=elsewhere)
+        assert p.returncode == 0, f'the app did not start from {elsewhere}:\n{p.stdout}{p.stderr}'
+        assert p.stdout.strip() == str(elsewhere), p.stdout
+        print(f'  started from {elsewhere}, outside the tree, in the view: it printed {p.stdout.strip()}')
+    else:
+        print('  SKIP the start in the view: no usable bubblewrap here')
+    # Without the view (the socket probe runs the app without it): refused before the app runs, with the reason.
+    probe_env = dict(env, PANPAK_SOCKET_PROBE=str(tmp / 'probe.log'))
+    p = run([launcher], probe_env if VIEW else env, ok=False, cwd=elsewhere)
+    assert p.returncode != 0 and 'cannot start without the isolated view' in p.stderr and 'PANPAK-E2009' in p.stderr, f'{p.returncode}\n{p.stdout}{p.stderr}'
+    print('  without the view: refused, PANPAK-E2009, with the reason')
+    print('convert interp PASS')
+
+
+if __name__ == '__main__':
+    main()

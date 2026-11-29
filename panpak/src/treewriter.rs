@@ -228,12 +228,13 @@ impl TreeWriter {
         self.dir(rel).map(|_| ())
     }
 
-    /// Make the file `rel` with the bytes of `from` and the permission bits `mode`. Anything already there is an error.
-    pub fn write_from(&mut self, rel: &Path, from: &mut dyn Read, mode: u32) -> Result<()> {
+    /// Make the file `rel` with the bytes of `from` and the permission bits `mode`. Anything already there is an error. Returns the file, open for
+    /// reading and writing (the mode does not limit a descriptor that is already open), so that the caller can change it without opening it again by path.
+    pub fn write_from(&mut self, rel: &Path, from: &mut dyn Read, mode: u32) -> Result<std::fs::File> {
         let (parent, name) = Self::split(rel)?;
         self.count_entry(rel)?;
         let room = self.limits.file_bytes.min(self.limits.tree_bytes.saturating_sub(self.bytes));
-        let mut f = self.dir(&parent)?.create_new_file(name, 0o600).with_context(|| format!("make the file {}", rel.display()))?;
+        let mut f = self.dir(&parent)?.create_new_rw_file(name, 0o600).with_context(|| format!("make the file {}", rel.display()))?;
         // One byte more than there is room for: if it is read, the file is too large.
         let n = std::io::copy(&mut from.take(room + 1), &mut f)?;
         if n > room {
@@ -244,7 +245,7 @@ impl TreeWriter {
         }
         self.bytes += n;
         f.set_permissions(std::fs::Permissions::from_mode(mode & 0o7777))?;
-        Ok(())
+        Ok(f)
     }
 
     /// As `write_from`, but what is there is removed first (the file or the link itself; a folder is an error).
@@ -255,7 +256,7 @@ impl TreeWriter {
             ensure!(st.kind != Kind::Dir, "{} is a folder in the AppImage", rel.display());
             d.unlink(name)?;
         }
-        self.write_from(rel, &mut &data[..], mode)
+        self.write_from(rel, &mut &data[..], mode).map(drop)
     }
 
     /// Make the link `rel` with the text `target`. Anything already there is an error.
