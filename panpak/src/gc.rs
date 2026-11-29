@@ -332,6 +332,23 @@ pub fn run(store: &Path, opts: &Options, held: &[&str]) -> Result<Report> {
     }
     panpak_core::failpoint!("gc.farms_removed");
 
+    // 3b. the records of the environment of a start script (`captured/<root>.toml`, PANPAK-FORMAT.md §7.5): they live with their root, as the farms.
+    let captured = store.join("captured");
+    if let Ok(rd) = fs::read_dir(&captured) {
+        for e in rd.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let Some(root) = name.strip_suffix(".toml") else { continue };
+            let Ok(m) = fs::symlink_metadata(e.path()) else { continue };
+            if !is_hex(root, 64) || !m.is_file() || roots.contains(root) {
+                continue;
+            }
+            rep.add("record of a start script", name.clone(), m.len());
+            if !opts.dry_run {
+                let _ = fs::remove_file(e.path());
+            }
+        }
+    }
+
     // 4. blobs: a blob that no tree links.
     let blobs = store.join("blobs");
     if let Ok(rd) = fs::read_dir(&blobs) {

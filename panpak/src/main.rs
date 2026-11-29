@@ -41,7 +41,7 @@ fn usage() -> &'static str {
     "usage:\n  panpak key new [-o <secret-file>]   (makes the signing key, the recovery commitment and the 24 words of the recovery key; never made by itself)\n  panpak keygen -o <secret-file>      (the same, for a script)\n  panpak licenses [package]\n  (secret key: --secret-file <f> or PANPAK_SECRET_FILE=<f>, else ~/.config/panpak/secret.key; file mode 0600; its recovery commitment is the file <key>.recovery, or --recovery / PANPAK_RECOVERY; a key is never made by itself: `panpak key new`)\n  panpak pack <folder> --stub <stub> [--secret-file <f>] [--rotate-from-file <f> | --recover-with <words-file>] [--recovery blake3:<hash>] [--sign-command <cmd> --public-key <key> --recovery <hash>] [--previous <package>] [--level <1-22>] [-o <out.panpak>]\n  panpak convert <app.AppImage> --id <reverse-dns> --stub <stub> [--secret-file <f>] [--name N] [--version V] [--entry E] [--icon <file.png>] [--permissions <file.toml>] [--wm-class <window class>] [--append <path in the tree>=<file>] [--update-url <url>] [--previous <package>] [--level <1-22>] [-o <out.panpak>]\n  panpak resign <package> --secret-file <f> [--id I] [--version V] [--revision N] [--update-url U] [--recovery <hash>] -o <out>   (the same files as a release of another identity, signed with your key: for tests and benchmarks)\n  panpak sbom [--export] <package | app id | https URL> [--allow-insecure-http] [--timeout <s>]   (the software bill of materials of a package, CycloneDX 1.6 JSON; --export completes it with the name, id and version, a serial number and the time, for a scanner; from a URL only the parts of the package that hold it are downloaded)\n  panpak init [folder]\n  panpak build [folder] [--secret-file <f>] [--stub <stub>] [-o <out.panpak>] [--update-lock]\n  panpak install-runtime <stub> --allow-unsigned      (not needed in the usual way: `build` and `install` install the panpak-stub that comes with this program; this is for another build)
   panpak install-runtime <release.tar.gz> --release-key <ed25519:...>
   panpak release --version V [--secret-file <f>] [--target T] [--out-dir D]\n  panpak install [--expect-key <key> | --trust-first-key] [--show-key] [--offline] [--despite-domain-mismatch] [--yes] [--accept-new-permissions] [--allow-downgrade] [--switch-channel] [--force-host] [--runtime <stub>] <package>   (the first install of an app says whom it trusts: the domain of the author confirms the key, or the key the author published, or the key of the file; --yes alone does not, unless the domain confirms)\n  panpak update [--stage] [--offline] [--despite-domain-mismatch] [--yes] [--accept-new-permissions] [--allow-downgrade] [--switch-channel] [--force-host] [--allow-insecure-http] [--timeout N] <app-id>\n  panpak apply [--yes] [--accept-new-permissions] [--at-start] <app-id>\n  panpak gc [--dry-run]   (take out of the store what no installed version reaches)\n  panpak config [show] | config set <background.updates|background.verify_mb|network.ca_file|trust.confirm_domain> <value>\n  panpak background [--force] [--exit] [--allow-insecure-http] <app-id>   (the check and the verification of one app; the stub starts it once a day, and with --exit when the last copy ends)\n  panpak list [--json]\n  panpak protected-action <update|internet-on|internet-off> [--accept-new-permissions] <app-id>   (the actions of protected mode, for a front end: one line of JSON)\n  panpak protected [--json] [<app-id>]   (the apps in protected mode: an installed version below the floor of its author)\n  panpak allow-internet [--undo] [--yes] <app-id>   (for scripts: turn the internet back on for an app in protected mode, or cancel it)\n  panpak remove [--purge-data] [--yes] <app-id>\n  panpak remove --ask <app-id>   (asks in a dialog; used by the menu action)\n  panpak data path <app-id>\n  panpak data clear [--yes] <app-id>\n  panpak data unlock <app-id>\n  panpak rollback <app-id>   (back to the last version that worked; else to the previous one)\n  panpak keep-previous [--off] <app-id>   (always keep the previous version, not only until the current one has worked)\n  panpak repair [--from <package>] [--allow-insecure-http] [--timeout N] <app-id>\n  panpak verify [--json] <app-id>   (read every file of the installed app against the signed index, now; changes nothing)
-  panpak open <app-id> [file] [--read-only | --write-rename]\n  panpak inspect [--json] <package or app id>\n  panpak permissions [--markdown]\n  panpak doctor [--fix] [package or app id]\n  panpak hide <app-id>\n  panpak show <app-id>\n  panpak dbus-rules <package>\n  panpak desktop-integration install|remove\n  panpak dump-index <package> <out.raw>\n  panpak dump-manifest <package> <out.toml>"
+  panpak open <app-id> [file] [--read-only | --write-rename]\n  panpak inspect [--json] <package or app id>\n  panpak permissions [--markdown]\n  panpak doctor [--fix] [--details] [package or app id]\n  panpak hide <app-id>\n  panpak show <app-id>\n  panpak dbus-rules <package>\n  panpak desktop-integration install|remove\n  panpak dump-index <package> <out.raw>\n  panpak dump-manifest <package> <out.toml>"
 }
 
 /// `network.ca_file` of the settings replaces the built-in list of authorities; a file that cannot be used stops the download (it never falls back to the list).
@@ -4226,6 +4226,11 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
     if menu_hidden {
         println!("menu: hidden from the menu by your choice; all its functions work (`panpak show {}` puts it back)", man.app.id);
     }
+    if !given.is_file() {
+        if let Some((_, _)) = store_dir().ok().and_then(|s| fast_start_refused(&s, arg)) {
+            println!("start: {}", panpak_core::i18n::tr(panpak_core::messages::FAST_START_OFF));
+        }
+    }
     if let Some(d) = man.trust.as_ref().and_then(|t| t.domain.as_deref()) {
         println!("domain: {} (named by the author; `panpak install` asks it to confirm the key)", panpak_core::domain::ascii_form(d));
     }
@@ -4676,7 +4681,7 @@ fn cmd_install(pkg: &Path, yes: bool, accept_new: bool, runtime_opt: Option<&Pat
 /// `panpak doctor`: system and optional package status.
 /// Returns true if all OK, false if any check fails.
 /// Every KO prints the suggested fix; exit code left to the caller.
-fn cmd_doctor(pkg: Option<&Path>, fix: bool) -> Result<bool> {
+fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
     let mut ok = true;
     let mut line = |good: bool, msg: &str| {
         println!("{} {msg}", if good { "OK  " } else { "KO  " });
@@ -4852,6 +4857,16 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool) -> Result<bool> {
             }
         }
     }
+    // The environment of the start script (PANPAK-FORMAT.md §7.5): an app whose record of its current version was refused starts the normal way. One plain line,
+    // with no value of the app; `--details` adds the reason (the variable and the value that refused it).
+    for id in protected::installed_ids() {
+        if let Some((name, why)) = fast_start_refused(&store, &id) {
+            println!("NOTE {name}: {}", panpak_core::i18n::tr(panpak_core::messages::FAST_START_OFF));
+            if details {
+                println!("     {}", refusal_detail(&why));
+            }
+        }
+    }
     // Installed runtime.
     match best_runtime(&store) {
         Ok((abi, p)) => line(true, &format!("installed runtime: ABI {abi} ({})", p.display())),
@@ -5015,6 +5030,23 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool) -> Result<bool> {
         }
     }
     Ok(ok)
+}
+
+/// The name of an installed app and the reason, when the record of the environment of its start script was refused for its current version.
+fn fast_start_refused(store: &Path, id: &str) -> Option<(String, panpak_core::envrecord::Refusal)> {
+    let rec = panpak_core::durable::resolve_link(&store.join("apps").join(id).join("current")).ok()?;
+    let o = panpak_core::record::open_verified(&rec).ok()?;
+    let r = panpak_core::envrecord::read(store, &panpak_core::hex(&o.footer.root))?;
+    let name: String = o.manifest.app.name.chars().filter(|c| !c.is_control()).collect();
+    r.refused.map(|why| (name, why))
+}
+
+/// The reason of a refused record, for `doctor --details` (the texts of the app are already cut and cleaned of control characters).
+fn refusal_detail(why: &panpak_core::envrecord::Refusal) -> String {
+    match (&why.var, &why.value) {
+        (Some(k), Some(v)) => format!("the start script was not recorded: {} ({k} = {v})", why.reason),
+        _ => format!("the start script was not recorded: {}", why.reason),
+    }
 }
 
 fn bgstate_age_days(t: u64) -> u64 {
@@ -5747,10 +5779,11 @@ fn real_main() -> Result<()> {
             (None, _) => bail_code!(ErrorCode::E5002, "desktop-integration install|remove"),
         },
         Some("doctor") => {
-            let (mut fix, mut target) = (false, None);
+            let (mut fix, mut details, mut target) = (false, false, None);
             for a in &args[2..] {
                 match a.as_str() {
                     "--fix" => fix = true,
+                    "--details" => details = true,
                     x if x.starts_with('-') => bail_code!(ErrorCode::E5001, "unknown flag {x}\n{usage}", usage = usage()),
                     x if target.is_none() => target = Some(x.to_string()),
                     _ => bail_code!(ErrorCode::E5001, "doctor takes one package or app id\n{usage}", usage = usage()),
@@ -5765,7 +5798,7 @@ fn real_main() -> Result<()> {
                     store_dir().map(|s| s.join("apps").join(a).join("current")).unwrap_or(given)
                 }
             });
-            let rc = cmd_doctor(pkg.as_deref(), fix)?;
+            let rc = cmd_doctor(pkg.as_deref(), fix, details)?;
             if !rc {
                 std::process::exit(1);
             }

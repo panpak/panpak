@@ -400,6 +400,9 @@ msgstr "Internet è di nuovo attivo per {name}, fino all'aggiornamento."
 msgid "{name} is in protected mode: links do not open until you update."
 msgstr "{name} è in modalità protetta: i link non si aprono finché non aggiorni."
 
+msgid "Fast start is not available for this app: it starts the normal way."
+msgstr "Avvio veloce non disponibile per questa app: parte nel modo normale."
+
 msgid "{name} does not start on this system: it needs Panpak's protection, which is not available here. To see why: panpak doctor"
 msgstr "{name} non si avvia su questo sistema: serve la protezione di Panpak, che qui non è disponibile. Per sapere perché: panpak doctor"
 

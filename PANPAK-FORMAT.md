@@ -1517,6 +1517,43 @@ directory". The runtime finds those programs only on a start without the view: i
 a start in the view reads nothing. `pack` names, in a warning, an interpreter under `/t/` that is no file of the tree. `convert` says how many
 interpreters it rewrote.
 
+### 7.5 The environment of a start script, recorded at the first start [NORMATIVE for the runtime; no field of the format]
+
+The entry of a converted AppImage is often a script (its `AppRun`) that prepares an environment (`PATH`, `XDG_DATA_DIRS`, `GIO_MODULE_DIR`, `LD_LIBRARY_PATH`,
+`LD_PRELOAD`, ...) and then runs one program of the tree. The runtime records what the script prepares once per version, and the next starts run the
+program directly: without the script, and with the library path of the runtime (§7.1) instead of the one of the script.
+
+**The probe.** At a start of an installed app in the isolated view, when the entry is not an ELF program and there is no record for it, the runtime runs the
+entry once in a view of its own: the view of the app without network, sockets or bus, with the runtime's stub mounted read-only over every `program` of
+`.panpak/modules` (§7.2), and with the fixed `launch.args` only (never the arguments of the person). The copy of the stub that the script runs (the
+recorder) writes on a pipe what it was given (the file it is, the name it was run by, its arguments, its environment) and ends; nothing of the program
+runs. A probe that does not end within 20 seconds is ended. Then the start goes on.
+
+**What is taken.** What the recorder wrote comes from code of the app: it is taken whole or not at all, and a Reader MUST apply these rules:
+- exactly one program ran, and it is a `program` of `.panpak/modules`; it is run by the name the script used when that is a path of the tree that leads to the
+  same file (a link such as `usr/bin/org.gimp.GIMP.Stable`), else by its own path;
+- the arguments the script was given come last; the ones it put in front are kept, and an argument with a `/` must be a path of the tree;
+- never taken: every `LD_*` and `PANPAK_*` variable, the variables the runtime sets (`HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`,
+  `XDG_CACHE_HOME`, `XDG_RUNTIME_DIR`, `XDG_CONFIG_DIRS`, `TMPDIR`, `SQLITE_TMPDIR`), the variables of the AppImage launcher (`OWD`, `APPIMAGE`, `ARGV0`) and
+  of the shell (`PWD`, `OLDPWD`, `SHLVL`, `_`); the working folder is not taken either (the program starts in the folder of the person, §7.4);
+- `APPDIR` only when it is the root of the tree;
+- any other variable the script changed: every entry of its value (between `:`) that has a `/` is an absolute path inside the tree, with no `.` or `..`
+  name; a plain word is taken as it is; entries put in front of the value of the start are kept as entries in front (the rest is the value of the start
+  at the next starts); `G_RESOURCE_OVERLAYS` has the form `<resource>=<folder>`, and only the folder is a path; a variable the script removed is removed;
+- a name of letters, digits and `_`, values of at most 32 KiB with no control character, at most 512 variables, at most 1 MiB in all.
+One value that breaks a rule refuses the record.
+
+**The record.** `<store>/captured/<root>.toml`, mode 0600, written by a temporary file and a rename; an app cannot write the store. It is bound to the root
+of the tree, to the identity of the entry script (device, inode, size, time), to the kind of session (Wayland, X11, none) and to the language; another key
+gives a new probe (an update has a new root). A refused record is kept with its reason, so that the probe is not repeated at every start; `gc` removes
+the records whose root is gone.
+
+**Its use.** A start that has a record for its key, in the view, with no argument that begins with `-` (an option can make a script choose another
+program; a file whose name begins with `-` goes through the script too), runs the program of the record with the arguments it put in front, the fixed
+arguments and the person's, and the environment the runtime builds with the changes of the record on top. Any other start runs the script as before:
+nothing is worse than without the record. `panpak doctor` and `panpak inspect` say, for an app whose record was refused, "Fast start is not available for
+this app: it starts the normal way." (translated); `panpak doctor --details` adds the reason, with the variable and the value.
+
 ## 8. Out of scope of v1 [INFORMATIVE]
 
 zstd dictionaries, Landlock-filtered networking (requires ABI >= 4,

@@ -21,6 +21,7 @@ use std::{
 mod busrouter;
 mod chooser;
 mod dbus_layer;
+mod envprobe;
 mod opener;
 mod probe;
 mod receiver;
@@ -2293,6 +2294,10 @@ fn cmd_prepare(args: &[String]) -> Result<()> {
 }
 
 fn real_main() -> Result<()> {
+    // The recorder of the probe of the start script (envprobe.rs): this stub mounted over a program of the tree. First of all: it may have any name.
+    if let Some(code) = envprobe::recorder() {
+        std::process::exit(code);
+    }
     let args: Vec<String> = std::env::args().collect();
     // In the isolated view this stub is also `xdg-open` (see opener.rs): hand the address to the outer stub.
     if args.first().is_some_and(|a| opener::is_opener_name(a)) {
@@ -2610,6 +2615,17 @@ fn real_main() -> Result<()> {
         Some(v) => cmd.env("LD_LIBRARY_PATH", v),
         None => cmd.env_remove("LD_LIBRARY_PATH"),
     };
+    // The environment of the start script, recorded once per version and used at the next starts instead of the script (PANPAK-FORMAT.md §7.5). Only for an
+    // installed app in the view; a start with an option goes through the script (an option can make the script choose another program).
+    if view_usable && installed_mode && !probing {
+        let rec = EnvStart { store: &store, root: &hex(&ft.root), tree: &tree, man: &man, host_dirs: &host_dirs, home: view_home.clone(), runtime_dir: runtime_dir.as_deref(), plan: &plan, launch_args: &launch_args };
+        if let Some(acc) = recorded_environment(&rec, &cmd) {
+            if panpak_core::envrecord::args_allow_record(&app_args) {
+                cmd = command_from_record(&tree, &acc, &cmd, &launch_args, &app_args);
+                stage("the recorded environment of the start script is used");
+            }
+        }
+    }
     let open_arg = open_file.as_ref().map(|(p, w)| (p.as_path(), *w));
     #[cfg(target_arch = "x86_64")]
     if let Some(log) = probe_log {
@@ -2647,6 +2663,119 @@ fn real_main() -> Result<()> {
     // Without the view there is no network namespace to take the network away with, and Landlock only covers TCP: an app in protected mode (internet not
     // turned back on) gets no IP socket at all, so no datagram, no name lookup and no connection leaves it (its loopback goes too).
     exec_filtered(&mut cmd, &man, protected != Some(false))
+}
+
+/// What `recorded_environment` needs of the start.
+struct EnvStart<'a> {
+    store: &'a Path,
+    root: &'a str,
+    tree: &'a Path,
+    man: &'a panpak_core::Manifest,
+    host_dirs: &'a panpak_core::AppDirs,
+    home: Option<PathBuf>,
+    runtime_dir: Option<&'a Path>,
+    plan: &'a panpak_core::abi::Plan,
+    launch_args: &'a [String],
+}
+
+/// The environment of the start script of this version, when there is one to use: the record of the store (bound to the tree, the script, the session and
+/// the language), or, at the first start of a version whose entry is a script, a probe that makes it. None: the script runs as before (no record, a record
+/// that was refused, an entry that is a program). Never an error: a failure only means the start is the old one.
+fn recorded_environment(r: &EnvStart, cmd: &Command) -> Option<panpak_core::envrecord::Accepted> {
+    use panpak_core::envrecord::{self as er, Key, Record};
+    let entry = r.tree.join(&r.man.app.entry);
+    let key = Key::of(r.root, &entry, &|k| std::env::var(k).ok()).ok()?;
+    if let Some(rec) = er::read(r.store, r.root).filter(|rec| rec.key == key) {
+        return rec.accepted.filter(|a| fs::metadata(r.tree.join(&a.program)).is_ok_and(|m| m.is_file()));
+    }
+    // No record for this key: only a script is probed.
+    if is_elf(&entry).unwrap_or(true) {
+        return None;
+    }
+    let refuse = |why: er::Refusal| {
+        let detail = match (&why.var, &why.value) {
+            (Some(k), Some(v)) => format!(" ({k} = {v})"),
+            _ => String::new(),
+        };
+        eprintln!("panpak: the environment of the start script was not recorded: {}{detail}; the app starts the normal way", why.reason);
+        let _ = er::write(r.store, &Record { version: er::RECORD_VERSION, key: key.clone(), accepted: None, refused: Some(why) });
+        None
+    };
+    let programs = match panpak_core::modules::load_from_tree(r.tree, r.man) {
+        Ok(Some(rep)) if !rep.programs.is_empty() => rep.programs,
+        _ => return refuse(er::Refusal { reason: "the package lists no program of the tree".into(), var: None, value: None }),
+    };
+    let parts = view::Job::command_of(cmd).ok()?;
+    // The environment the script starts with: this process's, with the changes of the command.
+    let mut start: std::collections::BTreeMap<String, String> = std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?))).collect();
+    for k in &parts.env_remove {
+        start.remove(k);
+    }
+    start.extend(parts.env_set.iter().cloned());
+    let mut store_paths = r.plan.ld_path.clone();
+    store_paths.extend(r.plan.loader.clone());
+    stage("probe of the start script");
+    let probe = envprobe::Probe {
+        tree: r.tree,
+        man: r.man,
+        programs: &programs,
+        host_dirs: r.host_dirs,
+        home: r.home.clone(),
+        runtime_dir: r.runtime_dir,
+        store_paths: &store_paths,
+        entry: &entry,
+        env_set: parts.env_set,
+        env_remove: parts.env_remove,
+        launch_args: r.launch_args,
+    };
+    let seen = match envprobe::run(&probe) {
+        Ok(b) => b,
+        Err(e) => return refuse(er::Refusal { reason: e, var: None, value: None }),
+    };
+    stage("probe ended");
+    let frames = match er::decode(&seen) {
+        Ok(f) => f,
+        Err(e) => return refuse(er::Refusal { reason: e, var: None, value: None }),
+    };
+    let set: std::collections::BTreeSet<String> = programs.into_iter().collect();
+    match er::validate(&frames, &start, r.launch_args, &set, r.tree) {
+        Ok(acc) => {
+            if let Err(e) = er::write(r.store, &Record { version: er::RECORD_VERSION, key, accepted: Some(acc.clone()), refused: None }) {
+                eprintln!("panpak: the environment of the start script was not kept: {}", panpak_core::err_text(&e));
+            }
+            Some(acc)
+        }
+        Err(why) => refuse(why),
+    }
+}
+
+/// The command of a start that uses the record: the program the script ran, the arguments it put in front, then the fixed ones and the person's; the
+/// environment the stub built (so its library path, never the script's), with the changes of the record on top.
+fn command_from_record(tree: &Path, acc: &panpak_core::envrecord::Accepted, cmd: &Command, launch_args: &[String], app_args: &[String]) -> Command {
+    let mut c = Command::new(tree.join(&acc.program));
+    c.args(&acc.args_prefix).args(launch_args).args(app_args);
+    for (k, v) in cmd.get_envs() {
+        match v {
+            Some(v) => c.env(k, v),
+            None => c.env_remove(k),
+        };
+    }
+    for name in panpak_core::envrecord::changed_names(acc) {
+        let current: Option<std::ffi::OsString> = match cmd.get_envs().find(|(k, _)| *k == name.as_str()) {
+            Some((_, v)) => v.map(|v| v.to_os_string()),
+            None => std::env::var_os(&name),
+        };
+        match panpak_core::envrecord::applied_value(acc, &name, current.as_deref()) {
+            Some(Some(v)) => {
+                c.env(&name, v);
+            }
+            Some(None) => {
+                c.env_remove(&name);
+            }
+            None => {}
+        }
+    }
+    c
 }
 
 /// A package whose programs name their interpreter under `/t` cannot start without the isolated view: there is no `/t` outside it, and every such

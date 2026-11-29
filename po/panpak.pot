@@ -67,6 +67,9 @@ msgstr ""
 msgid "Done: {name} stays hidden. To put it back in the menu: panpak show {id}"
 msgstr ""
 
+msgid "Fast start is not available for this app: it starts the normal way."
+msgstr ""
+
 msgid "Full isolation"
 msgstr ""
 

@@ -26,6 +26,8 @@ pub const PROTECTED_LINE_NET: &str = "{name} is in protected mode: you turned th
 pub const PROTECTED_WAITS: &str = "Panpak will download the fixed version as soon as it can, and the mode will end by itself.";
 pub const LINKS_BLOCKED: &str = "{name} is in protected mode: links do not open until you update.";
 // A start refused because the programs of the app need the isolated view (their loader is at /t, PANPAK-FORMAT.md 7.4) and it is not available.
+// The record of the environment of the start script was refused for this version (PANPAK-FORMAT.md 7.5): the app starts through its script, as before.
+pub const FAST_START_OFF: &str = "Fast start is not available for this app: it starts the normal way.";
 pub const START_NEEDS_VIEW: &str = "{name} does not start on this system: it needs Panpak's protection, which is not available here. To see why: panpak doctor";
 pub const UPDATE_NOW: &str = "Update now";
 pub const PROTECTED_LIST: &str = "protected mode: no internet and no downloaded programs until updated";
@@ -173,6 +175,7 @@ pub const ALL: &[&str] = &[
     PROTECTED_WAITS,
     LINKS_BLOCKED,
     START_NEEDS_VIEW,
+    FAST_START_OFF,
     UPDATE_NOW,
     PROTECTED_LIST,
     PROTECTED_LIST_NET,

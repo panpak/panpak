@@ -229,6 +229,8 @@ Programs that find their loader relative to the working folder (`.//usr/lib64/ld
 `/t/usr/lib64/...`, the tree of the app in the isolated view; `convert` says how many, and the app then starts only where bubblewrap works
 (PANPAK-FORMAT.md §7.4). A relative interpreter of another form is left as it is, and `convert` names those programs.
 
+When the entry is the `AppRun` script, the first start records the environment it prepares (in the isolated view) and the next starts run its program directly, faster (PANPAK-FORMAT.md §7.5); `panpak doctor --details` says why when that is not possible.
+
 A conversion has no permissions unless the converter declares them (the one guess that `convert` makes is `x11` for an app that has only the xcb plugin of Qt). To declare them, give a file with
 the `[permissions]` tables and `[launch.env]` (the environment of the launch, such as `QT_QPA_PLATFORMTHEME`; nothing else is read from it, no start arguments): `--permissions perms.toml`. The desktop shows the icon of an app in the task bar by the window class that its windows have, which is not always the one in the desktop file of the AppImage: if the task bar shows a gear, `--wm-class <class>` sets it (the class is the `app_id` or `WM_CLASS` of the window; `[desktop] wm_class` in the recipe of a `panpak build`). To publish updates of the conversions, `--update-url https://example.org/app.panpak` writes `[update].url`, and
 `--previous old.panpak` makes the new conversion follow the old one (the revision goes up and the history continues, as with `pack --previous`).

@@ -24,6 +24,7 @@ pub mod bgstate;
 pub mod config;
 pub mod durable;
 pub mod failpoint;
+pub mod envrecord;
 pub mod interp;
 pub mod libpath;
 pub mod record;
