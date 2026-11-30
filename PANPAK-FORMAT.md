@@ -1648,8 +1648,8 @@ another chance); the lists stay, since they depend on the tree only. The next st
 lock, the list and the count of a root that is gone. `PYTHONPYCACHEPREFIX` is a name the runtime sets, so the record of a start script never takes it
 (§7.5).
 
-Measured with GIMP 3.2.8 (`docs/COMPATIBILITY.md`): the list is 429 files; making it takes 0.035 s with the files just written by the install (0.36-0.61 %
-of the install) and 0.22-0.31 s on a cold disk.
+Measured with GIMP 3.2.8 (`docs/COMPATIBILITY.md`): the list is 429 files; making it takes 59-69 ms of an install of 10-11 s (0.52-0.69 %), and
+0.13-0.30 s on a cold disk; the first start of GIMP is 8.86-8.92 s, under Flatpak's 9.54-9.73 s.
 
 ## 8. Out of scope of v1 [INFORMATIVE]
 

@@ -165,9 +165,13 @@ VM A (Fedora Silverblue 43, 4 vCPU), GIMP 3.2.8 converted from its AppImage, n =
 
 - The list of the first files (`panpak_core::pyfirst`): 13 programs found from 14 candidates (the first line of each `.py` outside `sys.path`), 429 files in
   the list, the same as a reading with Python's `ast` and the same order; they cover the 140 files that the 13 Python plug-ins import at a start.
-- Its cost at the install, which writes the files just before: 0.0347-0.0348 s against an install of 5.71-9.61 s (0.36-0.61 %). On a cold disk (the caches
-  of the VM dropped and a tree not read for more than 20 minutes, n = 4): 0.22-0.31 s; with one reading thread instead of eight it was 0.32-0.48 s (n = 8).
+- Its cost at the install, which writes the files just before: the step of the install (build 09fa80f) takes 58.7 and 69.2 ms of installs of 11.36 and
+  10.03 s (0.52 % and 0.69 %, n = 2); the list alone, timed by a bench of the same code, 0.0347-0.0348 s (n = 3). On a cold disk (the caches of the VM
+  dropped, a tree installed 20-25 minutes before, the host idle, n = 4): 0.129-0.301 s; with one reading thread instead of eight it was 0.32-0.48 s (n = 8).
   A prototype in Python with the same rule took 0.21-0.23 s after the install and 0.50-0.57 s cold.
+- The first start of GIMP (caches dropped, clean profile, the folder taken away before each round, n = 3): 8.8874, 8.8556, 8.9157 s; Flatpak's GIMP 3.2.8
+  on the same VM 9.54-9.73 s; without compiled files 11.1-11.2 s. qBittorrent, which has no Python: 0.9264, 0.4337, 0.4571 s, against 0.82, 0.49, 0.50 s on
+  main before this change.
 - Inside a VM, dropping the caches of the guest is not enough for a cold read: the host keeps the pages of the disk image, and a tree read minutes
   before stays fast (0.04-0.05 s).
 
