@@ -2107,23 +2107,28 @@ fn write_start_log(appdir: &Path, tail: &[u8]) -> Option<File> {
         .open(&tmp)
         .and_then(|mut f| f.write_all(START_LOG_HEADER.as_bytes()).and_then(|_| f.write_all(tail)).map(|_| f));
     // `start-failed` gets the log read-only: the file is opened again for reading through the descriptor that wrote it (never by its name, which another
-    // start may take at once), the same file is checked, and the descriptor that can write is closed here.
-    let read_only = written.and_then(|f| {
+    // start may take at once), the same file is checked, and the descriptor that can write is closed here. The log is kept even when that fails (no
+    // /proc): then the notice gets none, and has no button.
+    let Ok(f) = written else {
+        let _ = fs::remove_file(&tmp);
+        return None;
+    };
+    let read_only = (|| {
         use std::os::unix::fs::MetadataExt;
         let ro = fs::OpenOptions::new().read(true).custom_flags(libc::O_CLOEXEC).open(format!("/proc/self/fd/{}", std::os::fd::AsRawFd::as_raw_fd(&f)))?;
         let (a, b) = (f.metadata()?, ro.metadata()?);
         if (a.dev(), a.ino()) != (b.dev(), b.ino()) {
             return Err(std::io::Error::other("the log opened again is another file"));
         }
-        Ok(ro)
-    });
-    match read_only {
-        Ok(ro) if fs::rename(&tmp, &log).is_ok() => Some(ro),
-        _ => {
-            let _ = fs::remove_file(&tmp);
-            None
-        }
+        Ok::<File, std::io::Error>(ro)
+    })()
+    .ok();
+    drop(f);
+    if fs::rename(&tmp, &log).is_err() {
+        let _ = fs::remove_file(&tmp);
+        return None;
     }
+    read_only
 }
 
 /// The name of the log of the last start that did not start, of its temporary file, and the line that begins it.
