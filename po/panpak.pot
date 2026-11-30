@@ -637,6 +637,12 @@ msgstr ""
 msgid "{name}: the author took control of the app back after losing their key, or after it was stolen. Versions signed with the old key are no longer accepted. You do not need to do anything."
 msgstr ""
 
+msgid "{name}: the record of the start script ({path}) could not be removed: {why}"
+msgstr ""
+
+msgid "{name}: the record of the start script is forgotten; the next start tries again"
+msgstr ""
+
 msgid "{n} permission"
 msgid_plural "{n} permissions"
 msgstr[0] ""

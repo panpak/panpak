@@ -29,6 +29,9 @@ pub const LINKS_BLOCKED: &str = "{name} is in protected mode: links do not open 
 pub const FAST_START_OFF: &str = "Fast start is not available for this app: it starts the normal way.";
 // The line of `panpak inspect` that says it; {why} is the sentence above.
 pub const INSPECT_START_LINE: &str = "start: {why}";
+// The lines of `panpak doctor --fix` when it forgets that record, or cannot remove its file.
+pub const FAST_START_FORGOTTEN: &str = "{name}: the record of the start script is forgotten; the next start tries again";
+pub const FAST_START_NOT_FORGOTTEN: &str = "{name}: the record of the start script ({path}) could not be removed: {why}";
 // A start refused because the programs of the app need the isolated view (their loader is at /t, PANPAK-FORMAT.md 7.4) and it is not available.
 pub const START_NEEDS_VIEW: &str = "{name} does not start on this system: it needs Panpak's protection, which is not available here. To see why: panpak doctor";
 pub const UPDATE_NOW: &str = "Update now";
@@ -179,6 +182,8 @@ pub const ALL: &[&str] = &[
     START_NEEDS_VIEW,
     FAST_START_OFF,
     INSPECT_START_LINE,
+    FAST_START_FORGOTTEN,
+    FAST_START_NOT_FORGOTTEN,
     UPDATE_NOW,
     PROTECTED_LIST,
     PROTECTED_LIST_NET,

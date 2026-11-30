@@ -237,13 +237,25 @@ def check(tmp, runtime):
     want = po_text('start: {why}').replace('{why}', po_text('Fast start is not available for this app: it starts the normal way.'))
     assert want in it and 'start:' not in it, (want, it)
     # doctor --fix forgets the faults and the refusals: the next starts probe again.
-    fixed = run([BIN / 'panpak', 'doctor', '--fix'], env, ok=False).stdout
-    assert 'forgotten' in fixed, fixed
+    # First with the folder of the records read-only: the file cannot be removed, doctor says it (in Italian) and keeps it.
+    it_env = dict(env, LC_ALL='it_IT.UTF-8', LANGUAGE='it')
+    captured = store / 'captured'
+    mode = captured.stat().st_mode & 0o7777
+    captured.chmod(0o500)
+    try:
+        kept = run([BIN / 'panpak', 'doctor', '--fix'], it_env, ok=False).stdout
+    finally:
+        captured.chmod(mode)
+    head = po_text('{name}: the record of the start script ({path}) could not be removed: {why}').split('{path}')[0].replace('{name}', 'slow')
+    assert head in kept and 'could not be removed' not in kept, (head, kept)
+    fixed = run([BIN / 'panpak', 'doctor', '--fix'], it_env, ok=False).stdout
+    want = po_text('{name}: the record of the start script is forgotten; the next start tries again').replace('{name}', 'slow')
+    assert want in fixed and 'forgotten' not in fixed, (want, fixed)
     p = run([home / '.local/bin' / slow], fast_env)
     assert 'failed (1 of 3 in a row)' in p.stderr, p.stderr
     p = run([home / '.local/bin' / needs], env)
     assert 'was not recorded' in p.stderr, 'the refusal was not forgotten by doctor --fix: ' + p.stderr
-    print('  slow: faults of the machine are counted, not kept as a refusal; 3 in a row stop the probes; doctor says it (inspect in Italian); --fix forgets')
+    print('  slow: faults of the machine are counted, not kept as a refusal; 3 in a row stop the probes; doctor says it (inspect in Italian); --fix forgets, and says it in Italian, also when it cannot')
 
     # The record goes with its version: after the app is removed, gc takes it out of the store.
     record = records[0]

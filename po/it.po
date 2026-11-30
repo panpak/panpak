@@ -406,6 +406,12 @@ msgstr "Avvio veloce non disponibile per questa app: parte nel modo normale."
 msgid "start: {why}"
 msgstr "avvio: {why}"
 
+msgid "{name}: the record of the start script is forgotten; the next start tries again"
+msgstr "{name}: la registrazione dello script di avvio è dimenticata; il prossimo avvio riprova"
+
+msgid "{name}: the record of the start script ({path}) could not be removed: {why}"
+msgstr "{name}: non è stato possibile rimuovere la registrazione dello script di avvio ({path}): {why}"
+
 msgid "{name} does not start on this system: it needs Panpak's protection, which is not available here. To see why: panpak doctor"
 msgstr "{name} non si avvia su questo sistema: serve la protezione di Panpak, che qui non è disponibile. Per sapere perché: panpak doctor"
 

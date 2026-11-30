@@ -4868,8 +4868,17 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
             if fix {
                 let path = panpak_core::envrecord::record_path(&store, &rec.key.root);
                 match fs::remove_file(&path) {
-                    Ok(()) => println!("     {name}: the record of the start script is forgotten; the next start tries again"),
-                    Err(e) => line(false, &format!("{name}: the record of the start script ({}) could not be removed: {e}", path.display())),
+                    Ok(()) => println!(
+                        "     {}",
+                        panpak_core::i18n::fill(&panpak_core::i18n::tr(panpak_core::messages::FAST_START_FORGOTTEN), &[("name", name.clone())])
+                    ),
+                    Err(e) => line(
+                        false,
+                        &panpak_core::i18n::fill(
+                            &panpak_core::i18n::tr(panpak_core::messages::FAST_START_NOT_FORGOTTEN),
+                            &[("name", name.clone()), ("path", path.display().to_string()), ("why", e.to_string())],
+                        ),
+                    ),
                 }
             }
         }
