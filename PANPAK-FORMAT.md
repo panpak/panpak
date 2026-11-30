@@ -1556,9 +1556,15 @@ One value that breaks a rule refuses the record.
 that every library the program loads is the same without that value. The libraries are looked up as the loader does, from the program through its
 `DT_NEEDED` names, once with the library path of a start with the record (the farm, §7.1) and once with the script's value: `DT_RPATH` (when there is no
 `DT_RUNPATH`) before the path, `DT_RUNPATH` after it, `$ORIGIN` replaced by the folder of the file (an entry with another dynamic string, or not absolute,
-is not followed). A library that the script's value finds in the tree, and that the record's path does not find or finds as another file (not the same
-file and not the same bytes), refuses the record, and the reason names the library and the folder of the script. A library that neither finds in the tree
-comes from the system both ways; libraries of the system are not read further. At most 4096 files are read; a larger closure refuses the record.
+is not followed). Only folders of the tree (by their real path) and the farm are looked in: the check runs outside the sandbox, on paths that the package
+chose, and reads nothing else of the host. A library that the script's value finds in the tree, and that the record's path does not find or finds as
+another file (not the same file and not the same bytes; a library of the system that the farm links is another file, and is not read), refuses the record,
+and the reason names the library and the folder of the script. A library that neither finds in the tree comes from the system both ways and is not read.
+Bounds: at most 4096 files, 64 folders in the script's value, 200 000 lookups, 5 seconds, 256 MiB for a comparison of bytes; past one of them the record
+is refused.
+Not checked: the libraries the program opens with `dlopen` by name and the libraries of the other programs of the tree that it starts (plug-ins): at the
+record starts they get the runtime's library path, which has every library of the tree in the farm; and a folder of the script's value outside the tree
+(a library of the system that the script's value would find first is not compared).
 
 **The record.** `<store>/captured/<root>.toml`, mode 0600, written by a temporary file and a rename; an app cannot write the store. It is bound to the root
 of the tree, to the part of the manifest that the start uses (`app.entry`, `[launch]`, `[env]`: two packages may share a tree), to the identity of the entry

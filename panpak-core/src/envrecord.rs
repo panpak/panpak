@@ -312,9 +312,13 @@ pub fn validate(frames: &[Observed], start: &BTreeMap<String, String>, launch_ar
     Ok(acc)
 }
 
-/// The most files the library check reads (the program and the libraries of the tree it loads); a closure larger than this is not checked, and the record
-/// is not taken.
+/// The bounds of the library check: the most files it reads (the program and the libraries of the tree it loads), the most folders of the script's path,
+/// the most lookups in all, the longest time, and the largest file whose bytes it compares. Past one of them the record is not taken.
 const MAX_CHECKED: usize = 4096;
+const MAX_SCRIPT_DIRS: usize = 64;
+const MAX_LOOKUPS: usize = 200_000;
+const MAX_CHECK_TIME: std::time::Duration = std::time::Duration::from_secs(5);
+const MAX_COMPARED: u64 = 256 << 20;
 
 /// The library path the start script set, when it set one: its value of `LD_LIBRARY_PATH` when that is not empty and not the value it was started with.
 pub fn script_library_path(o: &Observed, start: &BTreeMap<String, String>) -> Option<String> {
@@ -322,66 +326,125 @@ pub fn script_library_path(o: &Observed, start: &BTreeMap<String, String>) -> Op
     (!v.is_empty() && start.get("LD_LIBRARY_PATH") != Some(&v)).then_some(v)
 }
 
-/// The folders of a list of the loader (`DT_RPATH`, `DT_RUNPATH`, `LD_LIBRARY_PATH`), with `$ORIGIN` replaced by `origin`. An entry that is not absolute after
-/// that, or that holds another dynamic string (`$LIB`, `$PLATFORM`), is left out: the check does not guess where it leads.
-fn loader_dirs<'a>(list: impl IntoIterator<Item = &'a str>, origin: &Path) -> Vec<PathBuf> {
+/// The folders of a list of the loader (`DT_RPATH`, `DT_RUNPATH`, `LD_LIBRARY_PATH`), with `$ORIGIN` replaced by `origin`, that are folders of the tree (by
+/// their real path). An entry that is not absolute after that, that holds another dynamic string (`$LIB`, `$PLATFORM`), or that leads outside the tree is
+/// left out: the check reads nothing of the host but the farm, and does not guess where such an entry leads.
+fn loader_dirs<'a>(list: impl IntoIterator<Item = &'a str>, origin: &Path, tree: &Path) -> Vec<PathBuf> {
     let o = origin.to_string_lossy();
     list.into_iter()
         .map(|d| d.replace("${ORIGIN}", &o).replace("$ORIGIN", &o))
         .filter(|d| d.starts_with('/') && !d.contains('$'))
-        .map(PathBuf::from)
+        .filter_map(|d| std::fs::canonicalize(d).ok())
+        .filter(|d| d.starts_with(tree))
         .collect()
 }
 
-/// Where the loader finds `name` among `dirs`: the first folder that has it.
-fn first_in(dirs: &[PathBuf], name: &str) -> Option<PathBuf> {
-    dirs.iter().map(|d| d.join(name)).find(|p| p.is_file())
+/// The work done so far, against the bounds.
+struct Budget {
+    lookups: usize,
+    began: std::time::Instant,
 }
 
-/// Are two paths the same library: the same file, or files with the same bytes?
-fn same_library(a: &Path, b: &Path) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    match (std::fs::metadata(a), std::fs::metadata(b)) {
-        (Ok(x), Ok(y)) if x.dev() == y.dev() && x.ino() == y.ino() => true,
-        (Ok(x), Ok(y)) if x.len() == y.len() => std::fs::read(a).ok().zip(std::fs::read(b).ok()).is_some_and(|(p, q)| p == q),
-        _ => false,
+impl Budget {
+    fn spend(&mut self, n: usize) -> Result<(), Refusal> {
+        self.lookups += n;
+        if self.lookups > MAX_LOOKUPS || self.began.elapsed() > MAX_CHECK_TIME {
+            return Err(Refusal::new("the libraries of the program are too many to check without LD_LIBRARY_PATH of the start script"));
+        }
+        Ok(())
     }
 }
 
-/// The check before a record is taken from a start script that set `LD_LIBRARY_PATH` (PANPAK-FORMAT.md §7.5): every library that the program loads must be
-/// the same without that value. The libraries are looked up as the loader does, from the program through its `DT_NEEDED` names: first with the library
-/// path of a start with the record (`record_dirs`: the farm), then with the script's (`script_path`), with the `DT_RPATH` (when there is no `DT_RUNPATH`)
-/// before the path and the `DT_RUNPATH` after it. A library that the script's path finds in the tree and the record's path does not find, or finds as another
-/// file, refuses the record and is named. A library that neither path finds in the tree comes from the system both ways and is not concerned; the libraries
-/// of the system are not read further. `tree` is the real path of the tree.
+/// Where the loader finds `name` among `dirs`: the first folder that has it.
+fn first_in(dirs: &[PathBuf], name: &str, budget: &mut Budget) -> Result<Option<PathBuf>, Refusal> {
+    for d in dirs {
+        budget.spend(1)?;
+        let p = d.join(name);
+        if p.is_file() {
+            return Ok(Some(p));
+        }
+    }
+    Ok(None)
+}
+
+/// Are two files of the tree the same library: the same file, or files with the same bytes (compared piece by piece, up to `MAX_COMPARED`)?
+fn same_library(a: &Path, b: &Path) -> bool {
+    use std::io::Read;
+    use std::os::unix::fs::MetadataExt;
+    let (Ok(x), Ok(y)) = (std::fs::metadata(a), std::fs::metadata(b)) else { return false };
+    if x.dev() == y.dev() && x.ino() == y.ino() {
+        return true;
+    }
+    if !x.is_file() || !y.is_file() || x.len() != y.len() || x.len() > MAX_COMPARED {
+        return false;
+    }
+    let (Ok(mut f), Ok(mut g)) = (std::fs::File::open(a), std::fs::File::open(b)) else { return false };
+    let (mut p, mut q) = (vec![0u8; 1 << 16], vec![0u8; 1 << 16]);
+    let mut left = x.len();
+    while left > 0 {
+        let n = left.min(p.len() as u64) as usize;
+        if f.read_exact(&mut p[..n]).is_err() || g.read_exact(&mut q[..n]).is_err() || p[..n] != q[..n] {
+            return false;
+        }
+        left -= n as u64;
+    }
+    true
+}
+
+/// The check before a record is taken from a start script that set `LD_LIBRARY_PATH` (PANPAK-FORMAT.md §7.5): every library that the program loads from the
+/// tree must be the same without that value. The libraries are looked up as the loader does, from the program through its `DT_NEEDED` names: first with the
+/// library path of a start with the record (`record_dirs`: the farm), then with the script's (`script_path`), with the `DT_RPATH` (when there is no
+/// `DT_RUNPATH`) before the path and the `DT_RUNPATH` after it. A library that the script's path finds in the tree, and that the record's path does not find,
+/// or finds as another file (a library of the system that the farm links counts as another file, and is not read), refuses the record and is named. Only
+/// folders of the tree and the farm are looked in: the host is not read (the check runs outside the sandbox, on paths the package chose). `tree` is the
+/// real path of the tree.
 pub fn check_libraries(program: &Path, tree: &Path, record_dirs: &[PathBuf], script_path: &str) -> Result<(), Refusal> {
     let program = std::fs::canonicalize(program).map_err(|e| Refusal::new(format!("the program cannot be read: {e}")))?;
+    if !program.starts_with(tree) {
+        return Err(Refusal::new("the program is not a file of the tree"));
+    }
     let main_origin = program.parent().unwrap_or(Path::new("/")).to_path_buf();
-    let script_dirs = loader_dirs(script_path.split(':').filter(|d| !d.is_empty()), &main_origin);
-    let in_tree = |p: &Path| std::fs::canonicalize(p).is_ok_and(|c| c.starts_with(tree));
+    let entries: Vec<&str> = script_path.split(':').filter(|d| !d.is_empty()).collect();
+    if entries.len() > MAX_SCRIPT_DIRS {
+        return Err(Refusal::new(format!("the LD_LIBRARY_PATH of the start script has more than {MAX_SCRIPT_DIRS} folders")));
+    }
+    let script_dirs = loader_dirs(entries, &main_origin, tree);
+    let mut budget = Budget { lookups: 0, began: std::time::Instant::now() };
+    let real_in_tree = |p: &Path| std::fs::canonicalize(p).ok().filter(|c| c.starts_with(tree));
     let mut seen: BTreeSet<PathBuf> = BTreeSet::new();
-    // Each file with the folder its `$ORIGIN` stands for: the folder of the path the loader opened (the program's own folder for the program).
+    // Each file of the tree, by its real path, with the folder its `$ORIGIN` stands for: the folder of the path the loader opened (the program's own folder for
+    // the program, the farm for a library the farm gives).
     let mut queue = vec![(program.clone(), main_origin)];
-    while let Some((file, origin)) = queue.pop() {
-        let real = std::fs::canonicalize(&file).unwrap_or_else(|_| file.clone());
-        if !seen.insert(real) {
+    while let Some((real, origin)) = queue.pop() {
+        if !seen.insert(real.clone()) {
             continue;
         }
         if seen.len() > MAX_CHECKED {
             return Err(Refusal::new(format!("the program loads more than {MAX_CHECKED} files, too many to check without LD_LIBRARY_PATH of the start script")));
         }
-        let Some(links) = crate::elfsym::read_dynamic_links(&file) else { continue };
-        let rpath = if links.runpath.is_empty() { loader_dirs(links.rpath.iter().map(String::as_str), &origin) } else { Vec::new() };
-        let runpath = loader_dirs(links.runpath.iter().map(String::as_str), &origin);
+        let Some(links) = crate::elfsym::read_dynamic_links(&real) else { continue };
+        budget.spend(links.needs.len())?;
+        let rpath = if links.runpath.is_empty() { loader_dirs(links.rpath.iter().map(String::as_str), &origin, tree) } else { Vec::new() };
+        let runpath = loader_dirs(links.runpath.iter().map(String::as_str), &origin, tree);
         for name in &links.needs {
             if name.contains('/') || name.starts_with("ld-linux") || name == "ld.so" {
                 continue;
             }
-            let order = |path: &[PathBuf]| -> Option<PathBuf> { first_in(&rpath, name).or_else(|| first_in(path, name)).or_else(|| first_in(&runpath, name)) };
-            let with_record = order(record_dirs);
-            let with_script = order(&script_dirs);
-            if let Some(s) = with_script.as_ref().filter(|s| in_tree(s)) {
-                if !with_record.as_ref().is_some_and(|r| same_library(r, s)) {
+            let mut order = |path: &[PathBuf]| -> Result<Option<PathBuf>, Refusal> {
+                if let Some(p) = first_in(&rpath, name, &mut budget)? {
+                    return Ok(Some(p));
+                }
+                if let Some(p) = first_in(path, name, &mut budget)? {
+                    return Ok(Some(p));
+                }
+                first_in(&runpath, name, &mut budget)
+            };
+            let with_record = order(record_dirs)?;
+            let with_script = order(&script_dirs)?;
+            // The real path of the record's copy, when it is a file of the tree (a link of the farm to the system is not followed further).
+            let record_real = with_record.as_deref().and_then(real_in_tree);
+            if let Some(s) = with_script.as_deref().and_then(real_in_tree) {
+                if !record_real.as_deref().is_some_and(|r| same_library(r, &s)) {
                     let dir = s.parent().map(|d| d.display().to_string()).unwrap_or_default();
                     let reason = match &with_record {
                         None => format!("the program needs {name}, which only the LD_LIBRARY_PATH of the start script gives"),
@@ -390,8 +453,8 @@ pub fn check_libraries(program: &Path, tree: &Path, record_dirs: &[PathBuf], scr
                     return Err(Refusal::at(reason, "LD_LIBRARY_PATH", &dir));
                 }
             }
-            if let Some(r) = with_record.filter(|r| in_tree(r)) {
-                let o = r.parent().unwrap_or(Path::new("/")).to_path_buf();
+            if let (Some(found), Some(r)) = (with_record, record_real) {
+                let o = found.parent().unwrap_or(Path::new("/")).to_path_buf();
                 queue.push((r, o));
             }
         }
@@ -898,6 +961,22 @@ mod tests {
         check_libraries(&prog, &tree, &dirs, &script).unwrap();
         library(&tree.join("usr/lib/real/libother.so.2"), &[], None, "script copy");
         assert!(check_libraries(&prog, &tree, &dirs, &script).is_err(), "the script's path comes before the DT_RUNPATH");
+        fs::remove_file(lib("usr/lib/real/libother.so.2")).unwrap();
+
+        // Nothing of the host is read: a folder of the script outside the tree (here with a copy of the library) and a DT_RUNPATH outside it are not looked in.
+        let host = d.join("host");
+        library(&host.join("libother.so.2"), &[], None, "host copy");
+        library(&tree.join("usr/bin/prog"), &["libother.so.2"], Some(&format!("{}:$ORIGIN/../lib/run", host.display())), "prog3");
+        check_libraries(&prog, &tree, &dirs, &format!("{}:{script}", host.display())).unwrap();
+        // A farm link to a library of the system, where the script's path gives the tree's copy: another file, refused without reading the system's.
+        library(&tree.join("usr/lib/real/libother.so.2"), &[], None, "host copy");
+        std::os::unix::fs::symlink(host.join("libother.so.2"), farm.join("libother.so.2")).unwrap();
+        let e = check_libraries(&prog, &tree, &dirs, &script).unwrap_err();
+        assert!(e.reason.contains("another copy"), "the same bytes, but a file of the system is not compared: {e:?}");
+
+        // Bounds: too many folders in the script's path.
+        let many: Vec<String> = (0..MAX_SCRIPT_DIRS + 1).map(|i| format!("/d{i}")).collect();
+        assert!(check_libraries(&prog, &tree, &dirs, &many.join(":")).unwrap_err().reason.contains("folders"));
         let _ = fs::remove_dir_all(&d);
     }
 
