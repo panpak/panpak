@@ -122,8 +122,9 @@ pub fn check_path(rel: &Path) -> Result<()> {
 ///
 /// A tree has thousands of folders (GIMP 3.2: more than 1000) and the usual limit of open files is 1024, so the folders are not all kept open: only
 /// the chain of folders of the last path used (`chain[i]` is the folder of its first `i + 1` names). The next path keeps the part of the chain it shares
-/// and opens or makes the rest from there, one name at a time, never through a link. The entries of an AppImage come in the order of their paths, so
-/// each folder is opened once, and the descriptors held are at most the depth of a path (`MAX_DEPTH`).
+/// and opens or makes the rest from there, one name at a time, never through a link. The entries of an AppImage come in the order of their paths
+/// (backhand sorts the nodes by their full path, name by name, so the entries of a folder are together), so each folder is opened once; out of that
+/// order one call opens at most the depth of its path. The descriptors held are at most the depth of a path (`MAX_DEPTH`).
 pub struct TreeWriter {
     root: Dir,
     root_path: PathBuf,
@@ -133,6 +134,9 @@ pub struct TreeWriter {
     limits: Limits,
     bytes: u64,
     entries: u64,
+    /// How many folders were opened or made (tests: the work is one open per folder in path order).
+    #[cfg(test)]
+    opens: usize,
 }
 
 /// The plain reason of an error of `convert` when the process had no descriptors left (`EMFILE`, `ENFILE`), anywhere in it; other errors are left as
@@ -223,7 +227,17 @@ impl TreeWriter {
 
     pub fn with_limits(root: &Path, limits: Limits) -> Result<TreeWriter> {
         let dir = Dir::open_path(root).map_err(|e| io_context(e, format!("open {}", root.display())))?;
-        Ok(TreeWriter { root: dir, root_path: root.to_path_buf(), made: HashSet::new(), chain: Vec::new(), limits, bytes: 0, entries: 0 })
+        Ok(TreeWriter {
+            root: dir,
+            root_path: root.to_path_buf(),
+            made: HashSet::new(),
+            chain: Vec::new(),
+            limits,
+            bytes: 0,
+            entries: 0,
+            #[cfg(test)]
+            opens: 0,
+        })
     }
 
     fn count_entry(&mut self, rel: &Path) -> Result<()> {
@@ -273,6 +287,10 @@ impl TreeWriter {
             };
             self.made.insert(at.clone());
             self.chain.push((name.to_os_string(), d));
+            #[cfg(test)]
+            {
+                self.opens += 1;
+            }
         }
         Ok(self.chain.last().map_or(&self.root, |(_, d)| d))
     }
@@ -394,6 +412,22 @@ mod tests {
         assert!(started.elapsed() < std::time::Duration::from_secs(10), "{:?}", started.elapsed());
         assert!(most <= 121, "{most}");
         assert_eq!(tw.made.len(), 120 + 120 * 33);
+        // in the order of the paths each folder is opened (made) once: without the reuse of the chain every entry would open its whole path again
+        assert_eq!(tw.opens, tw.made.len(), "{} opens for {} folders", tw.opens, tw.made.len());
+        // out of order (two deep paths in turn), one call opens at most the depth of its path
+        // (the first call starts from another branch, so it may open its whole path; the next ones open only what they do not share)
+        let a: PathBuf = (0..100).map(|k| format!("c{k}")).collect::<PathBuf>().join("y");
+        let b: PathBuf = (0..100).map(|k| format!("c{k}")).collect::<PathBuf>().join("s0").join("z");
+        for i in 0..50 {
+            let p = if i % 2 == 0 { a.join(format!("a{i}")) } else { b.join(format!("b{i}")) };
+            let before = tw.opens;
+            tw.write_from(&p, &mut &b"2"[..], 0o644).unwrap();
+            let opened = tw.opens - before;
+            assert!(opened < p.components().count(), "call {i} opened {opened} folders");
+            if i > 0 {
+                assert!(opened <= 2, "call {i} opened {opened} folders");
+            }
+        }
     }
 
     #[test]
