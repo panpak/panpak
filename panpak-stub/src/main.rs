@@ -2100,18 +2100,25 @@ fn write_start_log(appdir: &Path, tail: &[u8]) -> Option<File> {
     // opens the file never sees the bytes that the app chose as the start of it.
     let _ = fs::remove_file(&tmp);
     let written = fs::OpenOptions::new()
-        .read(true)
         .write(true)
         .create_new(true)
         .custom_flags(libc::O_NOFOLLOW)
         .mode(0o600)
         .open(&tmp)
         .and_then(|mut f| f.write_all(START_LOG_HEADER.as_bytes()).and_then(|_| f.write_all(tail)).map(|_| f));
-    match written {
-        Ok(mut f) if fs::rename(&tmp, &log).is_ok() => {
-            use std::io::Seek;
-            f.rewind().ok().map(|_| f)
+    // `start-failed` gets the log read-only: the file is opened again for reading through the descriptor that wrote it (never by its name, which another
+    // start may take at once), the same file is checked, and the descriptor that can write is closed here.
+    let read_only = written.and_then(|f| {
+        use std::os::unix::fs::MetadataExt;
+        let ro = fs::OpenOptions::new().read(true).custom_flags(libc::O_CLOEXEC).open(format!("/proc/self/fd/{}", std::os::fd::AsRawFd::as_raw_fd(&f)))?;
+        let (a, b) = (f.metadata()?, ro.metadata()?);
+        if (a.dev(), a.ino()) != (b.dev(), b.ino()) {
+            return Err(std::io::Error::other("the log opened again is another file"));
         }
+        Ok(ro)
+    });
+    match read_only {
+        Ok(ro) if fs::rename(&tmp, &log).is_ok() => Some(ro),
         _ => {
             let _ = fs::remove_file(&tmp);
             None
@@ -3435,6 +3442,25 @@ mod tests {
         assert_eq!(fs::metadata(d.join(START_LOG)).unwrap().permissions().mode() & 0o777, 0o600);
         assert_eq!(fs::read(&victim).unwrap(), b"keep", "the file behind the link was not written");
         assert!(!d.join(START_LOG_TMP).exists(), "no temporary file is left");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// What `start-failed` gets is the log, from its start, and only for reading: a write through it fails, and the descriptor is opened read-only.
+    #[test]
+    fn the_log_given_to_start_failed_is_read_only() {
+        use std::io::{Read, Write};
+        let d = std::env::temp_dir().join(format!("panpak-startlog-ro-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        let mut f = write_start_log(&d, b"boom\n").expect("the log");
+        // SAFETY: fcntl only reads the flags of a descriptor owned by `f`.
+        let flags = unsafe { libc::fcntl(std::os::fd::AsRawFd::as_raw_fd(&f), libc::F_GETFL) };
+        assert_eq!(flags & libc::O_ACCMODE, libc::O_RDONLY, "the descriptor can write");
+        assert!(f.write_all(b"from the notice").is_err(), "a write through the descriptor went through");
+        let mut text = String::new();
+        f.read_to_string(&mut text).unwrap();
+        assert!(text.starts_with("# Panpak: ") && text.ends_with("boom\n"), "{text}");
+        assert_eq!(fs::read_to_string(d.join(START_LOG)).unwrap(), text, "the descriptor is not the log of that name");
         let _ = fs::remove_dir_all(&d);
     }
 
