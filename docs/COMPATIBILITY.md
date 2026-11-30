@@ -127,7 +127,7 @@ Since the notification "the app did not start" (PR 121), the stub of an installe
 
 ## Writing through GVfs into the folder of the installer (2026-11-30)
 
-VM A (Fedora Silverblue 45, GNOME), the same machine for both formats; THREAT-MODEL.md KL-29. GIMP 3.2.8 of the recipe (Panpak, `gvfs = true`) and GIMP
+VM A (Fedora Silverblue 45, GNOME), the same machine for both formats; THREAT-MODEL.md KL-33. GIMP 3.2.8 of the recipe (Panpak, `gvfs = true`) and GIMP
 3.2.8 of Flathub (`org.gtk.vfs.*=talk`), from inside the sandbox (GIMP's Python through `python-fu-eval`), each toward a test folder inside the folder of its
 installer (`~/.local/share/panpak/gvfs-probe-dir`, `~/.local/share/flatpak/gvfs-probe-dir`; never a tree in use). The share was a guest Samba server in a rootless
 container inside the VM, on 127.0.0.1 only, that exported the test folder, mounted by the session with `gio mount -a`.

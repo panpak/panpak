@@ -263,7 +263,7 @@ then call `PermissionStore.DeletePermission` for the app and revoke its document
   against the signed index, large or small (the file of a tree is a hard link to the blob, so a tree would inherit a damaged or altered file; this replaces the rule of step 8d that `install` did not hash a blob that was in the store, and costs one read of the file); `panpak doctor <app id>` compares the whole tree with the signed index; a start whose files are gone stops with a message and a command (`PANPAK-E2007`).
   *Not guaranteed:* that the files are what they were at install. a start does not hash the tree, because **a program
   that can write the store of the user can change an installed tree** (and the launchers, the records, `panpak` itself): the signature cannot protect against what runs as the user outside the sandbox.
-  The sandboxed app cannot write the store (the tree is read-only to it, and the folders outside its own are not granted), except an app with the permission `gvfs` when a location that exports the store is mounted in the session (KL-29). Bit rot is not guaranteed against either, except as below.
+  The sandboxed app cannot write the store (the tree is read-only to it, and the folders outside its own are not granted), except an app with the permission `gvfs` when a location that exports the store is mounted in the session (KL-33). Bit rot is not guaranteed against either, except as below.
   *Built in step 8d (`PANPAK-FORMAT.md` 6.7):* the daily background job of each app also reads part of the installed files against the signed index: a budget of megabytes per day
   (`background.verify_mb`, 64 by default, 0 turns it off), going round all the files in the order of the index over the days (the cursor is in `update-state`). What it finds is noted there, shown by
   `panpak list` and `panpak doctor`, and repaired from the chunks of the update URL when no copy of the app runs (right away, or when the last copy ends; a start never waits for the network). It finds silent damage; it does not
@@ -640,7 +640,7 @@ Ubuntu 24.04 (closed list and direct checks; the stub itself was run only with t
   per-file grant); the "the app asks the user which file to open/save"
   case stays with the future broker (see PORTAL-DESIGN.md).
 - **GVfs** (spec §3.1.5, `permissions.gvfs`): an app that declares it can talk to the file services of the system (`org.gtk.vfs.*` on the host session bus) and reach the sockets of `gvfsd`. Through them it can read and
-  change any file that the user can, **also outside its sandbox**, as an app of Flatpak with `--talk-name=org.gtk.vfs.*` can: GVfs does the work in a process of the session that Landlock does not confine. The permission is
+  change any file that the user can, **also outside its sandbox** (a file of a location mounted in the session; for the folder of the installer, KL-33), as an app of Flatpak with `--talk-name=org.gtk.vfs.*` can: GVfs does the work in a process of the session that Landlock does not confine. The permission is
   therefore shown as a high risk, the weight of the whole home folder, with that sentence on the screen of the permissions, and an update that adds it asks again. Without it nothing changes: the names are closed
   as before, and in the view the app gets `GIO_USE_VFS=local` (a speed rule, not a barrier: an app can unset it, and then its GVfs module only meets the closed names). It opens no more than Flatpak does (no owned name; the FUSE tree `$XDG_RUNTIME_DIR/gvfs` is opened for reading and writing, as `--filesystem=xdg-run/gvfs` does). The app then sees the network mounts of the person (`sftp://`, `smb://`, shares and the other mounts that `gvfsd-fuse` shows) also as paths of files, not only through GIO: the file access that the sentence of the permission already names, in a second form, so the weight does not change. **A share that is stuck can stop the app that reads it** (a read of the FUSE tree waits for `gvfsd-fuse`, and `gvfsd-fuse` for the server), and a stuck `gvfsd-fuse` could delay the **start** of an app that has the permission, because bubblewrap makes a `stat` of the mount that waits for the daemon (measured: `stat` and the bind wait and `SIGKILL` does not end them; Flatpak has the same limit). So the runtime reads `/proc/self/mountinfo` to know that the mount is there, never resolves it in the process that starts the app, and tests that it answers with a `stat` in a child process that it waits for at most half a second: a stuck or a dead daemon (its mount is left behind) means the app starts without the tree. What is left: the daemon that stops answering in the few milliseconds between that test and bubblewrap's `stat`, and a mount that is replaced by a link between the reading of `mountinfo` and the bind (only the user's own processes outside the sandbox, or an app that makes gvfsd do it, which already has the weight of the whole home folder, can do that: an app in the view has a runtime folder of its own, the folder is the user's, and Landlock does not allow mounts). One more exception to the rule that a link inside a folder that the app can write is not trusted (the file dialog and the files given at the start): the two folders of GVfs, `$XDG_RUNTIME_DIR/gvfsd` and the FUSE tree, are added to the writable folders after that list is made, so a link that the app puts there is followed if the person chooses it. It stays inside the weight of the permission. What it does not do: it does not give the app the host's mounts without the permission, and a system without GVfs
   gives it nothing.
@@ -921,19 +921,22 @@ Status of the project: pre-beta.
   second one; probably the token does not reach the first copy (not verified). Observed with qBittorrent 5.3.0 on GNOME
   (Wayland): no second copy opens, but the existing window does not come to the front. A fix needs the runtime to pass
   `XDG_ACTIVATION_TOKEN`/`DESKTOP_STARTUP_ID` from the launcher to the app and the app to use it; not done.
-- **KL-29 An app with `gvfs` can write the folder of the installer when a share of it is mounted.** The folder of the
+- **KL-33 An app with `gvfs` can write the folder of the installer when a share of it is mounted.** The folder of the
   installer (`~/.local/share/panpak`: the store, the trees, the packages and the state) is not in the view of any app,
   and Landlock refuses it. But an app with the permission `gvfs` asks `gvfsd`, a process of the session that the sandbox
   does not confine, to read and write locations for it (spec §3.1.5, §4 of this file). The exact condition: a location
   that exports that folder is mounted in the session of the person, by GVfs (`smb://`, `sftp://` or another backend
   that reaches the same machine or the same home: for example an `sftp://` mount of the person's own computer, or a
-  share of their home). Then the app can write the folder through `gvfsd` (`smb://.../...`, `sftp://.../...`) and
-  through the FUSE tree of GVfs (`$XDG_RUNTIME_DIR/gvfs/...`), and so change a tree, a package or the state of another
-  app. A plain path, `file://`, `admin://` and `trash://` stay refused. Without such a mount the folder cannot be
+  share of their home). Then the app can write files there through `gvfsd` (`smb://.../...`; `sftp://` not tried) and
+  through the FUSE tree of GVfs (`$XDG_RUNTIME_DIR/gvfs/...`): proved for a test folder in the folder of the installer.
+  Whether it can also change a tree (read-only on the disk) depends on what the server allows, not tried; a package or
+  the state of an app (`update-state` too) are files that the user can write. A plain path, `file://`, `admin://`
+  and `trash://` stay refused. Without such a mount the folder cannot be
   reached this way. It is the same in Flatpak: an app with `--talk-name=org.gtk.vfs.*` wrote Flatpak's
   `~/.local/share/flatpak` through the same two routes under the same condition. Proof, both formats on the same
   machine: `docs/COMPATIBILITY.md`, "Writing through GVfs into the folder of the installer". This is the "any file of
   the user" of the sentence that the screen of the permissions shows for `gvfs` (high risk, the weight of the whole
   home folder); the runtime cannot narrow it without removing the permission, since GVfs does the work outside the
-  sandbox. A change made this way is not seen at a start, which does not hash the tree (§2); the daily verification
-  of the installed files (`background.verify_mb`) finds it only when its turn comes, and does not stop it.
+  sandbox. A change of a tree made this way is not seen at a start, which does not hash the tree (§2); the daily
+  verification of the installed files (`background.verify_mb`) finds it and repairs it only when its turn comes, and
+  the same route can also write its state (`update-state`).
