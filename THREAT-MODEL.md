@@ -736,7 +736,7 @@ Status of the project: pre-beta.
   A browser the app starts by its full path runs inside the sandbox and is usually
   useless. See §2.3 and `PANPAK-FORMAT.md` §9.3.
   The button "Show details" of the notification of a failed start is a second, smaller channel of
-  the same kind: after a click of the person, `xdg-open` opens `last-start.log`, a file whose text
+  the same kind: after a click of the person, `xdg-open` opens `last-start.log` (or its copy `shown-start.log`, when a later start emptied it), a file whose text
   after Panpak's first line is the app's. On GNOME 51 the type comes from the name of the file
   (`xdg-open` calls `gio open`; `gio info` gives `text/x-log` for text, HTML, PDF and binary
   content; measured on 2026-11-26), so the program does not depend on the content. On a desktop

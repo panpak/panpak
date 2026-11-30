@@ -22,6 +22,8 @@ The portal is a fake (PyGObject owns `org.freedesktop.portal.Desktop` on a priva
      of the second failure); the standard error of the app still reaches its place and its tail is in `last-start.log` (mode 0600); the button opens the log (a stand-in `xdg-open`);
      a start that Panpak stops before the app runs (the files of the version are taken out of the store) is told in the first line of its error, without a path, with no
      button, and is not counted (cases 5 and 5b of the output).
+  7. (5a of the output) the race of two starts close together, forced: the notice of a failed start gets its log open from the stub, so a second start that removes
+     `last-start.log` (or puts its own there) before the notice is made takes neither the button nor the text of that log; the button then opens a copy, `shown-start.log`.
 """
 import json
 import os
@@ -589,6 +591,29 @@ def main():
             send('action details')
             wait_for(lambda: [str(start_log)] in opened(), 'the button opens the log')
             print('5. an app that did not start: a transient notice with the reason and the button, the log (0600), the standard error kept, the button opens the log: ok')
+            # The race of two starts close together, made certain: `start-failed` gets the log of its start open, as the stub gives it, and the file of that name is
+            # already gone (removed by the next start) or is the log of the next start. The notice still has the button, and it opens the text of its own start.
+            copy = appdir / 'shown-start.log'
+            for case in ('removed', 'replaced'):
+                held = tmp / f'held-{case}.log'
+                held.write_text(f'# Panpak: the first line\n\nthe log of the first start ({case})\n')
+                with open(held, 'rb') as f:
+                    held.unlink()
+                    if start_log.exists():
+                        start_log.unlink()
+                    if case == 'replaced':
+                        start_log.write_text('# Panpak: the first line\n\nthe log of the next start\n')
+                    notices_before, opened_before = len(notices()), len(opened())
+                    pf = subprocess.Popen([str(BIN / 'panpak'), 'start-failed', ID, 'exit:3'], env=env, stdin=f, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                wait_for(lambda: len(notices()) > notices_before, f'{case}: the notice has the button of its log')
+                send('action details')
+                wait_for(lambda: len(opened()) > opened_before, f'{case}: the button opens a file')
+                out, err = pf.communicate(timeout=60)
+                assert pf.returncode == 0, (out, err)
+                assert opened()[-1] == [str(copy)], f'{case}: the button opened {opened()[-1]}, not the copy of the log of its start'
+                assert copy.read_text().endswith(f'the log of the first start ({case})\n') and (copy.stat().st_mode & 0o777) == 0o600, copy.read_text()
+            assert 'the log of the next start' in start_log.read_text(), 'the log of the next start was changed'
+            print('5a. two starts close together (forced): the notice keeps the button and opens the log of its own start, from a copy (0600): ok')
             # A start that Panpak itself stops before the app runs (here: the files of the version are missing from the store): the person is told in the error text of Panpak,
             # with no path, no button; nothing is counted as a failed start of the version.
             root = os.path.basename(os.path.realpath(appdir / 'current')).rsplit('@', 1)[-1].removesuffix('.rec')

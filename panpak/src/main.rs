@@ -1147,16 +1147,59 @@ fn cmd_start_failed(app_id: &str, cause: StartCause) -> Result<()> {
         // The error text of Panpak (the first line), without the paths of the person's folders and without control characters, at most 200 characters.
         StartCause::Blocked(t) => blocked_text(&t, &hidden_folders()),
     };
-    let log = appdir.join("last-start.log");
+    // The log of this start comes open, as the standard input (the stub opens it when it writes it). The file `last-start.log` is not looked up here: a start that
+    // follows at once removes it (the log is the one of the last start), and this notice would lose its button.
+    let held = if blocked { None } else { held_start_log() };
     let button = tr(m::NOT_STARTED_DETAILS);
-    let has_log = !blocked && fs::symlink_metadata(&log).is_ok_and(|md| md.is_file());
-    if crate::dialog::notice(&title, &text, has_log.then_some(button.as_ref()), NOT_STARTED_WAIT) {
+    if crate::dialog::notice(&title, &text, held.is_some().then_some(button.as_ref()), NOT_STARTED_WAIT) {
         // The file of the log, with the program of the desktop that opens a file of that kind.
-        if let Some(open) = crate::remove::find_tool("xdg-open") {
+        if let (Some(open), Some(log)) = (crate::remove::find_tool("xdg-open"), held.and_then(|f| start_log_to_open(&appdir, f))) {
             let _ = std::process::Command::new(open).arg(&log).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
         }
     }
     Ok(())
+}
+
+/// The most that the log of a start holds: the 16 KiB of the tail and Panpak's first line.
+const START_LOG_MAX: u64 = 16 * 1024 + 1024;
+
+/// The log of the start that failed, given open as the standard input by the stub: a regular file that is not empty and not over `START_LOG_MAX`; anything else
+/// (no input, a terminal, a pipe) is no log.
+fn held_start_log() -> Option<fs::File> {
+    use std::os::fd::FromRawFd;
+    // SAFETY: dup of the standard input; the new descriptor is owned by the File.
+    let fd = unsafe { libc::fcntl(0, libc::F_DUPFD_CLOEXEC, 3) };
+    if fd < 0 {
+        return None;
+    }
+    // SAFETY: `fd` is a new descriptor that nothing else owns.
+    let f = unsafe { fs::File::from_raw_fd(fd) };
+    let md = f.metadata().ok()?;
+    (md.is_file() && md.len() > 0 && md.len() <= START_LOG_MAX).then_some(f)
+}
+
+/// The path that "Show details" opens: `last-start.log` while it is still the log of this start (the same file), else a copy of this log in `shown-start.log`
+/// (mode 0600, made new through a temporary file and a rename, never through a link), because the program that opens it needs a path.
+fn start_log_to_open(appdir: &Path, mut held: fs::File) -> Option<PathBuf> {
+    use std::io::{Read, Seek, Write};
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    let log = appdir.join("last-start.log");
+    let ours = held.metadata().ok()?;
+    if fs::symlink_metadata(&log).is_ok_and(|md| md.is_file() && md.dev() == ours.dev() && md.ino() == ours.ino()) {
+        return Some(log);
+    }
+    let mut text = Vec::new();
+    held.rewind().ok()?;
+    (&mut held).take(START_LOG_MAX).read_to_end(&mut text).ok()?;
+    let (tmp, copy) = (appdir.join(".shown-start.log.tmp"), appdir.join("shown-start.log"));
+    let _ = fs::remove_file(&tmp);
+    let written = fs::OpenOptions::new().write(true).create_new(true).custom_flags(libc::O_NOFOLLOW).mode(0o600).open(&tmp).and_then(|mut f| f.write_all(&text));
+    if written.is_ok() && fs::rename(&tmp, &copy).is_ok() {
+        Some(copy)
+    } else {
+        let _ = fs::remove_file(&tmp);
+        None
+    }
 }
 
 /// `panpak rollback --ask <app-id>`: the window that the stub opens when the installed version failed to start twice in a row (`panpak_core::starts`) and an

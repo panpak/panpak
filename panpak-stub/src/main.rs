@@ -2060,9 +2060,12 @@ fn note_start_end(panpak: &Path, id: &str, root: &str, info: view::EndInfo, tail
     let reason = starts::reason(info.code, info.signal);
     // With a terminal as standard error nothing was captured (the app keeps its real terminal), and the reason is written there, with no notification.
     let on_terminal = stderr_is_terminal();
+    // The log of this start, open: `start-failed` gets it as its standard input. A start that follows at once removes the file by its name (the log is the one of
+    // the last start), and the notice of this start still has its log: an open file stays readable when its name is gone.
+    let mut log = None;
     if failed {
         if !tail.is_empty() {
-            write_start_log(&appdir, tail);
+            log = write_start_log(&appdir, tail);
         }
         if on_terminal {
             eprintln!("panpak: {id}: {}", starts::reason_text(reason));
@@ -2075,7 +2078,7 @@ fn note_start_end(panpak: &Path, id: &str, root: &str, info: view::EndInfo, tail
         spawn_detached(panpak, &["rollback", "--ask", id, "--reason", &reason.arg()]);
     } else if failed && !on_terminal {
         // Every other failed start tells the person on its own (a notification that does not stay in the list).
-        spawn_detached(panpak, &["start-failed", id, &reason.arg()]);
+        spawn_detached_with(panpak, &["start-failed", id, &reason.arg()], log);
     }
 }
 
@@ -2086,8 +2089,9 @@ fn stderr_is_terminal() -> bool {
 }
 
 /// The last bytes of the standard error of the app that did not start, in `apps/<id>/last-start.log` (mode 0600: it can hold personal data), written to a temporary
-/// file and renamed, so that a reader never sees half of it. The folder is outside what the app can write. Any trouble is ignored.
-fn write_start_log(appdir: &Path, tail: &[u8]) {
+/// file and renamed, so that a reader never sees half of it. The folder is outside what the app can write. Any trouble is ignored. Returns the file, open for reading
+/// from its start, when it was written.
+fn write_start_log(appdir: &Path, tail: &[u8]) -> Option<File> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
     let (tmp, log) = (appdir.join(START_LOG_TMP), appdir.join(START_LOG));
@@ -2095,16 +2099,22 @@ fn write_start_log(appdir: &Path, tail: &[u8]) {
     // opens the file never sees the bytes that the app chose as the start of it.
     let _ = fs::remove_file(&tmp);
     let written = fs::OpenOptions::new()
+        .read(true)
         .write(true)
         .create_new(true)
         .custom_flags(libc::O_NOFOLLOW)
         .mode(0o600)
         .open(&tmp)
-        .and_then(|mut f| f.write_all(START_LOG_HEADER.as_bytes()).and_then(|_| f.write_all(tail)));
-    if written.is_ok() {
-        let _ = fs::rename(&tmp, &log);
-    } else {
-        let _ = fs::remove_file(&tmp);
+        .and_then(|mut f| f.write_all(START_LOG_HEADER.as_bytes()).and_then(|_| f.write_all(tail)).map(|_| f));
+    match written {
+        Ok(mut f) if fs::rename(&tmp, &log).is_ok() => {
+            use std::io::Seek;
+            f.rewind().ok().map(|_| f)
+        }
+        _ => {
+            let _ = fs::remove_file(&tmp);
+            None
+        }
     }
 }
 
@@ -2200,9 +2210,15 @@ fn background_work(pkg: &Path) {
 
 /// Start `panpak` with `args`, detached and with nothing on its standard streams. Trouble is ignored.
 fn spawn_detached(panpak: &Path, args: &[&str]) {
+    spawn_detached_with(panpak, args, None);
+}
+
+/// `spawn_detached`, with `input` (when given) as the standard input of the process.
+fn spawn_detached_with(panpak: &Path, args: &[&str], input: Option<File>) {
     use std::os::unix::process::CommandExt;
     let mut cmd = Command::new(panpak);
-    cmd.args(args).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    let stdin = input.map_or_else(std::process::Stdio::null, std::process::Stdio::from);
+    cmd.args(args).stdin(stdin).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
     // SAFETY: setsid is async-signal-safe; the process leaves the process group of the app and survives the exec of the app.
     unsafe {
         cmd.pre_exec(|| {
