@@ -1621,8 +1621,8 @@ tree, one per line), with code of the runtime that runs nothing of the tree and 
   Every part of this reading is bounded: the whole of it stops after 10 s; 4 MiB per file and 128 MiB in all; one statement, its first line too, cut
   at 64 KiB and joined over at most 200 lines; a module longer than 256 bytes builds no names; at most 4096 names per file, each of at most 256 bytes
   and 32 parts, with a relative level of at most 32; at most 4096 files and 256 KiB of their paths reached from one file; at most 64 folders of
-  `sys.path`; at most 1 000 000 lookups in the index, one per part of a name tried; files worked in batches of 64, keeping only their resolved paths.
-  A bound that is reached makes the list shorter.
+  `sys.path`; at most 1 000 000 lookups in the index, one per part of a name tried; files worked in batches of 64, keeping only their resolved paths;
+  the rest of the memory is linear in the `.py` paths of the index. A bound that is reached makes the list shorter.
 The list orders the work, it does not limit it: a file it misses is compiled with the rest. A list that is missing (a tree made before it existed) is
 made again by the start, in the thread of the compile.
 

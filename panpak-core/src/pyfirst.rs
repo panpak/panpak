@@ -169,6 +169,10 @@ fn imports_until(text: &str, deadline: Instant) -> Vec<(String, usize)> {
         if !is_import && !is_from {
             continue;
         }
+        // each statement can cost up to MAX_NAMES names: the deadline is checked before each one
+        if Instant::now() >= deadline {
+            break;
+        }
         let mut buf = cut(strip_comment(t).trim_end(), MAX_STATEMENT).to_string();
         let depth = |s: &str| s.matches('(').count() as isize - s.matches(')').count() as isize;
         let mut open = depth(&buf);
@@ -320,8 +324,8 @@ impl Scan<'_> {
         let mut seen: HashSet<String> = HashSet::new();
         let mut out = Vec::new();
         let mut out_bytes = 0;
-        for (k, (name, level)) in imports_until(&String::from_utf8_lossy(&text), self.deadline).into_iter().enumerate() {
-            if k.is_multiple_of(64) && Instant::now() >= self.deadline {
+        for (name, level) in imports_until(&String::from_utf8_lossy(&text), self.deadline) {
+            if Instant::now() >= self.deadline {
                 return out;
             }
             let found = if level > 0 {
@@ -384,6 +388,9 @@ fn first_files_until(tree: &Path, files: &[&str], deadline: Instant) -> Vec<Stri
         todo.extend(resolve(n, &path_refs, &set, &lookups));
     }
     for d in &paths {
+        if Instant::now() >= deadline {
+            break;
+        }
         let prefix = format!("{d}/gi/");
         if set.contains(format!("{prefix}__init__.py").as_str()) {
             let mut private: Vec<&str> = files.iter().copied().filter(|f| f.strip_prefix(prefix.as_str()).is_some_and(|r| r.starts_with('_') && !r.contains('/'))).collect();
@@ -549,8 +556,9 @@ mod tests {
     #[test]
     fn a_long_line_and_a_deep_level_are_bounded() {
         // the line is cut at MAX_STATEMENT: a name placed after the cut is not read
-        let mut src = String::from("import ");
-        src.push_str(&"a,".repeat(MAX_STATEMENT));
+        // (spaces, so that the name after the cut would be the first name read without it)
+        let mut src = String::from("import a,");
+        src.push_str(&" ".repeat(MAX_STATEMENT));
         src.push_str("zz\nimport after\n");
         let got = imports(&src);
         assert!(got.iter().any(|(n, _)| n == "a") && got.iter().any(|(n, _)| n == "after"), "{got:?}");
@@ -629,9 +637,15 @@ mod tests {
         let names = ["main.py", "m.py"];
         let spent = first_files_until(&t, &names, Instant::now());
         let got = first_files_until(&t, &names, Instant::now() + MAX_TIME);
+        // the deadline inside a file: the reading of its lines, and the resolving of its names
+        assert!(imports_until("import a\nimport b\n", Instant::now()).is_empty());
+        let set: HashSet<&str> = names.into_iter().collect();
+        let scan = Scan { tree: &t, set, paths: Vec::new(), bytes: AtomicU64::new(0), lookups: AtomicU64::new(0), deadline: Instant::now() };
+        let late = scan.one("main.py");
         let _ = std::fs::remove_dir_all(&t);
         assert!(spent.is_empty(), "{spent:?}");
         assert_eq!(got, ["main.py", "m.py"]);
+        assert!(late.is_empty(), "{late:?}");
     }
 
     /// Relative imports of level 1 and 2 and `from .pkg import y`, end to end on a small tree.
