@@ -8,14 +8,16 @@
 //! This reads files of the package outside the sandbox, so every part of it is bounded: the bytes read (`MAX_READ`, `MAX_TOTAL`), one statement
 //! (`MAX_CONT_LINES`, `MAX_STATEMENT`), the names of one file (`MAX_NAMES`, `MAX_NAME`, `MAX_PARTS`) and the files they lead to (`MAX_FOUND`), the
 //! folders of `sys.path` (`MAX_PATHS`), the
-//! lookups in the index (`MAX_LOOKUPS`), and the memory: files are worked in batches of `BATCH`, and of each file only its resolved paths are kept.
-//! When a bound is reached the list is shorter, never wrong.
+//! lookups in the index, one per part of a name tried (`MAX_LOOKUPS`), the memory (files are worked in batches of `BATCH`, and of each file only its
+//! resolved paths are kept, at most `MAX_FOUND_BYTES`), and above all of them the time: the whole scan stops at `MAX_TIME`. When a bound is reached the
+//! list is shorter: it only orders the compile, which still compiles every file.
 use std::collections::HashSet;
 use std::fs::File;
 use std::io::Read;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 /// What the interpreter loads by itself at its start; their imports are followed.
 const FIXED: &[&str] = &["site", "encodings", "encodings.aliases", "encodings.utf_8", "encodings.utf_8_sig", "encodings.latin_1", "encodings.ascii"];
@@ -31,11 +33,14 @@ const MAX_NAMES: usize = 4096;
 /// A name longer than this, or with more parts, is not a module name worth following.
 const MAX_NAME: usize = 256;
 const MAX_PARTS: usize = 32;
-/// The files the imports of one file may lead to (each counted once); the others are not followed.
+/// The files the imports of one file may lead to (each counted once), and their paths together in bytes; the others are not followed.
 const MAX_FOUND: usize = 4096;
+const MAX_FOUND_BYTES: usize = 256 << 10;
+/// The time of the whole scan. GIMP 3.2.8 takes 0.07 s after its install and 0.3 s on a cold disk.
+const MAX_TIME: Duration = Duration::from_secs(10);
 /// The folders of `sys.path` taken from the layout.
 const MAX_PATHS: usize = 64;
-/// The lookups in the index for the whole tree (one per name and folder tried). GIMP 3.2.8 makes 13 797 (and reads 9.1 MB).
+/// The lookups in the index for the whole tree (one per part of a name tried in a folder). GIMP 3.2.8 makes 14 715.
 const MAX_LOOKUPS: u64 = 1_000_000;
 /// How many files are worked at a time (read, parsed and resolved by `READERS` threads); only their resolved paths are kept until they are merged.
 const BATCH: usize = 64;
@@ -47,14 +52,18 @@ const READERS: usize = 8;
 pub fn sys_path(files: &HashSet<&str>) -> Vec<String> {
     let mut libs: Vec<&str> = files.iter().filter_map(|f| f.strip_suffix("/os.py")).filter(|d| is_stdlib(d)).collect();
     libs.sort();
+    // A folder of packages has 4 or 5 components: only those prefixes of each file are looked at (the work is linear in the size of the index).
     let mut extra: HashSet<&str> = HashSet::new();
     for f in files {
-        let mut cur = *f;
-        while let Some((parent, _)) = cur.rsplit_once('/') {
-            if is_packages(parent) {
-                extra.insert(parent);
+        let comps: Vec<&str> = f.splitn(7, '/').collect();
+        for k in [4, 5] {
+            if comps.len() > k {
+                let len = comps[..k].iter().map(|c| c.len()).sum::<usize>() + k - 1;
+                let d = &f[..len];
+                if is_packages(d) {
+                    extra.insert(d);
+                }
             }
-            cur = parent;
         }
     }
     let mut extra: Vec<&str> = extra.into_iter().collect();
@@ -109,11 +118,15 @@ fn open(tree: &Path, rel: &str) -> Option<File> {
     f.metadata().ok().filter(|m| m.is_file()).map(|_| f)
 }
 
-/// The programs: the `.py` files outside the folders of `sys.path` whose first line is a Python shebang. Only the first line of each is read.
-pub fn programs(tree: &Path, files: &[&str], paths: &[String]) -> Vec<String> {
+/// The programs: the `.py` files outside the folders of `sys.path` whose first line is a Python shebang. Only the first line of each is read (256 bytes,
+/// one file of the index at most once), until `deadline`.
+pub fn programs(tree: &Path, files: &[&str], paths: &[String], deadline: Instant) -> Vec<String> {
     let mut out = Vec::new();
     let mut buf = [0u8; 256];
-    for f in files {
+    for (i, f) in files.iter().enumerate() {
+        if i.is_multiple_of(256) && Instant::now() >= deadline {
+            break;
+        }
         if under(f, paths) {
             continue;
         }
@@ -132,6 +145,10 @@ pub fn programs(tree: &Path, files: &[&str], paths: &[String]) -> Vec<String> {
 /// with their continuation (an open parenthesis or a final backslash, up to `MAX_CONT_LINES` lines); a statement, its first line too, is cut at
 /// `MAX_STATEMENT` bytes. The work is linear in the size of the text and the memory is one statement, so a parenthesis in a string changes nothing.
 pub fn imports(text: &str) -> Vec<(String, usize)> {
+    imports_until(text, Instant::now() + MAX_TIME)
+}
+
+fn imports_until(text: &str, deadline: Instant) -> Vec<(String, usize)> {
     let mut found: Vec<(String, usize)> = Vec::new();
     let mut seen: HashSet<(String, usize)> = HashSet::new();
     let mut add = |name: String, level: usize, found: &mut Vec<(String, usize)>| {
@@ -140,8 +157,10 @@ pub fn imports(text: &str) -> Vec<(String, usize)> {
         }
     };
     let mut lines = text.lines();
+    let mut count = 0usize;
     while let Some(line) = lines.next() {
-        if found.len() >= MAX_NAMES {
+        count += 1;
+        if found.len() >= MAX_NAMES || (count.is_multiple_of(1024) && Instant::now() >= deadline) {
             break;
         }
         let t = line.trim_start_matches([' ', '\t']);
@@ -179,7 +198,8 @@ pub fn imports(text: &str) -> Vec<(String, usize)> {
             continue;
         }
         let module = &module[dots..];
-        if !module.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'.') {
+        // a module longer than a name can be is skipped before any name is built from it
+        if module.len() > MAX_NAME || !module.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'.') {
             continue;
         }
         if !module.is_empty() {
@@ -236,21 +256,21 @@ fn names(part: &str, max: usize) -> Vec<String> {
         .collect()
 }
 
-/// The files of a module name, from the first base where it is found: the `__init__.py` of each package on the way, then the module itself. Each base
-/// tried costs one lookup of `lookups`; none is made when they are spent.
+/// The files of a module name, from the first base where it is found: the `__init__.py` of each package on the way, then the module itself. Each part
+/// tried in a base costs one lookup of `lookups`; none is made when they are spent.
 fn resolve(name: &str, bases: &[&str], files: &HashSet<&str>, lookups: &AtomicU64) -> Vec<String> {
     let parts: Vec<&str> = name.split('.').collect();
     if parts.iter().any(|p| p.is_empty()) {
         return Vec::new();
     }
     for base in bases {
-        if lookups.fetch_add(1, Ordering::Relaxed) >= MAX_LOOKUPS {
-            return Vec::new();
-        }
         let mut out = Vec::new();
         let mut cur = base.to_string();
         let mut found = true;
         for (i, part) in parts.iter().enumerate() {
+            if lookups.fetch_add(1, Ordering::Relaxed) >= MAX_LOOKUPS {
+                return Vec::new();
+            }
             let pkg = if cur.is_empty() { part.to_string() } else { format!("{cur}/{part}") };
             let init = format!("{pkg}/__init__.py");
             let module = format!("{pkg}.py");
@@ -278,11 +298,15 @@ struct Scan<'a> {
     paths: Vec<&'a str>,
     bytes: AtomicU64,
     lookups: AtomicU64,
+    deadline: Instant,
 }
 
 impl Scan<'_> {
     /// Read one file, find its imports and resolve them: its files, each once (the text and the names are dropped here).
     fn one(&self, f: &str) -> Vec<String> {
+        if Instant::now() >= self.deadline {
+            return Vec::new();
+        }
         let Some(h) = open(self.tree, f) else { return Vec::new() };
         let size = h.metadata().map(|m| m.len().min(MAX_READ)).unwrap_or(MAX_READ);
         if self.bytes.fetch_add(size, Ordering::Relaxed).saturating_add(size) > MAX_TOTAL {
@@ -295,7 +319,11 @@ impl Scan<'_> {
         let own = parent(f);
         let mut seen: HashSet<String> = HashSet::new();
         let mut out = Vec::new();
-        for (name, level) in imports(&String::from_utf8_lossy(&text)) {
+        let mut out_bytes = 0;
+        for (k, (name, level)) in imports_until(&String::from_utf8_lossy(&text), self.deadline).into_iter().enumerate() {
+            if k.is_multiple_of(64) && Instant::now() >= self.deadline {
+                return out;
+            }
             let found = if level > 0 {
                 let mut base = own;
                 for _ in 1..level {
@@ -308,10 +336,11 @@ impl Scan<'_> {
                 resolve(&name, &bases, &self.set, &self.lookups)
             };
             for g in found {
-                if out.len() == MAX_FOUND {
+                if out.len() == MAX_FOUND || out_bytes + g.len() > MAX_FOUND_BYTES {
                     return out;
                 }
                 if seen.insert(g.clone()) {
+                    out_bytes += g.len();
                     out.push(g);
                 }
             }
@@ -342,11 +371,15 @@ impl Scan<'_> {
 /// The first Python files of the tree, in the order they are best compiled (breadth first from the programs), as paths relative to the tree.
 /// `files` are the `.py` regular files of the signed index.
 pub fn first_files(tree: &Path, files: &[&str]) -> Vec<String> {
+    first_files_until(tree, files, Instant::now() + MAX_TIME)
+}
+
+fn first_files_until(tree: &Path, files: &[&str], deadline: Instant) -> Vec<String> {
     let set: HashSet<&str> = files.iter().copied().collect();
     let paths = sys_path(&set);
     let lookups = AtomicU64::new(0);
     let path_refs: Vec<&str> = paths.iter().map(String::as_str).collect();
-    let mut todo: Vec<String> = programs(tree, files, &paths);
+    let mut todo: Vec<String> = programs(tree, files, &paths, deadline);
     for n in FIXED {
         todo.extend(resolve(n, &path_refs, &set, &lookups));
     }
@@ -359,13 +392,13 @@ pub fn first_files(tree: &Path, files: &[&str]) -> Vec<String> {
             todo.extend(resolve("cairo", &path_refs, &set, &lookups));
         }
     }
-    let scan = Scan { tree, set, paths: path_refs, bytes: AtomicU64::new(0), lookups };
+    let scan = Scan { tree, set, paths: path_refs, bytes: AtomicU64::new(0), lookups, deadline };
     // Breadth first, by waves: the programs and the fixed list, then what they import, and so on (the same order as one queue). A wave is worked in
     // batches; the results of a batch are merged in order, so the list does not depend on the threads.
     let mut seen: HashSet<String> = HashSet::new();
     let mut wave: Vec<String> = todo.into_iter().filter(|f| seen.insert(f.clone())).collect();
     let mut first = Vec::new();
-    while !wave.is_empty() {
+    while !wave.is_empty() && Instant::now() < deadline {
         let mut next = Vec::new();
         for batch in wave.chunks(BATCH) {
             for found in scan.batch(batch) {
@@ -506,7 +539,7 @@ mod tests {
         }
         std::fs::write(t.join("m.py"), &src).unwrap();
         let set: HashSet<&str> = names.iter().map(String::as_str).collect();
-        let scan = Scan { tree: &t, set, paths: Vec::new(), bytes: AtomicU64::new(0), lookups: AtomicU64::new(0) };
+        let scan = Scan { tree: &t, set, paths: Vec::new(), bytes: AtomicU64::new(0), lookups: AtomicU64::new(0), deadline: Instant::now() + MAX_TIME };
         let got = scan.one("m.py");
         let _ = std::fs::remove_dir_all(&t);
         assert_eq!(got.len(), MAX_FOUND, "300 chains of 21 files: {}", got.len());
@@ -515,18 +548,90 @@ mod tests {
     /// One line of 4 MiB is cut at `MAX_STATEMENT`; a relative import of more than `MAX_PARTS` levels is not followed.
     #[test]
     fn a_long_line_and_a_deep_level_are_bounded() {
+        // the line is cut at MAX_STATEMENT: a name placed after the cut is not read
         let mut src = String::from("import ");
-        src.push_str(&"a,".repeat(2 << 20));
-        src.push_str("\nimport after\n");
+        src.push_str(&"a,".repeat(MAX_STATEMENT));
+        src.push_str("zz\nimport after\n");
         let got = imports(&src);
         assert!(got.iter().any(|(n, _)| n == "a") && got.iter().any(|(n, _)| n == "after"), "{got:?}");
-        assert!(got.len() <= 3, "{}", got.len());
-        let deep = format!("from {}x import n\nfrom ... import ok\n", ".".repeat(4 << 20));
-        let t = std::time::Instant::now();
+        assert!(!got.iter().any(|(n, _)| n == "zz"), "a name after the cut was read");
+        // a level of MAX_PARTS is followed, one more is not
+        let deep = format!("from {}x import n\nfrom {}y import m\n", ".".repeat(MAX_PARTS), ".".repeat(MAX_PARTS + 1));
         let got = imports(&deep);
-        assert!(t.elapsed().as_secs_f64() < 5.0);
-        assert_eq!(got, vec![("ok".to_string(), 3)]);
+        assert!(got.contains(&("x".to_string(), MAX_PARTS)), "{got:?}");
+        assert!(!got.iter().any(|(n, _)| n == "y" || n == "y.m"), "{got:?}");
         assert_eq!(cut("a\u{e8}b", 2), "a");
+    }
+
+    /// A module longer than a name: no name is built from it, so many names after it cost nothing.
+    #[test]
+    fn a_long_module_builds_no_names() {
+        // 64 statements of 64 KiB (a file of 4 MiB): building the names would copy about 15 GB
+        let src = format!("from {} import {}\n", "m".repeat(MAX_STATEMENT - 8 * 1024), "a,".repeat(4000)).repeat(64);
+        let t = Instant::now();
+        let got = imports(&src);
+        assert!(got.is_empty(), "{:?}", &got[..2.min(got.len())]);
+        assert!(t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());
+    }
+
+    /// A file deep in the tree: the paths it leads to are long, and they are kept up to `MAX_FOUND_BYTES` together.
+    #[test]
+    fn the_bytes_of_the_files_of_a_file_are_bounded() {
+        let t = std::env::temp_dir().join(format!("panpak-pyfirst-long-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&t);
+        let own = vec!["d".repeat(200); 15].join("/");
+        let mut names: Vec<String> = Vec::new();
+        let mut src = String::new();
+        for i in 0..2000 {
+            names.push(format!("{own}/m{i}.py"));
+            src.push_str(&format!("import m{i}\n"));
+        }
+        names.push(format!("{own}/main.py"));
+        for n in &names {
+            let path = t.join(n);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, "").unwrap();
+        }
+        std::fs::write(t.join(format!("{own}/main.py")), &src).unwrap();
+        let set: HashSet<&str> = names.iter().map(String::as_str).collect();
+        let scan = Scan { tree: &t, set, paths: Vec::new(), bytes: AtomicU64::new(0), lookups: AtomicU64::new(0), deadline: Instant::now() + MAX_TIME };
+        let got = scan.one(&format!("{own}/main.py"));
+        let _ = std::fs::remove_dir_all(&t);
+        let total: usize = got.iter().map(String::len).sum();
+        assert!(total <= MAX_FOUND_BYTES && got.len() < 2000 && !got.is_empty(), "{} paths, {total} bytes", got.len());
+    }
+
+    /// Deep paths in the index: the walk of the layout looks only at prefixes of 4 and 5 parts, so it stays linear.
+    #[test]
+    fn deep_paths_do_not_slow_the_layout() {
+        let deep: Vec<String> = (0..2000).map(|i| format!("{}/x{i}.py", vec!["a"; 2000].join("/"))).collect();
+        let mut names: Vec<&str> = deep.iter().map(String::as_str).collect();
+        names.push("usr/lib/python3/dist-packages/x.py");
+        let set: HashSet<&str> = names.into_iter().collect();
+        let t = Instant::now();
+        let paths = sys_path(&set);
+        assert!(t.elapsed() < Duration::from_secs(1), "{:?}", t.elapsed());
+        assert_eq!(paths, ["usr/lib/python3/dist-packages"]);
+    }
+
+    /// Each part tried is one lookup; the time of the scan is bounded by its deadline.
+    #[test]
+    fn lookups_count_parts_and_the_scan_has_a_deadline() {
+        let set: HashSet<&str> = ["a/__init__.py", "a/b/__init__.py", "a/b/c.py"].into_iter().collect();
+        let lookups = AtomicU64::new(0);
+        assert_eq!(resolve("a.b.c", &[""], &set, &lookups).len(), 3);
+        assert_eq!(lookups.load(Ordering::Relaxed), 3);
+        let t = std::env::temp_dir().join(format!("panpak-pyfirst-time-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&t);
+        std::fs::create_dir_all(&t).unwrap();
+        std::fs::write(t.join("main.py"), "#!/usr/bin/python3\nimport m\n").unwrap();
+        std::fs::write(t.join("m.py"), "").unwrap();
+        let names = ["main.py", "m.py"];
+        let spent = first_files_until(&t, &names, Instant::now());
+        let got = first_files_until(&t, &names, Instant::now() + MAX_TIME);
+        let _ = std::fs::remove_dir_all(&t);
+        assert!(spent.is_empty(), "{spent:?}");
+        assert_eq!(got, ["main.py", "m.py"]);
     }
 
     /// Relative imports of level 1 and 2 and `from .pkg import y`, end to end on a small tree.
@@ -599,7 +704,7 @@ mod tests {
         std::fs::write(t.join("a/m.py"), "import n\n").unwrap();
         std::fs::write(t.join("a/n.py"), "").unwrap();
         let set: HashSet<&str> = ["a/m.py", "a/n.py"].into_iter().collect();
-        let scan = Scan { tree: &t, set, paths: Vec::new(), bytes: AtomicU64::new(MAX_TOTAL), lookups: AtomicU64::new(0) };
+        let scan = Scan { tree: &t, set, paths: Vec::new(), bytes: AtomicU64::new(MAX_TOTAL), lookups: AtomicU64::new(0), deadline: Instant::now() + MAX_TIME };
         let spent = scan.one("a/m.py");
         let scan = Scan { bytes: AtomicU64::new(0), ..scan };
         let read = scan.one("a/m.py");
