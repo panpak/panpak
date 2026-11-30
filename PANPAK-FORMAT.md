@@ -1617,7 +1617,8 @@ tree, one per line), with code of the runtime that runs nothing of the tree and 
 - the files reached from the programs by their `import` and `from ... import` statements, read as text (only the lines that start a statement, with
   their continuation), resolved in the folder of the file, then in the folders of `sys.path`, and relative imports in their package; what the
   interpreter loads at its start (`site` and the codecs of `encodings`, followed the same way); when the tree has `gi`, its private modules and pycairo,
-  which PyGObject loads by name. Only these files are read in full.
+  which PyGObject loads by name. Only these files are read in full, up to 4 MiB each and 128 MiB in all; one statement is joined over at most 200
+  lines and 64 KiB, so the work is linear in what is read.
 The list orders the work, it does not limit it: a file it misses is compiled with the rest. A list that is missing (a tree made before it existed) is
 made again by the start, in the thread of the compile.
 

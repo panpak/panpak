@@ -86,6 +86,12 @@ pub fn write_first(store: &Path, root: &str, tree: &Path, entries: &[panpak_core
     }
 }
 
+/// Whether the view gives `dir` read-only: under a read-only bind and under no writable one. When it does not (the folder went away between the
+/// decision of the start and the view), the start does not give the app the variable (PANPAK-FORMAT.md §7.6).
+pub fn bound_read_only(dir: &Path, binds: &[view::Bind]) -> bool {
+    binds.iter().any(|b| !b.rw && dir.starts_with(&b.path)) && !binds.iter().any(|b| b.rw && dir.starts_with(&b.path))
+}
+
 /// What a start finds for its tree.
 #[derive(Debug, PartialEq, Eq)]
 pub enum State {
@@ -442,3 +448,22 @@ fn command(c: &Compile) -> Result<(Command, OwnedFd)> {
     Ok((cmd, job_fd))
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_variable_needs_a_read_only_bind() {
+        let dir = Path::new("/h/.local/share/panpak/pyc/abc");
+        let ro = |p: &str| view::Bind { path: PathBuf::from(p), rw: false };
+        let rw = |p: &str| view::Bind { path: PathBuf::from(p), rw: true };
+        assert!(bound_read_only(dir, &[ro("/h/.local/share/panpak/pyc/abc")]));
+        // the folder was not bound (it went away): no variable
+        assert!(!bound_read_only(dir, &[ro("/h/.local/share/panpak/trees/abc")]));
+        assert!(!bound_read_only(dir, &[]));
+        // a writable bind over it (the home, a folder the app may write) wins over the read-only one
+        assert!(!bound_read_only(dir, &[ro("/h/.local/share/panpak/pyc/abc"), rw("/h")]));
+        // a name that only starts the same is not under it
+        assert!(!bound_read_only(dir, &[ro("/h/.local/share/panpak/pyc/ab")]));
+    }
+}

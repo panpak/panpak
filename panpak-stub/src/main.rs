@@ -3040,9 +3040,7 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
     // The folder of the compiled Python files is given read-only, by a bind: when it is not bound (it went away between the start's decision and now),
     // the variable goes too, so that the Python of the app never writes `.pyc` files under that path in its private home (PANPAK-FORMAT.md §7.6).
     if let Some(dir) = cmd.get_envs().find(|(k, _)| *k == pyccache::VAR).and_then(|(_, v)| v.map(PathBuf::from)) {
-        let dir = real(&dir);
-        let read_only = binds.iter().any(|b| !b.rw && dir.starts_with(&b.path)) && !binds.iter().any(|b| b.rw && dir.starts_with(&b.path));
-        if !read_only {
+        if !pyccache::bound_read_only(&real(&dir), &binds) {
             cmd.env_remove(pyccache::VAR);
         }
     }

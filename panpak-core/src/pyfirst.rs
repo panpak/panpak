@@ -14,6 +14,12 @@ use std::path::Path;
 const FIXED: &[&str] = &["site", "encodings", "encodings.aliases", "encodings.utf_8", "encodings.utf_8_sig", "encodings.latin_1", "encodings.ascii"];
 /// A file read for its imports is read up to this size; the rest of a larger file is not looked at.
 const MAX_READ: u64 = 4 << 20;
+/// All the files read for their imports, together, up to this size; the files after it are listed but not read (the work and the memory of the scan,
+/// which runs outside the sandbox on files of the package, are bounded).
+const MAX_TOTAL: u64 = 128 << 20;
+/// One import statement is joined with at most this many continuation lines, and up to this many bytes.
+const MAX_CONT_LINES: usize = 200;
+const MAX_STATEMENT: usize = 64 << 10;
 
 /// The folders of `sys.path` of the tree, from its layout alone: each `usr/lib*/python3.N` that holds `os.py`, its `lib-dynload`, and the
 /// `site-packages` and `dist-packages` folders of the usual places. `files` are the paths of the `.py` files of the tree, relative to it.
@@ -98,8 +104,8 @@ pub fn programs(tree: &Path, files: &[&str], paths: &[String]) -> Vec<String> {
 }
 
 /// The names one source imports, as `(name, relative base)`: the base is the folder of a relative import, `None` for an absolute one. Only the lines that
-/// start an import statement are looked at, joined with their continuation (an open parenthesis or a final backslash), so a parenthesis in a string
-/// changes nothing.
+/// start an import statement are looked at, joined with their continuation (an open parenthesis or a final backslash, up to `MAX_CONT_LINES` lines and
+/// `MAX_STATEMENT` bytes: the work is linear in the size of the text), so a parenthesis in a string changes nothing.
 pub fn imports(text: &str, path: &str) -> Vec<(String, Option<String>)> {
     let mut found = Vec::new();
     let mut lines = text.lines();
@@ -111,13 +117,19 @@ pub fn imports(text: &str, path: &str) -> Vec<(String, Option<String>)> {
             continue;
         }
         let mut buf = strip_comment(t).trim_end().to_string();
-        while buf.ends_with('\\') || buf.matches('(').count() > buf.matches(')').count() {
+        let depth = |s: &str| s.matches('(').count() as isize - s.matches(')').count() as isize;
+        let mut open = depth(&buf);
+        let mut joined = 0;
+        while (buf.ends_with('\\') || open > 0) && joined < MAX_CONT_LINES && buf.len() < MAX_STATEMENT {
             let Some(next) = lines.next() else { break };
             if buf.ends_with('\\') {
                 buf.pop();
             }
+            let next = strip_comment(next).trim();
+            open += depth(next);
             buf.push(' ');
-            buf.push_str(strip_comment(next).trim());
+            buf.push_str(next);
+            joined += 1;
         }
         if is_import {
             for n in names(&buf["import".len()..]) {
@@ -237,13 +249,13 @@ pub fn first_files(tree: &Path, files: &[&str]) -> Vec<String> {
     let mut seen: HashSet<String> = HashSet::new();
     let mut wave: Vec<String> = todo.into_iter().filter(|f| seen.insert(f.clone())).collect();
     let mut first = Vec::new();
+    let budget = std::sync::atomic::AtomicU64::new(0);
     while !wave.is_empty() {
-        let texts = read_all(tree, &wave);
+        let found_by_file = imports_all(tree, &wave, &budget);
         let mut next = Vec::new();
-        for (f, text) in wave.iter().zip(texts) {
-            let Some(text) = text else { continue };
+        for (f, found) in wave.iter().zip(found_by_file) {
             let own = parent(f).to_string();
-            for (name, base) in imports(&String::from_utf8_lossy(&text), f) {
+            for (name, base) in found {
                 let found = match &base {
                     Some(b) => resolve(&name, &[b.as_str()], &set),
                     None => {
@@ -268,24 +280,32 @@ pub fn first_files(tree: &Path, files: &[&str]) -> Vec<String> {
 /// How many threads read the files of a wave.
 const READERS: usize = 8;
 
-/// The text of each file (up to `MAX_READ`), in the order given; `None` for a file that cannot be read.
-fn read_all(tree: &Path, files: &[String]) -> Vec<Option<Vec<u8>>> {
-    let read = |f: &String| {
-        let h = open(tree, f)?;
+/// The imports of each file, in the order given (none for a file that cannot be read). Each thread reads and parses one file at a time, so the
+/// memory is a few files; `budget` counts the bytes all the files have taken together (at most `MAX_TOTAL`).
+fn imports_all(tree: &Path, files: &[String], budget: &std::sync::atomic::AtomicU64) -> Vec<Vec<(String, Option<String>)>> {
+    use std::sync::atomic::Ordering;
+    let one = |f: &String| {
+        let Some(h) = open(tree, f) else { return Vec::new() };
+        let size = h.metadata().map(|m| m.len().min(MAX_READ)).unwrap_or(MAX_READ);
+        if budget.fetch_add(size, Ordering::Relaxed).saturating_add(size) > MAX_TOTAL {
+            return Vec::new();
+        }
         let mut text = Vec::new();
-        h.take(MAX_READ).read_to_end(&mut text).ok()?;
-        Some(text)
+        if h.take(size).read_to_end(&mut text).is_err() {
+            return Vec::new();
+        }
+        imports(&String::from_utf8_lossy(&text), f)
     };
     if files.len() < 2 * READERS {
-        return files.iter().map(read).collect();
+        return files.iter().map(one).collect();
     }
-    let mut out: Vec<Option<Vec<u8>>> = vec![None; files.len()];
+    let mut out: Vec<Vec<(String, Option<String>)>> = vec![Vec::new(); files.len()];
     let chunk = files.len().div_ceil(READERS);
     std::thread::scope(|s| {
         for (part, slots) in files.chunks(chunk).zip(out.chunks_mut(chunk)) {
             s.spawn(move || {
                 for (f, slot) in part.iter().zip(slots.iter_mut()) {
-                    *slot = read(f);
+                    *slot = one(f);
                 }
             });
         }
@@ -370,6 +390,23 @@ mod tests {
         for not in ["usr/lib/python3.13/tabnanny.py", "usr/lib/python3.13/tokenize.py", "usr/share/app/unused.py", "usr/share/app/notes.py", "usr/lib/python3/dist-packages/gi/overrides/Gtk.py"] {
             assert!(!got.iter().any(|g| g == not), "{not} should not be in {got:?}");
         }
+    }
+
+    /// A parenthesis that is never closed: the statement takes at most `MAX_CONT_LINES` lines, the lines after it are read again as lines, and the
+    /// work stays linear (a file of 200 000 lines is read in well under a second, also in a debug build).
+    #[test]
+    fn an_open_parenthesis_is_bounded() {
+        let mut src = String::from("from x import (a,\n");
+        for i in 0..200_000 {
+            src.push_str(&format!("    n{i},\n"));
+        }
+        src.push_str("import after\n");
+        let t = std::time::Instant::now();
+        let got = imports(&src, "m.py");
+        assert!(t.elapsed().as_secs_f64() < 5.0, "{:?}", t.elapsed());
+        assert!(got.iter().any(|(n, _)| n == "x.a"), "{:?}", &got[..3.min(got.len())]);
+        assert!(got.iter().any(|(n, _)| n == "after"));
+        assert!(got.len() < 400, "{}", got.len());
     }
 
     #[test]
