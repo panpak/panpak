@@ -3359,11 +3359,13 @@ mod tests {
         let mut found = std::collections::BTreeSet::new();
         for (file, src) in sources {
             let code = src.split("\n#[cfg(test)]\nmod tests {").next().unwrap_or(src);
-            for pat in [".env(\"", ".env_remove(\"", "push((\"", "\n        (\""] {
+            // The forms the names take where the stub sets them: a call on the command, a pair of the D-Bus layer's list (at any indent), a name pushed or
+            // given to the inner stub's lists. A name in a constant (AGENT_VARS) is added below.
+            for pat in [".env(\"", ".env_remove(\"", "push((\"", ".push(\"", "(\"", "env: \""] {
                 for (i, _) in code.match_indices(pat) {
                     let rest = &code[i + pat.len()..];
                     let name: String = rest.chars().take_while(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == '_').collect();
-                    if name.len() >= 3 && rest[name.len()..].starts_with('"') {
+                    if name.len() >= 3 && name.starts_with(|c: char| c.is_ascii_uppercase()) && rest[name.len()..].starts_with('"') {
                         found.insert((file, name));
                     }
                 }

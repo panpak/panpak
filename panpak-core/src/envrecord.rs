@@ -16,7 +16,9 @@ use std::{
 /// The variable that names, in the probe, the descriptor the recorder writes on.
 pub const RECORD_FD_VAR: &str = "PANPAK_ENV_RECORD_FD";
 /// The version of the record file; another version is not used (the script runs, and a new probe writes the file again).
-pub const RECORD_VERSION: u32 = 1;
+/// 2: the names the runtime sets are never taken and the lists it extends take only folders of the tree in front (a record of version 1, made before by a
+/// build of main, could hold `QT_QPA_PLATFORMTHEME` or a replaced `PATH`: it is not used, and the next start probes again).
+pub const RECORD_VERSION: u32 = 2;
 /// The most bytes the outer stub reads from the recorder, and keeps in a record file.
 pub const MAX_OBSERVED: usize = 1 << 20;
 /// The most programs the recorder may report in one probe: a frame more than one is already a refusal.
@@ -277,7 +279,7 @@ pub fn validate(frames: &[Observed], start: &BTreeMap<String, String>, launch_ar
             (Some(a), Some(b)) if a == b => continue,
             (Some(_), None) => {
                 if EXTENDED_BY_RUNTIME.contains(&name.as_str()) {
-                    return Err(Refusal::at(format!("the start script removed {name}, which the runtime gives the app"), name, ""));
+                    return Err(Refusal { reason: format!("the start script removed {name}, which the runtime gives the app"), var: Some(name.clone()), value: None });
                 }
                 acc.remove.push(name.clone());
                 continue;
@@ -305,7 +307,10 @@ pub fn validate(frames: &[Observed], start: &BTreeMap<String, String>, launch_ar
                 match added {
                     Some(p) => {
                         let entries: Vec<String> = p.split(':').map(str::to_string).collect();
-                        if let Some(e) = entries.iter().find(|e| !entry_ok(name, e, tree)) {
+                        // An entry of the lists the runtime extends must be a folder of the tree, never a word or an empty entry (in PATH an empty entry is the
+                        // working folder, and with a record the program starts in the folder of the person).
+                        let extended = EXTENDED_BY_RUNTIME.contains(&name.as_str());
+                        if let Some(e) = entries.iter().find(|e| !entry_ok(name, e, tree) || (extended && (e.is_empty() || !path_in_tree(e, tree)))) {
                             return Err(Refusal::at(format!("an entry put in front of {name} is not a path of the tree"), name, e));
                         }
                         acc.front.insert(name.clone(), entries);
@@ -760,6 +765,18 @@ mod tests {
         assert_eq!(e.var.as_deref(), Some("XDG_DATA_DIRS"), "{e:?}");
         let e = check(&[("PATH", &format!("{T}/usr/bin"))]).unwrap_err();
         assert_eq!(e.var.as_deref(), Some("PATH"), "{e:?}");
+        // Removed: refused, and the reason names the list.
+        let mut f = frame(&[]);
+        f.env.retain(|(k, _)| k != b"PATH");
+        let e = validate(&[f], &start(), &[], &progs(), &tree()).unwrap_err();
+        assert!(e.var.as_deref() == Some("PATH") && e.value.is_none() && e.reason.contains("removed PATH"), "{e:?}");
+        // In front: a word or an empty entry is not a folder of the tree (an empty entry of PATH is the working folder).
+        for front in ["bin", "", "./bin"] {
+            let e = check(&[("PATH", &format!("{front}:/usr/bin:/bin"))]).expect_err(front);
+            assert_eq!(e.var.as_deref(), Some("PATH"), "{front:?}: {e:?}");
+        }
+        let acc = check(&[("PATH", &format!("{T}/usr/bin:{T}/opt/bin:/usr/bin:/bin"))]).unwrap();
+        assert_eq!(acc.front["PATH"], vec![format!("{T}/usr/bin"), format!("{T}/opt/bin")]);
         for name in EXTENDED_BY_RUNTIME {
             assert!(!never_recorded(name), "{name} must stay recordable in front");
         }
