@@ -3673,6 +3673,17 @@ fn identity_what(why: dsk::IdentityProblem) -> &'static str {
     }
 }
 
+/// The line of `doctor` for an app whose programs find their loader at the fixed path of the tree, which only the isolated view gives (`cat`: the catalog of
+/// a language, `None` for the one of the environment).
+fn loader_line(cat: Option<Option<&panpak_core::i18n::Catalog>>, name: &str, n: usize) -> String {
+    use panpak_core::i18n::{fill, tr, tr_in};
+    let text = match cat {
+        Some(c) => tr_in(c, panpak_core::messages::DOCTOR_LOADER_AT_TREE),
+        None => tr(panpak_core::messages::DOCTOR_LOADER_AT_TREE),
+    };
+    fill(&text, &[("name", name.to_string()), ("n", n.to_string()), ("path", panpak_core::interp::TREE_LINK.to_string())])
+}
+
 /// The line of `doctor` and `inspect` for an app without its identity, in the person's language and in the words of the question.
 fn identity_line(why: dsk::IdentityProblem, name: &str, id: &str) -> String {
     use panpak_core::messages as m;
@@ -4896,7 +4907,7 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
             let n = panpak_core::interp::programs_in_tree(&store.join("trees").join(panpak_core::hex(&o.footer.root)), &entries);
             if n > 0 {
                 let name: String = o.manifest.app.name.chars().filter(|c| !c.is_control()).collect();
-                line(false, &format!("{name}: {n} of its programs find their loader at {}/..., the tree of the app in the isolated view, which is not available here (see the line of the isolated view above); it does not start until the view works", panpak_core::interp::TREE_LINK));
+                line(false, &loader_line(None, &name, n));
             }
         }
     }
@@ -6789,6 +6800,18 @@ mod tests {
         let (_, failed_it) = rollback_notice_in(it, &[], "Ask App", "1.0", Err(&ctl));
         assert!(done_it.contains("Ask App") && done_it.contains("1.0") && done_it != rollback_notice_in(None, &[], "Ask App", "1.0", Ok(())).1);
         assert!(failed_it.contains("Ask App") && failed_it.contains("1.0") && failed_it.ends_with("a[31mb") && failed_it != rollback_notice_in(None, &[], "Ask App", "1.0", Err(&ctl)).1);
+    }
+
+    /// The line of `doctor` for an app whose programs find their loader at the tree's fixed path: English and Italian, with the name, the number and the path.
+    #[test]
+    fn the_loader_line_of_doctor_is_translated() {
+        let en = loader_line(Some(None), "Kdenlive", 3);
+        assert!(en.starts_with("Kdenlive: 3 of its programs find their loader at /t/..."), "{en}");
+        let it = panpak_core::i18n::pick(&["it"], panpak_core::i18n::catalogs());
+        assert!(it.is_some());
+        let it_line = loader_line(Some(it), "Kdenlive", 3);
+        assert_ne!(it_line, en);
+        assert!(it_line.starts_with("Kdenlive: 3 ") && it_line.contains("/t/...") && !it_line.contains('{'), "{it_line}");
     }
 
     #[test]

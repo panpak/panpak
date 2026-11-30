@@ -646,6 +646,9 @@ msgstr ""
 msgid "{name}: the record of the start script is forgotten; the next start tries again"
 msgstr ""
 
+msgid "{name}: {n} of its programs find their loader at {path}/..., the tree of the app in the isolated view, which is not available here (see the line of the isolated view above); it does not start until the view works"
+msgstr ""
+
 msgid "{n} permission"
 msgid_plural "{n} permissions"
 msgstr[0] ""
