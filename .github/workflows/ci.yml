@@ -383,6 +383,9 @@ jobs:
       - name: The [env] table (variables that point an app at its own tree)
         timeout-minutes: 3
         run: python3 tests/with_timeout.py 120 tests/pkgenv.py
+      - name: GIO uses the local files only in the view for an app that cannot reach GVfs (local files, the trash)
+        timeout-minutes: 3
+        run: python3 tests/with_timeout.py 120 tests/gio_local_vfs.py
       - name: One copy in the store (install, record, repair, update, rollback, remove)
         timeout-minutes: 3
         run: python3 tests/with_timeout.py 120 tests/store_flow.py

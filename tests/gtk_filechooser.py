@@ -10,7 +10,9 @@ Needs `sway`, `dbus-daemon` and python3-gi with the GTK 4 typelib; prints SKIP a
 `uris` = an empty list (route.rs, `choose_done`; its unit tests check the bytes), so that is what is tried here:
   - code 1 and code 2 with `uris` = []   -> the program is told the dialog was dismissed and ends normally;
   - code 0 with one address               -> the program gets that file;
-  - two dialogs, the second asked while the first is open (the router makes it wait: the answer of the second comes after the first's) -> both end, the program goes on.
+  - two dialogs, the second asked while the first is open (the router makes it wait: the answer of the second comes after the first's) -> both end, the program goes on;
+  - the first two again with `GIO_USE_VFS=local`, what the view gives an app without the permission `gvfs` (PANPAK-FORMAT.md §3.1.5): the file chooser of the
+    portal works the same.
 GTK 4.18 (GNOME on the VM) and 4.22 crash on a Save whose answer has no `uris` key, with any code (found on the VM: SIGSEGV in `g_vfs_get_file_for_uri`
 called from GTK): that answer is tried as a control, and only reported, because other versions of GTK may not crash on it.
 """
@@ -158,11 +160,11 @@ def main():
         spawn([bus, '--session', f'--address=unix:path={runtime}/bus', '--nofork', '--nopidfile'])
         time.sleep(0.5)
 
-        def attempt(code, mode, *program_args):
+        def attempt(code, mode, *program_args, extra=None):
             """Run the program once against a portal that answers (code, mode); returns (exit code, output of the program, line of the portal)."""
             portal = spawn([sys.executable, str(work / 'portal.py'), str(code), mode])
             time.sleep(1.0)
-            r = subprocess.run([sys.executable, str(work / 'app.py'), *program_args], env=env, capture_output=True, text=True, timeout=60)
+            r = subprocess.run([sys.executable, str(work / 'app.py'), *program_args], env={**env, **(extra or {})}, capture_output=True, text=True, timeout=60)
             lines = [l for l in r.stdout.splitlines() if l.startswith(('RESULT', 'EXIT'))]
             os.killpg(portal.pid, signal.SIGTERM)
             portal.wait(timeout=10)
@@ -186,6 +188,18 @@ def main():
             print(f"GTK  two dialogs, the second asked while the first is open, Response {code}: exit {rc}, {lines} -> {'ok' if ok else 'FAILED'}")
             if not ok:
                 failures.append(f'two dialogs, code {code}')
+        # The same with GIO told to use the local files only (the view sets it for an app that cannot reach GVfs).
+        local = {'GIO_USE_VFS': 'local'}
+        rc, lines = attempt(1, 'empty', extra=local)
+        ok = rc == 0 and any(l.startswith('RESULT error') for l in lines) and 'EXIT clean' in lines
+        print(f"GTK  GIO_USE_VFS=local, Response 1 with uris = []: exit {rc}, {lines} -> {'ok' if ok else 'FAILED'}")
+        if not ok:
+            failures.append('GIO_USE_VFS=local, code 1')
+        rc, lines = attempt(0, 'file', extra=local)
+        ok = rc == 0 and 'RESULT file file:///run/user/1000/doc/ab12/chosen.txt' in lines
+        print(f"GTK  GIO_USE_VFS=local, Response 0 with one address: exit {rc}, {lines} -> {'ok' if ok else 'FAILED'}")
+        if not ok:
+            failures.append('GIO_USE_VFS=local, code 0')
         rc, lines = attempt(1, 'none')
         print(f"GTK  control, Response 1 with an empty dictionary (not what the router sends): exit {rc}, {lines} -> {'GTK survives it' if rc == 0 else 'GTK crashes on it, as on the VM'}")
     finally:

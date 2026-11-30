@@ -375,6 +375,14 @@ pub fn gvfs_installed_at(paths: &[&str]) -> bool {
     paths.iter().any(|p| Path::new(p).exists())
 }
 
+/// Does the view tell GIO to use the local file system only (`GIO_USE_VFS=local`, PANPAK-FORMAT.md §3.1.5)? Yes when the app cannot reach GVfs: no permission
+/// `gvfs` and no session bus of its own in `sockets_allow` (that bus is not filtered). Without the variable the GVfs module of GIO opens the session bus in every
+/// process of the app for a conversation that the proxy refuses (GIMP 3.2 on Fedora 45: 4.3 ms of each plug-in). The manifest's `[env]` or `[launch]` can set
+/// the name itself; the stub sets it before them.
+pub fn gio_local_vfs(perms: Option<&crate::Permissions>) -> bool {
+    !perms.is_some_and(|p| p.gvfs == Some(true)) && !crate::allows_session_bus(perms)
+}
+
 /// The folder in `/run` that holds the target of `/etc/resolv.conf`, if the file is a link
 /// into `/run` (systemd-resolved, NetworkManager). The view mounts it read-only so that
 /// name resolution works.
@@ -588,6 +596,19 @@ mod tests {
         // No runtime folder: nothing to make.
         assert_eq!(prepare_gvfsd_dir(&rt.join("missing/deeper")), None);
         let _ = fs::remove_dir_all(&rt);
+    }
+
+    #[test]
+    fn gio_is_told_to_use_local_files_only_when_the_app_cannot_reach_gvfs() {
+        let none = crate::Permissions::default();
+        assert!(gio_local_vfs(None));
+        assert!(gio_local_vfs(Some(&none)));
+        let off = crate::Permissions { gvfs: Some(false), ..Default::default() };
+        assert!(gio_local_vfs(Some(&off)));
+        let on = crate::Permissions { gvfs: Some(true), ..Default::default() };
+        assert!(!gio_local_vfs(Some(&on)), "an app with the permission gvfs needs the module");
+        let bus = crate::Permissions { sockets_allow: Some(vec!["$XDG_RUNTIME_DIR/bus".into()]), ..Default::default() };
+        assert!(!gio_local_vfs(Some(&bus)), "an app with the unfiltered session bus reaches gvfs");
     }
 
     #[test]
