@@ -574,6 +574,9 @@ msgstr ""
 msgid "{name} asks for new permissions, but there is no window to show them to you. To update, open a terminal and type: panpak update {id}"
 msgstr ""
 
+msgid "{name} cannot start: it needs Panpak's protection (the isolated view), which does not work here. See the isolated view line above."
+msgstr ""
+
 msgid "{name} could not be put right: {reason}"
 msgstr ""
 
@@ -646,7 +649,7 @@ msgstr ""
 msgid "{name}: the record of the start script is forgotten; the next start tries again"
 msgstr ""
 
-msgid "{name}: {n} of its programs find their loader at {path}/..., the tree of the app in the isolated view, which is not available here (see the line of the isolated view above); it does not start until the view works"
+msgid "{n} of its programs look for their loader in {path}/..., which exists only in the isolated view."
 msgstr ""
 
 msgid "{n} permission"

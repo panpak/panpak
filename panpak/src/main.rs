@@ -3673,15 +3673,17 @@ fn identity_what(why: dsk::IdentityProblem) -> &'static str {
     }
 }
 
-/// The line of `doctor` for an app whose programs find their loader at the fixed path of the tree, which only the isolated view gives (`cat`: the catalog of
-/// a language, `None` for the one of the environment).
-fn loader_line(cat: Option<Option<&panpak_core::i18n::Catalog>>, name: &str, n: usize) -> String {
+/// The lines of `doctor` for an app whose programs find their loader at the fixed path of the tree, which only the isolated view gives: the plain line, and
+/// the detail of `--details` (`cat`: the catalog of a language, `None` for the one of the environment).
+fn loader_lines(cat: Option<Option<&panpak_core::i18n::Catalog>>, name: &str, n: usize) -> (String, String) {
     use panpak_core::i18n::{fill, tr, tr_in};
-    let text = match cat {
-        Some(c) => tr_in(c, panpak_core::messages::DOCTOR_LOADER_AT_TREE),
-        None => tr(panpak_core::messages::DOCTOR_LOADER_AT_TREE),
+    use panpak_core::messages as m;
+    let text = |id| match cat {
+        Some(c) => tr_in(c, id),
+        None => tr(id),
     };
-    fill(&text, &[("name", name.to_string()), ("n", n.to_string()), ("path", panpak_core::interp::TREE_LINK.to_string())])
+    let vals = [("name", name.to_string()), ("n", n.to_string()), ("path", panpak_core::interp::TREE_LINK.to_string())];
+    (fill(&text(m::DOCTOR_LOADER_AT_TREE), &vals), fill(&text(m::DOCTOR_LOADER_AT_TREE_DETAILS), &vals))
 }
 
 /// The line of `doctor` and `inspect` for an app without its identity, in the person's language and in the words of the question.
@@ -4907,7 +4909,11 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
             let n = panpak_core::interp::programs_in_tree(&store.join("trees").join(panpak_core::hex(&o.footer.root)), &entries);
             if n > 0 {
                 let name: String = o.manifest.app.name.chars().filter(|c| !c.is_control()).collect();
-                line(false, &loader_line(None, &name, n));
+                let (plain, detail) = loader_lines(None, &name, n);
+                line(false, &plain);
+                if details {
+                    println!("     {detail}");
+                }
             }
         }
     }
@@ -6802,16 +6808,18 @@ mod tests {
         assert!(failed_it.contains("Ask App") && failed_it.contains("1.0") && failed_it.ends_with("a[31mb") && failed_it != rollback_notice_in(None, &[], "Ask App", "1.0", Err(&ctl)).1);
     }
 
-    /// The line of `doctor` for an app whose programs find their loader at the tree's fixed path: English and Italian, with the name, the number and the path.
+    /// The lines of `doctor` for an app whose programs find their loader at the tree's fixed path: the plain line names the app, the detail the number and
+    /// the path; both in English and in Italian.
     #[test]
-    fn the_loader_line_of_doctor_is_translated() {
-        let en = loader_line(Some(None), "Kdenlive", 3);
-        assert!(en.starts_with("Kdenlive: 3 of its programs find their loader at /t/..."), "{en}");
+    fn the_loader_lines_of_doctor_are_translated() {
+        let (en, en_detail) = loader_lines(Some(None), "Kdenlive", 3);
+        assert_eq!(en, "Kdenlive cannot start: it needs Panpak's protection (the isolated view), which does not work here. See the isolated view line above.");
+        assert_eq!(en_detail, "3 of its programs look for their loader in /t/..., which exists only in the isolated view.");
         let it = panpak_core::i18n::pick(&["it"], panpak_core::i18n::catalogs());
         assert!(it.is_some());
-        let it_line = loader_line(Some(it), "Kdenlive", 3);
-        assert_ne!(it_line, en);
-        assert!(it_line.starts_with("Kdenlive: 3 ") && it_line.contains("/t/...") && !it_line.contains('{'), "{it_line}");
+        let (it_line, it_detail) = loader_lines(Some(it), "Kdenlive", 3);
+        assert_eq!(it_line, "Kdenlive non pu\u{f2} partire: le serve la protezione di Panpak (la vista isolata), che qui non funziona. Vedi la riga della vista isolata qui sopra.");
+        assert_eq!(it_detail, "3 dei suoi programmi cercano il caricatore in /t/..., che esiste solo nella vista isolata.");
     }
 
     #[test]

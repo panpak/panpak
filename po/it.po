@@ -658,5 +658,8 @@ msgstr "{name} è stata nascosta da un editor dei menu, e per questo le notifich
 msgid "The launcher of {name} is missing, so its notifications are off. To put it back: panpak doctor --fix"
 msgstr "Manca il lanciatore di {name}, e per questo le notifiche sono spente. Per rimetterlo: panpak doctor --fix"
 
-msgid "{name}: {n} of its programs find their loader at {path}/..., the tree of the app in the isolated view, which is not available here (see the line of the isolated view above); it does not start until the view works"
-msgstr "{name}: {n} dei suoi programmi trovano il caricatore in {path}/..., l'albero dell'app nella vista isolata, che qui non è disponibile (vedi la riga della vista isolata qui sopra); l'app non parte finché la vista non funziona"
+msgid "{name} cannot start: it needs Panpak's protection (the isolated view), which does not work here. See the isolated view line above."
+msgstr "{name} non può partire: le serve la protezione di Panpak (la vista isolata), che qui non funziona. Vedi la riga della vista isolata qui sopra."
+
+msgid "{n} of its programs look for their loader in {path}/..., which exists only in the isolated view."
+msgstr "{n} dei suoi programmi cercano il caricatore in {path}/..., che esiste solo nella vista isolata."

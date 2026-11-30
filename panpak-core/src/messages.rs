@@ -35,7 +35,9 @@ pub const FAST_START_NOT_FORGOTTEN: &str = "{name}: the record of the start scri
 // The line of `panpak doctor --fix` when it takes away the compiled Python files of the installed versions (PANPAK-FORMAT.md §7.6); the next start makes them again.
 pub const PYC_FORGOTTEN: &str = "folders of compiled Python files taken away: {n}; the next start of each app makes them again";
 /// `panpak doctor`, without the isolated view: an app whose programs find their loader at the tree's fixed path (PANPAK-FORMAT.md §7.4) does not start.
-pub const DOCTOR_LOADER_AT_TREE: &str = "{name}: {n} of its programs find their loader at {path}/..., the tree of the app in the isolated view, which is not available here (see the line of the isolated view above); it does not start until the view works";
+/// The plain line, and the detail of `doctor --details`.
+pub const DOCTOR_LOADER_AT_TREE: &str = "{name} cannot start: it needs Panpak's protection (the isolated view), which does not work here. See the isolated view line above.";
+pub const DOCTOR_LOADER_AT_TREE_DETAILS: &str = "{n} of its programs look for their loader in {path}/..., which exists only in the isolated view.";
 // A start refused because the programs of the app need the isolated view (their loader is at /t, PANPAK-FORMAT.md 7.4) and it is not available.
 pub const START_NEEDS_VIEW: &str = "{name} does not start on this system: it needs Panpak's protection, which is not available here. To see why: panpak doctor";
 pub const UPDATE_NOW: &str = "Update now";
@@ -190,6 +192,7 @@ pub const ALL: &[&str] = &[
     FAST_START_NOT_FORGOTTEN,
     PYC_FORGOTTEN,
     DOCTOR_LOADER_AT_TREE,
+    DOCTOR_LOADER_AT_TREE_DETAILS,
     UPDATE_NOW,
     PROTECTED_LIST,
     PROTECTED_LIST_NET,
