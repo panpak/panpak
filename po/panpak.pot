@@ -511,6 +511,9 @@ msgstr ""
 msgid "protected mode: you turned the internet back on; no downloaded programs until updated"
 msgstr ""
 
+msgid "start: {why}"
+msgstr ""
+
 msgid "the check is turned off (panpak config set trust.confirm_domain on)"
 msgstr ""
 

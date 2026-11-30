@@ -247,7 +247,7 @@ delta updates that are downloaded in the background and applied when the app is 
 Requirements: x86-64 Linux with Landlock enabled (Linux 5.13 or later; newer kernels add more rules),
 bubblewrap and xdg-dbus-proxy for the isolated view and the bus (with a systemd user manager), glibc 2.39
 or later for packages built with the current image. `panpak doctor` checks a system, and also that every installed app has its menu entry and its
-launcher, and says what to do when one is missing (`panpak doctor --fix` puts back what is missing, only when you run it; `panpak doctor --details` adds the reasons behind a plain line, for example why the start script of an app could not be recorded). Details in
+launcher, and says what to do when one is missing (`panpak doctor --fix` puts back what is missing, only when you run it, and lets an app whose start script could not be recorded try again; `panpak doctor --details` adds the reasons behind a plain line, for example why the start script of an app could not be recorded). Details in
 [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md).
 
 ## Roadmap

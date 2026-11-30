@@ -12,8 +12,15 @@ Checked:
 - the program gets the library path of the runtime (never the script's `LD_*`), `GIO_MODULE_DIR` and `PATH` from the script, `APPDIR` = the root of the
   tree, no `OWD`;
 - a start with an option runs the script (and its other program);
-- the two refused apps start the normal way, and doctor says it in a plain line and the reason with --details.
+- the two refused apps start the normal way, and doctor says it in a plain line and the reason with --details;
+- an app whose script sets LD_LIBRARY_PATH to a folder with its own copy of a library (the farm links the other copy, so that copy is found only through the
+  script's path): the record is refused before it is used, the app starts through its script and gets the script's copy, doctor --details names the
+  library;
+- faults of the machine (here the time limit of the probe, made short for the test) are not kept as a refusal: the next start probes again, after 3 in a
+  row no probe is made and doctor says it, and doctor --fix forgets the faults and a refusal;
+- inspect says it in the language of the person (the Italian catalog).
 """
+import json
 import os
 from pathlib import Path
 import shutil
@@ -51,6 +58,19 @@ HERE=$(dirname "$(readlink -f "$0")")
 "$HERE/usr/bin/env" > /dev/null
 exec "$HERE/usr/bin/env" "$@"
 '''
+NEEDS = r'''#!/bin/sh
+HERE=$(dirname "$(readlink -f "$0")")
+echo run >> "$XDG_DATA_HOME/apprun-ran"
+export LD_LIBRARY_PATH="$HERE/usr/lib/real"
+exec "$HERE/usr/bin/needer" "$@"
+'''
+SLOW = r'''#!/bin/sh
+HERE=$(dirname "$(readlink -f "$0")")
+if [ -n "$PANPAK_ENV_RECORD_FD" ]; then sleep 30; fi
+exec "$HERE/usr/bin/env" "$@"
+'''
+NEED_C = 'int need(void) { return %d; }\n'
+NEEDER_C = '#include <stdio.h>\nint need(void);\nint main(void) { printf("need=%d\\n", need()); return 0; }\n'
 OUTSIDE = r'''#!/bin/sh
 HERE=$(dirname "$(readlink -f "$0")")
 export GIO_MODULE_DIR=/usr/lib/gio/modules
@@ -64,6 +84,13 @@ def disk_dir():
     return d
 
 
+def po_text(msgid):
+    """The translation of `msgid` in po/it.po (one-line entries)."""
+    lines = (ROOT / 'po' / 'it.po').read_text().splitlines()
+    i = lines.index('msgid ' + json.dumps(msgid, ensure_ascii=False))
+    return json.loads(lines[i + 1].removeprefix('msgstr '))
+
+
 def run(args, env, ok=True, **kw):
     p = subprocess.run([str(x) for x in args], env=env, capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL, **kw)
     if ok:
@@ -75,9 +102,24 @@ def envmap(text):
     return dict(l.split('=', 1) for l in text.splitlines() if '=' in l)
 
 
-def make_app(tmp, env, key, name, apprun):
+def add_needer(src, tmp):
+    """`usr/bin/needer` prints what `need()` of libneed.so.1 returns. Two copies of the library: `usr/lib/libneed.so.1` (1), which the farm links (a file of a
+    folder comes before the files of its subfolders), and `usr/lib/real/libneed.so.1` (42), which only the LD_LIBRARY_PATH of the script gives."""
+    for rel, value in (('usr/lib', 1), ('usr/lib/real', 42)):
+        (src / rel).mkdir(parents=True, exist_ok=True)
+        c = tmp / f'need{value}.c'
+        c.write_text(NEED_C % value)
+        run(['gcc', '-shared', '-fPIC', '-Wl,-soname,libneed.so.1', '-o', src / rel / 'libneed.so.1', c], os.environ)
+    c = tmp / 'needer.c'
+    c.write_text(NEEDER_C)
+    run(['gcc', '-o', src / 'usr/bin/needer', c, '-L', src / 'usr/lib', '-l:libneed.so.1'], os.environ)
+
+
+def make_app(tmp, env, key, name, apprun, extra=None):
     src = tmp / f'src-{name}'
     (src / 'usr/bin').mkdir(parents=True)
+    if extra:
+        extra(src, tmp)
     for prog in ('env', 'printenv'):
         shutil.copyfile(Path(shutil.which(prog)).resolve(), src / 'usr/bin' / prog)
         (src / 'usr/bin' / prog).chmod(0o755)
@@ -163,6 +205,46 @@ def check(tmp, runtime):
         details = run([BIN / 'panpak', 'doctor', '--details'], env, ok=False).stdout
         assert reason in details, details
         print(f'  {name}: not recorded ({reason}), starts the normal way, the probe is not repeated, doctor says it {line!r}')
+    # A script that sets LD_LIBRARY_PATH to its own copy of a library: the record would give the program the farm's copy, so it is refused before it is used.
+    needs = make_app(tmp, env, key, 'needs', NEEDS, add_needer)
+    needs_ran = store / 'userdata' / needs / '.local/share/apprun-ran'
+    p = run([home / '.local/bin' / needs], env)
+    assert 'need=42' in p.stdout, f'the first start did not get the copy of the script:\n{p.stdout}{p.stderr}'
+    assert 'was not recorded' in p.stderr and 'libneed.so.1' in p.stderr and 'LD_LIBRARY_PATH' in p.stderr, p.stderr
+    why = next(l for l in p.stderr.splitlines() if 'was not recorded' in l)
+    p = run([home / '.local/bin' / needs], env)
+    assert 'need=42' in p.stdout and 'was not recorded' not in p.stderr, p.stdout + p.stderr
+    assert needs_ran.read_text().count('run') == 3, f'the script ran {needs_ran.read_text().count("run")} times (the probe and two starts through it)'
+    details = run([BIN / 'panpak', 'doctor', '--details'], env, ok=False).stdout
+    assert 'libneed.so.1' in details and 'LD_LIBRARY_PATH = ' in details and '/usr/lib/real' in details, details
+    print(f'  needs: a copy of a library that only the LD_LIBRARY_PATH of the script gives refuses the record; the app starts through its script with that copy ({why})')
+
+    # Faults of the machine: the probe runs out of time (made short here). Not kept as a refusal: the next start probes again, up to 3 in a row.
+    slow = make_app(tmp, env, key, 'slow', SLOW)
+    fast_env = dict(env, PANPAK_TEST_PROBE_TIMEOUT_MS='800')
+    for n in (1, 2, 3):
+        p = run([home / '.local/bin' / slow], fast_env)
+        assert f'failed ({n} of 3 in a row)' in p.stderr and 'did not reach its program' in p.stderr, p.stderr
+        assert 'PATH=' in p.stdout, 'the app did not start the normal way after a fault'
+    out = run([BIN / 'panpak', 'doctor'], env, ok=False).stdout
+    assert any('slow' in l and 'Fast start is not available' in l for l in out.splitlines()), out
+    p = run([home / '.local/bin' / slow], fast_env)
+    assert 'probe of the start script failed' not in p.stderr and 'PATH=' in p.stdout, 'a fourth probe was made: ' + p.stderr
+    details = run([BIN / 'panpak', 'doctor', '--details'], env, ok=False).stdout
+    assert 'failed 3 times in a row' in details, details
+    # inspect, in the language of the person.
+    it = run([BIN / 'panpak', 'inspect', slow], dict(env, LC_ALL='it_IT.UTF-8', LANGUAGE='it')).stdout
+    want = po_text('start: {why}').replace('{why}', po_text('Fast start is not available for this app: it starts the normal way.'))
+    assert want in it and 'start:' not in it, (want, it)
+    # doctor --fix forgets the faults and the refusals: the next starts probe again.
+    fixed = run([BIN / 'panpak', 'doctor', '--fix'], env, ok=False).stdout
+    assert 'forgotten' in fixed, fixed
+    p = run([home / '.local/bin' / slow], fast_env)
+    assert 'failed (1 of 3 in a row)' in p.stderr, p.stderr
+    p = run([home / '.local/bin' / needs], env)
+    assert 'was not recorded' in p.stderr, 'the refusal was not forgotten by doctor --fix: ' + p.stderr
+    print('  slow: faults of the machine are counted, not kept as a refusal; 3 in a row stop the probes; doctor says it (inspect in Italian); --fix forgets')
+
     # The record goes with its version: after the app is removed, gc takes it out of the store.
     record = records[0]
     run([BIN / 'panpak', 'remove', '--purge-data', '--yes', app], env)

@@ -25,6 +25,11 @@ const MAX_FRAMES: usize = 8;
 const MAX_VARS: usize = 512;
 const MAX_VALUE: usize = 32 * 1024;
 const MAGIC: &[u8; 8] = b"PPENVR01";
+/// What the inner stub of the probe writes on the descriptor just before it runs the start script: the view was made. Without it, the probe failed
+/// before any code of the app ran (bubblewrap, the view), a fault of the machine and not a refusal.
+pub const START_MARK: &[u8; 8] = b"PPENVS01";
+/// How many probes in a row may fail for a fault of the machine (no view, the time limit) before no new one is made for this version.
+pub const MAX_FAILURES: u32 = 3;
 
 /// Names that are never taken from the script: the library path and everything the loader reads (`LD_*`), the variables of Panpak, the folders the
 /// runtime sets itself, the ways to the session that the runtime gives or takes away (the buses, the agents, the display, the opener), the ones the
@@ -74,6 +79,14 @@ pub fn encode(o: &Observed) -> Vec<u8> {
         put(&mut out, v);
     }
     out
+}
+
+/// Split what the probe read into the start mark (was the start script run?) and the frames of the recorder after it.
+pub fn split_start(data: &[u8]) -> (bool, &[u8]) {
+    match data.strip_prefix(START_MARK.as_slice()) {
+        Some(rest) => (true, rest),
+        None => (false, data),
+    }
 }
 
 /// The frames of `data`, strictly: a damaged or oversized stream is an error (no record).
@@ -176,19 +189,29 @@ pub fn path_in_tree(p: &str, tree: &Path) -> bool {
 }
 
 /// One entry of a value: a path must be inside the tree; a plain word (no `/`) is taken as it is. `G_RESOURCE_OVERLAYS` has the documented form
-/// `<resource path>=<folder>`: the resource path names no file (it is the name of a resource inside the program), so only the folder is a path.
+/// `<resource path>=<folder>` for each entry of its list: the resource path names no file (it is the name of a resource inside the program), so only the
+/// folder is a path. Each entry is checked, the separators too: no empty entry, exactly one `=`, a resource path that begins with `/` and has no control
+/// character (only letters, digits and `/._-`, no `..`), and a folder of the tree.
 fn entry_ok(name: &str, e: &str, tree: &Path) -> bool {
     if name == "G_RESOURCE_OVERLAYS" {
-        if let Some((res, dir)) = e.split_once('=') {
-            let res_ok = res.starts_with('/') && res.bytes().all(|b| b.is_ascii_alphanumeric() || b"/._-".contains(&b)) && !res.split('/').any(|c| c == "..");
-            return res_ok && path_in_tree(dir, tree);
-        }
-        return false;
+        return overlay_ok(e, tree);
     }
     if e.contains('/') {
         return path_in_tree(e, tree);
     }
     true
+}
+
+/// One entry of `G_RESOURCE_OVERLAYS` (see `entry_ok`).
+fn overlay_ok(e: &str, tree: &Path) -> bool {
+    let mut parts = e.split('=');
+    let (Some(res), Some(dir), None) = (parts.next(), parts.next(), parts.next()) else { return false };
+    let res_ok = res.len() > 1
+        && res.starts_with('/')
+        && !res.chars().any(char::is_control)
+        && res.bytes().all(|b| b.is_ascii_alphanumeric() || b"/._-".contains(&b))
+        && !res.split('/').any(|c| c == "..");
+    res_ok && path_in_tree(dir, tree)
 }
 
 /// Validate what the probe saw. `start` is the environment the script was started with, `launch_args` the arguments it was given (the fixed ones of the
@@ -289,6 +312,93 @@ pub fn validate(frames: &[Observed], start: &BTreeMap<String, String>, launch_ar
     Ok(acc)
 }
 
+/// The most files the library check reads (the program and the libraries of the tree it loads); a closure larger than this is not checked, and the record
+/// is not taken.
+const MAX_CHECKED: usize = 4096;
+
+/// The library path the start script set, when it set one: its value of `LD_LIBRARY_PATH` when that is not empty and not the value it was started with.
+pub fn script_library_path(o: &Observed, start: &BTreeMap<String, String>) -> Option<String> {
+    let v = o.env.iter().find(|(k, _)| k == b"LD_LIBRARY_PATH").and_then(|(_, v)| String::from_utf8(v.clone()).ok())?;
+    (!v.is_empty() && start.get("LD_LIBRARY_PATH") != Some(&v)).then_some(v)
+}
+
+/// The folders of a list of the loader (`DT_RPATH`, `DT_RUNPATH`, `LD_LIBRARY_PATH`), with `$ORIGIN` replaced by `origin`. An entry that is not absolute after
+/// that, or that holds another dynamic string (`$LIB`, `$PLATFORM`), is left out: the check does not guess where it leads.
+fn loader_dirs<'a>(list: impl IntoIterator<Item = &'a str>, origin: &Path) -> Vec<PathBuf> {
+    let o = origin.to_string_lossy();
+    list.into_iter()
+        .map(|d| d.replace("${ORIGIN}", &o).replace("$ORIGIN", &o))
+        .filter(|d| d.starts_with('/') && !d.contains('$'))
+        .map(PathBuf::from)
+        .collect()
+}
+
+/// Where the loader finds `name` among `dirs`: the first folder that has it.
+fn first_in(dirs: &[PathBuf], name: &str) -> Option<PathBuf> {
+    dirs.iter().map(|d| d.join(name)).find(|p| p.is_file())
+}
+
+/// Are two paths the same library: the same file, or files with the same bytes?
+fn same_library(a: &Path, b: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    match (std::fs::metadata(a), std::fs::metadata(b)) {
+        (Ok(x), Ok(y)) if x.dev() == y.dev() && x.ino() == y.ino() => true,
+        (Ok(x), Ok(y)) if x.len() == y.len() => std::fs::read(a).ok().zip(std::fs::read(b).ok()).is_some_and(|(p, q)| p == q),
+        _ => false,
+    }
+}
+
+/// The check before a record is taken from a start script that set `LD_LIBRARY_PATH` (PANPAK-FORMAT.md §7.5): every library that the program loads must be
+/// the same without that value. The libraries are looked up as the loader does, from the program through its `DT_NEEDED` names: first with the library
+/// path of a start with the record (`record_dirs`: the farm), then with the script's (`script_path`), with the `DT_RPATH` (when there is no `DT_RUNPATH`)
+/// before the path and the `DT_RUNPATH` after it. A library that the script's path finds in the tree and the record's path does not find, or finds as another
+/// file, refuses the record and is named. A library that neither path finds in the tree comes from the system both ways and is not concerned; the libraries
+/// of the system are not read further. `tree` is the real path of the tree.
+pub fn check_libraries(program: &Path, tree: &Path, record_dirs: &[PathBuf], script_path: &str) -> Result<(), Refusal> {
+    let program = std::fs::canonicalize(program).map_err(|e| Refusal::new(format!("the program cannot be read: {e}")))?;
+    let main_origin = program.parent().unwrap_or(Path::new("/")).to_path_buf();
+    let script_dirs = loader_dirs(script_path.split(':').filter(|d| !d.is_empty()), &main_origin);
+    let in_tree = |p: &Path| std::fs::canonicalize(p).is_ok_and(|c| c.starts_with(tree));
+    let mut seen: BTreeSet<PathBuf> = BTreeSet::new();
+    // Each file with the folder its `$ORIGIN` stands for: the folder of the path the loader opened (the program's own folder for the program).
+    let mut queue = vec![(program.clone(), main_origin)];
+    while let Some((file, origin)) = queue.pop() {
+        let real = std::fs::canonicalize(&file).unwrap_or_else(|_| file.clone());
+        if !seen.insert(real) {
+            continue;
+        }
+        if seen.len() > MAX_CHECKED {
+            return Err(Refusal::new(format!("the program loads more than {MAX_CHECKED} files, too many to check without LD_LIBRARY_PATH of the start script")));
+        }
+        let Some(links) = crate::elfsym::read_dynamic_links(&file) else { continue };
+        let rpath = if links.runpath.is_empty() { loader_dirs(links.rpath.iter().map(String::as_str), &origin) } else { Vec::new() };
+        let runpath = loader_dirs(links.runpath.iter().map(String::as_str), &origin);
+        for name in &links.needs {
+            if name.contains('/') || name.starts_with("ld-linux") || name == "ld.so" {
+                continue;
+            }
+            let order = |path: &[PathBuf]| -> Option<PathBuf> { first_in(&rpath, name).or_else(|| first_in(path, name)).or_else(|| first_in(&runpath, name)) };
+            let with_record = order(record_dirs);
+            let with_script = order(&script_dirs);
+            if let Some(s) = with_script.as_ref().filter(|s| in_tree(s)) {
+                if !with_record.as_ref().is_some_and(|r| same_library(r, s)) {
+                    let dir = s.parent().map(|d| d.display().to_string()).unwrap_or_default();
+                    let reason = match &with_record {
+                        None => format!("the program needs {name}, which only the LD_LIBRARY_PATH of the start script gives"),
+                        Some(_) => format!("the program needs {name}, and the LD_LIBRARY_PATH of the start script gives another copy of it"),
+                    };
+                    return Err(Refusal::at(reason, "LD_LIBRARY_PATH", &dir));
+                }
+            }
+            if let Some(r) = with_record.filter(|r| in_tree(r)) {
+                let o = r.parent().unwrap_or(Path::new("/")).to_path_buf();
+                queue.push((r, o));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// What a record is bound to: the same tree, the same start script and the same part of the manifest that the start uses (`app.entry`, `[launch]`,
 /// `[env]`: two packages may share a tree), and the same session and language (the script may read them).
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -326,13 +436,38 @@ pub fn manifest_part(man: &crate::Manifest) -> String {
     crate::hex(blake3::hash(text.as_bytes()).as_bytes())
 }
 
-/// The file in the store: the key, and either the environment or why there is none.
+/// Probes of this version that failed for a fault of the machine, in a row: a new probe is made at the next start until there are `MAX_FAILURES`.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Failures {
+    pub count: u32,
+    /// What the last one said.
+    pub last: String,
+}
+
+impl Failures {
+    /// Are there so many that no new probe is made (until `panpak doctor --fix` forgets them)?
+    pub fn stopped(&self) -> bool {
+        self.count >= MAX_FAILURES
+    }
+}
+
+/// The file in the store: the key, and one of: the environment, why the app's environment was refused (kept for the version), or the faults of the
+/// machine so far.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Record {
     pub version: u32,
     pub key: Key,
     pub accepted: Option<Accepted>,
     pub refused: Option<Refusal>,
+    #[serde(default)]
+    pub failed: Option<Failures>,
+}
+
+impl Record {
+    /// Does this record stop the probes of its version: a refusal, or faults of the machine up to the limit? (An accepted record is used, not probed.)
+    pub fn stops_probes(&self) -> bool {
+        self.refused.is_some() || self.failed.as_ref().is_some_and(Failures::stopped)
+    }
 }
 
 /// Where the record of the tree `root` is: `<store>/captured/<root>.toml`.
@@ -348,7 +483,8 @@ pub fn read(store: &Path, root: &str) -> Option<Record> {
         return None;
     }
     let r: Record = toml::from_str(&std::fs::read_to_string(&p).ok()?).ok()?;
-    (r.version == RECORD_VERSION && r.key.root == root && (r.accepted.is_some() != r.refused.is_some())).then_some(r)
+    let kinds = [r.accepted.is_some(), r.refused.is_some(), r.failed.is_some()].iter().filter(|k| **k).count();
+    (r.version == RECORD_VERSION && r.key.root == root && kinds == 1).then_some(r)
 }
 
 /// Write the record of its root (a temporary file, then a rename; mode 0600; the folder 0700).
@@ -619,15 +755,167 @@ mod tests {
         let store = std::env::temp_dir().join(format!("panpak-envrecord-store-{}", std::process::id()));
         let _ = fs::remove_dir_all(&store);
         let key = Key { root: "abc".into(), manifest: "m".into(), entry_dev: 1, entry_ino: 2, entry_size: 3, entry_mtime: 4, session: "wayland".into(), lang: "LANG=C".into() };
-        let r = Record { version: RECORD_VERSION, key: key.clone(), accepted: Some(Accepted { program: "p".into(), ..Default::default() }), refused: None };
+        let r = Record { version: RECORD_VERSION, key: key.clone(), accepted: Some(Accepted { program: "p".into(), ..Default::default() }), refused: None, failed: None };
         write(&store, &r).unwrap();
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(fs::metadata(record_path(&store, "abc")).unwrap().permissions().mode() & 0o777, 0o600);
         assert_eq!(fs::metadata(store.join("captured")).unwrap().permissions().mode() & 0o777, 0o700);
         assert_eq!(read(&store, "abc"), Some(r));
         assert_eq!(read(&store, "other"), None);
+        // Faults of the machine: kept with their count, and they stop the probes only at the limit.
+        let mut f = Record { version: RECORD_VERSION, key: key.clone(), accepted: None, refused: None, failed: Some(Failures { count: 1, last: "time".into() }) };
+        write(&store, &f).unwrap();
+        assert_eq!(read(&store, "abc").as_ref(), Some(&f));
+        assert!(!f.stops_probes(), "one fault: the next start probes again");
+        f.failed = Some(Failures { count: MAX_FAILURES, last: "time".into() });
+        assert!(f.stops_probes(), "at the limit no new probe is made");
+        let refused = Record { version: RECORD_VERSION, key: key.clone(), accepted: None, refused: Some(Refusal::new("x")), failed: None };
+        assert!(refused.stops_probes(), "a refusal of the app's environment is kept for the version");
+        let both = Record { failed: Some(Failures { count: 1, last: "t".into() }), ..refused };
+        write(&store, &both).unwrap();
+        assert_eq!(read(&store, "abc"), None, "a record of two kinds is not one this runtime wrote");
         fs::write(record_path(&store, "abc"), "version = 2\n").unwrap();
         assert_eq!(read(&store, "abc"), None, "damaged or another version: no record");
         let _ = fs::remove_dir_all(&store);
+    }
+
+    #[test]
+    fn each_entry_of_g_resource_overlays_is_checked_with_its_separators() {
+        let good = format!("/org/gtk/libgtk={T}/usr/share/gtk:/org/gnome/gjs={T}/usr/share/gjs");
+        assert!(check(&[("G_RESOURCE_OVERLAYS", &good)]).is_ok());
+        let bad: Vec<String> = vec![
+            format!("/org/gtk/libgtk={T}/usr/share/gtk::/org/gnome/gjs={T}/usr/share/gjs"),
+            format!("/org/gtk/libgtk={T}/usr/share/gtk:"),
+            format!(":/org/gtk/libgtk={T}/usr/share/gtk"),
+            format!("/org/gtk={T}/a=b"),
+            format!("/org/gtk=={T}/a"),
+            format!("={T}/a"),
+            format!("/={T}/a"),
+            format!("org/gtk={T}/a"),
+            format!("/org/\u{7}gtk={T}/a"),
+            format!("/org/gtk\u{1b}[2J={T}/a"),
+            format!("/org/../gtk={T}/a"),
+            format!("/org/gtk={T}/a:/org/gnome=/etc"),
+        ];
+        for v in &bad {
+            let e = check(&[("G_RESOURCE_OVERLAYS", v)]).expect_err(v);
+            assert_eq!(e.var.as_deref(), Some("G_RESOURCE_OVERLAYS"), "{v:?}: {e:?}");
+        }
+        // The same rules for entries put in front of the value of the start.
+        let mut s = start();
+        s.insert("G_RESOURCE_OVERLAYS".into(), format!("/org/x={T}/x"));
+        let front = |v: &str| validate(&[frame(&[("G_RESOURCE_OVERLAYS", v)])], &s, &[], &progs(), &tree());
+        assert_eq!(front(&format!("/org/y={T}/y:/org/x={T}/x")).unwrap().front["G_RESOURCE_OVERLAYS"], vec![format!("/org/y={T}/y")]);
+        assert!(front(&format!("/org/y={T}/y::/org/x={T}/x")).is_err(), "an empty entry put in front");
+        assert!(front(&format!("/org/\u{7}y={T}/y:/org/x={T}/x")).is_err());
+    }
+
+    #[test]
+    fn the_start_mark_comes_before_the_frames() {
+        let f = encode(&frame(&[]));
+        let mut data = START_MARK.to_vec();
+        data.extend(&f);
+        let (started, rest) = split_start(&data);
+        assert!(started);
+        assert_eq!(decode(rest).unwrap().len(), 1);
+        assert_eq!(split_start(&f), (false, f.as_slice()), "no mark: the view was not made");
+        assert_eq!(split_start(&[]), (false, &[][..]));
+        let mut twice = START_MARK.to_vec();
+        twice.extend(START_MARK);
+        assert!(decode(split_start(&twice).1).is_err(), "a second mark is not a frame: the app wrote it, and the record is refused");
+    }
+
+    /// A library of the test: an ELF file whose dynamic section names `needs` (and a `DT_RUNPATH`), with `tag` in its strings so that two copies differ.
+    fn library(path: &Path, needs: &[&str], runpath: Option<&str>, tag: &str) {
+        let mut strtab = vec![0u8];
+        let mut entries = Vec::new();
+        for n in needs {
+            entries.push((1u64, strtab.len() as u64));
+            strtab.extend(n.as_bytes());
+            strtab.push(0);
+        }
+        if let Some(r) = runpath {
+            entries.push((29, strtab.len() as u64));
+            strtab.extend(r.as_bytes());
+            strtab.push(0);
+        }
+        strtab.extend(tag.as_bytes());
+        strtab.push(0);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, crate::elfsym::glibc_tests::elf_with_dynamic(&entries, &strtab)).unwrap();
+    }
+
+    #[test]
+    fn a_library_that_only_the_library_path_of_the_script_gives_refuses_the_record() {
+        let d = std::env::temp_dir().join(format!("panpak-envrecord-libs-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        let tree = d.join("trees/r");
+        let farm = d.join("farms/r");
+        fs::create_dir_all(&farm).unwrap();
+        // The program needs libneed.so.1 (and libc.so.6, of the system); libneed.so.1 needs libdeep.so.1.
+        library(&tree.join("usr/bin/prog"), &["libneed.so.1", "libc.so.6"], None, "prog");
+        library(&tree.join("usr/lib/libneed.so.1"), &["libdeep.so.1"], None, "the farm's copy");
+        library(&tree.join("usr/lib/real/libneed.so.1"), &["libdeep.so.1"], None, "the script's copy");
+        library(&tree.join("usr/lib/libdeep.so.1"), &[], None, "deep");
+        let tree = fs::canonicalize(&tree).unwrap();
+        let prog = tree.join("usr/bin/prog");
+        let dirs = vec![farm.clone()];
+        let lib = |rel: &str| tree.join(rel);
+        std::os::unix::fs::symlink(lib("usr/lib/libdeep.so.1"), farm.join("libdeep.so.1")).unwrap();
+
+        // Not in the farm, and the script's path gives it: refused, with the library and the folder.
+        let script = format!("{}/usr/lib/real", tree.display());
+        let e = check_libraries(&prog, &tree, &dirs, &script).unwrap_err();
+        assert!(e.reason.contains("libneed.so.1") && e.reason.contains("only the LD_LIBRARY_PATH"), "{e:?}");
+        assert_eq!((e.var.as_deref(), e.value.as_deref()), (Some("LD_LIBRARY_PATH"), Some(script.as_str())));
+
+        // In the farm as the same file the script's path gives: taken.
+        std::os::unix::fs::symlink(lib("usr/lib/real/libneed.so.1"), farm.join("libneed.so.1")).unwrap();
+        check_libraries(&prog, &tree, &dirs, &script).unwrap();
+        // In the farm as another copy: refused.
+        fs::remove_file(farm.join("libneed.so.1")).unwrap();
+        std::os::unix::fs::symlink(lib("usr/lib/libneed.so.1"), farm.join("libneed.so.1")).unwrap();
+        let e = check_libraries(&prog, &tree, &dirs, &script).unwrap_err();
+        assert!(e.reason.contains("another copy"), "{e:?}");
+        // A copy with the same bytes is the same library.
+        fs::copy(lib("usr/lib/libneed.so.1"), lib("usr/lib/real/libneed.so.1")).unwrap();
+        check_libraries(&prog, &tree, &dirs, &script).unwrap();
+
+        // A library deeper in the closure is checked too: the script's path gives another libdeep.so.1.
+        library(&tree.join("usr/lib/real/libdeep.so.1"), &[], None, "another deep");
+        let e = check_libraries(&prog, &tree, &dirs, &script).unwrap_err();
+        assert!(e.reason.contains("libdeep.so.1"), "{e:?}");
+        fs::remove_file(lib("usr/lib/real/libdeep.so.1")).unwrap();
+
+        // A path of the script that leads to no file of the tree (a folder of the system, one that does not exist), and `$ORIGIN`: nothing changes.
+        check_libraries(&prog, &tree, &dirs, "/usr/lib:/nowhere:$ORIGIN/../lib/none:relative").unwrap();
+        // `$ORIGIN` of the program, to the farm's copy itself: the same file.
+        check_libraries(&prog, &tree, &dirs, "$ORIGIN/../lib").unwrap();
+
+        // A DT_RUNPATH that leads to the copy comes after the path: with the farm it is the farm's copy, with the script's path the script's.
+        library(&tree.join("usr/bin/prog"), &["libother.so.2"], Some("$ORIGIN/../lib/run"), "prog2");
+        library(&tree.join("usr/lib/run/libother.so.2"), &[], None, "runpath copy");
+        check_libraries(&prog, &tree, &dirs, &script).unwrap();
+        library(&tree.join("usr/lib/real/libother.so.2"), &[], None, "script copy");
+        assert!(check_libraries(&prog, &tree, &dirs, &script).is_err(), "the script's path comes before the DT_RUNPATH");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_library_path_counts_only_when_the_script_set_one() {
+        let mut s = start();
+        s.insert("LD_LIBRARY_PATH".into(), "/$ORIGIN/.panpak-lib-1/.farm".into());
+        let with = |v: Option<&str>| {
+            let mut f = frame(&[]);
+            f.env.retain(|(k, _)| k != b"LD_LIBRARY_PATH");
+            if let Some(v) = v {
+                f.env.push((b"LD_LIBRARY_PATH".to_vec(), v.as_bytes().to_vec()));
+            }
+            script_library_path(&f, &s)
+        };
+        assert_eq!(with(None), None, "removed, as GIMP's AppRun does");
+        assert_eq!(with(Some("")), None);
+        assert_eq!(with(Some("/$ORIGIN/.panpak-lib-1/.farm")), None, "the value of the start, unchanged");
+        assert_eq!(with(Some("/t/usr/lib:/$ORIGIN/.panpak-lib-1/.farm")).as_deref(), Some("/t/usr/lib:/$ORIGIN/.panpak-lib-1/.farm"));
     }
 }

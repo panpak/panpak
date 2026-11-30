@@ -15,6 +15,11 @@ use std::{
 /// How long the script has to reach its program; a script that waits for something (a dialog, the network) gets no record and runs as before.
 pub const PROBE_TIMEOUT: Duration = Duration::from_secs(20);
 
+/// The time limit of a probe: `PROBE_TIMEOUT`, or a shorter one that a test asks for with `PANPAK_TEST_PROBE_TIMEOUT_MS` (never a longer one).
+fn probe_timeout() -> Duration {
+    std::env::var("PANPAK_TEST_PROBE_TIMEOUT_MS").ok().and_then(|v| v.parse().ok()).map(Duration::from_millis).filter(|d| *d < PROBE_TIMEOUT).unwrap_or(PROBE_TIMEOUT)
+}
+
 /// What the probe needs from the start that is being prepared.
 pub struct Probe<'a> {
     pub tree: &'a Path,
@@ -62,12 +67,20 @@ fn plain_relative(rel: &str) -> bool {
     !rel.is_empty() && !rel.starts_with('/') && rel.split('/').all(|c| !c.is_empty() && c != "." && c != "..")
 }
 
-/// Run the probe and return what the recorder wrote (or why nothing could be read).
-pub fn run(p: &Probe) -> Result<Vec<u8>, String> {
+/// What a probe that ran to its end gave: the bytes read from the pipe (the start mark of the inner stub, then the frames of the recorder) and how
+/// bubblewrap ended.
+pub struct Outcome {
+    pub data: Vec<u8>,
+    pub status: std::process::ExitStatus,
+}
+
+/// Run the probe and return what was read, or, as an error, why the probe did not run to its end (a fault of the machine: the pipe, bubblewrap, the
+/// time limit).
+pub fn run(p: &Probe) -> Result<Outcome, String> {
     run_inner(p).map_err(|e| panpak_core::err_text(&e))?
 }
 
-fn run_inner(p: &Probe) -> Result<Result<Vec<u8>, String>> {
+fn run_inner(p: &Probe) -> Result<Result<Outcome, String>> {
     let stub = std::env::current_exe().context("path of the stub")?;
     let canon = |q: &Path| std::fs::canonicalize(q).unwrap_or_else(|_| q.to_path_buf());
     let tree = canon(p.tree);
@@ -162,21 +175,22 @@ fn run_inner(p: &Probe) -> Result<Result<Vec<u8>, String>> {
         let _ = tx.send(out);
     });
     let began = Instant::now();
-    loop {
-        if child.try_wait()?.is_some() {
-            break;
+    let limit = probe_timeout();
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
         }
-        if began.elapsed() > PROBE_TIMEOUT {
+        if began.elapsed() > limit {
             // By its PID: bubblewrap was started with --die-with-parent and --unshare-pid, so the view ends with it.
             let _ = child.kill();
             let _ = child.wait();
-            return Ok(Err(format!("the start script did not reach its program in {} s", PROBE_TIMEOUT.as_secs())));
+            return Ok(Err(format!("the start script did not reach its program in {:.1} s", limit.as_secs_f64())));
         }
         std::thread::sleep(Duration::from_millis(10));
-    }
+    };
     // The view ended; the pipe ends with it. A process of the host that still held the write end would keep it open: the read has a bound too.
     match rx.recv_timeout(Duration::from_secs(2)) {
-        Ok(out) => Ok(Ok(out)),
+        Ok(data) => Ok(Ok(Outcome { data, status })),
         Err(_) => Ok(Err("the record of the start could not be read to its end".into())),
     }
 }

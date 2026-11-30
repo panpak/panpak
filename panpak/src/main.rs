@@ -4226,10 +4226,9 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
     if menu_hidden {
         println!("menu: hidden from the menu by your choice; all its functions work (`panpak show {}` puts it back)", man.app.id);
     }
-    if !given.is_file() {
-        if let Some((_, _)) = store_dir().ok().and_then(|s| fast_start_refused(&s, arg)) {
-            println!("start: {}", panpak_core::i18n::tr(panpak_core::messages::FAST_START_OFF));
-        }
+    if !given.is_file() && store_dir().ok().and_then(|s| fast_start_off(&s, arg)).is_some() {
+        let why = panpak_core::i18n::tr(panpak_core::messages::FAST_START_OFF);
+        println!("{}", panpak_core::i18n::fill(&panpak_core::i18n::tr(panpak_core::messages::INSPECT_START_LINE), &[("why", why.into_owned())]));
     }
     if let Some(d) = man.trust.as_ref().and_then(|t| t.domain.as_deref()) {
         println!("domain: {} (named by the author; `panpak install` asks it to confirm the key)", panpak_core::domain::ascii_form(d));
@@ -4857,13 +4856,21 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
             }
         }
     }
-    // The environment of the start script (PANPAK-FORMAT.md §7.5): an app whose record of its current version was refused starts the normal way. One plain line,
-    // with no value of the app; `--details` adds the reason (the variable and the value that refused it).
+    // The environment of the start script (PANPAK-FORMAT.md §7.5): an app whose record of its current version was refused, or whose probes failed for a fault
+    // of the machine up to the limit, starts the normal way. One plain line, with no value of the app; `--details` adds the reason (the variable and the value
+    // that refused it, or the last fault). `--fix` forgets the record: the next start probes again.
     for id in protected::installed_ids() {
-        if let Some((name, why)) = fast_start_refused(&store, &id) {
+        if let Some((name, rec, detail)) = fast_start_off(&store, &id) {
             println!("NOTE {name}: {}", panpak_core::i18n::tr(panpak_core::messages::FAST_START_OFF));
             if details {
-                println!("     {}", refusal_detail(&why));
+                println!("     {detail}");
+            }
+            if fix {
+                let path = panpak_core::envrecord::record_path(&store, &rec.key.root);
+                match fs::remove_file(&path) {
+                    Ok(()) => println!("     {name}: the record of the start script is forgotten; the next start tries again"),
+                    Err(e) => line(false, &format!("{name}: the record of the start script ({}) could not be removed: {e}", path.display())),
+                }
             }
         }
     }
@@ -5032,20 +5039,29 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
     Ok(ok)
 }
 
-/// The name of an installed app and the reason, when the record of the environment of its start script was refused for its current version.
-fn fast_start_refused(store: &Path, id: &str) -> Option<(String, panpak_core::envrecord::Refusal)> {
+/// The name of an installed app, the record of the environment of its start script and the reason in words, when that record stops the fast start of the
+/// current version: a refusal of what the script did, or faults of the machine up to the limit.
+fn fast_start_off(store: &Path, id: &str) -> Option<(String, panpak_core::envrecord::Record, String)> {
     let rec = panpak_core::durable::resolve_link(&store.join("apps").join(id).join("current")).ok()?;
     let o = panpak_core::record::open_verified(&rec).ok()?;
     let r = panpak_core::envrecord::read(store, &panpak_core::hex(&o.footer.root))?;
+    if !r.stops_probes() {
+        return None;
+    }
     let name: String = o.manifest.app.name.chars().filter(|c| !c.is_control()).collect();
-    r.refused.map(|why| (name, why))
+    let detail = refusal_detail(&r);
+    Some((name, r, detail))
 }
 
-/// The reason of a refused record, for `doctor --details` (the texts of the app are already cut and cleaned of control characters).
-fn refusal_detail(why: &panpak_core::envrecord::Refusal) -> String {
-    match (&why.var, &why.value) {
-        (Some(k), Some(v)) => format!("the start script was not recorded: {} ({k} = {v})", why.reason),
-        _ => format!("the start script was not recorded: {}", why.reason),
+/// The reason of a record that stops the fast start, for `doctor --details` (the texts of the app are already cut and cleaned of control characters).
+fn refusal_detail(r: &panpak_core::envrecord::Record) -> String {
+    if let Some(f) = &r.failed {
+        return format!("the probe of the start script failed {} times in a row, the last time: {}; `panpak doctor --fix` tries again at the next start", f.count, f.last);
+    }
+    match r.refused.as_ref().map(|why| (why, &why.var, &why.value)) {
+        Some((why, Some(k), Some(v))) => format!("the start script was not recorded: {} ({k} = {v})", why.reason),
+        Some((why, _, _)) => format!("the start script was not recorded: {}", why.reason),
+        None => String::new(),
     }
 }
 

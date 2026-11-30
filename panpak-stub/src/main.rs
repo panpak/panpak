@@ -2688,20 +2688,38 @@ struct EnvStart<'a> {
 /// The environment of the start script of this version, when there is one to use: the record of the store (bound to the tree, the script, the session and
 /// the language), or, at the first start of a version whose entry is a script, a probe that makes it. None: the script runs as before (no record, a record
 /// that was refused, an entry that is a program). Never an error: a failure only means the start is the old one.
+///
+/// Two kinds of failure are kept apart. A refusal of what the script did (its environment, its programs, a library that only its `LD_LIBRARY_PATH`
+/// gives) is kept for the version. A fault of the machine (no view, the time limit, the pipe) is counted: the next start probes again, and after
+/// `MAX_FAILURES` in a row no new probe is made. `panpak doctor --fix` forgets both.
 fn recorded_environment(r: &EnvStart, cmd: &Command) -> Option<panpak_core::envrecord::Accepted> {
-    use panpak_core::envrecord::{self as er, Key, Record};
+    use panpak_core::envrecord::{self as er, Failures, Key, Record};
     let entry = r.tree.join(&r.man.app.entry);
     let key = Key::of(r.root, r.man, &entry, &|k| std::env::var(k).ok()).ok()?;
-    if let Some(rec) = er::read(r.store, r.root).filter(|rec| rec.key == key) {
-        return rec.accepted.filter(|a| fs::metadata(r.tree.join(&a.program)).is_ok_and(|m| m.is_file()));
+    let earlier = er::read(r.store, r.root).filter(|rec| rec.key == key);
+    if let Some(rec) = &earlier {
+        if rec.stops_probes() {
+            return None;
+        }
+        if let Some(acc) = &rec.accepted {
+            return Some(acc.clone()).filter(|a| fs::metadata(r.tree.join(&a.program)).is_ok_and(|m| m.is_file()));
+        }
     }
+    let failed_before = earlier.and_then(|rec| rec.failed).map_or(0, |f| f.count);
     let refuse = |why: er::Refusal| {
         let detail = match (&why.var, &why.value) {
             (Some(k), Some(v)) => format!(" ({k} = {v})"),
             _ => String::new(),
         };
         eprintln!("panpak: the environment of the start script was not recorded: {}{detail}; the app starts the normal way", why.reason);
-        let _ = er::write(r.store, &Record { version: er::RECORD_VERSION, key: key.clone(), accepted: None, refused: Some(why) });
+        let _ = er::write(r.store, &Record { version: er::RECORD_VERSION, key: key.clone(), accepted: None, refused: Some(why), failed: None });
+        None
+    };
+    let fault = |what: String| {
+        let count = failed_before + 1;
+        let next = if count >= er::MAX_FAILURES { "no new probe is made for this version (`panpak doctor --fix` tries again)".to_string() } else { "the next start tries again".to_string() };
+        eprintln!("panpak: the probe of the start script failed ({count} of {} in a row): {what}; the app starts the normal way, and {next}", er::MAX_FAILURES);
+        let _ = er::write(r.store, &Record { version: er::RECORD_VERSION, key: key.clone(), accepted: None, refused: None, failed: Some(Failures { count, last: er::shown(&what) }) });
         None
     };
     let programs = match panpak_core::modules::load_from_tree(r.tree, r.man) {
@@ -2731,27 +2749,38 @@ fn recorded_environment(r: &EnvStart, cmd: &Command) -> Option<panpak_core::envr
         env_remove: parts.env_remove,
         launch_args: r.launch_args,
     };
-    let seen = match envprobe::run(&probe) {
-        Ok(b) => b,
-        Err(e) => return refuse(er::Refusal { reason: e, var: None, value: None }),
+    let out = match envprobe::run(&probe) {
+        Ok(o) => o,
+        Err(e) => return fault(e),
     };
     stage("probe ended");
-    let frames = match er::decode(&seen) {
+    let (started, seen) = er::split_start(&out.data);
+    if !started {
+        return fault(format!("the isolated view of the probe was not made (bubblewrap ended with {})", out.status));
+    }
+    let frames = match er::decode(seen) {
         Ok(f) => f,
         Err(e) => return refuse(er::Refusal { reason: e, var: None, value: None }),
     };
     let set: std::collections::BTreeSet<String> = programs.into_iter().collect();
     // The paths the recorder saw are the real ones (the view mounts the tree at its real path): the tree is compared by its real path too.
     let real_tree = fs::canonicalize(r.tree).unwrap_or_else(|_| r.tree.to_path_buf());
-    match er::validate(&frames, &start, r.launch_args, &set, &real_tree) {
-        Ok(acc) => {
-            if let Err(e) = er::write(r.store, &Record { version: er::RECORD_VERSION, key, accepted: Some(acc.clone()), refused: None }) {
-                eprintln!("panpak: the environment of the start script was not kept: {}", panpak_core::err_text(&e));
-            }
-            Some(acc)
+    let acc = match er::validate(&frames, &start, r.launch_args, &set, &real_tree) {
+        Ok(acc) => acc,
+        Err(why) => return refuse(why),
+    };
+    // A script that set `LD_LIBRARY_PATH`: every library of the program must be the same with the library path of the runtime alone.
+    if let Some(path) = frames.first().and_then(|o| er::script_library_path(o, &start)) {
+        let checked = er::check_libraries(&real_tree.join(&acc.program), &real_tree, &r.plan.ld_path, &path);
+        stage("libraries checked without the library path of the start script");
+        if let Err(why) = checked {
+            return refuse(why);
         }
-        Err(why) => refuse(why),
     }
+    if let Err(e) = er::write(r.store, &Record { version: er::RECORD_VERSION, key, accepted: Some(acc.clone()), refused: None, failed: None }) {
+        eprintln!("panpak: the environment of the start script was not kept: {}", panpak_core::err_text(&e));
+    }
+    Some(acc)
 }
 
 /// The command of a start that uses the record: the program the script ran, the arguments it put in front, then the fixed ones and the person's; the
@@ -3286,6 +3315,13 @@ fn run_inner(fd: i32) -> Result<()> {
     let open = job.open.as_ref().map(|o| (o.path.as_path(), OpenGrant { write: o.write, rename: o.rename }));
     sandbox(&job.tree, &job.manifest, &access, job.allow_unfiltered, open)?;
     stage("inner: Landlock applied");
+    // In the probe of a start script (PANPAK-FORMAT.md §7.5) the view is made: say it on the descriptor of the record before the script runs, so that the
+    // outer stub tells a fault of the machine (no mark) from a script that ran no program. At other starts the job has no such variable: nothing is done.
+    if let Some(fd) = job.env_set.iter().find(|(k, _)| k == panpak_core::envrecord::RECORD_FD_VAR).and_then(|(_, v)| v.parse::<i32>().ok()).filter(|fd| *fd > 2) {
+        let mark = panpak_core::envrecord::START_MARK;
+        // SAFETY: a write of a buffer of this length on a descriptor the outer stub gave for it; a failed write only leaves the mark out.
+        let _ = unsafe { libc::write(fd, mark.as_ptr().cast(), mark.len()) };
+    }
     exec_filtered(&mut job.to_command(), &job.manifest, true)
 }
 

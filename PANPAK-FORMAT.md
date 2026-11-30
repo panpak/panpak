@@ -1040,7 +1040,7 @@ Reference-implementation layout (paths under
   bin/panpak              # the CLI, for the menu action "Uninstall"; written by `install-runtime`
   packages/<id>@<ver>@<root>.rec  # the record of an installed version (§6.3); `@` is in no app id, the version is escaped (`%XX`), the whole root is in the name; the store keeps no copy of the package
   abi-cache/             # the cached resolutions (§7)
-  captured/<root_hash>.toml  # the environment of the start script of that tree, or why there is none (§7.5); 0600, folder 0700
+  captured/<root_hash>.toml  # the environment of the start script of that tree, or why there is none, or the faults of its probes (§7.5); 0600, folder 0700
   staging/<id>/<root>/   # the chunks of an update that is being downloaded, one file per chunk
   apps/<id>/current -> ../../packages/<record>
   apps/<id>/previous -> ...   # a record again, for rollback
@@ -1529,7 +1529,8 @@ program directly: without the script, and with the library path of the runtime (
 entry once in a view of its own: the view of the app without network, sockets or bus, with the runtime's stub mounted read-only over every `program` of
 `.panpak/modules` (§7.2), and with the fixed `launch.args` only (never the arguments of the person). The copy of the stub that the script runs (the
 recorder) writes on a pipe what it was given (the file it is, the name it was run by, its arguments, its environment) and ends; nothing of the program
-runs. A probe that does not end within 20 seconds is ended. Then the start goes on.
+runs. Just before the script runs, the runtime's stub in the view writes a start mark on the pipe: a probe without the mark failed before any code of the app
+ran. A probe that does not end within 20 seconds is ended. Then the start goes on.
 
 **What is taken.** What the recorder wrote comes from code of the app: it is taken whole or not at all, and a Reader MUST apply these rules:
 - exactly one program ran, and it is a `program` of `.panpak/modules`; it is run by the name the script used when that is a path of the tree that leads to the
@@ -1543,15 +1544,32 @@ runs. A probe that does not end within 20 seconds is ended. Then the start goes 
   `SSH_AUTH_SOCK`, `GPG_AGENT_INFO`, `SSH_AGENT_PID`, `WAYLAND_DISPLAY`, `DISPLAY`, `XAUTHORITY`, `BROWSER`);
 - any other variable the script changed: every entry of its value (between `:`) that has a `/` is an absolute path inside the tree, with no `.` or `..`
   name; a plain word is taken as it is; entries put in front of the value of the start are kept as entries in front (the rest is the value of the start
-  at the next starts); `G_RESOURCE_OVERLAYS` has the form `<resource>=<folder>`, and only the folder is a path; a variable the script removed is removed;
+  at the next starts); a variable the script removed is removed;
+- `G_RESOURCE_OVERLAYS` has the form `<resource>=<folder>` for each entry of its list (the entries are separated by `:`), and only the folder is a path. Each
+  entry is checked with its separators: no empty entry, exactly one `=`, a resource path that begins with `/` and has no control character (letters, digits
+  and `/._-` only, no `..` name), and a folder of the tree as above;
 - a name of letters, digits and `_`, values of at most 32 KiB with no control character, at most 512 variables, at most 1 MiB in all.
 One value that breaks a rule refuses the record.
+
+**The libraries, when the script set `LD_LIBRARY_PATH`.** A start with the record has the library path of the runtime alone. When the script set
+`LD_LIBRARY_PATH` (a value that is not empty and is not the one it was started with), the runtime MUST check, once per version, before the record is kept,
+that every library the program loads is the same without that value. The libraries are looked up as the loader does, from the program through its
+`DT_NEEDED` names, once with the library path of a start with the record (the farm, §7.1) and once with the script's value: `DT_RPATH` (when there is no
+`DT_RUNPATH`) before the path, `DT_RUNPATH` after it, `$ORIGIN` replaced by the folder of the file (an entry with another dynamic string, or not absolute,
+is not followed). A library that the script's value finds in the tree, and that the record's path does not find or finds as another file (not the same
+file and not the same bytes), refuses the record, and the reason names the library and the folder of the script. A library that neither finds in the tree
+comes from the system both ways; libraries of the system are not read further. At most 4096 files are read; a larger closure refuses the record.
 
 **The record.** `<store>/captured/<root>.toml`, mode 0600, written by a temporary file and a rename; an app cannot write the store. It is bound to the root
 of the tree, to the part of the manifest that the start uses (`app.entry`, `[launch]`, `[env]`: two packages may share a tree), to the identity of the entry
 script (device, inode, size, time), to the kind of session (Wayland, X11, none) and to the language; another key gives a new probe (an update has a new
-root). A refused record is kept with its reason, so that the probe is not repeated at every start, also when the probe itself failed (it did not end in
-time, bubblewrap could not run); to try again, remove the file (`panpak doctor --details` names the reason). `gc` removes the records whose root is gone.
+root). Two kinds of failure are kept apart:
+- a refusal of what the script did (the rules above, the libraries, a probe with the start mark that wrote no frame or a damaged one) is kept with its
+  reason, so that the probe is not repeated at every start of the version;
+- a fault of the machine (the probe without the start mark: bubblewrap or the view could not run; the time limit; the pipe) is not a refusal: the record
+  holds the number of faults in a row and the last one, and the next start probes again; after 3 faults in a row no new probe is made for the version.
+
+`panpak doctor --fix` removes both kinds, and the next start probes again. `gc` removes the records whose root is gone.
 
 **Its use.** A start that has a record for its key, in the view, with no argument that begins with `-` (an option can make a script choose another
 program; a file whose name begins with `-` goes through the script too), runs the program of the record with the arguments it put in front, the fixed
@@ -1561,10 +1579,11 @@ Nothing is read for a start with an option or for an entry that the signed index
 **Limits.** The probe sees no argument of the person: a script that acts otherwise when it is given arguments is recorded as it acts with none (an option
 always goes through the script; a file does not), and arguments that a script puts after the ones it was given are kept in front. What the script does at
 each start besides preparing the environment (a file it writes, a value it reads from a file of the person) stops at the record starts; after a refused
-record the script runs twice at the first start, in the probe and in the start. An app that needs the `LD_LIBRARY_PATH` or the `LD_PRELOAD` of its script
-(a library found only through a folder that the script names) loses it at the record starts: the library path is the runtime's (§7.1), which has every
-library of the tree in the farm. `panpak doctor` and `panpak inspect` say, for an app whose record was refused, "Fast start is not available for
-this app: it starts the normal way." (translated); `panpak doctor --details` adds the reason, with the variable and the value.
+record the script runs twice at the first start, in the probe and in the start. The `LD_PRELOAD` of the script is not used at the record starts and is not
+checked: a library that only the preload loads, and that no library of the program needs, is not loaded. A script whose probe waits up to the time limit
+delays up to 3 starts by that time. `panpak doctor` and `panpak inspect` say, for an app whose record was refused or whose probes stopped after 3 faults,
+"Fast start is not available for this app: it starts the normal way." (translated; `inspect` puts it on a line "start: ...", translated too);
+`panpak doctor --details` adds the reason, with the variable and the value, or the last fault.
 
 ## 8. Out of scope of v1 [INFORMATIVE]
 

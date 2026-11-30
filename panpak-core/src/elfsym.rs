@@ -349,6 +349,39 @@ fn runpath_of(src: &(impl Source + ?Sized), secs: &[Section]) -> Vec<String> {
     runpath.or(rpath).map(|p| p.split(':').filter(|d| !d.is_empty()).map(str::to_string).collect()).unwrap_or_default()
 }
 
+/// What the loader reads to find the libraries of a file: its `DT_NEEDED` names (as `needs_of` gives them), its `DT_RPATH` and its `DT_RUNPATH`
+/// (each split at `:`, as written). No symbol is read.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DynamicLinks {
+    pub needs: Vec<String>,
+    pub rpath: Vec<String>,
+    pub runpath: Vec<String>,
+}
+
+/// The `DynamicLinks` of a file: `None` when it is not a little-endian ELF64 with section headers and a dynamic section that can be read.
+pub fn read_dynamic_links(path: &Path) -> Option<DynamicLinks> {
+    let src = FileSource::open(path).ok()?;
+    if !is_elf64(&src) {
+        return None;
+    }
+    let secs = sections(&src).ok()?;
+    let dynamic = secs.iter().find(|s| s.kind == SHT_DYNAMIC)?;
+    let (entries, strs) = (body(&src, dynamic)?, secs.get(dynamic.link).and_then(|t| body(&src, t))?);
+    let (mut rpath, mut runpath) = (None, None);
+    for e in entries.as_chunks::<16>().0.iter().take(4096) {
+        let (Some(tag), Some(val)) = (u64_at(e, 0), u64_at(e, 8)) else { break };
+        let get = || usize::try_from(val).ok().and_then(|o| cstr(&strs, o));
+        match tag {
+            0 => break,
+            15 => rpath = get(),
+            29 => runpath = get(),
+            _ => {}
+        }
+    }
+    let split = |p: Option<String>| p.map(|p| p.split(':').filter(|d| !d.is_empty()).map(str::to_string).collect()).unwrap_or_default();
+    Some(DynamicLinks { needs: needs_of(&src, &secs), rpath: split(rpath), runpath: split(runpath) })
+}
+
 pub fn read_elf_info(path: &Path) -> Result<ElfInfo> {
     let src = FileSource::open(path)?;
     if !is_elf64(&src) {
