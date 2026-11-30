@@ -263,7 +263,7 @@ then call `PermissionStore.DeletePermission` for the app and revoke its document
   against the signed index, large or small (the file of a tree is a hard link to the blob, so a tree would inherit a damaged or altered file; this replaces the rule of step 8d that `install` did not hash a blob that was in the store, and costs one read of the file); `panpak doctor <app id>` compares the whole tree with the signed index; a start whose files are gone stops with a message and a command (`PANPAK-E2007`).
   *Not guaranteed:* that the files are what they were at install. a start does not hash the tree, because **a program
   that can write the store of the user can change an installed tree** (and the launchers, the records, `panpak` itself): the signature cannot protect against what runs as the user outside the sandbox.
-  The sandboxed app cannot write the store (the tree is read-only to it, and the folders outside its own are not granted). Bit rot is not guaranteed against either, except as below.
+  The sandboxed app cannot write the store (the tree is read-only to it, and the folders outside its own are not granted), except an app with the permission `gvfs` when a location that exports the store is mounted in the session (KL-29). Bit rot is not guaranteed against either, except as below.
   *Built in step 8d (`PANPAK-FORMAT.md` 6.7):* the daily background job of each app also reads part of the installed files against the signed index: a budget of megabytes per day
   (`background.verify_mb`, 64 by default, 0 turns it off), going round all the files in the order of the index over the days (the cursor is in `update-state`). What it finds is noted there, shown by
   `panpak list` and `panpak doctor`, and repaired from the chunks of the update URL when no copy of the app runs (right away, or when the last copy ends; a start never waits for the network). It finds silent damage; it does not
@@ -921,3 +921,19 @@ Status of the project: pre-beta.
   second one; probably the token does not reach the first copy (not verified). Observed with qBittorrent 5.3.0 on GNOME
   (Wayland): no second copy opens, but the existing window does not come to the front. A fix needs the runtime to pass
   `XDG_ACTIVATION_TOKEN`/`DESKTOP_STARTUP_ID` from the launcher to the app and the app to use it; not done.
+- **KL-29 An app with `gvfs` can write the folder of the installer when a share of it is mounted.** The folder of the
+  installer (`~/.local/share/panpak`: the store, the trees, the packages and the state) is not in the view of any app,
+  and Landlock refuses it. But an app with the permission `gvfs` asks `gvfsd`, a process of the session that the sandbox
+  does not confine, to read and write locations for it (spec §3.1.5, §4 of this file). The exact condition: a location
+  that exports that folder is mounted in the session of the person, by GVfs (`smb://`, `sftp://` or another backend
+  that reaches the same machine or the same home: for example an `sftp://` mount of the person's own computer, or a
+  share of their home). Then the app can write the folder through `gvfsd` (`smb://.../...`, `sftp://.../...`) and
+  through the FUSE tree of GVfs (`$XDG_RUNTIME_DIR/gvfs/...`), and so change a tree, a package or the state of another
+  app. A plain path, `file://`, `admin://` and `trash://` stay refused. Without such a mount the folder cannot be
+  reached this way. It is the same in Flatpak: an app with `--talk-name=org.gtk.vfs.*` wrote Flatpak's
+  `~/.local/share/flatpak` through the same two routes under the same condition. Proof, both formats on the same
+  machine: `docs/COMPATIBILITY.md`, "Writing through GVfs into the folder of the installer". This is the "any file of
+  the user" of the sentence that the screen of the permissions shows for `gvfs` (high risk, the weight of the whole
+  home folder); the runtime cannot narrow it without removing the permission, since GVfs does the work outside the
+  sandbox. A change made this way is not seen at a start, which does not hash the tree (§2); the daily verification
+  of the installed files (`background.verify_mb`) finds it only when its turn comes, and does not stop it.

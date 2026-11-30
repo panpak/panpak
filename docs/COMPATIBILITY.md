@@ -125,6 +125,25 @@ Since the notification "the app did not start" (PR 121), the stub of an installe
 - The pipe is read until the app ends: a probe program that wrote 10260 lines of about 980 bytes (10,054,815 bytes in all) in 60 s after a 3 s pause ended with the status 0, and the journal held all 10260 lines (each once) and its last line, and no other line from it. Killing the outer stub with SIGKILL in the middle ends the app within 3 s, as with the stub of before (the view dies with its parent). The journal held 4617 lines just before the kill and the same 4617 after it, with both stubs; what was still in the pipe at the moment of the kill, or read by the stub and not yet written, can be lost, and that was not measured.
 - Not measured: a program that sets its standard error non-blocking, and a start whose standard error is a socket or a file that a person gave.
 
+## Writing through GVfs into the folder of the installer (2026-11-30)
+
+VM A (Fedora Silverblue 45, GNOME), the same machine for both formats; THREAT-MODEL.md KL-29. GIMP 3.2.8 of the recipe (Panpak, `gvfs = true`) and GIMP
+3.2.8 of Flathub (`org.gtk.vfs.*=talk`), from inside the sandbox (GIMP's Python through `python-fu-eval`), each toward a test folder inside the folder of its
+installer (`~/.local/share/panpak/gvfs-probe-dir`, `~/.local/share/flatpak/gvfs-probe-dir`; never a tree in use). The share was a guest Samba server in a rootless
+container inside the VM, on 127.0.0.1 only, that exported the test folder, mounted by the session with `gio mount -a`.
+
+| route | Panpak | Flatpak |
+|---|---|---|
+| `smb://localhost:<port>/...` through `gvfsd` | wrote | wrote |
+| the FUSE tree of GVfs (`$XDG_RUNTIME_DIR/gvfs/smb-share:...`) | wrote | wrote |
+| `file://` and a plain `open()` of the path | refused (not in the view) | refused (not in the sandbox, also with `--filesystem=host`) |
+| `admin://` | refused (not mounted) | refused (not mounted) |
+| `trash://` | refused (not supported) | refused (not supported) |
+
+The two files written were checked from outside in both test folders (1 trial per route and format). Not tried: `sftp://localhost` (it needs a key of the machine in
+its own `authorized_keys`, a change of the machine that was not made). So the write needs a mount of a location that leads to the folder; without it nothing
+reaches the folder this way, in either format.
+
 ## Network locations with the permission `gvfs` (2026-11-24)
 
 With `gvfs = true` the FUSE tree of GVfs (`$XDG_RUNTIME_DIR/gvfs`) is in the view when `gvfsd-fuse` has mounted it before the app starts, so `sftp://` and `smb://` locations open as paths of files, as in Flatpak
