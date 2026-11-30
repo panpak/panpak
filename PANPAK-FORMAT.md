@@ -1517,7 +1517,7 @@ programs. With the rewrite such a program starts from any working folder, as a n
 **No field of the manifest.** `/t` is part of the isolated view of every runtime, so a package that uses it declares nothing: the rule is the
 view's ("in the view the tree of the app is at `/t`"). A runtime MUST NOT start without the isolated view a package with a program whose interpreter
 is under `/t/`, and MUST say so (`PANPAK-E2009`, in the words of the person: the app needs the protection of Panpak, which is not available here;
-`panpak doctor` gives the details, the number of such programs and why the view is missing): every such program would end with "No such file or
+`panpak doctor` says it for each such app and why the view is missing, and `panpak doctor --details` adds the number of such programs): every such program would end with "No such file or
 directory". The runtime finds those programs only on a start without the view: it reads the interpreter of the files that the signed index marks as ELF;
 a start in the view reads nothing. `pack` names, in a warning, an interpreter under `/t/` that is no file of the tree. `convert` says how many
 interpreters it rewrote.
