@@ -2982,11 +2982,12 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
 
     // The tree is a private folder (mkdtemp, 0700) that goes away with `tmp`, on every way out. Everything written below it goes
     // through folder descriptors that never follow a link (treewriter.rs): the AppImage is untrusted input.
-    // The index says how many entries there are and how large the files are: it is checked before a folder is made. Then the work folder is on disk (the cache of the
+    // The index says how many entries there are, how large the files are and how deep the paths go: it is checked before a folder is made. Then the work folder is on disk (the cache of the
     // user), never the temporary folder, which is often in memory.
     let (mut n_entries, mut n_bytes, mut n_largest) = (0u64, 0u64, 0u64);
     for node in fs.files() {
         n_entries += 1;
+        treewriter::check_path(node.fullpath.strip_prefix("/").unwrap_or(&node.fullpath))?;
         if let backhand::InnerNode::File(h) = &node.inner {
             let n = h.file_len() as u64;
             n_bytes = n_bytes.saturating_add(n);
@@ -5863,7 +5864,8 @@ fn real_main() -> Result<()> {
                 previous: previous.map(Path::new),
                 level,
                 out: out.map(PathBuf::from).as_deref(),
-            })?;
+            })
+            .map_err(treewriter::fd_message)?;
             Ok(())
         }
         Some("desktop-integration") => match (args.get(2).map(|s| s.as_str()), args.len()) {

@@ -3,11 +3,12 @@
 """`panpak convert` keeps few files open, with real binaries.
 
 The writer of the tree kept every folder it made open until the end, so an AppImage with more folders than the limit of open files (1024 on most systems;
-GIMP 3.2 has more than 1000 folders) stopped with "No file descriptors available". Now at most a few folders stay open and the others are opened again from
-the root when needed, so the limit of the user does not matter.
+GIMP 3.2 has more than 1000 folders) stopped with "No file descriptors available". Now only the folders of one path stay open, and the others are opened
+again from their parent when needed, so the limit of the user does not matter; a path deeper than 128 names refuses the AppImage before anything is written.
 
 Checked, with the limit of open files of `convert` set to 256 (soft and hard, as a low limit of a system would be): (1) an image of 3000 folders, each with a
-file, converts, and the package holds every file; (2) with a limit too low for anything (12), convert fails with a plain message, not a crash.
+file, converts, and the package holds every file; (2) with a limit too low for anything (6), convert fails with a plain message that names the
+limit, not a crash; (3) an image with a path of 130 names is refused before anything is written.
 """
 import os
 from pathlib import Path
@@ -74,11 +75,35 @@ def main():
         print('3000 folders converted under a limit of 256 open files; the package holds all 3000 files')
 
         # (2) A limit too low for anything: a plain message, not a crash.
-        p = convert(12, tmp / 'low.panpak')
+        p = convert(6, tmp / 'low.panpak')
         text = p.stdout + p.stderr
-        assert p.returncode not in (0, -6, -11, 101), f'convert under a limit of 12 open files: rc {p.returncode}\n{text[-1500:]}'
-        assert 'panicked' not in text and 'RUST_BACKTRACE' not in text, f'convert crashed under a limit of 12 open files:\n{text[-1500:]}'
-        print(f'under a limit of 12 open files convert stops with a message: {text.strip().splitlines()[-1][:200]}')
+        assert p.returncode not in (0, -6, -11, 101), f'convert under a limit of 6 open files: rc {p.returncode}\n{text[-1500:]}'
+        assert 'panicked' not in text and 'RUST_BACKTRACE' not in text, f'convert crashed under a limit of 6 open files:\n{text[-1500:]}'
+        assert 'no file descriptors are left' in text and 'is 6' in text, f'no plain message under a limit of 6 open files:\n{text[-1500:]}'
+        print(f'under a limit of 6 open files convert stops with a plain message: {text.strip().splitlines()[-1][:200]}')
+
+        # (3) A path of 130 names: refused from the index, nothing written.
+        deep = tmp / 'deep-src'
+        (deep / 'usr/bin').mkdir(parents=True)
+        (deep / 'usr/bin/app').write_text('#!/bin/sh\necho hi\n')
+        (deep / 'usr/bin/app').chmod(0o755)
+        d = deep
+        for i in range(130):
+            d = d / f'd{i}'
+        d.mkdir(parents=True)
+        (d / 'f').write_text('x\n')
+        deep_image = tmp / 'deep.squashfs'
+        # (case 2 may leave its work folder: under a limit of 6 even removing it fails; only what case 3 makes is looked at)
+        before = set((tmp / 'cache').rglob('unpack-*'))
+        p = subprocess.run(['mksquashfs', deep, deep_image, '-noappend', '-no-progress', '-quiet', '-all-root'], capture_output=True, text=True)
+        assert p.returncode == 0, p.stdout + p.stderr
+        p = run([BIN / 'panpak', 'convert', deep_image, '--id', ID, '--stub', BIN / 'panpak-stub', '--secret-file', tmp / 'secret.key', '--entry', 'usr/bin/app',
+                 '-o', tmp / 'deep.panpak'], env)
+        text = p.stdout + p.stderr
+        assert p.returncode != 0 and 'more than the 128' in text, f'a path of 130 names was not refused:\n{text[-1500:]}'
+        left = [x for x in (tmp / 'cache').rglob('unpack-*') if x not in before]
+        assert not left, f'something was unpacked: {left[:3]}'
+        print('a path of 130 names is refused from the index, nothing unpacked')
     print('convert fd limit tests passed')
 
 

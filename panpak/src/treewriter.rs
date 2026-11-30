@@ -10,7 +10,7 @@ use anyhow::{bail, ensure, Context, Result};
 use panpak_core::safefs::{Dir, Kind};
 use std::{
     collections::HashSet,
-    ffi::OsStr,
+    ffi::{OsStr, OsString},
     io::Read,
     os::unix::{ffi::OsStringExt, fs::PermissionsExt},
     path::{Component, Path, PathBuf},
@@ -104,31 +104,63 @@ impl Default for Limits {
     }
 }
 
-/// How many folders of the tree are kept open at a time. A tree has thousands of folders (GIMP 3.2: more than 1000) and the usual limit of open files
-/// is 1024; a folder that is not kept open is opened again from the root, one name at a time, never through a link.
-const OPEN_DIRS: usize = 32;
+/// The deepest path an AppImage may hold, in names; a deeper one refuses the AppImage before anything is written (with `panpak_core::MAX_PATH_LEN`
+/// bytes, which `pack` takes). The folders open at a time are those of one path, so this is also the most descriptors the writer holds.
+pub const MAX_DEPTH: usize = 128;
+
+/// Refuse a path of the AppImage that is deeper than `MAX_DEPTH` names or longer than `panpak_core::MAX_PATH_LEN` bytes: checked on the index, before
+/// anything is written.
+pub fn check_path(rel: &Path) -> Result<()> {
+    let depth = rel.components().count();
+    ensure!(depth <= MAX_DEPTH, "the AppImage has a path of {depth} names, more than the {MAX_DEPTH} that `convert` takes: nothing was unpacked");
+    let len = rel.as_os_str().len();
+    ensure!(len <= panpak_core::MAX_PATH_LEN, "the AppImage has a path of {len} bytes, more than the {} that `convert` takes: nothing was unpacked", panpak_core::MAX_PATH_LEN);
+    Ok(())
+}
 
 /// The tree being filled.
+///
+/// A tree has thousands of folders (GIMP 3.2: more than 1000) and the usual limit of open files is 1024, so the folders are not all kept open: only
+/// the chain of folders of the last path used (`chain[i]` is the folder of its first `i + 1` names). The next path keeps the part of the chain it shares
+/// and opens or makes the rest from there, one name at a time, never through a link. The entries of an AppImage come in the order of their paths, so
+/// each folder is opened once, and the descriptors held are at most the depth of a path (`MAX_DEPTH`).
 pub struct TreeWriter {
     root: Dir,
     root_path: PathBuf,
     /// The folders made so far (counted once, made once).
     made: HashSet<PathBuf>,
-    /// The folders kept open, the last used at the end; at most `OPEN_DIRS`.
-    open: Vec<(PathBuf, Dir)>,
+    chain: Vec<(OsString, Dir)>,
     limits: Limits,
     bytes: u64,
     entries: u64,
 }
 
+/// The plain reason of an error of `convert` when the process had no descriptors left (`EMFILE`, `ENFILE`), anywhere in it; other errors are left as
+/// they are.
+pub fn fd_message(e: anyhow::Error) -> anyhow::Error {
+    let no_fd = e.chain().any(|c| c.downcast_ref::<std::io::Error>().is_some_and(|io| matches!(io.raw_os_error(), Some(libc::EMFILE) | Some(libc::ENFILE))));
+    if !no_fd || format!("{e:#}").contains("no file descriptors are left") {
+        return e;
+    }
+    e.context(format!("convert stopped: no file descriptors are left (the limit of open files of this process is {}; `convert` needs a few dozen)", soft_nofile()))
+}
+
+fn soft_nofile() -> String {
+    let mut lim = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+    // SAFETY: getrlimit(2) into a value this function owns.
+    if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut lim) } == 0 {
+        lim.rlim_cur.to_string()
+    } else {
+        "unknown".into()
+    }
+}
+
 /// An error of a system call, with a plain reason when the process has no descriptors left (`EMFILE`, `ENFILE`).
 fn io_context(e: std::io::Error, what: String) -> anyhow::Error {
     if matches!(e.raw_os_error(), Some(libc::EMFILE) | Some(libc::ENFILE)) {
-        let mut lim = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
-        // SAFETY: getrlimit(2) into a value this function owns.
-        let soft = if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut lim) } == 0 { lim.rlim_cur.to_string() } else { "unknown".into() };
         return anyhow::anyhow!(
-            "{what}: no file descriptors are left (the limit of open files of this process is {soft}; `convert` keeps at most {OPEN_DIRS} folders open, so the limit is too low or another part of the system holds them)"
+            "{what}: no file descriptors are left (the limit of open files of this process is {}; `convert` keeps open only the folders of one path, so the limit is too low or another part of the system holds them)",
+            soft_nofile()
         );
     }
     anyhow::Error::new(e).context(what)
@@ -191,7 +223,7 @@ impl TreeWriter {
 
     pub fn with_limits(root: &Path, limits: Limits) -> Result<TreeWriter> {
         let dir = Dir::open_path(root).map_err(|e| io_context(e, format!("open {}", root.display())))?;
-        Ok(TreeWriter { root: dir, root_path: root.to_path_buf(), made: HashSet::new(), open: Vec::new(), limits, bytes: 0, entries: 0 })
+        Ok(TreeWriter { root: dir, root_path: root.to_path_buf(), made: HashSet::new(), chain: Vec::new(), limits, bytes: 0, entries: 0 })
     }
 
     fn count_entry(&mut self, rel: &Path) -> Result<()> {
@@ -217,46 +249,38 @@ impl TreeWriter {
     }
 
     /// The folder `rel` below the root, made one name at a time (mode 0755) if it is not there. A link, a file or
-    /// anything else that is not a folder in the way is an error. At most `OPEN_DIRS` folders stay open; one that was closed is opened again
-    /// from its parent, without following a link.
+    /// anything else that is not a folder in the way is an error. The part of the chain of open folders that `rel` shares is kept; the rest is
+    /// opened again (a folder made before) or made, from its parent, without following a link.
     pub fn dir(&mut self, rel: &Path) -> Result<&Dir> {
-        if rel.as_os_str().is_empty() {
-            return Ok(&self.root);
-        }
-        if let Some(i) = self.open.iter().position(|(p, _)| p == rel) {
-            let entry = self.open.remove(i);
-            self.open.push(entry);
-            return Ok(&self.open.last().expect("just pushed").1);
-        }
         let names = plain(rel)?;
-        let (last, above) = names.split_last().context("empty path")?;
-        let parent = above.iter().fold(PathBuf::new(), |p, n| p.join(n));
-        let made_before = self.made.contains(rel);
-        if !made_before {
-            self.count_entry(rel)?;
-        }
-        let d = {
-            let p = self.dir(&parent)?;
-            if made_before {
-                p.open_dir(last).map_err(|e| io_context(e, format!("open the folder {} again", rel.display())))?
+        ensure!(names.len() <= MAX_DEPTH, "{} is deeper than {MAX_DEPTH} names: refused", rel.display());
+        let shared = self.chain.iter().zip(&names).take_while(|((have, _), want)| have.as_os_str() == **want).count();
+        self.chain.truncate(shared);
+        let mut at: PathBuf = names[..shared].iter().collect();
+        for name in &names[shared..] {
+            at.push(name);
+            let made_before = self.made.contains(&at);
+            if !made_before {
+                self.count_entry(&at)?;
+            }
+            let parent = self.chain.last().map_or(&self.root, |(_, d)| d);
+            let d = if made_before {
+                parent.open_dir(name).map_err(|e| io_context(e, format!("open the folder {} again", at.display())))?
             } else {
-                let d = p.create_dir(last).map_err(|e| io_context(e, format!("make the folder {} (a link or a file may be in the way)", rel.display())))?;
+                let d = parent.create_dir(name).map_err(|e| io_context(e, format!("make the folder {} (a link or a file may be in the way)", at.display())))?;
                 d.set_mode(0o755)?;
                 d
-            }
-        };
-        self.made.insert(rel.to_path_buf());
-        if self.open.len() == OPEN_DIRS {
-            self.open.remove(0);
+            };
+            self.made.insert(at.clone());
+            self.chain.push((name.to_os_string(), d));
         }
-        self.open.push((rel.to_path_buf(), d));
-        Ok(&self.open.last().expect("just pushed").1)
+        Ok(self.chain.last().map_or(&self.root, |(_, d)| d))
     }
 
     /// How many folders are open now (tests).
     #[cfg(test)]
     fn open_dirs(&self) -> usize {
-        self.open.len()
+        self.chain.len()
     }
 
     fn split(rel: &Path) -> Result<(PathBuf, &OsStr)> {
@@ -320,8 +344,8 @@ mod tests {
         v
     }
 
-    /// Thousands of folders: at most `OPEN_DIRS` stay open, a folder used again after it was closed is opened again (not made, not counted again), and a
-    /// link put in the place of a closed folder is refused when it is opened again.
+    /// Thousands of folders: only the folders of one path stay open, a folder used again after it was closed is opened again (not made, not counted
+    /// again), and a link put in the place of a closed folder is refused when it is opened again.
     #[test]
     fn few_folders_stay_open() {
         let t = TempTree::new("panpak-tw-fds").unwrap();
@@ -331,7 +355,7 @@ mod tests {
                 tw.write_from(&Path::new("usr/share").join(format!("d{i}")).join(format!("e{j}")).join("f"), &mut &b"x"[..], 0o644).unwrap();
             }
         }
-        assert!(tw.open_dirs() <= OPEN_DIRS, "{}", tw.open_dirs());
+        assert!(tw.open_dirs() <= 4, "{}", tw.open_dirs());
         // usr/share/d0/e0 was closed long ago: a second file in it opens it again, and counts one entry (the file), not the folder again
         let before = tw.entries;
         tw.write_from(Path::new("usr/share/d0/e0/g"), &mut &b"y"[..], 0o644).unwrap();
@@ -343,6 +367,55 @@ mod tests {
         std::os::unix::fs::symlink(t.path().join("usr/share/d1-moved"), t.path().join("usr/share/d1")).unwrap();
         assert!(tw.write_from(Path::new("usr/share/d1/e0/h"), &mut &b"z"[..], 0o644).is_err());
         assert!(!t.path().join("usr/share/d1-moved/e0/h").exists());
+    }
+
+    /// A deep chain whose every level has many folders beside it, in the order of the paths (as an AppImage gives them): each folder is opened once, so
+    /// the work is linear, and the open folders are at most the depth.
+    #[test]
+    fn a_deep_tree_with_many_siblings_stays_linear() {
+        let t = TempTree::new("panpak-tw-deep").unwrap();
+        let mut tw = TreeWriter::new(t.path()).unwrap();
+        let mut chain = PathBuf::new();
+        let mut paths = Vec::new();
+        for k in 0..120 {
+            chain.push(format!("c{k}"));
+            for s in 0..33 {
+                paths.push(chain.join(format!("s{s}")).join("x"));
+            }
+            paths.push(chain.join("f"));
+        }
+        paths.sort();
+        let started = std::time::Instant::now();
+        let mut most = 0;
+        for p in &paths {
+            tw.write_from(p, &mut &b"1"[..], 0o644).unwrap();
+            most = most.max(tw.open_dirs());
+        }
+        assert!(started.elapsed() < std::time::Duration::from_secs(10), "{:?}", started.elapsed());
+        assert!(most <= 121, "{most}");
+        assert_eq!(tw.made.len(), 120 + 120 * 33);
+    }
+
+    #[test]
+    fn a_path_too_deep_or_too_long_is_refused() {
+        let deep: PathBuf = (0..=MAX_DEPTH).map(|i| format!("d{i}")).collect();
+        assert!(check_path(&deep).unwrap_err().to_string().contains("129 names"));
+        let ok: PathBuf = (0..MAX_DEPTH).map(|i| format!("d{i}")).collect();
+        check_path(&ok).unwrap();
+        let long = PathBuf::from("a".repeat(panpak_core::MAX_PATH_LEN + 1));
+        assert!(check_path(&long).is_err());
+        let t = TempTree::new("panpak-tw-depth").unwrap();
+        let mut tw = TreeWriter::new(t.path()).unwrap();
+        assert!(tw.make_dir(&deep).is_err());
+    }
+
+    #[test]
+    fn running_out_of_descriptors_is_said_plainly() {
+        let raw = anyhow::Error::new(std::io::Error::from_raw_os_error(libc::EMFILE)).context("pack: open a chunk");
+        let text = format!("{:#}", fd_message(raw));
+        assert!(text.contains("no file descriptors are left") && text.contains("pack: open a chunk"), "{text}");
+        let other = anyhow::anyhow!("something else");
+        assert_eq!(format!("{:#}", fd_message(other)), "something else");
     }
 
     #[test]
