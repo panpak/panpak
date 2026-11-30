@@ -349,12 +349,13 @@ pub fn run(store: &Path, opts: &Options, held: &[&str]) -> Result<Report> {
         }
     }
 
-    // 3c. the compiled Python files of a tree (`pyc/<root>/` and its lock, PANPAK-FORMAT.md §7.6): they live with their root.
+    // 3c. the compiled Python files of a tree (`pyc/<root>/`, its lock, its list of first files and its count of failures, PANPAK-FORMAT.md §7.6): they
+    // live with their root.
     let pyc = store.join("pyc");
     if let Ok(rd) = fs::read_dir(&pyc) {
         for e in rd.flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
-            let root = name.strip_suffix(".lock").unwrap_or(&name).to_string();
+            let root = [".lock", ".first", ".first.tmp", ".fails"].iter().find_map(|s| name.strip_suffix(s)).unwrap_or(&name).to_string();
             let Ok(m) = fs::symlink_metadata(e.path()) else { continue };
             if !is_hex(&root, 64) || roots.contains(root.as_str()) || m.file_type().is_symlink() {
                 continue;

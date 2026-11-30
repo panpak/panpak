@@ -460,6 +460,9 @@ msgstr ""
 msgid "cameras"
 msgstr ""
 
+msgid "folders of compiled Python files taken away: {n}; the next start of each app makes them again"
+msgstr ""
+
 msgid "game pads"
 msgstr ""
 
@@ -515,9 +518,6 @@ msgid "start: {why}"
 msgstr ""
 
 msgid "the check is turned off (panpak config set trust.confirm_domain on)"
-msgstr ""
-
-msgid "the compiled Python files of {n} versions are taken away; the next start of each app makes them again"
 msgstr ""
 
 msgid "the current session does not give what {app} needs: {line}"

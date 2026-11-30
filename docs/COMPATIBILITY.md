@@ -159,6 +159,18 @@ converted with it does not gain this. The Flatpak of GIMP has `org.gtk.vfs.*` to
 start (`LD_DEBUG=libs` of the plug-in: no `libgvfsdbus.so`; a process of its sandbox that asks, `flatpak run --command=python3 org.gimp.GIMP`
 with `Gio.Vfs.get_default()`, gets `GDaemonVfs`): a difference of the builds, not of the sandbox.
 
+## The compiled Python files of GIMP 3.2.8 (measured 2026-11-30)
+
+VM A (Fedora Silverblue 43, 4 vCPU), GIMP 3.2.8 converted from its AppImage, n = 3 rounds per row unless said. PANPAK-FORMAT.md §7.6.
+
+- The list of the first files (`panpak_core::pyfirst`): 13 programs found from 14 candidates (the first line of each `.py` outside `sys.path`), 429 files in
+  the list, the same as a reading with Python's `ast` and the same order; they cover the 140 files that the 13 Python plug-ins import at a start.
+- Its cost at the install, which writes the files just before: 0.0347-0.0348 s against an install of 5.71-9.61 s (0.36-0.61 %). On a cold disk (the caches
+  of the VM dropped and a tree not read for more than 20 minutes, n = 4): 0.22-0.31 s; with one reading thread instead of eight it was 0.32-0.48 s (n = 8).
+  A prototype in Python with the same rule took 0.21-0.23 s after the install and 0.50-0.57 s cold.
+- Inside a VM, dropping the caches of the guest is not enough for a cold read: the host keeps the pages of the disk image, and a tree read minutes
+  before stays fast (0.04-0.05 s).
+
 ## D-Bus summary
 
 Apps logged, 18: MuseScore, PCSX2, qBittorrent, Krita, Jitsi, Obsidian, Zulip, Bitwarden, Neovim, Audacity,

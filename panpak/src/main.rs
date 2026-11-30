@@ -4927,14 +4927,24 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
         }
     }
     // The compiled Python files of the trees (PANPAK-FORMAT.md §7.6): `--fix` takes them away (a power loss can leave a file that the mark does not cover,
-    // or a disk can spoil one); the next start of each app makes them again.
+    // or a disk can spoil one), with the count of failures, so a stopped folder gets another chance; the next start of each app makes them again. The list
+    // of the first files stays: it depends on the tree only. A folder whose lock is held (a compile runs) is left alone.
     if fix {
         let mut n = 0;
         if let Ok(rd) = fs::read_dir(store.join("pyc")) {
             for e in rd.flatten() {
                 let name = e.file_name().to_string_lossy().into_owned();
                 let is_root = name.len() == 64 && name.bytes().all(|b| b.is_ascii_hexdigit());
-                if is_root && fs::symlink_metadata(e.path()).is_ok_and(|m| m.is_dir()) && fs::remove_dir_all(e.path()).is_ok() {
+                if !is_root || !fs::symlink_metadata(e.path()).is_ok_and(|m| m.is_dir()) {
+                    continue;
+                }
+                let lock = std::os::unix::fs::OpenOptionsExt::custom_flags(fs::OpenOptions::new().read(true), libc::O_NOFOLLOW | libc::O_CLOEXEC).open(store.join("pyc").join(format!("{name}.lock")));
+                // SAFETY: flock on a descriptor owned by `l`, released when it goes.
+                if lock.as_ref().is_ok_and(|l| unsafe { libc::flock(std::os::fd::AsRawFd::as_raw_fd(l), libc::LOCK_EX | libc::LOCK_NB) } != 0) {
+                    continue;
+                }
+                let _ = fs::remove_file(store.join("pyc").join(format!("{name}.fails")));
+                if fs::remove_dir_all(e.path()).is_ok() {
                     n += 1;
                 }
             }

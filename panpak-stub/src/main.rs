@@ -2302,6 +2302,9 @@ fn cmd_prepare(args: &[String]) -> Result<()> {
         materialize(&mut f, &store, &ft.root, &chunks, &entries)?
     };
     stage("tree ready");
+    // The list of the first Python files, made once with the tree (PANPAK-FORMAT.md §7.6): the first start gives it to the compile, ready.
+    pyccache::write_first(&store, &hex(&ft.root), &tree, &entries);
+    stage("first Python files listed");
     // The resolution, for the tree just made: the farm and its cache entry.
     let plan = resolution::resolve(&store, &pkg, &hex(&ft.root), &tree, &man)?;
     drop(plan);
@@ -2672,15 +2675,18 @@ fn real_main() -> Result<()> {
         // Python comes from the signed index, already in memory: an app without Python reads nothing; a start with a complete folder makes one `stat`.
         if installed_mode && !probing {
             match pyccache::state(&store, &hex(&ft.root), &tree, pyccache::python_in_index(&entries).as_deref()) {
-                pyccache::State::Complete(dir) => {
+                pyccache::State::Complete(dir) | pyccache::State::Stopped(dir) => {
                     cmd.env(pyccache::VAR, &dir);
                     access.ro.push(dir);
                 }
                 pyccache::State::Pending(dir, python) => {
                     cmd.env(pyccache::VAR, &dir);
                     access.ro.push(dir.clone());
-                    if let Ok(parts) = view::Job::command_of(&cmd) {
-                        let compile = pyccache::Compile { store: &store, root: &hex(&ft.root), tree: &tree, man: &man, dir, python, store_paths: store_paths.clone(), env_set: parts.env_set, env_remove: parts.env_remove };
+                    // Only when this process stays while the app runs (it waits for the compile and writes the mark); a start that becomes bubblewrap itself
+                    // would leave the lock and the mark behind.
+                    let stays = exit_job(&pkg).is_some() || installed_panpak(&pkg).is_some();
+                    if let Some(parts) = stays.then(|| view::Job::command_of(&cmd).ok()).flatten() {
+                        let compile = pyccache::Compile { store: &store, root: &hex(&ft.root), tree: &tree, man: &man, dir, python, store_paths: store_paths.clone(), py_files: if pyccache::first_list(&store, &hex(&ft.root)).is_file() { Vec::new() } else { pyccache::py_files(&entries) }, env_set: parts.env_set, env_remove: parts.env_remove };
                         if pyccache::start(compile) {
                             stage("compiled Python files: the compile was started");
                         }
@@ -3031,6 +3037,15 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         }
     }
     let binds = view::merge_binds(binds);
+    // The folder of the compiled Python files is given read-only, by a bind: when it is not bound (it went away between the start's decision and now),
+    // the variable goes too, so that the Python of the app never writes `.pyc` files under that path in its private home (PANPAK-FORMAT.md §7.6).
+    if let Some(dir) = cmd.get_envs().find(|(k, _)| *k == pyccache::VAR).and_then(|(_, v)| v.map(PathBuf::from)) {
+        let dir = real(&dir);
+        let read_only = binds.iter().any(|b| !b.rw && dir.starts_with(&b.path)) && !binds.iter().any(|b| b.rw && dir.starts_with(&b.path));
+        if !read_only {
+            cmd.env_remove(pyccache::VAR);
+        }
+    }
     let (mut mounts, opener_server) = open_channel(ctx, cmd, &stub, runtime_text.as_deref());
     // The filtered session bus, when this system can give it. Before the sockets and the job are
     // fixed: it adds mounts, variables and one path Landlock must allow.

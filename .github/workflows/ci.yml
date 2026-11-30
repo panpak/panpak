@@ -236,14 +236,15 @@ jobs:
         if: ${{ matrix.shard == 'scripts' || matrix.shard == 'points' }}
         timeout-minutes: 4
         run: cargo build --locked --release --target x86_64-unknown-linux-musl
-      - name: Test points (every command stopped at every named point; a release has none)
+      - name: Test points (every command stopped at every named point; a release has none; the test modes of the compiled Python files)
         if: ${{ matrix.shard == 'points' }}
-        timeout-minutes: 11
+        timeout-minutes: 15
         run: |
           cargo build --locked --release --target x86_64-unknown-linux-musl --target-dir target/failpoints --features panpak/failpoints,panpak-stub/failpoints -p panpak -p panpak-stub
           ./scripts/check-no-failpoints.sh target/x86_64-unknown-linux-musl/release/panpak target/x86_64-unknown-linux-musl/release/panpak-stub
           ./scripts/check-no-failpoints.sh --expect target/failpoints/x86_64-unknown-linux-musl/release/panpak target/failpoints/x86_64-unknown-linux-musl/release/panpak-stub
           python3 tests/with_timeout.py 600 tests/failpoints.py
+          PANPAK_FAILPOINT_BIN=target/failpoints/x86_64-unknown-linux-musl/release python3 tests/with_timeout.py 300 tests/pyc_cache.py --test-modes
       - name: The confirmation of the domain of an author (a local HTTPS server and a test authority; confirmed, not confirmed, contradicted, certificates that never confirm, Punycode, the release without the test hook)
         if: ${{ matrix.shard == 'points' }}
         timeout-minutes: 5

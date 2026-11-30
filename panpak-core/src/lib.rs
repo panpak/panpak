@@ -36,6 +36,7 @@ pub mod permissions;
 pub mod pending;
 pub mod patch;
 pub mod pkgenv;
+pub mod pyfirst;
 mod errors;
 mod layout;
 mod openchan;
