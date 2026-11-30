@@ -144,16 +144,20 @@ The GVfs module of GIO (`libgvfsdbus.so`) opens the session bus when a process f
 kernel 7.3.4, glib2 2.90.1, bubblewrap 0.13.1; AMD Ryzen 7 7735HS, 4 vCPU) with GIMP 3.2.8 converted from its AppImage by `panpak convert --entry AppRun` with
 **no** conversion file (so without `gvfs`; the start script's `GIO_MODULE_DIR` points at the tree's modules, which hold the module), the compiled plug-in
 `file-rawtherapee -query` started by GIMP itself, 9 starts of GIMP, 25 timed runs each (n = 225), the build of `main` a3ab3c4:
+
 | | median | min | max |
 |---|---|---|---|
 | in the view, as GIMP starts it | 22.1 ms | 20.7 | 25.3 |
 | the same with `GIO_USE_VFS=local` | 17.8 ms | 16.7 | 20.8 |
 | GIMP of Flathub (commit 2ce19259, runtime org.gnome.Platform//51), same machine | 15.0 ms | 14.4 | 20.2 |
+
 In the trace (`strace -ff`) the plug-in in the view connects to the bus, makes the whole handshake, starts the GDBus thread (3 `clone`, +161 `futex`); with the
 variable it does not. So the runtime gives `GIO_USE_VFS=local` to an app that cannot reach GVfs (PANPAK-FORMAT.md §3.1.5). **An app with the permission keeps
 the module and its cost**: the conversion of GIMP in `bench/silverblue/conversions/gimp.toml` declares `gvfs = true` (Open Location with `sftp://`), so GIMP
-converted with it does not gain this. The Flatpak of GIMP has `org.gtk.vfs.*` too, and its plug-in does not load the module because that build does not ask
-GIO for its file system at start (a process of its sandbox that asks gets `GDaemonVfs`): a difference of the builds, not of the sandbox.
+converted with it does not gain this. The Flatpak of GIMP has `org.gtk.vfs.*` too (`flatpak info --show-permissions org.gimp.GIMP` on that machine: `org.gtk.vfs.*=talk`,
+`xdg-run/gvfs`, `xdg-run/gvfsd`), and its plug-in does not load the module because that build does not ask GIO for its file system at
+start (`LD_DEBUG=libs` of the plug-in: no `libgvfsdbus.so`; a process of its sandbox that asks, `flatpak run --command=python3 org.gimp.GIMP`
+with `Gio.Vfs.get_default()`, gets `GDaemonVfs`): a difference of the builds, not of the sandbox.
 
 ## D-Bus summary
 
