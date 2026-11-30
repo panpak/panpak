@@ -4,51 +4,68 @@
 //! outside those folders whose first line is a Python shebang, and only the files reached by following the imports from the programs (and a fixed list:
 //! what the interpreter loads by itself, and the private modules of PyGObject) are read in full, as text. The names are resolved in the signed index,
 //! not on the disk. The list orders the work of the compile: a file it misses is compiled later with the rest, never left out.
+//!
+//! This reads files of the package outside the sandbox, so every part of it is bounded: the bytes read (`MAX_READ`, `MAX_TOTAL`), one statement
+//! (`MAX_CONT_LINES`, `MAX_STATEMENT`), the names of one file (`MAX_NAMES`, `MAX_NAME`, `MAX_PARTS`), the folders of `sys.path` (`MAX_PATHS`), the
+//! lookups in the index (`MAX_LOOKUPS`), and the memory: files are worked in batches of `BATCH`, and of each file only its resolved paths are kept.
+//! When a bound is reached the list is shorter, never wrong.
 use std::collections::HashSet;
 use std::fs::File;
 use std::io::Read;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// What the interpreter loads by itself at its start; their imports are followed.
 const FIXED: &[&str] = &["site", "encodings", "encodings.aliases", "encodings.utf_8", "encodings.utf_8_sig", "encodings.latin_1", "encodings.ascii"];
 /// A file read for its imports is read up to this size; the rest of a larger file is not looked at.
 const MAX_READ: u64 = 4 << 20;
-/// All the files read for their imports, together, up to this size; the files after it are listed but not read (the work and the memory of the scan,
-/// which runs outside the sandbox on files of the package, are bounded).
+/// All the files read for their imports, together, up to this size; the files after it are listed but not read.
 const MAX_TOTAL: u64 = 128 << 20;
 /// One import statement is joined with at most this many continuation lines, and up to this many bytes.
 const MAX_CONT_LINES: usize = 200;
 const MAX_STATEMENT: usize = 64 << 10;
+/// The names one file may import (each counted once); the others are not followed.
+const MAX_NAMES: usize = 4096;
+/// A name longer than this, or with more parts, is not a module name worth following.
+const MAX_NAME: usize = 256;
+const MAX_PARTS: usize = 32;
+/// The folders of `sys.path` taken from the layout.
+const MAX_PATHS: usize = 64;
+/// The lookups in the index for the whole tree (one per name and folder tried). GIMP 3.2.8 makes 13 797 (and reads 9.1 MB).
+const MAX_LOOKUPS: u64 = 1_000_000;
+/// How many files are worked at a time (read, parsed and resolved by `READERS` threads); only their resolved paths are kept until they are merged.
+const BATCH: usize = 64;
+/// How many threads work a batch: on a cold cache the time is the wait for the disk, and more reads at a time cut it.
+const READERS: usize = 8;
 
 /// The folders of `sys.path` of the tree, from its layout alone: each `usr/lib*/python3.N` that holds `os.py`, its `lib-dynload`, and the
-/// `site-packages` and `dist-packages` folders of the usual places. `files` are the paths of the `.py` files of the tree, relative to it.
+/// `site-packages` and `dist-packages` folders of the usual places, at most `MAX_PATHS`. `files` are the paths of the `.py` files of the tree.
 pub fn sys_path(files: &HashSet<&str>) -> Vec<String> {
-    let mut dirs: Vec<String> = Vec::new();
-    let add = |d: String, dirs: &mut Vec<String>| {
-        if !dirs.contains(&d) {
-            dirs.push(d);
-        }
-    };
     let mut libs: Vec<&str> = files.iter().filter_map(|f| f.strip_suffix("/os.py")).filter(|d| is_stdlib(d)).collect();
     libs.sort();
-    for lib in &libs {
-        add(lib.to_string(), &mut dirs);
-        add(format!("{lib}/lib-dynload"), &mut dirs);
-    }
-    let mut extra: Vec<String> = Vec::new();
+    let mut extra: HashSet<&str> = HashSet::new();
     for f in files {
         let mut cur = *f;
         while let Some((parent, _)) = cur.rsplit_once('/') {
-            if is_packages(parent) && !extra.iter().any(|e| e == parent) {
-                extra.push(parent.to_string());
+            if is_packages(parent) {
+                extra.insert(parent);
             }
             cur = parent;
         }
     }
+    let mut extra: Vec<&str> = extra.into_iter().collect();
     extra.sort();
-    for e in extra {
-        add(e, &mut dirs);
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut dirs: Vec<String> = Vec::new();
+    let candidates = libs.iter().flat_map(|l| [l.to_string(), format!("{l}/lib-dynload")]).chain(extra.into_iter().map(String::from));
+    for d in candidates {
+        if dirs.len() == MAX_PATHS {
+            break;
+        }
+        if seen.insert(d.clone()) {
+            dirs.push(d);
+        }
     }
     dirs
 }
@@ -61,7 +78,7 @@ fn is_stdlib(d: &str) -> bool {
         ["usr", "local", lib, py] if lib.starts_with("lib") => py,
         _ => return false,
     };
-    base.strip_prefix("python3.").is_some_and(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()))
+    base.strip_prefix("python3.").is_some_and(|v| !v.is_empty() && v.len() <= 3 && v.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// `usr/lib*/python3/dist-packages`, `usr/lib*/python3.N/{site,dist}-packages`, and the same under `usr/local`.
@@ -72,7 +89,7 @@ fn is_packages(d: &str) -> bool {
         ["usr", "local", lib, py, last] if lib.starts_with("lib") => (py, last),
         _ => return false,
     };
-    let py_ok = *py == "python3" || py.strip_prefix("python3.").is_some_and(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()));
+    let py_ok = *py == "python3" || py.strip_prefix("python3.").is_some_and(|v| !v.is_empty() && v.len() <= 3 && v.bytes().all(|b| b.is_ascii_digit()));
     py_ok && (*last == "site-packages" || *last == "dist-packages")
 }
 
@@ -80,9 +97,10 @@ fn under(f: &str, dirs: &[String]) -> bool {
     dirs.iter().any(|d| f.len() > d.len() && f.starts_with(d.as_str()) && f.as_bytes()[d.len()] == b'/')
 }
 
-/// Open a file of the tree for reading, never through a link at its last component.
+/// Open a file of the tree for reading, never through a link at its last component, never waiting on a pipe.
 fn open(tree: &Path, rel: &str) -> Option<File> {
-    std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC).open(tree.join(rel)).ok()
+    let f = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK).open(tree.join(rel)).ok()?;
+    f.metadata().ok().filter(|m| m.is_file()).map(|_| f)
 }
 
 /// The programs: the `.py` files outside the folders of `sys.path` whose first line is a Python shebang. Only the first line of each is read.
@@ -103,13 +121,23 @@ pub fn programs(tree: &Path, files: &[&str], paths: &[String]) -> Vec<String> {
     out
 }
 
-/// The names one source imports, as `(name, relative base)`: the base is the folder of a relative import, `None` for an absolute one. Only the lines that
-/// start an import statement are looked at, joined with their continuation (an open parenthesis or a final backslash, up to `MAX_CONT_LINES` lines and
-/// `MAX_STATEMENT` bytes: the work is linear in the size of the text), so a parenthesis in a string changes nothing.
-pub fn imports(text: &str, path: &str) -> Vec<(String, Option<String>)> {
-    let mut found = Vec::new();
+/// The names one source imports, each once, at most `MAX_NAMES`, as `(name, level)`: the level is the number of dots of a relative import (its package is
+/// that many folders up from the file), 0 for an absolute one. Only the lines that start an import statement are looked at, joined with their
+/// continuation (an open parenthesis or a final backslash, up to `MAX_CONT_LINES` lines and `MAX_STATEMENT` bytes: the work is linear in the size of
+/// the text), so a parenthesis in a string changes nothing.
+pub fn imports(text: &str) -> Vec<(String, usize)> {
+    let mut found: Vec<(String, usize)> = Vec::new();
+    let mut seen: HashSet<(String, usize)> = HashSet::new();
+    let mut add = |name: String, level: usize, found: &mut Vec<(String, usize)>| {
+        if found.len() < MAX_NAMES && name.len() <= MAX_NAME && name.split('.').count() <= MAX_PARTS && seen.insert((name.clone(), level)) {
+            found.push((name, level));
+        }
+    };
     let mut lines = text.lines();
     while let Some(line) = lines.next() {
+        if found.len() >= MAX_NAMES {
+            break;
+        }
         let t = line.trim_start_matches([' ', '\t']);
         let is_import = t.strip_prefix("import").is_some_and(|r| r.starts_with([' ', '\t']));
         let is_from = t.strip_prefix("from").is_some_and(|r| r.starts_with([' ', '\t']));
@@ -133,7 +161,7 @@ pub fn imports(text: &str, path: &str) -> Vec<(String, Option<String>)> {
         }
         if is_import {
             for n in names(&buf["import".len()..]) {
-                found.push((n, None));
+                add(n, 0, &mut found);
             }
             continue;
         }
@@ -144,25 +172,15 @@ pub fn imports(text: &str, path: &str) -> Vec<(String, Option<String>)> {
         if !module.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'.') {
             continue;
         }
-        let subs: Vec<String> = names(what).into_iter().filter(|n| n != "*").collect();
-        if dots > 0 {
-            let mut base = parent(path);
-            for _ in 1..dots {
-                base = parent(base);
-            }
-            let base = Some(base.to_string());
-            if !module.is_empty() {
-                found.push((module.to_string(), base.clone()));
-            }
-            for s in subs {
-                let n = if module.is_empty() { s } else { format!("{module}.{s}") };
-                found.push((n, base.clone()));
-            }
-        } else if !module.is_empty() {
-            found.push((module.to_string(), None));
-            for s in subs {
-                found.push((format!("{module}.{s}"), None));
-            }
+        if !module.is_empty() {
+            add(module.to_string(), dots, &mut found);
+        }
+        if dots == 0 && module.is_empty() {
+            continue;
+        }
+        for s in names(what).into_iter().filter(|n| n != "*") {
+            let n = if module.is_empty() { s } else { format!("{module}.{s}") };
+            add(n, dots, &mut found);
         }
     }
     found
@@ -196,16 +214,21 @@ fn names(part: &str) -> Vec<String> {
         .collect()
 }
 
-/// The files of a module name, from the first base where it is found: the `__init__.py` of each package on the way, then the module itself.
-fn resolve(name: &str, bases: &[&str], files: &HashSet<&str>) -> Vec<String> {
-    'base: for base in bases {
+/// The files of a module name, from the first base where it is found: the `__init__.py` of each package on the way, then the module itself. Each base
+/// tried costs one lookup of `lookups`; none is made when they are spent.
+fn resolve(name: &str, bases: &[&str], files: &HashSet<&str>, lookups: &AtomicU64) -> Vec<String> {
+    let parts: Vec<&str> = name.split('.').collect();
+    if parts.iter().any(|p| p.is_empty()) {
+        return Vec::new();
+    }
+    for base in bases {
+        if lookups.fetch_add(1, Ordering::Relaxed) >= MAX_LOOKUPS {
+            return Vec::new();
+        }
         let mut out = Vec::new();
         let mut cur = base.to_string();
-        let parts: Vec<&str> = name.split('.').collect();
+        let mut found = true;
         for (i, part) in parts.iter().enumerate() {
-            if part.is_empty() {
-                continue 'base;
-            }
             let pkg = if cur.is_empty() { part.to_string() } else { format!("{cur}/{part}") };
             let init = format!("{pkg}/__init__.py");
             let module = format!("{pkg}.py");
@@ -215,14 +238,80 @@ fn resolve(name: &str, bases: &[&str], files: &HashSet<&str>) -> Vec<String> {
             } else if i == parts.len() - 1 && files.contains(module.as_str()) {
                 out.push(module);
             } else {
-                continue 'base;
+                found = false;
+                break;
             }
         }
-        if !out.is_empty() {
+        if found && !out.is_empty() {
             return out;
         }
     }
     Vec::new()
+}
+
+/// What the files of the tree share while they are worked.
+struct Scan<'a> {
+    tree: &'a Path,
+    set: HashSet<&'a str>,
+    paths: Vec<&'a str>,
+    bytes: AtomicU64,
+    lookups: AtomicU64,
+}
+
+impl Scan<'_> {
+    /// Read one file, find its imports and resolve them: its files, each once (the text and the names are dropped here).
+    fn one(&self, f: &str) -> Vec<String> {
+        let Some(h) = open(self.tree, f) else { return Vec::new() };
+        let size = h.metadata().map(|m| m.len().min(MAX_READ)).unwrap_or(MAX_READ);
+        if self.bytes.fetch_add(size, Ordering::Relaxed).saturating_add(size) > MAX_TOTAL {
+            return Vec::new();
+        }
+        let mut text = Vec::new();
+        if h.take(size).read_to_end(&mut text).is_err() {
+            return Vec::new();
+        }
+        let own = parent(f);
+        let mut seen: HashSet<String> = HashSet::new();
+        let mut out = Vec::new();
+        for (name, level) in imports(&String::from_utf8_lossy(&text)) {
+            let found = if level > 0 {
+                let mut base = own;
+                for _ in 1..level {
+                    base = parent(base);
+                }
+                resolve(&name, &[base], &self.set, &self.lookups)
+            } else {
+                let mut bases = vec![own];
+                bases.extend(self.paths.iter().copied());
+                resolve(&name, &bases, &self.set, &self.lookups)
+            };
+            for g in found {
+                if seen.insert(g.clone()) {
+                    out.push(g);
+                }
+            }
+        }
+        out
+    }
+
+    /// The files of each file of a batch, in its order; the batch is worked by `READERS` threads.
+    fn batch(&self, files: &[String]) -> Vec<Vec<String>> {
+        if files.len() < 2 * READERS {
+            return files.iter().map(|f| self.one(f)).collect();
+        }
+        let mut out: Vec<Vec<String>> = vec![Vec::new(); files.len()];
+        let chunk = files.len().div_ceil(READERS);
+        std::thread::scope(|s| {
+            for (part, slots) in files.chunks(chunk).zip(out.chunks_mut(chunk)) {
+                s.spawn(move || {
+                    for (f, slot) in part.iter().zip(slots.iter_mut()) {
+                        *slot = self.one(f);
+                    }
+                });
+            }
+        });
+        out
+    }
 }
 
 /// The first Python files of the tree, in the order they are best compiled (breadth first from the programs), as paths relative to the tree.
@@ -230,10 +319,11 @@ fn resolve(name: &str, bases: &[&str], files: &HashSet<&str>) -> Vec<String> {
 pub fn first_files(tree: &Path, files: &[&str]) -> Vec<String> {
     let set: HashSet<&str> = files.iter().copied().collect();
     let paths = sys_path(&set);
+    let lookups = AtomicU64::new(0);
     let path_refs: Vec<&str> = paths.iter().map(String::as_str).collect();
     let mut todo: Vec<String> = programs(tree, files, &paths);
     for n in FIXED {
-        todo.extend(resolve(n, &path_refs, &set));
+        todo.extend(resolve(n, &path_refs, &set, &lookups));
     }
     for d in &paths {
         let prefix = format!("{d}/gi/");
@@ -241,29 +331,19 @@ pub fn first_files(tree: &Path, files: &[&str]) -> Vec<String> {
             let mut private: Vec<&str> = files.iter().copied().filter(|f| f.strip_prefix(prefix.as_str()).is_some_and(|r| r.starts_with('_') && !r.contains('/'))).collect();
             private.sort();
             todo.extend(private.into_iter().map(String::from));
-            todo.extend(resolve("cairo", &path_refs, &set));
+            todo.extend(resolve("cairo", &path_refs, &set, &lookups));
         }
     }
-    // Breadth first, by waves: the programs and the fixed list, then what they import, and so on (the same order as one queue). The files of a wave are
-    // read by a few threads: on a cold cache the time is the wait for the disk, and more reads at a time cut it.
+    let scan = Scan { tree, set, paths: path_refs, bytes: AtomicU64::new(0), lookups };
+    // Breadth first, by waves: the programs and the fixed list, then what they import, and so on (the same order as one queue). A wave is worked in
+    // batches; the results of a batch are merged in order, so the list does not depend on the threads.
     let mut seen: HashSet<String> = HashSet::new();
     let mut wave: Vec<String> = todo.into_iter().filter(|f| seen.insert(f.clone())).collect();
     let mut first = Vec::new();
-    let budget = std::sync::atomic::AtomicU64::new(0);
     while !wave.is_empty() {
-        let found_by_file = imports_all(tree, &wave, &budget);
         let mut next = Vec::new();
-        for (f, found) in wave.iter().zip(found_by_file) {
-            let own = parent(f).to_string();
-            for (name, base) in found {
-                let found = match &base {
-                    Some(b) => resolve(&name, &[b.as_str()], &set),
-                    None => {
-                        let mut bases = vec![own.as_str()];
-                        bases.extend(path_refs.iter().copied());
-                        resolve(&name, &bases, &set)
-                    }
-                };
+        for batch in wave.chunks(BATCH) {
+            for found in scan.batch(batch) {
                 for g in found {
                     if seen.insert(g.clone()) {
                         next.push(g);
@@ -277,58 +357,24 @@ pub fn first_files(tree: &Path, files: &[&str]) -> Vec<String> {
     first
 }
 
-/// How many threads read the files of a wave.
-const READERS: usize = 8;
-
-/// The imports of each file, in the order given (none for a file that cannot be read). Each thread reads and parses one file at a time, so the
-/// memory is a few files; `budget` counts the bytes all the files have taken together (at most `MAX_TOTAL`).
-fn imports_all(tree: &Path, files: &[String], budget: &std::sync::atomic::AtomicU64) -> Vec<Vec<(String, Option<String>)>> {
-    use std::sync::atomic::Ordering;
-    let one = |f: &String| {
-        let Some(h) = open(tree, f) else { return Vec::new() };
-        let size = h.metadata().map(|m| m.len().min(MAX_READ)).unwrap_or(MAX_READ);
-        if budget.fetch_add(size, Ordering::Relaxed).saturating_add(size) > MAX_TOTAL {
-            return Vec::new();
-        }
-        let mut text = Vec::new();
-        if h.take(size).read_to_end(&mut text).is_err() {
-            return Vec::new();
-        }
-        imports(&String::from_utf8_lossy(&text), f)
-    };
-    if files.len() < 2 * READERS {
-        return files.iter().map(one).collect();
-    }
-    let mut out: Vec<Vec<(String, Option<String>)>> = vec![Vec::new(); files.len()];
-    let chunk = files.len().div_ceil(READERS);
-    std::thread::scope(|s| {
-        for (part, slots) in files.chunks(chunk).zip(out.chunks_mut(chunk)) {
-            s.spawn(move || {
-                for (f, slot) in part.iter().zip(slots.iter_mut()) {
-                    *slot = one(f);
-                }
-            });
-        }
-    });
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn imports_are_read_from_import_lines_only() {
-        let src = "\"\"\"doc ( with a parenthesis\nimport fake\n\"\"\"\nimport os, sys as s\nfrom . import _a, _b\nfrom .. sub import x\nfrom gi.repository import (Gimp,\n    Gio)  # comment\nfrom x import *\nimport a.b \\\n  , c\n";
-        let got = imports(src, "p/q/m.py");
-        let has = |n: &str, b: Option<&str>| got.iter().any(|(x, y)| x == n && y.as_deref() == b);
-        assert!(has("os", None) && has("sys", None));
-        assert!(has("_a", Some("p/q")) && has("_b", Some("p/q")));
-        assert!(has("gi.repository", None) && has("gi.repository.Gimp", None) && has("gi.repository.Gio", None));
-        assert!(has("x", None) && !got.iter().any(|(n, _)| n == "x.*"));
-        assert!(has("a.b", None) && has("c", None));
+        let src = "\"\"\"doc ( with a parenthesis\nimport fake\n\"\"\"\nimport os, sys as s\nfrom . import _a, _b\nfrom .. sub import x\nfrom gi.repository import (Gimp,\n    Gio)  # comment\nfrom x import *\nimport a.b \\\n  , c\nimport os\n";
+        let got = imports(src);
+        let has = |n: &str, l: usize| got.iter().any(|(x, y)| x == n && *y == l);
+        assert!(has("os", 0) && has("sys", 0));
+        assert!(has("_a", 1) && has("_b", 1));
+        assert!(has("gi.repository", 0) && has("gi.repository.Gimp", 0) && has("gi.repository.Gio", 0));
+        assert!(has("x", 0) && !got.iter().any(|(n, _)| n == "x.*"));
+        assert!(has("a.b", 0) && has("c", 0));
+        // each name once
+        assert_eq!(got.iter().filter(|(n, l)| n == "os" && *l == 0).count(), 1);
         // a line inside a docstring that starts with `import` is read too: it only adds work to the list, never removes a file
-        assert!(has("fake", None));
+        assert!(has("fake", 0));
     }
 
     /// The rules on a small tree: the programs are the `.py` outside `sys.path` with a Python shebang (a module of the standard library with one is not a
@@ -402,11 +448,62 @@ mod tests {
         }
         src.push_str("import after\n");
         let t = std::time::Instant::now();
-        let got = imports(&src, "m.py");
+        let got = imports(&src);
         assert!(t.elapsed().as_secs_f64() < 5.0, "{:?}", t.elapsed());
         assert!(got.iter().any(|(n, _)| n == "x.a"), "{:?}", &got[..3.min(got.len())]);
         assert!(got.iter().any(|(n, _)| n == "after"));
-        assert!(got.len() < 400, "{}", got.len());
+        assert!(got.len() <= MAX_NAMES, "{}", got.len());
+    }
+
+    /// Many names in one file: each counted once, at most `MAX_NAMES`; a relative import keeps its level, not a copy of a folder.
+    #[test]
+    fn the_names_of_a_file_are_bounded() {
+        let mut src = String::new();
+        for i in 0..100_000 {
+            src.push_str(&format!("import m{i}, m{i}\nfrom . import r{i}\n"));
+        }
+        let got = imports(&src);
+        assert_eq!(got.len(), MAX_NAMES);
+        assert!(got.iter().all(|(n, l)| n.len() <= MAX_NAME && *l <= 1));
+        let long = format!("import {}\nimport {}\nimport ok\n", "a".repeat(MAX_NAME + 1), vec!["p"; MAX_PARTS + 1].join("."));
+        assert_eq!(imports(&long), vec![("ok".to_string(), 0)]);
+    }
+
+    /// Many folders of packages in the layout: at most `MAX_PATHS` are taken; the lookups of a tree are bounded by `MAX_LOOKUPS`.
+    #[test]
+    fn the_folders_and_the_lookups_are_bounded() {
+        let mut names: Vec<String> = vec!["usr/lib/python3.13/os.py".into()];
+        for i in 0..500 {
+            names.push(format!("usr/lib{i}/python3/dist-packages/x.py"));
+        }
+        let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+        let set: HashSet<&str> = refs.iter().copied().collect();
+        let paths = sys_path(&set);
+        assert_eq!(paths.len(), MAX_PATHS);
+        assert_eq!(&paths[..2], ["usr/lib/python3.13", "usr/lib/python3.13/lib-dynload"]);
+        let lookups = AtomicU64::new(MAX_LOOKUPS);
+        let bases: Vec<&str> = paths.iter().map(String::as_str).collect();
+        assert!(resolve("os", &bases, &set, &lookups).is_empty(), "a lookup was made after the budget");
+        let lookups = AtomicU64::new(0);
+        assert_eq!(resolve("os", &bases, &set, &lookups), vec!["usr/lib/python3.13/os.py".to_string()]);
+    }
+
+    /// The bytes read together are bounded by `MAX_TOTAL`: a file after the budget is listed but not read.
+    #[test]
+    fn the_bytes_read_are_bounded() {
+        let t = std::env::temp_dir().join(format!("panpak-pyfirst-total-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&t);
+        std::fs::create_dir_all(t.join("a")).unwrap();
+        std::fs::write(t.join("a/m.py"), "import n\n").unwrap();
+        std::fs::write(t.join("a/n.py"), "").unwrap();
+        let set: HashSet<&str> = ["a/m.py", "a/n.py"].into_iter().collect();
+        let scan = Scan { tree: &t, set, paths: Vec::new(), bytes: AtomicU64::new(MAX_TOTAL), lookups: AtomicU64::new(0) };
+        let spent = scan.one("a/m.py");
+        let scan = Scan { bytes: AtomicU64::new(0), ..scan };
+        let read = scan.one("a/m.py");
+        let _ = std::fs::remove_dir_all(&t);
+        assert!(spent.is_empty(), "a file was read after the budget: {spent:?}");
+        assert_eq!(read, vec!["a/n.py".to_string()]);
     }
 
     #[test]
