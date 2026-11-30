@@ -9,7 +9,7 @@
 use anyhow::{bail, ensure, Context, Result};
 use panpak_core::safefs::{Dir, Kind};
 use std::{
-    collections::HashMap,
+    collections::HashSet,
     ffi::OsStr,
     io::Read,
     os::unix::{ffi::OsStringExt, fs::PermissionsExt},
@@ -104,14 +104,34 @@ impl Default for Limits {
     }
 }
 
+/// How many folders of the tree are kept open at a time. A tree has thousands of folders (GIMP 3.2: more than 1000) and the usual limit of open files
+/// is 1024; a folder that is not kept open is opened again from the root, one name at a time, never through a link.
+const OPEN_DIRS: usize = 32;
+
 /// The tree being filled.
 pub struct TreeWriter {
     root: Dir,
     root_path: PathBuf,
-    dirs: HashMap<PathBuf, Dir>,
+    /// The folders made so far (counted once, made once).
+    made: HashSet<PathBuf>,
+    /// The folders kept open, the last used at the end; at most `OPEN_DIRS`.
+    open: Vec<(PathBuf, Dir)>,
     limits: Limits,
     bytes: u64,
     entries: u64,
+}
+
+/// An error of a system call, with a plain reason when the process has no descriptors left (`EMFILE`, `ENFILE`).
+fn io_context(e: std::io::Error, what: String) -> anyhow::Error {
+    if matches!(e.raw_os_error(), Some(libc::EMFILE) | Some(libc::ENFILE)) {
+        let mut lim = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+        // SAFETY: getrlimit(2) into a value this function owns.
+        let soft = if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut lim) } == 0 { lim.rlim_cur.to_string() } else { "unknown".into() };
+        return anyhow::anyhow!(
+            "{what}: no file descriptors are left (the limit of open files of this process is {soft}; `convert` keeps at most {OPEN_DIRS} folders open, so the limit is too low or another part of the system holds them)"
+        );
+    }
+    anyhow::Error::new(e).context(what)
 }
 
 /// Does the path `rel` of the tree `root` lead to a place inside the tree when the links on the way are followed, one after the other, as the file system does?
@@ -170,7 +190,8 @@ impl TreeWriter {
     }
 
     pub fn with_limits(root: &Path, limits: Limits) -> Result<TreeWriter> {
-        Ok(TreeWriter { root: Dir::open_path(root).with_context(|| format!("open {}", root.display()))?, root_path: root.to_path_buf(), dirs: HashMap::new(), limits, bytes: 0, entries: 0 })
+        let dir = Dir::open_path(root).map_err(|e| io_context(e, format!("open {}", root.display())))?;
+        Ok(TreeWriter { root: dir, root_path: root.to_path_buf(), made: HashSet::new(), open: Vec::new(), limits, bytes: 0, entries: 0 })
     }
 
     fn count_entry(&mut self, rel: &Path) -> Result<()> {
@@ -196,25 +217,46 @@ impl TreeWriter {
     }
 
     /// The folder `rel` below the root, made one name at a time (mode 0755) if it is not there. A link, a file or
-    /// anything else that is not a folder in the way is an error.
+    /// anything else that is not a folder in the way is an error. At most `OPEN_DIRS` folders stay open; one that was closed is opened again
+    /// from its parent, without following a link.
     pub fn dir(&mut self, rel: &Path) -> Result<&Dir> {
         if rel.as_os_str().is_empty() {
             return Ok(&self.root);
         }
-        if !self.dirs.contains_key(rel) {
-            let names = plain(rel)?;
-            let (last, above) = names.split_last().context("empty path")?;
-            let parent = above.iter().fold(PathBuf::new(), |p, n| p.join(n));
-            self.count_entry(rel)?;
-            let made = {
-                let p = self.dir(&parent)?;
-                let made = p.create_dir(last).with_context(|| format!("make the folder {} (a link or a file may be in the way)", rel.display()))?;
-                made.set_mode(0o755)?;
-                made
-            };
-            self.dirs.insert(rel.to_path_buf(), made);
+        if let Some(i) = self.open.iter().position(|(p, _)| p == rel) {
+            let entry = self.open.remove(i);
+            self.open.push(entry);
+            return Ok(&self.open.last().expect("just pushed").1);
         }
-        Ok(&self.dirs[rel])
+        let names = plain(rel)?;
+        let (last, above) = names.split_last().context("empty path")?;
+        let parent = above.iter().fold(PathBuf::new(), |p, n| p.join(n));
+        let made_before = self.made.contains(rel);
+        if !made_before {
+            self.count_entry(rel)?;
+        }
+        let d = {
+            let p = self.dir(&parent)?;
+            if made_before {
+                p.open_dir(last).map_err(|e| io_context(e, format!("open the folder {} again", rel.display())))?
+            } else {
+                let d = p.create_dir(last).map_err(|e| io_context(e, format!("make the folder {} (a link or a file may be in the way)", rel.display())))?;
+                d.set_mode(0o755)?;
+                d
+            }
+        };
+        self.made.insert(rel.to_path_buf());
+        if self.open.len() == OPEN_DIRS {
+            self.open.remove(0);
+        }
+        self.open.push((rel.to_path_buf(), d));
+        Ok(&self.open.last().expect("just pushed").1)
+    }
+
+    /// How many folders are open now (tests).
+    #[cfg(test)]
+    fn open_dirs(&self) -> usize {
+        self.open.len()
     }
 
     fn split(rel: &Path) -> Result<(PathBuf, &OsStr)> {
@@ -234,7 +276,7 @@ impl TreeWriter {
         let (parent, name) = Self::split(rel)?;
         self.count_entry(rel)?;
         let room = self.limits.file_bytes.min(self.limits.tree_bytes.saturating_sub(self.bytes));
-        let mut f = self.dir(&parent)?.create_new_rw_file(name, 0o600).with_context(|| format!("make the file {}", rel.display()))?;
+        let mut f = self.dir(&parent)?.create_new_rw_file(name, 0o600).map_err(|e| io_context(e, format!("make the file {}", rel.display())))?;
         // One byte more than there is room for: if it is read, the file is too large.
         let n = std::io::copy(&mut from.take(room + 1), &mut f)?;
         if n > room {
@@ -263,7 +305,7 @@ impl TreeWriter {
     pub fn symlink(&mut self, rel: &Path, target: &Path) -> Result<()> {
         let (parent, name) = Self::split(rel)?;
         self.count_entry(rel)?;
-        self.dir(&parent)?.symlink(name, target.as_os_str()).with_context(|| format!("make the link {}", rel.display()))
+        self.dir(&parent)?.symlink(name, target.as_os_str()).map_err(|e| io_context(e, format!("make the link {}", rel.display())))
     }
 }
 
@@ -276,6 +318,31 @@ mod tests {
         let mut v: Vec<String> = fs::read_dir(p).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
         v.sort();
         v
+    }
+
+    /// Thousands of folders: at most `OPEN_DIRS` stay open, a folder used again after it was closed is opened again (not made, not counted again), and a
+    /// link put in the place of a closed folder is refused when it is opened again.
+    #[test]
+    fn few_folders_stay_open() {
+        let t = TempTree::new("panpak-tw-fds").unwrap();
+        let mut tw = TreeWriter::new(t.path()).unwrap();
+        for i in 0..300 {
+            for j in 0..10 {
+                tw.write_from(&Path::new("usr/share").join(format!("d{i}")).join(format!("e{j}")).join("f"), &mut &b"x"[..], 0o644).unwrap();
+            }
+        }
+        assert!(tw.open_dirs() <= OPEN_DIRS, "{}", tw.open_dirs());
+        // usr/share/d0/e0 was closed long ago: a second file in it opens it again, and counts one entry (the file), not the folder again
+        let before = tw.entries;
+        tw.write_from(Path::new("usr/share/d0/e0/g"), &mut &b"y"[..], 0o644).unwrap();
+        assert_eq!(tw.entries, before + 1);
+        assert_eq!(fs::read(t.path().join("usr/share/d0/e0/g")).unwrap(), b"y");
+        assert_eq!(fs::read_dir(t.path().join("usr/share")).unwrap().count(), 300);
+        // a closed folder replaced by a link (as nothing in convert can do, but a check must not trust it) is not followed
+        fs::rename(t.path().join("usr/share/d1"), t.path().join("usr/share/d1-moved")).unwrap();
+        std::os::unix::fs::symlink(t.path().join("usr/share/d1-moved"), t.path().join("usr/share/d1")).unwrap();
+        assert!(tw.write_from(Path::new("usr/share/d1/e0/h"), &mut &b"z"[..], 0o644).is_err());
+        assert!(!t.path().join("usr/share/d1-moved/e0/h").exists());
     }
 
     #[test]

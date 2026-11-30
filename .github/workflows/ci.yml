@@ -441,6 +441,9 @@ jobs:
       - name: convert unpacks on disk and counts before it writes
         timeout-minutes: 3
         run: python3 tests/with_timeout.py 120 tests/convert_workdir.py
+      - name: convert keeps few files open (3000 folders under a limit of 256 open files; a plain message under a limit too low)
+        timeout-minutes: 5
+        run: python3 tests/with_timeout.py 240 tests/convert_fd_limit.py
       - name: A rollback takes only a record of the same app (P2-09)
         timeout-minutes: 3
         run: python3 tests/with_timeout.py 120 tests/rollback_identity.py
