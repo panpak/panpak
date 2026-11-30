@@ -1618,9 +1618,10 @@ tree, one per line), with code of the runtime that runs nothing of the tree and 
   their continuation), resolved in the folder of the file, then in the folders of `sys.path`, and relative imports in their package; what the
   interpreter loads at its start (`site` and the codecs of `encodings`, followed the same way); when the tree has `gi`, its private modules and pycairo,
   which PyGObject loads by name. Only these files are read in full.
-  Every part of this reading is bounded: 4 MiB per file and 128 MiB in all; one statement joined over at most 200 lines and 64 KiB; at most 4096 names
-  per file, each of at most 256 bytes and 32 parts; at most 64 folders of `sys.path`; at most 1 000 000 lookups in the index; files worked in batches
-  of 64, keeping only their resolved paths. A bound that is reached makes the list shorter, never wrong.
+  Every part of this reading is bounded: 4 MiB per file and 128 MiB in all; one statement, its first line too, cut at 64 KiB and joined over at most
+  200 lines; at most 4096 names per file, each of at most 256 bytes and 32 parts, with a relative level of at most 32; at most 4096 files reached from
+  one file; at most 64 folders of `sys.path`; at most 1 000 000 lookups in the index; files worked in batches of 64, keeping only their resolved paths.
+  A bound that is reached makes the list shorter, never wrong.
 The list orders the work, it does not limit it: a file it misses is compiled with the rest. A list that is missing (a tree made before it existed) is
 made again by the start, in the thread of the compile.
 

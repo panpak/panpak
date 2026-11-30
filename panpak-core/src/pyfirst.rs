@@ -6,7 +6,8 @@
 //! not on the disk. The list orders the work of the compile: a file it misses is compiled later with the rest, never left out.
 //!
 //! This reads files of the package outside the sandbox, so every part of it is bounded: the bytes read (`MAX_READ`, `MAX_TOTAL`), one statement
-//! (`MAX_CONT_LINES`, `MAX_STATEMENT`), the names of one file (`MAX_NAMES`, `MAX_NAME`, `MAX_PARTS`), the folders of `sys.path` (`MAX_PATHS`), the
+//! (`MAX_CONT_LINES`, `MAX_STATEMENT`), the names of one file (`MAX_NAMES`, `MAX_NAME`, `MAX_PARTS`) and the files they lead to (`MAX_FOUND`), the
+//! folders of `sys.path` (`MAX_PATHS`), the
 //! lookups in the index (`MAX_LOOKUPS`), and the memory: files are worked in batches of `BATCH`, and of each file only its resolved paths are kept.
 //! When a bound is reached the list is shorter, never wrong.
 use std::collections::HashSet;
@@ -30,6 +31,8 @@ const MAX_NAMES: usize = 4096;
 /// A name longer than this, or with more parts, is not a module name worth following.
 const MAX_NAME: usize = 256;
 const MAX_PARTS: usize = 32;
+/// The files the imports of one file may lead to (each counted once); the others are not followed.
+const MAX_FOUND: usize = 4096;
 /// The folders of `sys.path` taken from the layout.
 const MAX_PATHS: usize = 64;
 /// The lookups in the index for the whole tree (one per name and folder tried). GIMP 3.2.8 makes 13 797 (and reads 9.1 MB).
@@ -97,9 +100,12 @@ fn under(f: &str, dirs: &[String]) -> bool {
     dirs.iter().any(|d| f.len() > d.len() && f.starts_with(d.as_str()) && f.as_bytes()[d.len()] == b'/')
 }
 
-/// Open a file of the tree for reading, never through a link at its last component, never waiting on a pipe.
+/// Open a regular file of the tree for reading: its type is checked before it is opened (a device is never opened) and again on the descriptor; never
+/// through a link at its last component, never waiting on a pipe.
 fn open(tree: &Path, rel: &str) -> Option<File> {
-    let f = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK).open(tree.join(rel)).ok()?;
+    let path = tree.join(rel);
+    std::fs::symlink_metadata(&path).ok().filter(|m| m.is_file())?;
+    let f = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK).open(&path).ok()?;
     f.metadata().ok().filter(|m| m.is_file()).map(|_| f)
 }
 
@@ -122,9 +128,9 @@ pub fn programs(tree: &Path, files: &[&str], paths: &[String]) -> Vec<String> {
 }
 
 /// The names one source imports, each once, at most `MAX_NAMES`, as `(name, level)`: the level is the number of dots of a relative import (its package is
-/// that many folders up from the file), 0 for an absolute one. Only the lines that start an import statement are looked at, joined with their
-/// continuation (an open parenthesis or a final backslash, up to `MAX_CONT_LINES` lines and `MAX_STATEMENT` bytes: the work is linear in the size of
-/// the text), so a parenthesis in a string changes nothing.
+/// that many folders up from the file, at most `MAX_PARTS`), 0 for an absolute one. Only the lines that start an import statement are looked at, joined
+/// with their continuation (an open parenthesis or a final backslash, up to `MAX_CONT_LINES` lines); a statement, its first line too, is cut at
+/// `MAX_STATEMENT` bytes. The work is linear in the size of the text and the memory is one statement, so a parenthesis in a string changes nothing.
 pub fn imports(text: &str) -> Vec<(String, usize)> {
     let mut found: Vec<(String, usize)> = Vec::new();
     let mut seen: HashSet<(String, usize)> = HashSet::new();
@@ -144,7 +150,7 @@ pub fn imports(text: &str) -> Vec<(String, usize)> {
         if !is_import && !is_from {
             continue;
         }
-        let mut buf = strip_comment(t).trim_end().to_string();
+        let mut buf = cut(strip_comment(t).trim_end(), MAX_STATEMENT).to_string();
         let depth = |s: &str| s.matches('(').count() as isize - s.matches(')').count() as isize;
         let mut open = depth(&buf);
         let mut joined = 0;
@@ -153,14 +159,15 @@ pub fn imports(text: &str) -> Vec<(String, usize)> {
             if buf.ends_with('\\') {
                 buf.pop();
             }
-            let next = strip_comment(next).trim();
+            let next = cut(strip_comment(next).trim(), MAX_STATEMENT - buf.len().min(MAX_STATEMENT));
             open += depth(next);
             buf.push(' ');
             buf.push_str(next);
             joined += 1;
         }
+        let room = MAX_NAMES - found.len();
         if is_import {
-            for n in names(&buf["import".len()..]) {
+            for n in names(&buf["import".len()..], room) {
                 add(n, 0, &mut found);
             }
             continue;
@@ -168,6 +175,9 @@ pub fn imports(text: &str) -> Vec<(String, usize)> {
         let rest = buf["from".len()..].trim_start();
         let Some((module, what)) = split_from(rest) else { continue };
         let dots = module.bytes().take_while(|b| *b == b'.').count();
+        if dots > MAX_PARTS {
+            continue;
+        }
         let module = &module[dots..];
         if !module.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'.') {
             continue;
@@ -178,7 +188,7 @@ pub fn imports(text: &str) -> Vec<(String, usize)> {
         if dots == 0 && module.is_empty() {
             continue;
         }
-        for s in names(what).into_iter().filter(|n| n != "*") {
+        for s in names(what, room).into_iter().filter(|n| n != "*") {
             let n = if module.is_empty() { s } else { format!("{module}.{s}") };
             add(n, dots, &mut found);
         }
@@ -188,6 +198,18 @@ pub fn imports(text: &str) -> Vec<(String, usize)> {
 
 fn parent(p: &str) -> &str {
     p.rsplit_once('/').map_or("", |(d, _)| d)
+}
+
+/// At most `max` bytes of `s`, cut at a character boundary.
+fn cut(s: &str, max: usize) -> &str {
+    if s.len() <= max {
+        return s;
+    }
+    let mut end = max;
+    while !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    &s[..end]
 }
 
 fn strip_comment(l: &str) -> &str {
@@ -203,14 +225,14 @@ fn split_from(rest: &str) -> Option<(&str, &str)> {
     tail.starts_with([' ', '\t', '(']).then_some((module, tail))
 }
 
-/// The names of `a, b as c, (d, e)`.
-fn names(part: &str) -> Vec<String> {
-    part.replace(['(', ')'], " ")
-        .split(',')
+/// The names of `a, b as c, (d, e)`, at most `max`.
+fn names(part: &str, max: usize) -> Vec<String> {
+    part.split(',')
         .filter_map(|n| {
-            let n = n.split_whitespace().next()?;
-            (!n.is_empty() && n.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'.')).then(|| n.to_string())
+            let n = n.split(|c: char| c.is_whitespace() || c == '(' || c == ')').find(|w| !w.is_empty())?;
+            n.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'.').then(|| n.to_string())
         })
+        .take(max)
         .collect()
 }
 
@@ -286,6 +308,9 @@ impl Scan<'_> {
                 resolve(&name, &bases, &self.set, &self.lookups)
             };
             for g in found {
+                if out.len() == MAX_FOUND {
+                    return out;
+                }
                 if seen.insert(g.clone()) {
                     out.push(g);
                 }
@@ -452,7 +477,84 @@ mod tests {
         assert!(t.elapsed().as_secs_f64() < 5.0, "{:?}", t.elapsed());
         assert!(got.iter().any(|(n, _)| n == "x.a"), "{:?}", &got[..3.min(got.len())]);
         assert!(got.iter().any(|(n, _)| n == "after"));
-        assert!(got.len() <= MAX_NAMES, "{}", got.len());
+        assert!(got.len() < 400, "{}", got.len());
+    }
+
+    /// Names that lead to deep chains of packages: one file gives at most `MAX_FOUND` files, so a batch holds at most `BATCH` times that.
+    #[test]
+    fn the_files_of_a_file_are_bounded() {
+        let t = std::env::temp_dir().join(format!("panpak-pyfirst-deep-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&t);
+        let mut names: Vec<String> = Vec::new();
+        let mut src = String::new();
+        for i in 0..300 {
+            let mut d = format!("p{i}");
+            let mut dotted = format!("p{i}");
+            for j in 0..20 {
+                names.push(format!("{d}/__init__.py"));
+                d = format!("{d}/q{j}");
+                dotted = format!("{dotted}.q{j}");
+            }
+            names.push(format!("{d}/__init__.py"));
+            src.push_str(&format!("import {dotted}\n"));
+        }
+        names.push("m.py".into());
+        for n in &names {
+            let path = t.join(n);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, "").unwrap();
+        }
+        std::fs::write(t.join("m.py"), &src).unwrap();
+        let set: HashSet<&str> = names.iter().map(String::as_str).collect();
+        let scan = Scan { tree: &t, set, paths: Vec::new(), bytes: AtomicU64::new(0), lookups: AtomicU64::new(0) };
+        let got = scan.one("m.py");
+        let _ = std::fs::remove_dir_all(&t);
+        assert_eq!(got.len(), MAX_FOUND, "300 chains of 21 files: {}", got.len());
+    }
+
+    /// One line of 4 MiB is cut at `MAX_STATEMENT`; a relative import of more than `MAX_PARTS` levels is not followed.
+    #[test]
+    fn a_long_line_and_a_deep_level_are_bounded() {
+        let mut src = String::from("import ");
+        src.push_str(&"a,".repeat(2 << 20));
+        src.push_str("\nimport after\n");
+        let got = imports(&src);
+        assert!(got.iter().any(|(n, _)| n == "a") && got.iter().any(|(n, _)| n == "after"), "{got:?}");
+        assert!(got.len() <= 3, "{}", got.len());
+        let deep = format!("from {}x import n\nfrom ... import ok\n", ".".repeat(4 << 20));
+        let t = std::time::Instant::now();
+        let got = imports(&deep);
+        assert!(t.elapsed().as_secs_f64() < 5.0);
+        assert_eq!(got, vec![("ok".to_string(), 3)]);
+        assert_eq!(cut("a\u{e8}b", 2), "a");
+    }
+
+    /// Relative imports of level 1 and 2 and `from .pkg import y`, end to end on a small tree.
+    #[test]
+    fn relative_imports_find_their_package() {
+        let t = std::env::temp_dir().join(format!("panpak-pyfirst-rel-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&t);
+        let files: &[(&str, &str)] = &[
+            ("usr/share/app/main.py", "#!/usr/bin/python3\nimport top.a.b\n"),
+            ("usr/share/app/top/__init__.py", ""),
+            ("usr/share/app/top/x.py", ""),
+            ("usr/share/app/top/pkg/__init__.py", ""),
+            ("usr/share/app/top/pkg/y.py", ""),
+            ("usr/share/app/top/a/__init__.py", ""),
+            ("usr/share/app/top/a/b.py", "from .. import x\nfrom ..pkg import y\nfrom . import c\n"),
+            ("usr/share/app/top/a/c.py", ""),
+        ];
+        for (f, text) in files {
+            let path = t.join(f);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        let names: Vec<&str> = files.iter().map(|(f, _)| *f).collect();
+        let got = first_files(&t, &names);
+        let _ = std::fs::remove_dir_all(&t);
+        for want in ["usr/share/app/top/x.py", "usr/share/app/top/pkg/__init__.py", "usr/share/app/top/pkg/y.py", "usr/share/app/top/a/c.py"] {
+            assert!(got.iter().any(|g| g == want), "{want} is missing from {got:?}");
+        }
     }
 
     /// Many names in one file: each counted once, at most `MAX_NAMES`; a relative import keeps its level, not a copy of a folder.
