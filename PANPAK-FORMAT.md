@@ -1561,7 +1561,8 @@ chose, and reads nothing else of the host. A library that the script's value fin
 another file (not the same file and not the same bytes; a library of the system that the farm links is another file, and is not read), refuses the record,
 and the reason names the library and the folder of the script. A library that neither finds in the tree comes from the system both ways and is not read.
 Bounds: at most 4096 files, 64 folders in the script's value, 200 000 lookups, 5 seconds, 256 MiB for a comparison of bytes; past one of them the record
-is refused.
+is refused. Cost: once per version, with the probe, and only for a script that set the value; on a desktop computer, median of 30 runs with a warm page cache, 39 ms for
+the whole closure of GIMP 3.2 (684 links in the farm) and 10 ms for one of its plug-ins; 236 ms for the first run, the files not yet in the cache.
 Not checked: the libraries the program opens with `dlopen` by name and the libraries of the other programs of the tree that it starts (plug-ins): at the
 record starts they get the runtime's library path, which has every library of the tree in the farm; and a folder of the script's value outside the tree
 (a library of the system that the script's value would find first is not compared).

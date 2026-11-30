@@ -874,8 +874,8 @@ Status of the project: pre-beta.
   images that rely on system libraries that are absent are not handled or are reported
   late. In practice: some AppImages do not convert or do not start. The fast start of a recorded
   start script (PANPAK-FORMAT.md §7.5) uses the library path of the runtime, not the script's. When the script set
-  `LD_LIBRARY_PATH`, the record is taken only if every library of the program resolves to the same file without it
-  (looked up as the loader does, once per version); otherwise the app starts through its script, as before, and
+  `LD_LIBRARY_PATH`, the record is taken only if every library of the program resolves without it to the same file or to a
+  file with the same bytes (looked up as the loader does, once per version, with the probe: about 40 ms for GIMP); otherwise the app starts through its script, as before, and
   `panpak doctor --details` names the library. Not checked: the `LD_PRELOAD` of the script, which is not used at
   those starts (a library that only the preload loads, and that nothing needs, is not loaded), and the paths that
   the loader takes from `$LIB`, `$PLATFORM` or the `glibc-hwcaps` folders, the libraries opened with `dlopen` by
