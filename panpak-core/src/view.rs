@@ -377,8 +377,8 @@ pub fn gvfs_installed_at(paths: &[&str]) -> bool {
 
 /// Does the view tell GIO to use the local file system only (`GIO_USE_VFS=local`, PANPAK-FORMAT.md §3.1.5)? Yes when the app cannot reach GVfs: no permission
 /// `gvfs` and no session bus of its own in `sockets_allow` (that bus is not filtered). Without the variable the GVfs module of GIO opens the session bus in every
-/// process of the app for a conversation that the proxy refuses (GIMP 3.2 on Fedora 45: 4.3 ms of each plug-in). The manifest's `[env]` or `[launch]` can set
-/// the name itself; the stub sets it before them.
+/// process of the app for a conversation that the proxy refuses (docs/COMPATIBILITY.md). The manifest's `[launch]` `env` can set the name itself (the `[env]`
+/// table has a fixed list that does not hold it); the stub sets it before.
 pub fn gio_local_vfs(perms: Option<&crate::Permissions>) -> bool {
     !perms.is_some_and(|p| p.gvfs == Some(true)) && !crate::allows_session_bus(perms)
 }

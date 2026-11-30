@@ -11,8 +11,10 @@ The entry is the host's Python; the app reports what it gets and what GIO does w
 - an app with `gvfs = true` does not get the variable;
 - an app whose `[launch.env]` sets the name keeps its own value;
 - with the variable, local files still work through GIO (write, read, list) and `g_file_trash` puts a file in the trash of the private data folder
-  (`files/` and the `.trashinfo` in `info/`), the same as the app with the permission, which has no variable.
-The file chooser of the portal with the variable is checked by tests/gtk_filechooser.py (it needs Sway and a bus).
+  (`files/` and the `.trashinfo` in `info/`); the app with the permission is checked the same way (without a bus here GIO falls back to the local file
+  system for it too, so this shows that the trash works with the variable, not a comparison with GVfs).
+The answers of the file chooser of the portal with the variable are checked by tests/gtk_filechooser.py (a GTK program outside Panpak, against the answers
+that the router gives; it needs Sway and a bus).
 """
 import json
 import os
@@ -117,7 +119,7 @@ def main():
         r = results[name]
         need(r['read'] == 'written through GIO' and 'note.txt' in r['listed'], f'{name}: local files through GIO: {r}')
         need(r['trashed'] is True and r['gone'] and r['in_trash'] == ['to-trash.txt'] and r['trash_info'] == ['to-trash.txt.trashinfo'], f'{name}: g_file_trash: {r}')
-    print('with the variable: local files written, read and listed through GIO, and g_file_trash puts the file in the trash of the private data folder, as without it')
+    print('with the variable: local files written, read and listed through GIO, and g_file_trash puts the file in the trash of the private data folder')
     for name in apps:
         run(REL / 'panpak', 'remove', f'org.example.giovfs{name}')
     isolation.remove_owned(runtime, work)

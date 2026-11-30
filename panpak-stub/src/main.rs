@@ -2599,7 +2599,7 @@ fn real_main() -> Result<()> {
     }
     // GVfs is reached only with the permission `gvfs` (the proxy refuses `org.gtk.vfs.*` otherwise): without it GIO is told to use the local files only, so that
     // its GVfs module does not open the session bus in every process of the app for a conversation that cannot succeed (PANPAK-FORMAT.md §3.1.5). Set before
-    // the manifest's `[env]` and `[launch]`, which may set the name themselves.
+    // the manifest's `[launch]` `env`, which may set the name itself (the `[env]` table cannot: its list does not hold it).
     if view_usable && panpak_core::gio_local_vfs(man.permissions.as_ref()) {
         cmd.env("GIO_USE_VFS", "local");
     }
