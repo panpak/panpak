@@ -46,6 +46,9 @@ export GIO_MODULE_DIR="$HERE/usr/lib/gio/modules"
 export MYAPP_WORD=hello
 export APPDIR="$HERE"
 export OWD="$PWD"
+# what the hook of linuxdeploy-plugin-qt does in the AppRun of a Qt AppImage, and a value of its own for GIO: both are names the runtime sets
+export QT_QPA_PLATFORMTHEME=gtk2
+export GIO_USE_VFS=gvfs
 if [ "$1" = "--other" ]; then
   shift
   export VIA=other
@@ -174,7 +177,11 @@ def check(tmp, runtime):
     assert seen.get('APPDIR') == str(tree), seen.get('APPDIR')
     assert 'OWD' not in seen and 'LD_PRELOAD' not in seen, seen
     assert '.panpak-lib-' in seen.get('LD_LIBRARY_PATH', '') and 'wrong' not in seen.get('LD_LIBRARY_PATH', ''), seen.get('LD_LIBRARY_PATH')
-    print('  first start: the script ran once (the probe); the program got its environment without LD_*, OWD; APPDIR is the tree')
+    # The names the runtime sets are never taken from the script: not the theme of the Qt hook, not GIO's VFS (the view gives this app `local`, it has no gvfs).
+    text = records[0].read_text()
+    assert 'QT_QPA_PLATFORMTHEME' not in text and 'GIO_USE_VFS' not in text, text
+    assert seen.get('QT_QPA_PLATFORMTHEME') != 'gtk2' and seen.get('GIO_USE_VFS') == 'local', (seen.get('QT_QPA_PLATFORMTHEME'), seen.get('GIO_USE_VFS'))
+    print('  first start: the script ran once (the probe); the program got its environment without LD_*, OWD; APPDIR is the tree; the names the runtime sets kept its values')
 
     # Second start: the script does not run, the environment is the same.
     p = run([launcher], env)

@@ -31,20 +31,28 @@ pub const START_MARK: &[u8; 8] = b"PPENVS01";
 /// How many probes in a row may fail for a fault of the machine (no view, the time limit) before no new one is made for this version.
 pub const MAX_FAILURES: u32 = 3;
 
-/// Names that are never taken from the script: the library path and everything the loader reads (`LD_*`), the variables of Panpak, the folders the
-/// runtime sets itself, the ways to the session that the runtime gives or takes away (the buses, the agents, the display, the opener), the ones the
-/// AppImage runtime gives (`OWD`, `APPIMAGE`, `ARGV0`: of the launcher, not of the app) and the shell's own bookkeeping.
-pub const NEVER: &[&str] = &[
+/// The names the runtime gives the app a value of its own for (PANPAK-FORMAT.md §9.1 and §9.5): the private folders, the buses and the agents it gives or
+/// takes away, the portal switches of the toolkits (`GTK_USE_PORTAL`, `QT_QPA_PLATFORMTHEME`), `GIO_USE_VFS` (§3.1.5), `GTK_THEME` and the opener (`BROWSER`).
+/// A script that changes one of them would override the runtime at every start with the record, so none is ever taken from it. The stub's own sources are
+/// checked against this table (`panpak-stub`, `every_name_the_stub_sets_is_never_recorded`): a name the stub starts to set fails that test until it is here
+/// or in `EXTENDED_BY_RUNTIME`.
+pub const SET_BY_RUNTIME: &[&str] = &[
     "HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR", "XDG_CONFIG_DIRS", "TMPDIR", "SQLITE_TMPDIR",
-    "DBUS_SESSION_BUS_ADDRESS", "DBUS_SYSTEM_BUS_ADDRESS", "AT_SPI_BUS_ADDRESS", "SSH_AUTH_SOCK", "GPG_AGENT_INFO", "SSH_AGENT_PID", "WAYLAND_DISPLAY",
-    "DISPLAY", "XAUTHORITY", "BROWSER",
-    "OWD", "APPIMAGE", "ARGV0", "PWD", "OLDPWD", "SHLVL", "_",
+    "DBUS_SESSION_BUS_ADDRESS", "DBUS_SYSTEM_BUS_ADDRESS", "AT_SPI_BUS_ADDRESS", "SSH_AUTH_SOCK", "GPG_AGENT_INFO", "SSH_AGENT_PID", "BROWSER",
+    "GTK_USE_PORTAL", "QT_QPA_PLATFORMTHEME", "GIO_USE_VFS", "GTK_THEME",
 ];
+/// The lists the runtime extends with a folder of its own (`PATH`: the opener's `xdg-open`; `XDG_DATA_DIRS`: the shared and private data folders). A script
+/// may only put folders of the tree in front of them (the `front` of a record); any other change refuses the record.
+pub const EXTENDED_BY_RUNTIME: &[&str] = &["PATH", "XDG_DATA_DIRS"];
+/// Names that are never taken from the script: those of `SET_BY_RUNTIME`, the library path and everything the loader reads (`LD_*`), the variables of
+/// Panpak, the ways to the session that the runtime leaves as they are (the display, the X authority), the ones the AppImage runtime gives (`OWD`,
+/// `APPIMAGE`, `ARGV0`: of the launcher, not of the app) and the shell's own bookkeeping.
+pub const NEVER: &[&str] = &["WAYLAND_DISPLAY", "DISPLAY", "XAUTHORITY", "OWD", "APPIMAGE", "ARGV0", "PWD", "OLDPWD", "SHLVL", "_"];
 const NEVER_PREFIXES: &[&str] = &["LD_", "PANPAK_"];
 
 /// Is this name one that is never recorded?
 pub fn never_recorded(name: &str) -> bool {
-    NEVER.contains(&name) || NEVER_PREFIXES.iter().any(|p| name.starts_with(p))
+    SET_BY_RUNTIME.contains(&name) || NEVER.contains(&name) || NEVER_PREFIXES.iter().any(|p| name.starts_with(p))
 }
 
 /// What one copy of the recorder saw.
@@ -268,6 +276,9 @@ pub fn validate(frames: &[Observed], start: &BTreeMap<String, String>, launch_ar
         match (was, now) {
             (Some(a), Some(b)) if a == b => continue,
             (Some(_), None) => {
+                if EXTENDED_BY_RUNTIME.contains(&name.as_str()) {
+                    return Err(Refusal::at(format!("the start script removed {name}, which the runtime gives the app"), name, ""));
+                }
                 acc.remove.push(name.clone());
                 continue;
             }
@@ -298,6 +309,9 @@ pub fn validate(frames: &[Observed], start: &BTreeMap<String, String>, launch_ar
                             return Err(Refusal::at(format!("an entry put in front of {name} is not a path of the tree"), name, e));
                         }
                         acc.front.insert(name.clone(), entries);
+                    }
+                    None if EXTENDED_BY_RUNTIME.contains(&name.as_str()) => {
+                        return Err(Refusal::at(format!("the start script replaced {name}, which the runtime extends: only folders of the tree put in front are taken"), name, b));
                     }
                     None => {
                         if let Some(e) = b.split(':').find(|e| !entry_ok(name, e, tree)) {
@@ -722,10 +736,33 @@ mod tests {
 
     #[test]
     fn a_value_that_replaces_the_one_of_the_start_must_be_of_the_tree_only() {
-        let acc = check(&[("XDG_DATA_DIRS", &format!("{T}/usr/share"))]).unwrap();
-        assert_eq!(acc.set["XDG_DATA_DIRS"], format!("{T}/usr/share"));
-        let e = check(&[("XDG_DATA_DIRS", &format!("/usr/share:{T}/usr/share"))]).unwrap_err();
-        assert_eq!(e.var.as_deref(), Some("XDG_DATA_DIRS"), "an entry put behind is not the form taken: the whole value is checked, and /usr/share is outside");
+        // A name the runtime does not set (KEEP is in the start environment of `check`).
+        let acc = check(&[("KEEP", &format!("{T}/usr/share"))]).unwrap();
+        assert_eq!(acc.set["KEEP"], format!("{T}/usr/share"));
+        let e = check(&[("KEEP", &format!("/usr/share:{T}/usr/share"))]).unwrap_err();
+        assert_eq!(e.var.as_deref(), Some("KEEP"), "the whole value is checked, and /usr/share is outside");
+    }
+
+    #[test]
+    fn the_names_the_runtime_sets_are_never_recorded_and_its_lists_only_grow_in_front() {
+        // A value of its own (the portal switches, GIO, the theme, the opener, the buses, the folders): a script that changes it changes nothing.
+        for name in SET_BY_RUNTIME {
+            let acc = check(&[(name, &format!("{T}/usr/lib"))]).unwrap();
+            assert!(!changed_names(&acc).iter().any(|n| n == name), "{name} was recorded");
+        }
+        // The hook of linuxdeploy-plugin-qt in an AppRun: `export QT_QPA_PLATFORMTHEME=gtk2` over the runtime's xdgdesktopportal.
+        let acc = check(&[("QT_QPA_PLATFORMTHEME", "gtk2"), ("GIO_USE_VFS", "gvfs")]).unwrap();
+        assert!(changed_names(&acc).iter().all(|n| n != "QT_QPA_PLATFORMTHEME" && n != "GIO_USE_VFS"), "{acc:?}");
+        // The lists it extends: folders of the tree in front are taken; a value that replaces it, or its removal, refuses the record.
+        let acc = check(&[("XDG_DATA_DIRS", &format!("{T}/usr/share:/usr/share"))]).unwrap();
+        assert_eq!(acc.front["XDG_DATA_DIRS"], vec![format!("{T}/usr/share")]);
+        let e = check(&[("XDG_DATA_DIRS", &format!("{T}/usr/share"))]).unwrap_err();
+        assert_eq!(e.var.as_deref(), Some("XDG_DATA_DIRS"), "{e:?}");
+        let e = check(&[("PATH", &format!("{T}/usr/bin"))]).unwrap_err();
+        assert_eq!(e.var.as_deref(), Some("PATH"), "{e:?}");
+        for name in EXTENDED_BY_RUNTIME {
+            assert!(!never_recorded(name), "{name} must stay recordable in front");
+        }
     }
 
     #[test]
@@ -763,7 +800,6 @@ mod tests {
         let mut f = frame(&[]);
         f.exe = format!("{p}/usr/bin/gimp-3.2").into_bytes();
         f.argv0 = format!("{p}/usr/bin/org.gimp.GIMP.Stable").into_bytes();
-        f.env.retain(|(k, _)| k != b"PATH");
         let acc = validate(&[f.clone()], &start(), &[], &progs(), &d).unwrap();
         assert_eq!(acc.program, "usr/bin/org.gimp.GIMP.Stable");
         f.argv0 = format!("{p}/usr/bin/other").into_bytes();

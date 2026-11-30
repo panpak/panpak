@@ -3350,6 +3350,34 @@ fn run_inner(fd: i32) -> Result<()> {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn every_name_the_stub_sets_is_never_recorded() {
+        // The names the stub sets or removes on the command of the app, read from its own sources (the part before their tests): each must be one that the
+        // record of the start script never takes (PANPAK-FORMAT.md §7.5), or one of the lists the runtime only extends. A name the stub starts to set fails here
+        // until it is put in `panpak_core::envrecord::SET_BY_RUNTIME` (or `EXTENDED_BY_RUNTIME`), so a script can never override it at a start with the record.
+        use panpak_core::envrecord::{never_recorded, EXTENDED_BY_RUNTIME};
+        let sources = [("main.rs", include_str!("main.rs")), ("dbus_layer.rs", include_str!("dbus_layer.rs")), ("view.rs", include_str!("view.rs")), ("opener.rs", include_str!("opener.rs"))];
+        let mut found = std::collections::BTreeSet::new();
+        for (file, src) in sources {
+            let code = src.split("\n#[cfg(test)]\nmod tests {").next().unwrap_or(src);
+            for pat in [".env(\"", ".env_remove(\"", "push((\"", "\n        (\""] {
+                for (i, _) in code.match_indices(pat) {
+                    let rest = &code[i + pat.len()..];
+                    let name: String = rest.chars().take_while(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == '_').collect();
+                    if name.len() >= 3 && rest[name.len()..].starts_with('"') {
+                        found.insert((file, name));
+                    }
+                }
+            }
+        }
+        found.extend(super::AGENT_VARS.iter().map(|n| ("main.rs", n.to_string())));
+        for sure in ["QT_QPA_PLATFORMTHEME", "GIO_USE_VFS", "GTK_USE_PORTAL", "AT_SPI_BUS_ADDRESS", "PATH", "XDG_DATA_DIRS", "TMPDIR", "SSH_AUTH_SOCK"] {
+            assert!(found.iter().any(|(_, n)| n == sure), "the scan of the sources did not find {sure}: {found:?}");
+        }
+        let left: Vec<_> = found.iter().filter(|(_, n)| !never_recorded(n) && !EXTENDED_BY_RUNTIME.contains(&n.as_str())).collect();
+        assert!(left.is_empty(), "set by the stub and recordable from a start script: {left:?}");
+    }
+
+    #[test]
     fn the_log_of_a_start_that_failed_is_new_private_headed_by_panpak_and_follows_no_link() {
         use std::os::unix::fs::{symlink, PermissionsExt};
         let d = std::env::temp_dir().join(format!("panpak-startlog-{}", std::process::id()));

@@ -1536,9 +1536,15 @@ ran. A probe that does not end within 20 seconds is ended. Then the start goes o
 - exactly one program ran, and it is a `program` of `.panpak/modules`; it is run by the name the script used when that is a path of the tree that leads to the
   same file (a link such as `usr/bin/org.gimp.GIMP.Stable`), else by its own path;
 - the arguments the script was given come last; the ones it put in front are kept, and an argument with a `/` must be a path of the tree;
-- never taken: every `LD_*` and `PANPAK_*` variable, the variables the runtime sets (`HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`,
-  `XDG_CACHE_HOME`, `XDG_RUNTIME_DIR`, `XDG_CONFIG_DIRS`, `TMPDIR`, `SQLITE_TMPDIR`), the variables of the AppImage launcher (`OWD`, `APPIMAGE`, `ARGV0`) and
-  of the shell (`PWD`, `OLDPWD`, `SHLVL`, `_`); the working folder is not taken either (the program starts in the folder of the person, §7.4);
+- never taken: every `LD_*` and `PANPAK_*` variable; every variable the runtime gives the app a value of its own for: the private folders (`HOME`,
+  `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME`, `XDG_RUNTIME_DIR`, `XDG_CONFIG_DIRS`, `TMPDIR`, `SQLITE_TMPDIR`), the portal switches of the
+  toolkits (`GTK_USE_PORTAL`, `QT_QPA_PLATFORMTHEME`: the hook of linuxdeploy-plugin-qt in a Qt AppImage sets `gtk2` or `gtk3`, which would take the portal
+  away at every start with the record, also over `[launch]` `env`), `GIO_USE_VFS` (§3.1.5) and `GTK_THEME`; the variables of the AppImage launcher (`OWD`,
+  `APPIMAGE`, `ARGV0`) and of the shell (`PWD`, `OLDPWD`, `SHLVL`, `_`); the working folder is not taken either (the program starts in the folder of the person,
+  §7.4). The list of the names the runtime sets is one table of the implementation, and a test of the runtime fails when the runtime sets a name that is
+  not in it;
+- the lists the runtime extends with folders of its own (`PATH`, `XDG_DATA_DIRS`): only folders of the tree put in front of the value of the start are taken;
+  a value that replaces it, or its removal, refuses the record;
 - `APPDIR` only when it is the root of the tree;
 - never taken either: the ways to the session that the runtime gives or takes away (`DBUS_SESSION_BUS_ADDRESS`, `DBUS_SYSTEM_BUS_ADDRESS`, `AT_SPI_BUS_ADDRESS`,
   `SSH_AUTH_SOCK`, `GPG_AGENT_INFO`, `SSH_AGENT_PID`, `WAYLAND_DISPLAY`, `DISPLAY`, `XAUTHORITY`, `BROWSER`);
