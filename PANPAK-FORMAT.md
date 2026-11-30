@@ -1041,6 +1041,7 @@ Reference-implementation layout (paths under
   packages/<id>@<ver>@<root>.rec  # the record of an installed version (§6.3); `@` is in no app id, the version is escaped (`%XX`), the whole root is in the name; the store keeps no copy of the package
   abi-cache/             # the cached resolutions (§7)
   captured/<root_hash>.toml  # the environment of the start script of that tree, or why there is none, or the faults of its probes (§7.5); 0600, folder 0700
+  pyc/<root_hash>/            # the compiled Python files of that tree, and the mark .complete (§7.6); read-only for the app; pyc/<root_hash>.lock
   staging/<id>/<root>/   # the chunks of an update that is being downloaded, one file per chunk
   apps/<id>/current -> ../../packages/<record>
   apps/<id>/previous -> ...   # a record again, for rollback
@@ -1213,6 +1214,7 @@ The settings are `~/.config/panpak/config.toml` (`panpak config`, `panpak config
 - **trees**: `trees/<root>` and its marks (`.readonly`, `.lock`) live while a kept record has that root; leftovers of an interrupted make or repair (`.partial`, `.damaged<pid>`) go;
 - **farms**: `farms/<root>` lives while any record with its root lives. (The farm is named by the root, and a tree is shared by every version with that root, so it cannot be told apart by version.)
 - **records of a start script**: `captured/<root>.toml` (§7.5) lives while any record with its root lives, as the farm;
+- **compiled Python files**: `pyc/<root>/` and `pyc/<root>.lock` (§7.6) live while any record with its root lives;
 - **blobs**: a blob (`<hash>-<size>`) that no tree links (link count 1) goes, and so does the work folder of a dead process (`.work-<pid>-<time>`);
 - **caches and leftovers**: an entry of the ABI cache whose farm is gone, or that is older than 30 days (it is rebuilt at the next start); a download folder in `staging/<id>/<root>` that nothing wrote to for 7 days (at once for an app that is not installed); a runtime `runtimes/<n>` that neither the stable link, nor the best runtime, nor a launcher or entry of an installed app names. Time is used only here, where it decides nothing but space.
 
@@ -1539,7 +1541,7 @@ ran. A probe that does not end within 20 seconds is ended. Then the start goes o
 - never taken: every `LD_*` and `PANPAK_*` variable; every variable the runtime gives the app a value of its own for: the private folders (`HOME`,
   `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME`, `XDG_RUNTIME_DIR`, `XDG_CONFIG_DIRS`, `TMPDIR`, `SQLITE_TMPDIR`), the portal switches of the
   toolkits (`GTK_USE_PORTAL`, `QT_QPA_PLATFORMTHEME`: the hook of linuxdeploy-plugin-qt in a Qt AppImage sets `gtk2` or `gtk3`, which would take the portal
-  away at every start with the record, also over `[launch]` `env`), `GIO_USE_VFS` (§3.1.5) and `GTK_THEME`; the variables of the AppImage launcher (`OWD`,
+  away at every start with the record, also over `[launch]` `env`), `GIO_USE_VFS` (§3.1.5), `GTK_THEME` and `PYTHONPYCACHEPREFIX` (§7.6); the variables of the AppImage launcher (`OWD`,
   `APPIMAGE`, `ARGV0`) and of the shell (`PWD`, `OLDPWD`, `SHLVL`, `_`); the working folder is not taken either (the program starts in the folder of the person,
   §7.4). The list of the names the runtime sets is one table of the implementation, and a test of the runtime fails when the runtime sets a name that is
   not in it;
@@ -1597,6 +1599,33 @@ checked: a library that only the preload loads, and that no library of the progr
 delays up to 3 starts by that time. `panpak doctor` and `panpak inspect` say, for an app whose record was refused or whose probes stopped after 3 faults,
 "Fast start is not available for this app: it starts the normal way." (translated; `inspect` puts it on a line "start: ...", translated too);
 `panpak doctor --details` adds the reason, with the variable and the value, or the last fault.
+
+### 7.6 The compiled Python files of a tree [NORMATIVE for the runtime; no field of the format]
+
+A tree whose signed index has a Python (`usr/bin/python3`, or the highest `usr/bin/python3.N`, an ELF file or a link of the tree) gets a folder of compiled
+files in the store, `<store>/pyc/<root>/`, and at a start in the isolated view its app gets `PYTHONPYCACHEPREFIX` set to that folder and the folder
+read-only (a bind mount read-only and a Landlock rule for reading only). The app MUST NOT be able to write it: a `.pyc` in it is code that runs at the next
+start. A tree without a Python costs nothing: the answer is in the signed index, which the start has read already.
+
+While the folder has no mark `.complete`, the runtime fills it at the starts of the version, in parallel with the app, holding a lock
+(`<store>/pyc/<root>.lock`; a start that does not get it does not compile). One process, in a view made for it (the tree and the folders of the store that
+the start reads, read-only; the folder, writable; no network, no home, no socket, no bus; the same Landlock and seccomp filter), runs the Python of the tree
+with a script of the runtime that runs no code of the app: it reads the sources and compiles them.
+- First, at the normal priority, the files that the programs need: every `.py` of the tree with a Python shebang outside the folders of the interpreter's
+  `sys.path` (a module of a library may have a shebang and is not a program), the modules they import (their `import` and `from ... import` statements, read
+  with `ast` and followed through the folders of `sys.path` that are in the tree, and relative imports), what the interpreter loads at its start (`site`
+  and the codecs of `encodings`, followed the same way) and, when the tree has `gi`, its private modules and pycairo, which PyGObject loads by name.
+- Then, at the lowest priority (`SCHED_IDLE`, the I/O class idle, nice 19), every other `.py` of the tree.
+
+Every `.pyc` is of the checked-hash kind and is written to a temporary file and renamed: a file the app reads is whole, and one whose source changed is not
+used (the source runs). A `.pyc` that is already right is not written again, so a start after an interrupted one (the app closed, a power loss) goes on
+where it stopped. When the process ended well, the runtime syncs the folder to the disk (`syncfs`) and only then writes `.complete`; from then on a start
+makes one `stat` and starts nothing. `panpak doctor --fix` takes the folders away (a disk can spoil a file after the mark); the next start of each app makes
+them again. `gc` removes the folder of a root that is gone. `PYTHONPYCACHEPREFIX` is a name the runtime sets, so the record of a start script never takes it
+(§7.5).
+
+Measured with GIMP 3.2.8 (`docs/COMPATIBILITY.md`): the first files are about 430 and take about a second; with them the first start of GIMP is under
+Flatpak's.
 
 ## 8. Out of scope of v1 [INFORMATIVE]
 

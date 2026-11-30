@@ -386,6 +386,9 @@ jobs:
       - name: GIO uses the local files only in the view for an app that cannot reach GVfs (local files, the trash)
         timeout-minutes: 3
         run: python3 tests/with_timeout.py 120 tests/gio_local_vfs.py
+      - name: The compiled Python files of a tree (made in a view of their own, read-only for the app, the mark, the cases of an interruption)
+        timeout-minutes: 6
+        run: python3 tests/with_timeout.py 300 tests/pyc_cache.py
       - name: One copy in the store (install, record, repair, update, rollback, remove)
         timeout-minutes: 3
         run: python3 tests/with_timeout.py 120 tests/store_flow.py

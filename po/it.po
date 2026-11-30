@@ -412,6 +412,9 @@ msgstr "{name}: la registrazione dello script di avvio è dimenticata; il prossi
 msgid "{name}: the record of the start script ({path}) could not be removed: {why}"
 msgstr "{name}: non è stato possibile rimuovere la registrazione dello script di avvio ({path}): {why}"
 
+msgid "the compiled Python files of {n} versions are taken away; the next start of each app makes them again"
+msgstr "i file Python compilati di {n} versioni sono stati tolti; il prossimo avvio di ogni app li rifà"
+
 msgid "{name} does not start on this system: it needs Panpak's protection, which is not available here. To see why: panpak doctor"
 msgstr "{name} non si avvia su questo sistema: serve la protezione di Panpak, che qui non è disponibile. Per sapere perché: panpak doctor"
 

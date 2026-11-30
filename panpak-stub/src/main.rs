@@ -23,6 +23,7 @@ mod chooser;
 mod dbus_layer;
 mod envprobe;
 mod opener;
+mod pyccache;
 mod probe;
 mod receiver;
 mod sharedtmp;
@@ -2666,6 +2667,28 @@ fn real_main() -> Result<()> {
         let mut store_paths = plan.ld_path.clone();
         store_paths.extend(plan.loader.clone());
         store_paths.push(PathBuf::from(cmd.get_program()));
+        // The compiled Python files of the tree (PANPAK-FORMAT.md §7.6): a folder of the store, read-only in the view, that the Python of the app finds
+        // through PYTHONPYCACHEPREFIX. While it is not complete, one process in a sealed view fills it, in parallel with the app. Whether the tree has a
+        // Python comes from the signed index, already in memory: an app without Python reads nothing; a start with a complete folder makes one `stat`.
+        if installed_mode && !probing {
+            match pyccache::state(&store, &hex(&ft.root), &tree, pyccache::python_in_index(&entries).as_deref()) {
+                pyccache::State::Complete(dir) => {
+                    cmd.env(pyccache::VAR, &dir);
+                    access.ro.push(dir);
+                }
+                pyccache::State::Pending(dir, python) => {
+                    cmd.env(pyccache::VAR, &dir);
+                    access.ro.push(dir.clone());
+                    if let Ok(parts) = view::Job::command_of(&cmd) {
+                        let compile = pyccache::Compile { store: &store, root: &hex(&ft.root), tree: &tree, man: &man, dir, python, store_paths: store_paths.clone(), env_set: parts.env_set, env_remove: parts.env_remove };
+                        if pyccache::start(compile) {
+                            stage("compiled Python files: the compile was started");
+                        }
+                    }
+                }
+                pyccache::State::NoPython => {}
+            }
+        }
         let ctx = ViewStart { tree: &tree, man: &man, access: &access, allow_unfiltered, open: open_file.as_ref(), runtime_dir: runtime_dir.as_deref(), early_lock: early.as_ref(), exit_job: exit_job(&pkg), watch: installed_panpak(&pkg), store_paths, dbus: std::cell::Cell::new(dbus_early), theme: std::cell::Cell::new(theme_query) };
         stage("entering the view");
         enter_view(&ctx, &mut cmd)?;

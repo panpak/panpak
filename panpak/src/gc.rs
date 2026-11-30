@@ -349,6 +349,23 @@ pub fn run(store: &Path, opts: &Options, held: &[&str]) -> Result<Report> {
         }
     }
 
+    // 3c. the compiled Python files of a tree (`pyc/<root>/` and its lock, PANPAK-FORMAT.md §7.6): they live with their root.
+    let pyc = store.join("pyc");
+    if let Ok(rd) = fs::read_dir(&pyc) {
+        for e in rd.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let root = name.strip_suffix(".lock").unwrap_or(&name).to_string();
+            let Ok(m) = fs::symlink_metadata(e.path()) else { continue };
+            if !is_hex(&root, 64) || roots.contains(root.as_str()) || m.file_type().is_symlink() {
+                continue;
+            }
+            rep.add("compiled Python files", name.clone(), if m.is_dir() { dir_size(&e.path()) } else { m.len() });
+            if !opts.dry_run {
+                let _ = if m.is_dir() { fs::remove_dir_all(e.path()) } else { fs::remove_file(e.path()) };
+            }
+        }
+    }
+
     // 4. blobs: a blob that no tree links.
     let blobs = store.join("blobs");
     if let Ok(rd) = fs::read_dir(&blobs) {

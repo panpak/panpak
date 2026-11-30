@@ -32,6 +32,8 @@ pub const INSPECT_START_LINE: &str = "start: {why}";
 // The lines of `panpak doctor --fix` when it forgets that record, or cannot remove its file.
 pub const FAST_START_FORGOTTEN: &str = "{name}: the record of the start script is forgotten; the next start tries again";
 pub const FAST_START_NOT_FORGOTTEN: &str = "{name}: the record of the start script ({path}) could not be removed: {why}";
+// The line of `panpak doctor --fix` when it takes away the compiled Python files of the installed versions (PANPAK-FORMAT.md §7.6); the next start makes them again.
+pub const PYC_FORGOTTEN: &str = "the compiled Python files of {n} versions are taken away; the next start of each app makes them again";
 // A start refused because the programs of the app need the isolated view (their loader is at /t, PANPAK-FORMAT.md 7.4) and it is not available.
 pub const START_NEEDS_VIEW: &str = "{name} does not start on this system: it needs Panpak's protection, which is not available here. To see why: panpak doctor";
 pub const UPDATE_NOW: &str = "Update now";
@@ -184,6 +186,7 @@ pub const ALL: &[&str] = &[
     INSPECT_START_LINE,
     FAST_START_FORGOTTEN,
     FAST_START_NOT_FORGOTTEN,
+    PYC_FORGOTTEN,
     UPDATE_NOW,
     PROTECTED_LIST,
     PROTECTED_LIST_NET,

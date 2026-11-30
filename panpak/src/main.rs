@@ -4926,6 +4926,23 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
             }
         }
     }
+    // The compiled Python files of the trees (PANPAK-FORMAT.md §7.6): `--fix` takes them away (a power loss can leave a file that the mark does not cover,
+    // or a disk can spoil one); the next start of each app makes them again.
+    if fix {
+        let mut n = 0;
+        if let Ok(rd) = fs::read_dir(store.join("pyc")) {
+            for e in rd.flatten() {
+                let name = e.file_name().to_string_lossy().into_owned();
+                let is_root = name.len() == 64 && name.bytes().all(|b| b.is_ascii_hexdigit());
+                if is_root && fs::symlink_metadata(e.path()).is_ok_and(|m| m.is_dir()) && fs::remove_dir_all(e.path()).is_ok() {
+                    n += 1;
+                }
+            }
+        }
+        if n > 0 {
+            println!("     {}", panpak_core::i18n::fill(&panpak_core::i18n::tr(panpak_core::messages::PYC_FORGOTTEN), &[("n", n.to_string())]));
+        }
+    }
     // Installed runtime.
     match best_runtime(&store) {
         Ok((abi, p)) => line(true, &format!("installed runtime: ABI {abi} ({})", p.display())),

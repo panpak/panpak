@@ -34,14 +34,15 @@ pub const START_MARK: &[u8; 8] = b"PPENVS01";
 pub const MAX_FAILURES: u32 = 3;
 
 /// The names the runtime gives the app a value of its own for (PANPAK-FORMAT.md §9.1 and §9.5): the private folders, the buses and the agents it gives or
-/// takes away, the portal switches of the toolkits (`GTK_USE_PORTAL`, `QT_QPA_PLATFORMTHEME`), `GIO_USE_VFS` (§3.1.5), `GTK_THEME` and the opener (`BROWSER`).
+/// takes away, the portal switches of the toolkits (`GTK_USE_PORTAL`, `QT_QPA_PLATFORMTHEME`), `GIO_USE_VFS` (§3.1.5), `GTK_THEME`, the opener (`BROWSER`)
+/// and the folder of the compiled Python files (`PYTHONPYCACHEPREFIX`, §7.6).
 /// A script that changes one of them would override the runtime at every start with the record, so none is ever taken from it. The stub's own sources are
 /// checked against this table (`panpak-stub`, `every_name_the_stub_sets_is_never_recorded`): a name the stub starts to set fails that test until it is here
 /// or in `EXTENDED_BY_RUNTIME`.
 pub const SET_BY_RUNTIME: &[&str] = &[
     "HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR", "XDG_CONFIG_DIRS", "TMPDIR", "SQLITE_TMPDIR",
     "DBUS_SESSION_BUS_ADDRESS", "DBUS_SYSTEM_BUS_ADDRESS", "AT_SPI_BUS_ADDRESS", "SSH_AUTH_SOCK", "GPG_AGENT_INFO", "SSH_AGENT_PID", "BROWSER",
-    "GTK_USE_PORTAL", "QT_QPA_PLATFORMTHEME", "GIO_USE_VFS", "GTK_THEME",
+    "GTK_USE_PORTAL", "QT_QPA_PLATFORMTHEME", "GIO_USE_VFS", "GTK_THEME", "PYTHONPYCACHEPREFIX",
 ];
 /// The lists the runtime extends with a folder of its own (`PATH`: the opener's `xdg-open`; `XDG_DATA_DIRS`: the shared and private data folders). A script
 /// may only put folders of the tree in front of them (the `front` of a record); any other change refuses the record.
