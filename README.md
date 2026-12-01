@@ -208,7 +208,7 @@ A new language is a file `po/<language>.po`: no code changes. A sentence without
 ## Panpak and the others
 
 Flatpak, Snap and AppImage solved hard problems, and Panpak learns from them and works with the standards they helped to build (portals, for example); the
-principles say how we compare ([docs/PRINCIPLES.md](docs/PRINCIPLES.md)). Where another format does better, the numbers below say so.
+principles say how we compare ([docs/PRINCIPLES.md](docs/PRINCIPLES.md)). The numbers below are given for each format, with their conditions.
 
 |  | Panpak | AppImage | Flatpak | Snap |
 |---|---|---|---|---|
@@ -291,7 +291,7 @@ One machine (Ryzen 7 7735HS, Ubuntu 26.04), medians of several runs. Method, raw
 | Chunks in common between two GTK 4 apps, 2026-11-09 (a count, the potential; the disk use of two apps in one store was not measured) | 67% and 61% of the stored bytes; 32% less if each chunk were stored once | `python3 bench/shared_chunks.py <text-editor.panpak> <ghostty.panpak>` |
 | Same recipe, same package | identical bytes in two builds | `panpak build . -o a.panpak && panpak build . -o b.panpak && cmp a.panpak b.panpak` |
 
-Where Panpak does worse today:
+Measures: install, start, updates, disk.
 
 - `install` takes seconds (3.6 to 6.3 s here) because it makes the app ready; an AppImage has nothing to do at install.
 - A tiny command-line program starts slower than its AppImage (38 ms against 19 ms).
@@ -299,7 +299,7 @@ Where Panpak does worse today:
 - The packages are 7% to 24% larger than the AppImage they come from (three apps).
 - The private bus and its two proxies add about 3 to 4 ms to a start from the menu and 15 to 16 ms from a terminal (measured at step 13p, 2026-11-09), and a call to a portal
   takes 150 to 200 µs longer ([docs/PRIVATE-BUS.md](docs/PRIVATE-BUS.md)).
-- Against Flatpak on one Fedora Silverblue virtual machine (2026-11-30 and 2026-12-01, 3 rounds): `panpak update` run by hand took 6.4 to 7.5 s, with the caches of the machine dropped before (Flatpak: not dropped), for Kdenlive
+- Panpak and Flatpak on one Fedora Silverblue virtual machine (2026-11-30 and 2026-12-01, 3 rounds): `panpak update` run by hand took 6.4 to 7.5 s, with the caches of the machine dropped before (Flatpak: not dropped), for Kdenlive
   26.08.2 to 26.08.3 (Flatpak 2.9 to 3.7 s) and 6.6 to 6.8 s for ONLYOFFICE 9.4.0 to 10.0.0 (Flatpak 4.5 to 5.2 s), and the store grew by 532.5 MB and 607.6 MB
   (the files that changed; the previous version is kept until the new one has worked); the same updates downloaded 46.2 MB and 64.8 MB, Flatpak 75.2 to 75.4 MB and 137.2 MB
   ([results](bench/silverblue/RESULTS.md#updates)).
