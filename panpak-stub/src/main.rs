@@ -390,13 +390,7 @@ fn sync_threads() -> usize {
     std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).clamp(2, 8) * 2
 }
 
-fn work_threads() -> usize {
-    // `PANPAK_THREADS` is for measuring (and for a machine where the default is wrong).
-    if let Some(n) = std::env::var("PANPAK_THREADS").ok().and_then(|v| v.parse::<usize>().ok()).filter(|n| (1..=64).contains(n)) {
-        return n;
-    }
-    std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).clamp(1, 8)
-}
+use panpak_core::work_threads;
 
 /// The name of the blob of a file: the hash of its chunk hashes and its mode. The index gives it, so whether the blob is in the store is
 /// known without reading the file: two files with the same chunks have the same bytes (the hash of each chunk is checked when it is decoded).

@@ -118,6 +118,15 @@ pub const CDC_MAX: usize = 256 * 1024;
 pub const ZSTD_LEVEL: i32 = 19;
 /// The level `panpak convert` uses when `--level` is not given: a conversion on the computer of the user has to be quick.
 pub const ZSTD_LEVEL_CONVERT: i32 = 3;
+/// How many threads read, decode and write the files of a tree: the cores, at most 8. The stub makes the tree with it and an update checks
+/// the files that its patches start from with it. `PANPAK_THREADS` (1 to 64) is for measuring, and for a machine where the default is wrong.
+pub fn work_threads() -> usize {
+    if let Some(n) = std::env::var("PANPAK_THREADS").ok().and_then(|v| v.parse::<usize>().ok()).filter(|n| (1..=64).contains(n)) {
+        return n;
+    }
+    std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).clamp(1, 8)
+}
+
 /// Stub (runtime) ABI v1. Packages declare `[runtime] min_runtime`:
 /// the stub refuses packages requiring a newer runtime.
 pub const RUNTIME_ABI: u32 = 1;
