@@ -466,6 +466,16 @@ folder of the app in `$XDG_RUNTIME_DIR` (one line, tab-separated: the scope made
 `foreign` or `other`, the reason), only when the move failed; every start removes it first. `panpak doctor` says it in plain words, with
 an advice chosen by that error: "close and reopen" only for the errors that a test showed to go away at the next start, otherwise that it is
 a limit on this system. A move after the first second is not seen. The app works in every case; only systemd and the user see two units.
+`doctor --details` adds the units and the reason, translated by the kind of error (a unit that is not the app's; an answer of systemd, whose own message
+follows as systemd wrote it; another failure of Panpak); the names of the units stay as they are.
+
+Measured in one session at the menu of GNOME on a VM (Fedora 45 Silverblue, GNOME 51, systemd 262, qBittorrent 5.3.0, 2026-12-01; the owner at the menu,
+starts alternated): **main (f335997) 5 splits in 10 starts from the menu, the branch of this change (ee8efe4) 0 in 15** (10 from the menu, 5 from a
+terminal). In one start the stub was moved at 21.5 ms and was back in its own scope at 39.5 ms. First frame of the window, medians of the first five
+starts of each: 0.295 s and 0.286 s. A stop of GNOME's scope of a split app (main) closes the whole app, the processes left in Panpak's scope too, with
+no notice. No error of systemd is in the list of the errors of one start yet: the branch never failed in the session, and the failure cannot be caused by
+hand, because systemd refuses to take the delegation away from a running scope ("Cannot set property Delegate, or unknown property."). The texts of
+`doctor` were read in Italian and English with a note made by hand (the stub moved into a unit that is not the app's).
 
 ## 7. Order of work and questions
 

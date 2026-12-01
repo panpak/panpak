@@ -196,6 +196,9 @@ msgstr ""
 msgid "Other network traffic, such as UDP, is not limited."
 msgstr ""
 
+msgid "Panpak could not bring it back"
+msgstr ""
+
 msgid "Panpak could not take back the files that {name} was given ({why}). Nothing was removed; try again."
 msgstr ""
 
@@ -499,6 +502,9 @@ msgstr ""
 msgid "it reaches your whole home folder"
 msgstr ""
 
+msgid "it was moved into a unit that does not give the app its identity"
+msgstr ""
+
 msgid "needs {need}; found {have}. {todo}"
 msgstr ""
 
@@ -524,6 +530,9 @@ msgid "protected mode: you turned the internet back on; no downloaded programs u
 msgstr ""
 
 msgid "start: {why}"
+msgstr ""
+
+msgid "systemd refused to bring it back: {error}"
 msgstr ""
 
 msgid "the check is turned off (panpak config set trust.confirm_domain on)"

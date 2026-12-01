@@ -46,6 +46,11 @@ pub const DOCTOR_SCOPE_SPLIT_REOPEN: &str = "To fix this, close and reopen {name
 pub const DOCTOR_SCOPE_SPLIT_LIMIT: &str = "There's nothing you need to do: this is a Panpak limit on this system. If it happens often, please report it.";
 // The line of `doctor --details` under it (the units and the error follow on their own line).
 pub const DOCTOR_SCOPE_SPLIT_DETAILS: &str = "Part of it was moved into another systemd unit after the start and Panpak could not bring it back; its memory is counted apart.";
+// The reason on the technical line of `doctor --details` (after "<unit> -> <unit>:"), chosen by the kind of error that the stub wrote: a unit that is not
+// the app's, an answer of systemd (its own message follows, as systemd wrote it), or another failure of Panpak.
+pub const DOCTOR_SCOPE_SPLIT_WHY_FOREIGN: &str = "it was moved into a unit that does not give the app its identity";
+pub const DOCTOR_SCOPE_SPLIT_WHY_REFUSED: &str = "systemd refused to bring it back: {error}";
+pub const DOCTOR_SCOPE_SPLIT_WHY_OTHER: &str = "Panpak could not bring it back";
 // A start refused because the programs of the app need the isolated view (their loader is at /t, PANPAK-FORMAT.md 7.4) and it is not available.
 pub const START_NEEDS_VIEW: &str = "{name} does not start on this system: it needs Panpak's protection, which is not available here. To see why: panpak doctor";
 pub const UPDATE_NOW: &str = "Update now";
@@ -205,6 +210,9 @@ pub const ALL: &[&str] = &[
     DOCTOR_SCOPE_SPLIT_REOPEN,
     DOCTOR_SCOPE_SPLIT_LIMIT,
     DOCTOR_SCOPE_SPLIT_DETAILS,
+    DOCTOR_SCOPE_SPLIT_WHY_FOREIGN,
+    DOCTOR_SCOPE_SPLIT_WHY_REFUSED,
+    DOCTOR_SCOPE_SPLIT_WHY_OTHER,
     UPDATE_NOW,
     PROTECTED_LIST,
     PROTECTED_LIST_NET,

@@ -3737,8 +3737,8 @@ fn scope_split(store: &Path, runtime: &Path, id: &str) -> Option<(String, String
     let raw = read_note(&runtime.join("panpak").join(id).join("scope-split"))?;
     let f: Vec<String> = raw.trim_end().splitn(4, '\t').map(clean_note).collect();
     let (kind, detail) = match f.as_slice() {
-        [made, now, kind, reason] => (kind.clone(), format!("{made} -> {now}: {reason}")),
-        _ => ("other".to_string(), clean_note(&raw)),
+        [made, now, kind, reason] => (kind.clone(), format!("{made} -> {now}: {}", scope_split_why(None, kind, reason))),
+        _ => ("other".to_string(), scope_split_why(None, "other", "")),
     };
     let rec = panpak_core::durable::resolve_link(&store.join("apps").join(id).join("current")).ok()?;
     let o = panpak_core::record::open_verified(&rec).ok()?;
@@ -3746,8 +3746,27 @@ fn scope_split(store: &Path, runtime: &Path, id: &str) -> Option<(String, String
     Some((name, kind, detail))
 }
 
+/// The reason of the technical line of `doctor --details`, in the person's language (`cat` as in `loader_lines`): by the kind of error the stub wrote. The
+/// names of the units stay as they are, and so does the message of systemd (it is systemd's own text); the note's own words are never shown untranslated.
+fn scope_split_why(cat: Option<Option<&panpak_core::i18n::Catalog>>, kind: &str, reason: &str) -> String {
+    use panpak_core::i18n::{fill, tr, tr_in};
+    use panpak_core::messages as m;
+    let text = |id| match cat {
+        Some(c) => tr_in(c, id),
+        None => tr(id),
+    };
+    match kind {
+        "foreign" => text(m::DOCTOR_SCOPE_SPLIT_WHY_FOREIGN).into_owned(),
+        k if k.contains('.') && k.contains("Error") => fill(&text(m::DOCTOR_SCOPE_SPLIT_WHY_REFUSED), &[("error", reason.to_string())]),
+        _ => text(m::DOCTOR_SCOPE_SPLIT_WHY_OTHER).into_owned(),
+    }
+}
+
 /// The errors of systemd that a session on a test machine showed to be a hitch of that start only: the app opened again ends in one unit. Only errors
-/// verified that way are here; any other error, and a unit that is not the app's, get the advice of a limit.
+/// verified that way are here; any other error, and a unit that is not the app's, get the advice of a limit. Empty: in the session at the menu of 2026-12-01
+/// (Fedora 45, systemd 262) the branch never failed to bring the app back, and the failure could not be caused by hand either: systemd refuses to take the
+/// delegation away from a running scope (`set-property --runtime <scope> Delegate=no`: "Cannot set property Delegate, or unknown property."). It is filled
+/// only from a real case.
 const SCOPE_SPLIT_ONE_START: &[&str] = &[];
 
 /// A note written by the stub of the user, read as untrusted: no link, no FIFO (never blocks), a regular file, at most 2 KiB, any bytes (cleaned by the caller).
@@ -7014,6 +7033,14 @@ mod tests {
         let (plain, details) = scope_split_lines(Some(it), "qBittorrent", "other");
         assert_eq!(plain, "qBittorrent funziona, ma all'ultimo avvio il sistema l'ha registrata come due app: nel monitor di sistema pu\u{f2} comparire due volte, e se manca memoria potrebbe chiuderla di colpo. Non devi fare niente: \u{e8} un limite di Panpak su questo sistema. Se succede spesso, segnalacelo.");
         assert_eq!(details, "Una parte \u{e8} stata spostata in un'altra unit\u{e0} di systemd dopo l'avvio e Panpak non \u{e8} riuscito a riunirla; la memoria viene contata a parte.");
+        // The reason of the technical line of --details, by the kind of error: translated; the message of systemd stays as systemd wrote it.
+        assert_eq!(scope_split_why(Some(None), "foreign", "moved into a unit that does not give the app its identity"), "it was moved into a unit that does not give the app its identity");
+        assert_eq!(scope_split_why(Some(it), "foreign", "moved into a unit that does not give the app its identity"), "\u{e8} stata spostata in un'unit\u{e0} che non le d\u{e0} la sua identit\u{e0}");
+        let refused = "Process migration not available on non-delegated units.";
+        assert_eq!(scope_split_why(Some(None), "org.freedesktop.DBus.Error.NotSupported", refused), "systemd refused to bring it back: Process migration not available on non-delegated units.");
+        assert_eq!(scope_split_why(Some(it), "org.freedesktop.DBus.Error.NotSupported", refused), "systemd ha rifiutato di riunirla: Process migration not available on non-delegated units.");
+        assert_eq!(scope_split_why(Some(it), "other", "processes still in x.scope after 10 rounds"), "Panpak non \u{e8} riuscito a riunirla");
+        assert_eq!(scope_split_why(Some(None), "other", "processes still in x.scope after 10 rounds"), "Panpak could not bring it back");
         // The advice of one start, as it will read once an error is verified.
         assert_eq!(panpak_core::i18n::fill(&panpak_core::i18n::tr_in(it, panpak_core::messages::DOCTOR_SCOPE_SPLIT_REOPEN), &[("name", "qBittorrent".to_string())]), "Per sistemare, chiudi e riapri qBittorrent.");
     }

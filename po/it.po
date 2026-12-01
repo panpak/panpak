@@ -675,3 +675,12 @@ msgstr "Non devi fare niente: è un limite di Panpak su questo sistema. Se succe
 
 msgid "Part of it was moved into another systemd unit after the start and Panpak could not bring it back; its memory is counted apart."
 msgstr "Una parte è stata spostata in un'altra unità di systemd dopo l'avvio e Panpak non è riuscito a riunirla; la memoria viene contata a parte."
+
+msgid "it was moved into a unit that does not give the app its identity"
+msgstr "è stata spostata in un'unità che non le dà la sua identità"
+
+msgid "systemd refused to bring it back: {error}"
+msgstr "systemd ha rifiutato di riunirla: {error}"
+
+msgid "Panpak could not bring it back"
+msgstr "Panpak non è riuscito a riunirla"
