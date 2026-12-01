@@ -1964,8 +1964,8 @@ scope it made still holds processes of the app, it moves every process of the ne
 After the scope is made, any unit that the portal reads as `panpak.<id>` is accepted, so a move by the desktop never leaves the app
 without a bus. The receiver of the open channel (§9.6) is started after the scope, so it is in the unit of the app too. When a move seen
 in the first second leaves the app in two units (a refusal of systemd, a manager that refused the delegation, a unit of another kind), the runtime writes it in the journal
-and in the file `scope-split` of the folder of the app in `$XDG_RUNTIME_DIR` (`<scope made> <unit now> <reason>`), removed at the
-start of every start, before the scope, and `panpak doctor` says it in one line (`--details`: the units and the reason). The app works in that
+and in the file `scope-split` of the folder of the app in `$XDG_RUNTIME_DIR` (`<scope made>\t<unit now>\t<error>\t<reason>`, where `<error>` is the D-Bus name of systemd's answer, `foreign` or `other`, written only when the move failed), removed at the
+start of every start, before the scope, and `panpak doctor` says it in one line, with an advice chosen by `<error>`: "close and reopen" only for the errors that a test showed to go away at the next start, otherwise that it is a limit on this system (`--details`: the units, the error and the reason). The app works in that
 case; only systemd and the user see two units. A move after the first second is not seen: the app stays in two units and nothing says it (GNOME moves at 30-50 ms).
 The proxy's folder is mounted in the view, `$XDG_RUNTIME_DIR/bus` there is a link into it, and the inner runtime MUST wait
 (up to 10 s, before Landlock) until a connection to the proxy's socket succeeds, so an app never connects too early.

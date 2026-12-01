@@ -39,7 +39,13 @@ pub const PYC_FORGOTTEN: &str = "folders of compiled Python files taken away: {n
 pub const DOCTOR_LOADER_AT_TREE: &str = "{name} cannot start: it needs Panpak's protection (the isolated view), which does not work here. See the isolated view line above.";
 pub const DOCTOR_LOADER_AT_TREE_DETAILS: &str = "{n} of its programs look for their loader in {path}/..., which exists only in the isolated view.";
 // The last start of an app ended in two systemd units: the desktop moved the stub and Panpak could not bring it back (PANPAK-FORMAT.md 9.5).
-pub const DOCTOR_SCOPE_SPLIT: &str = "{name} was in two systemd units at its last start: part of it was moved after the start and Panpak could not bring it back. It works, but the system counts its memory apart.";
+pub const DOCTOR_SCOPE_SPLIT: &str = "{name} works, but at its last start the system registered it as two apps: it may appear twice in the system monitor, and if memory runs low it could be closed abruptly.";
+// The advice after it, chosen by the error of systemd that the stub wrote: a hitch of that start only (an error verified to go away when the app is
+// opened again), or a reason that stays, or an unknown error.
+pub const DOCTOR_SCOPE_SPLIT_REOPEN: &str = "To fix this, close and reopen {name}.";
+pub const DOCTOR_SCOPE_SPLIT_LIMIT: &str = "There's nothing you need to do: this is a Panpak limit on this system. If it happens often, please report it.";
+// The line of `doctor --details` under it (the units and the error follow on their own line).
+pub const DOCTOR_SCOPE_SPLIT_DETAILS: &str = "Part of it was moved into another systemd unit after the start and Panpak could not bring it back; its memory is counted apart.";
 // A start refused because the programs of the app need the isolated view (their loader is at /t, PANPAK-FORMAT.md 7.4) and it is not available.
 pub const START_NEEDS_VIEW: &str = "{name} does not start on this system: it needs Panpak's protection, which is not available here. To see why: panpak doctor";
 pub const UPDATE_NOW: &str = "Update now";
@@ -196,6 +202,9 @@ pub const ALL: &[&str] = &[
     DOCTOR_LOADER_AT_TREE,
     DOCTOR_LOADER_AT_TREE_DETAILS,
     DOCTOR_SCOPE_SPLIT,
+    DOCTOR_SCOPE_SPLIT_REOPEN,
+    DOCTOR_SCOPE_SPLIT_LIMIT,
+    DOCTOR_SCOPE_SPLIT_DETAILS,
     UPDATE_NOW,
     PROTECTED_LIST,
     PROTECTED_LIST_NET,

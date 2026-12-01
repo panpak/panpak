@@ -414,7 +414,7 @@ def desktop_moves(lab, sess):
             need(split.exists() and own in split.read_text(), f'foreign: no note of the split: {err!r}')
             need('two systemd units' in err, f'foreign: the stub did not say it: {err!r}')
             out = lab.cli('doctor', check=False).stdout
-            need('was in two systemd units at its last start' in out, f'foreign: doctor does not say it: {out!r}')
+            need('registered it as two apps' in out, f'foreign: doctor does not say it: {out!r}')
             print('  move into another unit: not fought, written in', split.name, 'and said by doctor')
             subprocess.run(['systemctl', '--user', 'stop', target_unit], capture_output=True, timeout=10)
 

@@ -238,7 +238,14 @@ fn watch_scope(runtime_dir: PathBuf, app_id: String, made: String, made_cg: Stri
                     let _ = std::fs::remove_file(&state);
                 }
                 Err(e) => {
-                    let text = format!("{made} {} {}", now.as_deref().unwrap_or("-"), panpak_core::err_text(&e));
+                    // `<scope made>\t<unit now>\t<error>\t<reason>`: <error> is the D-Bus name of systemd's answer when there is one (doctor chooses
+                    // its advice by it), `foreign` for a unit that is not the app's, `other` otherwise. Written only here, when the move failed.
+                    let kind = if matches!(after_move(&made, now.as_deref(), &app_id, has), Moved::Foreign) {
+                        "foreign".to_string()
+                    } else {
+                        e.chain().find_map(|c| c.downcast_ref::<dbus::DbusError>()).map_or_else(|| "other".to_string(), |d| d.name.clone())
+                    };
+                    let text = format!("{made}\t{}\t{kind}\t{}", now.as_deref().unwrap_or("-"), panpak_core::err_text(&e));
                     eprintln!("panpak: WARNING: the app is in two systemd units ({made} and {}): {}", now.as_deref().unwrap_or("-"), panpak_core::err_text(&e));
                     let _ = write_note(&state, &(text + "\n"));
                 }

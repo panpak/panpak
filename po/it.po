@@ -664,5 +664,14 @@ msgstr "{name} non può partire: le serve la protezione di Panpak (la vista isol
 msgid "{n} of its programs look for their loader in {path}/..., which exists only in the isolated view."
 msgstr "{n} dei suoi programmi cercano il caricatore in {path}/..., che esiste solo nella vista isolata."
 
-msgid "{name} was in two systemd units at its last start: part of it was moved after the start and Panpak could not bring it back. It works, but the system counts its memory apart."
-msgstr "{name} al suo ultimo avvio era in due unità di systemd: una sua parte è stata spostata dopo l'avvio e Panpak non è riuscito a riunirla. Funziona, ma il sistema ne conta la memoria a parte."
+msgid "{name} works, but at its last start the system registered it as two apps: it may appear twice in the system monitor, and if memory runs low it could be closed abruptly."
+msgstr "{name} funziona, ma all'ultimo avvio il sistema l'ha registrata come due app: nel monitor di sistema può comparire due volte, e se manca memoria potrebbe chiuderla di colpo."
+
+msgid "To fix this, close and reopen {name}."
+msgstr "Per sistemare, chiudi e riapri {name}."
+
+msgid "There's nothing you need to do: this is a Panpak limit on this system. If it happens often, please report it."
+msgstr "Non devi fare niente: è un limite di Panpak su questo sistema. Se succede spesso, segnalacelo."
+
+msgid "Part of it was moved into another systemd unit after the start and Panpak could not bring it back; its memory is counted apart."
+msgstr "Una parte è stata spostata in un'altra unità di systemd dopo l'avvio e Panpak non è riuscito a riunirla; la memoria viene contata a parte."

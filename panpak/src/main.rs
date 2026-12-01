@@ -3731,17 +3731,26 @@ fn loader_lines(cat: Option<Option<&panpak_core::i18n::Catalog>>, name: &str, n:
     (fill(&text(m::DOCTOR_LOADER_AT_TREE), &vals), fill(&text(m::DOCTOR_LOADER_AT_TREE_DETAILS), &vals))
 }
 
-/// The name of an installed app and the text the stub wrote when its last start ended in two systemd units (`<unit made> <unit now> <reason>`), cut and
-/// cleaned of control characters; None when the last start was one unit.
-fn scope_split(store: &Path, runtime: &Path, id: &str) -> Option<(String, String)> {
-    let detail = read_note(&runtime.join("panpak").join(id).join("scope-split"))?;
+/// The name of an installed app, the kind of error and the detail the stub wrote when its last start ended in two systemd units
+/// (`<scope made>\t<unit now>\t<error>\t<reason>`), each field cleaned; None when the last start was one unit.
+fn scope_split(store: &Path, runtime: &Path, id: &str) -> Option<(String, String, String)> {
+    let raw = read_note(&runtime.join("panpak").join(id).join("scope-split"))?;
+    let f: Vec<String> = raw.trim_end().splitn(4, '\t').map(clean_note).collect();
+    let (kind, detail) = match f.as_slice() {
+        [made, now, kind, reason] => (kind.clone(), format!("{made} -> {now}: {reason}")),
+        _ => ("other".to_string(), clean_note(&raw)),
+    };
     let rec = panpak_core::durable::resolve_link(&store.join("apps").join(id).join("current")).ok()?;
     let o = panpak_core::record::open_verified(&rec).ok()?;
     let name: String = o.manifest.app.name.chars().filter(|c| !c.is_control()).collect();
-    Some((name, detail))
+    Some((name, kind, detail))
 }
 
-/// A note written by the stub of the user, read as untrusted: no link, no FIFO (never blocks), a regular file, at most 2 KiB, any bytes; cleaned.
+/// The errors of systemd that a session on a test machine showed to be a hitch of that start only: the app opened again ends in one unit. Only errors
+/// verified that way are here; any other error, and a unit that is not the app's, get the advice of a limit.
+const SCOPE_SPLIT_ONE_START: &[&str] = &[];
+
+/// A note written by the stub of the user, read as untrusted: no link, no FIFO (never blocks), a regular file, at most 2 KiB, any bytes (cleaned by the caller).
 fn read_note(path: &Path) -> Option<String> {
     use std::os::unix::fs::OpenOptionsExt;
     let f = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path).ok()?;
@@ -3750,7 +3759,7 @@ fn read_note(path: &Path) -> Option<String> {
     }
     let mut raw = Vec::new();
     std::io::Read::read_to_end(&mut std::io::Read::take(f, 2048), &mut raw).ok()?;
-    Some(clean_note(&String::from_utf8_lossy(&raw)))
+    Some(String::from_utf8_lossy(&raw).into_owned())
 }
 
 /// A note written by another program, made safe to print: no control characters and no characters that change the direction of the text, at most 512.
@@ -3760,15 +3769,18 @@ fn clean_note(text: &str) -> String {
     text.trim().chars().filter(|c| !c.is_control() && !bidi(*c)).take(512).collect()
 }
 
-/// The line of `doctor` for an app whose last start ended in two systemd units (`cat` as in `loader_lines`).
-fn scope_split_line(cat: Option<Option<&panpak_core::i18n::Catalog>>, name: &str) -> String {
+/// The lines of `doctor` for an app whose last start ended in two systemd units (`cat` as in `loader_lines`): the plain line, with the advice chosen
+/// by the error the stub wrote (`kind`), and the line of `--details`.
+fn scope_split_lines(cat: Option<Option<&panpak_core::i18n::Catalog>>, name: &str, kind: &str) -> (String, String) {
     use panpak_core::i18n::{fill, tr, tr_in};
-    let id = panpak_core::messages::DOCTOR_SCOPE_SPLIT;
-    let text = match cat {
+    use panpak_core::messages as m;
+    let text = |id| match cat {
         Some(c) => tr_in(c, id),
         None => tr(id),
     };
-    fill(&text, &[("name", name.to_string())])
+    let advice = if SCOPE_SPLIT_ONE_START.contains(&kind) { m::DOCTOR_SCOPE_SPLIT_REOPEN } else { m::DOCTOR_SCOPE_SPLIT_LIMIT };
+    let vals = [("name", name.to_string())];
+    (format!("{} {}", fill(&text(m::DOCTOR_SCOPE_SPLIT), &vals), fill(&text(advice), &vals)), text(m::DOCTOR_SCOPE_SPLIT_DETAILS).into_owned())
 }
 
 /// The line of `doctor` and `inspect` for an app without its identity, in the person's language and in the words of the question.
@@ -5006,10 +5018,12 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
     // back. The stub leaves a file in the folder of the app in `$XDG_RUNTIME_DIR` (gone at the next start that ends in one unit, and at logout).
     if let Some(rt) = std::env::var_os("XDG_RUNTIME_DIR").filter(|r| !r.is_empty()).map(PathBuf::from) {
         for id in protected::installed_ids() {
-            if let Some((name, detail)) = scope_split(&store, &rt, &id) {
-                println!("NOTE {}", scope_split_line(None, &name));
+            if let Some((name, kind, detail)) = scope_split(&store, &rt, &id) {
+                let (plain, more) = scope_split_lines(None, &name, &kind);
+                println!("NOTE {plain}");
                 if details {
-                    println!("     {detail}");
+                    println!("     {more}");
+                    println!("     {detail} ({kind})");
                 }
             }
         }
@@ -6974,9 +6988,9 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         fs::write(d.join("note"), b"a.scope b.scope \xff refused\n").unwrap();
-        assert_eq!(read_note(&d.join("note")).as_deref(), Some("a.scope b.scope \u{fffd} refused"));
+        assert_eq!(read_note(&d.join("note")).as_deref(), Some("a.scope b.scope \u{fffd} refused\n"));
         fs::write(d.join("big"), "y".repeat(10_000)).unwrap();
-        assert_eq!(read_note(&d.join("big")).map(|n| n.len()), Some(512));
+        assert_eq!(read_note(&d.join("big")).map(|n| n.len()), Some(2048));
         // A link and a FIFO with no writer: nothing read, and it does not block.
         std::os::unix::fs::symlink(d.join("note"), d.join("link")).unwrap();
         assert_eq!(read_note(&d.join("link")), None);
@@ -6989,16 +7003,19 @@ mod tests {
     }
 
     #[test]
-    fn the_scope_split_line_of_doctor_is_translated() {
-        assert_eq!(
-            scope_split_line(Some(None), "qBittorrent"),
-            "qBittorrent was in two systemd units at its last start: part of it was moved after the start and Panpak could not bring it back. It works, but the system counts its memory apart."
-        );
+    fn the_scope_split_lines_of_doctor_are_translated_and_the_advice_follows_the_error() {
+        // No error is verified yet as a hitch of one start: every error, and a foreign unit, get the advice of a limit.
+        for kind in ["org.freedesktop.DBus.Error.InvalidArgs", "foreign", "other"] {
+            let (plain, details) = scope_split_lines(Some(None), "qBittorrent", kind);
+            assert_eq!(plain, "qBittorrent works, but at its last start the system registered it as two apps: it may appear twice in the system monitor, and if memory runs low it could be closed abruptly. There's nothing you need to do: this is a Panpak limit on this system. If it happens often, please report it.");
+            assert_eq!(details, "Part of it was moved into another systemd unit after the start and Panpak could not bring it back; its memory is counted apart.");
+        }
         let it = panpak_core::i18n::pick(&["it"], panpak_core::i18n::catalogs());
-        assert_eq!(
-            scope_split_line(Some(it), "qBittorrent"),
-            "qBittorrent al suo ultimo avvio era in due unit\u{e0} di systemd: una sua parte \u{e8} stata spostata dopo l'avvio e Panpak non \u{e8} riuscito a riunirla. Funziona, ma il sistema ne conta la memoria a parte."
-        );
+        let (plain, details) = scope_split_lines(Some(it), "qBittorrent", "other");
+        assert_eq!(plain, "qBittorrent funziona, ma all'ultimo avvio il sistema l'ha registrata come due app: nel monitor di sistema pu\u{f2} comparire due volte, e se manca memoria potrebbe chiuderla di colpo. Non devi fare niente: \u{e8} un limite di Panpak su questo sistema. Se succede spesso, segnalacelo.");
+        assert_eq!(details, "Una parte \u{e8} stata spostata in un'altra unit\u{e0} di systemd dopo l'avvio e Panpak non \u{e8} riuscito a riunirla; la memoria viene contata a parte.");
+        // The advice of one start, as it will read once an error is verified.
+        assert_eq!(panpak_core::i18n::fill(&panpak_core::i18n::tr_in(it, panpak_core::messages::DOCTOR_SCOPE_SPLIT_REOPEN), &[("name", "qBittorrent".to_string())]), "Per sistemare, chiudi e riapri qBittorrent.");
     }
 
     #[test]

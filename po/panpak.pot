@@ -211,6 +211,9 @@ msgstr ""
 msgid "Panpak: the app was not removed"
 msgstr ""
 
+msgid "Part of it was moved into another systemd unit after the start and Panpak could not bring it back; its memory is counted apart."
+msgstr ""
+
 msgid "Partial isolation:"
 msgstr ""
 
@@ -352,6 +355,9 @@ msgstr ""
 msgid "There is no window to ask you. To turn the internet off again for {name}, open a terminal and type: panpak allow-internet --undo {id}"
 msgstr ""
 
+msgid "There's nothing you need to do: this is a Panpak limit on this system. If it happens often, please report it."
+msgstr ""
+
 msgid "This app does not update itself: for a new version, download the file again from the author."
 msgstr ""
 
@@ -368,6 +374,9 @@ msgid "This update asks for more than the version you have:"
 msgstr ""
 
 msgid "To confirm who stands behind {domain}, Panpak asks https://{domain}/.well-known/panpak.toml. That server sees your internet address and that someone is installing an app of {domain}; nothing else is sent. To never ask: panpak config set trust.confirm_domain off (or --offline for one command)."
+msgstr ""
+
+msgid "To fix this, close and reopen {name}."
 msgstr ""
 
 msgid "To install it anyway, give --force-host (it may not start)."
@@ -625,9 +634,6 @@ msgstr ""
 msgid "{name} was hidden by a menu editor, so its notifications are off. To put it back in the menu: panpak doctor --fix. To keep it hidden with all its functions: panpak hide {id}"
 msgstr ""
 
-msgid "{name} was in two systemd units at its last start: part of it was moved after the start and Panpak could not bring it back. It works, but the system counts its memory apart."
-msgstr ""
-
 msgid "{name} was not updated: {why}"
 msgstr ""
 
@@ -635,6 +641,9 @@ msgid "{name} was removed."
 msgstr ""
 
 msgid "{name} was removed. Your settings and data are kept."
+msgstr ""
+
+msgid "{name} works, but at its last start the system registered it as two apps: it may appear twice in the system monitor, and if memory runs low it could be closed abruptly."
 msgstr ""
 
 msgid "{name}: after switching to another channel you received a version with the same number as the one you had, but with different content. It is not dangerous, but it is an error of the author: tell them."
