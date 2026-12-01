@@ -183,6 +183,16 @@ own inside the view as it does on Fedora.
     `--proc /proc` of its own PID namespace (§1.6).
   The design MUST be reviewed as security code before any code is written; the measures it asks for (b0-fine, b-man, b2-b10, §7) are not made yet.
   How the browser ends its renderers (the scope of signals) stays open (below).
+- **A cost of Ubuntu: a temporary, declared exception to D1.** D1 holds for the way H (Fedora and the systems that let Chromium make its own
+  namespaces in the view). On Ubuntu, P-bis and B+R tell Chromium three things that are not true, decided by the maintainer on 2026-11-27 as "the
+  smallest lie for the largest gain", until Ubuntu ships an AppArmor profile for Panpak:
+  - `st_uid = 0` on `chrome-sandbox`, said only to the main process of the browser (the library that says it is in the browser alone, never in the
+    zygote or the renderers);
+  - the greetings `ZYGOTE_BOOT` and `ZYGOTE_OK`, written by the room on descriptor 3 as Chromium's setuid helper would;
+  - a real setuid bit, on a file of the user (so it gives no power: the owner is the user, and `no_new_privs` holds), only in a private folder
+    that is mounted `nosuid` in the view.
+  With them `chrome://sandbox` says less than the truth on Ubuntu (PID and network namespaces "No", "not adequately sandboxed"), never more; the
+  real state is what `inspect` reads (D3). With an AppArmor profile for Panpak the exception goes away, and Ubuntu follows the way H.
 - **B+R stays as the fallback of the same code** (the same room, without the second bwrap), for a system where the second bwrap fails before the
   `exec`.
 - **The variant that stays in the outer user namespace of the view is discarded**, by the rule of the owner of a user namespace: a process in the
