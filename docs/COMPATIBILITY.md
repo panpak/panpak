@@ -180,7 +180,7 @@ with `Gio.Vfs.get_default()`, gets `GDaemonVfs`): a difference of the builds, no
 
 ## The compiled Python files of GIMP 3.2.8 (measured 2026-11-30)
 
-VM A (Fedora Silverblue 43, 4 vCPU), GIMP 3.2.8 converted from its AppImage, n = 3 rounds per row unless said. PANPAK-FORMAT.md §7.6.
+VM A (Fedora Silverblue 45: image 45.20261119.1, kernel 7.3.4-300.fc45, systemd 262; 4 vCPU), GIMP 3.2.8 converted from its AppImage, n = 3 rounds per row unless said. PANPAK-FORMAT.md §7.6.
 
 - The list of the first files (`panpak_core::pyfirst`): 13 programs found from 14 candidates (the first line of each `.py` outside `sys.path`), 429 files in
   the list, the same as a reading with Python's `ast` and the same order; they cover the 140 files that the 13 Python plug-ins import at a start.

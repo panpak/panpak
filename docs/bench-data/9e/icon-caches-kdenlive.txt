@@ -1,0 +1,11 @@
+version	path in the tree	bytes
+26.08.3	usr/share/icons/Breeze_Light/icon-theme.cache	4876
+26.08.3	usr/share/icons/Breeze_Light/index.theme	4233
+26.08.3	usr/share/icons/breeze_cursors/icon-theme.cache	4876
+26.08.3	usr/share/icons/breeze_cursors/index.theme	4241
+26.08.3	usr/share/icons/hicolor/icon-theme.cache	568
+26.08.2	usr/share/icons/Breeze_Light/icon-theme.cache	4876
+26.08.2	usr/share/icons/Breeze_Light/index.theme	3755
+26.08.2	usr/share/icons/breeze_cursors/icon-theme.cache	4876
+26.08.2	usr/share/icons/breeze_cursors/index.theme	3847
+26.08.2	usr/share/icons/hicolor/icon-theme.cache	568

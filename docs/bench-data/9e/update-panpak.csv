@@ -1,0 +1,8 @@
+app,variant,round,date,load_before,update_rc,rx_bytes,idle_60s_bytes,wall_s,reported_bytes,store_grew_bytes,patches_used,patch_bytes
+org.onlyoffice.desktopeditors,patches,1,2026-12-01 06:51:48,0.47,0,64772011,2004,6.8,64403348,607633521,,
+org.onlyoffice.desktopeditors,patches,2,2026-12-01 06:54:42,0.42,0,64818819,2004,6.6,64403348,607633519,,
+org.onlyoffice.desktopeditors,patches,3,2026-12-01 06:57:04,0.47,0,64826630,2465,6.8,64403348,607633521,,
+org.onlyoffice.desktopeditors,oo-patches-debug,1,2026-12-01 06:59:50,0.43,0,64818400,2004,6.3,64403348,607633521,312,52734059
+org.kde.kdenlive,kdenlive-patches,1,2026-12-01 07:05:25,0.45,0,46227588,2004,6.4,45820541,532516003,661,34246091
+org.kde.kdenlive,kdenlive-patches,2,2026-12-01 07:07:43,0.49,0,46223233,2930,6.6,45820541,532516003,661,34246091
+org.kde.kdenlive,kdenlive-patches,3,2026-12-01 07:10:31,0.47,0,46232372,2395,7.5,45820541,532516003,661,34246091
