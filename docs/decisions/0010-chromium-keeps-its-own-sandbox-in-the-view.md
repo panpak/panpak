@@ -164,6 +164,10 @@ own inside the view as it does on Fedora.
   - two requests of a fixed shape: start the zygote, and set the OOM value of a process given by a `pidfd`;
   - nothing that the caller sends goes into the arguments of bwrap;
   - the handles of the namespaces come from bwrap's `--info-fd`, without races (no lookup by PID).
+  Two points the design MUST answer, without which the record is not accepted (security review of 2026-12-01): which of Panpak's layers (Landlock,
+  seccomp) the processes started by the second bwrap get, so that the inner room is never wider than the view (the measures above are with bare
+  bwrap); and the limits on what does cross from the caller: the command line and the descriptors of the zygote (size, count, type), and for the
+  OOM request that the descriptor is a `pidfd`, that its process is in that app's view, and that the value is in a fixed range.
   The design MUST be reviewed as security code before any code is written. How the browser ends its renderers (the scope of signals) stays open (below).
 - **B+R stays as the fallback of the same code** (the same room, without the second bwrap), for a system where the second bwrap fails before the
   `exec`.
