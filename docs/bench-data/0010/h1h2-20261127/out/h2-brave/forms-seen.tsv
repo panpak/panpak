@@ -1,0 +1,11 @@
+strace: 590 lines, 475 calls parsed; app side = after the first execve of the program of the app (ts 1795760353.947365); calls outside the allowed forms that SUCCEEDED: 18; attempted and refused: 21
+call	form (namespace bits)	result	count	judgement
+capset	-	ok	18	OUTSIDE the allowed forms
+chroot	-	ok	1	allowed form
+clone	NET+PID+USER	ok	1	allowed form
+clone	PID	ok	14	allowed form
+clone	USER	ok	1	allowed form
+clone	none	ok	30	allowed form
+clone	thread	ok	227	allowed form
+clone3	-	ENOSYS	21	OUTSIDE the allowed forms
+unshare	USER	ok	2	allowed form
