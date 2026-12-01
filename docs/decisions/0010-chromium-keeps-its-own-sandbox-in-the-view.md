@@ -186,13 +186,15 @@ own inside the view as it does on Fedora.
 - **A cost of Ubuntu: a temporary, declared exception to D1.** D1 holds for the way H (Fedora and the systems that let Chromium make its own
   namespaces in the view). On Ubuntu, P-bis and B+R tell Chromium three things that are not true, decided by the maintainer on 2026-11-27 as "the
   smallest lie for the largest gain", until Ubuntu ships an AppArmor profile for Panpak:
-  - `st_uid = 0` on `chrome-sandbox`, said only to the main process of the browser (the library that says it is in the browser alone, never in the
-    zygote or the renderers);
+  - `st_uid = 0` on `chrome-sandbox`, said only to the main process of the browser, by a small library of Panpak loaded into that process
+    (`LD_PRELOAD`); it runs with the browser's own rights, so it widens nothing, and the room removes `LD_PRELOAD` from the zygote's environment, so
+    it is never in the zygote or the renderers (the only code of Panpak in a process of Chromium, on Ubuntu only);
   - the greetings `ZYGOTE_BOOT` and `ZYGOTE_OK`, written by the room on descriptor 3 as Chromium's setuid helper would;
   - a real setuid bit, on a file of the user (so it gives no power: the owner is the user, and `no_new_privs` holds), only in a private folder
     that is mounted `nosuid` in the view.
   With them `chrome://sandbox` says less than the truth on Ubuntu (PID and network namespaces "No", "not adequately sandboxed"), never more; the
-  real state is what `inspect` reads (D3). With an AppArmor profile for Panpak the exception goes away, and Ubuntu follows the way H.
+  real state is what `inspect` reads (D3). With an AppArmor profile for Panpak the exception goes away, and Ubuntu follows the way H. The
+  exception is these three things: any further untrue answer to Chromium, or any other code of Panpak in its processes, needs a new decision.
 - **B+R stays as the fallback of the same code** (the same room, without the second bwrap), for a system where the second bwrap fails before the
   `exec`.
 - **The variant that stays in the outer user namespace of the view is discarded**, by the rule of the owner of a user namespace: a process in the
