@@ -1,7 +1,7 @@
 # Raw data of the measures of step 9e (bench/silverblue/RESULTS.md)
 
-All on VM A (`silverblue-panpak`: Fedora Silverblue 45, kernel 7.3.4-300.fc45, 4 vCPU), reverted to the same clean snapshot before each
-session. Times are CET. MB = 10^6 bytes. Panpak builds are commits of main, given per file.
+The data of 2026-11-30 and 2026-12-01 are all from VM A (`silverblue-panpak`: Fedora Silverblue 45, kernel 7.3.4-300.fc45, 4 vCPU), reverted to the same clean
+snapshot before each session; the earlier files (`previous-2026-11-22/`) are from VM A (Panpak) and VM B (Flatpak). Times are CET. MB = 10^6 bytes. Panpak builds are commits of main, given per file.
 
 | File | What | Date | Panpak build | Made by |
 |---|---|---|---|---|

@@ -41,7 +41,8 @@ freedesktop 25.08), which are not the runtime of Fedora: nothing is shared with 
 ## First start
 
 Clean profile, cold caches of the VM, VM A, 2026-11-30. File: [`first-start.csv`](../../docs/bench-data/9e/first-start.csv).
-Rounds 1-3 ran with a process poller (`/proc` read about every 1 ms); round 4, where there is one, without it. Round 1 is the first start of its session for each format.
+Rounds 1-3 ran with a process poller (`/proc` read about every 1 ms); round 4, where there is one, without it. Round 1 is the first start of its session for each format, except ONLYOFFICE: its first tries had no display and were run again, so its rounds come after them
+(the rows with `ok = false`; the trial numbers of the Panpak rows that were run again are 1, 1, 2 in the file).
 The language of the session was `C` for both formats.
 
 | App | Panpak (build) | Flatpak (Flathub) |
@@ -94,6 +95,9 @@ Conditions:
 - Flatpak: a clean user installation that holds only the previous commit, then `flatpak update --no-related` to the newer commit from Flathub (the `Locale`
   extension is left out; Panpak has no such split). The update moved the app only; the runtime stayed as it was.
 - The network paths differ: the Panpak packages come from the host, Flatpak from Flathub. The bytes are compared; the times include each download.
+- The caches differ: before each Panpak update the caches of the VM were dropped (`pclean.py`), so the read of the installed files is a cold read; before each
+  Flatpak update they were not (`fpclean.py`), and the repository had just been written by the install of the previous commit, so its objects were likely in memory.
+  The times of the two formats are therefore not measured from the same state of the disk cache.
 
 **Where the time of a Panpak update goes (Kdenlive).** Three more rounds under the sampler [`phases.py`](phases.py), which stamps the output lines and reads the counters every
 50 ms; under the sampler the Panpak totals were 8.3-8.9 s (6.4-7.5 s without it) and the Flatpak ones 3.1-3.6 s (2.9-3.7 s without); the overhead of the sampler itself was not measured. File: [`update-phases-kdenlive.csv`](../../docs/bench-data/9e/update-phases-kdenlive.csv).
@@ -154,8 +158,8 @@ The install times of 2026-11-30 (a local package and an isolated home) used anot
 | ONLYOFFICE 9.4.0 -> 10.0.0 | +607,633,519 to +607,633,521 bytes (+607.6 MB) | -230,220,465 bytes in each round |
 
 Panpak keeps the previous version so that it can go back: the previous version stays until the installed version has worked, and always when the person asked for it
-(`panpak keep-previous`), PANPAK-FORMAT.md §6.10, "Kept versions and the outcome of starts"; what `panpak gc` takes out is in §6.8. For Kdenlive the growth is the
-about the 2,354 new blobs (531,319,541 bytes) plus the index and signature (924,907 bytes), 271,555 bytes less than the growth: see "What a Panpak update writes" under [Updates](#updates). Flatpak prunes the objects of
+(`panpak keep-previous`), PANPAK-FORMAT.md §6.10, "Kept versions and the outcome of starts"; what `panpak gc` takes out is in §6.8. For Kdenlive the growth is
+about the 2,354 new blobs (531,319,541 bytes) plus the index and signature (924,907 bytes), together 271,555 bytes less than the growth: see "What a Panpak update writes" under [Updates](#updates). Flatpak prunes the objects of
 the previous commit after the update.
 
 **After an install:** see [Earlier measures](#earlier-measures-2026-11-22).
@@ -180,7 +184,7 @@ delivers the updates).
 
 ### Functions of the Flatpaks that the conversions do not have
 
-These are functions for which Panpak has no way yet; nothing was taken away to look more secure.
+These are functions for which Panpak has no way yet.
 
 - **Every folder, by path (`--filesystem=host`).** All three Flatpaks have it. The conversions give the user folders where the app works, in read and write, and the file dialog of the portal; a file elsewhere by path is not reachable. For Kdenlive, a project that
   points at a clip in another folder is the case that shows it.
@@ -249,7 +253,9 @@ no GIMP). Files: [`previous-2026-11-22/`](../../docs/bench-data/9e/previous-2026
 median (minimum-maximum); "series 1 / 2" and "series 3 / 4" give the two series of each format.
 
 The update rows of these series are not given: the Panpak packages were made before the patches (#96), and the Flatpak bytes of Kdenlive (22.9 MB) are not explained and
-do not match the measure of 2026-11-30 above.
+do not match the measure of 2026-11-30 above. Also not given: the first-start rows of these series (first start after an install, two VMs, older code; the cold first starts of
+2026-11-30 above replace them), the first install of each series (`position0`, n = 1), and the Kdenlive `close-exit` row of series 2 (median 150.01 s: an invalid
+test, the script took the close of the splash screen for the close of the window).
 
 ### Install
 

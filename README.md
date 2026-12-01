@@ -221,8 +221,8 @@ principles say how we compare ([docs/PRINCIPLES.md](docs/PRINCIPLES.md)). Where 
 
 This table compares properties, not speed, and a box says less when its source says less. The sources for every box are in
 [docs/BENCHMARKS.md](docs/BENCHMARKS.md#sources-of-the-comparison-table-in-the-readme). Panpak and Flatpak were measured on the same
-four apps on Fedora Silverblue in a virtual machine (2026-11-22 to 2026-12-01): first start and updates on one virtual machine (2026-11-30 and 2026-12-01); install, later starts, start after a reboot and exit as earlier
-measures on two machines with older code (2026-11-22); functions. Each with its conditions, limits and raw data, in [bench/silverblue/RESULTS.md](bench/silverblue/RESULTS.md). Snap is not measured yet; the comparison with AppImage is in
+four apps on Fedora Silverblue in virtual machines: first start and updates on one machine (2026-11-30 and 2026-12-01); install, later starts,
+start after a reboot and exit as earlier measures on two machines with older code (2026-11-21 to 2026-11-25); the functions of each. Each with its conditions, limits and raw data, in [bench/silverblue/RESULTS.md](bench/silverblue/RESULTS.md). Snap is not measured yet; the comparison with AppImage is in
 [Measured numbers](#measured-numbers).
 
 ## Status and limits
@@ -299,7 +299,7 @@ Where Panpak does worse today:
 - The packages are 7% to 24% larger than the AppImage they come from (three apps).
 - The private bus and its two proxies add about 3 to 4 ms to a start from the menu and 15 to 16 ms from a terminal (measured at step 13p, 2026-11-09), and a call to a portal
   takes 150 to 200 µs longer ([docs/PRIVATE-BUS.md](docs/PRIVATE-BUS.md)).
-- Against Flatpak on one Fedora Silverblue virtual machine (2026-11-30 and 2026-12-01, 3 rounds): `panpak update` run by hand took 6.4 to 7.5 s for Kdenlive
+- Against Flatpak on one Fedora Silverblue virtual machine (2026-11-30 and 2026-12-01, 3 rounds): `panpak update` run by hand took 6.4 to 7.5 s, with the caches of the machine dropped before (Flatpak: not dropped), for Kdenlive
   26.08.2 to 26.08.3 (Flatpak 2.9 to 3.7 s) and 6.6 to 6.8 s for ONLYOFFICE 9.4.0 to 10.0.0 (Flatpak 4.5 to 5.2 s), and the store grew by 532.5 MB and 607.6 MB
   (the files that changed; the previous version is kept until the new one has worked); the same updates downloaded 46.2 MB and 64.8 MB, Flatpak 75.2 to 75.4 MB and 137.2 MB
   ([results](bench/silverblue/RESULTS.md#updates)).

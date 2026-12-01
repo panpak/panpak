@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""The bytes of a Flatpak update for a person who has only the previous version (the method of PROCEDURE.md, "Updates").
+"""The bytes of a Flatpak update for a person who has only the previous version (PROCEDURE.md, section 11).
 
 Run on the test machine (silverblue-flatpak, or silverblue-panpak with Flatpak). Each round, in the work folder:
 1. a temporary user installation (FLATPAK_USER_DIR) gets the app from Flathub and goes down to the previous commit (Flathub refuses single objects to `ostree pull`
@@ -9,9 +9,13 @@ Run on the test machine (silverblue-flatpak, or silverblue-panpak with Flatpak).
    repository with `ostree pull-local` and installed with `--no-pull --no-related`: no object of the newer commit is in its repository (checked against --newer);
 3. load under 0.5, 60 s of idle traffic counted on the interface, then `flatpak update --user --no-related --ostree-verbose --commit=<newest commit of
    remote-info --log>`, timed, with the bytes received by the interface, the growth of the repository and the objects and delta parts fetched.
-Nothing is deleted outside the work folder. With `--phases`, the update runs under `phases.py`.
+The caches of the machine are NOT dropped before the update (unlike pclean.py): the repository was just written by the install, so its
+objects are likely in memory; RESULTS.md states it with the numbers. Nothing is deleted: each round leaves two Flatpak installations (the temporary one with
+both commits and its runtime, the clean one) under `<work>/<id>-<round>-<time>/`, a few GB per round for a KDE app (remove them by hand). The target of the
+update is `--to` (a commit of the newer version) or, without it, the newest commit of `remote-info --log`; the version installed after the update is
+recorded in each row. With `--phases`, the update runs under `phases.py`.
 
-Usage: fpclean.py --ref app/<id>/x86_64/stable --id <id> --old <commit> [--newer <commit>] [--rounds 3] [--work ~/panpak-bench/fpc] [--phases]
+Usage: fpclean.py --ref app/<id>/x86_64/stable --id <id> --old <commit> [--to <commit>] [--newer <commit>] [--rounds 3] [--work ~/panpak-bench/fpc] [--phases]
 """
 import argparse, json, os, re, subprocess, sys, time
 from pathlib import Path
@@ -75,7 +79,10 @@ def one(a, r, dev, work):
     if has_newer:
         row['error'] = 'the clean repository already holds the newer commit'
         return row, d
-    row['target_commit'] = commits[0] if commits else None
+    row['target_commit'] = a.to or (commits[0] if commits else None)
+    if not row['target_commit']:
+        row['error'] = 'no target commit (no --to and no history from remote-info --log)'
+        return row, d
     size0 = du(repo)
     row['load_before'] = quiet()
     q0 = rx(dev)
@@ -93,6 +100,7 @@ def one(a, r, dev, work):
     m2 = re.search(r'Commit:\s*(\S+)', sh(['flatpak', 'info', '--user', a.id], env, log).stdout)
     row.update({'update_rc': p4.returncode, 'rx_bytes': r1 - r0, 'idle_60s_bytes': q1 - q0, 'wall_s': round(wall, 1), 'repo_grew_bytes': du(repo) - size0,
                 'new_installed_commit': m2.group(1) if m2 else None,
+                'new_installed_version': (re.search(r'Version:\s*(\S+)', sh(['flatpak', 'info', '--user', a.id], env).stdout) or [None, None])[1],
                 'fetched_files': len(re.findall(r'starting fetch of \S+\.file', upd)), 'fetched_delta_parts': len(re.findall(r'starting fetch of deltas/\S+/[0-9]+', upd)),
                 'fetched_superblocks': len(re.findall(r'starting fetch of deltas/\S+/superblock', upd)), 'date': time.strftime('%Y-%m-%d %H:%M:%S %Z')})
     return row, d
@@ -103,6 +111,7 @@ def main():
     ap.add_argument('--ref', required=True)
     ap.add_argument('--id', required=True)
     ap.add_argument('--old', required=True, help='the commit of the previous version (flatpak remote-info --log)')
+    ap.add_argument('--to', help='the commit of the newer version to update to (default: the newest commit of remote-info --log)')
     ap.add_argument('--newer', help='a commit that a clean repository must not hold before the update (the newest of the history the day of the run)')
     ap.add_argument('--rounds', type=int, default=3)
     ap.add_argument('--work', default=str(Path.home() / 'panpak-bench/fpc'))

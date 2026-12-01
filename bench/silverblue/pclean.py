@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""The bytes of a Panpak update for a person who has only the previous version (the method of PROCEDURE.md, "Updates").
+"""The bytes of a Panpak update for a person who has only the previous version (PROCEDURE.md, section 11).
 
-Run on the test machine (silverblue-panpak). Each round: the previous package (`<id>.prev.panpak`) is downloaded with curl into the work folder and installed
-with `--expect-key`; the caches are dropped (the sudoers rule of PROCEDURE.md); the script waits for a load average under 0.5; it counts 60 s of idle traffic on the
-interface; then `panpak update --yes` from the address in the manifest (the host, HTTPS, range requests), timed, with the bytes received by the interface and the bytes
-Panpak says it downloaded. Between rounds: `panpak remove --purge-data --yes` and `panpak gc`. Nothing is deleted outside the work folder.
+Run on the test machine (silverblue-panpak), as the user of the test, **with nothing else installed under Panpak that matters: it changes the real store
+and the configuration of Panpak of that user** (or set HOME to an isolated folder for the whole run). It refuses to start when the app is already installed.
+Each round: the previous package (`<id>.prev.panpak`) is downloaded with curl into the work folder and installed with `--expect-key`; the caches of the
+machine are dropped (the sudoers rule of PROCEDURE.md, section 1: the script stops if the call fails); the script waits for a load average under 0.5; it
+counts 60 s of idle traffic on the interface; then `panpak update --yes` from the address in the manifest (the host, HTTPS, range requests), timed, with
+the bytes received by the interface and the bytes Panpak says it downloaded.
+What it changes outside its work folder: `panpak config set network.ca_file <ca>` (left set; `panpak config set network.ca_file ""` takes it back), the app
+installed in the store, and between rounds `panpak remove --purge-data --yes <app>` and `panpak gc` (the app, its data and the blobs no installed version
+uses). The downloaded previous packages stay in the work folder (one per round: remove them by hand).
 With `PANPAK_DEBUG=1` in the environment the rows also hold the client's lines about the patches. With `--phases`, the update runs under `phases.py`.
 
 Usage: pclean.py --app <id> --key ed25519:<hex> --base-url https://<host>:8443 --ca <ca.pem> [--rounds 3] [--work ~/panpak-bench/upd] [--panpak <bin>] [--variant NAME] [--phases]
@@ -56,6 +61,8 @@ def main():
     host = re.match(r'https?://([^:/]+)', a.base_url).group(1)
     dev = iface(host)
     store = Path.home() / '.local/share/panpak'
+    if a.app in sh([a.panpak, 'list']).stdout.split():
+        sys.exit(f'{a.app} is already installed: this script removes it with its data between rounds; remove it first or use an isolated HOME')
     sh([a.panpak, 'config', 'set', 'network.ca_file', a.ca])
     for r in range(1, a.rounds + 1):
         d = work / f'pkgs/{a.variant}-{r}'
@@ -65,7 +72,8 @@ def main():
         p1 = sh([a.panpak, 'install', '--yes', '--expect-key', a.key, prev])
         before = sh([a.panpak, 'list']).stdout
         sh(['sync'])
-        sh(['sudo', '-n', '/usr/sbin/sysctl', '-q', 'vm.drop_caches=3'])
+        if sh(['sudo', '-n', '/usr/sbin/sysctl', '-q', 'vm.drop_caches=3']).returncode != 0:
+            sys.exit('cannot drop the caches: the sudoers rule of PROCEDURE.md (section 1) is missing; a warm run would not be the measure')
         while load() >= 0.5:
             time.sleep(10)
         l0 = load()
