@@ -1,0 +1,34 @@
+S5: part of Panpak in the cost of the Chromium sandbox, per series (20 rounds per case, alternated)
+ series 1: native 0.405 native-nosb 0.372 panpak 0.482 panpak-nosb 0.443 -> part +7.0 ms = +1.58%
+ series 2: native 0.474 native-nosb 0.444 panpak 0.476 panpak-nosb 0.438 -> part +7.5 ms = +1.71%
+ series 3: native 0.479 native-nosb 0.449 panpak 0.481 panpak-nosb 0.443 -> part +8.0 ms = +1.81%
+ native: medians per series [0.405, 0.474, 0.479] min 0.384 max 0.498
+ native-nosb: medians per series [0.372, 0.444, 0.449] min 0.356 max 0.476
+ panpak: medians per series [0.482, 0.476, 0.481] min 0.344 max 0.507
+ panpak-nosb: medians per series [0.443, 0.438, 0.443] min 0.404 max 0.475
+ part ms: median 7.5 min 7.0 max 8.0
+
+H7: three formats of the same Brave, alternated, 20 rounds per series
+  first window
+   native: median per series [0.474, 0.48, 0.486]  overall median 0.480 min 0.450 max 0.507
+   flatpak: median per series [0.786, 0.781, 0.799]  overall median 0.786 min 0.700 max 1.208
+   panpak: median per series [0.481, 0.478, 0.482]  overall median 0.481 min 0.454 max 0.560
+  piece1
+   native: median per series [-0.004, -0.005, -0.005]  overall median -0.005 min -0.010 max 0.000
+   flatpak: median per series [0.084, 0.081, 0.083]  overall median 0.083 min 0.073 max 0.122
+   panpak: median per series [0.022, 0.02, 0.02]  overall median 0.020 min 0.011 max 0.080
+  piece2 paint ms
+   native: median per series [661.0, 666.0, 676.5]  overall median 666.000 min 609.000 max 724.000
+   flatpak: median per series [765.0, 761.0, 774.0]  overall median 765.000 min 628.000 max 920.000
+   panpak: median per series [639.0, 632.0, 642.5]  overall median 639.000 min 600.000 max 677.000
+ new tab ms (all tabs)
+   native: median per series [84.0, 85.1, 86.3]  min 48.1 max 149.2
+   flatpak: median per series [93.5, 90.8, 92.9]  min 64.9 max 150.6
+   panpak: median per series [82.2, 83.8, 80.8]  min 48.5 max 130.0
+ memory PSS MB
+   native: median per series [579.4, 546.9, 546.9]  min 544.6 max 581.5
+   flatpak: median per series [590.8, 548.4, 548.9]  min 546.3 max 594.5
+   panpak: median per series [535.6, 526.4, 526.1]  min 523.9 max 538.8
+
+Panpak vs native / flatpak, first window, median of the three series medians:
+   first_window_s: panpak 0.481 native 0.480 flatpak 0.786  vs native +0.2%  vs flatpak -38.8%

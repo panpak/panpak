@@ -1,0 +1,590 @@
+9206  1795760353.797034 execve("/var/home/user/panpak-bench/h1h2/home-test/.local/share/panpak/bin/panpak-stub", ["/var/home/user/panpak-bench/"..., "run", "/var/home/user/panpak-bench/"..., "--remote-debugging-port=9223", "--no-first-run"], 0x7ffcc40cfb28 /* 32 vars */) = 0
+9206  1795760353.800845 clone(child_stack=0x7fff36ceb0c8, flags=CLONE_VM|CLONE_VFORK|SIGCHLD <unfinished ...>
+9208  1795760353.801235 execve("/usr/bin/gsettings", ["/usr/bin/gsettings", "get", "org.gnome.desktop.interface", "color-scheme"], 0x7fff36ced388 /* 32 vars */ <unfinished ...>
+9206  1795760353.801456 <... clone resumed>) = 9208
+9208  1795760353.801570 <... execve resumed>) = 0
+9206  1795760353.802057 clone(child_stack=0x7fff36ceb0c8, flags=CLONE_VM|CLONE_VFORK|SIGCHLD <unfinished ...>
+9209  1795760353.802511 execve("/usr/bin/gsettings", ["/usr/bin/gsettings", "get", "org.gnome.desktop.interface", "gtk-theme"], 0x7fff36ced388 /* 32 vars */ <unfinished ...>
+9206  1795760353.802691 <... clone resumed>) = 9209
+9209  1795760353.802766 <... execve resumed>) = 0
+9206  1795760353.807921 clone(child_stack=0x7f65427ffa58, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID|0x400000, parent_tid=[9210], tls=0x7f65427ffb38, child_tidptr=0x7f6542c6cb48) = 9210
+9209  1795760353.820787 clone3({flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, child_tid=0x7fb8540cace8, parent_tid=0x7fb8540ca990, exit_signal=0, stack=0x7fb8538ca000, stack_size=0x7ffd80, tls=0x7fb8540ca6c0} => {parent_tid=[9211]}, 88) = 9211
+9208  1795760353.820988 clone3({flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, child_tid=0x7fef81493ce8, parent_tid=0x7fef81493990, exit_signal=0, stack=0x7fef80c93000, stack_size=0x7ffd80, tls=0x7fef814936c0} => {parent_tid=[9212]}, 88) = 9212
+9209  1795760353.821418 clone3({flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, child_tid=0x7fb8538c9ce8, parent_tid=0x7fb8538c9990, exit_signal=0, stack=0x7fb8530c9000, stack_size=0x7ffd80, tls=0x7fb8538c96c0} => {parent_tid=[9213]}, 88) = 9213
+9208  1795760353.821535 clone3({flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, child_tid=0x7fef80c92ce8, parent_tid=0x7fef80c92990, exit_signal=0, stack=0x7fef80492000, stack_size=0x7ffd80, tls=0x7fef80c926c0} => {parent_tid=[9214]}, 88) = 9214
+9216  1795760353.827325 execve("/usr/bin/xdg-dbus-proxy", ["/usr/bin/xdg-dbus-proxy", "--fd=8", "unix:path=/run/user/1000/bus", "/run/user/1000/panpak/org.panpak"..., "--filter", "--call=org.freedesktop.portal.De"..., "--broadcast=org.freedesktop.port"..., "--call=org.freedesktop.portal.De"..., "--call=org.freedesktop.portal.De"..., "--broadcast=org.freedesktop.port"..., "--call=org.freedesktop.portal.De"..., "--broadcast=org.freedesktop.port"..., "--broadcast=org.freedesktop.port"..., "--call=org.freedesktop.portal.De"..., "--call=org.freedesktop.portal.De"..., "--call=org.freedesktop.Notificat"..., "--call=org.freedesktop.Notificat"..., "--call=org.freedesktop.Notificat"..., "--call=org.freedesktop.Notificat"...], 0x7f6542e21450 /* 0 vars */) = 0
+9209  1795760353.830973 clone3({flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, child_tid=0x7fb8530c1ce8, parent_tid=0x7fb8530c1990, exit_signal=0, stack=0x7fb8528c1000, stack_size=0x7ffd80, tls=0x7fb8530c16c0} => {parent_tid=[9217]}, 88) = 9217
+9208  1795760353.833473 clone3({flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, child_tid=0x7fef7bfffce8, parent_tid=0x7fef7bfff990, exit_signal=0, stack=0x7fef7b7ff000, stack_size=0x7ffd80, tls=0x7fef7bfff6c0} => {parent_tid=[9218]}, 88) = 9218
+9219  1795760353.836812 execve("/usr/bin/xdg-dbus-proxy", ["/usr/bin/xdg-dbus-proxy", "--fd=9", "unix:path=/run/user/1000/at-spi/"..., "/run/user/1000/panpak/org.panpak"..., "--filter", "--sloppy-names", "--broadcast=org.a11y.atspi.Regis"..., "--broadcast=org.a11y.atspi.Regis"..., "--call=org.a11y.atspi.Registry=o"..., "--call=org.a11y.atspi.Registry=o"..., "--call=org.a11y.atspi.Registry=o"..., "--call=org.a11y.atspi.Registry=o"..., "--call=org.a11y.atspi.Registry=o"...], 0x7f6542d623f0 /* 0 vars */) = 0
+9210  1795760353.839058 clone(child_stack=0x7f65425fca58, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID|0x400000, parent_tid=[9220], tls=0x7f65425fcb38, child_tidptr=0x7f6542c6cb48) = 9220
+9221  1795760353.842157 execve("/var/home/user/panpak-bench/h1h2/home-test/.local/share/panpak/runtimes/1/panpak-stub", ["/var/home/user/panpak-bench/"..., "--panpak-receiver"], 0x7fff36ced388 /* 32 vars */) = 0
+9206  1795760353.844348 clone(child_stack=0x7f65423f9a58, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID|0x400000, parent_tid=[9223], tls=0x7f65423f9b38, child_tidptr=0x7f6542c6cb48) = 9223
+9222  1795760353.845551 execve("/var/home/user/panpak-bench/h1h2/home-test/.local/share/panpak/runtimes/1/panpak-stub", ["/var/home/user/panpak-bench/"..., "--panpak-busrouter", "panpak.org.panpaktest.Brave", "-", "1", "4", "0", "0"], 0x7f6542d60010 /* 0 vars */) = 0
+9210  1795760353.847434 clone(child_stack=0x7f65421f6a58, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID|0x400000, parent_tid=[9224], tls=0x7f65421f6b38, child_tidptr=0x7f6542c6cb48) = 9224
+9209  1795760353.848270 clone3({flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, child_tid=0x7fb852899ce8, parent_tid=0x7fb852899990, exit_signal=0, stack=0x7fb852099000, stack_size=0x7ffd80, tls=0x7fb8528996c0} => {parent_tid=[9225]}, 88) = 9225
+9221  1795760353.850499 seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_TSYNC, 0x7fff33fd8f20) = 0
+9208  1795760353.851873 clone3({flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, child_tid=0x7fef7b7fece8, parent_tid=0x7fef7b7fe990, exit_signal=0, stack=0x7fef7affe000, stack_size=0x7ffd80, tls=0x7fef7b7fe6c0} => {parent_tid=[9226]}, 88) = 9226
+9220  1795760353.852435 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=9209, si_uid=1000, si_status=0, si_utime=0, si_stime=1 /* 0.01 s */} ---
+9206  1795760353.855881 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=9208, si_uid=1000, si_status=0, si_utime=0, si_stime=0} ---
+9222  1795760353.856361 seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_TSYNC, 0x7ffd08347e00) = 0
+9216  1795760353.857601 clone3({flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, child_tid=0x7fabb21f6ce8, parent_tid=0x7fabb21f6990, exit_signal=0, stack=0x7fabb19f6000, stack_size=0x7ffd80, tls=0x7fabb21f66c0} => {parent_tid=[9228]}, 88) = 9228
+9210  1795760353.857777 clone(child_stack=0x7f6541edca58, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID|0x400000, parent_tid=[9229], tls=0x7f6541edcb38, child_tidptr=0x7f6542c6cb48) = 9229
+9216  1795760353.858714 clone3({flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, child_tid=0x7fabb19f5ce8, parent_tid=0x7fabb19f5990, exit_signal=0, stack=0x7fabb11f5000, stack_size=0x7ffd80, tls=0x7fabb19f56c0} => {parent_tid=[9230]}, 88) = 9230
+9206  1795760353.859257 clone(child_stack=0x7fff36ce8ed8, flags=CLONE_VM|CLONE_VFORK|SIGCHLD <unfinished ...>
+9231  1795760353.860087 execve("/usr/bin/bwrap", ["/usr/bin/bwrap", "--die-with-parent", "--new-session", "--unshare-user", "--unshare-pid", "--ro-bind", "/usr", "/usr", "--ro-bind", "/etc", "/etc", "--ro-bind", "/sys", "/sys", "--symlink", "usr/bin", "/bin", "--symlink", "var/home", "/home", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64", "--symlink", "sysroot/ostree", "/ostree", "--symlink", "usr/sbin", "/sbin", ...], 0x7fff36ced388 /* 32 vars */ <unfinished ...>
+9206  1795760353.860338 <... clone resumed>) = 9231
+9231  1795760353.860476 <... execve resumed>) = 0
+9206  1795760353.860749 clone(child_stack=0x7f6541cd9a58, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID|0x400000, parent_tid=[9232], tls=0x7f6541cd9b38, child_tidptr=0x7f6542c6cb48) = 9232
+9206  1795760353.861114 clone(child_stack=0x7f6541ad6a58, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID|0x400000, parent_tid=[9233], tls=0x7f6541ad6b38, child_tidptr=0x7f6542c6cb48) = 9233
+9219  1795760353.864026 clone3({flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, child_tid=0x7f93b4a6ece8, parent_tid=0x7f93b4a6e990, exit_signal=0, stack=0x7f93b426e000, stack_size=0x7ffd80, tls=0x7f93b4a6e6c0} => {parent_tid=[9234]}, 88) = 9234
+9219  1795760353.864517 clone3({flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, child_tid=0x7f93b426dce8, parent_tid=0x7f93b426d990, exit_signal=0, stack=0x7f93b3a6d000, stack_size=0x7ffd80, tls=0x7f93b426d6c0} => {parent_tid=[9235]}, 88) = 9235
+9231  1795760353.865415 clone(child_stack=NULL, flags=CLONE_NEWNS|CLONE_NEWUSER|CLONE_NEWPID|SIGCHLD) = 9236
+9231  1795760353.866374 capset({version=_LINUX_CAPABILITY_VERSION_3, pid=0}, {effective=0, permitted=0, inheritable=0}) = 0
+9236  1795760353.874138 mount(NULL, "/", NULL, MS_REC|MS_SILENT|MS_SLAVE, NULL) = 0
+9236  1795760353.874230 mount("tmpfs", "/tmp", "tmpfs", MS_NOSUID|MS_NODEV, NULL) = 0
+9236  1795760353.874594 mount("newroot", "newroot", NULL, MS_MGC_VAL|MS_BIND|MS_REC|MS_SILENT, NULL) = 0
+9236  1795760353.874988 mount("oldroot/proc", "proc", NULL, MS_BIND|MS_REC|MS_SILENT, NULL) = 0
+9236  1795760353.875437 mount("/proc/self/fd/7", "/proc/self/fd/6", NULL, MS_BIND|MS_REC|MS_SILENT, NULL) = 0
+9236  1795760353.876033 mount("/proc/self/fd/7", "/proc/self/fd/6", NULL, MS_BIND|MS_REC|MS_SILENT, NULL) = 0
+9236  1795760353.876616 mount("/proc/self/fd/7", "/proc/self/fd/6", NULL, MS_BIND|MS_REC|MS_SILENT, NULL) = 0
+9236  1795760353.877993 mount("tmpfs", "/proc/self/fd/6", "tmpfs", MS_NOSUID|MS_NODEV, "mode=0755") = 0
+9236  1795760353.879258 mount("/proc/self/fd/7", "/proc/self/fd/6", NULL, MS_BIND|MS_REC|MS_SILENT, NULL) = 0
+9236  1795760353.879736 mount("tmpfs", "/proc/self/fd/6", "tmpfs", MS_NOSUID|MS_NODEV, "mode=0755") = 0
+9236  1795760353.880181 mount("/proc/self/fd/10", "/proc/self/fd/6", NULL, MS_BIND|MS_REC|MS_SILENT, NULL) = 0
+9236  1795760353.880630 mount("/proc/self/fd/10", "/proc/self/fd/6", NULL, MS_BIND|MS_REC|MS_SILENT, NULL) = 0
+9236  1795760353.881079 mount("/proc/self/fd/10", "/proc/self/fd/6", NULL, MS_BIND|MS_REC|MS_SILENT, NULL) = 0
+9236  1795760353.881520 mount("/proc/self/fd/10", "/proc/self/fd/6", NULL, MS_BIND|MS_REC|MS_SILENT, NULL) = 0
+9236  1795760353.881981 mount("/proc/self/fd/10", "/proc/self/fd/6", NULL, MS_BIND|MS_REC|MS_SILENT, NULL) = 0
+9236  1795760353.882429 mount("/proc/self/fd/10", "/proc/self/fd/6", NULL, MS_BIND|MS_REC|MS_SILENT, NULL) = 0
+9236  1795760353.882955 mount("devpts", "/proc/self/fd/6", "devpts", MS_NOSUID|MS_NOEXEC, "newinstance,ptmxmode=0666,mode=6"...) = 0
+9236  1795760353.883754 mount("/proc/self/fd/7", "/proc/self/fd/6", NULL, MS_BIND|MS_REC|MS_SILENT, NULL) = 0
+9236  1795760353.884201 mount("proc", "/proc/self/fd/6", "proc", MS_NOSUID|MS_NODEV|MS_NOEXEC, NULL) = 0
+9236  1795760353.884883 mount("tmpfs", "/proc/self/fd/6", "tmpfs", MS_NOSUID|MS_NODEV, "mode=0755,size=268435456") = 0
+9236  1795760353.885310 mount("tmpfs", "/proc/self/fd/6", "tmpfs", MS_NOSUID|MS_NODEV, "mode=0755") = 0
+9236  1795760353.885983 mount("/proc/self/fd/7", "/proc/self/fd/6", NULL, MS_BIND|MS_REC|MS_SILENT, NULL) = 0
+9236  1795760353.887347 mount("/proc/self/fd/7", "/proc/self/fd/6", NULL, MS_BIND|MS_REC|MS_SILENT, NULL) = 0
+9236  1795760353.888770 mount("/proc/self/fd/7", "/proc/self/fd/6", NULL, MS_BIND|MS_REC|MS_SILENT, NULL) = 0
+9236  1795760353.889691 mount("/proc/self/fd/7", "/proc/self/fd/6", NULL, MS_BIND|MS_REC|MS_SILENT, NULL) = 0
+9236  1795760353.890405 mount("tmpfs", "/proc/self/fd/6", "tmpfs", MS_NOSUID|MS_NODEV, "mode=0700") = 0
+9236  1795760353.891366 mount("/proc/self/fd/7", "/proc/self/fd/6", NULL, MS_BIND|MS_REC|MS_SILENT, NULL) = 0
+9236  1795760353.892397 mount("/proc/self/fd/7", "/proc/self/fd/6", NULL, MS_BIND|MS_REC|MS_SILENT, NULL) = 0
+9236  1795760353.893580 mount("/proc/self/fd/7", "/proc/self/fd/6", NULL, MS_BIND|MS_REC|MS_SILENT, NULL) = 0
+9236  1795760353.894699 mount("/proc/self/fd/7", "/proc/self/fd/6", NULL, MS_BIND|MS_REC|MS_SILENT, NULL) = 0
+9236  1795760353.895740 mount("/proc/self/fd/7", "/proc/self/fd/6", NULL, MS_BIND|MS_REC|MS_SILENT, NULL) = 0
+9236  1795760353.898799 mount("/proc/self/fd/7", "/proc/self/fd/6", NULL, MS_BIND|MS_REC|MS_SILENT, NULL) = 0
+9236  1795760353.900953 mount("/proc/self/fd/7", "/proc/self/fd/6", NULL, MS_BIND|MS_REC|MS_SILENT, NULL) = 0
+9236  1795760353.902251 mount("/proc/self/fd/7", "/proc/self/fd/6", NULL, MS_BIND|MS_REC|MS_SILENT, NULL) = 0
+9236  1795760353.904767 mount("/proc/self/fd/7", "/proc/self/fd/6", NULL, MS_BIND|MS_REC|MS_SILENT, NULL) = 0
+9236  1795760353.907942 mount("/proc/self/fd/7", "/proc/self/fd/6", NULL, MS_BIND|MS_REC|MS_SILENT, NULL) = 0
+9236  1795760353.912916 mount("/proc/self/fd/7", "/proc/self/fd/6", NULL, MS_BIND|MS_REC|MS_SILENT, NULL) = 0
+9236  1795760353.916344 mount("/proc/self/fd/7", "/proc/self/fd/6", NULL, MS_BIND|MS_REC|MS_SILENT, NULL) = 0
+9236  1795760353.918382 mount("/proc/self/fd/7", "/proc/self/fd/6", NULL, MS_BIND|MS_REC|MS_SILENT, NULL) = 0
+9236  1795760353.920483 mount("/proc/self/fd/7", "/proc/self/fd/6", NULL, MS_BIND|MS_REC|MS_SILENT, NULL) = 0
+9236  1795760353.922124 mount("/proc/self/fd/7", "/proc/self/fd/6", NULL, MS_BIND|MS_REC|MS_SILENT, NULL) = 0
+9236  1795760353.923837 mount("/proc/self/fd/7", "/proc/self/fd/6", NULL, MS_BIND|MS_REC|MS_SILENT, NULL) = 0
+9236  1795760353.926216 mount("/proc/self/fd/7", "/proc/self/fd/6", NULL, MS_BIND|MS_REC|MS_SILENT, NULL) = 0
+9236  1795760353.927371 mount("/proc/self/fd/7", "/proc/self/fd/6", NULL, MS_BIND|MS_REC|MS_SILENT, NULL) = 0
+9236  1795760353.928814 mount("/proc/self/fd/7", "/proc/self/fd/6", NULL, MS_BIND|MS_REC|MS_SILENT, NULL) = 0
+9236  1795760353.930052 mount("/proc/self/fd/7", "/proc/self/fd/6", NULL, MS_BIND|MS_REC|MS_SILENT, NULL) = 0
+9236  1795760353.931817 mount("oldroot", "oldroot", NULL, MS_REC|MS_SILENT|MS_PRIVATE, NULL) = 0
+9236  1795760353.932471 unshare(CLONE_NEWUSER) = 0
+9236  1795760353.934256 capset({version=_LINUX_CAPABILITY_VERSION_3, pid=0}, {effective=0, permitted=0, inheritable=0}) = 0
+9236  1795760353.934595 clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=0x7ff0910f4b10) = 2
+9236  1795760353.935031 capset({version=_LINUX_CAPABILITY_VERSION_3, pid=0}, {effective=0, permitted=0, inheritable=0}) = 0
+9244  1795760353.935220 execve("/var/home/user/panpak-bench/h1h2/home-test/.local/share/panpak/runtimes/1/panpak-stub", ["/var/home/user/panpak-bench/"..., "--panpak-inner", "5"], 0x7ffc74ce8388 /* 32 vars */) = 0
+9234  1795760353.940487 clone3({flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, child_tid=0x7f93b3a6cce8, parent_tid=0x7f93b3a6c990, exit_signal=0, stack=0x7f93b326c000, stack_size=0x7ffd80, tls=0x7f93b3a6c6c0} => {parent_tid=[9245]}, 88) = 9245
+9228  1795760353.941316 clone3({flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, child_tid=0x7fabb11f4ce8, parent_tid=0x7fabb11f4990, exit_signal=0, stack=0x7fabb09f4000, stack_size=0x7ffd80, tls=0x7fabb11f46c0} => {parent_tid=[9246]}, 88) = 9246
+9244  1795760353.946950 seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_TSYNC, {len=183, filter=0x7f6155526010}) = 0
+9244  1795760353.947365 execve("/var/home/user/panpak-bench/h1h2/home-test/.local/share/panpak/trees/927d481fedf744e94128a3757b5add0094f1da9dc8c579aba6295987cce8fba7/brave", ["/var/home/user/panpak-bench/"..., "--remote-debugging-port=9223", "--no-first-run"], 0x7f6155500210 /* 46 vars */) = 0
+9244  1795760354.020551 clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=0x7f8b9348f7d0) = 3
+9247  1795760354.023748 clone3({flags=CLONE_VM|CLONE_VFORK|CLONE_CLEAR_SIGHAND, exit_signal=SIGCHLD, stack=0x7f8b855d6000, stack_size=0x9000}, 88) = -1 ENOSYS (Funzione non implementata)
+9247  1795760354.024129 clone(child_stack=0x7f8b855deff0, flags=CLONE_VM|CLONE_VFORK|SIGCHLD <unfinished ...>
+9248  1795760354.026830 execve("/var/home/user/panpak-bench/h1h2/home-test/.local/share/panpak/trees/927d481fedf744e94128a3757b5add0094f1da9dc8c579aba6295987cce8fba7/chrome_crashpad_handler", ["/var/home/user/panpak-bench/"..., "--monitor-self", "--monitor-self-annotation=ptype="..., "--user-stream-region=4,65568", "--database=/var/home/user/pa"..., "--url=https://cr.brave.com", "--annotation=channel=unknown", "--annotation=lsb-release=Fedora "..., "--annotation=plat=Linux", "--annotation=prod=Chrome_Linux", "--annotation=ver=158.1.100.59", "--initial-client-fd=7", "--shared-client-connection"], 0x7ffd855dc738 /* 46 vars */ <unfinished ...>
+9247  1795760354.027071 <... clone resumed>) = 4
+9248  1795760354.027160 <... execve resumed>) = 0
+9244  1795760354.028702 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=3, si_uid=1000, si_status=0, si_utime=0, si_stime=0} ---
+9248  1795760354.033155 clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=0x7f46bc6d5b50) = 5
+9249  1795760354.034535 clone3({flags=CLONE_VM|CLONE_VFORK|CLONE_CLEAR_SIGHAND, exit_signal=SIGCHLD, stack=0x7f46bc6ba000, stack_size=0x9000}, 88) = -1 ENOSYS (Funzione non implementata)
+9249  1795760354.034736 clone(child_stack=0x7f46bc6c2ff0, flags=CLONE_VM|CLONE_VFORK|SIGCHLD <unfinished ...>
+9250  1795760354.037716 execve("/var/home/user/panpak-bench/h1h2/home-test/.local/share/panpak/trees/927d481fedf744e94128a3757b5add0094f1da9dc8c579aba6295987cce8fba7/chrome_crashpad_handler", ["/var/home/user/panpak-bench/"..., "--no-periodic-tasks", "--monitor-self-annotation=ptype="..., "--database=/var/home/user/pa"..., "--url=https://cr.brave.com", "--annotation=channel=unknown", "--annotation=lsb-release=Fedora "..., "--annotation=plat=Linux", "--annotation=prod=Chrome_Linux", "--annotation=ver=158.1.100.59", "--initial-client-fd=4", "--shared-client-connection"], 0x7ffdfa35ba28 /* 46 vars */ <unfinished ...>
+9249  1795760354.037927 <... clone resumed>) = 6
+9250  1795760354.038009 <... execve resumed>) = 0
+9248  1795760354.038452 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=5, si_uid=1000, si_status=0, si_utime=0, si_stime=0} ---
+9250  1795760354.043674 clone3({flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, child_tid=0x7f5bcee90ce8, parent_tid=0x7f5bcee90990, exit_signal=0, stack=0x7f5bce690000, stack_size=0x7ffe40, tls=0x7f5bcee906c0}, 88) = -1 ENOSYS (Funzione non implementata)
+9250  1795760354.043759 clone(child_stack=0x7f5bcee8fe30, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[7], tls=0x7f5bcee906c0, child_tidptr=0x7f5bcee90ce8) = 7
+9248  1795760354.045686 clone3({flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, child_tid=0x7f46bc6bece8, parent_tid=0x7f46bc6be990, exit_signal=0, stack=0x7f46bbebe000, stack_size=0x7ffe40, tls=0x7f46bc6be6c0}, 88) = -1 ENOSYS (Funzione non implementata)
+9248  1795760354.045786 clone(child_stack=0x7f46bc6bde30, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[8], tls=0x7f46bc6be6c0, child_tidptr=0x7f46bc6bece8) = 8
+9248  1795760354.046137 clone(child_stack=0x7f46bbebce30, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[9], tls=0x7f46bbebd6c0, child_tidptr=0x7f46bbebdce8) = 9
+9244  1795760354.144334 clone3({flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, child_tid=0x7f8b845ffce8, parent_tid=0x7f8b845ff990, exit_signal=0, stack=0x7f8b83dff000, stack_size=0x7ff1c0, tls=0x7f8b845ff6c0}, 88) = -1 ENOSYS (Funzione non implementata)
+9244  1795760354.144463 clone(child_stack=0x7f8b845fe1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[10], tls=0x7f8b845ff6c0, child_tidptr=0x7f8b845ffce8) = 10
+9244  1795760354.146065 clone(child_stack=0x7ffd855dbcf0, flags=CLONE_NEWUSER|SIGCHLD) = 11
+9255  1795760354.148254 capset({version=_LINUX_CAPABILITY_VERSION_3, pid=0}, {effective=0, permitted=0, inheritable=0}) = 0
+9255  1795760354.148458 unshare(CLONE_NEWUSER) = 0
+9244  1795760354.149748 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=11, si_uid=1000, si_status=0, si_utime=0, si_stime=0} ---
+9244  1795760354.150182 clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=0x7f8b9348f7d0) = 12
+9244  1795760354.152906 clone(child_stack=0x7ffd855db710, flags=CLONE_NEWUSER|CLONE_NEWPID|CLONE_NEWNET|SIGCHLD) = 13
+9256  1795760354.160785 execve("/var/home/user/panpak-bench/h1h2/home-test/.local/share/panpak/trees/927d481fedf744e94128a3757b5add0094f1da9dc8c579aba6295987cce8fba7/brave", ["/var/home/user/panpak-bench/"..., "--type=zygote", "--no-zygote-sandbox", "--crashpad-handler-pid=4", "--enable-crash-reporter=,unknown", "--change-stack-guard-on-fork=ena"...], 0x29400094780 /* 48 vars */) = 0
+9257  1795760354.162760 execve("/var/home/user/panpak-bench/h1h2/home-test/.local/share/panpak/trees/927d481fedf744e94128a3757b5add0094f1da9dc8c579aba6295987cce8fba7/brave", ["/var/home/user/panpak-bench/"..., "--type=zygote", "--crashpad-handler-pid=4", "--enable-crash-reporter=,unknown", "--change-stack-guard-on-fork=ena"...], 0x29400021000 /* 51 vars */) = 0
+9257  1795760354.233442 seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_TSYNC, NULL) = -1 EFAULT (Indirizzo errato)
+9257  1795760354.233920 unshare(CLONE_NEWUSER) = 0
+9257  1795760354.234265 clone(child_stack=0x7ffca7829990, flags=CLONE_VM|CLONE_FS|CLONE_VFORK|CLONE_SETTLS|SIGCHLD <unfinished ...>
+9258  1795760354.234379 chroot("/proc/self/fdinfo/") = 0
+9257  1795760354.234585 <... clone resumed>, tls=0x7ffca78219a0) = 2
+9257  1795760354.234616 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=2, si_uid=1000, si_status=0, si_utime=0, si_stime=0} ---
+9257  1795760354.235329 capset({version=_LINUX_CAPABILITY_VERSION_3, pid=0}, {effective=1<<CAP_SYS_ADMIN, permitted=1<<CAP_SYS_ADMIN, inheritable=0}) = 0
+9257  1795760354.235478 clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=0x7f019cce77d0) = 3
+9257  1795760354.236899 capset({version=_LINUX_CAPABILITY_VERSION_3, pid=0}, {effective=0, permitted=0, inheritable=0}) = 0
+9244  1795760354.237955 clone(child_stack=0x7f8b81e251b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[16], tls=0x7f8b81e266c0, child_tidptr=0x7f8b81e26ce8) = 16
+9244  1795760354.238310 clone(child_stack=0x7f8b763fe1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[17], tls=0x7f8b763ff6c0, child_tidptr=0x7f8b763ffce8) = 17
+9244  1795760354.239124 clone(child_stack=0x7f8b75bfd1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[18], tls=0x7f8b75bfe6c0, child_tidptr=0x7f8b75bfece8) = 18
+9244  1795760354.241301 clone(child_stack=0x7f8b753fc1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[19], tls=0x7f8b753fd6c0, child_tidptr=0x7f8b753fdce8) = 19
+9244  1795760354.241809 clone(child_stack=0x7f8b74bfb1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[20], tls=0x7f8b74bfc6c0, child_tidptr=0x7f8b74bfcce8) = 20
+9244  1795760354.242122 clone(child_stack=0x7f8b743fa1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[21], tls=0x7f8b743fb6c0, child_tidptr=0x7f8b743fbce8) = 21
+9244  1795760354.242518 clone(child_stack=0x7f8b73bf91b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[22], tls=0x7f8b73bfa6c0, child_tidptr=0x7f8b73bface8) = 22
+9244  1795760354.242836 clone(child_stack=0x7f8b733f81b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[23], tls=0x7f8b733f96c0, child_tidptr=0x7f8b733f9ce8) = 23
+9264  1795760354.242997 clone(child_stack=0x7f8b72bf71b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[24], tls=0x7f8b72bf86c0, child_tidptr=0x7f8b72bf8ce8) = 24
+9264  1795760354.243432 clone(child_stack=0x7f8b723f61b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[25], tls=0x7f8b723f76c0, child_tidptr=0x7f8b723f7ce8) = 25
+9244  1795760354.243809 clone(child_stack=0x7f8b71bf51b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[26], tls=0x7f8b71bf66c0, child_tidptr=0x7f8b71bf6ce8) = 26
+9244  1795760354.244226 clone(child_stack=0x7f8b713f41b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[27], tls=0x7f8b713f56c0, child_tidptr=0x7f8b713f5ce8) = 27
+9244  1795760354.342111 clone(child_stack=0x7f8b6ee471b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[28], tls=0x7f8b6ee486c0, child_tidptr=0x7f8b6ee48ce8) = 28
+9244  1795760354.342545 clone(child_stack=0x7f8b6e6461b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[29], tls=0x7f8b6e6476c0, child_tidptr=0x7f8b6e647ce8) = 29
+9244  1795760354.347090 clone(child_stack=0x7f8b6de451b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[30], tls=0x7f8b6de466c0, child_tidptr=0x7f8b6de46ce8) = 30
+9244  1795760354.364172 clone(child_stack=0x7f8b6d6211b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[31], tls=0x7f8b6d6226c0, child_tidptr=0x7f8b6d622ce8) = 31
+9273  1795760354.408078 clone(child_stack=0x7f8b6cd1c1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[32], tls=0x7f8b6cd1d6c0, child_tidptr=0x7f8b6cd1dce8) = 32
+9244  1795760354.443604 clone(child_stack=0x7f8b6c4001b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[33], tls=0x7f8b6c4016c0, child_tidptr=0x7f8b6c401ce8) = 33
+9244  1795760354.445201 clone(child_stack=0x7f8b6bbff1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[34], tls=0x7f8b6bc006c0, child_tidptr=0x7f8b6bc00ce8) = 34
+9244  1795760354.453152 clone(child_stack=0x7f8b6b33c1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[35], tls=0x7f8b6b33d6c0, child_tidptr=0x7f8b6b33dce8) = 35
+9264  1795760354.455892 clone(child_stack=0x7f8b6ab3b1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[36], tls=0x7f8b6ab3c6c0, child_tidptr=0x7f8b6ab3cce8) = 36
+9264  1795760354.456687 clone(child_stack=0x7f8b69b391b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID <unfinished ...>
+9268  1795760354.456742 clone(child_stack=0x7f8b6a33a1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID <unfinished ...>
+9264  1795760354.456837 <... clone resumed>, parent_tid=[37], tls=0x7f8b69b3a6c0, child_tidptr=0x7f8b69b3ace8) = 37
+9268  1795760354.456900 <... clone resumed>, parent_tid=[38], tls=0x7f8b6a33b6c0, child_tidptr=0x7f8b6a33bce8) = 38
+9268  1795760354.458762 clone(child_stack=0x7f8b693381b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[39], tls=0x7f8b693396c0, child_tidptr=0x7f8b69339ce8) = 39
+9244  1795760354.461385 clone(child_stack=0x7f8b68af71b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[40], tls=0x7f8b68af86c0, child_tidptr=0x7f8b68af8ce8) = 40
+9244  1795760354.462698 clone(child_stack=0x7f8b682f51b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[41], tls=0x7f8b682f66c0, child_tidptr=0x7f8b682f6ce8) = 41
+9244  1795760354.463855 clone(child_stack=0x7f8b67ab41b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[42], tls=0x7f8b67ab56c0, child_tidptr=0x7f8b67ab5ce8) = 42
+9256  1795760354.464022 clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD <unfinished ...>
+9289  1795760354.465264 capset({version=_LINUX_CAPABILITY_VERSION_3, pid=0}, {effective=0, permitted=0, inheritable=0}) = 0
+9256  1795760354.466249 <... clone resumed>, child_tidptr=0x7f0ba5c0a7d0) = 43
+9286  1795760354.471018 clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD <unfinished ...>
+9289  1795760354.472843 clone3({flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, child_tid=0x7f0b93826ce8, parent_tid=0x7f0b93826990, exit_signal=0, stack=0x7f0b93026000, stack_size=0x7ff1c0, tls=0x7f0b938266c0}, 88) = -1 ENOSYS (Funzione non implementata)
+9289  1795760354.473002 clone(child_stack=0x7f0b938251b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID <unfinished ...>
+9286  1795760354.473043 <... clone resumed>, child_tidptr=0x7f8b68af8990) = 44
+9289  1795760354.473095 <... clone resumed>, parent_tid=[45], tls=0x7f0b938266c0, child_tidptr=0x7f0b93826ce8) = 45
+9290  1795760354.483951 execve("/proc/self/exe", ["/proc/self/exe", "--type=utility", "--utility-sub-type=network.mojom"..., "--lang=it", "--service-sandbox-type=none", "--crashpad-handler-pid=4", "--enable-crash-reporter=,unknown", "--change-stack-guard-on-fork=ena"..., "--shared-files=v8_context_snapsh"..., "--metrics-shmem-handle=4,i,17475"..., "--field-trial-handle=3,i,1339610"..., "--variations-seed-version=main@9"..., "--pseudonymization-salt-handle=7"..., "--trace-process-track-uuid=31907"...], 0x29400094780 /* 49 vars */) = 0
+9289  1795760354.497144 clone(child_stack=0x7f0b930241b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[46], tls=0x7f0b930256c0, child_tidptr=0x7f0b93025ce8) = 46
+9244  1795760354.538035 clone(child_stack=0x7f8b519f31b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[47], tls=0x7f8b519f46c0, child_tidptr=0x7f8b519f4ce8) = 47
+9259  1795760354.546840 clone(child_stack=0x7ffca7809410, flags=CLONE_NEWPID|SIGCHLD <unfinished ...>
+9294  1795760354.548095 capset({version=_LINUX_CAPABILITY_VERSION_3, pid=0}, {effective=0, permitted=0, inheritable=0} <unfinished ...>
+9259  1795760354.548147 <... clone resumed>) = 4
+9294  1795760354.548176 <... capset resumed>) = 0
+9244  1795760354.551344 clone(child_stack=0x7f8b511521b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[49], tls=0x7f8b511536c0, child_tidptr=0x7f8b51153ce8) = 49
+9283  1795760354.552829 clone(child_stack=0x7f8b509511b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[50], tls=0x7f8b509526c0, child_tidptr=0x7f8b50952ce8) = 50
+9295  1795760354.555182 clone(child_stack=0x7f8b5012b1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID <unfinished ...>
+9283  1795760354.555221 clone(child_stack=0x7f8b4f92a1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID <unfinished ...>
+9295  1795760354.555318 <... clone resumed>, parent_tid=[51], tls=0x7f8b5012c6c0, child_tidptr=0x7f8b5012cce8) = 51
+9283  1795760354.555414 <... clone resumed>, parent_tid=[52], tls=0x7f8b4f92b6c0, child_tidptr=0x7f8b4f92bce8) = 52
+9244  1795760354.555507 clone(child_stack=0x7f8b4f1291b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[53], tls=0x7f8b4f12a6c0, child_tidptr=0x7f8b4f12ace8) = 53
+9244  1795760354.556138 clone(child_stack=0x7f8b4e9281b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID <unfinished ...>
+9296  1795760354.556194 clone(child_stack=0x7f8b4e1271b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[55], tls=0x7f8b4e1286c0, child_tidptr=0x7f8b4e128ce8) = 55
+9244  1795760354.556426 <... clone resumed>, parent_tid=[54], tls=0x7f8b4e9296c0, child_tidptr=0x7f8b4e929ce8) = 54
+9294  1795760354.565578 seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_TSYNC, NULL) = -1 EFAULT (Indirizzo errato)
+9294  1795760354.566946 seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_SPEC_ALLOW, NULL) = -1 EFAULT (Indirizzo errato)
+9294  1795760354.567148 seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_SPEC_ALLOW, {len=662, filter=0x7ffca7827e00}) = 0
+9294  1795760354.568168 clone3({flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, child_tid=0x7f018a8d3ce8, parent_tid=0x7f018a8d3990, exit_signal=0, stack=0x7f018a0d3000, stack_size=0x7ff1c0, tls=0x7f018a8d36c0}, 88) = -1 ENOSYS (Funzione non implementata)
+9294  1795760354.568424 clone(child_stack=0x7f018a8d21b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[2], tls=0x7f018a8d36c0, child_tidptr=0x7f018a8d3ce8) = 2
+9290  1795760354.569265 clone3({flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, child_tid=0x7f6c6bed3ce8, parent_tid=0x7f6c6bed3990, exit_signal=0, stack=0x7f6c6b6d3000, stack_size=0x7ff1c0, tls=0x7f6c6bed36c0}, 88) = -1 ENOSYS (Funzione non implementata)
+9290  1795760354.569380 clone(child_stack=0x7f6c6bed21b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[57], tls=0x7f6c6bed36c0, child_tidptr=0x7f6c6bed3ce8) = 57
+9290  1795760354.571322 clone(child_stack=0x7f6c6b6d11b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID <unfinished ...>
+9294  1795760354.571479 clone(child_stack=0x7f018a0d11b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID <unfinished ...>
+9290  1795760354.571503 <... clone resumed>, parent_tid=[58], tls=0x7f6c6b6d26c0, child_tidptr=0x7f6c6b6d2ce8) = 58
+9294  1795760354.571574 <... clone resumed>, parent_tid=[3], tls=0x7f018a0d26c0, child_tidptr=0x7f018a0d2ce8) = 3
+9294  1795760354.573192 clone(child_stack=0x7f01898d01b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[4], tls=0x7f01898d16c0, child_tidptr=0x7f01898d1ce8) = 4
+9294  1795760354.573955 clone(child_stack=0x7f01890cf1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[5], tls=0x7f01890d06c0, child_tidptr=0x7f01890d0ce8) = 5
+9294  1795760354.574703 clone(child_stack=0x7f01888ce1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[6], tls=0x7f01888cf6c0, child_tidptr=0x7f01888cfce8) = 6
+9294  1795760354.575130 clone(child_stack=0x7f01880cd1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[7], tls=0x7f01880ce6c0, child_tidptr=0x7f01880cece8) = 7
+9294  1795760354.575812 clone(child_stack=0x7f01878cc1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[8], tls=0x7f01878cd6c0, child_tidptr=0x7f01878cdce8) = 8
+9290  1795760354.576898 clone(child_stack=0x7f6c6aed01b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[65], tls=0x7f6c6aed16c0, child_tidptr=0x7f6c6aed1ce8) = 65
+9290  1795760354.578167 clone(child_stack=0x7f6c6a6cf1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[66], tls=0x7f6c6a6d06c0, child_tidptr=0x7f6c6a6d0ce8) = 66
+9290  1795760354.578759 clone(child_stack=0x7f6c69ece1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[67], tls=0x7f6c69ecf6c0, child_tidptr=0x7f6c69ecfce8) = 67
+9290  1795760354.579363 clone(child_stack=0x7f6c696cd1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[68], tls=0x7f6c696ce6c0, child_tidptr=0x7f6c696cece8) = 68
+9307  1795760354.580215 clone(child_stack=0x7f01870cb1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[9], tls=0x7f01870cc6c0, child_tidptr=0x7f01870ccce8) = 9
+9290  1795760354.580395 clone(child_stack=0x7f6c68ecc1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[70], tls=0x7f6c68ecd6c0, child_tidptr=0x7f6c68ecdce8) = 70
+9312  1795760354.583490 clone(child_stack=0x7f6c686cb1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[71], tls=0x7f6c686cc6c0, child_tidptr=0x7f6c686ccce8) = 71
+9315  1795760354.587398 clone(child_stack=0x7f01868ca1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[10], tls=0x7f01868cb6c0, child_tidptr=0x7f01868cbce8) = 10
+9312  1795760354.591954 clone(child_stack=0x7f6c67eca1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[73], tls=0x7f6c67ecb6c0, child_tidptr=0x7f6c67ecbce8) = 73
+9312  1795760354.593811 clone(child_stack=0x7f6c676c91b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[74], tls=0x7f6c676ca6c0, child_tidptr=0x7f6c676cace8) = 74
+9244  1795760354.595359 clone(child_stack=0x7f8b4d8d81b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[75], tls=0x7f8b4d8d96c0, child_tidptr=0x7f8b4d8d9ce8) = 75
+9289  1795760354.687259 clone(child_stack=0x7f0b859f21b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[76], tls=0x7f0b859f36c0, child_tidptr=0x7f0b859f3ce8) = 76
+9289  1795760354.687697 clone(child_stack=0x7f0b851f11b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[77], tls=0x7f0b851f26c0, child_tidptr=0x7f0b851f2ce8) = 77
+9289  1795760354.688000 clone(child_stack=0x7f0b849f01b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[78], tls=0x7f0b849f16c0, child_tidptr=0x7f0b849f1ce8) = 78
+9289  1795760354.688329 clone(child_stack=0x7f0b841ef1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[79], tls=0x7f0b841f06c0, child_tidptr=0x7f0b841f0ce8) = 79
+9289  1795760354.688712 clone(child_stack=0x7f0b839ee1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[80], tls=0x7f0b839ef6c0, child_tidptr=0x7f0b839efce8) = 80
+9289  1795760354.689041 clone(child_stack=0x7f0b831ed1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[81], tls=0x7f0b831ee6c0, child_tidptr=0x7f0b831eece8) = 81
+9289  1795760354.689389 clone(child_stack=0x7f0b829ec1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[82], tls=0x7f0b829ed6c0, child_tidptr=0x7f0b829edce8) = 82
+9289  1795760354.689816 clone(child_stack=0x7f0b821eb1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[83], tls=0x7f0b821ec6c0, child_tidptr=0x7f0b821ecce8) = 83
+9289  1795760354.693753 clone(child_stack=0x7f0b817e71b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[84], tls=0x7f0b817e86c0, child_tidptr=0x7f0b817e8ce8) = 84
+9244  1795760354.718492 clone(child_stack=0x7f8b4cf511b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[85], tls=0x7f8b4cf526c0, child_tidptr=0x7f8b4cf52ce8) = 85
+9259  1795760354.721440 clone(child_stack=0x7ffca7809410, flags=CLONE_NEWPID|SIGCHLD <unfinished ...>
+9332  1795760354.723114 capset({version=_LINUX_CAPABILITY_VERSION_3, pid=0}, {effective=0, permitted=0, inheritable=0} <unfinished ...>
+9259  1795760354.723195 <... clone resumed>) = 14
+9332  1795760354.723237 <... capset resumed>) = 0
+9259  1795760354.728215 clone(child_stack=0x7ffca7809410, flags=CLONE_NEWPID|SIGCHLD) = 15
+9333  1795760354.729674 capset({version=_LINUX_CAPABILITY_VERSION_3, pid=0}, {effective=0, permitted=0, inheritable=0}) = 0
+9332  1795760354.746087 seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_TSYNC, NULL) = -1 EFAULT (Indirizzo errato)
+9332  1795760354.746859 seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_SPEC_ALLOW, NULL) = -1 EFAULT (Indirizzo errato)
+9332  1795760354.746965 seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_SPEC_ALLOW, {len=657, filter=0x7ffca78280d0}) = 0
+9332  1795760354.747819 clone3({flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, child_tid=0x7f018a753ce8, parent_tid=0x7f018a753990, exit_signal=0, stack=0x7f0189f53000, stack_size=0x7ff1c0, tls=0x7f018a7536c0}, 88) = -1 ENOSYS (Funzione non implementata)
+9332  1795760354.747892 clone(child_stack=0x7f018a7521b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[2], tls=0x7f018a7536c0, child_tidptr=0x7f018a753ce8) = 2
+9332  1795760354.749263 clone(child_stack=0x7f0189f511b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[3], tls=0x7f0189f526c0, child_tidptr=0x7f0189f52ce8) = 3
+9332  1795760354.749991 clone(child_stack=0x7f01897501b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[4], tls=0x7f01897516c0, child_tidptr=0x7f0189751ce8) = 4
+9332  1795760354.750678 clone(child_stack=0x7f0188f4f1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[5], tls=0x7f0188f506c0, child_tidptr=0x7f0188f50ce8) = 5
+9332  1795760354.751084 clone(child_stack=0x7f018874e1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[6], tls=0x7f018874f6c0, child_tidptr=0x7f018874fce8) = 6
+9332  1795760354.751483 clone(child_stack=0x7f0187f4d1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[7], tls=0x7f0187f4e6c0, child_tidptr=0x7f0187f4ece8) = 7
+9333  1795760354.752727 seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_TSYNC, NULL) = -1 EFAULT (Indirizzo errato)
+9333  1795760354.754591 seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_SPEC_ALLOW, NULL) = -1 EFAULT (Indirizzo errato)
+9333  1795760354.754828 seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_SPEC_ALLOW, {len=657, filter=0x7ffca78280d0}) = 0
+9336  1795760354.755327 clone(child_stack=0x7f018774c1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[8], tls=0x7f018774d6c0, child_tidptr=0x7f018774dce8) = 8
+9333  1795760354.756554 clone3({flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, child_tid=0x7f018a753ce8, parent_tid=0x7f018a753990, exit_signal=0, stack=0x7f0189f53000, stack_size=0x7ff1c0, tls=0x7f018a7536c0}, 88) = -1 ENOSYS (Funzione non implementata)
+9333  1795760354.756711 clone(child_stack=0x7f018a7521b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[2], tls=0x7f018a7536c0, child_tidptr=0x7f018a753ce8) = 2
+9333  1795760354.759397 clone(child_stack=0x7f0189f511b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[3], tls=0x7f0189f526c0, child_tidptr=0x7f0189f52ce8) = 3
+9333  1795760354.760163 clone(child_stack=0x7f01897501b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[4], tls=0x7f01897516c0, child_tidptr=0x7f0189751ce8) = 4
+9333  1795760354.760823 clone(child_stack=0x7f0188f4f1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[5], tls=0x7f0188f506c0, child_tidptr=0x7f0188f50ce8) = 5
+9333  1795760354.761496 clone(child_stack=0x7f018874e1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[6], tls=0x7f018874f6c0, child_tidptr=0x7f018874fce8) = 6
+9333  1795760354.763622 clone(child_stack=0x7f0187f4d1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[7], tls=0x7f0187f4e6c0, child_tidptr=0x7f0187f4ece8) = 7
+9343  1795760354.767176 clone(child_stack=0x7f018774c1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[8], tls=0x7f018774d6c0, child_tidptr=0x7f018774dce8) = 8
+9332  1795760354.801518 clone(child_stack=0x7f00f6f3e1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[9], tls=0x7f00f6f3f6c0, child_tidptr=0x7f00f6f3fce8) = 9
+9332  1795760354.803324 clone(child_stack=0x7f00f673d1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[10], tls=0x7f00f673e6c0, child_tidptr=0x7f00f673ece8) = 10
+9332  1795760354.805023 clone(child_stack=0x7f00f5f3c1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[11], tls=0x7f00f5f3d6c0, child_tidptr=0x7f00f5f3dce8) = 11
+9244  1795760354.816048 clone(child_stack=0x7f8b4c2911b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[105], tls=0x7f8b4c2926c0, child_tidptr=0x7f8b4c292ce8) = 105
+9333  1795760354.826002 clone(child_stack=0x7f00f6f3e1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[9], tls=0x7f00f6f3f6c0, child_tidptr=0x7f00f6f3fce8) = 9
+9333  1795760354.827241 clone(child_stack=0x7f00f673d1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[10], tls=0x7f00f673e6c0, child_tidptr=0x7f00f673ece8) = 10
+9333  1795760354.830327 clone(child_stack=0x7f00f5f3c1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[11], tls=0x7f00f5f3d6c0, child_tidptr=0x7f00f5f3dce8) = 11
+9347  1795760354.912758 clone(child_stack=0x7f00f573b1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[12], tls=0x7f00f573c6c0, child_tidptr=0x7f00f573cce8) = 12
+9343  1795760354.925817 --- SIGSYS {si_signo=SIGSYS, si_code=SYS_SECCOMP, si_errno=ENXIO, si_call_addr=0x7f019e5a3090, si_syscall=__NR_sched_getaffinity, si_arch=AUDIT_ARCH_X86_64} ---
+9343  1795760354.946849 clone(child_stack=0x7f00f4f3a1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[13], tls=0x7f00f4f3b6c0, child_tidptr=0x7f00f4f3bce8) = 13
+9347  1795760354.947117 --- SIGSYS {si_signo=SIGSYS, si_code=SYS_SECCOMP, si_errno=ENXIO, si_call_addr=0x7f019e5a3090, si_syscall=__NR_sched_getaffinity, si_arch=AUDIT_ARCH_X86_64} ---
+9355  1795760354.996098 --- SIGSYS {si_signo=SIGSYS, si_code=SYS_SECCOMP, si_errno=ENXIO, si_call_addr=0x7f019e5a3090, si_syscall=__NR_sched_getaffinity, si_arch=AUDIT_ARCH_X86_64} ---
+9347  1795760355.056792 --- SIGSYS {si_signo=SIGSYS, si_code=SYS_SECCOMP, si_errno=ENXIO, si_call_addr=0x7f019e60c16b, si_syscall=__NR_sched_getparam, si_arch=AUDIT_ARCH_X86_64} ---
+9347  1795760355.057047 --- SIGSYS {si_signo=SIGSYS, si_code=SYS_SECCOMP, si_errno=ENXIO, si_call_addr=0x7f019e60c19b, si_syscall=__NR_sched_getscheduler, si_arch=AUDIT_ARCH_X86_64} ---
+9343  1795760355.159608 --- SIGSYS {si_signo=SIGSYS, si_code=SYS_SECCOMP, si_errno=ENXIO, si_call_addr=0x7f019e60c16b, si_syscall=__NR_sched_getparam, si_arch=AUDIT_ARCH_X86_64} ---
+9343  1795760355.160078 --- SIGSYS {si_signo=SIGSYS, si_code=SYS_SECCOMP, si_errno=ENXIO, si_call_addr=0x7f019e60c19b, si_syscall=__NR_sched_getscheduler, si_arch=AUDIT_ARCH_X86_64} ---
+9289  1795760355.172209 clone(child_stack=0x7f0b938251b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[111], tls=0x7f0b938266c0, child_tidptr=0x7f0b93826ce8) = 111
+9289  1795760355.172545 clone(child_stack=0x7f0b930241b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[112], tls=0x7f0b930256c0, child_tidptr=0x7f0b93025ce8) = 112
+9289  1795760355.173605 clone(child_stack=0x7f0b80f9b1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[113], tls=0x7f0b80f9c6c0, child_tidptr=0x7f0b80f9cce8) = 113
+9289  1795760355.175988 clone(child_stack=0x7f0b8079a1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[114], tls=0x7f0b8079b6c0, child_tidptr=0x7f0b8079bce8) = 114
+9289  1795760355.176443 clone(child_stack=0x7f0b7ff991b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[115], tls=0x7f0b7ff9a6c0, child_tidptr=0x7f0b7ff9ace8) = 115
+9289  1795760355.176877 clone(child_stack=0x7f0b7f7981b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[116], tls=0x7f0b7f7996c0, child_tidptr=0x7f0b7f799ce8) = 116
+9289  1795760355.177361 clone(child_stack=0x7f0b7ef971b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[117], tls=0x7f0b7ef986c0, child_tidptr=0x7f0b7ef98ce8) = 117
+9289  1795760355.178673 clone(child_stack=0x7f0b7e7961b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[118], tls=0x7f0b7e7976c0, child_tidptr=0x7f0b7e797ce8) = 118
+9289  1795760355.180690 clone(child_stack=0x7f0b7df751b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[119], tls=0x7f0b7df766c0, child_tidptr=0x7f0b7df76ce8) = 119
+9361  1795760355.181366 clone(child_stack=0x7f0b7d7741b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[120], tls=0x7f0b7d7756c0, child_tidptr=0x7f0b7d775ce8) = 120
+9289  1795760355.185070 clone(child_stack=0x7f0b7cf521b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[121], tls=0x7f0b7cf536c0, child_tidptr=0x7f0b7cf53ce8) = 121
+9283  1795760358.178660 clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=0x7f8b69b3a990) = 122
+9368  1795760358.198120 execve("/var/home/user/panpak-bench/h1h2/home-test/.local/share/panpak/trees/927d481fedf744e94128a3757b5add0094f1da9dc8c579aba6295987cce8fba7/brave", ["/var/home/user/panpak-bench/"..., "--remote-debugging-port=9223", "--no-first-run", "--disable-domain-reliability", "--enable-dom-distiller", "--enable-distillability-service", "--origin-trial-public-key=bYUKPJ"..., "--lso-url=https://no-thanks.inva"..., "--variations-server-url=https://"..., "--variations-insecure-server-url"..., "--ozone-platform=wayland", "--flag-switches-begin", "--flag-switches-end", "--component-updater=url-source=h"..., "--product-version"], 0x29400094780 /* 49 vars */) = 0
+9244  1795760358.306590 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=122, si_uid=1000, si_status=0, si_utime=1 /* 0.01 s */, si_stime=4 /* 0.04 s */} ---
+9259  1795760360.682426 clone(child_stack=0x7ffca7809410, flags=CLONE_NEWPID|SIGCHLD) = 38
+9373  1795760360.684339 capset({version=_LINUX_CAPABILITY_VERSION_3, pid=0}, {effective=0, permitted=0, inheritable=0}) = 0
+9373  1795760360.719312 seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_TSYNC, NULL) = -1 EFAULT (Indirizzo errato)
+9373  1795760360.726459 seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_SPEC_ALLOW, NULL) = -1 EFAULT (Indirizzo errato)
+9373  1795760360.727408 seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_SPEC_ALLOW, {len=657, filter=0x7ffca78280d0}) = 0
+9373  1795760360.732349 clone3({flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, child_tid=0x7f018a753ce8, parent_tid=0x7f018a753990, exit_signal=0, stack=0x7f0189f53000, stack_size=0x7ff1c0, tls=0x7f018a7536c0}, 88) = -1 ENOSYS (Funzione non implementata)
+9373  1795760360.732725 clone(child_stack=0x7f018a7521b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[2], tls=0x7f018a7536c0, child_tidptr=0x7f018a753ce8) = 2
+9373  1795760360.736953 clone(child_stack=0x7f0189f511b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[3], tls=0x7f0189f526c0, child_tidptr=0x7f0189f52ce8) = 3
+9373  1795760360.738501 clone(child_stack=0x7f01897501b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[4], tls=0x7f01897516c0, child_tidptr=0x7f0189751ce8) = 4
+9373  1795760360.739406 clone(child_stack=0x7f0188f4f1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[5], tls=0x7f0188f506c0, child_tidptr=0x7f0188f50ce8) = 5
+9373  1795760360.740450 clone(child_stack=0x7f018874e1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[6], tls=0x7f018874f6c0, child_tidptr=0x7f018874fce8) = 6
+9373  1795760360.741570 clone(child_stack=0x7f0187f4d1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[7], tls=0x7f0187f4e6c0, child_tidptr=0x7f0187f4ece8) = 7
+9376  1795760360.747874 clone(child_stack=0x7f018774c1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[8], tls=0x7f018774d6c0, child_tidptr=0x7f018774dce8) = 8
+9373  1795760360.798854 clone(child_stack=0x7f00f6f3e1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[9], tls=0x7f00f6f3f6c0, child_tidptr=0x7f00f6f3fce8) = 9
+9373  1795760360.800878 clone(child_stack=0x7f00f673d1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[10], tls=0x7f00f673e6c0, child_tidptr=0x7f00f673ece8) = 10
+9373  1795760360.802376 clone(child_stack=0x7f00f5f3c1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[11], tls=0x7f00f5f3d6c0, child_tidptr=0x7f00f5f3dce8) = 11
+9336  1795760361.193593 clone(child_stack=0x7f00f565a1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[12], tls=0x7f00f565b6c0, child_tidptr=0x7f00f565bce8) = 12
+9259  1795760362.232219 clone(child_stack=0x7ffca7809410, flags=CLONE_NEWPID|SIGCHLD) = 50
+9387  1795760362.233846 capset({version=_LINUX_CAPABILITY_VERSION_3, pid=0}, {effective=0, permitted=0, inheritable=0}) = 0
+9387  1795760362.276785 seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_TSYNC, NULL) = -1 EFAULT (Indirizzo errato)
+9387  1795760362.279734 seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_SPEC_ALLOW, NULL) = -1 EFAULT (Indirizzo errato)
+9387  1795760362.280165 seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_SPEC_ALLOW, {len=657, filter=0x7ffca78280d0}) = 0
+9387  1795760362.282273 clone3({flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, child_tid=0x7f018a753ce8, parent_tid=0x7f018a753990, exit_signal=0, stack=0x7f0189f53000, stack_size=0x7ff1c0, tls=0x7f018a7536c0}, 88) = -1 ENOSYS (Funzione non implementata)
+9387  1795760362.282435 clone(child_stack=0x7f018a7521b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[2], tls=0x7f018a7536c0, child_tidptr=0x7f018a753ce8) = 2
+9387  1795760362.287783 clone(child_stack=0x7f0189f511b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[3], tls=0x7f0189f526c0, child_tidptr=0x7f0189f52ce8) = 3
+9387  1795760362.289249 clone(child_stack=0x7f01897501b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[4], tls=0x7f01897516c0, child_tidptr=0x7f0189751ce8) = 4
+9387  1795760362.289934 clone(child_stack=0x7f0188f4f1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[5], tls=0x7f0188f506c0, child_tidptr=0x7f0188f50ce8) = 5
+9387  1795760362.290946 clone(child_stack=0x7f018874e1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[6], tls=0x7f018874f6c0, child_tidptr=0x7f018874fce8) = 6
+9387  1795760362.293038 clone(child_stack=0x7f0187f4d1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[7], tls=0x7f0187f4e6c0, child_tidptr=0x7f0187f4ece8) = 7
+9391  1795760362.296751 clone(child_stack=0x7f018774c1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[8], tls=0x7f018774d6c0, child_tidptr=0x7f018774dce8) = 8
+9387  1795760362.361168 clone(child_stack=0x7f00f6f3e1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[9], tls=0x7f00f6f3f6c0, child_tidptr=0x7f00f6f3fce8) = 9
+9376  1795760362.362120 clone(child_stack=0x7f00f565a1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[12], tls=0x7f00f565b6c0, child_tidptr=0x7f00f565bce8) = 12
+9387  1795760362.364483 clone(child_stack=0x7f00f673d1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[10], tls=0x7f00f673e6c0, child_tidptr=0x7f00f673ece8) = 10
+9387  1795760362.366749 clone(child_stack=0x7f00f5f3c1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[11], tls=0x7f00f5f3d6c0, child_tidptr=0x7f00f5f3dce8) = 11
+9259  1795760363.763898 clone(child_stack=0x7ffca7809410, flags=CLONE_NEWPID|SIGCHLD) = 62
+9401  1795760363.765841 capset({version=_LINUX_CAPABILITY_VERSION_3, pid=0}, {effective=0, permitted=0, inheritable=0}) = 0
+9401  1795760363.811513 seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_TSYNC, NULL) = -1 EFAULT (Indirizzo errato)
+9401  1795760363.814014 seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_SPEC_ALLOW, NULL) = -1 EFAULT (Indirizzo errato)
+9401  1795760363.814221 seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_SPEC_ALLOW, {len=657, filter=0x7ffca78280d0}) = 0
+9401  1795760363.816322 clone3({flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, child_tid=0x7f018a753ce8, parent_tid=0x7f018a753990, exit_signal=0, stack=0x7f0189f53000, stack_size=0x7ff1c0, tls=0x7f018a7536c0}, 88) = -1 ENOSYS (Funzione non implementata)
+9401  1795760363.816497 clone(child_stack=0x7f018a7521b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[2], tls=0x7f018a7536c0, child_tidptr=0x7f018a753ce8) = 2
+9401  1795760363.818988 clone(child_stack=0x7f0189f511b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[3], tls=0x7f0189f526c0, child_tidptr=0x7f0189f52ce8) = 3
+9401  1795760363.819725 clone(child_stack=0x7f01897501b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[4], tls=0x7f01897516c0, child_tidptr=0x7f0189751ce8) = 4
+9401  1795760363.820215 clone(child_stack=0x7f0188f4f1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[5], tls=0x7f0188f506c0, child_tidptr=0x7f0188f50ce8) = 5
+9401  1795760363.820801 clone(child_stack=0x7f018874e1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[6], tls=0x7f018874f6c0, child_tidptr=0x7f018874fce8) = 6
+9401  1795760363.822099 clone(child_stack=0x7f0187f4d1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[7], tls=0x7f0187f4e6c0, child_tidptr=0x7f0187f4ece8) = 7
+9405  1795760363.824205 clone(child_stack=0x7f018774c1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[8], tls=0x7f018774d6c0, child_tidptr=0x7f018774dce8) = 8
+9401  1795760363.897094 clone(child_stack=0x7f00f6f3e1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[9], tls=0x7f00f6f3f6c0, child_tidptr=0x7f00f6f3fce8) = 9
+9401  1795760363.898956 clone(child_stack=0x7f00f673d1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[10], tls=0x7f00f673e6c0, child_tidptr=0x7f00f673ece8) = 10
+9401  1795760363.900696 clone(child_stack=0x7f00f5f3c1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[11], tls=0x7f00f5f3d6c0, child_tidptr=0x7f00f5f3dce8) = 11
+9391  1795760363.909760 clone(child_stack=0x7f00f565a1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[12], tls=0x7f00f565b6c0, child_tidptr=0x7f00f565bce8) = 12
+9268  1795760364.250916 clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=0x7f8b72bf8990) = 159
+9417  1795760364.267217 execve("/run/user/1000/panpak/bin/xdg-settings", ["xdg-settings", "check", "default-web-browser", "brave-browser.desktop"], 0x29400094780 /* 49 vars */) = -1 ENOENT (File o directory non esistente)
+9417  1795760364.267561 execve("/var/home/user/.local/bin/xdg-settings", ["xdg-settings", "check", "default-web-browser", "brave-browser.desktop"], 0x29400094780 /* 49 vars */) = -1 ENOENT (File o directory non esistente)
+9417  1795760364.267717 execve("/var/home/user/bin/xdg-settings", ["xdg-settings", "check", "default-web-browser", "brave-browser.desktop"], 0x29400094780 /* 49 vars */) = -1 ENOENT (File o directory non esistente)
+9417  1795760364.267823 execve("/usr/local/bin/xdg-settings", ["xdg-settings", "check", "default-web-browser", "brave-browser.desktop"], 0x29400094780 /* 49 vars */) = -1 ENOENT (File o directory non esistente)
+9417  1795760364.267927 execve("/usr/bin/xdg-settings", ["xdg-settings", "check", "default-web-browser", "brave-browser.desktop"], 0x29400094780 /* 49 vars */) = 0
+9417  1795760364.300467 clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=0x7fcac021ca10) = 160
+9418  1795760364.302433 clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=0x7fcac021ca10) = 161
+9419  1795760364.304661 execve("/usr/bin/basename", ["basename", "brave-browser.desktop"], 0x556dca594210 /* 49 vars */) = 0
+9418  1795760364.308633 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=161, si_uid=1000, si_status=0, si_utime=0, si_stime=0} ---
+9417  1795760364.316709 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=160, si_uid=1000, si_status=0, si_utime=0, si_stime=0} ---
+9268  1795760364.317963 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=159, si_uid=1000, si_status=0, si_utime=0, si_stime=1 /* 0.01 s */} ---
+9268  1795760364.319079 clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=0x7f8b72bf8990) = 162
+9420  1795760364.334391 execve("/run/user/1000/panpak/bin/xdg-settings", ["xdg-settings", "get", "default-web-browser"], 0x29400094780 /* 49 vars */) = -1 ENOENT (File o directory non esistente)
+9420  1795760364.334614 execve("/var/home/user/.local/bin/xdg-settings", ["xdg-settings", "get", "default-web-browser"], 0x29400094780 /* 49 vars */) = -1 ENOENT (File o directory non esistente)
+9420  1795760364.334766 execve("/var/home/user/bin/xdg-settings", ["xdg-settings", "get", "default-web-browser"], 0x29400094780 /* 49 vars */) = -1 ENOENT (File o directory non esistente)
+9420  1795760364.334884 execve("/usr/local/bin/xdg-settings", ["xdg-settings", "get", "default-web-browser"], 0x29400094780 /* 49 vars */) = -1 ENOENT (File o directory non esistente)
+9420  1795760364.335007 execve("/usr/bin/xdg-settings", ["xdg-settings", "get", "default-web-browser"], 0x29400094780 /* 49 vars */) = 0
+9420  1795760364.352770 clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=0x7f35c75b2a10) = 163
+9421  1795760364.354053 execve("/usr/bin/xdg-mime", ["xdg-mime", "query", "default", "x-scheme-handler/http"], 0x564051b96ed0 /* 49 vars */) = 0
+9421  1795760364.366463 clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=0x7f5a5c407a10) = 164
+9422  1795760364.368085 clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=0x7f5a5c407a10) = 165
+9422  1795760364.368862 clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=0x7f5a5c407a10) = 166
+9424  1795760364.371266 execve("/usr/bin/tr", ["tr", "[:upper:]", "[:lower:]"], 0x556c90761670 /* 49 vars */) = 0
+9422  1795760364.375103 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=165, si_uid=1000, si_status=0, si_utime=0, si_stime=0} ---
+9421  1795760364.375971 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=164, si_uid=1000, si_status=0, si_utime=0, si_stime=0} ---
+9421  1795760364.377312 clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=0x7f5a5c407a10) = 167
+9426  1795760364.379716 execve("/usr/bin/awk", ["awk", "-v", "mimetype=x-scheme-handler/http", "\n    BEGIN {\n        prefix=mime"..., "/var/home/user/panpak-bench/"...], 0x556c90761670 /* 49 vars */) = 0
+9421  1795760364.392718 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=167, si_uid=1000, si_status=0, si_utime=0, si_stime=0} ---
+9421  1795760364.393783 clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=0x7f5a5c407a10) = 168
+9427  1795760364.395459 clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=0x7f5a5c407a10) = 169
+9428  1795760364.398189 execve("/usr/bin/basename", ["basename", "panpak-opener.desktop"], 0x556c907670e0 /* 49 vars */) = 0
+9427  1795760364.401614 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=169, si_uid=1000, si_status=0, si_utime=0, si_stime=0} ---
+9427  1795760364.403404 clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=0x7f5a5c407a10) = 170
+9430  1795760364.404840 clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=0x7f5a5c407a10) = 171
+9430  1795760364.405531 clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=0x7f5a5c407a10) = 172
+9430  1795760364.406450 clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=0x7f5a5c407a10) = 173
+9432  1795760364.407610 execve("/usr/bin/cut", ["cut", "-d=", "-f", "2-"], 0x556c90761670 /* 49 vars */ <unfinished ...>
+9431  1795760364.407878 execve("/usr/bin/grep", ["grep", "-E", "^Exec(\\[[^]=]*])?=", "/var/home/user/panpak-bench/"...], 0x556c90761670 /* 49 vars */) = 0
+9432  1795760364.410410 <... execve resumed>) = 0
+9430  1795760364.415757 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=171, si_uid=1000, si_status=0, si_utime=0, si_stime=0} ---
+9427  1795760364.416170 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=170, si_uid=1000, si_status=0, si_utime=0, si_stime=0} ---
+9427  1795760364.417140 clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=0x7f5a5c407a10) = 174
+9427  1795760364.419313 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=174, si_uid=1000, si_status=0, si_utime=0, si_stime=0} ---
+9427  1795760364.423082 clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=0x7f5a5c407a10) = 175
+9435  1795760364.425330 clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=0x7f5a5c407a10) = 176
+9436  1795760364.426143 execve("/usr/bin/realpath", ["realpath", "--", "/"], 0x556c90761670 /* 49 vars */) = 0
+9435  1795760364.433132 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=176, si_uid=1000, si_status=0, si_utime=0, si_stime=0} ---
+9427  1795760364.433657 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=175, si_uid=1000, si_status=0, si_utime=0, si_stime=0} ---
+9427  1795760364.435294 clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=0x7f5a5c407a10) = 177
+9437  1795760364.436100 execve("/usr/bin/realpath", ["realpath", "--", "/run/user/1000/panpak/bin/xdg-op"...], 0x556c90761670 /* 49 vars */) = 0
+9427  1795760364.439828 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=177, si_uid=1000, si_status=0, si_utime=0, si_stime=0} ---
+9421  1795760364.440404 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=168, si_uid=1000, si_status=0, si_utime=0, si_stime=0} ---
+9420  1795760364.441856 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=163, si_uid=1000, si_status=0, si_utime=0, si_stime=0} ---
+9268  1795760364.442589 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=162, si_uid=1000, si_status=0, si_utime=0, si_stime=1 /* 0.01 s */} ---
+9259  1795760365.300582 clone(child_stack=0x7ffca7809410, flags=CLONE_NEWPID|SIGCHLD) = 74
+9438  1795760365.302219 capset({version=_LINUX_CAPABILITY_VERSION_3, pid=0}, {effective=0, permitted=0, inheritable=0}) = 0
+9438  1795760365.340139 seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_TSYNC, NULL) = -1 EFAULT (Indirizzo errato)
+9438  1795760365.342680 seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_SPEC_ALLOW, NULL) = -1 EFAULT (Indirizzo errato)
+9438  1795760365.343292 seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_SPEC_ALLOW, {len=657, filter=0x7ffca78280d0}) = 0
+9438  1795760365.345585 clone3({flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, child_tid=0x7f018a753ce8, parent_tid=0x7f018a753990, exit_signal=0, stack=0x7f0189f53000, stack_size=0x7ff1c0, tls=0x7f018a7536c0}, 88) = -1 ENOSYS (Funzione non implementata)
+9438  1795760365.345762 clone(child_stack=0x7f018a7521b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[2], tls=0x7f018a7536c0, child_tidptr=0x7f018a753ce8) = 2
+9438  1795760365.349939 clone(child_stack=0x7f0189f511b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[3], tls=0x7f0189f526c0, child_tidptr=0x7f0189f52ce8) = 3
+9438  1795760365.351393 clone(child_stack=0x7f01897501b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[4], tls=0x7f01897516c0, child_tidptr=0x7f0189751ce8) = 4
+9438  1795760365.352397 clone(child_stack=0x7f0188f4f1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[5], tls=0x7f0188f506c0, child_tidptr=0x7f0188f50ce8) = 5
+9438  1795760365.353263 clone(child_stack=0x7f018874e1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[6], tls=0x7f018874f6c0, child_tidptr=0x7f018874fce8) = 6
+9438  1795760365.355160 clone(child_stack=0x7f0187f4d1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[7], tls=0x7f0187f4e6c0, child_tidptr=0x7f0187f4ece8) = 7
+9442  1795760365.358579 clone(child_stack=0x7f018774c1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[8], tls=0x7f018774d6c0, child_tidptr=0x7f018774dce8) = 8
+9438  1795760365.411802 clone(child_stack=0x7f00f6f3e1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[9], tls=0x7f00f6f3f6c0, child_tidptr=0x7f00f6f3fce8) = 9
+9438  1795760365.413314 clone(child_stack=0x7f00f673d1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[10], tls=0x7f00f673e6c0, child_tidptr=0x7f00f673ece8) = 10
+9438  1795760365.414370 clone(child_stack=0x7f00f5f3c1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[11], tls=0x7f00f5f3d6c0, child_tidptr=0x7f00f5f3dce8) = 11
+9405  1795760365.435878 clone(child_stack=0x7f00f565a1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[12], tls=0x7f00f565b6c0, child_tidptr=0x7f00f565bce8) = 12
+9259  1795760366.832898 clone(child_stack=0x7ffca7809410, flags=CLONE_NEWPID|SIGCHLD) = 86
+9452  1795760366.834583 capset({version=_LINUX_CAPABILITY_VERSION_3, pid=0}, {effective=0, permitted=0, inheritable=0}) = 0
+9452  1795760366.874874 seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_TSYNC, NULL) = -1 EFAULT (Indirizzo errato)
+9452  1795760366.878419 seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_SPEC_ALLOW, NULL) = -1 EFAULT (Indirizzo errato)
+9452  1795760366.878713 seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_SPEC_ALLOW, {len=657, filter=0x7ffca78280d0}) = 0
+9452  1795760366.880508 clone3({flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, child_tid=0x7f018a753ce8, parent_tid=0x7f018a753990, exit_signal=0, stack=0x7f0189f53000, stack_size=0x7ff1c0, tls=0x7f018a7536c0}, 88) = -1 ENOSYS (Funzione non implementata)
+9452  1795760366.880683 clone(child_stack=0x7f018a7521b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[2], tls=0x7f018a7536c0, child_tidptr=0x7f018a753ce8) = 2
+9452  1795760366.884241 clone(child_stack=0x7f0189f511b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[3], tls=0x7f0189f526c0, child_tidptr=0x7f0189f52ce8) = 3
+9452  1795760366.885522 clone(child_stack=0x7f01897501b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[4], tls=0x7f01897516c0, child_tidptr=0x7f0189751ce8) = 4
+9452  1795760366.886566 clone(child_stack=0x7f0188f4f1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[5], tls=0x7f0188f506c0, child_tidptr=0x7f0188f50ce8) = 5
+9452  1795760366.887825 clone(child_stack=0x7f018874e1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[6], tls=0x7f018874f6c0, child_tidptr=0x7f018874fce8) = 6
+9452  1795760366.891867 clone(child_stack=0x7f0187f4d1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[7], tls=0x7f0187f4e6c0, child_tidptr=0x7f0187f4ece8) = 7
+9455  1795760366.897557 clone(child_stack=0x7f018774c1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[8], tls=0x7f018774d6c0, child_tidptr=0x7f018774dce8) = 8
+9452  1795760366.965890 clone(child_stack=0x7f00f6f3e1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[9], tls=0x7f00f6f3f6c0, child_tidptr=0x7f00f6f3fce8) = 9
+9452  1795760366.968843 clone(child_stack=0x7f00f673d1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[10], tls=0x7f00f673e6c0, child_tidptr=0x7f00f673ece8) = 10
+9452  1795760366.971024 clone(child_stack=0x7f00f5f3c1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[11], tls=0x7f00f5f3d6c0, child_tidptr=0x7f00f5f3dce8) = 11
+9442  1795760366.975574 clone(child_stack=0x7f00f565a1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[12], tls=0x7f00f565b6c0, child_tidptr=0x7f00f565bce8) = 12
+9259  1795760368.364613 clone(child_stack=0x7ffca7809410, flags=CLONE_NEWPID|SIGCHLD) = 98
+9466  1795760368.366339 capset({version=_LINUX_CAPABILITY_VERSION_3, pid=0}, {effective=0, permitted=0, inheritable=0}) = 0
+9466  1795760368.406566 seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_TSYNC, NULL) = -1 EFAULT (Indirizzo errato)
+9466  1795760368.409627 seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_SPEC_ALLOW, NULL) = -1 EFAULT (Indirizzo errato)
+9466  1795760368.410223 seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_SPEC_ALLOW, {len=657, filter=0x7ffca78280d0}) = 0
+9466  1795760368.412181 clone3({flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, child_tid=0x7f018a753ce8, parent_tid=0x7f018a753990, exit_signal=0, stack=0x7f0189f53000, stack_size=0x7ff1c0, tls=0x7f018a7536c0}, 88) = -1 ENOSYS (Funzione non implementata)
+9466  1795760368.412423 clone(child_stack=0x7f018a7521b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[2], tls=0x7f018a7536c0, child_tidptr=0x7f018a753ce8) = 2
+9466  1795760368.415763 clone(child_stack=0x7f0189f511b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[3], tls=0x7f0189f526c0, child_tidptr=0x7f0189f52ce8) = 3
+9466  1795760368.417201 clone(child_stack=0x7f01897501b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[4], tls=0x7f01897516c0, child_tidptr=0x7f0189751ce8) = 4
+9466  1795760368.419349 clone(child_stack=0x7f0188f4f1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[5], tls=0x7f0188f506c0, child_tidptr=0x7f0188f50ce8) = 5
+9466  1795760368.420911 clone(child_stack=0x7f018874e1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[6], tls=0x7f018874f6c0, child_tidptr=0x7f018874fce8) = 6
+9466  1795760368.424448 clone(child_stack=0x7f0187f4d1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[7], tls=0x7f0187f4e6c0, child_tidptr=0x7f0187f4ece8) = 7
+9469  1795760368.430095 clone(child_stack=0x7f018774c1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[8], tls=0x7f018774d6c0, child_tidptr=0x7f018774dce8) = 8
+9466  1795760368.485071 clone(child_stack=0x7f00f6f3e1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[9], tls=0x7f00f6f3f6c0, child_tidptr=0x7f00f6f3fce8) = 9
+9466  1795760368.487321 clone(child_stack=0x7f00f673d1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[10], tls=0x7f00f673e6c0, child_tidptr=0x7f00f673ece8) = 10
+9466  1795760368.489396 clone(child_stack=0x7f00f5f3c1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[11], tls=0x7f00f5f3d6c0, child_tidptr=0x7f00f5f3dce8) = 11
+9455  1795760368.529371 clone(child_stack=0x7f00f565a1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[12], tls=0x7f00f565b6c0, child_tidptr=0x7f00f565bce8) = 12
+9259  1795760369.897799 clone(child_stack=0x7ffca7809410, flags=CLONE_NEWPID|SIGCHLD) = 110
+9484  1795760369.899851 capset({version=_LINUX_CAPABILITY_VERSION_3, pid=0}, {effective=0, permitted=0, inheritable=0}) = 0
+9484  1795760369.932045 seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_TSYNC, NULL) = -1 EFAULT (Indirizzo errato)
+9484  1795760369.933431 seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_SPEC_ALLOW, NULL) = -1 EFAULT (Indirizzo errato)
+9484  1795760369.933691 seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_SPEC_ALLOW, {len=657, filter=0x7ffca78280d0}) = 0
+9484  1795760369.936668 clone3({flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, child_tid=0x7f018a753ce8, parent_tid=0x7f018a753990, exit_signal=0, stack=0x7f0189f53000, stack_size=0x7ff1c0, tls=0x7f018a7536c0}, 88) = -1 ENOSYS (Funzione non implementata)
+9484  1795760369.936855 clone(child_stack=0x7f018a7521b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[2], tls=0x7f018a7536c0, child_tidptr=0x7f018a753ce8) = 2
+9484  1795760369.940924 clone(child_stack=0x7f0189f511b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[3], tls=0x7f0189f526c0, child_tidptr=0x7f0189f52ce8) = 3
+9484  1795760369.942447 clone(child_stack=0x7f01897501b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[4], tls=0x7f01897516c0, child_tidptr=0x7f0189751ce8) = 4
+9484  1795760369.943302 clone(child_stack=0x7f0188f4f1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[5], tls=0x7f0188f506c0, child_tidptr=0x7f0188f50ce8) = 5
+9484  1795760369.944096 clone(child_stack=0x7f018874e1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[6], tls=0x7f018874f6c0, child_tidptr=0x7f018874fce8) = 6
+9484  1795760369.945053 clone(child_stack=0x7f0187f4d1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[7], tls=0x7f0187f4e6c0, child_tidptr=0x7f0187f4ece8) = 7
+9487  1795760369.950427 clone(child_stack=0x7f018774c1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[8], tls=0x7f018774d6c0, child_tidptr=0x7f018774dce8) = 8
+9484  1795760370.021666 clone(child_stack=0x7f00f6f3e1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[9], tls=0x7f00f6f3f6c0, child_tidptr=0x7f00f6f3fce8) = 9
+9484  1795760370.024838 clone(child_stack=0x7f00f673d1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[10], tls=0x7f00f673e6c0, child_tidptr=0x7f00f673ece8) = 10
+9484  1795760370.027963 clone(child_stack=0x7f00f5f3c1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[11], tls=0x7f00f5f3d6c0, child_tidptr=0x7f00f5f3dce8) = 11
+9469  1795760370.060367 clone(child_stack=0x7f00f565a1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[12], tls=0x7f00f565b6c0, child_tidptr=0x7f00f565bce8) = 12
+9259  1795760371.427473 clone(child_stack=0x7ffca7809410, flags=CLONE_NEWPID|SIGCHLD) = 122
+9498  1795760371.429381 capset({version=_LINUX_CAPABILITY_VERSION_3, pid=0}, {effective=0, permitted=0, inheritable=0}) = 0
+9498  1795760371.450339 seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_TSYNC, NULL) = -1 EFAULT (Indirizzo errato)
+9498  1795760371.452594 seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_SPEC_ALLOW, NULL) = -1 EFAULT (Indirizzo errato)
+9498  1795760371.452939 seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_SPEC_ALLOW, {len=657, filter=0x7ffca78280d0}) = 0
+9498  1795760371.454570 clone3({flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, child_tid=0x7f018a753ce8, parent_tid=0x7f018a753990, exit_signal=0, stack=0x7f0189f53000, stack_size=0x7ff1c0, tls=0x7f018a7536c0}, 88) = -1 ENOSYS (Funzione non implementata)
+9498  1795760371.454704 clone(child_stack=0x7f018a7521b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[2], tls=0x7f018a7536c0, child_tidptr=0x7f018a753ce8) = 2
+9498  1795760371.456782 clone(child_stack=0x7f0189f511b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[3], tls=0x7f0189f526c0, child_tidptr=0x7f0189f52ce8) = 3
+9498  1795760371.457677 clone(child_stack=0x7f01897501b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[4], tls=0x7f01897516c0, child_tidptr=0x7f0189751ce8) = 4
+9498  1795760371.458179 clone(child_stack=0x7f0188f4f1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[5], tls=0x7f0188f506c0, child_tidptr=0x7f0188f50ce8) = 5
+9498  1795760371.458933 clone(child_stack=0x7f018874e1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[6], tls=0x7f018874f6c0, child_tidptr=0x7f018874fce8) = 6
+9498  1795760371.459765 clone(child_stack=0x7f0187f4d1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[7], tls=0x7f0187f4e6c0, child_tidptr=0x7f0187f4ece8) = 7
+9501  1795760371.465136 clone(child_stack=0x7f018774c1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[8], tls=0x7f018774d6c0, child_tidptr=0x7f018774dce8) = 8
+9498  1795760371.541093 clone(child_stack=0x7f00f6f3e1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[9], tls=0x7f00f6f3f6c0, child_tidptr=0x7f00f6f3fce8) = 9
+9498  1795760371.544367 clone(child_stack=0x7f00f673d1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[10], tls=0x7f00f673e6c0, child_tidptr=0x7f00f673ece8) = 10
+9498  1795760371.547385 clone(child_stack=0x7f00f5f3c1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[11], tls=0x7f00f5f3d6c0, child_tidptr=0x7f00f5f3dce8) = 11
+9487  1795760371.575025 clone(child_stack=0x7f00f565a1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[12], tls=0x7f00f565b6c0, child_tidptr=0x7f00f565bce8) = 12
+9259  1795760372.958940 clone(child_stack=0x7ffca7809410, flags=CLONE_NEWPID|SIGCHLD) = 134
+9512  1795760372.961276 capset({version=_LINUX_CAPABILITY_VERSION_3, pid=0}, {effective=0, permitted=0, inheritable=0}) = 0
+9512  1795760372.995840 seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_TSYNC, NULL) = -1 EFAULT (Indirizzo errato)
+9512  1795760372.999457 seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_SPEC_ALLOW, NULL) = -1 EFAULT (Indirizzo errato)
+9512  1795760372.999866 seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_SPEC_ALLOW, {len=657, filter=0x7ffca78280d0}) = 0
+9512  1795760373.001826 clone3({flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, child_tid=0x7f018a753ce8, parent_tid=0x7f018a753990, exit_signal=0, stack=0x7f0189f53000, stack_size=0x7ff1c0, tls=0x7f018a7536c0}, 88) = -1 ENOSYS (Funzione non implementata)
+9512  1795760373.001970 clone(child_stack=0x7f018a7521b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[2], tls=0x7f018a7536c0, child_tidptr=0x7f018a753ce8) = 2
+9512  1795760373.006356 clone(child_stack=0x7f0189f511b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[3], tls=0x7f0189f526c0, child_tidptr=0x7f0189f52ce8) = 3
+9512  1795760373.009831 clone(child_stack=0x7f01897501b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[4], tls=0x7f01897516c0, child_tidptr=0x7f0189751ce8) = 4
+9512  1795760373.010476 clone(child_stack=0x7f0188f4f1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[5], tls=0x7f0188f506c0, child_tidptr=0x7f0188f50ce8) = 5
+9512  1795760373.011012 clone(child_stack=0x7f018874e1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[6], tls=0x7f018874f6c0, child_tidptr=0x7f018874fce8) = 6
+9512  1795760373.012928 clone(child_stack=0x7f0187f4d1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[7], tls=0x7f0187f4e6c0, child_tidptr=0x7f0187f4ece8) = 7
+9515  1795760373.015965 clone(child_stack=0x7f018774c1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[8], tls=0x7f018774d6c0, child_tidptr=0x7f018774dce8) = 8
+9512  1795760373.079198 clone(child_stack=0x7f00f6f3e1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[9], tls=0x7f00f6f3f6c0, child_tidptr=0x7f00f6f3fce8) = 9
+9512  1795760373.080913 clone(child_stack=0x7f00f673d1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[10], tls=0x7f00f673e6c0, child_tidptr=0x7f00f673ece8) = 10
+9512  1795760373.082701 clone(child_stack=0x7f00f5f3c1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[11], tls=0x7f00f5f3d6c0, child_tidptr=0x7f00f5f3dce8) = 11
+9505  1795760373.122191 clone(child_stack=0x7f00f565a1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[12], tls=0x7f00f565b6c0, child_tidptr=0x7f00f565bce8) = 12
+9259  1795760374.493789 clone(child_stack=0x7ffca7809410, flags=CLONE_NEWPID|SIGCHLD) = 146
+9530  1795760374.496375 capset({version=_LINUX_CAPABILITY_VERSION_3, pid=0}, {effective=0, permitted=0, inheritable=0}) = 0
+9530  1795760374.536489 seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_TSYNC, NULL) = -1 EFAULT (Indirizzo errato)
+9530  1795760374.538606 seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_SPEC_ALLOW, NULL) = -1 EFAULT (Indirizzo errato)
+9530  1795760374.538928 seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_SPEC_ALLOW, {len=657, filter=0x7ffca78280d0}) = 0
+9530  1795760374.541410 clone3({flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, child_tid=0x7f018a753ce8, parent_tid=0x7f018a753990, exit_signal=0, stack=0x7f0189f53000, stack_size=0x7ff1c0, tls=0x7f018a7536c0}, 88) = -1 ENOSYS (Funzione non implementata)
+9530  1795760374.541678 clone(child_stack=0x7f018a7521b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[2], tls=0x7f018a7536c0, child_tidptr=0x7f018a753ce8) = 2
+9530  1795760374.546977 clone(child_stack=0x7f0189f511b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[3], tls=0x7f0189f526c0, child_tidptr=0x7f0189f52ce8) = 3
+9530  1795760374.549469 clone(child_stack=0x7f01897501b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[4], tls=0x7f01897516c0, child_tidptr=0x7f0189751ce8) = 4
+9530  1795760374.550555 clone(child_stack=0x7f0188f4f1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[5], tls=0x7f0188f506c0, child_tidptr=0x7f0188f50ce8) = 5
+9530  1795760374.551891 clone(child_stack=0x7f018874e1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[6], tls=0x7f018874f6c0, child_tidptr=0x7f018874fce8) = 6
+9530  1795760374.553822 clone(child_stack=0x7f0187f4d1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[7], tls=0x7f0187f4e6c0, child_tidptr=0x7f0187f4ece8) = 7
+9534  1795760374.560029 clone(child_stack=0x7f018774c1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[8], tls=0x7f018774d6c0, child_tidptr=0x7f018774dce8) = 8
+9530  1795760374.647455 clone(child_stack=0x7f0116f3e1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[9], tls=0x7f0116f3f6c0, child_tidptr=0x7f0116f3fce8) = 9
+9530  1795760374.652216 clone(child_stack=0x7f011673d1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[10], tls=0x7f011673e6c0, child_tidptr=0x7f011673ece8) = 10
+9530  1795760374.656763 clone(child_stack=0x7f0115f3c1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[11], tls=0x7f0115f3d6c0, child_tidptr=0x7f0115f3dce8) = 11
+9515  1795760374.660536 clone(child_stack=0x7f00f565a1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[12], tls=0x7f00f565b6c0, child_tidptr=0x7f00f565bce8) = 12
+9259  1795760387.079027 clone(child_stack=0x7ffca7809410, flags=CLONE_NEWPID|SIGCHLD) = 158
+9562  1795760387.081219 capset({version=_LINUX_CAPABILITY_VERSION_3, pid=0}, {effective=0, permitted=0, inheritable=0}) = 0
+9562  1795760387.136846 seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_TSYNC, NULL) = -1 EFAULT (Indirizzo errato)
+9562  1795760387.140214 seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_SPEC_ALLOW, NULL) = -1 EFAULT (Indirizzo errato)
+9562  1795760387.140484 seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_SPEC_ALLOW, {len=657, filter=0x7ffca78280d0}) = 0
+9562  1795760387.142810 clone3({flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, child_tid=0x7f018a753ce8, parent_tid=0x7f018a753990, exit_signal=0, stack=0x7f0189f53000, stack_size=0x7ff1c0, tls=0x7f018a7536c0}, 88) = -1 ENOSYS (Funzione non implementata)
+9562  1795760387.142965 clone(child_stack=0x7f018a7521b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[2], tls=0x7f018a7536c0, child_tidptr=0x7f018a753ce8) = 2
+9562  1795760387.146531 clone(child_stack=0x7f0189f511b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[3], tls=0x7f0189f526c0, child_tidptr=0x7f0189f52ce8) = 3
+9562  1795760387.147916 clone(child_stack=0x7f01897501b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[4], tls=0x7f01897516c0, child_tidptr=0x7f0189751ce8) = 4
+9562  1795760387.148458 clone(child_stack=0x7f0188f4f1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[5], tls=0x7f0188f506c0, child_tidptr=0x7f0188f50ce8) = 5
+9562  1795760387.149125 clone(child_stack=0x7f018874e1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[6], tls=0x7f018874f6c0, child_tidptr=0x7f018874fce8) = 6
+9562  1795760387.154078 clone(child_stack=0x7f0187f4d1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[7], tls=0x7f0187f4e6c0, child_tidptr=0x7f0187f4ece8) = 7
+9565  1795760387.161030 clone(child_stack=0x7f018774c1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[8], tls=0x7f018774d6c0, child_tidptr=0x7f018774dce8) = 8
+9562  1795760387.208760 clone(child_stack=0x7f00f6f3e1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[9], tls=0x7f00f6f3f6c0, child_tidptr=0x7f00f6f3fce8) = 9
+9562  1795760387.210534 clone(child_stack=0x7f00f673d1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[10], tls=0x7f00f673e6c0, child_tidptr=0x7f00f673ece8) = 10
+9562  1795760387.213124 clone(child_stack=0x7f00f5f3c1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[11], tls=0x7f00f5f3d6c0, child_tidptr=0x7f00f5f3dce8) = 11
+9538  1795760387.234892 clone(child_stack=0x7f011571b1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[12], tls=0x7f011571c6c0, child_tidptr=0x7f011571cce8) = 12
+9534  1795760387.259299 --- SIGSYS {si_signo=SIGSYS, si_code=SYS_SECCOMP, si_errno=ENXIO, si_call_addr=0x7f019e5a3090, si_syscall=__NR_sched_getaffinity, si_arch=AUDIT_ARCH_X86_64} ---
+9538  1795760387.267144 --- SIGSYS {si_signo=SIGSYS, si_code=SYS_SECCOMP, si_errno=ENXIO, si_call_addr=0x7f019e5a3090, si_syscall=__NR_sched_getaffinity, si_arch=AUDIT_ARCH_X86_64} ---
+9244  1795760388.242531 --- SIGTERM {si_signo=SIGTERM, si_code=SI_USER, si_pid=0, si_uid=1000} ---
+9244  1795760388.243410 clone(child_stack=0x7f8b6cd1c1b0, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[274], tls=0x7f8b6cd1d6c0, child_tidptr=0x7f8b6cd1dce8) = 274
+9562  1795760388.246044 --- SIGTERM {si_signo=SIGTERM, si_code=SI_USER, si_pid=0, si_uid=1000} ---
+9259  1795760388.251167 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=158, si_uid=1000, si_status=241, si_utime=0, si_stime=2 /* 0.02 s */} ---
+9530  1795760388.256625 --- SIGTERM {si_signo=SIGTERM, si_code=SI_USER, si_pid=0, si_uid=1000} ---
+9259  1795760388.262423 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=146, si_uid=1000, si_status=241, si_utime=4 /* 0.04 s */, si_stime=10 /* 0.10 s */} ---
+9512  1795760388.267610 --- SIGTERM {si_signo=SIGTERM, si_code=SI_USER, si_pid=0, si_uid=1000} ---
+9259  1795760388.272308 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=134, si_uid=1000, si_status=241, si_utime=6 /* 0.06 s */, si_stime=8 /* 0.08 s */} ---
+9498  1795760388.276857 --- SIGTERM {si_signo=SIGTERM, si_code=SI_USER, si_pid=0, si_uid=1000} ---
+9259  1795760388.281852 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=122, si_uid=1000, si_status=241, si_utime=7 /* 0.07 s */, si_stime=8 /* 0.08 s */} ---
+9484  1795760388.289872 --- SIGTERM {si_signo=SIGTERM, si_code=SI_USER, si_pid=0, si_uid=1000} ---
+9259  1795760388.295034 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=110, si_uid=1000, si_status=241, si_utime=5 /* 0.05 s */, si_stime=9 /* 0.09 s */} ---
+9466  1795760388.299216 --- SIGTERM {si_signo=SIGTERM, si_code=SI_USER, si_pid=0, si_uid=1000} ---
+9259  1795760388.303842 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=98, si_uid=1000, si_status=241, si_utime=5 /* 0.05 s */, si_stime=8 /* 0.08 s */} ---
+9452  1795760388.308318 --- SIGTERM {si_signo=SIGTERM, si_code=SI_USER, si_pid=0, si_uid=1000} ---
+9259  1795760388.314027 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=86, si_uid=1000, si_status=241, si_utime=4 /* 0.04 s */, si_stime=9 /* 0.09 s */} ---
+9438  1795760388.318010 --- SIGTERM {si_signo=SIGTERM, si_code=SI_USER, si_pid=0, si_uid=1000} ---
+9259  1795760388.323385 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=74, si_uid=1000, si_status=241, si_utime=5 /* 0.05 s */, si_stime=7 /* 0.07 s */} ---
+9401  1795760388.328725 --- SIGTERM {si_signo=SIGTERM, si_code=SI_USER, si_pid=0, si_uid=1000} ---
+9259  1795760388.333597 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=62, si_uid=1000, si_status=241, si_utime=6 /* 0.06 s */, si_stime=7 /* 0.07 s */} ---
+9387  1795760388.336417 --- SIGTERM {si_signo=SIGTERM, si_code=SI_USER, si_pid=0, si_uid=1000} ---
+9259  1795760388.342912 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=50, si_uid=1000, si_status=241, si_utime=5 /* 0.05 s */, si_stime=7 /* 0.07 s */} ---
+9373  1795760388.343418 --- SIGTERM {si_signo=SIGTERM, si_code=SI_USER, si_pid=0, si_uid=1000} ---
+9259  1795760388.349499 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=38, si_uid=1000, si_status=241, si_utime=4 /* 0.04 s */, si_stime=8 /* 0.08 s */} ---
+9332  1795760388.352354 --- SIGTERM {si_signo=SIGTERM, si_code=SI_USER, si_pid=0, si_uid=1000} ---
+9259  1795760388.358412 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=14, si_uid=1000, si_status=241, si_utime=5 /* 0.05 s */, si_stime=7 /* 0.07 s */} ---
+9257  1795760388.514703 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=3, si_uid=1000, si_status=0, si_utime=0, si_stime=3 /* 0.03 s */} ---
+9311  1795760388.530758 +++ killed by SIGKILL +++
+9317  1795760388.530825 +++ killed by SIGKILL +++
+9320  1795760388.530887 +++ killed by SIGKILL +++
+9319  1795760388.530906 +++ killed by SIGKILL +++
+9316  1795760388.530923 +++ killed by SIGKILL +++
+9312  1795760388.530941 +++ killed by SIGKILL +++
+9303  1795760388.530958 +++ killed by SIGKILL +++
+9252  1795760388.530974 +++ killed by SIGKILL +++
+9206  1795760388.530994 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=9231, si_uid=1000, si_status=0, si_utime=0, si_stime=0} ---
+9253  1795760388.531418 +++ killed by SIGKILL +++
+9251  1795760388.531450 +++ killed by SIGKILL +++
+9250  1795760388.531467 +++ killed by SIGKILL +++
+9248  1795760388.531484 +++ killed by SIGKILL +++
+9304  1795760388.531536 +++ killed by SIGKILL +++
+9313  1795760388.531591 +++ killed by SIGKILL +++
+9314  1795760388.544244 +++ killed by SIGKILL +++
+9290  1795760388.544368 +++ killed by SIGKILL +++
+9236  1795760388.544406 +++ killed by SIGKILL +++
+9576  1795760388.613617 execve("/var/home/user/panpak-bench/h1h2/home-test/.local/share/panpak/bin/panpak", ["/var/home/user/panpak-bench/"..., "background", "--exit", "org.panpaktest.Brave"], 0x7fff36ced388 /* 32 vars */) = 0
+9221  1795760388.618201 +++ killed by SIGKILL +++
+9206  1795760388.618338 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_KILLED, si_pid=9221, si_uid=1000, si_status=SIGKILL, si_utime=0, si_stime=0} ---
+9234  1795760388.618995 +++ killed by SIGKILL +++
+9235  1795760388.619098 +++ killed by SIGKILL +++
+9228  1795760388.619517 +++ killed by SIGKILL +++
+9219  1795760388.619592 +++ killed by SIGKILL +++
+9229  1795760388.619635 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_KILLED, si_pid=9219, si_uid=1000, si_status=SIGKILL, si_utime=0, si_stime=0} ---
+9230  1795760388.620766 +++ killed by SIGKILL +++
+9216  1795760388.620815 +++ killed by SIGKILL +++
+9210  1795760388.620864 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_KILLED, si_pid=9216, si_uid=1000, si_status=SIGKILL, si_utime=0, si_stime=2 /* 0.02 s */} ---
+9576  1795760388.660772 clone(child_stack=0x7fff2b9f7ec8, flags=CLONE_VM|CLONE_VFORK|SIGCHLD <unfinished ...>
+9577  1795760388.661229 execve("/var/home/user/panpak-bench/h1h2/home-test/.local/share/panpak/runtimes/1/panpak-stub", ["/var/home/user/panpak-bench/"..., "--abi-version"], 0x7fff2b9fbe70 /* 32 vars */ <unfinished ...>
+9576  1795760388.661479 <... clone resumed>) = 9577
+9577  1795760388.661530 <... execve resumed>) = 0
+9576  1795760388.663027 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=9577, si_uid=1000, si_status=0, si_utime=0, si_stime=0} ---
