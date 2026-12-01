@@ -291,7 +291,7 @@ One machine (Ryzen 7 7735HS, Ubuntu 26.04), medians of several runs. Method, raw
 | Chunks in common between two GTK 4 apps, 2026-11-09 (a count, the potential; the disk use of two apps in one store was not measured) | 67% and 61% of the stored bytes; 32% less if each chunk were stored once | `python3 bench/shared_chunks.py <text-editor.panpak> <ghostty.panpak>` |
 | Same recipe, same package | identical bytes in two builds | `panpak build . -o a.panpak && panpak build . -o b.panpak && cmp a.panpak b.panpak` |
 
-Measures: install, start, updates, disk.
+Measures: install, start, updates, disk
 
 - `install` takes seconds (3.6 to 6.3 s here) because it makes the app ready; an AppImage has nothing to do at install.
 - A tiny command-line program starts slower than its AppImage (38 ms against 19 ms).
