@@ -23,25 +23,42 @@ read from the real state of the processes).
 no lie to them; `chrome://sandbox` says the truth. Discarded, with the reason:
 - the room by subtraction with a lie about the helper (a fake SUID answer): Panpak code that lies inside the app's processes;
 - N+ (`--no-sandbox` plus Panpak's room only): no layer 2 in the renderers, below Flatpak;
-- double bubblewrap (bwrap inside the view): needs mount and pivot_root, which the view must keep refusing;
+- double bubblewrap run inside the view (a bwrap started by the app under the view's filter): needs mount and pivot_root, which the view must keep
+  refusing (the second bwrap of the section "Ubuntu" is started from outside the view, by the runtime);
 - `--no-sandbox` alone: below Flatpak.
 
 **D2. A permission with a closed, public list of values: `inner_sandbox = "chromium"`.** It opens only these exact shapes, and only for that app:
-- `clone` without namespace flags; `clone` with `CLONE_NEWUSER`; with `CLONE_NEWUSER|CLONE_NEWPID|CLONE_NEWNET`; with `CLONE_NEWPID`;
-- `unshare` with `CLONE_NEWUSER` only, or with no flag;
+- `clone` whose `CLONE_NEW*` bits are exactly none, `CLONE_NEWUSER`, `CLONE_NEWUSER|CLONE_NEWPID|CLONE_NEWNET` or `CLONE_NEWPID` (the filter reads the
+  low 32 bits of the flags, as the kernel does);
+- `unshare` with exactly `CLONE_NEWUSER`, or with no namespace bit (as today);
 - `chroot`;
-- writing files of `/proc` with truncation (Landlock `Truncate` on `/proc`: `oom_score_adj` through `creat`).
+- in Landlock, the rights `WriteFile` and `Truncate` on the whole `/proc` of the view (never the right to create files): Chromium writes the maps of its
+  user namespaces (`uid_map`, `gid_map`, `setgroups`) and `oom_score_adj` of its children (through `creat`). This also makes `/proc/<child>/mem`
+  writable by its parent (D5).
 
-Mounts, `setns` and the other namespaces stay refused. A new value of the list arrives only with its shapes and its test.
-The short-lived child that does the `chroot` (`ChrootToSafeEmptyDir` in Chromium's `credentials.cc`) is made by
-`clone(CLONE_VM | CLONE_FS | CLONE_VFORK | CLONE_SETTLS | SIGCHLD)`: that exact shape is in the list too (maintainer, 2026-12-01).
+With the permission the filter also refuses two things that it allows today, because the app owns a network namespace of its own: raw IPv4 and IPv6
+sockets (`SOCK_RAW`), and the administration options of netfilter at `setsockopt` (level IP: 64, 65, 96, 97, 128, 129; level IPv6: 64, 65). Both
+were in the measured build dd43c93, as were the other rules of this list (WriteFile on `/proc`; `Truncate` came in 9080f9d).
+Mounts, `pivot_root`, `setns`, `CLONE_NEWNS` and the other namespaces stay refused, and `clone3` stays refused with `ENOSYS` (its flags are in
+memory that a filter cannot read; `ENOSYS` makes the C library use `clone`, which is filtered): without that rule the check of `clone` means nothing.
+A new value of the list arrives only with its shapes and its test. Without the isolated view (bubblewrap missing, KL-4) the permission opens nothing.
 
-*The table of the shapes* (one row per shape; each row gets one test of the filter: the shape passes with the permission and is refused without it):
+*`chroot`.* Its argument is a pointer, so seccomp cannot bound its path: once it is allowed, any process of the app can call it on any path it can
+reach, after `unshare(CLONE_NEWUSER)` has given it `CAP_SYS_CHROOT` in its own user namespace (`fs/open.c:606`). The known escapes are closed by other
+layers: a user namespace made after a chroot is refused by the kernel (`kernel/user_namespace.c:106`); `CLONE_NEWUSER|CLONE_FS` is refused by the kernel
+(`kernel/fork.c:1984`); `mount`, `pivot_root`, `setns` and `CLONE_NEWNS` stay refused by the filter; leaving a chroot through a descriptor or a working
+folder held outside it leads only back to the root of the view's mount namespace, no wider than the view; Landlock judges files, not names, and
+does not refuse `chroot` (`Documentation/userspace-api/landlock.rst:566-568`), so its decisions do not change; a set-uid file gives nothing under
+`no_new_privs`. What is left: code of the runtime outside the view that follows `/proc/<pid>/root` of a process of the app sees a root that the app
+chose (today only the notice of a full `/tmp`, `panpak-stub/src/view.rs:604,637`); no helper may trust that path.
+
+*The table of the shapes* (one row per shape; each row gets one test of the filter: the shape passes with the permission and is refused without it; and
+one test of the refused neighbours: `CLONE_NEWNS`, `CLONE_NEWUSER|CLONE_NEWNET` without `CLONE_NEWPID`, `CLONE_NEWCGROUP`, `clone3` = `ENOSYS`, raw sockets):
 
 | Shape | Who makes it in Chromium | Proof (H2, Brave 1.100.59, 10 pages, build dd43c93, VM A, 2026-11-27) |
 |---|---|---|
 | `clone` without namespace flags (fork, `CLONE_VM\|CLONE_VFORK` spawn) | browser, zygote, helpers | 30 fork-like clones (`README.md:33`); 6 `CLONE_VM\|CLONE_VFORK\|SIGCHLD` (`results/h1h2-20261127/out/h2-brave/strace.log`) |
-| `clone(CLONE_VM\|CLONE_FS\|CLONE_VFORK\|CLONE_SETTLS\|SIGCHLD)` | the process that engages the sandbox (`DropFileSystemAccess`), for the short-lived child that does the `chroot` | `strace.log:130`, then its child `chroot("/proc/self/fdinfo/") = 0` at `:131` |
+| `clone(CLONE_VM\|CLONE_FS\|CLONE_VFORK\|CLONE_SETTLS\|SIGCHLD)` (already allowed by today's filter, it has no `CLONE_NEW*` bit; written for completeness) | the process that engages the sandbox (`DropFileSystemAccess`), for the short-lived child that does the `chroot` (`ChrootToSafeEmptyDir`) | `strace.log:130`, then its child `chroot("/proc/self/fdinfo/") = 0` at `:131` |
 | `clone(CLONE_NEWUSER\|SIGCHLD)` | `CanCreateProcessInNewUserNS` (the test before the sandbox) | 1 (`results/h1h2-20261127/README.md:35-40`) |
 | `clone(CLONE_NEWUSER\|CLONE_NEWPID\|CLONE_NEWNET\|SIGCHLD)` | the browser, to start the zygote | 1 (same) |
 | `clone(CLONE_NEWPID\|SIGCHLD)` | the zygote, one PID namespace per child | 14 (same) |
@@ -52,14 +69,22 @@ The short-lived child that does the `chroot` (`ChrootToSafeEmptyDir` in Chromium
 **D3. Verification from the real state of the processes.** `inspect` on two levels: "Web page protection: on" / "partial"; in the
 details "the app uses its own inner sandbox (Chromium), verified" (English texts here; the Italian ones go to `po/it.po` with the code, and all the
 texts are approved by the maintainer before they are merged). The check reads `/proc/<pid>/status` (seccomp filters, NSpid) of the app's
-processes, not what Chromium says.
+processes, not what Chromium says. That check is work at the start of an app with the permission: when it runs, how long it may wait for the
+renderers, and what a timeout or a file that cannot be read does are to be written with the code, and both MUST end as "not on" (fail closed), never
+as "on".
 
 **D4. If the sandbox does not come on, the app does not start.** A window: "The web page protection of {name} did not turn on. A Panpak update is
 needed", buttons "Cancel" (default) and "Start without protection"; the choice is for that start only; `inspect` then says
 "Web page protection: off, chosen by the user". Apps that switched off the sandbox themselves (`sandbox: false` of their authors, as
-Zulip) start "parziali" with no question.
+Zulip) start as "partial" with no question; for such an app the shapes of D2 stay open, because the permission is in its package and the runtime
+cannot know before the start that the app will not use them (a cost of the package's author, said by `inspect`).
 
 **D5. Declared costs.**
+- **User namespaces as attack surface of the kernel.** Today's filter refuses them because a new user namespace gives a program capabilities of
+  its own that open the rest of the kernel (THREAT-MODEL.md §3, KL-9). With the permission the app owns a user namespace, a PID namespace and a network
+  namespace: every path of the kernel that checks a capability in the app's own user namespace (`ns_capable`) is reachable from the app, and so is the
+  creation of PID namespaces. This cost is accepted on purpose for these apps; the filter narrows what it can (the exact shapes, no mount, no `setns`,
+  no raw socket, no netfilter option), and KL-9 becomes false for them.
 - The network of the app's own network namespace can be administered (H4: dummy, veth, pfifo on `lo` succeed in the new namespace, `results/h3h7-20261127/README.md:20-22`; the surface is the
   whole of `net/sched` and the interface types of the distribution). S1 (2026-12-01) confirmed that the socket supervisor is needed: a seccomp filter cannot
   tell the namespace of the view from Chromium's own, and Chromium needs IPv4, IPv6 and netlink sockets in the view; it also showed that refusing them in
@@ -117,14 +142,29 @@ own inside the view as it does on Fedora.
   Yes" because the patch of Flathub sets that bit when `/.flatpak-info` says `sandbox=true`, without a check of the kernel (patch lines 1245-1253;
   the Spawn call asks for no `NoNetwork`, lines 971-973). (`results/ubuntu-1-12/README.md`, test 1 and the afternoon parts A and C.)
 - **So parity needs P-bis in the form with `--userns2`**, with the result Flatpak has (how Flatpak itself switches user namespace was not seen:
-  its arguments are passed in a descriptor): a second bwrap nested in the view, that enters through the user namespace
-  that owns the view's PID namespace and switches to the app's inner user namespace (`--userns <owner> --userns2 <app's> --pidns <view's>`). Measured
+  its arguments are passed in a descriptor): a second bwrap nested in the view, started from outside the view (below), that enters through the user
+  namespace that owns the view's PID namespace and switches to the app's inner user namespace, in a PID namespace of its own whose parent is the view's
+  (`--userns <owner> --userns2 <app's> --pidns <view's> --unshare-pid --proc /proc`).
+- **Rule (normative): the second bwrap MUST use `--unshare-pid` with a `/proc` of its own PID namespace** (never the view's `/proc` bound in), and its
+  test MUST fail if a process of the view is visible from it, or if `/proc/<pid>/environ`, `root` or `fd` of a process of the view can be opened. In a
+  form that joins the view's PID namespace, reading those files of a process of the view succeeds (they are checked with `PTRACE_MODE_READ`,
+  `fs/proc/base.c:1002`, 708-718, which Yama's scope 1 does not restrict), and with them the descriptors and the files of the view could be reached;
+  that form is refused. Landlock's check of ptrace (all modes, `security/landlock/task.c:85-100`) would be a second barrier; not measured. Measured
   with bare bwrap (without Panpak's Landlock and seccomp, on purpose: the barriers under them; the view of the Panpak builds ee8efe4 and 6c0ac32, 2026-12-01 14:35-15:53), 10 runs each: label `bwrap//&unpriv_bwrap`,
   `CapEff` 0, `NoNewPrivs` 1, only `lo`, 0 AppArmor refusals, uid and gid 1000 inside (`uid_map` and `gid_map` `1000 0 1`), one level of `NSpid`
   more than the view, and the processes of the view not visible (its own PID namespace). In a form that joins the view's PID namespace instead
   (a process of the view visible), `setns` to the view's mount namespace and to the outer user namespace are refused (EPERM) and `PTRACE_ATTACH` on a
   process of the view is refused (EPERM), but reading its `/proc/<pid>/environ` succeeds (the same user in the same user namespace).
   (`results/ubuntu-1-12/README.md`, afternoon 2 and 3.)
+- **Requirement: the launcher of the second bwrap is on the host side** (the "bell" of the design `designs/piani-26-11/ubuntu-pbis-disegno.md`
+  of the maintainer, not in the repository). `--userns` and `--pidns` join namespaces, so the second bwrap cannot run under the view's filter (D2
+  keeps `setns` refused); it is started by the runtime outside the view. The requirements:
+  - the outer stub stays alive for the apps with `inner_sandbox`;
+  - one socket per start, visible only in the view of that app;
+  - two requests of a fixed shape: start the zygote, and set the OOM value of a process given by a `pidfd`;
+  - nothing that the caller sends goes into the arguments of bwrap;
+  - the handles of the namespaces come from bwrap's `--info-fd`, without races (no lookup by PID).
+  The design MUST be reviewed as security code before any code is written. How the browser ends its renderers (the scope of signals) stays open (below).
 - **B+R stays as the fallback of the same code** (the same room, without the second bwrap), for a system where the second bwrap fails before the
   `exec`.
 - **The variant that stays in the outer user namespace of the view is discarded**, by the rule of the owner of a user namespace: a process in the
@@ -141,8 +181,10 @@ own inside the view as it does on Fedora.
 
 ## Consequences
 
-- On Ubuntu the way is the one of the section "Ubuntu" below.
-- The filter of the stub gets a second table of shapes, chosen by the permission; the threat model gets the declared costs of D5 and the permission's text.
+- On Ubuntu the way is the one of the section "Ubuntu" above.
+- The filter of the stub gets a second table of shapes, chosen by the permission. The pull request of the code changes with it: PANPAK-FORMAT.md §9.8
+  (`chroot` refused today), THREAT-MODEL.md §3 (the text on seccomp) and KL-9, KL-10, KL-11 (user namespaces, writes to `/proc`), and the risk text of
+  the permission in `panpak-core/src/permissions.rs` ("can make its own user, PID and network namespaces and use chroot").
 - The socket supervisor (seccomp-notify, IPv4/IPv6/netlink only in the network namespace of the view) is the next step to remove the cost of H4;
   S7, S8 and S10 test it.
 - Every new Chromium shape is a change of the table with its test, and the weekly CI test is what sees it first.
