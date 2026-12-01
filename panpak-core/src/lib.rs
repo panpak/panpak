@@ -2726,12 +2726,12 @@ mod tests {
 
 /// ABI resolution (spec §7, SONAME-granular v1).
 /// At equal SONAME the library included in the package wins, except for the
-/// libraries in `SYSTEM_WINS` (glibc and the graphics stack), and for `libstdc++` and
+/// libraries in `SYSTEM_ONLY` (glibc and the graphics stack) and the libglvnd family, and for `libstdc++` and
 /// `libgcc_s`, where the copy that offers every symbol version the app needs wins.
 /// Symbol versions are otherwise not compared: if the chosen library is incompatible the
 /// loader fails explicitly (fail-closed), never a silently wrong lib; `panpak doctor` reports it.
 pub mod abi {
-    use anyhow::{bail, Context, Result};
+    use anyhow::{bail, ensure, Context, Result};
     use std::{
         collections::{HashMap, HashSet},
         fs,
@@ -3006,7 +3006,7 @@ pub mod abi {
     /// The rule, in order: `prefer_host` takes the system
     /// copy or is an error; with glibc in the bundle ("B-world") everything in the bundle comes
     /// from the bundle; the Qt/KF families are atomic; then, for a library that is in the bundle,
-    /// the bundled copy is used, except for `SYSTEM_WINS` (the system copy when there is one),
+    /// the bundled copy is used, except for `SYSTEM_ONLY` (the system copy when there is one) and the libglvnd family (one side for all seven),
     /// and for `libstdc++.so.6` and `libgcc_s.so.1`, which follow `runtime_prefs` (the copy that
     /// has every symbol version the app needs, see `cxx_runtime_prefs`; the bundled one when
     /// there is no preference). A library that is not in the bundle comes from the system.
@@ -3036,19 +3036,30 @@ pub mod abi {
     /// (<https://github.com/AppImageCommunity/pkg2appimage/blob/master/excludelist>), only the
     /// entries that MUST come from the system: glibc, whose parts must match each other, and the
     /// graphics stack, which must match the driver. Globs as in `glob_match`.
-    pub const SYSTEM_WINS: &[&str] = &[
+    /// The libraries that come only from the system (PANPAK-FORMAT.md §7, addition 1a): the build does not copy them, and the system copy wins when a
+    /// package has one. Each is on every supported desktop by default (glibc, which the runtime needs; the graphics libraries found on Fedora 45 and
+    /// Ubuntu 26.04 by default, `docs/COMPATIBILITY.md`) or is the driver itself (`libnvidia-*`).
+    pub const SYSTEM_ONLY: &[&str] = &[
         // glibc: the loader, libc and the libraries built with it.
         "ld-linux.so.2", "ld-linux-x86-64.so.2", "libc.so.6", "libm.so.6", "libdl.so.2", "librt.so.1",
         "libpthread.so.0", "libresolv.so.2", "libutil.so.1", "libanl.so.1", "libBrokenLocale.so.1",
         "libmvec.so.1", "libthread_db.so.1", "libcidn.so.1", "libnss_*",
-        // Graphics stack: OpenGL, EGL, Vulkan, GBM, DRM and the drivers.
-        "libGL.so.1", "libGLX.so.0", "libGLdispatch.so.0", "libOpenGL.so.0", "libEGL.so.1",
-        "libGLESv1_CM.so.1", "libGLESv2.so.2", "libvulkan.so.1", "libgbm.so.1", "libdrm.so.2",
-        "libdrm_*", "libglapi.so.0", "libxcb-dri2.so.0", "libxcb-dri3.so.0", "libnvidia-*",
+        // Graphics stack that must match the driver: Vulkan, GBM, DRM and the drivers.
+        "libvulkan.so.1", "libgbm.so.1", "libdrm.so.2", "libdrm_*", "libxcb-dri3.so.0", "libnvidia-*",
         // The Wayland client libraries: Mesa's EGL (the host's) calls into them, and two different copies in one process make
         // `eglGetDisplay` fail ("Failed to create EGL display", observed with a bundled 1.23 next to a newer host).
         "libwayland-client.so.0", "libwayland-egl.so.1", "libwayland-cursor.so.0",
     ];
+
+    /// Libraries internal to Mesa that an app must not ask for: `libglapi` (absent on Fedora 45 and Ubuntu 26.04 by default; Mesa 25.2 and later
+    /// do not use it) and `libxcb-dri2` (absent on Ubuntu 26.04). They are on neither list: the build stops when a file of the tree asks for one.
+    pub const MESA_INTERNAL: &[&str] = &["libglapi.so.0", "libxcb-dri2.so.0"];
+
+    /// True for a library that the system wins over the package: the ones of `SYSTEM_ONLY` and the libglvnd family (which has its own rule: the
+    /// whole family from one side). The symbol check never moves them.
+    pub fn system_first(n: &str) -> bool {
+        is_glvnd(n) || SYSTEM_ONLY.iter().any(|g| glob_match(g, n))
+    }
 
     /// The C++ and compiler runtime libraries whose copy is chosen by symbol versions.
     pub const CXX_RUNTIME: &[&str] = &["libstdc++.so.6", "libgcc_s.so.1"];
@@ -3071,6 +3082,62 @@ pub mod abi {
             "libQt5Core.so.5"
         }
     }
+    /// The libglvnd dispatchers. They are one atomic family with the system first: its members (libGLdispatch and every name that the package carries
+    /// or asks for) all from the system if the system has all of them, otherwise all from the package, never a mix (`glvnd_source`). `libGL`, `libOpenGL` and `libGLESv*` jump into `libGLdispatch` by fixed slot numbers with no version check, so a
+    /// dispatcher of one release with `libGLdispatch` of another can crash (measured: `libOpenGL` 1.5.0 with `libGLdispatch` 1.7.0, SIGSEGV). The build
+    /// puts all of them in the package when the tree asks for one, and the farm links all of them from the side chosen, for the programs that open one
+    /// with `dlopen`. The symbol check never moves one of them (`system_first`).
+    pub const GLVND_FAMILY: &[&str] = &[
+        "libGLdispatch.so.0", "libGL.so.1", "libGLX.so.0", "libOpenGL.so.0", "libEGL.so.1", "libGLESv1_CM.so.1", "libGLESv2.so.2",
+    ];
+
+    /// True for a library of the libglvnd family.
+    pub fn is_glvnd(n: &str) -> bool {
+        GLVND_FAMILY.contains(&n)
+    }
+
+    /// Where the libglvnd family comes from, and which of its names are decided: the members are `libGLdispatch` and every name of the family that the
+    /// package carries or asks for. `Some((true, members))`: the system has all of them, so all come from the system; `Some((false, members))`: the
+    /// package has all of them, so all come from the package; never a mix (the real rule is "never dispatchers of two different libglvnd", and
+    /// "complete" is measured on what the app uses). `None` when the family is not used, or when the package has none of it and the system misses
+    /// some: then the rule of each name holds (a package built before the family rule). An error when a member is on neither side (the message of a
+    /// missing library), when each side misses some members, and when the author prefers the system for a part of it.
+    fn glvnd_source(needs: &[String], prefer_host: &[String], host: &HashMap<String, PathBuf>, bundled: &HashMap<String, PathBuf>, bundle_libc: bool) -> Result<Option<(bool, Vec<&'static str>)>> {
+        let used = needs.iter().any(|n| is_glvnd(n)) || GLVND_FAMILY.iter().any(|n| bundled.contains_key(*n));
+        if !used {
+            return Ok(None);
+        }
+        let members: Vec<&'static str> =
+            GLVND_FAMILY.iter().copied().filter(|n| *n == "libGLdispatch.so.0" || bundled.contains_key(*n) || needs.iter().any(|x| x == n)).collect();
+        let preferred: Vec<&str> = GLVND_FAMILY.iter().copied().filter(|n| prefer_host.iter().any(|g| glob_match(g, n))).collect();
+        let host_ok = members.iter().all(|n| host.contains_key(*n));
+        let bundle_ok = members.iter().all(|n| bundled.contains_key(*n));
+        let bundle_any = GLVND_FAMILY.iter().any(|n| bundled.contains_key(*n));
+        if !preferred.is_empty() {
+            ensure!(preferred.len() == GLVND_FAMILY.len() || !bundle_any, "collect.prefer_host names a part of the libglvnd family ({}): it moves whole", preferred.join(", "));
+            return Ok(None);
+        }
+        // A package with its own glibc keeps everything of its own: its dispatchers when it has all the members, otherwise the rule of that kind of package.
+        if bundle_libc {
+            return Ok(bundle_ok.then_some((false, members)));
+        }
+        if host_ok {
+            return Ok(Some((true, members)));
+        }
+        if bundle_ok {
+            return Ok(Some((false, members)));
+        }
+        if !bundle_any {
+            return Ok(None);
+        }
+        let nowhere: Vec<&str> = members.iter().copied().filter(|n| !host.contains_key(*n) && !bundled.contains_key(*n)).collect();
+        if !nowhere.is_empty() {
+            bail!("{} missing on the host and not included in the tree: the app cannot start here (try another distro or report it to the package author)", nowhere.join(", "));
+        }
+        let missing: Vec<&str> = members.iter().copied().filter(|n| !bundled.contains_key(*n)).collect();
+        bail!("incomplete libglvnd family in the package (missing {}) and on the system: a mix of the two is never used", missing.join(", "))
+    }
+
     /// The atomic families: all of a family comes from the bundle or all from the system.
     pub const FAMILIES: &[&str] = &["Qt6", "Qt5", "GLib", "GTK", "GStreamer", "FFmpeg"];
 
@@ -3149,6 +3216,16 @@ pub mod abi {
         // of a family (and its core library, for Qt), the whole family comes from the bundle (vendor
         // configuration). Otherwise, if the host covers all of them, it comes whole from the host.
         // Otherwise the normal rules stand (mix only if unavoidable).
+        // libglvnd: decided first, all seven names from one side (also the ones nothing asked for: the farm must not offer the other side's copy to a
+        // `dlopen`).
+        let glvnd = glvnd_source(needs, prefer_host, host, bundled, bundle_libc)?;
+        if let Some((from_host, members)) = &glvnd {
+            let from_host = *from_host;
+            for n in members {
+                let src = if from_host { host.get(*n).map(|p| Source::Host(p.clone())) } else { bundled.get(*n).map(|p| Source::Bundled(p.clone())) };
+                out.push((n.to_string(), src.expect("glvnd_source checked the side")));
+            }
+        }
         let mut bundle_fam_ok: HashMap<&str, bool> = Default::default();
         let mut host_fam_ok: HashMap<&str, bool> = Default::default();
         for fam in FAMILIES {
@@ -3164,6 +3241,9 @@ pub mod abi {
             // The loader (libc's own DT_NEEDED) does not enter the farm:
             // it is the plan's `loader`, not a lib to link.
             if n.starts_with("ld-linux") || n == "ld.so" {
+                continue;
+            }
+            if glvnd.is_some() && is_glvnd(n) {
                 continue;
             }
             let preferred = prefer_host.iter().any(|g| glob_match(g, n));
@@ -3189,7 +3269,7 @@ pub mod abi {
             }
             // A choice made by the symbol check (see `resolve_consistent`) for a library that has two
             // copies. Not in the B-world, and never for the libraries the system must win.
-            if !bundle_libc && !SYSTEM_WINS.iter().any(|g| glob_match(g, n)) {
+            if !bundle_libc && !system_first(n) {
                 if let (Some(hp), Some(bp), Some(&use_host)) = (host.get(n), bundled.get(n), prefs.get(n)) {
                     out.push((n.clone(), if use_host { Source::Host(hp.clone()) } else { Source::Bundled(bp.clone()) }));
                     continue;
@@ -3222,7 +3302,7 @@ pub mod abi {
                     out.push((n.clone(), Source::Bundled(bp.clone())))
                 }
                 // glibc and the graphics stack: the system copy, even if the package has one.
-                (Some(hp), Some(_)) if SYSTEM_WINS.iter().any(|g| glob_match(g, n)) => {
+                (Some(hp), Some(_)) if SYSTEM_ONLY.iter().any(|g| glob_match(g, n)) => {
                     out.push((n.clone(), Source::Host(hp.clone())))
                 }
                 // Included in the package: the included copy.
@@ -3533,7 +3613,7 @@ pub mod abi {
     /// app or the chosen libraries need is defined by none of them, change the source of the library
     /// (and its whole atomic family) whose other copy defines it, and check again, until nothing is
     /// missing, nothing can be changed, or `MAX_CONSISTENCY_STEPS` steps. A step is kept only if it
-    /// lowers the number of missing symbols. It never touches the libraries in `SYSTEM_WINS`, the
+    /// lowers the number of missing symbols. It never touches the libraries in `SYSTEM_ONLY` or the libglvnd family, the
     /// C++ runtime, `prefer_host` and `optional` libraries, nor a bundle with its own glibc.
     /// The symbols that remain are reported in `diagnosis`; the app still installs and starts.
     #[allow(clippy::too_many_arguments)]
@@ -3580,6 +3660,8 @@ pub mod abi {
         }
         let mut inputs = cache.read_paths();
         inputs.extend(needs.iter().filter_map(|n| host.get(n).cloned()));
+        // The libglvnd names decided without being needed: their presence on the system decides the side.
+        inputs.extend(GLVND_FAMILY.iter().filter_map(|n| host.get(*n).cloned()));
         inputs.extend(loader);
         inputs.sort();
         inputs.dedup();
@@ -3601,7 +3683,7 @@ pub mod abi {
     ) -> std::collections::BTreeMap<String, bool> {
         let movable = |n: &str| {
             !blocked.contains(n)
-                && !SYSTEM_WINS.iter().any(|g| glob_match(g, n))
+                && !system_first(n)
                 && !CXX_RUNTIME.contains(&n)
                 && !prefer_host.iter().any(|g| glob_match(g, n))
         };

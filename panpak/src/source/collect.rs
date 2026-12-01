@@ -314,7 +314,11 @@ pub fn collect(i: &Inputs) -> Result<Collected> {
     // 3. The libraries: the closure of DT_NEEDED over every ELF file of the tree.
     let dirs = lib_dirs(i.root);
     let prefer = r.collect.as_ref().map(|c| c.prefer_host.clone()).unwrap_or_default();
-    let host_wins = |n: &str| panpak_core::abi::SYSTEM_WINS.iter().any(|g| panpak_core::abi::glob_match(g, n)) || prefer.iter().any(|g| panpak_core::abi::glob_match(g, n));
+    let preferred = |n: &str| prefer.iter().any(|g| panpak_core::abi::glob_match(g, n));
+    // The libglvnd dispatchers are not left to the system: the launch takes them all from the system when it has all of them, otherwise all from the
+    // package, so the package carries the whole family when the tree asks for one of them.
+    let host_wins = |n: &str| (panpak_core::abi::SYSTEM_WINS.iter().any(|g| panpak_core::abi::glob_match(g, n)) && !panpak_core::abi::is_glvnd(n)) || preferred(n);
+    let mut glvnd_added = false;
     let libdir = i.tree.join("lib");
     ensure_dirs(i.tree, &libdir)?;
     let mut have: BTreeSet<String> = panpak_core::abi::bundled_libs(i.tree).keys().cloned().collect();
@@ -341,7 +345,23 @@ pub fn collect(i: &Inputs) -> Result<Collected> {
             .filter(|p| p.is_absolute())
             .collect();
         search.extend(dirs.iter().cloned());
-        for n in info.needs {
+        let mut wanted = info.needs;
+        // The first time a file asks for a dispatcher, the whole family is wanted, and each of its names must be in the image.
+        if !glvnd_added && wanted.iter().any(|n| panpak_core::abi::is_glvnd(n) && !preferred(n)) {
+            glvnd_added = true;
+            for g in panpak_core::abi::GLVND_FAMILY {
+                if have.contains(*g) {
+                    continue;
+                }
+                if find_lib(i.root, &dirs, g).is_none() {
+                    bail!("{} needs a library of libglvnd, and the package carries the whole family, but {g} is not in the build image: add the package that has it to build.packages", f.strip_prefix(i.tree).unwrap_or(&f).display());
+                }
+                if !wanted.iter().any(|w| w == g) {
+                    wanted.push(g.to_string());
+                }
+            }
+        }
+        for n in wanted {
             if have.contains(&n) || host_wins(&n) {
                 continue;
             }

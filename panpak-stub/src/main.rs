@@ -4898,7 +4898,7 @@ mod tests {
         };
         let who = |name: &str, host: &[&str], bund: &[&str]| -> char {
             let d = decide(&[name.to_string()], &[], &[], &map(host, "/usr/lib"), &map(bund, "lib")).unwrap();
-            match &d[0].1 {
+            match &d.iter().find(|(n, _)| n == name).expect("decided").1 {
                 Source::Host(_) => 'H',
                 Source::Bundled(_) => 'B',
             }
@@ -4913,17 +4913,17 @@ mod tests {
             ("libpthread.so.0", &["libpthread.so.0"], &["libpthread.so.0"], 'H'),
             ("libnss_files.so.2", &["libnss_files.so.2"], &["libnss_files.so.2"], 'H'),
             ("libm.so.6", &[], &["libm.so.6"], 'B'),
-            // Graphics stack: the system wins, and the bundle is the fallback.
-            ("libGL.so.1", &["libGL.so.1"], &["libGL.so.1"], 'H'),
-            ("libGLX.so.0", &["libGLX.so.0"], &["libGLX.so.0"], 'H'),
-            ("libEGL.so.1", &["libEGL.so.1"], &["libEGL.so.1"], 'H'),
-            ("libGLESv2.so.2", &["libGLESv2.so.2"], &["libGLESv2.so.2"], 'H'),
+            // Graphics stack: the system wins, and the bundle is the fallback (libglvnd moves as one family: `abi_glvnd_family_table`).
             ("libvulkan.so.1", &["libvulkan.so.1"], &["libvulkan.so.1"], 'H'),
             ("libgbm.so.1", &["libgbm.so.1"], &["libgbm.so.1"], 'H'),
             ("libdrm.so.2", &["libdrm.so.2"], &["libdrm.so.2"], 'H'),
             ("libdrm_amdgpu.so.1", &["libdrm_amdgpu.so.1"], &["libdrm_amdgpu.so.1"], 'H'),
             ("libnvidia-glcore.so.550", &["libnvidia-glcore.so.550"], &["libnvidia-glcore.so.550"], 'H'),
-            ("libGL.so.1", &[], &["libGL.so.1"], 'B'),
+            ("libxcb-dri3.so.0", &["libxcb-dri3.so.0"], &["libxcb-dri3.so.0"], 'H'),
+            // The libraries internal to Mesa are on neither list (the build refuses them): a package made by hand that carries one uses its copy.
+            ("libglapi.so.0", &["libglapi.so.0"], &["libglapi.so.0"], 'B'),
+            ("libxcb-dri2.so.0", &["libxcb-dri2.so.0"], &["libxcb-dri2.so.0"], 'B'),
+            ("libvulkan.so.1", &[], &["libvulkan.so.1"], 'B'),
             // The Wayland client libraries go with the host's EGL: always the system copy, the bundle only as the fallback.
             ("libwayland-client.so.0", &["libwayland-client.so.0"], &["libwayland-client.so.0"], 'H'),
             ("libwayland-egl.so.1", &["libwayland-egl.so.1"], &["libwayland-egl.so.1"], 'H'),
@@ -4962,6 +4962,75 @@ mod tests {
             &map(&["libc.so.6", "libGL.so.1", "libz.so.1"], "lib"),
         ).unwrap();
         assert!(d.iter().all(|(_, s)| matches!(s, Source::Bundled(_))), "{d:?}");
+    }
+
+    /// libglvnd: the members (libGLdispatch and every name that the package carries or asks for) all from the system when it has all of them,
+    /// otherwise all from the package; never a mix, also for the names that nothing asked for (they are in the farm for a `dlopen`).
+    #[test]
+    fn abi_glvnd_family_table() {
+        use abi::{decide, Source, GLVND_FAMILY};
+        use std::collections::HashMap;
+        let map = |names: &[&str], dir: &str| -> HashMap<String, PathBuf> {
+            names.iter().map(|n| (n.to_string(), PathBuf::from(format!("{dir}/{n}")))).collect()
+        };
+        let all: Vec<&str> = GLVND_FAMILY.to_vec();
+        let ubuntu: Vec<&str> = all.iter().copied().filter(|n| *n != "libOpenGL.so.0").collect();
+        let no_gles1: Vec<&str> = all.iter().copied().filter(|n| *n != "libGLESv1_CM.so.1").collect();
+        // The five that the AppImage of FreeCAD carries, and a system that has them and libGLESv2 but not libGLESv1_CM (this host).
+        let five: Vec<&str> = all[..5].to_vec();
+        let five_and_gles2: Vec<&str> = all.iter().copied().filter(|n| *n != "libGLESv1_CM.so.1").collect();
+        let five_without_opengl: Vec<&str> = five.iter().copied().filter(|n| *n != "libOpenGL.so.0").collect();
+        // The sources of the seven names, in the order of GLVND_FAMILY ('-' when not decided), or "error".
+        let sources = |needs: &[&str], host: &[&str], bund: &[&str]| -> String {
+            let needs: Vec<String> = needs.iter().map(|n| n.to_string()).collect();
+            let mut host = host.to_vec();
+            host.push("libz.so.1");
+            match decide(&needs, &[], &[], &map(&host, "/usr/lib"), &map(bund, "lib")) {
+                Err(_) => "error".to_string(),
+                Ok(d) => GLVND_FAMILY
+                    .iter()
+                    .map(|g| match d.iter().find(|(n, _)| n == g) {
+                        Some((_, Source::Host(_))) => 'H',
+                        Some((_, Source::Bundled(_))) => 'B',
+                        None => '-',
+                    })
+                    .collect(),
+            }
+        };
+        // (case, needs, in the system, in the package, expected sources of the seven names)
+        type Case<'a> = (&'a str, &'a [&'a str], &'a [&'a str], &'a [&'a str], &'a str);
+        let table: &[Case] = &[
+            ("complete system: all from the system", &["libOpenGL.so.0"], &all, &all, "HHHHHHH"),
+            ("complete system, the app needs EGL only: all from the system", &["libEGL.so.1"], &all, &all, "HHHHHHH"),
+            ("incomplete system (no libOpenGL): all from the package", &["libOpenGL.so.0"], &ubuntu, &all, "BBBBBBB"),
+            ("incomplete system, the app needs only names the system has: all from the package", &["libGL.so.1"], &ubuntu, &all, "BBBBBBB"),
+            ("no dispatcher on the system: all from the package", &["libEGL.so.1"], &[], &all, "BBBBBBB"),
+            ("a system with one member missing, one that nothing asks for (libGLESv1_CM): all from the package", &["libEGL.so.1"], &no_gles1, &all, "BBBBBBB"),
+            ("nothing asks for it, the package carries it, complete system: all from the system", &["libz.so.1"], &all, &all, "HHHHHHH"),
+            ("nothing asks for it, the package carries it, incomplete system: all from the package", &["libz.so.1"], &ubuntu, &all, "BBBBBBB"),
+            ("an old package without the family, complete system: libGLdispatch and the name from the system", &["libGL.so.1"], &all, &[], "HH-----"),
+            ("an old package without the family, incomplete system that has the name: libGLdispatch and the name from the system", &["libGL.so.1"], &ubuntu, &[], "HH-----"),
+            ("(1) a package with a part of the family, the system has all those members: all from the system", &five, &five_and_gles2, &five, "HHHHH--"),
+            ("(2) a package with a part of the family, the system misses one of them: all from the package", &five, &five_without_opengl, &five, "BBBBB--"),
+            ("(3) a member that the app asks for is neither in the package nor on the system: the start is refused", &["libGLESv2.so.2"], &five, &five, "error"),
+            ("an old package without the family, the name is missing: error", &["libOpenGL.so.0"], &ubuntu, &[], "error"),
+            ("a part of the family in the package, incomplete system: error, never a mix", &["libOpenGL.so.0"], &ubuntu, &["libOpenGL.so.0"], "error"),
+        ];
+        for (case, needs, host, bund, want) in table {
+            assert_eq!(sources(needs, host, bund), *want, "{case}");
+        }
+        // (3) says which library is missing, with the message of a missing library.
+        let e = decide(&["libGLESv2.so.2".into()], &[], &[], &map(&five, "/usr/lib"), &map(&five, "lib")).unwrap_err().to_string();
+        assert!(e.contains("libGLESv2.so.2 missing on the host and not included in the tree"), "{e}");
+        // A package with its own glibc keeps its own dispatchers.
+        let mut bund = all.clone();
+        bund.push("libc.so.6");
+        let needs = vec!["libc.so.6".to_string(), "libGL.so.1".to_string()];
+        let d = decide(&needs, &[], &[], &map(&bund, "/usr/lib"), &map(&bund, "lib")).unwrap();
+        assert!(d.iter().all(|(_, s)| matches!(s, Source::Bundled(_))), "{d:?}");
+        // prefer_host on a part of the family that the package carries: an error.
+        let e = decide(&["libGL.so.1".into()], &["libGL.so.1".into()], &[], &map(&all, "/usr/lib"), &map(&all, "lib")).unwrap_err();
+        assert!(e.to_string().contains("moves whole"), "{e}");
     }
 
     /// GLib, GTK, GStreamer and FFmpeg move whole: all included or all from the system.
@@ -5025,15 +5094,15 @@ mod tests {
         let map = |names: &[&str], dir: &str| -> HashMap<String, PathBuf> {
             names.iter().map(|n| (n.to_string(), PathBuf::from(format!("{dir}/{n}")))).collect()
         };
-        let both = ["libfoo.so.1", "libGL.so.1", "libm.so.6"];
+        let both = ["libfoo.so.1", "libvulkan.so.1", "libm.so.6"];
         let needs: Vec<String> = both.iter().map(|n| n.to_string()).collect();
         let prefs: HashMap<String, bool> = both.iter().map(|n| (n.to_string(), true)).collect();
         let d = decide_with(&needs, &[], &[], &map(&both, "/usr/lib"), &map(&both, "lib"), &prefs).unwrap();
-        // libfoo follows the choice (system); libGL and libm are the system's anyway.
+        // libfoo follows the choice (system); libvulkan and libm are the system's anyway.
         assert!(d.iter().all(|(_, s)| matches!(s, Source::Host(_))));
         let back: HashMap<String, bool> = both.iter().map(|n| (n.to_string(), false)).collect();
         let d = decide_with(&needs, &[], &[], &map(&both, "/usr/lib"), &map(&both, "lib"), &back).unwrap();
-        // The choice "bundled" is honoured for libfoo only: libGL and libm stay with the system.
+        // The choice "bundled" is honoured for libfoo only: libvulkan and libm stay with the system.
         assert!(matches!(d[0].1, Source::Bundled(_)) && matches!(d[1].1, Source::Host(_)) && matches!(d[2].1, Source::Host(_)), "{d:?}");
         // prefer_host is stronger than a choice.
         let d = decide_with(&needs, &["libfoo*".into()], &[], &map(&both, "/usr/lib"), &map(&both, "lib"), &back).unwrap();
