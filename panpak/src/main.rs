@@ -154,7 +154,7 @@ fn fetch_patches(
     let none = (std::collections::HashSet::new(), 0);
     let Some(purl) = patches_url(url) else { return none };
     // The files that a patch could start from; their BLAKE3 is checked below, on several threads.
-    let mut candidates: Vec<(usize, patch::PatchRef, PathBuf)> = Vec::new();
+    let mut candidates: Vec<(usize, patch::PatchRef, PathBuf, u64)> = Vec::new();
     let old_files: std::collections::HashSet<&Path> = old_entries.iter().filter(|e| matches!(e.kind, Kind::File { .. })).map(|e| e.path.as_path()).collect();
     let old_names = patch::libraries_by_name(old_files.iter().copied());
     for (i, e) in entries.iter().enumerate() {
@@ -169,11 +169,11 @@ fn fetch_patches(
         if !meta.file_type().is_file() || patch::window_log(meta.len(), size).is_none() || !patch::enough_memory(meta.len(), size, patch::available_memory()) {
             continue;
         }
-        candidates.push((i, p, base_path));
+        candidates.push((i, p, base_path, meta.len()));
     }
-    let wanted: Vec<(&Path, [u8; 32])> = candidates.iter().map(|(_, p, b)| (b.as_path(), p.base)).collect();
+    let wanted: Vec<(&Path, u64, [u8; 32])> = candidates.iter().map(|(_, p, b, len)| (b.as_path(), *len, p.base)).collect();
     let matches = bases_that_match(&wanted, panpak_core::work_threads());
-    let plan: Vec<(usize, patch::PatchRef)> = candidates.into_iter().zip(matches).filter(|(_, ok)| *ok).map(|((i, p, _), _)| (i, p)).collect();
+    let plan: Vec<(usize, patch::PatchRef)> = candidates.into_iter().zip(matches).filter(|(_, ok)| *ok).map(|((i, p, _, _), _)| (i, p)).collect();
     if panpak_core::debug_enabled() {
         let with_patch = entries.iter().filter(|e| e.info.patch.is_some()).count();
         eprintln!("panpak: debug: patches: {} files have one in the index, {} can be used here ({} bytes of patches)", with_patch, plan.len(), plan.iter().map(|(_, p)| p.len as u64).sum::<u64>());
@@ -237,43 +237,50 @@ fn in_pieces(get: &dyn Fn(u64, u64) -> Result<Vec<u8>>, off: u64, len: u64, piec
     Some(whole)
 }
 
-/// The chunks that are not downloaded because a patch rebuilds the files that need them: the chunks of those files that no other file needs.
-/// For each (file, BLAKE3), whether the file has that hash: read in pieces (never whole in memory) on `threads` threads, in the order given.
-/// A file that cannot be read does not match. An update checks with it the installed files that its patches start from: one after the other
-/// they cost 1.4-1.9 s for the 661 patches of Kdenlive on a cold disk (measured 2026-12-01).
-fn bases_that_match(files: &[(&Path, [u8; 32])], threads: usize) -> Vec<bool> {
+/// For each (file, length, BLAKE3), whether the file has that hash: read in pieces (never whole in memory) on `threads` threads, in the order
+/// given. The file is opened without following a link and without blocking, must still be a regular file of the length seen before, and no
+/// more than that length is read; a file that cannot be read, or that changed, does not match. An update checks with it the installed files
+/// that its patches start from: one after the other they cost 1.4-1.9 s for the 661 patches of Kdenlive on a cold disk (measured 2026-12-01).
+fn bases_that_match(files: &[(&Path, u64, [u8; 32])], threads: usize) -> Vec<bool> {
+    use std::io::Read;
+    use std::os::unix::fs::OpenOptionsExt;
     use std::sync::atomic::{AtomicUsize, Ordering};
-    let hash_is = |path: &Path, want: &[u8; 32]| -> bool {
-        let Ok(mut f) = File::open(path) else { return false };
+    let hash_is = |path: &Path, len: u64, want: &[u8; 32]| -> bool {
+        let Ok(f) = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path) else { return false };
+        if !f.metadata().is_ok_and(|m| m.file_type().is_file() && m.len() == len) {
+            return false;
+        }
         let mut h = blake3::Hasher::new();
-        std::io::copy(&mut f, &mut h).is_ok() && h.finalize().as_bytes() == want
+        std::io::copy(&mut f.take(len.saturating_add(1)), &mut h).is_ok_and(|n| n == len) && h.finalize().as_bytes() == want
+    };
+    let next = AtomicUsize::new(0);
+    let work = || {
+        let mut mine = Vec::new();
+        loop {
+            let i = next.fetch_add(1, Ordering::Relaxed);
+            let Some((path, len, want)) = files.get(i) else { break };
+            mine.push((i, hash_is(path, *len, want)));
+        }
+        mine
     };
     let threads = threads.clamp(1, 64).min(files.len().max(1));
-    let next = AtomicUsize::new(0);
-    let mut out = vec![false; files.len()];
     let found: Vec<Vec<(usize, bool)>> = std::thread::scope(|sc| {
-        let workers: Vec<_> = (0..threads)
-            .map(|_| {
-                sc.spawn(|| {
-                    let mut mine = Vec::new();
-                    loop {
-                        let i = next.fetch_add(1, Ordering::Relaxed);
-                        let Some((path, want)) = files.get(i) else { break };
-                        mine.push((i, hash_is(path, want)));
-                    }
-                    mine
-                })
-            })
-            .collect();
-        // A worker that panicked checked nothing: its files do not match, and the update downloads their chunks.
+        // A thread that the system does not give is left out; with none, this thread does the work.
+        let workers: Vec<_> = (0..threads).filter_map(|_| std::thread::Builder::new().spawn_scoped(sc, work).ok()).collect();
+        if workers.is_empty() {
+            return vec![work()];
+        }
+        // A worker that panicked gives nothing: its files do not match, and the update downloads their chunks.
         workers.into_iter().map(|w| w.join().unwrap_or_default()).collect()
     });
+    let mut out = vec![false; files.len()];
     for (i, ok) in found.into_iter().flatten() {
         out[i] = ok;
     }
     out
 }
 
+/// The chunks that are not downloaded because a patch rebuilds the files that need them: the chunks of those files that no other file needs.
 fn chunks_replaced_by_patches(entries: &[Entry], patched: &std::collections::HashSet<usize>) -> std::collections::HashSet<u32> {
     let mut skip = std::collections::HashSet::new();
     let mut keep = std::collections::HashSet::new();
@@ -6397,18 +6404,34 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("panpak-bases-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         // 40 files: even ones with the hash asked for, odd ones with another; one missing; one larger than a piece of `io::copy`.
-        let mut files: Vec<(PathBuf, [u8; 32], bool)> = Vec::new();
+        let mut files: Vec<(PathBuf, u64, [u8; 32], bool)> = Vec::new();
         for i in 0..40u32 {
             let p = dir.join(format!("f{i}"));
             let body = format!("file {i}").repeat(if i == 4 { 100_000 } else { 1 });
             fs::write(&p, &body).unwrap();
             let right = *blake3::hash(body.as_bytes()).as_bytes();
             let want = if i % 2 == 0 { right } else { *blake3::hash(b"other").as_bytes() };
-            files.push((p, want, i % 2 == 0));
+            files.push((p, body.len() as u64, want, i % 2 == 0));
         }
-        files.push((dir.join("missing"), [0; 32], false));
-        let asked: Vec<(&Path, [u8; 32])> = files.iter().map(|(p, h, _)| (p.as_path(), *h)).collect();
-        let expected: Vec<bool> = files.iter().map(|(_, _, ok)| *ok).collect();
+        files.push((dir.join("missing"), 0, [0; 32], false));
+        // Changed after the check, all with the right hash of what was seen: a link put in the place of the file (to a file with the
+        // same bytes), a FIFO with nobody writing (must not block), a file that grew, one that shrank.
+        let same = b"same bytes".to_vec();
+        let h = *blake3::hash(&same).as_bytes();
+        fs::write(dir.join("target"), &same).unwrap();
+        std::os::unix::fs::symlink(dir.join("target"), dir.join("link")).unwrap();
+        files.push((dir.join("link"), same.len() as u64, h, false));
+        let fifo = std::ffi::CString::new(dir.join("fifo").as_os_str().as_encoded_bytes()).unwrap();
+        // SAFETY: mkfifo with a valid C string.
+        assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+        files.push((dir.join("fifo"), 0, *blake3::hash(b"").as_bytes(), false));
+        fs::write(dir.join("grew"), b"same bytes and more").unwrap();
+        files.push((dir.join("grew"), same.len() as u64, h, false));
+        fs::write(dir.join("shrank"), b"same").unwrap();
+        files.push((dir.join("shrank"), same.len() as u64, h, false));
+        files.push((dir.join("target"), same.len() as u64, h, true));
+        let asked: Vec<(&Path, u64, [u8; 32])> = files.iter().map(|(p, l, h, _)| (p.as_path(), *l, *h)).collect();
+        let expected: Vec<bool> = files.iter().map(|(_, _, _, ok)| *ok).collect();
         for threads in [1, 3, 8, 64] {
             assert_eq!(bases_that_match(&asked, threads), expected, "{threads} threads");
         }
