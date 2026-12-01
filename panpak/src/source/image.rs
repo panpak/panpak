@@ -62,7 +62,12 @@ Known {
 }];
 
 /// The tools every build image has (the compilers and the things a source package asks for first).
-pub const BASE_PACKAGES: &[&str] = &["ca-certificates", "curl", "git", "build-essential", "pkg-config", "xz-utils", "python3", "gettext", "desktop-file-utils", "file", "binutils", "librsvg2-bin", "libglib2.0-dev-bin", "gtk-update-icon-cache"];
+/// The seven libraries of libglvnd are among them: a package that asks for one carries all seven (PANPAK-FORMAT.md §7, addition 1b), and without
+/// `libgles1` and `libgles2` an image of Debian 13 has neither `libGLESv1_CM` nor `libGLESv2`.
+pub const BASE_PACKAGES: &[&str] = &[
+    "ca-certificates", "curl", "git", "build-essential", "pkg-config", "xz-utils", "python3", "gettext", "desktop-file-utils", "file", "binutils", "librsvg2-bin",
+    "libglib2.0-dev-bin", "gtk-update-icon-cache", "libglvnd0", "libgl1", "libglx0", "libopengl0", "libegl1", "libgles1", "libgles2",
+];
 
 pub fn known(name: &str) -> Result<&'static Known> {
     KNOWN.iter().find(|k| k.name == name).with_context(|| format!("unknown build image {name:?}; this panpak knows: {}", KNOWN.iter().map(|k| k.name).collect::<Vec<_>>().join(", ")))
