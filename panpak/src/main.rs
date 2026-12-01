@@ -4779,6 +4779,18 @@ fn cmd_install(pkg: &Path, yes: bool, accept_new: bool, runtime_opt: Option<&Pat
     Ok(launcher)
 }
 
+/// The line of `doctor` for a library that only modules ask for and that nothing provides here: which library, and which modules will not load (from
+/// the signed report of the modules; the first ones, then how many more).
+fn not_available_line(lib: &str, unbundled: &[panpak_core::modules::Unbundled]) -> String {
+    match unbundled.iter().find(|u| u.lib == lib) {
+        Some(u) if !u.by.is_empty() => {
+            let more = if u.count > u.by.len() { format!(" and {} more", u.count - u.by.len()) } else { String::new() };
+            format!("lib {lib}: not available here; the modules that ask for it will not load: {}{more}", u.by.join(", "))
+        }
+        _ => format!("lib {lib}: not available here (only modules ask for it; they will not load)"),
+    }
+}
+
 /// `panpak doctor`: system and optional package status.
 /// Returns true if all OK, false if any check fails.
 /// Every KO prints the suggested fix; exit code left to the caller.
@@ -5114,7 +5126,8 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
                             if n.starts_with("ld-linux") || *n == "ld.so" {
                                 line(true, &format!("lib {n}: bundle loader (not in farm)"));
                             } else if !decided.contains(n.as_str()) {
-                                line(true, &format!("lib {n}: not available here (only modules ask for it)"));
+                                let unbundled = report.as_ref().map(|r| r.unbundled.as_slice()).unwrap_or_default();
+                                line(true, &not_available_line(n, unbundled));
                             }
                         }
                         if need.is_empty() {
@@ -6398,6 +6411,27 @@ fn real_main() -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+
+    /// `doctor` names the library that only modules ask for and the modules that will not load (a member of libglvnd that a plug-in asks for and
+    /// that neither the package nor the system has does not stop the start: this line is what the person sees).
+    #[test]
+    fn doctor_names_the_library_that_is_not_available_and_the_modules_that_will_not_load() {
+        use panpak_core::modules::Unbundled;
+        let u = vec![
+            Unbundled { lib: "libGLESv1_CM.so.1".into(), count: 1, by: vec!["lib/qt6/plugins/egldeviceintegrations/libqeglfs-emu.so".into()] },
+            Unbundled { lib: "libfoo.so.1".into(), count: 5, by: vec!["lib/a.so".into(), "lib/b.so".into()] },
+        ];
+        let l = not_available_line("libGLESv1_CM.so.1", &u);
+        assert_eq!(l, "lib libGLESv1_CM.so.1: not available here; the modules that ask for it will not load: lib/qt6/plugins/egldeviceintegrations/libqeglfs-emu.so");
+        assert_eq!(not_available_line("libfoo.so.1", &u), "lib libfoo.so.1: not available here; the modules that ask for it will not load: lib/a.so, lib/b.so and 3 more");
+        // Without a report of the modules (an old package): the library alone.
+        assert_eq!(not_available_line("libbar.so.2", &[]), "lib libbar.so.2: not available here (only modules ask for it; they will not load)");
+        // The family rule leaves such a member undecided, so the line of doctor is the one above (the decision itself is tested in the stub's table).
+        let host: std::collections::HashMap<String, PathBuf> = ["libGLdispatch.so.0", "libGL.so.1"].iter().map(|n| (n.to_string(), PathBuf::from(format!("/usr/lib/{n}")))).collect();
+        let needs: Vec<String> = vec!["libGL.so.1".into(), "libGLESv1_CM.so.1".into()];
+        let d = panpak_core::abi::decide(&needs, &[], &["libGLESv1_CM.so.1".into()], &host, &std::collections::HashMap::new()).unwrap();
+        assert!(!d.iter().any(|(n, _)| n == "libGLESv1_CM.so.1"), "{d:?}");
+    }
     #[test]
     fn the_base_files_of_patches_are_checked_on_several_threads_in_order() {
         use super::*;

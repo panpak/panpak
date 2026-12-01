@@ -1312,7 +1312,8 @@ only: it takes `lib*.so*`, the loader and any file with `.so` in its name. The r
      as the rule before. The reason: the real rule is "never dispatchers of two different libglvnd"; "complete" is measured on what the app uses.
      `prefer_host` names the whole family or none of it: a package whose `prefer_host` names a part of it while it carries a member is refused
      at the start, and `panpak build` refuses such a `collect.prefer_host`.
-     A name that only a module asks for (§7.2) and that neither side has is not a member: that module is not available, the app starts. When
+     A name that only a module asks for (§7.2) and that neither side has is not a member: that module is not available, the app starts,
+     and `panpak doctor` names the library and the modules that will not load. When
      `prefer_host` names the whole family, all the members come from the system, and one that the system lacks stops the start.
      When neither side has all the members, the start is refused: a member that neither has is named as a missing library, and otherwise the
      message says that the family is incomplete on both sides. A package that has none of the family (built before this rule) follows the same
