@@ -238,7 +238,6 @@ pub fn lib_dirs(root: &Path) -> Vec<PathBuf> {
     dirs.into_iter().filter(|d| seen.insert(d.clone())).collect()
 }
 
-/// Find a library by SONAME in the folders of the image: the real file (links followed inside the image).
 /// The libraries a file of the tree makes the build look for: the ones it asks for, and, the first time a file asks for a dispatcher of libglvnd, the
 /// whole family (each of its names must be in the image). A library internal to Mesa (`MESA_INTERNAL`) is on neither list of §7: an app must not ask
 /// for it, and no system can be relied on to have it, so the build stops. A name in `collect.prefer_host` is the author's choice and is not changed.
@@ -252,6 +251,11 @@ fn wanted_libraries(
 ) -> Result<Vec<String>> {
     if let Some(m) = wanted.iter().find(|n| panpak_core::abi::MESA_INTERNAL.contains(&n.as_str()) && !preferred(n)) {
         bail!("{} needs {m}, a library internal to Mesa that the systems do not all have (Ubuntu 26.04 has neither libglapi.so.0 nor libxcb-dri2.so.0) and that a package must not carry: build the program without it (PANPAK-FORMAT.md section 7, addition 1)", by.display());
+    }
+    // The family moves whole: `prefer_host` names all of it or none of it, otherwise the package would carry a part and never start.
+    let pref: Vec<&str> = panpak_core::abi::GLVND_FAMILY.iter().copied().filter(|g| preferred(g)).collect();
+    if !pref.is_empty() && pref.len() < panpak_core::abi::GLVND_FAMILY.len() && wanted.iter().any(|n| panpak_core::abi::is_glvnd(n)) {
+        bail!("collect.prefer_host names a part of the libglvnd family ({}): the family moves whole, so name all seven (for example \"libGL*\", \"libOpenGL*\", \"libEGL*\") or none (PANPAK-FORMAT.md section 7, addition 1b)", pref.join(", "));
     }
     if !*glvnd_added && wanted.iter().any(|n| panpak_core::abi::is_glvnd(n) && !preferred(n)) {
         *glvnd_added = true;
@@ -284,6 +288,7 @@ fn glvnd_package(soname: &str) -> &'static str {
     }
 }
 
+/// Find a library by SONAME in the folders of the image: the real file (links followed inside the image).
 pub fn find_lib(root: &Path, dirs: &[PathBuf], soname: &str) -> Option<PathBuf> {
     for d in dirs {
         let p = root.join(d.strip_prefix("/").unwrap_or(d)).join(soname);
@@ -726,10 +731,15 @@ mod tests {
             let e = wanted_libraries(by, s(&[m]), &mut added, &have, &none, |_| true).unwrap_err().to_string();
             assert!(e.contains(m) && e.contains("lib/libQt6Gui.so.6") && e.contains("internal to Mesa"), "{e}");
         }
-        // prefer_host: the author's choice, nothing added and nothing refused.
-        let pref = |n: &str| n == "libGL.so.1" || n == "libglapi.so.0";
+        // prefer_host on the whole family (and on a library of Mesa): the author's choice, nothing added and nothing refused.
+        let pref = |n: &str| panpak_core::abi::is_glvnd(n) || n == "libglapi.so.0";
         let mut added = false;
         assert_eq!(wanted_libraries(by, s(&["libGL.so.1", "libglapi.so.0"]), &mut added, &have, &pref, |_| false).unwrap(), s(&["libGL.so.1", "libglapi.so.0"]));
+        // prefer_host on a part of the family (the old example "libGL*", "libEGL*" leaves out libOpenGL): refused, the package would never start.
+        let part = |n: &str| n.starts_with("libGL") || n.starts_with("libEGL");
+        let mut added = false;
+        let e = wanted_libraries(by, s(&["libOpenGL.so.0"]), &mut added, &have, &part, |_| true).unwrap_err().to_string();
+        assert!(e.contains("names a part of the libglvnd family") && e.contains("libGL.so.1"), "{e}");
         // Every member has its package.
         assert_eq!(GLVND_FAMILY.iter().map(|g| glvnd_package(g)).collect::<Vec<_>>(), ["libglvnd0", "libgl1", "libglx0", "libopengl0", "libegl1", "libgles1", "libgles2"]);
     }

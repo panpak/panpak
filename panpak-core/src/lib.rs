@@ -3114,7 +3114,7 @@ pub mod abi {
         let bundle_ok = members.iter().all(|n| bundled.contains_key(*n));
         let bundle_any = GLVND_FAMILY.iter().any(|n| bundled.contains_key(*n));
         if !preferred.is_empty() {
-            ensure!(preferred.len() == GLVND_FAMILY.len() || !bundle_any, "collect.prefer_host names a part of the libglvnd family ({}): it moves whole", preferred.join(", "));
+            ensure!(preferred.len() == GLVND_FAMILY.len() || !bundle_any, "prefer_host of the package names a part of the libglvnd family ({}): it moves whole", preferred.join(", "));
             return Ok(None);
         }
         // A package with its own glibc keeps everything of its own: its dispatchers when it has all the members, otherwise the rule of that kind of package.
