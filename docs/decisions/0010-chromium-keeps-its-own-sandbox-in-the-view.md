@@ -42,8 +42,8 @@ sockets (`SOCK_RAW`), and the administration options of netfilter at `setsockopt
 were in the measured build dd43c93, as were the other rules of this list (WriteFile on `/proc`; `Truncate` came in 9080f9d).
 Mounts, `pivot_root`, `setns`, `CLONE_NEWNS` and the other namespaces stay refused, and `clone3` stays refused with `ENOSYS` (its flags are in
 memory that a filter cannot read; `ENOSYS` makes the C library use `clone`, which is filtered): without that rule the check of `clone` means nothing.
-A new value of the list arrives only with its shapes and its test. **Rule:** without the isolated view (bubblewrap missing, KL-4) the permission MUST open nothing: the filter of an app
-without the view is the one of today.
+A new value of the list arrives only with its shapes and its test. **Rule:** without the isolated view (bubblewrap missing, KL-4) the permission MUST open nothing: the filter and the Landlock
+rules of an app without the view are the ones of today (no `WriteFile` or `Truncate` on `/proc`, which is then the host's `/proc`, KL-11).
 
 *`chroot`.* Its argument is a pointer, so seccomp cannot bound its path: once it is allowed, any process of the app can call it on any path it can
 reach, after `unshare(CLONE_NEWUSER)` has given it `CAP_SYS_CHROOT` in its own user namespace (`fs/open.c:606`). The known escapes are closed by other
@@ -52,8 +52,9 @@ layers: a user namespace made after a chroot is refused by the kernel (`kernel/u
 folder held outside it leads only back to the root of the view's mount namespace, no wider than the view; Landlock judges files, not names, and
 does not refuse `chroot` (`Documentation/userspace-api/landlock.rst:566-568`), so its decisions do not change; a set-uid file gives nothing under
 `no_new_privs`. What is left: code of the runtime outside the view that follows `/proc/<pid>/root` of a process of the app sees a root that the app
-chose (today only the notice of a full `/tmp`, `panpak-stub/src/view.rs:604,637`). **Rule:** no code of Panpak on the host MAY trust
-`/proc/<pid>/root` of a process of the app (nor a path resolved through it).
+chose (today only the notice of a full `/tmp`, `panpak-stub/src/view.rs:604,637`). **Rule:** code of Panpak on the host MUST NOT trust
+`/proc/<pid>/root` of a process of the app: no decision about security is taken from it, and no file is opened for reading or writing through it
+(nor through a path resolved under it). Today's use is allowed because it is neither: a `statvfs` for the notice of a full `/tmp`.
 
 *The table of the shapes* (one row per shape; each row gets one test of the filter: the shape passes with the permission and is refused without it; and
 one test of the refused neighbours: `CLONE_NEWNS`, `CLONE_NEWUSER|CLONE_NEWNET` without `CLONE_NEWPID`, `CLONE_NEWCGROUP`, `clone3` = `ENOSYS`, raw sockets):
@@ -154,7 +155,9 @@ own inside the view as it does on Fedora.
   form that joins the view's PID namespace, reading those files of a process of the view succeeds (they are checked with `PTRACE_MODE_READ`,
   `fs/proc/base.c:1002`, 708-718, which Yama's scope 1 does not restrict), and with them the descriptors and the files of the view could be reached;
   that form is refused. Landlock's check of ptrace (all modes, `security/landlock/task.c:85-100`) would be a second barrier, not measured yet:
-  **rule:** the measure b2 (Brave with the prototype) MUST measure it, with Panpak's Landlock on.
+  **rule:** it MUST be measured with b2 (Brave with the prototype): in a test-only setup of the form that joins the view's PID namespace, with
+  Panpak's Landlock on, reading `/proc/<pid>/environ`, `root` and `fd` of a process of the view must be refused (in the chosen form those processes
+  are not visible, so the backstop is not reached).
 - **Measured** with bare bwrap (without Panpak's Landlock and seccomp, on purpose: the barriers under them; the view of the Panpak builds ee8efe4 and 6c0ac32, 2026-12-01 14:35-15:53), 10 runs each: label `bwrap//&unpriv_bwrap`,
   `CapEff` 0, `NoNewPrivs` 1, only `lo`, 0 AppArmor refusals, uid and gid 1000 inside (`uid_map` and `gid_map` `1000 0 1`), one level of `NSpid`
   more than the view, and the processes of the view not visible (its own PID namespace). In a form that joins the view's PID namespace instead
