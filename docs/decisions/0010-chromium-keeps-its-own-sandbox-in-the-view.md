@@ -141,10 +141,10 @@ own inside the view as it does on Fedora.
   PID namespace it joins, and its processes end in the app's inner user namespace as the normal user. `chrome://sandbox` says "Network namespaces:
   Yes" because the patch of Flathub sets that bit when `/.flatpak-info` says `sandbox=true`, without a check of the kernel (patch lines 1245-1253;
   the Spawn call asks for no `NoNetwork`, lines 971-973). (`results/ubuntu-1-12/README.md`, test 1 and the afternoon parts A and C.)
-- **So parity needs P-bis in the form with `--userns2`**, with the result Flatpak has (how Flatpak itself switches user namespace was not seen:
-  its arguments are passed in a descriptor): a second bwrap nested in the view, started from outside the view (below), that enters through the user
+- **So parity needs P-bis in the form with `--userns2`**, as Flatpak does (`flatpak run` passes `--userns`, `--userns2` and `--pidns`, Flatpak
+  `common/flatpak-run.c:3879-3906` at `56e30d6`, read in the design §1.3; in the measure above its arguments were not visible, passed in a descriptor): a second bwrap nested in the view, started from outside the view (below), that enters through the user
   namespace that owns the view's PID namespace and switches to the app's inner user namespace, in a PID namespace of its own whose parent is the view's
-  (`--userns <owner> --userns2 <app's> --pidns <view's> --unshare-pid --proc /proc`).
+  (`--userns <owner> --userns2 <app's> --pidns <view's> --unshare-pid` with `--proc /proc`; the whole form is in the requirement below).
 - **Rule (normative): the second bwrap MUST use `--unshare-pid` with a `/proc` of its own PID namespace** (never the view's `/proc` bound in), and its
   test MUST fail if a process of the view is visible from it, or if `/proc/<pid>/environ`, `root` or `fd` of a process of the view can be opened. In a
   form that joins the view's PID namespace, reading those files of a process of the view succeeds (they are checked with `PTRACE_MODE_READ`,
@@ -156,19 +156,29 @@ own inside the view as it does on Fedora.
   (a process of the view visible), `setns` to the view's mount namespace and to the outer user namespace are refused (EPERM) and `PTRACE_ATTACH` on a
   process of the view is refused (EPERM), but reading its `/proc/<pid>/environ` succeeds (the same user in the same user namespace).
   (`results/ubuntu-1-12/README.md`, afternoon 2 and 3.)
-- **Requirement: the launcher of the second bwrap is on the host side** (the "bell" of the design `designs/piani-26-11/ubuntu-pbis-disegno.md`
-  of the maintainer, not in the repository). `--userns` and `--pidns` join namespaces, so the second bwrap cannot run under the view's filter (D2
-  keeps `setns` refused); it is started by the runtime outside the view. The requirements:
-  - the outer stub stays alive for the apps with `inner_sandbox`;
-  - one socket per start, visible only in the view of that app;
-  - two requests of a fixed shape: start the zygote, and set the OOM value of a process given by a `pidfd`;
-  - nothing that the caller sends goes into the arguments of bwrap;
-  - the handles of the namespaces come from bwrap's `--info-fd`, without races (no lookup by PID).
-  Two points the design MUST answer, without which the record is not accepted (security review of 2026-12-01): which of Panpak's layers (Landlock,
-  seccomp) the processes started by the second bwrap get, so that the inner room is never wider than the view (the measures above are with bare
-  bwrap); and the limits on what does cross from the caller: the command line and the descriptors of the zygote (size, count, type), and for the
-  OOM request that the descriptor is a `pidfd`, that its process is in that app's view, and that the value is in a fixed range.
-  The design MUST be reviewed as security code before any code is written. How the browser ends its renderers (the scope of signals) stays open (below).
+- **Requirement: the launcher of the second bwrap is on the host side** (the "bell" of the maintainer's design
+  `designs/piani-26-11/ubuntu-pbis-disegno.md` of 2026-12-01, not in the repository; section numbers below are of that design). `--userns` and
+  `--pidns` join namespaces, so the second bwrap cannot run under the view's filter (D2 keeps `setns` refused); it is started by the runtime
+  outside the view. The requirements:
+  - the outer stub stays alive for the apps with `inner_sandbox` (for the other apps nothing changes: no socket, no process, no `--info-fd`; §1.4);
+  - one socket per start (`SOCK_SEQPACKET`), bound only in the view of that app and never in the reduced room of the second bwrap (§1.7);
+  - two requests of a fixed shape, read and checked by a confined receiver, not by the outer stub (§1.7): start the zygote (at most 256 arguments of
+    8 KiB each, 512 variables, 256 KiB in all; at most 16 descriptors, numbered 0-255, no duplicates, descriptor 3 present, never read), and set
+    the OOM value of a process given by a `pidfd` (only 0-1000; the target's PID namespace must be a live zygote namespace of this app; the `pidfd`
+    checked alive again after `/proc/<pid>/oom_score_adj` is opened; §1.9); limits on live zygotes, requests per minute, connections and time;
+  - the caller is checked with `SO_PEERPIDFD`: its user namespace must be the app's inner one and its PID namespace the view's (§1.8);
+  - nothing that the caller sends goes into the arguments of bwrap: they are a pure function of the plan, and the request travels in a sealed
+    `memfd` (§1.6);
+  - the handles of the namespaces come from bwrap's `--info-fd` and a `pidfd` of the view's first process, never from a PID number: the PID namespace
+    from `PIDFD_GET_PID_NAMESPACE`, the outer user namespace as its owner (`NS_GET_USERNS`), the inner one accepted only if it differs from the
+    outer one and its parent is the outer one; otherwise the start is refused (§1.5);
+  - the processes started by the second bwrap get Panpak's layers from the same functions as the inner stub: Landlock with a reduced access (no
+    writable folder but `/tmp`, no socket, no network) and every scope, then Panpak's seccomp filter; descriptors closed before Landlock (§1.10);
+  - the second bwrap's form: `--userns <outer> --userns2 <inner> --pidns <view's> --unshare-pid --unshare-net --unshare-ipc --die-with-parent
+    --new-session --info-fd <n>`, a reduced room (system folders and the app's tree read-only; no data folder, home, `/dev/dri`, sockets) and
+    `--proc /proc` of its own PID namespace (§1.6).
+  The design MUST be reviewed as security code before any code is written; the measures it asks for (b0-fine, b-man, b2-b10, §7) are not made yet.
+  How the browser ends its renderers (the scope of signals) stays open (below).
 - **B+R stays as the fallback of the same code** (the same room, without the second bwrap), for a system where the second bwrap fails before the
   `exec`.
 - **The variant that stays in the outer user namespace of the view is discarded**, by the rule of the owner of a user namespace: a process in the
