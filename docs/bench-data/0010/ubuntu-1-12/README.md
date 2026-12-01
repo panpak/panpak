@@ -8,7 +8,7 @@ started: panpak `10401105...`, stub `82307d78...` (`results/d7-1-12/build-hashes
   (`kernel.apparmor_restrict_unprivileged_userns = 1`), LSMs `lockdown,capability,landlock,yama,apparmor,bpf,ima,evm`; GNOME session with automatic login.
   `panpak doctor` (build above): isolated view OK (bubblewrap 0.11.1), Landlock V8, seccomp filter OK, user namespaces OK.
 - Host idle while the VM was on (no build, no ci-local). VM A off all the time. Times are the VM's (CET).
-- Sources of the tests: `designs/piani-26-11/ubuntu-pbis-confronto.md` §7 (b0) and `designs/piani-26-11/ubuntu-p-disegno.md` §3.3 (U2); the owner's
+- Sources of the tests: `<private designs>/ubuntu-pbis-confronto.md` §7 (b0) and `<private designs>/ubuntu-p-disegno.md` §3.3 (U2); the owner's
   message of 1/12 for tests 1, 3 and 4. Scripts in this folder; raw outputs in `vm/`.
 - The packages of the series (qBittorrent, Kdenlive of 2026-11-21) refused to install on this machine (`libOpenGL.so.0 missing on the host and not included in
   the tree`), the Text Editor of the series crashed at start and GIMP of the series failed with `exec failed: No such file or directory`; not studied (not

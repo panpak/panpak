@@ -38,8 +38,8 @@ no lie to them; `chrome://sandbox` says the truth. Discarded, with the reason:
   writable by its parent (D5).
 
 With the permission the filter also refuses two things that it allows today, because the app owns a network namespace of its own: raw IPv4 and IPv6
-sockets (`SOCK_RAW`), and the administration options of netfilter at `setsockopt` (level IP: 64, 65, 96, 97, 128, 129; level IPv6: 64, 65). Both
-were in the measured build dd43c93, as were the other rules of this list (WriteFile on `/proc`; `Truncate` came in 9080f9d).
+sockets (`SOCK_RAW`), and the administration options of netfilter at `setsockopt` (level IP: 64, 65, 96, 97, 128, 129; level IPv6: 64, 65; the list is the one of the code of dd43c93, and the measure tried IP 64, IP 128
+and IPv6 64, `docs/bench-data/0010/h3h7-20261127/README.md:17-18`). Both were in the measured build dd43c93, as were the other rules of this list (WriteFile on `/proc`; `Truncate` came in 9080f9d).
 Mounts, `pivot_root`, `setns`, `CLONE_NEWNS` and the other namespaces stay refused, and `clone3` stays refused with `ENOSYS` (its flags are in
 memory that a filter cannot read; `ENOSYS` makes the C library use `clone`, which is filtered): without that rule the check of `clone` means nothing.
 A new value of the list arrives only with its shapes and its test. **Rule:** without the isolated view (bubblewrap missing, KL-4) the permission MUST open nothing: the filter and the Landlock
@@ -116,13 +116,13 @@ published: dd43c93 without Truncate, 9080f9d with Truncate and read-only `/proc/
 | What | Number | Build | File |
 |---|---|---|---|
 | H1: Brave starts with its sandbox in the view | 10 of 10; `chrome://sandbox`: Namespace, PID and network namespaces, Seccomp-BPF, TSYNC, "adequately sandboxed"; renderers 2 seccomp filters | dd43c93 | `docs/bench-data/0010/h1h2-20261127/README.md:18` |
-| H1: Brave on main without the permission | 0 of 1 (fatal SUID helper message) | main ee58ce5 (`docs/bench-data/0010/h3h7-20261127/README.md:4`) | same, `:19,22` |
+| H1: Brave on main without the permission | 0 of 1 (fatal SUID helper message) | main binaries `15fcb35d...` and `37d649ec...` (the file gives their hashes; ee58ce5, the base of dd43c93, is inferred: `docs/bench-data/0010/h3h7-20261127/README.md:4`) | same, `:19,22` |
 | H1: Zulip | 10 of 10; its renderer has 1 filter and `--no-sandbox` (Zulip 5.14.3 sets `sandbox: false`) | dd43c93 | same, `:20,23` |
 | H2: system calls (Brave, 10 pages) | clone NEWUSER\|NEWPID\|NEWNET 1, NEWPID 14, NEWUSER 1, unshare NEWUSER 2, chroot 1; setns and mount 0 (Zulip, 1 page: one clone with 7 namespaces refused with EPERM, its glycin) | dd43c93, 2026-11-27 | same, `:28-44` |
 | H7, three series: first window (median) | native 0.480 s (0.450-0.507), Flatpak 0.786 s (0.700-1.208), Panpak 0.481 s (0.454-0.560): Panpak +0.2% against native, -38.8% against Flatpak; 3 series of 20 rounds | 9080f9d (inferred), 2026-11-27 | `docs/bench-data/0010/vm-27-11-b/three-series.txt:13-15,34` |
 | H7: new tab (median of the three medians per series, each over all tabs) | native 85.1 ms, Flatpak 92.9 ms, Panpak 82.2 ms (ranges 48.1-149.2, 64.9-150.6, 48.5-130.0 ms) | 9080f9d (inferred: same machine and harness as S2) | `docs/bench-data/0010/vm-27-11-b/README.md:21`, `three-series.txt:25-27` |
 | H7: memory PSS, 10 tabs (series 2 and 3) | Panpak 526.3 MB, native 546.9 MB: -3.8%; Flatpak 548.65 MB: -4.1% (medians of series 2 and 3; the range of Panpak over all three series, series 1 included, is 523.9-538.8);  the difference is file-backed pages, cause not tested | 9080f9d (inferred) | `docs/bench-data/0010/vm-27-11-b/README.md:9`, `three-series.txt:28-32` (that README says -4.0%, from series 2 alone) |
-| S5: Panpak's part of the cost of the sandbox | +7.0 / +7.5 / +8.0 ms per series (median 7.5 ms), +1.58-1.81% of the first window of Panpak without Chromium's sandbox (0.438-0.443 s), +1.46-1.67% of the one with it (about 0.48 s); criterion "<= 1%" not met in any series and dropped by the maintainer (2026-11-27) | 9080f9d (inferred) | `docs/bench-data/0010/vm-27-11-b/three-series.txt:2-9`; the decision: the maintainer, 2026-11-27 |
+| S5: Panpak's part of the cost of the sandbox | +7.0 / +7.5 / +8.0 ms per series (median 7.5 ms), +1.58-1.81% of the first window of Panpak without Chromium's sandbox (0.438-0.443 s), +1.45-1.66% of the one with it (0.476-0.482 s); criterion "<= 1%" not met in any series and dropped by the maintainer (2026-11-27) | 9080f9d (inferred) | `docs/bench-data/0010/vm-27-11-b/three-series.txt:2-9`; the decision: the maintainer, 2026-11-27 |
 | G: GPU (virgl) | native, Flatpak and Panpak all accelerated; 10 of 10 starts, sandbox adequate; WebGL frames in 4 s, cold/warm medians: native 230/246, Flatpak 244/246, Panpak 246/245 (10 starts per variant and mode; wide ranges, for example cold 168-247 for Flatpak, single low starts under load: the load before a start was 0.49-4.20, above the rule of 0.5 of the measures); 0 refused calls on `/dev/dri` (one trace of 25 s) | dd43c93 | `docs/bench-data/0010/vm-a-gpu-28-11/README.md:20-47` |
 | G: `chrome://gpu` | `Sandboxed: false` in native, Flatpak and Panpak (to check on real hardware) | dd43c93 | same, `:90` |
 | OOM with Truncate (S2) | before: 23 `creat` refused, all processes at 0; after: renderers 300 (15 of 15), GPU and utility 200 | dd43c93 / 9080f9d | `docs/bench-data/0010/vm-27-11/README.md:18-19` |
@@ -143,7 +143,7 @@ own inside the view as it does on Fedora.
 - **What Flatpak gives, measured on 2026-12-01, one start** (the Ubuntu test VM, Ubuntu 26.04.1, kernel 7.0.0-44-generic, bubblewrap 0.11.1, the Chromium of Flathub
   158.0.8127.88): its renderers have a PID namespace of their own (one more level of `NSpid`) but **not** a network namespace of their own (the
   network namespace of the host); 2 seccomp filters in each renderer. Its second bwrap is started by `flatpak-portal`, enters as the owner of the
-  PID namespace it joins, and its processes end in the app's inner user namespace as the normal user. `chrome://sandbox` says "Network namespaces:
+  PID namespace it joins (deduced from the owner of the new PID namespace, not seen: its arguments are in a descriptor), and its processes end in the app's inner user namespace as the normal user. `chrome://sandbox` says "Network namespaces:
   Yes" because the patch of Flathub sets that bit when `/.flatpak-info` says `sandbox=true`, without a check of the kernel (patch lines 1245-1253;
   the Spawn call asks for no `NoNetwork`, lines 971-973). (`docs/bench-data/0010/ubuntu-1-12/README.md`, test 1 and the afternoon parts A and C.)
 - **So parity needs P-bis in the form with `--userns2`**, as Flatpak does (`flatpak run` passes `--userns`, `--userns2` and `--pidns`, Flatpak

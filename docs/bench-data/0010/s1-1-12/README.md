@@ -1,6 +1,6 @@
 # S1: does Chromium create network sockets in its own network namespaces? (VM A, 2026-12-01)
 
-Question (designs/piani-26-11/adr-12a-sesta.md §11, row S1): with Chromium's namespace sandbox on in the Panpak view, does any process create an IPv4,
+Question (<private designs>/adr-12a-sesta.md §11, row S1): with Chromium's namespace sandbox on in the Panpak view, does any process create an IPv4,
 IPv6 or netlink socket in a network namespace other than the one of the view? Passes if 0. It decides whether the socket supervisor of §1 of that
 plan (seccomp-notify: `socket()` of IPv4, IPv6, netlink refused outside the namespace of the view) can be built without breaking Chromium.
 
