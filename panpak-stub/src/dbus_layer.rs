@@ -135,8 +135,9 @@ pub use panpak_core::unitname::unit_gives_id;
 
 /// Move this process into a new scope named for the app. The scope is asked of the user's systemd,
 /// which is on `$XDG_RUNTIME_DIR/bus` (the session bus the proxy forwards to is another thing in a
-/// session that is not the user manager's).
-fn enter_scope(runtime_dir: &Path, app_id: &str, name: &str) -> Result<String> {
+/// session that is not the user manager's). The scope has `Delegate=yes`, so that the stub can come back into it
+/// when the desktop moves it out (`watch_scope`). Returns the name of the scope and the path of its cgroup.
+fn enter_scope(runtime_dir: &Path, app_id: &str, name: &str) -> Result<(String, String)> {
     let unit = dbus::scope_name(app_id, name)?;
     let bus = runtime_dir.join("bus");
     // No bus socket, or a bus without systemd on it: this system has no user manager. Not an error to shout about.
@@ -144,12 +145,121 @@ fn enter_scope(runtime_dir: &Path, app_id: &str, name: &str) -> Result<String> {
         return Err(Quiet("no user bus: this system has no systemd user manager".into()).into());
     }
     let mut c = Connection::open(&bus, Duration::from_secs(10)).context("cannot reach the user's systemd bus")?;
-    if let Err(e) = dbus::start_scope(&mut c, &unit, &format!("Panpak: {app_id}"), std::process::id(), Some("app.slice")) {
+    if let Err(e) = dbus::start_scope(&mut c, &unit, &format!("Panpak: {app_id}"), std::process::id(), Some("app.slice"), true) {
         let no_systemd = e.downcast_ref::<dbus::DbusError>().is_some_and(|d| matches!(d.name.as_str(), "org.freedesktop.DBus.Error.ServiceUnknown" | "org.freedesktop.DBus.Error.NameHasNoOwner"));
         return Err(if no_systemd { Quiet("the bus has no systemd: this system has no systemd user manager".into()).into() } else { e.context("the user's systemd refused the scope") });
     }
-    ensure!(current_unit().as_deref() == Some(unit.as_str()), "the process is not in {unit} after the scope was made");
-    Ok(unit)
+    // The desktop may have moved the stub already (GNOME moves the process it started, once, 30-50 ms after the start): any
+    // scope that the portal reads as the app is good; the watch below takes care of the rest.
+    let cg = current_cgroup().context("the cgroup of the stub")?;
+    let now = panpak_core::unitname::user_unit_of_cgroup(&cg).map(str::to_string);
+    ensure!(now.as_deref().is_some_and(|u| u == unit || unit_gives_id(u, app_id)), "the process is not in {unit} after the scope was made (it is in {})", now.as_deref().unwrap_or("no unit"));
+    // The cgroup of the scope that was made: where the stub is, or, if the desktop moved it already, the same folder beside it.
+    let made_cg = if now.as_deref() == Some(unit.as_str()) { cg } else { sibling_cgroup(&cg, &unit) };
+    Ok((unit, made_cg))
+}
+
+/// The cgroup line of this process (`0::<path>`), without the prefix.
+fn current_cgroup() -> Option<String> {
+    let s = std::fs::read_to_string("/proc/self/cgroup").ok()?;
+    s.lines().find_map(|l| l.strip_prefix("0::")).map(str::to_string)
+}
+
+/// The path of the cgroup named `unit` in the same folder as `cg` (both scopes are in `app.slice`).
+fn sibling_cgroup(cg: &str, unit: &str) -> String {
+    match cg.rsplit_once('/') {
+        Some((parent, _)) => format!("{parent}/{unit}"),
+        None => format!("/{unit}"),
+    }
+}
+
+/// The processes of a cgroup (its `cgroup.procs`), or None when it cannot be read (gone).
+fn cgroup_procs(cg: &str) -> Option<Vec<u32>> {
+    let s = std::fs::read_to_string(format!("/sys/fs/cgroup{cg}/cgroup.procs")).ok()?;
+    Some(s.split_whitespace().filter_map(|p| p.parse().ok()).collect())
+}
+
+/// The file in the folder of the app that says that its last start ended in two units (read by `panpak doctor`).
+pub const SPLIT_FILE: &str = "scope-split";
+
+/// How long after the start of the stub the watch looks: the desktop moves the process it started once, 30-50 ms after the start
+/// (measured on GNOME 51); a move after this time leaves the app in two units, and `doctor` says so.
+const WATCH_FOR: Duration = Duration::from_secs(1);
+
+/// What the watch does when it finds the stub out of the scope it made (PANPAK-FORMAT.md §9.5).
+#[derive(Debug, PartialEq, Eq)]
+pub enum Moved {
+    /// Nothing to do: the stub is in its scope, or the scope it made is empty, so the whole app is in the unit the stub is in.
+    Stays,
+    /// The desktop moved the stub into a scope that the portal reads as the app, and processes of the app are still in the
+    /// scope that was made: everything in the new scope goes back into the one that was made.
+    Back,
+    /// The stub was moved into a unit that does not give the app its identity: nothing is done, and it is said.
+    Foreign,
+}
+
+pub fn after_move(made: &str, now: Option<&str>, app_id: &str, made_has_processes: bool) -> Moved {
+    match now {
+        None => Moved::Stays,
+        Some(u) if u == made => Moved::Stays,
+        Some(_) if !made_has_processes => Moved::Stays,
+        Some(u) if unit_gives_id(u, app_id) => Moved::Back,
+        Some(_) => Moved::Foreign,
+    }
+}
+
+/// After the scope is made: for the first second of the start, read the cgroup of the stub every 5 ms; when the desktop moved it
+/// out (GNOME starts its own scope for the process it started, `app-gnome-<id>-<pid>.scope`), bring it, and whatever was born in the
+/// new scope, back into the scope that was made, so the app stays one unit. Never waited for: the app starts as before.
+fn watch_scope(runtime_dir: PathBuf, app_id: String, made: String, made_cg: String) {
+    let state = runtime_dir.join("panpak").join(&app_id).join(SPLIT_FILE);
+    let until = crate::started().unwrap_or_else(std::time::Instant::now) + WATCH_FOR;
+    loop {
+        let cg = current_cgroup();
+        let now = cg.as_deref().and_then(panpak_core::unitname::user_unit_of_cgroup).map(str::to_string);
+        if now.as_deref() != Some(made.as_str()) {
+            let has = cgroup_procs(&made_cg).is_some_and(|p| !p.is_empty());
+            let outcome = match after_move(&made, now.as_deref(), &app_id, has) {
+                Moved::Stays => Ok(()),
+                Moved::Back => bring_back(&runtime_dir, &made, cg.as_deref().unwrap_or_default()),
+                Moved::Foreign => Err(anyhow::anyhow!("moved into a unit that does not give the app its identity")),
+            };
+            match outcome {
+                Ok(()) => {
+                    crate::stage("dbus: the desktop moved the stub; the app is one unit");
+                    let _ = std::fs::remove_file(&state);
+                }
+                Err(e) => {
+                    let text = format!("{made} {} {}", now.as_deref().unwrap_or("-"), panpak_core::err_text(&e));
+                    eprintln!("panpak: WARNING: the app is in two systemd units ({made} and {}): {}", now.as_deref().unwrap_or("-"), panpak_core::err_text(&e));
+                    let _ = std::fs::write(&state, text + "\n");
+                }
+            }
+            return;
+        }
+        if std::time::Instant::now() >= until {
+            let _ = std::fs::remove_file(&state);
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Move every process of the cgroup `from` (the stub and what was born there) into `made`, a scope with `Delegate=yes`. A process
+/// that ends or is born meanwhile is taken at the next round; at most 10.
+fn bring_back(runtime_dir: &Path, made: &str, from: &str) -> Result<()> {
+    let mut c = Connection::open(&runtime_dir.join("bus"), Duration::from_secs(5)).context("cannot reach the user's systemd bus")?;
+    let mut last = None;
+    for _ in 0..10 {
+        let pids = cgroup_procs(from).unwrap_or_default();
+        if pids.is_empty() {
+            return if current_unit().as_deref() == Some(made) { Ok(()) } else { bail!("the stub is not in {made}") };
+        }
+        if let Err(e) = dbus::attach_processes(&mut c, made, &pids) {
+            last = Some(e);
+        }
+    }
+    Err(last.unwrap_or_else(|| anyhow::anyhow!("processes still in {from} after 10 rounds")))
 }
 
 fn pipe() -> Result<(OwnedFd, OwnedFd)> {
@@ -270,7 +380,15 @@ pub fn start(req: &Request<'_>) -> Result<Layer> {
     // scope is made, the proxy and the app are in it.
     let own_scope = current_unit().is_some_and(|u| unit_gives_id(&u, &app_id));
     let worker = std::thread::Builder::new().name("dbus".into()).spawn(move || {
-        let scope = if own_scope { Ok(()) } else { enter_scope(&runtime_dir, &app_id, &n).map(|_| ()) };
+        let scope = if own_scope {
+            Ok(())
+        } else {
+            enter_scope(&runtime_dir, &app_id, &n).map(|(made, made_cg)| {
+                // The watch has a thread of its own: it must not delay the proxy, nor the app.
+                let (rt, id) = (runtime_dir.clone(), app_id.clone());
+                let _ = std::thread::Builder::new().name("scope-watch".into()).spawn(move || watch_scope(rt, id, made, made_cg));
+            })
+        };
         let _ = scope_tx.send(scope.is_ok());
         crate::stage(if own_scope { "dbus: already in the scope of the app" } else { "dbus: scope made" });
         let made = scope.and_then(|()| {
@@ -399,6 +517,33 @@ pub fn describe_status(s: &dbus::ProxyStatus) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_watch_brings_the_app_back_only_from_a_scope_that_gives_its_id() {
+        let id = "org.example.app";
+        let made = "app-panpak.org.example.app-1a2b3c4d.scope";
+        let gnome = "app-gnome-panpak.org.example.app-4242.scope";
+        // Not moved, or no unit read: nothing to do.
+        assert_eq!(after_move(made, Some(made), id, true), Moved::Stays);
+        assert_eq!(after_move(made, None, id, true), Moved::Stays);
+        // GNOME moved the stub; bubblewrap and the rest are still in the scope that was made: back.
+        assert_eq!(after_move(made, Some(gnome), id, true), Moved::Back);
+        // GNOME moved the stub before anything else was born: the whole app is in GNOME's scope, one unit.
+        assert_eq!(after_move(made, Some(gnome), id, false), Moved::Stays);
+        // A unit of another app, or one that is not a scope of an app: not fought, said.
+        assert_eq!(after_move(made, Some("app-gnome-org.gnome.Ptyxis-3.scope"), id, true), Moved::Foreign);
+        assert_eq!(after_move(made, Some("org.gnome.Shell@user.service"), id, true), Moved::Foreign);
+        assert_eq!(after_move(made, Some("app-gnome-panpak.org.example.app2-9.scope"), id, true), Moved::Foreign);
+    }
+
+    #[test]
+    fn the_cgroup_of_the_scope_made_is_beside_the_one_of_the_desktop() {
+        let cg = "/user.slice/user-1000.slice/user@1000.service/app.slice/app-gnome-panpak.org.example.app-4242.scope";
+        assert_eq!(
+            sibling_cgroup(cg, "app-panpak.org.example.app-1a2b.scope"),
+            "/user.slice/user-1000.slice/user@1000.service/app.slice/app-panpak.org.example.app-1a2b.scope"
+        );
+    }
 
     fn man(extra: &str) -> panpak_core::Manifest {
         toml::from_str(&format!("[app]\nid = \"org.example.app\"\nname = \"App\"\nversion = \"1\"\nentry = \"bin/app\"\n{extra}")).unwrap()

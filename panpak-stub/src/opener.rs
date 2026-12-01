@@ -318,17 +318,46 @@ impl Server {
     /// Create `<dir>/open.<pid>.sock` (one socket per start, so that several copies of an app each have
     /// their own and none depends on another one staying alive), start the receiver on it and act on what the
     /// receiver passes on. Sockets of stubs that no longer exist are removed.
-    pub fn start(dir: &Path, target: impl Target) -> Result<Self> {
-        Self::start_with(dir, target, Launch::Exec(std::env::current_exe().context("path of the stub")?))
+    #[cfg(test)]
+    pub fn start_with(dir: &Path, target: impl Target, launch: Launch) -> Result<Self> {
+        Self::bind(dir, target, launch)?.spawn()
     }
 
-    pub fn start_with(dir: &Path, target: impl Target, launch: Launch) -> Result<Self> {
+    /// The first half of `start_with`: the socket only (its path is needed to plan the view). The receiver is started by
+    /// `Pending::spawn`, which the stub calls once it is in the final scope of the app, so that the receiver is in it too
+    /// (PANPAK-FORMAT.md §9.5: one unit for the whole app). Until then a client waits in the queue of the socket.
+    pub fn bind<T: Target>(dir: &Path, target: T, launch: Launch) -> Result<Pending<T>> {
         std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir).with_context(|| format!("create {}", dir.display()))?;
         clean_stale(dir);
         let path = dir.join(format!("open.{}.sock", std::process::id()));
         let _ = std::fs::remove_file(&path);
         let listener = UnixListener::bind(&path).with_context(|| format!("bind {}", path.display()))?;
         std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
+        Ok(Pending { path, listener, launch, target })
+    }
+
+    #[cfg(test)]
+    pub fn socket(&self) -> &Path {
+        &self.path
+    }
+}
+
+/// The socket of a `Server` whose receiver is not started yet (see `Server::bind`).
+pub struct Pending<T: Target> {
+    path: PathBuf,
+    listener: UnixListener,
+    launch: Launch,
+    target: T,
+}
+
+impl<T: Target> Pending<T> {
+    pub fn socket(&self) -> &Path {
+        &self.path
+    }
+
+    /// Start the receiver on the socket and act on what it passes on. On failure the socket is removed.
+    pub fn spawn(self) -> Result<Server> {
+        let Pending { path, listener, launch, target } = self;
         let (mine, theirs) = UnixStream::pair().context("socket pair")?;
         let receiver = match spawn_receiver(launch, &listener, &theirs) {
             Ok(r) => r,
@@ -348,10 +377,6 @@ impl Server {
             return Err(e).context("start the opener thread");
         }
         Ok(server)
-    }
-
-    pub fn socket(&self) -> &Path {
-        &self.path
     }
 }
 

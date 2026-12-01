@@ -53,6 +53,15 @@ try:
     out['cgroup'] = open('/proc/self/cgroup').read().strip().split('/')[-1]
 except OSError as e:
     out['cgroup'] = f'err{e.errno}'
+# The cgroup file system is read-only in the view, also when the scope of the app is delegated (Delegate=yes).
+try:
+    with open('/sys/fs/cgroup' + open('/proc/self/cgroup').read().strip().split('::', 1)[1].rstrip('/') + '/cgroup.procs', 'w') as f:
+        f.write(str(os.getpid()))
+    out['cgroup_write'] = 'ok'
+except OSError as e:
+    out['cgroup_write'] = f'denied{e.errno}'
+if '--hold' in sys.argv:
+    time.sleep(2)
 if '--no-bus' in sys.argv:
     pass
 else:
@@ -327,6 +336,88 @@ def fast_path(lab, sess):
         print('  desktop unit', 'reused:' if reused else 'not reused, own scope made:', 'the app is in', cg, 'and the portal knows panpak.' + app_dirs.ID)
 
 
+def desktop_moves(lab, sess):
+    """What GNOME does from its menu: 30-50 ms after the start it moves the process it started (the stub) into a scope of its own,
+    `app-gnome-<id>-<pid>.scope`, once. The runtime made its own scope with `Delegate=yes` and watches the first second: it brings the
+    stub back, and the app stays one unit (PANPAK-FORMAT.md §9.5). A move into a unit that is not the app's is not fought: the app
+    stays split and `panpak doctor` says so. Done here by hand, with the call GNOME makes (`StartTransientUnit` with `PIDs`)."""
+    store = lab.home / '.local/share/panpak'
+    split = Path(lab.env['XDG_RUNTIME_DIR']) / 'panpak' / app_dirs.ID / 'scope-split'
+
+    def stub_pid(before):
+        for _ in range(4000):
+            for d in os.listdir('/proc'):
+                if d.isdigit() and int(d) not in before:
+                    try:
+                        if os.readlink(f'/proc/{d}/exe').startswith(str(store)):
+                            return int(d)
+                    except OSError:
+                        pass
+            time.sleep(0.0005)
+        return None
+
+    def unit_of(pid):
+        try:
+            return open(f'/proc/{pid}/cgroup').read().strip().split('/')[-1]
+        except OSError:
+            return None
+
+    def tree(pid):
+        out, todo = [], [pid]
+        kids = {}
+        for d in os.listdir('/proc'):
+            if d.isdigit():
+                try:
+                    kids.setdefault(int(open(f'/proc/{d}/stat').read().rsplit(')', 1)[1].split()[1]), []).append(int(d))
+                except (OSError, IndexError, ValueError):
+                    pass
+        while todo:
+            q = todo.pop()
+            out.append(q)
+            todo += kids.get(q, [])
+        return out
+
+    for case, target_unit in (('gnome', f'app-gnome-panpak.{app_dirs.ID}-{os.getpid()}.scope'), ('foreign', f'panpak-test-foreign-{os.getpid()}.scope')):
+        split.unlink(missing_ok=True)
+        before = {int(d) for d in os.listdir('/proc') if d.isdigit()}
+        app = subprocess.Popen([str(lab.home / '.local/bin' / app_dirs.ID), '--hold'], env=lab.env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, stdin=subprocess.DEVNULL)
+        try:
+            stub = stub_pid(before)
+            need(stub is not None, f'{case}: the stub was not seen')
+            # As GNOME: after the runtime made its scope (the order seen in 3 of 5 starts from the menu on 30/11).
+            own = None
+            for _ in range(2000):
+                own = unit_of(stub)
+                if own and own.startswith('app-panpak.'):
+                    break
+                time.sleep(0.0005)
+            need(own and own.startswith('app-panpak.'), f'{case}: the stub did not make its scope: {own}')
+            d = subprocess.run(['systemctl', '--user', 'show', '-p', 'Delegate', '--value', own], capture_output=True, text=True, timeout=10).stdout.strip()
+            need(d == 'yes', f'{case}: the scope of the app is not delegated: Delegate={d!r}')
+            p = subprocess.run(['busctl', '--user', 'call', 'org.freedesktop.systemd1', '/org/freedesktop/systemd1', 'org.freedesktop.systemd1.Manager', 'StartTransientUnit',
+                                'ssa(sv)a(sa(sv))', target_unit, 'fail', '1', 'PIDs', 'au', '1', str(stub), '0'], capture_output=True, text=True, timeout=10)
+            need(p.returncode == 0, f'{case}: the move by hand failed: {p.stderr}')
+            time.sleep(1.2)
+            units = {q: unit_of(q) for q in tree(stub)}
+        finally:
+            _, err = app.communicate(timeout=60)
+        rep = dict(l.partition('=')[::2] for l in (store / 'userdata' / app_dirs.ID / '.local/share/report.txt').read_text().splitlines())
+        need(rep.get('cgroup_write', '').startswith('denied'), f'{case}: the app could write the cgroup file system: {rep.get("cgroup_write")}')
+        if case == 'gnome':
+            need(set(units.values()) == {own}, f'gnome: the app is not one unit after the move: {units}')
+            need(not split.exists(), f'gnome: the stub said the app is split: {split.read_text() if split.exists() else ""}')
+            gone = subprocess.run(['systemctl', '--user', 'is-active', target_unit], capture_output=True, text=True, timeout=10).stdout.strip()
+            need(gone != 'active', f'gnome: the scope of the desktop is still active: {gone}')
+            print('  desktop move: the stub came back,', len(units), 'processes in', own, '; the scope of the desktop is', gone)
+        else:
+            need(split.exists() and own in split.read_text(), f'foreign: no note of the split: {err!r}')
+            need('two systemd units' in err, f'foreign: the stub did not say it: {err!r}')
+            out = lab.cli('doctor', check=False).stdout
+            need('was in two systemd units at its last start' in out, f'foreign: doctor does not say it: {out!r}')
+            print('  move into another unit: not fought, written in', split.name, 'and said by doctor')
+            subprocess.run(['systemctl', '--user', 'stop', target_unit], capture_output=True, timeout=10)
+
+
 def report(lab, args=()):
     rc, rep, err = lab.run(*args)
     need(rc == 0, f'the app failed: {err}')
@@ -372,6 +463,7 @@ def run_all(lab, sess, work):
     need(f'Inhibit app_id={pid}' in log, f'inhibit identity: {log!r}')
     need(rep['doc_dir'] == 'empty', f'document folder: {rep["doc_dir"]}')
     fast_path(lab, sess)
+    desktop_moves(lab, sess)
     print('app in the view: scope, identity', pid, ', settings, refusals, own names: ok')
     # --- 3. without the permission: no notification, no declared name
     need(lab.install('').returncode == 0, 'install failed')

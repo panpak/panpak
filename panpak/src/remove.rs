@@ -704,7 +704,7 @@ fn leave_app_scope(id: &str) {
     }
     let Some(bus) = std::env::var_os("XDG_RUNTIME_DIR").map(|r| PathBuf::from(r).join("bus")).filter(|b| b.exists()) else { return };
     let moved = panpak_core::dbus::Connection::open(&bus, std::time::Duration::from_secs(10))
-        .and_then(|mut c| panpak_core::dbus::start_scope(&mut c, &format!("panpak-remove-{id}-{}.scope", std::process::id()), &format!("Panpak: removing {id}"), std::process::id(), Some("app.slice")));
+        .and_then(|mut c| panpak_core::dbus::start_scope(&mut c, &format!("panpak-remove-{id}-{}.scope", std::process::id()), &format!("Panpak: removing {id}"), std::process::id(), Some("app.slice"), false));
     if let Err(e) = moved {
         eprintln!("panpak: could not leave the scope of {id}: {e:#}");
     }

@@ -3731,6 +3731,29 @@ fn loader_lines(cat: Option<Option<&panpak_core::i18n::Catalog>>, name: &str, n:
     (fill(&text(m::DOCTOR_LOADER_AT_TREE), &vals), fill(&text(m::DOCTOR_LOADER_AT_TREE_DETAILS), &vals))
 }
 
+/// The name of an installed app and the text the stub wrote when its last start ended in two systemd units (`<unit made> <unit now> <reason>`), cut and
+/// cleaned of control characters; None when the last start was one unit.
+fn scope_split(store: &Path, runtime: &Path, id: &str) -> Option<(String, String)> {
+    let mut text = String::new();
+    std::io::Read::read_to_string(&mut std::io::Read::take(File::open(runtime.join("panpak").join(id).join("scope-split")).ok()?, 2048), &mut text).ok()?;
+    let detail: String = text.trim().chars().filter(|c| !c.is_control()).take(512).collect();
+    let rec = panpak_core::durable::resolve_link(&store.join("apps").join(id).join("current")).ok()?;
+    let o = panpak_core::record::open_verified(&rec).ok()?;
+    let name: String = o.manifest.app.name.chars().filter(|c| !c.is_control()).collect();
+    Some((name, detail))
+}
+
+/// The line of `doctor` for an app whose last start ended in two systemd units (`cat` as in `loader_lines`).
+fn scope_split_line(cat: Option<Option<&panpak_core::i18n::Catalog>>, name: &str) -> String {
+    use panpak_core::i18n::{fill, tr, tr_in};
+    let id = panpak_core::messages::DOCTOR_SCOPE_SPLIT;
+    let text = match cat {
+        Some(c) => tr_in(c, id),
+        None => tr(id),
+    };
+    fill(&text, &[("name", name.to_string())])
+}
+
 /// The line of `doctor` and `inspect` for an app without its identity, in the person's language and in the words of the question.
 fn identity_line(why: dsk::IdentityProblem, name: &str, id: &str) -> String {
     use panpak_core::messages as m;
@@ -4956,6 +4979,18 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
                 let name: String = o.manifest.app.name.chars().filter(|c| !c.is_control()).collect();
                 let (plain, detail) = loader_lines(None, &name, n);
                 line(false, &plain);
+                if details {
+                    println!("     {detail}");
+                }
+            }
+        }
+    }
+    // The last start of an app ended in two systemd units (PANPAK-FORMAT.md §9.5): the desktop moved the stub after the start and the stub could not bring it
+    // back. The stub leaves a file in the folder of the app in `$XDG_RUNTIME_DIR` (gone at the next start that ends in one unit, and at logout).
+    if let Some(rt) = std::env::var_os("XDG_RUNTIME_DIR").filter(|r| !r.is_empty()).map(PathBuf::from) {
+        for id in protected::installed_ids() {
+            if let Some((name, detail)) = scope_split(&store, &rt, &id) {
+                println!("NOTE {}", scope_split_line(None, &name));
                 if details {
                     println!("     {detail}");
                 }
@@ -6906,6 +6941,19 @@ mod tests {
         let (it_line, it_detail) = loader_lines(Some(it), "Kdenlive", 3);
         assert_eq!(it_line, "Kdenlive non pu\u{f2} partire: le serve la protezione di Panpak (la vista isolata), che qui non funziona. Vedi la riga della vista isolata qui sopra.");
         assert_eq!(it_detail, "3 dei suoi programmi cercano il caricatore in /t/..., che esiste solo nella vista isolata.");
+    }
+
+    #[test]
+    fn the_scope_split_line_of_doctor_is_translated() {
+        assert_eq!(
+            scope_split_line(Some(None), "qBittorrent"),
+            "qBittorrent was in two systemd units at its last start: the desktop moved part of it and Panpak could not bring it back. It works, but the system counts its memory apart."
+        );
+        let it = panpak_core::i18n::pick(&["it"], panpak_core::i18n::catalogs());
+        assert_eq!(
+            scope_split_line(Some(it), "qBittorrent"),
+            "qBittorrent al suo ultimo avvio era in due unit\u{e0} di systemd: il desktop ne ha spostato una parte e Panpak non \u{e8} riuscito a riunirla. Funziona, ma il sistema ne conta la memoria a parte."
+        );
     }
 
     #[test]

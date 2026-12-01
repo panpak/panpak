@@ -382,7 +382,15 @@ Ubuntu 24.04 (closed list and direct checks; the stub itself was run only with t
   known by the id of the terminal (`app-gnome-org.gnome.Ptyxis-…`), with its permissions. The id is
   `panpak.<id>`, never the upstream id: an app converted from a Flatpak or an AppImage that has the
   Flathub id does not share the grants, documents or desktop entry of that Flatpak. The app can never call
-  `org.freedesktop.host.portal.Registry.Register`, which would let it choose any id that has a desktop file. The router reads the answer to its own
+  `org.freedesktop.host.portal.Registry.Register`, which would let it choose any id that has a desktop file.
+  The identity is a label of the cgroup, not a boundary: any process of the user can move any other process of the user into any
+  scope (the desktop does it after the start, `app-gnome-<id>-<pid>.scope`; a hostile process of the user could do it too). The
+  sandboxed app cannot: it reaches neither the user's systemd (the proxy refuses `org.freedesktop.systemd1`) nor a writable cgroup
+  file system (`/sys` is read-only in the view; tests/dbus_filter.py tries to write `cgroup.procs` from the app). *Delegation.* The
+  scope of the app is made with `Delegate=yes`, so that the runtime can bring itself back into it when the desktop moves it out
+  (PANPAK-FORMAT.md §9.5). Delegation gives the user, who already owns `user@<uid>.service` and everything below it, the right to
+  manage the subtree of that scope and to have systemd move processes of the user into it; it gives the app nothing, for the two
+  reasons above. A process of the user could already move processes of the user between scopes before this change. The router reads the answer to its own
   `Register`: when the portal refuses the identity (for example because the entry `panpak.<id>.desktop` is missing or cannot be loaded), the app is without
   identity, and the router closes every portal interface except `Settings`, `Inhibit`, `OpenURI`, the file chooser and the requests and sessions of those
   (`NotAllowed`), so an app is never known to a portal that keeps permissions by the same empty name as every other app in that state. The app cannot pass for the answer to `Register`: a message of the app with a serial in the router's range ends the connection, and the answer is recognised by the number of the call on its way to the host. Known limit: while the portal does not answer, the closed calls wait, and the calls that the app makes after them wait behind them in order (no time limit; at most 16 calls and 1 MiB per connection). The older service

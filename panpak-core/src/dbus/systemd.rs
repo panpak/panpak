@@ -57,8 +57,10 @@ pub fn portal_id_from_unit(unit: &str) -> Option<String> {
 
 /// Start the transient scope `unit` and move `pid` into it. Returns when systemd says the job
 /// is done. `slice` is the slice to put it in (`app.slice`), tried first and dropped if the
-/// manager refuses it.
-pub fn start_scope(conn: &mut Connection, unit: &str, description: &str, pid: u32, slice: Option<&str>) -> Result<()> {
+/// manager refuses it. `delegate` asks for `Delegate=yes`: the user's systemd then lets processes
+/// of the same user be moved into the scope later (`attach_processes`), which it refuses for a
+/// scope without it ("Process migration not available on non-delegated units").
+pub fn start_scope(conn: &mut Connection, unit: &str, description: &str, pid: u32, slice: Option<&str>, delegate: bool) -> Result<()> {
     const SD: &str = "org.freedesktop.systemd1";
     conn.call(
         "org.freedesktop.DBus",
@@ -72,6 +74,9 @@ pub fn start_scope(conn: &mut Connection, unit: &str, description: &str, pid: u3
     let mut last = None;
     for with_slice in [slice.is_some(), false] {
         let mut props = vec![prop("Description", Value::str(description)), prop("PIDs", Value::Array("u".into(), vec![Value::U32(pid)]))];
+        if delegate {
+            props.push(prop("Delegate", Value::Bool(true)));
+        }
         if with_slice {
             props.push(prop("Slice", Value::str(slice.unwrap_or("app.slice"))));
         }
@@ -101,6 +106,22 @@ pub fn start_scope(conn: &mut Connection, unit: &str, description: &str, pid: u3
         }
     }
     Err(last.context("StartTransientUnit failed")?)
+}
+
+/// Move the processes `pids` into the cgroup of the active unit `unit` (`AttachProcessesToUnit`, systemd 238 and later). The
+/// user's systemd accepts it only for a unit with `Delegate=yes` and processes of the same user.
+pub fn attach_processes(conn: &mut Connection, unit: &str, pids: &[u32]) -> Result<()> {
+    ensure!(!pids.is_empty(), "no process to move");
+    conn.call(
+        "org.freedesktop.systemd1",
+        "/org/freedesktop/systemd1",
+        "org.freedesktop.systemd1.Manager",
+        "AttachProcessesToUnit",
+        vec![Value::str(unit), Value::str(""), Value::Array("u".into(), pids.iter().map(|&p| Value::U32(p)).collect())],
+        vec![],
+    )
+    .with_context(|| format!("systemd did not move the processes into {unit}"))?;
+    Ok(())
 }
 
 /// What the stub asks of the document portal for one file: the `permissions` strings are among

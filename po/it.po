@@ -663,3 +663,6 @@ msgstr "{name} non può partire: le serve la protezione di Panpak (la vista isol
 
 msgid "{n} of its programs look for their loader in {path}/..., which exists only in the isolated view."
 msgstr "{n} dei suoi programmi cercano il caricatore in {path}/..., che esiste solo nella vista isolata."
+
+msgid "{name} was in two systemd units at its last start: the desktop moved part of it and Panpak could not bring it back. It works, but the system counts its memory apart."
+msgstr "{name} al suo ultimo avvio era in due unità di systemd: il desktop ne ha spostato una parte e Panpak non è riuscito a riunirla. Funziona, ma il sistema ne conta la memoria a parte."
