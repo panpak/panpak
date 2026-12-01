@@ -447,6 +447,26 @@ Name table, each with the expected answer for `panpak.org.example.app` and for a
 
 Cost: string work on one name at start, below 5 microseconds.
 
+### When the desktop moves the stub after the start (D7, 2026-12-01)
+
+GNOME asks systemd for `app-gnome-<id>-<pid>.scope` with `PIDs=[<pid>]` 30-50 ms after a start from its menu, once, without looking at
+where the process is, and systemd moves the stub out of the scope it made: in 3 of 5 starts from the menu of GNOME 51 the app ended in two
+units. The runtime never waits for the desktop (PANPAK-FORMAT.md §9.5). Instead:
+- it asks for its scope with `Delegate=yes` (`StartTransientUnit` with `PIDs` moves processes into a new unit without it, which is what the
+  desktop does; the user's systemd moves processes into an existing unit, `AttachProcessesToUnit`, only when that unit is delegated; a manager
+  that refuses the delegation gets the scope without it);
+- for the first second after its start a thread of the stub reads its cgroup every 5 ms. When it finds the stub in another scope: if the
+  scope it made is empty (or its cgroup cannot be read), the whole app is taken to be in one unit and nothing is done; if the new scope is one
+  that the portal reads as `panpak.<id>` and the scope it made still holds processes of the app, it moves every process of the new scope back
+  (`AttachProcessesToUnit`), and the desktop's scope, empty, ends; if the new unit is any other, it does nothing;
+- the receiver of the open channel is started after the scope, so it is in the unit of the app too.
+
+When a move seen in the first second leaves the app in two units, the stub writes it in the journal and in the file `scope-split` of the
+folder of the app in `$XDG_RUNTIME_DIR` (one line, tab-separated: the scope made, the unit now, the D-Bus name of systemd's answer or
+`foreign` or `other`, the reason), only when the move failed; every start removes it first. `panpak doctor` says it in plain words, with
+an advice chosen by that error: "close and reopen" only for the errors that a test showed to go away at the next start, otherwise that it is
+a limit on this system. A move after the first second is not seen. The app works in every case; only systemd and the user see two units.
+
 ## 7. Order of work and questions
 
 Order: (a) the generator moves to `panpak-core`, with the version, the key-set test and the stable paths;

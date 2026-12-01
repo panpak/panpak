@@ -391,7 +391,7 @@ Ubuntu 24.04 (closed list and direct checks; the stub itself was run only with t
   `cgroup.procs` from the app). Without the view on Landlock below V9 the app reaches the session bus and so the user's systemd (KL-4): it
   could already start units and move processes of the user before the delegation below, which adds nothing there. *Delegation.* The
   scope of the app is made with `Delegate=yes`, so that the runtime can bring itself back into it when the desktop moves it out
-  (PANPAK-FORMAT.md §9.5). Delegation lets the user, who already owns `user@<uid>.service` and everything below it, manage the subtree of
+  (docs/DESKTOP-INTEGRATION.md §6). Delegation lets the user, who already owns `user@<uid>.service` and everything below it, manage the subtree of
   that scope and have systemd move processes of the user into it; it gives the app nothing, for the reasons above. The runtime moves the
   processes it reads in the `cgroup.procs` of the desktop's scope: between the read and the call a process can end and its number be
   given to another process of the user, which would then be moved into the scope of the app (a window of one D-Bus call, in the first
