@@ -3747,7 +3747,8 @@ fn scope_split(store: &Path, runtime: &Path, id: &str) -> Option<(String, String
 }
 
 /// The reason of the technical line of `doctor --details`, in the person's language (`cat` as in `loader_lines`): by the kind of error the stub wrote. The
-/// names of the units stay as they are, and so does the message of systemd (it is systemd's own text); the note's own words are never shown untranslated.
+/// names of the units stay as they are, and so does the message of systemd (its own text, after the name of its error); Panpak's own words in the note
+/// are never shown untranslated (a note that cannot be read as four fields shows only the translated reason).
 fn scope_split_why(cat: Option<Option<&panpak_core::i18n::Catalog>>, kind: &str, reason: &str) -> String {
     use panpak_core::i18n::{fill, tr, tr_in};
     use panpak_core::messages as m;
@@ -3757,7 +3758,12 @@ fn scope_split_why(cat: Option<Option<&panpak_core::i18n::Catalog>>, kind: &str,
     };
     match kind {
         "foreign" => text(m::DOCTOR_SCOPE_SPLIT_WHY_FOREIGN).into_owned(),
-        k if k.contains('.') && k.contains("Error") => fill(&text(m::DOCTOR_SCOPE_SPLIT_WHY_REFUSED), &[("error", reason.to_string())]),
+        // A D-Bus name of systemd's answer (`org.freedesktop.DBus.Error.*`, `org.freedesktop.systemd1.*`): the stub wrote the whole chain of the error
+        // (Panpak's own words, then `<name>: <systemd's text>`); only systemd's text, after its name, is shown.
+        k if k != "other" && k.contains('.') => {
+            let own = reason.rsplit_once(&format!("{k}: ")).map_or(reason, |(_, text)| text);
+            fill(&text(m::DOCTOR_SCOPE_SPLIT_WHY_REFUSED), &[("error", own.to_string())])
+        }
         _ => text(m::DOCTOR_SCOPE_SPLIT_WHY_OTHER).into_owned(),
     }
 }
@@ -7036,9 +7042,13 @@ mod tests {
         // The reason of the technical line of --details, by the kind of error: translated; the message of systemd stays as systemd wrote it.
         assert_eq!(scope_split_why(Some(None), "foreign", "moved into a unit that does not give the app its identity"), "it was moved into a unit that does not give the app its identity");
         assert_eq!(scope_split_why(Some(it), "foreign", "moved into a unit that does not give the app its identity"), "\u{e8} stata spostata in un'unit\u{e0} che non le d\u{e0} la sua identit\u{e0}");
-        let refused = "Process migration not available on non-delegated units.";
+        // The reason as the stub writes it (`err_text` of the chain: Panpak's context, then the D-Bus error as `<name>: <text>`).
+        let refused = "systemd did not move the processes into app-panpak.x-1.scope: org.freedesktop.DBus.Error.NotSupported: Process migration not available on non-delegated units.";
         assert_eq!(scope_split_why(Some(None), "org.freedesktop.DBus.Error.NotSupported", refused), "systemd refused to bring it back: Process migration not available on non-delegated units.");
         assert_eq!(scope_split_why(Some(it), "org.freedesktop.DBus.Error.NotSupported", refused), "systemd ha rifiutato di riunirla: Process migration not available on non-delegated units.");
+        // systemd's own error names (no "Error" in them) are answers of systemd too.
+        let gone = "systemd did not move the processes into app-panpak.x-1.scope: org.freedesktop.systemd1.NoSuchProcess: Process 42 does not exist.";
+        assert_eq!(scope_split_why(Some(None), "org.freedesktop.systemd1.NoSuchProcess", gone), "systemd refused to bring it back: Process 42 does not exist.");
         assert_eq!(scope_split_why(Some(it), "other", "processes still in x.scope after 10 rounds"), "Panpak non \u{e8} riuscito a riunirla");
         assert_eq!(scope_split_why(Some(None), "other", "processes still in x.scope after 10 rounds"), "Panpak could not bring it back");
         // The advice of one start, as it will read once an error is verified.
