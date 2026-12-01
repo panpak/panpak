@@ -625,7 +625,7 @@ msgstr ""
 msgid "{name} was hidden by a menu editor, so its notifications are off. To put it back in the menu: panpak doctor --fix. To keep it hidden with all its functions: panpak hide {id}"
 msgstr ""
 
-msgid "{name} was in two systemd units at its last start: the desktop moved part of it and Panpak could not bring it back. It works, but the system counts its memory apart."
+msgid "{name} was in two systemd units at its last start: part of it was moved after the start and Panpak could not bring it back. It works, but the system counts its memory apart."
 msgstr ""
 
 msgid "{name} was not updated: {why}"

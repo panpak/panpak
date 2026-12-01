@@ -3734,24 +3734,29 @@ fn loader_lines(cat: Option<Option<&panpak_core::i18n::Catalog>>, name: &str, n:
 /// The name of an installed app and the text the stub wrote when its last start ended in two systemd units (`<unit made> <unit now> <reason>`), cut and
 /// cleaned of control characters; None when the last start was one unit.
 fn scope_split(store: &Path, runtime: &Path, id: &str) -> Option<(String, String)> {
-    use std::os::unix::fs::OpenOptionsExt;
-    // Written by the stub of the user; still read as untrusted: no link, no FIFO (never blocks), a regular file, at most 2 KiB, any bytes.
-    let f = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(runtime.join("panpak").join(id).join("scope-split")).ok()?;
-    if !f.metadata().ok()?.file_type().is_file() {
-        return None;
-    }
-    let mut raw = Vec::new();
-    std::io::Read::read_to_end(&mut std::io::Read::take(f, 2048), &mut raw).ok()?;
-    let detail = clean_note(&String::from_utf8_lossy(&raw));
+    let detail = read_note(&runtime.join("panpak").join(id).join("scope-split"))?;
     let rec = panpak_core::durable::resolve_link(&store.join("apps").join(id).join("current")).ok()?;
     let o = panpak_core::record::open_verified(&rec).ok()?;
     let name: String = o.manifest.app.name.chars().filter(|c| !c.is_control()).collect();
     Some((name, detail))
 }
 
+/// A note written by the stub of the user, read as untrusted: no link, no FIFO (never blocks), a regular file, at most 2 KiB, any bytes; cleaned.
+fn read_note(path: &Path) -> Option<String> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let f = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path).ok()?;
+    if !f.metadata().ok()?.file_type().is_file() {
+        return None;
+    }
+    let mut raw = Vec::new();
+    std::io::Read::read_to_end(&mut std::io::Read::take(f, 2048), &mut raw).ok()?;
+    Some(clean_note(&String::from_utf8_lossy(&raw)))
+}
+
 /// A note written by another program, made safe to print: no control characters and no characters that change the direction of the text, at most 512.
 fn clean_note(text: &str) -> String {
-    let bidi = |c: char| matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    // Direction marks and invisible format characters (Unicode Cf that matter in a terminal).
+    let bidi = |c: char| matches!(c, '\u{061c}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}');
     text.trim().chars().filter(|c| !c.is_control() && !bidi(*c)).take(512).collect()
 }
 
@@ -6963,15 +6968,36 @@ mod tests {
     }
 
     #[test]
+    fn a_note_of_a_split_is_read_only_from_a_regular_file() {
+        use super::*;
+        let d = std::env::temp_dir().join(format!("panpak-readnote-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        fs::write(d.join("note"), b"a.scope b.scope \xff refused\n").unwrap();
+        assert_eq!(read_note(&d.join("note")).as_deref(), Some("a.scope b.scope \u{fffd} refused"));
+        fs::write(d.join("big"), "y".repeat(10_000)).unwrap();
+        assert_eq!(read_note(&d.join("big")).map(|n| n.len()), Some(512));
+        // A link and a FIFO with no writer: nothing read, and it does not block.
+        std::os::unix::fs::symlink(d.join("note"), d.join("link")).unwrap();
+        assert_eq!(read_note(&d.join("link")), None);
+        let fifo = std::ffi::CString::new(d.join("fifo").as_os_str().as_encoded_bytes()).unwrap();
+        // SAFETY: mkfifo with a valid C string.
+        assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+        assert_eq!(read_note(&d.join("fifo")), None);
+        assert_eq!(read_note(&d.join("missing")), None);
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
     fn the_scope_split_line_of_doctor_is_translated() {
         assert_eq!(
             scope_split_line(Some(None), "qBittorrent"),
-            "qBittorrent was in two systemd units at its last start: the desktop moved part of it and Panpak could not bring it back. It works, but the system counts its memory apart."
+            "qBittorrent was in two systemd units at its last start: part of it was moved after the start and Panpak could not bring it back. It works, but the system counts its memory apart."
         );
         let it = panpak_core::i18n::pick(&["it"], panpak_core::i18n::catalogs());
         assert_eq!(
             scope_split_line(Some(it), "qBittorrent"),
-            "qBittorrent al suo ultimo avvio era in due unit\u{e0} di systemd: il desktop ne ha spostato una parte e Panpak non \u{e8} riuscito a riunirla. Funziona, ma il sistema ne conta la memoria a parte."
+            "qBittorrent al suo ultimo avvio era in due unit\u{e0} di systemd: una sua parte \u{e8} stata spostata dopo l'avvio e Panpak non \u{e8} riuscito a riunirla. Funziona, ma il sistema ne conta la memoria a parte."
         );
     }
 

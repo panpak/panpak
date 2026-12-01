@@ -392,11 +392,12 @@ def desktop_moves(lab, sess):
                     break
                 time.sleep(0.0005)
             need(own and own.startswith('app-panpak.'), f'{case}: the stub did not make its scope: {own}')
-            d = subprocess.run(['systemctl', '--user', 'show', '-p', 'Delegate', '--value', own], capture_output=True, text=True, timeout=10).stdout.strip()
-            need(d == 'yes', f'{case}: the scope of the app is not delegated: Delegate={d!r}')
             p = subprocess.run(['busctl', '--user', 'call', 'org.freedesktop.systemd1', '/org/freedesktop/systemd1', 'org.freedesktop.systemd1.Manager', 'StartTransientUnit',
                                 'ssa(sv)a(sa(sv))', target_unit, 'fail', '1', 'PIDs', 'au', '1', str(stub), '0'], capture_output=True, text=True, timeout=10)
             need(p.returncode == 0, f'{case}: the move by hand failed: {p.stderr}')
+            # After the move, which must come within the first second of the start of the stub.
+            d = subprocess.run(['systemctl', '--user', 'show', '-p', 'Delegate', '--value', own], capture_output=True, text=True, timeout=10).stdout.strip()
+            need(d == 'yes', f'{case}: the scope of the app is not delegated: Delegate={d!r}')
             time.sleep(1.2)
             units = {q: unit_of(q) for q in tree(stub)}
         finally:

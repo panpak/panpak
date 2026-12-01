@@ -1960,13 +1960,13 @@ the user's systemd moves processes into an existing unit, `AttachProcessesToUnit
 the first second after its start it reads its own cgroup every 5 ms. When it finds itself in another scope: if the scope it made is
 empty (or its cgroup cannot be read), the whole app is taken to be in one unit and nothing is done; if the new scope is one that the portal reads as `panpak.<id>` and the
 scope it made still holds processes of the app, it moves every process of the new scope back into the scope it made
-(`AttachProcessesToUnit`, systemd 238 and later), and the desktop's scope, empty, ends; if the new unit is any other, it does nothing.
+(`AttachProcessesToUnit`), and the desktop's scope, empty, ends; if the new unit is any other, it does nothing.
 After the scope is made, any unit that the portal reads as `panpak.<id>` is accepted, so a move by the desktop never leaves the app
-without a bus. The receiver of the open channel (§9.6) is started after the scope, so it is in the unit of the app too. When the app
-stays in two units (a move after the first second, a refusal of systemd, a unit of another kind), the runtime writes it in the journal
+without a bus. The receiver of the open channel (§9.6) is started after the scope, so it is in the unit of the app too. When a move seen
+in the first second leaves the app in two units (a refusal of systemd, a manager that refused the delegation, a unit of another kind), the runtime writes it in the journal
 and in the file `scope-split` of the folder of the app in `$XDG_RUNTIME_DIR` (`<scope made> <unit now> <reason>`), removed at the
 start of every start, before the scope, and `panpak doctor` says it in one line (`--details`: the units and the reason). The app works in that
-case; only systemd and the user see two units.
+case; only systemd and the user see two units. A move after the first second is not seen: the app stays in two units and nothing says it (GNOME moves at 30-50 ms).
 The proxy's folder is mounted in the view, `$XDG_RUNTIME_DIR/bus` there is a link into it, and the inner runtime MUST wait
 (up to 10 s, before Landlock) until a connection to the proxy's socket succeeds, so an app never connects too early.
 If the scope or the proxy fails the outer runtime leaves a file `failed` in the folder, the inner runtime stops waiting, removes

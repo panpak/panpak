@@ -108,7 +108,7 @@ pub fn start_scope(conn: &mut Connection, unit: &str, description: &str, pid: u3
     Err(last.context("StartTransientUnit failed")?)
 }
 
-/// Move the processes `pids` into the cgroup of the active unit `unit` (`AttachProcessesToUnit`, systemd 238 and later). The
+/// Move the processes `pids` into the cgroup of the active unit `unit` (`AttachProcessesToUnit`; an older manager answers that the method is unknown). The
 /// user's systemd accepts it only for a unit with `Delegate=yes` and processes of the same user.
 pub fn attach_processes(conn: &mut Connection, unit: &str, pids: &[u32]) -> Result<()> {
     ensure!(!pids.is_empty(), "no process to move");

@@ -145,7 +145,15 @@ fn enter_scope(runtime_dir: &Path, app_id: &str, name: &str) -> Result<(String, 
         return Err(Quiet("no user bus: this system has no systemd user manager".into()).into());
     }
     let mut c = Connection::open(&bus, Duration::from_secs(10)).context("cannot reach the user's systemd bus")?;
-    if let Err(e) = dbus::start_scope(&mut c, &unit, &format!("Panpak: {app_id}"), std::process::id(), Some("app.slice"), true) {
+    // A manager that refuses the delegation still gets the scope without it, as before this change (the stub then cannot come back
+    // when the desktop moves it, and says so).
+    let made = dbus::start_scope(&mut c, &unit, &format!("Panpak: {app_id}"), std::process::id(), Some("app.slice"), true).or_else(|e| match e.downcast_ref::<dbus::DbusError>() {
+        Some(d) if !matches!(d.name.as_str(), "org.freedesktop.DBus.Error.ServiceUnknown" | "org.freedesktop.DBus.Error.NameHasNoOwner") => {
+            dbus::start_scope(&mut c, &unit, &format!("Panpak: {app_id}"), std::process::id(), Some("app.slice"), false)
+        }
+        _ => Err(e),
+    });
+    if let Err(e) = made {
         let no_systemd = e.downcast_ref::<dbus::DbusError>().is_some_and(|d| matches!(d.name.as_str(), "org.freedesktop.DBus.Error.ServiceUnknown" | "org.freedesktop.DBus.Error.NameHasNoOwner"));
         return Err(if no_systemd { Quiet("the bus has no systemd: this system has no systemd user manager".into()).into() } else { e.context("the user's systemd refused the scope") });
     }
@@ -256,16 +264,22 @@ fn write_note(path: &Path, text: &str) -> std::io::Result<()> {
 /// that ends or is born meanwhile is taken at the next round; at most 10.
 fn bring_back(runtime_dir: &Path, made: &str, from: &str) -> Result<()> {
     let mut c = Connection::open(&runtime_dir.join("bus"), Duration::from_secs(5)).context("cannot reach the user's systemd bus")?;
-    let mut last = None;
+    let mut last: Option<(Vec<u32>, anyhow::Error)> = None;
     for _ in 0..10 {
         let pids = cgroup_procs(from).unwrap_or_default();
         if pids.is_empty() {
             return if current_unit().as_deref() == Some(made) { Ok(()) } else { bail!("the stub is not in {made}") };
         }
-        if let Err(e) = dbus::attach_processes(&mut c, made, &pids) {
-            last = Some(e);
+        // The same processes refused twice: a refusal that another round cannot change (no delegation, no such method).
+        if last.as_ref().is_some_and(|(before, _)| *before == pids) {
+            break;
+        }
+        match dbus::attach_processes(&mut c, made, &pids) {
+            Ok(()) => last = None,
+            Err(e) => last = Some((pids, e)),
         }
     }
+    let last = last.map(|(_, e)| e);
     Err(last.unwrap_or_else(|| anyhow::anyhow!("processes still in {from} after 10 rounds")))
 }
 
@@ -348,6 +362,8 @@ fn a11y_address(bus: &Path) -> Option<String> {
 /// app without a bus, as when there is no layer.
 pub fn start(req: &Request<'_>) -> Result<Layer> {
     let man = req.man;
+    // The note of a split is about the last start: removed first, whatever path this start takes (no bus, the desktop's scope, a failure).
+    let _ = std::fs::remove_file(req.runtime_dir.join("panpak").join(&man.app.id).join(SPLIT_FILE));
     if panpak_core::allows_session_bus(man.permissions.as_ref()) {
         return Err(Quiet("the manifest lists the session bus socket: the app has the whole bus".into()).into());
     }
@@ -387,8 +403,6 @@ pub fn start(req: &Request<'_>) -> Result<Layer> {
     // scope is made, the proxy and the app are in it.
     let own_scope = current_unit().is_some_and(|u| unit_gives_id(&u, &app_id));
     let worker = std::thread::Builder::new().name("dbus".into()).spawn(move || {
-        // The note of a split is about the last start: this start removes it first, whatever path it takes; the watch writes it again if needed.
-        let _ = std::fs::remove_file(runtime_dir.join("panpak").join(&app_id).join(SPLIT_FILE));
         let scope = if own_scope {
             Ok(())
         } else {
@@ -543,6 +557,24 @@ mod tests {
         assert_eq!(after_move(made, Some("app-gnome-org.gnome.Ptyxis-3.scope"), id, true), Moved::Foreign);
         assert_eq!(after_move(made, Some("org.gnome.Shell@user.service"), id, true), Moved::Foreign);
         assert_eq!(after_move(made, Some("app-gnome-panpak.org.example.app2-9.scope"), id, true), Moved::Foreign);
+    }
+
+    #[test]
+    fn the_note_of_a_split_is_never_written_through_a_link() {
+        let d = std::env::temp_dir().join(format!("panpak-note-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let note = d.join(SPLIT_FILE);
+        write_note(&note, "a b c\n").unwrap();
+        assert_eq!(std::fs::read_to_string(&note).unwrap(), "a b c\n");
+        // A link put in its place: removed and replaced by a new file, the target untouched.
+        std::fs::write(d.join("target"), "keep").unwrap();
+        std::fs::remove_file(&note).unwrap();
+        std::os::unix::fs::symlink(d.join("target"), &note).unwrap();
+        write_note(&note, "x\n").unwrap();
+        assert_eq!(std::fs::read_to_string(d.join("target")).unwrap(), "keep");
+        assert!(!std::fs::symlink_metadata(&note).unwrap().file_type().is_symlink());
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
