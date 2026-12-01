@@ -3124,7 +3124,7 @@ pub mod abi {
             .iter()
             .copied()
             .filter(|n| *n == "libGLdispatch.so.0" || bundled.contains_key(*n) || needs.iter().any(|x| x == n))
-            .filter(|n| !nowhere_optional(n))
+            .filter(|n| *n == "libGLdispatch.so.0" || !nowhere_optional(n))
             .collect();
         let preferred: Vec<&str> = GLVND_FAMILY.iter().copied().filter(|n| prefer_host.iter().any(|g| glob_match(g, n))).collect();
         let host_ok = members.iter().all(|n| host.contains_key(*n));

@@ -5032,14 +5032,15 @@ mod tests {
         let needs: Vec<String> = ["libOpenGL.so.0", "libEGL.so.1", "libz.so.1"].iter().map(|n| n.to_string()).collect();
         let mut host_z = all.clone();
         host_z.push("libz.so.1");
-        for (host, side) in [(&host_z, "host"), (&ubuntu, "bundle")] {
-            let d = decide(&needs, &[], &[], &map(host, "/usr/lib"), &map(&all, "lib")).unwrap_or_default();
+        let mut ubuntu_z = ubuntu.clone();
+        ubuntu_z.push("libz.so.1");
+        for (host, side) in [(&host_z, "host"), (&ubuntu_z, "bundle")] {
+            let d = decide(&needs, &[], &[], &map(host, "/usr/lib"), &map(&all, "lib")).unwrap();
             for g in GLVND_FAMILY {
                 let found: Vec<_> = d.iter().filter(|(n, _)| n == g).collect();
-                if side == "bundle" && found.is_empty() {
-                    continue;
-                }
                 assert_eq!(found.len(), 1, "{g} decided {} times ({side})", found.len());
+                let from_host = matches!(found[0].1, Source::Host(_));
+                assert_eq!(from_host, side == "host", "{g} ({side})");
             }
         }
         // A choice of the symbol check on a name of the family is ignored: the family stays with the side decided.
