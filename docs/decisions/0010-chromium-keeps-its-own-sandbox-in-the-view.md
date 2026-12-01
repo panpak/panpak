@@ -166,12 +166,16 @@ own inside the view as it does on Fedora.
     8 KiB each, 512 variables, 256 KiB in all; at most 16 descriptors, numbered 0-255, no duplicates, descriptor 3 present, never read), and set
     the OOM value of a process given by a `pidfd` (only 0-1000; the target's PID namespace must be a live zygote namespace of this app; the `pidfd`
     checked alive again after `/proc/<pid>/oom_score_adj` is opened; §1.9); limits on live zygotes, requests per minute, connections and time;
+  - the room checks a zygote request before it runs anything (§1.7): `argv[1]` opened with `openat2(RESOLVE_BENEATH)` under the signed tree, an ELF
+    file, run with `execveat` on that descriptor; `--type=zygote` among the arguments; `LD_PRELOAD`, `LD_AUDIT` and the `SBX_*` variables removed;
   - the caller is checked with `SO_PEERPIDFD`: its user namespace must be the app's inner one and its PID namespace the view's (§1.8);
   - nothing that the caller sends goes into the arguments of bwrap: they are a pure function of the plan, and the request travels in a sealed
     `memfd` (§1.6);
-  - the handles of the namespaces come from bwrap's `--info-fd` and a `pidfd` of the view's first process, never from a PID number: the PID namespace
+  - the handles of the namespaces come from bwrap's `--info-fd` and a `pidfd` of the view's first process, not from a PID number alone: the PID namespace
     from `PIDFD_GET_PID_NAMESPACE`, the outer user namespace as its owner (`NS_GET_USERNS`), the inner one accepted only if it differs from the
-    outer one and its parent is the outer one; otherwise the start is refused (§1.5);
+    outer one, its parent is the outer one and its owner is the user; otherwise the start is refused (§1.5). On a kernel without the `ioctl`s of
+    the `pidfd` (before 6.11; Ubuntu 26.04 has them) the design opens `/proc/<pid>/ns/*` of that first process and then checks that the `pidfd` is still
+    alive (§1.5 point 6);
   - the processes started by the second bwrap get Panpak's layers from the same functions as the inner stub: Landlock with a reduced access (no
     writable folder but `/tmp`, no socket, no network) and every scope, then Panpak's seccomp filter; descriptors closed before Landlock (§1.10);
   - the second bwrap's form: `--userns <outer> --userns2 <inner> --pidns <view's> --unshare-pid --unshare-net --unshare-ipc --die-with-parent
