@@ -3096,26 +3096,51 @@ pub mod abi {
         GLVND_FAMILY.contains(&n)
     }
 
+    /// True when the family is used: the app asks for one of its names, or the package carries one.
+    fn glvnd_used(needs: &[String], bundled: &HashMap<String, PathBuf>) -> bool {
+        needs.iter().any(|n| is_glvnd(n)) || GLVND_FAMILY.iter().any(|n| bundled.contains_key(*n))
+    }
+
     /// Where the libglvnd family comes from, and which of its names are decided: the members are `libGLdispatch` and every name of the family that the
     /// package carries or asks for. `Some((true, members))`: the system has all of them, so all come from the system; `Some((false, members))`: the
     /// package has all of them, so all come from the package; never a mix (the real rule is "never dispatchers of two different libglvnd", and
     /// "complete" is measured on what the app uses). `None` when the family is not used, or when the package has none of it and the system misses
     /// some: then the rule of each name holds (a package built before the family rule). An error when a member is on neither side (the message of a
     /// missing library), when each side misses some members, and when the author prefers the system for a part of it.
-    fn glvnd_source(needs: &[String], prefer_host: &[String], host: &HashMap<String, PathBuf>, bundled: &HashMap<String, PathBuf>, bundle_libc: bool) -> Result<Option<(bool, Vec<&'static str>)>> {
-        let used = needs.iter().any(|n| is_glvnd(n)) || GLVND_FAMILY.iter().any(|n| bundled.contains_key(*n));
-        if !used {
+    fn glvnd_source(
+        needs: &[String],
+        prefer_host: &[String],
+        optional: &[String],
+        host: &HashMap<String, PathBuf>,
+        bundled: &HashMap<String, PathBuf>,
+        bundle_libc: bool,
+    ) -> Result<Option<(bool, Vec<&'static str>)>> {
+        if !glvnd_used(needs, bundled) {
             return Ok(None);
         }
-        let members: Vec<&'static str> =
-            GLVND_FAMILY.iter().copied().filter(|n| *n == "libGLdispatch.so.0" || bundled.contains_key(*n) || needs.iter().any(|x| x == n)).collect();
+        // A name that only a module asks for and that neither side has is not a member: the module is not available, the app starts (§7.2).
+        let nowhere_optional = |n: &str| !host.contains_key(n) && !bundled.contains_key(n) && optional.iter().any(|g| glob_match(g, n));
+        let members: Vec<&'static str> = GLVND_FAMILY
+            .iter()
+            .copied()
+            .filter(|n| *n == "libGLdispatch.so.0" || bundled.contains_key(*n) || needs.iter().any(|x| x == n))
+            .filter(|n| !nowhere_optional(n))
+            .collect();
         let preferred: Vec<&str> = GLVND_FAMILY.iter().copied().filter(|n| prefer_host.iter().any(|g| glob_match(g, n))).collect();
         let host_ok = members.iter().all(|n| host.contains_key(*n));
         let bundle_ok = members.iter().all(|n| bundled.contains_key(*n));
         let bundle_any = GLVND_FAMILY.iter().any(|n| bundled.contains_key(*n));
         if !preferred.is_empty() {
             ensure!(preferred.len() == GLVND_FAMILY.len() || !bundle_any, "prefer_host of the package names a part of the libglvnd family ({}): it moves whole", preferred.join(", "));
-            return Ok(None);
+            if preferred.len() < GLVND_FAMILY.len() {
+                return Ok(None);
+            }
+            // The whole family preferred: all the members from the system, never substituted (also the ones the package carries and nothing asked
+            // for, so that the farm does not offer them to a `dlopen`).
+            if let Some(n) = members.iter().find(|n| !host.contains_key(**n)) {
+                bail!("{n} is prefer_host but missing on the host: no substitution");
+            }
+            return Ok(Some((true, members)));
         }
         // A package with its own glibc keeps everything of its own: its dispatchers when it has all the members, otherwise the rule of that kind of package.
         if bundle_libc {
@@ -3218,7 +3243,7 @@ pub mod abi {
         // Otherwise the normal rules stand (mix only if unavoidable).
         // libglvnd: decided first, all seven names from one side (also the ones nothing asked for: the farm must not offer the other side's copy to a
         // `dlopen`).
-        let glvnd = glvnd_source(needs, prefer_host, host, bundled, bundle_libc)?;
+        let glvnd = glvnd_source(needs, prefer_host, optional, host, bundled, bundle_libc)?;
         if let Some((from_host, members)) = &glvnd {
             let from_host = *from_host;
             for n in members {
@@ -3660,8 +3685,11 @@ pub mod abi {
         }
         let mut inputs = cache.read_paths();
         inputs.extend(needs.iter().filter_map(|n| host.get(n).cloned()));
-        // The libglvnd names decided without being needed: their presence on the system decides the side.
-        inputs.extend(GLVND_FAMILY.iter().filter_map(|n| host.get(*n).cloned()));
+        // The libglvnd names decided without being needed: their presence on the system decides the side (only for an app that uses the family, so
+        // an app without OpenGL gets no `stat` more at a start).
+        if glvnd_used(needs, bundled) {
+            inputs.extend(GLVND_FAMILY.iter().filter_map(|n| host.get(*n).cloned()));
+        }
         inputs.extend(loader);
         inputs.sort();
         inputs.dedup();

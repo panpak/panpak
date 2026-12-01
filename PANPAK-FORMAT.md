@@ -1312,14 +1312,16 @@ only: it takes `lib*.so*`, the loader and any file with `.so` in its name. The r
      as the rule before. The reason: the real rule is "never dispatchers of two different libglvnd"; "complete" is measured on what the app uses.
      `prefer_host` names the whole family or none of it: a package whose `prefer_host` names a part of it while it carries a member is refused
      at the start, and `panpak build` refuses such a `collect.prefer_host`.
+     A name that only a module asks for (§7.2) and that neither side has is not a member: that module is not available, the app starts. When
+     `prefer_host` names the whole family, all the members come from the system, and one that the system lacks stops the start.
      When neither side has all the members, the start is refused: a member that neither has is named as a missing library, and otherwise the
      message says that the family is incomplete on both sides. A package that has none of the family (built before this rule) follows the same
      rule when the system has all the members it asks for, and otherwise the rule of each name, so a missing one stops the start. With glibc in the
      bundle (world B) the bundle's members are used when it has all of them. The symbol check (4) never moves them. The reason: `libGL`,
      `libOpenGL` and `libGLESv*` jump into `libGLdispatch` by fixed slot numbers, the order of all the functions of the `gl.xml` of their release,
      and nothing checks that the two sides are of the same release; `libOpenGL` 1.5.0 next to `libGLdispatch` 1.7.0 died with SIGSEGV, while the
-     whole family of 1.3.4, 1.5.0 or 1.7.0 worked with the host's Mesa (measured 2026-12-01, `designs/piani-26-11/glvnd-sistema.md` §2.1 of the
-     maintainer). Between the dispatchers and the drivers (Mesa, NVIDIA) there is a versioned interface, so a package's family works with the host's
+     whole family of 1.3.4, 1.5.0 or 1.7.0 worked with the host's Mesa (measured 2026-12-01 in the maintainer's analysis of libglvnd, §2.1, a private
+     note that is not in the repository). Between the dispatchers and the drivers (Mesa, NVIDIA) there is a versioned interface, so a package's family works with the host's
      driver (measured with Mesa 26.0.8 on Ubuntu 26.04 and Mesa 26.2.7 on Fedora 45, EGL and GLX, `results/glvnd-1-12/`). A package whose tree asks for one
      of the seven SHOULD carry all seven, and `panpak build` puts them in (`docs/SOURCE-BUILD.md` §6.7): Ubuntu 26.04 by default has neither
      `libOpenGL.so.0` nor `libGLESv1_CM.so.1`, so without the family in the package such an app does not start there.

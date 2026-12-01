@@ -5028,6 +5028,32 @@ mod tests {
         let needs = vec!["libc.so.6".to_string(), "libGL.so.1".to_string()];
         let d = decide(&needs, &[], &[], &map(&bund, "/usr/lib"), &map(&bund, "lib")).unwrap();
         assert!(d.iter().all(|(_, s)| matches!(s, Source::Bundled(_))), "{d:?}");
+        // Each name is decided once (a second decision by the rule of each name would make the farm mix: `apply` keeps the last link).
+        let needs: Vec<String> = ["libOpenGL.so.0", "libEGL.so.1", "libz.so.1"].iter().map(|n| n.to_string()).collect();
+        let mut host_z = all.clone();
+        host_z.push("libz.so.1");
+        for (host, side) in [(&host_z, "host"), (&ubuntu, "bundle")] {
+            let d = decide(&needs, &[], &[], &map(host, "/usr/lib"), &map(&all, "lib")).unwrap_or_default();
+            for g in GLVND_FAMILY {
+                let found: Vec<_> = d.iter().filter(|(n, _)| n == g).collect();
+                if side == "bundle" && found.is_empty() {
+                    continue;
+                }
+                assert_eq!(found.len(), 1, "{g} decided {} times ({side})", found.len());
+            }
+        }
+        // A choice of the symbol check on a name of the family is ignored: the family stays with the side decided.
+        let prefs: HashMap<String, bool> = [("libOpenGL.so.0".to_string(), false)].into();
+        let d = abi::decide_with(&needs, &[], &[], &map(&host_z, "/usr/lib"), &map(&all, "lib"), &prefs).unwrap();
+        assert!(d.iter().filter(|(n, _)| GLVND_FAMILY.contains(&n.as_str())).all(|(_, s)| matches!(s, Source::Host(_))), "{d:?}");
+        // prefer_host on the whole family: all the members from the system, also the ones the package carries and nothing asked for.
+        let pref: Vec<String> = vec!["libGL*".into(), "libOpenGL*".into(), "libEGL*".into()];
+        let d = decide(&["libEGL.so.1".into()], &pref, &[], &map(&all, "/usr/lib"), &map(&all, "lib")).unwrap();
+        assert_eq!(d.iter().filter(|(n, s)| GLVND_FAMILY.contains(&n.as_str()) && matches!(s, Source::Host(_))).count(), 7, "{d:?}");
+        assert!(decide(&["libEGL.so.1".into()], &pref, &[], &map(&ubuntu, "/usr/lib"), &map(&all, "lib")).unwrap_err().to_string().contains("prefer_host but missing on the host"));
+        // A member that only a module asks for and that neither side has does not stop the start.
+        let d = decide(&["libGL.so.1".into(), "libGLESv1_CM.so.1".into()], &[], &["libGLESv1_CM.so.1".into()], &map(&five, "/usr/lib"), &map(&five, "lib")).unwrap();
+        assert!(!d.iter().any(|(n, _)| n == "libGLESv1_CM.so.1") && d.iter().any(|(n, _)| n == "libGL.so.1"), "{d:?}");
         // prefer_host on a part of the family that the package carries: an error.
         let e = decide(&["libGL.so.1".into()], &["libGL.so.1".into()], &[], &map(&all, "/usr/lib"), &map(&all, "lib")).unwrap_err();
         assert!(e.to_string().contains("moves whole"), "{e}");
