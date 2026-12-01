@@ -1,0 +1,7 @@
+app,format,kind,trial,at,config_written,delete_sent_t,exit_after_close_s,exit_after_delete_s,exit_clean,ok,window_closed_after_delete_s
+kdenlive,panpak,close-exit,0,1795646700.255561,True,1795646697.300723,1.87,1.95,True,True,0.082
+kdenlive,panpak,close-exit,1,1795646724.733968,True,1795646721.767981,1.91,1.97,True,True,0.057
+kdenlive,panpak,close-exit,2,1795646749.14705,True,1795646746.182647,1.91,1.96,True,True,0.052
+kdenlive,flatpak,close-exit,0,1795648835.9440508,True,1795648834.291967,0.4,0.65,True,True,0.252
+kdenlive,flatpak,close-exit,1,1795648859.236919,True,1795648857.690811,0.43,0.55,True,True,0.115
+kdenlive,flatpak,close-exit,2,1795648882.4113395,True,1795648880.966114,0.4,0.45,True,True,0.049

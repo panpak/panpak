@@ -1,0 +1,74 @@
+$ uname -r
+7.0.0-44-generic
+$ ./r0 0 0
+== D1 WITHOUT signal scope; D0 present; ABI 8
+unshare: Operation not permitted
+RENAME browser            same-dir:OK cross-dir:Invalid cross-device link
+renderer2(D0+D2)   -> host               kill:Operation not permitted pidfd:Operation not permitted
+renderer2(D0+D2)   -> S(D0)              kill:Operation not permitted pidfd:Operation not permitted
+renderer2(D0+D2)   -> Z(D0,bwrap)        kill:Operation not permitted pidfd:Operation not permitted
+renderer2(D0+D2)   -> browser(D0+D1)     kill:Operation not permitted pidfd:Operation not permitted
+renderer2(D0+D2)   -> renderer(D0+D2)    kill:OK     pidfd:OK
+unshare: Operation not permitted
+host               -> S(D0)              kill:OK     pidfd:OK
+host               -> Z(D0,bwrap)        kill:OK     pidfd:OK
+host               -> browser(D0+D1)     kill:OK     pidfd:OK
+host               -> renderer(D0+D2)    kill:OK     pidfd:OK
+host               -> renderer2(D0+D2)   kill:OK     pidfd:OK
+browser(D0+D1)     -> host               kill:Operation not permitted pidfd:Operation not permitted
+browser(D0+D1)     -> S(D0)              kill:OK     pidfd:OK
+browser(D0+D1)     -> Z(D0,bwrap)        kill:OK     pidfd:OK
+browser(D0+D1)     -> renderer(D0+D2)    kill:OK     pidfd:OK
+browser(D0+D1)     -> renderer2(D0+D2)   kill:OK     pidfd:OK
+Z(D0,bwrap)        -> host               kill:Operation not permitted pidfd:Operation not permitted
+Z(D0,bwrap)        -> S(D0)              kill:OK     pidfd:OK
+Z(D0,bwrap)        -> browser(D0+D1)     kill:OK     pidfd:OK
+Z(D0,bwrap)        -> renderer(D0+D2)    kill:OK     pidfd:OK
+Z(D0,bwrap)        -> renderer2(D0+D2)   kill:OK     pidfd:OK
+renderer(D0+D2)    -> host               kill:Operation not permitted pidfd:Operation not permitted
+renderer(D0+D2)    -> S(D0)              kill:Operation not permitted pidfd:Operation not permitted
+renderer(D0+D2)    -> Z(D0,bwrap)        kill:Operation not permitted pidfd:Operation not permitted
+renderer(D0+D2)    -> browser(D0+D1)     kill:Operation not permitted pidfd:Operation not permitted
+renderer(D0+D2)    -> renderer2(D0+D2)   kill:OK     pidfd:OK
+S(D0)              -> host               kill:Operation not permitted pidfd:Operation not permitted
+S(D0)              -> Z(D0,bwrap)        kill:OK     pidfd:OK
+S(D0)              -> browser(D0+D1)     kill:OK     pidfd:OK
+S(D0)              -> renderer(D0+D2)    kill:OK     pidfd:OK
+S(D0)              -> renderer2(D0+D2)   kill:OK     pidfd:OK
+rc=0
+$ ./r0 0 1
+== D1 WITHOUT signal scope; D0 ABSENT; ABI 8
+unshare: Operation not permitted
+RENAME browser            same-dir:OK cross-dir:OK
+unshare: Operation not permitted
+renderer2(D0+D2)   -> host               kill:Operation not permitted pidfd:Operation not permitted
+renderer2(D0+D2)   -> S(D0)              kill:Operation not permitted pidfd:Operation not permitted
+renderer2(D0+D2)   -> Z(D0,bwrap)        kill:Operation not permitted pidfd:Operation not permitted
+renderer2(D0+D2)   -> browser(D0+D1)     kill:Operation not permitted pidfd:Operation not permitted
+renderer2(D0+D2)   -> renderer(D0+D2)    kill:OK     pidfd:OK
+browser(D0+D1)     -> host               kill:OK     pidfd:OK
+browser(D0+D1)     -> S(D0)              kill:OK     pidfd:OK
+browser(D0+D1)     -> Z(D0,bwrap)        kill:OK     pidfd:OK
+browser(D0+D1)     -> renderer(D0+D2)    kill:OK     pidfd:OK
+browser(D0+D1)     -> renderer2(D0+D2)   kill:OK     pidfd:OK
+host               -> S(D0)              kill:OK     pidfd:OK
+host               -> Z(D0,bwrap)        kill:OK     pidfd:OK
+host               -> browser(D0+D1)     kill:OK     pidfd:OK
+host               -> renderer(D0+D2)    kill:OK     pidfd:OK
+host               -> renderer2(D0+D2)   kill:OK     pidfd:OK
+Z(D0,bwrap)        -> host               kill:OK     pidfd:OK
+Z(D0,bwrap)        -> S(D0)              kill:OK     pidfd:OK
+Z(D0,bwrap)        -> browser(D0+D1)     kill:OK     pidfd:OK
+Z(D0,bwrap)        -> renderer(D0+D2)    kill:OK     pidfd:OK
+Z(D0,bwrap)        -> renderer2(D0+D2)   kill:OK     pidfd:OK
+S(D0)              -> host               kill:OK     pidfd:OK
+S(D0)              -> Z(D0,bwrap)        kill:OK     pidfd:OK
+S(D0)              -> browser(D0+D1)     kill:OK     pidfd:OK
+S(D0)              -> renderer(D0+D2)    kill:OK     pidfd:OK
+S(D0)              -> renderer2(D0+D2)   kill:OK     pidfd:OK
+renderer(D0+D2)    -> host               kill:Operation not permitted pidfd:Operation not permitted
+renderer(D0+D2)    -> S(D0)              kill:Operation not permitted pidfd:Operation not permitted
+renderer(D0+D2)    -> Z(D0,bwrap)        kill:Operation not permitted pidfd:Operation not permitted
+renderer(D0+D2)    -> browser(D0+D1)     kill:Operation not permitted pidfd:Operation not permitted
+renderer(D0+D2)    -> renderer2(D0+D2)   kill:OK     pidfd:OK
+rc=0

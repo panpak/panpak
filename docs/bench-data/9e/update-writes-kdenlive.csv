@@ -1,0 +1,9 @@
+what,bytes
+new blobs (files whose content changed),531319541
+staging (patches and work files),43032415
+packages (index and signature),924907
+unchanged files rewritten,0
+new tree files,11940
+new tree files that are hard links to blobs already there,9583
+new blobs,2354
+store growth in new inodes,532257698

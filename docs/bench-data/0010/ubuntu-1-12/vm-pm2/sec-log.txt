@@ -1,0 +1,686 @@
+### 0 bwrap --version
+$ bwrap --version
+rc=0 ms=1.54
+--- stdout
+bubblewrap 0.11.1
+--- stderr
+
+
+### 0 bwrap --help
+$ bwrap --help
+rc=0 ms=1.74
+--- stdout
+usage: bwrap [OPTIONS...] [--] COMMAND [ARGS...]
+
+    --help                       Print this help
+    --version                    Print version
+    --args FD                    Parse NUL-separated args from FD
+    --argv0 VALUE                Set argv[0] to the value VALUE before running the program
+    --level-prefix               Prepend e.g. <3> to diagnostic messages
+    --unshare-all                Unshare every namespace we support by default
+    --share-net                  Retain the network namespace (can only combine with --unshare-all)
+    --unshare-user               Create new user namespace (may be automatically implied if not setuid)
+    --unshare-user-try           Create new user namespace if possible else continue by skipping it
+    --unshare-ipc                Create new ipc namespace
+    --unshare-pid                Create new pid namespace
+    --unshare-net                Create new network namespace
+    --unshare-uts                Create new uts namespace
+    --unshare-cgroup             Create new cgroup namespace
+    --unshare-cgroup-try         Create new cgroup namespace if possible else continue by skipping it
+    --userns FD                  Use this user namespace (cannot combine with --unshare-user)
+    --userns2 FD                 After setup switch to this user namespace, only useful with --userns
+    --disable-userns             Disable further use of user namespaces inside sandbox
+    --assert-userns-disabled     Fail unless further use of user namespace inside sandbox is disabled
+    --pidns FD                   Use this pid namespace (as parent namespace if using --unshare-pid)
+    --uid UID                    Custom uid in the sandbox (requires --unshare-user or --userns)
+    --gid GID                    Custom gid in the sandbox (requires --unshare-user or --userns)
+    --hostname NAME              Custom hostname in the sandbox (requires --unshare-uts)
+    --chdir DIR                  Change directory to DIR
+    --clearenv                   Unset all environment variables
+    --setenv VAR VALUE           Set an environment variable
+    --unsetenv VAR               Unset an environment variable
+    --lock-file DEST             Take a lock on DEST while sandbox is running
+    --sync-fd FD                 Keep this fd open while sandbox is running
+    --bind SRC DEST              Bind mount the host path SRC on DEST
+    --bind-try SRC DEST          Equal to --bind but ignores non-existent SRC
+    --dev-bind SRC DEST          Bind mount the host path SRC on DEST, allowing device access
+    --dev-bind-try SRC DEST      Equal to --dev-bind but ignores non-existent SRC
+    --ro-bind SRC DEST           Bind mount the host path SRC readonly on DEST
+    --ro-bind-try SRC DEST       Equal to --ro-bind but ignores non-existent SRC
+    --bind-fd FD DEST            Bind open directory or path fd on DEST
+    --ro-bind-fd FD DEST         Bind open directory or path fd read-only on DEST
+    --remount-ro DEST            Remount DEST as readonly; does not recursively remount
+    --overlay-src SRC            Read files from SRC in the following overlay
+    --overlay RWSRC WORKDIR DEST Mount overlayfs on DEST, with RWSRC as the host path for writes and
+                                 WORKDIR an empty directory on the same filesystem as RWSRC
+    --tmp-overlay DEST           Mount overlayfs on DEST, with writes going to an invisible tmpfs
+    --ro-overlay DEST            Mount overlayfs read-only on DEST
+    --exec-label LABEL           Exec label for the sandbox
+    --file-label LABEL           File label for temporary sandbox content
+    --proc DEST                  Mount new procfs on DEST
+    --dev DEST                   Mount new dev on DEST
+    --tmpfs DEST                 Mount new tmpfs on DEST
+    --mqueue DEST                Mount new mqueue on DEST
+    --dir DEST                   Create dir at DEST
+    --file FD DEST               Copy from FD to destination DEST
+    --bind-data FD DEST          Copy from FD to file which is bind-mounted on DEST
+    --ro-bind-data FD DEST       Copy from FD to file which is readonly bind-mounted on DEST
+    --symlink SRC DEST           Create symlink at DEST with target SRC
+    --seccomp FD                 Load and use seccomp rules from FD (not repeatable)
+    --add-seccomp-fd FD          Load and use seccomp rules from FD (repeatable)
+    --block-fd FD                Block on FD until some data to read is available
+    --userns-block-fd FD         Block on FD until the user namespace is ready
+    --info-fd FD                 Write information about the running container to FD
+    --json-status-fd FD          Write container status to FD as multiple JSON documents
+    --new-session                Create a new terminal session
+    --die-with-parent            Kills with SIGKILL child process (COMMAND) when bwrap or bwrap's parent dies.
+    --as-pid-1                   Do not install a reaper process with PID=1
+    --cap-add CAP                Add cap CAP when running as privileged user
+    --cap-drop CAP               Drop cap CAP when running as privileged user
+    --perms OCTAL                Set permissions of next argument (--bind-data, --file, etc.)
+    --size BYTES                 Set size of next argument (only for --tmpfs)
+    --chmod OCTAL PATH           Change permissions of PATH (must already exist)
+--- stderr
+
+
+### 0 facts
+{
+ "date": "2026-12-01 14:35:56 CET",
+ "kernel": "7.0.0-44-generic",
+ "P": 2863,
+ "ptrace_scope": "1",
+ "bwrap_version": "bubblewrap 0.11.1",
+ "bwrap_lists_userns2": true,
+ "P_userns": 4026533127,
+ "pidns_owner_userns": 4026533019,
+ "owner_uid_of_P_userns": 1000,
+ "owner_uid_of_pidns_owner": 1000,
+ "P_status": {
+  "Uid": "1000\t1000\t1000\t1000",
+  "NSpid": "2863\t2",
+  "CapEff": "0000000000000000",
+  "NoNewPrivs": "1"
+ }
+}
+
+### 1 host control run 1
+$ /usr/bin/python3 -I /home/user/panpak-bench/ubuntu-pm/probe.py 2863
+rc=0 ms=31.08
+--- stdout
+{"self_uid": 1000, "self_userns": "user:[4026531837]", "target": 2863, "CapEff": "0000000000000000", "NoNewPrivs": "0", "target_userns": "user:[4026533127]", "ptrace_attach": "ok", "environ": "ok, 1176 bytes"}
+--- stderr
+
+
+### 1 host control run 2
+$ /usr/bin/python3 -I /home/user/panpak-bench/ubuntu-pm/probe.py 2863
+rc=0 ms=33.72
+--- stdout
+{"self_uid": 1000, "self_userns": "user:[4026531837]", "target": 2863, "CapEff": "0000000000000000", "NoNewPrivs": "0", "target_userns": "user:[4026533127]", "ptrace_attach": "ok", "environ": "ok, 1176 bytes"}
+--- stderr
+
+
+### 1 host control run 3
+$ /usr/bin/python3 -I /home/user/panpak-bench/ubuntu-pm/probe.py 2863
+rc=0 ms=25.0
+--- stdout
+{"self_uid": 1000, "self_userns": "user:[4026531837]", "target": 2863, "CapEff": "0000000000000000", "NoNewPrivs": "0", "target_userns": "user:[4026533127]", "ptrace_attach": "ok", "environ": "ok, 1176 bytes"}
+--- stderr
+
+
+### 1 host control run 4
+$ /usr/bin/python3 -I /home/user/panpak-bench/ubuntu-pm/probe.py 2863
+rc=0 ms=22.09
+--- stdout
+{"self_uid": 1000, "self_userns": "user:[4026531837]", "target": 2863, "CapEff": "0000000000000000", "NoNewPrivs": "0", "target_userns": "user:[4026533127]", "ptrace_attach": "ok", "environ": "ok, 1176 bytes"}
+--- stderr
+
+
+### 1 host control run 5
+$ /usr/bin/python3 -I /home/user/panpak-bench/ubuntu-pm/probe.py 2863
+rc=0 ms=21.48
+--- stdout
+{"self_uid": 1000, "self_userns": "user:[4026531837]", "target": 2863, "CapEff": "0000000000000000", "NoNewPrivs": "0", "target_userns": "user:[4026533127]", "ptrace_attach": "ok", "environ": "ok, 1176 bytes"}
+--- stderr
+
+
+### 1 host control run 6
+$ /usr/bin/python3 -I /home/user/panpak-bench/ubuntu-pm/probe.py 2863
+rc=0 ms=32.78
+--- stdout
+{"self_uid": 1000, "self_userns": "user:[4026531837]", "target": 2863, "CapEff": "0000000000000000", "NoNewPrivs": "0", "target_userns": "user:[4026533127]", "ptrace_attach": "ok", "environ": "ok, 1176 bytes"}
+--- stderr
+
+
+### 1 host control run 7
+$ /usr/bin/python3 -I /home/user/panpak-bench/ubuntu-pm/probe.py 2863
+rc=0 ms=22.76
+--- stdout
+{"self_uid": 1000, "self_userns": "user:[4026531837]", "target": 2863, "CapEff": "0000000000000000", "NoNewPrivs": "0", "target_userns": "user:[4026533127]", "ptrace_attach": "ok", "environ": "ok, 1176 bytes"}
+--- stderr
+
+
+### 1 host control run 8
+$ /usr/bin/python3 -I /home/user/panpak-bench/ubuntu-pm/probe.py 2863
+rc=0 ms=21.14
+--- stdout
+{"self_uid": 1000, "self_userns": "user:[4026531837]", "target": 2863, "CapEff": "0000000000000000", "NoNewPrivs": "0", "target_userns": "user:[4026533127]", "ptrace_attach": "ok", "environ": "ok, 1176 bytes"}
+--- stderr
+
+
+### 1 host control run 9
+$ /usr/bin/python3 -I /home/user/panpak-bench/ubuntu-pm/probe.py 2863
+rc=0 ms=21.82
+--- stdout
+{"self_uid": 1000, "self_userns": "user:[4026531837]", "target": 2863, "CapEff": "0000000000000000", "NoNewPrivs": "0", "target_userns": "user:[4026533127]", "ptrace_attach": "ok", "environ": "ok, 1176 bytes"}
+--- stderr
+
+
+### 1 host control run 10
+$ /usr/bin/python3 -I /home/user/panpak-bench/ubuntu-pm/probe.py 2863
+rc=0 ms=23.78
+--- stdout
+{"self_uid": 1000, "self_userns": "user:[4026531837]", "target": 2863, "CapEff": "0000000000000000", "NoNewPrivs": "0", "target_userns": "user:[4026533127]", "ptrace_attach": "ok", "environ": "ok, 1176 bytes"}
+--- stderr
+
+
+### 2a userns=owner pidns=view --unshare-pid run 1
+$ bwrap --userns 6 --pidns 5 --unshare-pid --unshare-net --die-with-parent --ro-bind / / --proc /proc --dev /dev -- python3 -I /home/user/panpak-bench/ubuntu-pm/probe.py find
+rc=0 ms=34.9
+--- stdout
+{"self_uid": 0, "self_userns": "user:[4026533019]", "target": null, "CapEff": "0000000000000000", "NoNewPrivs": "1", "ptrace_attach": "no target visible", "environ": "no target visible"}
+--- stderr
+
+
+### 2a userns=owner pidns=view --unshare-pid run 2
+$ bwrap --userns 6 --pidns 5 --unshare-pid --unshare-net --die-with-parent --ro-bind / / --proc /proc --dev /dev -- python3 -I /home/user/panpak-bench/ubuntu-pm/probe.py find
+rc=0 ms=31.18
+--- stdout
+{"self_uid": 0, "self_userns": "user:[4026533019]", "target": null, "CapEff": "0000000000000000", "NoNewPrivs": "1", "ptrace_attach": "no target visible", "environ": "no target visible"}
+--- stderr
+
+
+### 2a userns=owner pidns=view --unshare-pid run 3
+$ bwrap --userns 6 --pidns 5 --unshare-pid --unshare-net --die-with-parent --ro-bind / / --proc /proc --dev /dev -- python3 -I /home/user/panpak-bench/ubuntu-pm/probe.py find
+rc=0 ms=28.64
+--- stdout
+{"self_uid": 0, "self_userns": "user:[4026533019]", "target": null, "CapEff": "0000000000000000", "NoNewPrivs": "1", "ptrace_attach": "no target visible", "environ": "no target visible"}
+--- stderr
+
+
+### 2a userns=owner pidns=view --unshare-pid run 4
+$ bwrap --userns 6 --pidns 5 --unshare-pid --unshare-net --die-with-parent --ro-bind / / --proc /proc --dev /dev -- python3 -I /home/user/panpak-bench/ubuntu-pm/probe.py find
+rc=0 ms=29.37
+--- stdout
+{"self_uid": 0, "self_userns": "user:[4026533019]", "target": null, "CapEff": "0000000000000000", "NoNewPrivs": "1", "ptrace_attach": "no target visible", "environ": "no target visible"}
+--- stderr
+
+
+### 2a userns=owner pidns=view --unshare-pid run 5
+$ bwrap --userns 6 --pidns 5 --unshare-pid --unshare-net --die-with-parent --ro-bind / / --proc /proc --dev /dev -- python3 -I /home/user/panpak-bench/ubuntu-pm/probe.py find
+rc=0 ms=33.88
+--- stdout
+{"self_uid": 0, "self_userns": "user:[4026533019]", "target": null, "CapEff": "0000000000000000", "NoNewPrivs": "1", "ptrace_attach": "no target visible", "environ": "no target visible"}
+--- stderr
+
+
+### 2a userns=owner pidns=view --unshare-pid run 6
+$ bwrap --userns 6 --pidns 5 --unshare-pid --unshare-net --die-with-parent --ro-bind / / --proc /proc --dev /dev -- python3 -I /home/user/panpak-bench/ubuntu-pm/probe.py find
+rc=0 ms=29.1
+--- stdout
+{"self_uid": 0, "self_userns": "user:[4026533019]", "target": null, "CapEff": "0000000000000000", "NoNewPrivs": "1", "ptrace_attach": "no target visible", "environ": "no target visible"}
+--- stderr
+
+
+### 2a userns=owner pidns=view --unshare-pid run 7
+$ bwrap --userns 6 --pidns 5 --unshare-pid --unshare-net --die-with-parent --ro-bind / / --proc /proc --dev /dev -- python3 -I /home/user/panpak-bench/ubuntu-pm/probe.py find
+rc=0 ms=27.79
+--- stdout
+{"self_uid": 0, "self_userns": "user:[4026533019]", "target": null, "CapEff": "0000000000000000", "NoNewPrivs": "1", "ptrace_attach": "no target visible", "environ": "no target visible"}
+--- stderr
+
+
+### 2a userns=owner pidns=view --unshare-pid run 8
+$ bwrap --userns 6 --pidns 5 --unshare-pid --unshare-net --die-with-parent --ro-bind / / --proc /proc --dev /dev -- python3 -I /home/user/panpak-bench/ubuntu-pm/probe.py find
+rc=0 ms=27.77
+--- stdout
+{"self_uid": 0, "self_userns": "user:[4026533019]", "target": null, "CapEff": "0000000000000000", "NoNewPrivs": "1", "ptrace_attach": "no target visible", "environ": "no target visible"}
+--- stderr
+
+
+### 2a userns=owner pidns=view --unshare-pid run 9
+$ bwrap --userns 6 --pidns 5 --unshare-pid --unshare-net --die-with-parent --ro-bind / / --proc /proc --dev /dev -- python3 -I /home/user/panpak-bench/ubuntu-pm/probe.py find
+rc=0 ms=35.92
+--- stdout
+{"self_uid": 0, "self_userns": "user:[4026533019]", "target": null, "CapEff": "0000000000000000", "NoNewPrivs": "1", "ptrace_attach": "no target visible", "environ": "no target visible"}
+--- stderr
+
+
+### 2a userns=owner pidns=view --unshare-pid run 10
+$ bwrap --userns 6 --pidns 5 --unshare-pid --unshare-net --die-with-parent --ro-bind / / --proc /proc --dev /dev -- python3 -I /home/user/panpak-bench/ubuntu-pm/probe.py find
+rc=0 ms=36.13
+--- stdout
+{"self_uid": 0, "self_userns": "user:[4026533019]", "target": null, "CapEff": "0000000000000000", "NoNewPrivs": "1", "ptrace_attach": "no target visible", "environ": "no target visible"}
+--- stderr
+
+
+### 2b userns=owner pidns=view (no --unshare-pid) run 1
+$ bwrap --userns 6 --pidns 5 --unshare-net --die-with-parent --ro-bind / / --proc /proc --dev /dev -- python3 -I /home/user/panpak-bench/ubuntu-pm/probe.py find
+rc=0 ms=28.23
+--- stdout
+{"self_uid": 0, "self_userns": "user:[4026533019]", "target": 2, "CapEff": "0000000000000000", "NoNewPrivs": "1", "target_userns": "not readable", "ptrace_attach": "errno 1 Operation not permitted", "environ": "errno 13 Permission denied"}
+--- stderr
+
+
+### 2b userns=owner pidns=view (no --unshare-pid) run 2
+$ bwrap --userns 6 --pidns 5 --unshare-net --die-with-parent --ro-bind / / --proc /proc --dev /dev -- python3 -I /home/user/panpak-bench/ubuntu-pm/probe.py find
+rc=0 ms=37.67
+--- stdout
+{"self_uid": 0, "self_userns": "user:[4026533019]", "target": 2, "CapEff": "0000000000000000", "NoNewPrivs": "1", "target_userns": "not readable", "ptrace_attach": "errno 1 Operation not permitted", "environ": "errno 13 Permission denied"}
+--- stderr
+
+
+### 2b userns=owner pidns=view (no --unshare-pid) run 3
+$ bwrap --userns 6 --pidns 5 --unshare-net --die-with-parent --ro-bind / / --proc /proc --dev /dev -- python3 -I /home/user/panpak-bench/ubuntu-pm/probe.py find
+rc=0 ms=30.29
+--- stdout
+{"self_uid": 0, "self_userns": "user:[4026533019]", "target": 2, "CapEff": "0000000000000000", "NoNewPrivs": "1", "target_userns": "not readable", "ptrace_attach": "errno 1 Operation not permitted", "environ": "errno 13 Permission denied"}
+--- stderr
+
+
+### 2b userns=owner pidns=view (no --unshare-pid) run 4
+$ bwrap --userns 6 --pidns 5 --unshare-net --die-with-parent --ro-bind / / --proc /proc --dev /dev -- python3 -I /home/user/panpak-bench/ubuntu-pm/probe.py find
+rc=0 ms=31.82
+--- stdout
+{"self_uid": 0, "self_userns": "user:[4026533019]", "target": 2, "CapEff": "0000000000000000", "NoNewPrivs": "1", "target_userns": "not readable", "ptrace_attach": "errno 1 Operation not permitted", "environ": "errno 13 Permission denied"}
+--- stderr
+
+
+### 2b userns=owner pidns=view (no --unshare-pid) run 5
+$ bwrap --userns 6 --pidns 5 --unshare-net --die-with-parent --ro-bind / / --proc /proc --dev /dev -- python3 -I /home/user/panpak-bench/ubuntu-pm/probe.py find
+rc=0 ms=29.24
+--- stdout
+{"self_uid": 0, "self_userns": "user:[4026533019]", "target": 2, "CapEff": "0000000000000000", "NoNewPrivs": "1", "target_userns": "not readable", "ptrace_attach": "errno 1 Operation not permitted", "environ": "errno 13 Permission denied"}
+--- stderr
+
+
+### 2b userns=owner pidns=view (no --unshare-pid) run 6
+$ bwrap --userns 6 --pidns 5 --unshare-net --die-with-parent --ro-bind / / --proc /proc --dev /dev -- python3 -I /home/user/panpak-bench/ubuntu-pm/probe.py find
+rc=0 ms=31.18
+--- stdout
+{"self_uid": 0, "self_userns": "user:[4026533019]", "target": 2, "CapEff": "0000000000000000", "NoNewPrivs": "1", "target_userns": "not readable", "ptrace_attach": "errno 1 Operation not permitted", "environ": "errno 13 Permission denied"}
+--- stderr
+
+
+### 2b userns=owner pidns=view (no --unshare-pid) run 7
+$ bwrap --userns 6 --pidns 5 --unshare-net --die-with-parent --ro-bind / / --proc /proc --dev /dev -- python3 -I /home/user/panpak-bench/ubuntu-pm/probe.py find
+rc=0 ms=31.72
+--- stdout
+{"self_uid": 0, "self_userns": "user:[4026533019]", "target": 2, "CapEff": "0000000000000000", "NoNewPrivs": "1", "target_userns": "not readable", "ptrace_attach": "errno 1 Operation not permitted", "environ": "errno 13 Permission denied"}
+--- stderr
+
+
+### 2b userns=owner pidns=view (no --unshare-pid) run 8
+$ bwrap --userns 6 --pidns 5 --unshare-net --die-with-parent --ro-bind / / --proc /proc --dev /dev -- python3 -I /home/user/panpak-bench/ubuntu-pm/probe.py find
+rc=0 ms=30.85
+--- stdout
+{"self_uid": 0, "self_userns": "user:[4026533019]", "target": 2, "CapEff": "0000000000000000", "NoNewPrivs": "1", "target_userns": "not readable", "ptrace_attach": "errno 1 Operation not permitted", "environ": "errno 13 Permission denied"}
+--- stderr
+
+
+### 2b userns=owner pidns=view (no --unshare-pid) run 9
+$ bwrap --userns 6 --pidns 5 --unshare-net --die-with-parent --ro-bind / / --proc /proc --dev /dev -- python3 -I /home/user/panpak-bench/ubuntu-pm/probe.py find
+rc=0 ms=34.51
+--- stdout
+{"self_uid": 0, "self_userns": "user:[4026533019]", "target": 2, "CapEff": "0000000000000000", "NoNewPrivs": "1", "target_userns": "not readable", "ptrace_attach": "errno 1 Operation not permitted", "environ": "errno 13 Permission denied"}
+--- stderr
+
+
+### 2b userns=owner pidns=view (no --unshare-pid) run 10
+$ bwrap --userns 6 --pidns 5 --unshare-net --die-with-parent --ro-bind / / --proc /proc --dev /dev -- python3 -I /home/user/panpak-bench/ubuntu-pm/probe.py find
+rc=0 ms=33.0
+--- stdout
+{"self_uid": 0, "self_userns": "user:[4026533019]", "target": 2, "CapEff": "0000000000000000", "NoNewPrivs": "1", "target_userns": "not readable", "ptrace_attach": "errno 1 Operation not permitted", "environ": "errno 13 Permission denied"}
+--- stderr
+
+
+### 3a state run 1
+$ bwrap --userns 6 --userns2 4 --pidns 5 --unshare-pid --unshare-net --die-with-parent --ro-bind / / --proc /proc --dev /dev -- sh -c echo "label=$(cat /proc/self/attr/current)"; grep -E "^(Uid|Gid|CapEff|NoNewPrivs|NSpid):" /proc/self/status; echo "userns=$(readlink /proc/self/ns/user)"; echo "uid_map=$(cat /proc/self/uid_map | tr -s " " | tr "\n" ";")"; echo "gid_map=$(cat /proc/self/gid_map | tr -s " " | tr "\n" ";")"; echo "net=$(tail -n +3 /proc/self/net/dev | cut -d: -f1 | tr -d " " | tr "\n" " ")"
+rc=0 ms=35.4
+--- stdout
+label=bwrap//&unpriv_bwrap (enforce)
+Uid:	1000	1000	1000	1000
+Gid:	1000	1000	1000	1000
+NSpid:	4
+CapEff:	0000000000000000
+NoNewPrivs:	1
+userns=user:[4026533127]
+uid_map= 1000 0 1;
+gid_map= 1000 0 1;
+net=lo 
+--- stderr
+
+
+### 3a state run 2
+$ bwrap --userns 6 --userns2 4 --pidns 5 --unshare-pid --unshare-net --die-with-parent --ro-bind / / --proc /proc --dev /dev -- sh -c echo "label=$(cat /proc/self/attr/current)"; grep -E "^(Uid|Gid|CapEff|NoNewPrivs|NSpid):" /proc/self/status; echo "userns=$(readlink /proc/self/ns/user)"; echo "uid_map=$(cat /proc/self/uid_map | tr -s " " | tr "\n" ";")"; echo "gid_map=$(cat /proc/self/gid_map | tr -s " " | tr "\n" ";")"; echo "net=$(tail -n +3 /proc/self/net/dev | cut -d: -f1 | tr -d " " | tr "\n" " ")"
+rc=0 ms=28.47
+--- stdout
+label=bwrap//&unpriv_bwrap (enforce)
+Uid:	1000	1000	1000	1000
+Gid:	1000	1000	1000	1000
+NSpid:	4
+CapEff:	0000000000000000
+NoNewPrivs:	1
+userns=user:[4026533127]
+uid_map= 1000 0 1;
+gid_map= 1000 0 1;
+net=lo 
+--- stderr
+
+
+### 3a state run 3
+$ bwrap --userns 6 --userns2 4 --pidns 5 --unshare-pid --unshare-net --die-with-parent --ro-bind / / --proc /proc --dev /dev -- sh -c echo "label=$(cat /proc/self/attr/current)"; grep -E "^(Uid|Gid|CapEff|NoNewPrivs|NSpid):" /proc/self/status; echo "userns=$(readlink /proc/self/ns/user)"; echo "uid_map=$(cat /proc/self/uid_map | tr -s " " | tr "\n" ";")"; echo "gid_map=$(cat /proc/self/gid_map | tr -s " " | tr "\n" ";")"; echo "net=$(tail -n +3 /proc/self/net/dev | cut -d: -f1 | tr -d " " | tr "\n" " ")"
+rc=0 ms=27.36
+--- stdout
+label=bwrap//&unpriv_bwrap (enforce)
+Uid:	1000	1000	1000	1000
+Gid:	1000	1000	1000	1000
+NSpid:	4
+CapEff:	0000000000000000
+NoNewPrivs:	1
+userns=user:[4026533127]
+uid_map= 1000 0 1;
+gid_map= 1000 0 1;
+net=lo 
+--- stderr
+
+
+### 3a state run 4
+$ bwrap --userns 6 --userns2 4 --pidns 5 --unshare-pid --unshare-net --die-with-parent --ro-bind / / --proc /proc --dev /dev -- sh -c echo "label=$(cat /proc/self/attr/current)"; grep -E "^(Uid|Gid|CapEff|NoNewPrivs|NSpid):" /proc/self/status; echo "userns=$(readlink /proc/self/ns/user)"; echo "uid_map=$(cat /proc/self/uid_map | tr -s " " | tr "\n" ";")"; echo "gid_map=$(cat /proc/self/gid_map | tr -s " " | tr "\n" ";")"; echo "net=$(tail -n +3 /proc/self/net/dev | cut -d: -f1 | tr -d " " | tr "\n" " ")"
+rc=0 ms=28.49
+--- stdout
+label=bwrap//&unpriv_bwrap (enforce)
+Uid:	1000	1000	1000	1000
+Gid:	1000	1000	1000	1000
+NSpid:	4
+CapEff:	0000000000000000
+NoNewPrivs:	1
+userns=user:[4026533127]
+uid_map= 1000 0 1;
+gid_map= 1000 0 1;
+net=lo 
+--- stderr
+
+
+### 3a state run 5
+$ bwrap --userns 6 --userns2 4 --pidns 5 --unshare-pid --unshare-net --die-with-parent --ro-bind / / --proc /proc --dev /dev -- sh -c echo "label=$(cat /proc/self/attr/current)"; grep -E "^(Uid|Gid|CapEff|NoNewPrivs|NSpid):" /proc/self/status; echo "userns=$(readlink /proc/self/ns/user)"; echo "uid_map=$(cat /proc/self/uid_map | tr -s " " | tr "\n" ";")"; echo "gid_map=$(cat /proc/self/gid_map | tr -s " " | tr "\n" ";")"; echo "net=$(tail -n +3 /proc/self/net/dev | cut -d: -f1 | tr -d " " | tr "\n" " ")"
+rc=0 ms=33.72
+--- stdout
+label=bwrap//&unpriv_bwrap (enforce)
+Uid:	1000	1000	1000	1000
+Gid:	1000	1000	1000	1000
+NSpid:	4
+CapEff:	0000000000000000
+NoNewPrivs:	1
+userns=user:[4026533127]
+uid_map= 1000 0 1;
+gid_map= 1000 0 1;
+net=lo 
+--- stderr
+
+
+### 3a state run 6
+$ bwrap --userns 6 --userns2 4 --pidns 5 --unshare-pid --unshare-net --die-with-parent --ro-bind / / --proc /proc --dev /dev -- sh -c echo "label=$(cat /proc/self/attr/current)"; grep -E "^(Uid|Gid|CapEff|NoNewPrivs|NSpid):" /proc/self/status; echo "userns=$(readlink /proc/self/ns/user)"; echo "uid_map=$(cat /proc/self/uid_map | tr -s " " | tr "\n" ";")"; echo "gid_map=$(cat /proc/self/gid_map | tr -s " " | tr "\n" ";")"; echo "net=$(tail -n +3 /proc/self/net/dev | cut -d: -f1 | tr -d " " | tr "\n" " ")"
+rc=0 ms=29.86
+--- stdout
+label=bwrap//&unpriv_bwrap (enforce)
+Uid:	1000	1000	1000	1000
+Gid:	1000	1000	1000	1000
+NSpid:	4
+CapEff:	0000000000000000
+NoNewPrivs:	1
+userns=user:[4026533127]
+uid_map= 1000 0 1;
+gid_map= 1000 0 1;
+net=lo 
+--- stderr
+
+
+### 3a state run 7
+$ bwrap --userns 6 --userns2 4 --pidns 5 --unshare-pid --unshare-net --die-with-parent --ro-bind / / --proc /proc --dev /dev -- sh -c echo "label=$(cat /proc/self/attr/current)"; grep -E "^(Uid|Gid|CapEff|NoNewPrivs|NSpid):" /proc/self/status; echo "userns=$(readlink /proc/self/ns/user)"; echo "uid_map=$(cat /proc/self/uid_map | tr -s " " | tr "\n" ";")"; echo "gid_map=$(cat /proc/self/gid_map | tr -s " " | tr "\n" ";")"; echo "net=$(tail -n +3 /proc/self/net/dev | cut -d: -f1 | tr -d " " | tr "\n" " ")"
+rc=0 ms=27.45
+--- stdout
+label=bwrap//&unpriv_bwrap (enforce)
+Uid:	1000	1000	1000	1000
+Gid:	1000	1000	1000	1000
+NSpid:	4
+CapEff:	0000000000000000
+NoNewPrivs:	1
+userns=user:[4026533127]
+uid_map= 1000 0 1;
+gid_map= 1000 0 1;
+net=lo 
+--- stderr
+
+
+### 3a state run 8
+$ bwrap --userns 6 --userns2 4 --pidns 5 --unshare-pid --unshare-net --die-with-parent --ro-bind / / --proc /proc --dev /dev -- sh -c echo "label=$(cat /proc/self/attr/current)"; grep -E "^(Uid|Gid|CapEff|NoNewPrivs|NSpid):" /proc/self/status; echo "userns=$(readlink /proc/self/ns/user)"; echo "uid_map=$(cat /proc/self/uid_map | tr -s " " | tr "\n" ";")"; echo "gid_map=$(cat /proc/self/gid_map | tr -s " " | tr "\n" ";")"; echo "net=$(tail -n +3 /proc/self/net/dev | cut -d: -f1 | tr -d " " | tr "\n" " ")"
+rc=0 ms=27.34
+--- stdout
+label=bwrap//&unpriv_bwrap (enforce)
+Uid:	1000	1000	1000	1000
+Gid:	1000	1000	1000	1000
+NSpid:	4
+CapEff:	0000000000000000
+NoNewPrivs:	1
+userns=user:[4026533127]
+uid_map= 1000 0 1;
+gid_map= 1000 0 1;
+net=lo 
+--- stderr
+
+
+### 3a state run 9
+$ bwrap --userns 6 --userns2 4 --pidns 5 --unshare-pid --unshare-net --die-with-parent --ro-bind / / --proc /proc --dev /dev -- sh -c echo "label=$(cat /proc/self/attr/current)"; grep -E "^(Uid|Gid|CapEff|NoNewPrivs|NSpid):" /proc/self/status; echo "userns=$(readlink /proc/self/ns/user)"; echo "uid_map=$(cat /proc/self/uid_map | tr -s " " | tr "\n" ";")"; echo "gid_map=$(cat /proc/self/gid_map | tr -s " " | tr "\n" ";")"; echo "net=$(tail -n +3 /proc/self/net/dev | cut -d: -f1 | tr -d " " | tr "\n" " ")"
+rc=0 ms=28.77
+--- stdout
+label=bwrap//&unpriv_bwrap (enforce)
+Uid:	1000	1000	1000	1000
+Gid:	1000	1000	1000	1000
+NSpid:	4
+CapEff:	0000000000000000
+NoNewPrivs:	1
+userns=user:[4026533127]
+uid_map= 1000 0 1;
+gid_map= 1000 0 1;
+net=lo 
+--- stderr
+
+
+### 3a state run 10
+$ bwrap --userns 6 --userns2 4 --pidns 5 --unshare-pid --unshare-net --die-with-parent --ro-bind / / --proc /proc --dev /dev -- sh -c echo "label=$(cat /proc/self/attr/current)"; grep -E "^(Uid|Gid|CapEff|NoNewPrivs|NSpid):" /proc/self/status; echo "userns=$(readlink /proc/self/ns/user)"; echo "uid_map=$(cat /proc/self/uid_map | tr -s " " | tr "\n" ";")"; echo "gid_map=$(cat /proc/self/gid_map | tr -s " " | tr "\n" ";")"; echo "net=$(tail -n +3 /proc/self/net/dev | cut -d: -f1 | tr -d " " | tr "\n" " ")"
+rc=0 ms=27.07
+--- stdout
+label=bwrap//&unpriv_bwrap (enforce)
+Uid:	1000	1000	1000	1000
+Gid:	1000	1000	1000	1000
+NSpid:	4
+CapEff:	0000000000000000
+NoNewPrivs:	1
+userns=user:[4026533127]
+uid_map= 1000 0 1;
+gid_map= 1000 0 1;
+net=lo 
+--- stderr
+
+
+### 3a userns=owner userns2=P pidns=view --unshare-pid run 1
+$ bwrap --userns 6 --userns2 4 --pidns 5 --unshare-pid --unshare-net --die-with-parent --ro-bind / / --proc /proc --dev /dev -- python3 -I /home/user/panpak-bench/ubuntu-pm/probe.py find
+rc=0 ms=29.68
+--- stdout
+{"self_uid": 1000, "self_userns": "user:[4026533127]", "target": null, "CapEff": "0000000000000000", "NoNewPrivs": "1", "ptrace_attach": "no target visible", "environ": "no target visible"}
+--- stderr
+
+
+### 3a userns=owner userns2=P pidns=view --unshare-pid run 2
+$ bwrap --userns 6 --userns2 4 --pidns 5 --unshare-pid --unshare-net --die-with-parent --ro-bind / / --proc /proc --dev /dev -- python3 -I /home/user/panpak-bench/ubuntu-pm/probe.py find
+rc=0 ms=30.09
+--- stdout
+{"self_uid": 1000, "self_userns": "user:[4026533127]", "target": null, "CapEff": "0000000000000000", "NoNewPrivs": "1", "ptrace_attach": "no target visible", "environ": "no target visible"}
+--- stderr
+
+
+### 3a userns=owner userns2=P pidns=view --unshare-pid run 3
+$ bwrap --userns 6 --userns2 4 --pidns 5 --unshare-pid --unshare-net --die-with-parent --ro-bind / / --proc /proc --dev /dev -- python3 -I /home/user/panpak-bench/ubuntu-pm/probe.py find
+rc=0 ms=27.82
+--- stdout
+{"self_uid": 1000, "self_userns": "user:[4026533127]", "target": null, "CapEff": "0000000000000000", "NoNewPrivs": "1", "ptrace_attach": "no target visible", "environ": "no target visible"}
+--- stderr
+
+
+### 3a userns=owner userns2=P pidns=view --unshare-pid run 4
+$ bwrap --userns 6 --userns2 4 --pidns 5 --unshare-pid --unshare-net --die-with-parent --ro-bind / / --proc /proc --dev /dev -- python3 -I /home/user/panpak-bench/ubuntu-pm/probe.py find
+rc=0 ms=30.16
+--- stdout
+{"self_uid": 1000, "self_userns": "user:[4026533127]", "target": null, "CapEff": "0000000000000000", "NoNewPrivs": "1", "ptrace_attach": "no target visible", "environ": "no target visible"}
+--- stderr
+
+
+### 3a userns=owner userns2=P pidns=view --unshare-pid run 5
+$ bwrap --userns 6 --userns2 4 --pidns 5 --unshare-pid --unshare-net --die-with-parent --ro-bind / / --proc /proc --dev /dev -- python3 -I /home/user/panpak-bench/ubuntu-pm/probe.py find
+rc=0 ms=28.35
+--- stdout
+{"self_uid": 1000, "self_userns": "user:[4026533127]", "target": null, "CapEff": "0000000000000000", "NoNewPrivs": "1", "ptrace_attach": "no target visible", "environ": "no target visible"}
+--- stderr
+
+
+### 3a userns=owner userns2=P pidns=view --unshare-pid run 6
+$ bwrap --userns 6 --userns2 4 --pidns 5 --unshare-pid --unshare-net --die-with-parent --ro-bind / / --proc /proc --dev /dev -- python3 -I /home/user/panpak-bench/ubuntu-pm/probe.py find
+rc=0 ms=36.38
+--- stdout
+{"self_uid": 1000, "self_userns": "user:[4026533127]", "target": null, "CapEff": "0000000000000000", "NoNewPrivs": "1", "ptrace_attach": "no target visible", "environ": "no target visible"}
+--- stderr
+
+
+### 3a userns=owner userns2=P pidns=view --unshare-pid run 7
+$ bwrap --userns 6 --userns2 4 --pidns 5 --unshare-pid --unshare-net --die-with-parent --ro-bind / / --proc /proc --dev /dev -- python3 -I /home/user/panpak-bench/ubuntu-pm/probe.py find
+rc=0 ms=34.48
+--- stdout
+{"self_uid": 1000, "self_userns": "user:[4026533127]", "target": null, "CapEff": "0000000000000000", "NoNewPrivs": "1", "ptrace_attach": "no target visible", "environ": "no target visible"}
+--- stderr
+
+
+### 3a userns=owner userns2=P pidns=view --unshare-pid run 8
+$ bwrap --userns 6 --userns2 4 --pidns 5 --unshare-pid --unshare-net --die-with-parent --ro-bind / / --proc /proc --dev /dev -- python3 -I /home/user/panpak-bench/ubuntu-pm/probe.py find
+rc=0 ms=30.83
+--- stdout
+{"self_uid": 1000, "self_userns": "user:[4026533127]", "target": null, "CapEff": "0000000000000000", "NoNewPrivs": "1", "ptrace_attach": "no target visible", "environ": "no target visible"}
+--- stderr
+
+
+### 3a userns=owner userns2=P pidns=view --unshare-pid run 9
+$ bwrap --userns 6 --userns2 4 --pidns 5 --unshare-pid --unshare-net --die-with-parent --ro-bind / / --proc /proc --dev /dev -- python3 -I /home/user/panpak-bench/ubuntu-pm/probe.py find
+rc=0 ms=34.3
+--- stdout
+{"self_uid": 1000, "self_userns": "user:[4026533127]", "target": null, "CapEff": "0000000000000000", "NoNewPrivs": "1", "ptrace_attach": "no target visible", "environ": "no target visible"}
+--- stderr
+
+
+### 3a userns=owner userns2=P pidns=view --unshare-pid run 10
+$ bwrap --userns 6 --userns2 4 --pidns 5 --unshare-pid --unshare-net --die-with-parent --ro-bind / / --proc /proc --dev /dev -- python3 -I /home/user/panpak-bench/ubuntu-pm/probe.py find
+rc=0 ms=35.41
+--- stdout
+{"self_uid": 1000, "self_userns": "user:[4026533127]", "target": null, "CapEff": "0000000000000000", "NoNewPrivs": "1", "ptrace_attach": "no target visible", "environ": "no target visible"}
+--- stderr
+
+
+### 3b userns=owner userns2=P pidns=view (no --unshare-pid) run 1
+$ bwrap --userns 6 --userns2 4 --pidns 5 --unshare-net --die-with-parent --ro-bind / / --proc /proc --dev /dev -- python3 -I /home/user/panpak-bench/ubuntu-pm/probe.py find
+rc=0 ms=34.07
+--- stdout
+{"self_uid": 1000, "self_userns": "user:[4026533127]", "target": 2, "CapEff": "0000000000000000", "NoNewPrivs": "1", "target_userns": "user:[4026533127]", "ptrace_attach": "errno 1 Operation not permitted", "environ": "ok, 1176 bytes"}
+--- stderr
+
+
+### 3b userns=owner userns2=P pidns=view (no --unshare-pid) run 2
+$ bwrap --userns 6 --userns2 4 --pidns 5 --unshare-net --die-with-parent --ro-bind / / --proc /proc --dev /dev -- python3 -I /home/user/panpak-bench/ubuntu-pm/probe.py find
+rc=0 ms=30.6
+--- stdout
+{"self_uid": 1000, "self_userns": "user:[4026533127]", "target": 2, "CapEff": "0000000000000000", "NoNewPrivs": "1", "target_userns": "user:[4026533127]", "ptrace_attach": "errno 1 Operation not permitted", "environ": "ok, 1176 bytes"}
+--- stderr
+
+
+### 3b userns=owner userns2=P pidns=view (no --unshare-pid) run 3
+$ bwrap --userns 6 --userns2 4 --pidns 5 --unshare-net --die-with-parent --ro-bind / / --proc /proc --dev /dev -- python3 -I /home/user/panpak-bench/ubuntu-pm/probe.py find
+rc=0 ms=32.47
+--- stdout
+{"self_uid": 1000, "self_userns": "user:[4026533127]", "target": 2, "CapEff": "0000000000000000", "NoNewPrivs": "1", "target_userns": "user:[4026533127]", "ptrace_attach": "errno 1 Operation not permitted", "environ": "ok, 1176 bytes"}
+--- stderr
+
+
+### 3b userns=owner userns2=P pidns=view (no --unshare-pid) run 4
+$ bwrap --userns 6 --userns2 4 --pidns 5 --unshare-net --die-with-parent --ro-bind / / --proc /proc --dev /dev -- python3 -I /home/user/panpak-bench/ubuntu-pm/probe.py find
+rc=0 ms=28.83
+--- stdout
+{"self_uid": 1000, "self_userns": "user:[4026533127]", "target": 2, "CapEff": "0000000000000000", "NoNewPrivs": "1", "target_userns": "user:[4026533127]", "ptrace_attach": "errno 1 Operation not permitted", "environ": "ok, 1176 bytes"}
+--- stderr
+
+
+### 3b userns=owner userns2=P pidns=view (no --unshare-pid) run 5
+$ bwrap --userns 6 --userns2 4 --pidns 5 --unshare-net --die-with-parent --ro-bind / / --proc /proc --dev /dev -- python3 -I /home/user/panpak-bench/ubuntu-pm/probe.py find
+rc=0 ms=29.32
+--- stdout
+{"self_uid": 1000, "self_userns": "user:[4026533127]", "target": 2, "CapEff": "0000000000000000", "NoNewPrivs": "1", "target_userns": "user:[4026533127]", "ptrace_attach": "errno 1 Operation not permitted", "environ": "ok, 1176 bytes"}
+--- stderr
+
+
+### 3b userns=owner userns2=P pidns=view (no --unshare-pid) run 6
+$ bwrap --userns 6 --userns2 4 --pidns 5 --unshare-net --die-with-parent --ro-bind / / --proc /proc --dev /dev -- python3 -I /home/user/panpak-bench/ubuntu-pm/probe.py find
+rc=0 ms=29.88
+--- stdout
+{"self_uid": 1000, "self_userns": "user:[4026533127]", "target": 2, "CapEff": "0000000000000000", "NoNewPrivs": "1", "target_userns": "user:[4026533127]", "ptrace_attach": "errno 1 Operation not permitted", "environ": "ok, 1176 bytes"}
+--- stderr
+
+
+### 3b userns=owner userns2=P pidns=view (no --unshare-pid) run 7
+$ bwrap --userns 6 --userns2 4 --pidns 5 --unshare-net --die-with-parent --ro-bind / / --proc /proc --dev /dev -- python3 -I /home/user/panpak-bench/ubuntu-pm/probe.py find
+rc=0 ms=29.27
+--- stdout
+{"self_uid": 1000, "self_userns": "user:[4026533127]", "target": 2, "CapEff": "0000000000000000", "NoNewPrivs": "1", "target_userns": "user:[4026533127]", "ptrace_attach": "errno 1 Operation not permitted", "environ": "ok, 1176 bytes"}
+--- stderr
+
+
+### 3b userns=owner userns2=P pidns=view (no --unshare-pid) run 8
+$ bwrap --userns 6 --userns2 4 --pidns 5 --unshare-net --die-with-parent --ro-bind / / --proc /proc --dev /dev -- python3 -I /home/user/panpak-bench/ubuntu-pm/probe.py find
+rc=0 ms=35.43
+--- stdout
+{"self_uid": 1000, "self_userns": "user:[4026533127]", "target": 2, "CapEff": "0000000000000000", "NoNewPrivs": "1", "target_userns": "user:[4026533127]", "ptrace_attach": "errno 1 Operation not permitted", "environ": "ok, 1176 bytes"}
+--- stderr
+
+
+### 3b userns=owner userns2=P pidns=view (no --unshare-pid) run 9
+$ bwrap --userns 6 --userns2 4 --pidns 5 --unshare-net --die-with-parent --ro-bind / / --proc /proc --dev /dev -- python3 -I /home/user/panpak-bench/ubuntu-pm/probe.py find
+rc=0 ms=30.73
+--- stdout
+{"self_uid": 1000, "self_userns": "user:[4026533127]", "target": 2, "CapEff": "0000000000000000", "NoNewPrivs": "1", "target_userns": "user:[4026533127]", "ptrace_attach": "errno 1 Operation not permitted", "environ": "ok, 1176 bytes"}
+--- stderr
+
+
+### 3b userns=owner userns2=P pidns=view (no --unshare-pid) run 10
+$ bwrap --userns 6 --userns2 4 --pidns 5 --unshare-net --die-with-parent --ro-bind / / --proc /proc --dev /dev -- python3 -I /home/user/panpak-bench/ubuntu-pm/probe.py find
+rc=0 ms=27.54
+--- stdout
+{"self_uid": 1000, "self_userns": "user:[4026533127]", "target": 2, "CapEff": "0000000000000000", "NoNewPrivs": "1", "target_userns": "user:[4026533127]", "ptrace_attach": "errno 1 Operation not permitted", "environ": "ok, 1176 bytes"}
+--- stderr
+
+
+### kernel log since the start (apparmor lines)
+dic 01 14:35:57 test-vm kernel: audit: type=1400 audit(1796132157.271:254): apparmor="DENIED" operation="capable" class="cap" profile="unpriv_bwrap" pid=2932 comm="python3" capability=19  capname="sys_ptrace"
+dic 01 14:35:57 test-vm kernel: audit: type=1400 audit(1796132157.307:255): apparmor="DENIED" operation="capable" class="cap" profile="unpriv_bwrap" pid=2935 comm="python3" capability=19  capname="sys_ptrace"
+dic 01 14:35:57 test-vm kernel: audit: type=1400 audit(1796132157.338:256): apparmor="DENIED" operation="capable" class="cap" profile="unpriv_bwrap" pid=2938 comm="python3" capability=19  capname="sys_ptrace"
+dic 01 14:35:57 test-vm kernel: audit: type=1400 audit(1796132157.370:257): apparmor="DENIED" operation="capable" class="cap" profile="unpriv_bwrap" pid=2941 comm="python3" capability=19  capname="sys_ptrace"
+dic 01 14:35:57 test-vm kernel: audit: type=1400 audit(1796132157.400:258): apparmor="DENIED" operation="capable" class="cap" profile="unpriv_bwrap" pid=2944 comm="python3" capability=19  capname="sys_ptrace"
+dic 01 14:35:57 test-vm kernel: audit: type=1400 audit(1796132157.431:259): apparmor="DENIED" operation="capable" class="cap" profile="unpriv_bwrap" pid=2947 comm="python3" capability=19  capname="sys_ptrace"
+dic 01 14:35:57 test-vm kernel: audit: type=1400 audit(1796132157.463:260): apparmor="DENIED" operation="capable" class="cap" profile="unpriv_bwrap" pid=2950 comm="python3" capability=19  capname="sys_ptrace"
+dic 01 14:35:57 test-vm kernel: audit: type=1400 audit(1796132157.493:261): apparmor="DENIED" operation="capable" class="cap" profile="unpriv_bwrap" pid=2953 comm="python3" capability=19  capname="sys_ptrace"
+dic 01 14:35:57 test-vm kernel: audit: type=1400 audit(1796132157.527:262): apparmor="DENIED" operation="capable" class="cap" profile="unpriv_bwrap" pid=2956 comm="python3" capability=19  capname="sys_ptrace"
+dic 01 14:35:57 test-vm kernel: audit: type=1400 audit(1796132157.561:263): apparmor="DENIED" operation="capable" class="cap" profile="unpriv_bwrap" pid=2959 comm="python3" capability=19  capname="sys_ptrace"

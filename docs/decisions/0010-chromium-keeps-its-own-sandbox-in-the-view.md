@@ -1,0 +1,248 @@
+# 0010. Apps with Chromium keep their own sandbox inside the view (`inner_sandbox = "chromium"`)
+
+- Status: proposed
+- Date: 2026-11-30 (decisions D1-D7), 2026-12-01 (text, and the part on Ubuntu)
+- Pull requests: this record only; no code yet
+
+Decisions of the maintainer of 2026-11-30 (D1-D7) and 2026-12-01 (Ubuntu). The measures are on the maintainer's test machines; each number below names its file, and the files cited are in
+`docs/bench-data/0010/` (`docs/bench-data/0010/X` below is `docs/bench-data/0010/X`; the user name, the host name and the private folders are replaced, on the same
+line, so that the line numbers hold).
+
+## Context
+
+Chromium (browsers, Electron apps) protects its pages with two layers of its own: a namespace sandbox (layer 1: user, PID and network namespaces
+made by the zygote) and seccomp-bpf (layer 2) in every renderer. In the Panpak view both were impossible: Panpak's filter refuses `clone` with
+namespace flags, so Chromium either stops ("SUID sandbox helper ... not configured correctly") or runs with `--no-sandbox`, where its pages have
+only Panpak's room around them. Flatpak keeps Chromium's layer 2 by starting the renderers through its Spawn portal, in namespaces of its own (the
+Chromium of Flathub with a patch of Chromium that it carries, `flatpak-Add-initial-sandbox-support.patch`, read 2026-12-01).
+Maintainer rule (2026-11-27): an app with Chromium is available only if its pages have at least Flatpak's protection (layer 2 in every renderer,
+read from the real state of the processes).
+
+## Decision
+
+**D1. Panpak works with Chromium, not around it.** Chromium's namespace sandbox runs inside the view. No code of Panpak in Chromium's processes,
+no lie to them; `chrome://sandbox` says the truth. Discarded, with the reason:
+- the room by subtraction with a lie about the helper (a fake SUID answer): Panpak code that lies inside the app's processes;
+- N+ (`--no-sandbox` plus Panpak's room only): no layer 2 in the renderers, below Flatpak;
+- double bubblewrap run inside the view (a bwrap started by the app under the view's filter): needs mount and pivot_root, which the view must keep
+  refusing (the second bwrap of the section "Ubuntu" is started from outside the view, by the runtime);
+- `--no-sandbox` alone: below Flatpak.
+
+**D2. A permission with a closed, public list of values: `inner_sandbox = "chromium"`.** It opens only these exact shapes, and only for that app:
+- `clone` whose `CLONE_NEW*` bits are exactly none, `CLONE_NEWUSER`, `CLONE_NEWUSER|CLONE_NEWPID|CLONE_NEWNET` or `CLONE_NEWPID` (the filter reads the
+  low 32 bits of the flags, as the kernel does);
+- `unshare` with exactly `CLONE_NEWUSER`, or with no namespace bit (as today);
+- `chroot`;
+- in Landlock, the rights `WriteFile` and `Truncate` on the whole `/proc` of the view (never the right to create files): Chromium writes the maps of its
+  user namespaces (`uid_map`, `gid_map`, `setgroups`) and `oom_score_adj` of its children (through `creat`). This also makes `/proc/<child>/mem`
+  writable by its parent (D5).
+
+With the permission the filter also refuses two things that it allows today, because the app owns a network namespace of its own: raw IPv4 and IPv6
+sockets (`SOCK_RAW`), and the administration options of netfilter at `setsockopt` (level IP: 64, 65, 96, 97, 128, 129; level IPv6: 64, 65; the list is the one of the code of dd43c93, and the measure tried IP 64, IP 128
+and IPv6 64, `docs/bench-data/0010/h3h7-20261127/README.md:17-18`). Both were in the measured build dd43c93, as were the other rules of this list (WriteFile on `/proc`; `Truncate` came in 9080f9d).
+Mounts, `pivot_root`, `setns`, `CLONE_NEWNS` and the other namespaces stay refused, and `clone3` stays refused with `ENOSYS` (its flags are in
+memory that a filter cannot read; `ENOSYS` makes the C library use `clone`, which is filtered): without that rule the check of `clone` means nothing.
+A new value of the list arrives only with its shapes and its test. **Rule:** without the isolated view (bubblewrap missing, KL-4) the permission MUST open nothing: the filter and the Landlock
+rules of an app without the view are the ones of today (no `WriteFile` or `Truncate` on `/proc`, which is then the host's `/proc`, KL-11).
+
+*`chroot`.* Its argument is a pointer, so seccomp cannot bound its path: once it is allowed, any process of the app can call it on any path it can
+reach, after `unshare(CLONE_NEWUSER)` has given it `CAP_SYS_CHROOT` in its own user namespace (`fs/open.c:606`). The known escapes are closed by other
+layers: a user namespace made after a chroot is refused by the kernel (`kernel/user_namespace.c:106`); `CLONE_NEWUSER|CLONE_FS` is refused by the kernel
+(`kernel/fork.c:1984`); `mount`, `pivot_root`, `setns` and `CLONE_NEWNS` stay refused by the filter; leaving a chroot through a descriptor or a working
+folder held outside it leads only back to the root of the view's mount namespace, no wider than the view; Landlock judges files, not names, and
+does not refuse `chroot` (`Documentation/userspace-api/landlock.rst:566-568`), so its decisions do not change; a set-uid file gives nothing under
+`no_new_privs`. What is left: code of the runtime outside the view that follows `/proc/<pid>/root` of a process of the app sees a root that the app
+chose (today only the notice of a full `/tmp`, `panpak-stub/src/view.rs:604,637`). **Rule:** code of Panpak on the host MUST NOT trust
+`/proc/<pid>/root` of a process of the app: no decision about security is taken from it, and no file is opened for reading or writing through it
+(nor through a path resolved under it). Today's use is allowed because it is neither: a `statvfs` for the notice of a full `/tmp`.
+
+*The table of the shapes* (one row per shape; each row gets one test of the filter: the shape passes with the permission and is refused without it; and
+one test of the refused neighbours: `CLONE_NEWNS`, `CLONE_NEWUSER|CLONE_NEWNET` without `CLONE_NEWPID`, `CLONE_NEWCGROUP`, `clone3` = `ENOSYS`, raw sockets):
+
+| Shape | Who makes it in Chromium | Proof (H2, Brave 1.100.59, 10 pages, build dd43c93, VM A, 2026-11-27) |
+|---|---|---|
+| `clone` without namespace flags (fork, `CLONE_VM\|CLONE_VFORK` spawn) | browser, zygote, helpers | 30 fork-like clones (`README.md:33`); 6 `CLONE_VM\|CLONE_VFORK\|SIGCHLD` (`docs/bench-data/0010/h1h2-20261127/out/h2-brave/strace.log`) |
+| `clone(CLONE_VM\|CLONE_FS\|CLONE_VFORK\|CLONE_SETTLS\|SIGCHLD)` (already allowed by today's filter, it has no `CLONE_NEW*` bit; written for completeness) | the process that engages the sandbox (`DropFileSystemAccess`), for the short-lived child that does the `chroot` (`ChrootToSafeEmptyDir`) | `strace.log:130`, then its child `chroot("/proc/self/fdinfo/") = 0` at `:131` |
+| `clone(CLONE_NEWUSER\|SIGCHLD)` | `CanCreateProcessInNewUserNS` (the test before the sandbox) | 1 (`docs/bench-data/0010/h1h2-20261127/README.md:35-40`) |
+| `clone(CLONE_NEWUSER\|CLONE_NEWPID\|CLONE_NEWNET\|SIGCHLD)` | the browser, to start the zygote | 1 (same) |
+| `clone(CLONE_NEWPID\|SIGCHLD)` | the zygote, one PID namespace per child | 14 (same) |
+| `unshare(CLONE_NEWUSER)` | `MoveToNewUserNS` in the engaging of the sandbox | 2 (same) |
+| `chroot` | the child above | 1 (`strace.log:131`) |
+| write of `/proc/<pid>/oom_score_adj` with truncation (`creat`) | the browser, for its children | S2: refused without Landlock `Truncate`, renderers at 300 with it (`docs/bench-data/0010/vm-27-11/README.md:18-19`) |
+
+**D3. Verification from the real state of the processes.** `inspect` on two levels: "Web page protection: on" / "partial"; in the
+details "the app uses its own inner sandbox (Chromium), verified" (English texts here; the Italian ones go to `po/it.po` with the code, and all the
+texts are approved by the maintainer before they are merged). The check reads `/proc/<pid>/status` (seccomp filters, NSpid) of the app's
+processes, not what Chromium says. That check is work at the start of an app with the permission: when it runs and how long it may wait for the
+renderers are to be written with the code. **Rule:** when the check runs out of time or cannot read the state, the protection is "not on" and the
+app is closed as in D4 (fail closed); it never starts as "on".
+
+**D4. If the sandbox does not come on, the app does not start.** A window: "The web page protection of {name} did not turn on. A Panpak update is
+needed", buttons "Cancel" (default) and "Start without protection"; the choice is for that start only; `inspect` then says
+"Web page protection: off, chosen by the user". Apps that switched off the sandbox themselves (`sandbox: false` of their authors, as
+Zulip) start as "partial" with no question. **Rule:** `panpak convert` does not propose `inner_sandbox` for an app that switches its sandbox off
+(`--no-sandbox` in its start, `sandbox: false`), and when a package has the permission and its app runs without the sandbox, `inspect` says so
+(the shapes of D2 are then open for nothing).
+
+**D5. Declared costs.**
+- **User namespaces as attack surface of the kernel.** Today's filter refuses them because a new user namespace gives a program capabilities of
+  its own that open the rest of the kernel (THREAT-MODEL.md §3, KL-9). With the permission the app owns a user namespace, a PID namespace and a network
+  namespace: every path of the kernel that checks a capability in the app's own user namespace (`ns_capable`) is reachable from the app, and so is the
+  creation of PID namespaces. This cost is accepted on purpose for these apps; the filter narrows what it can (the exact shapes, no mount, no `setns`,
+  no raw socket, no netfilter option), and KL-9 becomes false for them.
+- The network of the app's own network namespace can be administered (H4: dummy, veth, pfifo on `lo` succeed in the new namespace, `docs/bench-data/0010/h3h7-20261127/README.md:20-22`; the surface is the
+  whole of `net/sched` and the interface types of the distribution). S1 (2026-12-01) confirmed that the socket supervisor is needed: a seccomp filter cannot
+  tell the namespace of the view from Chromium's own, and Chromium needs IPv4, IPv6 and netlink sockets in the view; it also showed that refusing them in
+  Chromium's own namespaces breaks nothing (0 such sockets). This cost stays declared until the supervisor exists (`docs/bench-data/0010/s1-1-12/README.md`).
+- `/proc/<child>/mem` is writable by its parent (Yama `ptrace_scope = 1`; a sibling's is refused; H5, `docs/bench-data/0010/h3h7-20261127/README.md`).
+- Chromium's GPU sandbox: to verify on real hardware (`Sandboxed: false` in the VM with virgl, also native).
+
+**D6. Maintenance.**
+- A weekly test in CI with Chrome stable and beta, and Electron stable, beta and the oldest supported.
+- `doctor` recognises Chromium's fatal messages (for example the SUID helper message).
+- One table of the shapes, with one test per shape.
+- Checked before writing this (2026-12-01): in about five years no commit changed which `clone`/`unshare` flags or `chroot`
+  the namespace sandbox uses (`namespace_sandbox.cc`, `namespace_utils.cc`, `credentials.cc`; read by a research agent on 2026-12-01, whose report
+  is not kept, so no count is given here). Rating: rare. To read first if it changes: the 2026 commits on
+  `sandbox/policy/linux/sandbox_linux.cc` (OnDeviceModelExecution sandbox).
+- GitHub runners: `ubuntu-24.04` (and, by inference, `ubuntu-latest`, now 26.04) restrict unprivileged user namespaces through AppArmor
+  (`kernel.apparmor_restrict_unprivileged_userns`); a job step `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` lifts it (the CI of
+  Panpak already does it, `.github/workflows/ci.yml`); a container job cannot. No hosted Fedora runner exists (RHEL only on paid larger runners).
+  So the weekly test runs on an Ubuntu runner with the sysctl step, and a Fedora run on the VM (or a self-hosted runner) when a release is near.
+
+**D7. The numbers** (all on virtual machines: Fedora Silverblue 45, kernel 7.3.4, 4 vCPU, about 5.9 GiB; test builds of branch e-h-filter, never
+published: dd43c93 without Truncate, 9080f9d with Truncate and read-only `/proc/sys`; each number with the build it was measured on):
+
+| What | Number | Build | File |
+|---|---|---|---|
+| H1: Brave starts with its sandbox in the view | 10 of 10; `chrome://sandbox`: Namespace, PID and network namespaces, Seccomp-BPF, TSYNC, "adequately sandboxed"; renderers 2 seccomp filters | dd43c93 | `docs/bench-data/0010/h1h2-20261127/README.md:18` |
+| H1: Brave on main without the permission | 0 of 1 (fatal SUID helper message) | main binaries `15fcb35d...` and `37d649ec...` (the file gives their hashes; ee58ce5, the base of dd43c93, is inferred: `docs/bench-data/0010/h3h7-20261127/README.md:4`) | same, `:19,22` |
+| H1: Zulip | 10 of 10; its renderer has 1 filter and `--no-sandbox` (Zulip 5.14.3 sets `sandbox: false`) | dd43c93 | same, `:20,23` |
+| H2: system calls (Brave, 10 pages) | clone NEWUSER\|NEWPID\|NEWNET 1, NEWPID 14, NEWUSER 1, unshare NEWUSER 2, chroot 1; setns and mount 0 (Zulip, 1 page: one clone with 7 namespaces refused with EPERM, its glycin) | dd43c93, 2026-11-27 | same, `:28-44` |
+| H7, three series: first window (median) | native 0.480 s (0.450-0.507), Flatpak 0.786 s (0.700-1.208), Panpak 0.481 s (0.454-0.560): Panpak +0.2% against native, -38.8% against Flatpak; 3 series of 20 rounds | 9080f9d (inferred), 2026-11-27 | `docs/bench-data/0010/vm-27-11-b/three-series.txt:13-15,34` |
+| H7: new tab (median of the three medians per series, each over all tabs) | native 85.1 ms, Flatpak 92.9 ms, Panpak 82.2 ms (ranges 48.1-149.2, 64.9-150.6, 48.5-130.0 ms) | 9080f9d (inferred: same machine and harness as S2) | `docs/bench-data/0010/vm-27-11-b/README.md:21`, `three-series.txt:25-27` |
+| H7: memory PSS, 10 tabs (series 2 and 3) | Panpak 526.3 MB, native 546.9 MB: -3.8%; Flatpak 548.65 MB: -4.1% (medians of series 2 and 3; the range of Panpak over all three series, series 1 included, is 523.9-538.8);  the difference is file-backed pages, cause not tested | 9080f9d (inferred) | `docs/bench-data/0010/vm-27-11-b/README.md:9`, `three-series.txt:28-32` (that README says -4.0%, from series 2 alone) |
+| S5: Panpak's part of the cost of the sandbox | +7.0 / +7.5 / +8.0 ms per series (median 7.5 ms), +1.58-1.81% of the first window of Panpak without Chromium's sandbox (0.438-0.443 s), +1.45-1.66% of the one with it (0.476-0.482 s); criterion "<= 1%" not met in any series and dropped by the maintainer (2026-11-27) | 9080f9d (inferred) | `docs/bench-data/0010/vm-27-11-b/three-series.txt:2-9`; the decision: the maintainer, 2026-11-27 |
+| G: GPU (virgl) | native, Flatpak and Panpak all accelerated; 10 of 10 starts, sandbox adequate; WebGL frames in 4 s, cold/warm medians: native 230/246, Flatpak 244/246, Panpak 246/245 (10 starts per variant and mode; wide ranges, for example cold 168-247 for Flatpak, single low starts under load: the load before a start was 0.49-4.20, above the rule of 0.5 of the measures); 0 refused calls on `/dev/dri` (one trace of 25 s) | dd43c93 | `docs/bench-data/0010/vm-a-gpu-28-11/README.md:20-47` |
+| G: `chrome://gpu` | `Sandboxed: false` in native, Flatpak and Panpak (to check on real hardware) | dd43c93 | same, `:90` |
+| OOM with Truncate (S2) | before: 23 `creat` refused, all processes at 0; after: renderers 300 (15 of 15), GPU and utility 200 | dd43c93 / 9080f9d | `docs/bench-data/0010/vm-27-11/README.md:18-19` |
+| OOM with the GPU on | 3 of 3 starts: renderers 300, GPU and utility 200, main and zygotes 0; 0 refused writes | 9080f9d | `docs/bench-data/0010/vm-a-gpu-28-11/README.md:97-100` |
+| Flatpak, same check | renderers and helper zygote 200, main and GPU 0 (VM B, n = 1: not the same VM as the Panpak rows) | Brave of Flathub (version not written in the file) | `docs/bench-data/0010/h3h7-20261127/README.md:33` |
+| S1: sockets in Chromium's own network namespaces | 0 IPv4, 0 IPv6, 0 netlink; 65 `socketpair(AF_UNIX)`; 0 calls without a namespace (in the view: 58 IPv4, 50 IPv6, 5 netlink); VM A from its base of 2026-11-29, n = 1 | 9080f9d | `docs/bench-data/0010/s1-1-12/README.md` |
+
+Warnings: measures on VMs (2026-11-27: H1, H2, H7, S5, S2; 2026-11-28: G, OOM with the GPU; 2026-12-01: S1), n = 1 series per row unless written; the build of H7 and S5 is not written in their files and is inferred (same machine and harness as S2, variant "test2"); MB of PSS as the files give it; the two VMs are not identical; earlier comparisons across VMs
+(`docs/bench-data/0010/h3h7-20261127/README.md:57`, -39.5% etc.) are marked not publishable and are not used here.
+
+## Ubuntu (2026-12-01)
+
+On Ubuntu 26.04 AppArmor restricts the unprivileged user namespaces (`kernel.apparmor_restrict_unprivileged_userns = 1`), so Chromium cannot make its
+own inside the view as it does on Fedora.
+
+- **The variant "P" is abandoned.** The rule for Ubuntu is **"equal to Flatpak, measured"**: the pages of an app with Chromium get what Flatpak gives
+  them on the same machine, read from the real state of the processes, and not less.
+- **What Flatpak gives, measured on 2026-12-01, one start** (the Ubuntu test VM, Ubuntu 26.04.1, kernel 7.0.0-44-generic, bubblewrap 0.11.1, the Chromium of Flathub
+  158.0.8127.88): its renderers have a PID namespace of their own (one more level of `NSpid`) but **not** a network namespace of their own (the
+  network namespace of the host); 2 seccomp filters in each renderer. Its second bwrap is started by `flatpak-portal`, enters as the owner of the
+  PID namespace it joins (deduced from the owner of the new PID namespace, not seen: its arguments are in a descriptor), and its processes end in the app's inner user namespace as the normal user. `chrome://sandbox` says "Network namespaces:
+  Yes" because the patch of Flathub sets that bit when `/.flatpak-info` says `sandbox=true`, without a check of the kernel (patch lines 1245-1253;
+  the Spawn call asks for no `NoNetwork`, lines 971-973). (`docs/bench-data/0010/ubuntu-1-12/README.md`, test 1 and the afternoon parts A and C.)
+- **So parity needs P-bis in the form with `--userns2`**, as Flatpak does (`flatpak run` passes `--userns`, `--userns2` and `--pidns`, Flatpak
+  `common/flatpak-run.c:3879-3906` at `56e30d6`, read in the design §1.3; in the measure above its arguments were not visible, passed in a descriptor): a second bwrap nested in the view, started from outside the view (below), that enters through the user
+  namespace that owns the view's PID namespace and switches to the app's inner user namespace, in a PID namespace of its own whose parent is the view's
+  (`--userns <owner> --userns2 <app's> --pidns <view's> --unshare-pid` with `--proc /proc`; the whole form is in the requirement below).
+- **Rule (normative): the second bwrap MUST use `--unshare-pid` with a `/proc` of its own PID namespace** (never the view's `/proc` bound in), and its
+  test MUST fail if a process of the view is visible from it, or if `/proc/<pid>/environ`, `root` or `fd` of a process of the view can be opened. In a
+  form that joins the view's PID namespace, reading those files of a process of the view succeeds (they are checked with `PTRACE_MODE_READ`,
+  `fs/proc/base.c:1002`, 708-718, which Yama's scope 1 does not restrict), and with them the descriptors and the files of the view could be reached;
+  that form is refused. Landlock's check of ptrace (all modes, `security/landlock/task.c:85-100`) would be a second barrier, not measured yet:
+  **rule:** it MUST be measured with b2 (Brave with the prototype): in a test-only setup of the form that joins the view's PID namespace, with
+  Panpak's Landlock on, reading `/proc/<pid>/environ`, `root` and `fd` of a process of the view must be refused (in the chosen form those processes
+  are not visible, so the backstop is not reached).
+- **Measured** with bare bwrap (without Panpak's Landlock and seccomp, on purpose: the barriers under them; the view of the Panpak builds ee8efe4 and 6c0ac32, 2026-12-01 14:35-15:53), 10 runs each: label `bwrap//&unpriv_bwrap`,
+  `CapEff` 0, `NoNewPrivs` 1, only `lo`, 0 AppArmor refusals, uid and gid 1000 inside (`uid_map` and `gid_map` `1000 0 1`), one level of `NSpid`
+  more than the view, and the processes of the view not visible (its own PID namespace). In a form that joins the view's PID namespace instead
+  (a process of the view visible), `setns` to the view's mount namespace and to the outer user namespace are refused (EPERM) and `PTRACE_ATTACH` on a
+  process of the view is refused (EPERM), but reading its `/proc/<pid>/environ` succeeds (the same user in the same user namespace).
+  (`docs/bench-data/0010/ubuntu-1-12/README.md`, afternoon 2 and 3.)
+- **Requirement: the launcher of the second bwrap is on the host side** (the "bell" of the maintainer's design of P-bis
+  of 2026-12-01, a private note in Italian that is not in the repository; section numbers below are of that design). `--userns` and
+  `--pidns` join namespaces, so the second bwrap cannot run under the view's filter (D2 keeps `setns` refused); it is started by the runtime
+  outside the view. The requirements:
+  - the outer stub stays alive for the apps with `inner_sandbox` (for the other apps nothing changes: no socket, no process, no `--info-fd`; §1.4);
+  - one socket per start (`SOCK_SEQPACKET`), bound only in the view of that app and never in the reduced room of the second bwrap (§1.7);
+  - two requests of a fixed shape, read and checked by a confined receiver, not by the outer stub (§1.7): start the zygote (at most 256 arguments of
+    8 KiB each, 512 variables, 256 KiB in all; at most 16 descriptors, numbered 0-255, no duplicates, descriptor 3 present, never read), and set
+    the OOM value of a process given by a `pidfd` (only 0-1000; the target's PID namespace must be a live zygote namespace of this app; the `pidfd`
+    checked alive again after `/proc/<pid>/oom_score_adj` is opened; §1.9); limits on live zygotes, requests per minute, connections and time;
+  - the room checks a zygote request before it runs anything (§1.7): `argv[1]` opened with `openat2(RESOLVE_BENEATH)` under the signed tree, an ELF
+    file, run with `execveat` on that descriptor; `--type=zygote` among the arguments; `LD_PRELOAD`, `LD_AUDIT` and the `SBX_*` variables removed;
+  - the caller is checked with `SO_PEERPIDFD`: its user namespace must be the app's inner one and its PID namespace the view's (§1.8);
+  - nothing that the caller sends goes into the arguments of bwrap: they are a pure function of the plan, and the request travels in a sealed
+    `memfd` (§1.6);
+  - the handles of the namespaces come from bwrap's `--info-fd` and a `pidfd` of the view's first process, not from a PID number alone: the PID namespace
+    from `PIDFD_GET_PID_NAMESPACE`, the outer user namespace as its owner (`NS_GET_USERNS`), the inner one accepted only if it differs from the
+    outer one, its parent is the outer one and its owner is the user; otherwise the start is refused (§1.5). On a kernel without the `ioctl`s of
+    the `pidfd` (before 6.11; Ubuntu 26.04 has them) the design opens `/proc/<pid>/ns/*` of that first process and then checks that the `pidfd` is still
+    alive (§1.5 point 6);
+  - the processes started by the second bwrap get Panpak's layers from the same functions as the inner stub: Landlock with a reduced access (no
+    writable folder but `/tmp`, no socket, no network) and every scope, then Panpak's seccomp filter; descriptors closed before Landlock (§1.10);
+  - the second bwrap's form: `--userns <outer> --userns2 <inner> --pidns <view's> --unshare-pid --unshare-net --unshare-ipc --die-with-parent
+    --new-session --info-fd <n>`, a reduced room (system folders and the app's tree read-only; no data folder, home, `/dev/dri`, sockets) and
+    `--proc /proc` of its own PID namespace (§1.6).
+  The design MUST be reviewed as security code before any code is written; the measures it asks for (b0-fine, b-man, b2-b10, §7) are not made yet.
+  How the browser ends its renderers (the scope of signals) stays open (below).
+- **A cost of Ubuntu: a temporary, declared exception to D1.** D1 holds for the way H (Fedora and the systems that let Chromium make its own
+  namespaces in the view). On Ubuntu, P-bis and B+R tell Chromium three things that are not true, decided by the maintainer on 2026-11-27 as "the
+  smallest lie for the largest gain", until Ubuntu ships an AppArmor profile for Panpak:
+  - `st_uid = 0` on `chrome-sandbox`, said only to the main process of the browser, by a small library of Panpak loaded into that process
+    (`LD_PRELOAD`); it runs with the browser's own rights, so it widens nothing, and the room removes `LD_PRELOAD` from the zygote's environment, so
+    it is never in the zygote or the renderers (the only code of Panpak in a process of Chromium, on Ubuntu only);
+  - the greetings `ZYGOTE_BOOT` and `ZYGOTE_OK`, written by the room on descriptor 3 as Chromium's setuid helper would;
+  - a real setuid bit, on a file of the user (so it gives no power: the owner is the user, and `no_new_privs` holds), only in a private folder
+    that is mounted `nosuid` in the view.
+  With them `chrome://sandbox` says less than the truth on Ubuntu (PID and network namespaces "No", "not adequately sandboxed"), never more; the
+  real state is what `inspect` reads (D3). With an AppArmor profile for Panpak the exception goes away, and Ubuntu follows the way H. The
+  exception is these three things: any further untrue answer to Chromium, or any other code of Panpak in its processes, needs a new decision.
+- **B+R stays as the fallback of the same code** (the same room, without the second bwrap), for a system where the second bwrap fails before the
+  `exec`.
+- **The variant that stays in the outer user namespace of the view is discarded**, by the rule of the owner of a user namespace: a process in the
+  parent user namespace whose effective uid is the owner of the child has every capability in the child, even with `CapEff` 0 (`security/commoncap.c`,
+  `cap_capable_helper`, lines 92-96 of Linux v7.0). That variant put the second bwrap in the outer user namespace as uid 0 (the user on the host); in
+  the run of 2026-12-01 its `PTRACE_ATTACH` on a process of the view was refused, and the kernel log has 10 AppArmor refusals of `sys_ptrace` for those runs
+  (`apparmor="DENIED" ... capname="sys_ptrace"`, profile `unpriv_bwrap`): the barrier that held was AppArmor; that the user namespaces alone would not
+  hold follows from the rule above and was not run (`docs/bench-data/0010/ubuntu-1-12/vm-pm2/sec-log.txt`).
+- **Still open: how the browser ends its renderers** (Landlock, the scope of signals: a process in a signal-scoped domain can signal only processes
+  of its own domain or of domains nested in it, and the renderers' domain is not nested in the browser's). The way of a common fence (one Landlock domain D0 shared by the view, under the browser's and the renderers' own
+  domains) is discarded on Ubuntu 26.04: with D0 present, a rename of a file between two folders that the browser's domain allows fails with
+  "Invalid cross-device link", and without D0 it succeeds (test R0, kernel 7.0.0-44-generic, Landlock ABI 8, one run each:
+  `docs/bench-data/0010/ubuntu-1-12/README.md`, R0; raw `docs/bench-data/0010/ubuntu-1-12/vm-pm3/r0-out.txt`). The choice is for a later record.
+
+## Consequences
+
+- On Ubuntu the way is the one of the section "Ubuntu" above.
+- The filter of the stub gets a second table of shapes, chosen by the permission. The pull request of the code changes with it: PANPAK-FORMAT.md §9.8
+  (`chroot` refused today), THREAT-MODEL.md §3 (the text on seccomp) and KL-9, KL-10, KL-11 (user namespaces, writes to `/proc`), and the risk text of
+  the permission in `panpak-core/src/permissions.rs` ("can make its own user, PID and network namespaces and use chroot").
+- The socket supervisor (seccomp-notify, IPv4/IPv6/netlink only in the network namespace of the view) is the next step to remove the cost of H4;
+  S7, S8 and S10 test it.
+- Every new Chromium shape is a change of the table with its test, and the weekly CI test is what sees it first.
+
+## Alternatives that were not chosen
+See D1 (room by subtraction with a lie, N+, double bubblewrap, `--no-sandbox`) and, for Ubuntu, the variant "P" and the variant that stays in
+the outer user namespace (section "Ubuntu").
+
+## Sources
+- Decisions: the maintainer, 2026-11-30 (D1-D7) and 2026-12-01 (Ubuntu).
+- Measures: the files of the table of D7 and of the section "Ubuntu", in `docs/bench-data/0010/`. Not published: the designs of the maintainer
+  (private notes in Italian: the design of P-bis, the earlier drafts of this record), and the raw files that the cited files name but the record does
+  not cite.
+- Chromium source (GitHub mirror, main, read 2026-12-01): `sandbox/linux/services/namespace_sandbox.cc` (`ns_types(CLONE_NEWUSER | CLONE_NEWPID |
+  CLONE_NEWNET)`, `ForkInNewPidNamespace`), `sandbox/linux/services/credentials.cc` (`CanCreateProcessInNewUserNS`: `clone(CLONE_NEWUSER | SIGCHLD)` and
+  `unshare(CLONE_NEWUSER)`; `ChrootToSafeEmptyDir`: `chroot("/proc/self/fdinfo/")` in a child of `clone(CLONE_FS | SIGCHLD [| CLONE_VM | CLONE_VFORK |
+  CLONE_SETTLS])`), `sandbox/policy/linux/sandbox_linux.cc` (`EngageNamespaceSandboxInternal`), `base/process/memory_linux.cc` (`AdjustOOMScore`),
+  `content/browser/zygote_host/zygote_host_impl_linux.cc`. Electron: `shell/app/electron_main_delegate.cc` (`ELECTRON_DISABLE_SANDBOX` turns into
+  `--no-sandbox`); Zulip `app/main/index.ts:84` (`sandbox: false`).
+- GitHub runners: actions/runner-images issues 10443 and 12096, PR 11489 (not merged), issue 14748 (`ubuntu-latest` to 26.04).
+- Chromium's guidance for Ubuntu: `docs/security/apparmor-userns-restrictions.md`.
+- Linux v7.0 (`torvalds/linux` at the tag): `security/commoncap.c:81-82,92-96`, `security/yama/yama_lsm.c:364-367`, `kernel/ptrace.c:268-272,324,342-343`.
+- Flathub `org.chromium.Chromium` at `5d82b1812ee30817afc636d65dfcf07e10e19bc1`: `patches/chromium/flatpak-Add-initial-sandbox-support.patch`.

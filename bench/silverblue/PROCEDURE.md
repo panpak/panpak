@@ -280,3 +280,25 @@ the runtimes of Flathub). The network is one network at one time: Flathub's CDN 
 The time to the first frame is the time with 3D off on both machines (software drawing), which is slower than a machine with a GPU and does not have to be slower in the same way for the two systems. **What Panpak cannot do that Flatpak can, and what Flatpak cannot do that Panpak does**
 are written on the results page (`RESULTS.md`) before any number. The Panpak packages are conversions of the AppImages of the authors: what a native package could save (a shared runtime, fewer bundled libraries) is not measured here, and the
 update of a conversion depends on how the AppImage was rebuilt (a rebuilt AppImage shares fewer chunks than a Flatpak shares objects), which is a property of the conversion and not of the format.
+
+## 11. Updates from a clean state (`pclean.py`, `fpclean.py`, `phases.py`)
+
+The update measure of `silverblue_bench.py update` (section 3) counts what a person with the previous version downloads, but it leaves the state of the
+store or of the repository as the procedure made it. The measures of 2026-11-30 and 2026-12-01 (`RESULTS.md`, "Updates") use three scripts that start each
+round from a clean state and write one row per round.
+
+- **`pclean.py`** (Panpak). On the machine of the test, as its user: the previous package `<id>.prev.panpak` is downloaded from the host that serves the
+  packages (`serve_https.py`, section 1; the new one is `<id>.panpak` at the address in its manifest, made by `make_conversions.py` with `--update-url-base`),
+  installed with `--expect-key`, the caches dropped (the sudoers rule of section 1: the script stops without it), 60 s of idle traffic counted, then
+  `panpak update --yes`. **It changes the real store and the configuration of Panpak of that user** (`network.ca_file`; the app installed and, between
+  rounds, removed with its data, then `panpak gc`): use a machine or an isolated HOME where nothing else under Panpak matters. It refuses an app that is
+  already installed. `PANPAK_DEBUG=1` adds the client's lines about the patches to the rows.
+- **`fpclean.py`** (Flatpak). Each round builds, under its work folder, a temporary user installation (`FLATPAK_USER_DIR`) that gets the app from Flathub
+  and goes down to the previous commit, then a clean installation with the runtime and the previous commit only, copied with `ostree pull-local` from the
+  temporary repository and installed with `--no-pull --no-related` (Flathub refuses single objects to `ostree pull` with HTTP 403). With `--newer`, the
+  round stops if the clean repository already holds the newer commit. Then 60 s of idle traffic and `flatpak update` to `--to` (or the newest commit of
+  `remote-info --log`), with `--ostree-verbose` for the count of objects and delta parts. **It does not drop the caches**: the repository was just written.
+  It deletes nothing; each round leaves a few GB (two installations) to remove by hand.
+- **`phases.py`**. Runs a command, stamps every line it prints with the time since the start, and every 50 ms records the bytes received by the interface,
+  the CPU time and the bytes written by the command and its children (a child reaped by a counted parent is counted once, in the parent). With `--phases`,
+  `pclean.py` and `fpclean.py` run the update under it. The sampler costs time; the overhead was not measured.
