@@ -1294,18 +1294,41 @@ only: it takes `lib*.so*`, the loader and any file with `.so` in its name. The r
   comes from the bundle, and one that is not comes from the host
   (`ldconfig -p`, fallback to scanning `/lib*` `/usr/lib*`). Four additions
   follow, decided from the files, never from a version number:
-  1. *The host wins* (when the host has the library) for the glibc family
+  1. *The system first*, in two lists.
+     1a. *Only from the system* (the host wins when it has the library, and the build does not copy it): the glibc family
      (`ld-linux*`, `libc`, `libm`, `libdl`, `librt`, `libpthread`,
      `libresolv`, `libutil`, `libanl`, `libBrokenLocale`, `libmvec`,
-     `libthread_db`, `libcidn`, `libnss_*`) and for the graphics stack that
-     must match the driver (`libGL`, `libGLX`, `libGLdispatch`, `libOpenGL`,
-     `libEGL`, `libGLESv1_CM`, `libGLESv2`, `libvulkan`, `libgbm`, `libdrm`,
-     `libdrm_*`, `libglapi`, `libxcb-dri2`, `libxcb-dri3`, `libnvidia-*`) and for the Wayland client libraries (`libwayland-client`,
-     `libwayland-egl`, `libwayland-cursor`), which the host's EGL calls into and which must be the same copy in the process
-     (measured: a bundled 1.23 next to a newer host Mesa made `eglGetDisplay` fail).
-     The list is a subset of the AppImage excludelist
+     `libthread_db`, `libcidn`, `libnss_*`), the graphics libraries that must match the driver (`libvulkan`, `libgbm`, `libdrm`, `libdrm_*`,
+     `libxcb-dri3`, `libnvidia-*`), and the Wayland client libraries (`libwayland-client`, `libwayland-egl`, `libwayland-cursor`), which the
+     host's EGL calls into and which must be the same copy in the process (measured: a bundled 1.23 next to a newer host Mesa made
+     `eglGetDisplay` fail). An entry MUST be on every supported desktop by default, with a check: glibc is what the runtime needs; `libvulkan.so.1`,
+     `libgbm.so.1`, `libdrm.so.2`, `libdrm_amdgpu.so.1`, `libdrm_intel.so.1`, `libxcb-dri3.so.0` and the three Wayland libraries were found by
+     `ldconfig -p` on a default install of Fedora 45 Silverblue and of Ubuntu 26.04.1 (2026-12-01; the maintainer's results `results/glvnd-1-12/`,
+     test 6); `libnvidia-*` is the NVIDIA driver itself, present when that driver is. An entry without such a check does not go on the list.
+     1b. *The system preferred, the package as the fallback*: the libglvnd family (`libGLdispatch.so.0`, `libGL.so.1`, `libGLX.so.0`,
+     `libOpenGL.so.0`, `libEGL.so.1`, `libGLESv1_CM.so.1`, `libGLESv2.so.2`), the only one on this list. It is atomic, with its own order.
+     "The system has the complete family" means: the system has `libGLdispatch` and every member that the package carries or asks for. Then all
+     those members come from the system; otherwise all from the package. Never a mix. For built packages, which carry all seven, this is the same
+     as the rule before. The reason: the real rule is "never dispatchers of two different libglvnd"; "complete" is measured on what the app uses.
+     When neither side has all the members, the start is refused: a member that neither has is named as a missing library, and otherwise the
+     message says that the family is incomplete on both sides. A package that has none of the family (built before this rule) follows the same
+     rule when the system has all the members it asks for, and otherwise the rule of each name, so a missing one stops the start. With glibc in the
+     bundle (world B) the bundle's members are used when it has all of them. The symbol check (4) never moves them. The reason: `libGL`,
+     `libOpenGL` and `libGLESv*` jump into `libGLdispatch` by fixed slot numbers, the order of all the functions of the `gl.xml` of their release,
+     and nothing checks that the two sides are of the same release; `libOpenGL` 1.5.0 next to `libGLdispatch` 1.7.0 died with SIGSEGV, while the
+     whole family of 1.3.4, 1.5.0 or 1.7.0 worked with the host's Mesa (measured 2026-12-01, `designs/piani-26-11/glvnd-sistema.md` §2.1 of the
+     maintainer). Between the dispatchers and the drivers (Mesa, NVIDIA) there is a versioned interface, so a package's family works with the host's
+     driver (measured with Mesa 26.0.8 on Ubuntu 26.04 and Mesa 26.2.7 on Fedora 45, EGL and GLX, `results/glvnd-1-12/`). A package whose tree asks for one
+     of the seven SHOULD carry all seven, and `panpak build` puts them in (`docs/SOURCE-BUILD.md` §6.7): Ubuntu 26.04 by default has neither
+     `libOpenGL.so.0` nor `libGLESv1_CM.so.1`, so without the family in the package such an app does not start there.
+     `libglapi` and `libxcb-dri2` are on neither list: they are internal to Mesa (Mesa 25.2 and later do not use `libglapi`), Fedora 45 and Ubuntu
+     26.04 by default have no `libglapi.so.0` and Ubuntu 26.04 has no `libxcb-dri2.so.0`; the build stops when a file of the tree asks for one of
+     them, and a package made by hand that carries one uses its copy (the general rule).
+     The list 1a is a subset of the AppImage excludelist
      (<https://github.com/AppImageCommunity/pkg2appimage/blob/master/excludelist>):
-     only the entries for which the system MUST win. The other entries of
+     only the entries for which the system MUST win. Panpak differs from that list for libglvnd: the excludelist leaves all of it to the
+     system (for `libOpenGL.so.0`: "excluding it should not cause any problems"), and a system without `libOpenGL.so.0`, like Ubuntu 26.04 by
+     default, then cannot start the app; so libglvnd is in 1b. The other entries of
      that list (X11, fonts, audio, GLib) are not exceptions: a package that
      wants the system copy of one of them says so with `prefer_host`.
   2. `libstdc++.so.6` and `libgcc_s.so.1`, when both the host and the bundle
@@ -1365,7 +1388,9 @@ only: it takes `lib*.so*`, the loader and any file with `.so` in its name. The r
   from the host.
 
 For each decided SONAME the stub creates a symlink in `farms/<root>/`
-(to host or bundle), and one for every other library of the tree (a name that has `.so` in it and that the inventory of the tree holds: a library of a
+(to host or bundle); when the package or its needs have a library of the libglvnd family, all its members are decided (`libGLdispatch` and every
+name that the package carries or asks for), also the ones that nothing asked for, and their links go to the side chosen for the family, so that a program that opens one with `dlopen` (SDL, GLFW, libepoxy, Qt) gets the
+same side as the others. One link is made for every other library of the tree (a name that has `.so` in it and that the inventory of the tree holds: a library of a
 plug-in or a module; the link goes to the copy the inventory keeps, in name order; programs, plug-in executables and the loader are not linked). A library name is one plain file name: an
 empty name, `.`, `..`, and a name with `/` or a control character are never used (a name that the resolution decided stops the start; one that nothing asked for is left out), because the runtime removes what is at the path of a link
 before it makes it. The runtime launches with that

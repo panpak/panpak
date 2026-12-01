@@ -100,6 +100,30 @@ Open, in the converter unless noted:
 - Medium, resolution (defect 26, not the converter): Cura (PyInstaller) gets `libc.so.6` from the farm and fails with `GLIBC_2.38 not found`: a libc of the bundle is chosen next to libraries that need a newer one.
 - Medium, launch (defect 27): Etcher aborts on the Chromium SUID sandbox (`chrome-sandbox` found, not setuid; user namespaces cannot be nested in the view). Other Electron apps ran without `--no-sandbox`. Needs a launch option or a documented flag.
 
+## Graphics libraries of a default install (measured 2026-12-01)
+
+`ldconfig -p` on a default install, with the session of the desktop (the maintainer's results `results/glvnd-1-12/`, test 6). It is the check of the
+list of the libraries that come only from the system (PANPAK-FORMAT.md §7, addition 1a) and of the libglvnd family (addition 1b).
+
+| Library | Fedora 45 Silverblue (45.20261119.1) | Ubuntu 26.04.1 LTS |
+|---|---|---|
+| `libvulkan.so.1`, `libgbm.so.1`, `libdrm.so.2`, `libxcb-dri3.so.0` | present | present |
+| `libwayland-client.so.0`, `libwayland-egl.so.1`, `libwayland-cursor.so.0` | present | present |
+| `libdrm_*` | `amdgpu`, `intel`, `nouveau`, `radeon` | `amdgpu`, `intel` |
+| `libGLdispatch.so.0`, `libGL.so.1`, `libGLX.so.0`, `libEGL.so.1`, `libGLESv2.so.2` | present | present |
+| `libOpenGL.so.0`, `libGLESv1_CM.so.1` | present (`libglvnd-opengl`, `libglvnd-gles`) | **absent** (`libopengl0` and `libgles1` not installed) |
+| `libglapi.so.0` | absent | absent |
+| `libxcb-dri2.so.0` | present | absent |
+
+So on Ubuntu 26.04 an app that asks for `libOpenGL.so.0` starts only with the libglvnd family in its package; on Fedora 45 the family comes from
+the system.
+
+`panpak convert` keeps the tree of the AppImage as it is: it has no build image, so it neither adds a missing member of the family nor leaves out
+the libraries of the AppImage excludelist. The same rule holds at the start (PANPAK-FORMAT.md §7, addition 1b): the family's members are the ones
+the package carries or asks for. FreeCAD (its AppImage carries `libGLdispatch`, `libGL`, `libGLX`, `libOpenGL` and `libEGL` of libglvnd 1.7.0, and
+no piece of Mesa) starts on a system that has those five, with all five from the system, also without `libGLESv1_CM` (checked 2026-12-01 on an
+Ubuntu host with `libopengl0`, through the app harness); on a system that misses one of them it uses the five of its AppImage. Mesa 26.0.8 (Ubuntu) and 26.2.7 (Fedora), libglvnd 1.7.0 on both.
+
 ## Libraries of the host that sandbox their own helpers (read in their sources 2026-11-27, not run)
 
 Bubblewrap cannot start inside the view: the filter of Panpak refuses the namespace flags that it needs, and a process that Landlock

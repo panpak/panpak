@@ -551,7 +551,7 @@ path): `SIGSEGV`, so not the sandbox, not the security context, not the bus.
 
 Recommendation for the image: **option 1 for the 13b images** (the patch is one line and exists upstream), with option 2 or 3 as the way out when the base moves to
 a Debian suite with GTK 4.20 or later. Option 4 only if converted AppImages with GTK 4.18 turn out to need the same (not seen). The GTK stack can come from the
-host only as a whole; the "graphics family" of `SYSTEM_WINS` (Wayland, Mesa) should not grow to GTK.
+host only as a whole; the "graphics family" of `SYSTEM_WINS` (now `SYSTEM_ONLY`; Wayland, Mesa) should not grow to GTK.
 
 ### 11.6 Comparison
 

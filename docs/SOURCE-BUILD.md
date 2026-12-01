@@ -582,7 +582,7 @@ Corrections that the owner cleared, on branch `source-1`. F11, F22 and F23 are n
 | Finding | What changed | Test and result |
 |---|---|---|
 | F21, no pty | The view's `/dev` is bubblewrap's own minimal one (`--dev /dev`, which has a devpts of its own and `ptmx`) with the GPU folder put back (`--dev-bind-try /dev/dri`), instead of the host's `/dev`. Landlock gives `/dev/ptmx` and `/dev/pts` read, write and the device ioctls (also in the whole-`/dev` fallback). `TIOCSTI` stays refused. PANPAK-FORMAT section 9 and THREAT-MODEL describe it | `tests/pty.py` (in the CI): `openpty`; `/dev/pts` in the view has another `st_dev` than the host's, so the user's terminals are not visible; an interactive bash answers, has a controlling terminal, sees the window size and a second change of it; Ctrl+Z stops a job, `jobs` lists it, `fg` and Ctrl+C end it; `less` uses the alternate screen and leaves it; `TIOCSTI` on the pty gives EPERM. With the old binaries the same test stops at "out of pty devices". Ghostty 1.3.1 now runs a shell with colors, paste, select-all and copy, and a custom shader (section 1.2) |
-| F19, `libwayland` | `libwayland-client`, `libwayland-egl` and `libwayland-cursor` are in the list of libraries that the system always wins (`SYSTEM_WINS`), with the bundle as the fallback when the host has none. Section 7 of the format says so | Unit test of the choice table; Ghostty repacked **without** the `prefer_host` line of phase 1: OpenGL 4.5 and no EGL error |
+| F19, `libwayland` | `libwayland-client`, `libwayland-egl` and `libwayland-cursor` are in the list of libraries that the system always wins (`SYSTEM_WINS`, now `SYSTEM_ONLY`), with the bundle as the fallback when the host has none. Section 7 of the format says so | Unit test of the choice table; Ghostty repacked **without** the `prefer_host` line of phase 1: OpenGL 4.5 and no EGL error |
 | F25 and F26, Qt plugins | `pack` prints a warning when a tree has `libQt5Core` or `libQt6Core` and no `platformthemes/libqxdgdesktopportal`, and when it has `libQt6Svg` and not both `imageformats/libqsvg` and `iconengines/libqsvgicon`. It is a warning, not a refusal: converted AppImages may lack them for reasons of their own. The real collector comes later | Unit tests and `panpak/tests/pack_checks.rs`; by hand: the qBittorrent tree with the plugins removed gives both warnings, and the complete tree gives none. qBittorrent with the plugins: the tray registration call reaches the watcher on the bus (seen with `dbus-monitor`) and the window starts dark when the portal says dark. A live switch to light is not followed (F27) |
 | F28, `[host].glibc` | `pack` writes `[host].glibc` from the symbol versions of the files (`.gnu.version_r`, only the glibc libraries; a declared value can only raise it; a tree with its own glibc gets none). `install` and `update` refuse a package that needs more than the system has (`PANPAK-E2005`, both versions in the message) before anything is written. The field is validated (`2.39`-like) | Unit tests; `panpak/tests/pack_checks.rs`: the file's version is written, a script gets none, a declared `99.1` is kept and refused at install with the right text, a declared `2.1` is not kept below the file's. The three source packages say `glibc_min = "2.39"` |
 
@@ -708,6 +708,25 @@ took 4.5 s (3.2 s with IPv4 only).
 
 - **`[env]` and old runtimes.** A package with `[env]` run by a runtime that does not read it starts without the variables (readers ignore what they do not know): the app would look broken. The remedy is the step 9 note "critical manifest fields with a minimum version"; not done.
 - The `[env]` table could also carry `GDK_PIXBUF_MODULE_FILE` only because the loader modules are named by file name in the cache and listed in `abi.needs` (the farm of the runtime links them); a cache with absolute paths would need the tree at a fixed place.
+
+### 6.7 The libraries of libglvnd and of Mesa
+
+- **libglvnd, the whole family.** The first file of the tree that asks for one of the seven dispatchers (`libGLdispatch.so.0`, `libGL.so.1`,
+  `libGLX.so.0`, `libOpenGL.so.0`, `libEGL.so.1`, `libGLESv1_CM.so.1`, `libGLESv2.so.2`) makes the build copy all seven from the image. One that the
+  image does not have stops the build, with the Debian package to install (`libglvnd0`, `libgl1`, `libglx0`, `libopengl0`, `libegl1`, `libgles1`,
+  `libgles2`). The official images (`debian-13`, `debian-14`) install the seven packages with their base tools: an image of Debian 13 has neither
+  `libGLESv1_CM` nor `libGLESv2` without `libgles1` and `libgles2` (seen with qBittorrent, 2026-12-01). At the start the runtime takes all of them
+  from the system when it has `libGLdispatch` and every member that the package carries or asks for, otherwise all from the package (PANPAK-FORMAT.md
+  §7, addition 1b). The family costs a package about
+  1.8 MB uncompressed (qBittorrent 5.3.0: 1,785,640 bytes; the package 259,240 bytes larger, 57,135,466 against 56,876,226 bytes).
+- **Packages built before this rule** carry none of the family: they start where the system has the libraries they ask for (Fedora 45 has all
+  seven), and are refused where it does not (Ubuntu 26.04 by default, `libOpenGL.so.0 missing on the host`). Build them again to have the fallback.
+- **The libraries internal to Mesa** (`libglapi.so.0`, `libxcb-dri2.so.0`): a file of the tree that asks for one stops the build. They are not on
+  the list of the libraries that come only from the system, because the systems do not all have them (none has `libglapi` by default, Ubuntu 26.04 has
+  no `libxcb-dri2`), and a package must not carry them.
+- Measured on 2026-12-01 with a prototype of this rule (the maintainer's results `results/glvnd-1-12/`): on Ubuntu 26.04.1 qBittorrent installs and
+  starts with the dispatchers of the package, and a test program draws with EGL (Wayland) and GLX (Xwayland) with the package's dispatchers and the
+  host's Mesa; on Fedora 45 Silverblue all seven come from the system, also in the farm.
 
 ## 7. Risks and open points
 

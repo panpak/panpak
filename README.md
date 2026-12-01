@@ -158,7 +158,8 @@ When an installed app starts:
 2. The runtime checks the signature, the pinned key and the index. The app's tree was made when you installed it, from chunks that are each
    checked, so the app is ready when `install` ends and the tree is read-only.
 3. It resolves the libraries: those in the package first, the C library and the graphics stack from the
-   system. A missing or incoherent set is an error, never a guess.
+   system; the OpenGL dispatchers (libglvnd) all from the system when it has all the ones the app uses, otherwise all from the package. A missing or
+   incoherent set is an error, never a guess.
 4. It starts the app in its isolated view, applies Landlock and seccomp, and connects it to its private
    bus.
 
