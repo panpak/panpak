@@ -1955,16 +1955,17 @@ waits for systemd before bubblewrap is started (the proxy is started at once and
 *When the desktop moves the runtime after the start.* A desktop may start its own scope for the process it started, after the start: GNOME
 asks systemd for `app-gnome-<id>-<pid>.scope` with `PIDs=[<pid>]` 30-50 ms after the start, once, without looking at where the process is,
 and systemd moves the process out of the scope the runtime made. The runtime MUST NOT wait for the desktop before it starts the app. It
-asks for its scope with `Delegate=yes` (the user's systemd moves processes into a unit later only when the unit is delegated), and for
+asks for its scope with `Delegate=yes` (`StartTransientUnit` with `PIDs` moves processes into a new unit without it, which is what the desktop does;
+the user's systemd moves processes into an existing unit, `AttachProcessesToUnit`, only when that unit is delegated), and for
 the first second after its start it reads its own cgroup every 5 ms. When it finds itself in another scope: if the scope it made is
-empty, the whole app is already in one unit and nothing is done; if the new scope is one that the portal reads as `panpak.<id>` and the
+empty (or its cgroup cannot be read), the whole app is taken to be in one unit and nothing is done; if the new scope is one that the portal reads as `panpak.<id>` and the
 scope it made still holds processes of the app, it moves every process of the new scope back into the scope it made
 (`AttachProcessesToUnit`, systemd 238 and later), and the desktop's scope, empty, ends; if the new unit is any other, it does nothing.
 After the scope is made, any unit that the portal reads as `panpak.<id>` is accepted, so a move by the desktop never leaves the app
 without a bus. The receiver of the open channel (§9.6) is started after the scope, so it is in the unit of the app too. When the app
 stays in two units (a move after the first second, a refusal of systemd, a unit of another kind), the runtime writes it in the journal
-and in the file `scope-split` of the folder of the app in `$XDG_RUNTIME_DIR` (`<scope made> <unit now> <reason>`), removed by the next
-start that ends in one unit, and `panpak doctor` says it in one line (`--details`: the units and the reason). The app works in that
+and in the file `scope-split` of the folder of the app in `$XDG_RUNTIME_DIR` (`<scope made> <unit now> <reason>`), removed at the
+start of every start, before the scope, and `panpak doctor` says it in one line (`--details`: the units and the reason). The app works in that
 case; only systemd and the user see two units.
 The proxy's folder is mounted in the view, `$XDG_RUNTIME_DIR/bus` there is a link into it, and the inner runtime MUST wait
 (up to 10 s, before Landlock) until a connection to the proxy's socket succeeds, so an app never connects too early.

@@ -232,7 +232,7 @@ fn watch_scope(runtime_dir: PathBuf, app_id: String, made: String, made_cg: Stri
                 Err(e) => {
                     let text = format!("{made} {} {}", now.as_deref().unwrap_or("-"), panpak_core::err_text(&e));
                     eprintln!("panpak: WARNING: the app is in two systemd units ({made} and {}): {}", now.as_deref().unwrap_or("-"), panpak_core::err_text(&e));
-                    let _ = std::fs::write(&state, text + "\n");
+                    let _ = write_note(&state, &(text + "\n"));
                 }
             }
             return;
@@ -243,6 +243,13 @@ fn watch_scope(runtime_dir: PathBuf, app_id: String, made: String, made_cg: Stri
         }
         std::thread::sleep(Duration::from_millis(5));
     }
+}
+
+/// Write the note of a split: a new file of the user only (mode 0600), never through a link.
+fn write_note(path: &Path, text: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let _ = std::fs::remove_file(path);
+    std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).custom_flags(libc::O_NOFOLLOW).open(path)?.write_all(text.as_bytes())
 }
 
 /// Move every process of the cgroup `from` (the stub and what was born there) into `made`, a scope with `Delegate=yes`. A process
@@ -380,6 +387,8 @@ pub fn start(req: &Request<'_>) -> Result<Layer> {
     // scope is made, the proxy and the app are in it.
     let own_scope = current_unit().is_some_and(|u| unit_gives_id(&u, &app_id));
     let worker = std::thread::Builder::new().name("dbus".into()).spawn(move || {
+        // The note of a split is about the last start: this start removes it first, whatever path it takes; the watch writes it again if needed.
+        let _ = std::fs::remove_file(runtime_dir.join("panpak").join(&app_id).join(SPLIT_FILE));
         let scope = if own_scope {
             Ok(())
         } else {

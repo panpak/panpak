@@ -3734,13 +3734,25 @@ fn loader_lines(cat: Option<Option<&panpak_core::i18n::Catalog>>, name: &str, n:
 /// The name of an installed app and the text the stub wrote when its last start ended in two systemd units (`<unit made> <unit now> <reason>`), cut and
 /// cleaned of control characters; None when the last start was one unit.
 fn scope_split(store: &Path, runtime: &Path, id: &str) -> Option<(String, String)> {
-    let mut text = String::new();
-    std::io::Read::read_to_string(&mut std::io::Read::take(File::open(runtime.join("panpak").join(id).join("scope-split")).ok()?, 2048), &mut text).ok()?;
-    let detail: String = text.trim().chars().filter(|c| !c.is_control()).take(512).collect();
+    use std::os::unix::fs::OpenOptionsExt;
+    // Written by the stub of the user; still read as untrusted: no link, no FIFO (never blocks), a regular file, at most 2 KiB, any bytes.
+    let f = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(runtime.join("panpak").join(id).join("scope-split")).ok()?;
+    if !f.metadata().ok()?.file_type().is_file() {
+        return None;
+    }
+    let mut raw = Vec::new();
+    std::io::Read::read_to_end(&mut std::io::Read::take(f, 2048), &mut raw).ok()?;
+    let detail = clean_note(&String::from_utf8_lossy(&raw));
     let rec = panpak_core::durable::resolve_link(&store.join("apps").join(id).join("current")).ok()?;
     let o = panpak_core::record::open_verified(&rec).ok()?;
     let name: String = o.manifest.app.name.chars().filter(|c| !c.is_control()).collect();
     Some((name, detail))
+}
+
+/// A note written by another program, made safe to print: no control characters and no characters that change the direction of the text, at most 512.
+fn clean_note(text: &str) -> String {
+    let bidi = |c: char| matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    text.trim().chars().filter(|c| !c.is_control() && !bidi(*c)).take(512).collect()
 }
 
 /// The line of `doctor` for an app whose last start ended in two systemd units (`cat` as in `loader_lines`).
@@ -6941,6 +6953,13 @@ mod tests {
         let (it_line, it_detail) = loader_lines(Some(it), "Kdenlive", 3);
         assert_eq!(it_line, "Kdenlive non pu\u{f2} partire: le serve la protezione di Panpak (la vista isolata), che qui non funziona. Vedi la riga della vista isolata qui sopra.");
         assert_eq!(it_detail, "3 dei suoi programmi cercano il caricatore in /t/..., che esiste solo nella vista isolata.");
+    }
+
+    #[test]
+    fn a_note_of_a_split_is_printed_without_control_or_direction_characters() {
+        assert_eq!(clean_note("a.scope b.scope refused\n"), "a.scope b.scope refused");
+        assert_eq!(clean_note("x\u{1b}[31mred\u{202e}gnp.exe\u{7}"), "x[31mredgnp.exe");
+        assert_eq!(clean_note(&"z".repeat(3000)).len(), 512);
     }
 
     #[test]
