@@ -103,7 +103,7 @@ the user sees at install (level Attention) and it opens no device file.
   2026-12-02 on main (three runs per case, 15 counted starts per app): Ghostty 4 of 15 starts above 0.31 s and Text
   Editor 7 of 15 above 0.41 s with the job on, 0 and 2 with it off; 9 November's commit cdfc28f, which has no job, 0
   and 0. No job was running during the slow starts, and three more runs with the job on and a 10 ms sampler of the
-  processes running had no slow start: the mechanism is not known (THREAT-MODEL.md, KL-34). The job is part of
+  processes running had no slow start: the mechanism is not known (an open entry of BENCHMARKS.md, "Limits of these measurements"). The job is part of
   Panpak and stays on for users; the harness turns it off so that two commits are compared on the start alone.
 - **package** is the time to make the package (`cached` when it was kept). For a
   recipe this is the whole `panpak build`; below the table the log gives its phases, one line each:

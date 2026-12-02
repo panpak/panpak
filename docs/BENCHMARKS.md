@@ -428,6 +428,8 @@ nothing, the box says less.
 - Disk use (the package and the tree are both kept) and install time were measured in an earlier cycle,
   see [BENCHMARKS-history.md](BENCHMARKS-history.md); they are not repeated here.
 - Memory of apps that run together: one app, two releases, idle (see its section); Flatpak and Snap were not measured.
+- Open: the background job of Panpak (`panpak background --exit` when an app ends, `--after-start`) can make a start right after it a few tens of
+  ms longer with llvmpipe; the mechanism is not known. The app harness turns the job off while it measures ([APP-HARNESS.md](APP-HARNESS.md#how-to-read-the-numbers)).
 
 ## Run the benchmarks again
 
