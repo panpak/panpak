@@ -1,0 +1,8 @@
+EGL 1.5 vendor=Mesa Project
+GL_VERSION=4.5 (Compatibility Profile) Mesa 26.0.8-1ubuntu0.3
+GL_RENDERER=llvmpipe (LLVM 21.1.8, 256 bits)
+glGenTextures -> 1 2
+bound=1
+fb status ok=1
+pixel=255,0,0,255 glGetError=0x0
+rc=0

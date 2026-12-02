@@ -102,7 +102,7 @@ Open, in the converter unless noted:
 
 ## Graphics libraries of a default install (measured 2026-12-01)
 
-`ldconfig -p` on a default install, with the session of the desktop (the maintainer's results `results/glvnd-1-12/`, test 6). It is the check of the
+`ldconfig -p` on a default install, with the session of the desktop (the raw files in `docs/bench-data/glvnd/`, test 6). It is the check of the
 list of the libraries that come only from the system (PANPAK-FORMAT.md §7, addition 1a) and of the libglvnd family (addition 1b).
 
 | Library | Fedora 45 Silverblue (45.20261119.1) | Ubuntu 26.04.1 LTS |

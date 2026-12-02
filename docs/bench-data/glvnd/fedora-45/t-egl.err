@@ -1,0 +1,622 @@
+      2987:	find library=libc.so.6 [0]; searching
+      2987:	 search cache=/etc/ld.so.cache
+      2987:	  trying file=/lib64/libc.so.6
+      2987:	
+      2987:	
+      2987:	calling init: /lib64/ld-linux-x86-64.so.2
+      2987:	
+      2987:	
+      2987:	calling init: /lib64/libc.so.6
+      2987:	
+      2987:	
+      2987:	initialize program: timeout
+      2987:	
+      2987:	
+      2987:	transferring control: timeout
+      2987:	
+      2988:	find library=libtinfo.so.6 [0]; searching
+      2988:	 search cache=/etc/ld.so.cache
+      2988:	  trying file=/lib64/libtinfo.so.6
+      2988:	
+      2988:	find library=libc.so.6 [0]; searching
+      2988:	 search cache=/etc/ld.so.cache
+      2988:	  trying file=/lib64/libc.so.6
+      2988:	
+      2988:	
+      2988:	calling init: /lib64/ld-linux-x86-64.so.2
+      2988:	
+      2988:	
+      2988:	calling init: /lib64/libc.so.6
+      2988:	
+      2988:	
+      2988:	calling init: /lib64/libtinfo.so.6
+      2988:	
+      2988:	
+      2988:	initialize program: /bin/sh
+      2988:	
+      2988:	
+      2988:	transferring control: /bin/sh
+      2988:	
+      3011:	find library=libselinux.so.1 [0]; searching
+      3011:	 search cache=/etc/ld.so.cache
+      3011:	  trying file=/lib64/libselinux.so.1
+      3011:	
+      3011:	find library=libcap.so.2 [0]; searching
+      3011:	 search cache=/etc/ld.so.cache
+      3011:	  trying file=/lib64/libcap.so.2
+      3011:	
+      3011:	find library=libgcc_s.so.1 [0]; searching
+      3011:	 search cache=/etc/ld.so.cache
+      3011:	  trying file=/lib64/libgcc_s.so.1
+      3011:	
+      3011:	find library=libc.so.6 [0]; searching
+      3011:	 search cache=/etc/ld.so.cache
+      3011:	  trying file=/lib64/libc.so.6
+      3011:	
+      3011:	find library=libpcre2-8.so.0 [0]; searching
+      3011:	 search cache=/etc/ld.so.cache
+      3011:	  trying file=/lib64/libpcre2-8.so.0
+      3011:	
+      3011:	
+      3011:	calling init: /lib64/ld-linux-x86-64.so.2
+      3011:	
+      3011:	
+      3011:	calling init: /lib64/libc.so.6
+      3011:	
+      3011:	
+      3011:	calling init: /lib64/libpcre2-8.so.0
+      3011:	
+      3011:	
+      3011:	calling init: /lib64/libgcc_s.so.1
+      3011:	
+      3011:	
+      3011:	calling init: /lib64/libcap.so.2
+      3011:	
+      3011:	
+      3011:	calling init: /lib64/libselinux.so.1
+      3011:	
+      3011:	
+      3011:	initialize program: /usr/bin/bwrap
+      3011:	
+      3011:	
+      3011:	transferring control: /usr/bin/bwrap
+      3011:	
+panpak: WARNING X11: the app can observe other apps' input and screen; abstract sockets are not isolated
+         2:	find library=libEGL.so.1 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/glibc-hwcaps/x86-64-v3://var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/glibc-hwcaps/x86-64-v2://var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/glibc-hwcaps/x86-64-v3/libEGL.so.1
+         2:	    (no such file)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/glibc-hwcaps/x86-64-v2/libEGL.so.1
+         2:	    (no such file)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libEGL.so.1
+         2:	
+         2:	find library=libOpenGL.so.0 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libOpenGL.so.0
+         2:	
+         2:	find library=libGLX.so.0 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libGLX.so.0
+         2:	
+         2:	find library=libX11.so.6 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libX11.so.6
+         2:	
+         2:	find library=libc.so.6 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libc.so.6
+         2:	
+         2:	find library=libm.so.6 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libm.so.6
+         2:	
+         2:	find library=libGLdispatch.so.0 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libGLdispatch.so.0
+         2:	
+         2:	find library=libXext.so.6 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libXext.so.6
+         2:	
+         2:	find library=libxcb.so.1 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libxcb.so.1
+         2:	
+         2:	find library=libXau.so.6 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libXau.so.6
+         2:	
+         2:	
+         2:	calling init: /lib64/ld-linux-x86-64.so.2
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libc.so.6
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libXau.so.6
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libxcb.so.1
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libX11.so.6
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libXext.so.6
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libGLdispatch.so.0
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libm.so.6
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libGLX.so.0
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libOpenGL.so.0
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libEGL.so.1
+         2:	
+         2:	
+         2:	initialize program: /var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/t
+         2:	
+         2:	
+         2:	transferring control: /var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/t
+         2:	
+         2:	find library=libEGL_mesa.so.0 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libEGL_mesa.so.0
+         2:	    (no such file)
+         2:	 search cache=/etc/ld.so.cache
+         2:	  trying file=/lib64/libEGL_mesa.so.0
+         2:	
+         2:	find library=libgallium-26.2.7.so [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libgallium-26.2.7.so
+         2:	    (no such file)
+         2:	 search cache=/etc/ld.so.cache
+         2:	  trying file=/lib64/libgallium-26.2.7.so
+         2:	
+         2:	find library=libgbm.so.1 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libgbm.so.1
+         2:	    (no such file)
+         2:	 search cache=/etc/ld.so.cache
+         2:	  trying file=/lib64/libgbm.so.1
+         2:	
+         2:	find library=libexpat.so.1 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libexpat.so.1
+         2:	    (no such file)
+         2:	 search cache=/etc/ld.so.cache
+         2:	  trying file=/lib64/libexpat.so.1
+         2:	
+         2:	find library=libX11-xcb.so.1 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libX11-xcb.so.1
+         2:	    (no such file)
+         2:	 search cache=/etc/ld.so.cache
+         2:	  trying file=/lib64/libX11-xcb.so.1
+         2:	
+         2:	find library=libxcb-randr.so.0 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libxcb-randr.so.0
+         2:	    (no such file)
+         2:	 search cache=/etc/ld.so.cache
+         2:	  trying file=/lib64/libxcb-randr.so.0
+         2:	
+         2:	find library=libxcb-xfixes.so.0 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libxcb-xfixes.so.0
+         2:	    (no such file)
+         2:	 search cache=/etc/ld.so.cache
+         2:	  trying file=/lib64/libxcb-xfixes.so.0
+         2:	
+         2:	find library=libxcb-shm.so.0 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libxcb-shm.so.0
+         2:	    (no such file)
+         2:	 search cache=/etc/ld.so.cache
+         2:	  trying file=/lib64/libxcb-shm.so.0
+         2:	
+         2:	find library=libdrm.so.2 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libdrm.so.2
+         2:	    (no such file)
+         2:	 search cache=/etc/ld.so.cache
+         2:	  trying file=/lib64/libdrm.so.2
+         2:	
+         2:	find library=libwayland-client.so.0 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libwayland-client.so.0
+         2:	    (no such file)
+         2:	 search cache=/etc/ld.so.cache
+         2:	  trying file=/lib64/libwayland-client.so.0
+         2:	
+         2:	find library=libxcb-dri3.so.0 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libxcb-dri3.so.0
+         2:	    (no such file)
+         2:	 search cache=/etc/ld.so.cache
+         2:	  trying file=/lib64/libxcb-dri3.so.0
+         2:	
+         2:	find library=libxcb-present.so.0 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libxcb-present.so.0
+         2:	    (no such file)
+         2:	 search cache=/etc/ld.so.cache
+         2:	  trying file=/lib64/libxcb-present.so.0
+         2:	
+         2:	find library=libgcc_s.so.1 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libgcc_s.so.1
+         2:	    (no such file)
+         2:	 search cache=/etc/ld.so.cache
+         2:	  trying file=/lib64/libgcc_s.so.1
+         2:	
+         2:	find library=libLLVM.so.23.1 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libLLVM.so.23.1
+         2:	    (no such file)
+         2:	 search cache=/etc/ld.so.cache
+         2:	  trying file=/lib64/libLLVM.so.23.1
+         2:	
+         2:	find library=libz.so.1 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libz.so.1
+         2:	    (no such file)
+         2:	 search cache=/etc/ld.so.cache
+         2:	  trying file=/lib64/libz.so.1
+         2:	
+         2:	find library=libzstd.so.1 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libzstd.so.1
+         2:	    (no such file)
+         2:	 search cache=/etc/ld.so.cache
+         2:	  trying file=/lib64/libzstd.so.1
+         2:	
+         2:	find library=libSPIRV-Tools.so [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libSPIRV-Tools.so
+         2:	    (no such file)
+         2:	 search cache=/etc/ld.so.cache
+         2:	  trying file=/lib64/libSPIRV-Tools.so
+         2:	
+         2:	find library=libsensors.so.4 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libsensors.so.4
+         2:	    (no such file)
+         2:	 search cache=/etc/ld.so.cache
+         2:	  trying file=/lib64/libsensors.so.4
+         2:	
+         2:	find library=libxcb-sync.so.1 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libxcb-sync.so.1
+         2:	    (no such file)
+         2:	 search cache=/etc/ld.so.cache
+         2:	  trying file=/lib64/libxcb-sync.so.1
+         2:	
+         2:	find library=libxshmfence.so.1 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libxshmfence.so.1
+         2:	    (no such file)
+         2:	 search cache=/etc/ld.so.cache
+         2:	  trying file=/lib64/libxshmfence.so.1
+         2:	
+         2:	find library=libelf.so.1 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libelf.so.1
+         2:	    (no such file)
+         2:	 search cache=/etc/ld.so.cache
+         2:	  trying file=/lib64/libelf.so.1
+         2:	
+         2:	find library=libdrm_amdgpu.so.1 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libdrm_amdgpu.so.1
+         2:	    (no such file)
+         2:	 search cache=/etc/ld.so.cache
+         2:	  trying file=/lib64/libdrm_amdgpu.so.1
+         2:	
+         2:	find library=libdrm_intel.so.1 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libdrm_intel.so.1
+         2:	    (no such file)
+         2:	 search cache=/etc/ld.so.cache
+         2:	  trying file=/lib64/libdrm_intel.so.1
+         2:	
+         2:	find library=libstdc++.so.6 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libstdc++.so.6
+         2:	    (no such file)
+         2:	 search cache=/etc/ld.so.cache
+         2:	  trying file=/lib64/libstdc++.so.6
+         2:	
+         2:	find library=libffi.so.8 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libffi.so.8
+         2:	    (no such file)
+         2:	 search cache=/etc/ld.so.cache
+         2:	  trying file=/lib64/libffi.so.8
+         2:	
+         2:	find library=libedit.so.0 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libedit.so.0
+         2:	    (no such file)
+         2:	 search cache=/etc/ld.so.cache
+         2:	  trying file=/lib64/libedit.so.0
+         2:	
+         2:	find library=libxml2.so.16 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libxml2.so.16
+         2:	    (no such file)
+         2:	 search cache=/etc/ld.so.cache
+         2:	  trying file=/lib64/libxml2.so.16
+         2:	
+         2:	find library=libpciaccess.so.0 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libpciaccess.so.0
+         2:	    (no such file)
+         2:	 search cache=/etc/ld.so.cache
+         2:	  trying file=/lib64/libpciaccess.so.0
+         2:	
+         2:	find library=libtinfo.so.6 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libtinfo.so.6
+         2:	    (no such file)
+         2:	 search cache=/etc/ld.so.cache
+         2:	  trying file=/lib64/libtinfo.so.6
+         2:	
+         2:	
+         2:	calling init: /lib64/libtinfo.so.6
+         2:	
+         2:	
+         2:	calling init: /lib64/libpciaccess.so.0
+         2:	
+         2:	
+         2:	calling init: /lib64/libz.so.1
+         2:	
+         2:	
+         2:	calling init: /lib64/libxml2.so.16
+         2:	
+         2:	
+         2:	calling init: /lib64/libedit.so.0
+         2:	
+         2:	
+         2:	calling init: /lib64/libffi.so.8
+         2:	
+         2:	
+         2:	calling init: /lib64/libgcc_s.so.1
+         2:	
+         2:	
+         2:	calling init: /lib64/libstdc++.so.6
+         2:	
+         2:	
+         2:	calling init: /lib64/libdrm.so.2
+         2:	
+         2:	
+         2:	calling init: /lib64/libdrm_intel.so.1
+         2:	
+         2:	
+         2:	calling init: /lib64/libdrm_amdgpu.so.1
+         2:	
+         2:	
+         2:	calling init: /lib64/libzstd.so.1
+         2:	
+         2:	
+         2:	calling init: /lib64/libelf.so.1
+         2:	
+         2:	
+         2:	calling init: /lib64/libxshmfence.so.1
+         2:	
+         2:	
+         2:	calling init: /lib64/libxcb-sync.so.1
+         2:	
+         2:	
+         2:	calling init: /lib64/libsensors.so.4
+         2:	
+         2:	
+         2:	calling init: /lib64/libSPIRV-Tools.so
+         2:	
+         2:	
+         2:	calling init: /lib64/libLLVM.so.23.1
+         2:	
+         2:	
+         2:	calling init: /lib64/libxcb-present.so.0
+         2:	
+         2:	
+         2:	calling init: /lib64/libxcb-dri3.so.0
+         2:	
+         2:	
+         2:	calling init: /lib64/libwayland-client.so.0
+         2:	
+         2:	
+         2:	calling init: /lib64/libxcb-shm.so.0
+         2:	
+         2:	
+         2:	calling init: /lib64/libxcb-xfixes.so.0
+         2:	
+         2:	
+         2:	calling init: /lib64/libxcb-randr.so.0
+         2:	
+         2:	
+         2:	calling init: /lib64/libX11-xcb.so.1
+         2:	
+         2:	
+         2:	calling init: /lib64/libexpat.so.1
+         2:	
+         2:	
+         2:	calling init: /lib64/libgbm.so.1
+         2:	
+         2:	
+         2:	calling init: /lib64/libgallium-26.2.7.so
+         2:	
+         2:	
+         2:	calling init: /lib64/libEGL_mesa.so.0
+         2:	
+         2:	
+         2:	calling fini:  [0]
+         2:	
+         2:	
+         2:	calling fini: //var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libEGL.so.1 [0]
+         2:	
+         2:	
+         2:	calling fini: //var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libOpenGL.so.0 [0]
+         2:	
+         2:	
+         2:	calling fini: //var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libGLX.so.0 [0]
+         2:	
+         2:	
+         2:	calling fini: //var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libGLdispatch.so.0 [0]
+         2:	
+         2:	
+         2:	calling fini: //var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libXext.so.6 [0]
+         2:	
+         2:	
+         2:	calling fini: /lib64/libEGL_mesa.so.0 [0]
+         2:	
+         2:	
+         2:	calling fini: //var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libX11.so.6 [0]
+         2:	
+         2:	
+         2:	calling fini: /lib64/libgallium-26.2.7.so [0]
+         2:	
+         2:	
+         2:	calling fini: /lib64/libgbm.so.1 [0]
+         2:	
+         2:	
+         2:	calling fini: /lib64/libexpat.so.1 [0]
+         2:	
+         2:	
+         2:	calling fini: /lib64/libX11-xcb.so.1 [0]
+         2:	
+         2:	
+         2:	calling fini: /lib64/libxcb-randr.so.0 [0]
+         2:	
+         2:	
+         2:	calling fini: /lib64/libxcb-xfixes.so.0 [0]
+         2:	
+         2:	
+         2:	calling fini: /lib64/libxcb-shm.so.0 [0]
+         2:	
+         2:	
+         2:	calling fini: /lib64/libwayland-client.so.0 [0]
+         2:	
+         2:	
+         2:	calling fini: /lib64/libxcb-dri3.so.0 [0]
+         2:	
+         2:	
+         2:	calling fini: /lib64/libxcb-present.so.0 [0]
+         2:	
+         2:	
+         2:	calling fini: /lib64/libLLVM.so.23.1 [0]
+         2:	
+         2:	
+         2:	calling fini: /lib64/libSPIRV-Tools.so [0]
+         2:	
+         2:	
+         2:	calling fini: /lib64/libsensors.so.4 [0]
+         2:	
+         2:	
+         2:	calling fini: /lib64/libxcb-sync.so.1 [0]
+         2:	
+         2:	
+         2:	calling fini: //var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libxcb.so.1 [0]
+         2:	
+         2:	
+         2:	calling fini: //var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libXau.so.6 [0]
+         2:	
+         2:	
+         2:	calling fini: /lib64/libxshmfence.so.1 [0]
+         2:	
+         2:	
+         2:	calling fini: /lib64/libelf.so.1 [0]
+         2:	
+         2:	
+         2:	calling fini: /lib64/libzstd.so.1 [0]
+         2:	
+         2:	
+         2:	calling fini: /lib64/libdrm_amdgpu.so.1 [0]
+         2:	
+         2:	
+         2:	calling fini: /lib64/libdrm_intel.so.1 [0]
+         2:	
+         2:	
+         2:	calling fini: /lib64/libdrm.so.2 [0]
+         2:	
+         2:	
+         2:	calling fini: /lib64/libstdc++.so.6 [0]
+         2:	
+         2:	
+         2:	calling fini: /lib64/libgcc_s.so.1 [0]
+         2:	
+         2:	
+         2:	calling fini: /lib64/libffi.so.8 [0]
+         2:	
+         2:	
+         2:	calling fini: /lib64/libedit.so.0 [0]
+         2:	
+         2:	
+         2:	calling fini: /lib64/libxml2.so.16 [0]
+         2:	
+         2:	
+         2:	calling fini: /lib64/libz.so.1 [0]
+         2:	
+         2:	
+         2:	calling fini: //var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libm.so.6 [0]
+         2:	
+         2:	
+         2:	calling fini: /lib64/libpciaccess.so.0 [0]
+         2:	
+         2:	
+         2:	calling fini: /lib64/libtinfo.so.6 [0]
+         2:	
+         2:	
+         2:	calling fini: //var/home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/bin/.panpak-lib-ec0a3e98/.farm/libc.so.6 [0]
+         2:	
+         2:	
+         2:	calling fini: /lib64/ld-linux-x86-64.so.2 [0]
+         2:	
+         1:	
+         1:	calling fini:  [0]
+         1:	
+         1:	
+         1:	calling fini: /lib64/libselinux.so.1 [0]
+         1:	
+         1:	
+         1:	calling fini: /lib64/libcap.so.2 [0]
+         1:	
+         1:	
+         1:	calling fini: /lib64/libgcc_s.so.1 [0]
+         1:	
+         1:	
+         1:	calling fini: /lib64/libpcre2-8.so.0 [0]
+         1:	
+         1:	
+         1:	calling fini: /lib64/libc.so.6 [0]
+         1:	
+         1:	
+         1:	calling fini: /lib64/ld-linux-x86-64.so.2 [0]
+         1:	
+      3011:	
+      3011:	calling fini:  [0]
+      3011:	
+      3011:	
+      3011:	calling fini: /lib64/libselinux.so.1 [0]
+      3011:	
+      3011:	
+      3011:	calling fini: /lib64/libcap.so.2 [0]
+      3011:	
+      3011:	
+      3011:	calling fini: /lib64/libgcc_s.so.1 [0]
+      3011:	
+      3011:	
+      3011:	calling fini: /lib64/libpcre2-8.so.0 [0]
+      3011:	
+      3011:	
+      3011:	calling fini: /lib64/libc.so.6 [0]
+      3011:	
+      3011:	
+      3011:	calling fini: /lib64/ld-linux-x86-64.so.2 [0]
+      3011:	

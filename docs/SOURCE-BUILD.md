@@ -724,7 +724,7 @@ took 4.5 s (3.2 s with IPv4 only).
 - **The libraries internal to Mesa** (`libglapi.so.0`, `libxcb-dri2.so.0`): a file of the tree that asks for one stops the build. They are not on
   the list of the libraries that come only from the system, because the systems do not all have them (none has `libglapi` by default, Ubuntu 26.04 has
   no `libxcb-dri2`), and a package must not carry them.
-- Measured on 2026-12-01 with a prototype of this rule (the maintainer's results `results/glvnd-1-12/`): on Ubuntu 26.04.1 qBittorrent installs and
+- Measured on 2026-12-01 with a prototype of this rule (the raw files in `docs/bench-data/glvnd/`): on Ubuntu 26.04.1 qBittorrent installs and
   starts with the dispatchers of the package, and a test program draws with EGL (Wayland) and GLX (Xwayland) with the package's dispatchers and the
   host's Mesa; on Fedora 45 Silverblue all seven come from the system, also in the farm.
 

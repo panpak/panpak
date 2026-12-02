@@ -1,0 +1,7 @@
+libGLdispatch.so.0 -> /home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/lib/libGLdispatch.so.0
+libGL.so.1 -> /home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/lib/libGL.so.1
+libGLX.so.0 -> /home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/lib/libGLX.so.0
+libOpenGL.so.0 -> /home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/lib/libOpenGL.so.0
+libEGL.so.1 -> /home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/lib/libEGL.so.1
+libGLESv1_CM.so.1 -> /home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/lib/libGLESv1_CM.so.1
+libGLESv2.so.2 -> /home/user/.local/share/panpak/trees/5a0e5256314c52522e33aab9b7f100b20e3d7cf73d22c1eb3bc8b85e2113abb4/lib/libGLESv2.so.2

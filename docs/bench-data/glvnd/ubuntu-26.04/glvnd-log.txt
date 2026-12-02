@@ -1,0 +1,316 @@
+### 6 ldconfig -p (filtered below)
+$ ldconfig -p
+rc=0
+--- stdout
+--- stderr
+
+
+### 6 result
+{
+ "libvulkan.so.1": "/usr/lib/x86_64-linux-gnu/libvulkan.so.1",
+ "libgbm.so.1": "/usr/lib/x86_64-linux-gnu/libgbm.so.1",
+ "libdrm.so.2": "/usr/lib/x86_64-linux-gnu/libdrm.so.2",
+ "libwayland-client.so.0": "/usr/lib/x86_64-linux-gnu/libwayland-client.so.0",
+ "libwayland-egl.so.1": "/usr/lib/x86_64-linux-gnu/libwayland-egl.so.1",
+ "libwayland-cursor.so.0": "/usr/lib/x86_64-linux-gnu/libwayland-cursor.so.0",
+ "libGLESv2.so.2": "/usr/lib/x86_64-linux-gnu/libGLESv2.so.2",
+ "libglapi.so.0": "absent",
+ "libxcb-dri2.so.0": "absent",
+ "libxcb-dri3.so.0": "/usr/lib/x86_64-linux-gnu/libxcb-dri3.so.0",
+ "libGLdispatch.so.0": "/usr/lib/x86_64-linux-gnu/libGLdispatch.so.0",
+ "libGL.so.1": "/usr/lib/x86_64-linux-gnu/libGL.so.1",
+ "libGLX.so.0": "/usr/lib/x86_64-linux-gnu/libGLX.so.0",
+ "libOpenGL.so.0": "absent",
+ "libEGL.so.1": "/usr/lib/x86_64-linux-gnu/libEGL.so.1",
+ "libGLESv1_CM.so.1": "absent"
+}
+["libdrm_amdgpu.so.1", "libdrm_intel.so.1"]
+
+### 1-wayland: /proc/3259/maps, shared objects
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libEGL.so.1
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libGLX.so.0
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libGLdispatch.so.0
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libOpenGL.so.0
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libQt6Core.so.6
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libQt6DBus.so.6
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libQt6Gui.so.6
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libQt6Network.so.6
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libQt6Sql.so.6
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libQt6Svg.so.6
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libQt6WaylandClient.so.6
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libQt6Widgets.so.6
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libQt6Xml.so.6
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libX11.so.6
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libXau.so.6
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libXdmcp.so.6
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libatomic.so.1
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libb2.so.1
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libblkid.so.1
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libbrotlicommon.so.1
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libbrotlidec.so.1
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libbz2.so.1.0
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libcap.so.2
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libcom_err.so.2
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libcrypto.so.3
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libcurl-gnutls.so.4
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libdbus-1.so.3
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libdouble-conversion.so.3
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libduktape.so.207
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libexpat.so.1
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libffi.so.8
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libfontconfig.so.1
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libfreetype.so.6
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libgcc_s.so.1
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libgio-2.0.so.0
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libglib-2.0.so.0
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libgmodule-2.0.so.0
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libgmp.so.10
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libgnutls.so.30
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libgobject-2.0.so.0
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libgomp.so.1
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libgraphite2.so.3
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libgssapi_krb5.so.2
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libharfbuzz.so.0
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libhogweed.so.6
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libicudata.so.76
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libicui18n.so.76
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libicuuc.so.76
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libidn2.so.0
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libjpeg.so.62
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libk5crypto.so.3
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libkeyutils.so.1
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libkrb5.so.3
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libkrb5support.so.0
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/liblber.so.2
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libldap.so.2
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libmd4c.so.0
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libmount.so.1
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libnettle.so.8
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libnghttp2.so.14
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libnghttp3.so.9
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libngtcp2.so.16
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libngtcp2_crypto_gnutls.so.8
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libp11-kit.so.0
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libpcre2-16.so.0
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libpcre2-8.so.0
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libpng16.so.16
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libproxy.so.1
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libpsl.so.5
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libpxbackend-1.0.so
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/librtmp.so.1
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libsasl2.so.2
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libselinux.so.1
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libssh2.so.1
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libssl.so.3
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libsystemd.so.0
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libtasn1.so.6
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libunistring.so.5
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libxcb.so.1
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libxkbcommon.so.0
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libz.so.1
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libzstd.so.1
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/plugins/imageformats/libqgif.so
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/plugins/imageformats/libqico.so
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/plugins/imageformats/libqjpeg.so
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/plugins/imageformats/libqsvg.so
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/plugins/platforms/libqwayland-generic.so
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/plugins/platformthemes/libqxdgdesktopportal.so
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/plugins/tls/libqcertonlybackend.so
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/plugins/tls/libqopensslbackend.so
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/plugins/wayland-decoration-client/libadwaita.so
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/plugins/wayland-shell-integration/libxdg-shell.so
+/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
+/usr/lib/x86_64-linux-gnu/libc.so.6
+/usr/lib/x86_64-linux-gnu/libm.so.6
+/usr/lib/x86_64-linux-gnu/libresolv.so.2
+/usr/lib/x86_64-linux-gnu/libstdc++.so.6.0.35
+/usr/lib/x86_64-linux-gnu/libwayland-client.so.0.24.0
+/usr/lib/x86_64-linux-gnu/libwayland-cursor.so.0.24.0
+
+### 1-wayland: summary
+{
+ "launcher": "/home/user/.local/bin/org.qbittorrent.qBittorrent",
+ "env": {},
+ "pid": 3259,
+ "alive_after_10s": true,
+ "gl_objects_mapped": [
+  "/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libEGL.so.1",
+  "/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libGLX.so.0",
+  "/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libGLdispatch.so.0",
+  "/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libOpenGL.so.0",
+  "/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libglib-2.0.so.0"
+ ],
+ "objects_mapped_count": 99,
+ "env_in_process": [
+  "DISPLAY=:0",
+  "LD_DEBUG=libs",
+  "LD_LIBRARY_PATH=/$ORIGIN/.panpak-lib-0717e522/.farm",
+  "QT_QPA_PLATFORM=wayland",
+  "QT_QPA_PLATFORMTHEME=xdgdesktopportal",
+  "WAYLAND_DISPLAY=wayland-0"
+ ],
+ "launcher_rc": 143,
+ "ld_debug_gl_lines": [
+  "2:\tcalling init: //home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libglib-2.0.so.0",
+  "2:\tcalling init: //home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libGLdispatch.so.0",
+  "2:\tcalling init: //home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libOpenGL.so.0",
+  "2:\tcalling init: //home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libGLX.so.0",
+  "2:\tcalling init: //home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libEGL.so.1"
+ ],
+ "stderr_lines": 759,
+ "stderr_not_ld_debug": [
+  "panpak: removed a stale lock file at exit: /home/user/.local/share/panpak/userdata/org.qbittorrent.qBittorrent/.config/qBittorrent/lockfile"
+ ]
+}
+
+### 2-xcb: /proc/3363/maps, shared objects
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libEGL.so.1
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libGLX.so.0
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libGLdispatch.so.0
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libOpenGL.so.0
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libQt6Core.so.6
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libQt6DBus.so.6
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libQt6Gui.so.6
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libQt6Network.so.6
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libQt6Sql.so.6
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libQt6Svg.so.6
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libQt6WaylandClient.so.6
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libQt6Widgets.so.6
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libQt6Xml.so.6
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libX11.so.6
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libXau.so.6
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libXdmcp.so.6
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libatomic.so.1
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libb2.so.1
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libblkid.so.1
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libbrotlicommon.so.1
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libbrotlidec.so.1
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libbz2.so.1.0
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libcap.so.2
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libcom_err.so.2
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libcrypto.so.3
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libcurl-gnutls.so.4
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libdbus-1.so.3
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libdouble-conversion.so.3
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libduktape.so.207
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libexpat.so.1
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libffi.so.8
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libfontconfig.so.1
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libfreetype.so.6
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libgcc_s.so.1
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libgio-2.0.so.0
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libglib-2.0.so.0
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libgmodule-2.0.so.0
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libgmp.so.10
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libgnutls.so.30
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libgobject-2.0.so.0
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libgomp.so.1
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libgraphite2.so.3
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libgssapi_krb5.so.2
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libharfbuzz.so.0
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libhogweed.so.6
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libicudata.so.76
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libicui18n.so.76
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libicuuc.so.76
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libidn2.so.0
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libjpeg.so.62
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libk5crypto.so.3
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libkeyutils.so.1
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libkrb5.so.3
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libkrb5support.so.0
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/liblber.so.2
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libldap.so.2
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libmd4c.so.0
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libmount.so.1
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libnettle.so.8
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libnghttp2.so.14
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libnghttp3.so.9
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libngtcp2.so.16
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libngtcp2_crypto_gnutls.so.8
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libp11-kit.so.0
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libpcre2-16.so.0
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libpcre2-8.so.0
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libpng16.so.16
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libproxy.so.1
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libpsl.so.5
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libpxbackend-1.0.so
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/librtmp.so.1
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libsasl2.so.2
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libselinux.so.1
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libssh2.so.1
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libssl.so.3
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libsystemd.so.0
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libtasn1.so.6
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libunistring.so.5
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libxcb.so.1
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libxkbcommon.so.0
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libz.so.1
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libzstd.so.1
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/plugins/imageformats/libqgif.so
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/plugins/imageformats/libqico.so
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/plugins/imageformats/libqjpeg.so
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/plugins/imageformats/libqsvg.so
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/plugins/platforms/libqwayland-generic.so
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/plugins/platformthemes/libqxdgdesktopportal.so
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/plugins/tls/libqcertonlybackend.so
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/plugins/tls/libqopensslbackend.so
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/plugins/wayland-decoration-client/libadwaita.so
+/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/plugins/wayland-shell-integration/libxdg-shell.so
+/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
+/usr/lib/x86_64-linux-gnu/libc.so.6
+/usr/lib/x86_64-linux-gnu/libm.so.6
+/usr/lib/x86_64-linux-gnu/libresolv.so.2
+/usr/lib/x86_64-linux-gnu/libstdc++.so.6.0.35
+/usr/lib/x86_64-linux-gnu/libwayland-client.so.0.24.0
+/usr/lib/x86_64-linux-gnu/libwayland-cursor.so.0.24.0
+
+### 2-xcb: summary
+{
+ "launcher": "/home/user/.local/bin/org.qbittorrent.qBittorrent",
+ "env": {
+  "QT_QPA_PLATFORM": "xcb"
+ },
+ "pid": 3363,
+ "alive_after_10s": true,
+ "gl_objects_mapped": [
+  "/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libEGL.so.1",
+  "/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libGLX.so.0",
+  "/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libGLdispatch.so.0",
+  "/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libOpenGL.so.0",
+  "/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libglib-2.0.so.0"
+ ],
+ "objects_mapped_count": 99,
+ "env_in_process": [
+  "DISPLAY=:0",
+  "LD_DEBUG=libs",
+  "LD_LIBRARY_PATH=/$ORIGIN/.panpak-lib-0717e522/.farm",
+  "QT_QPA_PLATFORM=wayland",
+  "QT_QPA_PLATFORMTHEME=xdgdesktopportal",
+  "WAYLAND_DISPLAY=wayland-0"
+ ],
+ "launcher_rc": 143,
+ "ld_debug_gl_lines": [
+  "2:\tcalling init: //home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libglib-2.0.so.0",
+  "2:\tcalling init: //home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libGLdispatch.so.0",
+  "2:\tcalling init: //home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libOpenGL.so.0",
+  "2:\tcalling init: //home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libGLX.so.0",
+  "2:\tcalling init: //home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libEGL.so.1"
+ ],
+ "stderr_lines": 759,
+ "stderr_not_ld_debug": [
+  "panpak: removed a stale lock file at exit: /home/user/.local/share/panpak/userdata/org.qbittorrent.qBittorrent/.config/qBittorrent/lockfile"
+ ]
+}
+
+### 5 t5 launcher
+$ /home/user/.local/bin/org.panpaktest.GlvndDlopen
+rc=0
+--- stdout
+dlopen libGL.so.1: ok
+loaded //home/user/.local/share/panpak/trees/80b5bfff28248962c2e8b38f3ec1f95e403c5ec4004d72d47d0f46f35ff13012/bin/.panpak-lib-392afab0/.farm/libOpenGL.so.0 -> /home/user/.local/share/panpak/trees/80b5bfff28248962c2e8b38f3ec1f95e403c5ec4004d72d47d0f46f35ff13012/lib/libOpenGL.so.0
+loaded //home/user/.local/share/panpak/trees/80b5bfff28248962c2e8b38f3ec1f95e403c5ec4004d72d47d0f46f35ff13012/bin/.panpak-lib-392afab0/.farm/libGLdispatch.so.0 -> /home/user/.local/share/panpak/trees/80b5bfff28248962c2e8b38f3ec1f95e403c5ec4004d72d47d0f46f35ff13012/lib/libGLdispatch.so.0
+loaded //home/user/.local/share/panpak/trees/80b5bfff28248962c2e8b38f3ec1f95e403c5ec4004d72d47d0f46f35ff13012/bin/.panpak-lib-392afab0/.farm/libGL.so.1 -> /home/user/.local/share/panpak/trees/80b5bfff28248962c2e8b38f3ec1f95e403c5ec4004d72d47d0f46f35ff13012/lib/libGL.so.1
+loaded //home/user/.local/share/panpak/trees/80b5bfff28248962c2e8b38f3ec1f95e403c5ec4004d72d47d0f46f35ff13012/bin/.panpak-lib-392afab0/.farm/libGLX.so.0 -> /home/user/.local/share/panpak/trees/80b5bfff28248962c2e8b38f3ec1f95e403c5ec4004d72d47d0f46f35ff13012/lib/libGLX.so.0
+--- stderr
+
+

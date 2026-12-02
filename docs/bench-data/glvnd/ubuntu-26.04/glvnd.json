@@ -1,0 +1,108 @@
+{
+ "date": "2026-12-01 15:30:26 CET",
+ "kernel": "7.0.0-44-generic",
+ "os": "\"Ubuntu 26.04.1 LTS\"",
+ "6": {
+  "libvulkan.so.1": "/usr/lib/x86_64-linux-gnu/libvulkan.so.1",
+  "libgbm.so.1": "/usr/lib/x86_64-linux-gnu/libgbm.so.1",
+  "libdrm.so.2": "/usr/lib/x86_64-linux-gnu/libdrm.so.2",
+  "libwayland-client.so.0": "/usr/lib/x86_64-linux-gnu/libwayland-client.so.0",
+  "libwayland-egl.so.1": "/usr/lib/x86_64-linux-gnu/libwayland-egl.so.1",
+  "libwayland-cursor.so.0": "/usr/lib/x86_64-linux-gnu/libwayland-cursor.so.0",
+  "libGLESv2.so.2": "/usr/lib/x86_64-linux-gnu/libGLESv2.so.2",
+  "libglapi.so.0": "absent",
+  "libxcb-dri2.so.0": "absent",
+  "libxcb-dri3.so.0": "/usr/lib/x86_64-linux-gnu/libxcb-dri3.so.0",
+  "libGLdispatch.so.0": "/usr/lib/x86_64-linux-gnu/libGLdispatch.so.0",
+  "libGL.so.1": "/usr/lib/x86_64-linux-gnu/libGL.so.1",
+  "libGLX.so.0": "/usr/lib/x86_64-linux-gnu/libGLX.so.0",
+  "libOpenGL.so.0": "absent",
+  "libEGL.so.1": "/usr/lib/x86_64-linux-gnu/libEGL.so.1",
+  "libGLESv1_CM.so.1": "absent"
+ },
+ "6_libdrm_star": [
+  "libdrm_amdgpu.so.1",
+  "libdrm_intel.so.1"
+ ],
+ "1": {
+  "launcher": "/home/user/.local/bin/org.qbittorrent.qBittorrent",
+  "env": {},
+  "pid": 3259,
+  "alive_after_10s": true,
+  "gl_objects_mapped": [
+   "/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libEGL.so.1",
+   "/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libGLX.so.0",
+   "/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libGLdispatch.so.0",
+   "/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libOpenGL.so.0",
+   "/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libglib-2.0.so.0"
+  ],
+  "objects_mapped_count": 99,
+  "env_in_process": [
+   "DISPLAY=:0",
+   "LD_DEBUG=libs",
+   "LD_LIBRARY_PATH=/$ORIGIN/.panpak-lib-0717e522/.farm",
+   "QT_QPA_PLATFORM=wayland",
+   "QT_QPA_PLATFORMTHEME=xdgdesktopportal",
+   "WAYLAND_DISPLAY=wayland-0"
+  ],
+  "launcher_rc": 143,
+  "ld_debug_gl_lines": [
+   "2:\tcalling init: //home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libglib-2.0.so.0",
+   "2:\tcalling init: //home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libGLdispatch.so.0",
+   "2:\tcalling init: //home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libOpenGL.so.0",
+   "2:\tcalling init: //home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libGLX.so.0",
+   "2:\tcalling init: //home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libEGL.so.1"
+  ],
+  "stderr_lines": 759,
+  "stderr_not_ld_debug": [
+   "panpak: removed a stale lock file at exit: /home/user/.local/share/panpak/userdata/org.qbittorrent.qBittorrent/.config/qBittorrent/lockfile"
+  ]
+ },
+ "2": {
+  "launcher": "/home/user/.local/bin/org.qbittorrent.qBittorrent",
+  "env": {
+   "QT_QPA_PLATFORM": "xcb"
+  },
+  "pid": 3363,
+  "alive_after_10s": true,
+  "gl_objects_mapped": [
+   "/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libEGL.so.1",
+   "/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libGLX.so.0",
+   "/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libGLdispatch.so.0",
+   "/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libOpenGL.so.0",
+   "/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libglib-2.0.so.0"
+  ],
+  "objects_mapped_count": 99,
+  "env_in_process": [
+   "DISPLAY=:0",
+   "LD_DEBUG=libs",
+   "LD_LIBRARY_PATH=/$ORIGIN/.panpak-lib-0717e522/.farm",
+   "QT_QPA_PLATFORM=wayland",
+   "QT_QPA_PLATFORMTHEME=xdgdesktopportal",
+   "WAYLAND_DISPLAY=wayland-0"
+  ],
+  "launcher_rc": 143,
+  "ld_debug_gl_lines": [
+   "2:\tcalling init: //home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libglib-2.0.so.0",
+   "2:\tcalling init: //home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libGLdispatch.so.0",
+   "2:\tcalling init: //home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libOpenGL.so.0",
+   "2:\tcalling init: //home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libGLX.so.0",
+   "2:\tcalling init: //home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libEGL.so.1"
+  ],
+  "stderr_lines": 759,
+  "stderr_not_ld_debug": [
+   "panpak: removed a stale lock file at exit: /home/user/.local/share/panpak/userdata/org.qbittorrent.qBittorrent/.config/qBittorrent/lockfile"
+  ]
+ },
+ "5": {
+  "rc": 0,
+  "stdout": [
+   "dlopen libGL.so.1: ok",
+   "loaded //home/user/.local/share/panpak/trees/80b5bfff28248962c2e8b38f3ec1f95e403c5ec4004d72d47d0f46f35ff13012/bin/.panpak-lib-392afab0/.farm/libOpenGL.so.0 -> /home/user/.local/share/panpak/trees/80b5bfff28248962c2e8b38f3ec1f95e403c5ec4004d72d47d0f46f35ff13012/lib/libOpenGL.so.0",
+   "loaded //home/user/.local/share/panpak/trees/80b5bfff28248962c2e8b38f3ec1f95e403c5ec4004d72d47d0f46f35ff13012/bin/.panpak-lib-392afab0/.farm/libGLdispatch.so.0 -> /home/user/.local/share/panpak/trees/80b5bfff28248962c2e8b38f3ec1f95e403c5ec4004d72d47d0f46f35ff13012/lib/libGLdispatch.so.0",
+   "loaded //home/user/.local/share/panpak/trees/80b5bfff28248962c2e8b38f3ec1f95e403c5ec4004d72d47d0f46f35ff13012/bin/.panpak-lib-392afab0/.farm/libGL.so.1 -> /home/user/.local/share/panpak/trees/80b5bfff28248962c2e8b38f3ec1f95e403c5ec4004d72d47d0f46f35ff13012/lib/libGL.so.1",
+   "loaded //home/user/.local/share/panpak/trees/80b5bfff28248962c2e8b38f3ec1f95e403c5ec4004d72d47d0f46f35ff13012/bin/.panpak-lib-392afab0/.farm/libGLX.so.0 -> /home/user/.local/share/panpak/trees/80b5bfff28248962c2e8b38f3ec1f95e403c5ec4004d72d47d0f46f35ff13012/lib/libGLX.so.0"
+  ],
+  "stderr_tail": []
+ }
+}

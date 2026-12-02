@@ -1,0 +1,82 @@
+{
+ "date": "2026-12-01 15:54:53 CET",
+ "kernel": "7.3.4-300.fc45.x86_64",
+ "os": "\"Fedora Linux 45.20261119.1 (Silverblue)\"",
+ "6": {
+  "libvulkan.so.1": "/lib64/libvulkan.so.1",
+  "libgbm.so.1": "/lib64/libgbm.so.1",
+  "libdrm.so.2": "/lib64/libdrm.so.2",
+  "libwayland-client.so.0": "/lib64/libwayland-client.so.0",
+  "libwayland-egl.so.1": "/lib64/libwayland-egl.so.1",
+  "libwayland-cursor.so.0": "/lib64/libwayland-cursor.so.0",
+  "libGLESv2.so.2": "/lib64/libGLESv2.so.2",
+  "libglapi.so.0": "absent",
+  "libxcb-dri2.so.0": "/lib64/libxcb-dri2.so.0",
+  "libxcb-dri3.so.0": "/lib64/libxcb-dri3.so.0",
+  "libGLdispatch.so.0": "/lib64/libGLdispatch.so.0",
+  "libGL.so.1": "/lib64/libGL.so.1",
+  "libGLX.so.0": "/lib64/libGLX.so.0",
+  "libOpenGL.so.0": "/lib64/libOpenGL.so.0",
+  "libEGL.so.1": "/lib64/libEGL.so.1",
+  "libGLESv1_CM.so.1": "/lib64/libGLESv1_CM.so.1"
+ },
+ "6_libdrm_star": [
+  "libdrm_amdgpu.so.1",
+  "libdrm_intel.so.1",
+  "libdrm_nouveau.so.2",
+  "libdrm_radeon.so.1"
+ ],
+ "1": {
+  "launcher": "/var/home/user/.local/bin/org.qbittorrent.qBittorrent",
+  "env": {},
+  "pid": 2857,
+  "alive_after_10s": true,
+  "gl_objects_mapped": [
+   "/usr/lib64/libEGL.so.1.1.0",
+   "/usr/lib64/libGLX.so.0.0.0",
+   "/usr/lib64/libGLdispatch.so.0.0.0",
+   "/usr/lib64/libOpenGL.so.0.0.0",
+   "/var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/lib/libglib-2.0.so.0"
+  ],
+  "objects_mapped_count": 101,
+  "env_in_process": [
+   "DISPLAY=:0",
+   "LD_DEBUG=libs",
+   "LD_LIBRARY_PATH=/$ORIGIN/.panpak-lib-0717e522/.farm",
+   "QT_QPA_PLATFORM=wayland",
+   "QT_QPA_PLATFORMTHEME=xdgdesktopportal",
+   "WAYLAND_DISPLAY=wayland-0"
+  ],
+  "launcher_rc": 143,
+  "ld_debug_gl_lines": [
+   "2:\tcalling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libglib-2.0.so.0",
+   "2:\tcalling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libGLdispatch.so.0",
+   "2:\tcalling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libOpenGL.so.0",
+   "2:\tcalling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libGLX.so.0",
+   "2:\tcalling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libEGL.so.1"
+  ],
+  "stderr_lines": 831,
+  "stderr_not_ld_debug": [
+   "Fontconfig warning: \"/etc/fonts/conf.d/48-guessfamily.conf\", line 19: invalid attribute 'xsi:nil'",
+   "Fontconfig warning: \"/etc/fonts/conf.d/48-guessfamily.conf\", line 20: invalid constant used : ",
+   "Fontconfig warning: \"/etc/fonts/conf.d/48-guessfamily.conf\", line 23: invalid constant used : monospace",
+   "Fontconfig warning: \"/etc/fonts/conf.d/48-guessfamily.conf\", line 42: invalid attribute 'xsi:nil'",
+   "Fontconfig warning: \"/etc/fonts/conf.d/48-guessfamily.conf\", line 43: invalid constant used : ",
+   "Fontconfig warning: \"/etc/fonts/conf.d/48-guessfamily.conf\", line 46: invalid constant used : sans-serif",
+   "Fontconfig warning: \"/etc/fonts/conf.d/48-guessfamily.conf\", line 68: invalid attribute 'xsi:nil'",
+   "Fontconfig warning: \"/etc/fonts/conf.d/48-guessfamily.conf\", line 69: invalid constant used : ",
+   "Fontconfig warning: \"/etc/fonts/conf.d/48-guessfamily.conf\", line 72: invalid constant used : serif",
+   "Fontconfig warning: \"/etc/fonts/conf.d/48-guessfamily.conf\", line 88: invalid attribute 'xsi:nil'",
+   "Fontconfig warning: \"/etc/fonts/conf.d/48-guessfamily.conf\", line 89: invalid constant used : ",
+   "Fontconfig warning: \"/etc/fonts/conf.d/48-guessfamily.conf\", line 92: invalid constant used : emoji",
+   "Fontconfig warning: \"/etc/fonts/conf.d/48-guessfamily.conf\", line 108: invalid attribute 'xsi:nil'",
+   "Fontconfig warning: \"/etc/fonts/conf.d/48-guessfamily.conf\", line 109: invalid constant used : ",
+   "Fontconfig warning: \"/etc/fonts/conf.d/48-guessfamily.conf\", line 112: invalid constant used : math",
+   "Fontconfig warning: \"/etc/fonts/conf.d/48-guessfamily.conf\", line 120: invalid attribute 'xsi:nil'",
+   "Fontconfig warning: \"/etc/fonts/conf.d/48-guessfamily.conf\", line 121: invalid constant used : ",
+   "Fontconfig warning: \"/etc/fonts/conf.d/48-guessfamily.conf\", line 124: invalid constant used : system-ui",
+   "Fontconfig warning: \"/etc/fonts/conf.d/48-guessfamily.conf\", line 132: invalid attribute 'xsi:nil'",
+   "Fontconfig warning: \"/etc/fonts/conf.d/48-guessfamily.conf\", line 133: invalid constant used : "
+  ]
+ }
+}

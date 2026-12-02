@@ -1,0 +1,831 @@
+      2820:	find library=libtinfo.so.6 [0]; searching
+      2820:	 search cache=/etc/ld.so.cache
+      2820:	  trying file=/lib64/libtinfo.so.6
+      2820:	
+      2820:	find library=libc.so.6 [0]; searching
+      2820:	 search cache=/etc/ld.so.cache
+      2820:	  trying file=/lib64/libc.so.6
+      2820:	
+      2820:	
+      2820:	calling init: /lib64/ld-linux-x86-64.so.2
+      2820:	
+      2820:	
+      2820:	calling init: /lib64/libc.so.6
+      2820:	
+      2820:	
+      2820:	calling init: /lib64/libtinfo.so.6
+      2820:	
+      2820:	
+      2820:	initialize program: /bin/sh
+      2820:	
+      2820:	
+      2820:	transferring control: /bin/sh
+      2820:	
+      2842:	find library=libselinux.so.1 [0]; searching
+      2842:	 search cache=/etc/ld.so.cache
+      2842:	  trying file=/lib64/libselinux.so.1
+      2842:	
+      2842:	find library=libcap.so.2 [0]; searching
+      2842:	 search cache=/etc/ld.so.cache
+      2842:	  trying file=/lib64/libcap.so.2
+      2842:	
+      2842:	find library=libgcc_s.so.1 [0]; searching
+      2842:	 search cache=/etc/ld.so.cache
+      2842:	  trying file=/lib64/libgcc_s.so.1
+      2842:	
+      2842:	find library=libc.so.6 [0]; searching
+      2842:	 search cache=/etc/ld.so.cache
+      2842:	  trying file=/lib64/libc.so.6
+      2842:	
+      2842:	find library=libpcre2-8.so.0 [0]; searching
+      2842:	 search cache=/etc/ld.so.cache
+      2842:	  trying file=/lib64/libpcre2-8.so.0
+      2842:	
+      2842:	
+      2842:	calling init: /lib64/ld-linux-x86-64.so.2
+      2842:	
+      2842:	
+      2842:	calling init: /lib64/libc.so.6
+      2842:	
+      2842:	
+      2842:	calling init: /lib64/libpcre2-8.so.0
+      2842:	
+      2842:	
+      2842:	calling init: /lib64/libgcc_s.so.1
+      2842:	
+      2842:	
+      2842:	calling init: /lib64/libcap.so.2
+      2842:	
+      2842:	
+      2842:	calling init: /lib64/libselinux.so.1
+      2842:	
+      2842:	
+      2842:	initialize program: /usr/bin/bwrap
+      2842:	
+      2842:	
+      2842:	transferring control: /usr/bin/bwrap
+      2842:	
+         2:	find library=libQt6Widgets.so.6 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/glibc-hwcaps/x86-64-v3://var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/glibc-hwcaps/x86-64-v2://var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/glibc-hwcaps/x86-64-v3/libQt6Widgets.so.6
+         2:	    (no such file)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/glibc-hwcaps/x86-64-v2/libQt6Widgets.so.6
+         2:	    (no such file)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libQt6Widgets.so.6
+         2:	
+         2:	find library=libQt6Gui.so.6 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libQt6Gui.so.6
+         2:	
+         2:	find library=libcrypto.so.3 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libcrypto.so.3
+         2:	
+         2:	find library=libz.so.1 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libz.so.1
+         2:	
+         2:	find library=libssl.so.3 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libssl.so.3
+         2:	
+         2:	find library=libQt6Network.so.6 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libQt6Network.so.6
+         2:	
+         2:	find library=libQt6Sql.so.6 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libQt6Sql.so.6
+         2:	
+         2:	find library=libQt6Xml.so.6 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libQt6Xml.so.6
+         2:	
+         2:	find library=libQt6DBus.so.6 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libQt6DBus.so.6
+         2:	
+         2:	find library=libQt6Core.so.6 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libQt6Core.so.6
+         2:	
+         2:	find library=libstdc++.so.6 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libstdc++.so.6
+         2:	
+         2:	find library=libm.so.6 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libm.so.6
+         2:	
+         2:	find library=libgcc_s.so.1 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libgcc_s.so.1
+         2:	
+         2:	find library=libc.so.6 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libc.so.6
+         2:	
+         2:	find library=libEGL.so.1 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libEGL.so.1
+         2:	
+         2:	find library=libfontconfig.so.1 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libfontconfig.so.1
+         2:	
+         2:	find library=libX11.so.6 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libX11.so.6
+         2:	
+         2:	find library=libglib-2.0.so.0 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libglib-2.0.so.0
+         2:	
+         2:	find library=libxkbcommon.so.0 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libxkbcommon.so.0
+         2:	
+         2:	find library=libGLX.so.0 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libGLX.so.0
+         2:	
+         2:	find library=libOpenGL.so.0 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libOpenGL.so.0
+         2:	
+         2:	find library=libpng16.so.16 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libpng16.so.16
+         2:	
+         2:	find library=libharfbuzz.so.0 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libharfbuzz.so.0
+         2:	
+         2:	find library=libmd4c.so.0 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libmd4c.so.0
+         2:	
+         2:	find library=libfreetype.so.6 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libfreetype.so.6
+         2:	
+         2:	find library=libzstd.so.1 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libzstd.so.1
+         2:	
+         2:	find library=libgssapi_krb5.so.2 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libgssapi_krb5.so.2
+         2:	
+         2:	find library=libbrotlidec.so.1 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libbrotlidec.so.1
+         2:	
+         2:	find library=libproxy.so.1 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libproxy.so.1
+         2:	
+         2:	find library=libdbus-1.so.3 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libdbus-1.so.3
+         2:	
+         2:	find library=libicui18n.so.76 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libicui18n.so.76
+         2:	
+         2:	find library=libicuuc.so.76 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libicuuc.so.76
+         2:	
+         2:	find library=libdouble-conversion.so.3 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libdouble-conversion.so.3
+         2:	
+         2:	find library=libb2.so.1 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libb2.so.1
+         2:	
+         2:	find library=libpcre2-16.so.0 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libpcre2-16.so.0
+         2:	
+         2:	find library=libGLdispatch.so.0 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libGLdispatch.so.0
+         2:	
+         2:	find library=libexpat.so.1 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libexpat.so.1
+         2:	
+         2:	find library=libxcb.so.1 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libxcb.so.1
+         2:	
+         2:	find library=libatomic.so.1 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libatomic.so.1
+         2:	
+         2:	find library=libpcre2-8.so.0 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libpcre2-8.so.0
+         2:	
+         2:	find library=libXext.so.6 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libXext.so.6
+         2:	
+         2:	find library=libgraphite2.so.3 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libgraphite2.so.3
+         2:	
+         2:	find library=libbz2.so.1.0 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libbz2.so.1.0
+         2:	
+         2:	find library=libkrb5.so.3 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libkrb5.so.3
+         2:	
+         2:	find library=libk5crypto.so.3 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libk5crypto.so.3
+         2:	
+         2:	find library=libcom_err.so.2 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libcom_err.so.2
+         2:	
+         2:	find library=libkrb5support.so.0 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libkrb5support.so.0
+         2:	
+         2:	find library=libbrotlicommon.so.1 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libbrotlicommon.so.1
+         2:	
+         2:	find library=libpxbackend-1.0.so [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libpxbackend-1.0.so
+         2:	
+         2:	find library=libgobject-2.0.so.0 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libgobject-2.0.so.0
+         2:	
+         2:	find library=libsystemd.so.0 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libsystemd.so.0
+         2:	
+         2:	find library=libicudata.so.76 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libicudata.so.76
+         2:	
+         2:	find library=libgomp.so.1 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libgomp.so.1
+         2:	
+         2:	find library=libXau.so.6 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libXau.so.6
+         2:	
+         2:	find library=libXdmcp.so.6 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libXdmcp.so.6
+         2:	
+         2:	find library=libkeyutils.so.1 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libkeyutils.so.1
+         2:	
+         2:	find library=libresolv.so.2 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libresolv.so.2
+         2:	
+         2:	find library=libcurl-gnutls.so.4 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libcurl-gnutls.so.4
+         2:	
+         2:	find library=libgio-2.0.so.0 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libgio-2.0.so.0
+         2:	
+         2:	find library=libduktape.so.207 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libduktape.so.207
+         2:	
+         2:	find library=libffi.so.8 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libffi.so.8
+         2:	
+         2:	find library=libcap.so.2 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libcap.so.2
+         2:	
+         2:	find library=libnghttp3.so.9 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libnghttp3.so.9
+         2:	
+         2:	find library=libngtcp2_crypto_gnutls.so.8 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libngtcp2_crypto_gnutls.so.8
+         2:	
+         2:	find library=libngtcp2.so.16 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libngtcp2.so.16
+         2:	
+         2:	find library=libnghttp2.so.14 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libnghttp2.so.14
+         2:	
+         2:	find library=libidn2.so.0 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libidn2.so.0
+         2:	
+         2:	find library=librtmp.so.1 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/librtmp.so.1
+         2:	
+         2:	find library=libssh2.so.1 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libssh2.so.1
+         2:	
+         2:	find library=libpsl.so.5 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libpsl.so.5
+         2:	
+         2:	find library=libnettle.so.8 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libnettle.so.8
+         2:	
+         2:	find library=libgnutls.so.30 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libgnutls.so.30
+         2:	
+         2:	find library=libldap.so.2 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libldap.so.2
+         2:	
+         2:	find library=liblber.so.2 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/liblber.so.2
+         2:	
+         2:	find library=libgmodule-2.0.so.0 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libgmodule-2.0.so.0
+         2:	
+         2:	find library=libmount.so.1 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libmount.so.1
+         2:	
+         2:	find library=libselinux.so.1 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libselinux.so.1
+         2:	
+         2:	find library=libunistring.so.5 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libunistring.so.5
+         2:	
+         2:	find library=libhogweed.so.6 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libhogweed.so.6
+         2:	
+         2:	find library=libgmp.so.10 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libgmp.so.10
+         2:	
+         2:	find library=libp11-kit.so.0 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libp11-kit.so.0
+         2:	
+         2:	find library=libtasn1.so.6 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libtasn1.so.6
+         2:	
+         2:	find library=libsasl2.so.2 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libsasl2.so.2
+         2:	
+         2:	find library=libblkid.so.1 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libblkid.so.1
+         2:	
+         2:	
+         2:	calling init: /lib64/ld-linux-x86-64.so.2
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libc.so.6
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libblkid.so.1
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libz.so.1
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libzstd.so.1
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libcrypto.so.3
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libsasl2.so.2
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libtasn1.so.6
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libffi.so.8
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libp11-kit.so.0
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libgmp.so.10
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libnettle.so.8
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libhogweed.so.6
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libunistring.so.5
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libpcre2-8.so.0
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libselinux.so.1
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libmount.so.1
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libatomic.so.1
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libm.so.6
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libglib-2.0.so.0
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libgmodule-2.0.so.0
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/liblber.so.2
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libssl.so.3
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libldap.so.2
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libidn2.so.0
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libgnutls.so.30
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libpsl.so.5
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libssh2.so.1
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/librtmp.so.1
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libnghttp2.so.14
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libngtcp2.so.16
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libngtcp2_crypto_gnutls.so.8
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libnghttp3.so.9
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libcap.so.2
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libduktape.so.207
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libgobject-2.0.so.0
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libgio-2.0.so.0
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libkrb5support.so.0
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libk5crypto.so.3
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libcom_err.so.2
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libkeyutils.so.1
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libresolv.so.2
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libkrb5.so.3
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libgssapi_krb5.so.2
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libbrotlicommon.so.1
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libbrotlidec.so.1
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libcurl-gnutls.so.4
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libXdmcp.so.6
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libXau.so.6
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libgomp.so.1
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libicudata.so.76
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libsystemd.so.0
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libpxbackend-1.0.so
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libbz2.so.1.0
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libgraphite2.so.3
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libxcb.so.1
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libX11.so.6
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libXext.so.6
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libexpat.so.1
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libGLdispatch.so.0
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libpcre2-16.so.0
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libb2.so.1
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libgcc_s.so.1
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libstdc++.so.6
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libdouble-conversion.so.3
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libicuuc.so.76
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libicui18n.so.76
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libdbus-1.so.3
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libproxy.so.1
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libpng16.so.16
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libfreetype.so.6
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libmd4c.so.0
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libharfbuzz.so.0
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libOpenGL.so.0
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libGLX.so.0
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libxkbcommon.so.0
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libfontconfig.so.1
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libEGL.so.1
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libQt6Core.so.6
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libQt6DBus.so.6
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libQt6Xml.so.6
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libQt6Sql.so.6
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libQt6Network.so.6
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libQt6Gui.so.6
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libQt6Widgets.so.6
+         2:	
+         2:	
+         2:	initialize program: /var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/qbittorrent
+         2:	
+         2:	
+         2:	transferring control: /var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/qbittorrent
+         2:	
+         2:	    (no such file)
+         2:	find library=libQt6WaylandClient.so.6 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libQt6WaylandClient.so.6
+         2:	
+         2:	find library=libwayland-client.so.0 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libwayland-client.so.0
+         2:	
+         2:	find library=libwayland-cursor.so.0 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libwayland-cursor.so.0
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libwayland-client.so.0
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libwayland-cursor.so.0
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libQt6WaylandClient.so.6
+         2:	
+         2:	
+         2:	calling init: /var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/plugins/platforms/libqwayland-generic.so
+         2:	
+         2:	    (no such file)
+         2:	
+         2:	calling init: /var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/plugins/wayland-shell-integration/libxdg-shell.so
+         2:	
+         2:	    (no such file)
+         2:	
+         2:	calling init: /var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/plugins/platformthemes/libqxdgdesktopportal.so
+         2:	
+         2:	    (no such file)
+         2:	
+         2:	calling init: /var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/plugins/tls/libqcertonlybackend.so
+         2:	
+         2:	    (no such file)
+         2:	
+         2:	calling init: /var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/plugins/tls/libqopensslbackend.so
+         2:	
+Fontconfig warning: "/etc/fonts/conf.d/48-guessfamily.conf", line 19: invalid attribute 'xsi:nil'
+Fontconfig warning: "/etc/fonts/conf.d/48-guessfamily.conf", line 20: invalid constant used : 
+Fontconfig warning: "/etc/fonts/conf.d/48-guessfamily.conf", line 23: invalid constant used : monospace
+Fontconfig warning: "/etc/fonts/conf.d/48-guessfamily.conf", line 42: invalid attribute 'xsi:nil'
+Fontconfig warning: "/etc/fonts/conf.d/48-guessfamily.conf", line 43: invalid constant used : 
+Fontconfig warning: "/etc/fonts/conf.d/48-guessfamily.conf", line 46: invalid constant used : sans-serif
+Fontconfig warning: "/etc/fonts/conf.d/48-guessfamily.conf", line 68: invalid attribute 'xsi:nil'
+Fontconfig warning: "/etc/fonts/conf.d/48-guessfamily.conf", line 69: invalid constant used : 
+Fontconfig warning: "/etc/fonts/conf.d/48-guessfamily.conf", line 72: invalid constant used : serif
+Fontconfig warning: "/etc/fonts/conf.d/48-guessfamily.conf", line 88: invalid attribute 'xsi:nil'
+Fontconfig warning: "/etc/fonts/conf.d/48-guessfamily.conf", line 89: invalid constant used : 
+Fontconfig warning: "/etc/fonts/conf.d/48-guessfamily.conf", line 92: invalid constant used : emoji
+Fontconfig warning: "/etc/fonts/conf.d/48-guessfamily.conf", line 108: invalid attribute 'xsi:nil'
+Fontconfig warning: "/etc/fonts/conf.d/48-guessfamily.conf", line 109: invalid constant used : 
+Fontconfig warning: "/etc/fonts/conf.d/48-guessfamily.conf", line 112: invalid constant used : math
+Fontconfig warning: "/etc/fonts/conf.d/48-guessfamily.conf", line 120: invalid attribute 'xsi:nil'
+Fontconfig warning: "/etc/fonts/conf.d/48-guessfamily.conf", line 121: invalid constant used : 
+Fontconfig warning: "/etc/fonts/conf.d/48-guessfamily.conf", line 124: invalid constant used : system-ui
+Fontconfig warning: "/etc/fonts/conf.d/48-guessfamily.conf", line 132: invalid attribute 'xsi:nil'
+Fontconfig warning: "/etc/fonts/conf.d/48-guessfamily.conf", line 133: invalid constant used : 
+Fontconfig warning: "/etc/fonts/conf.d/48-guessfamily.conf", line 136: invalid constant used : cursive
+Fontconfig warning: "/etc/fonts/conf.d/48-guessfamily.conf", line 144: invalid attribute 'xsi:nil'
+Fontconfig warning: "/etc/fonts/conf.d/48-guessfamily.conf", line 145: invalid constant used : 
+Fontconfig warning: "/etc/fonts/conf.d/48-guessfamily.conf", line 148: invalid constant used : fantasy
+Fontconfig warning: "/etc/fonts/conf.d/48-guessfamily.conf", line 156: invalid attribute 'xsi:nil'
+Fontconfig warning: "/etc/fonts/conf.d/48-guessfamily.conf", line 157: invalid constant used : 
+Fontconfig warning: "/etc/fonts/conf.d/48-guessfamily.conf", line 160: invalid constant used : ui-sans-serif
+Fontconfig warning: "/etc/fonts/conf.d/48-guessfamily.conf", line 168: invalid attribute 'xsi:nil'
+Fontconfig warning: "/etc/fonts/conf.d/48-guessfamily.conf", line 169: invalid constant used : 
+Fontconfig warning: "/etc/fonts/conf.d/48-guessfamily.conf", line 172: invalid constant used : ui-serif
+Fontconfig warning: "/etc/fonts/conf.d/48-guessfamily.conf", line 180: invalid attribute 'xsi:nil'
+Fontconfig warning: "/etc/fonts/conf.d/48-guessfamily.conf", line 181: invalid constant used : 
+Fontconfig warning: "/etc/fonts/conf.d/48-guessfamily.conf", line 184: invalid constant used : ui-monospace
+Fontconfig warning: "/etc/fonts/conf.d/48-guessfamily.conf", line 192: invalid attribute 'xsi:nil'
+Fontconfig warning: "/etc/fonts/conf.d/48-guessfamily.conf", line 193: invalid constant used : 
+Fontconfig warning: "/etc/fonts/conf.d/48-guessfamily.conf", line 196: invalid constant used : ui-rounded
+Fontconfig warning: "/etc/fonts/conf.d/48-guessfamily.conf", line 204: invalid attribute 'xsi:nil'
+Fontconfig warning: "/etc/fonts/conf.d/48-guessfamily.conf", line 205: invalid constant used : 
+Fontconfig warning: "/etc/fonts/conf.d/48-guessfamily.conf", line 208: invalid constant used : fangsong
+Fontconfig warning: "/etc/fonts/conf.d/48-spacing.conf", line 14: invalid constant used : monospace
+Fontconfig warning: "/etc/fonts/conf.d/49-sansserif.conf", line 10: invalid constant used : serif
+Fontconfig warning: "/etc/fonts/conf.d/49-sansserif.conf", line 18: invalid constant used : sans-serif
+Fontconfig warning: "/etc/fonts/conf.d/49-sansserif.conf", line 26: invalid constant used : monospace
+Fontconfig warning: "/etc/fonts/conf.d/49-sansserif.conf", line 34: invalid constant used : emoji
+Fontconfig warning: "/etc/fonts/conf.d/49-sansserif.conf", line 42: invalid constant used : math
+         2:	    (no such file)
+         2:	
+         2:	calling init: /var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/plugins/imageformats/libqgif.so
+         2:	
+         2:	    (no such file)
+         2:	find library=libQt6Svg.so.6 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libQt6Svg.so.6
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libQt6Svg.so.6
+         2:	
+         2:	
+         2:	calling init: /var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/plugins/imageformats/libqsvg.so
+         2:	
+         2:	    (no such file)
+         2:	
+         2:	calling init: /var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/plugins/imageformats/libqico.so
+         2:	
+         2:	    (no such file)
+         2:	find library=libjpeg.so.62 [0]; searching
+         2:	 search path=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm		(LD_LIBRARY_PATH)
+         2:	  trying file=//var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libjpeg.so.62
+         2:	
+         2:	
+         2:	calling init: //var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/bin/.panpak-lib-0717e522/.farm/libjpeg.so.62
+         2:	
+         2:	
+         2:	calling init: /var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/plugins/imageformats/libqjpeg.so
+         2:	
+         2:	    (no such file)
+         2:	
+         2:	calling init: /var/home/user/.local/share/panpak/trees/bf9f5d2a88953ed4ada2f134a037845674c40eaa476981f3f1a6d61fdea4643f/plugins/wayland-decoration-client/libadwaita.so
+         2:	
+         1:	
+         1:	calling fini:  [0]
+         1:	
+         1:	
+         1:	calling fini: /lib64/libselinux.so.1 [0]
+         1:	
+         1:	
+         1:	calling fini: /lib64/libcap.so.2 [0]
+         1:	
+         1:	
+         1:	calling fini: /lib64/libgcc_s.so.1 [0]
+         1:	
+         1:	
+         1:	calling fini: /lib64/libpcre2-8.so.0 [0]
+         1:	
+         1:	
+         1:	calling fini: /lib64/libc.so.6 [0]
+         1:	
+         1:	
+         1:	calling fini: /lib64/ld-linux-x86-64.so.2 [0]
+         1:	
+      2842:	
+      2842:	calling fini:  [0]
+      2842:	
+      2842:	
+      2842:	calling fini: /lib64/libselinux.so.1 [0]
+      2842:	
+      2842:	
+      2842:	calling fini: /lib64/libcap.so.2 [0]
+      2842:	
+      2842:	
+      2842:	calling fini: /lib64/libgcc_s.so.1 [0]
+      2842:	
+      2842:	
+      2842:	calling fini: /lib64/libpcre2-8.so.0 [0]
+      2842:	
+      2842:	
+      2842:	calling fini: /lib64/libc.so.6 [0]
+      2842:	
+      2842:	
+      2842:	calling fini: /lib64/ld-linux-x86-64.so.2 [0]
+      2842:	
+panpak: removed a stale lock file at exit: /var/home/user/.local/share/panpak/userdata/org.qbittorrent.qBittorrent/.config/qBittorrent/lockfile

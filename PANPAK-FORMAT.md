@@ -1303,7 +1303,7 @@ only: it takes `lib*.so*`, the loader and any file with `.so` in its name. The r
      host's EGL calls into and which must be the same copy in the process (measured: a bundled 1.23 next to a newer host Mesa made
      `eglGetDisplay` fail). An entry MUST be on every supported desktop by default, with a check: glibc is what the runtime needs; `libvulkan.so.1`,
      `libgbm.so.1`, `libdrm.so.2`, `libdrm_amdgpu.so.1`, `libdrm_intel.so.1`, `libxcb-dri3.so.0` and the three Wayland libraries were found by
-     `ldconfig -p` on a default install of Fedora 45 Silverblue and of Ubuntu 26.04.1 (2026-12-01; the maintainer's results `results/glvnd-1-12/`,
+     `ldconfig -p` on a default install of Fedora 45 Silverblue and of Ubuntu 26.04.1 (2026-12-01; the raw files in `docs/bench-data/glvnd/`,
      test 6); `libnvidia-*` is the NVIDIA driver itself, present when that driver is. An entry without such a check does not go on the list.
      1b. *The system preferred, the package as the fallback*: the libglvnd family (`libGLdispatch.so.0`, `libGL.so.1`, `libGLX.so.0`,
      `libOpenGL.so.0`, `libEGL.so.1`, `libGLESv1_CM.so.1`, `libGLESv2.so.2`), the only one on this list. It is atomic, with its own order.
@@ -1320,10 +1320,10 @@ only: it takes `lib*.so*`, the loader and any file with `.so` in its name. The r
      rule when the system has all the members it asks for, and otherwise the rule of each name, so a missing one stops the start. With glibc in the
      bundle (world B) the bundle's members are used when it has all of them. The symbol check (4) never moves them. The reason: `libGL`,
      `libOpenGL` and `libGLESv*` jump into `libGLdispatch` by fixed slot numbers, the order of all the functions of the `gl.xml` of their release,
-     and nothing checks that the two sides are of the same release; `libOpenGL` 1.5.0 next to `libGLdispatch` 1.7.0 died with SIGSEGV, while the
-     whole family of 1.3.4, 1.5.0 or 1.7.0 worked with the host's Mesa (measured 2026-12-01 in the maintainer's analysis of libglvnd, §2.1, a private
-     note that is not in the repository). Between the dispatchers and the drivers (Mesa, NVIDIA) there is a versioned interface, so a package's family works with the host's
-     driver (measured with Mesa 26.0.8 on Ubuntu 26.04 and Mesa 26.2.7 on Fedora 45, EGL and GLX, `results/glvnd-1-12/`). A package whose tree asks for one
+     and nothing checks that the two sides are of the same release; `libOpenGL` 1.5.0 next to `libGLdispatch` 1.7.0 died with SIGSEGV in 5 runs of 5, while the
+     whole family of 1.5.0 or of 1.7.0 worked with the same Mesa (both built from their sources in the build image, 2026-12-02; the script and its output
+     in `docs/bench-data/glvnd/mixed-dispatchers/`). Between the dispatchers and the drivers (Mesa, NVIDIA) there is a versioned interface, so a package's family works with the host's
+     driver (measured with Mesa 26.0.8 on Ubuntu 26.04 and Mesa 26.2.7 on Fedora 45, EGL and GLX, `docs/bench-data/glvnd/`). A package whose tree asks for one
      of the seven SHOULD carry all seven, and `panpak build` puts them in (`docs/SOURCE-BUILD.md` §6.7): Ubuntu 26.04 by default has neither
      `libOpenGL.so.0` nor `libGLESv1_CM.so.1`, so without the family in the package such an app does not start there.
      `libglapi` and `libxcb-dri2` are on neither list: they are internal to Mesa (Mesa 25.2 and later do not use `libglapi`), Fedora 45 and Ubuntu
