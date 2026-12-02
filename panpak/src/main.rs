@@ -3790,9 +3790,11 @@ fn scope_split_why(cat: Option<Option<&panpak_core::i18n::Catalog>>, kind: &str,
     match kind {
         "foreign" => fill_once(&text(m::DOCTOR_SCOPE_SPLIT_WHY_FOREIGN), &[("id", id.to_string())]),
         // A D-Bus name of systemd's answer (`org.freedesktop.DBus.Error.*`, `org.freedesktop.systemd1.*`): the stub wrote the whole chain of the error
-        // (Panpak's own words, then `<name>: <systemd's text>`); only systemd's text, after its name, is shown.
+        // (Panpak's own words, then `<name>: <systemd's text>`); only systemd's text, after its name, is shown. It goes between brackets inside a
+        // sentence, so its last full stop is left out; the rest stays as systemd wrote it.
         k if k != "other" && k.contains('.') => {
             let own = reason.rsplit_once(&format!("{k}: ")).map_or(reason, |(_, text)| text);
+            let own = own.strip_suffix('.').unwrap_or(own);
             fill_once(&text(m::DOCTOR_SCOPE_SPLIT_WHY_REFUSED), &[("error", own.to_string())])
         }
         _ => text(m::DOCTOR_SCOPE_SPLIT_WHY_OTHER).into_owned(),
@@ -7080,11 +7082,14 @@ mod tests {
         // systemd's text, after its name, is shown.
         let mine = "app-gnome-panpak.org.qbittorrent.qBittorrent-4242.scope";
         let refused = split("org.freedesktop.DBus.Error.NotSupported", mine, "systemd did not move the processes into app-panpak.x-1.scope: org.freedesktop.DBus.Error.NotSupported: Process migration not available on non-delegated units.");
-        assert_eq!(scope_split_lines(Some(None), &refused, id).1, "After the start, part of qBittorrent was moved into another systemd unit (app-gnome-panpak.org.qbittorrent.qBittorrent-4242.scope) and Panpak did not move it back: systemd did not allow it (Process migration not available on non-delegated units.). So the memory of that part is counted separately.");
-        assert_eq!(scope_split_lines(Some(it), &refused, id).1, "Dopo l'avvio una parte di qBittorrent \u{e8} stata spostata in un'altra unit di systemd (app-gnome-panpak.org.qbittorrent.qBittorrent-4242.scope) e Panpak non l'ha riportata indietro: systemd non l'ha permesso (Process migration not available on non-delegated units.). Per questo la memoria di quella parte viene contata a parte.");
+        assert_eq!(scope_split_lines(Some(None), &refused, id).1, "After the start, part of qBittorrent was moved into another systemd unit (app-gnome-panpak.org.qbittorrent.qBittorrent-4242.scope) and Panpak did not move it back: systemd did not allow it (Process migration not available on non-delegated units). So the memory of that part is counted separately.");
+        assert_eq!(scope_split_lines(Some(it), &refused, id).1, "Dopo l'avvio una parte di qBittorrent \u{e8} stata spostata in un'altra unit di systemd (app-gnome-panpak.org.qbittorrent.qBittorrent-4242.scope) e Panpak non l'ha riportata indietro: systemd non l'ha permesso (Process migration not available on non-delegated units). Per questo la memoria di quella parte viene contata a parte.");
         // systemd's own error names (no "Error" in them) are answers of systemd too.
         let gone = "systemd did not move the processes into app-panpak.x-1.scope: org.freedesktop.systemd1.NoSuchProcess: Process 42 does not exist.";
-        assert_eq!(scope_split_why(Some(None), "org.freedesktop.systemd1.NoSuchProcess", gone, id), "systemd did not allow it (Process 42 does not exist.)");
+        assert_eq!(scope_split_why(Some(None), "org.freedesktop.systemd1.NoSuchProcess", gone, id), "systemd did not allow it (Process 42 does not exist)");
+        // Only the last full stop of systemd's text is left out: a text without one, and the stops inside it, stay as they are.
+        assert_eq!(scope_split_why(Some(None), "org.freedesktop.systemd1.NoSuchUnit", "org.freedesktop.systemd1.NoSuchUnit: Unit x.scope not loaded", id), "systemd did not allow it (Unit x.scope not loaded)");
+        assert_eq!(scope_split_why(Some(None), "org.freedesktop.DBus.Error.Failed", "org.freedesktop.DBus.Error.Failed: Unit a.b.scope failed...", id), "systemd did not allow it (Unit a.b.scope failed..)");
         // Anything else: Panpak's own words are not shown.
         let other = split("other", mine, "processes still in x.scope after 10 rounds");
         assert_eq!(scope_split_lines(Some(None), &other, id).1, "After the start, part of qBittorrent was moved into another systemd unit (app-gnome-panpak.org.qbittorrent.qBittorrent-4242.scope) and Panpak did not move it back: the reason is not known. So the memory of that part is counted separately.");
