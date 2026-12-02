@@ -85,13 +85,15 @@ the user sees at install (level Attention) and it opens no device file.
   a first one; the first start is left out because it still fills the caches of the app
   (`install` already made the tree). In fast mode it is that single first start, so it is larger and noisy:
   use it to see that an app starts, not to compare.
-- **How the time is taken.** On a headless Sway the time is the one of the window's latest event that came
-  before the end of the look that saw it count, read from Sway's IPC socket (a subscription to `window` events,
-  made before the launcher starts); an event after that look (a new title, the focus) does not move it. The harness still looks at the window list (`swaymsg -t get_tree`) to decide which window counts, and
+- **How the time is taken.** On a headless Sway the time is the one of the window's first event, `new`, which Sway
+  sends when it maps the window, read from its IPC socket (a subscription to `window` events, made before the launcher
+  starts). Sway sends no event when a window changes size, and a later event (a new title, the focus) does not move
+  the time. The harness still looks at the window list (`swaymsg -t get_tree`) to decide which window counts, and
   waits up to 50 ms between two looks, but that wait no longer sets the time. Before 2026-12-02 the time was the
   moment a look found the window, so every time was on steps of about 53 ms (50 ms plus the cost of `swaymsg`);
-  the times in documents from before that date have that resolution. On Xvfb, or when Sway refuses the subscription
-  (a note on the row says so), the times still come from the looks. `tests/apps/check_window_timing.py` checks the
+  the times in documents from before that date have that resolution. On Xvfb, and when Sway gives no subscription
+  (it refuses it, does not answer in 5 s, or the socket fails; a note on the row says so), the times still come from
+  the looks. `tests/apps/check_window_timing.py` checks the
   method against a known delay (below). A window that counts with no event before that look is timed by the look,
   and the row says so.
 - **The background job of Panpak is off** for every start and install of the harness: it sets
@@ -132,10 +134,12 @@ python3 tests/apps/check_window_timing.py [--json OUT]
 
 In the harness's headless Sway it starts `sh -c 'sleep D; exec foot'` with D = 0.100, 0.120 and 0.140 s, 10 times
 each, and takes the time to foot's window from the window events and by the old looks, alternated. The medians of
-the events must step by 20 ms between two delays, within 8 ms (exit status 0); the looks are printed for comparison.
+the events must step by 20 ms between two delays, within 8 ms (exit status 0), and every window must have its event
+(otherwise 1); the looks are printed for comparison.
 It needs `sway` and `foot`, no panpak and no network; foot runs with an empty home of its own and no session bus.
-On the maintainer's computer on 2026-12-02 (1-minute load 0.48): events 0.1360, 0.1553, 0.1763 s (steps of about 19
-and 21 ms); looks 0.1627, 0.1636, 0.2165 s (the first two within 1 ms of each other, then one step of 53 ms).
+On the maintainer's computer on 2026-12-02 (1-minute load 0.31): events 0.1353, 0.1556, 0.1770 s (steps of 20.3 and
+21.4 ms); looks 0.1628, 0.1623, 0.2161 s (the first two within 1 ms of each other, then one step of 54 ms). The output
+and every time: `docs/bench-data/app-harness/check-window-timing-2026-12-02.txt` and `.json`.
 
 ## In CI
 

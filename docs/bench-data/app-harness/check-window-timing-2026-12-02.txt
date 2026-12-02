@@ -1,0 +1,10 @@
+$ python3 tests/apps/check_window_timing.py --json docs/bench-data/app-harness/check-window-timing-2026-12-02.json
+date: 2026-12-02 16:19:47 CET; 1-minute load before: 0.31; commit: d45d8f8, clean tree (0 changed files under tests/)
+event delay 0.100 s: median 0.1353 min 0.1242 max 0.1450
+event delay 0.120 s: median 0.1556 min 0.1444 max 0.1691
+event delay 0.140 s: median 0.1770 min 0.1656 max 0.1841
+poll  delay 0.100 s: median 0.1628 min 0.1615 max 0.1672
+poll  delay 0.120 s: median 0.1623 min 0.1602 max 0.1643
+poll  delay 0.140 s: median 0.2161 min 0.2112 max 0.2199
+events, the steps between the delays: 20.3 ms, 21.4 ms (expected 20 ms each, within 8): follow the delay
+exit status: 0
