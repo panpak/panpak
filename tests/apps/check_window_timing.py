@@ -3,7 +3,7 @@
 D = 0.100, 0.120 and 0.140 s, 10 times each, and the time to its first window is taken in two ways, alternated: from Sway's window events (what the
 harness uses, `display.WindowEvents`) and by the old looks at the window list (`swaymsg -t get_tree`, then 50 ms). The events must follow the delay: the
 medians of two delays 20 ms apart must differ by 20 ms, within 8 ms. The looks are printed for comparison (they move in steps of about 53 ms).
-Needs `sway` 1.9 or newer and `foot`; no network, no panpak. foot runs with an empty home of its own and no session bus. Exit status 0 when the events follow the delay, 1 when not, 2 when a tool is missing.
+Needs `sway` 1.9 or newer and `foot`; no network, no panpak. foot runs with an empty home of its own and no session bus. Exit status 0 when the events follow the delay, 1 when not (or a window came without an event), 2 when a tool or the events are missing.
 Run: python3 tests/apps/check_window_timing.py [--json OUT]"""
 import argparse
 import json
@@ -33,19 +33,22 @@ def isolated_env(disp, home):
 
 
 def one(disp, env, delay, method):
-    """One start of foot after `delay`: the seconds to its window, by `method` ("event" or "poll")."""
+    """One start of foot after `delay`: the seconds to its window by `method` ("event" or "poll"), and whether an event of Sway gave it (always False for
+    "poll"). Raises RuntimeError when Sway gives no window events."""
     base = set(disp.windows())
     ev = disp.window_events() if method == "event" else None
     t0 = time.monotonic()
     p = subprocess.Popen(["sh", "-c", f"sleep {delay}; exec foot"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-    found = None
+    found, by_event = None, False
     try:
         while found is None and time.monotonic() - t0 < 10:
             mark = ev.mark() if ev else None
             new = [w for w in disp.windows() if w not in base]
             seen = time.monotonic()
             if new:
-                found = ((ev.time_of(new[0], until=seen) if ev else None) or seen) - t0
+                at = ev.time_of(new[0], until=seen) if ev else None
+                by_event = at is not None
+                found = (at or seen) - t0
             elif ev:
                 ev.wait(0.05, since=mark)
             else:
@@ -62,7 +65,7 @@ def one(disp, env, delay, method):
             if not set(disp.windows()) - base:
                 break
             time.sleep(0.05)
-    return found
+    return found, by_event
 
 
 def main(argv):
@@ -81,7 +84,14 @@ def main(argv):
         for _ in range(ROUNDS):
             for d in DELAYS:
                 for m in ("event", "poll"):
-                    t = one(disp, env, d, m)
+                    try:
+                        t, by_event = one(disp, env, d, m)
+                    except RuntimeError as e:
+                        print(e, file=sys.stderr)
+                        return 2
+                    if m == "event" and t is not None and not by_event:
+                        print(f"a window of foot had no event of Sway before the look that found it ({d} s): the event times are not checked", file=sys.stderr)
+                        return 1
                     if t is None:
                         print(f"no window of foot ({m}, {d} s)", file=sys.stderr)
                         return 1

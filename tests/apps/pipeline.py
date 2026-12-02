@@ -290,7 +290,7 @@ class Run:
                     if display.window_counts(w, (mw, mh), wid == first):
                         at = ev.time_of(wid, until=seen) if ev else None
                         if ev and at is None:
-                            note = "a window with no event before the look that found it: that start is timed by the look (steps of about 53 ms)"
+                            note = "a window with no event of Sway before the look that found it: that start is timed by the look (steps of about 53 ms)"
                             if note not in self.notes:
                                 self.notes.append(note)
                         found = (at or seen) - t0

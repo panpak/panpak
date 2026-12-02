@@ -108,15 +108,17 @@ class WindowEvents:
 
     The time to the window is taken from here and not from the moment a look at the tree found the window: the looks (`swaymsg -t get_tree`, then a wait of
     up to 50 ms) put every time on steps of about 53 ms. Sway confirms the subscription before this returns, so no event of a window made after it is
-    missed. The time of a window is the latest of its events that came before the end of the look that saw it count (`time_of(cid, until)`): that look read
-    a tree which already had the window as it counted, and an event after it (a new title, the focus) does not move the time."""
+    missed. The time of a window is its first event (`time_of`): the event `new`, sent when Sway maps the window. Sway sends no event when a window changes
+    size, so a later event (a new title, the focus) never marks the moment the window came; `until` (the end of the look that saw the window count) keeps
+    out an event that came after that look."""
 
     HANDSHAKE_TIMEOUT = 5.0
 
     def __init__(self, ipc):
         self.times, self.seq, self.cond = {}, 0, threading.Condition()
-        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock = None
         try:
+            self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             self.sock.settimeout(self.HANDSHAKE_TIMEOUT)
             self.sock.connect(ipc)
             body = b'["window"]'
@@ -129,10 +131,11 @@ class WindowEvents:
             if not ok:
                 raise RuntimeError(f"sway refused the subscription to window events: {payload[:200]!r}")
             self.sock.settimeout(None)
+            threading.Thread(target=self.read, daemon=True).start()
         except (OSError, EOFError, RuntimeError) as e:
-            self.sock.close()
-            raise RuntimeError(f"no window events from sway: {e or type(e).__name__}") from e
-        threading.Thread(target=self.read, daemon=True).start()
+            if self.sock is not None:
+                self.sock.close()
+            raise RuntimeError(f"no window events from sway: {str(e) or type(e).__name__}") from e
 
     def exact(self, n):
         b = b""
@@ -179,10 +182,11 @@ class WindowEvents:
                 self.cond.wait(timeout)
 
     def time_of(self, cid, until=None):
-        """The latest event of the container `cid` at or before `until` (all of them without it), or None."""
+        """The first event of the container `cid`, if it came at or before `until` (any time without it); otherwise None."""
         with self.cond:
-            ts = [t for t in self.times.get(cid, ()) if until is None or t <= until]
-        return ts[-1] if ts else None
+            ts = self.times.get(cid)
+            first = ts[0] if ts else None
+        return first if first is not None and (until is None or first <= until) else None
 
     def close(self):
         """End the subscription: shut the socket down first, which also wakes the reader thread in `recv`."""

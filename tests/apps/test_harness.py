@@ -341,20 +341,23 @@ class WindowEventsReader(unittest.TestCase):
 
         def run():
             c, _ = srv.accept()
+            got["peer"] = c
             head = c.recv(14)
             n, kind = struct.unpack("=II", head[6:])
             got["kind"], got["body"] = kind, c.recv(n)
             if answer is None:
-                c.close()            # the connection ends before the answer
+                c.shutdown(socket.SHUT_RDWR)   # the connection ends before the answer
                 return
+            if answer == "never":
+                return                         # no answer at all
             c.sendall(msg(2, answer))
             for e in events:
                 c.sendall(msg(0x80000003, json.dumps(e).encode()))
             if hold is not None:
                 hold.wait(5)
-            got["peer"] = c
 
         threading.Thread(target=run, daemon=True).start()
+        self.addCleanup(lambda: got["peer"].close() if "peer" in got else None)
         return path, got
 
     def wait_for(self, ev, cid):
@@ -373,9 +376,11 @@ class WindowEventsReader(unittest.TestCase):
             ev.wait(0.05)
         self.assertEqual((got["kind"], got["body"]), (2, b'["window"]'))
         first, last = ev.times["7"]
-        self.assertEqual(ev.time_of("7"), last)
-        # The time of a look that ended between the two events is the first one, never a later event.
+        # The time of a window is its first event (`new`): a later one (a title) does not move it, before or after the look.
+        self.assertEqual(ev.time_of("7"), first)
+        self.assertEqual(ev.time_of("7", until=last), first)
         self.assertEqual(ev.time_of("7", until=first), first)
+        # A look that ended before the window's first event did not see that window come: no time from the events.
         self.assertIsNone(ev.time_of("7", until=first - 1))
         self.assertIsNone(ev.time_of("8"))
 
@@ -384,6 +389,7 @@ class WindowEventsReader(unittest.TestCase):
         ev = display.WindowEvents(path)
         self.addCleanup(ev.close)
         self.wait_for(ev, "7")
+        self.assertIsNotNone(ev.time_of("7"))
         import time as t
         before = t.monotonic()
         ev.wait(5, since=ev.mark() - 1)
@@ -399,6 +405,14 @@ class WindowEventsReader(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             display.WindowEvents(path)
 
+    def test_a_sway_that_never_answers_is_an_error_after_the_time_limit(self):
+        path, _ = self.serve("never")
+        old = display.WindowEvents.HANDSHAKE_TIMEOUT
+        display.WindowEvents.HANDSHAKE_TIMEOUT = 0.2
+        self.addCleanup(setattr, display.WindowEvents, "HANDSHAKE_TIMEOUT", old)
+        with self.assertRaises(RuntimeError):
+            display.WindowEvents(path)
+
     def test_close_ends_the_reader(self):
         import threading
         hold = threading.Event()
@@ -407,6 +421,7 @@ class WindowEventsReader(unittest.TestCase):
         before = {th.ident for th in threading.enumerate()}
         ev = display.WindowEvents(path)
         readers = [th for th in threading.enumerate() if th.ident not in before]
+        self.assertTrue(readers)
         ev.close()
         for th in readers:
             th.join(2)
