@@ -22,6 +22,9 @@ msgstr ""
 msgid "Accept them?"
 msgstr ""
 
+msgid "After the start, part of {name} was moved into another systemd unit ({unit}) and Panpak did not move it back: {reason}. So the memory of that part is counted separately."
+msgstr ""
+
 msgid "After the update to {new} it failed to start twice. You can go back to {old}, which worked.\nYour documents stay as they are."
 msgstr ""
 
@@ -196,9 +199,6 @@ msgstr ""
 msgid "Other network traffic, such as UDP, is not limited."
 msgstr ""
 
-msgid "Panpak could not bring it back"
-msgstr ""
-
 msgid "Panpak could not take back the files that {name} was given ({why}). Nothing was removed; try again."
 msgstr ""
 
@@ -212,9 +212,6 @@ msgid "Panpak: nothing was removed"
 msgstr ""
 
 msgid "Panpak: the app was not removed"
-msgstr ""
-
-msgid "Part of it was moved into another systemd unit after the start and Panpak could not bring it back; its memory is counted apart."
 msgstr ""
 
 msgid "Partial isolation:"
@@ -502,9 +499,6 @@ msgstr ""
 msgid "it reaches your whole home folder"
 msgstr ""
 
-msgid "it was moved into a unit that does not give the app its identity"
-msgstr ""
-
 msgid "needs {need}; found {have}. {todo}"
 msgstr ""
 
@@ -532,7 +526,10 @@ msgstr ""
 msgid "start: {why}"
 msgstr ""
 
-msgid "systemd refused to bring it back: {error}"
+msgid "systemd did not allow it ({error})"
+msgstr ""
+
+msgid "that unit does not belong to the app (its name does not carry panpak.{id}, or it is not a scope), and Panpak does not move parts out of units that are not the app's"
 msgstr ""
 
 msgid "the check is turned off (panpak config set trust.confirm_domain on)"
@@ -551,6 +548,9 @@ msgid "the file of {domain} is too large"
 msgstr ""
 
 msgid "the package names no domain"
+msgstr ""
+
+msgid "the reason is not known"
 msgstr ""
 
 msgid "the {names} portal"

@@ -466,8 +466,9 @@ folder of the app in `$XDG_RUNTIME_DIR` (one line, tab-separated: the scope made
 `foreign` or `other`, the reason), only when the move failed; every start removes it first. `panpak doctor` says it in plain words, with
 an advice chosen by that error: "close and reopen" only for the errors that a test showed to go away at the next start, otherwise that it is
 a limit on this system. A move after the first second is not seen. The app works in every case; only systemd and the user see two units.
-`doctor --details` adds the units and the reason, translated by the kind of error (a unit that is not the app's; an answer of systemd, whose own message
-follows as systemd wrote it; another failure of Panpak); the names of the units stay as they are.
+`doctor --details` adds one line: the unit the part is in now (its name as systemd gives it) and the reason, translated by the kind of error. A unit that is not
+the app's (its name does not carry `panpak.<id>`, or it is not a scope): Panpak does not move parts out of it. An answer of systemd: systemd's own message,
+after the name of its error, as systemd wrote it. Anything else: "the reason is not known"; Panpak's own words in the file are not shown.
 
 Measured in one session at the menu of GNOME on a VM (Fedora 45 Silverblue 45.20261119.1, systemd 262, qBittorrent 5.3.0, 2026-12-01; the owner at the menu,
 starts alternated): **main (f335997) 5 splits in 10 starts from the menu, the branch of this change (ee8efe4) 0 in 15** (10 from the menu, 5 from a

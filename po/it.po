@@ -673,14 +673,14 @@ msgstr "Per sistemare, chiudi e riapri {name}."
 msgid "There's nothing you need to do: this is a Panpak limit on this system. If it happens often, please report it."
 msgstr "Non devi fare niente: è un limite di Panpak su questo sistema. Se succede spesso, segnalacelo."
 
-msgid "Part of it was moved into another systemd unit after the start and Panpak could not bring it back; its memory is counted apart."
-msgstr "Una parte è stata spostata in un'altra unità di systemd dopo l'avvio e Panpak non è riuscito a riunirla; la memoria viene contata a parte."
+msgid "After the start, part of {name} was moved into another systemd unit ({unit}) and Panpak did not move it back: {reason}. So the memory of that part is counted separately."
+msgstr "Dopo l'avvio una parte di {name} è stata spostata in un'altra unit di systemd ({unit}) e Panpak non l'ha riportata indietro: {reason}. Per questo la memoria di quella parte viene contata a parte."
 
-msgid "it was moved into a unit that does not give the app its identity"
-msgstr "è stata spostata in un'unità che non le dà la sua identità"
+msgid "that unit does not belong to the app (its name does not carry panpak.{id}, or it is not a scope), and Panpak does not move parts out of units that are not the app's"
+msgstr "quella unit non appartiene all'app (il suo nome non contiene panpak.{id}, oppure non è uno scope), e Panpak non sposta parti da unit che non sono dell'app"
 
-msgid "systemd refused to bring it back: {error}"
-msgstr "systemd ha rifiutato di riunirla: {error}"
+msgid "systemd did not allow it ({error})"
+msgstr "systemd non l'ha permesso ({error})"
 
-msgid "Panpak could not bring it back"
-msgstr "Panpak non è riuscito a riunirla"
+msgid "the reason is not known"
+msgstr "il motivo non è noto"

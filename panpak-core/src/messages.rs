@@ -38,19 +38,19 @@ pub const PYC_FORGOTTEN: &str = "folders of compiled Python files taken away: {n
 /// The plain line, and the detail of `doctor --details`.
 pub const DOCTOR_LOADER_AT_TREE: &str = "{name} cannot start: it needs Panpak's protection (the isolated view), which does not work here. See the isolated view line above.";
 pub const DOCTOR_LOADER_AT_TREE_DETAILS: &str = "{n} of its programs look for their loader in {path}/..., which exists only in the isolated view.";
-// The last start of an app ended in two systemd units: the desktop moved the stub and Panpak could not bring it back (PANPAK-FORMAT.md 9.5).
+// The last start of an app ended in two systemd units: the desktop moved the stub and Panpak did not bring it back (PANPAK-FORMAT.md 9.5).
 pub const DOCTOR_SCOPE_SPLIT: &str = "{name} works, but at its last start the system registered it as two apps: it may appear twice in the system monitor, and if memory runs low it could be closed abruptly.";
 // The advice after it, chosen by the error of systemd that the stub wrote: a hitch of that start only (an error verified to go away when the app is
 // opened again), or a reason that stays, or an unknown error.
 pub const DOCTOR_SCOPE_SPLIT_REOPEN: &str = "To fix this, close and reopen {name}.";
 pub const DOCTOR_SCOPE_SPLIT_LIMIT: &str = "There's nothing you need to do: this is a Panpak limit on this system. If it happens often, please report it.";
-// The line of `doctor --details` under it (the units and the error follow on their own line).
-pub const DOCTOR_SCOPE_SPLIT_DETAILS: &str = "Part of it was moved into another systemd unit after the start and Panpak could not bring it back; its memory is counted apart.";
-// The reason on the technical line of `doctor --details` (after "<unit> -> <unit>:"), chosen by the kind of error that the stub wrote: a unit that is not
-// the app's, an answer of systemd (its own message follows, as systemd wrote it), or another failure of Panpak.
-pub const DOCTOR_SCOPE_SPLIT_WHY_FOREIGN: &str = "it was moved into a unit that does not give the app its identity";
-pub const DOCTOR_SCOPE_SPLIT_WHY_REFUSED: &str = "systemd refused to bring it back: {error}";
-pub const DOCTOR_SCOPE_SPLIT_WHY_OTHER: &str = "Panpak could not bring it back";
+// The one line of `doctor --details` under it: {unit} is the unit the part is in now, as systemd names it; {reason} is one of the three below.
+pub const DOCTOR_SCOPE_SPLIT_DETAILS: &str = "After the start, part of {name} was moved into another systemd unit ({unit}) and Panpak did not move it back: {reason}. So the memory of that part is counted separately.";
+// The reason, chosen by the kind of error that the stub wrote: a unit that is not the app's (Panpak does not try: its name does not carry the id of the
+// app that the portal reads, or it is not a scope), an answer of systemd ({error} is systemd's own text, after the name of its error), or anything else.
+pub const DOCTOR_SCOPE_SPLIT_WHY_FOREIGN: &str = "that unit does not belong to the app (its name does not carry panpak.{id}, or it is not a scope), and Panpak does not move parts out of units that are not the app's";
+pub const DOCTOR_SCOPE_SPLIT_WHY_REFUSED: &str = "systemd did not allow it ({error})";
+pub const DOCTOR_SCOPE_SPLIT_WHY_OTHER: &str = "the reason is not known";
 // A start refused because the programs of the app need the isolated view (their loader is at /t, PANPAK-FORMAT.md 7.4) and it is not available.
 pub const START_NEEDS_VIEW: &str = "{name} does not start on this system: it needs Panpak's protection, which is not available here. To see why: panpak doctor";
 pub const UPDATE_NOW: &str = "Update now";

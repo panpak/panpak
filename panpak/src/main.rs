@@ -3731,38 +3731,69 @@ fn loader_lines(cat: Option<Option<&panpak_core::i18n::Catalog>>, name: &str, n:
     (fill(&text(m::DOCTOR_LOADER_AT_TREE), &vals), fill(&text(m::DOCTOR_LOADER_AT_TREE_DETAILS), &vals))
 }
 
-/// The name of an installed app, the kind of error and the detail the stub wrote when its last start ended in two systemd units
-/// (`<scope made>\t<unit now>\t<error>\t<reason>`), each field cleaned; None when the last start was one unit.
-fn scope_split(store: &Path, runtime: &Path, id: &str) -> Option<(String, String, String)> {
+/// What the stub wrote when the last start of an installed app ended in two systemd units (`<scope made>\t<unit now>\t<error>\t<reason>`), each field
+/// cleaned: the name of the app, the kind of error, the unit the part is in now and the stub's reason; None when the last start was one unit. A note that
+/// cannot be read as four fields is a failure of unknown kind in an unknown unit ("-", as the stub writes it).
+fn scope_split(store: &Path, runtime: &Path, id: &str) -> Option<ScopeSplit> {
     let raw = read_note(&runtime.join("panpak").join(id).join("scope-split"))?;
     let f: Vec<String> = raw.trim_end().splitn(4, '\t').map(clean_note).collect();
-    let (kind, detail) = match f.as_slice() {
-        [made, now, kind, reason] => (kind.clone(), format!("{made} -> {now}: {}", scope_split_why(None, kind, reason))),
-        _ => ("other".to_string(), scope_split_why(None, "other", "")),
+    let (kind, unit, reason) = match f.as_slice() {
+        [_made, now, kind, reason] => (kind.clone(), now.clone(), reason.clone()),
+        _ => ("other".to_string(), "-".to_string(), String::new()),
     };
     let rec = panpak_core::durable::resolve_link(&store.join("apps").join(id).join("current")).ok()?;
     let o = panpak_core::record::open_verified(&rec).ok()?;
     let name: String = o.manifest.app.name.chars().filter(|c| !c.is_control()).collect();
-    Some((name, kind, detail))
+    Some(ScopeSplit { name, kind, unit, reason })
 }
 
-/// The reason of the technical line of `doctor --details`, in the person's language (`cat` as in `loader_lines`): by the kind of error the stub wrote. The
-/// names of the units stay as they are, and so does the message of systemd (its own text, after the name of its error); Panpak's own words in the note
-/// are never shown untranslated (a note that cannot be read as four fields shows only the translated reason).
-fn scope_split_why(cat: Option<Option<&panpak_core::i18n::Catalog>>, kind: &str, reason: &str) -> String {
-    use panpak_core::i18n::{fill, tr, tr_in};
+/// A split read by `scope_split`.
+struct ScopeSplit {
+    name: String,
+    kind: String,
+    unit: String,
+    reason: String,
+}
+
+/// Fill the placeholders of `s` in one pass over `s` alone: a value is never read again for placeholders, so a unit name or a message of systemd that
+/// contains `{reason}` or `{name}` stays as it is.
+fn fill_once(s: &str, vals: &[(&str, String)]) -> String {
+    let mut out = String::new();
+    let mut rest = s;
+    while let Some(p) = rest.find('{') {
+        out.push_str(&rest[..p]);
+        let after = &rest[p..];
+        match vals.iter().find(|(k, _)| after.starts_with(&format!("{{{k}}}"))) {
+            Some((k, v)) => {
+                out.push_str(v);
+                rest = &after[k.len() + 2..];
+            }
+            None => {
+                out.push('{');
+                rest = &after[1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The reason in the line of `doctor --details`, in the person's language (`cat` as in `loader_lines`): by the kind of error the stub wrote; `id` is the
+/// id of the app. The message of systemd stays as it is (its own text, after the name of its error); Panpak's own words in the note are never shown.
+fn scope_split_why(cat: Option<Option<&panpak_core::i18n::Catalog>>, kind: &str, reason: &str, id: &str) -> String {
+    use panpak_core::i18n::{tr, tr_in};
     use panpak_core::messages as m;
     let text = |id| match cat {
         Some(c) => tr_in(c, id),
         None => tr(id),
     };
     match kind {
-        "foreign" => text(m::DOCTOR_SCOPE_SPLIT_WHY_FOREIGN).into_owned(),
+        "foreign" => fill_once(&text(m::DOCTOR_SCOPE_SPLIT_WHY_FOREIGN), &[("id", id.to_string())]),
         // A D-Bus name of systemd's answer (`org.freedesktop.DBus.Error.*`, `org.freedesktop.systemd1.*`): the stub wrote the whole chain of the error
         // (Panpak's own words, then `<name>: <systemd's text>`); only systemd's text, after its name, is shown.
         k if k != "other" && k.contains('.') => {
             let own = reason.rsplit_once(&format!("{k}: ")).map_or(reason, |(_, text)| text);
-            fill(&text(m::DOCTOR_SCOPE_SPLIT_WHY_REFUSED), &[("error", own.to_string())])
+            fill_once(&text(m::DOCTOR_SCOPE_SPLIT_WHY_REFUSED), &[("error", own.to_string())])
         }
         _ => text(m::DOCTOR_SCOPE_SPLIT_WHY_OTHER).into_owned(),
     }
@@ -3795,17 +3826,19 @@ fn clean_note(text: &str) -> String {
 }
 
 /// The lines of `doctor` for an app whose last start ended in two systemd units (`cat` as in `loader_lines`): the plain line, with the advice chosen
-/// by the error the stub wrote (`kind`), and the line of `--details`.
-fn scope_split_lines(cat: Option<Option<&panpak_core::i18n::Catalog>>, name: &str, kind: &str) -> (String, String) {
+/// by the error the stub wrote, and the one line of `--details`, with the unit the part is in now and the reason.
+fn scope_split_lines(cat: Option<Option<&panpak_core::i18n::Catalog>>, s: &ScopeSplit, id: &str) -> (String, String) {
     use panpak_core::i18n::{fill, tr, tr_in};
     use panpak_core::messages as m;
     let text = |id| match cat {
         Some(c) => tr_in(c, id),
         None => tr(id),
     };
-    let advice = if SCOPE_SPLIT_ONE_START.contains(&kind) { m::DOCTOR_SCOPE_SPLIT_REOPEN } else { m::DOCTOR_SCOPE_SPLIT_LIMIT };
-    let vals = [("name", name.to_string())];
-    (format!("{} {}", fill(&text(m::DOCTOR_SCOPE_SPLIT), &vals), fill(&text(advice), &vals)), text(m::DOCTOR_SCOPE_SPLIT_DETAILS).into_owned())
+    let advice = if SCOPE_SPLIT_ONE_START.contains(&s.kind.as_str()) { m::DOCTOR_SCOPE_SPLIT_REOPEN } else { m::DOCTOR_SCOPE_SPLIT_LIMIT };
+    let vals = [("name", s.name.clone())];
+    let why = scope_split_why(cat, &s.kind, &s.reason, id);
+    let details = fill_once(&text(m::DOCTOR_SCOPE_SPLIT_DETAILS), &[("name", s.name.clone()), ("unit", s.unit.clone()), ("reason", why)]);
+    (format!("{} {}", fill(&text(m::DOCTOR_SCOPE_SPLIT), &vals), fill(&text(advice), &vals)), details)
 }
 
 /// The line of `doctor` and `inspect` for an app without its identity, in the person's language and in the words of the question.
@@ -5043,12 +5076,11 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
     // back. The stub leaves a file in the folder of the app in `$XDG_RUNTIME_DIR` (gone at the next start that ends in one unit, and at logout).
     if let Some(rt) = std::env::var_os("XDG_RUNTIME_DIR").filter(|r| !r.is_empty()).map(PathBuf::from) {
         for id in protected::installed_ids() {
-            if let Some((name, kind, detail)) = scope_split(&store, &rt, &id) {
-                let (plain, more) = scope_split_lines(None, &name, &kind);
+            if let Some(split) = scope_split(&store, &rt, &id) {
+                let (plain, more) = scope_split_lines(None, &split, &id);
                 println!("NOTE {plain}");
                 if details {
                     println!("     {more}");
-                    println!("     {detail} ({kind})");
                 }
             }
         }
@@ -7029,28 +7061,37 @@ mod tests {
 
     #[test]
     fn the_scope_split_lines_of_doctor_are_translated_and_the_advice_follows_the_error() {
+        let split = |kind: &str, unit: &str, reason: &str| ScopeSplit { name: "qBittorrent".into(), kind: kind.into(), unit: unit.into(), reason: reason.into() };
+        let id = "org.qbittorrent.qBittorrent";
+        let it = panpak_core::i18n::pick(&["it"], panpak_core::i18n::catalogs());
+        let gnome = "app-gnome-org.qbittorrent.qBittorrent-4242.scope";
         // No error is verified yet as a hitch of one start: every error, and a foreign unit, get the advice of a limit.
         for kind in ["org.freedesktop.DBus.Error.InvalidArgs", "foreign", "other"] {
-            let (plain, details) = scope_split_lines(Some(None), "qBittorrent", kind);
+            let (plain, _) = scope_split_lines(Some(None), &split(kind, gnome, ""), id);
             assert_eq!(plain, "qBittorrent works, but at its last start the system registered it as two apps: it may appear twice in the system monitor, and if memory runs low it could be closed abruptly. There's nothing you need to do: this is a Panpak limit on this system. If it happens often, please report it.");
-            assert_eq!(details, "Part of it was moved into another systemd unit after the start and Panpak could not bring it back; its memory is counted apart.");
         }
-        let it = panpak_core::i18n::pick(&["it"], panpak_core::i18n::catalogs());
-        let (plain, details) = scope_split_lines(Some(it), "qBittorrent", "other");
+        let (plain, _) = scope_split_lines(Some(it), &split("other", gnome, ""), id);
         assert_eq!(plain, "qBittorrent funziona, ma all'ultimo avvio il sistema l'ha registrata come due app: nel monitor di sistema pu\u{f2} comparire due volte, e se manca memoria potrebbe chiuderla di colpo. Non devi fare niente: \u{e8} un limite di Panpak su questo sistema. Se succede spesso, segnalacelo.");
-        assert_eq!(details, "Una parte \u{e8} stata spostata in un'altra unit\u{e0} di systemd dopo l'avvio e Panpak non \u{e8} riuscito a riunirla; la memoria viene contata a parte.");
-        // The reason of the technical line of --details, by the kind of error: translated; the message of systemd stays as systemd wrote it.
-        assert_eq!(scope_split_why(Some(None), "foreign", "moved into a unit that does not give the app its identity"), "it was moved into a unit that does not give the app its identity");
-        assert_eq!(scope_split_why(Some(it), "foreign", "moved into a unit that does not give the app its identity"), "\u{e8} stata spostata in un'unit\u{e0} che non le d\u{e0} la sua identit\u{e0}");
-        // The reason as the stub writes it (`err_text` of the chain: Panpak's context, then the D-Bus error as `<name>: <text>`).
-        let refused = "systemd did not move the processes into app-panpak.x-1.scope: org.freedesktop.DBus.Error.NotSupported: Process migration not available on non-delegated units.";
-        assert_eq!(scope_split_why(Some(None), "org.freedesktop.DBus.Error.NotSupported", refused), "systemd refused to bring it back: Process migration not available on non-delegated units.");
-        assert_eq!(scope_split_why(Some(it), "org.freedesktop.DBus.Error.NotSupported", refused), "systemd ha rifiutato di riunirla: Process migration not available on non-delegated units.");
+        // The one line of --details, for each kind of reason: a unit that is not the app's (the reason as the stub writes it is not shown).
+        let foreign = split("foreign", gnome, "moved into a unit that does not give the app its identity");
+        assert_eq!(scope_split_lines(Some(None), &foreign, id).1, "After the start, part of qBittorrent was moved into another systemd unit (app-gnome-org.qbittorrent.qBittorrent-4242.scope) and Panpak did not move it back: that unit does not belong to the app (its name does not carry panpak.org.qbittorrent.qBittorrent, or it is not a scope), and Panpak does not move parts out of units that are not the app's. So the memory of that part is counted separately.");
+        assert_eq!(scope_split_lines(Some(it), &foreign, id).1, "Dopo l'avvio una parte di qBittorrent \u{e8} stata spostata in un'altra unit di systemd (app-gnome-org.qbittorrent.qBittorrent-4242.scope) e Panpak non l'ha riportata indietro: quella unit non appartiene all'app (il suo nome non contiene panpak.org.qbittorrent.qBittorrent, oppure non \u{e8} uno scope), e Panpak non sposta parti da unit che non sono dell'app. Per questo la memoria di quella parte viene contata a parte.");
+        // An answer of systemd, as the stub writes it (`err_text` of the chain: Panpak's context, then the D-Bus error as `<name>: <text>`): only
+        // systemd's text, after its name, is shown.
+        let mine = "app-gnome-panpak.org.qbittorrent.qBittorrent-4242.scope";
+        let refused = split("org.freedesktop.DBus.Error.NotSupported", mine, "systemd did not move the processes into app-panpak.x-1.scope: org.freedesktop.DBus.Error.NotSupported: Process migration not available on non-delegated units.");
+        assert_eq!(scope_split_lines(Some(None), &refused, id).1, "After the start, part of qBittorrent was moved into another systemd unit (app-gnome-panpak.org.qbittorrent.qBittorrent-4242.scope) and Panpak did not move it back: systemd did not allow it (Process migration not available on non-delegated units.). So the memory of that part is counted separately.");
+        assert_eq!(scope_split_lines(Some(it), &refused, id).1, "Dopo l'avvio una parte di qBittorrent \u{e8} stata spostata in un'altra unit di systemd (app-gnome-panpak.org.qbittorrent.qBittorrent-4242.scope) e Panpak non l'ha riportata indietro: systemd non l'ha permesso (Process migration not available on non-delegated units.). Per questo la memoria di quella parte viene contata a parte.");
         // systemd's own error names (no "Error" in them) are answers of systemd too.
         let gone = "systemd did not move the processes into app-panpak.x-1.scope: org.freedesktop.systemd1.NoSuchProcess: Process 42 does not exist.";
-        assert_eq!(scope_split_why(Some(None), "org.freedesktop.systemd1.NoSuchProcess", gone), "systemd refused to bring it back: Process 42 does not exist.");
-        assert_eq!(scope_split_why(Some(it), "other", "processes still in x.scope after 10 rounds"), "Panpak non \u{e8} riuscito a riunirla");
-        assert_eq!(scope_split_why(Some(None), "other", "processes still in x.scope after 10 rounds"), "Panpak could not bring it back");
+        assert_eq!(scope_split_why(Some(None), "org.freedesktop.systemd1.NoSuchProcess", gone, id), "systemd did not allow it (Process 42 does not exist.)");
+        // Anything else: Panpak's own words are not shown.
+        let other = split("other", mine, "processes still in x.scope after 10 rounds");
+        assert_eq!(scope_split_lines(Some(None), &other, id).1, "After the start, part of qBittorrent was moved into another systemd unit (app-gnome-panpak.org.qbittorrent.qBittorrent-4242.scope) and Panpak did not move it back: the reason is not known. So the memory of that part is counted separately.");
+        assert_eq!(scope_split_lines(Some(it), &other, id).1, "Dopo l'avvio una parte di qBittorrent \u{e8} stata spostata in un'altra unit di systemd (app-gnome-panpak.org.qbittorrent.qBittorrent-4242.scope) e Panpak non l'ha riportata indietro: il motivo non \u{e8} noto. Per questo la memoria di quella parte viene contata a parte.");
+        // Values are put in once: a unit or a message of systemd with a placeholder in it stays as it is.
+        let odd = split("org.freedesktop.DBus.Error.Failed", "x-{reason}.scope", "org.freedesktop.DBus.Error.Failed: {name} {unit}");
+        assert_eq!(scope_split_lines(Some(None), &odd, id).1, "After the start, part of qBittorrent was moved into another systemd unit (x-{reason}.scope) and Panpak did not move it back: systemd did not allow it ({name} {unit}). So the memory of that part is counted separately.");
         // The advice of one start, as it will read once an error is verified.
         assert_eq!(panpak_core::i18n::fill(&panpak_core::i18n::tr_in(it, panpak_core::messages::DOCTOR_SCOPE_SPLIT_REOPEN), &[("name", "qBittorrent".to_string())]), "Per sistemare, chiudi e riapri qBittorrent.");
     }
