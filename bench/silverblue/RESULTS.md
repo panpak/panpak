@@ -163,10 +163,11 @@ about the 2,354 new blobs (531,319,541 bytes) plus the index and signature (924,
 the previous commit after the update.
 
 **Once the new version is proven** (2026-12-02, VM A, build ba52df6, Kdenlive 26.08.2 -> 26.08.3, one session): the previous version stays until the new one has
-had 3 good starts (§6.10); after three starts from the menu closed from the window by a person, and the collection that followed, Panpak's data folder was
-**+1.3 MB** against before the update (+532.5 MB right after it; a derived number, other apps installed in between). Flatpak's user installation grew **+2.0 MB**
-for the same update in that session, but there the new version had been installed before and set back, so its objects were probably still in the repository:
-the clean measure of the repository is -6.0 MB (the rounds of 2026-12-02 in
+had 3 good starts (§6.10); after three starts from the menu closed from the window by a person, and the collection that followed, Panpak's whole data folder
+(`du -sb ~/.local/share/panpak`, the app's data included) was **+1.3 MB** against before the update (+532.5 MB right after it; the +1.3 is derived, since other
+apps were installed in between). Flatpak's user installation (`du -sb ~/.local/share/flatpak`) grew **+2.0 MB** for the same update in that session, but there
+the new version had been installed first and then set back, and after that its objects stay in the repository (seen on 2026-11-30): the clean measure of the
+repository alone is -6.0 MB (the rounds of 2026-12-02 in
 [`updates-2026-12-02/`](../../docs/bench-data/updates-2026-12-02/)). Files:
 [`disk-2026-12-02/`](../../docs/bench-data/disk-2026-12-02/).
 

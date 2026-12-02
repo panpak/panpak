@@ -27,6 +27,7 @@ last_good -> ../../packages/org.kde.kdenlive@26.08.3@5504451c9ed546524e7813c25d4
 previous -> ../../packages/org.kde.kdenlive@26.08.2@874115fe7f72d61733b987bed6b57a0ff052d190a018230a1fb62e5b1ec26efd.rec
 last_good -> ../../packages/org.kde.kdenlive@26.08.3@5504451c9ed546524e7813c25d49861d099d54d557418908fc318c479750f944.rec
 previous -> ../../packages/org.kde.kdenlive@26.08.2@874115fe7f72d61733b987bed6b57a0ff052d190a018230a1fb62e5b1ec26efd.rec
+# After the collection the record and the tree of 26.08.2 are gone (the lines of ls that say so are in Italian and left out); the link previous stays, naming a record that is not there.
 store now: 2924832096
 previous -> ../../packages/org.kde.kdenlive@26.08.2@874115fe7f72d61733b987bed6b57a0ff052d190a018230a1fb62e5b1ec26efd.rec
 nothing to collect
