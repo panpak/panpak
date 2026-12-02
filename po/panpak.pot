@@ -22,6 +22,9 @@ msgstr ""
 msgid "Accept them?"
 msgstr ""
 
+msgid "After the start, part of {name} was moved into another systemd unit ({unit}) and Panpak did not move it back: {reason}. So the memory of that part is counted separately."
+msgstr ""
+
 msgid "After the update to {new} it failed to start twice. You can go back to {old}, which worked.\nYour documents stay as they are."
 msgstr ""
 
@@ -352,6 +355,9 @@ msgstr ""
 msgid "There is no window to ask you. To turn the internet off again for {name}, open a terminal and type: panpak allow-internet --undo {id}"
 msgstr ""
 
+msgid "There's nothing you need to do: this is a Panpak limit on this system. If it happens often, please report it."
+msgstr ""
+
 msgid "This app does not update itself: for a new version, download the file again from the author."
 msgstr ""
 
@@ -368,6 +374,9 @@ msgid "This update asks for more than the version you have:"
 msgstr ""
 
 msgid "To confirm who stands behind {domain}, Panpak asks https://{domain}/.well-known/panpak.toml. That server sees your internet address and that someone is installing an app of {domain}; nothing else is sent. To never ask: panpak config set trust.confirm_domain off (or --offline for one command)."
+msgstr ""
+
+msgid "To fix this, close and reopen {name}."
 msgstr ""
 
 msgid "To install it anyway, give --force-host (it may not start)."
@@ -517,6 +526,12 @@ msgstr ""
 msgid "start: {why}"
 msgstr ""
 
+msgid "systemd did not allow it ({error})"
+msgstr ""
+
+msgid "that unit does not belong to the app (its name does not carry panpak.{id}, or it is not a scope), and Panpak does not move parts out of units that are not the app's"
+msgstr ""
+
 msgid "the check is turned off (panpak config set trust.confirm_domain on)"
 msgstr ""
 
@@ -533,6 +548,9 @@ msgid "the file of {domain} is too large"
 msgstr ""
 
 msgid "the package names no domain"
+msgstr ""
+
+msgid "the reason is not known"
 msgstr ""
 
 msgid "the {names} portal"
@@ -632,6 +650,9 @@ msgid "{name} was removed."
 msgstr ""
 
 msgid "{name} was removed. Your settings and data are kept."
+msgstr ""
+
+msgid "{name} works, but at its last start the system registered it as two apps: it may appear twice in the system monitor, and if memory runs low it could be closed abruptly."
 msgstr ""
 
 msgid "{name}: after switching to another channel you received a version with the same number as the one you had, but with different content. It is not dangerous, but it is an error of the author: tell them."

@@ -1905,6 +1905,11 @@ fn identity_check(store: &Path, app_id: &str) {
 
 static STARTED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
 
+/// When the stub started (for the debug times and the watch of the scope).
+pub(crate) fn started() -> Option<std::time::Instant> {
+    STARTED.get().copied()
+}
+
 /// With `PANPAK_DEBUG` set: print how long the start has taken up to this point. A tool to see where the
 /// milliseconds of the fixed cost go (`tests/startup_budget.py`).
 fn stage(what: &str) {
@@ -3171,6 +3176,14 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         l.wait_scope();
         stage("scope ready");
     }
+    // The receiver of the open channel, started here so that it is in the scope of the app with the rest (§9.5).
+    let opener_server = opener_server.and_then(|p| match p.spawn() {
+        Ok(s) => Some(s),
+        Err(e) => {
+            eprintln!("panpak: opener channel off: {}", panpak_core::err_text(&e));
+            None
+        }
+    });
     let fd = view::job_memfd(&job)?;
     let plan = view::ViewPlan { fd, ..plan };
     let exit = ctx.exit_job.clone();
@@ -3299,7 +3312,7 @@ fn start_host_check(man: &panpak_core::Manifest, forced: bool) -> Result<()> {
     Ok(())
 }
 
-fn open_channel(ctx: &ViewStart, cmd: &mut Command, stub: &Path, runtime: Option<&str>) -> (Vec<view::Mount>, Option<opener::Server>) {
+fn open_channel(ctx: &ViewStart, cmd: &mut Command, stub: &Path, runtime: Option<&str>) -> (Vec<view::Mount>, Option<opener::Pending<opener::SystemXdgOpen>>) {
     let none = (Vec::new(), None);
     let (Some(rt), Some(path)) = (runtime, std::env::var_os("PATH")) else { return none };
     let Some(real) = opener::find_in_path("xdg-open", &path) else {
@@ -3307,7 +3320,8 @@ fn open_channel(ctx: &ViewStart, cmd: &mut Command, stub: &Path, runtime: Option
         return none;
     };
     let dir = Path::new(rt).join("panpak").join(&ctx.man.app.id);
-    let server = match opener::Server::start(&dir, opener::SystemXdgOpen::new(real)) {
+    // The socket now (the view mounts it); the receiver once the stub is in the final scope of the app (see `start_view`).
+    let server = match std::env::current_exe().context("path of the stub").and_then(|exe| opener::Server::bind(&dir, opener::SystemXdgOpen::new(real), opener::Launch::Exec(exe))) {
         Ok(s) => s,
         Err(e) => {
             eprintln!("panpak: opener channel off: {}", panpak_core::err_text(&e));

@@ -382,7 +382,21 @@ Ubuntu 24.04 (closed list and direct checks; the stub itself was run only with t
   known by the id of the terminal (`app-gnome-org.gnome.Ptyxis-…`), with its permissions. The id is
   `panpak.<id>`, never the upstream id: an app converted from a Flatpak or an AppImage that has the
   Flathub id does not share the grants, documents or desktop entry of that Flatpak. The app can never call
-  `org.freedesktop.host.portal.Registry.Register`, which would let it choose any id that has a desktop file. The router reads the answer to its own
+  `org.freedesktop.host.portal.Registry.Register`, which would let it choose any id that has a desktop file.
+  The identity is a label of the cgroup, not a boundary: a process of the user can ask the user's systemd to move processes of the user
+  into another unit (the desktop does it after the start, `app-gnome-<id>-<pid>.scope`; a hostile process of the user could do it too),
+  within what the kernel allows (write access to `cgroup.procs` of the common ancestor). The sandboxed app cannot, in the view: it reaches
+  neither the user's systemd (the proxy refuses `org.freedesktop.systemd1`) nor a writable cgroup file system (`/sys` is a read-only bind
+  in the view, and Landlock gives `/sys` read rights only, which also holds without the view; tests/dbus_filter.py tries to write
+  `cgroup.procs` from the app). Without the view on Landlock below V9 the app reaches the session bus and so the user's systemd (KL-4): it
+  could already start units and move processes of the user before the delegation below, which adds nothing there. *Delegation.* The
+  scope of the app is made with `Delegate=yes`, so that the runtime can bring itself back into it when the desktop moves it out
+  (docs/DESKTOP-INTEGRATION.md §6). Delegation lets the user, who already owns `user@<uid>.service` and everything below it, manage the subtree of
+  that scope and have systemd move processes of the user into it; it gives the app nothing, for the reasons above. The runtime moves the
+  processes it reads in the `cgroup.procs` of the desktop's scope: between the read and the call a process can end and its number be
+  given to another process of the user, which would then be moved into the scope of the app (a window of one D-Bus call, in the first
+  second of a start; the call takes numbers, not pidfds). The note `scope-split` in the runtime folder of the user is written without
+  following a link and read by `doctor` as untrusted text (no link, no FIFO, at most 2 KiB, control and direction characters removed). The router reads the answer to its own
   `Register`: when the portal refuses the identity (for example because the entry `panpak.<id>.desktop` is missing or cannot be loaded), the app is without
   identity, and the router closes every portal interface except `Settings`, `Inhibit`, `OpenURI`, the file chooser and the requests and sessions of those
   (`NotAllowed`), so an app is never known to a portal that keeps permissions by the same empty name as every other app in that state. The app cannot pass for the answer to `Register`: a message of the app with a serial in the router's range ends the connection, and the answer is recognised by the number of the call on its way to the host. Known limit: while the portal does not answer, the closed calls wait, and the calls that the app makes after them wait behind them in order (no time limit; at most 16 calls and 1 MiB per connection). The older service

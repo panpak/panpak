@@ -1982,6 +1982,9 @@ same rules by hand (`panpak-core/src/unitname.rs`) and takes the shortcut only f
 the names `app-gnome-panpak.<id>-<n>.scope` (GNOME) and `app-panpak.<id>-<n>.scope` qualify; `app-gnome-panpak.<id>@<n>.service`, a slice,
 anything else, or a name the portal would read differently, gets the scope of the paragraph above, with no error. Otherwise the scope above is made and the start
 waits for systemd before bubblewrap is started (the proxy is started at once and the view is built while systemd works).
+*When the desktop moves the runtime after the start* (GNOME starts its own scope for the process it started, 30-50 ms after the start): the
+runtime MUST NOT wait for the desktop before it starts the app, and after its scope is made it MUST accept any unit that the portal reads as
+`panpak.<id>`, so that such a move never leaves the app without a bus. How Panpak keeps the app one unit then is in docs/DESKTOP-INTEGRATION.md §6.
 The proxy's folder is mounted in the view, `$XDG_RUNTIME_DIR/bus` there is a link into it, and the inner runtime MUST wait
 (up to 10 s, before Landlock) until a connection to the proxy's socket succeeds, so an app never connects too early.
 If the scope or the proxy fails the outer runtime leaves a file `failed` in the folder, the inner runtime stops waiting, removes
