@@ -321,6 +321,55 @@ class Windows(unittest.TestCase):
         self.assertTrue(display.window_counts({"w": 800, "h": 600}, (200, 120), False))
 
 
+class WindowEventsReader(unittest.TestCase):
+    """`display.WindowEvents` against a stand-in of Sway's IPC socket: the subscription, the time of a window event, a refusal."""
+
+    def serve(self, answer, events=()):
+        import socket
+        import threading
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        path = str(Path(d.name) / "ipc")
+        srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        srv.bind(path)
+        srv.listen(1)
+        self.addCleanup(srv.close)
+        got = {}
+
+        def msg(kind, body):
+            return b"i3-ipc" + struct.pack("=II", len(body), kind) + body
+
+        def run():
+            c, _ = srv.accept()
+            head = c.recv(14)
+            n, kind = struct.unpack("=II", head[6:])
+            got["kind"], got["body"] = kind, c.recv(n)
+            c.sendall(msg(2, answer))
+            for e in events:
+                c.sendall(msg(0x80000003, json.dumps(e).encode()))
+            got["done"] = True
+
+        threading.Thread(target=run, daemon=True).start()
+        return path, got
+
+    def test_a_window_event_gives_the_time_of_its_container(self):
+        path, got = self.serve(b'{"success": true}', [{"change": "new", "container": {"id": 7}}])
+        ev = display.WindowEvents(path)
+        self.addCleanup(ev.close)
+        for _ in range(100):
+            if ev.time_of("7") is not None:
+                break
+            ev.wait(0.05)
+        self.assertEqual((got["kind"], got["body"]), (2, b'["window"]'))
+        self.assertIsNotNone(ev.time_of("7"))
+        self.assertIsNone(ev.time_of("8"))
+
+    def test_a_refused_subscription_is_an_error(self):
+        path, _ = self.serve(b'{"success": false}')
+        with self.assertRaises(RuntimeError):
+            display.WindowEvents(path)
+
+
 class BuildNotes(unittest.TestCase):
     def test_the_time_of_each_phase_and_the_memory_reach_the_log_and_nothing_else(self):
         out = "\n".join([

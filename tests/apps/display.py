@@ -7,8 +7,11 @@ import os
 import re
 import shutil
 import signal
+import socket
+import struct
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -100,6 +103,77 @@ class X11Display(Display):
         return {k: v for k, v in parse_xwininfo(out).items() if "IsViewable" in sh(["xwininfo", "-display", self.display, "-id", k]).stdout}
 
 
+class WindowEvents:
+    """The window events of a Sway, read from its IPC socket (a subscription to "window"): for each container id, the monotonic time of its latest event.
+
+    The time to the window is taken from here and not from the moment a look at the tree found the window: the looks (`swaymsg -t get_tree`, then a wait of
+    up to 50 ms) put every time on steps of about 53 ms. Sway confirms the subscription before this returns, so no event of a window made after it is
+    missed. The time of a window is its latest event before the harness saw it count (made, then resized or titled), so it is never later than that look."""
+
+    def __init__(self, ipc):
+        self.times, self.cond = {}, threading.Condition()
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.connect(ipc)
+        body = b'["window"]'
+        self.sock.sendall(b"i3-ipc" + struct.pack("=II", len(body), 2) + body)   # 2: SUBSCRIBE
+        kind, payload = self.message()
+        try:
+            ok = kind == 2 and json.loads(payload).get("success") is True
+        except ValueError:
+            ok = False
+        if not ok:
+            self.sock.close()
+            raise RuntimeError(f"sway refused the subscription to window events: {payload[:200]!r}")
+        threading.Thread(target=self.read, daemon=True).start()
+
+    def exact(self, n):
+        b = b""
+        while len(b) < n:
+            c = self.sock.recv(n - len(b))
+            if not c:
+                raise EOFError
+            b += c
+        return b
+
+    def message(self):
+        """One message of the IPC: the magic "i3-ipc", the length and the type (two 32-bit integers in the order of the machine), then the payload."""
+        head = self.exact(14)
+        length, kind = struct.unpack("=II", head[6:])
+        return kind, self.exact(length)
+
+    def read(self):
+        try:
+            while True:
+                kind, payload = self.message()
+                now = time.monotonic()
+                if not kind & 0x80000000:   # the high bit marks an event
+                    continue
+                try:
+                    cid = str(json.loads(payload)["container"]["id"])
+                except (ValueError, KeyError, TypeError):
+                    continue
+                with self.cond:
+                    self.times[cid] = now
+                    self.cond.notify_all()
+        except (OSError, EOFError):
+            return
+
+    def wait(self, timeout):
+        """Wait for the next window event, at most `timeout` seconds."""
+        with self.cond:
+            self.cond.wait(timeout)
+
+    def time_of(self, cid):
+        with self.cond:
+            return self.times.get(cid)
+
+    def close(self):
+        try:
+            self.sock.close()
+        except OSError:
+            pass
+
+
 class WaylandDisplay(Display):
     kind = "wayland"
 
@@ -126,6 +200,9 @@ class WaylandDisplay(Display):
 
     def env(self):
         return {"WAYLAND_DISPLAY": self.socket, "XDG_RUNTIME_DIR": self.runtime, "SWAYSOCK": self.ipc}
+
+    def window_events(self):
+        return WindowEvents(self.ipc)
 
     def windows(self):
         r = sh(["swaymsg", "-s", self.ipc, "-t", "get_tree"])

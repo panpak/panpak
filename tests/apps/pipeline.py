@@ -20,6 +20,10 @@ import ed25519  # noqa: E402
 import sigfmt  # noqa: E402
 
 BASE_ENV = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LANG": "C.UTF-8"}
+# Set for every start and install of an app, over the app's own `env`: the background job of Panpak is off while the harness measures. Its work at the end
+# of an app (`panpak background --exit`: the staged update, repairs, the collection of the store) and at a start (`--after-start`) made some starts that
+# followed it a few tens of ms longer with llvmpipe, by a mechanism not found (docs/APP-HARNESS.md, "What the times mean").
+MEASURE_ENV = {"PANPAK_NO_BACKGROUND": "1"}
 
 
 class StepError(Exception):
@@ -227,7 +231,7 @@ class Run:
         (self.home / "Documents/sample.txt").write_text("hello from the app harness\n")
 
     def env(self, disp):
-        e = {**BASE_ENV, "HOME": str(self.home), **disp.env(), **self.app.env}
+        e = {**BASE_ENV, "HOME": str(self.home), **disp.env(), **self.app.env, **MEASURE_ENV}
         return e
 
     def install(self, pkg, disp):
@@ -258,6 +262,16 @@ class Run:
     def start_once(self, disp, timeout=90):
         """Start the app, wait for its first window, end it. Returns the seconds to the window (None if none came) and the exit status of the launcher."""
         base = set(disp.windows())
+        # The time to the window comes from the window events of Sway when the display has them (`display.WindowEvents`); an X server, or a Sway that
+        # refuses the subscription, falls back to the looks at the window list, whose times are on steps of about 53 ms.
+        ev = None
+        if hasattr(disp, "window_events"):
+            try:
+                ev = disp.window_events()
+            except (OSError, RuntimeError) as e:
+                note = f"window events not available, times on steps of about 53 ms: {e}"
+                if note not in self.notes:
+                    self.notes.append(note)
         t0 = time.monotonic()
         p = subprocess.Popen([str(self.launcher)], env=self.env(disp), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, start_new_session=True)
         found = None
@@ -271,12 +285,12 @@ class Run:
                     if first is None and w["w"] >= mw:
                         first = wid          # the first window of the app that is wide enough to be one: it may be a short dialog
                     if display.window_counts(w, (mw, mh), wid == first):
-                        found = time.monotonic() - t0
+                        found = ((ev.time_of(wid) if ev else None) or time.monotonic()) - t0
                         break
                 if found is None:
                     if p.poll() is not None and not display.processes_of(str(self.home)):
                         break
-                    time.sleep(0.05)
+                    (ev.wait(0.05) if ev else time.sleep(0.05))
             if found is not None:
                 time.sleep(0.5)
                 # The library path must be valid only for the programs of the app: the outer stub and the helpers do not hold it.
@@ -285,6 +299,8 @@ class Run:
                 if bad:
                     raise StepError("library path: " + "; ".join(bad))
         finally:
+            if ev:
+                ev.close()
             isolation.stop_group(p.pid, p, grace=5)
             display.end_run(str(self.home))
         return found, p.returncode

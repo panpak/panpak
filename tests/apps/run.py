@@ -174,11 +174,14 @@ def main(argv):
     phases = dict(package=sum(r["package_s"] or 0 for r in rows), install=sum(r["install_s"] or 0 for r in rows), starts=sum(r["starts_s"] or 0 for r in rows))
     total = time.monotonic() - t_all
     print(table(rows, args.full, total, phases))
+    print(f"background job of Panpak: off during the run ({', '.join(f'{k}={v}' for k, v in pipeline.MEASURE_ENV.items())}): its work after an app ends can make the next"
+          " start a few tens of ms longer with llvmpipe (docs/APP-HARNESS.md)")
     peak = own_peak()
     if peak:
         print(f"peak memory of the run: {gib(peak)} (the scope, page cache included)")
     if args.json:
-        Path(args.json).write_text(json.dumps(dict(full=args.full, rows=rows, phases=phases, total_s=round(total, 1), peak_memory=peak), indent=1))
+        Path(args.json).write_text(json.dumps(dict(full=args.full, rows=rows, phases=phases, total_s=round(total, 1), peak_memory=peak,
+                                                 measure_env=pipeline.MEASURE_ENV), indent=1))
     return 0 if all(r["starts"] and r["error"] is None for r in rows) else 1
 
 

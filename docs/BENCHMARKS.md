@@ -329,6 +329,13 @@ permission now and was not timed again.
 python3 tests/apps/run.py --apps tests/apps/apps.example.toml --full --group source
 ```
 
+What these times are. On the host the harness's Sway runs headless with the `pixman` renderer: it offers no dmabuf and no `wl_drm`, so the GTK apps
+(Text Editor, Ghostty) draw with llvmpipe on the CPU, not with the machine's GPU; qBittorrent does not draw with GL. A time to window of the harness is
+a comparison between commits, apps or formats on one machine, not the start a user sees on a desktop. The times above were taken by looking at the
+window list every 50 ms, so they are on steps of about 53 ms; since 2026-12-02 the harness takes the time from Sway's window events and turns the
+background job of Panpak off (`PANPAK_NO_BACKGROUND=1`), see [APP-HARNESS.md](APP-HARNESS.md#how-to-read-the-numbers). These times were not taken
+again with the new method.
+
 ## Start of a command-line program
 
 Measured on 2026-11-09 (not measured again since). Neovim 0.12 converted from its AppImage, `--version`, later start (the tree is built), `HOME` isolated, 40 runs after 5 discarded: median 31.6 ms, 90th percentile

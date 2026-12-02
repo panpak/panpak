@@ -85,6 +85,23 @@ the user sees at install (level Attention) and it opens no device file.
   a first one; the first start is left out because it still fills the caches of the app
   (`install` already made the tree). In fast mode it is that single first start, so it is larger and noisy:
   use it to see that an app starts, not to compare.
+- **How the time is taken.** On a headless Sway the time is the one of the window's latest event before the
+  harness saw it count, read from Sway's IPC socket (a subscription to `window` events, made before the launcher
+  starts). The harness still looks at the window list (`swaymsg -t get_tree`) to decide which window counts, and
+  waits up to 50 ms between two looks, but that wait no longer sets the time. Before 2026-12-02 the time was the
+  moment a look found the window, so every time was on steps of about 53 ms (50 ms plus the cost of `swaymsg`);
+  the times in documents from before that date have that resolution. On Xvfb, or when Sway refuses the subscription
+  (a note on the row says so), the times still come from the looks. `tests/apps/check_window_timing.py` checks the
+  method against a known delay (below).
+- **The background job of Panpak is off** for every start and install of the harness: it sets
+  `PANPAK_NO_BACKGROUND=1` over the app's own `env`, and prints it after the table (`measure_env` in `--json`).
+  The job runs when an app ends (`panpak background --exit`) and at a start when it is due (`--after-start`), and
+  with it on some later starts of the same app can be a few tens of ms longer with llvmpipe. Measured on
+  2026-12-02 on main (three runs per case, 15 counted starts per app): Ghostty 4 of 15 starts above 0.31 s and Text
+  Editor 7 of 15 above 0.41 s with the job on, 0 and 2 with it off; 9 November's commit cdfc28f, which has no job, 0
+  and 0. No job was running during the slow starts, and three more runs with the job on and a 10 ms sampler of the
+  processes running had no slow start: the mechanism is not known (THREAT-MODEL.md, KL-34). The job is part of
+  Panpak and stays on for users; the harness turns it off so that two commits are compared on the start alone.
 - **package** is the time to make the package (`cached` when it was kept). For a
   recipe this is the whole `panpak build`; below the table the log gives its phases, one line each:
   `time image` (the base image and its packages), `time patch` (the rebuilt packages of the lock, GTK for
@@ -101,6 +118,24 @@ the user sees at install (level Attention) and it opens no device file.
   `panpak` does not change.
 - Numbers depend on the machine. Compare runs from the same machine, and use
   `--full` for anything that goes in a document.
+- **They are not the start a user sees.** The harness's Sway is headless with the `pixman` renderer: it offers
+  no `zwp_linux_dmabuf_v1` and no `wl_drm`, so Mesa gets no device from the compositor and GTK 4 draws with
+  llvmpipe on the CPU (GskGLRenderer on llvmpipe), even when the machine has a GPU and `/dev/dri` is in the view.
+  Qt apps that draw without GL are not affected. A time to window of the harness compares commits, apps and
+  formats on one machine; it is not the time on a desktop with a GPU.
+
+## Check of the time to the window
+
+```
+python3 tests/apps/check_window_timing.py [--json OUT]
+```
+
+In the harness's headless Sway it starts `sh -c 'sleep D; exec foot'` with D = 0.100, 0.120 and 0.140 s, 10 times
+each, and takes the time to foot's window from the window events and by the old looks, alternated. The medians of
+the events must step by 20 ms between two delays, within 8 ms (exit status 0); the looks are printed for comparison.
+It needs `sway` and `foot`, no panpak and no network. On the maintainer's computer on 2026-12-02: events 0.1360,
+0.1546, 0.1753 s (steps 18.6 and 20.8 ms); looks 0.1627, 0.1622, 0.2144 s (the first two the same, then one step of
+52 ms).
 
 ## In CI
 
@@ -133,7 +168,8 @@ collect 0.7 s, pack 0.7 s; the package in 87 s and the whole run in 96 s, agains
 
 `python3 -m unittest discover -s tests/apps -p 'test_*.py'` (no network, no
 display): the list of apps, the cache key, the signing (RFC 8032 vectors) and
-the readers of window lists, and the checks of the cache of the patched packages (`test_patched_cache.py`).
+the readers of window lists and of Sway's window events (against a stand-in of its IPC socket), and the checks of the cache of the
+patched packages (`test_patched_cache.py`).
 
 ## The library path check
 

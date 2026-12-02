@@ -70,4 +70,5 @@ The tests and the distributions behind these statements are in [COMPATIBILITY.md
 ## To run the tests
 
 - The tests that use bubblewrap, `xdg-dbus-proxy`, a systemd user manager, `xdg-desktop-portal` and `python3-gi` skip with a message when one is
-  missing. The app harness also needs `xwininfo` and `Xvfb` for X11 apps and `sway` 1.9 or newer for Wayland apps ([APP-HARNESS.md](APP-HARNESS.md)).
+  missing. The app harness also needs `xwininfo` and `Xvfb` for X11 apps and `sway` 1.9 or newer for Wayland apps ([APP-HARNESS.md](APP-HARNESS.md)); its check of the time to the
+  window (`tests/apps/check_window_timing.py`) needs `foot` too.
