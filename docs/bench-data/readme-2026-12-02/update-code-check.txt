@@ -24,3 +24,9 @@ $ the functions of panpak/src/main.rs that the diff touches
       1 fn real_main() -> Result<()> {
       1 mod tests {
 The changed files of panpak-core are dbus/mod.rs, dbus/systemd.rs (scope of a start), lib.rs (module abi: the libglvnd family, at a start and at a build) and messages.rs; panpak-stub is the start of an app; cmd_install changes only by a new function after it. Conclusion: the update path (cmd_update, cmd_apply, ranges, gc) is the same.
+(This conclusion is corrected at the end of the file.)
+
+# Added after the review (2026-12-02): an update also runs `panpak-stub prepare` (panpak/src/main.rs, `run_prepare` from `cmd_update`), which makes the
+# tree and resolves its libraries with the module `abi` of panpak-core. That module changed between the two commits (the libglvnd family: lib.rs above).
+$ git diff --stat 5923f89 ba52df6 -- panpak-stub/src/resolution.rs
+(nothing above: resolution.rs is the same; what it calls in panpak-core/src/lib.rs, module abi, changed.) Conclusion, corrected: the download, the patches, the apply and the collection are the same; the library resolution of the new tree changed for the libglvnd family. Whether it changes the update of Kdenlive or ONLYOFFICE was not measured.

@@ -258,7 +258,7 @@ gives and a bare test runner does not. The rows are in [`bench-data/startup-budg
 | main ba52df6, 2026-12-02 | yes, started in the app's scope (menu) | 1.0 ms | 32.0 ms | 31.0 ms |
 
 The last three rows are the current state (2026-12-02, a clean tree, the background job off, 40 runs each, the commands below, from the same machine as the rows above; the 90th
-percentiles are in the CSV). A second run of the same build on the same day gave 26.8, 44.3 and 28.9 ms (`bench-data/readme-2026-12-02/budget-*.txt`).
+percentiles are in the CSV). A first run of the same build on the same day gave 26.8, 44.3 and 28.9 ms (`bench-data/readme-2026-12-02/budget-*.txt`).
 The rows of 2026-11-19 come from the same day and machine as the start table of that day, whose tree had changes that were not committed; the CSV names only the commit. The step 9 work (the
 release table, protected mode) is inside them: a start that is not in protected mode looks for one file, and `tests/startup_budget.py --protected` measures a protected start.
 Older rows are kept with their labels: they show what each step cost at the time, not what a start costs now.

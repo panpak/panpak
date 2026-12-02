@@ -16,4 +16,4 @@ load was under 0.5 (`loads.txt`). The scripts are `run.sh` and `run2.sh`; paths 
 | `public-delta.txt` | `bench/public_bench.py delta`, whose CSV is `../delta.csv` |
 | `harness-source-1.*`, `harness-source-2.*` | time to window, apps built from source, two runs of `tests/apps/run.py --full` (five counted starts each; the median of each run) |
 | `harness-neovim.*` | Neovim `--version` through the harness (the list of the maintainer; the AppImage was not checked against a hash, its SHA-256 is in the output) |
-| `update-code-check.txt` | the check that the code of updates is the same at 5923f89 (the build of the update measures, `../updates-2026-12-02/`) and at ba52df6 |
+| `update-code-check.txt` | the code of updates at 5923f89 (the build of the update measures, `../updates-2026-12-02/`) and at ba52df6: the download, the patches, the apply and the collection are the same; the library resolution of the new tree changed (the libglvnd family) |

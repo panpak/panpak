@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # README PR, second part (2026-12-02): the fixed cost again with --csv (the rows of docs/bench-data/startup-budget.csv, the same build as run.sh) and the
 # update size (bench/public_bench.py delta). The same worktree, background job off, a 1-minute load under 0.5 before each step.
 export LC_ALL=C

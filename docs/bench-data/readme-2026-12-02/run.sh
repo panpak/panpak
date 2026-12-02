@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # README PR (2026-12-02): the host rows of the README measured again on main ba52df6, the commands of the README, each in an isolated HOME or work folder,
 # the background job of Panpak off (PANPAK_NO_BACKGROUND=1, as the harness, startup_budget.py and public_bench.py set it). Each step waits for a 1-minute
 # load under 0.5 (LC_ALL=C) and writes it. Time to window: two --full runs of the harness (5 counted starts each, 10 per app).
