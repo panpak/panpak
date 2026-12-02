@@ -1,4 +1,4 @@
-"""glvnd-1-12, on a VM: tests 6, 1, 2 and 5 of the maintainer's test plan for libglvnd, with the prototype of the rule (a local branch, commit 6c0ac32).
+"""glvnd-1-12, on a VM: tests 6, 1, 2 and 5 (as numbered in the README of this folder), with the prototype of the rule (a local branch, commit 6c0ac32).
 Every command and its raw output go to <log>; the values to <out.json>. Nothing is judged here.
 
 6: `ldconfig -p` for the names of the "system only" list and the seven dispatchers (present or absent, with the path).

@@ -1,19 +1,19 @@
 # Raw data of the libglvnd family (PANPAK-FORMAT.md §7, addition 1b)
 
 The files that `PANPAK-FORMAT.md` §7 (additions 1a and 1b), `docs/COMPATIBILITY.md` (graphics libraries of a default install) and
-`docs/SOURCE-BUILD.md` §6.7 cite. They were copied from the maintainer's results folder of 2026-12-01. Each file keeps its lines: the user name and the
-private work folders are replaced on the same line (`/home/user`, `/var/home/user`, `<work>`). The output of `panpak install` is not copied: the test VMs
+`docs/SOURCE-BUILD.md` §6.7 cite. The files of the VMs were copied from the maintainer's results folder of 2026-12-01; `mixed-dispatchers/` was made
+again on 2026-12-02. Each file keeps its lines: the user name in the home folders is replaced on the same line (`/home/user`, `/var/home/user`). The output of `panpak install` is not copied: the test VMs
 ran in Italian, and the installs are not one of the tests. Times are CET.
 
-The rule was measured with a prototype: commit 6c0ac32 of a local branch, never published, made from main 89dfc4a. Its release binaries were panpak
-`c799a975...` and stub `8121360a...`. The pull request that adds the rule implements the same table (the seven names, the system first, never a mix).
+The rule was measured with a prototype: commit 6c0ac32 of a local branch, never published. The pull request that adds the rule implements the same
+table (the seven names, the system first, never a mix).
 
 | Folder | What | Date | Machine |
 |---|---|---|---|
 | `ubuntu-26.04/` | Tests 6, 5, 1 and 2 on Ubuntu 26.04.1 LTS (kernel 7.0.0-44-generic, GNOME on Wayland, Mesa 26.0.8-1ubuntu0.3, llvmpipe, `libopengl0` and `libgles1` not installed) | 2026-12-01 | the Ubuntu test VM |
-| `fedora-45/` | Tests 6 and 4 on Fedora 45 Silverblue 45.20261119.1 (kernel 7.3.4-300.fc45, GNOME on Wayland, libglvnd 1.7.0-10.fc45, Mesa 26.2.7-1.fc45, virgl) | 2026-12-01 | VM A |
+| `fedora-45/` | Tests 6 and 4 on Fedora 45 Silverblue 45.20261119.1 (kernel 7.3.4-300.fc45, GNOME on Wayland, libglvnd 1.7.0, Mesa 26.2.7, virgl) | 2026-12-01 | VM A |
 | `programs/` | The programs of the tests: `t.c` (the GL test, EGL and GLX modes), `t5.c` (test 5), `vm_glvnd.py` (tests 6, 1, 2 and 5: every command and its raw output) | 2026-12-01 | |
-| `mixed-dispatchers/` | The dispatchers of two releases of libglvnd mixed: `glvnd-mix.sh`, `t.c` (EGL mode only) and the output | 2026-12-02 | the maintainer's computer, inside the Debian build image |
+| `mixed-dispatchers/` | The dispatchers of two releases of libglvnd mixed: `glvnd-mix.sh`, `t.c` (EGL mode only) and the output | 2026-12-02 | the maintainer's computer (Linux 7.0.0-44), inside the Debian build image |
 
 ## The tests
 
@@ -26,7 +26,7 @@ The rule was measured with a prototype: commit 6c0ac32 of a local branch, never 
 - **Test 1, EGL on Wayland with the package's dispatchers and the host's Mesa** (Ubuntu):
   - the command is `ubuntu-26.04/t-egl.cmd`;
   - the output is `t-egl.out`: the pixel is right, `glGetError=0x0`;
-  - `LD_DEBUG=libs` is `t-egl.err`. The dispatchers come through the farm at lines 161-173, and `libgallium` and `libEGL_mesa.so.0` come from
+  - `LD_DEBUG=libs` is `t-egl.err`. The dispatchers (and `libX11`) come through the farm at lines 161-173, and `libgallium` and `libEGL_mesa.so.0` come from
     `/usr/lib/x86_64-linux-gnu` at lines 493-496;
   - `farm-t.txt`: all seven names lead to the package.
 - **Test 2, GLX on Xwayland** (Ubuntu):
@@ -34,7 +34,7 @@ The rule was measured with a prototype: commit 6c0ac32 of a local branch, never 
   - `t-glx2.*` and `t-glx3.*` are two runs with the permission. The pixel is right, and `libgallium` and `libGLX_mesa.so.0` come from the host at
     `t-glx2.err` lines 504-507.
 - **Test 4, Fedora: the system is complete, so all seven come from the system** (`fedora-45/`):
-  - qBittorrent's mapped dispatchers are in `glvnd-log.txt` from line 29;
+  - qBittorrent's mapped dispatchers are in `glvnd-log.txt` from line 29, and its `LD_DEBUG=libs` output is `1-wayland.stderr`;
   - the GL program in EGL and GLX: `t-egl.*` and `t-glx.*`, with `libEGL_mesa.so.0` and `libGLX_mesa.so.0` from `/lib64` (line 456 of each `.err`);
   - `farm-t.txt`: all seven names lead to `/usr/lib64`, though the package carries all seven.
 - **Tests 1 and 2 with qBittorrent on Ubuntu** (`ubuntu-26.04/glvnd-log.txt` lines 29-304) did not decide anything. In 10 s qBittorrent opened no vendor
@@ -48,7 +48,8 @@ The rule was measured with a prototype: commit 6c0ac32 of a local branch, never 
 - `libglvnd-v1.7.0.tar.gz`, sha256 `2b6e15b06aafb4c0b6e2348124808cbd9b291c647299eaaba2e3202f51ff2f3d`.
 
 The script then builds `t.c` against the image's headers and runs it five times in each of three cases. Every run uses Mesa 26.1.6 of the image,
-surfaceless, with llvmpipe. The image is `images/380a6d380c455e62ad72` of the build cache, Debian forky/sid.
+surfaceless, with llvmpipe. The first line of the output gives the date, the kernel, the image (`380a6d380c455e62ad72` of the build cache) and its
+Debian version (forky/sid).
 
 | case | result (`glvnd-mix-output.txt`) |
 |---|---|
@@ -61,5 +62,3 @@ The calls land in the wrong slots of `libGLdispatch`. Two earlier tries of the s
 - the first did not give the folder of the EGL vendors, which a libglvnd built with another prefix needs, so every run failed at `eglInitialize`;
 - the second had buffered output, so the lines printed before the crash were lost.
 
-The analysis of 2026-12-01 found the same result on another machine (Ubuntu 24.04.5, Mesa 25.2.8). It also found that the whole family of 1.3.4
-works; 1.3.4 was not repeated here.

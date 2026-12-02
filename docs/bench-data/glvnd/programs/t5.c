@@ -1,4 +1,4 @@
-/* Test 5 of the maintainer's test plan for libglvnd: a program that needs only libOpenGL.so.0 opens libGL.so.1 with dlopen, then prints the path of every
+/* Test 5 (as numbered in the README of this folder): a program that needs only libOpenGL.so.0 opens libGL.so.1 with dlopen, then prints the path of every
    loaded object whose name starts with libGL, libOpenGL or libEGL, as the loader mapped it. */
 #define _GNU_SOURCE
 #include <dlfcn.h>

@@ -1,3 +1,4 @@
+date: 2026-12-02 12:58:06 CET; host kernel: Linux 7.0.0-44-generic x86_64; image: 380a6d380c455e62ad72; Debian forky/sid
 built 1.5.0: 7 libraries
 built 1.7.0: 7 libraries
 mix: libEGL.so.1 -> ../inst-1.7.0/lib/libEGL.so.1; libGL.so.1 -> ../inst-1.7.0/lib/libGL.so.1; libGLESv1_CM.so.1 -> ../inst-1.7.0/lib/libGLESv1_CM.so.1; libGLESv2.so.2 -> ../inst-1.7.0/lib/libGLESv2.so.2; libGLX.so.0 -> ../inst-1.7.0/lib/libGLX.so.0; libGLdispatch.so.0 -> ../inst-1.7.0/lib/libGLdispatch.so.0; libOpenGL.so.0 -> ../inst-1.5.0/lib/libOpenGL.so.0; 
