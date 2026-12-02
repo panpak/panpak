@@ -1,0 +1,46 @@
+panpak build: qBittorrent 5.3.0 (org.qbittorrent.qBittorrent)
+panpak build: making the build image debian-13 (digest 7378260c0a09…, snapshot 20261107T000000Z): the first time takes a few minutes
+panpak build: installing the patched packages: gtk-update-icon-cache_4.18.6+ds-2+panpak1_amd64.deb
+panpak build: time image: 51.7 s
+panpak build: time patch: 1.4 s (kept)
+panpak build: time source: 0.0 s
+panpak build: time source libtorrent-rasterbar: 0.0 s
+panpak build: building with 4 job(s), memory cap 7.5G
+panpak build: time compile: 413.7 s
+panpak build: collecting the libraries, plugins and data
+panpak build: NOTE: MimeType of org.qbittorrent.qBittorrent.desktop, not copied: x-scheme-handler/magnet: x-scheme-handler/* is not allowed here
+panpak build: 2 library-path links made (one in each folder with a program, and one in the root)
+panpak build: time collect: 0.6 s
+panpak pack: icon share/icons/hicolor/256x256/apps/org.qbittorrent.qBittorrent.png: removed the chunks bKGD (the pixels are not touched)
+panpak pack: icon share/icons/hicolor/128x128/apps/org.qbittorrent.qBittorrent.png: removed the chunks bKGD (the pixels are not touched)
+panpak pack: icon share/icons/hicolor/64x64/apps/org.qbittorrent.qBittorrent.png: removed the chunks bKGD (the pixels are not touched)
+panpak pack: icon share/icons/hicolor/48x48/apps/org.qbittorrent.qBittorrent.png: removed the chunks bKGD (the pixels are not touched)
+panpak pack: icon share/icons/hicolor/32x32/apps/org.qbittorrent.qBittorrent.png: removed the chunks bKGD (the pixels are not touched)
+panpak: note: the file dialog of the desktop can give this app the files the user chooses; consider removing xdg_dirs = [download] unless the app reads the folder on its own (indexer, project folder, file manager)
+pack: 1819 references, 1769 unique chunks, 310 entries, root=ff1a2a1a6489bc66469be9f900ad273409bd6239feb2ac56af9ceb3f47d3b533
+panpak build: time pack: 4.8 s
+panpak build: <work>/qbittorrent-branch.panpak: 89 libraries (101 MB), built in 472 s
+panpak build: peak memory 3.1G (build.memory is 6G)
+	Command being timed: "<work>/bin-branch/panpak build <branch>/bench/silverblue/recipes/qbittorrent --secret-file <work>/ubuntu-qb-1-12/qb.key --stub <work>/bin-branch/panpak-stub -o <work>/qbittorrent-branch.panpak"
+	User time (seconds): 68.85
+	System time (seconds): 2.12
+	Percent of CPU this job got: 15%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 7:52.29
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 1606544
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 339989
+	Voluntary context switches: 1750
+	Involuntary context switches: 4165
+	Swaps: 0
+	File system inputs: 5200
+	File system outputs: 769488
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0

@@ -1,0 +1,15 @@
+qBittorrent 5.3.0 built with main and with the branch of the libglvnd family (PR 146), 2026-12-02, on the maintainer's computer (Linux 7.0.0-44, x86_64).
+The same recipe (bench/silverblue/recipes/qbittorrent, identical on both sides), the same build cache, the same signing key; one build at a time, each
+in a systemd scope with MemoryMax=7G. Binaries: cargo build --locked --release --target x86_64-unknown-linux-musl -p panpak -p panpak-stub, clean trees.
+
+side    commit   panpak (sha256)                                                    stub (sha256)
+main    ba3015c  9a6f484d320973d8f04265ff41310fc8214b69f8c8729c23bcf1231242f1afc4  0f5bfdc2968abcbecca880c99af5abdf38120bff0eaf57a4b275d498b6248fd2
+branch  34c08de  d30b9120f355f47713eaa482a11ae8ca81218c7e921e36ac5a901dd8b4e2c019  6d45dba6182d4a41543a9840f5e1c5d6030f8791e02d361a385398b0f38836c2
+
+package                     bytes       sha256                                                            libraries (build log)  build time  peak memory
+qbittorrent-main.panpak     56,877,088  eef23b763564436c9796f526754bdc24c10b946684da4956bc228afe7f88b5e0  82 (99 MB)             7:03        1,597,024 kB
+qbittorrent-branch.panpak   57,175,658  d97237017df7c9a450bbedb552786afe85b572d33c741b05c8bf8de53913408d  89 (101 MB)            7:52        1,606,544 kB
+
+difference: +298,570 bytes (+0.52 %), +7 libraries (the seven dispatchers of libglvnd).
+The branch's build made its build image again (time image 51.7 s, build-branch.log): the image of the branch installs the packages of the family.
+Raw output of each build: build-main.log, build-branch.log (paths replaced on the same line: <main>, <branch>, <work>).

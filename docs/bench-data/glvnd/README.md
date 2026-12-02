@@ -2,7 +2,7 @@
 
 The files that `PANPAK-FORMAT.md` §7 (additions 1a and 1b), `docs/COMPATIBILITY.md` (graphics libraries of a default install) and
 `docs/SOURCE-BUILD.md` §6.7 cite. The files of the VMs were copied from the maintainer's results folder of 2026-12-01; `mixed-dispatchers/` was made
-again on 2026-12-02. Each file keeps its lines: the user name in the home folders is replaced on the same line (`/home/user`, `/var/home/user`). The output of `panpak install` is not copied: the test VMs
+again on 2026-12-02, and `qbittorrent/` was made on that day. Each file keeps its lines: the user name in the home folders is replaced on the same line (`/home/user`, `/var/home/user`). The output of `panpak install` is not copied: the test VMs
 ran in Italian, and the installs are not one of the tests. Times are CET.
 
 The rule was measured with a prototype: commit 6c0ac32 of a local branch, never published. The pull request that adds the rule implements the same
@@ -13,6 +13,7 @@ table (the seven names, the system first, never a mix).
 | `ubuntu-26.04/` | Tests 6, 5, 1 and 2 on Ubuntu 26.04.1 LTS (kernel 7.0.0-44-generic, GNOME on Wayland, Mesa 26.0.8-1ubuntu0.3, llvmpipe, `libopengl0` and `libgles1` not installed) | 2026-12-01 | the Ubuntu test VM |
 | `fedora-45/` | Tests 6 and 4 on Fedora 45 Silverblue 45.20261119.1 (kernel 7.3.4-300.fc45, GNOME on Wayland, libglvnd 1.7.0, Mesa 26.2.7, virgl) | 2026-12-01 | VM A |
 | `programs/` | The programs of the tests: `t.c` (the GL test, EGL and GLX modes), `t5.c` (test 5), `vm_glvnd.py` (tests 6, 1, 2 and 5: every command and its raw output) | 2026-12-01 | |
+| `qbittorrent/` | qBittorrent 5.3.0 built with main (ba3015c) and with this branch (34c08de), the same recipe: sizes, sha256, build logs | 2026-12-02 | the maintainer's computer (Linux 7.0.0-44) |
 | `mixed-dispatchers/` | The dispatchers of two releases of libglvnd mixed: `glvnd-mix.sh`, `t.c` (EGL mode only) and the output | 2026-12-02 | the maintainer's computer (Linux 7.0.0-44), inside the Debian build image |
 
 ## The tests
@@ -39,6 +40,12 @@ table (the seven names, the system first, never a mix).
   - `farm-t.txt`: all seven names lead to `/usr/lib64`, though the package carries all seven.
 - **Tests 1 and 2 with qBittorrent on Ubuntu** (`ubuntu-26.04/glvnd-log.txt` lines 29-304) did not decide anything. In 10 s qBittorrent opened no vendor
   library, and the qt6 toolkit sets `QT_QPA_PLATFORM=wayland`, so the xcb run was Wayland again. The GL program above replaced them.
+
+## The size of a package (`qbittorrent/`)
+
+`packages.txt`: with the family, the package of qBittorrent is 57,175,658 bytes against 56,877,088 with main, +298,570 bytes (+0.52 %), and the
+build counts 89 libraries against 82: the seven dispatchers. The binaries, the commits and the conditions are in the same file; the raw output of the
+builds is `build-main.log` and `build-branch.log`.
 
 ## Mixed dispatchers (`mixed-dispatchers/`)
 
