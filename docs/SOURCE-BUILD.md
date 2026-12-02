@@ -718,7 +718,8 @@ took 4.5 s (3.2 s with IPv4 only).
   `libGLESv1_CM` nor `libGLESv2` without `libgles1` and `libgles2` (seen with qBittorrent, 2026-12-01). At the start the runtime takes all of them
   from the system when it has `libGLdispatch` and every member that the package carries or asks for, otherwise all from the package (PANPAK-FORMAT.md
   §7, addition 1b). The family costs a package about
-  1.8 MB uncompressed (qBittorrent 5.3.0: 1,785,640 bytes; the package 259,240 bytes larger, 57,135,466 against 56,876,226 bytes).
+  1.8 MB uncompressed (qBittorrent 5.3.0: 1,785,640 bytes; the package 298,570 bytes larger, 57,175,658 against 56,877,088 bytes
+  with main, `docs/bench-data/glvnd/qbittorrent/packages.txt`).
 - **Packages built before this rule** carry none of the family: they start where the system has the libraries they ask for (Fedora 45 has all
   seven), and are refused where it does not (Ubuntu 26.04 by default, `libOpenGL.so.0 missing on the host`). Build them again to have the fallback.
 - **The libraries internal to Mesa** (`libglapi.so.0`, `libxcb-dri2.so.0`): a file of the tree that asks for one stops the build. They are not on

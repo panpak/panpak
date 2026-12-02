@@ -13,3 +13,13 @@ qbittorrent-branch.panpak   57,175,658  d97237017df7c9a450bbedb552786afe85b572d3
 difference: +298,570 bytes (+0.52 %), +7 libraries (the seven dispatchers of libglvnd).
 The branch's build made its build image again (time image 51.7 s, build-branch.log): the image of the branch installs the packages of the family.
 Raw output of each build: build-main.log, build-branch.log (paths replaced on the same line: <main>, <branch>, <work>).
+
+The seven files in the tree of qbittorrent-branch.panpak (installed in an isolated home with the branch's binaries; `stat -L -c %s` of <tree>/lib/<name>):
+723248 libGLdispatch.so.0
+542880 libGL.so.1
+141744 libGLX.so.0
+174232 libOpenGL.so.0
+88544 libEGL.so.1
+43160 libGLESv1_CM.so.1
+71832 libGLESv2.so.2
+1785640 total
