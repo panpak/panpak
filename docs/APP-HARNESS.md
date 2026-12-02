@@ -85,14 +85,15 @@ the user sees at install (level Attention) and it opens no device file.
   a first one; the first start is left out because it still fills the caches of the app
   (`install` already made the tree). In fast mode it is that single first start, so it is larger and noisy:
   use it to see that an app starts, not to compare.
-- **How the time is taken.** On a headless Sway the time is the one of the window's latest event before the
-  harness saw it count, read from Sway's IPC socket (a subscription to `window` events, made before the launcher
-  starts). The harness still looks at the window list (`swaymsg -t get_tree`) to decide which window counts, and
+- **How the time is taken.** On a headless Sway the time is the one of the window's latest event that came
+  before the end of the look that saw it count, read from Sway's IPC socket (a subscription to `window` events,
+  made before the launcher starts); an event after that look (a new title, the focus) does not move it. The harness still looks at the window list (`swaymsg -t get_tree`) to decide which window counts, and
   waits up to 50 ms between two looks, but that wait no longer sets the time. Before 2026-12-02 the time was the
   moment a look found the window, so every time was on steps of about 53 ms (50 ms plus the cost of `swaymsg`);
   the times in documents from before that date have that resolution. On Xvfb, or when Sway refuses the subscription
   (a note on the row says so), the times still come from the looks. `tests/apps/check_window_timing.py` checks the
-  method against a known delay (below).
+  method against a known delay (below). A window that counts with no event before that look is timed by the look,
+  and the row says so.
 - **The background job of Panpak is off** for every start and install of the harness: it sets
   `PANPAK_NO_BACKGROUND=1` over the app's own `env`, and prints it after the table (`measure_env` in `--json`).
   The job runs when an app ends (`panpak background --exit`) and at a start when it is due (`--after-start`), and
@@ -119,10 +120,9 @@ the user sees at install (level Attention) and it opens no device file.
 - Numbers depend on the machine. Compare runs from the same machine, and use
   `--full` for anything that goes in a document.
 - **They are not the start a user sees.** The harness's Sway is headless with the `pixman` renderer: it offers
-  no `zwp_linux_dmabuf_v1` and no `wl_drm`, so Mesa gets no device from the compositor and GTK 4 draws with
-  llvmpipe on the CPU (GskGLRenderer on llvmpipe), even when the machine has a GPU and `/dev/dri` is in the view.
-  Qt apps that draw without GL are not affected. A time to window of the harness compares commits, apps and
-  formats on one machine; it is not the time on a desktop with a GPU.
+  no `zwp_linux_dmabuf_v1` and no `wl_drm`, so Mesa gets no device from the compositor and the GTK apps draw
+  with llvmpipe on the CPU, even when the machine has a GPU. A time to window of the harness compares commits,
+  apps and formats on one machine; it is not the time on a desktop with a GPU.
 
 ## Check of the time to the window
 
@@ -133,9 +133,9 @@ python3 tests/apps/check_window_timing.py [--json OUT]
 In the harness's headless Sway it starts `sh -c 'sleep D; exec foot'` with D = 0.100, 0.120 and 0.140 s, 10 times
 each, and takes the time to foot's window from the window events and by the old looks, alternated. The medians of
 the events must step by 20 ms between two delays, within 8 ms (exit status 0); the looks are printed for comparison.
-It needs `sway` and `foot`, no panpak and no network. On the maintainer's computer on 2026-12-02: events 0.1360,
-0.1546, 0.1753 s (steps 18.6 and 20.8 ms); looks 0.1627, 0.1622, 0.2144 s (the first two the same, then one step of
-52 ms).
+It needs `sway` and `foot`, no panpak and no network; foot runs with an empty home of its own and no session bus.
+On the maintainer's computer on 2026-12-02 (1-minute load 0.48): events 0.1360, 0.1553, 0.1763 s (steps of about 19
+and 21 ms); looks 0.1627, 0.1636, 0.2165 s (the first two within 1 ms of each other, then one step of 53 ms).
 
 ## In CI
 

@@ -104,26 +104,34 @@ class X11Display(Display):
 
 
 class WindowEvents:
-    """The window events of a Sway, read from its IPC socket (a subscription to "window"): for each container id, the monotonic time of its latest event.
+    """The window events of a Sway, read from its IPC socket (a subscription to "window"): for each container id, the monotonic times of its events.
 
     The time to the window is taken from here and not from the moment a look at the tree found the window: the looks (`swaymsg -t get_tree`, then a wait of
     up to 50 ms) put every time on steps of about 53 ms. Sway confirms the subscription before this returns, so no event of a window made after it is
-    missed. The time of a window is its latest event before the harness saw it count (made, then resized or titled), so it is never later than that look."""
+    missed. The time of a window is the latest of its events that came before the end of the look that saw it count (`time_of(cid, until)`): that look read
+    a tree which already had the window as it counted, and an event after it (a new title, the focus) does not move the time."""
+
+    HANDSHAKE_TIMEOUT = 5.0
 
     def __init__(self, ipc):
-        self.times, self.cond = {}, threading.Condition()
+        self.times, self.seq, self.cond = {}, 0, threading.Condition()
         self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self.sock.connect(ipc)
-        body = b'["window"]'
-        self.sock.sendall(b"i3-ipc" + struct.pack("=II", len(body), 2) + body)   # 2: SUBSCRIBE
-        kind, payload = self.message()
         try:
-            ok = kind == 2 and json.loads(payload).get("success") is True
-        except ValueError:
-            ok = False
-        if not ok:
+            self.sock.settimeout(self.HANDSHAKE_TIMEOUT)
+            self.sock.connect(ipc)
+            body = b'["window"]'
+            self.sock.sendall(b"i3-ipc" + struct.pack("=II", len(body), 2) + body)   # 2: SUBSCRIBE
+            kind, payload = self.message()
+            try:
+                ok = kind == 2 and json.loads(payload).get("success") is True
+            except (ValueError, AttributeError):
+                ok = False
+            if not ok:
+                raise RuntimeError(f"sway refused the subscription to window events: {payload[:200]!r}")
+            self.sock.settimeout(None)
+        except (OSError, EOFError, RuntimeError) as e:
             self.sock.close()
-            raise RuntimeError(f"sway refused the subscription to window events: {payload[:200]!r}")
+            raise RuntimeError(f"no window events from sway: {e or type(e).__name__}") from e
         threading.Thread(target=self.read, daemon=True).start()
 
     def exact(self, n):
@@ -131,7 +139,7 @@ class WindowEvents:
         while len(b) < n:
             c = self.sock.recv(n - len(b))
             if not c:
-                raise EOFError
+                raise EOFError("sway closed the connection")
             b += c
         return b
 
@@ -153,25 +161,36 @@ class WindowEvents:
                 except (ValueError, KeyError, TypeError):
                     continue
                 with self.cond:
-                    self.times[cid] = now
+                    self.times.setdefault(cid, []).append(now)
+                    self.seq += 1
                     self.cond.notify_all()
         except (OSError, EOFError):
             return
 
-    def wait(self, timeout):
-        """Wait for the next window event, at most `timeout` seconds."""
+    def mark(self):
+        """The count of the events so far: give it to `wait` to wake at once when one came after it."""
         with self.cond:
-            self.cond.wait(timeout)
+            return self.seq
 
-    def time_of(self, cid):
+    def wait(self, timeout, since=None):
+        """Wait for a window event, at most `timeout` seconds; with `since` (a `mark`), return at once if one already came after that mark."""
         with self.cond:
-            return self.times.get(cid)
+            if since is None or self.seq == since:
+                self.cond.wait(timeout)
+
+    def time_of(self, cid, until=None):
+        """The latest event of the container `cid` at or before `until` (all of them without it), or None."""
+        with self.cond:
+            ts = [t for t in self.times.get(cid, ()) if until is None or t <= until]
+        return ts[-1] if ts else None
 
     def close(self):
+        """End the subscription: shut the socket down first, which also wakes the reader thread in `recv`."""
         try:
-            self.sock.close()
+            self.sock.shutdown(socket.SHUT_RDWR)
         except OSError:
             pass
+        self.sock.close()
 
 
 class WaylandDisplay(Display):

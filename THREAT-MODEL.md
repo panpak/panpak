@@ -954,4 +954,6 @@ Status of the project: pre-beta.
   sandbox. A change of a tree made this way is not seen at a start, which does not hash the tree (§2); the daily
   verification of the installed files (`background.verify_mb`) finds it and repairs it only when its turn comes, and
   the same route can also write its state (`update-state`).
-- **KL-34 Open: the work after an app ends can slow the next start.** With llvmpipe, some starts that follow the background job (`panpak background --exit`) were a few tens of ms longer; the mechanism is not known (`docs/APP-HARNESS.md`, "How to read the numbers").
+- **KL-34 Open: the background job can slow a start right after it.** With llvmpipe, some starts that followed the
+  background job (`panpak background --exit` when an app ends, `--after-start`) were a few tens of ms longer than with
+  the job off; the mechanism is not known (`docs/APP-HARNESS.md`, "How to read the numbers").

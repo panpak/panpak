@@ -22,7 +22,7 @@ import sigfmt  # noqa: E402
 BASE_ENV = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LANG": "C.UTF-8"}
 # Set for every start and install of an app, over the app's own `env`: the background job of Panpak is off while the harness measures. Its work at the end
 # of an app (`panpak background --exit`: the staged update, repairs, the collection of the store) and at a start (`--after-start`) made some starts that
-# followed it a few tens of ms longer with llvmpipe, by a mechanism not found (docs/APP-HARNESS.md, "What the times mean").
+# followed it a few tens of ms longer with llvmpipe, by a mechanism not found (docs/APP-HARNESS.md, "How to read the numbers").
 MEASURE_ENV = {"PANPAK_NO_BACKGROUND": "1"}
 
 
@@ -263,12 +263,12 @@ class Run:
         """Start the app, wait for its first window, end it. Returns the seconds to the window (None if none came) and the exit status of the launcher."""
         base = set(disp.windows())
         # The time to the window comes from the window events of Sway when the display has them (`display.WindowEvents`); an X server, or a Sway that
-        # refuses the subscription, falls back to the looks at the window list, whose times are on steps of about 53 ms.
+        # gives no subscription, falls back to the looks at the window list, whose times are on steps of about 53 ms.
         ev = None
         if hasattr(disp, "window_events"):
             try:
                 ev = disp.window_events()
-            except (OSError, RuntimeError) as e:
+            except RuntimeError as e:
                 note = f"window events not available, times on steps of about 53 ms: {e}"
                 if note not in self.notes:
                     self.notes.append(note)
@@ -279,18 +279,29 @@ class Run:
         try:
             first = None
             while time.monotonic() - t0 < timeout and found is None:
-                for wid, w in disp.windows().items():
+                mark = ev.mark() if ev else None
+                wins = disp.windows()
+                seen = time.monotonic()      # the end of this look: the tree it read is at most this new
+                for wid, w in wins.items():
                     if wid in base:
                         continue
                     if first is None and w["w"] >= mw:
                         first = wid          # the first window of the app that is wide enough to be one: it may be a short dialog
                     if display.window_counts(w, (mw, mh), wid == first):
-                        found = ((ev.time_of(wid) if ev else None) or time.monotonic()) - t0
+                        at = ev.time_of(wid, until=seen) if ev else None
+                        if ev and at is None:
+                            note = "a window with no event before the look that found it: that start is timed by the look (steps of about 53 ms)"
+                            if note not in self.notes:
+                                self.notes.append(note)
+                        found = (at or seen) - t0
                         break
                 if found is None:
                     if p.poll() is not None and not display.processes_of(str(self.home)):
                         break
-                    (ev.wait(0.05) if ev else time.sleep(0.05))
+                    if ev:
+                        ev.wait(0.05, since=mark)   # at once if an event came during the look
+                    else:
+                        time.sleep(0.05)
             if found is not None:
                 time.sleep(0.5)
                 # The library path must be valid only for the programs of the app: the outer stub and the helpers do not hold it.

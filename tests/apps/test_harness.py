@@ -322,9 +322,9 @@ class Windows(unittest.TestCase):
 
 
 class WindowEventsReader(unittest.TestCase):
-    """`display.WindowEvents` against a stand-in of Sway's IPC socket: the subscription, the time of a window event, a refusal."""
+    """`display.WindowEvents` against a stand-in of Sway's IPC socket: the subscription, the times of window events, a refusal, a connection that ends."""
 
-    def serve(self, answer, events=()):
+    def serve(self, answer, events=(), hold=None):
         import socket
         import threading
         d = tempfile.TemporaryDirectory()
@@ -344,30 +344,73 @@ class WindowEventsReader(unittest.TestCase):
             head = c.recv(14)
             n, kind = struct.unpack("=II", head[6:])
             got["kind"], got["body"] = kind, c.recv(n)
+            if answer is None:
+                c.close()            # the connection ends before the answer
+                return
             c.sendall(msg(2, answer))
             for e in events:
                 c.sendall(msg(0x80000003, json.dumps(e).encode()))
-            got["done"] = True
+            if hold is not None:
+                hold.wait(5)
+            got["peer"] = c
 
         threading.Thread(target=run, daemon=True).start()
         return path, got
 
-    def test_a_window_event_gives_the_time_of_its_container(self):
-        path, got = self.serve(b'{"success": true}', [{"change": "new", "container": {"id": 7}}])
+    def wait_for(self, ev, cid):
+        for _ in range(100):
+            if ev.time_of(cid) is not None:
+                return
+            ev.wait(0.05)
+
+    def test_window_events_give_the_times_of_their_container(self):
+        path, got = self.serve(b'{"success": true}', [{"change": "new", "container": {"id": 7}}, {"change": "title", "container": {"id": 7}}])
         ev = display.WindowEvents(path)
         self.addCleanup(ev.close)
         for _ in range(100):
-            if ev.time_of("7") is not None:
+            if ev.mark() >= 2:
                 break
             ev.wait(0.05)
         self.assertEqual((got["kind"], got["body"]), (2, b'["window"]'))
-        self.assertIsNotNone(ev.time_of("7"))
+        first, last = ev.times["7"]
+        self.assertEqual(ev.time_of("7"), last)
+        # The time of a look that ended between the two events is the first one, never a later event.
+        self.assertEqual(ev.time_of("7", until=first), first)
+        self.assertIsNone(ev.time_of("7", until=first - 1))
         self.assertIsNone(ev.time_of("8"))
+
+    def test_a_wait_after_an_event_that_already_came_returns_at_once(self):
+        path, _ = self.serve(b'{"success": true}', [{"change": "new", "container": {"id": 7}}])
+        ev = display.WindowEvents(path)
+        self.addCleanup(ev.close)
+        self.wait_for(ev, "7")
+        import time as t
+        before = t.monotonic()
+        ev.wait(5, since=ev.mark() - 1)
+        self.assertLess(t.monotonic() - before, 1)
 
     def test_a_refused_subscription_is_an_error(self):
         path, _ = self.serve(b'{"success": false}')
         with self.assertRaises(RuntimeError):
             display.WindowEvents(path)
+
+    def test_a_connection_that_ends_before_the_answer_is_an_error(self):
+        path, _ = self.serve(None)
+        with self.assertRaises(RuntimeError):
+            display.WindowEvents(path)
+
+    def test_close_ends_the_reader(self):
+        import threading
+        hold = threading.Event()
+        self.addCleanup(hold.set)
+        path, _ = self.serve(b'{"success": true}', hold=hold)
+        before = {th.ident for th in threading.enumerate()}
+        ev = display.WindowEvents(path)
+        readers = [th for th in threading.enumerate() if th.ident not in before]
+        ev.close()
+        for th in readers:
+            th.join(2)
+        self.assertFalse(any(th.is_alive() for th in readers))
 
 
 class BuildNotes(unittest.TestCase):
