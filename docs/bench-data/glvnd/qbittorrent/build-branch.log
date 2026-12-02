@@ -21,7 +21,7 @@ pack: 1819 references, 1769 unique chunks, 310 entries, root=ff1a2a1a6489bc66469
 panpak build: time pack: 4.8 s
 panpak build: <work>/qbittorrent-branch.panpak: 89 libraries (101 MB), built in 472 s
 panpak build: peak memory 3.1G (build.memory is 6G)
-	Command being timed: "<work>/bin-branch/panpak build <branch>/bench/silverblue/recipes/qbittorrent --secret-file <work>/ubuntu-qb-1-12/qb.key --stub <work>/bin-branch/panpak-stub -o <work>/qbittorrent-branch.panpak"
+	Command being timed: "<work>/bin-branch/panpak build <branch>/bench/silverblue/recipes/qbittorrent --secret-file <key> --stub <work>/bin-branch/panpak-stub -o <work>/qbittorrent-branch.panpak"
 	User time (seconds): 68.85
 	System time (seconds): 2.12
 	Percent of CPU this job got: 15%

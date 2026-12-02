@@ -2,7 +2,8 @@
 
 The files that `PANPAK-FORMAT.md` §7 (additions 1a and 1b), `docs/COMPATIBILITY.md` (graphics libraries of a default install) and
 `docs/SOURCE-BUILD.md` §6.7 cite. The files of the VMs were copied from the maintainer's results folder of 2026-12-01; `mixed-dispatchers/` was made
-again on 2026-12-02, and `qbittorrent/` was made on that day. Each file keeps its lines: the user name in the home folders is replaced on the same line (`/home/user`, `/var/home/user`). The output of `panpak install` is not copied: the test VMs
+again on 2026-12-02, and `qbittorrent/` was made on that day. Each file keeps its lines: the user name in the home folders is replaced on the same line (`/home/user`, `/var/home/user`); in
+the build logs of `qbittorrent/` the folders are `<main>`, `<branch>`, `<work>` and `<key>` (`qbittorrent/packages.txt` says what each is). The output of `panpak install` is not copied: the test VMs
 ran in Italian, and the installs are not one of the tests. Times are CET.
 
 The rule was measured with a prototype: commit 6c0ac32 of a local branch, never published. The pull request that adds the rule implements the same
