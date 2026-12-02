@@ -554,7 +554,7 @@ Machine and build: the one used for the earlier steps, release musl binaries, `t
 | Entry and launcher older: both rewritten (two files, `fsync` each) | 7.8 ms | 8.6 ms |
 | Fixed cost of a start, the same kind of run (budget 30 ms) | 23.9 ms | |
 
-The figures are in [`bench-data/menu-entry-check.csv`](bench-data/menu-entry-check.csv).
+The figures are in [`bench-data/menu-entry-check.csv`](bench-data/menu-entry-check.csv) (2026-11-06; the commit of the build was not recorded).
 
 The check costs a fraction of the run-to-run noise of the fixed cost (the step-7 figure was 24.5 ms). The rewrite happens once per
 version change of the template and per app, the first time the app starts after a runtime update. `tests/startup_budget.py` fails

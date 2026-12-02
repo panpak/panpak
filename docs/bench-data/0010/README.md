@@ -4,7 +4,9 @@ The files that `docs/decisions/0010-chromium-keeps-its-own-sandbox-in-the-view.m
 its lines: the user name, the host name of the test VM and the private work folders are replaced on the same line (`/home/user`, `test-vm`,
 `<results>`), so that the line numbers the record cites hold. The files that these files name but the record does not cite are not copied. Times are
 CET. Builds dd43c93 and 9080f9d are test builds of the branch `e-h-filter`, never published; ee8efe4 and 6c0ac32 are builds of local branches of
-2026-12-01.
+2026-12-01. The build of each folder, as its README names it: `h1h2-20261127/` and `h3h7-20261127/` dd43c93; `vm-27-11/` and `s1-1-12/` 9080f9d;
+`vm-a-gpu-28-11/` 9080f9d and dd43c93 (its README says which for each part); `ubuntu-1-12/` ee8efe4; `vm-27-11-b/` not recorded (its README names the hashes of
+the binaries of a pull request for one part, not a commit).
 
 | Folder | What | Date | Machine |
 |---|---|---|---|

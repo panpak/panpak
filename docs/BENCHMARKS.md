@@ -279,7 +279,7 @@ At every start of an installed app the runtime reads the first 128 bytes of its 
 (PANPAK-FORMAT.md §3.1.5). `tests/startup_budget.py --entry-csv` reads the time from two `PANPAK_DEBUG` stages ("package
 checked" and "menu entry checked"), 200 starts when the entry is current and 50 when it is older (the entry has no version
 line, so the entry and the launcher are both rewritten with a temporary file and `fsync`). The rows are in
-[`menu-entry-check.csv`](bench-data/menu-entry-check.csv).
+[`menu-entry-check.csv`](bench-data/menu-entry-check.csv) (2026-11-06; the commit of the build was not recorded).
 
 | Case | Median | p90 |
 |---|---:|---:|
@@ -291,7 +291,7 @@ The script fails when the first case is above 0.3 ms (it does not fail in the ad
 ## System font cache
 
 The view has an empty `/var`; `/var/cache/fontconfig` is mounted into it read-only. Audacity (converted AppImage, Xvfb), the private font cache
-folder removed before each start, seconds to a viewable window, 7 starts per variant ([`audacity-font-cache.csv`](bench-data/audacity-font-cache.csv)):
+folder removed before each start, seconds to a viewable window, 7 starts per variant ([`audacity-font-cache.csv`](bench-data/audacity-font-cache.csv), 2026-11-06; the commit of the build was not recorded):
 with the system cache the median is 0.70 s, without it 1.24 s (the very first start of each variant, with a cold page cache, was 1.17 s and 2.61 s).
 With `fc-match` alone the same effect is 446 ms against 48 ms.
 

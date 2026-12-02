@@ -6,7 +6,8 @@ again on 2026-12-02, and `qbittorrent/` was made on that day. Each file keeps it
 the build logs of `qbittorrent/` the folders are `<main>`, `<branch>`, `<work>` and `<key>` (`qbittorrent/packages.txt` says what each is). The output of `panpak install` is not copied: the test VMs
 ran in Italian, and the installs are not one of the tests. Times are CET.
 
-The rule was measured with a prototype: commit 6c0ac32 of a local branch, never published. The pull request that adds the rule implements the same
+The rule was measured with a prototype: commit 6c0ac32 of a local branch, never published (`ubuntu-26.04/`, `fedora-45/`). `qbittorrent/`
+names its two commits in `packages.txt`; `mixed-dispatchers/` and `programs/` hold no Panpak code (libglvnd, Mesa and test programs). The pull request that adds the rule implements the same
 table (the seven names, the system first, never a mix).
 
 | Folder | What | Date | Machine |
