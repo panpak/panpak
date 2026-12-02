@@ -1,0 +1,32 @@
+{
+ "full": true,
+ "rows": [
+  {
+   "app": "neovim",
+   "id": "org.panpaktest.Neovim",
+   "display": "x11",
+   "permissions": "d76d49aa4ef5",
+   "starts": true,
+   "icon": true,
+   "window_s": 0.031,
+   "package_s": 0.7,
+   "cached": false,
+   "install_s": 0.3,
+   "starts_s": 0.2,
+   "notes": [
+    "the download was not checked against a hash (sha256 b644d034746aed32f4e918be9fc6147408ce4ecd360fedd7130da543c35f29fb)"
+   ],
+   "error": null
+  }
+ ],
+ "phases": {
+  "package": 0.7,
+  "install": 0.3,
+  "starts": 0.2
+ },
+ "total_s": 1.4,
+ "peak_memory": 12034818048,
+ "measure_env": {
+  "PANPAK_NO_BACKGROUND": "1"
+ }
+}

@@ -1,0 +1,4 @@
+main ba52df6 The open entry on the background job moves from THREAT-MODEL.md (KL-34) to the limits of the measures in BENCHMARKS.md: it is a limit of performance, not a threat
+tree changes: 0
+245068949f2415083d0545af46275252fcd0a61da763e08df50a943a1eee48c2  target/x86_64-unknown-linux-musl/release/panpak
+6d45dba6182d4a41543a9840f5e1c5d6030f8791e02d361a385398b0f38836c2  target/x86_64-unknown-linux-musl/release/panpak-stub

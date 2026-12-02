@@ -273,8 +273,10 @@ Before the beta, in this order. State on 2026-11-19.
 
 ## Measured numbers
 
-One machine (Ryzen 7 7735HS, Ubuntu 26.04), medians of several runs. Method, raw data and limits are in
-[docs/BENCHMARKS.md](docs/BENCHMARKS.md). Every command runs in an isolated HOME.
+Most rows were measured on one machine (Ryzen 7 7735HS, Ubuntu 26.04) on 2026-12-02, with main at ba52df6, a clean tree and the background job of Panpak
+off; the two rows about Flatpak at the end of the list below are from a Fedora 45 Silverblue virtual machine. Medians of several runs. Method, raw data and
+limits are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md); the raw outputs of 2026-12-02 are in
+[docs/bench-data/readme-2026-12-02/](docs/bench-data/readme-2026-12-02/). Every command runs in an isolated HOME.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/bench-data/delta-dark.svg">
@@ -283,27 +285,38 @@ One machine (Ryzen 7 7735HS, Ubuntu 26.04), medians of several runs. Method, raw
 
 | Measure | Result | Redo it |
 |---|---|---|
-| Fixed cost of a start (desktop / terminal), 2026-11-19 | 27 ms / 41 ms (no bus: 25 ms) | `python3 tests/startup_budget.py --runs 40 --dbus` from a terminal; for the desktop case run it inside `systemd-run --user --scope --unit app-panpak.org.example.budget-<n>.scope` ([how](docs/BENCHMARKS.md#fixed-cost-of-a-start)) |
-| Update size, two apps (a third, Simplenote, is from 2026-10-31 and cannot be installed on the measuring machine now), 2026-11-19 | 7.6% and 87.4% of the package | `python3 bench/inputs.py fetch && python3 bench/public_bench.py delta` |
-| `install`; first start; later start, 2026-11-19 | 3.6–6.3 s; 52–110 ms; 38–81 ms (the first start was 0.3–0.7 s before step 8) | `python3 bench/public_bench.py start` |
-| Time to window, apps built from source, 2026-11-09 (not measured again since steps 8 and 9) | Text Editor 0.37 s, qBittorrent 0.16 s, Ghostty 0.27 s | `python3 tests/apps/run.py --apps tests/apps/apps.example.toml --full --group source` |
-| Start of a command-line program (later), 2026-11-09 | Neovim `--version`: 32 ms | [how](docs/BENCHMARKS.md#start-of-a-command-line-program) |
+| Fixed cost of a start (desktop / terminal), 2026-12-02 | 29–31 ms / 42–44 ms (no bus: 27–29 ms); two runs of 40 | `python3 tests/startup_budget.py --runs 40 --dbus` from a terminal; for the desktop case run it inside `systemd-run --user --scope --unit app-panpak.org.example.budget-<n>.scope` ([how](docs/BENCHMARKS.md#fixed-cost-of-a-start)) |
+| Update size, three apps, 2026-12-02 | 7.5%, 85.7% and 1.1% of the package (QOwnNotes, AppImageLauncher, Simplenote) | `python3 bench/inputs.py fetch && python3 bench/public_bench.py delta` |
+| `install`; first start; later start, 2026-12-02 | 0.30–0.58 s; 46–84 ms; 39–76 ms (the first start was 0.3–0.7 s before `install` made the app ready, 2026-10-31) | `python3 bench/public_bench.py start` |
+| Time to window, apps built from source, 2026-12-02 | Text Editor 0.37 s, qBittorrent 0.16–0.20 s, Ghostty 0.26 s (two runs of five starts) | `python3 tests/apps/run.py --apps tests/apps/apps.example.toml --full --group source` |
+| Start of a command-line program (later), 2026-12-02 | Neovim `--version`: 31 ms | [how](docs/BENCHMARKS.md#start-of-a-command-line-program) |
 | Memory of two versions of an app running at once (QOwnNotes), 2026-11-16 | 90.8 MiB, against 118.8 for two unpacked copies and 148.5 for two AppImages: 24% and 39% below them (PSS, medians of 5; idle apps, headless) | `python3 bench/shared_memory.py --apps qownnotes` ([how](docs/BENCHMARKS.md#memory-of-two-apps-that-run-at-the-same-time)) |
 | Chunks in common between two GTK 4 apps, 2026-11-09 (a count, the potential; the disk use of two apps in one store was not measured) | 67% and 61% of the stored bytes; 32% less if each chunk were stored once | `python3 bench/shared_chunks.py <text-editor.panpak> <ghostty.panpak>` |
 | Same recipe, same package | identical bytes in two builds | `panpak build . -o a.panpak && panpak build . -o b.panpak && cmp a.panpak b.panpak` |
 
+The time to window is taken by the app harness from the window events of its headless Sway, where the GTK apps draw with llvmpipe on the CPU: it compares
+commits on one machine and is not the start a user sees ([docs/BENCHMARKS.md](docs/BENCHMARKS.md#time-to-the-window-of-apps-built-from-source)). The times
+before 2026-12-02 came from looking at the window list every 50 ms, on steps of about 53 ms. The `install` times of 2026-11-19 (3.6–6.3 s) were measured on a
+tree with changes that were not committed and could not be reproduced.
+
 Measures: install, start, updates, disk
 
-- `install` takes seconds (3.6 to 6.3 s here) because it makes the app ready; an AppImage has nothing to do at install.
-- A tiny command-line program starts slower than its AppImage (38 ms against 19 ms).
-- An update can save little when most of an app changes (87.4% for one pair).
-- The packages are 7% to 24% larger than the AppImage they come from (three apps).
-- The private bus and its two proxies add about 3 to 4 ms to a start from the menu and 15 to 16 ms from a terminal (measured at step 13p, 2026-11-09), and a call to a portal
+- `install` takes 0.30 to 0.58 s here because it makes the app ready; an AppImage has nothing to do at install.
+- A tiny command-line program starts slower than its AppImage (39 ms against 18 ms, `ail-cli --help`).
+- An update can save little when most of an app changes (85.7% for one pair).
+- The packages are 8% to 26% larger than the AppImage they come from (three apps).
+- The private bus and its two proxies add about 3 to 4 ms to a start from the menu and 15 to 16 ms from a terminal (measured on 2026-11-09), and a call to a portal
   takes 150 to 200 µs longer ([docs/PRIVATE-BUS.md](docs/PRIVATE-BUS.md)).
-- Panpak and Flatpak on one Fedora Silverblue virtual machine (2026-11-30 and 2026-12-01, 3 rounds): `panpak update` run by hand took 6.4 to 7.5 s, with the caches of the machine dropped before (Flatpak: not dropped), for Kdenlive
-  26.08.2 to 26.08.3 (Flatpak 2.9 to 3.7 s) and 6.6 to 6.8 s for ONLYOFFICE 9.4.0 to 10.0.0 (Flatpak 4.5 to 5.2 s), and the store grew by 532.5 MB and 607.6 MB
-  (the files that changed; the previous version is kept until the new one has worked); the same updates downloaded 46.2 MB and 64.8 MB, Flatpak 75.2 to 75.4 MB and 137.2 MB
-  ([results](bench/silverblue/RESULTS.md#updates)).
+- Updates, Panpak and Flatpak on one Fedora 45 Silverblue virtual machine (4 vCPU), 2026-12-02, three rounds alternated, the caches of the machine dropped before each
+  round on both sides, the update run by hand (main 5923f89; the update code of ba52df6 is the same,
+  [check](docs/bench-data/readme-2026-12-02/update-code-check.txt)):
+  Kdenlive 26.08.2 to 26.08.3 downloaded 46.2 MB (Flatpak 75.2 to 75.4 MB), grew the disk by 532.5 MB (Flatpak: −6.0 MB), wrote 672 to 676 MB (Flatpak 276 MB),
+  used 1.6 to 1.7 s of user and 5.3 to 5.7 s of system CPU time (Flatpak 1.1 to 1.2 and 0.9 to 1.0 s) and took 6.9 to 8.3 s (Flatpak 3.1 to 3.3 s);
+  ONLYOFFICE 9.4.0 to 10.0.0 downloaded 64.8 MB (Flatpak 137.0 to 137.4 MB), grew the disk by 607.6 MB (Flatpak: −230.2 MB), wrote 729 to 730 MB (Flatpak 578 to 595 MB),
+  used 1.4 to 1.5 s of user and 4.4 to 4.5 s of system CPU time (Flatpak 1.6 to 1.8 and 1.9 to 2.1 s) and took 7.5 to 7.8 s (Flatpak 5.3 to 5.8 s).
+  Panpak keeps the previous version until the new one has worked, so its store grows by the files that changed; Flatpak removes the previous commit, so its
+  repository shrinks. Downloaded is the bytes received by the network interface; MB = 10^6 bytes
+  ([raw rows](docs/bench-data/updates-2026-12-02/), [results](bench/silverblue/RESULTS.md#updates)).
 - An app whose Flatpak runtime is already installed downloads and keeps its own libraries with Panpak, which shares no runtime between apps: Kdenlive 255.8 MB
   downloaded and 767.2 MB on disk against 121.4 MB and 310.1 MB with Flatpak (2026-11-22, two virtual machines, older code;
   [results](bench/silverblue/RESULTS.md#install-1)).

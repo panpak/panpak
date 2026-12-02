@@ -1,0 +1,5 @@
+ail downloaded 39559015 of 46137166
+qownnotes downloaded 5287493 of 70530480
+simplenote downloaded 1734257 of 158764469
+wrote <work>/results/readme-2-12/delta.csv
+rc=0

@@ -1,18 +1,18 @@
-# date_utc: 2026-11-20T10:32:25Z
+# date_utc: 2026-12-02T17:04:03Z
 # cpu: AMD Ryzen 7 7735HS with Radeon Graphics
 # threads: 16
 # ram_mib: 14652
-# kernel: 7.0.0-43-generic
+# kernel: 7.0.0-44-generic
 # os: Ubuntu 26.04.1 LTS
 # filesystem_of_work_dir: ext4
-# landlock: OK   kernel 7.0.0-43-generic, Landlock V8 (fs + network + ioctl + signal/abstract-socket scope (+Unix paths if V9 supported))
+# landlock: OK   kernel 7.0.0-44-generic, Landlock V8 (fs + network + ioctl + signal/abstract-socket scope (+Unix paths if V9 supported))
 # bubblewrap: bubblewrap 0.11.1
 # python: 3.14.4
 # rustc: rustc 1.99.1 (58cf8f9c3 2026-10-13)
-# panpak_commit: 1f115f6-dirty
-# panpak_sha256: ac9c8a89a802833c
-# stub_sha256: 0b145610364e3fba
+# panpak_commit: ba52df6
+# panpak_sha256: 245068949f241508
+# stub_sha256: 6d45dba6182d4a41
 app,old_version,new_version,appimage_new_bytes,panpak_new_bytes,downloaded_bytes,client_counted_bytes,downloaded_percent,requests,new_chunks,total_chunks,update_seconds
-ail,2.2.0,3.0.0-beta-3,36542968,45446704,39506613,39506613,86.9295,40,1294,1373,1.1874
-qownnotes,26.10.8,26.10.9,62347768,69839908,5282154,5282154,7.5632,6,151,3202,1.5772
-simplenote,2.27.0,2.27.1,147197267,158077093,1732668,1732668,1.0961,12,78,5425,9.2788
+ail,2.2.0,3.0.0-beta-3,36542968,46137166,39559015,39559015,85.7422,24,1295,1375,0.4933
+qownnotes,26.10.8,26.10.9,62347768,70530480,5287493,5287493,7.4967,6,152,3204,0.3784
+simplenote,2.27.0,2.27.1,147197267,158764469,1734257,1734257,1.0923,13,79,5427,0.6037

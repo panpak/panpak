@@ -16,38 +16,38 @@
 <text class="muted" x="16" y="46" font-size="12">Median of 5 first starts and of 10 later starts per bar; AppImage through userspace FUSE</text>
 <line class="grid" x1="215" y1="62" x2="215" y2="466"/>
 <text class="fg" x="205" y="127" font-size="13" text-anchor="end">ail</text>
-<rect class="s0" x="215" y="70" width="53.2" height="18" rx="2"/>
-<text class="fg" x="274.2" y="83" font-size="12">52 ms</text>
-<rect class="s1" x="215" y="92" width="38.7" height="18" rx="2"/>
-<text class="fg" x="259.7" y="105" font-size="12">38 ms</text>
-<rect class="s2" x="215" y="114" width="248.2" height="18" rx="2"/>
-<text class="fg" x="469.2" y="127" font-size="12">241 ms</text>
-<rect class="s3" x="215" y="136" width="19.2" height="18" rx="2"/>
-<text class="fg" x="240.2" y="149" font-size="12">19 ms</text>
-<rect class="s4" x="215" y="158" width="62.4" height="18" rx="2"/>
-<text class="fg" x="283.4" y="171" font-size="12">61 ms</text>
+<rect class="s0" x="215" y="70" width="48.1" height="18" rx="2"/>
+<text class="fg" x="269.1" y="83" font-size="12">46 ms</text>
+<rect class="s1" x="215" y="92" width="41.2" height="18" rx="2"/>
+<text class="fg" x="262.2" y="105" font-size="12">39 ms</text>
+<rect class="s2" x="215" y="114" width="237.1" height="18" rx="2"/>
+<text class="fg" x="458.1" y="127" font-size="12">226 ms</text>
+<rect class="s3" x="215" y="136" width="19.1" height="18" rx="2"/>
+<text class="fg" x="240.1" y="149" font-size="12">18 ms</text>
+<rect class="s4" x="215" y="158" width="72.6" height="18" rx="2"/>
+<text class="fg" x="293.6" y="171" font-size="12">69 ms</text>
 <text class="fg" x="205" y="255" font-size="13" text-anchor="end">qownnotes</text>
-<rect class="s0" x="215" y="198" width="67.6" height="18" rx="2"/>
-<text class="fg" x="288.6" y="211" font-size="12">66 ms</text>
-<rect class="s1" x="215" y="220" width="62.1" height="18" rx="2"/>
-<text class="fg" x="283.1" y="233" font-size="12">60 ms</text>
-<rect class="s2" x="215" y="242" width="268.7" height="18" rx="2"/>
-<text class="fg" x="489.7" y="255" font-size="12">261 ms</text>
-<rect class="s3" x="215" y="264" width="210.4" height="18" rx="2"/>
-<text class="fg" x="431.4" y="277" font-size="12">205 ms</text>
-<rect class="s4" x="215" y="286" width="292.2" height="18" rx="2"/>
-<text class="fg" x="513.2" y="299" font-size="12">284 ms</text>
+<rect class="s0" x="215" y="198" width="51.8" height="18" rx="2"/>
+<text class="fg" x="272.8" y="211" font-size="12">49 ms</text>
+<rect class="s1" x="215" y="220" width="46.5" height="18" rx="2"/>
+<text class="fg" x="267.5" y="233" font-size="12">44 ms</text>
+<rect class="s2" x="215" y="242" width="253.3" height="18" rx="2"/>
+<text class="fg" x="474.3" y="255" font-size="12">241 ms</text>
+<rect class="s3" x="215" y="264" width="200.5" height="18" rx="2"/>
+<text class="fg" x="421.5" y="277" font-size="12">191 ms</text>
+<rect class="s4" x="215" y="286" width="292.7" height="18" rx="2"/>
+<text class="fg" x="513.7" y="299" font-size="12">278 ms</text>
 <text class="fg" x="205" y="383" font-size="13" text-anchor="end">prusaslicer</text>
-<rect class="s0" x="215" y="326" width="113.6" height="18" rx="2"/>
-<text class="fg" x="334.6" y="339" font-size="12">110 ms</text>
-<rect class="s1" x="215" y="348" width="83.4" height="18" rx="2"/>
-<text class="fg" x="304.4" y="361" font-size="12">81 ms</text>
-<rect class="s2" x="215" y="370" width="200.3" height="18" rx="2"/>
-<text class="fg" x="421.3" y="383" font-size="12">195 ms</text>
-<rect class="s3" x="215" y="392" width="311.5" height="18" rx="2"/>
-<text class="fg" x="532.5" y="405" font-size="12">303 ms</text>
+<rect class="s0" x="215" y="326" width="88.3" height="18" rx="2"/>
+<text class="fg" x="309.3" y="339" font-size="12">84 ms</text>
+<rect class="s1" x="215" y="348" width="80.3" height="18" rx="2"/>
+<text class="fg" x="301.3" y="361" font-size="12">76 ms</text>
+<rect class="s2" x="215" y="370" width="186.1" height="18" rx="2"/>
+<text class="fg" x="407.1" y="383" font-size="12">177 ms</text>
+<rect class="s3" x="215" y="392" width="300.5" height="18" rx="2"/>
+<text class="fg" x="521.5" y="405" font-size="12">286 ms</text>
 <rect class="s4" x="215" y="414" width="435.0" height="18" rx="2"/>
-<text class="fg" x="656.0" y="427" font-size="12">423 ms</text>
+<text class="fg" x="656.0" y="427" font-size="12">414 ms</text>
 <rect class="s0" x="16" y="478" width="12" height="12" rx="2"/>
 <text class="fg" x="34" y="489" font-size="12">Panpak, first start</text>
 <rect class="s1" x="189" y="478" width="12" height="12" rx="2"/>
@@ -58,5 +58,5 @@
 <text class="fg" x="567" y="489" font-size="12">AppImage warm</text>
 <rect class="s4" x="16" y="498" width="12" height="12" rx="2"/>
 <text class="fg" x="34" y="509" font-size="12">AppImage cold</text>
-<text class="muted" x="16" y="536" font-size="11">AMD Ryzen 7 7735HS, Ubuntu 26.04.1 LTS, kernel 7.0.0-43-generic, 2026-11-19</text>
+<text class="muted" x="16" y="536" font-size="11">AMD Ryzen 7 7735HS, Ubuntu 26.04.1 LTS, kernel 7.0.0-44-generic, 2026-12-02</text>
 </svg>

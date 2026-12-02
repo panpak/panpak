@@ -1,0 +1,85 @@
+{
+ "full": true,
+ "rows": [
+  {
+   "app": "text-editor",
+   "id": "org.gnome.TextEditor",
+   "display": "wayland",
+   "permissions": "d5a4db0f8e44",
+   "starts": true,
+   "icon": true,
+   "window_s": 0.371,
+   "package_s": 580.5,
+   "cached": false,
+   "install_s": 0.7,
+   "starts_s": 8.1,
+   "notes": [
+    "time image: 60.1 s",
+    "time patch: 506.8 s",
+    "time source: 0.9 s",
+    "time compile: 6.4 s",
+    "time collect: 1.4 s",
+    "time pack: 4.9 s",
+    "panpak build took 581 s"
+   ],
+   "error": null
+  },
+  {
+   "app": "qbittorrent",
+   "id": "org.qbittorrent.qBittorrent",
+   "display": "wayland",
+   "permissions": "e7b9fa9c0559",
+   "starts": true,
+   "icon": true,
+   "window_s": 0.195,
+   "package_s": 279.6,
+   "cached": false,
+   "install_s": 0.3,
+   "starts_s": 5.2,
+   "notes": [
+    "time image: 56.6 s",
+    "time patch: 1.3 s (kept)",
+    "time source: 1.9 s",
+    "time compile: 214.5 s",
+    "time collect: 0.7 s",
+    "time pack: 4.6 s",
+    "panpak build took 280 s"
+   ],
+   "error": null
+  },
+  {
+   "app": "ghostty",
+   "id": "com.mitchellh.ghostty",
+   "display": "wayland",
+   "permissions": "d76d49aa4ef5",
+   "starts": true,
+   "icon": true,
+   "window_s": 0.262,
+   "package_s": 254.8,
+   "cached": false,
+   "install_s": 0.5,
+   "starts_s": 6.4,
+   "notes": [
+    "time image: 50.0 s",
+    "time patch: 2.1 s (kept)",
+    "time source: 1.2 s",
+    "time zig: 3.9 s",
+    "time compile: 191.2 s",
+    "time collect: 1.5 s",
+    "time pack: 4.6 s",
+    "panpak build took 255 s"
+   ],
+   "error": null
+  }
+ ],
+ "phases": {
+  "package": 1114.9,
+  "install": 1.5,
+  "starts": 19.7
+ },
+ "total_s": 1136.3,
+ "peak_memory": 12034818048,
+ "measure_env": {
+  "PANPAK_NO_BACKGROUND": "1"
+ }
+}

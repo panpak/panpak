@@ -1,0 +1,40 @@
+WARNING: no systemd user scope here: the run has no memory cap (--memory-cap none says it on purpose)
+-- text-editor
+   ok window 0.371
+-- qbittorrent
+   ok window 0.195
+-- ghostty
+   ok window 0.262
+mode: full (median of 5 starts, the first left out); 3 app(s)
+
+app             starts  icon   window s    package  install   starts  permissions
+text-editor     yes     yes       0.371     580.5s     0.7s     8.1s  d5a4db0f8e44
+qbittorrent     yes     yes       0.195     279.6s     0.3s     5.2s  e7b9fa9c0559
+ghostty         yes     yes       0.262     254.8s     0.5s     6.4s  d76d49aa4ef5
+
+phases: package 1114.9s, install 1.5s, starts 19.7s; total 1136.3s
+  text-editor: time image: 60.1 s
+  text-editor: time patch: 506.8 s
+  text-editor: time source: 0.9 s
+  text-editor: time compile: 6.4 s
+  text-editor: time collect: 1.4 s
+  text-editor: time pack: 4.9 s
+  text-editor: panpak build took 581 s
+  qbittorrent: time image: 56.6 s
+  qbittorrent: time patch: 1.3 s (kept)
+  qbittorrent: time source: 1.9 s
+  qbittorrent: time compile: 214.5 s
+  qbittorrent: time collect: 0.7 s
+  qbittorrent: time pack: 4.6 s
+  qbittorrent: panpak build took 280 s
+  ghostty: time image: 50.0 s
+  ghostty: time patch: 2.1 s (kept)
+  ghostty: time source: 1.2 s
+  ghostty: time zig: 3.9 s
+  ghostty: time compile: 191.2 s
+  ghostty: time collect: 1.5 s
+  ghostty: time pack: 4.6 s
+  ghostty: panpak build took 255 s
+background job of Panpak: off during the run (PANPAK_NO_BACKGROUND=1): its work after an app ends can make the next start a few tens of ms longer with llvmpipe (docs/APP-HARNESS.md)
+peak memory of the run: 11.2G (the scope, page cache included)
+rc=0

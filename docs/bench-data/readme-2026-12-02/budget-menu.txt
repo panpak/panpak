@@ -1,0 +1,9 @@
+Running as unit: app-panpak.org.example.budget-00002c12.scope; invocation ID: ce113d39eea14fa5aea230d10ad94b0d
+runs: 40 each, interleaved; [host] with a display and Landlock: no; session bus layer: on; isolated view: yes; protected mode: no
+direct   (/bin/sh script):  median    0.9 ms   p90    1.1 ms
+launcher (panpak):          median   29.8 ms   p90   38.7 ms
+bare bwrap (true):          median    5.1 ms   p90    6.1 ms   (bubblewrap alone; panpak adds +23.7 ms to it)
+fixed cost of panpak: 28.9 ms (budget 45 ms)
+menu entry check: nothing to do: median 0.07 ms, p90 0.17 ms (n=40); older entry rewritten: median 8.84 ms, p90 10.00 ms (n=10)
+within budget
+rc=0

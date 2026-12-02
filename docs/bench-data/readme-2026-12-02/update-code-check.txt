@@ -1,0 +1,26 @@
+# The code of updates between the build of the VM measures (main 5923f89, results/fine-9e/update/) and main ba52df6 (2026-12-02 17:31:27 CET)
+$ sha256 of the text of fn cmd_update and fn cmd_apply in panpak/src/main.rs, at each commit
+5923f89 cmd_update 8b6d052e7a6944ba cmd_apply fbf6ed403372e532
+ba52df6 cmd_update 8b6d052e7a6944ba cmd_apply fbf6ed403372e532
+$ git diff --stat 5923f89 ba52df6 -- panpak panpak-core panpak-stub Cargo.toml Cargo.lock
+ panpak-core/src/dbus/mod.rs     |   2 +-
+ panpak-core/src/dbus/systemd.rs |  25 ++++-
+ panpak-core/src/lib.rs          | 134 ++++++++++++++++++++---
+ panpak-core/src/messages.rs     |  20 ++++
+ panpak-stub/src/dbus_layer.rs   | 205 +++++++++++++++++++++++++++++++++--
+ panpak-stub/src/main.rs         | 134 ++++++++++++++++++++---
+ panpak-stub/src/opener.rs       |  39 +++++--
+ panpak/src/main.rs              | 229 +++++++++++++++++++++++++++++++++++++++-
+ panpak/src/remove.rs            |   2 +-
+ panpak/src/source/collect.rs    | 115 +++++++++++++++++++-
+ panpak/src/source/image.rs      |   7 +-
+ 11 files changed, 867 insertions(+), 45 deletions(-)
+$ git diff --stat 5923f89 ba52df6 -- panpak/src/ranges.rs panpak/src/gc.rs panpak/src/background.rs panpak/src/treewriter.rs (the files of download, collection, background job, tree writing)
+(nothing above: no change)
+$ the functions of panpak/src/main.rs that the diff touches
+      2 fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
+      1 fn cmd_install(pkg: &Path, yes: bool, accept_new: bool, runtime_opt: Option<&Pat
+      1 fn loader_lines(cat: Option<Option<&panpak_core::i18n::Catalog>>, name: &str, n:
+      1 fn real_main() -> Result<()> {
+      1 mod tests {
+The changed files of panpak-core are dbus/mod.rs, dbus/systemd.rs (scope of a start), lib.rs (module abi: the libglvnd family, at a start and at a build) and messages.rs; panpak-stub is the start of an app; cmd_install changes only by a new function after it. Conclusion: the update path (cmd_update, cmd_apply, ranges, gc) is the same.

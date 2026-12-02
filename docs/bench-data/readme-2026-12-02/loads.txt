@@ -1,0 +1,14 @@
+load before budget-nobus: 0.45 1.41 0.89 4/1370 1503876 at 2026-12-02 17:32:43 CET
+load before budget-terminal: 0.46 1.21 0.87 1/1377 1506813 at 2026-12-02 17:34:07 CET
+load before budget-menu: 0.45 1.14 0.85 1/1384 1510342 at 2026-12-02 17:34:42 CET
+load before inputs: 0.49 1.11 0.85 1/1391 1513575 at 2026-12-02 17:34:56 CET
+load before public-start: 0.49 1.11 0.85 1/1391 1513581 at 2026-12-02 17:34:57 CET
+load before harness-source-1: 0.45 1.04 0.87 1/1384 1520049 at 2026-12-02 17:37:03 CET
+load before harness-source-2: 0.46 2.27 2.72 2/1374 1605455 at 2026-12-02 18:00:09 CET
+load before harness-neovim: 0.47 1.74 2.46 3/1384 1608955 at 2026-12-02 18:02:21 CET
+done 2026-12-02 18:02:22 CET
+load before budget-csv-nobus: 0.49 1.65 2.41 1/1374 1609649 at 2026-12-02 18:02:50 CET
+load before budget-csv-terminal: 0.44 1.51 2.34 2/1386 1612054 at 2026-12-02 18:03:23 CET
+load before budget-csv-menu: 0.48 1.47 2.31 1/1389 1615355 at 2026-12-02 18:03:38 CET
+load before public-delta: 0.43 1.38 2.26 1/1385 1618677 at 2026-12-02 18:04:02 CET
+done part 2 2026-12-02 18:04:17 CET
