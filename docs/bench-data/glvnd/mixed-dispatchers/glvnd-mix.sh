@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # Mixed libglvnd dispatchers: libOpenGL of 1.5.0 next to libGLdispatch of 1.7.0, against each whole family.
 # Usage: glvnd-mix.sh <image rootfs> <work folder>
 # The work folder holds src/libglvnd-v1.5.0.tar.gz, src/libglvnd-v1.7.0.tar.gz (from gitlab.freedesktop.org/glvnd/libglvnd, archive of the tag)

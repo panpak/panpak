@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """libglvnd, on a VM: tests 6, 1, 2 and 5 (as numbered in the README of this folder), with the prototype of the rule (a local branch, commit 6c0ac32).
 Every command and its raw output go to <log>; the values to <out.json>. Nothing is judged here.
 
