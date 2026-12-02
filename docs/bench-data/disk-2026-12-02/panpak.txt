@@ -1,0 +1,34 @@
+# Lines of the numbers from the session of 2026-12-02 on VM A (commit ba52df6). The lines that 'panpak list' printed in Italian and the shell command lines are left out; paths replaced on the same line.
+# Commands: du -sb ~/.local/share/panpak (the whole data folder of Panpak, app data included); panpak gc.
+kd install rc=0
+store after kd install: 747450003
+kd update rc=0
+store after kd update: 1279966103
+oo rc=0
+te rc=0
+gimp rc=0
+current -> ../../packages/org.kde.kdenlive@26.08.3@5504451c9ed546524e7813c25d49861d099d54d557418908fc318c479750f944.rec
+previous -> ../../packages/org.kde.kdenlive@26.08.2@874115fe7f72d61733b987bed6b57a0ff052d190a018230a1fb62e5b1ec26efd.rec
+store with all apps, before A: 3456025520 at 22:42:49
+== after the first good start (a-after-start.txt)
+22:47:32
+root=5504451c9ed546524e7813c25d49861d099d54d557418908fc318c479750f944
+good=1
+failed=0
+current -> ../../packages/org.kde.kdenlive@26.08.3@5504451c9ed546524e7813c25d49861d099d54d557418908fc318c479750f944.rec
+previous -> ../../packages/org.kde.kdenlive@26.08.2@874115fe7f72d61733b987bed6b57a0ff052d190a018230a1fb62e5b1ec26efd.rec
+== after three good starts (a-after-three.txt)
+22:52:48
+root=5504451c9ed546524e7813c25d49861d099d54d557418908fc318c479750f944
+good=3
+failed=0
+current -> ../../packages/org.kde.kdenlive@26.08.3@5504451c9ed546524e7813c25d49861d099d54d557418908fc318c479750f944.rec
+last_good -> ../../packages/org.kde.kdenlive@26.08.3@5504451c9ed546524e7813c25d49861d099d54d557418908fc318c479750f944.rec
+previous -> ../../packages/org.kde.kdenlive@26.08.2@874115fe7f72d61733b987bed6b57a0ff052d190a018230a1fb62e5b1ec26efd.rec
+last_good -> ../../packages/org.kde.kdenlive@26.08.3@5504451c9ed546524e7813c25d49861d099d54d557418908fc318c479750f944.rec
+previous -> ../../packages/org.kde.kdenlive@26.08.2@874115fe7f72d61733b987bed6b57a0ff052d190a018230a1fb62e5b1ec26efd.rec
+store now: 2924832096
+previous -> ../../packages/org.kde.kdenlive@26.08.2@874115fe7f72d61733b987bed6b57a0ff052d190a018230a1fb62e5b1ec26efd.rec
+nothing to collect
+store after a second gc: 2924832096
+current icon.png last_good previous starts trust update-state update.url xdg-dirs 

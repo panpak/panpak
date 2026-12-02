@@ -1,0 +1,15 @@
+# Lines of flatpak-prep.txt of the same session (commit ba52df6 is the Panpak build of that session; Flatpak 1.18.4). Order: install the newest, set back to b1fc34ac, du, update to 9e2b378f, du.
+22:40:56
+Installing runtime/org.kde.kdenlive.Locale/x86_64/stable
+Installing app/org.kde.kdenlive/x86_64/stable
+kd install rc=0
+Updating app/org.kde.kdenlive/x86_64/stable
+kd downgrade rc=0
+flatpak dir before update: 2992024391	/var/home/user/.local/share/flatpak
+Updating app/org.kde.kdenlive/x86_64/stable
+kd update rc=0
+flatpak dir after update: 2994058477	/var/home/user/.local/share/flatpak
+oo rc=0
+gimp rc=0
+org.kde.kdenlive	26.08.3	9e2b378ff1e2
+22:42:25
