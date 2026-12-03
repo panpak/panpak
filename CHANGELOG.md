@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **`pin-project-lite` 0.2.17 -> 0.2.19 in `fuzz/Cargo.lock` too.** The same yanked crate as in `Cargo.lock` (#150), here in the lock of the fuzz targets, which build `panpak-core` with `backhand` and `tracing`. Version and checksum only; no binary of Panpak is built from this lock, so the reference hashes do not change.
+
 - **The first line of the permissions says what the system keeps, not only what the manifest asks.** `install` and `inspect` said "Full isolation" for an app
   with no permission of the High level and no folder of the person, also where the system had no isolated view (a stock Ubuntu 24.04, where AppArmor stops
   bubblewrap) and where apps cannot start at all. Now the line comes from the permissions and from what the system enforces, in this order: without
