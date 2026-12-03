@@ -97,6 +97,24 @@ def main():
     need(e['GSETTINGS_BACKEND'] == 'keyfile' and e['QT_QPA_PLATFORM'] == 'wayland', f'words: {e}')
     need(res['schemas_exist'] and res['cache_readable'], 'the paths of the table are readable inside the view')
     print('[env]: paths inside the tree, the tree\'s share first in XDG_DATA_DIRS, then its usr/share, with the system\'s after it, words as written, paths readable in the view')
+    # A tree with usr/share and no [env] list (the layout of a converted AppImage): its usr/share is the first entry, once.
+    plain_id = ID + 'Plain'
+    tree2 = work / 'tree-plain'
+    for d in ('bin', 'usr/share/locale'):
+        (tree2 / d).mkdir(parents=True)
+    (tree2 / 'bin/app').write_text(APP)
+    (tree2 / 'bin/app').chmod(0o755)
+    (tree2 / 'panpak.toml').write_text(f'[app]\nid = "{plain_id}"\nname = "Plain"\nversion = "1"\nentry = "bin/app"\n[update]\nkey = "{pub}"\n')
+    p = run(REL / 'panpak', 'pack', tree2, '--stub', REL / 'panpak-stub', '--secret-file', key, '-o', work / 'plain.panpak')
+    need(p.returncode == 0, p.stderr)
+    p = run(REL / 'panpak', 'install', '--yes', '--trust-first-key', '--runtime', REL / 'panpak-stub', work / 'plain.panpak')
+    need(p.returncode == 0, p.stdout + p.stderr)
+    p = run(home / '.local/bin' / plain_id)
+    need(p.returncode == 0, f'the plain app failed ({p.returncode}): {p.stdout}{p.stderr}')
+    res2 = json.loads((home / f'.local/share/panpak/userdata/{plain_id}/.local/share/result.json').read_text())
+    dirs2 = res2['env']['XDG_DATA_DIRS'].split(':')
+    need(dirs2[0] == f"{res2['root']}/usr/share" and dirs2.count(dirs2[0]) == 1 and len(dirs2) > 1, f"without [env]: {res2['env']['XDG_DATA_DIRS']}")
+    print('without [env]: the tree\'s usr/share is first in XDG_DATA_DIRS, once, with the system\'s after it')
     # What pack refuses.
     for bad in ('LD_PRELOAD = "${PANPAK_ROOT}/lib/x.so"', 'GSETTINGS_SCHEMA_DIR = "/usr/share/glib-2.0/schemas"', 'GSETTINGS_SCHEMA_DIR = "${PANPAK_ROOT}/../x"'):
         (tree / 'panpak.toml').write_text(f'[app]\nid = "{ID}"\nname = "Env"\nversion = "1"\nentry = "bin/app"\n[env]\n{bad}\n[update]\nkey = "{pub}"\n')

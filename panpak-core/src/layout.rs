@@ -278,11 +278,12 @@ pub fn system_cache_paths() -> Vec<PathBuf> {
 }
 
 /// `XDG_DATA_DIRS` with the data folder of the tree first, when the tree has one at `usr/share` (the layout of an AppImage): its translations,
-/// icons and data are found before the system's, as Flatpak puts `/app/share` first. Only a real folder of the tree is taken, never a link; an
-/// entry equal to it later in the list is dropped. PANPAK-FORMAT.md §9.1.
+/// icons and data are found before the system's, as Flatpak puts `/app/share` first. Only a real folder of the tree is taken: neither `usr` nor
+/// `usr/share` may be a link. An entry equal to it later in this list is dropped. PANPAK-FORMAT.md §9.1.
 pub fn with_tree_share(tree: &Path, data_dirs: &str) -> String {
     let share = tree.join("usr/share");
-    if !fs::symlink_metadata(&share).is_ok_and(|m| m.is_dir()) {
+    let real_dir = |p: &Path| fs::symlink_metadata(p).is_ok_and(|m| m.is_dir());
+    if !real_dir(&tree.join("usr")) || !real_dir(&share) {
         return data_dirs.to_string();
     }
     let Some(first) = share.to_str() else { return data_dirs.to_string() };
@@ -529,11 +530,13 @@ mod tests {
     fn the_data_folder_of_the_tree_goes_first_only_when_it_is_a_real_folder() {
         let d = std::env::temp_dir().join(format!("panpak-treeshare-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
-        let (with, without, linked) = (d.join("with"), d.join("without"), d.join("linked"));
+        let (with, without, linked, linked_usr) = (d.join("with"), d.join("without"), d.join("linked"), d.join("linked-usr"));
         fs::create_dir_all(with.join("usr/share")).unwrap();
         fs::create_dir_all(without.join("share")).unwrap();
         fs::create_dir_all(linked.join("usr")).unwrap();
         std::os::unix::fs::symlink(&d, linked.join("usr/share")).unwrap();
+        fs::create_dir_all(linked_usr.join("real/share")).unwrap();
+        std::os::unix::fs::symlink("real", linked_usr.join("usr")).unwrap();
         let share = with.join("usr/share").display().to_string();
         assert_eq!(with_tree_share(&with, "/usr/local/share:/usr/share"), format!("{share}:/usr/local/share:/usr/share"));
         // Already in the list (an AppRun or a record put it there, with or without the last /): once, first.
@@ -542,6 +545,7 @@ mod tests {
         // No usr/share, or a link in its place: the list is not changed.
         assert_eq!(with_tree_share(&without, "/usr/local/share:/usr/share"), "/usr/local/share:/usr/share");
         assert_eq!(with_tree_share(&linked, "/usr/share"), "/usr/share");
+        assert_eq!(with_tree_share(&linked_usr, "/usr/share"), "/usr/share", "a link at usr is not followed");
         fs::remove_dir_all(&d).unwrap();
     }
 
