@@ -95,6 +95,52 @@ fn it(msgid: &str) -> String {
     line.split_once('"').unwrap().1.trim_end_matches('"').replace("\\\"", "\"")
 }
 
+/// What this machine keeps, read from `panpak doctor`: the first line of the summary depends on it (the unit tests of `permissions.rs` cover every case).
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum System {
+    All,
+    NoView,
+    FewerProtections,
+    AppsDoNotStart,
+}
+
+const NO_VIEW_REASON: &str = "on this system Panpak cannot keep its apps in a space separate from the rest of the computer";
+const FEWER_REASON: &str = "this system does not offer some of the protections that Panpak uses";
+const NOT_AVAILABLE: &str = "Not available on this system: a protection that Panpak needs is missing, so apps do not start here. To learn why: panpak doctor";
+
+impl Lab {
+    fn system(&self) -> System {
+        let d = text(&self.cli("C", &["doctor"]));
+        let abi = d.lines().find_map(|l| l.split("Landlock V").nth(1)).and_then(|r| r.split(|c: char| !c.is_ascii_digit()).next()).and_then(|n| n.parse::<u32>().ok());
+        if abi.is_none() || !d.contains("OK   seccomp:") {
+            System::AppsDoNotStart
+        } else if !d.contains("OK   isolated view:") {
+            System::NoView
+        } else if abi < Some(6) {
+            System::FewerProtections
+        } else {
+            System::All
+        }
+    }
+}
+
+/// The first line that this machine shows for a package whose permissions alone give `perms` (as on a machine with every layer).
+fn first_line(sys: System, perms: &str) -> String {
+    let why = match sys {
+        System::All => return perms.to_string(),
+        System::AppsDoNotStart => return NOT_AVAILABLE.to_string(),
+        System::NoView => NO_VIEW_REASON,
+        System::FewerProtections => FEWER_REASON,
+    };
+    match perms {
+        "Full isolation" => format!("Reduced isolation: {why}"),
+        p => match p.strip_prefix("Partial isolation: ") {
+            Some(rest) => format!("Reduced isolation: {why}; {rest}"),
+            None => format!("Reduced isolation: {why}. {p}"),
+        },
+    }
+}
+
 const RICH: &str = "[permissions]\nx11 = true\nnetwork = true\nnetwork_allow_tcp = [443]\nnotifications = true\n[[permissions.home_paths]]\npath = \"Notes\"\naccess = \"ro\"\n";
 
 const NOTES_RW: &str = "[permissions]\n[[permissions.home_paths]]\npath = \"Notes\"\naccess = \"rw\"\n[[permissions.xdg_dirs]]\nname = \"documents\"\naccess = \"rw\"\n";
@@ -103,10 +149,12 @@ const NOTES_RW: &str = "[permissions]\n[[permissions.home_paths]]\npath = \"Note
 fn an_app_that_can_change_a_folder_of_yours_is_never_full_isolation_and_the_first_line_names_the_folders() {
     let l = Lab::new("folders");
     let pkg = l.package("notes", NOTES_RW);
+    let sys = l.system();
     for t in [text(&l.cli("C", &["inspect", pkg.to_str().unwrap()])), text(&l.cli("C", &["install", "--yes", "--trust-first-key", pkg.to_str().unwrap()]))] {
-        let first = t.lines().find(|l| l.contains("isolation") || l.starts_with("The app can")).unwrap_or("");
+        let first = t.lines().find(|l| l.contains("isolation:") || l.starts_with("The app can") || l.starts_with("Not available")).unwrap_or("");
         assert!(!t.contains("Full isolation"), "{t}");
-        assert!(first.starts_with("The app can read and change the files in ") && first.contains("Notes") && first.contains("documents"), "{first:?} in {t}");
+        let want = first_line(sys, "The app can read and change the files in ");
+        assert!(first.starts_with(&want) && (sys == System::AppsDoNotStart || first.contains("Notes") && first.contains("documents")), "{first:?} in {t}");
         // The same two folders are in the list, before anything is asked.
         assert!(t.contains("Read, change and delete Notes in your home folder") && t.contains("in your documents folder"), "{t}");
     }
@@ -121,15 +169,16 @@ fn an_app_that_can_change_a_folder_of_yours_is_never_full_isolation_and_the_firs
 fn install_shows_the_summary_the_levels_in_words_and_what_it_cannot_do() {
     let l = Lab::new("install");
     let pkg = l.package("rich", RICH);
+    let sys = l.system();
     let t = text(&l.cli("C", &["install", "--yes", "--trust-first-key", pkg.to_str().unwrap()]));
-    assert!(t.contains("Partial isolation: it can watch other apps (X11). The app can read the files in Notes.\n"), "{t}");
+    assert!(t.contains(&format!("{}\n", first_line(sys, "Partial isolation: it can watch other apps (X11). The app can read the files in Notes."))), "{sys:?}: {t}");
     assert!(t.contains("[!!] High risk") && t.contains("[!] Attention") && t.contains("[ ] Normal"), "{t}");
     assert!(!t.contains("It cannot use the internet"), "an app with the network must not say that it cannot use it: {t}");
     // No color and no Unicode symbols when the output is not a terminal and the locale is not UTF-8.
     assert!(!t.contains('\x1b') && !t.contains('\u{26a0}'), "{t}");
     let plain = l.package("plain", "");
     let t = text(&l.cli("C", &["inspect", plain.to_str().unwrap()]));
-    assert!(t.contains("Full isolation") && t.contains("It asks for nothing beyond its own private folders."), "{t}");
+    assert!(t.contains(&format!("{}\n", first_line(sys, "Full isolation"))) && t.contains("It asks for nothing beyond its own private folders."), "{sys:?}: {t}");
     // The file rules of Landlock are always on, so this sentence is true on every system that runs apps.
     assert!(t.contains("What it cannot do:") && t.contains("It cannot see your documents, photos or other personal files."), "{t}");
 }
@@ -139,16 +188,22 @@ fn the_language_comes_from_the_environment_and_english_is_the_fallback() {
     let l = Lab::new("lang");
     let pkg = l.package("rich", RICH);
     let it_out = text(&l.cli("it_IT.UTF-8", &["inspect", pkg.to_str().unwrap()]));
-    let (partial, high, cannot) = (self::it("Partial isolation:"), self::it("High risk"), self::it("What it cannot do:"));
-    assert!(partial != "Partial isolation:" && it_out.contains(&partial) && it_out.contains(&format!("[!!] {high}")), "{it_out}");
+    let sys = l.system();
+    let label = match sys {
+        System::All => "Partial isolation:",
+        System::AppsDoNotStart => NOT_AVAILABLE,
+        _ => "Reduced isolation:",
+    };
+    let (partial, high, cannot) = (self::it(label), self::it("High risk"), self::it("What it cannot do:"));
+    assert!(partial != label && it_out.contains(&partial) && it_out.contains(&format!("[!!] {high}")), "{it_out}");
     let plain = l.package("plain", "");
     let plain_out = text(&l.cli("it_IT.UTF-8", &["inspect", plain.to_str().unwrap()]));
     assert!(plain_out.contains(&cannot) && plain_out.contains(&self::it("It cannot see your documents, photos or other personal files.")), "{plain_out}");
     assert!(it_out.contains('\u{26a0}'), "a UTF-8 locale gets the symbols: {it_out}");
     let xx = text(&l.cli("xx_YY.UTF-8", &["inspect", pkg.to_str().unwrap()]));
-    assert!(xx.contains("Partial isolation:") && xx.contains("[!!] High risk"), "{xx}");
+    assert!(xx.contains(label) && xx.contains("[!!] High risk"), "{xx}");
     let c = text(&l.cli("C", &["inspect", pkg.to_str().unwrap()]));
-    assert!(c.contains("Partial isolation:"), "{c}");
+    assert!(c.contains(label), "{c}");
 }
 
 #[test]
@@ -157,7 +212,12 @@ fn list_and_inspect_give_ids_and_levels_in_json() {
     let pkg = l.package("rich", RICH);
     assert!(l.cli("C", &["install", "--yes", "--trust-first-key", pkg.to_str().unwrap()]).status.success());
     let j = text(&l.cli("it_IT.UTF-8", &["inspect", "--json", "org.example.perm"]));
-    assert!(j.contains("\"isolation\":\"partial\"") && j.contains("{\"id\":\"x11\",\"level\":\"high\",\"subjects\":[]}"), "{j}");
+    let word = match l.system() {
+        System::All => "partial",
+        System::AppsDoNotStart => "unavailable",
+        _ => "reduced",
+    };
+    assert!(j.contains(&format!("\"isolation\":\"{word}\"")) && j.contains("{\"id\":\"x11\",\"level\":\"high\",\"subjects\":[]}"), "{j}");
     assert!(j.contains("{\"id\":\"network-connect\",\"level\":\"attention\",\"subjects\":[\"443\"]}"), "{j}");
     let list = text(&l.cli("C", &["list", "--json"]));
     assert!(list.contains("\"permissions\":[{\"id\":\"x11\""), "{list}");

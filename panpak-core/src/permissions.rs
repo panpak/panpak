@@ -340,11 +340,25 @@ fn folders_of(items: &[Item], ids: &[&str]) -> Vec<String> {
     out
 }
 
-/// The first line of the summary. It never says "Full isolation" for an app that has a personal folder: the folders that it can change come first
-/// ("The app can read and change the files in <folders>."), then the ones it can only read. With a reason of the High level it is "Partial isolation: ..." and
-/// the folders follow. It comes from the table.
-pub fn summary(lang: Option<&Catalog>, items: &[Item]) -> String {
+/// The first line of the summary, from the table and from what this system enforces (`enf`). Without Landlock or the seccomp filter apps do not start, and it
+/// says so. Where the system keeps less than the permissions describe (no isolated view, or a kernel below Landlock V6) it is "Reduced isolation: <why>",
+/// with the reasons of the High level after the one of the system. Otherwise, as the permissions say: it never says "Full isolation" for an app that has a
+/// personal folder: the folders that it can change come first ("The app can read and change the files in <folders>."), then the ones it can only read; with
+/// a reason of the High level it is "Partial isolation: ..." and the folders follow.
+pub fn summary(lang: Option<&Catalog>, items: &[Item], enf: Enforced) -> String {
+    let limit = enf.limit();
+    if limit == SystemLimit::AppsDoNotStart {
+        return tr_in(lang, NOT_AVAILABLE).into_owned();
+    }
     let mut why: Vec<Cow<'static, str>> = Vec::new();
+    let system = match limit {
+        SystemLimit::NoView => Some(NO_VIEW_REASON),
+        SystemLimit::FewerProtections => Some(FEWER_PROTECTIONS_REASON),
+        SystemLimit::None | SystemLimit::AppsDoNotStart => None,
+    };
+    if let Some(r) = system {
+        why.push(tr_in(lang, r));
+    }
     for i in items.iter().filter(|i| i.level == Level::High) {
         let r = tr_in(lang, row_by_id(i.id).map_or("", |r| r.reason));
         if !why.contains(&r) {
@@ -366,7 +380,8 @@ pub fn summary(lang: Option<&Catalog>, items: &[Item]) -> String {
         }
         return folders.join(" ");
     }
-    let mut line = format!("{} {}", tr_in(lang, "Partial isolation:"), why.join("; "));
+    let label = if system.is_some() { "Reduced isolation:" } else { "Partial isolation:" };
+    let mut line = format!("{} {}", tr_in(lang, label), why.join("; "));
     if !folders.is_empty() {
         line.push_str(". ");
         line.push_str(&folders.join(" "));
@@ -374,18 +389,50 @@ pub fn summary(lang: Option<&Catalog>, items: &[Item]) -> String {
     line
 }
 
-/// What the sandbox of this system enforces: the isolated view (bubblewrap) and the Landlock version. A sentence about what an app cannot do is shown only
-/// when this system keeps it (see THREAT-MODEL.md, section on socket isolation).
+/// Why the summary of a system that keeps less than the permissions describe is "Reduced isolation".
+const NO_VIEW_REASON: &str = "on this system Panpak cannot keep its apps in a space separate from the rest of the computer";
+const FEWER_PROTECTIONS_REASON: &str = "this system does not offer some of the protections that Panpak uses";
+/// The summary of a system where apps do not start (no Landlock, or no seccomp filter).
+const NOT_AVAILABLE: &str = "Not available on this system: a protection that Panpak needs is missing, so apps do not start here. To learn why: panpak doctor";
+
+/// What the sandbox of this system enforces: the isolated view (bubblewrap), the Landlock version and the seccomp filter. A sentence about what an app
+/// cannot do is shown only when this system keeps it (see THREAT-MODEL.md, section on socket isolation), and the first line of the summary says what the
+/// system takes away.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Enforced {
     pub view: bool,
     pub abi: Option<landlock::ABI>,
+    /// The kernel can install a seccomp filter; without it apps do not start (PANPAK-E3002).
+    pub seccomp: bool,
+}
+
+/// What this system takes away from the isolation that the permissions describe, the first case that holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SystemLimit {
+    /// No Landlock (PANPAK-E3001) or no seccomp filter (PANPAK-E3002): apps do not start.
+    AppsDoNotStart,
+    /// No isolated view.
+    NoView,
+    /// The view, but a kernel below Landlock V6: abstract Unix sockets and signals are not scoped.
+    FewerProtections,
+    /// Every layer that the summary counts on.
+    None,
 }
 
 impl Enforced {
     /// The layers of this system.
     pub fn detect() -> Enforced {
-        Enforced { view: crate::view_status().usable(), abi: crate::detect_abi().ok() }
+        Enforced { view: crate::view_status().usable(), abi: crate::detect_abi().ok(), seccomp: crate::seccomp::kernel_supports() }
+    }
+    /// What this system takes away; the order is the order of the summary.
+    pub fn limit(self) -> SystemLimit {
+        match self.abi {
+            None => SystemLimit::AppsDoNotStart,
+            _ if !self.seccomp => SystemLimit::AppsDoNotStart,
+            _ if !self.view => SystemLimit::NoView,
+            Some(a) if a < landlock::ABI::V6 => SystemLimit::FewerProtections,
+            Some(_) => SystemLimit::None,
+        }
     }
     /// A local socket that is not on the app's list cannot be reached: by the view (which holds no such path) or by Landlock V9 (rules for path sockets).
     fn paths_blocked(self) -> bool {
@@ -490,7 +537,7 @@ pub fn render_item(lang: Option<&Catalog>, style: Style, it: &Item) -> String {
 /// The whole block for a manifest: the summary, what the app can do, and what it cannot. Lines are not indented.
 pub fn render_block(lang: Option<&Catalog>, style: Style, man: &Manifest, enf: Enforced, documents: bool) -> Vec<String> {
     let its = items_with(lang, man, documents);
-    let mut out = vec![summary(lang, &its)];
+    let mut out = vec![summary(lang, &its, enf)];
     if its.is_empty() {
         out.push(tr_in(lang, "It asks for nothing beyond its own private folders.").into_owned());
     } else {
@@ -503,6 +550,17 @@ pub fn render_block(lang: Option<&Catalog>, style: Style, man: &Manifest, enf: E
         out.extend(no.iter().map(|s| format!("  - {s}")));
     }
     out
+}
+
+/// The isolation in one word, for `inspect --json`: the same cases as the first line of the summary. `unavailable` (apps do not start here), `reduced`
+/// (the system keeps less than the permissions describe), `partial` (a permission of the High level), `full`.
+pub fn isolation_word(items: &[Item], enf: Enforced) -> &'static str {
+    match enf.limit() {
+        SystemLimit::AppsDoNotStart => "unavailable",
+        SystemLimit::NoView | SystemLimit::FewerProtections => "reduced",
+        SystemLimit::None if top_level(items) == Some(Level::High) => "partial",
+        SystemLimit::None => "full",
+    }
 }
 
 /// The count for `list`: the highest level and the number of permissions, such as `Attention, 4 permissions`; `none` for no permission.
@@ -557,6 +615,10 @@ pub fn msgids() -> Vec<&'static str> {
         "High risk",
         "Full isolation",
         "Partial isolation:",
+        "Reduced isolation:",
+        NO_VIEW_REASON,
+        FEWER_PROTECTIONS_REASON,
+        NOT_AVAILABLE,
         "The app can read and change the files in {folders}.",
         "The app can read the files in {folders}.",
         "It asks for nothing beyond its own private folders.",
@@ -599,6 +661,9 @@ pub const PLURALS: &[(&str, &str)] = &[("{n} permission", "{n} permissions")];
 mod tests {
     use super::*;
 
+    /// A system with every layer: the summary says what the permissions say.
+    const ALL: Enforced = Enforced { view: true, abi: Some(landlock::ABI::V9), seccomp: true };
+
     fn man(extra: &str) -> Manifest {
         toml::from_str(&format!(
             "[app]\nid=\"org.example.app\"\nname=\"App\"\nversion=\"1.0\"\nentry=\"bin/app\"\n{extra}[update]\nkey=\"ed25519:{}\"\n",
@@ -628,9 +693,9 @@ mod tests {
         let none = man("");
         let new = added(&none, &m);
         assert_eq!(new.iter().map(|i| i.id).collect::<Vec<_>>(), ["gvfs"], "an update that adds it asks again");
-        let no = cannot(None, &m, Enforced { view: true, abi: None });
+        let no = cannot(None, &m, Enforced { view: true, abi: None, seccomp: true });
         assert!(no.iter().all(|s| !s.contains("personal files") && !s.contains("passwords")), "{no:?}");
-        let s = summary(None, &its);
+        let s = summary(None, &its, ALL);
         assert!(s.contains("file services"), "{s}");
     }
 
@@ -666,9 +731,9 @@ mod tests {
         // A secret place is a reason for partial isolation; a plain folder is not.
         let plain = items_in(None, &man("[permissions]\n[[permissions.home_paths]]\npath=\"Notes\"\naccess=\"rw\"\n"));
         // A folder of the person that the app can change is never "Full isolation": the folder is named in the first line.
-        assert_eq!(summary(None, &plain), "The app can read and change the files in Notes.");
+        assert_eq!(summary(None, &plain, ALL), "The app can read and change the files in Notes.");
         let secret = items_in(None, &man("[permissions]\n[[permissions.home_paths]]\npath=\".ssh\"\naccess=\"ro\"\n"));
-        assert_eq!(summary(None, &secret), "Partial isolation: it reaches passwords, keys or startup files");
+        assert_eq!(summary(None, &secret, ALL), "Partial isolation: it reaches passwords, keys or startup files");
     }
 
     #[test]
@@ -679,23 +744,63 @@ mod tests {
         assert_eq!(ids, [("files-chosen", Level::Normal), ("launch-files", Level::Normal), ("notifications", Level::Normal)]);
         assert_eq!(items_with(None, &m, false).iter().map(|i| i.id).collect::<Vec<_>>(), ["notifications"]);
         // They never make the isolation partial, and an update never "adds" them.
-        assert_eq!(summary(None, &with), "Full isolation");
+        assert_eq!(summary(None, &with, ALL), "Full isolation");
         assert!(added(&man(""), &m).iter().all(|i| !i.id.ends_with("-files") && i.id != "files-chosen" && i.id != "launch-files"));
     }
 
     #[test]
     fn summary_is_full_or_partial_with_the_reason() {
         let ok = items_in(None, &man("[permissions]\nnetwork=true\nnetwork_allow_tcp=[443]\n"));
-        assert_eq!(summary(None, &ok), "Full isolation");
+        assert_eq!(summary(None, &ok, ALL), "Full isolation");
         let bad = items_in(None, &man("[permissions]\nx11=true\n[[permissions.home_paths]]\npath=\".\"\naccess=\"rw\"\n[[permissions.home_paths]]\npath=\".ssh\"\naccess=\"ro\"\n"));
-        assert_eq!(summary(None, &bad), "Partial isolation: it can watch other apps (X11); it reaches your whole home folder; it reaches passwords, keys or startup files");
+        assert_eq!(summary(None, &bad, ALL), "Partial isolation: it can watch other apps (X11); it reaches your whole home folder; it reaches passwords, keys or startup files");
+    }
+
+    #[test]
+    fn the_first_line_says_what_the_system_keeps_with_the_view_without_it_and_without_landlock() {
+        let v = |view: bool, abi: Option<landlock::ABI>, seccomp: bool| Enforced { view, abi, seccomp };
+        let plain = items_in(None, &man("[permissions]\nnetwork=true\nnetwork_allow_tcp=[443]\n"));
+        let notes = items_in(None, &man("[permissions]\nx11=true\n[[permissions.home_paths]]\npath=\"Notes\"\naccess=\"ro\"\n"));
+        // With the view and every layer: what the permissions say, as before.
+        assert_eq!(summary(None, &plain, ALL), "Full isolation");
+        assert_eq!(summary(None, &notes, ALL), "Partial isolation: it can watch other apps (X11). The app can read the files in Notes.");
+        assert_eq!((isolation_word(&plain, ALL), isolation_word(&notes, ALL)), ("full", "partial"));
+        // Without the view: never "Full isolation"; the reason of the system comes first, then the ones of the app and the folders.
+        let no_view = v(false, Some(landlock::ABI::V9), true);
+        assert_eq!(summary(None, &plain, no_view), "Reduced isolation: on this system Panpak cannot keep its apps in a space separate from the rest of the computer");
+        assert_eq!(
+            summary(None, &notes, no_view),
+            "Reduced isolation: on this system Panpak cannot keep its apps in a space separate from the rest of the computer; it can watch other apps (X11). The app can read the files in Notes."
+        );
+        assert_eq!((isolation_word(&plain, no_view), isolation_word(&notes, no_view)), ("reduced", "reduced"));
+        // The view with a kernel below Landlock V6.
+        let old = v(true, Some(landlock::ABI::V5), true);
+        assert_eq!(summary(None, &plain, old), "Reduced isolation: this system does not offer some of the protections that Panpak uses");
+        assert_eq!(isolation_word(&plain, old), "reduced");
+        assert_eq!(summary(None, &plain, v(true, Some(landlock::ABI::V6), true)), "Full isolation", "V6 scopes abstract sockets and signals");
+        // Without Landlock, or without the seccomp filter, apps do not start: the first line says it, whatever the view and the permissions.
+        let not = "Not available on this system: a protection that Panpak needs is missing, so apps do not start here. To learn why: panpak doctor";
+        for e in [v(true, None, true), v(false, None, true), v(true, Some(landlock::ABI::V9), false)] {
+            assert_eq!(e.limit(), SystemLimit::AppsDoNotStart, "{e:?}");
+            assert_eq!(summary(None, &plain, e), not, "{e:?}");
+            assert_eq!(summary(None, &notes, e), not, "{e:?}");
+            assert_eq!(isolation_word(&notes, e), "unavailable");
+        }
+        // The block shows the same first line, and in Italian the words of the catalog.
+        let m = man("");
+        assert_eq!(render_block(None, Style::PLAIN, &m, no_view, false)[0], summary(None, &[], no_view));
+        let it = i18n::catalogs().iter().find(|c| c.name == "it");
+        let line = &render_block(it, Style::PLAIN, &m, no_view, false)[0];
+        let (label, why) = (tr_in(it, "Reduced isolation:"), tr_in(it, NO_VIEW_REASON));
+        assert!(label != "Reduced isolation:" && why != NO_VIEW_REASON && *line == format!("{label} {why}"), "{line}");
+        assert_ne!(tr_in(it, NOT_AVAILABLE), NOT_AVAILABLE);
     }
 
     #[test]
     fn a_personal_folder_is_never_full_isolation_and_every_one_that_can_be_changed_is_in_the_first_line() {
         let folder = |access: &str, name: &str| format!("[[permissions.home_paths]]\npath=\"{name}\"\naccess=\"{access}\"\n");
         let xdg = |access: &str, name: &str| format!("[[permissions.xdg_dirs]]\nname=\"{name}\"\naccess=\"{access}\"\n");
-        let line = |extra: String| summary(None, &items_in(None, &man(&format!("[permissions]\n{extra}"))));
+        let line = |extra: String| summary(None, &items_in(None, &man(&format!("[permissions]\n{extra}"))), ALL);
         // A folder of the home that it can change, a folder of the user-dirs that it can change, and both.
         assert_eq!(line(folder("rw", "Notes")), "The app can read and change the files in Notes.");
         assert_eq!(line(xdg("rw", "documents")), "The app can read and change the files in documents.");
@@ -711,7 +816,7 @@ mod tests {
         // Nothing of the person: still full isolation (the dialog and the files given at the start are not a folder).
         assert_eq!(line("network=true\nnetwork_allow_tcp=[443]\n".into()), "Full isolation");
         // Every change of a personal folder is in the block that comes before the question, in the first line and in the list.
-        let block = render_block(None, Style { color: false, unicode: false }, &man(&format!("[permissions]\n{}", folder("rw", "Notes"))), Enforced { view: true, abi: None }, true);
+        let block = render_block(None, Style { color: false, unicode: false }, &man(&format!("[permissions]\n{}", folder("rw", "Notes"))), Enforced { view: true, abi: Some(ABI::V9), seccomp: true }, true);
         assert_eq!(block[0], "The app can read and change the files in Notes.");
         assert!(block.iter().any(|l| l.contains("Read, change and delete Notes in your home folder")), "{block:?}");
     }
@@ -736,7 +841,7 @@ mod tests {
     const SECRETS: &str = "It cannot read your passwords, keys or the saved logins of other programs.";
 
     fn said(extra: &str, view: bool, abi: Option<ABI>) -> Vec<String> {
-        cannot(None, &man(extra), Enforced { view, abi })
+        cannot(None, &man(extra), Enforced { view, abi, seccomp: true })
     }
 
     /// An app with no permission, on every system: the table is written out by hand from THREAT-MODEL.md, not computed.
@@ -908,7 +1013,7 @@ mod tests {
     fn the_table_is_translated_into_italian_and_levels_stay_in_words() {
         let it = i18n::catalogs().iter().find(|c| c.name == "it");
         let m = man("[permissions]\nx11=true\nnotifications=true\n");
-        let lines = render_block(it, Style::PLAIN, &m, Enforced { view: true, abi: Some(ABI::V9) }, false);
+        let lines = render_block(it, Style::PLAIN, &m, ALL, false);
         let (partial, high, normal) = (tr_in(it, "Partial isolation:"), tr_in(it, "High risk"), tr_in(it, "Normal"));
         assert!(partial != "Partial isolation:" && lines[0].starts_with(&*partial), "{lines:?}");
         assert!(lines.iter().any(|l| l.contains(&format!("[!!] {high}"))), "{lines:?}");

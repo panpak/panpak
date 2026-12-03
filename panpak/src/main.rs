@@ -4418,7 +4418,7 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
             q(&man.app.name),
             q(&man.app.version),
             q(&fp),
-            q(if perms::top_level(&items) == Some(perms::Level::High) { "partial" } else { "full" }),
+            q(perms::isolation_word(&items, perms::Enforced::detect())),
             perms::items_json(&items),
             unavailable.iter().map(|u| q(&u.lib)).collect::<Vec<_>>().join(","),
             man.sbom.as_ref().map_or("null".to_string(), |s| q(&s.coverage)),

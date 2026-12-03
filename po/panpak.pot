@@ -172,6 +172,9 @@ msgstr ""
 msgid "Normal"
 msgstr ""
 
+msgid "Not available on this system: a protection that Panpak needs is missing, so apps do not start here. To learn why: panpak doctor"
+msgstr ""
+
 msgid "Not confirmed: {why}. The key of the package is the only proof of who made it."
 msgstr ""
 
@@ -251,6 +254,9 @@ msgid "Read, change and delete {subject} in your home folder"
 msgstr ""
 
 msgid "Read, change and delete {subject} in your home folder, a place of passwords, keys or startup files"
+msgstr ""
+
+msgid "Reduced isolation:"
 msgstr ""
 
 msgid "Remove"
@@ -517,6 +523,9 @@ msgstr ""
 msgid "none"
 msgstr ""
 
+msgid "on this system Panpak cannot keep its apps in a space separate from the rest of the computer"
+msgstr ""
+
 msgid "protected mode: no internet and no downloaded programs until updated"
 msgstr ""
 
@@ -557,6 +566,9 @@ msgid "the {names} portal"
 msgstr ""
 
 msgid "this command was run with --offline"
+msgstr ""
+
+msgid "this system does not offer some of the protections that Panpak uses"
 msgstr ""
 
 msgid "{app} cannot run in this session:"

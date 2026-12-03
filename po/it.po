@@ -131,6 +131,18 @@ msgstr "Panpak: l'app non è stata rimossa"
 msgid "Partial isolation:"
 msgstr "Isolamento parziale:"
 
+msgid "Reduced isolation:"
+msgstr "Isolamento ridotto:"
+
+msgid "on this system Panpak cannot keep its apps in a space separate from the rest of the computer"
+msgstr "su questo sistema Panpak non può tenere le sue app in uno spazio separato dal resto del computer"
+
+msgid "this system does not offer some of the protections that Panpak uses"
+msgstr "questo sistema non offre alcune delle protezioni che Panpak usa"
+
+msgid "Not available on this system: a protection that Panpak needs is missing, so apps do not start here. To learn why: panpak doctor"
+msgstr "Non disponibile su questo sistema: manca una protezione indispensabile a Panpak, quindi qui le app non si avviano. Per sapere perché: panpak doctor"
+
 msgid "The app can read and change the files in {folders}."
 msgstr "L'app può leggere e modificare i file in {folders}."
 

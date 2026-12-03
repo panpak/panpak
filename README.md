@@ -171,7 +171,9 @@ limit and its consequence, in [THREAT-MODEL.md](THREAT-MODEL.md).
 `install` and `update` show what a package asks for before anything is installed, in the language of the user (English and Italian for now), and `panpak inspect <package or app id>` shows it
 again with a sentence on what each permission means. Every permission has a level, always written in words and with a mark (`[ ]` Normal, `[!]` Attention, `[!!]` High risk). The first line of the summary
 says "Full isolation" only when the app has no folder of yours at all; when it can change files in one it says "The app can read and change the files in <folder>", when it can only read them
-"The app can read the files in <folder>", and when something is High risk it says "Partial isolation" with the reason and then the folders. The list also says what the app cannot do. Only what the sandbox keeps is listed; the table
+"The app can read the files in <folder>", and when something is High risk it says "Partial isolation" with the reason and then the folders. That first line also says what this
+system keeps: without the isolated view, or with a kernel below Landlock V6, it is "Reduced isolation" with the reason of the system first (never "Full isolation"), and
+without Landlock or the seccomp filter, where apps do not start, it says so and points to `panpak doctor`; the technical lines below the list name the layers. The list also says what the app cannot do. Only what the sandbox keeps is listed; the table
 below is printed by `panpak permissions --markdown`, and a test fails when it is out of date.
 
 <!-- permissions:start -->
