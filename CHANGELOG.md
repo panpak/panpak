@@ -9,7 +9,8 @@
   doctor"; without the isolated view, "Reduced isolation: on this system Panpak cannot keep its apps in a space separate from the rest of the computer";
   with the view and a kernel below Landlock V6, "Reduced isolation: this system does not offer some of the protections that Panpak uses". The reasons of
   the High level and the folders follow the one of the system. "Full isolation" stays only where the view and every layer are there and the permissions
-  allow it. The `isolation` field of `inspect --json` follows the same cases (`unavailable`, `reduced`, `partial`, `full`). The technical lines under the list
+  allow it. The `isolation` field of `inspect --json` gives the same cases of the system (`unavailable`, `reduced`), then `partial` or `full` as before (it
+does not count the folders of the person, which the `permissions` field lists). The technical lines under the list
   (`isolation layers:` and the note on the view) are unchanged. `list` is unchanged: it counts the permissions and does not use this line.
 
 - **`pin-project-lite` 0.2.17 -> 0.2.19 in `Cargo.lock`.** Every version before 0.2.19 except 0.1.12, 0.2.5 and 0.2.6 is yanked on crates.io (no message there; the crate's CHANGELOG says "yanked due to a bug fixed in 0.2.19": the macro accepted syntaxes that pin-project rejects), and `cargo deny check` refuses a yanked crate, so the CI was red. The crate is used only by `tracing` 0.1.44 (through `backhand`), whose two `pin_project!` blocks use none of the four syntaxes that 0.2.19 rejects; the new expansion adds only compile-time checks. `panpak-stub` is byte for byte the same (`REPRODUCIBLE-HASHES.md`); `panpak` differs, and it embeds the new line of `THIRD-PARTY-LICENSES`, regenerated.

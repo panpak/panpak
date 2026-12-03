@@ -173,8 +173,9 @@ folders and a list of places that run code at login or hold credentials. The
 list is incomplete by nature: a path outside it is not thereby harmless, and
 `install` lists the access at the High risk level, and the summary says "Partial isolation", so the user can judge.
 The summary also says what the system keeps: without the isolated view, or below Landlock V6, it says "Reduced isolation" with the reason of the system
-before the reasons of the app, and never "Full isolation"; without Landlock or the seccomp filter (no app starts) it says so. The same cases give the
-`isolation` field of `inspect --json`: `unavailable`, `reduced`, `partial`, `full`.
+before the reasons of the app, and never "Full isolation"; without Landlock or the seccomp filter (no app starts) it says so. The `isolation` field of
+`inspect --json` gives the same cases of the system (`unavailable`, `reduced`), then `partial` (High level) or `full`; it does not count the folders of the
+person, which the `permissions` field lists.
 At start the stub refuses a path that is, or has above it, a symbolic link.
 Landlock ties each rule to the folder opened when the rules are built, so
 replacing a path by a link afterwards does not widen the access. An `rw` path is

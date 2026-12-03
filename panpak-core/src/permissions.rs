@@ -552,8 +552,9 @@ pub fn render_block(lang: Option<&Catalog>, style: Style, man: &Manifest, enf: E
     out
 }
 
-/// The isolation in one word, for `inspect --json`: the same cases as the first line of the summary. `unavailable` (apps do not start here), `reduced`
-/// (the system keeps less than the permissions describe), `partial` (a permission of the High level), `full`.
+/// The isolation in one word, for `inspect --json`: `unavailable` (apps do not start here), `reduced` (the system keeps less than the permissions describe),
+/// `partial` (a permission of the High level), `full` (none of these). The cases of the system are those of the first line of the summary; the folders of
+/// the person are not counted (the first line names them, the `permissions` field of the JSON lists them): an app with a folder and nothing else is `full`.
 pub fn isolation_word(items: &[Item], enf: Enforced) -> &'static str {
     match enf.limit() {
         SystemLimit::AppsDoNotStart => "unavailable",

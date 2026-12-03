@@ -111,7 +111,8 @@ const NOT_AVAILABLE: &str = "Not available on this system: a protection that Pan
 impl Lab {
     fn system(&self) -> System {
         let d = text(&self.cli("C", &["doctor"]));
-        let abi = d.lines().find_map(|l| l.split("Landlock V").nth(1)).and_then(|r| r.split(|c: char| !c.is_ascii_digit()).next()).and_then(|n| n.parse::<u32>().ok());
+        // The line of the kernel ("kernel <release>, Landlock V8 (...)"), not the note that names V9 as what a newer kernel would add.
+        let abi = d.lines().filter(|l| l.contains("kernel ") && l.contains(", Landlock ")).find_map(|l| l.split(", Landlock V").nth(1)).and_then(|r| r.split(|c: char| !c.is_ascii_digit()).next()).and_then(|n| n.parse::<u32>().ok());
         if abi.is_none() || !d.contains("OK   seccomp:") {
             System::AppsDoNotStart
         } else if !d.contains("OK   isolated view:") {
