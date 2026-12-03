@@ -156,22 +156,23 @@ Since the notification "the app did not start" (PR 121), the stub of an installe
 
 ## The translations of an AppImage whose entry is its program (measured 2026-12-03)
 
-The host (Ubuntu, kernel 7.0.0), with the isolated view. Before: main 498fe65; after: the commit that puts the tree's `usr/share` first. Both built by
-`scripts/repro-build.sh`.
+The host (Ubuntu, kernel 7.0.0), with the isolated view. After: the commit that puts the tree's `usr/share` first, built by `scripts/repro-build.sh`.
+Before: main 498fe65, built the same way, except for the first Kdenlive 26.08.3 run (main 6674bda, also before this change).
 - **Kdenlive 26.08.3** (the AppImage of the authors, converted with the program as the entry), `LANG=it_IT.UTF-8`, under `strace`:
   - before: 6 lookups of `kdenlive.mo`, all in the private data folder, `/usr/local/share` and `/usr/share`, none in the tree;
   - after: `<tree>/usr/share/locale/it/LC_MESSAGES/kdenlive.mo` (708,902 bytes) is found and opened.
   Effects and filters do not depend on it: `melt -query filters` of the tree lists 746 filters, 118 of frei0r and 172 of LADSPA, with and without the
   variables of the `AppRun` (`MLT_REPOSITORY`, `FREI0R_PATH`, `LADSPA_PATH`, ...); MLT finds its modules from the place of the program.
 - **The 25 AppImages of the app harness**, once each with `LANG=it_IT.UTF-8` under `strace`, before and after: Italian translation files opened from the
-  tree. Kdenlive 24.12.3 goes from 5 to 25 (among them `kdenlive.mo`, `ki18n6.mo`, `kxmlgui6.mo` and the `*_qt.qm` of KDE Frameworks). For the other 24
+  tree. Kdenlive 24.12.3 goes from 3 to 23 (the 3 are Qt's own `usr/translations/*_it.qm`; the 20 new ones are in `usr/share/locale/it/LC_MESSAGES`, among them `kdenlive.mo`, `ki18n6.mo`, `kxmlgui6.mo` and the `*_qt.qm` of KDE Frameworks). For the other 24
   apps the count is the same before and after (no file lost). The same apps start before and after: in every run Nextcloud, Cura and Etcher show no
   window, OrcaSlicer does not install and VSCodium does not convert; Joplin showed no window in the four timing runs below and a window in both language
   runs. None of these failures is new.
-- **Starts** (the harness, `--full`, headless Sway, before and after alternated, 19 apps that start): two rounds of the 25 apps, then four more rounds of
-  the seven apps whose next start had gone up in those two (Bitwarden, Jitsi, Obsidian, PrusaSlicer, PCSX2, qBittorrent, Simplenote), "after" first in
-  each pair. Next starts, 20 per app and side in the four rounds: mean 0.459 s before, 0.456 s after (from -12 to +7 ms per app). In the first two
-  rounds the sum of the first starts of the 19 apps was 15.09 and 15.88 s before, 13.79 and 14.44 s after.
+- **Starts** (the harness, `--full`, headless Sway, 19 apps that start): two rounds of the 25 apps, "before" first in each pair. Next starts, 10 per app
+  and side: mean 0.5975 s before, 0.6059 s after (n = 190 per side); first starts, sum of the 19 apps: 15.09 and 15.88 s before, 13.79 and 14.44 s
+  after (with "before" always first, the order may weigh on these). Then four more rounds of the seven apps whose next start had gone up by more than
+  10 ms (Bitwarden, Jitsi, Obsidian, PrusaSlicer, PCSX2, qBittorrent, Simplenote), "after" first in each pair. Next starts, 20 per app and side: mean
+  0.459 s before, 0.456 s after (from -12 to +7 ms per app): the rise of the first rounds did not come back.
 - **Which apps it concerns**: AppImages whose `AppRun` puts its `usr/share` in `XDG_DATA_DIRS` and whose libraries look for data only there: the KDE apps
   made with Craft (KI18n catalogs, KDE Frameworks data, `kxmlgui` files) are the ones seen. Qt's own translations (`usr/translations/*.qm`) were already
   found next to the program.
