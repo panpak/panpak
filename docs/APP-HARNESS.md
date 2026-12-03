@@ -42,7 +42,7 @@ python3 tests/apps/run.py --apps LIST.toml [--full] [--group qt,gtk] [--list] [-
 | `--work DIR` | Work folder (default `target/apps-harness`): packages, downloads, runs. |
 | `--bin DIR` | Folder with `panpak` and `panpak-stub` (default: the musl release build). |
 | `--memory-cap`, `--swap-cap` | `MemoryMax` and `MemorySwapMax` of the systemd scope the run is started in (default 10G and 6G; `--memory-cap none` for no scope). |
-| `--json FILE` | Write the results as JSON. |
+| `--json FILE` | Write the results as JSON. Each row also has `start_times`, the time of every start in order (the first one is the first start after `install`). |
 
 The tools needed are `bwrap`, `xdg-dbus-proxy` (for apps with D-Bus
 permissions), `curl`, `xwininfo` and `Xvfb` for X11 apps, `sway` 1.9 or newer

@@ -76,7 +76,7 @@ def in_scope(args, argv):
 
 def one(ctx, app, disp_of, full, use_cache):
     """All the phases for one app; returns the row."""
-    row = dict(app=app.name, id=app.id, display=app.display, permissions=None, starts=False, icon=False, window_s=None, package_s=None, cached=None, install_s=None, starts_s=None, notes=[], error=None)
+    row = dict(app=app.name, id=app.id, display=app.display, permissions=None, starts=False, icon=False, window_s=None, start_times=[], package_s=None, cached=None, install_s=None, starts_s=None, notes=[], error=None)
     try:
         pkg, secs, cached, notes = pipeline.ensure_package(ctx, app, use_cache)
         row.update(package_s=round(secs, 1), cached=cached, notes=list(notes), permissions=pipeline.permissions_digest(ctx, pkg))
@@ -91,7 +91,7 @@ def one(ctx, app, disp_of, full, use_cache):
         t0 = time.monotonic()
         if app.cli:
             times = run.time_cli(disp, 6 if full else 1)
-            row.update(starts=True, window_s=round(pipeline.median_after_first(times) if full else times[0], 3))
+            row.update(starts=True, window_s=round(pipeline.median_after_first(times) if full else times[0], 3), start_times=[round(t, 3) for t in times])
         else:
             times = []
             for _ in range(6 if full else 1):
@@ -101,6 +101,7 @@ def one(ctx, app, disp_of, full, use_cache):
                     break
             ok = all(t is not None for t in times)
             row["starts"] = ok
+            row["start_times"] = [None if t is None else round(t, 3) for t in times]
             if ok:
                 row["window_s"] = round(pipeline.median_after_first(times) if full else times[0], 3)
             else:
