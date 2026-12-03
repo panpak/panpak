@@ -89,6 +89,11 @@ Fixed, one commit each:
 - High, convert: `panpak convert` now validates the manifest it writes with the rules of `install`, before it signs it, and fails with a clear error; before, a name that `install` refused was signed (this is how the FreeCAD name got through).
 - High, convert: FreeCAD gave `abi.needs` a name with a path (`DT_NEEDED` of the plugin `libqsqlite.so` is `/home/runner/work/FreeCAD/.../libsqlite3.so`). Names with a slash are not needs.
 
+- Medium, runtime: a converted AppImage whose entry is its program (the `Exec=` of its `.desktop`, not its `AppRun`) did not find the data that its `AppRun`
+  points at with `XDG_DATA_DIRS`. Kdenlive (24.12.3 and 26.08.3) was in English with the system in Italian: KI18n looks for its catalogs only through
+  `XDG_DATA_HOME` and `XDG_DATA_DIRS`. The runtime now puts the tree's `usr/share` first in `XDG_DATA_DIRS` (PANPAK-FORMAT.md §9.1); converted packages need no
+  new conversion. Measures below ("The translations of an AppImage whose entry is its program").
+
 Open, in the converter unless noted:
 
 - Fixed (defect 57): a symbolic link that points outside the AppImage (absolute, or climbing above the root) is left out by `convert` and listed in a note; `convert` stops with a clear error when it is the entry or a library that a program of the tree asks for. `pack` and `build` refuse such a link and say which one and how to correct it.
@@ -148,6 +153,28 @@ Since the notification "the app did not start" (PR 121), the stub of an installe
 - The standard error of the app is a pipe, no longer the socket of the journal (or whatever the start gave). A program that asks `isatty` on it still gets "no" (as it did on the socket of the journal), and GLib, which is expected to use the journal only when its standard error is the socket of the journal (the one `JOURNAL_STREAM` names; the source of GLib was not read for this), does not find it. **So a GLib program that wrote structured entries to the journal is expected to write plain lines now, which the journal stores with the priority 6 (info)**: a `g_warning` or `g_critical` could no longer be filtered by priority, and the fields `GLIB_DOMAIN`, `CODE_FILE` and the like would be missing. The text stays. What was measured, on a Fedora 45 Silverblue machine (GNOME Shell 51.1), with a small probe program that prints the descriptor it sees, started by `systemd-run --user` with its standard error in the journal: a socket (the one of `JOURNAL_STREAM`) with the stub of before, a pipe with the stub of PR 121. The effect on the entries of a real GLib program is deduced from that, not seen.
 - The pipe is read until the app ends: a probe program that wrote 10260 lines of about 980 bytes (10,054,815 bytes in all) in 60 s after a 3 s pause ended with the status 0, and the journal held all 10260 lines (each once) and its last line, and no other line from it. Killing the outer stub with SIGKILL in the middle ends the app within 3 s, as with the stub of before (the view dies with its parent). The journal held 4617 lines just before the kill and the same 4617 after it, with both stubs; what was still in the pipe at the moment of the kill, or read by the stub and not yet written, can be lost, and that was not measured.
 - Not measured: a program that sets its standard error non-blocking, and a start whose standard error is a socket or a file that a person gave.
+
+## The translations of an AppImage whose entry is its program (measured 2026-12-03)
+
+The host (Ubuntu, kernel 7.0.0), with the isolated view. Before: main 498fe65; after: the commit that puts the tree's `usr/share` first. Both built by
+`scripts/repro-build.sh`.
+- **Kdenlive 26.08.3** (the AppImage of the authors, converted with the program as the entry), `LANG=it_IT.UTF-8`, under `strace`:
+  - before: 6 lookups of `kdenlive.mo`, all in the private data folder, `/usr/local/share` and `/usr/share`, none in the tree;
+  - after: `<tree>/usr/share/locale/it/LC_MESSAGES/kdenlive.mo` (708,902 bytes) is found and opened.
+  Effects and filters do not depend on it: `melt -query filters` of the tree lists 746 filters, 118 of frei0r and 172 of LADSPA, with and without the
+  variables of the `AppRun` (`MLT_REPOSITORY`, `FREI0R_PATH`, `LADSPA_PATH`, ...); MLT finds its modules from the place of the program.
+- **The 25 AppImages of the app harness**, once each with `LANG=it_IT.UTF-8` under `strace`, before and after: Italian translation files opened from the
+  tree. Kdenlive 24.12.3 goes from 5 to 25 (among them `kdenlive.mo`, `ki18n6.mo`, `kxmlgui6.mo` and the `*_qt.qm` of KDE Frameworks). For the other 24
+  apps the count is the same before and after (no file lost). The same apps start before and after: in every run Nextcloud, Cura and Etcher show no
+  window, OrcaSlicer does not install and VSCodium does not convert; Joplin showed no window in the four timing runs below and a window in both language
+  runs. None of these failures is new.
+- **Starts** (the harness, `--full`, headless Sway, before and after alternated, 19 apps that start): two rounds of the 25 apps, then four more rounds of
+  the seven apps whose next start had gone up in those two (Bitwarden, Jitsi, Obsidian, PrusaSlicer, PCSX2, qBittorrent, Simplenote), "after" first in
+  each pair. Next starts, 20 per app and side in the four rounds: mean 0.459 s before, 0.456 s after (from -12 to +7 ms per app). In the first two
+  rounds the sum of the first starts of the 19 apps was 15.09 and 15.88 s before, 13.79 and 14.44 s after.
+- **Which apps it concerns**: AppImages whose `AppRun` puts its `usr/share` in `XDG_DATA_DIRS` and whose libraries look for data only there: the KDE apps
+  made with Craft (KI18n catalogs, KDE Frameworks data, `kxmlgui` files) are the ones seen. Qt's own translations (`usr/translations/*.qm`) were already
+  found next to the program.
 
 ## Writing through GVfs into the folder of the installer (2026-11-30)
 

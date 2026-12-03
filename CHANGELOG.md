@@ -6,7 +6,8 @@
   that its `AppRun` points at: Kdenlive 26.08.3 was in English with the system in Italian, because KI18n looks for `locale/<lang>/LC_MESSAGES/kdenlive.mo`
   only in `XDG_DATA_HOME` and `XDG_DATA_DIRS`, and the catalog is in the tree's `usr/share`. The runtime now puts the tree's `usr/share`, when it is a real
   folder of the tree, first in `XDG_DATA_DIRS`, as Flatpak does with `/app/share`; the `[env]` list of the manifest stays in front of it, and a record of a
-  start script (#134) puts its entries in front at its starts. PANPAK-FORMAT.md §9.1.
+  start script (#134) puts its entries in front at its starts. Packages already converted need no new conversion. Measured with Kdenlive 26.08.3 and the 25
+  AppImages of the app harness: docs/COMPATIBILITY.md. PANPAK-FORMAT.md §9.1.
 
 - **The kept result of the quick test of the isolated view follows the system.** The success of the test of `bwrap` was kept in
   `$XDG_RUNTIME_DIR/panpak/view-probe` bound only to the program and the kernel: after a new AppArmor profile or a changed rule on user namespaces, Panpak
