@@ -171,7 +171,9 @@ runs and hold no secret (`gtk-3.0/bookmarks` and `servers`, which list what the 
 a fixed place in the home folder. The manifest validation refuses broad
 folders and a list of places that run code at login or hold credentials. The
 list is incomplete by nature: a path outside it is not thereby harmless, and
-`install` lists the access at the High risk level, and the summary says "Partial isolation", so the user can judge.
+`install` lists the access (Attention for a plain folder, High risk for the whole home and for places with passwords, keys or startup files),
+and the first line of its summary names the plain folders that the app can change, after "Partial isolation" when a permission is High risk,
+so the user can judge.
 The summary also says what the system keeps: without the isolated view, or below Landlock V6, it says "Reduced isolation" with the reason of the system
 before the reasons of the app, and never "Full isolation"; without Landlock or the seccomp filter (no app starts) it says so. The `isolation` field of
 `inspect --json` gives the same cases of the system (`unavailable`, `reduced`), then `partial` (High level) or `full`; it does not count the folders of the
@@ -839,7 +841,7 @@ Status of the project: pre-beta.
 - **KL-14 `rw` home paths are open to the whole user session.** An `rw` path from
   `home_paths` or `xdg_dirs` is readable and writable by the app and by every other process
   of the user. The list of refused places is incomplete by nature. `install` lists the access (Attention for a folder, High risk for the whole
-  home and for places with passwords, keys or startup files), and the first line of its summary names the folders that the app can change, after
+  home and for places with passwords, keys or startup files), and the first line of its summary names the plain folders that the app can change, after
   "Partial isolation" when a permission is High risk; on a system without the view or below Landlock V6 it begins with "Reduced isolation", and
   where apps do not start it says "Not available". See §2.2.
 
