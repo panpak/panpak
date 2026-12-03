@@ -136,6 +136,8 @@ const SIGNALS: &[&str] = &[
     "proc/sys/kernel/random/boot_id",
     // User namespaces, which bubblewrap needs.
     "proc/sys/user/max_user_namespaces",
+    "proc/sys/user/max_mnt_namespaces",
+    "proc/sys/user/max_pid_namespaces",
     "proc/sys/kernel/unprivileged_userns_clone",
     // The AppArmor rules on user namespaces (Ubuntu 23.10 and later).
     "proc/sys/kernel/apparmor_restrict_unprivileged_userns",
@@ -580,9 +582,22 @@ mod tests {
         // Nothing changed: the entry answers.
         assert_eq!(status(true), ViewStatus::Usable);
         assert_eq!(runs(&d), 1);
+        // The list is written out here too, so that a signal dropped from `SIGNALS` makes this test fail.
+        let expected_signals = [
+            "proc/sys/kernel/osrelease",
+            "proc/sys/kernel/random/boot_id",
+            "proc/sys/user/max_user_namespaces",
+            "proc/sys/user/max_mnt_namespaces",
+            "proc/sys/user/max_pid_namespaces",
+            "proc/sys/kernel/unprivileged_userns_clone",
+            "proc/sys/kernel/apparmor_restrict_unprivileged_userns",
+            "proc/sys/kernel/apparmor_restrict_unprivileged_unconfined",
+            "sys/kernel/security/apparmor/revision",
+        ];
+        assert_eq!(SIGNALS, expected_signals);
         // Each signal, changed alone, runs the test once; the new entry then answers.
         let mut expected = 1;
-        for s in SIGNALS {
+        for s in expected_signals {
             fs::write(root.join(s), "changed\n").unwrap();
             assert_eq!(status(true), ViewStatus::Usable);
             expected += 1;
@@ -612,7 +627,16 @@ mod tests {
         status(true);
         expected += 1;
         assert_eq!(runs(&d), expected, "bubblewrap was replaced");
-        // Without the folder of profiles, or with the root unreadable, the test still runs and is kept.
+        // Another path for bubblewrap (the same program): a new test.
+        let other = d.join("bwrap2");
+        fs::copy(&ok, &other).unwrap();
+        view_status_in(&other, Some(&cache), &root, true);
+        expected += 1;
+        assert_eq!(runs(&d), expected, "another path");
+        status(true);
+        expected += 1;
+        assert_eq!(runs(&d), expected, "back to the first path");
+        // Without the folder of profiles the test still runs and is kept.
         fs::remove_dir_all(root.join(APPARMOR_DIR)).unwrap();
         status(true);
         expected += 1;
@@ -637,10 +661,11 @@ mod tests {
         fs::write(root.join("proc/sys/kernel/apparmor_restrict_unprivileged_userns"), "1\n").unwrap();
         assert!(!view_status_in(&b, Some(&cache), &root, true).usable(), "the kept success must not answer after the change");
         assert!(!cache.join("view-probe").exists(), "a failure must not be kept");
-        // The same failure seen by a test that ignores the entry (doctor) removes a success kept before it.
+        // The view is back: the failure was not kept, so the next test sees it.
         fs::write(&b, "#!/bin/sh\nexit 0\n").unwrap();
         assert_eq!(view_status_in(&b, Some(&cache), &root, true), ViewStatus::Usable, "the view is back");
         assert!(cache.join("view-probe").exists());
+        // A failure seen by a test that ignores the entry (doctor) removes the success kept before it.
         fs::write(&b, "#!/bin/sh\necho 'bwrap: no' >&2\nexit 1\n").unwrap();
         let line = fs::read_to_string(cache.join("view-probe")).unwrap();
         assert!(!view_status_in(&b, Some(&cache), &root, false).usable());
