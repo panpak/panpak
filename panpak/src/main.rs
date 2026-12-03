@@ -4950,7 +4950,7 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
     }
     // Local sockets: D-Bus, ssh-agent, gpg-agent (see THREAT-MODEL.md). Two layers that work apart:
     // the isolated view (bubblewrap) and Landlock V9.
-    let view = panpak_core::view_status();
+    let view = panpak_core::view_status_fresh();
     match &view {
         panpak_core::ViewStatus::Usable => {
             let v = panpak_core::bwrap_version().unwrap_or_else(|| "version unknown".to_string());

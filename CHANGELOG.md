@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **The kept result of the quick test of the isolated view follows the system.** The success of the test of `bwrap` was kept in
+  `$XDG_RUNTIME_DIR/panpak/view-probe` bound only to the program and the kernel: after a new AppArmor profile or a changed rule on user namespaces, Panpak
+  went on trusting the old result (an app then failed to start instead of starting without the view, and `doctor` and `inspect` said the view was there).
+  The entry is now bound also to the boot, the settings of user namespaces and of AppArmor, the revision of the loaded AppArmor policy and the folder
+  `/etc/apparmor.d`; a change runs the test again. `doctor` always runs the test, and a failure removes a kept success. THREAT-MODEL.md §3.
+
 - **`pin-project-lite` 0.2.17 -> 0.2.19 in `fuzz/Cargo.lock` too.** The same yanked crate as in `Cargo.lock` (#150), here in the lock of the fuzz targets, which build `panpak-core` with `backhand` and `tracing`. Version and checksum only; no binary of Panpak is built from this lock, so the reference hashes do not change.
 
 - **The first line of the permissions says what the system keeps, not only what the manifest asks.** `install` and `inspect` said "Full isolation" for an app

@@ -521,9 +521,16 @@ Ubuntu 24.04 (closed list and direct checks; the stub itself was run only with t
   `bubblewrap` package), user namespaces off (`user.max_user_namespaces`), AppArmor
   (`kernel.apparmor_restrict_unprivileged_userns=1` needs a profile for `/usr/bin/bwrap`, as
   Ubuntu ships). The stub then starts the app as before, with Landlock alone. The result of the
-  quick test is kept in `$XDG_RUNTIME_DIR/panpak/view-probe`, bound to the inode and time of
-  `bwrap` and to the kernel; only a success is kept. A wrong entry cannot weaken the sandbox
-  (bubblewrap would fail to start the app).
+  quick test is kept in `$XDG_RUNTIME_DIR/panpak/view-probe`; only a success is kept. It answers
+  only while what decides it stays the same: the path, inode, times and size of `bwrap` (a new
+  version is a new file), the kernel and the boot, `user.max_user_namespaces`,
+  `kernel.unprivileged_userns_clone`, `kernel.apparmor_restrict_unprivileged_userns` and
+  `..._unconfined`, the revision of the loaded AppArmor policy (it grows when a profile is loaded,
+  replaced or removed, from any file) and the inode and times of `/etc/apparmor.d` (a profile file
+  added or removed). A change in one of them runs the test again at the next start; reading them
+  costs about 26 microseconds per start (measured). `doctor` always runs the test, and a failure
+  removes the kept success. A wrong entry cannot weaken the sandbox (bubblewrap would fail to
+  start the app).
 - **Socket probe (measurement, off by default).** With `PANPAK_SOCKET_PROBE=<file>` the stub
   stays as a supervisor and logs the `connect`, `sendto`, `sendmsg`, `sendmmsg` and namespace
   calls of an app. It answers CONTINUE every time, so it protects nothing: an app can change what

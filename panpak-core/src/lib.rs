@@ -68,7 +68,7 @@ pub use layout::{
     PARTIAL_ISOLATION_WARNING,
 };
 pub use view::{
-    bwrap_version, gio_local_vfs, gvfs_installed, implied_sockets, prepare_gvfsd_dir, gvfs_fuse_state, GvfsFuse, network_requested, GVFSD_DIR, GVFS_FUSE_DIR, open_o_path, resolv_conf_run_dir, unopenable_rule_paths, view_status, view_status_at, ViewProblem,
+    bwrap_version, gio_local_vfs, gvfs_installed, implied_sockets, prepare_gvfsd_dir, gvfs_fuse_state, GvfsFuse, network_requested, GVFSD_DIR, GVFS_FUSE_DIR, open_o_path, resolv_conf_run_dir, unopenable_rule_paths, view_status, view_status_at, view_status_fresh, ViewProblem,
     ViewStatus, BWRAP, SYSTEM_RULE_PATHS,
 };
 pub use validate::{

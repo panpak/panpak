@@ -128,19 +128,71 @@ fn probe(bwrap: &Path) -> ViewStatus {
     ViewStatus::Unusable(classify(&text, read_number("/proc/sys/user/max_user_namespaces"), clone, restrict))
 }
 
-/// What identifies the test result: the program (inode, change time, size) and the kernel.
-fn cache_line(bwrap: &Path) -> Option<String> {
+/// The files of the host that decide the result of the quick test, relative to `/`. A change in any of them
+/// makes the next start run the test again. Each is one small read; a missing file counts as "-".
+const SIGNALS: &[&str] = &[
+    // The kernel and the boot: a new kernel (or a reboot with other settings) gets a new test.
+    "proc/sys/kernel/osrelease",
+    "proc/sys/kernel/random/boot_id",
+    // User namespaces, which bubblewrap needs.
+    "proc/sys/user/max_user_namespaces",
+    "proc/sys/kernel/unprivileged_userns_clone",
+    // The AppArmor rules on user namespaces (Ubuntu 23.10 and later).
+    "proc/sys/kernel/apparmor_restrict_unprivileged_userns",
+    "proc/sys/kernel/apparmor_restrict_unprivileged_unconfined",
+    // The revision of the AppArmor policy in the kernel: it grows whenever a profile is loaded, replaced or
+    // removed, whatever the file it came from. Only what is loaded acts on bubblewrap.
+    "sys/kernel/security/apparmor/revision",
+];
+
+/// The folder of the AppArmor profiles: its inode and times change when a profile file is added, removed or renamed.
+const APPARMOR_DIR: &str = "etc/apparmor.d";
+
+/// One signal for the cache line: the first bytes of the file, spaces made visible, or "-" when it cannot be read.
+/// One `read` only, without blocking: the `revision` file of AppArmor waits for the next change of the policy
+/// when it is read a second time.
+fn signal(path: &Path) -> String {
+    use std::{io::Read as _, os::unix::fs::OpenOptionsExt};
+    let Ok(mut f) = fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW | libc::O_CLOEXEC).open(path) else {
+        return "-".to_string();
+    };
+    let mut buf = [0u8; 128];
+    match f.read(&mut buf) {
+        Ok(n) if n > 0 => String::from_utf8_lossy(&buf[..n]).trim().chars().map(|c| if c.is_whitespace() || c.is_control() { '_' } else { c }).collect(),
+        _ => "-".to_string(),
+    }
+}
+
+/// What identifies the test result: the program (path, inode, times, size: a new version of bubblewrap is a new
+/// file), the kernel, the settings of user namespaces and of AppArmor, and the AppArmor profiles (the revision of
+/// the loaded policy and the folder of the profile files). `root` is `/`, or a folder in the tests.
+fn cache_line(bwrap: &Path, root: &Path) -> Option<String> {
     let m = fs::metadata(bwrap).ok()?;
-    let kernel = fs::read_to_string("/proc/sys/kernel/osrelease").ok()?;
-    Some(format!("1 {} {} {} {}", m.ino(), m.mtime(), m.len(), kernel.trim()))
+    let mut line = format!("2 {} {} {}.{} {}.{} {}", bwrap.display(), m.ino(), m.mtime(), m.mtime_nsec(), m.ctime(), m.ctime_nsec(), m.len());
+    for s in SIGNALS {
+        line.push(' ');
+        line.push_str(&signal(&root.join(s)));
+    }
+    match fs::metadata(root.join(APPARMOR_DIR)) {
+        Ok(d) => line.push_str(&format!(" {} {}.{} {}.{}", d.ino(), d.mtime(), d.mtime_nsec(), d.ctime(), d.ctime_nsec())),
+        Err(_) => line.push_str(" -"),
+    }
+    Some(line)
 }
 
 /// The quick test for `bwrap`, with its result kept in `cache_dir` (a private folder such as
 /// `$XDG_RUNTIME_DIR/panpak`). Only a success is kept: a failure is tested again at every start,
-/// so a fix (installing a package, loading a profile) takes effect at once. A wrong cache entry
-/// cannot weaken anything: bubblewrap would fail to start the app, which is an error, not a
-/// fallback.
+/// so a fix (installing a package, loading a profile) takes effect at once. The success is kept only
+/// while the program, the kernel and the settings of the host that decide it stay the same (`cache_line`):
+/// a new AppArmor profile, a changed rule on user namespaces or a new bubblewrap make the next start test
+/// again. A wrong cache entry cannot weaken anything: bubblewrap would fail to start the app, which is an
+/// error, not a fallback.
 pub fn view_status_at(bwrap: &Path, cache_dir: Option<&Path>) -> ViewStatus {
+    view_status_in(bwrap, cache_dir, Path::new("/"), true)
+}
+
+/// `view_status_at` with the root the signals are read from, and whether a kept success may answer.
+fn view_status_in(bwrap: &Path, cache_dir: Option<&Path>, root: &Path, use_cache: bool) -> ViewStatus {
     let meta = match fs::metadata(bwrap) {
         Ok(m) if m.is_file() && m.mode() & 0o111 != 0 => m,
         _ => return ViewStatus::Unusable(ViewProblem::Missing),
@@ -149,14 +201,20 @@ pub fn view_status_at(bwrap: &Path, cache_dir: Option<&Path>) -> ViewStatus {
     if meta.mode() & 0o022 != 0 {
         return ViewStatus::Unusable(ViewProblem::Failed(format!("{} is writable by others", bwrap.display())));
     }
-    let line = cache_line(bwrap);
+    let line = cache_line(bwrap, root);
     let file = cache_dir.map(|d| d.join("view-probe"));
-    if let (Some(f), Some(l)) = (&file, &line) {
+    if let (true, Some(f), Some(l)) = (use_cache, &file, &line) {
         if fs::read_to_string(f).is_ok_and(|c| c.trim() == l) {
             return ViewStatus::Usable;
         }
     }
     let status = probe(bwrap);
+    if !status.usable() {
+        // A failure is not kept, and a success kept before it no longer answers.
+        if let Some(f) = &file {
+            let _ = fs::remove_file(f);
+        }
+    }
     if let (ViewStatus::Usable, Some(f), Some(l), Some(d)) = (&status, &file, &line, cache_dir) {
         // The cache only saves the next probe: if it cannot be written, the probe runs again.
         let _ = fs::DirBuilder::new().recursive(true).mode(0o700).create(d);
@@ -177,6 +235,12 @@ fn runtime_cache_dir() -> Option<PathBuf> {
 /// Whether the view can be built here: the quick test of `/usr/bin/bwrap`.
 pub fn view_status() -> ViewStatus {
     view_status_at(Path::new(BWRAP), runtime_cache_dir().as_deref())
+}
+
+/// The quick test run now, whatever is kept (for `doctor`, which must say the state of this moment). A success
+/// is kept for the next starts; a failure removes the kept success.
+pub fn view_status_fresh() -> ViewStatus {
+    view_status_in(Path::new(BWRAP), runtime_cache_dir().as_deref(), Path::new("/"), false)
 }
 
 /// `bwrap --version` (for `doctor`), if it runs.
@@ -470,7 +534,7 @@ mod tests {
         let ok = fake_bwrap(&d, "exit 0");
         assert_eq!(view_status_at(&ok, Some(&cache)), ViewStatus::Usable);
         let entry = fs::read_to_string(cache.join("view-probe")).unwrap();
-        assert!(entry.starts_with("1 "), "{entry}");
+        assert!(entry.starts_with("2 "), "{entry}");
         assert_eq!(fs::metadata(&cache).unwrap().permissions().mode() & 0o777, 0o700);
         // The entry answers without running the program: swap in one that fails and keep the
         // identity the entry is bound to by writing the same line for it.
@@ -484,6 +548,118 @@ mod tests {
         fs::create_dir_all(&bad_cache).unwrap();
         fs::copy(cache.join("view-probe"), bad_cache.join("view-probe")).unwrap();
         assert!(matches!(view_status_at(&bad, Some(&bad_cache)), ViewStatus::Unusable(_)));
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// A host for the signals: every file of `SIGNALS` and the profile folder, under `root`.
+    fn fake_host(root: &Path) {
+        for (i, s) in SIGNALS.iter().enumerate() {
+            let f = root.join(s);
+            fs::create_dir_all(f.parent().unwrap()).unwrap();
+            fs::write(&f, format!("{i}\n")).unwrap();
+        }
+        fs::create_dir_all(root.join(APPARMOR_DIR)).unwrap();
+    }
+
+    /// How many times the counting program ran.
+    fn runs(d: &Path) -> usize {
+        fs::read_to_string(d.join("runs")).map(|s| s.lines().count()).unwrap_or(0)
+    }
+
+    #[test]
+    fn the_kept_success_answers_until_a_signal_of_the_host_changes() {
+        let d = temp("signals");
+        let (root, cache) = (d.join("root"), d.join("cache"));
+        fake_host(&root);
+        let ok = fake_bwrap(&d, &format!("echo run >> '{}'; exit 0", d.join("runs").display()));
+        let status = |c: bool| view_status_in(&ok, Some(&cache), &root, c);
+        // The first test runs the program: there is no entry yet.
+        assert_eq!(status(true), ViewStatus::Usable);
+        assert_eq!(runs(&d), 1);
+        assert!(fs::read_to_string(cache.join("view-probe")).unwrap().starts_with("2 "));
+        // Nothing changed: the entry answers.
+        assert_eq!(status(true), ViewStatus::Usable);
+        assert_eq!(runs(&d), 1);
+        // Each signal, changed alone, runs the test once; the new entry then answers.
+        let mut expected = 1;
+        for s in SIGNALS {
+            fs::write(root.join(s), "changed\n").unwrap();
+            assert_eq!(status(true), ViewStatus::Usable);
+            expected += 1;
+            assert_eq!(runs(&d), expected, "{s} changed");
+            assert_eq!(status(true), ViewStatus::Usable);
+            assert_eq!(runs(&d), expected, "{s} kept");
+        }
+        // A signal that appears or disappears counts too.
+        let rev = root.join("sys/kernel/security/apparmor/revision");
+        fs::remove_file(&rev).unwrap();
+        status(true);
+        expected += 1;
+        assert_eq!(runs(&d), expected, "the revision went away");
+        // A profile file added to the folder (new times of the folder).
+        fs::write(root.join(APPARMOR_DIR).join("bwrap-userns-restrict"), "abi <abi/4.0>,\n").unwrap();
+        status(true);
+        expected += 1;
+        assert_eq!(runs(&d), expected, "a profile was added");
+        // A new bubblewrap: the program changes (size and times), then a new file at the same path (other inode).
+        fs::write(&ok, format!("#!/bin/sh\necho run >> '{}'\nexit 0\n", d.join("runs").display())).unwrap();
+        status(true);
+        expected += 1;
+        assert_eq!(runs(&d), expected, "bubblewrap changed");
+        let moved = d.join("bwrap.new");
+        fs::copy(&ok, &moved).unwrap();
+        fs::rename(&moved, &ok).unwrap();
+        status(true);
+        expected += 1;
+        assert_eq!(runs(&d), expected, "bubblewrap was replaced");
+        // Without the folder of profiles, or with the root unreadable, the test still runs and is kept.
+        fs::remove_dir_all(root.join(APPARMOR_DIR)).unwrap();
+        status(true);
+        expected += 1;
+        assert_eq!(runs(&d), expected, "the profile folder went away");
+        status(true);
+        assert_eq!(runs(&d), expected);
+        // A test that is not allowed to use the entry runs every time (doctor).
+        status(false);
+        assert_eq!(runs(&d), expected + 1);
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn the_view_lost_or_found_is_seen_at_the_next_test() {
+        let d = temp("lost");
+        let (root, cache) = (d.join("root"), d.join("cache"));
+        fake_host(&root);
+        let b = fake_bwrap(&d, "exit 0");
+        assert_eq!(view_status_in(&b, Some(&cache), &root, true), ViewStatus::Usable);
+        // AppArmor now blocks bubblewrap: the rule is on and the program fails as it does on Ubuntu.
+        fs::write(&b, "#!/bin/sh\necho 'bwrap: setting up uid map: Permission denied' >&2\nexit 1\n").unwrap();
+        fs::write(root.join("proc/sys/kernel/apparmor_restrict_unprivileged_userns"), "1\n").unwrap();
+        assert!(!view_status_in(&b, Some(&cache), &root, true).usable(), "the kept success must not answer after the change");
+        assert!(!cache.join("view-probe").exists(), "a failure must not be kept");
+        // The same failure seen by a test that ignores the entry (doctor) removes a success kept before it.
+        fs::write(&b, "#!/bin/sh\nexit 0\n").unwrap();
+        assert_eq!(view_status_in(&b, Some(&cache), &root, true), ViewStatus::Usable, "the view is back");
+        assert!(cache.join("view-probe").exists());
+        fs::write(&b, "#!/bin/sh\necho 'bwrap: no' >&2\nexit 1\n").unwrap();
+        let line = fs::read_to_string(cache.join("view-probe")).unwrap();
+        assert!(!view_status_in(&b, Some(&cache), &root, false).usable());
+        assert!(!cache.join("view-probe").exists(), "doctor saw a failure: the old success ({line}) is gone");
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_signal_is_read_once_and_never_waits() {
+        let d = temp("fifo");
+        // A fifo with no writer: a blocking open or read would wait for ever, as the AppArmor revision does on a second read.
+        let fifo = d.join("revision");
+        let c = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
+        // SAFETY: plain mkfifo(3) on a path of the test.
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        assert_eq!(signal(&fifo), "-");
+        fs::write(d.join("two"), "a b\nc\n").unwrap();
+        assert_eq!(signal(&d.join("two")), "a_b_c");
+        assert_eq!(signal(&d.join("missing")), "-");
         fs::remove_dir_all(&d).unwrap();
     }
 
