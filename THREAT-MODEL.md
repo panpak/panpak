@@ -528,7 +528,7 @@ Ubuntu 24.04 (closed list and direct checks; the stub itself was run only with t
   `kernel.apparmor_restrict_unprivileged_userns` and `..._unconfined`, the revision of the loaded
   AppArmor policy (it grows when a profile is loaded, replaced or removed, from any file) and the
   inode and times of `/etc/apparmor.d` (a profile file added or removed). A change in one of them
-  runs the test again at the next start; reading them costs about 26 microseconds per start
+  runs the test again at the next start; reading them costs about 35 microseconds per start
   (measured). Not read: SELinux policy and booleans, BPF LSM programs, the AppArmor policy of a
   parent namespace (the revision is the one of the namespace Panpak runs in), and, where
   securityfs is not mounted, the AppArmor policy at all. A change there that stops bubblewrap
