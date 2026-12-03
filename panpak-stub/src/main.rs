@@ -2591,6 +2591,8 @@ fn real_main() -> Result<()> {
         Some(env) => panpak_core::pkgenv::expand(env, &tree)?,
         None => Vec::new(),
     };
+    // The data folder of the tree (`usr/share` of an AppImage) first, then the `[env]` list of the manifest in front of it (PANPAK-FORMAT.md §9.1).
+    let data_dirs = panpak_core::with_tree_share(&tree, &data_dirs);
     let data_dirs = match pkg_env.iter().find(|(k, _, before)| *before && k == "XDG_DATA_DIRS") {
         Some((_, v, _)) => format!("{v}:{data_dirs}"),
         None => data_dirs,

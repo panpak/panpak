@@ -277,6 +277,23 @@ pub fn system_cache_paths() -> Vec<PathBuf> {
     CACHES.iter().map(PathBuf::from).filter(|p| p.is_dir()).collect()
 }
 
+/// `XDG_DATA_DIRS` with the data folder of the tree first, when the tree has one at `usr/share` (the layout of an AppImage): its translations,
+/// icons and data are found before the system's, as Flatpak puts `/app/share` first. Only a real folder of the tree is taken, never a link; an
+/// entry equal to it later in the list is dropped. PANPAK-FORMAT.md §9.1.
+pub fn with_tree_share(tree: &Path, data_dirs: &str) -> String {
+    let share = tree.join("usr/share");
+    if !fs::symlink_metadata(&share).is_ok_and(|m| m.is_dir()) {
+        return data_dirs.to_string();
+    }
+    let Some(first) = share.to_str() else { return data_dirs.to_string() };
+    let rest: Vec<&str> = data_dirs.split(':').filter(|e| !e.is_empty() && e.trim_end_matches('/') != first).collect();
+    if rest.is_empty() {
+        first.to_string()
+    } else {
+        format!("{first}:{}", rest.join(":"))
+    }
+}
+
 /// `XDG_CONFIG_DIRS` and `XDG_DATA_DIRS` for the app: the existing value, or the default of the
 /// XDG Base Directory Specification, then (`with_real`) the user's real config and data folder at the end.
 /// Landlock lets the app read only part of those two (`readonly_user_paths`).
@@ -506,6 +523,26 @@ mod tests {
         assert!(d.starts_with("/usr/local/share:/usr/share:"), "{d}");
         let (c, _) = xdg_search_dirs(Some(String::new()), None, true).unwrap();
         assert!(c.starts_with("/etc/xdg:"), "{c}");
+    }
+
+    #[test]
+    fn the_data_folder_of_the_tree_goes_first_only_when_it_is_a_real_folder() {
+        let d = std::env::temp_dir().join(format!("panpak-treeshare-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        let (with, without, linked) = (d.join("with"), d.join("without"), d.join("linked"));
+        fs::create_dir_all(with.join("usr/share")).unwrap();
+        fs::create_dir_all(without.join("share")).unwrap();
+        fs::create_dir_all(linked.join("usr")).unwrap();
+        std::os::unix::fs::symlink(&d, linked.join("usr/share")).unwrap();
+        let share = with.join("usr/share").display().to_string();
+        assert_eq!(with_tree_share(&with, "/usr/local/share:/usr/share"), format!("{share}:/usr/local/share:/usr/share"));
+        // Already in the list (an AppRun or a record put it there, with or without the last /): once, first.
+        assert_eq!(with_tree_share(&with, &format!("/usr/share:{share}/:/x")), format!("{share}:/usr/share:/x"));
+        assert_eq!(with_tree_share(&with, ""), share);
+        // No usr/share, or a link in its place: the list is not changed.
+        assert_eq!(with_tree_share(&without, "/usr/local/share:/usr/share"), "/usr/local/share:/usr/share");
+        assert_eq!(with_tree_share(&linked, "/usr/share"), "/usr/share");
+        fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

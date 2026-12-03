@@ -9,7 +9,8 @@ directory (tests/isolation.py).
 The entry is a program (the host's Python), not a shell script. The manifest has an `[env]` table; the app reports what it gets:
 - `GSETTINGS_SCHEMA_DIR`, `QT_PLUGIN_PATH` and `GDK_PIXBUF_MODULE_FILE` are paths inside the tree of the package, which is the folder that
   holds the entry's `bin/`;
-- `XDG_DATA_DIRS` starts with the tree's `share` and still has the system's folders after it;
+- `XDG_DATA_DIRS` starts with the tree's `share` (the `[env]` list), then the tree's `usr/share` (put there by the runtime, as for an AppImage), and
+  still has the system's folders after it;
 - the words (`GSETTINGS_BACKEND`, `QT_QPA_PLATFORM`) arrive as written;
 - a variable the app had from the user's environment is not changed by the table when it is not listed, and `LD_PRELOAD` cannot be listed.
 """
@@ -68,7 +69,7 @@ def main():
     out = run(REL / 'panpak', 'keygen', '-o', key).stdout
     pub = next(line.split()[-1] for line in out.splitlines() if line.startswith('key:'))
     tree = work / 'tree'
-    for d in ('bin', 'share/glib-2.0/schemas', 'plugins', 'lib/qt6/plugins'):
+    for d in ('bin', 'share/glib-2.0/schemas', 'plugins', 'lib/qt6/plugins', 'usr/share/locale'):
         (tree / d).mkdir(parents=True)
     (tree / 'bin/app').write_text(APP)
     (tree / 'bin/app').chmod(0o755)
@@ -91,10 +92,11 @@ def main():
     need(e['QT_PLUGIN_PATH'] == f'{root}/plugins:{root}/lib/qt6/plugins', f"QT_PLUGIN_PATH: {e['QT_PLUGIN_PATH']}")
     need(e['GDK_PIXBUF_MODULE_FILE'] == f'{root}/lib/loaders.cache', f"GDK_PIXBUF_MODULE_FILE: {e['GDK_PIXBUF_MODULE_FILE']}")
     dirs = e['XDG_DATA_DIRS'].split(':')
-    need(dirs[0] == f'{root}/share' and len(dirs) > 1 and all(d.startswith('/') for d in dirs), f"XDG_DATA_DIRS: {e['XDG_DATA_DIRS']}")
+    need(dirs[0] == f'{root}/share' and dirs[1] == f'{root}/usr/share' and len(dirs) > 2 and all(d.startswith('/') for d in dirs), f"XDG_DATA_DIRS: {e['XDG_DATA_DIRS']}")
+    need(dirs.count(f'{root}/usr/share') == 1, f"the tree's usr/share once: {e['XDG_DATA_DIRS']}")
     need(e['GSETTINGS_BACKEND'] == 'keyfile' and e['QT_QPA_PLATFORM'] == 'wayland', f'words: {e}')
     need(res['schemas_exist'] and res['cache_readable'], 'the paths of the table are readable inside the view')
-    print('[env]: paths inside the tree, the tree\'s share first in XDG_DATA_DIRS with the system\'s after it, words as written, paths readable in the view')
+    print('[env]: paths inside the tree, the tree\'s share first in XDG_DATA_DIRS, then its usr/share, with the system\'s after it, words as written, paths readable in the view')
     # What pack refuses.
     for bad in ('LD_PRELOAD = "${PANPAK_ROOT}/lib/x.so"', 'GSETTINGS_SCHEMA_DIR = "/usr/share/glib-2.0/schemas"', 'GSETTINGS_SCHEMA_DIR = "${PANPAK_ROOT}/../x"'):
         (tree / 'panpak.toml').write_text(f'[app]\nid = "{ID}"\nname = "Env"\nversion = "1"\nentry = "bin/app"\n[env]\n{bad}\n[update]\nkey = "{pub}"\n')
