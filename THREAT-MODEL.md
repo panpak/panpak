@@ -361,7 +361,8 @@ default refused, opt-in works; signals to the parent still denied.
   below V9 (the stub refuses it there). On V9 the default is the opposite: a
   path socket is denied unless `sockets_allow` lists it. A package that lists
   a bus socket makes `install` and `update` list "Use the message bus of your whole
-  desktop" at the High risk level, and the summary says "Partial isolation". An app that does not list a bus
+  desktop" at the High risk level, and the summary says "Partial isolation" ("Reduced isolation" on a system without the view or below Landlock V6,
+  "Not available" where apps do not start; §2.2). An app that does not list a bus
   socket gets no bus, or, in the isolated view with a systemd user manager and
   `xdg-dbus-proxy`, the filtered bus below.
 
@@ -725,7 +726,8 @@ Status of the project: pre-beta.
   `bwrap`), the view is not used. In practice: on a kernel below V9 the app can reach the
   session bus and agents through their sockets, `/proc`, `/sys` and `/run` are readable,
   `/tmp` is shared with every process of the user, and UDP is open (KL-15). `doctor` says which layers are
-  active and why the view is missing; `install` and `update` warn. See §3 ("Not available").
+  active and why the view is missing; `install` and `update` warn, and the first line of their summary says "Reduced isolation" with the
+  reason of the system, never "Full isolation" (§2.2). See §3 ("Not available").
 - **KL-5 The bus is filtered only in the isolated view, and only with the needed system parts.** The filtered
   session bus (§3, "The filtered session bus") needs the isolated view, a systemd user manager, and
   `xdg-dbus-proxy` 0.1.5 or newer at a fixed path. Without one of them, or with a manifest that lists the
@@ -836,8 +838,10 @@ Status of the project: pre-beta.
   predictable names. In the view it is shared only among copies of the same app. See §3.
 - **KL-14 `rw` home paths are open to the whole user session.** An `rw` path from
   `home_paths` or `xdg_dirs` is readable and writable by the app and by every other process
-  of the user. The list of refused places is incomplete by nature. `install` shows
-  the access as High risk, with the summary "Partial isolation". See §2.2.
+  of the user. The list of refused places is incomplete by nature. `install` lists the access (Attention for a folder, High risk for the whole
+  home and for places with passwords, keys or startup files), and the first line of its summary names the folders that the app can change, after
+  "Partial isolation" when a permission is High risk; on a system without the view or below Landlock V6 it begins with "Reduced isolation", and
+  where apps do not start it says "Not available". See §2.2.
 
 **Network**
 
