@@ -100,8 +100,13 @@ def main():
         p = run([BIN / 'panpak', 'rollback', ID], env, ok=False)
         print((p.stdout + p.stderr).strip().splitlines()[-1] if (p.stdout + p.stderr).strip() else '')
         # `gc` keeps current and last_good, and `previous` while the current one has not worked.
-        run([BIN / 'panpak', 'gc'], env)
+        p = run([BIN / 'panpak', 'gc'], env)
         assert (appdir / 'current').exists() and (appdir / 'last_good').exists()
+        # No link of the app names nothing after a collection (PANPAK-FORMAT.md 6.8): a previous version that is not kept goes with its link.
+        for name in ('current', 'previous', 'pending', 'last_good'):
+            assert not (appdir / name).is_symlink() or (appdir / name).exists(), f'{name} names nothing after gc: {p.stdout}'
+        proven = os.readlink(appdir / 'current') == os.readlink(appdir / 'last_good')
+        print('after gc:', 'proven' if proven else 'not proven', '| previous:', os.readlink(appdir / 'previous') if (appdir / 'previous').is_symlink() else 'none', '|', p.stdout.strip().replace('\n', '; '))
         run([BIN / 'panpak', 'keep-previous', ID], env)
         assert (appdir / 'keep_previous').exists()
         run([BIN / 'panpak', 'keep-previous', '--off', ID], env)

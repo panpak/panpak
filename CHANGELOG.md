@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **The collection no longer leaves a link that names nothing.** When `panpak gc` dropped the previous version (the installed one has worked) or the last good one
+  (little free space, or below the floor of its author), it took out the record but left the link `previous` or `last_good`, against PANPAK-FORMAT.md §6.8;
+  a link left by an earlier collection could make the stub offer a version that is gone. The link now goes before the record, and `gc` says
+  `removed N link(s)`. The note that a version was withdrawn by its author stays after the link is gone, so `panpak rollback` keeps saying why
+  (`PANPAK-E4003`).
+
 - **The Rust code is formatted with `cargo fmt`, and the formatting is checked.** One commit formatted the workspace and `fuzz/` with the defaults of rustfmt
   (no other change; `.git-blame-ignore-revs` lists it for `git blame`). The CI (job `clippy`) and `scripts/ci-local.sh`, at every level, `--round` included,
   now run `cargo fmt --all --check`; ci-local fails when rustfmt is not installed, where it used to skip the check. CONTRIBUTING.md says how to format.

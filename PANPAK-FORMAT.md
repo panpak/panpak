@@ -1211,6 +1211,8 @@ The settings are `~/.config/panpak/config.toml` (`panpak config`, `panpak config
 
 `panpak gc [--dry-run]` takes out of the store what no installed version reaches. Liveness is read from the records, never counted:
 
+- **links**: a `previous` or `last_good` of an app that is not kept (§6.10), or that names a record that is gone, is taken out before the records, so that
+  no link names nothing (the note `withdrawn` stays until a later update makes a new `previous`);
 - **records**: the ones that `current`, `previous` or `pending` of an app name. Every other record goes (one version of rollback), as does a `.rec.tmp<pid>` of a dead process, and a `*.panpak` in `packages/` that no link names (a package kept by a store from before step 8a: there is no compatibility with that layout);
 - **trees**: `trees/<root>` and its marks (`.readonly`, `.lock`) live while a kept record has that root; leftovers of an interrupted make or repair (`.partial`, `.damaged<pid>`) go;
 - **farms**: `farms/<root>` lives while any record with its root lives. (The farm is named by the root, and a tree is shared by every version with that root, so it cannot be told apart by version.)
@@ -1224,7 +1226,7 @@ SHARED for as long as they work, and take it before the lock of an app. `panpak 
 linked, a record written and not yet named by a link), whatever the time that work takes. A command that is short of time (the application of a staged update at a start) does not wait for a collection: it leaves its work for later.
 
 Other rules: the app lock of each installed app is taken without waiting for long, and an app that is busy, or that has a copy running, keeps everything it has; the caller that holds the lock of an app passes it. A name that is not of the forms above is never touched. The order is
-records, trees, farms, blobs, then the caches, so that a stop in the middle leaves things that the next run takes out and never a link that names nothing (the test points `gc.*` check it). It runs after an apply (not at a start), after an update or a removal, and when the last copy of an app ends,
+links, records, trees, farms, blobs, then the caches, so that a stop in the middle leaves things that the next run takes out and never a link that names nothing (the test points `gc.*` check it). It runs after an apply (not at a start), after an update or a removal, and when the last copy of an app ends,
 always after the command has let go of its own store lock; `userdata/` and the data of the apps are never touched.
 
 ### 6.9 The private cache folder [NORMATIVE for what is emptied and when; the mechanism is INFORMATIVE]

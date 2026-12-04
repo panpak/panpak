@@ -234,6 +234,9 @@ pub fn run(store: &Path, opts: &Options, held: &[&str]) -> Result<Report> {
         .map(|(i, r)| (r.path.clone(), i))
         .collect();
     let mut keep = vec![false; recs.len()];
+    // The links `previous` and `last_good` that are not kept (dropped by the rules below, or naming a record that is gone): taken out before the records, so that
+    // no link is left that names nothing (PANPAK-FORMAT.md section 6.8).
+    let mut unlink: Vec<(String, PathBuf)> = Vec::new();
     let pressure = low_on_space(store);
     for id in &ids {
         let appdir = apps_dir.join(id);
@@ -271,7 +274,10 @@ pub fn run(store: &Path, opts: &Options, held: &[&str]) -> Result<Report> {
                                 format!("floor={floor}\n").as_bytes(),
                                 0o644,
                             );
-                        } else {
+                        } else if panpak_core::durable::resolve_link(&path)
+                            .is_ok_and(|t| t.is_file())
+                        {
+                            // Only a previous version that is there (a later update made it) ends the note: with no previous version, the note still says why.
                             let _ = fs::remove_file(&mark);
                         }
                     }
@@ -283,6 +289,9 @@ pub fn run(store: &Path, opts: &Options, held: &[&str]) -> Result<Report> {
                 _ => false,
             };
             if dropped {
+                if fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink()) {
+                    unlink.push((id.clone(), path));
+                }
                 continue;
             }
             // No such link is no link; one that is there and cannot be read (an absolute link of an earlier store, a file in its place, a read error) is not "no link":
@@ -303,6 +312,13 @@ pub fn run(store: &Path, opts: &Options, held: &[&str]) -> Result<Report> {
                     }
                 },
             };
+            // A previous or last good version whose record is gone (left by a collection of an earlier panpak) is nothing to go back to: its link goes.
+            if matches!(link, "previous" | panpak_core::starts::LAST_GOOD)
+                && fs::symlink_metadata(&t).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+            {
+                unlink.push((id.clone(), path));
+                continue;
+            }
             let Some(name) = t.file_name() else { continue };
             if let Some(&i) = by_path.get(&packages.join(name)) {
                 keep[i] = true;
@@ -327,6 +343,25 @@ pub fn run(store: &Path, opts: &Options, held: &[&str]) -> Result<Report> {
         .filter(|(_, k)| **k)
         .map(|(r, _)| r.root.clone())
         .collect();
+
+    // 0. the links that are not kept, of the apps that are not busy (an app that is busy, or a store with a strange folder in `apps/`, keeps everything)
+    let mut synced: HashSet<PathBuf> = HashSet::new();
+    for (id, path) in &unlink {
+        if busy.contains(id) || !strange.is_empty() {
+            continue;
+        }
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        rep.add("link", format!("{id}/{name}"), 0);
+        if !opts.dry_run && fs::remove_file(path).is_ok() {
+            if let Some(dir) = path.parent() {
+                synced.insert(dir.to_path_buf());
+            }
+        }
+    }
+    for dir in &synced {
+        let _ = panpak_core::durable::fsync_dir(dir);
+    }
+    panpak_core::failpoint!("gc.links_removed");
 
     // 1. records
     for (r, k) in recs.iter().zip(&keep) {
@@ -698,7 +733,7 @@ fn print_report(rep: &Report, dry_run: bool) {
         return;
     }
     for what in [
-        "record", "tree", "farm", "blob", "work", "cache", "staging", "runtime",
+        "link", "record", "tree", "farm", "blob", "work", "cache", "staging", "runtime",
     ] {
         let n = rep.count(what);
         if n > 0 {

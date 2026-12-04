@@ -153,6 +153,11 @@ def main():
             assert 'PANPAK-E4003' in r.stderr and 'floor 4' in r.stderr, r.stderr
             # The collection took the version below the floor out, and the rollback says why, not that a file is missing.
             assert 'withdrawn by the author' in r.stderr and 'No such file' not in r.stderr, r.stderr
+            # The link went with the version (PANPAK-FORMAT.md 6.8), and a later collection keeps the note that says why.
+            assert not (appdir / 'previous').is_symlink(), 'the link to the withdrawn version is taken out'
+            run([BIN / 'panpak', 'gc'], env)
+            r = run([BIN / 'panpak', 'rollback', ID], env, ok=False)
+            assert 'PANPAK-E4003' in r.stderr and 'withdrawn by the author' in r.stderr, r.stderr
             installed = (appdir / 'current').resolve()
             serving(r3)
             r = update(['--allow-downgrade'], ok=False)

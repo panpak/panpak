@@ -1575,11 +1575,17 @@ fn cmd_rollback(app_id: &str) -> Result<PathBuf> {
     // The link that names it: the identity of the record is checked through that link (it must be a record of this app).
     let (prev_t, via) = match good {
         Some(g) => (g, appdir.join(panpak_core::starts::LAST_GOOD)),
-        None => (
-            panpak_core::durable::resolve_link(&previous)
-                .context("missing previous: no update to roll back")?,
-            previous.clone(),
-        ),
+        None => match panpak_core::durable::resolve_link(&previous) {
+            Ok(t) => (t, previous.clone()),
+            // The collection takes the link out with the version (PANPAK-FORMAT.md section 6.8): a version withdrawn by its author is said as such.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                if let Some(floor) = panpak_core::starts::withdrawn_floor(&appdir) {
+                    bail_code!(ErrorCode::E4003, "the previous version was withdrawn by the author (its revision is below the floor {floor} that the author set for this app) and is not kept: a rollback to it is refused");
+                }
+                anyhow::bail!("missing previous: no update to roll back");
+            }
+            Err(e) => return Err(e).context("missing previous: no update to roll back"),
+        },
     };
     // The previous version was taken out because it is below the floor of its author: say that, not that a file is missing.
     if fs::symlink_metadata(&prev_t).is_err() {
