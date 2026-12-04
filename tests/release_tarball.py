@@ -52,13 +52,14 @@ def main():
         run(['sha256sum', '-c', sidecar.name], env, cwd=out)
         print('the .sha256 of a release is SHA-256 and sha256sum -c accepts it PASS')
 
-        # A sidecar that does not match refuses the tarball, before the signature and before anything is written.
+        # A sidecar that does not match refuses the tarball (the error is the one of the hash) and nothing is written: no pin, no runtime, no copy of panpak.
         good = line
         for bad in ('0' * 64 + f'  {tar.name}\n', hashlib.sha256(b'other').hexdigest() + f'  {tar.name}\n'):
             sidecar.write_text(bad)
             p = run([BIN / 'panpak', 'install-runtime', tar, '--release-key', public], env, ok=False)
             assert 'SHA-256 mismatch' in p.stderr, p.stderr
-            assert not (tmp / 'data/panpak/runtimes').exists() or not any((tmp / 'data/panpak/runtimes').iterdir()), 'nothing installed'
+            store = tmp / 'data/panpak'
+            assert not (store / 'runtimes').exists() and not (store / 'bin').exists(), 'nothing installed'
         sidecar.write_text(good)
         print('a .sha256 that does not match refuses the tarball and installs nothing PASS')
 
