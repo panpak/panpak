@@ -18,7 +18,8 @@ panpak-1.4.0-x86_64-unknown-linux-musl/
 
 Sidecar files (same directory, same name + suffix):
 
-- `.sha256`: line in `sha256sum` format (`<hex>  <filename>`).
+- `.sha256`: the SHA-256 of the tarball, one line in `sha256sum` format (`<hex>  <filename>`): `sha256sum -c panpak-X.Y.Z-<target>.tar.gz.sha256`
+  checks a download. `install-runtime` checks the same SHA-256 before the signature (BLAKE3 is used only inside the store).
 - `.sig`: 64 raw bytes = Ed25519 signature of the tarball (release key).
 
 Creation (after `cargo build --release --target <triple>`):

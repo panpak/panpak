@@ -3904,7 +3904,8 @@ fn cmd_install_runtime(src: &Path, release_key: Option<&str>, allow_unsigned: bo
         .split_whitespace()
         .next()
         .context("unreadable .sha256")?;
-    let got = panpak_core::hex(blake3::hash(&raw).as_bytes());
+    // SHA-256, as RELEASE.md says: anyone can check the download with `sha256sum -c` (BLAKE3 stays for the checks inside the store).
+    let got = release_sha256(&raw);
     ensure!(
         got == expect.to_lowercase(),
         "tarball SHA-256 mismatch: corrupt or tampered download"
@@ -4065,6 +4066,12 @@ fn install_runtime_stub(stub: &Path, store: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The SHA-256 of a release tarball, in lower-case hex: the line of the `.sha256` file beside it, in the format of `sha256sum`.
+fn release_sha256(data: &[u8]) -> String {
+    use sha2::Digest;
+    panpak_core::hex(&sha2::Sha256::digest(data))
+}
+
 /// Create a release: tarball panpak-<v>-<target>.tar.gz with panpak+panpak-stub,
 /// .sha256 and .sig files (raw Ed25519 signature of the tarball). Binaries must
 /// already exist compiled (target/<triple>/release/).
@@ -4133,7 +4140,7 @@ fn cmd_release(
         ar.into_inner()?.finish()?;
     }
     let tar_bytes = fs::read(&tar_path)?;
-    let sha = panpak_core::hex(blake3::hash(&tar_bytes).as_bytes());
+    let sha = release_sha256(&tar_bytes);
     let stem = tar_path.file_name().unwrap().to_string_lossy().into_owned();
     fs::write(
         out_dir.join(format!("{stem}.sha256")),
@@ -9157,6 +9164,14 @@ fn real_main() -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_sidecar_of_a_release_is_sha256() {
+        // The value of `printf abc | sha256sum` (FIPS 180-2, example B.1), not BLAKE3.
+        assert_eq!(
+            super::release_sha256(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+    }
 
     /// `doctor` names the library that only modules ask for and the modules that will not load (a member of libglvnd that a plug-in asks for and
     /// that neither the package nor the system has does not stop the start: this line is what the person sees).
