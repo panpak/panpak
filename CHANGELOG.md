@@ -7,7 +7,8 @@
   a failure and tries again within the hour (the error went to a standard error nobody reads): the app stays at its version, the person gets one notification per
   version ("{name} {version} needs a newer Panpak", with how to update Panpak), `panpak doctor` says it (`--details` adds the format levels), and the check
   comes back in a week, or at once when Panpak changes. `PANPAK_UPDATED_BY=system` at build time makes the text say "with your system's software updates"
-  (by default: "in its source folder, run git pull and then ./build.sh"). `[runtime].min_runtime` of an update now gives `PANPAK-E0002`. PANPAK-FORMAT.md §6.7.
+  (by default: "in its source folder, run git pull and then ./build.sh"). `[runtime].min_runtime` now gives `PANPAK-E0002` (it was `PANPAK-E2000`), also when an app
+  starts, and `panpak update` by hand says "{name} {version} needs a newer Panpak" before the reason. PANPAK-FORMAT.md §6.7.
 
 - **The collection no longer leaves a link that names nothing.** When `panpak gc` dropped the previous version (the installed one has worked) or the last good one
   (little free space, or below the floor of its author), it took out the record but left the link `previous` or `last_good`, against PANPAK-FORMAT.md §6.8;

@@ -252,10 +252,7 @@ pub fn cmd_background(
                     }
                     st.needs_notified = st.needs_version.clone();
                 }
-                eprintln!(
-                    "panpak: the update of {app_id} needs a newer panpak: {}",
-                    panpak_core::err_text(&e)
-                );
+                eprintln!("panpak: {}", panpak_core::err_text(&e));
             }
             Err(e) => {
                 st.failures += 1;

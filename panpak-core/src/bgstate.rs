@@ -221,6 +221,7 @@ mod tests {
     #[test]
     fn an_update_that_needs_a_newer_panpak_waits_until_the_panpak_changes() {
         let n = crate::NeedsNewer {
+            name: "A".into(),
             version: "3=x\u{1b}".into(),
             kind: crate::NeedKind::Runtime,
             need: 99,

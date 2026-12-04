@@ -674,6 +674,7 @@ impl NeedKind {
 /// tell it from a failure of the network and say it to the person once.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NeedsNewer {
+    pub name: String,
     pub version: String,
     pub kind: NeedKind,
     pub need: u64,
@@ -682,13 +683,18 @@ pub struct NeedsNewer {
 
 impl std::fmt::Display for NeedsNewer {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let v: String = self
-            .version
-            .chars()
-            .filter(|c| !c.is_control())
-            .take(64)
-            .collect();
-        write!(f, "version {v} needs a newer panpak")
+        // The approved title of the notice ("{name} {version} needs a newer Panpak"), in the person's language: `panpak update` by hand says the same.
+        let clean = |s: &str| {
+            s.chars()
+                .filter(|c| !c.is_control())
+                .take(64)
+                .collect::<String>()
+        };
+        let vals = [
+            ("name", clean(&self.name)),
+            ("version", clean(&self.version)),
+        ];
+        f.write_str(&i18n::fill(&i18n::tr(messages::NEEDS_NEWER_TITLE), &vals))
     }
 }
 
@@ -714,6 +720,7 @@ pub fn check_reader(man: &Manifest) -> Result<()> {
                 (NeedKind::Feature, 0, 0)
             };
             Err(e.context(NeedsNewer {
+                name: man.app.name.clone(),
                 version: man.app.version.clone(),
                 kind,
                 need,

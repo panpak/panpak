@@ -218,7 +218,7 @@ def main():
             assert st['failures'] == '0' and st['needs_version'] == '1.2' and st['needs_kind'] == 'runtime' and st['needs_level'] == '99', st
             assert st['needs_notified'] == '1.2' and len(st['needs_stamp']) == 12, st
             assert int(st['next_check']) > before + 6 * 86400, 'a week, not an hour'
-            assert 'needs a newer panpak' in p.stderr, p.stderr
+            assert 'Test 1.2 needs a newer Panpak: ' in p.stderr, p.stderr
             assert (appdir / 'current').readlink() == installed, 'the installed version stays'
             d = run([panpak, 'doctor'], env, ok=None).stdout
             assert 'NOTE Test: version 1.2 is available but needs a newer Panpak. Update Panpak: in its source folder, run git pull and then ./build.sh.' in d, d
