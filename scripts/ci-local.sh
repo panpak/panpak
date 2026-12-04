@@ -183,9 +183,9 @@ else
 	step "the date of REPRODUCIBLE-HASHES.md is the one of the last code commit" ./scripts/check-repro-date.sh "$base" "$head"
 fi
 if cargo fmt --version >/dev/null 2>&1; then
-	step "formatting (cargo fmt --check)" cargo fmt --all --check
+	step "formatting (cargo fmt --check, the workspace and fuzz/)" sh -c 'cargo fmt --all --check && cargo fmt --all --check --manifest-path fuzz/Cargo.toml'
 else
-	skip "formatting" "rustfmt is not installed here (rustup component add rustfmt); the CI does not check it either"
+	step "formatting: rustfmt is not installed (rustup component add rustfmt, for the toolchain of rust-toolchain.toml); the CI checks it" false
 fi
 step "clippy, zero warnings (musl)" lowrun cargo clippy --locked --all-targets --target x86_64-unknown-linux-musl -- -D warnings
 if command -v cargo-deny >/dev/null 2>&1; then

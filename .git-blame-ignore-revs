@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Commits that only reformat the code; git blame skips them with: git config blame.ignoreRevsFile .git-blame-ignore-revs
+# cargo fmt on the whole code (rustfmt defaults)
+572e8cbb401bb702559f616d98c9e0797801789e

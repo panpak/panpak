@@ -29,7 +29,7 @@ level (label) 225 s.
 | Job | Level | Before (median, max) | After |
 |---|---|---|---|
 | changes, dco, secrets, licenses | fast | 4 to 22 s | the same |
-| clippy | fast | 36 s (49) | 31 to 36 s |
+| clippy (and `cargo fmt --check`) | fast | 36 s (49) | 31 to 36 s |
 | build-test (build, tests, conformance, view tests) | fast | 246 s (460, cold cache) | 195 s |
 | private-bus (new: the private bus against a systemd user session) | fast | 164 s (186) | 157 to 228 s |
 | repro | full (fast when the hashes change) | 212 s (381) | 188 s |

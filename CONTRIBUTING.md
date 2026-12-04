@@ -52,7 +52,7 @@ In the description of the pull request, say which documents you updated, or why 
   - **`--round[=REF]`**: for a round of corrections after a review, between two full runs: the quick set, the debug build, `cargo test` of the crates that changed in `REF..HEAD` (default `HEAD~1`)
     and the scripts of `tests/` that changed there. It prints that it is not the full run. It is refused when the round touches a `Cargo.toml`, `Cargo.lock` or `build.rs` (in any folder), `deny.toml`, `about.toml`, `rust-toolchain.toml`, or anything under `scripts/`, `tools/`, `.github/` or `.cargo/`: use `--full`.
   - **`--quick`**: the static checks, clippy, cargo-deny and gitleaks only (no build; it does not need Zig).
-  - The full run is the CI in one command: the DCO check, SPDX headers, large files, copies of zstd, the rules of the workflow, the date of `REPRODUCIBLE-HASHES.md`, formatting (when rustfmt is installed),
+  - The full run is the CI in one command: the DCO check, SPDX headers, large files, copies of zstd, the rules of the workflow, the date of `REPRODUCIBLE-HASHES.md`, formatting (`cargo fmt --check`, also in `--round` and `--quick`; it fails when rustfmt is not installed),
     clippy with `-D warnings`, cargo-deny, gitleaks, `cargo test` on musl through the runner of the CI, the scripts of `tests/` that the workflow runs, the check that curve25519-dalek is built without its AVX-512 backend (`scripts/check-dalek-backend.sh`, the condition of the exception of RUSTSEC-2026-0620 in `deny.toml`), and the double build of the reproducible hashes, under `nice` and `ionice`
     (`PANPAK_LOWRUN=<wrapper>` puts your own wrapper, for example a systemd scope with a memory cap, in front; `PANPAK_ZIG_VENV=<folder>` names a Python venv that holds the pinned `ziglang` wheel, when `zig` is not on `PATH`, see `scripts/zig-env.sh`). If it fails here, do not push.
   - Limits of the shorter levels. `docs` runs no test, but two tests read documents (`README.md`, the permissions table; `docs/ERRORS.md`, the table of codes): a change to either file gets the level `full`. A round tests only the crates whose folder changed (not the crates that depend on them), and prints the changed files that no step tested (a helper of `tests/` such as `isolation.py` is listed: no script runs for it); a change to `README.md` or `docs/ERRORS.md` adds `panpak-core`; a round that changes `po/`, `testsupport/` or `data/` tests every crate.
@@ -88,6 +88,11 @@ In the description of the pull request, say which documents you updated, or why 
 
 ## Style
 
+- Rust code is formatted with `cargo fmt` (the defaults of rustfmt, no `rustfmt.toml`), on the workspace and on `fuzz/`:
+  `cargo fmt --all && cargo fmt --all --manifest-path fuzz/Cargo.toml`. Install it for the toolchain of `rust-toolchain.toml` with
+  `rustup component add rustfmt`. The CI (job `clippy`) and `scripts/ci-local.sh` fail on code that is not formatted.
+- The commit that formatted the whole code once is listed in `.git-blame-ignore-revs`. To make `git blame` skip it:
+  `git config blame.ignoreRevsFile .git-blame-ignore-revs`.
 - Clear error messages, in English like the rest of the project,
   telling what to do (`reinstall`, `update`, `use --flag`).
 - Never silent fallbacks: every degradation requires explicit consent
