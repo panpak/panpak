@@ -95,7 +95,7 @@ def main():
             evict(f)
         if max(cached(f) for f in files) > 0.05:
             # In the CI the checkout is on a disk: a file system that keeps the pages there is a failure, not a reason to skip.
-            assert not os.environ.get('CI'), 'the file system of target/ does not drop pages on request: this test cannot see anything'
+            assert not isolation.in_ci(), 'the file system of target/ does not drop pages on request: this test cannot see anything'
             print('SKIP: this file system does not drop pages on request (tmpfs?); the test needs a disk')
             return
         warm = [f for f in files if f.name == 'payload0']
