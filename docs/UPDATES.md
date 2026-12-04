@@ -16,7 +16,7 @@ This page is for the person who uses Panpak. The rules for implementers are in P
 
 An app that is started twice in a day can be a new version at the second start without a command from you: the first start did the check, and the end of that start applied the update. `panpak list` shows the version that is installed now.
 
-The same job also reads a part of the installed files each day (64 MB by default, in the order of the signed index) to find damaged files, and repairs them when the app is not running. It leaves the memory cache as it found it: what it reads does not push out what your apps use.
+The same job also reads a part of the installed files each day (64 MB by default, in the order of the signed index) to find damaged files, and repairs them when the app is not running. It leaves the memory cache as it found it: what it reads leaves the cache chunk by chunk, so it does not push out what your apps use.
 
 ## Turning it off
 

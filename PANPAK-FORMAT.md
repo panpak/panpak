@@ -1213,8 +1213,9 @@ running app runs: it stages (6.6), applies only when no copy runs, and repairs o
    `verified_bytes`) or 20 s are used, always at least one file; the end of the list is a round (`last_round`, cursor back to 0). A file that is missing or does not match is counted in `damaged`
    (with the first path in `damaged_first`) and the job repairs it as `panpak repair` does when no copy runs; otherwise it is repaired when the last copy ends. `panpak repair` clears the note.
    The reading leaves the page cache as it found it: before a file is read, the job notes which of its pages are in the cache (`mincore` on a mapping that is
-   never touched), and after the read it drops the others (`posix_fadvise(POSIX_FADV_DONTNEED)`); a page that an app had in the cache stays. When this cannot
-   be known (a file of another user), nothing is dropped. The verification of `install`, `update` and `repair` keeps the cache: the files are used next.
+   never touched), and after each chunk it drops the others that it read (`posix_fadvise(POSIX_FADV_DONTNEED)`), so a big file never comes into the cache
+   whole, and once more over the whole file at its end (a page that read-ahead was still bringing in is kept by the kernel the first time); a page that was in the cache before the read stays. A page that an app reads for the first time while the job reads the same file may be dropped
+   too, and is read again from the disk. When the state of the cache cannot be known (a file of another user), nothing is dropped. The verification of `install`, `update` and `repair` keeps the cache: the files are used next.
 
 `update-state` is a text file of `key=value` lines (`last_check`, `next_check`, `failures`, `cursor`, `verify_day`, `verified_bytes`, `last_round`, `damaged`, `damaged_first`, `notified`, `needs_version`,
 `needs_kind`, `needs_level`, `needs_have`, `needs_stamp`, `needs_notified`); a reader treats an

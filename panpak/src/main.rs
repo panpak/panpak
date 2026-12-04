@@ -1248,13 +1248,22 @@ fn verify_tree_with(
                 } else {
                     None
                 };
-                let _drop =
-                    cached.map(|c| DropAfterRead(std::os::unix::io::AsRawFd::as_raw_fd(&f), c));
+                let mut drop = cached.map(|c| DropAfterRead {
+                    fd: std::os::unix::io::AsRawFd::as_raw_fd(&f),
+                    cached: c,
+                    done: 0,
+                });
                 let mut buf = Vec::new();
+                let mut at = 0u64;
                 for &id in ids {
                     let c = &chunks[id as usize];
                     buf.clear();
                     let n = (&mut f).take(c.raw as u64).read_to_end(&mut buf)?;
+                    at += n as u64;
+                    // Chunk by chunk: a big file never comes into the cache whole.
+                    if let Some(d) = drop.as_mut() {
+                        d.upto(at);
+                    }
                     if n == c.raw as usize && panpak_core::verify_chunk(c, &buf).is_ok() {
                         good.insert(c.hash);
                     } else {
@@ -1307,33 +1316,59 @@ fn pages_in_cache(f: &File, len: u64) -> Option<Vec<u8>> {
     (r == 0).then_some(v)
 }
 
-/// When dropped, after the file was read: `posix_fadvise(DONTNEED)` on each run of pages that were not in the cache before (`pages_in_cache`). Advice only:
-/// a failure changes nothing that was verified. It holds the descriptor of a file that is declared before it, so it is dropped while the file is open.
-struct DropAfterRead(std::os::unix::io::RawFd, Vec<u8>);
+/// `posix_fadvise(DONTNEED)` on each run of pages that were not in the cache before the read (`pages_in_cache`): for the whole pages read so far
+/// (`upto`, after each chunk), and for the rest when it is dropped. Advice only: a failure changes nothing that was verified. It holds the descriptor of a
+/// file that is declared before it, so it is dropped while the file is open.
+struct DropAfterRead {
+    fd: std::os::unix::io::RawFd,
+    cached: Vec<u8>,
+    /// The pages before this one are done.
+    done: usize,
+}
 
-impl Drop for DropAfterRead {
-    fn drop(&mut self) {
-        let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) }.max(1) as libc::off_t;
-        let fd = self.0;
-        let mut i = 0;
-        while i < self.1.len() {
-            if self.1[i] & 1 != 0 {
+impl DropAfterRead {
+    fn page() -> u64 {
+        u64::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) })
+            .unwrap_or(4096)
+            .max(1)
+    }
+    /// Drop the pages that are whole below `bytes` and were not cached.
+    fn upto(&mut self, bytes: u64) {
+        let end = usize::try_from(bytes / Self::page())
+            .unwrap_or(usize::MAX)
+            .min(self.cached.len());
+        self.drop_pages(end);
+    }
+    fn drop_pages(&mut self, end: usize) {
+        let page = Self::page() as libc::off_t;
+        let mut i = self.done;
+        while i < end {
+            if self.cached[i] & 1 != 0 {
                 i += 1;
                 continue;
             }
             let start = i;
-            while i < self.1.len() && self.1[i] & 1 == 0 {
+            while i < end && self.cached[i] & 1 == 0 {
                 i += 1;
             }
             unsafe {
                 libc::posix_fadvise(
-                    fd,
+                    self.fd,
                     start as libc::off_t * page,
                     (i - start) as libc::off_t * page,
                     libc::POSIX_FADV_DONTNEED,
                 );
             }
         }
+        self.done = self.done.max(end);
+    }
+}
+
+impl Drop for DropAfterRead {
+    fn drop(&mut self) {
+        // Once more over the whole file: a page that read-ahead was still bringing in when its chunk was done is locked then, and the kernel keeps it.
+        self.done = 0;
+        self.drop_pages(self.cached.len());
     }
 }
 
