@@ -59,16 +59,27 @@ pub const ALLOWED: &[Allowed] = &[
 ];
 
 fn bad(name: &str, why: &str) -> anyhow::Error {
-    crate::coded(crate::ErrorCode::E0007, format!("invalid manifest field env.{name}: {why}"))
+    crate::coded(
+        crate::ErrorCode::E0007,
+        format!("invalid manifest field env.{name}: {why}"),
+    )
 }
 
 /// The relative part of one `${PANPAK_ROOT}/rel` entry, checked.
 fn rel_of<'a>(name: &str, entry: &'a str) -> Result<&'a str> {
     let Some(rest) = entry.strip_prefix(ROOT) else {
-        return Err(bad(name, &format!("a path must start with {ROOT}/ (no absolute path, no other variable): {entry:?}")));
+        return Err(bad(
+            name,
+            &format!(
+                "a path must start with {ROOT}/ (no absolute path, no other variable): {entry:?}"
+            ),
+        ));
     };
     let Some(rel) = rest.strip_prefix('/') else {
-        return Err(bad(name, &format!("a path must be {ROOT}/ and a relative path: {entry:?}")));
+        return Err(bad(
+            name,
+            &format!("a path must be {ROOT}/ and a relative path: {entry:?}"),
+        ));
     };
     if rel.len() > 512 || rel.contains([':', '$']) || crate::safe_path(rel).is_err() {
         return Err(bad(name, &format!("the relative path must stay inside the tree (no '..', no empty segment, no control character): {entry:?}")));
@@ -79,7 +90,10 @@ fn rel_of<'a>(name: &str, entry: &'a str) -> Result<&'a str> {
 /// The paths of the tree that a variable's value names, relative to the root (empty for a word).
 pub fn paths_of(name: &str, value: &str) -> Result<Vec<String>> {
     let Some(a) = ALLOWED.iter().find(|a| a.name == name) else {
-        return Err(bad(name, "this variable is not on the list of those a package may set (PANPAK-FORMAT.md §3.1.6)"));
+        return Err(bad(
+            name,
+            "this variable is not on the list of those a package may set (PANPAK-FORMAT.md §3.1.6)",
+        ));
     };
     match a.kind {
         Kind::Word(ok) => {
@@ -94,7 +108,10 @@ pub fn paths_of(name: &str, value: &str) -> Result<Vec<String>> {
             if parts.len() > MAX_LIST {
                 return Err(bad(name, &format!("at most {MAX_LIST} paths")));
             }
-            parts.into_iter().map(|p| Ok(rel_of(name, p)?.to_string())).collect()
+            parts
+                .into_iter()
+                .map(|p| Ok(rel_of(name, p)?.to_string()))
+                .collect()
         }
     }
 }
@@ -114,9 +131,17 @@ pub fn check(env: &BTreeMap<String, String>) -> Result<()> {
 /// value the runtime sets itself (only `XDG_DATA_DIRS`). The table is checked again here: the runtime does not trust a manifest.
 pub fn expand(env: &BTreeMap<String, String>, root: &Path) -> Result<Vec<(String, String, bool)>> {
     check(env)?;
-    let Some(root) = root.to_str() else { bail!("the package tree has a path that is not UTF-8") };
-    ensure!(!root.contains(':') && !root.contains('\0'), "the package tree has a path with ':' in it, which a search list cannot carry");
-    Ok(env.iter().map(|(k, v)| (k.clone(), v.replace(ROOT, root), k == "XDG_DATA_DIRS")).collect())
+    let Some(root) = root.to_str() else {
+        bail!("the package tree has a path that is not UTF-8")
+    };
+    ensure!(
+        !root.contains(':') && !root.contains('\0'),
+        "the package tree has a path with ':' in it, which a search list cannot carry"
+    );
+    Ok(env
+        .iter()
+        .map(|(k, v)| (k.clone(), v.replace(ROOT, root), k == "XDG_DATA_DIRS"))
+        .collect())
 }
 
 #[cfg(test)]
@@ -129,22 +154,63 @@ mod tests {
 
     #[test]
     fn paths_stay_inside_the_tree() {
-        one("GSETTINGS_SCHEMA_DIR", "${PANPAK_ROOT}/share/glib-2.0/schemas").unwrap();
-        one("QT_PLUGIN_PATH", "${PANPAK_ROOT}/plugins:${PANPAK_ROOT}/lib/qt").unwrap();
+        one(
+            "GSETTINGS_SCHEMA_DIR",
+            "${PANPAK_ROOT}/share/glib-2.0/schemas",
+        )
+        .unwrap();
+        one(
+            "QT_PLUGIN_PATH",
+            "${PANPAK_ROOT}/plugins:${PANPAK_ROOT}/lib/qt",
+        )
+        .unwrap();
         for bad in [
-            "/usr/share/glib-2.0/schemas", "share/schemas", "${PANPAK_ROOT}", "${PANPAK_ROOT}/", "${PANPAK_ROOT}/../etc", "${PANPAK_ROOT}//a",
-            "${PANPAK_ROOT}/a/./b", "${HOME}/x", "$PANPAK_ROOT/x", "${PANPAK_ROOT}x", "${PANPAK_ROOT}/a\nb", "${PANPAK_ROOT}/a:/etc", "${XDG_DATA_HOME}/x",
+            "/usr/share/glib-2.0/schemas",
+            "share/schemas",
+            "${PANPAK_ROOT}",
+            "${PANPAK_ROOT}/",
+            "${PANPAK_ROOT}/../etc",
+            "${PANPAK_ROOT}//a",
+            "${PANPAK_ROOT}/a/./b",
+            "${HOME}/x",
+            "$PANPAK_ROOT/x",
+            "${PANPAK_ROOT}x",
+            "${PANPAK_ROOT}/a\nb",
+            "${PANPAK_ROOT}/a:/etc",
+            "${XDG_DATA_HOME}/x",
         ] {
             assert!(one("GSETTINGS_SCHEMA_DIR", bad).is_err(), "{bad}");
         }
         // A single path variable takes one path, not a list.
-        assert!(one("GDK_PIXBUF_MODULE_FILE", "${PANPAK_ROOT}/a:${PANPAK_ROOT}/b").is_err());
-        assert!(one("QT_PLUGIN_PATH", &["${PANPAK_ROOT}/a"; MAX_LIST + 1].join(":")).is_err());
+        assert!(one(
+            "GDK_PIXBUF_MODULE_FILE",
+            "${PANPAK_ROOT}/a:${PANPAK_ROOT}/b"
+        )
+        .is_err());
+        assert!(one(
+            "QT_PLUGIN_PATH",
+            &["${PANPAK_ROOT}/a"; MAX_LIST + 1].join(":")
+        )
+        .is_err());
     }
 
     #[test]
     fn only_the_listed_names_and_words() {
-        for name in ["LD_LIBRARY_PATH", "LD_PRELOAD", "PATH", "HOME", "PANPAK_ROOT", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "PYTHONPATH", "NODE_OPTIONS", "ELECTRON_RUN_AS_NODE", "GTK_MODULES", "gsettings_backend", ""] {
+        for name in [
+            "LD_LIBRARY_PATH",
+            "LD_PRELOAD",
+            "PATH",
+            "HOME",
+            "PANPAK_ROOT",
+            "XDG_RUNTIME_DIR",
+            "XDG_CONFIG_HOME",
+            "PYTHONPATH",
+            "NODE_OPTIONS",
+            "ELECTRON_RUN_AS_NODE",
+            "GTK_MODULES",
+            "gsettings_backend",
+            "",
+        ] {
             assert!(one(name, "${PANPAK_ROOT}/x").is_err(), "{name}");
         }
         one("GSETTINGS_BACKEND", "keyfile").unwrap();
@@ -152,29 +218,52 @@ mod tests {
         assert!(one("GSETTINGS_BACKEND", "dconf").is_err());
         assert!(one("QT_QPA_PLATFORM", "${PANPAK_ROOT}/x").is_err());
         assert!(one("GTK_A11Y", "atspi").is_err());
-        let many: BTreeMap<String, String> = (0..MAX_VARS + 1).map(|i| (format!("V{i}"), "x".into())).collect();
+        let many: BTreeMap<String, String> = (0..MAX_VARS + 1)
+            .map(|i| (format!("V{i}"), "x".into()))
+            .collect();
         assert!(check(&many).is_err());
     }
 
     #[test]
     fn every_path_variable_has_a_reason_and_a_word_is_never_a_path() {
         for a in ALLOWED {
-            assert!(!a.why.is_empty() && !a.name.starts_with("LD_") && !a.name.starts_with("PANPAK_"), "{}", a.name);
+            assert!(
+                !a.why.is_empty() && !a.name.starts_with("LD_") && !a.name.starts_with("PANPAK_"),
+                "{}",
+                a.name
+            );
         }
-        assert_eq!(paths_of("GSETTINGS_BACKEND", "keyfile").unwrap(), Vec::<String>::new());
-        assert_eq!(paths_of("TERMINFO_DIRS", "${PANPAK_ROOT}/share/terminfo").unwrap(), ["share/terminfo"]);
+        assert_eq!(
+            paths_of("GSETTINGS_BACKEND", "keyfile").unwrap(),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            paths_of("TERMINFO_DIRS", "${PANPAK_ROOT}/share/terminfo").unwrap(),
+            ["share/terminfo"]
+        );
     }
 
     #[test]
     fn expansion_puts_the_root_in_and_marks_the_data_dirs() {
         let env = BTreeMap::from([
-            ("XDG_DATA_DIRS".to_string(), "${PANPAK_ROOT}/share".to_string()),
+            (
+                "XDG_DATA_DIRS".to_string(),
+                "${PANPAK_ROOT}/share".to_string(),
+            ),
             ("GSETTINGS_BACKEND".to_string(), "keyfile".to_string()),
         ]);
         let v = expand(&env, Path::new("/home/u/.local/share/panpak/trees/abc")).unwrap();
-        assert!(v.contains(&("XDG_DATA_DIRS".into(), "/home/u/.local/share/panpak/trees/abc/share".into(), true)));
+        assert!(v.contains(&(
+            "XDG_DATA_DIRS".into(),
+            "/home/u/.local/share/panpak/trees/abc/share".into(),
+            true
+        )));
         assert!(v.contains(&("GSETTINGS_BACKEND".into(), "keyfile".into(), false)));
         assert!(expand(&env, Path::new("/a:b")).is_err());
-        assert!(expand(&BTreeMap::from([("LD_PRELOAD".to_string(), "x".to_string())]), Path::new("/t")).is_err());
+        assert!(expand(
+            &BTreeMap::from([("LD_PRELOAD".to_string(), "x".to_string())]),
+            Path::new("/t")
+        )
+        .is_err());
     }
 }

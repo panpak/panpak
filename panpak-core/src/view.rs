@@ -69,11 +69,27 @@ impl ViewStatus {
 
 /// Classify a failed quick test. The arguments are what the host says about user
 /// namespaces; they are parameters so that the test needs no particular host.
-fn classify(stderr: &str, max_userns: Option<u64>, unpriv_clone: Option<bool>, apparmor_restrict: bool) -> ViewProblem {
-    let first = stderr.lines().find(|l| !l.trim().is_empty()).unwrap_or("no error message").trim().to_string();
-    let namespace_error = ["uid map", "gid map", "namespace", "Operation not permitted", "Permission denied"]
-        .iter()
-        .any(|m| stderr.contains(m));
+fn classify(
+    stderr: &str,
+    max_userns: Option<u64>,
+    unpriv_clone: Option<bool>,
+    apparmor_restrict: bool,
+) -> ViewProblem {
+    let first = stderr
+        .lines()
+        .find(|l| !l.trim().is_empty())
+        .unwrap_or("no error message")
+        .trim()
+        .to_string();
+    let namespace_error = [
+        "uid map",
+        "gid map",
+        "namespace",
+        "Operation not permitted",
+        "Permission denied",
+    ]
+    .iter()
+    .any(|m| stderr.contains(m));
     if max_userns == Some(0) || unpriv_clone == Some(false) {
         ViewProblem::UserNamespacesOff
     } else if namespace_error && apparmor_restrict {
@@ -89,26 +105,45 @@ fn read_number(path: &str) -> Option<u64> {
 
 /// Run `bwrap` once with the options the real start needs and see whether it works.
 fn probe(bwrap: &Path) -> ViewStatus {
-    let Some(truebin) = ["/usr/bin/true", "/bin/true"].into_iter().find(|p| Path::new(p).is_file()) else {
+    let Some(truebin) = ["/usr/bin/true", "/bin/true"]
+        .into_iter()
+        .find(|p| Path::new(p).is_file())
+    else {
         return ViewStatus::Unusable(ViewProblem::Failed("no /usr/bin/true to run".to_string()));
     };
     let child = Command::new(bwrap)
-        .args(["--unshare-user", "--unshare-pid", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"])
+        .args([
+            "--unshare-user",
+            "--unshare-pid",
+            "--ro-bind",
+            "/",
+            "/",
+            "--dev",
+            "/dev",
+            "--proc",
+            "/proc",
+        ])
         .args(["--tmpfs", "/tmp", "--tmpfs", "/run", "--", truebin])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn();
-    let Ok(mut child) = child else { return ViewStatus::Unusable(ViewProblem::Missing) };
+    let Ok(mut child) = child else {
+        return ViewStatus::Unusable(ViewProblem::Missing);
+    };
     let start = Instant::now();
     let status = loop {
         match child.try_wait() {
             Ok(Some(s)) => break s,
-            Ok(None) if start.elapsed() < PROBE_TIMEOUT => std::thread::sleep(Duration::from_millis(2)),
+            Ok(None) if start.elapsed() < PROBE_TIMEOUT => {
+                std::thread::sleep(Duration::from_millis(2))
+            }
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return ViewStatus::Unusable(ViewProblem::Failed("the quick test did not finish".to_string()));
+                return ViewStatus::Unusable(ViewProblem::Failed(
+                    "the quick test did not finish".to_string(),
+                ));
             }
         }
     };
@@ -125,7 +160,12 @@ fn probe(bwrap: &Path) -> ViewStatus {
     }
     let restrict = read_number("/proc/sys/kernel/apparmor_restrict_unprivileged_userns") == Some(1);
     let clone = read_number("/proc/sys/kernel/unprivileged_userns_clone").map(|v| v != 0);
-    ViewStatus::Unusable(classify(&text, read_number("/proc/sys/user/max_user_namespaces"), clone, restrict))
+    ViewStatus::Unusable(classify(
+        &text,
+        read_number("/proc/sys/user/max_user_namespaces"),
+        clone,
+        restrict,
+    ))
 }
 
 /// The files of the host that decide the result of the quick test, relative to `/`. A change in any of them
@@ -155,12 +195,26 @@ const APPARMOR_DIR: &str = "etc/apparmor.d";
 /// when it is read a second time.
 fn signal(path: &Path) -> String {
     use std::{io::Read as _, os::unix::fs::OpenOptionsExt};
-    let Ok(mut f) = fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW | libc::O_CLOEXEC).open(path) else {
+    let Ok(mut f) = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(path)
+    else {
         return "-".to_string();
     };
     let mut buf = [0u8; 128];
     match f.read(&mut buf) {
-        Ok(n) if n > 0 => String::from_utf8_lossy(&buf[..n]).trim().chars().map(|c| if c.is_whitespace() || c.is_control() { '_' } else { c }).collect(),
+        Ok(n) if n > 0 => String::from_utf8_lossy(&buf[..n])
+            .trim()
+            .chars()
+            .map(|c| {
+                if c.is_whitespace() || c.is_control() {
+                    '_'
+                } else {
+                    c
+                }
+            })
+            .collect(),
         _ => "-".to_string(),
     }
 }
@@ -170,13 +224,29 @@ fn signal(path: &Path) -> String {
 /// the loaded policy and the folder of the profile files). `root` is `/`, or a folder in the tests.
 fn cache_line(bwrap: &Path, root: &Path) -> Option<String> {
     let m = fs::metadata(bwrap).ok()?;
-    let mut line = format!("2 {} {} {}.{} {}.{} {}", bwrap.display(), m.ino(), m.mtime(), m.mtime_nsec(), m.ctime(), m.ctime_nsec(), m.len());
+    let mut line = format!(
+        "2 {} {} {}.{} {}.{} {}",
+        bwrap.display(),
+        m.ino(),
+        m.mtime(),
+        m.mtime_nsec(),
+        m.ctime(),
+        m.ctime_nsec(),
+        m.len()
+    );
     for s in SIGNALS {
         line.push(' ');
         line.push_str(&signal(&root.join(s)));
     }
     match fs::metadata(root.join(APPARMOR_DIR)) {
-        Ok(d) => line.push_str(&format!(" {} {}.{} {}.{}", d.ino(), d.mtime(), d.mtime_nsec(), d.ctime(), d.ctime_nsec())),
+        Ok(d) => line.push_str(&format!(
+            " {} {}.{} {}.{}",
+            d.ino(),
+            d.mtime(),
+            d.mtime_nsec(),
+            d.ctime(),
+            d.ctime_nsec()
+        )),
         Err(_) => line.push_str(" -"),
     }
     Some(line)
@@ -194,14 +264,22 @@ pub fn view_status_at(bwrap: &Path, cache_dir: Option<&Path>) -> ViewStatus {
 }
 
 /// `view_status_at` with the root the signals are read from, and whether a kept success may answer.
-fn view_status_in(bwrap: &Path, cache_dir: Option<&Path>, root: &Path, use_cache: bool) -> ViewStatus {
+fn view_status_in(
+    bwrap: &Path,
+    cache_dir: Option<&Path>,
+    root: &Path,
+    use_cache: bool,
+) -> ViewStatus {
     let meta = match fs::metadata(bwrap) {
         Ok(m) if m.is_file() && m.mode() & 0o111 != 0 => m,
         _ => return ViewStatus::Unusable(ViewProblem::Missing),
     };
     // bubblewrap must not be writable by others: it runs outside the sandbox.
     if meta.mode() & 0o022 != 0 {
-        return ViewStatus::Unusable(ViewProblem::Failed(format!("{} is writable by others", bwrap.display())));
+        return ViewStatus::Unusable(ViewProblem::Failed(format!(
+            "{} is writable by others",
+            bwrap.display()
+        )));
     }
     let line = cache_line(bwrap, root);
     let file = cache_dir.map(|d| d.join("view-probe"));
@@ -242,20 +320,33 @@ pub fn view_status() -> ViewStatus {
 /// The quick test run now, whatever is kept (for `doctor`, which must say the state of this moment). A success
 /// is kept for the next starts; a failure removes the kept success.
 pub fn view_status_fresh() -> ViewStatus {
-    view_status_in(Path::new(BWRAP), runtime_cache_dir().as_deref(), Path::new("/"), false)
+    view_status_in(
+        Path::new(BWRAP),
+        runtime_cache_dir().as_deref(),
+        Path::new("/"),
+        false,
+    )
 }
 
 /// `bwrap --version` (for `doctor`), if it runs.
 pub fn bwrap_version() -> Option<String> {
-    let out = Command::new(BWRAP).arg("--version").stdin(Stdio::null()).output().ok()?;
-    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+    let out = Command::new(BWRAP)
+        .arg("--version")
+        .stdin(Stdio::null())
+        .output()
+        .ok()?;
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
 /// Whether the manifest asks for any network: `network = true`, or a TCP port to connect to or to bind.
 /// Without it the isolated view has no network but the loopback interface.
 pub fn network_requested(perms: Option<&Permissions>) -> bool {
     perms.is_some_and(|p| {
-        p.network == Some(true) || p.network_allow_tcp.as_ref().is_some_and(|v| !v.is_empty()) || p.network_bind_tcp.as_ref().is_some_and(|v| !v.is_empty())
+        p.network == Some(true)
+            || p.network_allow_tcp.as_ref().is_some_and(|v| !v.is_empty())
+            || p.network_bind_tcp.as_ref().is_some_and(|v| !v.is_empty())
     })
 }
 
@@ -264,12 +355,20 @@ pub fn network_requested(perms: Option<&Permissions>) -> bool {
 /// resolver of systemd.
 /// Only the ones that exist matter; the caller filters. The same list feeds the view
 /// (what is mounted into it) and Landlock V9 (`ResolveUnix` rules).
-pub fn implied_sockets(perms: Option<&Permissions>, runtime_dir: Option<&Path>, wayland_display: Option<&str>) -> Vec<PathBuf> {
+pub fn implied_sockets(
+    perms: Option<&Permissions>,
+    runtime_dir: Option<&Path>,
+    wayland_display: Option<&str>,
+) -> Vec<PathBuf> {
     let mut out = Vec::new();
     if let Some(rt) = runtime_dir {
         if let Some(w) = wayland_display.filter(|w| !w.is_empty()) {
             let p = Path::new(w);
-            out.push(if p.is_absolute() { p.to_path_buf() } else { rt.join(p) });
+            out.push(if p.is_absolute() {
+                p.to_path_buf()
+            } else {
+                rt.join(p)
+            });
         }
         if perms.is_some_and(|p| p.audio == Some(true)) {
             out.push(rt.join("pipewire-0"));
@@ -318,8 +417,13 @@ fn unescape_mountinfo(field: &str) -> String {
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
     while i < b.len() {
-        if b[i] == b'\\' && i + 4 <= b.len() && b[i + 1..i + 4].iter().all(|c| (b'0'..=b'7').contains(c)) {
-            let v = (b[i + 1] - b'0') as u32 * 64 + (b[i + 2] - b'0') as u32 * 8 + (b[i + 3] - b'0') as u32;
+        if b[i] == b'\\'
+            && i + 4 <= b.len()
+            && b[i + 1..i + 4].iter().all(|c| (b'0'..=b'7').contains(c))
+        {
+            let v = (b[i + 1] - b'0') as u32 * 64
+                + (b[i + 2] - b'0') as u32 * 8
+                + (b[i + 3] - b'0') as u32;
             out.push(v as u8);
             i += 4;
         } else {
@@ -336,7 +440,9 @@ fn unescape_mountinfo(field: &str) -> String {
 pub fn is_fuse_mount_of(mountinfo: &str, dir: &Path, uid: u32) -> bool {
     let mut found = false;
     for line in mountinfo.lines() {
-        let Some((head, tail)) = line.split_once(" - ") else { continue };
+        let Some((head, tail)) = line.split_once(" - ") else {
+            continue;
+        };
         let mut h = head.split(' ');
         let Some(point) = h.nth(4) else { continue };
         if Path::new(&unescape_mountinfo(point)) != dir {
@@ -345,7 +451,12 @@ pub fn is_fuse_mount_of(mountinfo: &str, dir: &Path, uid: u32) -> bool {
         let mut t = tail.split(' ');
         let fstype = t.next().unwrap_or("");
         let super_opts = t.nth(1).unwrap_or("");
-        found = fstype.starts_with("fuse") && super_opts.split(',').any(|o| o.strip_prefix("user_id=").and_then(|v| v.parse::<u32>().ok()) == Some(uid));
+        found = fstype.starts_with("fuse")
+            && super_opts.split(',').any(|o| {
+                o.strip_prefix("user_id=")
+                    .and_then(|v| v.parse::<u32>().ok())
+                    == Some(uid)
+            });
     }
     found
 }
@@ -366,7 +477,9 @@ pub enum GvfsFuse {
 /// daemon and cannot be ended, so nothing of ours may wait for it. A child that does not answer is left behind (it ends when the daemon answers or goes away).
 fn answers(dir: &Path, wait: std::time::Duration) -> bool {
     use std::os::unix::ffi::OsStrExt;
-    let Ok(c) = std::ffi::CString::new(dir.as_os_str().as_bytes()) else { return false };
+    let Ok(c) = std::ffi::CString::new(dir.as_os_str().as_bytes()) else {
+        return false;
+    };
     // The child that is left behind must hold nothing of ours: not the pipes of whoever waits for our output (it would never see the end of the file), not a lock of the app
     // (a lock held by a stuck child would never be let go). So its descriptors are the null device and nothing else.
     // SAFETY: opens a file, the descriptor is closed below in the parent.
@@ -391,7 +504,11 @@ fn answers(dir: &Path, wait: std::time::Duration) -> bool {
                 libc::_exit(2);
             }
             let mut st: libc::stat = std::mem::zeroed();
-            libc::_exit(if libc::stat(c.as_ptr(), &mut st) == 0 { 0 } else { 1 });
+            libc::_exit(if libc::stat(c.as_ptr(), &mut st) == 0 {
+                0
+            } else {
+                1
+            });
         }
     }
     // SAFETY: `null` is ours (or -1).
@@ -418,10 +535,17 @@ fn answers(dir: &Path, wait: std::time::Duration) -> bool {
 /// It is never made (`gvfsd-fuse` makes it); a link, a file, a folder of another user or a folder where nothing is mounted is `NotMounted`; a mount that does not answer is
 /// `NotAnswering`. An app that starts before the mount does not get it until its next start. The path is the canonical one of the runtime folder, so that nothing has to resolve it again.
 pub fn gvfs_fuse_state(runtime_dir: &Path) -> GvfsFuse {
-    let Some(dir) = fs::canonicalize(runtime_dir).ok().map(|d| d.join(GVFS_FUSE_DIR)) else { return GvfsFuse::NotMounted };
+    let Some(dir) = fs::canonicalize(runtime_dir)
+        .ok()
+        .map(|d| d.join(GVFS_FUSE_DIR))
+    else {
+        return GvfsFuse::NotMounted;
+    };
     // SAFETY: geteuid cannot fail.
     let me = unsafe { libc::geteuid() };
-    let Ok(info) = fs::read_to_string("/proc/self/mountinfo") else { return GvfsFuse::NotMounted };
+    let Ok(info) = fs::read_to_string("/proc/self/mountinfo") else {
+        return GvfsFuse::NotMounted;
+    };
     if !is_fuse_mount_of(&info, &dir, me) {
         return GvfsFuse::NotMounted;
     }
@@ -434,7 +558,13 @@ pub fn gvfs_fuse_state(runtime_dir: &Path) -> GvfsFuse {
 
 /// Is GVfs on this system? The daemon is started by the session bus when something asks for `org.gtk.vfs.Daemon`, so the service file or the program is what tells.
 pub fn gvfs_installed() -> bool {
-    gvfs_installed_at(&["/usr/share/dbus-1/services/org.gtk.vfs.Daemon.service", "/usr/libexec/gvfsd", "/usr/lib/gvfs/gvfsd", "/usr/lib/gvfsd", "/usr/lib/x86_64-linux-gnu/gvfs/gvfsd"])
+    gvfs_installed_at(&[
+        "/usr/share/dbus-1/services/org.gtk.vfs.Daemon.service",
+        "/usr/libexec/gvfsd",
+        "/usr/lib/gvfs/gvfsd",
+        "/usr/lib/gvfsd",
+        "/usr/lib/x86_64-linux-gnu/gvfs/gvfsd",
+    ])
 }
 
 pub fn gvfs_installed_at(paths: &[&str]) -> bool {
@@ -459,7 +589,8 @@ pub fn resolv_conf_run_dir() -> Option<PathBuf> {
 }
 
 /// Host folders the sandbox opens read-only, one Landlock rule each.
-pub const SYSTEM_RULE_PATHS: [&str; 7] = ["/usr", "/lib", "/lib64", "/etc", "/proc", "/sys", "/run"];
+pub const SYSTEM_RULE_PATHS: [&str; 7] =
+    ["/usr", "/lib", "/lib64", "/etc", "/proc", "/sys", "/run"];
 
 /// Open `path` with `O_PATH` for a Landlock rule. `landlock::PathFd` cannot be used on the musl build:
 /// the standard library drops `O_PATH` from the custom flags there (musl's `O_ACCMODE` contains it), so the
@@ -467,7 +598,8 @@ pub const SYSTEM_RULE_PATHS: [&str; 7] = ["/usr", "/lib", "/lib64", "/etc", "/pr
 pub fn open_o_path(path: &Path) -> std::io::Result<std::os::fd::OwnedFd> {
     use std::os::fd::FromRawFd;
     use std::os::unix::ffi::OsStrExt;
-    let c = std::ffi::CString::new(path.as_os_str().as_bytes()).map_err(|_| std::io::ErrorKind::InvalidInput)?;
+    let c = std::ffi::CString::new(path.as_os_str().as_bytes())
+        .map_err(|_| std::io::ErrorKind::InvalidInput)?;
     // SAFETY: valid C string; the descriptor, if any, is owned by the OwnedFd.
     let fd = unsafe { libc::open(c.as_ptr(), libc::O_PATH | libc::O_CLOEXEC) };
     if fd < 0 {
@@ -479,7 +611,9 @@ pub fn open_o_path(path: &Path) -> std::io::Result<std::os::fd::OwnedFd> {
 
 /// The paths among `paths` that exist but cannot be opened for a rule, with the reason. A path that is not
 /// there is not listed: the sandbox has nothing to allow, and access stays denied.
-pub fn unopenable_rule_paths<'a>(paths: impl IntoIterator<Item = &'a Path>) -> Vec<(PathBuf, std::io::Error)> {
+pub fn unopenable_rule_paths<'a>(
+    paths: impl IntoIterator<Item = &'a Path>,
+) -> Vec<(PathBuf, std::io::Error)> {
     paths
         .into_iter()
         .filter_map(|p| match open_o_path(p) {
@@ -511,12 +645,21 @@ mod tests {
     #[test]
     fn missing_or_not_executable_bwrap_is_unusable() {
         let d = temp("missing");
-        assert_eq!(view_status_at(&d.join("nothing"), None), ViewStatus::Unusable(ViewProblem::Missing));
+        assert_eq!(
+            view_status_at(&d.join("nothing"), None),
+            ViewStatus::Unusable(ViewProblem::Missing)
+        );
         let plain = d.join("plain");
         fs::write(&plain, "x").unwrap();
         fs::set_permissions(&plain, fs::Permissions::from_mode(0o644)).unwrap();
-        assert_eq!(view_status_at(&plain, None), ViewStatus::Unusable(ViewProblem::Missing));
-        assert_eq!(view_status_at(&d, None), ViewStatus::Unusable(ViewProblem::Missing));
+        assert_eq!(
+            view_status_at(&plain, None),
+            ViewStatus::Unusable(ViewProblem::Missing)
+        );
+        assert_eq!(
+            view_status_at(&d, None),
+            ViewStatus::Unusable(ViewProblem::Missing)
+        );
         fs::remove_dir_all(&d).unwrap();
     }
 
@@ -525,7 +668,10 @@ mod tests {
         let d = temp("writable");
         let b = fake_bwrap(&d, "exit 0");
         fs::set_permissions(&b, fs::Permissions::from_mode(0o777)).unwrap();
-        assert!(matches!(view_status_at(&b, None), ViewStatus::Unusable(ViewProblem::Failed(_))));
+        assert!(matches!(
+            view_status_at(&b, None),
+            ViewStatus::Unusable(ViewProblem::Failed(_))
+        ));
         fs::remove_dir_all(&d).unwrap();
     }
 
@@ -537,19 +683,31 @@ mod tests {
         assert_eq!(view_status_at(&ok, Some(&cache)), ViewStatus::Usable);
         let entry = fs::read_to_string(cache.join("view-probe")).unwrap();
         assert!(entry.starts_with("2 "), "{entry}");
-        assert_eq!(fs::metadata(&cache).unwrap().permissions().mode() & 0o777, 0o700);
+        assert_eq!(
+            fs::metadata(&cache).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
         // The entry answers without running the program: swap in one that fails and keep the
         // identity the entry is bound to by writing the same line for it.
         let bad_dir = d.join("bad");
         fs::create_dir_all(&bad_dir).unwrap();
         let bad = fake_bwrap(&bad_dir, "echo 'bwrap: broken' >&2; exit 1");
         let bad_cache = d.join("bad-cache");
-        assert!(matches!(view_status_at(&bad, Some(&bad_cache)), ViewStatus::Unusable(ViewProblem::Failed(_))));
-        assert!(!bad_cache.join("view-probe").exists(), "a failure must not be cached");
+        assert!(matches!(
+            view_status_at(&bad, Some(&bad_cache)),
+            ViewStatus::Unusable(ViewProblem::Failed(_))
+        ));
+        assert!(
+            !bad_cache.join("view-probe").exists(),
+            "a failure must not be cached"
+        );
         // A different program (other inode) does not reuse the entry of the first one.
         fs::create_dir_all(&bad_cache).unwrap();
         fs::copy(cache.join("view-probe"), bad_cache.join("view-probe")).unwrap();
-        assert!(matches!(view_status_at(&bad, Some(&bad_cache)), ViewStatus::Unusable(_)));
+        assert!(matches!(
+            view_status_at(&bad, Some(&bad_cache)),
+            ViewStatus::Unusable(_)
+        ));
         fs::remove_dir_all(&d).unwrap();
     }
 
@@ -565,7 +723,9 @@ mod tests {
 
     /// How many times the counting program ran.
     fn runs(d: &Path) -> usize {
-        fs::read_to_string(d.join("runs")).map(|s| s.lines().count()).unwrap_or(0)
+        fs::read_to_string(d.join("runs"))
+            .map(|s| s.lines().count())
+            .unwrap_or(0)
     }
 
     #[test]
@@ -573,12 +733,17 @@ mod tests {
         let d = temp("signals");
         let (root, cache) = (d.join("root"), d.join("cache"));
         fake_host(&root);
-        let ok = fake_bwrap(&d, &format!("echo run >> '{}'; exit 0", d.join("runs").display()));
+        let ok = fake_bwrap(
+            &d,
+            &format!("echo run >> '{}'; exit 0", d.join("runs").display()),
+        );
         let status = |c: bool| view_status_in(&ok, Some(&cache), &root, c);
         // The first test runs the program: there is no entry yet.
         assert_eq!(status(true), ViewStatus::Usable);
         assert_eq!(runs(&d), 1);
-        assert!(fs::read_to_string(cache.join("view-probe")).unwrap().starts_with("2 "));
+        assert!(fs::read_to_string(cache.join("view-probe"))
+            .unwrap()
+            .starts_with("2 "));
         // Nothing changed: the entry answers.
         assert_eq!(status(true), ViewStatus::Usable);
         assert_eq!(runs(&d), 1);
@@ -612,12 +777,23 @@ mod tests {
         expected += 1;
         assert_eq!(runs(&d), expected, "the revision went away");
         // A profile file added to the folder (new times of the folder).
-        fs::write(root.join(APPARMOR_DIR).join("bwrap-userns-restrict"), "abi <abi/4.0>,\n").unwrap();
+        fs::write(
+            root.join(APPARMOR_DIR).join("bwrap-userns-restrict"),
+            "abi <abi/4.0>,\n",
+        )
+        .unwrap();
         status(true);
         expected += 1;
         assert_eq!(runs(&d), expected, "a profile was added");
         // A new bubblewrap: the program changes (size and times), then a new file at the same path (other inode).
-        fs::write(&ok, format!("#!/bin/sh\necho run >> '{}'\nexit 0\n", d.join("runs").display())).unwrap();
+        fs::write(
+            &ok,
+            format!(
+                "#!/bin/sh\necho run >> '{}'\nexit 0\n",
+                d.join("runs").display()
+            ),
+        )
+        .unwrap();
         status(true);
         expected += 1;
         assert_eq!(runs(&d), expected, "bubblewrap changed");
@@ -655,21 +831,45 @@ mod tests {
         let (root, cache) = (d.join("root"), d.join("cache"));
         fake_host(&root);
         let b = fake_bwrap(&d, "exit 0");
-        assert_eq!(view_status_in(&b, Some(&cache), &root, true), ViewStatus::Usable);
+        assert_eq!(
+            view_status_in(&b, Some(&cache), &root, true),
+            ViewStatus::Usable
+        );
         // AppArmor now blocks bubblewrap: the rule is on and the program fails as it does on Ubuntu.
-        fs::write(&b, "#!/bin/sh\necho 'bwrap: setting up uid map: Permission denied' >&2\nexit 1\n").unwrap();
-        fs::write(root.join("proc/sys/kernel/apparmor_restrict_unprivileged_userns"), "1\n").unwrap();
-        assert!(!view_status_in(&b, Some(&cache), &root, true).usable(), "the kept success must not answer after the change");
-        assert!(!cache.join("view-probe").exists(), "a failure must not be kept");
+        fs::write(
+            &b,
+            "#!/bin/sh\necho 'bwrap: setting up uid map: Permission denied' >&2\nexit 1\n",
+        )
+        .unwrap();
+        fs::write(
+            root.join("proc/sys/kernel/apparmor_restrict_unprivileged_userns"),
+            "1\n",
+        )
+        .unwrap();
+        assert!(
+            !view_status_in(&b, Some(&cache), &root, true).usable(),
+            "the kept success must not answer after the change"
+        );
+        assert!(
+            !cache.join("view-probe").exists(),
+            "a failure must not be kept"
+        );
         // The view is back: the failure was not kept, so the next test sees it.
         fs::write(&b, "#!/bin/sh\nexit 0\n").unwrap();
-        assert_eq!(view_status_in(&b, Some(&cache), &root, true), ViewStatus::Usable, "the view is back");
+        assert_eq!(
+            view_status_in(&b, Some(&cache), &root, true),
+            ViewStatus::Usable,
+            "the view is back"
+        );
         assert!(cache.join("view-probe").exists());
         // A failure seen by a test that ignores the entry (doctor) removes the success kept before it.
         fs::write(&b, "#!/bin/sh\necho 'bwrap: no' >&2\nexit 1\n").unwrap();
         let line = fs::read_to_string(cache.join("view-probe")).unwrap();
         assert!(!view_status_in(&b, Some(&cache), &root, false).usable());
-        assert!(!cache.join("view-probe").exists(), "doctor saw a failure: the old success ({line}) is gone");
+        assert!(
+            !cache.join("view-probe").exists(),
+            "doctor saw a failure: the old success ({line}) is gone"
+        );
         fs::remove_dir_all(&d).unwrap();
     }
 
@@ -691,12 +891,32 @@ mod tests {
     #[test]
     fn failures_are_classified_from_the_host_state() {
         let uid_map = "bwrap: setting up uid map: Permission denied";
-        assert_eq!(classify(uid_map, Some(0), None, false), ViewProblem::UserNamespacesOff);
-        assert_eq!(classify(uid_map, Some(1000), Some(false), false), ViewProblem::UserNamespacesOff);
-        assert_eq!(classify(uid_map, Some(1000), Some(true), true), ViewProblem::AppArmor);
-        assert_eq!(classify(uid_map, Some(1000), None, false), ViewProblem::Failed(uid_map.to_string()));
-        assert_eq!(classify("\n  \n", Some(1000), None, true), ViewProblem::Failed("no error message".to_string()));
-        for p in [ViewProblem::Missing, ViewProblem::UserNamespacesOff, ViewProblem::AppArmor, ViewProblem::Failed("x".into())] {
+        assert_eq!(
+            classify(uid_map, Some(0), None, false),
+            ViewProblem::UserNamespacesOff
+        );
+        assert_eq!(
+            classify(uid_map, Some(1000), Some(false), false),
+            ViewProblem::UserNamespacesOff
+        );
+        assert_eq!(
+            classify(uid_map, Some(1000), Some(true), true),
+            ViewProblem::AppArmor
+        );
+        assert_eq!(
+            classify(uid_map, Some(1000), None, false),
+            ViewProblem::Failed(uid_map.to_string())
+        );
+        assert_eq!(
+            classify("\n  \n", Some(1000), None, true),
+            ViewProblem::Failed("no error message".to_string())
+        );
+        for p in [
+            ViewProblem::Missing,
+            ViewProblem::UserNamespacesOff,
+            ViewProblem::AppArmor,
+            ViewProblem::Failed("x".into()),
+        ] {
             assert!(!p.reason().is_empty() && !p.remedy().is_empty());
         }
     }
@@ -724,8 +944,16 @@ mod tests {
         assert!(is_fuse_mount_of(info, dir, 1000));
         // Another user's mount, a mount of another kind, another path, a parent folder: no.
         assert!(!is_fuse_mount_of(info, dir, 1001));
-        assert!(!is_fuse_mount_of(&info.replace("fuse.gvfsd-fuse", "tmpfs"), dir, 1000));
-        assert!(!is_fuse_mount_of(info, Path::new("/run/user/1000/gvfsd"), 1000));
+        assert!(!is_fuse_mount_of(
+            &info.replace("fuse.gvfsd-fuse", "tmpfs"),
+            dir,
+            1000
+        ));
+        assert!(!is_fuse_mount_of(
+            info,
+            Path::new("/run/user/1000/gvfsd"),
+            1000
+        ));
         assert!(!is_fuse_mount_of(info, Path::new("/run/user/1000"), 1000));
         assert!(!is_fuse_mount_of("", dir, 1000));
         assert!(!is_fuse_mount_of("garbage\nmore garbage - x\n", dir, 1000));
@@ -734,15 +962,29 @@ mod tests {
         assert!(!is_fuse_mount_of(&covered, dir, 1000));
         // Escapes in the path: a space is \040.
         let spaced = "1 2 0:3 / /run/user/1000/g\\040vfs rw - fuse.x x rw,user_id=1000\n";
-        assert!(is_fuse_mount_of(spaced, Path::new("/run/user/1000/g vfs"), 1000));
+        assert!(is_fuse_mount_of(
+            spaced,
+            Path::new("/run/user/1000/g vfs"),
+            1000
+        ));
         // `user_id=10000` is not `user_id=1000`.
-        assert!(!is_fuse_mount_of(&info.replace("user_id=1000,", "user_id=10000,"), dir, 1000));
+        assert!(!is_fuse_mount_of(
+            &info.replace("user_id=1000,", "user_id=10000,"),
+            dir,
+            1000
+        ));
     }
 
     #[test]
     fn a_folder_answers_and_a_missing_path_does_not() {
-        assert!(answers(&std::env::temp_dir(), std::time::Duration::from_millis(500)));
-        assert!(!answers(Path::new("/nonexistent/panpak-test"), std::time::Duration::from_millis(500)));
+        assert!(answers(
+            &std::env::temp_dir(),
+            std::time::Duration::from_millis(500)
+        ));
+        assert!(!answers(
+            Path::new("/nonexistent/panpak-test"),
+            std::time::Duration::from_millis(500)
+        ));
     }
 
     #[test]
@@ -765,7 +1007,10 @@ mod tests {
         let _ = fs::create_dir_all(&rt3);
         fs::write(rt3.join("gvfs"), b"x").unwrap();
         assert_eq!(gvfs_fuse_state(&rt3), GvfsFuse::NotMounted);
-        assert_eq!(gvfs_fuse_state(&rt.join("missing/deeper")), GvfsFuse::NotMounted);
+        assert_eq!(
+            gvfs_fuse_state(&rt.join("missing/deeper")),
+            GvfsFuse::NotMounted
+        );
         for d in [&rt, &rt2, &rt3] {
             let _ = fs::remove_dir_all(d);
         }
@@ -780,7 +1025,10 @@ mod tests {
         // Not there at the start (the app is the first to use GVfs in the session): made, 0700, ours.
         let made = prepare_gvfsd_dir(&rt).expect("made");
         assert_eq!(made, rt.join("gvfsd"));
-        assert_eq!(fs::metadata(&made).unwrap().permissions().mode() & 0o777, 0o700);
+        assert_eq!(
+            fs::metadata(&made).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
         // There already (the daemon made it, or an earlier start): left as it is, with what is in it.
         fs::write(made.join("socket-abc"), b"").unwrap();
         assert_eq!(prepare_gvfsd_dir(&rt), Some(made.clone()));
@@ -804,17 +1052,35 @@ mod tests {
         let none = crate::Permissions::default();
         assert!(gio_local_vfs(None));
         assert!(gio_local_vfs(Some(&none)));
-        let off = crate::Permissions { gvfs: Some(false), ..Default::default() };
+        let off = crate::Permissions {
+            gvfs: Some(false),
+            ..Default::default()
+        };
         assert!(gio_local_vfs(Some(&off)));
-        let on = crate::Permissions { gvfs: Some(true), ..Default::default() };
-        assert!(!gio_local_vfs(Some(&on)), "an app with the permission gvfs needs the module");
-        let bus = crate::Permissions { sockets_allow: Some(vec!["$XDG_RUNTIME_DIR/bus".into()]), ..Default::default() };
-        assert!(!gio_local_vfs(Some(&bus)), "an app with the unfiltered session bus reaches gvfs");
+        let on = crate::Permissions {
+            gvfs: Some(true),
+            ..Default::default()
+        };
+        assert!(
+            !gio_local_vfs(Some(&on)),
+            "an app with the permission gvfs needs the module"
+        );
+        let bus = crate::Permissions {
+            sockets_allow: Some(vec!["$XDG_RUNTIME_DIR/bus".into()]),
+            ..Default::default()
+        };
+        assert!(
+            !gio_local_vfs(Some(&bus)),
+            "an app with the unfiltered session bus reaches gvfs"
+        );
     }
 
     #[test]
     fn gvfs_is_there_when_one_of_its_files_is() {
-        assert!(!gvfs_installed_at(&["/nonexistent/panpak-gvfs-a", "/nonexistent/panpak-gvfs-b"]));
+        assert!(!gvfs_installed_at(&[
+            "/nonexistent/panpak-gvfs-a",
+            "/nonexistent/panpak-gvfs-b"
+        ]));
         assert!(gvfs_installed_at(&["/nonexistent/panpak-gvfs-a", "/"]));
         assert!(!gvfs_installed_at(&[]));
     }
@@ -824,7 +1090,9 @@ mod tests {
         let rt = Path::new("/run/user/1000");
         let none = implied_sockets(None, Some(rt), Some("wayland-0"));
         assert_eq!(none[0], PathBuf::from("/run/user/1000/wayland-0"));
-        assert!(!none.iter().any(|p| p.ends_with("pipewire-0") || p.ends_with("native")));
+        assert!(!none
+            .iter()
+            .any(|p| p.ends_with("pipewire-0") || p.ends_with("native")));
         assert!(none.contains(&PathBuf::from("/run/systemd/journal/socket")));
         let audio: Permissions = toml::from_str("audio = true").unwrap();
         let with = implied_sockets(Some(&audio), Some(rt), None);
@@ -834,7 +1102,9 @@ mod tests {
         let abs = implied_sockets(None, Some(rt), Some("/tmp/wl"));
         assert_eq!(abs[0], PathBuf::from("/tmp/wl"));
         // Without a runtime folder only the system sockets remain.
-        assert!(implied_sockets(Some(&audio), None, Some("wayland-0")).iter().all(|p| p.starts_with("/run/systemd")));
+        assert!(implied_sockets(Some(&audio), None, Some("wayland-0"))
+            .iter()
+            .all(|p| p.starts_with("/run/systemd")));
         // The resolver only for an app that asks for network.
         let resolver = PathBuf::from("/run/systemd/resolve/io.systemd.Resolve");
         assert!(!none.contains(&resolver));

@@ -25,12 +25,16 @@ pub fn start_writeback(f: &File) {
 
 /// `fsync` of a file (opened for reading: it works for a file we cannot write, a blob mode 0444 for example).
 pub fn fsync_file(path: &Path) -> Result<()> {
-    File::open(path).and_then(|f| f.sync_all()).with_context(|| format!("sync {}", path.display()))
+    File::open(path)
+        .and_then(|f| f.sync_all())
+        .with_context(|| format!("sync {}", path.display()))
 }
 
 /// `fsync` of a folder: makes the entries made in it (files, links, renames) durable.
 pub fn fsync_dir(path: &Path) -> Result<()> {
-    File::open(path).and_then(|f| f.sync_all()).with_context(|| format!("sync folder {}", path.display()))
+    File::open(path)
+        .and_then(|f| f.sync_all())
+        .with_context(|| format!("sync folder {}", path.display()))
 }
 
 /// `fsync` of many files, `threads` at a time (the same reason as for folders: the syncs wait for the disk together).
@@ -76,7 +80,12 @@ pub fn write_file(path: &Path, data: &[u8], mode: u32) -> Result<()> {
     let tmp = tmp_name(path);
     let _ = fs::remove_file(&tmp);
     let res = (|| -> Result<()> {
-        let mut f = OpenOptions::new().write(true).create_new(true).mode(mode).open(&tmp).with_context(|| format!("create {}", tmp.display()))?;
+        let mut f = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(mode)
+            .open(&tmp)
+            .with_context(|| format!("create {}", tmp.display()))?;
         f.write_all(data)?;
         f.sync_all()?;
         drop(f);
@@ -99,8 +108,13 @@ pub fn replace_symlink(target: &Path, link: &Path) -> Result<()> {
     let dir = link.parent().context("link without a folder")?;
     let tmp = tmp_name(link);
     let _ = fs::remove_file(&tmp);
-    let text = if target.is_absolute() && dir.is_absolute() { relative_to(target, dir) } else { target.to_path_buf() };
-    std::os::unix::fs::symlink(&text, &tmp).with_context(|| format!("make the link {}", tmp.display()))?;
+    let text = if target.is_absolute() && dir.is_absolute() {
+        relative_to(target, dir)
+    } else {
+        target.to_path_buf()
+    };
+    std::os::unix::fs::symlink(&text, &tmp)
+        .with_context(|| format!("make the link {}", tmp.display()))?;
     crate::failpoint!("durable.link_made");
     if let Err(e) = fs::rename(&tmp, link) {
         let _ = fs::remove_file(&tmp);
@@ -152,7 +166,10 @@ pub fn resolve_link(link: &Path) -> std::io::Result<PathBuf> {
 }
 
 fn tmp_name(path: &Path) -> PathBuf {
-    let mut n = path.file_name().map(|n| n.to_os_string()).unwrap_or_default();
+    let mut n = path
+        .file_name()
+        .map(|n| n.to_os_string())
+        .unwrap_or_default();
     n.push(format!(".tmp{}", std::process::id()));
     path.with_file_name(n)
 }
@@ -170,29 +187,51 @@ mod tests {
 
     #[test]
     fn links_of_the_store_are_relative_and_read_back_whole() {
-        assert_eq!(relative_to(Path::new("/s/packages/x.rec"), Path::new("/s/apps/a.b")), Path::new("../../packages/x.rec"));
-        assert_eq!(relative_to(Path::new("/s/trees/r/lib/l.so"), Path::new("/s/farms/r")), Path::new("../../trees/r/lib/l.so"));
-        assert_eq!(relative_to(Path::new("/s/a"), Path::new("/s")), Path::new("a"));
-        assert_eq!(relative_to(Path::new("/s"), Path::new("/s")), Path::new("."));
+        assert_eq!(
+            relative_to(Path::new("/s/packages/x.rec"), Path::new("/s/apps/a.b")),
+            Path::new("../../packages/x.rec")
+        );
+        assert_eq!(
+            relative_to(Path::new("/s/trees/r/lib/l.so"), Path::new("/s/farms/r")),
+            Path::new("../../trees/r/lib/l.so")
+        );
+        assert_eq!(
+            relative_to(Path::new("/s/a"), Path::new("/s")),
+            Path::new("a")
+        );
+        assert_eq!(
+            relative_to(Path::new("/s"), Path::new("/s")),
+            Path::new(".")
+        );
         let d = dir("rel");
         fs::create_dir_all(d.join("apps/a.b")).unwrap();
         fs::create_dir_all(d.join("packages")).unwrap();
         fs::write(d.join("packages/x.rec"), b"r").unwrap();
         let l = d.join("apps/a.b/current");
         replace_symlink(&d.join("packages/x.rec"), &l).unwrap();
-        assert_eq!(fs::read_link(&l).unwrap(), Path::new("../../packages/x.rec"));
+        assert_eq!(
+            fs::read_link(&l).unwrap(),
+            Path::new("../../packages/x.rec")
+        );
         assert_eq!(resolve_link(&l).unwrap(), d.join("packages/x.rec"));
         assert_eq!(fs::read(&l).unwrap(), b"r");
         // The store moved: the same link, now in another place, is still right.
-        let moved = std::env::temp_dir().join(format!("panpak-durable-rel-moved-{}", std::process::id()));
+        let moved =
+            std::env::temp_dir().join(format!("panpak-durable-rel-moved-{}", std::process::id()));
         let _ = fs::remove_dir_all(&moved);
         fs::rename(&d, &moved).unwrap();
-        assert_eq!(resolve_link(&moved.join("apps/a.b/current")).unwrap(), moved.join("packages/x.rec"));
+        assert_eq!(
+            resolve_link(&moved.join("apps/a.b/current")).unwrap(),
+            moved.join("packages/x.rec")
+        );
         assert_eq!(fs::read(moved.join("apps/a.b/current")).unwrap(), b"r");
         // An absolute link (a store of an earlier version) is refused, with a message that says what to do.
         std::os::unix::fs::symlink("/some/where", moved.join("abs")).unwrap();
         let err = resolve_link(&moved.join("abs")).unwrap_err();
-        assert!(err.to_string().contains("is absolute") && err.to_string().contains("reinstall"), "{err}");
+        assert!(
+            err.to_string().contains("is absolute") && err.to_string().contains("reinstall"),
+            "{err}"
+        );
         let _ = fs::remove_dir_all(&moved);
     }
 
@@ -205,10 +244,16 @@ mod tests {
         write_file(&p, b"two", 0o644).unwrap();
         assert_eq!(fs::read(&p).unwrap(), b"two");
         // No temporary file is left, and the mode is the one asked.
-        let names: Vec<_> = fs::read_dir(&d).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        let names: Vec<_> = fs::read_dir(&d)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
         assert_eq!(names, ["rec"]);
         use std::os::unix::fs::PermissionsExt;
-        assert_eq!(fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o644);
+        assert_eq!(
+            fs::metadata(&p).unwrap().permissions().mode() & 0o777,
+            0o644
+        );
         let _ = fs::remove_dir_all(&d);
     }
 

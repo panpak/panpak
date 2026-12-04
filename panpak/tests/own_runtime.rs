@@ -31,25 +31,41 @@ struct Lab {
 impl Drop for Lab {
     fn drop(&mut self) {
         if !std::thread::panicking() {
-            let _ = start(Command::new("chmod").args(["-R", "u+w"]).arg(&self.home).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null())).wait();
+            let _ = start(
+                Command::new("chmod")
+                    .args(["-R", "u+w"])
+                    .arg(&self.home)
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null()),
+            )
+            .wait();
             let _ = fs::remove_dir_all(&self.home);
         }
     }
 }
 
 fn text(o: &Output) -> String {
-    format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr))
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&o.stdout),
+        String::from_utf8_lossy(&o.stderr)
+    )
 }
 
 fn stub_script(path: &Path, abi: u32, note: &str) {
     let _write = GATE.write().unwrap();
-    fs::write(path, format!("#!/bin/sh\n# {note}\n[ \"$1\" = --abi-version ] && echo {abi}\nexit 0\n")).unwrap();
+    fs::write(
+        path,
+        format!("#!/bin/sh\n# {note}\n[ \"$1\" = --abi-version ] && echo {abi}\nexit 0\n"),
+    )
+    .unwrap();
     fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
 }
 
 impl Lab {
     fn new(name: &str) -> Lab {
-        let home = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("own-runtime-{name}-{}", std::process::id()));
+        let home = Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .join(format!("own-runtime-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&home);
         fs::create_dir_all(home.join("run")).unwrap();
         fs::set_permissions(home.join("run"), fs::Permissions::from_mode(0o700)).unwrap();
@@ -63,7 +79,10 @@ impl Lab {
         }
         let key = home.join("secret.key");
         let l = Lab { home, bin, key };
-        assert!(l.cli(&["keygen", "-o", l.key.to_str().unwrap()]).status.success());
+        assert!(l
+            .cli(&["keygen", "-o", l.key.to_str().unwrap()])
+            .status
+            .success());
         l
     }
     fn cli(&self, args: &[&str]) -> Output {
@@ -75,7 +94,10 @@ impl Lab {
                 .env("XDG_DATA_HOME", self.home.join(".local/share"))
                 .env("XDG_CONFIG_HOME", self.home.join(".config"))
                 .env("XDG_RUNTIME_DIR", self.home.join("run"))
-                .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/panpak-test-no-bus")
+                .env(
+                    "DBUS_SESSION_BUS_ADDRESS",
+                    "unix:path=/nonexistent/panpak-test-no-bus",
+                )
                 .env_remove("PANPAK_SECRET_FILE")
                 .stdin(std::process::Stdio::null())
                 .stdout(std::process::Stdio::piped())
@@ -91,20 +113,41 @@ impl Lab {
         fs::write(tree.join("bin/app"), "#!/bin/sh\nexit 0\n").unwrap();
         fs::set_permissions(tree.join("bin/app"), fs::Permissions::from_mode(0o755)).unwrap();
         let o = self.cli(&["keygen", "-o", self.home.join("k2").to_str().unwrap()]);
-        let pubkey = text(&o).lines().find_map(|l| l.strip_prefix("key:").map(|k| k.trim().to_string())).unwrap();
+        let pubkey = text(&o)
+            .lines()
+            .find_map(|l| l.strip_prefix("key:").map(|k| k.trim().to_string()))
+            .unwrap();
         fs::write(tree.join("panpak.toml"), format!("[app]\nid = \"org.example.own\"\nname = \"Own\"\nversion = \"1\"\nentry = \"bin/app\"\n[update]\nkey = \"{pubkey}\"\n")).unwrap();
         let stub = self.home.join("pack-stub");
         stub_script(&stub, 1, "for pack");
         let pkg = self.home.join("own.panpak");
-        let o = self.cli(&["pack", tree.to_str().unwrap(), "--stub", stub.to_str().unwrap(), "--secret-file", self.home.join("k2").to_str().unwrap(), "-o", pkg.to_str().unwrap()]);
+        let o = self.cli(&[
+            "pack",
+            tree.to_str().unwrap(),
+            "--stub",
+            stub.to_str().unwrap(),
+            "--secret-file",
+            self.home.join("k2").to_str().unwrap(),
+            "-o",
+            pkg.to_str().unwrap(),
+        ]);
         assert!(o.status.success(), "{}", text(&o));
         pkg
     }
     fn install(&self, pkg: &Path) -> String {
-        text(&self.cli(&["install", "--yes", "--trust-first-key", pkg.to_str().unwrap()]))
+        text(&self.cli(&[
+            "install",
+            "--yes",
+            "--trust-first-key",
+            pkg.to_str().unwrap(),
+        ]))
     }
     fn stored_note(&self, abi: u32) -> String {
-        fs::read_to_string(self.home.join(format!(".local/share/panpak/runtimes/{abi}/panpak-stub"))).unwrap_or_default()
+        fs::read_to_string(
+            self.home
+                .join(format!(".local/share/panpak/runtimes/{abi}/panpak-stub")),
+        )
+        .unwrap_or_default()
     }
 }
 
@@ -118,7 +161,10 @@ fn install_puts_the_runtime_that_comes_with_the_program_and_updates_it() {
     // With the runtime beside the program: installed, with one line.
     stub_script(&l.bin.join("panpak-stub"), 1, "first");
     let t = l.install(&pkg);
-    assert!(t.contains("panpak: runtime 1 installed from") && t.contains("it comes with this program"), "{t}");
+    assert!(
+        t.contains("panpak: runtime 1 installed from") && t.contains("it comes with this program"),
+        "{t}"
+    );
     assert!(l.stored_note(1).contains("# first"));
     // Nothing to do the next time: no line.
     let t = l.install(&pkg);
@@ -141,7 +187,11 @@ fn a_runtime_installed_by_hand_follows_the_program_but_a_release_is_kept() {
     let pkg = l.package();
     let mine = l.home.join("mine-stub");
     stub_script(&mine, 1, "by hand");
-    let o = l.cli(&["install-runtime", mine.to_str().unwrap(), "--allow-unsigned"]);
+    let o = l.cli(&[
+        "install-runtime",
+        mine.to_str().unwrap(),
+        "--allow-unsigned",
+    ]);
     assert!(o.status.success(), "{}", text(&o));
     // A build of your own, put there by hand: the program that is run now brings its own, and it is the one that stays.
     stub_script(&l.bin.join("panpak-stub"), 1, "beside the program");
@@ -149,7 +199,11 @@ fn a_runtime_installed_by_hand_follows_the_program_but_a_release_is_kept() {
     assert!(t.contains("panpak: runtime 1 updated from"), "{t}");
     assert!(l.stored_note(1).contains("# beside the program"));
     // A runtime verified as a release (its folder says so) is not replaced by one of the same ABI.
-    fs::write(l.home.join(".local/share/panpak/runtimes/1/origin"), "release\n").unwrap();
+    fs::write(
+        l.home.join(".local/share/panpak/runtimes/1/origin"),
+        "release\n",
+    )
+    .unwrap();
     stub_script(&l.bin.join("panpak-stub"), 1, "another build");
     let t = l.install(&pkg);
     assert!(!t.contains("panpak: runtime"), "{t}");

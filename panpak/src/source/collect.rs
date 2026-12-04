@@ -37,12 +37,23 @@ pub const TOOLKITS: &[Toolkit] = &[
     Toolkit {
         name: "gtk4",
         plugins: &[(IMG_PIXBUF, "lib/gdk-pixbuf/loaders", &["*.so"])],
-        data: &[("glib-2.0/schemas", "share/glib-2.0/schemas"), ("icons/Adwaita", "share/icons/Adwaita"), ("icons/hicolor", "share/icons/hicolor"), ("mime", "share/mime")],
+        data: &[
+            ("glib-2.0/schemas", "share/glib-2.0/schemas"),
+            ("icons/Adwaita", "share/icons/Adwaita"),
+            ("icons/hicolor", "share/icons/hicolor"),
+            ("mime", "share/mime"),
+        ],
         env: &[
             ("XDG_DATA_DIRS", "${PANPAK_ROOT}/share"),
-            ("GSETTINGS_SCHEMA_DIR", "${PANPAK_ROOT}/share/glib-2.0/schemas"),
+            (
+                "GSETTINGS_SCHEMA_DIR",
+                "${PANPAK_ROOT}/share/glib-2.0/schemas",
+            ),
             ("GSETTINGS_BACKEND", "keyfile"),
-            ("GDK_PIXBUF_MODULE_FILE", "${PANPAK_ROOT}/lib/gdk-pixbuf/loaders.cache"),
+            (
+                "GDK_PIXBUF_MODULE_FILE",
+                "${PANPAK_ROOT}/lib/gdk-pixbuf/loaders.cache",
+            ),
         ],
         requires: &[],
     },
@@ -50,29 +61,78 @@ pub const TOOLKITS: &[Toolkit] = &[
         name: "qt6",
         plugins: &[
             (qt!("platforms"), "plugins/platforms", &["libqwayland*.so"]),
-            (qt!("wayland-shell-integration"), "plugins/wayland-shell-integration", &["*.so"]),
-            (qt!("wayland-decoration-client"), "plugins/wayland-decoration-client", &["*.so"]),
-            (qt!("wayland-graphics-integration-client"), "plugins/wayland-graphics-integration-client", &["*.so"]),
-            (qt!("platformthemes"), "plugins/platformthemes", &["libqxdgdesktopportal*.so"]),
+            (
+                qt!("wayland-shell-integration"),
+                "plugins/wayland-shell-integration",
+                &["*.so"],
+            ),
+            (
+                qt!("wayland-decoration-client"),
+                "plugins/wayland-decoration-client",
+                &["*.so"],
+            ),
+            (
+                qt!("wayland-graphics-integration-client"),
+                "plugins/wayland-graphics-integration-client",
+                &["*.so"],
+            ),
+            (
+                qt!("platformthemes"),
+                "plugins/platformthemes",
+                &["libqxdgdesktopportal*.so"],
+            ),
             (qt!("imageformats"), "plugins/imageformats", &["*.so"]),
             (qt!("iconengines"), "plugins/iconengines", &["*.so"]),
             (qt!("tls"), "plugins/tls", &["*.so"]),
-            (qt!("networkinformation"), "plugins/networkinformation", &["*.so"]),
+            (
+                qt!("networkinformation"),
+                "plugins/networkinformation",
+                &["*.so"],
+            ),
         ],
         data: &[],
-        env: &[("QT_PLUGIN_PATH", "${PANPAK_ROOT}/plugins"), ("QT_QPA_PLATFORM", "wayland"), ("XDG_DATA_DIRS", "${PANPAK_ROOT}/share")],
+        env: &[
+            ("QT_PLUGIN_PATH", "${PANPAK_ROOT}/plugins"),
+            ("QT_QPA_PLATFORM", "wayland"),
+            ("XDG_DATA_DIRS", "${PANPAK_ROOT}/share"),
+        ],
         requires: &[
-            ("libQt6Core.so", "plugins/platformthemes/libqxdgdesktopportal.so", "qt6-xdgdesktopportal-platformtheme"),
-            ("libQt6Core.so", "plugins/platforms/libqwayland-generic.so", "qt6-wayland"),
-            ("libQt6Svg.so", "plugins/imageformats/libqsvg.so", "qt6-svg-plugins"),
-            ("libQt6Svg.so", "plugins/iconengines/libqsvgicon.so", "qt6-svg-plugins"),
+            (
+                "libQt6Core.so",
+                "plugins/platformthemes/libqxdgdesktopportal.so",
+                "qt6-xdgdesktopportal-platformtheme",
+            ),
+            (
+                "libQt6Core.so",
+                "plugins/platforms/libqwayland-generic.so",
+                "qt6-wayland",
+            ),
+            (
+                "libQt6Svg.so",
+                "plugins/imageformats/libqsvg.so",
+                "qt6-svg-plugins",
+            ),
+            (
+                "libQt6Svg.so",
+                "plugins/iconengines/libqsvgicon.so",
+                "qt6-svg-plugins",
+            ),
         ],
     },
-    Toolkit { name: "none", plugins: &[], data: &[], env: &[], requires: &[] },
+    Toolkit {
+        name: "none",
+        plugins: &[],
+        data: &[],
+        env: &[],
+        requires: &[],
+    },
 ];
 
 pub fn toolkit(name: &str) -> Result<&'static Toolkit> {
-    TOOLKITS.iter().find(|t| t.name == name).with_context(|| format!("unknown toolkit {name:?}"))
+    TOOLKITS
+        .iter()
+        .find(|t| t.name == name)
+        .with_context(|| format!("unknown toolkit {name:?}"))
 }
 
 pub struct Collected {
@@ -123,10 +183,18 @@ pub fn glob(pat: &str, name: &str) -> bool {
 /// Make the folders of `d`, which is below `base` (that exists), one at a time, and refuse a link or a file on the way. Everything that `collect`
 /// writes goes into a tree that the build has already put its own files in (links among them), and `create_dir_all`, `fs::copy` and `fs::write` follow links.
 pub fn ensure_dirs(base: &Path, d: &Path) -> Result<()> {
-    let rel = d.strip_prefix(base).with_context(|| format!("{} is not below {}", d.display(), base.display()))?;
+    let rel = d
+        .strip_prefix(base)
+        .with_context(|| format!("{} is not below {}", d.display(), base.display()))?;
     let mut cur = base.to_path_buf();
     for c in rel.components() {
-        let std::path::Component::Normal(n) = c else { bail!("{} is not a plain path below {}", d.display(), base.display()) };
+        let std::path::Component::Normal(n) = c else {
+            bail!(
+                "{} is not a plain path below {}",
+                d.display(),
+                base.display()
+            )
+        };
         cur.push(n);
         ensure_dir(&cur)?;
     }
@@ -145,7 +213,10 @@ fn ensure_dir(d: &Path) -> Result<()> {
 
 /// Where a file is going to be written: a link that is there is taken away (the link itself, never what it points to).
 fn clear_link(to: &Path) -> Result<()> {
-    if to.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink()) {
+    if to
+        .symlink_metadata()
+        .is_ok_and(|m| m.file_type().is_symlink())
+    {
         std::fs::remove_file(to).with_context(|| format!("replace the link {}", to.display()))?;
     }
     Ok(())
@@ -177,7 +248,10 @@ pub fn copy_tree(src: &Path, dst: &Path) -> Result<()> {
         if m.file_type().is_symlink() {
             clear_link(&to)?;
             if to.symlink_metadata().is_ok_and(|m| m.is_dir()) {
-                bail!("{} is a folder where a link of the source goes", to.display());
+                bail!(
+                    "{} is a folder where a link of the source goes",
+                    to.display()
+                );
             }
             let _ = std::fs::remove_file(&to);
             std::os::unix::fs::symlink(std::fs::read_link(&from)?, &to)?;
@@ -185,7 +259,10 @@ pub fn copy_tree(src: &Path, dst: &Path) -> Result<()> {
             copy_tree(&from, &to)?;
         } else if m.is_file() {
             copy_file(&from, &to)?;
-            std::fs::set_permissions(&to, std::fs::Permissions::from_mode(m.permissions().mode() & 0o755 | 0o600))?;
+            std::fs::set_permissions(
+                &to,
+                std::fs::Permissions::from_mode(m.permissions().mode() & 0o755 | 0o600),
+            )?;
         }
     }
     Ok(())
@@ -194,11 +271,16 @@ pub fn copy_tree(src: &Path, dst: &Path) -> Result<()> {
 fn is_elf(p: &Path) -> bool {
     use std::io::Read;
     let mut b = [0u8; 4];
-    std::fs::File::open(p).and_then(|mut f| f.read_exact(&mut b)).is_ok() && &b == b"\x7fELF"
+    std::fs::File::open(p)
+        .and_then(|mut f| f.read_exact(&mut b))
+        .is_ok()
+        && &b == b"\x7fELF"
 }
 
 fn walk_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
     for e in rd.flatten() {
         let p = e.path();
         match p.symlink_metadata() {
@@ -213,13 +295,25 @@ fn walk_files(dir: &Path, out: &mut Vec<PathBuf>) {
 pub fn lib_dirs(root: &Path) -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = Vec::new();
     fn read(root: &Path, file: &Path, dirs: &mut Vec<PathBuf>, depth: u8) {
-        let Ok(t) = std::fs::read_to_string(file) else { return };
+        let Ok(t) = std::fs::read_to_string(file) else {
+            return;
+        };
         for l in t.lines().map(|l| l.split('#').next().unwrap_or("").trim()) {
             if let Some(g) = l.strip_prefix("include ") {
                 if depth < 3 {
                     let g = g.trim().trim_start_matches('/');
                     let (d, pat) = g.rsplit_once('/').unwrap_or((".", g));
-                    let mut files: Vec<PathBuf> = std::fs::read_dir(root.join(d)).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| glob(pat, n))).collect();
+                    let mut files: Vec<PathBuf> = std::fs::read_dir(root.join(d))
+                        .into_iter()
+                        .flatten()
+                        .flatten()
+                        .map(|e| e.path())
+                        .filter(|p| {
+                            p.file_name()
+                                .and_then(|n| n.to_str())
+                                .is_some_and(|n| glob(pat, n))
+                        })
+                        .collect();
                     files.sort();
                     for f in files {
                         read(root, &f, dirs, depth + 1);
@@ -231,11 +325,18 @@ pub fn lib_dirs(root: &Path) -> Vec<PathBuf> {
         }
     }
     read(root, &root.join("etc/ld.so.conf"), &mut dirs, 0);
-    for d in ["/lib/x86_64-linux-gnu", "/usr/lib/x86_64-linux-gnu", "/lib", "/usr/lib"] {
+    for d in [
+        "/lib/x86_64-linux-gnu",
+        "/usr/lib/x86_64-linux-gnu",
+        "/lib",
+        "/usr/lib",
+    ] {
         dirs.push(PathBuf::from(d));
     }
     let mut seen = BTreeSet::new();
-    dirs.into_iter().filter(|d| seen.insert(d.clone())).collect()
+    dirs.into_iter()
+        .filter(|d| seen.insert(d.clone()))
+        .collect()
 }
 
 /// The libraries a file of the tree makes the build look for: the ones it asks for, and, the first time a file asks for a dispatcher of libglvnd, the
@@ -249,15 +350,29 @@ fn wanted_libraries(
     preferred: &dyn Fn(&str) -> bool,
     in_image: impl Fn(&str) -> bool,
 ) -> Result<Vec<String>> {
-    if let Some(m) = wanted.iter().find(|n| panpak_core::abi::MESA_INTERNAL.contains(&n.as_str()) && !preferred(n)) {
+    if let Some(m) = wanted
+        .iter()
+        .find(|n| panpak_core::abi::MESA_INTERNAL.contains(&n.as_str()) && !preferred(n))
+    {
         bail!("{} needs {m}, a library internal to Mesa that the systems do not all have (Ubuntu 26.04 has neither libglapi.so.0 nor libxcb-dri2.so.0) and that a package must not carry: build the program without it (PANPAK-FORMAT.md section 7, addition 1)", by.display());
     }
     // The family moves whole: `prefer_host` names all of it or none of it, otherwise the package would carry a part and never start.
-    let pref: Vec<&str> = panpak_core::abi::GLVND_FAMILY.iter().copied().filter(|g| preferred(g)).collect();
-    if !pref.is_empty() && pref.len() < panpak_core::abi::GLVND_FAMILY.len() && wanted.iter().any(|n| panpak_core::abi::is_glvnd(n)) {
+    let pref: Vec<&str> = panpak_core::abi::GLVND_FAMILY
+        .iter()
+        .copied()
+        .filter(|g| preferred(g))
+        .collect();
+    if !pref.is_empty()
+        && pref.len() < panpak_core::abi::GLVND_FAMILY.len()
+        && wanted.iter().any(|n| panpak_core::abi::is_glvnd(n))
+    {
         bail!("collect.prefer_host names a part of the libglvnd family ({}): the family moves whole, so name all seven (for example \"libGL*\", \"libOpenGL*\", \"libEGL*\") or none (PANPAK-FORMAT.md section 7, addition 1b)", pref.join(", "));
     }
-    if !*glvnd_added && wanted.iter().any(|n| panpak_core::abi::is_glvnd(n) && !preferred(n)) {
+    if !*glvnd_added
+        && wanted
+            .iter()
+            .any(|n| panpak_core::abi::is_glvnd(n) && !preferred(n))
+    {
         *glvnd_added = true;
         for g in panpak_core::abi::GLVND_FAMILY {
             if have.contains(*g) {
@@ -302,32 +417,53 @@ pub fn find_lib(root: &Path, dirs: &[PathBuf], soname: &str) -> Option<PathBuf> 
 }
 
 fn sandbox_run(i: &Inputs, argv: &[&str], what: &str) -> Result<()> {
-    sandbox::Run::new(i.root, i.shim, argv).bind(i.tree, "/tree", true).run_logged(i.log, what)
+    sandbox::Run::new(i.root, i.shim, argv)
+        .bind(i.tree, "/tree", true)
+        .run_logged(i.log, what)
 }
 
 pub fn collect(i: &Inputs) -> Result<Collected> {
     let r = i.recipe;
-    let tk = toolkit(r.collect.as_ref().and_then(|c| c.toolkit.as_deref()).unwrap_or("none"))?;
+    let tk = toolkit(
+        r.collect
+            .as_ref()
+            .and_then(|c| c.toolkit.as_deref())
+            .unwrap_or("none"),
+    )?;
     let mut notes = Vec::new();
     // 1. What the build installed: /usr becomes the root of the tree (the program in bin/, its data in share/).
     let usr = i.destdir.join("usr");
-    ensure!(usr.is_dir(), "the build installed nothing under /usr (DESTDIR={}): make the prefix /usr", i.destdir.display());
+    ensure!(
+        usr.is_dir(),
+        "the build installed nothing under /usr (DESTDIR={}): make the prefix /usr",
+        i.destdir.display()
+    );
     for e in std::fs::read_dir(i.destdir)?.flatten() {
         if e.file_name() != "usr" {
-            notes.push(format!("ignored {} of the installed files (only /usr goes into the package)", Path::new("/").join(e.file_name()).display()));
+            notes.push(format!(
+                "ignored {} of the installed files (only /usr goes into the package)",
+                Path::new("/").join(e.file_name()).display()
+            ));
         }
     }
     let _ = std::fs::remove_dir_all(i.tree);
     copy_tree(&usr, i.tree)?;
     let entry = i.tree.join(&r.app.entry);
-    ensure!(entry.is_file() && is_elf(&entry), "the entry {} is not in the installed files, or is not a program (an ELF file)", r.app.entry);
+    ensure!(
+        entry.is_file() && is_elf(&entry),
+        "the entry {} is not in the installed files, or is not a program (an ELF file)",
+        r.app.entry
+    );
     // What the recipe leaves out (globs of paths of the tree, `*` crosses folders).
     if let Some(c) = &r.collect {
         if !c.exclude.is_empty() {
             let mut all = Vec::new();
             walk_files(i.tree, &mut all);
             for f in all {
-                let rel = f.strip_prefix(i.tree).map(|p| p.display().to_string()).unwrap_or_default();
+                let rel = f
+                    .strip_prefix(i.tree)
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_default();
                 if c.exclude.iter().any(|g| glob(g, &rel)) {
                     std::fs::remove_file(&f)?;
                 }
@@ -338,8 +474,19 @@ pub fn collect(i: &Inputs) -> Result<Collected> {
     let mut seeds_extra: Vec<PathBuf> = Vec::new();
     for (from, to, pats) in tk.plugins {
         let src = i.root.join(from.trim_start_matches('/'));
-        let Ok(rd) = std::fs::read_dir(&src) else { continue };
-        let mut files: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.is_file() && p.file_name().and_then(|n| n.to_str()).is_some_and(|n| pats.iter().any(|g| glob(g, n)))).collect();
+        let Ok(rd) = std::fs::read_dir(&src) else {
+            continue;
+        };
+        let mut files: Vec<PathBuf> = rd
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| {
+                p.is_file()
+                    && p.file_name()
+                        .and_then(|n| n.to_str())
+                        .is_some_and(|n| pats.iter().any(|g| glob(g, n)))
+            })
+            .collect();
         files.sort();
         let dst = i.tree.join(to);
         for f in files {
@@ -350,8 +497,21 @@ pub fn collect(i: &Inputs) -> Result<Collected> {
             seeds_extra.push(d);
         }
     }
-    let collect_data = r.collect.as_ref().map(|c| c.data.clone()).unwrap_or_default();
-    for (from, to) in tk.data.iter().map(|(a, b)| (a.to_string(), b.to_string())).chain(collect_data.iter().map(|d| (d.trim_start_matches("share/").to_string(), d.clone()))) {
+    let collect_data = r
+        .collect
+        .as_ref()
+        .map(|c| c.data.clone())
+        .unwrap_or_default();
+    for (from, to) in tk
+        .data
+        .iter()
+        .map(|(a, b)| (a.to_string(), b.to_string()))
+        .chain(
+            collect_data
+                .iter()
+                .map(|d| (d.trim_start_matches("share/").to_string(), d.clone())),
+        )
+    {
         let src = i.root.join("usr/share").join(&from);
         if src.is_dir() {
             let dst = i.tree.join(&to);
@@ -363,16 +523,28 @@ pub fn collect(i: &Inputs) -> Result<Collected> {
     }
     // 3. The libraries: the closure of DT_NEEDED over every ELF file of the tree.
     let dirs = lib_dirs(i.root);
-    let prefer = r.collect.as_ref().map(|c| c.prefer_host.clone()).unwrap_or_default();
+    let prefer = r
+        .collect
+        .as_ref()
+        .map(|c| c.prefer_host.clone())
+        .unwrap_or_default();
     let preferred = |n: &str| prefer.iter().any(|g| panpak_core::abi::glob_match(g, n));
     // Only the libraries that every supported system has by default are left to it (`SYSTEM_ONLY`). The libglvnd dispatchers are not: the launch takes
     // them all from the system when it has all of them, otherwise all from the package, so the package carries the whole family when the tree asks
     // for one of them (PANPAK-FORMAT.md §7, addition 1b).
-    let host_wins = |n: &str| panpak_core::abi::SYSTEM_ONLY.iter().any(|g| panpak_core::abi::glob_match(g, n)) || preferred(n);
+    let host_wins = |n: &str| {
+        panpak_core::abi::SYSTEM_ONLY
+            .iter()
+            .any(|g| panpak_core::abi::glob_match(g, n))
+            || preferred(n)
+    };
     let mut glvnd_added = false;
     let libdir = i.tree.join("lib");
     ensure_dirs(i.tree, &libdir)?;
-    let mut have: BTreeSet<String> = panpak_core::abi::bundled_libs(i.tree).keys().cloned().collect();
+    let mut have: BTreeSet<String> = panpak_core::abi::bundled_libs(i.tree)
+        .keys()
+        .cloned()
+        .collect();
     let mut origin: BTreeMap<String, PathBuf> = BTreeMap::new();
     let mut files = Vec::new();
     walk_files(i.tree, &mut files);
@@ -380,16 +552,26 @@ pub fn collect(i: &Inputs) -> Result<Collected> {
     let (mut libs, mut bytes) = (0usize, 0u64);
     let mut unfound: Vec<(String, PathBuf)> = Vec::new();
     while let Some(f) = todo.pop() {
-        let info = panpak_core::read_elf_info(&f).with_context(|| format!("read {}", f.display()))?;
+        let info =
+            panpak_core::read_elf_info(&f).with_context(|| format!("read {}", f.display()))?;
         // Where the loader of the image would have looked first: the RUNPATH of the file, `$ORIGIN` being the folder the file came from in the image.
-        let from_dir = f.file_name().and_then(|n| origin.get(n.to_string_lossy().as_ref())).and_then(|p| p.parent()).map(Path::to_path_buf).unwrap_or_else(|| f.parent().unwrap_or(i.tree).to_path_buf());
+        let from_dir = f
+            .file_name()
+            .and_then(|n| origin.get(n.to_string_lossy().as_ref()))
+            .and_then(|p| p.parent())
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| f.parent().unwrap_or(i.tree).to_path_buf());
         let mut search: Vec<PathBuf> = info
             .runpath
             .iter()
             .map(|r| {
                 let r = r.replace("${ORIGIN}", "$ORIGIN");
                 match r.strip_prefix("$ORIGIN") {
-                    Some(rest) => from_dir.join(rest.trim_start_matches('/')).strip_prefix(i.root).map(|p| Path::new("/").join(p)).unwrap_or_default(),
+                    Some(rest) => from_dir
+                        .join(rest.trim_start_matches('/'))
+                        .strip_prefix(i.root)
+                        .map(|p| Path::new("/").join(p))
+                        .unwrap_or_default(),
                     None => PathBuf::from(r),
                 }
             })
@@ -397,7 +579,9 @@ pub fn collect(i: &Inputs) -> Result<Collected> {
             .collect();
         search.extend(dirs.iter().cloned());
         let by = f.strip_prefix(i.tree).unwrap_or(&f).to_path_buf();
-        let wanted = wanted_libraries(&by, info.needs, &mut glvnd_added, &have, &preferred, |g| find_lib(i.root, &dirs, g).is_some())?;
+        let wanted = wanted_libraries(&by, info.needs, &mut glvnd_added, &have, &preferred, |g| {
+            find_lib(i.root, &dirs, g).is_some()
+        })?;
         for n in wanted {
             if have.contains(&n) || host_wins(&n) {
                 continue;
@@ -423,8 +607,14 @@ pub fn collect(i: &Inputs) -> Result<Collected> {
         walk_files(i.tree, &mut files);
         let mut elfs = Vec::new();
         for p in files.iter().filter(|p| is_elf(p)) {
-            let Ok(rel) = p.strip_prefix(i.tree) else { continue };
-            elfs.push(panpak_core::modules::ElfFile { path: rel.display().to_string(), is_program: panpak_core::libpath::is_program(p), needs: panpak_core::elf_needs(p).unwrap_or_default() });
+            let Ok(rel) = p.strip_prefix(i.tree) else {
+                continue;
+            };
+            elfs.push(panpak_core::modules::ElfFile {
+                path: rel.display().to_string(),
+                is_program: panpak_core::libpath::is_program(p),
+                needs: panpak_core::elf_needs(p).unwrap_or_default(),
+            });
         }
         let report = panpak_core::modules::make(&elfs, &panpak_core::abi::bundled_libs(i.tree));
         for (n, by) in &unfound {
@@ -447,50 +637,104 @@ pub fn collect(i: &Inputs) -> Result<Collected> {
     let mut needs = Vec::new();
     if tk.name == "gtk4" {
         let ldir = i.tree.join("lib/gdk-pixbuf/loaders");
-        let mut mods: Vec<String> = std::fs::read_dir(&ldir).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.ends_with(".so")).collect();
+        let mut mods: Vec<String> = std::fs::read_dir(&ldir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.ends_with(".so"))
+            .collect();
         mods.sort();
         if !mods.is_empty() {
             let q = "/usr/lib/x86_64-linux-gnu/gdk-pixbuf-2.0/gdk-pixbuf-query-loaders";
             let mut argv = vec![q.to_string()];
-            argv.extend(mods.iter().map(|m| format!("/tree/lib/gdk-pixbuf/loaders/{m}")));
+            argv.extend(
+                mods.iter()
+                    .map(|m| format!("/tree/lib/gdk-pixbuf/loaders/{m}")),
+            );
             let a: Vec<&str> = argv.iter().map(String::as_str).collect();
-            let o = sandbox::Run::new(i.root, i.shim, &a).bind(i.tree, "/tree", false).output()?;
-            ensure!(o.status.success(), "gdk-pixbuf-query-loaders failed: {}", String::from_utf8_lossy(&o.stderr));
+            let o = sandbox::Run::new(i.root, i.shim, &a)
+                .bind(i.tree, "/tree", false)
+                .output()?;
+            ensure!(
+                o.status.success(),
+                "gdk-pixbuf-query-loaders failed: {}",
+                String::from_utf8_lossy(&o.stderr)
+            );
             // The modules are named by file name only: the loader finds them through the library path of the runtime (they are in `abi.needs`).
-            let text = String::from_utf8_lossy(&o.stdout).replace("/tree/lib/gdk-pixbuf/loaders/", "");
-            write_file(i.tree, &i.tree.join("lib/gdk-pixbuf/loaders.cache"), text.as_bytes())?;
+            let text =
+                String::from_utf8_lossy(&o.stdout).replace("/tree/lib/gdk-pixbuf/loaders/", "");
+            write_file(
+                i.tree,
+                &i.tree.join("lib/gdk-pixbuf/loaders.cache"),
+                text.as_bytes(),
+            )?;
             needs.extend(mods);
         }
         if i.tree.join("share/glib-2.0/schemas").is_dir() {
-            sandbox_run(i, &["glib-compile-schemas", "/tree/share/glib-2.0/schemas"], "glib-compile-schemas")?;
+            sandbox_run(
+                i,
+                &["glib-compile-schemas", "/tree/share/glib-2.0/schemas"],
+                "glib-compile-schemas",
+            )?;
         }
     }
     // 6. Strip the ELF files.
     let mut elfs = Vec::new();
     walk_files(i.tree, &mut elfs);
-    let elfs: Vec<String> = elfs.into_iter().filter(|p| is_elf(p)).filter_map(|p| p.strip_prefix(i.tree).ok().map(|r| format!("/tree/{}", r.display()))).collect();
+    let elfs: Vec<String> = elfs
+        .into_iter()
+        .filter(|p| is_elf(p))
+        .filter_map(|p| {
+            p.strip_prefix(i.tree)
+                .ok()
+                .map(|r| format!("/tree/{}", r.display()))
+        })
+        .collect();
     for chunk in elfs.chunks(200) {
         let mut argv = vec!["strip", "--strip-unneeded", "--"];
         argv.extend(chunk.iter().map(String::as_str));
         if let Err(e) = sandbox_run(i, &argv, "strip") {
-            notes.push(format!("strip failed for some files (kept as they are): {}", e.to_string().lines().next().unwrap_or("")));
+            notes.push(format!(
+                "strip failed for some files (kept as they are): {}",
+                e.to_string().lines().next().unwrap_or("")
+            ));
         }
     }
     // 7. Icons.
     let mut icons = Vec::new();
     if let Some(d) = &r.desktop {
         if let Some(svg) = &d.icon_svg {
-            ensure!(i.tree.join(svg).is_file(), "desktop.icon_svg {svg} is not in the installed files");
+            ensure!(
+                i.tree.join(svg).is_file(),
+                "desktop.icon_svg {svg} is not in the installed files"
+            );
             for s in r.sizes() {
                 let dir = format!("share/icons/hicolor/{s}x{s}/apps");
                 ensure_dirs(i.tree, &i.tree.join(&dir))?;
                 let out = format!("/tree/{dir}/{}.png", r.app.id);
-                sandbox_run(i, &["rsvg-convert", "-w", &s.to_string(), "-h", &s.to_string(), "-o", &out, &format!("/tree/{svg}")], "rsvg-convert")?;
+                sandbox_run(
+                    i,
+                    &[
+                        "rsvg-convert",
+                        "-w",
+                        &s.to_string(),
+                        "-h",
+                        &s.to_string(),
+                        "-o",
+                        &out,
+                        &format!("/tree/{svg}"),
+                    ],
+                    "rsvg-convert",
+                )?;
                 icons.push(format!("{dir}/{}.png", r.app.id));
             }
         } else {
             for p in &d.icons_png {
-                ensure!(i.tree.join(p).is_file(), "desktop.icons_png {p} is not in the installed files");
+                ensure!(
+                    i.tree.join(p).is_file(),
+                    "desktop.icons_png {p} is not in the installed files"
+                );
                 icons.push(p.clone());
             }
         }
@@ -500,7 +744,11 @@ pub fn collect(i: &Inputs) -> Result<Collected> {
     let lic_dir = i.tree.join("share/licenses").join(&r.app.id);
     if let Some(l) = &r.license {
         if let Some(spdx) = &l.spdx {
-            write_file(i.tree, &lic_dir.join("SPDX"), format!("SPDX-License-Identifier: {spdx}\n").as_bytes())?;
+            write_file(
+                i.tree,
+                &lic_dir.join("SPDX"),
+                format!("SPDX-License-Identifier: {spdx}\n").as_bytes(),
+            )?;
         }
         for f in &l.files {
             let from = i.source.join(f);
@@ -509,7 +757,11 @@ pub fn collect(i: &Inputs) -> Result<Collected> {
             copy_file(&from, &lic_dir.join(Path::new(f).file_name().unwrap()))?;
         }
         if l.bundled.as_deref() == Some("auto") && !origin.is_empty() {
-            let paths: Vec<String> = origin.values().filter_map(|p| p.strip_prefix(i.root).ok()).map(|p| format!("/{}", p.display())).collect();
+            let paths: Vec<String> = origin
+                .values()
+                .filter_map(|p| p.strip_prefix(i.root).ok())
+                .map(|p| format!("/{}", p.display()))
+                .collect();
             let mut argv = vec!["dpkg", "-S"];
             argv.extend(paths.iter().map(String::as_str));
             let o = sandbox::Run::new(i.root, i.shim, &argv).output()?;
@@ -530,7 +782,11 @@ pub fn collect(i: &Inputs) -> Result<Collected> {
         }
     }
     // 9. The `[env]` table: the toolkit's, then the recipe's (which wins).
-    let mut env: BTreeMap<String, String> = tk.env.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+    let mut env: BTreeMap<String, String> = tk
+        .env
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
     for (k, v) in r.env.iter().flatten() {
         env.insert(k.clone(), v.clone());
     }
@@ -539,9 +795,14 @@ pub fn collect(i: &Inputs) -> Result<Collected> {
     let mime_types = match r.desktop.as_ref().and_then(|d| d.mime_types.clone()) {
         Some(list) => list,
         None => {
-            let f = i.tree.join("share/applications").join(format!("{}.desktop", r.app.id));
+            let f = i
+                .tree
+                .join("share/applications")
+                .join(format!("{}.desktop", r.app.id));
             let text = match std::fs::symlink_metadata(&f) {
-                Ok(m) if m.file_type().is_file() && m.len() <= 1 << 20 => std::fs::read_to_string(&f).unwrap_or_default(),
+                Ok(m) if m.file_type().is_file() && m.len() <= 1 << 20 => {
+                    std::fs::read_to_string(&f).unwrap_or_default()
+                }
                 _ => String::new(),
             };
             let (keep, left) = panpak_core::mime_types_from_desktop(&desktop_mime_value(&text));
@@ -551,7 +812,15 @@ pub fn collect(i: &Inputs) -> Result<Collected> {
             keep
         }
     };
-    Ok(Collected { env, needs, icons, mime_types, libs, bytes, notes })
+    Ok(Collected {
+        env,
+        needs,
+        icons,
+        mime_types,
+        libs,
+        bytes,
+        notes,
+    })
 }
 
 /// The value of `MimeType=` in the group `[Desktop Entry]` of a `.desktop` file; empty when there is none.
@@ -584,20 +853,37 @@ mod tests {
     #[test]
     fn toolkits_are_tables_and_the_env_they_set_is_allowed() {
         for t in TOOLKITS {
-            let env: BTreeMap<String, String> = t.env.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+            let env: BTreeMap<String, String> = t
+                .env
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect();
             panpak_core::pkgenv::check(&env).unwrap_or_else(|e| panic!("{}: {e}", t.name));
             for (from, to, _) in t.plugins {
                 assert!(!to.starts_with('/') && !to.contains(".."));
                 // The source is the folder of one plugin category (not the root of all of them), and the destination is named like it.
                 if t.name == "qt6" {
-                    assert_eq!(from.rsplit('/').next(), to.rsplit('/').next(), "{from} -> {to}");
+                    assert_eq!(
+                        from.rsplit('/').next(),
+                        to.rsplit('/').next(),
+                        "{from} -> {to}"
+                    );
                 }
             }
         }
-        assert!(toolkit("gtk4").is_ok() && toolkit("qt6").is_ok() && toolkit("none").is_ok() && toolkit("gtk3").is_err());
+        assert!(
+            toolkit("gtk4").is_ok()
+                && toolkit("qt6").is_ok()
+                && toolkit("none").is_ok()
+                && toolkit("gtk3").is_err()
+        );
         // Qt: the portal theme, Wayland and SVG are required when the module that needs them is linked.
         let q = toolkit("qt6").unwrap();
-        assert!(q.requires.iter().any(|(_, f, p)| f.contains("xdgdesktopportal") && *p == "qt6-xdgdesktopportal-platformtheme"));
+        assert!(q
+            .requires
+            .iter()
+            .any(|(_, f, p)| f.contains("xdgdesktopportal")
+                && *p == "qt6-xdgdesktopportal-platformtheme"));
     }
 
     #[test]
@@ -606,16 +892,34 @@ mod tests {
         std::fs::create_dir_all(root.join("etc/ld.so.conf.d")).unwrap();
         std::fs::create_dir_all(root.join("usr/lib/x86_64-linux-gnu")).unwrap();
         std::fs::create_dir_all(root.join("opt/more")).unwrap();
-        std::fs::write(root.join("etc/ld.so.conf"), "include /etc/ld.so.conf.d/*.conf\n").unwrap();
-        std::fs::write(root.join("etc/ld.so.conf.d/x.conf"), "# a comment\n/opt/more\n").unwrap();
+        std::fs::write(
+            root.join("etc/ld.so.conf"),
+            "include /etc/ld.so.conf.d/*.conf\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("etc/ld.so.conf.d/x.conf"),
+            "# a comment\n/opt/more\n",
+        )
+        .unwrap();
         std::fs::write(root.join("usr/lib/x86_64-linux-gnu/libreal.so.1.2.3"), b"x").unwrap();
-        std::os::unix::fs::symlink("libreal.so.1.2.3", root.join("usr/lib/x86_64-linux-gnu/libreal.so.1")).unwrap();
+        std::os::unix::fs::symlink(
+            "libreal.so.1.2.3",
+            root.join("usr/lib/x86_64-linux-gnu/libreal.so.1"),
+        )
+        .unwrap();
         std::fs::write(root.join("opt/more/libmore.so.2"), b"x").unwrap();
         // A link that leaves the image is not followed out.
-        std::os::unix::fs::symlink("/etc/passwd", root.join("usr/lib/x86_64-linux-gnu/libevil.so.9")).unwrap();
+        std::os::unix::fs::symlink(
+            "/etc/passwd",
+            root.join("usr/lib/x86_64-linux-gnu/libevil.so.9"),
+        )
+        .unwrap();
         let dirs = lib_dirs(&root);
         assert_eq!(dirs[0], Path::new("/opt/more"));
-        assert!(find_lib(&root, &dirs, "libreal.so.1").unwrap().ends_with("libreal.so.1.2.3"));
+        assert!(find_lib(&root, &dirs, "libreal.so.1")
+            .unwrap()
+            .ends_with("libreal.so.1.2.3"));
         assert!(find_lib(&root, &dirs, "libmore.so.2").is_some());
         assert!(find_lib(&root, &dirs, "libevil.so.9").is_none());
         assert!(find_lib(&root, &dirs, "libnothing.so.0").is_none());
@@ -624,10 +928,25 @@ mod tests {
 
     #[test]
     fn globs_with_a_star_anywhere() {
-        assert!(glob("libqwayland*.so", "libqwayland-egl.so") && glob("libqwayland*.so", "libqwayland.so"));
-        assert!(!glob("libqwayland*.so", "libqxcb.so") && !glob("libqwayland*.so", "libqwayland-egl.so.1"));
-        assert!(glob("*.so", "a.so") && glob("*", "x") && glob("a*b*c", "aXbYc") && !glob("a*b*c", "aXbY"));
-        assert!(glob("share/doc/*", "share/doc/a/b") && glob("exact", "exact") && !glob("exact", "exact2"));
+        assert!(
+            glob("libqwayland*.so", "libqwayland-egl.so")
+                && glob("libqwayland*.so", "libqwayland.so")
+        );
+        assert!(
+            !glob("libqwayland*.so", "libqxcb.so")
+                && !glob("libqwayland*.so", "libqwayland-egl.so.1")
+        );
+        assert!(
+            glob("*.so", "a.so")
+                && glob("*", "x")
+                && glob("a*b*c", "aXbYc")
+                && !glob("a*b*c", "aXbY")
+        );
+        assert!(
+            glob("share/doc/*", "share/doc/a/b")
+                && glob("exact", "exact")
+                && !glob("exact", "exact2")
+        );
         assert!(!glob("ab*ba", "aba"), "the two ends must not overlap");
     }
 
@@ -636,11 +955,22 @@ mod tests {
         let (a, b) = (d("c1"), d("c2"));
         std::fs::create_dir_all(a.join("bin")).unwrap();
         std::fs::write(a.join("bin/app"), b"x").unwrap();
-        std::fs::set_permissions(a.join("bin/app"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::set_permissions(a.join("bin/app"), std::fs::Permissions::from_mode(0o755))
+            .unwrap();
         std::os::unix::fs::symlink("app", a.join("bin/alias")).unwrap();
         copy_tree(&a, &b.join("t")).unwrap();
-        assert_eq!(std::fs::metadata(b.join("t/bin/app")).unwrap().permissions().mode() & 0o777, 0o755);
-        assert_eq!(std::fs::read_link(b.join("t/bin/alias")).unwrap(), Path::new("app"));
+        assert_eq!(
+            std::fs::metadata(b.join("t/bin/app"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o755
+        );
+        assert_eq!(
+            std::fs::read_link(b.join("t/bin/alias")).unwrap(),
+            Path::new("app")
+        );
         let _ = (std::fs::remove_dir_all(&a), std::fs::remove_dir_all(&b));
     }
 
@@ -648,7 +978,11 @@ mod tests {
     fn fresh(n: &str) -> PathBuf {
         use std::sync::atomic::{AtomicU32, Ordering};
         static N: AtomicU32 = AtomicU32::new(0);
-        let p = std::env::temp_dir().join(format!("panpak-collect-{n}-{}-{}", std::process::id(), N.fetch_add(1, Ordering::SeqCst)));
+        let p = std::env::temp_dir().join(format!(
+            "panpak-collect-{n}-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::SeqCst)
+        ));
         std::fs::create_dir_all(&p).unwrap();
         p
     }
@@ -656,16 +990,31 @@ mod tests {
     /// The order of `collect`: what the build installed is copied into the tree, then the data of the toolkit, from the image, goes in.
     #[test]
     fn a_link_that_the_build_left_in_the_tree_does_not_take_the_copies_of_collect_out() {
-        let (destdir, tree, image, victim) = (fresh("p2-usr"), fresh("p2-tree"), fresh("p2-img"), fresh("p2-victim"));
+        let (destdir, tree, image, victim) = (
+            fresh("p2-usr"),
+            fresh("p2-tree"),
+            fresh("p2-img"),
+            fresh("p2-victim"),
+        );
         std::fs::create_dir_all(destdir.join("usr/share")).unwrap();
         std::fs::create_dir_all(destdir.join("usr/bin")).unwrap();
         std::os::unix::fs::symlink(&victim, destdir.join("usr/share/glib-2.0")).unwrap();
         std::fs::create_dir_all(image.join("usr/share/glib-2.0/schemas")).unwrap();
-        std::fs::write(image.join("usr/share/glib-2.0/schemas/org.example.gschema.xml"), b"<schemalist/>").unwrap();
+        std::fs::write(
+            image.join("usr/share/glib-2.0/schemas/org.example.gschema.xml"),
+            b"<schemalist/>",
+        )
+        .unwrap();
         copy_tree(&destdir.join("usr"), &tree).unwrap();
-        let r = copy_tree(&image.join("usr/share/glib-2.0"), &tree.join("share/glib-2.0"));
+        let r = copy_tree(
+            &image.join("usr/share/glib-2.0"),
+            &tree.join("share/glib-2.0"),
+        );
         assert!(r.is_err(), "the copy went through a link of the tree");
-        assert!(std::fs::read_dir(&victim).unwrap().next().is_none(), "files were written outside the tree");
+        assert!(
+            std::fs::read_dir(&victim).unwrap().next().is_none(),
+            "files were written outside the tree"
+        );
     }
 
     #[test]
@@ -701,47 +1050,116 @@ mod tests {
         let have = BTreeSet::new();
         // One dispatcher asked for: all seven wanted, the other needs kept.
         let mut added = false;
-        let w = wanted_libraries(by, s(&["libOpenGL.so.0", "libz.so.1"]), &mut added, &have, &none, |_| true).unwrap();
+        let w = wanted_libraries(
+            by,
+            s(&["libOpenGL.so.0", "libz.so.1"]),
+            &mut added,
+            &have,
+            &none,
+            |_| true,
+        )
+        .unwrap();
         assert!(added);
         assert!(w.contains(&"libz.so.1".to_string()));
         for g in GLVND_FAMILY {
             assert_eq!(w.iter().filter(|n| n == g).count(), 1, "{g} once");
         }
         // The next file that asks for one does not add them again.
-        let w = wanted_libraries(by, s(&["libEGL.so.1"]), &mut added, &have, &none, |_| true).unwrap();
+        let w =
+            wanted_libraries(by, s(&["libEGL.so.1"]), &mut added, &have, &none, |_| true).unwrap();
         assert_eq!(w, s(&["libEGL.so.1"]));
         // A member missing in the image: the build stops and names the package.
         let mut added = false;
-        let e = wanted_libraries(by, s(&["libGL.so.1"]), &mut added, &have, &none, |g| g != "libGLESv1_CM.so.1").unwrap_err().to_string();
-        assert!(e.contains("libGLESv1_CM.so.1") && e.contains("libgles1"), "{e}");
+        let e = wanted_libraries(by, s(&["libGL.so.1"]), &mut added, &have, &none, |g| {
+            g != "libGLESv1_CM.so.1"
+        })
+        .unwrap_err()
+        .to_string();
+        assert!(
+            e.contains("libGLESv1_CM.so.1") && e.contains("libgles1"),
+            "{e}"
+        );
         let mut added = false;
-        let e = wanted_libraries(by, s(&["libGL.so.1"]), &mut added, &have, &none, |g| g != "libGLESv2.so.2").unwrap_err().to_string();
-        assert!(e.contains("libGLESv2.so.2") && e.contains("libgles2"), "{e}");
+        let e = wanted_libraries(by, s(&["libGL.so.1"]), &mut added, &have, &none, |g| {
+            g != "libGLESv2.so.2"
+        })
+        .unwrap_err()
+        .to_string();
+        assert!(
+            e.contains("libGLESv2.so.2") && e.contains("libgles2"),
+            "{e}"
+        );
         // Members already in the tree are not looked for.
         let mut added = false;
         let have_all: BTreeSet<String> = GLVND_FAMILY.iter().map(|g| g.to_string()).collect();
-        assert_eq!(wanted_libraries(by, s(&["libGL.so.1"]), &mut added, &have_all, &none, |_| false).unwrap(), s(&["libGL.so.1"]));
+        assert_eq!(
+            wanted_libraries(by, s(&["libGL.so.1"]), &mut added, &have_all, &none, |_| {
+                false
+            })
+            .unwrap(),
+            s(&["libGL.so.1"])
+        );
         // A file that asks for no dispatcher wants nothing more.
         let mut added = false;
-        assert_eq!(wanted_libraries(by, s(&["libz.so.1"]), &mut added, &have, &none, |_| false).unwrap(), s(&["libz.so.1"]));
+        assert_eq!(
+            wanted_libraries(by, s(&["libz.so.1"]), &mut added, &have, &none, |_| false).unwrap(),
+            s(&["libz.so.1"])
+        );
         assert!(!added);
         // The libraries internal to Mesa stop the build, with the file that asks.
         for m in ["libglapi.so.0", "libxcb-dri2.so.0"] {
             let mut added = false;
-            let e = wanted_libraries(by, s(&[m]), &mut added, &have, &none, |_| true).unwrap_err().to_string();
-            assert!(e.contains(m) && e.contains("lib/libQt6Gui.so.6") && e.contains("internal to Mesa"), "{e}");
+            let e = wanted_libraries(by, s(&[m]), &mut added, &have, &none, |_| true)
+                .unwrap_err()
+                .to_string();
+            assert!(
+                e.contains(m) && e.contains("lib/libQt6Gui.so.6") && e.contains("internal to Mesa"),
+                "{e}"
+            );
         }
         // prefer_host on the whole family (and on a library of Mesa): the author's choice, nothing added and nothing refused.
         let pref = |n: &str| panpak_core::abi::is_glvnd(n) || n == "libglapi.so.0";
         let mut added = false;
-        assert_eq!(wanted_libraries(by, s(&["libGL.so.1", "libglapi.so.0"]), &mut added, &have, &pref, |_| false).unwrap(), s(&["libGL.so.1", "libglapi.so.0"]));
+        assert_eq!(
+            wanted_libraries(
+                by,
+                s(&["libGL.so.1", "libglapi.so.0"]),
+                &mut added,
+                &have,
+                &pref,
+                |_| false
+            )
+            .unwrap(),
+            s(&["libGL.so.1", "libglapi.so.0"])
+        );
         // prefer_host on a part of the family (the old example "libGL*", "libEGL*" leaves out libOpenGL): refused, the package would never start.
         let part = |n: &str| n.starts_with("libGL") || n.starts_with("libEGL");
         let mut added = false;
-        let e = wanted_libraries(by, s(&["libOpenGL.so.0"]), &mut added, &have, &part, |_| true).unwrap_err().to_string();
-        assert!(e.contains("names a part of the libglvnd family") && e.contains("libGL.so.1"), "{e}");
+        let e = wanted_libraries(by, s(&["libOpenGL.so.0"]), &mut added, &have, &part, |_| {
+            true
+        })
+        .unwrap_err()
+        .to_string();
+        assert!(
+            e.contains("names a part of the libglvnd family") && e.contains("libGL.so.1"),
+            "{e}"
+        );
         // Every member has its package.
-        assert_eq!(GLVND_FAMILY.iter().map(|g| glvnd_package(g)).collect::<Vec<_>>(), ["libglvnd0", "libgl1", "libglx0", "libopengl0", "libegl1", "libgles1", "libgles2"]);
+        assert_eq!(
+            GLVND_FAMILY
+                .iter()
+                .map(|g| glvnd_package(g))
+                .collect::<Vec<_>>(),
+            [
+                "libglvnd0",
+                "libgl1",
+                "libglx0",
+                "libopengl0",
+                "libegl1",
+                "libgles1",
+                "libgles2"
+            ]
+        );
     }
 
     #[test]
@@ -754,6 +1172,9 @@ mod tests {
         assert!(std::fs::read_dir(&victim).unwrap().next().is_none());
         ensure_dirs(&tree, &tree.join("share/new/deeper")).unwrap();
         write_file(&tree, &tree.join("share/new/deeper/f"), b"y").unwrap();
-        assert_eq!(std::fs::read(tree.join("share/new/deeper/f")).unwrap(), b"y");
+        assert_eq!(
+            std::fs::read(tree.join("share/new/deeper/f")).unwrap(),
+            b"y"
+        );
     }
 }

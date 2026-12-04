@@ -11,7 +11,8 @@ use std::{
 };
 
 fn work(name: &str) -> PathBuf {
-    let d = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("ext-alias-{name}-{}", std::process::id()));
+    let d = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("ext-alias-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&d);
     fs::create_dir_all(&d).unwrap();
     d
@@ -30,14 +31,21 @@ struct Env {
 impl Drop for Env {
     fn drop(&mut self) {
         if !std::thread::panicking() {
-            let _ = std::process::Command::new("chmod").args(["-R", "u+w"]).arg(&self.dir).output();
+            let _ = std::process::Command::new("chmod")
+                .args(["-R", "u+w"])
+                .arg(&self.dir)
+                .output();
             let _ = std::fs::remove_dir_all(&self.dir);
         }
     }
 }
 
 fn cli(env: &Env, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_panpak")).env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/panpak-test-no-bus")
+    Command::new(env!("CARGO_BIN_EXE_panpak"))
+        .env(
+            "DBUS_SESSION_BUS_ADDRESS",
+            "unix:path=/nonexistent/panpak-test-no-bus",
+        )
         .args(args)
         .current_dir(&env.dir)
         .env("HOME", &env.dir)
@@ -49,18 +57,36 @@ fn cli(env: &Env, args: &[&str]) -> Output {
 }
 
 fn text(o: &Output) -> String {
-    format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr))
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&o.stdout),
+        String::from_utf8_lossy(&o.stderr)
+    )
 }
 
 fn setup(name: &str) -> Env {
     let dir = work(name);
-    let env = Env { key: dir.join("secret.key"), tree: dir.join("tree"), stub: dir.join("stub"), dir };
+    let env = Env {
+        key: dir.join("secret.key"),
+        tree: dir.join("tree"),
+        stub: dir.join("stub"),
+        dir,
+    };
     let o = cli(&env, &["keygen", "-o", env.key.to_str().unwrap()]);
     assert!(o.status.success(), "{}", text(&o));
-    let pubkey = text(&o).lines().find_map(|l| l.strip_prefix("key:    ")).unwrap().trim().to_string();
+    let pubkey = text(&o)
+        .lines()
+        .find_map(|l| l.strip_prefix("key:    "))
+        .unwrap()
+        .trim()
+        .to_string();
     fs::create_dir_all(env.tree.join("bin")).unwrap();
     fs::write(env.tree.join("bin/hello"), "#!/bin/sh\necho hi\n").unwrap();
-    fs::set_permissions(env.tree.join("bin/hello"), fs::Permissions::from_mode(0o755)).unwrap();
+    fs::set_permissions(
+        env.tree.join("bin/hello"),
+        fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
     fs::write(
         env.tree.join("panpak.toml"),
         format!(
@@ -70,7 +96,14 @@ fn setup(name: &str) -> Env {
     .unwrap();
     fs::write(&env.stub, "#!/bin/sh\necho 1\n").unwrap();
     fs::set_permissions(&env.stub, fs::Permissions::from_mode(0o755)).unwrap();
-    let o = cli(&env, &["install-runtime", env.stub.to_str().unwrap(), "--allow-unsigned"]);
+    let o = cli(
+        &env,
+        &[
+            "install-runtime",
+            env.stub.to_str().unwrap(),
+            "--allow-unsigned",
+        ],
+    );
     assert!(o.status.success(), "{}", text(&o));
     env
 }
@@ -78,11 +111,22 @@ fn setup(name: &str) -> Env {
 /// `doctor` also reports host checks that depend on the machine, so look at the
 /// package line only.
 fn assert_verified(o: &Output) {
-    assert!(text(o).contains("OK   verified package: org.example.ext"), "{}", text(o));
+    assert!(
+        text(o).contains("OK   verified package: org.example.ext"),
+        "{}",
+        text(o)
+    );
 }
 
 fn pack(env: &Env, out: Option<&str>) -> Output {
-    let mut a = vec!["pack", env.tree.to_str().unwrap(), "--stub", env.stub.to_str().unwrap(), "--secret-file", env.key.to_str().unwrap()];
+    let mut a = vec![
+        "pack",
+        env.tree.to_str().unwrap(),
+        "--stub",
+        env.stub.to_str().unwrap(),
+        "--secret-file",
+        env.key.to_str().unwrap(),
+    ];
     if let Some(o) = out {
         a.extend(["-o", o]);
     }
@@ -131,10 +175,21 @@ fn pan_file_with_wrong_magic_is_rejected_with_e0001() {
     for name in ["bad.pan", "bad.panpak"] {
         fs::write(env.dir.join(name), &bytes).unwrap();
         let d = cli(&env, &["doctor", name]);
-        assert!(!d.status.success() && text(&d).contains("INVALID package: PANPAK-E0001: wrong magic"), "doctor {name}: {}", text(&d));
+        assert!(
+            !d.status.success() && text(&d).contains("INVALID package: PANPAK-E0001: wrong magic"),
+            "doctor {name}: {}",
+            text(&d)
+        );
         let i = cli(&env, &["install", "--yes", "--trust-first-key", name]);
-        assert!(!i.status.success(), "install accepted a wrong magic: {name}");
-        assert!(text(&i).contains("PANPAK-E0001"), "install {name}: {}", text(&i));
+        assert!(
+            !i.status.success(),
+            "install accepted a wrong magic: {name}"
+        );
+        assert!(
+            text(&i).contains("PANPAK-E0001"),
+            "install {name}: {}",
+            text(&i)
+        );
     }
 }
 
@@ -144,7 +199,10 @@ fn correct_magic_with_other_extension_is_accepted() {
     assert!(pack(&env, Some("good.panpak")).status.success());
     fs::rename(env.dir.join("good.panpak"), env.dir.join("whatever.bin")).unwrap();
     assert_verified(&cli(&env, &["doctor", "whatever.bin"]));
-    let i = cli(&env, &["install", "--yes", "--trust-first-key", "whatever.bin"]);
+    let i = cli(
+        &env,
+        &["install", "--yes", "--trust-first-key", "whatever.bin"],
+    );
     assert!(i.status.success(), "{}", text(&i));
 }
 
@@ -154,7 +212,11 @@ fn installed_desktop_entry_does_not_claim_the_package_type() {
     assert!(pack(&env, Some("a.panpak")).status.success());
     let i = cli(&env, &["install", "--yes", "--trust-first-key", "a.panpak"]);
     assert!(i.status.success(), "{}", text(&i));
-    let entry = fs::read_to_string(env.dir.join("data/applications/panpak.org.example.ext.desktop")).unwrap();
+    let entry = fs::read_to_string(
+        env.dir
+            .join("data/applications/panpak.org.example.ext.desktop"),
+    )
+    .unwrap();
     assert!(entry.contains("Name=Ext"), "{entry}");
     assert!(!entry.contains("MimeType"), "{entry}");
 }

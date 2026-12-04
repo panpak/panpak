@@ -30,10 +30,15 @@ pub fn written_programs(roots: &[&Path], since: SystemTime) -> Vec<PathBuf> {
             if seen > LIMIT || found.len() >= 5 {
                 return found;
             }
-            let Ok(m) = fs::symlink_metadata(e.path()) else { continue };
+            let Ok(m) = fs::symlink_metadata(e.path()) else {
+                continue;
+            };
             if m.is_dir() {
                 todo.push(e.path());
-            } else if m.is_file() && m.permissions().mode() & 0o111 != 0 && m.modified().is_ok_and(|t| t >= since) {
+            } else if m.is_file()
+                && m.permissions().mode() & 0o111 != 0
+                && m.modified().is_ok_and(|t| t >= since)
+            {
                 found.push(e.path());
             }
         }
@@ -80,12 +85,23 @@ mod tests {
         let old = d.join("old/prog");
         file(&old, 0o755);
         let t = SystemTime::now() - Duration::from_secs(7200);
-        fs::File::options().write(true).open(&old).unwrap().set_modified(t).unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&old)
+            .unwrap()
+            .set_modified(t)
+            .unwrap();
         let found = written_programs(&[&d], before);
         assert_eq!(found, vec![d.join("new/tool")]);
         let m = message("Joplin", &found).unwrap();
-        assert!(m.contains("Joplin") && m.contains("new/tool") && m.contains("exec_written"), "{m}");
-        assert!(!m.contains("EACCES") && !m.contains("Landlock"), "plain words: {m}");
+        assert!(
+            m.contains("Joplin") && m.contains("new/tool") && m.contains("exec_written"),
+            "{m}"
+        );
+        assert!(
+            !m.contains("EACCES") && !m.contains("Landlock"),
+            "plain words: {m}"
+        );
         assert!(message("Joplin", &[]).is_none());
         let _ = fs::remove_dir_all(&d);
     }

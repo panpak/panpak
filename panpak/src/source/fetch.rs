@@ -24,8 +24,19 @@ fn key_of(parts: &[&str]) -> String {
 }
 
 fn git(dir: &Path, args: &[&str]) -> Result<String> {
-    let o = Command::new("git").args(args).current_dir(dir).env("GIT_TERMINAL_PROMPT", "0").stdin(Stdio::null()).output().context("run git (it must be installed)")?;
-    ensure!(o.status.success(), "git {} failed: {}", args.join(" "), String::from_utf8_lossy(&o.stderr).trim());
+    let o = Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(Stdio::null())
+        .output()
+        .context("run git (it must be installed)")?;
+    ensure!(
+        o.status.success(),
+        "git {} failed: {}",
+        args.join(" "),
+        String::from_utf8_lossy(&o.stderr).trim()
+    );
     Ok(String::from_utf8_lossy(&o.stdout).trim().to_string())
 }
 
@@ -41,17 +52,27 @@ pub fn fetch(cache: &Path, s: &Source) -> Result<Fetched> {
                 std::fs::create_dir_all(&dir)?;
                 git(&dir, &["init", "-q"])?;
                 git(&dir, &["remote", "add", "origin", url])?;
-                git(&dir, &["fetch", "-q", "--depth", "1", "origin", commit]).context("the server must allow fetching a commit by its id")?;
+                git(&dir, &["fetch", "-q", "--depth", "1", "origin", commit])
+                    .context("the server must allow fetching a commit by its id")?;
                 git(&dir, &["checkout", "-q", "FETCH_HEAD"])?;
                 let head = git(&dir, &["rev-parse", "HEAD"])?;
-                ensure!(head == commit, "fetched commit is {head}, the recipe says {commit}: refused");
+                ensure!(
+                    head == commit,
+                    "fetched commit is {head}, the recipe says {commit}: refused"
+                );
                 std::fs::write(dir.join(".panpak-complete"), commit)?;
             }
             let epoch = match s.epoch {
                 Some(e) => e,
-                None => git(&dir, &["log", "-1", "--format=%ct"])?.parse().context("commit date")?,
+                None => git(&dir, &["log", "-1", "--format=%ct"])?
+                    .parse()
+                    .context("commit date")?,
             };
-            Ok(Fetched { dir, epoch, describe: format!("git {url} @ {commit}") })
+            Ok(Fetched {
+                dir,
+                epoch,
+                describe: format!("git {url} @ {commit}"),
+            })
         }
         (None, Some(url)) => {
             let want = s.sha256.as_deref().unwrap_or("");
@@ -68,8 +89,15 @@ pub fn fetch(cache: &Path, s: &Source) -> Result<Fetched> {
                 let newest = unpack_tarball(&file, &dir)?;
                 std::fs::write(&marker, format!("{newest}"))?;
             }
-            let newest: u64 = std::fs::read_to_string(&marker)?.trim().parse().unwrap_or(0);
-            Ok(Fetched { dir, epoch: s.epoch.unwrap_or(newest), describe: format!("url {url} sha256 {want}") })
+            let newest: u64 = std::fs::read_to_string(&marker)?
+                .trim()
+                .parse()
+                .unwrap_or(0);
+            Ok(Fetched {
+                dir,
+                epoch: s.epoch.unwrap_or(newest),
+                describe: format!("url {url} sha256 {want}"),
+            })
         }
         _ => bail!("[source] needs exactly one of git or url"),
     }
@@ -80,7 +108,11 @@ fn unpack_tarball(file: &Path, dir: &Path) -> Result<u64> {
     let f = std::fs::File::open(file)?;
     let mut magic = [0u8; 2];
     std::io::Read::read_exact(&mut &f, &mut magic)?;
-    ensure!(magic == [0x1f, 0x8b], "{}: only .tar.gz sources are supported for now", file.display());
+    ensure!(
+        magic == [0x1f, 0x8b],
+        "{}: only .tar.gz sources are supported for now",
+        file.display()
+    );
     let mut ar = tar::Archive::new(flate2::read::GzDecoder::new(std::fs::File::open(file)?));
     ar.set_preserve_permissions(true);
     ar.set_preserve_ownerships(false);
@@ -97,13 +129,22 @@ fn unpack_tarball(file: &Path, dir: &Path) -> Result<u64> {
         if rel.as_os_str().is_empty() {
             continue;
         }
-        ensure!(!path.is_absolute() && !rel.components().any(|c| matches!(c, std::path::Component::ParentDir)), "an entry of the tarball leaves its folder: {}", path.display());
+        ensure!(
+            !path.is_absolute()
+                && !rel
+                    .components()
+                    .any(|c| matches!(c, std::path::Component::ParentDir)),
+            "an entry of the tarball leaves its folder: {}",
+            path.display()
+        );
         let dest = dir.join(&rel);
         // The folders above the entry are made one at a time and none may be a link: a link that an earlier entry made would take this one out of `dir`.
         if let Some(p) = dest.parent() {
-            super::collect::ensure_dirs(dir, p).with_context(|| format!("unpack {}", rel.display()))?;
+            super::collect::ensure_dirs(dir, p)
+                .with_context(|| format!("unpack {}", rel.display()))?;
         }
-        e.unpack(&dest).with_context(|| format!("unpack {}", rel.display()))?;
+        e.unpack(&dest)
+            .with_context(|| format!("unpack {}", rel.display()))?;
     }
     Ok(newest)
 }
@@ -116,7 +157,11 @@ mod tests {
     /// A new, empty folder for one test (never removed: it is small, and nothing here deletes).
     fn fresh(n: &str) -> PathBuf {
         static N: AtomicU32 = AtomicU32::new(0);
-        let p = std::env::temp_dir().join(format!("panpak-fetch-{n}-{}-{}", std::process::id(), N.fetch_add(1, Ordering::SeqCst)));
+        let p = std::env::temp_dir().join(format!(
+            "panpak-fetch-{n}-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::SeqCst)
+        ));
         std::fs::create_dir_all(&p).unwrap();
         p
     }
@@ -129,7 +174,10 @@ mod tests {
 
     /// A `.tar.gz` made of these entries, as written to a file.
     fn tarball(at: &Path, entries: &[E]) {
-        let mut b = tar::Builder::new(flate2::write::GzEncoder::new(std::fs::File::create(at).unwrap(), flate2::Compression::fast()));
+        let mut b = tar::Builder::new(flate2::write::GzEncoder::new(
+            std::fs::File::create(at).unwrap(),
+            flate2::Compression::fast(),
+        ));
         for e in entries {
             let mut h = tar::Header::new_gnu();
             h.set_mtime(1_000);
@@ -161,10 +209,22 @@ mod tests {
     fn a_tarball_unpacks_files_folders_and_links_inside_its_folder() {
         let (w, dest) = (fresh("ok"), fresh("ok-dest"));
         let f = w.join("a.tar.gz");
-        tarball(&f, &[E::Dir("top/"), E::Dir("top/src/"), E::File("top/src/a.c", b"int a;"), E::Link("top/src/b.c", "a.c"), E::File("top/deep/er/c.txt", b"c")]);
+        tarball(
+            &f,
+            &[
+                E::Dir("top/"),
+                E::Dir("top/src/"),
+                E::File("top/src/a.c", b"int a;"),
+                E::Link("top/src/b.c", "a.c"),
+                E::File("top/deep/er/c.txt", b"c"),
+            ],
+        );
         assert_eq!(unpack_tarball(&f, &dest).unwrap(), 1_000);
         assert_eq!(std::fs::read(dest.join("src/a.c")).unwrap(), b"int a;");
-        assert_eq!(std::fs::read_link(dest.join("src/b.c")).unwrap(), Path::new("a.c"));
+        assert_eq!(
+            std::fs::read_link(dest.join("src/b.c")).unwrap(),
+            Path::new("a.c")
+        );
         assert_eq!(std::fs::read(dest.join("deep/er/c.txt")).unwrap(), b"c");
     }
 
@@ -173,18 +233,42 @@ mod tests {
         // P2-02-style escape of the source tarball: `src/link -> <folder outside>`, then `src/link/planted.txt`.
         let (w, dest, victim) = (fresh("l1"), fresh("l1-dest"), fresh("l1-victim"));
         let f = w.join("evil.tar.gz");
-        tarball(&f, &[E::Link("top/src/link", victim.to_str().unwrap()), E::File("top/src/link/planted.txt", b"x")]);
-        assert!(unpack_tarball(&f, &dest).is_err(), "the unpacking must stop");
-        assert!(!victim.join("planted.txt").exists(), "a file was written outside the destination");
+        tarball(
+            &f,
+            &[
+                E::Link("top/src/link", victim.to_str().unwrap()),
+                E::File("top/src/link/planted.txt", b"x"),
+            ],
+        );
+        assert!(
+            unpack_tarball(&f, &dest).is_err(),
+            "the unpacking must stop"
+        );
+        assert!(
+            !victim.join("planted.txt").exists(),
+            "a file was written outside the destination"
+        );
     }
 
     #[test]
     fn a_relative_link_that_climbs_out_is_no_way_out_either() {
         let (w, dest) = (fresh("l2"), fresh("l2-dest"));
-        let outside = dest.parent().unwrap().join(format!("{}-outside", dest.file_name().unwrap().to_string_lossy()));
+        let outside = dest.parent().unwrap().join(format!(
+            "{}-outside",
+            dest.file_name().unwrap().to_string_lossy()
+        ));
         std::fs::create_dir_all(&outside).unwrap();
         let f = w.join("evil.tar.gz");
-        tarball(&f, &[E::Link("top/l", &format!("../{}", outside.file_name().unwrap().to_string_lossy())), E::File("top/l/planted.txt", b"x")]);
+        tarball(
+            &f,
+            &[
+                E::Link(
+                    "top/l",
+                    &format!("../{}", outside.file_name().unwrap().to_string_lossy()),
+                ),
+                E::File("top/l/planted.txt", b"x"),
+            ],
+        );
         assert!(unpack_tarball(&f, &dest).is_err());
         assert!(!outside.join("planted.txt").exists());
     }
@@ -195,8 +279,18 @@ mod tests {
         let target = victim.join("target.txt");
         std::fs::write(&target, b"original").unwrap();
         let f = w.join("evil.tar.gz");
-        tarball(&f, &[E::Link("top/file", target.to_str().unwrap()), E::File("top/file", b"overwritten")]);
+        tarball(
+            &f,
+            &[
+                E::Link("top/file", target.to_str().unwrap()),
+                E::File("top/file", b"overwritten"),
+            ],
+        );
         let _ = unpack_tarball(&f, &dest);
-        assert_eq!(std::fs::read(&target).unwrap(), b"original", "a file outside the destination was written");
+        assert_eq!(
+            std::fs::read(&target).unwrap(),
+            b"original",
+            "a file outside the destination was written"
+        );
     }
 }

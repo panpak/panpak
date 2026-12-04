@@ -20,9 +20,24 @@ fuzz_target!(|data: &[u8]| {
     }
     let chain: Vec<Step> = parts[5..]
         .chunks_exact(5)
-        .map(|c| Step { by: c[0].to_string(), from: c[1].to_string(), to: c[2].to_string(), recovery: c[3].to_string(), sig: c[4].to_string() })
+        .map(|c| Step {
+            by: c[0].to_string(),
+            from: c[1].to_string(),
+            to: c[2].to_string(),
+            recovery: c[3].to_string(),
+            sig: c[4].to_string(),
+        })
         .collect();
-    let new = Trust { root: vec![parts[3].to_string()], threshold: 1, recovery: parts[4].to_string(), domain: None, chain };
-    let pin = Pin { root: parts[1].to_string(), recovery: parts[2].to_string() };
+    let new = Trust {
+        root: vec![parts[3].to_string()],
+        threshold: 1,
+        recovery: parts[4].to_string(),
+        domain: None,
+        chain,
+    };
+    let pin = Pin {
+        root: parts[1].to_string(),
+        recovery: parts[2].to_string(),
+    };
     let _ = follow(parts[0], &pin, &new);
 });

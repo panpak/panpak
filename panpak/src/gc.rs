@@ -43,7 +43,10 @@ pub struct Options {
 }
 
 fn age(m: &fs::Metadata) -> Duration {
-    m.modified().ok().and_then(|t| SystemTime::now().duration_since(t).ok()).unwrap_or_default()
+    m.modified()
+        .ok()
+        .and_then(|t| SystemTime::now().duration_since(t).ok())
+        .unwrap_or_default()
 }
 
 fn is_hex(s: &str, n: usize) -> bool {
@@ -56,33 +59,47 @@ pub fn tree_entry(name: &str) -> Option<(&str, &str)> {
         return None;
     }
     let (root, rest) = name.split_at(64);
-    let ok = matches!(rest, "" | ".readonly" | ".lock" | ".partial") || rest.strip_prefix(".damaged").is_some_and(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()));
+    let ok = matches!(rest, "" | ".readonly" | ".lock" | ".partial")
+        || rest
+            .strip_prefix(".damaged")
+            .is_some_and(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()));
     ok.then_some((root, rest))
 }
 
 /// `<hash>-<raw size>`: a blob of `blobs/`.
 pub fn is_blob_name(name: &str) -> bool {
-    name.len() > 65 && is_hex(&name[..64], 64) && name.as_bytes()[64] == b'-' && name[65..].bytes().all(|b| b.is_ascii_digit())
+    name.len() > 65
+        && is_hex(&name[..64], 64)
+        && name.as_bytes()[64] == b'-'
+        && name[65..].bytes().all(|b| b.is_ascii_digit())
 }
 
 /// Is the free space of the store low: under 2 GiB or under 5 percent?
 fn low_on_space(store: &Path) -> bool {
     use std::ffi::CString;
-    let Ok(c) = CString::new(store.as_os_str().as_encoded_bytes()) else { return false };
+    let Ok(c) = CString::new(store.as_os_str().as_encoded_bytes()) else {
+        return false;
+    };
     // SAFETY: statvfs(2) fills the struct that is passed, and nothing else.
     unsafe {
         let mut st: libc::statvfs = std::mem::zeroed();
         if libc::statvfs(c.as_ptr(), &mut st) != 0 {
             return false;
         }
-        let (free, total) = (st.f_bavail as u64 * st.f_frsize as u64, st.f_blocks as u64 * st.f_frsize as u64);
+        let (free, total) = (
+            st.f_bavail as u64 * st.f_frsize as u64,
+            st.f_blocks as u64 * st.f_frsize as u64,
+        );
         free < (2u64 << 30) || free < total / 20
     }
 }
 
 fn pid_alive(pid: i32) -> bool {
     // SAFETY: signal 0 only asks whether the process exists.
-    unsafe { libc::kill(pid, 0) == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM) }
+    unsafe {
+        libc::kill(pid, 0) == 0
+            || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+    }
 }
 
 fn dir_size(p: &Path) -> u64 {
@@ -91,7 +108,9 @@ fn dir_size(p: &Path) -> u64 {
     while let Some(d) = stack.pop() {
         let Ok(rd) = fs::read_dir(&d) else { continue };
         for e in rd.flatten() {
-            let Ok(m) = fs::symlink_metadata(e.path()) else { continue };
+            let Ok(m) = fs::symlink_metadata(e.path()) else {
+                continue;
+            };
             if m.is_dir() {
                 stack.push(e.path());
             } else if m.nlink() == 1 {
@@ -121,12 +140,27 @@ pub fn run(store: &Path, opts: &Options, held: &[&str]) -> Result<Report> {
     };
     let apps_dir = store.join("apps");
     let ids: Vec<String> = fs::read_dir(&apps_dir)
-        .map(|rd| rd.flatten().filter_map(|e| e.file_name().into_string().ok()).filter(|n| panpak_core::validate_app_id(n).is_ok()).collect())
+        .map(|rd| {
+            rd.flatten()
+                .filter_map(|e| e.file_name().into_string().ok())
+                .filter(|n| panpak_core::validate_app_id(n).is_ok())
+                .collect()
+        })
         .unwrap_or_default();
     // A folder of `apps/` that is not the folder of an app (its name is not an app id) holds links that nobody reads: the records it names cannot be told from the
     // ones nothing names, so every record is kept.
     let strange: Vec<String> = fs::read_dir(&apps_dir)
-        .map(|rd| rd.flatten().filter_map(|e| e.file_name().into_string().ok().or_else(|| Some("(a name that is not text)".into()))).filter(|n| panpak_core::validate_app_id(n).is_err()).collect())
+        .map(|rd| {
+            rd.flatten()
+                .filter_map(|e| {
+                    e.file_name()
+                        .into_string()
+                        .ok()
+                        .or_else(|| Some("(a name that is not text)".into()))
+                })
+                .filter(|n| panpak_core::validate_app_id(n).is_err())
+                .collect()
+        })
         .unwrap_or_default();
     // The locks: each app, so that its links are read as one. An app that cannot be locked, or has a copy running, is kept whole.
     let mut locks = Vec::new();
@@ -157,12 +191,17 @@ pub fn run(store: &Path, opts: &Options, held: &[&str]) -> Result<Report> {
     if let Ok(rd) = fs::read_dir(&packages) {
         for e in rd.flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
-            let Ok(m) = fs::symlink_metadata(e.path()) else { continue };
+            let Ok(m) = fs::symlink_metadata(e.path()) else {
+                continue;
+            };
             if !m.file_type().is_file() {
                 continue;
             }
             if name.contains(".rec.tmp") {
-                let pid = name.rsplit(".tmp").next().and_then(|p| p.parse::<i32>().ok());
+                let pid = name
+                    .rsplit(".tmp")
+                    .next()
+                    .and_then(|p| p.parse::<i32>().ok());
                 if !pid.is_some_and(pid_alive) {
                     tmps.push((e.path(), m.len()));
                 }
@@ -173,13 +212,27 @@ pub fn run(store: &Path, opts: &Options, held: &[&str]) -> Result<Report> {
                 continue;
             }
             match panpak_core::record::open_verified(&e.path()) {
-                Ok(o) => recs.push(Rec { path: e.path(), id: o.manifest.app.id.clone(), root: panpak_core::hex(&o.footer.root), bytes: m.len() }),
+                Ok(o) => recs.push(Rec {
+                    path: e.path(),
+                    id: o.manifest.app.id.clone(),
+                    root: panpak_core::hex(&o.footer.root),
+                    bytes: m.len(),
+                }),
                 // One that does not verify: nothing can start from it, and no link may name it (checked below by the path).
-                _ => recs.push(Rec { path: e.path(), id: String::new(), root: String::new(), bytes: m.len() }),
+                _ => recs.push(Rec {
+                    path: e.path(),
+                    id: String::new(),
+                    root: String::new(),
+                    bytes: m.len(),
+                }),
             }
         }
     }
-    let by_path: HashMap<PathBuf, usize> = recs.iter().enumerate().map(|(i, r)| (r.path.clone(), i)).collect();
+    let by_path: HashMap<PathBuf, usize> = recs
+        .iter()
+        .enumerate()
+        .map(|(i, r)| (r.path.clone(), i))
+        .collect();
     let mut keep = vec![false; recs.len()];
     let pressure = low_on_space(store);
     for id in &ids {
@@ -192,9 +245,18 @@ pub fn run(store: &Path, opts: &Options, held: &[&str]) -> Result<Report> {
         // the version that worked goes first; the last good version is not kept when it is below the floor of its author, since a rollback does not go there.
         let proven_now = good_rec.is_some() && good_rec == current_rec;
         let below_floor = |link: &Path| {
-            panpak_core::durable::resolve_link(link).ok().and_then(|t| panpak_core::record::open_verified(&t).ok()).and_then(|o| o.manifest.release).is_some_and(|r| r.revision < floor)
+            panpak_core::durable::resolve_link(link)
+                .ok()
+                .and_then(|t| panpak_core::record::open_verified(&t).ok())
+                .and_then(|o| o.manifest.release)
+                .is_some_and(|r| r.revision < floor)
         };
-        for link in ["current", "previous", panpak_core::pending::LINK, panpak_core::starts::LAST_GOOD] {
+        for link in [
+            "current",
+            "previous",
+            panpak_core::pending::LINK,
+            panpak_core::starts::LAST_GOOD,
+        ] {
             let path = appdir.join(link);
             let dropped = match link {
                 "previous" => {
@@ -204,14 +266,20 @@ pub fn run(store: &Path, opts: &Options, held: &[&str]) -> Result<Report> {
                     if !opts.dry_run {
                         let mark = appdir.join(panpak_core::starts::WITHDRAWN);
                         if withdrawn {
-                            let _ = panpak_core::durable::write_file(&mark, format!("floor={floor}\n").as_bytes(), 0o644);
+                            let _ = panpak_core::durable::write_file(
+                                &mark,
+                                format!("floor={floor}\n").as_bytes(),
+                                0o644,
+                            );
                         } else {
                             let _ = fs::remove_file(&mark);
                         }
                     }
                     withdrawn || (proven_now && !panpak_core::starts::keeps_previous(&appdir))
                 }
-                panpak_core::starts::LAST_GOOD => (pressure && good_rec != current_rec) || below_floor(&path),
+                panpak_core::starts::LAST_GOOD => {
+                    (pressure && good_rec != current_rec) || below_floor(&path)
+                }
                 _ => false,
             };
             if dropped {
@@ -248,21 +316,37 @@ pub fn run(store: &Path, opts: &Options, held: &[&str]) -> Result<Report> {
     }
     if !strange.is_empty() {
         keep.iter_mut().for_each(|k| *k = true);
-        rep.kept_whole.push(("every record".into(), format!("apps/{} is not the folder of an app", strange[0])));
+        rep.kept_whole.push((
+            "every record".into(),
+            format!("apps/{} is not the folder of an app", strange[0]),
+        ));
     }
-    let roots: HashSet<String> = recs.iter().zip(&keep).filter(|(_, k)| **k).map(|(r, _)| r.root.clone()).collect();
+    let roots: HashSet<String> = recs
+        .iter()
+        .zip(&keep)
+        .filter(|(_, k)| **k)
+        .map(|(r, _)| r.root.clone())
+        .collect();
 
     // 1. records
     for (r, k) in recs.iter().zip(&keep) {
         if !*k {
-            rep.add("record", r.path.file_name().unwrap_or_default().to_string_lossy(), r.bytes);
+            rep.add(
+                "record",
+                r.path.file_name().unwrap_or_default().to_string_lossy(),
+                r.bytes,
+            );
             if !opts.dry_run {
                 let _ = fs::remove_file(&r.path);
             }
         }
     }
     for (p, len) in &tmps {
-        rep.add("record", p.file_name().unwrap_or_default().to_string_lossy(), *len);
+        rep.add(
+            "record",
+            p.file_name().unwrap_or_default().to_string_lossy(),
+            *len,
+        );
         if !opts.dry_run {
             let _ = fs::remove_file(p);
         }
@@ -275,12 +359,19 @@ pub fn run(store: &Path, opts: &Options, held: &[&str]) -> Result<Report> {
     // 2. trees
     let trees = store.join("trees");
     if let Ok(rd) = fs::read_dir(&trees) {
-        let mut names: Vec<String> = rd.flatten().filter_map(|e| e.file_name().into_string().ok()).collect();
+        let mut names: Vec<String> = rd
+            .flatten()
+            .filter_map(|e| e.file_name().into_string().ok())
+            .collect();
         names.sort();
         for name in names {
-            let Some((root, kind)) = tree_entry(&name) else { continue };
+            let Some((root, kind)) = tree_entry(&name) else {
+                continue;
+            };
             let path = trees.join(&name);
-            let Ok(m) = fs::symlink_metadata(&path) else { continue };
+            let Ok(m) = fs::symlink_metadata(&path) else {
+                continue;
+            };
             let alive = roots.contains(root);
             // Leftovers of an interrupted make or repair go even when the tree is alive; the tree itself and its marks only when it is not.
             let leftover = kind == ".partial" || kind.starts_with(".damaged");
@@ -292,7 +383,13 @@ pub fn run(store: &Path, opts: &Options, held: &[&str]) -> Result<Report> {
             let guard = fs::OpenOptions::new().write(true).open(&lock_path).ok();
             if let Some(g) = &guard {
                 // SAFETY: flock on a descriptor that `g` owns.
-                if unsafe { libc::flock(std::os::unix::io::AsRawFd::as_raw_fd(g), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+                if unsafe {
+                    libc::flock(
+                        std::os::unix::io::AsRawFd::as_raw_fd(g),
+                        libc::LOCK_EX | libc::LOCK_NB,
+                    )
+                } != 0
+                {
                     continue;
                 }
             }
@@ -320,7 +417,9 @@ pub fn run(store: &Path, opts: &Options, held: &[&str]) -> Result<Report> {
     if let Ok(rd) = fs::read_dir(&farms) {
         for e in rd.flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
-            let Ok(m) = fs::symlink_metadata(e.path()) else { continue };
+            let Ok(m) = fs::symlink_metadata(e.path()) else {
+                continue;
+            };
             if !is_hex(&name, 64) || !m.is_dir() || roots.contains(&name) {
                 continue;
             }
@@ -337,8 +436,12 @@ pub fn run(store: &Path, opts: &Options, held: &[&str]) -> Result<Report> {
     if let Ok(rd) = fs::read_dir(&captured) {
         for e in rd.flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
-            let Some(root) = name.strip_suffix(".toml") else { continue };
-            let Ok(m) = fs::symlink_metadata(e.path()) else { continue };
+            let Some(root) = name.strip_suffix(".toml") else {
+                continue;
+            };
+            let Ok(m) = fs::symlink_metadata(e.path()) else {
+                continue;
+            };
             if !is_hex(root, 64) || !m.is_file() || roots.contains(root) {
                 continue;
             }
@@ -355,14 +458,32 @@ pub fn run(store: &Path, opts: &Options, held: &[&str]) -> Result<Report> {
     if let Ok(rd) = fs::read_dir(&pyc) {
         for e in rd.flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
-            let root = [".lock", ".first", ".first.tmp", ".fails"].iter().find_map(|s| name.strip_suffix(s)).unwrap_or(&name).to_string();
-            let Ok(m) = fs::symlink_metadata(e.path()) else { continue };
+            let root = [".lock", ".first", ".first.tmp", ".fails"]
+                .iter()
+                .find_map(|s| name.strip_suffix(s))
+                .unwrap_or(&name)
+                .to_string();
+            let Ok(m) = fs::symlink_metadata(e.path()) else {
+                continue;
+            };
             if !is_hex(&root, 64) || roots.contains(root.as_str()) || m.file_type().is_symlink() {
                 continue;
             }
-            rep.add("compiled Python files", name.clone(), if m.is_dir() { dir_size(&e.path()) } else { m.len() });
+            rep.add(
+                "compiled Python files",
+                name.clone(),
+                if m.is_dir() {
+                    dir_size(&e.path())
+                } else {
+                    m.len()
+                },
+            );
             if !opts.dry_run {
-                let _ = if m.is_dir() { fs::remove_dir_all(e.path()) } else { fs::remove_file(e.path()) };
+                let _ = if m.is_dir() {
+                    fs::remove_dir_all(e.path())
+                } else {
+                    fs::remove_file(e.path())
+                };
             }
         }
     }
@@ -372,7 +493,9 @@ pub fn run(store: &Path, opts: &Options, held: &[&str]) -> Result<Report> {
     if let Ok(rd) = fs::read_dir(&blobs) {
         for e in rd.flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
-            let Ok(m) = fs::symlink_metadata(e.path()) else { continue };
+            let Ok(m) = fs::symlink_metadata(e.path()) else {
+                continue;
+            };
             if m.file_type().is_file() && is_blob_name(&name) && m.nlink() == 1 {
                 rep.add("blob", name, m.len());
                 if !opts.dry_run {
@@ -380,7 +503,10 @@ pub fn run(store: &Path, opts: &Options, held: &[&str]) -> Result<Report> {
                 }
             } else if m.is_dir() {
                 // `.work-<pid>-<time>`: the work folder of a start that died.
-                let pid = name.strip_prefix(".work-").and_then(|r| r.split('-').next()).and_then(|p| p.parse::<i32>().ok());
+                let pid = name
+                    .strip_prefix(".work-")
+                    .and_then(|r| r.split('-').next())
+                    .and_then(|p| p.parse::<i32>().ok());
                 if pid.is_some_and(|p| !pid_alive(p)) {
                     rep.add("work", name, dir_size(&e.path()));
                     if !opts.dry_run {
@@ -408,7 +534,9 @@ fn cache_step(store: &Path, opts: &Options, rep: &mut Report) {
     let Ok(rd) = fs::read_dir(&dir) else { return };
     for e in rd.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
-        let Ok(m) = fs::symlink_metadata(e.path()) else { continue };
+        let Ok(m) = fs::symlink_metadata(e.path()) else {
+            continue;
+        };
         if !m.file_type().is_file() || !name.ends_with(".toml") {
             continue;
         }
@@ -427,27 +555,53 @@ fn cache_step(store: &Path, opts: &Options, rep: &mut Report) {
     }
 }
 
-fn staging_step(store: &Path, opts: &Options, ids: &[String], busy: &HashSet<String>, rep: &mut Report) {
+fn staging_step(
+    store: &Path,
+    opts: &Options,
+    ids: &[String],
+    busy: &HashSet<String>,
+    rep: &mut Report,
+) {
     let dir = store.join("staging");
     let Ok(rd) = fs::read_dir(&dir) else { return };
     for e in rd.flatten() {
         let id = e.file_name().to_string_lossy().into_owned();
-        let Ok(m) = fs::symlink_metadata(e.path()) else { continue };
+        let Ok(m) = fs::symlink_metadata(e.path()) else {
+            continue;
+        };
         if !m.is_dir() || busy.contains(&id) || panpak_core::validate_app_id(&id).is_err() {
             continue;
         }
         let installed = ids.contains(&id);
         // An app that is not installed has no download in progress (the store lock says so): its folders go at once.
-        let limit = if installed { Duration::from_secs(STAGING_DAYS * 86400) } else { Duration::ZERO };
+        let limit = if installed {
+            Duration::from_secs(STAGING_DAYS * 86400)
+        } else {
+            Duration::ZERO
+        };
         // One folder per version being downloaded: it is in use while something in it is written (the newest entry decides).
         for c in fs::read_dir(e.path()).into_iter().flatten().flatten() {
-            let Ok(cm) = fs::symlink_metadata(c.path()) else { continue };
+            let Ok(cm) = fs::symlink_metadata(c.path()) else {
+                continue;
+            };
             if !cm.is_dir() {
                 continue;
             }
-            let newest = fs::read_dir(c.path()).ok().into_iter().flatten().flatten().filter_map(|x| fs::symlink_metadata(x.path()).ok()).map(|x| age(&x)).min().unwrap_or_else(|| age(&cm));
+            let newest = fs::read_dir(c.path())
+                .ok()
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter_map(|x| fs::symlink_metadata(x.path()).ok())
+                .map(|x| age(&x))
+                .min()
+                .unwrap_or_else(|| age(&cm));
             if newest >= limit {
-                rep.add("staging", format!("{id}/{}", c.file_name().to_string_lossy()), dir_size(&c.path()));
+                rep.add(
+                    "staging",
+                    format!("{id}/{}", c.file_name().to_string_lossy()),
+                    dir_size(&c.path()),
+                );
                 if !opts.dry_run {
                     let _ = fs::remove_dir_all(c.path());
                 }
@@ -489,13 +643,25 @@ fn runtimes_step(store: &Path, opts: &Options, ids: &[String], rep: &mut Report)
     for f in files {
         let text = fs::read_to_string(f).unwrap_or_default();
         for (i, _) in text.match_indices("runtimes/") {
-            named.insert(text[i + 9..].split('/').next().unwrap_or_default().to_string());
+            named.insert(
+                text[i + 9..]
+                    .split('/')
+                    .next()
+                    .unwrap_or_default()
+                    .to_string(),
+            );
         }
     }
     for e in rd.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
-        let Ok(m) = fs::symlink_metadata(e.path()) else { continue };
-        if !m.is_dir() || named.contains(&name) || name.is_empty() || !name.bytes().all(|b| b.is_ascii_digit()) {
+        let Ok(m) = fs::symlink_metadata(e.path()) else {
+            continue;
+        };
+        if !m.is_dir()
+            || named.contains(&name)
+            || name.is_empty()
+            || !name.bytes().all(|b| b.is_ascii_digit())
+        {
             continue;
         }
         rep.add("runtime", name, dir_size(&e.path()));
@@ -508,7 +674,11 @@ fn runtimes_step(store: &Path, opts: &Options, ids: &[String], rep: &mut Report)
 /// `panpak gc [--dry-run]`.
 pub fn cmd_gc(dry_run: bool) -> Result<()> {
     let store = store_dir()?;
-    ensure_code!(store.is_dir(), ErrorCode::E2004, "there is no store yet: nothing to collect");
+    ensure_code!(
+        store.is_dir(),
+        ErrorCode::E2004,
+        "there is no store yet: nothing to collect"
+    );
     let rep = run(&store, &Options { dry_run }, &[])?;
     print_report(&rep, dry_run);
     Ok(())
@@ -527,7 +697,9 @@ fn print_report(rep: &Report, dry_run: bool) {
         println!("nothing to collect");
         return;
     }
-    for what in ["record", "tree", "farm", "blob", "work", "cache", "staging", "runtime"] {
+    for what in [
+        "record", "tree", "farm", "blob", "work", "cache", "staging", "runtime",
+    ] {
         let n = rep.count(what);
         if n > 0 {
             println!("{verb} {n} {what}(s)");
@@ -536,7 +708,15 @@ fn print_report(rep: &Report, dry_run: bool) {
     if dry_run {
         println!("(the blobs that only the trees above link are counted by the real run: they are linked until the trees go)");
     }
-    println!("{} {}", if dry_run { "would free about" } else { "freed about" }, humansize(rep.bytes));
+    println!(
+        "{} {}",
+        if dry_run {
+            "would free about"
+        } else {
+            "freed about"
+        },
+        humansize(rep.bytes)
+    );
 }
 
 /// After a step that changes what is alive (apply, remove): collect quietly. The caller has let go of its store lock. A failure never fails the step, and a store
@@ -561,11 +741,29 @@ mod tests {
     fn names_of_the_store_are_told_apart() {
         let r = "ab".repeat(32);
         assert_eq!(tree_entry(&r), Some((r.as_str(), "")));
-        assert_eq!(tree_entry(&format!("{r}.partial")), Some((r.as_str(), ".partial")));
-        assert_eq!(tree_entry(&format!("{r}.damaged123")).map(|t| t.1), Some(".damaged123"));
-        assert!(tree_entry(&format!("{r}.damaged")).is_none() && tree_entry(&format!("{r}.x")).is_none() && tree_entry("abc").is_none());
-        assert!(tree_entry(&format!("{}.readonly", "AB".repeat(32))).is_none(), "upper case is not ours");
-        assert!(is_blob_name(&format!("{r}-1234")) && !is_blob_name(&format!("{r}-")) && !is_blob_name(&format!("{r}-12a")) && !is_blob_name(".work-1-2"));
+        assert_eq!(
+            tree_entry(&format!("{r}.partial")),
+            Some((r.as_str(), ".partial"))
+        );
+        assert_eq!(
+            tree_entry(&format!("{r}.damaged123")).map(|t| t.1),
+            Some(".damaged123")
+        );
+        assert!(
+            tree_entry(&format!("{r}.damaged")).is_none()
+                && tree_entry(&format!("{r}.x")).is_none()
+                && tree_entry("abc").is_none()
+        );
+        assert!(
+            tree_entry(&format!("{}.readonly", "AB".repeat(32))).is_none(),
+            "upper case is not ours"
+        );
+        assert!(
+            is_blob_name(&format!("{r}-1234"))
+                && !is_blob_name(&format!("{r}-"))
+                && !is_blob_name(&format!("{r}-12a"))
+                && !is_blob_name(".work-1-2")
+        );
     }
 
     #[test]

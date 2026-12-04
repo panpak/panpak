@@ -52,7 +52,9 @@ pub fn current() -> Option<&'static Catalog> {
     *CUR.get_or_init(|| {
         let mut cands: Vec<String> = Vec::new();
         let get = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
-        let main = get("LC_ALL").or_else(|| get("LC_MESSAGES")).or_else(|| get("LANG"));
+        let main = get("LC_ALL")
+            .or_else(|| get("LC_MESSAGES"))
+            .or_else(|| get("LANG"));
         if main.as_deref().is_some_and(|m| m != "C" && m != "POSIX") {
             if let Some(l) = get("LANGUAGE") {
                 cands.extend(l.split(':').map(str::to_string));
@@ -65,7 +67,10 @@ pub fn current() -> Option<&'static Catalog> {
 }
 
 fn find<'a>(cat: &'a Catalog, id: &str) -> Option<&'a (&'static str, &'static str, &'static str)> {
-    cat.entries.binary_search_by(|e| e.0.cmp(id)).ok().map(|i| &cat.entries[i])
+    cat.entries
+        .binary_search_by(|e| e.0.cmp(id))
+        .ok()
+        .map(|i| &cat.entries[i])
 }
 
 /// The translation of a message, or the message itself.
@@ -85,7 +90,12 @@ pub fn trn(one: &'static str, many: &'static str, n: u64) -> Cow<'static, str> {
     trn_in(current(), one, many, n)
 }
 
-pub fn trn_in(cat: Option<&Catalog>, one: &'static str, many: &'static str, n: u64) -> Cow<'static, str> {
+pub fn trn_in(
+    cat: Option<&Catalog>,
+    one: &'static str,
+    many: &'static str,
+    n: u64,
+) -> Cow<'static, str> {
     if let Some(c) = cat.filter(|c| c.simple_plural) {
         if let Some(e) = find(c, one) {
             return Cow::Borrowed(if n == 1 || e.2.is_empty() { e.1 } else { e.2 });
@@ -120,7 +130,11 @@ pub fn fill(s: &str, vals: &[(&str, String)]) -> String {
 mod tests {
     use super::*;
 
-    const TEST: &[Catalog] = &[Catalog { name: "xx", simple_plural: true, entries: &[("a", "A", ""), ("b {n}", "B1", "B2")] }];
+    const TEST: &[Catalog] = &[Catalog {
+        name: "xx",
+        simple_plural: true,
+        entries: &[("a", "A", ""), ("b {n}", "B1", "B2")],
+    }];
 
     #[test]
     fn picks_by_list_and_prefix() {

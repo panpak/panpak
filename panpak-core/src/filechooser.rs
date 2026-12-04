@@ -59,16 +59,40 @@ pub struct Call {
 
 /// The key, the signature of its value, and the methods it is kept for.
 const OPTIONS: &[(&str, &str, &[Method])] = &[
-    ("accept_label", "s", &[Method::OpenFile, Method::SaveFile, Method::SaveFiles]),
-    ("modal", "b", &[Method::OpenFile, Method::SaveFile, Method::SaveFiles]),
+    (
+        "accept_label",
+        "s",
+        &[Method::OpenFile, Method::SaveFile, Method::SaveFiles],
+    ),
+    (
+        "modal",
+        "b",
+        &[Method::OpenFile, Method::SaveFile, Method::SaveFiles],
+    ),
     ("multiple", "b", &[Method::OpenFile]),
     ("directory", "b", &[Method::OpenFile]),
     ("writable", "b", &[Method::OpenFile]),
-    ("filters", "a(sa(us))", &[Method::OpenFile, Method::SaveFile]),
-    ("current_filter", "(sa(us))", &[Method::OpenFile, Method::SaveFile]),
-    ("choices", "a(ssa(ss)s)", &[Method::OpenFile, Method::SaveFile, Method::SaveFiles]),
+    (
+        "filters",
+        "a(sa(us))",
+        &[Method::OpenFile, Method::SaveFile],
+    ),
+    (
+        "current_filter",
+        "(sa(us))",
+        &[Method::OpenFile, Method::SaveFile],
+    ),
+    (
+        "choices",
+        "a(ssa(ss)s)",
+        &[Method::OpenFile, Method::SaveFile, Method::SaveFiles],
+    ),
     ("current_name", "s", &[Method::SaveFile]),
-    ("current_folder", "ay", &[Method::OpenFile, Method::SaveFile, Method::SaveFiles]),
+    (
+        "current_folder",
+        "ay",
+        &[Method::OpenFile, Method::SaveFile, Method::SaveFiles],
+    ),
     ("current_file", "ay", &[Method::SaveFile]),
     ("files", "aay", &[Method::SaveFiles]),
 ];
@@ -80,13 +104,28 @@ pub fn parent_ok(p: &str) -> bool {
     if p.is_empty() {
         return true;
     }
-    let rest = p.strip_prefix("x11:").or_else(|| p.strip_prefix("wayland:"));
-    rest.is_some_and(|r| !r.is_empty() && r.len() <= 128 && r.bytes().all(|b| (0x20..=0x7e).contains(&b)))
+    let rest = p
+        .strip_prefix("x11:")
+        .or_else(|| p.strip_prefix("wayland:"));
+    rest.is_some_and(|r| {
+        !r.is_empty() && r.len() <= 128 && r.bytes().all(|b| (0x20..=0x7e).contains(&b))
+    })
 }
 
 fn bytes_of(v: &Value) -> Option<Vec<u8>> {
-    let Value::Array(_, items) = v else { return None };
-    items.iter().map(|b| if let Value::Byte(b) = b { Some(*b) } else { None }).collect()
+    let Value::Array(_, items) = v else {
+        return None;
+    };
+    items
+        .iter()
+        .map(|b| {
+            if let Value::Byte(b) = b {
+                Some(*b)
+            } else {
+                None
+            }
+        })
+        .collect()
 }
 
 fn path_text(v: &Value) -> Option<String> {
@@ -101,7 +140,9 @@ fn path_text(v: &Value) -> Option<String> {
 fn bounded(v: &Value, depth: usize) -> bool {
     match v {
         Value::Str(s) => s.len() <= MAX_TEXT,
-        Value::Array(_, items) => items.len() <= MAX_ARRAY && depth < 8 && items.iter().all(|i| bounded(i, depth + 1)),
+        Value::Array(_, items) => {
+            items.len() <= MAX_ARRAY && depth < 8 && items.iter().all(|i| bounded(i, depth + 1))
+        }
         Value::Struct(items) => depth < 8 && items.iter().all(|i| bounded(i, depth + 1)),
         Value::Entry(k, v) => bounded(k, depth + 1) && bounded(v, depth + 1),
         Value::Variant(v) => depth < 8 && bounded(v, depth + 1),
@@ -112,21 +153,53 @@ fn bounded(v: &Value, depth: usize) -> bool {
 /// Read the call of the app. `doc_prefix` is `<runtime dir>/doc/`: the only place a folder or file the app names may be (the places the app already sees).
 pub fn parse_call(raw: &[u8], doc_prefix: &str) -> Result<Call> {
     ensure!(raw.len() <= MAX_CALL, "the call is too large");
-    let m: Message = parse_message(raw, 0, &Limits::default()).context("the call is not a D-Bus message")?;
-    ensure!(m.kind == CALL && m.interface.as_deref() == Some(IFACE), "not a FileChooser call");
-    let method = m.member.as_deref().and_then(Method::from_name).context("unknown FileChooser method")?;
-    ensure!(m.signature == "ssa{sv}", "the arguments of {} are (parent_window, title, options)", method.name());
-    let (Some(Value::Str(parent)), Some(Value::Str(title)), Some(Value::Array(_, entries))) = (m.body.first(), m.body.get(1), m.body.get(2)) else {
-        bail!("the arguments of {} are (parent_window, title, options)", method.name());
+    let m: Message =
+        parse_message(raw, 0, &Limits::default()).context("the call is not a D-Bus message")?;
+    ensure!(
+        m.kind == CALL && m.interface.as_deref() == Some(IFACE),
+        "not a FileChooser call"
+    );
+    let method = m
+        .member
+        .as_deref()
+        .and_then(Method::from_name)
+        .context("unknown FileChooser method")?;
+    ensure!(
+        m.signature == "ssa{sv}",
+        "the arguments of {} are (parent_window, title, options)",
+        method.name()
+    );
+    let (Some(Value::Str(parent)), Some(Value::Str(title)), Some(Value::Array(_, entries))) =
+        (m.body.first(), m.body.get(1), m.body.get(2))
+    else {
+        bail!(
+            "the arguments of {} are (parent_window, title, options)",
+            method.name()
+        );
     };
-    ensure!(parent_ok(parent), "the parent window is not x11:<id> or wayland:<handle>");
+    ensure!(
+        parent_ok(parent),
+        "the parent window is not x11:<id> or wayland:<handle>"
+    );
     ensure!(title.len() <= MAX_TEXT, "the title is too long");
     ensure!(entries.len() <= 64, "too many options");
-    let mut call = Call { method, parent: parent.clone(), title: title.clone(), opts: Vec::new(), directory: false, writable: true, names: Vec::new() };
+    let mut call = Call {
+        method,
+        parent: parent.clone(),
+        title: title.clone(),
+        opts: Vec::new(),
+        directory: false,
+        writable: true,
+        names: Vec::new(),
+    };
     for e in entries {
         let Value::Entry(k, v) = e else { continue };
-        let (Value::Str(key), Value::Variant(inner)) = (&**k, &**v) else { continue };
-        let Some((_, sig, methods)) = OPTIONS.iter().find(|(name, _, _)| name == key) else { continue };
+        let (Value::Str(key), Value::Variant(inner)) = (&**k, &**v) else {
+            continue;
+        };
+        let Some((_, sig, methods)) = OPTIONS.iter().find(|(name, _, _)| name == key) else {
+            continue;
+        };
         if !methods.contains(&method) || inner.signature() != *sig || !bounded(inner, 0) {
             continue;
         }
@@ -141,7 +214,9 @@ pub fn parse_call(raw: &[u8], doc_prefix: &str) -> Result<Call> {
                 }
             }
             "files" => {
-                let Value::Array(_, names) = &**inner else { continue };
+                let Value::Array(_, names) = &**inner else {
+                    continue;
+                };
                 let list: Option<Vec<Vec<u8>>> = names
                     .iter()
                     .map(|n| {
@@ -149,7 +224,13 @@ pub fn parse_call(raw: &[u8], doc_prefix: &str) -> Result<Call> {
                         if b.last() == Some(&0) {
                             b.pop();
                         }
-                        (!b.is_empty() && b.len() <= 255 && !b.contains(&b'/') && !b.contains(&0) && b != b"." && b != b"..").then_some(b)
+                        (!b.is_empty()
+                            && b.len() <= 255
+                            && !b.contains(&b'/')
+                            && !b.contains(&0)
+                            && b != b"."
+                            && b != b"..")
+                            .then_some(b)
                     })
                     .collect();
                 match list {
@@ -166,11 +247,21 @@ pub fn parse_call(raw: &[u8], doc_prefix: &str) -> Result<Call> {
 
 /// The arguments of the call to the portal: the parent, the title and the options that were kept, with the token of the actor.
 pub fn portal_args(call: &Call, token: &str) -> Vec<Value> {
-    let mut entries = vec![Value::Entry(Box::new(Value::str("handle_token")), Box::new(Value::variant(Value::str(token))))];
+    let mut entries = vec![Value::Entry(
+        Box::new(Value::str("handle_token")),
+        Box::new(Value::variant(Value::str(token))),
+    )];
     for (k, v) in &call.opts {
-        entries.push(Value::Entry(Box::new(Value::str(k)), Box::new(Value::variant(v.clone()))));
+        entries.push(Value::Entry(
+            Box::new(Value::str(k)),
+            Box::new(Value::variant(v.clone())),
+        ));
     }
-    vec![Value::str(&call.parent), Value::str(&call.title), Value::Array("{sv}".into(), entries)]
+    vec![
+        Value::str(&call.parent),
+        Value::str(&call.title),
+        Value::Array("{sv}".into(), entries),
+    ]
 }
 
 // ---- URIs ------------------------------------------------------------------------------------------------------------
@@ -191,13 +282,21 @@ pub fn file_uri_to_path(uri: &str) -> Result<PathBuf> {
         Some(i) => (&rest[..i], &rest[i..]),
         None => bail!("the address has no path"),
     };
-    ensure!(host.is_empty() || host == "localhost", "the address names another host");
+    ensure!(
+        host.is_empty() || host == "localhost",
+        "the address names another host"
+    );
     let b = path.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
     while i < b.len() {
         if b[i] == b'%' {
-            let (Some(h), Some(l)) = (b.get(i + 1).copied().and_then(hexval), b.get(i + 2).copied().and_then(hexval)) else { bail!("bad percent escape in the address") };
+            let (Some(h), Some(l)) = (
+                b.get(i + 1).copied().and_then(hexval),
+                b.get(i + 2).copied().and_then(hexval),
+            ) else {
+                bail!("bad percent escape in the address")
+            };
             out.push(h * 16 + l);
             i += 3;
         } else {
@@ -225,14 +324,24 @@ pub fn percent_encode(b: &[u8]) -> String {
 
 /// The address the app gets for a shared document: `file://<runtime dir>/doc/<id>/<name>`.
 pub fn document_uri(runtime_dir: &str, id: &str, name: &[u8]) -> String {
-    format!("file://{}/doc/{id}/{}", percent_encode(runtime_dir.as_bytes()), percent_encode(name))
+    format!(
+        "file://{}/doc/{id}/{}",
+        percent_encode(runtime_dir.as_bytes()),
+        percent_encode(name)
+    )
 }
 
 // ---- The answer ------------------------------------------------------------------------------------------------------
 
 /// The `a{sv}` of the Response signal: the addresses, and the `choices` and `current_filter` of the portal's answer when they have the right type.
 pub fn result_dict(uris: &[String], portal: &[(String, Value)]) -> Value {
-    let mut entries = vec![Value::Entry(Box::new(Value::str("uris")), Box::new(Value::variant(Value::Array("s".into(), uris.iter().map(|u| Value::str(u)).collect()))))];
+    let mut entries = vec![Value::Entry(
+        Box::new(Value::str("uris")),
+        Box::new(Value::variant(Value::Array(
+            "s".into(),
+            uris.iter().map(|u| Value::str(u)).collect(),
+        ))),
+    )];
     for (k, v) in portal {
         let want = match k.as_str() {
             "choices" => "a(ss)",
@@ -240,7 +349,10 @@ pub fn result_dict(uris: &[String], portal: &[(String, Value)]) -> Value {
             _ => continue,
         };
         if v.signature() == want && bounded(v, 0) {
-            entries.push(Value::Entry(Box::new(Value::str(k)), Box::new(Value::variant(v.clone()))));
+            entries.push(Value::Entry(
+                Box::new(Value::str(k)),
+                Box::new(Value::variant(v.clone())),
+            ));
         }
     }
     Value::Array("{sv}".into(), entries)
@@ -248,7 +360,9 @@ pub fn result_dict(uris: &[String], portal: &[(String, Value)]) -> Value {
 
 /// A dictionary as the router wants it from the actor: only the keys above, with the right types, and at most `MAX_FILES` addresses.
 pub fn check_result_dict(v: &Value) -> Option<Value> {
-    let Value::Array(sig, entries) = v else { return None };
+    let Value::Array(sig, entries) = v else {
+        return None;
+    };
     if sig != "{sv}" || entries.len() > 3 {
         return None;
     }
@@ -256,7 +370,9 @@ pub fn check_result_dict(v: &Value) -> Option<Value> {
     let mut portal = Vec::new();
     for e in entries {
         let Value::Entry(k, val) = e else { return None };
-        let (Value::Str(k), Value::Variant(inner)) = (&**k, &**val) else { return None };
+        let (Value::Str(k), Value::Variant(inner)) = (&**k, &**val) else {
+            return None;
+        };
         match (k.as_str(), &**inner) {
             ("uris", Value::Array(_, items)) if items.len() <= MAX_FILES => {
                 for i in items {
@@ -275,7 +391,10 @@ fn unhex(s: &str) -> Option<Vec<u8>> {
     if !s.len().is_multiple_of(2) {
         return None;
     }
-    s.as_bytes().chunks(2).map(|p| Some(hexval(p[0])? * 16 + hexval(p[1])?)).collect()
+    s.as_bytes()
+        .chunks(2)
+        .map(|p| Some(hexval(p[0])? * 16 + hexval(p[1])?))
+        .collect()
 }
 
 // ---- The frames ------------------------------------------------------------------------------------------------------
@@ -347,7 +466,11 @@ mod tests {
             member: Some(method.into()),
             destination: Some("org.freedesktop.portal.Desktop".into()),
             signature: "ssa{sv}".into(),
-            body: vec![Value::str(parent), Value::str("Title"), Value::Array("{sv}".into(), opts)],
+            body: vec![
+                Value::str(parent),
+                Value::str("Title"),
+                Value::Array("{sv}".into(), opts),
+            ],
             ..Default::default()
         };
         encode_message(&m).unwrap()
@@ -367,12 +490,23 @@ mod tests {
         ];
         let c = parse_call(&raw("OpenFile", "x11:1f", opts.clone()), DOC).unwrap();
         let keys: Vec<_> = c.opts.iter().map(|(k, _)| k.as_str()).collect();
-        assert_eq!(keys, ["modal", "multiple", "directory"], "current_name is for SaveFile, evil is unknown, accept_label has the wrong type");
+        assert_eq!(
+            keys,
+            ["modal", "multiple", "directory"],
+            "current_name is for SaveFile, evil is unknown, accept_label has the wrong type"
+        );
         assert!(c.directory && c.writable);
         let s = parse_call(&raw("SaveFile", "wayland:abc", opts), DOC).unwrap();
-        assert_eq!(s.opts.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(), ["modal", "current_name"]);
+        assert_eq!(
+            s.opts.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(),
+            ["modal", "current_name"]
+        );
         // The app can only lower `writable`.
-        let w = parse_call(&raw("OpenFile", "", vec![entry("writable", Value::Bool(false))]), DOC).unwrap();
+        let w = parse_call(
+            &raw("OpenFile", "", vec![entry("writable", Value::Bool(false))]),
+            DOC,
+        )
+        .unwrap();
         assert!(!w.writable);
     }
 
@@ -381,10 +515,18 @@ mod tests {
     #[test]
     fn the_save_call_of_gnome_with_the_real_handle_is_accepted() {
         const HANDLE: &str = "wayland:WR59{Q`_1R>B nNso%~-Y8FWc1!a)gD~";
-        let opts = vec![entry("modal", Value::Bool(true)), entry("current_name", Value::str("")), entry("handle_token", Value::str("gtk94249923"))];
+        let opts = vec![
+            entry("modal", Value::Bool(true)),
+            entry("current_name", Value::str("")),
+            entry("handle_token", Value::str("gtk94249923")),
+        ];
         let c = parse_call(&raw("SaveFile", HANDLE, opts), DOC).unwrap();
         assert_eq!(c.parent, HANDLE);
-        assert_eq!(c.opts.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(), ["modal", "current_name"], "no current_file, and the token is the router's business");
+        assert_eq!(
+            c.opts.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(),
+            ["modal", "current_name"],
+            "no current_file, and the token is the router's business"
+        );
         assert!(parent_ok(HANDLE));
         // Every handle of printable characters up to the length limit is accepted, and nothing longer, with a control character or above 0x7e.
         let mut x: u64 = 0x2545_f491_4f6c_dd1d;
@@ -398,18 +540,48 @@ mod tests {
                     (0x20 + (x % 95) as u8) as char
                 })
                 .collect();
-            assert!(parent_ok(&format!("wayland:{h}")) && parent_ok(&format!("x11:{h}")), "{h:?}");
-            assert!(parse_call(&raw("SaveFile", &format!("wayland:{h}"), vec![]), DOC).is_ok(), "{h:?}");
+            assert!(
+                parent_ok(&format!("wayland:{h}")) && parent_ok(&format!("x11:{h}")),
+                "{h:?}"
+            );
+            assert!(
+                parse_call(&raw("SaveFile", &format!("wayland:{h}"), vec![]), DOC).is_ok(),
+                "{h:?}"
+            );
         }
-        assert!(!parent_ok(&format!("wayland:{}", "a".repeat(129))) && parent_ok(&format!("wayland:{}", "a".repeat(128))));
-        for bad in ["wayland:", "x11:", "wayland", "Wayland:abc", "wayland:a\nb", "wayland:\u{80}", "wayland:\u{1b}[0m", "file:///x"] {
+        assert!(
+            !parent_ok(&format!("wayland:{}", "a".repeat(129)))
+                && parent_ok(&format!("wayland:{}", "a".repeat(128)))
+        );
+        for bad in [
+            "wayland:",
+            "x11:",
+            "wayland",
+            "Wayland:abc",
+            "wayland:a\nb",
+            "wayland:\u{80}",
+            "wayland:\u{1b}[0m",
+            "file:///x",
+        ] {
             assert!(!parent_ok(bad), "{bad:?}");
         }
     }
 
     #[test]
     fn a_folder_the_app_names_must_be_a_place_it_already_sees() {
-        let folder = |p: &str| parse_call(&raw("OpenFile", "", vec![entry("current_folder", bytes(p.as_bytes()))]), DOC).unwrap().opts.len();
+        let folder = |p: &str| {
+            parse_call(
+                &raw(
+                    "OpenFile",
+                    "",
+                    vec![entry("current_folder", bytes(p.as_bytes()))],
+                ),
+                DOC,
+            )
+            .unwrap()
+            .opts
+            .len()
+        };
         assert_eq!(folder("/run/user/1000/doc/ab12/dir\0"), 1);
         assert_eq!(folder("/home/user/secret\0"), 0);
         assert_eq!(folder("/run/user/1000/doc/../../../etc\0"), 0);
@@ -418,43 +590,104 @@ mod tests {
 
     #[test]
     fn a_bad_call_is_refused() {
-        for (m, parent) in [("OpenFile", "file:///etc"), ("OpenFile", "x11:"), ("OpenFile", "x11:a\tb"), ("OpenFile", "wayland:a\u{7f}"), ("OpenFile", "wayland:caf\u{e9}"), ("OpenFile", "gtk:abc"), ("Nope", "")] {
-            assert!(parse_call(&raw(m, parent, vec![]), DOC).is_err(), "{m} {parent}");
+        for (m, parent) in [
+            ("OpenFile", "file:///etc"),
+            ("OpenFile", "x11:"),
+            ("OpenFile", "x11:a\tb"),
+            ("OpenFile", "wayland:a\u{7f}"),
+            ("OpenFile", "wayland:caf\u{e9}"),
+            ("OpenFile", "gtk:abc"),
+            ("Nope", ""),
+        ] {
+            assert!(
+                parse_call(&raw(m, parent, vec![]), DOC).is_err(),
+                "{m} {parent}"
+            );
         }
         assert!(parse_call(b"not a message", DOC).is_err());
         assert!(parse_call(&vec![0u8; MAX_CALL + 1], DOC).is_err());
         // Names for SaveFiles must be names.
-        let bad = raw("SaveFiles", "", vec![entry("files", Value::Array("ay".into(), vec![bytes(b"a/b\0")]))]);
+        let bad = raw(
+            "SaveFiles",
+            "",
+            vec![entry(
+                "files",
+                Value::Array("ay".into(), vec![bytes(b"a/b\0")]),
+            )],
+        );
         assert!(parse_call(&bad, DOC).is_err());
-        let good = raw("SaveFiles", "", vec![entry("files", Value::Array("ay".into(), vec![bytes(b"a.txt\0"), bytes(b"b.txt\0")]))]);
-        assert_eq!(parse_call(&good, DOC).unwrap().names, [b"a.txt".to_vec(), b"b.txt".to_vec()]);
+        let good = raw(
+            "SaveFiles",
+            "",
+            vec![entry(
+                "files",
+                Value::Array("ay".into(), vec![bytes(b"a.txt\0"), bytes(b"b.txt\0")]),
+            )],
+        );
+        assert_eq!(
+            parse_call(&good, DOC).unwrap().names,
+            [b"a.txt".to_vec(), b"b.txt".to_vec()]
+        );
     }
 
     #[test]
     fn addresses_are_read_and_made_without_loss() {
-        assert_eq!(file_uri_to_path("file:///a/b%20c/%C3%A9.txt").unwrap(), PathBuf::from("/a/b c/\u{e9}.txt"));
-        assert_eq!(file_uri_to_path("file://localhost/x").unwrap(), PathBuf::from("/x"));
-        for bad in ["file://other/x", "http://x/y", "file:///a%00b", "file:///a%2", "file:///a%zz", "file://", "/plain"] {
+        assert_eq!(
+            file_uri_to_path("file:///a/b%20c/%C3%A9.txt").unwrap(),
+            PathBuf::from("/a/b c/\u{e9}.txt")
+        );
+        assert_eq!(
+            file_uri_to_path("file://localhost/x").unwrap(),
+            PathBuf::from("/x")
+        );
+        for bad in [
+            "file://other/x",
+            "http://x/y",
+            "file:///a%00b",
+            "file:///a%2",
+            "file:///a%zz",
+            "file://",
+            "/plain",
+        ] {
             assert!(file_uri_to_path(bad).is_err(), "{bad}");
         }
         use std::os::unix::ffi::OsStrExt;
         for p in ["/a/b c/\u{e9}.txt", "/x/%/y", "/with#hash?query"] {
             let uri = format!("file://{}", percent_encode(p.as_bytes()));
             assert!(uri.is_ascii());
-            assert_eq!(file_uri_to_path(&uri).unwrap().as_os_str().as_bytes(), p.as_bytes());
+            assert_eq!(
+                file_uri_to_path(&uri).unwrap().as_os_str().as_bytes(),
+                p.as_bytes()
+            );
         }
-        assert_eq!(document_uri("/run/user/1000", "ab12", b"a b.txt"), "file:///run/user/1000/doc/ab12/a%20b.txt");
+        assert_eq!(
+            document_uri("/run/user/1000", "ab12", b"a b.txt"),
+            "file:///run/user/1000/doc/ab12/a%20b.txt"
+        );
     }
 
     #[test]
     fn the_answer_is_checked_on_both_sides_of_the_frame() {
-        let d = result_dict(&["file:///run/user/1000/doc/a/x".to_string()], &[("junk".into(), Value::str("x")), ("choices".into(), Value::Array("(ss)".into(), vec![]))]);
+        let d = result_dict(
+            &["file:///run/user/1000/doc/a/x".to_string()],
+            &[
+                ("junk".into(), Value::str("x")),
+                ("choices".into(), Value::Array("(ss)".into(), vec![])),
+            ],
+        );
         let text = response_text(9, 0, Some(&d));
         let (t, code, back) = parse_response_text(&text).unwrap();
         assert_eq!((t, code), (9, 0));
-        assert_eq!(back.as_ref().and_then(check_result_dict), back, "what is accepted is accepted again");
+        assert_eq!(
+            back.as_ref().and_then(check_result_dict),
+            back,
+            "what is accepted is accepted again"
+        );
         // Closed or ended: a code and no dictionary; a success without one, or a failure with one, is not an answer.
-        assert_eq!(parse_response_text(&response_text(3, 1, None)), Some((3, 1, None)));
+        assert_eq!(
+            parse_response_text(&response_text(3, 1, None)),
+            Some((3, 1, None))
+        );
         assert!(parse_response_text("3 0").is_none());
         assert!(parse_response_text(&format!("{} extra", text)).is_none());
         assert!(parse_response_text("x 0").is_none());
@@ -470,17 +703,39 @@ mod tests {
     /// Writes the seeds of the fuzz target when asked: `PANPAK_WRITE_SEEDS=<folder> cargo test -p panpak-core a_call_keeps`.
     #[test]
     fn seeds_for_the_fuzz_target() {
-        let Some(dir) = std::env::var_os("PANPAK_WRITE_SEEDS") else { return };
+        let Some(dir) = std::env::var_os("PANPAK_WRITE_SEEDS") else {
+            return;
+        };
         let dir = PathBuf::from(dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let opts = vec![entry("modal", Value::Bool(true)), entry("multiple", Value::Bool(true)), entry("accept_label", Value::str("Open")), entry("current_folder", bytes(b"/run/user/1000/doc/ab/x\0"))];
+        let opts = vec![
+            entry("modal", Value::Bool(true)),
+            entry("multiple", Value::Bool(true)),
+            entry("accept_label", Value::str("Open")),
+            entry("current_folder", bytes(b"/run/user/1000/doc/ab/x\0")),
+        ];
         std::fs::write(dir.join("open"), raw("OpenFile", "x11:1f", opts.clone())).unwrap();
         std::fs::write(dir.join("save"), raw("SaveFile", "wayland:abc", opts)).unwrap();
-        let gnome = vec![entry("modal", Value::Bool(true)), entry("current_name", Value::str(""))];
-        std::fs::write(dir.join("save-gnome-handle"), raw("SaveFile", "wayland:WR59{Q`_1R>B nNso%~-Y8FWc1!a)gD~", gnome)).unwrap();
+        let gnome = vec![
+            entry("modal", Value::Bool(true)),
+            entry("current_name", Value::str("")),
+        ];
+        std::fs::write(
+            dir.join("save-gnome-handle"),
+            raw(
+                "SaveFile",
+                "wayland:WR59{Q`_1R>B nNso%~-Y8FWc1!a)gD~",
+                gnome,
+            ),
+        )
+        .unwrap();
         let d = result_dict(&["file:///run/user/1000/doc/a/x".to_string()], &[]);
         std::fs::write(dir.join("answer"), response_text(1, 0, Some(&d))).unwrap();
-        std::fs::write(dir.join("payload"), request_payload(5, &raw("OpenFile", "", vec![]))).unwrap();
+        std::fs::write(
+            dir.join("payload"),
+            request_payload(5, &raw("OpenFile", "", vec![])),
+        )
+        .unwrap();
         std::fs::write(dir.join("uri"), "file:///a/b%20c/x.txt").unwrap();
     }
 }

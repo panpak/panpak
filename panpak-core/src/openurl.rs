@@ -20,12 +20,18 @@ pub enum UrlKind {
 /// The address is printable ASCII without a space, a quote or a backslash, at most `MAX_URL` long,
 /// and an `http` or `https` one has a host.
 pub fn check_url(url: &str) -> Result<UrlKind> {
-    ensure!(!url.is_empty() && url.len() <= MAX_URL, "address empty or longer than {MAX_URL} bytes");
     ensure!(
-        url.bytes().all(|b| (0x21..=0x7e).contains(&b) && !matches!(b, b'"' | b'\\' | b'<' | b'>' | b'`')),
+        !url.is_empty() && url.len() <= MAX_URL,
+        "address empty or longer than {MAX_URL} bytes"
+    );
+    ensure!(
+        url.bytes()
+            .all(|b| (0x21..=0x7e).contains(&b) && !matches!(b, b'"' | b'\\' | b'<' | b'>' | b'`')),
         "address has a space, a control character or a character that is not allowed"
     );
-    let (scheme, rest) = url.split_once(':').ok_or_else(|| anyhow::anyhow!("not an address (no scheme)"))?;
+    let (scheme, rest) = url
+        .split_once(':')
+        .ok_or_else(|| anyhow::anyhow!("not an address (no scheme)"))?;
     let kind = match scheme.to_ascii_lowercase().as_str() {
         "http" => UrlKind::Http,
         "https" => UrlKind::Https,
@@ -35,7 +41,9 @@ pub fn check_url(url: &str) -> Result<UrlKind> {
     match kind {
         UrlKind::Mailto => check_mailto(rest)?,
         UrlKind::Http | UrlKind::Https => {
-            let after = rest.strip_prefix("//").ok_or_else(|| anyhow::anyhow!("no // after the scheme"))?;
+            let after = rest
+                .strip_prefix("//")
+                .ok_or_else(|| anyhow::anyhow!("no // after the scheme"))?;
             let host = after.split(['/', '?', '#']).next().unwrap_or("");
             let host = host.rsplit('@').next().unwrap_or("");
             ensure!(!host.is_empty() && !host.starts_with(':'), "no host");
@@ -58,15 +66,26 @@ fn check_mailto(rest: &str) -> Result<()> {
         None => (rest, None),
     };
     ensure!(!addr.is_empty() || query.is_some(), "empty mail address");
-    ensure!(!addr.contains(['#', ';']), "mail address has a separator that is not allowed");
+    ensure!(
+        !addr.contains(['#', ';']),
+        "mail address has a separator that is not allowed"
+    );
     escapes_ok(addr, false)?;
     if let Some(q) = query {
-        ensure!(!q.is_empty() && !q.contains(['?', '#', ';']), "mail fields have a separator that is not allowed");
+        ensure!(
+            !q.is_empty() && !q.contains(['?', '#', ';']),
+            "mail fields have a separator that is not allowed"
+        );
         let mut seen: Vec<String> = Vec::new();
         for pair in q.split('&') {
-            let (name, value) = pair.split_once('=').ok_or_else(|| anyhow::anyhow!("mail field without ="))?;
+            let (name, value) = pair
+                .split_once('=')
+                .ok_or_else(|| anyhow::anyhow!("mail field without ="))?;
             let name = name.to_ascii_lowercase();
-            ensure!(MAILTO_FIELDS.contains(&name.as_str()), "mail field {name} is not allowed (only to, cc, bcc, subject, body)");
+            ensure!(
+                MAILTO_FIELDS.contains(&name.as_str()),
+                "mail field {name} is not allowed (only to, cc, bcc, subject, body)"
+            );
             ensure!(!seen.contains(&name), "mail field {name} twice");
             escapes_ok(value, name == "body")?;
             seen.push(name);
@@ -81,11 +100,21 @@ fn escapes_ok(text: &str, newlines: bool) -> Result<()> {
     let mut i = 0;
     while i < b.len() {
         if b[i] == b'%' {
-            let hex = b.get(i + 1..i + 3).filter(|h| h.iter().all(u8::is_ascii_hexdigit));
-            let Some(h) = hex else { bail!("bad percent escape") };
+            let hex = b
+                .get(i + 1..i + 3)
+                .filter(|h| h.iter().all(u8::is_ascii_hexdigit));
+            let Some(h) = hex else {
+                bail!("bad percent escape")
+            };
             let v = u8::from_str_radix(std::str::from_utf8(h)?, 16)?;
-            ensure!(v != 0 && (newlines || (v != b'\n' && v != b'\r')), "control character in a mail field");
-            ensure!(v >= 0x20 || v == b'\n' || v == b'\r' || v == b'\t', "control character in a mail field");
+            ensure!(
+                v != 0 && (newlines || (v != b'\n' && v != b'\r')),
+                "control character in a mail field"
+            );
+            ensure!(
+                v >= 0x20 || v == b'\n' || v == b'\r' || v == b'\t',
+                "control character in a mail field"
+            );
             i += 3;
         } else {
             i += 1;
@@ -97,8 +126,26 @@ fn escapes_ok(text: &str, newlines: bool) -> Result<()> {
 /// Schemes an app must not register: they have a meaning of their own, or lead to files, scripts or
 /// programs.
 const RESERVED: &[&str] = &[
-    "http", "https", "file", "ftp", "ftps", "sftp", "ssh", "mailto", "javascript", "data", "about", "blob", "ws", "wss", "chrome",
-    "view-source", "vbscript", "ms-msdt", "search-ms", "x-scheme-handler",
+    "http",
+    "https",
+    "file",
+    "ftp",
+    "ftps",
+    "sftp",
+    "ssh",
+    "mailto",
+    "javascript",
+    "data",
+    "about",
+    "blob",
+    "ws",
+    "wss",
+    "chrome",
+    "view-source",
+    "vbscript",
+    "ms-msdt",
+    "search-ms",
+    "x-scheme-handler",
 ];
 
 /// A scheme name the app may register (`x-scheme-handler/<name>`): lowercase letters, digits, `+`,
@@ -111,7 +158,8 @@ pub fn check_scheme_name(s: &str) -> std::result::Result<(), String> {
     if !chars.next().is_some_and(|c| c.is_ascii_lowercase()) {
         return Err("a scheme starts with a lowercase letter".to_string());
     }
-    if !chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '+' | '.' | '-')) {
+    if !chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '+' | '.' | '-'))
+    {
         return Err("a scheme has only lowercase letters, digits, +, . and -".to_string());
     }
     if RESERVED.contains(&s) {
@@ -131,7 +179,10 @@ pub fn check_mime_type(s: &str) -> std::result::Result<(), String> {
         return Err("a MIME type is type/subtype".to_string());
     };
     let word = |w: &str, extra: &[char]| {
-        !w.is_empty() && w.starts_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit()) && w.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || extra.contains(&c))
+        !w.is_empty()
+            && w.starts_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit())
+            && w.chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || extra.contains(&c))
     };
     if s.len() > 100 || !word(kind, &['-']) || !word(sub, &['+', '.', '_', '-']) {
         return Err("a MIME type is type/subtype of lowercase letters, digits, + . _ and -, at most 100 bytes".to_string());
@@ -139,7 +190,15 @@ pub fn check_mime_type(s: &str) -> std::result::Result<(), String> {
     if kind == "x-scheme-handler" || kind == "inode" {
         return Err(format!("{kind}/* is not allowed here"));
     }
-    if matches!(s, "application/x-panpak" | "application/x-desktop" | "application/x-executable" | "application/x-sharedlib" | "application/x-pie-executable" | "application/x-shellscript") {
+    if matches!(
+        s,
+        "application/x-panpak"
+            | "application/x-desktop"
+            | "application/x-executable"
+            | "application/x-sharedlib"
+            | "application/x-pie-executable"
+            | "application/x-shellscript"
+    ) {
         return Err(format!("{s} is not allowed"));
     }
     Ok(())
@@ -175,8 +234,14 @@ mod tests {
             ("https://user@example.org/", UrlKind::Https),
             ("https://[::1]:3000/x", UrlKind::Https),
             ("mailto:someone@example.org", UrlKind::Mailto),
-            ("mailto:someone@example.org?subject=Hi%20there", UrlKind::Mailto),
-            ("mailto:a@b.org,c@d.org?cc=e@f.org&bcc=g@h.org&subject=S&body=Line1%0ALine2", UrlKind::Mailto),
+            (
+                "mailto:someone@example.org?subject=Hi%20there",
+                UrlKind::Mailto,
+            ),
+            (
+                "mailto:a@b.org,c@d.org?cc=e@f.org&bcc=g@h.org&subject=S&body=Line1%0ALine2",
+                UrlKind::Mailto,
+            ),
             ("mailto:?to=a@b.org&subject=x", UrlKind::Mailto),
             ("MAILTO:a@b.org?Subject=x", UrlKind::Mailto),
         ] {
@@ -257,17 +322,51 @@ mod tests {
         for ok in ["audacity", "my-app", "a", "x+y.z-1", "panpaktest"] {
             assert!(check_scheme_name(ok).is_ok(), "{ok}");
         }
-        for bad in ["", "1a", "-a", "A", "a b", "a_b", "a/b", "http", "https", "file", "mailto", "javascript", &"a".repeat(33), "ä"] {
+        for bad in [
+            "",
+            "1a",
+            "-a",
+            "A",
+            "a b",
+            "a_b",
+            "a/b",
+            "http",
+            "https",
+            "file",
+            "mailto",
+            "javascript",
+            &"a".repeat(33),
+            "ä",
+        ] {
             assert!(check_scheme_name(bad).is_err(), "{bad:?}");
         }
     }
 
     #[test]
     fn mime_types_are_checked_and_copied_from_a_desktop_value() {
-        for ok in ["text/plain", "application/x-bittorrent", "image/svg+xml", "text/x-c++src", "application/vnd.ms-excel"] {
+        for ok in [
+            "text/plain",
+            "application/x-bittorrent",
+            "image/svg+xml",
+            "text/x-c++src",
+            "application/vnd.ms-excel",
+        ] {
             assert!(check_mime_type(ok).is_ok(), "{ok}");
         }
-        for bad in ["", "text", "text/", "/plain", "Text/plain", "text/plain;x", "text/a b", "x-scheme-handler/magnet", "inode/directory", "application/x-panpak", "text/*", "text/pl\u{e0}in"] {
+        for bad in [
+            "",
+            "text",
+            "text/",
+            "/plain",
+            "Text/plain",
+            "text/plain;x",
+            "text/a b",
+            "x-scheme-handler/magnet",
+            "inode/directory",
+            "application/x-panpak",
+            "text/*",
+            "text/pl\u{e0}in",
+        ] {
             assert!(check_mime_type(bad).is_err(), "{bad:?}");
         }
         let (keep, left) = mime_types_from_desktop("text/plain;application/x-bittorrent;x-scheme-handler/magnet;text/plain;inode/directory;");

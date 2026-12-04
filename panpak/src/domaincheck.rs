@@ -47,7 +47,12 @@ struct DomainResolver {
 }
 
 impl Resolver for DomainResolver {
-    fn resolve(&self, uri: &Uri, config: &Config, timeout: NextTimeout) -> Result<ResolvedSocketAddrs, ureq::Error> {
+    fn resolve(
+        &self,
+        uri: &Uri,
+        config: &Config,
+        timeout: NextTimeout,
+    ) -> Result<ResolvedSocketAddrs, ureq::Error> {
         if let (Some((name, addr)), Some(host)) = (&self.test, uri.host()) {
             if name.eq_ignore_ascii_case(host) {
                 let mut one = self.empty();
@@ -71,28 +76,52 @@ pub fn fetch(domain: &str, tls: Option<ureq::tls::TlsConfig>) -> Result<String, 
     if let Some(t) = tls {
         builder = builder.tls_config(t);
     }
-    let agent = ureq::Agent::with_parts(builder.build(), DefaultConnector::default(), DomainResolver { test: test_target() });
+    let agent = ureq::Agent::with_parts(
+        builder.build(),
+        DefaultConnector::default(),
+        DomainResolver {
+            test: test_target(),
+        },
+    );
     let mut url = domain::url_of(domain);
     for _ in 0..=MAX_HOPS {
-        let resp = agent.get(&url).call().map_err(|e| Failure::Unreachable(short(&e.to_string())))?;
+        let resp = agent
+            .get(&url)
+            .call()
+            .map_err(|e| Failure::Unreachable(short(&e.to_string())))?;
         let status = resp.status().as_u16();
         if (301..=308).contains(&status) && status != 304 && status != 306 {
-            let loc = resp.headers().get("location").and_then(|l| l.to_str().ok()).ok_or(Failure::Redirected)?;
+            let loc = resp
+                .headers()
+                .get("location")
+                .and_then(|l| l.to_str().ok())
+                .ok_or(Failure::Redirected)?;
             url = same_host(&url, loc).ok_or(Failure::Redirected)?;
             continue;
         }
         if status != 200 {
             return Err(Failure::Unreachable(format!("HTTP {status}")));
         }
-        if resp.headers().get("content-length").and_then(|l| l.to_str().ok()).and_then(|l| l.parse::<usize>().ok()).is_some_and(|n| n > domain::MAX_FILE) {
+        if resp
+            .headers()
+            .get("content-length")
+            .and_then(|l| l.to_str().ok())
+            .and_then(|l| l.parse::<usize>().ok())
+            .is_some_and(|n| n > domain::MAX_FILE)
+        {
             return Err(Failure::TooBig);
         }
         let mut body = Vec::new();
-        resp.into_body().into_reader().take(domain::MAX_FILE as u64 + 1).read_to_end(&mut body).map_err(|e| Failure::Unreachable(short(&e.to_string())))?;
+        resp.into_body()
+            .into_reader()
+            .take(domain::MAX_FILE as u64 + 1)
+            .read_to_end(&mut body)
+            .map_err(|e| Failure::Unreachable(short(&e.to_string())))?;
         if body.len() > domain::MAX_FILE {
             return Err(Failure::TooBig);
         }
-        return String::from_utf8(body).map_err(|_| Failure::Unreachable("the file is not UTF-8".into()));
+        return String::from_utf8(body)
+            .map_err(|_| Failure::Unreachable("the file is not UTF-8".into()));
     }
     Err(Failure::Redirected)
 }
@@ -103,13 +132,25 @@ fn same_host(from: &str, location: &str) -> Option<String> {
     let target: Uri = if location.starts_with("https://") {
         location.parse().ok()?
     } else if location.starts_with('/') && !location.starts_with("//") {
-        format!("https://{}{location}", base.authority()?).parse().ok()?
+        format!("https://{}{location}", base.authority()?)
+            .parse()
+            .ok()?
     } else {
         return None;
     };
     // The address is made again from the authority that was asked, so that the case of the host in the answer changes nothing.
-    (target.scheme_str() == Some("https") && target.authority()?.as_str().eq_ignore_ascii_case(base.authority()?.as_str()))
-        .then(|| format!("https://{}{}", base.authority().map(|a| a.as_str()).unwrap_or_default(), target.path_and_query().map_or("/", |p| p.as_str())))
+    (target.scheme_str() == Some("https")
+        && target
+            .authority()?
+            .as_str()
+            .eq_ignore_ascii_case(base.authority()?.as_str()))
+    .then(|| {
+        format!(
+            "https://{}{}",
+            base.authority().map(|a| a.as_str()).unwrap_or_default(),
+            target.path_and_query().map_or("/", |p| p.as_str())
+        )
+    })
 }
 
 fn short(s: &str) -> String {
@@ -124,9 +165,23 @@ mod tests {
     #[test]
     fn a_redirect_stays_on_the_host_and_on_https() {
         let from = "https://example.org/.well-known/panpak.toml";
-        assert_eq!(same_host(from, "/other/panpak.toml").as_deref(), Some("https://example.org/other/panpak.toml"));
-        assert_eq!(same_host(from, "https://EXAMPLE.org/x").as_deref(), Some("https://example.org/x"));
-        for bad in ["https://evil.example/x", "http://example.org/x", "//evil.example/x", "https://example.org:8443/x", "https://example.org.evil.example/x", "x", ""] {
+        assert_eq!(
+            same_host(from, "/other/panpak.toml").as_deref(),
+            Some("https://example.org/other/panpak.toml")
+        );
+        assert_eq!(
+            same_host(from, "https://EXAMPLE.org/x").as_deref(),
+            Some("https://example.org/x")
+        );
+        for bad in [
+            "https://evil.example/x",
+            "http://example.org/x",
+            "//evil.example/x",
+            "https://example.org:8443/x",
+            "https://example.org.evil.example/x",
+            "x",
+            "",
+        ] {
             assert_eq!(same_host(from, bad), None, "{bad}");
         }
     }

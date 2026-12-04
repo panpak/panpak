@@ -54,7 +54,12 @@ pub fn py_files(entries: &[panpak_core::Entry]) -> Vec<String> {
     entries
         .iter()
         .filter(|e| matches!(e.kind, panpak_core::Kind::File { .. }))
-        .filter_map(|e| e.path.to_str().filter(|p| p.ends_with(".py")).map(String::from))
+        .filter_map(|e| {
+            e.path
+                .to_str()
+                .filter(|p| p.ends_with(".py"))
+                .map(String::from)
+        })
         .collect()
 }
 
@@ -73,12 +78,23 @@ pub fn write_first(store: &Path, root: &str, tree: &Path, entries: &[panpak_core
         return;
     }
     let text = compute_first(tree, &py_files(entries));
-    if fs::DirBuilder::new().recursive(true).mode(0o700).create(base(store)).is_err() {
+    if fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(base(store))
+        .is_err()
+    {
         return;
     }
     let tmp = base(store).join(format!("{root}.first.tmp"));
     let _ = fs::remove_file(&tmp);
-    let written = fs::OpenOptions::new().write(true).create_new(true).custom_flags(libc::O_NOFOLLOW).mode(0o600).open(&tmp).and_then(|mut f| f.write_all(text.as_bytes()));
+    let written = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .custom_flags(libc::O_NOFOLLOW)
+        .mode(0o600)
+        .open(&tmp)
+        .and_then(|mut f| f.write_all(text.as_bytes()));
     if written.is_ok() {
         let _ = fs::rename(&tmp, first_list(store, root));
     } else {
@@ -89,7 +105,8 @@ pub fn write_first(store: &Path, root: &str, tree: &Path, entries: &[panpak_core
 /// Whether the view gives `dir` read-only: under a read-only bind and under no writable one. When it does not (the folder went away between the
 /// decision of the start and the view), the start does not give the app the variable (PANPAK-FORMAT.md §7.6).
 pub fn bound_read_only(dir: &Path, binds: &[view::Bind]) -> bool {
-    binds.iter().any(|b| !b.rw && dir.starts_with(&b.path)) && !binds.iter().any(|b| b.rw && dir.starts_with(&b.path))
+    binds.iter().any(|b| !b.rw && dir.starts_with(&b.path))
+        && !binds.iter().any(|b| b.rw && dir.starts_with(&b.path))
 }
 
 /// What a start finds for its tree.
@@ -113,7 +130,10 @@ pub fn python_in_index(entries: &[panpak_core::Entry]) -> Option<PathBuf> {
         panpak_core::Kind::Link(_) => true,
         panpak_core::Kind::Dir => false,
     };
-    if entries.iter().any(|e| e.path == Path::new("usr/bin/python3") && usable(e)) {
+    if entries
+        .iter()
+        .any(|e| e.path == Path::new("usr/bin/python3") && usable(e))
+    {
         return Some(PathBuf::from("usr/bin/python3"));
     }
     entries
@@ -131,7 +151,9 @@ pub fn python_in_index(entries: &[panpak_core::Entry]) -> Option<PathBuf> {
 /// The state of the folder of `root` for a tree whose Python is `python` (relative to the tree, from `python_in_index`). A start with a complete folder
 /// makes one `stat`; an app without Python makes none.
 pub fn state(store: &Path, root: &str, tree: &Path, python: Option<&Path>) -> State {
-    let Some(py) = python else { return State::NoPython };
+    let Some(py) = python else {
+        return State::NoPython;
+    };
     let dir = folder(store, root);
     if dir.join(COMPLETE).is_file() {
         return State::Complete(dir);
@@ -139,7 +161,12 @@ pub fn state(store: &Path, root: &str, tree: &Path, python: Option<&Path>) -> St
     if dir.join(STOPPED).is_file() {
         return State::Stopped(dir);
     }
-    if fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir).is_err() {
+    if fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&dir)
+        .is_err()
+    {
         return State::NoPython;
     }
     State::Pending(dir, tree.join(py))
@@ -272,13 +299,22 @@ if mode == 'probe':
 if mode == 'first-only':
     sys.exit(4)
 "#;
-    [SCRIPT_HEAD, TEST_START, SCRIPT_FIRST, TEST_AFTER_FIRST, SCRIPT_REST].concat()
+    [
+        SCRIPT_HEAD,
+        TEST_START,
+        SCRIPT_FIRST,
+        TEST_AFTER_FIRST,
+        SCRIPT_REST,
+    ]
+    .concat()
 }
 
 /// The test mode for the script, from `PANPAK_TEST_PYC_MODE` (a test build only).
 #[cfg(feature = "failpoints")]
 fn test_mode() -> Option<String> {
-    std::env::var("PANPAK_TEST_PYC_MODE").ok().filter(|m| ["first-only", "fail", "probe"].contains(&m.as_str()))
+    std::env::var("PANPAK_TEST_PYC_MODE")
+        .ok()
+        .filter(|m| ["first-only", "fail", "probe"].contains(&m.as_str()))
 }
 
 #[cfg(not(feature = "failpoints"))]
@@ -307,12 +343,23 @@ pub struct Compile<'a> {
 /// process (`--die-with-parent`); the next start goes on. Returns whether a compile was started.
 pub fn start(c: Compile) -> bool {
     let lock_path = base(c.store).join(format!("{}.lock", c.root));
-    let Ok(lock) = fs::OpenOptions::new().create(true).truncate(false).write(true).custom_flags(libc::O_NOFOLLOW).mode(0o600).open(&lock_path) else { return false };
+    let Ok(lock) = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .custom_flags(libc::O_NOFOLLOW)
+        .mode(0o600)
+        .open(&lock_path)
+    else {
+        return false;
+    };
     // SAFETY: flock on a descriptor owned by `lock`.
     if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
         return false;
     }
-    let Ok((mut cmd, job_fd)) = command(&c) else { return false };
+    let Ok((mut cmd, job_fd)) = command(&c) else {
+        return false;
+    };
     let inherit = job_fd.as_raw_fd();
     // SAFETY: only fcntl, which is async-signal-safe, between fork and exec: the job is inheritable in the child that becomes bubblewrap, and nowhere else.
     unsafe {
@@ -348,7 +395,11 @@ pub fn start(c: Compile) -> bool {
             // A failure (the view or the interpreter could not run, the disk is full): counted; after MAX_FAILURES in a row the folder is stopped.
             // An end by a signal is not counted: that is the app ending (`--die-with-parent`), and the next start goes on.
             Some(_) => {
-                let n = fs::read_to_string(&fails).ok().and_then(|t| t.trim().parse::<u32>().ok()).unwrap_or(0) + 1;
+                let n = fs::read_to_string(&fails)
+                    .ok()
+                    .and_then(|t| t.trim().parse::<u32>().ok())
+                    .unwrap_or(0)
+                    + 1;
                 if n >= MAX_FAILURES {
                     let _ = fs::remove_file(&fails);
                     mark(&dir, STOPPED);
@@ -368,14 +419,26 @@ fn mark(dir: &Path, name: &str) {
     if std::env::var_os("PANPAK_TEST_PYC_NO_MARK").is_some() {
         return;
     }
-    let Ok(d) = fs::OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW).open(dir) else { return };
+    let Ok(d) = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+        .open(dir)
+    else {
+        return;
+    };
     // SAFETY: syncfs on a descriptor owned by `d`.
     if unsafe { libc::syncfs(d.as_raw_fd()) } != 0 {
         return;
     }
     let tmp = dir.join(format!("{name}.tmp"));
     let _ = fs::remove_file(&tmp);
-    let written = fs::OpenOptions::new().write(true).create_new(true).custom_flags(libc::O_NOFOLLOW).mode(0o600).open(&tmp).and_then(|mut f| f.write_all(name.as_bytes()).and_then(|_| f.sync_all()));
+    let written = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .custom_flags(libc::O_NOFOLLOW)
+        .mode(0o600)
+        .open(&tmp)
+        .and_then(|mut f| f.write_all(name.as_bytes()).and_then(|_| f.sync_all()));
     if written.is_ok() {
         let _ = fs::rename(&tmp, dir.join(name));
     } else {
@@ -390,10 +453,35 @@ fn command(c: &Compile) -> Result<(Command, OwnedFd)> {
     let canon = |q: &Path| fs::canonicalize(q).unwrap_or_else(|_| q.to_path_buf());
     // The tree is mounted at its real path, and the script is given the path the stub gives the app (the links of the root layout lead from one to the
     // other, as in the view of the app): the paths of the `.pyc` copy the paths of the sources as the app names them.
-    let mut binds = vec![view::Bind { path: canon(c.tree), rw: false }, view::Bind { path: canon(&stub), rw: false }];
-    binds.extend(c.store_paths.iter().filter(|q| q.exists()).map(|q| view::Bind { path: canon(q), rw: false }));
-    binds.push(view::Bind { path: c.dir.clone(), rw: true });
-    let mut env_set: Vec<(String, String)> = c.env_set.iter().filter(|(k, _)| k != VAR && k != "PYTHONDONTWRITEBYTECODE").cloned().collect();
+    let mut binds = vec![
+        view::Bind {
+            path: canon(c.tree),
+            rw: false,
+        },
+        view::Bind {
+            path: canon(&stub),
+            rw: false,
+        },
+    ];
+    binds.extend(
+        c.store_paths
+            .iter()
+            .filter(|q| q.exists())
+            .map(|q| view::Bind {
+                path: canon(q),
+                rw: false,
+            }),
+    );
+    binds.push(view::Bind {
+        path: c.dir.clone(),
+        rw: true,
+    });
+    let mut env_set: Vec<(String, String)> = c
+        .env_set
+        .iter()
+        .filter(|(k, _)| k != VAR && k != "PYTHONDONTWRITEBYTECODE")
+        .cloned()
+        .collect();
     env_set.retain(|(k, _)| k != panpak_core::envrecord::RECORD_FD_VAR);
     let job = view::Job {
         version: view::JOB_VERSION,
@@ -408,7 +496,14 @@ fn command(c: &Compile) -> Result<(Command, OwnedFd)> {
         open: None,
         program: c.python.clone(),
         args: {
-            let mut a: Vec<String> = vec!["-I".into(), "-S".into(), "-c".into(), script(), c.dir.to_string_lossy().into_owned(), c.tree.to_string_lossy().into_owned()];
+            let mut a: Vec<String> = vec![
+                "-I".into(),
+                "-S".into(),
+                "-c".into(),
+                script(),
+                c.dir.to_string_lossy().into_owned(),
+                c.tree.to_string_lossy().into_owned(),
+            ];
             a.extend(test_mode());
             a
         },
@@ -444,7 +539,10 @@ fn command(c: &Compile) -> Result<(Command, OwnedFd)> {
         fd: job_fd.as_raw_fd(),
     };
     let mut cmd = Command::new(panpak_core::BWRAP);
-    cmd.args(view::bwrap_args(&plan)).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null());
+    cmd.args(view::bwrap_args(&plan))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
     Ok((cmd, job_fd))
 }
 
@@ -455,15 +553,33 @@ mod tests {
     #[test]
     fn the_variable_needs_a_read_only_bind() {
         let dir = Path::new("/h/.local/share/panpak/pyc/abc");
-        let ro = |p: &str| view::Bind { path: PathBuf::from(p), rw: false };
-        let rw = |p: &str| view::Bind { path: PathBuf::from(p), rw: true };
-        assert!(bound_read_only(dir, &[ro("/h/.local/share/panpak/pyc/abc")]));
+        let ro = |p: &str| view::Bind {
+            path: PathBuf::from(p),
+            rw: false,
+        };
+        let rw = |p: &str| view::Bind {
+            path: PathBuf::from(p),
+            rw: true,
+        };
+        assert!(bound_read_only(
+            dir,
+            &[ro("/h/.local/share/panpak/pyc/abc")]
+        ));
         // the folder was not bound (it went away): no variable
-        assert!(!bound_read_only(dir, &[ro("/h/.local/share/panpak/trees/abc")]));
+        assert!(!bound_read_only(
+            dir,
+            &[ro("/h/.local/share/panpak/trees/abc")]
+        ));
         assert!(!bound_read_only(dir, &[]));
         // a writable bind over it (the home, a folder the app may write) wins over the read-only one
-        assert!(!bound_read_only(dir, &[ro("/h/.local/share/panpak/pyc/abc"), rw("/h")]));
+        assert!(!bound_read_only(
+            dir,
+            &[ro("/h/.local/share/panpak/pyc/abc"), rw("/h")]
+        ));
         // a name that only starts the same is not under it
-        assert!(!bound_read_only(dir, &[ro("/h/.local/share/panpak/pyc/ab")]));
+        assert!(!bound_read_only(
+            dir,
+            &[ro("/h/.local/share/panpak/pyc/ab")]
+        ));
     }
 }

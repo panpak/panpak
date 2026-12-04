@@ -15,7 +15,9 @@
 //! The first copy starts the router (under a lock) and the last one to go ends it (when no control connection is left, after a short wait).
 
 use anyhow::{bail, ensure, Context, Result};
-use panpak_core::dbus::{self, AuthStep, ClientId, Limits, Msg, Out, Router, RouterConfig, ServerAuth};
+use panpak_core::dbus::{
+    self, AuthStep, ClientId, Limits, Msg, Out, Router, RouterConfig, ServerAuth,
+};
 use panpak_core::frames::{self, Status};
 use std::collections::{HashMap, VecDeque};
 use std::io::{Read, Write};
@@ -71,7 +73,10 @@ const ALLOWED: &[i64] = &[
 #[cfg(not(target_arch = "x86_64"))]
 const ALLOWED: &[i64] = &[];
 
-#[cfg(all(target_arch = "x86_64", any(debug_assertions, not(target_env = "musl"))))]
+#[cfg(all(
+    target_arch = "x86_64",
+    any(debug_assertions, not(target_env = "musl"))
+))]
 const TEST_EXTRA: &[i64] = &[
     libc::SYS_fcntl,
     libc::SYS_ppoll,
@@ -87,14 +92,20 @@ const TEST_EXTRA: &[i64] = &[
     libc::SYS_lseek,
     libc::SYS_write,
 ];
-#[cfg(not(all(target_arch = "x86_64", any(debug_assertions, not(target_env = "musl")))))]
+#[cfg(not(all(
+    target_arch = "x86_64",
+    any(debug_assertions, not(target_env = "musl"))
+)))]
 const TEST_EXTRA: &[i64] = &[];
 
 // ---- descriptors over a socket -------------------------------------------------------------------------------------
 
 /// Send `bytes` with `fds` attached to the first of them. Returns how many bytes went.
 fn send_with_fds(sock: RawFd, bytes: &[u8], fds: &[RawFd]) -> std::io::Result<usize> {
-    let iov = libc::iovec { iov_base: bytes.as_ptr() as *mut _, iov_len: bytes.len() };
+    let iov = libc::iovec {
+        iov_base: bytes.as_ptr() as *mut _,
+        iov_len: bytes.len(),
+    };
     let fd_bytes = std::mem::size_of_val(fds) as u32;
     // SAFETY: CMSG_SPACE only computes a size.
     let space = unsafe { libc::CMSG_SPACE(fd_bytes) } as usize;
@@ -112,7 +123,11 @@ fn send_with_fds(sock: RawFd, bytes: &[u8], fds: &[RawFd]) -> std::io::Result<us
             (*cm).cmsg_level = libc::SOL_SOCKET;
             (*cm).cmsg_type = libc::SCM_RIGHTS;
             (*cm).cmsg_len = libc::CMSG_LEN(fd_bytes) as _;
-            std::ptr::copy_nonoverlapping(fds.as_ptr(), libc::CMSG_DATA(cm).cast::<RawFd>(), fds.len());
+            std::ptr::copy_nonoverlapping(
+                fds.as_ptr(),
+                libc::CMSG_DATA(cm).cast::<RawFd>(),
+                fds.len(),
+            );
         }
     }
     loop {
@@ -129,8 +144,16 @@ fn send_with_fds(sock: RawFd, bytes: &[u8], fds: &[RawFd]) -> std::io::Result<us
 }
 
 /// Read what is there into `buf`, taking every descriptor that comes with it. `Ok(0)` is the end of the connection.
-fn recv_with_fds(sock: RawFd, buf: &mut [u8], fds: &mut VecDeque<OwnedFd>, max_fds: usize) -> std::io::Result<usize> {
-    let iov = libc::iovec { iov_base: buf.as_mut_ptr().cast(), iov_len: buf.len() };
+fn recv_with_fds(
+    sock: RawFd,
+    buf: &mut [u8],
+    fds: &mut VecDeque<OwnedFd>,
+    max_fds: usize,
+) -> std::io::Result<usize> {
+    let iov = libc::iovec {
+        iov_base: buf.as_mut_ptr().cast(),
+        iov_len: buf.len(),
+    };
     // SAFETY: CMSG_SPACE only computes a size.
     let space = unsafe { libc::CMSG_SPACE((16 * std::mem::size_of::<RawFd>()) as u32) } as usize;
     let mut ctl = vec![0u8; space];
@@ -158,7 +181,8 @@ fn recv_with_fds(sock: RawFd, buf: &mut [u8], fds: &mut VecDeque<OwnedFd>, max_f
         while !cm.is_null() {
             if (*cm).cmsg_level == libc::SOL_SOCKET && (*cm).cmsg_type == libc::SCM_RIGHTS {
                 let data = libc::CMSG_DATA(cm).cast::<RawFd>();
-                let count = ((*cm).cmsg_len as usize - libc::CMSG_LEN(0) as usize) / std::mem::size_of::<RawFd>();
+                let count = ((*cm).cmsg_len as usize - libc::CMSG_LEN(0) as usize)
+                    / std::mem::size_of::<RawFd>();
                 for i in 0..count {
                     fds.push_back(OwnedFd::from_raw_fd(std::ptr::read_unaligned(data.add(i))));
                 }
@@ -173,10 +197,22 @@ fn recv_with_fds(sock: RawFd, buf: &mut [u8], fds: &mut VecDeque<OwnedFd>, max_f
 }
 
 fn peer_uid(fd: RawFd) -> Option<u32> {
-    let mut c: libc::ucred = libc::ucred { pid: 0, uid: 0, gid: 0 };
+    let mut c: libc::ucred = libc::ucred {
+        pid: 0,
+        uid: 0,
+        gid: 0,
+    };
     let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
     // SAFETY: getsockopt into a ucred of the stated size.
-    let r = unsafe { libc::getsockopt(fd, libc::SOL_SOCKET, libc::SO_PEERCRED, (&mut c as *mut libc::ucred).cast(), &mut len) };
+    let r = unsafe {
+        libc::getsockopt(
+            fd,
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            (&mut c as *mut libc::ucred).cast(),
+            &mut len,
+        )
+    };
     (r == 0).then_some(c.uid)
 }
 
@@ -199,14 +235,22 @@ struct Side {
 impl Side {
     fn push(&mut self, m: Msg<OwnedFd>) {
         self.queued += m.raw.len();
-        self.out.push_back(OutItem { bytes: m.raw, fds: m.fds, sent: 0 });
+        self.out.push_back(OutItem {
+            bytes: m.raw,
+            fds: m.fds,
+            sent: 0,
+        });
     }
 
     /// Write as much as the socket takes. Returns false when the connection failed.
     fn flush(&mut self, fd: RawFd) -> bool {
         while let Some(item) = self.out.front_mut() {
             let rest = &item.bytes[item.sent..];
-            let raw: Vec<RawFd> = if item.sent == 0 { item.fds.iter().map(AsRawFd::as_raw_fd).collect() } else { Vec::new() };
+            let raw: Vec<RawFd> = if item.sent == 0 {
+                item.fds.iter().map(AsRawFd::as_raw_fd).collect()
+            } else {
+                Vec::new()
+            };
             match send_with_fds(fd, rest, &raw) {
                 Ok(n) => {
                     item.sent += n;
@@ -269,7 +313,10 @@ struct Process {
 impl Process {
     fn log(&self, s: &str) {
         if self.debug {
-            eprintln!("panpak-busrouter: +{:.1} ms {s}", self.t0.elapsed().as_secs_f64() * 1000.0);
+            eprintln!(
+                "panpak-busrouter: +{:.1} ms {s}",
+                self.t0.elapsed().as_secs_f64() * 1000.0
+            );
         }
     }
 
@@ -288,26 +335,47 @@ impl Process {
                 }
                 Out::Open { client, token, uri } => {
                     let key = self.conns.get(&client).map(|c| c.control);
-                    let sent = key.and_then(|k| self.controls.get_mut(&k)).filter(|c| c.actor.is_some()).and_then(|c| {
-                        let frame = frames::encode_request(frames::KIND_OPEN_URI, uri.as_bytes()).ok()?;
-                        c.actor_out.extend_from_slice(&frame);
-                        c.pending.push_back(token);
-                        Some(())
-                    });
+                    let sent = key
+                        .and_then(|k| self.controls.get_mut(&k))
+                        .filter(|c| c.actor.is_some())
+                        .and_then(|c| {
+                            let frame =
+                                frames::encode_request(frames::KIND_OPEN_URI, uri.as_bytes())
+                                    .ok()?;
+                            c.actor_out.extend_from_slice(&frame);
+                            c.pending.push_back(token);
+                            Some(())
+                        });
                     if sent.is_none() {
                         self.log(&format!("OpenURI {uri}: no opener"));
-                        let more = self.router.open_done(token, Err("the runtime has no way to open addresses here".into()));
+                        let more = self.router.open_done(
+                            token,
+                            Err("the runtime has no way to open addresses here".into()),
+                        );
                         self.apply(more);
                     }
                 }
-                Out::Choose { client, token, call } => {
+                Out::Choose {
+                    client,
+                    token,
+                    call,
+                } => {
                     let key = self.conns.get(&client).map(|c| c.control);
-                    let sent = u32::try_from(token).ok().zip(key).and_then(|(_, k)| self.controls.get_mut(&k)).filter(|c| c.actor.is_some()).and_then(|c| {
-                        let frame = frames::encode_request(frames::KIND_FILE_CHOOSER, &panpak_core::filechooser::request_payload(token as u32, &call)).ok()?;
-                        c.actor_out.extend_from_slice(&frame);
-                        c.choosing.push(token);
-                        Some(())
-                    });
+                    let sent = u32::try_from(token)
+                        .ok()
+                        .zip(key)
+                        .and_then(|(_, k)| self.controls.get_mut(&k))
+                        .filter(|c| c.actor.is_some())
+                        .and_then(|c| {
+                            let frame = frames::encode_request(
+                                frames::KIND_FILE_CHOOSER,
+                                &panpak_core::filechooser::request_payload(token as u32, &call),
+                            )
+                            .ok()?;
+                            c.actor_out.extend_from_slice(&frame);
+                            c.choosing.push(token);
+                            Some(())
+                        });
                     if sent.is_none() {
                         self.log("a file dialog: no actor");
                         let more = self.router.choose_done(token, 2, None);
@@ -331,7 +399,10 @@ impl Process {
     }
 
     /// Complete messages in a buffer: (raw, fds).
-    fn take_messages(side: &mut Side, lim: &Limits) -> std::result::Result<Vec<Msg<OwnedFd>>, String> {
+    fn take_messages(
+        side: &mut Side,
+        lim: &Limits,
+    ) -> std::result::Result<Vec<Msg<OwnedFd>>, String> {
         let mut out = Vec::new();
         loop {
             if side.inbuf.len() < 16 {
@@ -351,7 +422,9 @@ impl Process {
     }
 
     fn read_app(&mut self, id: ClientId) {
-        let Some(c) = self.conns.get_mut(&id) else { return };
+        let Some(c) = self.conns.get_mut(&id) else {
+            return;
+        };
         let buf = &mut self.rbuf;
         match recv_with_fds(c.app.as_raw_fd(), buf, &mut c.a.infds, 32) {
             Ok(0) => return self.drop_conn(id),
@@ -364,11 +437,17 @@ impl Process {
             let data = std::mem::take(&mut c.a.inbuf);
             match auth.feed(&data) {
                 AuthStep::More(reply) => {
-                    c.a.push(Msg { raw: reply, fds: Vec::new() });
+                    c.a.push(Msg {
+                        raw: reply,
+                        fds: Vec::new(),
+                    });
                     return;
                 }
                 AuthStep::Done { reply, rest } => {
-                    c.a.push(Msg { raw: reply, fds: Vec::new() });
+                    c.a.push(Msg {
+                        raw: reply,
+                        fds: Vec::new(),
+                    });
                     c.a.inbuf = rest;
                     c.auth = None;
                 }
@@ -386,7 +465,9 @@ impl Process {
 
     fn process_app(&mut self, id: ClientId) {
         let lim = self.lim;
-        let Some(c) = self.conns.get_mut(&id) else { return };
+        let Some(c) = self.conns.get_mut(&id) else {
+            return;
+        };
         if c.auth.is_some() || c.up.is_none() {
             return;
         }
@@ -409,7 +490,9 @@ impl Process {
 
     fn read_up(&mut self, id: ClientId) {
         let lim = self.lim;
-        let Some(c) = self.conns.get_mut(&id) else { return };
+        let Some(c) = self.conns.get_mut(&id) else {
+            return;
+        };
         let Some(up) = c.up.as_ref() else { return };
         let buf = &mut self.rbuf;
         match recv_with_fds(up.as_raw_fd(), buf, &mut c.u.infds, 32) {
@@ -436,10 +519,21 @@ impl Process {
     }
 
     fn accept_app(&mut self, control: u64) {
-        let Some(ctl) = self.controls.get(&control) else { return };
-        let Some(l) = ctl.listener.as_ref() else { return };
+        let Some(ctl) = self.controls.get(&control) else {
+            return;
+        };
+        let Some(l) = ctl.listener.as_ref() else {
+            return;
+        };
         // SAFETY: accept4 on a listening socket this process holds; the new descriptor is owned right away.
-        let fd = unsafe { libc::accept4(l.as_raw_fd(), std::ptr::null_mut(), std::ptr::null_mut(), libc::SOCK_NONBLOCK | libc::SOCK_CLOEXEC) };
+        let fd = unsafe {
+            libc::accept4(
+                l.as_raw_fd(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                libc::SOCK_NONBLOCK | libc::SOCK_CLOEXEC,
+            )
+        };
         if fd < 0 {
             return;
         }
@@ -450,7 +544,18 @@ impl Process {
         }
         let id = self.router.new_client();
         self.log(&format!("app connection {id} on copy {control}"));
-        self.conns.insert(id, Conn { app, up: None, control, auth: Some(ServerAuth::new()), a: Side::default(), u: Side::default(), dead: false });
+        self.conns.insert(
+            id,
+            Conn {
+                app,
+                up: None,
+                control,
+                auth: Some(ServerAuth::new()),
+                a: Side::default(),
+                u: Side::default(),
+                dead: false,
+            },
+        );
         // Ask the stub of the copy for the connection to its proxy.
         if let Some(ctl) = self.controls.get_mut(&control) {
             ctl.out.extend_from_slice(format!("UP {id}\n").as_bytes());
@@ -459,7 +564,9 @@ impl Process {
 
     fn read_control(&mut self, key: u64) {
         let mut buf = [0u8; 512];
-        let Some(ctl) = self.controls.get_mut(&key) else { return };
+        let Some(ctl) = self.controls.get_mut(&key) else {
+            return;
+        };
         match recv_with_fds(ctl.sock.as_raw_fd(), &mut buf, &mut ctl.fds, 4) {
             Ok(0) => return self.drop_control(key),
             Ok(n) => ctl.buf.extend_from_slice(&buf[..n]),
@@ -470,8 +577,12 @@ impl Process {
             return self.drop_control(key);
         }
         loop {
-            let Some(ctl) = self.controls.get_mut(&key) else { return };
-            let Some(p) = ctl.buf.iter().position(|b| *b == b'\n') else { return };
+            let Some(ctl) = self.controls.get_mut(&key) else {
+                return;
+            };
+            let Some(p) = ctl.buf.iter().position(|b| *b == b'\n') else {
+                return;
+            };
             let line: Vec<u8> = ctl.buf.drain(..=p).collect();
             let line = String::from_utf8_lossy(&line[..line.len() - 1]).to_string();
             let mut w = line.split(' ');
@@ -482,7 +593,10 @@ impl Process {
                         ctl.actor = ctl.fds.pop_front();
                         ctl.attached = true;
                         if self.debug {
-                            eprintln!("panpak-busrouter: +{:.1} ms copy {key} attached", self.t0.elapsed().as_secs_f64() * 1000.0);
+                            eprintln!(
+                                "panpak-busrouter: +{:.1} ms copy {key} attached",
+                                self.t0.elapsed().as_secs_f64() * 1000.0
+                            );
                         }
                         ctl.out.extend_from_slice(b"OK\n");
                     }
@@ -490,7 +604,10 @@ impl Process {
                 },
                 (Some("FD"), Some(id)) => {
                     let fd = ctl.fds.pop_front();
-                    let ok = self.conns.get(&id).is_some_and(|c| c.control == key && c.up.is_none());
+                    let ok = self
+                        .conns
+                        .get(&id)
+                        .is_some_and(|c| c.control == key && c.up.is_none());
                     match (fd, ok) {
                         (Some(fd), true) => {
                             let c = self.conns.get_mut(&id).expect("checked");
@@ -554,7 +671,14 @@ impl Process {
                                     }
                                 }
                             } else if let Some(t) = c.pending.pop_front() {
-                                done.push((t, if r.status == Status::Done { Ok(()) } else { Err(r.text) }));
+                                done.push((
+                                    t,
+                                    if r.status == Status::Done {
+                                        Ok(())
+                                    } else {
+                                        Err(r.text)
+                                    },
+                                ));
                             }
                         }
                         Ok(None) => break,
@@ -591,11 +715,19 @@ impl Process {
         if self.controls.remove(&key).is_none() {
             return;
         }
-        let ids: Vec<ClientId> = self.conns.iter().filter(|(_, c)| c.control == key).map(|(i, _)| *i).collect();
+        let ids: Vec<ClientId> = self
+            .conns
+            .iter()
+            .filter(|(_, c)| c.control == key)
+            .map(|(i, _)| *i)
+            .collect();
         for id in ids {
             self.drop_conn(id);
         }
-        self.log(&format!("copy {key} detached; {} left", self.controls.len()));
+        self.log(&format!(
+            "copy {key} detached; {} left",
+            self.controls.len()
+        ));
     }
 
     /// Decide to end without losing a copy that arrives at that moment. A copy takes the lock of the app's folder, connects to the control socket and only
@@ -608,7 +740,11 @@ impl Process {
             self.log("a copy is connecting: the router stays");
             return false;
         }
-        let mut pfd = libc::pollfd { fd: control_listener.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+        let mut pfd = libc::pollfd {
+            fd: control_listener.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
         // SAFETY: poll on one valid pollfd.
         let waiting = unsafe { libc::poll(&mut pfd, 1, 0) } > 0 && pfd.revents & libc::POLLIN != 0;
         if waiting {
@@ -639,29 +775,58 @@ impl Process {
                 App(ClientId),
                 Up(ClientId),
             }
-            let mut fds: Vec<libc::pollfd> = vec![libc::pollfd { fd: control_listener.as_raw_fd(), events: libc::POLLIN, revents: 0 }];
+            let mut fds: Vec<libc::pollfd> = vec![libc::pollfd {
+                fd: control_listener.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            }];
             let mut kinds: Vec<Kind> = vec![Kind::Listen];
             for (k, c) in &self.controls {
                 let ev = libc::POLLIN | if c.out.is_empty() { 0 } else { libc::POLLOUT };
-                fds.push(libc::pollfd { fd: c.sock.as_raw_fd(), events: ev, revents: 0 });
+                fds.push(libc::pollfd {
+                    fd: c.sock.as_raw_fd(),
+                    events: ev,
+                    revents: 0,
+                });
                 kinds.push(Kind::Control(*k));
                 if let Some(l) = &c.listener {
-                    fds.push(libc::pollfd { fd: l.as_raw_fd(), events: libc::POLLIN, revents: 0 });
+                    fds.push(libc::pollfd {
+                        fd: l.as_raw_fd(),
+                        events: libc::POLLIN,
+                        revents: 0,
+                    });
                     kinds.push(Kind::Accept(*k));
                 }
                 if let Some(a) = &c.actor {
-                    let ev = libc::POLLIN | if c.actor_out.is_empty() { 0 } else { libc::POLLOUT };
-                    fds.push(libc::pollfd { fd: a.as_raw_fd(), events: ev, revents: 0 });
+                    let ev = libc::POLLIN
+                        | if c.actor_out.is_empty() {
+                            0
+                        } else {
+                            libc::POLLOUT
+                        };
+                    fds.push(libc::pollfd {
+                        fd: a.as_raw_fd(),
+                        events: ev,
+                        revents: 0,
+                    });
                     kinds.push(Kind::Actor(*k));
                 }
             }
             for (id, c) in &self.conns {
                 let ev = libc::POLLIN | if c.a.out.is_empty() { 0 } else { libc::POLLOUT };
-                fds.push(libc::pollfd { fd: c.app.as_raw_fd(), events: ev, revents: 0 });
+                fds.push(libc::pollfd {
+                    fd: c.app.as_raw_fd(),
+                    events: ev,
+                    revents: 0,
+                });
                 kinds.push(Kind::App(*id));
                 if let Some(u) = &c.up {
                     let ev = libc::POLLIN | if c.u.out.is_empty() { 0 } else { libc::POLLOUT };
-                    fds.push(libc::pollfd { fd: u.as_raw_fd(), events: ev, revents: 0 });
+                    fds.push(libc::pollfd {
+                        fd: u.as_raw_fd(),
+                        events: ev,
+                        revents: 0,
+                    });
                     kinds.push(Kind::Up(*id));
                 }
             }
@@ -681,14 +846,36 @@ impl Process {
                 match *k {
                     Kind::Listen => {
                         // SAFETY: accept4 on the control listener; the new descriptor is owned right away.
-                        let fd = unsafe { libc::accept4(control_listener.as_raw_fd(), std::ptr::null_mut(), std::ptr::null_mut(), libc::SOCK_NONBLOCK | libc::SOCK_CLOEXEC) };
+                        let fd = unsafe {
+                            libc::accept4(
+                                control_listener.as_raw_fd(),
+                                std::ptr::null_mut(),
+                                std::ptr::null_mut(),
+                                libc::SOCK_NONBLOCK | libc::SOCK_CLOEXEC,
+                            )
+                        };
                         if fd >= 0 {
                             // SAFETY: a new descriptor from accept4.
                             let sock = unsafe { OwnedFd::from_raw_fd(fd) };
                             if peer_uid(fd) == Some(self.uid) {
                                 let key = self.next_control;
                                 self.next_control += 1;
-                                self.controls.insert(key, Control { sock, buf: Vec::new(), fds: VecDeque::new(), attached: false, listener: None, out: Vec::new(), actor: None, actor_in: Vec::new(), actor_out: Vec::new(), pending: VecDeque::new(), choosing: Vec::new() });
+                                self.controls.insert(
+                                    key,
+                                    Control {
+                                        sock,
+                                        buf: Vec::new(),
+                                        fds: VecDeque::new(),
+                                        attached: false,
+                                        listener: None,
+                                        out: Vec::new(),
+                                        actor: None,
+                                        actor_in: Vec::new(),
+                                        actor_out: Vec::new(),
+                                        pending: VecDeque::new(),
+                                        choosing: Vec::new(),
+                                    },
+                                );
                                 ever = true;
                                 last_copy = None;
                             }
@@ -700,7 +887,9 @@ impl Process {
                         }
                         if r & libc::POLLOUT != 0 {
                             if let Some(c) = self.controls.get_mut(&key) {
-                                if let Ok(n) = send_with_fds(c.sock.as_raw_fd(), &c.out.clone(), &[]) {
+                                if let Ok(n) =
+                                    send_with_fds(c.sock.as_raw_fd(), &c.out.clone(), &[])
+                                {
                                     c.out.drain(..n);
                                 }
                             }
@@ -740,9 +929,14 @@ impl Process {
             // Write what the events queued, without waiting for the next round.
             let ids: Vec<ClientId> = self.conns.keys().copied().collect();
             for id in ids {
-                let Some(c) = self.conns.get_mut(&id) else { continue };
+                let Some(c) = self.conns.get_mut(&id) else {
+                    continue;
+                };
                 let (afd, ufd) = (c.app.as_raw_fd(), c.up.as_ref().map(AsRawFd::as_raw_fd));
-                let bad = !c.a.flush(afd) || ufd.is_some_and(|u| !c.u.flush(u)) || c.a.queued > MAX_QUEUED || c.u.queued > MAX_QUEUED;
+                let bad = !c.a.flush(afd)
+                    || ufd.is_some_and(|u| !c.u.flush(u))
+                    || c.a.queued > MAX_QUEUED
+                    || c.u.queued > MAX_QUEUED;
                 if bad || c.dead {
                     self.drop_conn(id);
                 }
@@ -757,7 +951,9 @@ impl Process {
             // The end: nobody came, or the last copy is gone and nobody replaced it.
             if self.controls.is_empty() {
                 let since = *last_copy.get_or_insert_with(Instant::now);
-                if since.elapsed() > if ever { LAST_WAIT } else { FIRST_WAIT } && self.may_end(&control_listener) {
+                if since.elapsed() > if ever { LAST_WAIT } else { FIRST_WAIT }
+                    && self.may_end(&control_listener)
+                {
                     self.log("no copy is left: the router ends");
                     return Ok(());
                 }
@@ -770,7 +966,12 @@ impl Process {
 pub fn main_router(args: &[String]) -> Result<()> {
     ensure!(args.len() == 6, "usage: {FLAG} <portal-id|-> <mpris-alias|-> <open-uri 0|1> <file-chooser version|0> <debug 0|1> <end-pause-ms>");
     let opt = |s: &String| (s != "-").then(|| s.clone());
-    let cfg = RouterConfig { portal_id: opt(&args[0]), mpris_alias: opt(&args[1]), open_uri: args[2] == "1", file_chooser: args[3].parse::<u32>().ok().filter(|v| *v > 0) };
+    let cfg = RouterConfig {
+        portal_id: opt(&args[0]),
+        mpris_alias: opt(&args[1]),
+        open_uri: args[2] == "1",
+        file_chooser: args[3].parse::<u32>().ok().filter(|v| *v > 0),
+    };
     let debug = args[4] == "1";
     let end_pause_ms: i32 = args[5].parse::<i32>().unwrap_or(0).clamp(0, 5000);
     // SAFETY: the parent started this process with the control listener on this descriptor and nothing else above 2.
@@ -784,7 +985,11 @@ pub fn main_router(args: &[String]) -> Result<()> {
         router: Router::new(cfg),
         controls: HashMap::new(),
         conns: HashMap::new(),
-        lim: Limits { max_message: dbus::ROUTER_MAX_MESSAGE, max_header_fields: 4096, ..Limits::default() },
+        lim: Limits {
+            max_message: dbus::ROUTER_MAX_MESSAGE,
+            max_header_fields: 4096,
+            ..Limits::default()
+        },
         next_control: 1,
         debug,
         uid,
@@ -796,9 +1001,16 @@ pub fn main_router(args: &[String]) -> Result<()> {
 }
 
 fn set_limit(resource: u32, value: u64) -> Result<()> {
-    let l = libc::rlimit { rlim_cur: value as libc::rlim_t, rlim_max: value as libc::rlim_t };
+    let l = libc::rlimit {
+        rlim_cur: value as libc::rlim_t,
+        rlim_max: value as libc::rlim_t,
+    };
     // SAFETY: setrlimit with a valid pointer.
-    ensure!(unsafe { libc::setrlimit(resource as _, &l) } == 0, "setrlimit: {}", std::io::Error::last_os_error());
+    ensure!(
+        unsafe { libc::setrlimit(resource as _, &l) } == 0,
+        "setrlimit: {}",
+        std::io::Error::last_os_error()
+    );
     Ok(())
 }
 
@@ -807,7 +1019,11 @@ fn set_limit(resource: u32, value: u64) -> Result<()> {
 #[allow(clippy::unnecessary_cast)] // the RLIMIT_* constants are c_uint with glibc and c_int with musl
 fn confine() -> Result<()> {
     // SAFETY: prctl with integer arguments.
-    ensure!(unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0) } == 0, "dumpable: {}", std::io::Error::last_os_error());
+    ensure!(
+        unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0) } == 0,
+        "dumpable: {}",
+        std::io::Error::last_os_error()
+    );
     set_limit(libc::RLIMIT_NOFILE as u32, MAX_FILES)?;
     set_limit(libc::RLIMIT_AS as u32, MAX_ADDRESS_SPACE)?;
     set_limit(libc::RLIMIT_CPU as u32, MAX_CPU_SECONDS)?;
@@ -823,8 +1039,15 @@ fn confine() -> Result<()> {
         b = b.scope(Scope::from_all(abi))?;
     }
     let st = b.create()?.restrict_self()?;
-    ensure!(st.ruleset == landlock::RulesetStatus::FullyEnforced, "partial Landlock ({:?}): the router does not run", st.ruleset);
-    ensure!(std::fs::File::open("/etc/passwd").is_err(), "router self-test: a file could be opened");
+    ensure!(
+        st.ruleset == landlock::RulesetStatus::FullyEnforced,
+        "partial Landlock ({:?}): the router does not run",
+        st.ruleset
+    );
+    ensure!(
+        std::fs::File::open("/etc/passwd").is_err(),
+        "router self-test: a file could be opened"
+    );
     let allowed: Vec<i64> = ALLOWED.iter().chain(TEST_EXTRA).copied().collect();
     panpak_core::seccomp::install_allowlist(&allowed)?;
     Ok(())
@@ -868,18 +1091,31 @@ fn flock(fd: RawFd, op: libc::c_int) -> bool {
 /// Connect to the router of the app, starting it if there is none. Under a lock, so that two copies that start together make one router.
 fn connect_or_start(spec: &Spec) -> Result<UnixStream> {
     use std::os::unix::fs::OpenOptionsExt;
-    let lockf = std::fs::OpenOptions::new().create(true).truncate(false).write(true).mode(0o600).open(spec.app_dir.join("router.lock")).context("router lock")?;
-    ensure!(flock(lockf.as_raw_fd(), libc::LOCK_EX), "cannot take the router lock");
+    let lockf = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .mode(0o600)
+        .open(spec.app_dir.join("router.lock"))
+        .context("router lock")?;
+    ensure!(
+        flock(lockf.as_raw_fd(), libc::LOCK_EX),
+        "cannot take the router lock"
+    );
     let sock = spec.app_dir.join("router.sock");
     if let Ok(s) = UnixStream::connect(&sock) {
         return Ok(s);
     }
     // None answers: a stale file may be there; make the listener and start the router with it.
     let _ = std::fs::remove_file(&sock);
-    let listener = UnixListener::bind(&sock).with_context(|| format!("cannot make {}", sock.display()))?;
+    let listener =
+        UnixListener::bind(&sock).with_context(|| format!("cannot make {}", sock.display()))?;
     let fd = listener.as_raw_fd();
     // The router's own open file description of the lock file (a lock is per description: sharing ours would let the router unlock the copies' lock).
-    let router_lock = std::fs::OpenOptions::new().write(true).open(spec.app_dir.join("router.lock")).context("router lock for the router")?;
+    let router_lock = std::fs::OpenOptions::new()
+        .write(true)
+        .open(spec.app_dir.join("router.lock"))
+        .context("router lock for the router")?;
     let lfd = router_lock.as_raw_fd();
     let exe = std::env::current_exe().context("own path")?;
     let mut cmd = std::process::Command::new(&exe);
@@ -912,7 +1148,9 @@ fn connect_or_start(spec: &Spec) -> Result<UnixStream> {
             Ok(())
         });
     }
-    let mut child = cmd.spawn().with_context(|| format!("cannot run {}", exe.display()))?;
+    let mut child = cmd
+        .spawn()
+        .with_context(|| format!("cannot run {}", exe.display()))?;
     // The router is a process of its own for good: nobody waits for it, a thread reaps it when it ends.
     let deadline = Instant::now() + Duration::from_secs(3);
     let stream = loop {
@@ -937,11 +1175,16 @@ fn connect_or_start(spec: &Spec) -> Result<UnixStream> {
 
 /// Connect to the proxy of the copy and finish the handshake, so that the router gets a connection that is ready for messages.
 fn connect_upstream(path: &Path) -> Result<UnixStream> {
-    let mut s = UnixStream::connect(path).with_context(|| format!("cannot reach {}", path.display()))?;
+    let mut s =
+        UnixStream::connect(path).with_context(|| format!("cannot reach {}", path.display()))?;
     s.set_read_timeout(Some(Duration::from_secs(2)))?;
     s.set_write_timeout(Some(Duration::from_secs(2)))?;
     // SAFETY: getuid cannot fail.
-    let hex: String = unsafe { libc::getuid() }.to_string().bytes().map(|b| format!("{b:02x}")).collect();
+    let hex: String = unsafe { libc::getuid() }
+        .to_string()
+        .bytes()
+        .map(|b| format!("{b:02x}"))
+        .collect();
     // One line at a time, as every client does: xdg-dbus-proxy 0.1.5 (Debian 12, Ubuntu 24.04) closes the connection when the lines of the handshake
     // come in one write. A line is read byte by byte, so that nothing of what follows is taken.
     let line = |s: &mut UnixStream, send: &[u8]| -> Result<String> {
@@ -949,17 +1192,29 @@ fn connect_upstream(path: &Path) -> Result<UnixStream> {
         let mut got = Vec::new();
         let mut one = [0u8; 1];
         while !got.ends_with(b"\r\n") {
-            ensure!(got.len() < 256, "the proxy sent a line that is too long during the handshake");
+            ensure!(
+                got.len() < 256,
+                "the proxy sent a line that is too long during the handshake"
+            );
             let n = s.read(&mut one)?;
-            ensure!(n > 0, "the proxy closed the connection during the handshake");
+            ensure!(
+                n > 0,
+                "the proxy closed the connection during the handshake"
+            );
             got.push(one[0]);
         }
         Ok(String::from_utf8_lossy(&got[..got.len() - 2]).into_owned())
     };
     let reply = line(&mut s, format!("\0AUTH EXTERNAL {hex}\r\n").as_bytes())?;
-    ensure!(reply.starts_with("OK "), "the proxy refused the authentication: {reply}");
+    ensure!(
+        reply.starts_with("OK "),
+        "the proxy refused the authentication: {reply}"
+    );
     let reply = line(&mut s, b"NEGOTIATE_UNIX_FD\r\n")?;
-    ensure!(reply == "AGREE_UNIX_FD", "the proxy does not agree to pass descriptors: {reply}");
+    ensure!(
+        reply == "AGREE_UNIX_FD",
+        "the proxy does not agree to pass descriptors: {reply}"
+    );
     s.write_all(b"BEGIN\r\n")?;
     s.set_read_timeout(None)?;
     s.set_write_timeout(None)?;
@@ -968,7 +1223,12 @@ fn connect_upstream(path: &Path) -> Result<UnixStream> {
 
 /// Attach this copy: hand the router the listening socket the app will connect to, and serve its requests for connections to the copy's
 /// proxy (`upstream`) from a thread. Returns when the router has accepted the copy.
-pub fn attach(spec: &Spec, listener: UnixListener, upstream: PathBuf, opener: Option<UnixStream>) -> Result<Attachment> {
+pub fn attach(
+    spec: &Spec,
+    listener: UnixListener,
+    upstream: PathBuf,
+    opener: Option<UnixStream>,
+) -> Result<Attachment> {
     let ctl = connect_or_start(spec)?;
     // The descriptors the router receives share this flag: the router may not call fcntl.
     listener.set_nonblocking(true)?;
@@ -980,46 +1240,64 @@ pub fn attach(spec: &Spec, listener: UnixListener, upstream: PathBuf, opener: Op
         o.set_nonblocking(true)?;
         fds.push(o.as_raw_fd());
     }
-    ensure!(send_with_fds(ctl_w.as_raw_fd(), b"ATTACH\n", &fds).context("ATTACH")? == 7, "ATTACH was cut");
+    ensure!(
+        send_with_fds(ctl_w.as_raw_fd(), b"ATTACH\n", &fds).context("ATTACH")? == 7,
+        "ATTACH was cut"
+    );
     drop(opener);
     drop(listener); // the router holds the only descriptor that matters now
     let mut rd = ctl.try_clone()?;
     rd.set_read_timeout(Some(Duration::from_secs(5)))?;
     let mut ok = [0u8; 3];
-    rd.read_exact(&mut ok).context("the router does not answer ATTACH")?;
+    rd.read_exact(&mut ok)
+        .context("the router does not answer ATTACH")?;
     ensure!(&ok == b"OK\n", "the router refused the copy");
     rd.set_read_timeout(None)?;
-    let thread = std::thread::Builder::new().name("busrouter-ctl".into()).spawn(move || {
-        let mut buf = Vec::new();
-        let mut chunk = [0u8; 128];
-        loop {
-            match rd.read(&mut chunk) {
-                Ok(0) | Err(_) => return,
-                Ok(n) => buf.extend_from_slice(&chunk[..n]),
-            }
-            while let Some(p) = buf.iter().position(|b| *b == b'\n') {
-                let line: Vec<u8> = buf.drain(..=p).collect();
-                let line = String::from_utf8_lossy(&line[..line.len() - 1]).to_string();
-                let Some(id) = line.strip_prefix("UP ").and_then(|x| x.parse::<ClientId>().ok()) else { return };
-                match connect_upstream(&upstream) {
-                    Ok(s) => {
-                        let _ = s.set_nonblocking(true);
-                        let msg = format!("FD {id}\n");
-                        if send_with_fds(ctl_w.as_raw_fd(), msg.as_bytes(), &[s.as_raw_fd()]).is_err() {
-                            return;
+    let thread = std::thread::Builder::new()
+        .name("busrouter-ctl".into())
+        .spawn(move || {
+            let mut buf = Vec::new();
+            let mut chunk = [0u8; 128];
+            loop {
+                match rd.read(&mut chunk) {
+                    Ok(0) | Err(_) => return,
+                    Ok(n) => buf.extend_from_slice(&chunk[..n]),
+                }
+                while let Some(p) = buf.iter().position(|b| *b == b'\n') {
+                    let line: Vec<u8> = buf.drain(..=p).collect();
+                    let line = String::from_utf8_lossy(&line[..line.len() - 1]).to_string();
+                    let Some(id) = line
+                        .strip_prefix("UP ")
+                        .and_then(|x| x.parse::<ClientId>().ok())
+                    else {
+                        return;
+                    };
+                    match connect_upstream(&upstream) {
+                        Ok(s) => {
+                            let _ = s.set_nonblocking(true);
+                            let msg = format!("FD {id}\n");
+                            if send_with_fds(ctl_w.as_raw_fd(), msg.as_bytes(), &[s.as_raw_fd()])
+                                .is_err()
+                            {
+                                return;
+                            }
                         }
-                    }
-                    Err(e) => {
-                        if panpak_core::debug_enabled() {
-                            eprintln!("panpak: the router asked for a connection to the proxy: {e:#}");
-                        }
-                        if ctl_w.write_all(format!("NOUP {id}\n").as_bytes()).is_err() {
-                            return;
+                        Err(e) => {
+                            if panpak_core::debug_enabled() {
+                                eprintln!(
+                                    "panpak: the router asked for a connection to the proxy: {e:#}"
+                                );
+                            }
+                            if ctl_w.write_all(format!("NOUP {id}\n").as_bytes()).is_err() {
+                                return;
+                            }
                         }
                     }
                 }
             }
-        }
-    })?;
-    Ok(Attachment { ctl, thread: Some(thread) })
+        })?;
+    Ok(Attachment {
+        ctl,
+        thread: Some(thread),
+    })
 }

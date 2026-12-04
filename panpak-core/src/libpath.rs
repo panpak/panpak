@@ -38,12 +38,18 @@ const PT_INTERP: u32 = 3;
 
 /// The name of the link for an app: `.panpak-lib-` and 8 hex digits of the hash of the id.
 pub fn link_name(app_id: &str) -> String {
-    format!("{LINK_PREFIX}{}", &hex(blake3::hash(app_id.as_bytes()).as_bytes())[..8])
+    format!(
+        "{LINK_PREFIX}{}",
+        &hex(blake3::hash(app_id.as_bytes()).as_bytes())[..8]
+    )
 }
 
 /// Where the link in `dir` (a folder of the tree, relative to its root) points: `.` for the root, `..`, `../..` below it.
 pub fn link_target(dir: &Path) -> String {
-    let depth = dir.components().filter(|c| matches!(c, std::path::Component::Normal(_))).count();
+    let depth = dir
+        .components()
+        .filter(|c| matches!(c, std::path::Component::Normal(_)))
+        .count();
     if depth == 0 {
         ".".to_string()
     } else {
@@ -61,11 +67,15 @@ pub fn farm_target(root_hex: &str) -> String {
 /// (`.so` in the name), with an execute bit? Only the headers are read, bounded; a file that is not an ELF, or whose
 /// headers do not fit, is not a program.
 pub fn is_program(path: &Path) -> bool {
-    let Some(name) = path.file_name().and_then(|n| n.to_str()) else { return false };
+    let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+        return false;
+    };
     if name.contains(".so") {
         return false;
     }
-    let Ok(mut f) = File::open(path) else { return false };
+    let Ok(mut f) = File::open(path) else {
+        return false;
+    };
     let Ok(meta) = f.metadata() else { return false };
     if !meta.is_file() || meta.permissions().mode() & 0o111 == 0 {
         return false;
@@ -80,8 +90,16 @@ fn has_interp(f: &mut File) -> Option<bool> {
         return Some(false); // not an ELF, or not little-endian
     }
     let (phoff, phsize, phnum) = match h[4] {
-        2 => (u64::from_le_bytes(h[0x20..0x28].try_into().ok()?), u16::from_le_bytes(h[0x36..0x38].try_into().ok()?), u16::from_le_bytes(h[0x38..0x3a].try_into().ok()?)),
-        1 => (u32::from_le_bytes(h[0x1c..0x20].try_into().ok()?) as u64, u16::from_le_bytes(h[0x2a..0x2c].try_into().ok()?), u16::from_le_bytes(h[0x2c..0x2e].try_into().ok()?)),
+        2 => (
+            u64::from_le_bytes(h[0x20..0x28].try_into().ok()?),
+            u16::from_le_bytes(h[0x36..0x38].try_into().ok()?),
+            u16::from_le_bytes(h[0x38..0x3a].try_into().ok()?),
+        ),
+        1 => (
+            u32::from_le_bytes(h[0x1c..0x20].try_into().ok()?) as u64,
+            u16::from_le_bytes(h[0x2a..0x2c].try_into().ok()?),
+            u16::from_le_bytes(h[0x2c..0x2e].try_into().ok()?),
+        ),
         _ => return Some(false),
     };
     let (phsize, phnum) = (phsize as usize, phnum as usize);
@@ -92,7 +110,9 @@ fn has_interp(f: &mut File) -> Option<bool> {
     use std::os::unix::fs::FileExt;
     let mut ph = vec![0u8; phsize * phnum];
     f.read_exact_at(&mut ph, phoff).ok()?;
-    Some((0..phnum).any(|i| u32::from_le_bytes(ph[i * phsize..i * phsize + 4].try_into().unwrap()) == PT_INTERP))
+    Some((0..phnum).any(|i| {
+        u32::from_le_bytes(ph[i * phsize..i * phsize + 4].try_into().unwrap()) == PT_INTERP
+    }))
 }
 
 /// The folders (relative to `root`, the root itself as the empty path) that hold a program. Links are not followed.
@@ -123,13 +143,22 @@ pub fn required_links(app_id: &str, dirs: &BTreeSet<PathBuf>) -> Vec<(PathBuf, S
     let name = link_name(app_id);
     let mut all: BTreeSet<&Path> = dirs.iter().map(PathBuf::as_path).collect();
     all.insert(Path::new(""));
-    all.into_iter().map(|d| (d.join(&name), link_target(d))).collect()
+    all.into_iter()
+        .map(|d| (d.join(&name), link_target(d)))
+        .collect()
 }
 
 /// The links of `required_links` that `have` does not report with the right target (`have` gives the target of the link at
 /// a path, or `None`).
-pub fn missing_links(app_id: &str, dirs: &BTreeSet<PathBuf>, have: &dyn Fn(&Path) -> Option<String>) -> Vec<(PathBuf, String)> {
-    required_links(app_id, dirs).into_iter().filter(|(p, t)| have(p).as_deref() != Some(t.as_str())).collect()
+pub fn missing_links(
+    app_id: &str,
+    dirs: &BTreeSet<PathBuf>,
+    have: &dyn Fn(&Path) -> Option<String>,
+) -> Vec<(PathBuf, String)> {
+    required_links(app_id, dirs)
+        .into_iter()
+        .filter(|(p, t)| have(p).as_deref() != Some(t.as_str()))
+        .collect()
 }
 
 /// The text of the error of `pack` for links that are missing: names them and gives the commands.
@@ -154,7 +183,11 @@ pub fn no_links_error() -> anyhow::Error {
 /// Make the links of `required_links` for the tree at `root` through `create(path, target)`, which the caller supplies so
 /// that a tree under a confined writer is written the way it writes everything else. A link that is already right is left;
 /// anything else at that path is an error. Returns how many were made.
-pub fn make_links(root: &Path, app_id: &str, create: &mut dyn FnMut(&Path, &str) -> Result<()>) -> Result<usize> {
+pub fn make_links(
+    root: &Path,
+    app_id: &str,
+    create: &mut dyn FnMut(&Path, &str) -> Result<()>,
+) -> Result<usize> {
     let mut n = 0;
     for (path, target) in required_links(app_id, &program_dirs(root)?) {
         match fs::symlink_metadata(root.join(&path)) {
@@ -182,7 +215,11 @@ pub fn env_value(app_id: &str, tree: &Path, farm: &Path, ld_path: &[PathBuf]) ->
         let rel: PathBuf = if p == farm {
             PathBuf::from(FARM_LINK)
         } else {
-            p.strip_prefix(tree).with_context(|| format!("{} is neither the farm nor inside the tree", p.display()))?.to_path_buf()
+            p.strip_prefix(tree)
+                .with_context(|| {
+                    format!("{} is neither the farm nor inside the tree", p.display())
+                })?
+                .to_path_buf()
         };
         if !rel.as_os_str().is_empty() {
             out.push(b'/');
@@ -201,7 +238,11 @@ pub fn sets_library_path(text: &str) -> bool {
         if line.starts_with('#') {
             return false;
         }
-        line.match_indices(VAR).any(|(i, _)| line[..i].chars().next_back().is_none_or(|c| c.is_whitespace() || matches!(c, ';' | '&' | '|' | '(' | '{' | '"' | '\'' | '`')))
+        line.match_indices(VAR).any(|(i, _)| {
+            line[..i].chars().next_back().is_none_or(|c| {
+                c.is_whitespace() || matches!(c, ';' | '&' | '|' | '(' | '{' | '"' | '\'' | '`')
+            })
+        })
     })
 }
 
@@ -209,7 +250,11 @@ pub fn sets_library_path(text: &str) -> bool {
 /// no file is read. The paths come back in order.
 pub fn scripts_setting_the_path(raw_index: &[u8]) -> Result<Vec<String>> {
     let (_, entries) = crate::parse_index(raw_index)?;
-    let mut out: Vec<String> = entries.iter().filter(|e| e.info.sets_library_path()).map(|e| e.path.display().to_string()).collect();
+    let mut out: Vec<String> = entries
+        .iter()
+        .filter(|e| e.info.sets_library_path())
+        .map(|e| e.path.display().to_string())
+        .collect();
     out.sort();
     Ok(out)
 }
@@ -254,8 +299,13 @@ mod tests {
         assert_eq!(link_name("org.example.app"), link_name("org.example.app"));
         assert_ne!(link_name("org.example.app"), link_name("org.example.other"));
         let n = link_name("org.example.app");
-        assert!(n.starts_with(LINK_PREFIX) && n.len() == LINK_PREFIX.len() + 8, "{n}");
-        assert!(n[LINK_PREFIX.len()..].bytes().all(|b| b.is_ascii_hexdigit()));
+        assert!(
+            n.starts_with(LINK_PREFIX) && n.len() == LINK_PREFIX.len() + 8,
+            "{n}"
+        );
+        assert!(n[LINK_PREFIX.len()..]
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit()));
     }
 
     #[test]
@@ -304,13 +354,23 @@ mod tests {
         write_program(&d.join("libexec/sub/helper"));
         write_program(&d.join("lib/libx.so.1"));
         let dirs = program_dirs(&d).unwrap();
-        assert_eq!(dirs.iter().map(|p| p.to_str().unwrap()).collect::<Vec<_>>(), ["bin", "libexec/sub"]);
+        assert_eq!(
+            dirs.iter().map(|p| p.to_str().unwrap()).collect::<Vec<_>>(),
+            ["bin", "libexec/sub"]
+        );
         let n = link_name("org.example.app");
         let req = required_links("org.example.app", &dirs);
-        let shown: Vec<(String, String)> = req.iter().map(|(p, t)| (p.to_str().unwrap().to_string(), t.clone())).collect();
+        let shown: Vec<(String, String)> = req
+            .iter()
+            .map(|(p, t)| (p.to_str().unwrap().to_string(), t.clone()))
+            .collect();
         assert_eq!(
             shown,
-            [(n.clone(), ".".to_string()), (format!("bin/{n}"), "..".to_string()), (format!("libexec/sub/{n}"), "../..".to_string())]
+            [
+                (n.clone(), ".".to_string()),
+                (format!("bin/{n}"), "..".to_string()),
+                (format!("libexec/sub/{n}"), "../..".to_string())
+            ]
         );
         // No program: nothing is required, and the runtime keeps the absolute path for such a package.
         assert!(required_links("org.example.app", &BTreeSet::new()).is_empty());
@@ -329,16 +389,27 @@ mod tests {
             Ok(())
         };
         assert_eq!(make_links(&d, "org.example.app", &mut create).unwrap(), 2);
-        assert_eq!(make_links(&d, "org.example.app", &mut create).unwrap(), 0, "a second run changes nothing");
+        assert_eq!(
+            make_links(&d, "org.example.app", &mut create).unwrap(),
+            0,
+            "a second run changes nothing"
+        );
         assert_eq!(made.get(), 2);
         let n = link_name("org.example.app");
-        assert_eq!(fs::read_link(d.join("bin").join(&n)).unwrap().to_str(), Some(".."));
+        assert_eq!(
+            fs::read_link(d.join("bin").join(&n)).unwrap().to_str(),
+            Some("..")
+        );
         assert_eq!(fs::read_link(d.join(&n)).unwrap().to_str(), Some("."));
         // A file in the place of a link, and a link with another target, are refused.
         fs::remove_file(d.join("bin").join(&n)).unwrap();
         fs::write(d.join("bin").join(&n), "x").unwrap();
         let err = make_links(&d, "org.example.app", &mut create).unwrap_err();
-        assert_eq!(crate::code_of(&err, ErrorCode::E0000), ErrorCode::E0009, "{err:#}");
+        assert_eq!(
+            crate::code_of(&err, ErrorCode::E0000),
+            ErrorCode::E0009,
+            "{err:#}"
+        );
         let _ = fs::remove_dir_all(&d);
     }
 
@@ -360,14 +431,22 @@ mod tests {
         assert_eq!(miss[0].0, Path::new("bin").join(&n));
         let text = format!("{}", missing_error(&miss));
         assert!(text.contains("ln -s .. bin/.panpak-lib-"), "{text}");
-        assert_eq!(crate::code_of(&missing_error(&miss), ErrorCode::E0000), ErrorCode::E0009);
+        assert_eq!(
+            crate::code_of(&missing_error(&miss), ErrorCode::E0000),
+            ErrorCode::E0009
+        );
     }
 
     #[test]
     fn the_value_is_relative_to_the_program_and_keeps_the_order() {
         let tree = Path::new("/home/u/.local/share/panpak/trees/abc");
         let farm = Path::new("/home/u/.local/share/panpak/farms/abc");
-        let ld = vec![farm.to_path_buf(), tree.join("lib"), tree.join("lib/gdk-pixbuf/loaders"), tree.to_path_buf()];
+        let ld = vec![
+            farm.to_path_buf(),
+            tree.join("lib"),
+            tree.join("lib/gdk-pixbuf/loaders"),
+            tree.to_path_buf(),
+        ];
         let v = env_value("org.example.app", tree, farm, &ld).unwrap();
         let n = link_name("org.example.app");
         assert_eq!(
@@ -386,11 +465,16 @@ mod tests {
         // The script of Shotcut 26.9.27 (usr/bin/shotcut).
         let shotcut = "#!/bin/sh\nCURRENT_DIR=$(readlink -f \"$0\")\nINSTALL_DIR=$(dirname \"$CURRENT_DIR\")\nexport LD_LIBRARY_PATH=\"$INSTALL_DIR/lib\":$LD_LIBRARY_PATH\nexport MLT_REPOSITORY=\"$INSTALL_DIR/lib/mlt-7\"\n";
         assert!(sets_library_path(shotcut));
-        for yes in ["LD_LIBRARY_PATH=/opt/x prog\n", "  export LD_LIBRARY_PATH=$HERE/lib\n", "exec env LD_LIBRARY_PATH=/x/lib app\n", "a; LD_LIBRARY_PATH=/y app\n"] {
+        for yes in [
+            "LD_LIBRARY_PATH=/opt/x prog\n",
+            "  export LD_LIBRARY_PATH=$HERE/lib\n",
+            "exec env LD_LIBRARY_PATH=/x/lib app\n",
+            "a; LD_LIBRARY_PATH=/y app\n",
+        ] {
             assert!(sets_library_path(yes), "{yes:?}");
         }
         for no in [
-            "# export LD_LIBRARY_PATH=${HERE}/usr/lib\n",                // the AppRun of FreeCAD: commented out
+            "# export LD_LIBRARY_PATH=${HERE}/usr/lib\n", // the AppRun of FreeCAD: commented out
             "echo $LD_LIBRARY_PATH\n",
             "unset LD_LIBRARY_PATH\n",
             "MY_LD_LIBRARY_PATH=/x\n",

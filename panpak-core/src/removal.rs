@@ -27,7 +27,8 @@ pub struct Journal {
 
 /// The temporary file of a record that was being written (`<record>.tmp<process number>`): what a kill leaves, and nothing else.
 pub fn is_record_tmp(n: &str) -> bool {
-    n.rsplit_once(".rec.tmp").is_some_and(|(_, d)| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()))
+    n.rsplit_once(".rec.tmp")
+        .is_some_and(|(_, d)| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// A record file name as the store writes it: `<id>@<version>@<root>.rec`, plain characters only (`%` is the escape of a version).
@@ -35,12 +36,16 @@ pub fn valid_package_name(n: &str) -> bool {
     n.len() <= 255
         && (n.ends_with(".rec") || is_record_tmp(n))
         && !n.starts_with('.')
-        && n.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b'+' | b'@' | b'%'))
+        && n.bytes().all(|b| {
+            b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b'+' | b'@' | b'%')
+        })
         && !n.contains("..")
 }
 
 pub fn valid_root(r: &str) -> bool {
-    r.len() == 64 && r.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    r.len() == 64
+        && r.bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 impl Journal {
@@ -58,7 +63,8 @@ impl Journal {
     /// Read a journal. Anything that is not exactly the format is an error: the names it lists are
     /// deleted from the store, so they are checked here, not trusted.
     pub fn parse(bytes: &[u8]) -> Result<Journal> {
-        let bad = |m: &str| crate::coded(ErrorCode::E2003, format!("unreadable removal journal: {m}"));
+        let bad =
+            |m: &str| crate::coded(ErrorCode::E2003, format!("unreadable removal journal: {m}"));
         if bytes.len() > MAX_JOURNAL_BYTES {
             return Err(bad("too large"));
         }
@@ -73,7 +79,9 @@ impl Journal {
             if i >= MAX_JOURNAL_LINES {
                 return Err(bad("too many lines"));
             }
-            let (key, val) = line.split_once(' ').ok_or_else(|| bad("a line without a value"))?;
+            let (key, val) = line
+                .split_once(' ')
+                .ok_or_else(|| bad("a line without a value"))?;
             match key {
                 "app" => {
                     if have_app {
@@ -114,7 +122,11 @@ mod tests {
     use super::*;
 
     fn sample() -> Journal {
-        Journal { app_id: "org.example.app".into(), packages: vec!["org.example.app@1.0@0123456789ab.rec".into()], roots: vec!["a".repeat(64)] }
+        Journal {
+            app_id: "org.example.app".into(),
+            packages: vec!["org.example.app@1.0@0123456789ab.rec".into()],
+            roots: vec!["a".repeat(64)],
+        }
     }
 
     #[test]
@@ -125,20 +137,45 @@ mod tests {
 
     #[test]
     fn the_temporary_file_of_a_record_is_a_name_of_the_store_too() {
-        assert!(valid_package_name("org.example.app-1.0-0123456789ab.rec.tmp12794"));
+        assert!(valid_package_name(
+            "org.example.app-1.0-0123456789ab.rec.tmp12794"
+        ));
         assert!(is_record_tmp("a.b-1-ab.rec.tmp1"));
-        for n in ["a.b-1-ab.rec.tmp", "a.b-1-ab.rec.tmpx", "a.b-1-ab.rec.tmp1/../x", "a.b-1-ab.panpak.tmp1", "a.b.tmp1"] {
+        for n in [
+            "a.b-1-ab.rec.tmp",
+            "a.b-1-ab.rec.tmpx",
+            "a.b-1-ab.rec.tmp1/../x",
+            "a.b-1-ab.panpak.tmp1",
+            "a.b.tmp1",
+        ] {
             assert!(!valid_package_name(n), "{n}");
         }
     }
 
     #[test]
     fn names_that_could_leave_the_folder_are_refused() {
-        for p in ["../x.rec", "a/b.rec", "/etc/passwd.rec", ".hidden.rec", "a..b.rec", "x", "x.rec\n", "a b.panpak", ""] {
+        for p in [
+            "../x.rec",
+            "a/b.rec",
+            "/etc/passwd.rec",
+            ".hidden.rec",
+            "a..b.rec",
+            "x",
+            "x.rec\n",
+            "a b.panpak",
+            "",
+        ] {
             let t = format!("{JOURNAL_MAGIC}\napp org.example.app\npackage {p}\n");
             assert!(Journal::parse(t.as_bytes()).is_err(), "{p:?}");
         }
-        for r in ["", "abc", &"A".repeat(64), &"g".repeat(64), &"a".repeat(65), "../../x"] {
+        for r in [
+            "",
+            "abc",
+            &"A".repeat(64),
+            &"g".repeat(64),
+            &"a".repeat(65),
+            "../../x",
+        ] {
             let t = format!("{JOURNAL_MAGIC}\napp org.example.app\nroot {r}\n");
             assert!(Journal::parse(t.as_bytes()).is_err(), "{r:?}");
         }
@@ -147,7 +184,11 @@ mod tests {
     #[test]
     fn the_format_is_strict() {
         let ok = sample().render();
-        assert!(Journal::parse(ok.replace("panpak-removal 1", "panpak-removal 2").as_bytes()).is_err());
+        assert!(Journal::parse(
+            ok.replace("panpak-removal 1", "panpak-removal 2")
+                .as_bytes()
+        )
+        .is_err());
         assert!(Journal::parse(format!("{ok}extra line\n").as_bytes()).is_err());
         assert!(Journal::parse(format!("{ok}app org.example.other\n").as_bytes()).is_err());
         assert!(Journal::parse(format!("{JOURNAL_MAGIC}\npackage x.rec\n").as_bytes()).is_err());

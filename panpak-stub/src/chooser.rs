@@ -40,12 +40,19 @@ impl Drop for Permit {
 
 impl Gate {
     fn try_enter(self: &Arc<Self>, now: Instant) -> Result<Permit, &'static str> {
-        if self.busy.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
+        if self
+            .busy
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .is_err()
+        {
             return Err("a file dialog is already open");
         }
         let permit = Permit(self.clone());
         let mut r = self.recent.lock().map_err(|_| "internal error")?;
-        while r.front().is_some_and(|t| now.duration_since(*t) > Duration::from_secs(60)) {
+        while r
+            .front()
+            .is_some_and(|t| now.duration_since(*t) > Duration::from_secs(60))
+        {
             r.pop_front();
         }
         if r.len() >= PER_MINUTE {
@@ -66,26 +73,45 @@ pub struct Actor {
 
 impl Actor {
     pub fn new(ctx: HostCtx) -> Actor {
-        Actor { notify: true, ..Actor::with_runner(ctx, chooserhost::run) }
+        Actor {
+            notify: true,
+            ..Actor::with_runner(ctx, chooserhost::run)
+        }
     }
 
     /// A request that was not served: a line on standard error and a notification, then the app is told "cancelled" (the router maps the code).
     fn refused(&self, writer: &Writer, token: u32, why: &str) {
         eprintln!("panpak: file dialog refused: {why}");
         if self.notify {
-            chooserhost::notify("Panpak", &format!("The file dialog could not be shown: {why}."));
+            chooserhost::notify(
+                "Panpak",
+                &format!("The file dialog could not be shown: {why}."),
+            );
         }
         write_answer(writer, token, 2, None);
     }
 
     /// With another way to show the dialog (tests).
-    pub fn with_runner(ctx: HostCtx, runner: impl Fn(&HostCtx, &Call) -> Outcome + Send + Sync + 'static) -> Actor {
-        Actor { notify: false, ctx: Arc::new(ctx), gate: Arc::new(Gate { busy: AtomicBool::new(false), recent: Mutex::new(VecDeque::new()) }), runner: Arc::new(runner) }
+    pub fn with_runner(
+        ctx: HostCtx,
+        runner: impl Fn(&HostCtx, &Call) -> Outcome + Send + Sync + 'static,
+    ) -> Actor {
+        Actor {
+            notify: false,
+            ctx: Arc::new(ctx),
+            gate: Arc::new(Gate {
+                busy: AtomicBool::new(false),
+                recent: Mutex::new(VecDeque::new()),
+            }),
+            runner: Arc::new(runner),
+        }
     }
 
     /// A request frame of kind file chooser: the token of the router and the call of the app. Answered on `writer` when the dialog ends.
     pub fn request(&self, payload: &[u8], writer: Writer) {
-        let Some((token, raw)) = filechooser::parse_request_payload(payload) else { return };
+        let Some((token, raw)) = filechooser::parse_request_payload(payload) else {
+            return;
+        };
         let permit = match self.gate.try_enter(Instant::now()) {
             Ok(p) => p,
             Err(why) => {
@@ -103,26 +129,28 @@ impl Actor {
             }
         };
         let (ctx, runner) = (self.ctx.clone(), self.runner.clone());
-        let spawned = std::thread::Builder::new().name("file-dialog".into()).spawn({
-            let writer = writer.clone();
-            move || {
-                let outcome = runner(&ctx, &call);
-                // The copy is free again before the answer is written: the router may send the dialog that waits as soon as it reads the answer.
-                drop(permit);
-                match outcome {
-                    Outcome::Done(dict) => write_answer(&writer, token, 0, Some(&dict)),
-                    Outcome::Ended { code, log, user } => {
-                        if code != 1 {
-                            eprintln!("panpak: file dialog: {log}");
+        let spawned = std::thread::Builder::new()
+            .name("file-dialog".into())
+            .spawn({
+                let writer = writer.clone();
+                move || {
+                    let outcome = runner(&ctx, &call);
+                    // The copy is free again before the answer is written: the router may send the dialog that waits as soon as it reads the answer.
+                    drop(permit);
+                    match outcome {
+                        Outcome::Done(dict) => write_answer(&writer, token, 0, Some(&dict)),
+                        Outcome::Ended { code, log, user } => {
+                            if code != 1 {
+                                eprintln!("panpak: file dialog: {log}");
+                            }
+                            if let Some(u) = user {
+                                chooserhost::notify("Panpak", &u);
+                            }
+                            write_answer(&writer, token, code, None);
                         }
-                        if let Some(u) = user {
-                            chooserhost::notify("Panpak", &u);
-                        }
-                        write_answer(&writer, token, code, None);
                     }
                 }
-            }
-        });
+            });
         if spawned.is_err() {
             write_answer(&writer, token, 2, None);
         }
@@ -141,7 +169,8 @@ fn write_answer(writer: &Writer, token: u32, code: u32, dict: Option<&Value>) {
     let text = filechooser::response_text(token, code, dict);
     let Ok(frame) = frames::encode_chooser_response(&text) else {
         // Too large to carry: the app is told that the dialog ended.
-        if let Ok(f) = frames::encode_chooser_response(&filechooser::response_text(token, 2, None)) {
+        if let Ok(f) = frames::encode_chooser_response(&filechooser::response_text(token, 2, None))
+        {
             if let Ok(mut w) = writer.lock() {
                 let _ = w.write_all(&f);
             }
@@ -161,7 +190,11 @@ mod tests {
     use std::sync::OnceLock;
 
     fn ctx() -> HostCtx {
-        HostCtx { app_id: "panpak.org.example.App".into(), runtime_dir: "/run/user/1000".into(), writable_roots: Arc::new(OnceLock::new()) }
+        HostCtx {
+            app_id: "panpak.org.example.App".into(),
+            runtime_dir: "/run/user/1000".into(),
+            writable_roots: Arc::new(OnceLock::new()),
+        }
     }
 
     fn call_bytes(member: &str, opts: Vec<Value>) -> Vec<u8> {
@@ -173,7 +206,11 @@ mod tests {
             member: Some(member.into()),
             destination: Some("org.freedesktop.portal.Desktop".into()),
             signature: "ssa{sv}".into(),
-            body: vec![Value::str("wayland:abc"), Value::str("Open a file"), Value::Array("{sv}".into(), opts)],
+            body: vec![
+                Value::str("wayland:abc"),
+                Value::str("Open a file"),
+                Value::Array("{sv}".into(), opts),
+            ],
             ..Default::default()
         };
         encode_message(&m).unwrap()
@@ -187,7 +224,10 @@ mod tests {
     fn ask(actor: &Actor, token: u32, raw: &[u8]) -> (u32, u32, Option<Value>) {
         let (a, mut b) = UnixStream::pair().unwrap();
         b.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-        actor.request(&filechooser::request_payload(token, raw), Arc::new(Mutex::new(a)));
+        actor.request(
+            &filechooser::request_payload(token, raw),
+            Arc::new(Mutex::new(a)),
+        );
         let mut buf = Vec::new();
         let mut chunk = [0u8; 4096];
         loop {
@@ -207,7 +247,10 @@ mod tests {
         let s2 = seen.clone();
         let actor = Actor::with_runner(ctx(), move |_, call| {
             s2.lock().unwrap().push(call.clone());
-            Outcome::Done(filechooser::result_dict(&["file:///run/user/1000/doc/ab/a.txt".to_string()], &[]))
+            Outcome::Done(filechooser::result_dict(
+                &["file:///run/user/1000/doc/ab/a.txt".to_string()],
+                &[],
+            ))
         });
         let raw = call_bytes(
             "OpenFile",
@@ -215,7 +258,16 @@ mod tests {
                 entry("multiple", Value::Bool(true)),
                 entry("accept_label", Value::str("Open")),
                 entry("evil", Value::str("x")),
-                entry("current_folder", Value::Array("y".into(), b"/home/user/secret\0".iter().map(|b| Value::Byte(*b)).collect())),
+                entry(
+                    "current_folder",
+                    Value::Array(
+                        "y".into(),
+                        b"/home/user/secret\0"
+                            .iter()
+                            .map(|b| Value::Byte(*b))
+                            .collect(),
+                    ),
+                ),
                 entry("current_name", Value::str("ignored for OpenFile")),
             ],
         );
@@ -224,13 +276,22 @@ mod tests {
         assert!(dict.is_some());
         let calls = seen.lock().unwrap();
         let keys: Vec<&str> = calls[0].opts.iter().map(|(k, _)| k.as_str()).collect();
-        assert_eq!(keys, ["multiple", "accept_label"], "unknown keys, a host folder and a key for another method are dropped");
+        assert_eq!(
+            keys,
+            ["multiple", "accept_label"],
+            "unknown keys, a host folder and a key for another method are dropped"
+        );
     }
 
     #[test]
     fn the_copy_is_free_before_the_answer_is_written() {
         // The router sends the dialog that waits as soon as it reads the answer of the one before: the gate must be open by then.
-        let actor = Actor::with_runner(ctx(), |_, _| Outcome::Done(filechooser::result_dict(&["file:///run/user/1000/doc/ab/a.txt".to_string()], &[])));
+        let actor = Actor::with_runner(ctx(), |_, _| {
+            Outcome::Done(filechooser::result_dict(
+                &["file:///run/user/1000/doc/ab/a.txt".to_string()],
+                &[],
+            ))
+        });
         let good = call_bytes("OpenFile", vec![]);
         for i in 0..PER_MINUTE as u32 {
             assert_eq!(ask(&actor, i, &good).1, 0, "dialog {i}");
@@ -243,7 +304,11 @@ mod tests {
         let rx = Mutex::new(rx);
         let actor = Actor::with_runner(ctx(), move |_, _| {
             let _ = rx.lock().unwrap().recv_timeout(Duration::from_secs(5));
-            Outcome::Ended { code: 1, log: "closed".into(), user: None }
+            Outcome::Ended {
+                code: 1,
+                log: "closed".into(),
+                user: None,
+            }
         });
         // Not a D-Bus message.
         assert_eq!(ask(&actor, 1, b"nonsense").1, 2);
@@ -255,29 +320,46 @@ mod tests {
             interface: Some(filechooser::IFACE.into()),
             member: Some("OpenFile".into()),
             signature: "ssa{sv}".into(),
-            body: vec![Value::str("file:///etc"), Value::str("t"), Value::Array("{sv}".into(), vec![])],
+            body: vec![
+                Value::str("file:///etc"),
+                Value::str("t"),
+                Value::Array("{sv}".into(), vec![]),
+            ],
             ..Default::default()
         };
         assert_eq!(ask(&actor, 2, &encode_message(&m).unwrap()).1, 2);
         // While one dialog is open, the next one is refused at once.
         let good = call_bytes("OpenFile", vec![]);
         let (a, mut b) = UnixStream::pair().unwrap();
-        actor.request(&filechooser::request_payload(3, &good), Arc::new(Mutex::new(a)));
+        actor.request(
+            &filechooser::request_payload(3, &good),
+            Arc::new(Mutex::new(a)),
+        );
         assert_eq!(ask(&actor, 4, &good).1, 2);
         tx.send(()).unwrap();
         let mut buf = [0u8; 4096];
         b.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
         let n = b.read(&mut buf).unwrap();
         let (r, _) = frames::parse_response(&buf[..n]).unwrap().unwrap();
-        assert_eq!(filechooser::parse_response_text(&r.text).unwrap().1, 1, "the user closed the first dialog");
+        assert_eq!(
+            filechooser::parse_response_text(&r.text).unwrap().1,
+            1,
+            "the user closed the first dialog"
+        );
     }
 
     #[test]
     fn at_most_five_dialogs_a_minute() {
-        let gate = Arc::new(Gate { busy: AtomicBool::new(false), recent: Mutex::new(VecDeque::new()) });
+        let gate = Arc::new(Gate {
+            busy: AtomicBool::new(false),
+            recent: Mutex::new(VecDeque::new()),
+        });
         let t0 = Instant::now();
         for i in 0..PER_MINUTE {
-            assert!(gate.try_enter(t0 + Duration::from_secs(i as u64)).is_ok(), "{i}");
+            assert!(
+                gate.try_enter(t0 + Duration::from_secs(i as u64)).is_ok(),
+                "{i}"
+            );
         }
         assert!(gate.try_enter(t0 + Duration::from_secs(10)).is_err());
         // Failed attempts do not keep the copy busy, and a minute later it works again.

@@ -70,7 +70,10 @@ pub struct Skipped {
 /// written twice is dropped (which of the two is meant is not guessed). A file larger than `MAX_FILE` is not read at all.
 fn parse_lenient(text: &str, home: &Path) -> Result<(HashMap<String, String>, Vec<Skipped>)> {
     ensure!(text.len() <= MAX_FILE, "user-dirs.dirs is too large");
-    let home_text = home.to_str().context("home folder is not UTF-8")?.trim_end_matches('/');
+    let home_text = home
+        .to_str()
+        .context("home folder is not UTF-8")?
+        .trim_end_matches('/');
     let mut out: HashMap<String, String> = HashMap::new();
     let mut skipped: Vec<Skipped> = Vec::new();
     let mut twice: Vec<&'static str> = Vec::new();
@@ -80,15 +83,32 @@ fn parse_lenient(text: &str, home: &Path) -> Result<(HashMap<String, String>, Ve
             continue;
         }
         if line.len() > MAX_LINE || line.chars().any(char::is_control) {
-            skipped.push(Skipped { name: None, why: at("not understood") });
+            skipped.push(Skipped {
+                name: None,
+                why: at("not understood"),
+            });
             continue;
         }
-        let Some((key, value)) = line.strip_prefix("XDG_").and_then(|r| r.split_once("_DIR=\"")).and_then(|(k, v)| Some((k, v.strip_suffix('"')?))) else {
-            skipped.push(Skipped { name: None, why: at("not understood") });
+        let Some((key, value)) = line
+            .strip_prefix("XDG_")
+            .and_then(|r| r.split_once("_DIR=\""))
+            .and_then(|(k, v)| Some((k, v.strip_suffix('"')?)))
+        else {
+            skipped.push(Skipped {
+                name: None,
+                why: at("not understood"),
+            });
             continue;
         };
-        let Some(name) = KEYS.iter().find(|(_, k)| *k == key).map(|(n, _)| *n) else { continue };
-        let mut refuse = |why: &str| skipped.push(Skipped { name: Some(name), why: at(why) });
+        let Some(name) = KEYS.iter().find(|(_, k)| *k == key).map(|(n, _)| *n) else {
+            continue;
+        };
+        let mut refuse = |why: &str| {
+            skipped.push(Skipped {
+                name: Some(name),
+                why: at(why),
+            })
+        };
         if value.contains('"') || value.contains('\\') || value.contains('`') {
             refuse("not understood");
             continue;
@@ -121,7 +141,10 @@ fn parse_lenient(text: &str, home: &Path) -> Result<(HashMap<String, String>, Ve
         }
         if out.insert(name.to_string(), rel).is_some() {
             twice.push(name);
-            skipped.push(Skipped { name: Some(name), why: at(&format!("{key} twice")) });
+            skipped.push(Skipped {
+                name: Some(name),
+                why: at(&format!("{key} twice")),
+            });
         }
     }
     for name in twice {
@@ -142,7 +165,9 @@ pub fn parse_user_dirs(text: &str, home: &Path) -> Result<HashMap<String, String
 pub fn resolve_xdg_dir(name: &str, home: &Path, text: Option<&str>) -> Result<String> {
     ensure!(XDG_DIR_NAMES.contains(&name), "unknown user folder {name}");
     let rel = match text {
-        None => default_user_dir(name).context("unknown user folder")?.to_string(),
+        None => default_user_dir(name)
+            .context("unknown user folder")?
+            .to_string(),
         Some(t) => {
             let (map, skipped) = parse_lenient(t, home)?;
             let rel = match map.get(name) {
@@ -153,14 +178,20 @@ pub fn resolve_xdg_dir(name: &str, home: &Path, text: Option<&str>) -> Result<St
                     None => bail!("user-dirs.dirs does not name {name}"),
                 },
             };
-            ensure!(!rel.is_empty(), "{name} points to the home folder (disabled)");
+            ensure!(
+                !rel.is_empty(),
+                "{name} points to the home folder (disabled)"
+            );
             rel
         }
     };
     if let Some(why) = home_rel_problem(&rel) {
         bail!("{name}: {why}");
     }
-    ensure!(quote_safe(&rel), "{name}: the path has a character that is not allowed");
+    ensure!(
+        quote_safe(&rel),
+        "{name}: the path has a character that is not allowed"
+    );
     Ok(rel)
 }
 
@@ -175,7 +206,11 @@ pub fn no_links(home: &Path, rel: &str) -> Result<()> {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
             Err(e) => return Err(e).with_context(|| format!("check {}", cur.display())),
             Ok(m) => {
-                ensure!(!m.file_type().is_symlink(), "{} is a symbolic link", cur.display());
+                ensure!(
+                    !m.file_type().is_symlink(),
+                    "{} is a symbolic link",
+                    cur.display()
+                );
                 ensure!(m.is_dir(), "{} is not a folder", cur.display());
             }
         }
@@ -185,7 +220,9 @@ pub fn no_links(home: &Path, rel: &str) -> Result<()> {
 
 /// The pin kept in the store: one `name=path` line per granted folder.
 pub fn format_pin(dirs: &[(String, String)]) -> String {
-    let mut out = String::from("# panpak: user folders of this app, fixed when it was installed or updated\n");
+    let mut out = String::from(
+        "# panpak: user folders of this app, fixed when it was installed or updated\n",
+    );
     for (n, rel) in dirs {
         out += &format!("{n}={rel}\n");
     }
@@ -202,8 +239,14 @@ pub fn parse_pin(text: &str) -> Result<HashMap<String, String>> {
         }
         let (n, rel) = line.split_once('=').context("pin line without =")?;
         ensure!(XDG_DIR_NAMES.contains(&n), "pin: unknown folder {n}");
-        ensure!(home_rel_problem(rel).is_none() && quote_safe(rel), "pin: bad path for {n}");
-        ensure!(out.insert(n.to_string(), rel.to_string()).is_none(), "pin: {n} twice");
+        ensure!(
+            home_rel_problem(rel).is_none() && quote_safe(rel),
+            "pin: bad path for {n}"
+        );
+        ensure!(
+            out.insert(n.to_string(), rel.to_string()).is_none(),
+            "pin: {n} twice"
+        );
     }
     Ok(out)
 }
@@ -215,7 +258,10 @@ pub fn generated_user_dirs(granted: &[(String, String)]) -> Result<String> {
     for (name, key) in KEYS {
         match granted.iter().find(|(n, _)| n == name) {
             Some((_, rel)) => {
-                ensure!(home_rel_problem(rel).is_none() && quote_safe(rel), "bad path for {name}");
+                ensure!(
+                    home_rel_problem(rel).is_none() && quote_safe(rel),
+                    "bad path for {name}"
+                );
                 out += &format!("XDG_{key}_DIR=\"$HOME/{rel}\"\n");
             }
             None => out += &format!("XDG_{key}_DIR=\"$HOME/\"\n"),
@@ -241,19 +287,37 @@ XDG_MUSIC_DIR=\"$HOME/Music\"\nXDG_PICTURES_DIR=\"$HOME/Pictures\"\nXDG_VIDEOS_D
         let m = parse_user_dirs(sample(), Path::new(HOME)).unwrap();
         assert_eq!(m["music"], "Music");
         assert_eq!(m["download"], "Downloads");
-        assert_eq!(resolve_xdg_dir("music", Path::new(HOME), Some(sample())).unwrap(), "Music");
-        assert_eq!(resolve_xdg_dir("videos", Path::new(HOME), Some(sample())).unwrap(), "Videos");
+        assert_eq!(
+            resolve_xdg_dir("music", Path::new(HOME), Some(sample())).unwrap(),
+            "Music"
+        );
+        assert_eq!(
+            resolve_xdg_dir("videos", Path::new(HOME), Some(sample())).unwrap(),
+            "Videos"
+        );
         // An absolute path inside the home folder is accepted; a nested folder too.
         let t = "XDG_MUSIC_DIR=\"/home/u/Media/Music\"\n";
-        assert_eq!(resolve_xdg_dir("music", Path::new(HOME), Some(t)).unwrap(), "Media/Music");
+        assert_eq!(
+            resolve_xdg_dir("music", Path::new(HOME), Some(t)).unwrap(),
+            "Media/Music"
+        );
         let t = "XDG_MUSIC_DIR=\"$HOME/Media/Music/\"\n";
-        assert_eq!(resolve_xdg_dir("music", Path::new(HOME), Some(t)).unwrap(), "Media/Music");
+        assert_eq!(
+            resolve_xdg_dir("music", Path::new(HOME), Some(t)).unwrap(),
+            "Media/Music"
+        );
     }
 
     #[test]
     fn without_a_file_the_default_name_is_used() {
-        assert_eq!(resolve_xdg_dir("music", Path::new(HOME), None).unwrap(), "Music");
-        assert_eq!(resolve_xdg_dir("download", Path::new(HOME), None).unwrap(), "Downloads");
+        assert_eq!(
+            resolve_xdg_dir("music", Path::new(HOME), None).unwrap(),
+            "Music"
+        );
+        assert_eq!(
+            resolve_xdg_dir("download", Path::new(HOME), None).unwrap(),
+            "Downloads"
+        );
         assert!(resolve_xdg_dir("desktop", Path::new(HOME), None).is_err());
         assert!(resolve_xdg_dir("nonsense", Path::new(HOME), None).is_err());
     }
@@ -262,36 +326,44 @@ XDG_MUSIC_DIR=\"$HOME/Music\"\nXDG_PICTURES_DIR=\"$HOME/Pictures\"\nXDG_VIDEOS_D
     fn a_hostile_or_odd_file_gives_no_folder() {
         let home = Path::new(HOME);
         for bad in [
-            "XDG_MUSIC_DIR=\"/etc\"\n",                       // outside the home folder
-            "XDG_MUSIC_DIR=\"/home/uu/Music\"\n",             // another home with the same prefix
-            "XDG_MUSIC_DIR=\"$HOME/../x\"\n",                 // ..
+            "XDG_MUSIC_DIR=\"/etc\"\n",           // outside the home folder
+            "XDG_MUSIC_DIR=\"/home/uu/Music\"\n", // another home with the same prefix
+            "XDG_MUSIC_DIR=\"$HOME/../x\"\n",     // ..
             "XDG_MUSIC_DIR=\"$HOME/a/../../x\"\n",
-            "XDG_MUSIC_DIR=\"$HOME\"\n",                      // the home folder itself: disabled
+            "XDG_MUSIC_DIR=\"$HOME\"\n", // the home folder itself: disabled
             "XDG_MUSIC_DIR=\"$HOME/\"\n",
-            "XDG_MUSIC_DIR=\"$HOME/.ssh\"\n",                  // protected
+            "XDG_MUSIC_DIR=\"$HOME/.ssh\"\n", // protected
             "XDG_MUSIC_DIR=\"$HOME/.gnupg/x\"\n",
-            "XDG_MUSIC_DIR=\"$HOME/.config\"\n",               // too broad
+            "XDG_MUSIC_DIR=\"$HOME/.config\"\n", // too broad
             "XDG_MUSIC_DIR=\"$HOME/.local/bin\"\n",
-            "XDG_MUSIC_DIR=\"$HOME/Music $(id)\"\n",           // shell expansion
+            "XDG_MUSIC_DIR=\"$HOME/Music $(id)\"\n", // shell expansion
             "XDG_MUSIC_DIR=\"$HOME/$X\"\n",
             "XDG_MUSIC_DIR=\"$HOME/a`b`\"\n",
             "XDG_MUSIC_DIR=\"$HOME/a\\\"b\"\n",
             "XDG_MUSIC_DIR=\"$HOMEx\"\n",
-            "XDG_MUSIC_DIR=$HOME/Music\n",                    // no quotes
+            "XDG_MUSIC_DIR=$HOME/Music\n", // no quotes
             "XDG_MUSIC_DIR=\"$HOME/Music\" extra\n",
             "XDG_MUSIC_DIR=\"$HOME/Music\"\nXDG_MUSIC_DIR=\"$HOME/Other\"\n", // twice
-            "XDG_FOO_DIR=\"$HOME/x\"\n",                      // unknown key
+            "XDG_FOO_DIR=\"$HOME/x\"\n",                                      // unknown key
             "rm -rf /\n",
-            "XDG_MUSIC_DIR=\"$HOME//Music\"\n",               // empty part
-            "XDG_MUSIC_DIR=\"$HOME/Mu\u{1}sic\"\n",           // control character
+            "XDG_MUSIC_DIR=\"$HOME//Music\"\n",     // empty part
+            "XDG_MUSIC_DIR=\"$HOME/Mu\u{1}sic\"\n", // control character
         ] {
-            assert!(resolve_xdg_dir("music", home, Some(bad)).is_err(), "{bad:?}");
+            assert!(
+                resolve_xdg_dir("music", home, Some(bad)).is_err(),
+                "{bad:?}"
+            );
         }
         // A key that is missing is not guessed.
         assert!(resolve_xdg_dir("music", home, Some("XDG_VIDEOS_DIR=\"$HOME/V\"\n")).is_err());
         // Too large: not read at all. Too long a line: skipped, and then the folder is not named.
         assert!(parse_user_dirs(&"#".repeat(MAX_FILE + 1), home).is_err());
-        assert!(parse_user_dirs(&format!("XDG_MUSIC_DIR=\"$HOME/{}\"\n", "a".repeat(700)), home).unwrap().is_empty());
+        assert!(parse_user_dirs(
+            &format!("XDG_MUSIC_DIR=\"$HOME/{}\"\n", "a".repeat(700)),
+            home
+        )
+        .unwrap()
+        .is_empty());
     }
 
     /// The file that xdg-user-dirs 0.19 wrote on Fedora 45 (KDE), with the key `PROJECTS` that the first version of the parser refused as a whole (the folders were not granted).
@@ -300,11 +372,25 @@ XDG_MUSIC_DIR=\"$HOME/Music\"\nXDG_PICTURES_DIR=\"$HOME/Pictures\"\nXDG_VIDEOS_D
     #[test]
     fn a_real_file_of_fedora_45_with_a_key_this_version_does_not_know_gives_the_folders() {
         let home = Path::new("/home/fabrizio");
-        for (name, want) in [("download", "Scaricati"), ("documents", "Documenti"), ("music", "Musica"), ("pictures", "Immagini"), ("videos", "Video")] {
-            assert_eq!(resolve_xdg_dir(name, home, Some(FEDORA_45)).unwrap(), want, "{name}");
+        for (name, want) in [
+            ("download", "Scaricati"),
+            ("documents", "Documenti"),
+            ("music", "Musica"),
+            ("pictures", "Immagini"),
+            ("videos", "Video"),
+        ] {
+            assert_eq!(
+                resolve_xdg_dir(name, home, Some(FEDORA_45)).unwrap(),
+                want,
+                "{name}"
+            );
         }
         let m = parse_user_dirs(FEDORA_45, home).unwrap();
-        assert_eq!(m.len(), 8, "the eight keys of the list, and nothing for PROJECTS: {m:?}");
+        assert_eq!(
+            m.len(),
+            8,
+            "the eight keys of the list, and nothing for PROJECTS: {m:?}"
+        );
         assert!(!m.contains_key("projects"));
     }
 
@@ -318,11 +404,21 @@ XDG_PICTURES_DIR=\"/etc/Pictures\"\nXDG_VIDEOS_DIR=\"$HOME/V\" extra\nXDG_DOWNLO
         assert_eq!(resolve_xdg_dir("documents", home, Some(t)).unwrap(), "Docs");
         // An invented key is not a folder an app can have, a bad value for a known key gives that folder an error with the reason, and the others are not touched by it.
         assert!(resolve_xdg_dir("made_up", home, Some(t)).is_err());
-        let e = resolve_xdg_dir("pictures", home, Some(t)).unwrap_err().to_string();
-        assert!(e.contains("line 7") && e.contains("outside the home folder"), "{e}");
-        assert!(resolve_xdg_dir("videos", home, Some(t)).is_err(), "a line with text after the quote is not understood");
+        let e = resolve_xdg_dir("pictures", home, Some(t))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            e.contains("line 7") && e.contains("outside the home folder"),
+            "{e}"
+        );
+        assert!(
+            resolve_xdg_dir("videos", home, Some(t)).is_err(),
+            "a line with text after the quote is not understood"
+        );
         // A key that is written twice is dropped: which one is meant is not guessed.
-        let e = resolve_xdg_dir("download", home, Some(t)).unwrap_err().to_string();
+        let e = resolve_xdg_dir("download", home, Some(t))
+            .unwrap_err()
+            .to_string();
         assert!(e.contains("twice"), "{e}");
         let m = parse_user_dirs(t, home).unwrap();
         let mut names: Vec<&str> = m.keys().map(String::as_str).collect();
@@ -332,7 +428,10 @@ XDG_PICTURES_DIR=\"/etc/Pictures\"\nXDG_VIDEOS_DIR=\"$HOME/V\" extra\nXDG_DOWNLO
         for key in ["PROJECTS", "FOO", "MUSICX", "music", "", "XDG"] {
             let t = format!("XDG_{key}_DIR=\"$HOME/Anything\"\n");
             for name in XDG_DIR_NAMES {
-                assert!(resolve_xdg_dir(name, home, Some(&t)).is_err(), "{key} -> {name}");
+                assert!(
+                    resolve_xdg_dir(name, home, Some(&t)).is_err(),
+                    "{key} -> {name}"
+                );
             }
         }
     }
@@ -355,12 +454,24 @@ XDG_PICTURES_DIR=\"/etc/Pictures\"\nXDG_VIDEOS_DIR=\"$HOME/V\" extra\nXDG_DOWNLO
 
     #[test]
     fn the_pin_round_trips_and_is_strict() {
-        let dirs = vec![("music".to_string(), "Music".to_string()), ("documents".to_string(), "Media/Docs".to_string())];
+        let dirs = vec![
+            ("music".to_string(), "Music".to_string()),
+            ("documents".to_string(), "Media/Docs".to_string()),
+        ];
         let text = format_pin(&dirs);
         let back = parse_pin(&text).unwrap();
         assert_eq!(back["music"], "Music");
         assert_eq!(back["documents"], "Media/Docs");
-        for bad in ["music", "desktop=Desk", "music=../x", "music=/abs", "music=a\"b", "music=a$b", "music=A\nmusic=B", "music=.ssh"] {
+        for bad in [
+            "music",
+            "desktop=Desk",
+            "music=../x",
+            "music=/abs",
+            "music=a\"b",
+            "music=a$b",
+            "music=A\nmusic=B",
+            "music=.ssh",
+        ] {
             assert!(parse_pin(bad).is_err(), "{bad:?}");
         }
     }
@@ -370,7 +481,15 @@ XDG_PICTURES_DIR=\"/etc/Pictures\"\nXDG_VIDEOS_DIR=\"$HOME/V\" extra\nXDG_DOWNLO
         let t = generated_user_dirs(&[("music".to_string(), "Music".to_string())]).unwrap();
         assert!(t.starts_with("# X-Panpak-Generated"));
         assert!(t.contains("XDG_MUSIC_DIR=\"$HOME/Music\"\n"));
-        for k in ["DESKTOP", "DOWNLOAD", "TEMPLATES", "PUBLICSHARE", "DOCUMENTS", "PICTURES", "VIDEOS"] {
+        for k in [
+            "DESKTOP",
+            "DOWNLOAD",
+            "TEMPLATES",
+            "PUBLICSHARE",
+            "DOCUMENTS",
+            "PICTURES",
+            "VIDEOS",
+        ] {
             assert!(t.contains(&format!("XDG_{k}_DIR=\"$HOME/\"\n")), "{k}");
         }
         // What the stub writes, the parser reads back, and the ungranted ones are "disabled".
@@ -382,6 +501,11 @@ XDG_PICTURES_DIR=\"/etc/Pictures\"\nXDG_VIDEOS_DIR=\"$HOME/V\" extra\nXDG_DOWNLO
         let long = "a".repeat(MAX_REL + 1);
         assert!(generated_user_dirs(&[("music".to_string(), long.clone())]).is_err());
         assert!(parse_pin(&format!("music={long}\n")).is_err());
-        assert!(resolve_xdg_dir("music", Path::new(HOME), Some(&format!("XDG_MUSIC_DIR=\"$HOME/{long}\"\n"))).is_err());
+        assert!(resolve_xdg_dir(
+            "music",
+            Path::new(HOME),
+            Some(&format!("XDG_MUSIC_DIR=\"$HOME/{long}\"\n"))
+        )
+        .is_err());
     }
 }

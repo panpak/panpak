@@ -72,7 +72,10 @@ pub fn valid_name(name: &OsStr) -> bool {
 
 fn cname(name: &OsStr) -> io::Result<CString> {
     if !valid_name(name) {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("not a plain entry name: {name:?}")));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("not a plain entry name: {name:?}"),
+        ));
     }
     CString::new(name.as_bytes()).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))
 }
@@ -121,20 +124,36 @@ impl Dir {
     /// Open a folder by path. The last component must not be a link; the components above are the
     /// caller's to trust (a base such as the user's data folder).
     pub fn open_path(path: &Path) -> io::Result<Dir> {
-        let c = CString::new(path.as_os_str().as_bytes()).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
+        let c = CString::new(path.as_os_str().as_bytes())
+            .map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
         // SAFETY: plain open(2) with a NUL-terminated path.
-        let fd = cvt(unsafe { libc::open(c.as_ptr(), libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC) })?;
+        let fd = cvt(unsafe {
+            libc::open(
+                c.as_ptr(),
+                libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            )
+        })?;
         // SAFETY: `fd` was just returned by open and is owned here.
-        Ok(Dir { fd: unsafe { OwnedFd::from_raw_fd(fd) } })
+        Ok(Dir {
+            fd: unsafe { OwnedFd::from_raw_fd(fd) },
+        })
     }
 
     /// Open the folder `name` below this one. A link, a file or anything else in its place is an error.
     pub fn open_dir(&self, name: &OsStr) -> io::Result<Dir> {
         let c = cname(name)?;
         // SAFETY: openat(2) relative to a descriptor this value owns.
-        let fd = cvt(unsafe { libc::openat(self.fd.as_raw_fd(), c.as_ptr(), libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC) })?;
+        let fd = cvt(unsafe {
+            libc::openat(
+                self.fd.as_raw_fd(),
+                c.as_ptr(),
+                libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            )
+        })?;
         // SAFETY: `fd` was just returned by openat and is owned here.
-        Ok(Dir { fd: unsafe { OwnedFd::from_raw_fd(fd) } })
+        Ok(Dir {
+            fd: unsafe { OwnedFd::from_raw_fd(fd) },
+        })
     }
 
     /// As `open_dir`, but `None` when there is nothing by that name.
@@ -164,11 +183,20 @@ impl Dir {
     pub fn open_file(&self, name: &OsStr) -> io::Result<File> {
         let c = cname(name)?;
         // SAFETY: openat(2) relative to a descriptor this value owns; O_NONBLOCK so a FIFO cannot block.
-        let fd = cvt(unsafe { libc::openat(self.fd.as_raw_fd(), c.as_ptr(), libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK) })?;
+        let fd = cvt(unsafe {
+            libc::openat(
+                self.fd.as_raw_fd(),
+                c.as_ptr(),
+                libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK,
+            )
+        })?;
         // SAFETY: `fd` was just returned by openat and is owned here.
         let f = File::from(unsafe { OwnedFd::from_raw_fd(fd) });
         if !f.metadata()?.file_type().is_file() {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "not a regular file"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "not a regular file",
+            ));
         }
         Ok(f)
     }
@@ -177,7 +205,14 @@ impl Dir {
     pub fn create_file(&self, name: &OsStr) -> io::Result<File> {
         let c = cname(name)?;
         // SAFETY: openat(2) relative to a descriptor this value owns.
-        let fd = cvt(unsafe { libc::openat(self.fd.as_raw_fd(), c.as_ptr(), libc::O_WRONLY | libc::O_CREAT | libc::O_NOFOLLOW | libc::O_CLOEXEC, 0o600 as libc::c_uint) })?;
+        let fd = cvt(unsafe {
+            libc::openat(
+                self.fd.as_raw_fd(),
+                c.as_ptr(),
+                libc::O_WRONLY | libc::O_CREAT | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+                0o600 as libc::c_uint,
+            )
+        })?;
         // SAFETY: `fd` was just returned by openat and is owned here.
         Ok(File::from(unsafe { OwnedFd::from_raw_fd(fd) }))
     }
@@ -187,7 +222,12 @@ impl Dir {
         let c = cname(name)?;
         // SAFETY: openat(2) relative to a descriptor this value owns; O_EXCL with O_CREAT never opens an existing entry.
         let fd = cvt(unsafe {
-            libc::openat(self.fd.as_raw_fd(), c.as_ptr(), libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC, (mode & 0o7777) as libc::c_uint)
+            libc::openat(
+                self.fd.as_raw_fd(),
+                c.as_ptr(),
+                libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+                (mode & 0o7777) as libc::c_uint,
+            )
         })?;
         // SAFETY: `fd` was just returned by openat and is owned here.
         Ok(File::from(unsafe { OwnedFd::from_raw_fd(fd) }))
@@ -198,7 +238,12 @@ impl Dir {
         let c = cname(name)?;
         // SAFETY: openat(2) relative to a descriptor this value owns; O_EXCL with O_CREAT never opens an existing entry.
         let fd = cvt(unsafe {
-            libc::openat(self.fd.as_raw_fd(), c.as_ptr(), libc::O_RDWR | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC, (mode & 0o7777) as libc::c_uint)
+            libc::openat(
+                self.fd.as_raw_fd(),
+                c.as_ptr(),
+                libc::O_RDWR | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+                (mode & 0o7777) as libc::c_uint,
+            )
         })?;
         // SAFETY: `fd` was just returned by openat and is owned here.
         Ok(File::from(unsafe { OwnedFd::from_raw_fd(fd) }))
@@ -206,7 +251,11 @@ impl Dir {
 
     /// Make the link `name` with the text `target`. It fails if anything is already there.
     pub fn symlink(&self, name: &OsStr, target: &OsStr) -> io::Result<()> {
-        let (c, t) = (cname(name)?, CString::new(target.as_bytes()).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?);
+        let (c, t) = (
+            cname(name)?,
+            CString::new(target.as_bytes())
+                .map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?,
+        );
         // SAFETY: symlinkat(2) relative to a descriptor this value owns.
         cvt(unsafe { libc::symlinkat(t.as_ptr(), self.fd.as_raw_fd(), c.as_ptr()) }).map(|_| ())
     }
@@ -223,10 +272,21 @@ impl Dir {
         // SAFETY: an all-zero `stat` is a valid value to be filled in.
         let mut st: libc::stat = unsafe { std::mem::zeroed() };
         // SAFETY: fstatat(2) relative to a descriptor this value owns, not following links.
-        let r = unsafe { libc::fstatat(self.fd.as_raw_fd(), c.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) };
+        let r = unsafe {
+            libc::fstatat(
+                self.fd.as_raw_fd(),
+                c.as_ptr(),
+                &mut st,
+                libc::AT_SYMLINK_NOFOLLOW,
+            )
+        };
         if r < 0 {
             let e = io::Error::last_os_error();
-            return if e.kind() == io::ErrorKind::NotFound { Ok(None) } else { Err(e) };
+            return if e.kind() == io::ErrorKind::NotFound {
+                Ok(None)
+            } else {
+                Err(e)
+            };
         }
         Ok(Some(stat_of(&st)))
     }
@@ -262,7 +322,11 @@ impl Dir {
             let ent = unsafe { libc::readdir(dir) };
             if ent.is_null() {
                 let e = io::Error::last_os_error();
-                break if e.raw_os_error() == Some(0) { Ok(()) } else { Err(e) };
+                break if e.raw_os_error() == Some(0) {
+                    Ok(())
+                } else {
+                    Err(e)
+                };
             }
             // SAFETY: readdir returned a valid entry whose name is NUL-terminated.
             let name = unsafe { CStr::from_ptr((*ent).d_name.as_ptr()) }.to_bytes();
@@ -284,14 +348,24 @@ impl Dir {
     pub fn rmdir(&self, name: &OsStr) -> io::Result<()> {
         let c = cname(name)?;
         // SAFETY: unlinkat(2) with AT_REMOVEDIR relative to a descriptor this value owns.
-        cvt(unsafe { libc::unlinkat(self.fd.as_raw_fd(), c.as_ptr(), libc::AT_REMOVEDIR) }).map(|_| ())
+        cvt(unsafe { libc::unlinkat(self.fd.as_raw_fd(), c.as_ptr(), libc::AT_REMOVEDIR) })
+            .map(|_| ())
     }
 
     /// Move `name` to `new_name` in `other` (the same file system), failing when the target exists.
     pub fn rename_to(&self, name: &OsStr, other: &Dir, new_name: &OsStr) -> io::Result<()> {
         let (a, b) = (cname(name)?, cname(new_name)?);
         // SAFETY: renameat2(2) between descriptors this code owns; RENAME_NOREPLACE never overwrites.
-        let r = unsafe { libc::syscall(libc::SYS_renameat2, self.fd.as_raw_fd(), a.as_ptr(), other.fd.as_raw_fd(), b.as_ptr(), 1 as libc::c_uint) };
+        let r = unsafe {
+            libc::syscall(
+                libc::SYS_renameat2,
+                self.fd.as_raw_fd(),
+                a.as_ptr(),
+                other.fd.as_raw_fd(),
+                b.as_ptr(),
+                1 as libc::c_uint,
+            )
+        };
         if r < 0 {
             Err(io::Error::last_os_error())
         } else {
@@ -303,7 +377,15 @@ impl Dir {
     pub fn rename_over(&self, name: &OsStr, other: &Dir, new_name: &OsStr) -> io::Result<()> {
         let (a, b) = (cname(name)?, cname(new_name)?);
         // SAFETY: renameat(2) between descriptors this code owns.
-        cvt(unsafe { libc::renameat(self.fd.as_raw_fd(), a.as_ptr(), other.fd.as_raw_fd(), b.as_ptr()) }).map(|_| ())
+        cvt(unsafe {
+            libc::renameat(
+                self.fd.as_raw_fd(),
+                a.as_ptr(),
+                other.fd.as_raw_fd(),
+                b.as_ptr(),
+            )
+        })
+        .map(|_| ())
     }
 
     /// The target of the link `name`, as written (never followed).
@@ -311,7 +393,14 @@ impl Dir {
         let c = cname(name)?;
         let mut buf = vec![0u8; 4096];
         // SAFETY: readlinkat(2) relative to a descriptor this value owns, into a buffer of the length given.
-        let n = cvt_isize(unsafe { libc::readlinkat(self.fd.as_raw_fd(), c.as_ptr(), buf.as_mut_ptr().cast(), buf.len()) })?;
+        let n = cvt_isize(unsafe {
+            libc::readlinkat(
+                self.fd.as_raw_fd(),
+                c.as_ptr(),
+                buf.as_mut_ptr().cast(),
+                buf.len(),
+            )
+        })?;
         buf.truncate(n);
         Ok(OsString::from_vec(buf))
     }
@@ -352,7 +441,9 @@ impl Dir {
     /// Returns what was removed and what was not; an error only when `name` could not even be looked at.
     pub fn remove_all(&self, name: &OsStr) -> io::Result<Removed> {
         let mut out = Removed::default();
-        let Some(st) = self.lstat(name)? else { return Ok(out) };
+        let Some(st) = self.lstat(name)? else {
+            return Ok(out);
+        };
         if st.kind != Kind::Dir {
             match self.unlink(name) {
                 Ok(()) => out.entries += 1,
@@ -420,7 +511,9 @@ impl Dir {
                 continue;
             }
             if depth >= MAX_DEPTH {
-                out.fail(format!("{name:?}: deeper than {MAX_DEPTH} levels, left in place"));
+                out.fail(format!(
+                    "{name:?}: deeper than {MAX_DEPTH} levels, left in place"
+                ));
                 continue;
             }
             let child = match self.open_dir(&name) {
@@ -450,7 +543,9 @@ impl Dir {
     /// Disk space used by `name` and everything below it, links not followed, a file with several
     /// links counted once. Unreadable parts count for nothing.
     pub fn disk_usage(&self, name: &OsStr) -> io::Result<u64> {
-        let Some(st) = self.lstat(name)? else { return Ok(0) };
+        let Some(st) = self.lstat(name)? else {
+            return Ok(0);
+        };
         let mut seen = HashSet::new();
         let mut total = st.blocks * 512;
         if st.kind == Kind::Dir {
@@ -461,10 +556,18 @@ impl Dir {
         Ok(total)
     }
 
-    fn usage_below(&self, root_dev: u64, depth: usize, seen: &mut HashSet<(u64, u64)>, total: &mut u64) {
+    fn usage_below(
+        &self,
+        root_dev: u64,
+        depth: usize,
+        seen: &mut HashSet<(u64, u64)>,
+        total: &mut u64,
+    ) {
         let Ok(names) = self.list() else { return };
         for name in names {
-            let Ok(Some(st)) = self.lstat(&name) else { continue };
+            let Ok(Some(st)) = self.lstat(&name) else {
+                continue;
+            };
             if st.nlink > 1 && st.kind != Kind::Dir && !seen.insert((st.dev, st.ino)) {
                 continue;
             }
@@ -482,9 +585,17 @@ impl Dir {
 /// Every step goes through a descriptor with `O_NOFOLLOW`: a folder of the path that is a link is an error, a link at the name is not touched (it is not
 /// ours), the temporary file is new (`O_EXCL`, a random name: a planted link is never opened) and is renamed over the file. A file that exists and does not
 /// hold `marker` is the user's and stays. Returns whether the file was written. `base` itself is opened without following a link in its last component.
-pub fn write_generated(base: &Path, rel: &[&str], marker: &str, want: &str, mode: u32) -> io::Result<bool> {
+pub fn write_generated(
+    base: &Path,
+    rel: &[&str],
+    marker: &str,
+    want: &str,
+    mode: u32,
+) -> io::Result<bool> {
     use std::io::{Read, Write};
-    let (name, folders) = rel.split_last().ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
+    let (name, folders) = rel
+        .split_last()
+        .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
     let mut dir = Dir::open_path(base)?;
     for f in folders {
         dir = dir.create_dir(OsStr::new(f))?;
@@ -504,8 +615,15 @@ pub fn write_generated(base: &Path, rel: &[&str], marker: &str, want: &str, mode
     }
     let mut tmp = None;
     for attempt in 0..16u32 {
-        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
-        let t = format!(".{}.panpak-{}-{nanos:x}-{attempt}", name.to_string_lossy(), std::process::id());
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.subsec_nanos())
+            .unwrap_or(0);
+        let t = format!(
+            ".{}.panpak-{}-{nanos:x}-{attempt}",
+            name.to_string_lossy(),
+            std::process::id()
+        );
         match dir.create_new_file(OsStr::new(&t), mode) {
             Ok(f) => {
                 tmp = Some((t, f));
@@ -516,7 +634,9 @@ pub fn write_generated(base: &Path, rel: &[&str], marker: &str, want: &str, mode
         }
     }
     let (t, mut f) = tmp.ok_or_else(|| io::Error::from(io::ErrorKind::AlreadyExists))?;
-    let r = f.write_all(want.as_bytes()).and_then(|_| dir.rename_over(OsStr::new(&t), &dir, name));
+    let r = f
+        .write_all(want.as_bytes())
+        .and_then(|_| dir.rename_over(OsStr::new(&t), &dir, name));
     if r.is_err() {
         let _ = dir.unlink(OsStr::new(&t));
     }
@@ -548,21 +668,37 @@ mod tests {
         let t = Dir::open_path(&d.join("t")).unwrap();
         let f = t.create_new_file(OsStr::new("f"), 0o755).unwrap();
         assert!(f.metadata().unwrap().file_type().is_file());
-        t.symlink(OsStr::new("l"), OsStr::new("../outside")).unwrap();
+        t.symlink(OsStr::new("l"), OsStr::new("../outside"))
+            .unwrap();
         // A second file or link by the same name, and a file through a link, are errors; nothing is written outside.
         assert!(t.create_new_file(OsStr::new("f"), 0o600).is_err());
         assert!(t.create_new_file(OsStr::new("l"), 0o600).is_err());
         assert!(t.symlink(OsStr::new("f"), OsStr::new("x")).is_err());
-        assert!(t.open_dir(OsStr::new("l")).is_err(), "a link is not entered");
-        assert!(t.create_dir(OsStr::new("l")).is_err(), "nor made into a folder");
+        assert!(
+            t.open_dir(OsStr::new("l")).is_err(),
+            "a link is not entered"
+        );
+        assert!(
+            t.create_dir(OsStr::new("l")).is_err(),
+            "nor made into a folder"
+        );
         assert_eq!(fs::read_dir(d.join("outside")).unwrap().count(), 0);
         // The link is a link, and a folder can be given its mode.
-        assert!(fs::symlink_metadata(d.join("t/l")).unwrap().file_type().is_symlink());
+        assert!(fs::symlink_metadata(d.join("t/l"))
+            .unwrap()
+            .file_type()
+            .is_symlink());
         let sub = t.create_dir(OsStr::new("sub")).unwrap();
         sub.set_mode(0o755).unwrap();
-        assert_eq!(fs::metadata(d.join("t/sub")).unwrap().mode() & 0o7777, 0o755);
+        assert_eq!(
+            fs::metadata(d.join("t/sub")).unwrap().mode() & 0o7777,
+            0o755
+        );
         for bad in ["..", "a/b", ""] {
-            assert!(t.create_new_file(OsStr::new(bad), 0o600).is_err(), "{bad:?}");
+            assert!(
+                t.create_new_file(OsStr::new(bad), 0o600).is_err(),
+                "{bad:?}"
+            );
         }
         let _ = fs::remove_dir_all(&d);
     }
@@ -606,7 +742,10 @@ mod tests {
         let r = root.remove_all(OsStr::new("app")).unwrap();
         assert_eq!(r.failed, 0, "{r:?}");
         assert!(!d.join("app").exists());
-        assert_eq!(fs::read_to_string(outside.join("sub/precious")).unwrap(), "keep");
+        assert_eq!(
+            fs::read_to_string(outside.join("sub/precious")).unwrap(),
+            "keep"
+        );
         assert_eq!(fs::read_to_string(outside.join("file")).unwrap(), "keep");
     }
 
@@ -624,7 +763,10 @@ mod tests {
         let r = root.remove_all(OsStr::new("app")).unwrap();
         assert_eq!((r.failed, r.entries), (0, 1));
         assert!(fs::symlink_metadata(d.join("app")).is_err());
-        assert_eq!(fs::read_to_string(outside.join("precious")).unwrap(), "keep");
+        assert_eq!(
+            fs::read_to_string(outside.join("precious")).unwrap(),
+            "keep"
+        );
     }
 
     #[test]
@@ -672,10 +814,15 @@ mod tests {
         a.rename_to(OsStr::new("x"), &b, OsStr::new("y")).unwrap();
         assert_eq!(fs::read_to_string(d.join("b/y")).unwrap(), "1");
         fs::write(d.join("a/z"), "2").unwrap();
-        assert!(a.rename_to(OsStr::new("z"), &b, OsStr::new("y")).is_err(), "no replace");
+        assert!(
+            a.rename_to(OsStr::new("z"), &b, OsStr::new("y")).is_err(),
+            "no replace"
+        );
         assert_eq!(fs::read_to_string(d.join("b/y")).unwrap(), "1");
         assert_eq!(b.list().unwrap(), vec![OsString::from("y")]);
-        assert!(a.rename_to(OsStr::new("../b"), &b, OsStr::new("q")).is_err());
+        assert!(a
+            .rename_to(OsStr::new("../b"), &b, OsStr::new("q"))
+            .is_err());
     }
 
     #[test]
@@ -715,7 +862,10 @@ mod tests {
         let d = scratch("rl");
         symlink("/some/target", d.join("l")).unwrap();
         let root = Dir::open_path(&d).unwrap();
-        assert_eq!(root.read_link(OsStr::new("l")).unwrap(), OsString::from("/some/target"));
+        assert_eq!(
+            root.read_link(OsStr::new("l")).unwrap(),
+            OsString::from("/some/target")
+        );
         assert!(root.read_link(OsStr::new("absent")).is_err());
         let first = root.lock_file(OsStr::new("lock")).unwrap();
         assert!(first.is_some());

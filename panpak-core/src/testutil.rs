@@ -10,7 +10,10 @@ use std::io::Read as _;
 /// is already alone), false in the first process, which has only waited for the result.
 pub fn alone() -> bool {
     const VAR: &str = "PANPAK_TEST_ALONE";
-    let name = std::thread::current().name().map(str::to_string).unwrap_or_default();
+    let name = std::thread::current()
+        .name()
+        .map(str::to_string)
+        .unwrap_or_default();
     if std::env::var_os(VAR).is_some() || !name.contains("::") {
         return true;
     }
@@ -34,7 +37,19 @@ pub fn alone() -> bool {
         std::thread::sleep(std::time::Duration::from_millis(20));
     };
     let mut out = String::new();
-    for mut pipe in [child.stdout.take().map(|p| Box::new(p) as Box<dyn std::io::Read>), child.stderr.take().map(|p| Box::new(p) as Box<dyn std::io::Read>)].into_iter().flatten() {
+    for mut pipe in [
+        child
+            .stdout
+            .take()
+            .map(|p| Box::new(p) as Box<dyn std::io::Read>),
+        child
+            .stderr
+            .take()
+            .map(|p| Box::new(p) as Box<dyn std::io::Read>),
+    ]
+    .into_iter()
+    .flatten()
+    {
         let _ = pipe.read_to_string(&mut out);
     }
     assert!(status.success(), "{name} failed when run alone:\n{out}");

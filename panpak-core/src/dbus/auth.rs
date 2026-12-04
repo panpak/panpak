@@ -63,12 +63,16 @@ impl ServerAuth {
                 return Step::Refuse("a line of the handshake is too long".into());
             }
             let line: Vec<u8> = self.buf.drain(..end + 2).take(end).collect();
-            let Ok(line) = std::str::from_utf8(&line) else { return Step::Refuse("the handshake is not text".into()) };
+            let Ok(line) = std::str::from_utf8(&line) else {
+                return Step::Refuse("the handshake is not text".into());
+            };
             let mut words = line.splitn(3, ' ');
             match (words.next(), words.next(), words.next()) {
                 (Some("AUTH"), None, _) => out.extend_from_slice(b"REJECTED EXTERNAL\r\n"),
                 (Some("AUTH"), Some("EXTERNAL"), None) => out.extend_from_slice(b"DATA\r\n"),
-                (Some("AUTH"), Some("EXTERNAL"), Some(hex)) | (Some("DATA"), Some(hex), None) if hex.bytes().all(|b| b.is_ascii_hexdigit()) && hex.len() <= 64 => {
+                (Some("AUTH"), Some("EXTERNAL"), Some(hex)) | (Some("DATA"), Some(hex), None)
+                    if hex.bytes().all(|b| b.is_ascii_hexdigit()) && hex.len() <= 64 =>
+                {
                     self.ok = true;
                     out.extend_from_slice(format!("OK {GUID}\r\n").as_bytes());
                 }
@@ -82,13 +86,21 @@ impl ServerAuth {
                     out.extend_from_slice(b"AGREE_UNIX_FD\r\n");
                 }
                 (Some("BEGIN"), None, _) if self.ok => {
-                    return Step::Done { reply: out, rest: std::mem::take(&mut self.buf) };
+                    return Step::Done {
+                        reply: out,
+                        rest: std::mem::take(&mut self.buf),
+                    };
                 }
                 (Some("CANCEL"), None, _) => {
                     self.ok = false;
                     out.extend_from_slice(b"REJECTED EXTERNAL\r\n");
                 }
-                _ => return Step::Refuse(format!("not a handshake line: {}", line.chars().take(24).collect::<String>())),
+                _ => {
+                    return Step::Refuse(format!(
+                        "not a handshake line: {}",
+                        line.chars().take(24).collect::<String>()
+                    ))
+                }
             }
         }
     }
@@ -107,16 +119,31 @@ mod tests {
     fn the_usual_handshakes() {
         // libdbus: NUL and AUTH EXTERNAL with the user id, then the descriptors, then BEGIN (all at once, with the first message behind).
         let mut a = ServerAuth::new();
-        let Step::Done { reply, rest } = a.feed(b"\0AUTH EXTERNAL 31303030\r\nNEGOTIATE_UNIX_FD\r\nBEGIN\r\nl\x01") else { panic!() };
-        assert!(String::from_utf8(reply).unwrap().starts_with(&format!("OK {GUID}\r\nAGREE_UNIX_FD\r\n")));
+        let Step::Done { reply, rest } =
+            a.feed(b"\0AUTH EXTERNAL 31303030\r\nNEGOTIATE_UNIX_FD\r\nBEGIN\r\nl\x01")
+        else {
+            panic!()
+        };
+        assert!(String::from_utf8(reply)
+            .unwrap()
+            .starts_with(&format!("OK {GUID}\r\nAGREE_UNIX_FD\r\n")));
         assert_eq!(rest, b"l\x01");
         assert!(a.fds());
         // GDBus: asks what is accepted, then AUTH EXTERNAL without data, DATA with it, in pieces.
         let mut a = ServerAuth::new();
         assert_eq!(a.feed(b"\0"), Step::More(vec![]));
-        assert_eq!(a.feed(b"AUTH\r\n"), Step::More(b"REJECTED EXTERNAL\r\n".to_vec()));
-        assert_eq!(a.feed(b"AUTH EXTERNAL\r\n"), Step::More(b"DATA\r\n".to_vec()));
-        assert_eq!(a.feed(b"DATA 30\r\n"), Step::More(format!("OK {GUID}\r\n").into_bytes()));
+        assert_eq!(
+            a.feed(b"AUTH\r\n"),
+            Step::More(b"REJECTED EXTERNAL\r\n".to_vec())
+        );
+        assert_eq!(
+            a.feed(b"AUTH EXTERNAL\r\n"),
+            Step::More(b"DATA\r\n".to_vec())
+        );
+        assert_eq!(
+            a.feed(b"DATA 30\r\n"),
+            Step::More(format!("OK {GUID}\r\n").into_bytes())
+        );
         assert!(matches!(a.feed(b"BEGIN\r\n"), Step::Done { .. }));
         assert!(!a.fds());
         // A client that sends an empty DATA line.
@@ -127,10 +154,23 @@ mod tests {
 
     #[test]
     fn what_is_not_a_handshake_is_refused() {
-        for bad in [&b"AUTH EXTERNAL\r\n"[..], b"\0BEGIN\r\n", b"\0NEGOTIATE_UNIX_FD\r\n", b"\0AUTH ANONYMOUS\r\n", b"\0AUTH EXTERNAL zz\r\n", b"\0\xff\xfe\r\n"] {
-            assert!(matches!(ServerAuth::new().feed(bad), Step::Refuse(_)), "{bad:?}");
+        for bad in [
+            &b"AUTH EXTERNAL\r\n"[..],
+            b"\0BEGIN\r\n",
+            b"\0NEGOTIATE_UNIX_FD\r\n",
+            b"\0AUTH ANONYMOUS\r\n",
+            b"\0AUTH EXTERNAL zz\r\n",
+            b"\0\xff\xfe\r\n",
+        ] {
+            assert!(
+                matches!(ServerAuth::new().feed(bad), Step::Refuse(_)),
+                "{bad:?}"
+            );
         }
-        assert!(matches!(ServerAuth::new().feed(&[0u8; 3000]), Step::Refuse(_)));
+        assert!(matches!(
+            ServerAuth::new().feed(&[0u8; 3000]),
+            Step::Refuse(_)
+        ));
         let mut long = vec![0u8];
         long.extend(std::iter::repeat_n(b'A', 600));
         assert!(matches!(ServerAuth::new().feed(&long), Step::Refuse(_)));

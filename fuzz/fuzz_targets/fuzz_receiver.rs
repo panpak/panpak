@@ -1,7 +1,9 @@
 #![no_main]
 // SPDX-License-Identifier: MIT OR Apache-2.0
 use libfuzzer_sys::fuzz_target;
-use panpak_core::frames::{act, encode_request, encode_response, parse_request, parse_response, KIND_OPEN_URI};
+use panpak_core::frames::{
+    act, encode_request, encode_response, parse_request, parse_response, KIND_OPEN_URI,
+};
 use panpak_core::{OpenTarget, RateLimit};
 use std::time::Instant;
 
@@ -22,14 +24,21 @@ fuzz_target!(|data: &[u8]| {
     let now = Instant::now();
     while let Ok(Some((req, used))) = parse_request(rest) {
         assert!(used >= 8 && used <= rest.len());
-        assert_eq!(encode_request(req.kind, &req.payload).unwrap(), &rest[..used]);
+        assert_eq!(
+            encode_request(req.kind, &req.payload).unwrap(),
+            &rest[..used]
+        );
         // A fresh limit for each frame, so that the limit does not hide what the checks would do.
         let before = rec.0.len();
         let resp = act(&req, &mut RateLimit::new(now), now, &mut rec);
         assert!(resp.text.len() <= panpak_core::frames::MAX_TEXT);
         if rec.0.len() > before {
             assert_eq!(req.kind, KIND_OPEN_URI);
-            assert!(panpak_core::check_url(&rec.0[before]).is_ok(), "{:?}", rec.0[before]);
+            assert!(
+                panpak_core::check_url(&rec.0[before]).is_ok(),
+                "{:?}",
+                rec.0[before]
+            );
         }
         rest = &rest[used..];
     }

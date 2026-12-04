@@ -38,7 +38,10 @@ fn unescape(s: &str) -> Vec<u8> {
     let (mut out, mut i) = (Vec::with_capacity(b.len()), 0);
     while i < b.len() {
         if b[i] == b'\\' && i + 4 <= b.len() && b[i + 1] == b'x' {
-            if let Some(v) = std::str::from_utf8(&b[i + 2..i + 4]).ok().and_then(|h| u8::from_str_radix(h, 16).ok()) {
+            if let Some(v) = std::str::from_utf8(&b[i + 2..i + 4])
+                .ok()
+                .and_then(|h| u8::from_str_radix(h, 16).ok())
+            {
                 out.push(v);
                 i += 4;
                 continue;
@@ -68,7 +71,10 @@ fn service_id(rest: &str) -> Option<&str> {
 /// The id the portal reads in a unit name (still escaped), or `None` if neither expression matches.
 fn raw_id(unit: &str) -> Option<&str> {
     let body = unit.strip_prefix("app-")?;
-    let (rest, find): (&str, fn(&str) -> Option<&str>) = if let Some(r) = body.strip_suffix(".scope").or_else(|| body.strip_suffix(".slice")) {
+    let (rest, find): (&str, fn(&str) -> Option<&str>) = if let Some(r) = body
+        .strip_suffix(".scope")
+        .or_else(|| body.strip_suffix(".slice"))
+    {
         (r, scope_id)
     } else {
         (body.strip_suffix(".service")?, service_id)
@@ -112,29 +118,65 @@ mod tests {
     #[test]
     fn the_cgroup_path_gives_the_user_unit() {
         let p = "/user.slice/user-1000.slice/user@1000.service/app.slice/app-gnome-panpak.org.example.app-4242.scope";
-        assert_eq!(user_unit_of_cgroup(p), Some("app-gnome-panpak.org.example.app-4242.scope"));
+        assert_eq!(
+            user_unit_of_cgroup(p),
+            Some("app-gnome-panpak.org.example.app-4242.scope")
+        );
         // A sub-cgroup belongs to the unit above it.
-        assert_eq!(user_unit_of_cgroup(&format!("{p}/inner")), Some("app-gnome-panpak.org.example.app-4242.scope"));
+        assert_eq!(
+            user_unit_of_cgroup(&format!("{p}/inner")),
+            Some("app-gnome-panpak.org.example.app-4242.scope")
+        );
         // A process of the login session is in no user unit of the manager.
-        assert_eq!(user_unit_of_cgroup("/user.slice/user-1000.slice/session-3.scope"), None);
-        assert_eq!(user_unit_of_cgroup("/user.slice/user-1000.slice/user@1000.service/init.scope"), Some("init.scope"));
+        assert_eq!(
+            user_unit_of_cgroup("/user.slice/user-1000.slice/session-3.scope"),
+            None
+        );
+        assert_eq!(
+            user_unit_of_cgroup("/user.slice/user-1000.slice/user@1000.service/init.scope"),
+            Some("init.scope")
+        );
         assert_eq!(user_unit_of_cgroup(""), None);
     }
 
     #[test]
     fn scope_names_of_each_launcher() {
         // GNOME, KDE-style launcher word, and no launcher at all.
-        assert!(unit_gives_id("app-gnome-panpak.org.example.app-4242.scope", ID));
+        assert!(unit_gives_id(
+            "app-gnome-panpak.org.example.app-4242.scope",
+            ID
+        ));
         assert!(unit_gives_id("app-KDE-panpak.org.example.app-99.scope", ID));
-        assert!(unit_gives_id("app-panpak.org.example.app-1a2b3c4d.scope", ID));
-        assert!(unit_gives_id("app-gnome-panpak.org.example.app-.scope", ID), "an empty tail is allowed by the expression");
-        assert!(portal_reads_id("app-gnome-panpak.org.example.app-4242.slice", ID));
+        assert!(unit_gives_id(
+            "app-panpak.org.example.app-1a2b3c4d.scope",
+            ID
+        ));
+        assert!(
+            unit_gives_id("app-gnome-panpak.org.example.app-.scope", ID),
+            "an empty tail is allowed by the expression"
+        );
+        assert!(portal_reads_id(
+            "app-gnome-panpak.org.example.app-4242.slice",
+            ID
+        ));
         // Other apps.
-        assert!(!unit_gives_id("app-ghostty-surface-transient-3121607.scope", ID));
+        assert!(!unit_gives_id(
+            "app-ghostty-surface-transient-3121607.scope",
+            ID
+        ));
         assert!(!unit_gives_id("app-gnome-org.gnome.Ptyxis-1234.scope", ID));
-        assert!(!unit_gives_id("app-gnome-panpak.org.example.other-4242.scope", ID));
-        assert!(!unit_gives_id("app-gnome-panpak.org.example.application-4242.scope", ID), "a longer id");
-        assert!(!unit_gives_id("app-gnome-panpak.org.example.ap-4242.scope", ID), "a prefix");
+        assert!(!unit_gives_id(
+            "app-gnome-panpak.org.example.other-4242.scope",
+            ID
+        ));
+        assert!(
+            !unit_gives_id("app-gnome-panpak.org.example.application-4242.scope", ID),
+            "a longer id"
+        );
+        assert!(
+            !unit_gives_id("app-gnome-panpak.org.example.ap-4242.scope", ID),
+            "a prefix"
+        );
         // Not a desktop unit at all.
         assert!(!unit_gives_id("panpak.org.example.app.scope", ID));
         assert!(!unit_gives_id("session-3.scope", ID));
@@ -147,22 +189,46 @@ mod tests {
     fn service_names_of_each_launcher() {
         // app[-<launcher>]-<id>[@<random>].service, and the old -autostart form: the portal reads them (portal_reads_id)...
         let unit_gives_id = portal_reads_id;
-        assert!(unit_gives_id("app-gnome-panpak.org.example.app@1a2b.service", ID));
+        assert!(unit_gives_id(
+            "app-gnome-panpak.org.example.app@1a2b.service",
+            ID
+        ));
         assert!(unit_gives_id("app-panpak.org.example.app@1a2b.service", ID));
         assert!(unit_gives_id("app-panpak.org.example.app.service", ID));
-        assert!(unit_gives_id("app-gnome-panpak.org.example.app.service", ID));
-        assert!(unit_gives_id("app-gnome-panpak.org.example.app-autostart.service", ID));
-        assert!(unit_gives_id("app-panpak.org.example.app@.service", ID), "an empty random part");
+        assert!(unit_gives_id(
+            "app-gnome-panpak.org.example.app.service",
+            ID
+        ));
+        assert!(unit_gives_id(
+            "app-gnome-panpak.org.example.app-autostart.service",
+            ID
+        ));
+        assert!(
+            unit_gives_id("app-panpak.org.example.app@.service", ID),
+            "an empty random part"
+        );
         // KDE's own apps and other ids.
         assert!(!unit_gives_id("app-org.kde.konsole@1a2b.service", ID));
-        assert!(!unit_gives_id("app-plasma-org.kde.konsole@1a2b.service", ID));
-        assert!(!unit_gives_id("app-panpak.org.example.other@1a2b.service", ID));
+        assert!(!unit_gives_id(
+            "app-plasma-org.kde.konsole@1a2b.service",
+            ID
+        ));
+        assert!(!unit_gives_id(
+            "app-panpak.org.example.other@1a2b.service",
+            ID
+        ));
         // The random part is letters and digits: anything else is part of the id and so another id.
         assert!(!unit_gives_id("app-panpak.org.example.app@1-2.service", ID));
-        assert_eq!(app_id_from_unit("app-panpak.org.example.app@a@b.service").unwrap(), b"panpak.org.example.app@a");
+        assert_eq!(
+            app_id_from_unit("app-panpak.org.example.app@a@b.service").unwrap(),
+            b"panpak.org.example.app@a"
+        );
         // A scope name never matches the service expression and the reverse.
         assert!(!unit_gives_id("app-panpak.org.example.app@1a2b.scope", ID));
-        assert!(!unit_gives_id("app-panpak.org.example.app-1.service", ID), "the service expression has no dash tail");
+        assert!(
+            !unit_gives_id("app-panpak.org.example.app-1.service", ID),
+            "the service expression has no dash tail"
+        );
     }
 
     #[test]
@@ -178,35 +244,87 @@ mod tests {
         ] {
             assert!(!unit_gives_id(unit, id), "{unit}");
         }
-        assert!(portal_reads_id("app-panpak.org.example.app@1a2b.service", id) && portal_reads_id("app-gnome-panpak.org.example.app-4242.slice", id));
-        for unit in ["app-gnome-panpak.org.example.app-4242.scope", "app-panpak.org.example.app-7.scope", "app-KDE-panpak.org.example.app-99.scope"] {
+        assert!(
+            portal_reads_id("app-panpak.org.example.app@1a2b.service", id)
+                && portal_reads_id("app-gnome-panpak.org.example.app-4242.slice", id)
+        );
+        for unit in [
+            "app-gnome-panpak.org.example.app-4242.scope",
+            "app-panpak.org.example.app-7.scope",
+            "app-KDE-panpak.org.example.app-99.scope",
+        ] {
             assert!(unit_gives_id(unit, id), "{unit}");
         }
-        assert!(unit_gives_id("app-gnome-panpak.org.my\\x2dapp-1.scope", "org.my-app"));
+        assert!(unit_gives_id(
+            "app-gnome-panpak.org.my\\x2dapp-1.scope",
+            "org.my-app"
+        ));
         assert!(!unit_gives_id("app-gnome-org.gnome.Ptyxis-1234.scope", id));
     }
 
     #[test]
     fn escapes_and_the_launcher_word() {
         // A dash in the id is written \x2d; the portal reads a plain dash in a scope name the same way.
-        assert!(unit_gives_id("app-gnome-panpak.org.my\\x2dapp-1.scope", "org.my-app"));
-        assert!(unit_gives_id("app-gnome-panpak.org.my-app-1.scope", "org.my-app"));
-        assert!(portal_reads_id("app-panpak.org.my\\x2dapp@7.service", "org.my-app"));
+        assert!(unit_gives_id(
+            "app-gnome-panpak.org.my\\x2dapp-1.scope",
+            "org.my-app"
+        ));
+        assert!(unit_gives_id(
+            "app-gnome-panpak.org.my-app-1.scope",
+            "org.my-app"
+        ));
+        assert!(portal_reads_id(
+            "app-panpak.org.my\\x2dapp@7.service",
+            "org.my-app"
+        ));
         // Other characters can be escaped too.
-        assert!(unit_gives_id("app-gnome-panpak\\x2eorg.example.app-1.scope", ID));
+        assert!(unit_gives_id(
+            "app-gnome-panpak\\x2eorg.example.app-1.scope",
+            ID
+        ));
         // The reverse: ours has a dash, the name has none; or another character takes its place.
-        assert!(!unit_gives_id("app-gnome-panpak.org.myapp-1.scope", "org.my-app"));
-        assert!(!unit_gives_id("app-gnome-panpak.org.my\\x5fapp-1.scope", "org.my-app"));
+        assert!(!unit_gives_id(
+            "app-gnome-panpak.org.myapp-1.scope",
+            "org.my-app"
+        ));
+        assert!(!unit_gives_id(
+            "app-gnome-panpak.org.my\\x5fapp-1.scope",
+            "org.my-app"
+        ));
         // A bad or other escape is not read as one.
-        assert!(!unit_gives_id("app-gnome-panpak.org.my\\x2zapp-1.scope", "org.my-app"));
-        assert!(!unit_gives_id("app-gnome-panpak.org.example.app\\x-1.scope", ID));
-        assert!(!unit_gives_id("app-gnome-panpak.org.example.app\\n-1.scope", ID));
+        assert!(!unit_gives_id(
+            "app-gnome-panpak.org.my\\x2zapp-1.scope",
+            "org.my-app"
+        ));
+        assert!(!unit_gives_id(
+            "app-gnome-panpak.org.example.app\\x-1.scope",
+            ID
+        ));
+        assert!(!unit_gives_id(
+            "app-gnome-panpak.org.example.app\\n-1.scope",
+            ID
+        ));
         // The id of an app starts with `panpak.`, which has a dot: it can never be taken for a launcher word.
-        assert_eq!(app_id_from_unit("app-gnome-panpak.org.example.app-4242.scope").unwrap(), b"panpak.org.example.app");
-        assert_eq!(app_id_from_unit("app-panpak.org.example.app-4242.scope").unwrap(), b"panpak.org.example.app");
+        assert_eq!(
+            app_id_from_unit("app-gnome-panpak.org.example.app-4242.scope").unwrap(),
+            b"panpak.org.example.app"
+        );
+        assert_eq!(
+            app_id_from_unit("app-panpak.org.example.app-4242.scope").unwrap(),
+            b"panpak.org.example.app"
+        );
         // Non-ASCII and control characters in the launcher word or the tail do not match.
-        assert!(!unit_gives_id("app-gn\u{f4}me-panpak.org.example.app-1.scope", ID));
-        assert!(!unit_gives_id("app-gnome-panpak.org.example.app-\u{e9}.scope", ID));
-        assert!(!unit_gives_id("app-gnome-panpak.org.example.app-1\n.scope", ID));
+        assert!(!unit_gives_id(
+            "app-gn\u{f4}me-panpak.org.example.app-1.scope",
+            ID
+        ));
+        assert!(!unit_gives_id(
+            "app-gnome-panpak.org.example.app-\u{e9}.scope",
+            ID
+        ));
+        assert!(!unit_gives_id(
+            "app-gnome-panpak.org.example.app-1\n.scope",
+            ID
+        ));
     }
 }

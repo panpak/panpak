@@ -62,7 +62,10 @@ const NEVER_OWN: &[(&str, &str)] = &[
 pub const TRAY_WATCHER: &str = "org.kde.StatusNotifierWatcher";
 
 fn normalized(s: &str) -> String {
-    s.chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_lowercase()).collect()
+    s.chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
 }
 
 fn family_problem(name: &str) -> Option<String> {
@@ -78,8 +81,16 @@ fn family_problem(name: &str) -> Option<String> {
 /// of the id, the app name or the program name.
 fn kde_problem(name: &str, app_id: &str, app_name: &str, entry: &str) -> Option<String> {
     let rest = name.strip_prefix("org.kde.")?;
-    let own = [app_id.rsplit('.').next().unwrap_or(""), app_name, entry.rsplit('/').next().unwrap_or("")];
-    let ok = !rest.contains('.') && rest.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()) && own.iter().any(|w| !w.is_empty() && normalized(w) == rest);
+    let own = [
+        app_id.rsplit('.').next().unwrap_or(""),
+        app_name,
+        entry.rsplit('/').next().unwrap_or(""),
+    ];
+    let ok = !rest.contains('.')
+        && rest
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+        && own.iter().any(|w| !w.is_empty() && normalized(w) == rest);
     (!ok).then(|| "org.kde.<name> is granted only when <name> is the app's own name (the last part of the id, the app name or the program name), in lower case".to_string())
 }
 
@@ -132,7 +143,14 @@ pub fn mpris_alias_for(app_id: &str) -> String {
 
 /// What the router of the app is told about it (see `route`): the identity for the portal, the alias if the app may have one, and links.
 pub fn router_config(app_id: &str, perms: Option<&Permissions>) -> super::route::Config {
-    super::route::Config { portal_id: Some(format!("panpak.{app_id}")), mpris_alias: perms.is_some_and(|p| p.mpris == Some(true)).then(|| mpris_alias_for(app_id)), open_uri: true, file_chooser: None }
+    super::route::Config {
+        portal_id: Some(format!("panpak.{app_id}")),
+        mpris_alias: perms
+            .is_some_and(|p| p.mpris == Some(true))
+            .then(|| mpris_alias_for(app_id)),
+        open_uri: true,
+        file_chooser: None,
+    }
 }
 
 /// The arguments for the session bus part of `xdg-dbus-proxy`, after `ADDRESS PATH`.
@@ -141,26 +159,90 @@ pub fn router_config(app_id: &str, perms: Option<&Permissions>) -> super::route:
 /// asked for them. The one name the app can have on the host bus is the alias of a media player (permission `mpris`).
 pub fn proxy_args(n: &BusNeeds<'_>) -> Vec<String> {
     let mut a = vec!["--filter".to_string()];
-    let call = |a: &mut Vec<String>, name: &str, rule: &str, path: &str| a.push(format!("--call={name}={rule}@{path}"));
-    let bcast = |a: &mut Vec<String>, name: &str, rule: &str, path: &str| a.push(format!("--broadcast={name}={rule}@{path}"));
+    let call = |a: &mut Vec<String>, name: &str, rule: &str, path: &str| {
+        a.push(format!("--call={name}={rule}@{path}"))
+    };
+    let bcast = |a: &mut Vec<String>, name: &str, rule: &str, path: &str| {
+        a.push(format!("--broadcast={name}={rule}@{path}"))
+    };
     // Appearance, and the requests and sessions every portal call makes.
-    call(&mut a, PORTAL, "org.freedesktop.portal.Settings.*", PORTAL_PATH);
-    bcast(&mut a, PORTAL, "org.freedesktop.portal.Settings.SettingChanged", PORTAL_PATH);
-    call(&mut a, PORTAL, "org.freedesktop.portal.Inhibit.*", PORTAL_PATH);
-    call(&mut a, PORTAL, "org.freedesktop.portal.Request.*", "/org/freedesktop/portal/desktop/request/*");
-    bcast(&mut a, PORTAL, "org.freedesktop.portal.Request.Response", "/org/freedesktop/portal/desktop/request/*");
-    call(&mut a, PORTAL, "org.freedesktop.portal.Session.*", "/org/freedesktop/portal/desktop/session/*");
-    bcast(&mut a, PORTAL, "org.freedesktop.portal.Session.Closed", "/org/freedesktop/portal/desktop/session/*");
-    bcast(&mut a, PORTAL, "org.freedesktop.portal.Inhibit.StateChanged", "/org/freedesktop/portal/desktop/session/*");
+    call(
+        &mut a,
+        PORTAL,
+        "org.freedesktop.portal.Settings.*",
+        PORTAL_PATH,
+    );
+    bcast(
+        &mut a,
+        PORTAL,
+        "org.freedesktop.portal.Settings.SettingChanged",
+        PORTAL_PATH,
+    );
+    call(
+        &mut a,
+        PORTAL,
+        "org.freedesktop.portal.Inhibit.*",
+        PORTAL_PATH,
+    );
+    call(
+        &mut a,
+        PORTAL,
+        "org.freedesktop.portal.Request.*",
+        "/org/freedesktop/portal/desktop/request/*",
+    );
+    bcast(
+        &mut a,
+        PORTAL,
+        "org.freedesktop.portal.Request.Response",
+        "/org/freedesktop/portal/desktop/request/*",
+    );
+    call(
+        &mut a,
+        PORTAL,
+        "org.freedesktop.portal.Session.*",
+        "/org/freedesktop/portal/desktop/session/*",
+    );
+    bcast(
+        &mut a,
+        PORTAL,
+        "org.freedesktop.portal.Session.Closed",
+        "/org/freedesktop/portal/desktop/session/*",
+    );
+    bcast(
+        &mut a,
+        PORTAL,
+        "org.freedesktop.portal.Inhibit.StateChanged",
+        "/org/freedesktop/portal/desktop/session/*",
+    );
     // The identity: the router registers `panpak.<id>` on each connection, as its first call. The app's own calls to the registry never get here
     // (the router refuses them), so this rule is for the router only.
-    call(&mut a, PORTAL, "org.freedesktop.host.portal.Registry.Register", PORTAL_PATH);
+    call(
+        &mut a,
+        PORTAL,
+        "org.freedesktop.host.portal.Registry.Register",
+        PORTAL_PATH,
+    );
     // No Properties.Get/GetAll on the portal: with them GTK finds the FileChooser interface and shows the portal's dialog, which hands the app a path
     // the sandbox cannot read (step 11). OpenURI does not need them: the router answers it. See docs/PRIVATE-BUS.md.
     if n.perms.is_some_and(|p| p.notifications == Some(true)) {
-        call(&mut a, PORTAL, "org.freedesktop.portal.Notification.*", PORTAL_PATH);
-        for m in ["Notify", "CloseNotification", "GetCapabilities", "GetServerInformation"] {
-            call(&mut a, "org.freedesktop.Notifications", &format!("org.freedesktop.Notifications.{m}"), "/org/freedesktop/Notifications");
+        call(
+            &mut a,
+            PORTAL,
+            "org.freedesktop.portal.Notification.*",
+            PORTAL_PATH,
+        );
+        for m in [
+            "Notify",
+            "CloseNotification",
+            "GetCapabilities",
+            "GetServerInformation",
+        ] {
+            call(
+                &mut a,
+                "org.freedesktop.Notifications",
+                &format!("org.freedesktop.Notifications.{m}"),
+                "/org/freedesktop/Notifications",
+            );
         }
     }
     // The tray: only the watcher. Measured with Chromium (Zulip 5.13.2) and Qt 6 (qBittorrent 5.3.0): with every
@@ -193,7 +275,9 @@ pub fn a11y_proxy_args() -> Vec<String> {
         format!("--broadcast={REG}.EventListenerDeregistered=@/org/a11y/atspi/registry"),
         format!("--call={REG}=org.a11y.atspi.Socket.Embed@/org/a11y/atspi/accessible/root"),
         format!("--call={REG}=org.a11y.atspi.Socket.Unembed@/org/a11y/atspi/accessible/root"),
-        format!("--call={REG}=org.a11y.atspi.Registry.GetRegisteredEvents@/org/a11y/atspi/registry"),
+        format!(
+            "--call={REG}=org.a11y.atspi.Registry.GetRegisteredEvents@/org/a11y/atspi/registry"
+        ),
         format!("--call={REG}=org.a11y.atspi.DeviceEventController.GetKeystrokeListeners@{DEC}"),
         format!("--call={REG}=org.a11y.atspi.DeviceEventController.GetDeviceEventListeners@{DEC}"),
     ]
@@ -204,12 +288,21 @@ mod tests {
     use super::*;
 
     fn problem(n: &str) -> Option<String> {
-        own_name_problem(n, "io.github.example.Kdenlive", "Kdenlive Video Editor", "bin/kdenlive")
+        own_name_problem(
+            n,
+            "io.github.example.Kdenlive",
+            "Kdenlive Video Editor",
+            "bin/kdenlive",
+        )
     }
 
     #[test]
     fn plain_names_pass() {
-        for n in ["io.github.example.Kdenlive", "com.example.app.Instance", "org.example.Foo_Bar"] {
+        for n in [
+            "io.github.example.Kdenlive",
+            "com.example.app.Instance",
+            "org.example.Foo_Bar",
+        ] {
             assert_eq!(problem(n), None, "{n}");
         }
     }
@@ -217,9 +310,27 @@ mod tests {
     #[test]
     fn service_families_are_never_granted() {
         for n in [
-            "org.freedesktop.Notifications", "org.freedesktop.portal.Desktop", "org.freedesktop.secrets", "org.freedesktop.systemd1", "org.gtk.vfs.Daemon", "org.gnome.Shell.Screenshot",
-            "org.gnome.SessionManager", "org.gnome.keyring.Prompter", "org.gnome.evolution.dataserver.Calendar8", "org.a11y.Bus", "org.a11y.atspi.Registry", "ca.desrt.dconf", "com.canonical.AppMenu.Registrar",
-            "org.ayatana.indicator.application", "org.ibus.ibus", "org.fcitx.Fcitx5", "org.mpris.MediaPlayer2.vlc", "net.hadess.PowerProfiles", "org.bluez.Foo", "org.pipewire.Foo", "org.PulseAudio1.Foo",
+            "org.freedesktop.Notifications",
+            "org.freedesktop.portal.Desktop",
+            "org.freedesktop.secrets",
+            "org.freedesktop.systemd1",
+            "org.gtk.vfs.Daemon",
+            "org.gnome.Shell.Screenshot",
+            "org.gnome.SessionManager",
+            "org.gnome.keyring.Prompter",
+            "org.gnome.evolution.dataserver.Calendar8",
+            "org.a11y.Bus",
+            "org.a11y.atspi.Registry",
+            "ca.desrt.dconf",
+            "com.canonical.AppMenu.Registrar",
+            "org.ayatana.indicator.application",
+            "org.ibus.ibus",
+            "org.fcitx.Fcitx5",
+            "org.mpris.MediaPlayer2.vlc",
+            "net.hadess.PowerProfiles",
+            "org.bluez.Foo",
+            "org.pipewire.Foo",
+            "org.PulseAudio1.Foo",
         ] {
             assert!(problem(n).is_some(), "{n} was accepted");
         }
@@ -237,15 +348,35 @@ mod tests {
         assert!(problem("org.kde.plasmashell").is_some());
         assert!(problem("org.kde.kwalletd5").is_some());
         assert!(problem("org.kde.Kdenlive").is_some(), "upper case");
-        assert!(problem("org.kde.kdenlive.sub").is_some(), "more than one part");
-        assert!(problem("org.kde.kdenlive-1234").is_some(), "per-process name");
+        assert!(
+            problem("org.kde.kdenlive.sub").is_some(),
+            "more than one part"
+        );
+        assert!(
+            problem("org.kde.kdenlive-1234").is_some(),
+            "per-process name"
+        );
         // An id that is itself in the KDE namespace owns its own id.
-        assert_eq!(own_name_problem("org.kde.krita", "org.kde.krita", "Krita", "bin/krita"), None);
+        assert_eq!(
+            own_name_problem("org.kde.krita", "org.kde.krita", "Krita", "bin/krita"),
+            None
+        );
     }
 
     #[test]
     fn syntax_is_checked() {
-        for n in ["", "a", "a.b", "org.example.*", "org.example.a b", "org.example.1x", ".org.example.x", "org..example.x", "org.example.é", ":1.42"] {
+        for n in [
+            "",
+            "a",
+            "a.b",
+            "org.example.*",
+            "org.example.a b",
+            "org.example.1x",
+            ".org.example.x",
+            "org..example.x",
+            "org.example.é",
+            ":1.42",
+        ] {
             assert!(problem(n).is_some(), "{n:?}");
         }
         assert!(problem(&format!("org.example.{}", "a".repeat(260))).is_some());
@@ -258,25 +389,48 @@ mod tests {
         let mut nine = ok.clone();
         nine.push("com.example.n9".into());
         assert!(check_dbus_own(&nine, "com.example.app", "App", "app").is_err());
-        assert!(check_dbus_own(&["com.example.n0".into(), "com.example.n0".into()], "com.example.app", "App", "app").is_err());
-        assert!(check_dbus_own(&["org.freedesktop.Notifications".into()], "com.example.app", "App", "app").is_err());
+        assert!(check_dbus_own(
+            &["com.example.n0".into(), "com.example.n0".into()],
+            "com.example.app",
+            "App",
+            "app"
+        )
+        .is_err());
+        assert!(check_dbus_own(
+            &["org.freedesktop.Notifications".into()],
+            "com.example.app",
+            "App",
+            "app"
+        )
+        .is_err());
     }
 
     fn perms(extra: &str) -> Permissions {
         let t = format!("[app]\nid=\"com.example.app\"\nname=\"App\"\nversion=\"1\"\nentry=\"bin/app\"\n[permissions]\n{extra}");
-        toml::from_str::<crate::Manifest>(&t).unwrap().permissions.unwrap()
+        toml::from_str::<crate::Manifest>(&t)
+            .unwrap()
+            .permissions
+            .unwrap()
     }
 
     fn args(extra: &str) -> Vec<String> {
         let p = perms(extra);
-        proxy_args(&BusNeeds { app_id: "com.example.app", app_name: "App", entry: "bin/app", perms: Some(&p) })
+        proxy_args(&BusNeeds {
+            app_id: "com.example.app",
+            app_name: "App",
+            entry: "bin/app",
+            perms: Some(&p),
+        })
     }
 
     #[test]
     fn the_base_rules_use_call_for_the_portal_and_never_talk() {
         let a = args("");
         assert_eq!(a[0], "--filter");
-        assert!(a.iter().all(|x| !x.starts_with("--talk=org.freedesktop")), "{a:?}");
+        assert!(
+            a.iter().all(|x| !x.starts_with("--talk=org.freedesktop")),
+            "{a:?}"
+        );
         assert!(a.iter().all(|x| !x.starts_with("--see")), "{a:?}");
         for want in [
             "--call=org.freedesktop.portal.Desktop=org.freedesktop.portal.Settings.*@/org/freedesktop/portal/desktop",
@@ -289,44 +443,86 @@ mod tests {
         ] {
             assert!(a.iter().any(|x| x == want), "missing {want}");
         }
-        assert!(a.iter().all(|x| !x.contains("Properties")), "no Properties call on the portal: {a:?}");
+        assert!(
+            a.iter().all(|x| !x.contains("Properties")),
+            "no Properties call on the portal: {a:?}"
+        );
         // The names of the app are on its private bus: the host is never asked to give them.
         assert!(a.iter().all(|x| !x.starts_with("--own=")), "{a:?}");
         assert!(a.iter().all(|x| !x.contains("com.example.app")), "{a:?}");
         // Nothing for the permissions that are off.
-        assert!(a.iter().all(|x| !x.contains("Notification") && !x.contains("StatusNotifier") && !x.contains("mpris")), "{a:?}");
+        assert!(
+            a.iter().all(|x| !x.contains("Notification")
+                && !x.contains("StatusNotifier")
+                && !x.contains("mpris")),
+            "{a:?}"
+        );
     }
 
     #[test]
     fn gvfs_opens_the_names_of_the_file_services_and_nothing_else() {
         let a = args("gvfs = true\n");
         assert!(a.iter().any(|x| x == "--talk=org.gtk.vfs.*"), "{a:?}");
-        assert!(a.iter().all(|x| !x.starts_with("--own=") && !x.starts_with("--see")), "{a:?}");
-        assert!(args("").iter().all(|x| !x.contains("org.gtk")), "without the permission the names stay closed");
-        assert!(args("gvfs = false\n").iter().all(|x| !x.contains("org.gtk")));
+        assert!(
+            a.iter()
+                .all(|x| !x.starts_with("--own=") && !x.starts_with("--see")),
+            "{a:?}"
+        );
+        assert!(
+            args("").iter().all(|x| !x.contains("org.gtk")),
+            "without the permission the names stay closed"
+        );
+        assert!(args("gvfs = false\n")
+            .iter()
+            .all(|x| !x.contains("org.gtk")));
     }
 
     #[test]
     fn permissions_add_exactly_their_rules() {
         let a = args("notifications = true\n");
-        assert!(a.iter().any(|x| x.contains("org.freedesktop.portal.Notification.*@/org/freedesktop/portal/desktop")));
+        assert!(a.iter().any(
+            |x| x.contains("org.freedesktop.portal.Notification.*@/org/freedesktop/portal/desktop")
+        ));
         assert!(a.iter().any(|x| x == "--call=org.freedesktop.Notifications=org.freedesktop.Notifications.Notify@/org/freedesktop/Notifications"));
         // The old service's signals are broadcasts seen by every client: not forwarded.
-        assert!(a.iter().all(|x| !(x.starts_with("--broadcast=org.freedesktop.Notifications") || x.contains("ActionInvoked") || x.contains("NotificationClosed"))), "{a:?}");
-        assert!(a.iter().all(|x| x != "--talk=org.freedesktop.Notifications"));
+        assert!(
+            a.iter().all(
+                |x| !(x.starts_with("--broadcast=org.freedesktop.Notifications")
+                    || x.contains("ActionInvoked")
+                    || x.contains("NotificationClosed"))
+            ),
+            "{a:?}"
+        );
+        assert!(a
+            .iter()
+            .all(|x| x != "--talk=org.freedesktop.Notifications"));
         // The tray: the watcher only, no item name.
         assert!(args("").iter().all(|x| !x.contains("StatusNotifier")));
         let t = args("tray = true\n");
-        assert!(t.iter().any(|x| x == "--talk=org.kde.StatusNotifierWatcher"));
-        assert!(t.iter().all(|x| !x.starts_with("--own=") || !x.contains("StatusNotifier")), "{t:?}");
+        assert!(t
+            .iter()
+            .any(|x| x == "--talk=org.kde.StatusNotifierWatcher"));
+        assert!(
+            t.iter()
+                .all(|x| !x.starts_with("--own=") || !x.contains("StatusNotifier")),
+            "{t:?}"
+        );
         assert_eq!(t.iter().filter(|x| x.contains("StatusNotifier")).count(), 1);
     }
 
     #[test]
     fn declared_names_are_not_asked_of_the_host() {
-        for extra in ["dbus_own = [\"com.example.app.Second\"]\n", "dbus_own = [\"org.freedesktop.Notifications\"]\n"] {
+        for extra in [
+            "dbus_own = [\"com.example.app.Second\"]\n",
+            "dbus_own = [\"org.freedesktop.Notifications\"]\n",
+        ] {
             let a = args(extra);
-            assert!(a.iter().all(|x| !x.starts_with("--own=") && !x.contains("Second") && !x.contains("Notifications")), "{a:?}");
+            assert!(
+                a.iter().all(|x| !x.starts_with("--own=")
+                    && !x.contains("Second")
+                    && !x.contains("Notifications")),
+                "{a:?}"
+            );
         }
     }
 
@@ -338,7 +534,13 @@ mod tests {
         assert_eq!(own, ["--own=org.mpris.MediaPlayer2.panpak.com_example_app"]);
         assert!(a.iter().all(|x| !x.starts_with("--talk=org.mpris")));
         // The names of other players stay unavailable for dbus_own.
-        assert!(own_name_problem("org.mpris.MediaPlayer2.vlc", "com.example.app", "App", "bin/app").is_some());
+        assert!(own_name_problem(
+            "org.mpris.MediaPlayer2.vlc",
+            "com.example.app",
+            "App",
+            "bin/app"
+        )
+        .is_some());
     }
 
     #[test]
@@ -346,7 +548,10 @@ mod tests {
         let p = perms("mpris = true\n");
         let c = router_config("com.example.app", Some(&p));
         assert_eq!(c.portal_id.as_deref(), Some("panpak.com.example.app"));
-        assert_eq!(c.mpris_alias.as_deref(), Some("org.mpris.MediaPlayer2.panpak.com_example_app"));
+        assert_eq!(
+            c.mpris_alias.as_deref(),
+            Some("org.mpris.MediaPlayer2.panpak.com_example_app")
+        );
         assert!(c.open_uri);
         assert_eq!(router_config("com.example.app", None).mpris_alias, None);
     }
@@ -356,8 +561,20 @@ mod tests {
         let a = a11y_proxy_args();
         assert_eq!(a[0], "--filter");
         assert_eq!(a.iter().filter(|x| x.starts_with("--call=")).count(), 5);
-        assert_eq!(a.iter().filter(|x| x.starts_with("--broadcast=")).count(), 2);
-        assert!(a.iter().all(|x| !x.contains("NotifyListeners") && !x.contains("RegisterEvent") && !x.contains("GetChildren") && !x.contains("--talk") && !x.contains("--own")), "{a:?}");
-        assert!(a.iter().all(|x| x.starts_with("--filter") || x.starts_with("--sloppy") || x.contains("org.a11y.atspi.Registry")));
+        assert_eq!(
+            a.iter().filter(|x| x.starts_with("--broadcast=")).count(),
+            2
+        );
+        assert!(
+            a.iter().all(|x| !x.contains("NotifyListeners")
+                && !x.contains("RegisterEvent")
+                && !x.contains("GetChildren")
+                && !x.contains("--talk")
+                && !x.contains("--own")),
+            "{a:?}"
+        );
+        assert!(a.iter().all(|x| x.starts_with("--filter")
+            || x.starts_with("--sloppy")
+            || x.contains("org.a11y.atspi.Registry")));
     }
 }

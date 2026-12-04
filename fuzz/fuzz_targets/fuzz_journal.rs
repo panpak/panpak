@@ -10,7 +10,10 @@ fuzz_target!(|data: &[u8]| {
     let Ok(j) = Journal::parse(data) else { return };
     assert!(panpak_core::validate_app_id(&j.app_id).is_ok());
     for p in &j.packages {
-        assert!(valid_package_name(p) && !p.contains('/') && !p.starts_with('.') && !p.contains(".."), "{p:?}");
+        assert!(
+            valid_package_name(p) && !p.contains('/') && !p.starts_with('.') && !p.contains(".."),
+            "{p:?}"
+        );
     }
     for r in &j.roots {
         assert!(valid_root(r), "{r:?}");

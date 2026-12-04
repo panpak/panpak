@@ -33,7 +33,12 @@ pub fn lock_for(store: &Path, app_id: &str, wait: Duration) -> Result<File> {
     crate::validate_app_id(app_id)?;
     let path = lock_path(store, app_id);
     fs::create_dir_all(path.parent().context("lock without a folder")?)?;
-    let f = OpenOptions::new().create(true).truncate(false).write(true).open(&path).with_context(|| format!("open the lock {}", path.display()))?;
+    let f = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&path)
+        .with_context(|| format!("open the lock {}", path.display()))?;
     let start = Instant::now();
     loop {
         // SAFETY: flock(2) on a descriptor this function owns.
@@ -64,7 +69,12 @@ pub fn store_lock_path(store: &Path) -> PathBuf {
 fn open_store_lock(store: &Path) -> Result<File> {
     let path = store_lock_path(store);
     fs::create_dir_all(path.parent().context("lock without a folder")?)?;
-    OpenOptions::new().create(true).truncate(false).write(true).open(&path).with_context(|| format!("open the lock {}", path.display()))
+    OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&path)
+        .with_context(|| format!("open the lock {}", path.display()))
 }
 
 /// Shared, waiting up to `wait` (only a collection holds it exclusively, and it is short).
@@ -81,7 +91,10 @@ pub fn store_shared(store: &Path, wait: Duration) -> Result<File> {
             return Err(err).context("lock the store");
         }
         if start.elapsed() >= wait {
-            return Err(coded(ErrorCode::E2008, "the store is being cleaned (panpak gc): wait a moment and run the command again"));
+            return Err(coded(
+                ErrorCode::E2008,
+                "the store is being cleaned (panpak gc): wait a moment and run the command again",
+            ));
         }
         std::thread::sleep(Duration::from_millis(25));
     }
@@ -110,17 +123,26 @@ mod tests {
         let t = Instant::now();
         let err = lock_for(&d, "org.example.app", Duration::from_millis(200)).unwrap_err();
         assert!(t.elapsed() >= Duration::from_millis(200));
-        assert_eq!(crate::code_of(&err, ErrorCode::E2000), ErrorCode::E2008, "{err:#}");
+        assert_eq!(
+            crate::code_of(&err, ErrorCode::E2000),
+            ErrorCode::E2008,
+            "{err:#}"
+        );
         drop(first);
         drop(lock_for(&d, "org.example.app", Duration::from_millis(200)).unwrap());
         // A waiter gets it as soon as the holder lets go.
         let held = lock(&d, "org.example.app").unwrap();
         let d2 = d.clone();
-        let waiter = std::thread::spawn(move || lock_for(&d2, "org.example.app", Duration::from_secs(5)).map(|_| ()));
+        let waiter = std::thread::spawn(move || {
+            lock_for(&d2, "org.example.app", Duration::from_secs(5)).map(|_| ())
+        });
         std::thread::sleep(Duration::from_millis(150));
         drop(held);
         waiter.join().unwrap().unwrap();
-        assert!(lock(&d, "../x").is_err(), "a name that is not an app id is refused");
+        assert!(
+            lock(&d, "../x").is_err(),
+            "a name that is not an app id is refused"
+        );
         let _ = fs::remove_dir_all(&d);
     }
 
@@ -130,29 +152,43 @@ mod tests {
     /// body therefore runs alone in a process of its own, where no other thread forks.
     #[test]
     fn the_store_lock_is_shared_for_work_and_exclusive_for_a_collection() {
-        const NAME: &str = "applock::tests::the_store_lock_is_shared_for_work_and_exclusive_for_a_collection";
+        const NAME: &str =
+            "applock::tests::the_store_lock_is_shared_for_work_and_exclusive_for_a_collection";
         if std::env::var_os("PANPAK_APPLOCK_ALONE").is_none() {
             let out = std::process::Command::new(std::env::current_exe().unwrap())
                 .args(["--exact", NAME, "--test-threads=1", "--nocapture"])
                 .env("PANPAK_APPLOCK_ALONE", "1")
                 .output()
                 .unwrap();
-            assert!(out.status.success(), "{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+            assert!(
+                out.status.success(),
+                "{}{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
             return;
         }
         let d = std::env::temp_dir().join(format!("panpak-storelock-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         let a = store_shared(&d, Duration::from_millis(100)).unwrap();
         let b = store_shared(&d, Duration::from_millis(100)).unwrap();
-        assert!(store_exclusive_try(&d).unwrap().is_none(), "a command at work: no collection");
+        assert!(
+            store_exclusive_try(&d).unwrap().is_none(),
+            "a command at work: no collection"
+        );
         drop(a);
-        assert!(store_exclusive_try(&d).unwrap().is_none(), "one is still at work");
+        assert!(
+            store_exclusive_try(&d).unwrap().is_none(),
+            "one is still at work"
+        );
         drop(b);
         let gc = store_exclusive_try(&d).unwrap().expect("nobody at work");
-        assert!(store_shared(&d, Duration::from_millis(100)).is_err(), "a collection is running: work waits, then says so");
+        assert!(
+            store_shared(&d, Duration::from_millis(100)).is_err(),
+            "a collection is running: work waits, then says so"
+        );
         drop(gc);
         assert!(store_shared(&d, Duration::from_millis(100)).is_ok());
         let _ = std::fs::remove_dir_all(&d);
     }
 }
-

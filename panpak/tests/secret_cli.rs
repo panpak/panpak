@@ -12,7 +12,8 @@ use std::{
 const KEY: &str = "2929292929292929292929292929292929292929292929292929292929292929";
 
 fn work(name: &str) -> PathBuf {
-    let d = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("secret-cli-{name}-{}", std::process::id()));
+    let d = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("secret-cli-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&d);
     fs::create_dir_all(&d).unwrap();
     d
@@ -27,7 +28,10 @@ fn key_file(dir: &Path, mode: u32) -> PathBuf {
 
 fn cli(args: &[&str], env: &[(&str, &str)]) -> Output {
     let mut c = Command::new(env!("CARGO_BIN_EXE_panpak"));
-    c.env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/panpak-test-no-bus");
+    c.env(
+        "DBUS_SESSION_BUS_ADDRESS",
+        "unix:path=/nonexistent/panpak-test-no-bus",
+    );
     c.args(args).env_remove("PANPAK_SECRET_FILE");
     for (k, v) in env {
         c.env(k, v);
@@ -36,7 +40,11 @@ fn cli(args: &[&str], env: &[(&str, &str)]) -> Output {
 }
 
 fn all_output(o: &Output) -> String {
-    format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr))
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&o.stdout),
+        String::from_utf8_lossy(&o.stderr)
+    )
 }
 
 // `release` fails after reading the key (no binaries in a temp cwd), which is
@@ -50,7 +58,10 @@ fn release(key: &Path, env: &[(&str, &str)], dir: &Path) -> Output {
         a.push(key.to_str().unwrap());
     }
     let mut c = Command::new(env!("CARGO_BIN_EXE_panpak"));
-    c.env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/panpak-test-no-bus");
+    c.env(
+        "DBUS_SESSION_BUS_ADDRESS",
+        "unix:path=/nonexistent/panpak-test-no-bus",
+    );
     c.args(&a).current_dir(dir).env_remove("PANPAK_SECRET_FILE");
     for (k, v) in env {
         c.env(k, v);
@@ -75,7 +86,10 @@ fn mode_0600_accepted() {
     let k = key_file(&d, 0o600);
     let text = all_output(&release(&k, &[], &d));
     // Past the key check: fails only because there are no built binaries.
-    assert!(!text.contains("PANPAK-E5003") && !text.contains("PANPAK-E5002"), "{text}");
+    assert!(
+        !text.contains("PANPAK-E5003") && !text.contains("PANPAK-E5002"),
+        "{text}"
+    );
     assert!(!text.contains(KEY));
 }
 
@@ -83,10 +97,21 @@ fn mode_0600_accepted() {
 fn env_var_path_accepted_and_checked() {
     let d = work("env");
     let k = key_file(&d, 0o600);
-    let text = all_output(&release(&k, &[("PANPAK_SECRET_FILE", k.to_str().unwrap())], &d));
-    assert!(!text.contains("PANPAK-E5003") && !text.contains("PANPAK-E5002"), "{text}");
+    let text = all_output(&release(
+        &k,
+        &[("PANPAK_SECRET_FILE", k.to_str().unwrap())],
+        &d,
+    ));
+    assert!(
+        !text.contains("PANPAK-E5003") && !text.contains("PANPAK-E5002"),
+        "{text}"
+    );
     fs::set_permissions(&k, fs::Permissions::from_mode(0o640)).unwrap();
-    let text = all_output(&release(&k, &[("PANPAK_SECRET_FILE", k.to_str().unwrap())], &d));
+    let text = all_output(&release(
+        &k,
+        &[("PANPAK_SECRET_FILE", k.to_str().unwrap())],
+        &d,
+    ));
     assert!(text.contains("PANPAK-E5003"), "{text}");
 }
 
@@ -110,7 +135,10 @@ fn keygen_writes_0600_file_and_never_overwrites() {
     assert!(o.status.success(), "{}", all_output(&o));
     let secret = fs::read_to_string(&f).unwrap();
     assert_eq!(secret.trim().len(), 64);
-    assert_eq!(fs::metadata(&f).unwrap().permissions().mode() & 0o777, 0o600);
+    assert_eq!(
+        fs::metadata(&f).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
     let text = all_output(&o);
     assert!(!text.contains(secret.trim()), "secret printed");
     assert!(text.contains("ed25519:") && text.contains("fingerprint"));
@@ -122,7 +150,10 @@ fn keygen_writes_0600_file_and_never_overwrites() {
     let o3 = cli(&["keygen"], &[]);
     assert!(!o3.status.success());
     let t3 = all_output(&o3);
-    assert!(t3.starts_with("PANPAK-E5002: ") && !t3.contains("secret:"), "{t3}");
+    assert!(
+        t3.starts_with("PANPAK-E5002: ") && !t3.contains("secret:"),
+        "{t3}"
+    );
 }
 
 #[test]
@@ -131,9 +162,27 @@ fn no_command_accepts_secret_or_rotate_from_hex() {
     let k = key_file(&d, 0o600);
     for args in [
         vec!["pack", "tree", "--stub", "s", "--secret", KEY],
-        vec!["convert", "x.AppImage", "--id", "a.b", "--stub", "s", "--secret", KEY],
+        vec![
+            "convert",
+            "x.AppImage",
+            "--id",
+            "a.b",
+            "--stub",
+            "s",
+            "--secret",
+            KEY,
+        ],
         vec!["release", "--version", "1", "--secret", KEY],
-        vec!["pack", "tree", "--stub", "s", "--rotate-from", KEY, "--secret-file", k.to_str().unwrap()],
+        vec![
+            "pack",
+            "tree",
+            "--stub",
+            "s",
+            "--rotate-from",
+            KEY,
+            "--secret-file",
+            k.to_str().unwrap(),
+        ],
     ] {
         let o = cli(&args, &[]);
         assert!(!o.status.success(), "{args:?}");

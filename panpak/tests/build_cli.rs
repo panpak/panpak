@@ -3,12 +3,20 @@
 // a source that is not pinned. The build itself (image, compiler, sandbox) is tried by hand and by the harness.
 #[path = "../../testsupport/testtmp.rs"]
 mod testtmp;
-use std::{fs, path::{Path, PathBuf}, process::{Command, Output}};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::{Command, Output},
+};
 
 fn cli(dir: &Path, args: &[&str]) -> Output {
     let home = dir.join("home");
     fs::create_dir_all(home.join("cache")).unwrap();
-    Command::new(env!("CARGO_BIN_EXE_panpak")).env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/panpak-test-no-bus")
+    Command::new(env!("CARGO_BIN_EXE_panpak"))
+        .env(
+            "DBUS_SESSION_BUS_ADDRESS",
+            "unix:path=/nonexistent/panpak-test-no-bus",
+        )
         .args(args)
         .current_dir(dir)
         .env("HOME", &home)
@@ -20,15 +28,28 @@ fn cli(dir: &Path, args: &[&str]) -> Output {
 }
 
 fn text(o: &Output) -> String {
-    format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr))
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&o.stdout),
+        String::from_utf8_lossy(&o.stderr)
+    )
 }
 
 fn lab(name: &str) -> PathBuf {
-    let d = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("build-cli-{name}-{}", std::process::id()));
+    let d = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("build-cli-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&d);
     fs::create_dir_all(d.join("proj/data")).unwrap();
-    fs::write(d.join("proj/meson.build"), "project('demo', 'c', version: '1.2.3')\ndependency('gtk4')\n").unwrap();
-    fs::write(d.join("proj/data/org.example.Demo.desktop.in"), "[Desktop Entry]\nName=Demo\n").unwrap();
+    fs::write(
+        d.join("proj/meson.build"),
+        "project('demo', 'c', version: '1.2.3')\ndependency('gtk4')\n",
+    )
+    .unwrap();
+    fs::write(
+        d.join("proj/data/org.example.Demo.desktop.in"),
+        "[Desktop Entry]\nName=Demo\n",
+    )
+    .unwrap();
     d
 }
 
@@ -45,21 +66,51 @@ fn init_writes_a_recipe_and_a_lock_and_build_refuses_the_holes() {
     let proj = d.join("proj");
     let o = cli(&d, &["init", proj.to_str().unwrap()]);
     let t = text(&o);
-    assert!(o.status.success() && t.contains("found: build system meson, id org.example.Demo") && t.contains("TODO"), "{t}");
+    assert!(
+        o.status.success()
+            && t.contains("found: build system meson, id org.example.Demo")
+            && t.contains("TODO"),
+        "{t}"
+    );
     assert!(proj.join("panpak.toml").is_file() && proj.join("panpak.lock").is_file());
     let lock = fs::read_to_string(proj.join("panpak.lock")).unwrap();
-    assert!(lock.contains("name = \"debian-13\"") && lock.contains("manifest_digest = \"sha256:") && lock.contains("snapshot = "), "{lock}");
+    assert!(
+        lock.contains("name = \"debian-13\"")
+            && lock.contains("manifest_digest = \"sha256:")
+            && lock.contains("snapshot = "),
+        "{lock}"
+    );
     // Not overwritten.
     let o = cli(&d, &["init", proj.to_str().unwrap()]);
-    assert!(!o.status.success() && text(&o).contains("does not overwrite"), "{}", text(&o));
+    assert!(
+        !o.status.success() && text(&o).contains("does not overwrite"),
+        "{}",
+        text(&o)
+    );
     // build stops at the holes (no commit, no entry), before any download.
     let k = key(&d);
     let stub = d.join("stub");
     fs::write(&stub, "x").unwrap();
-    let o = cli(&d, &["build", proj.to_str().unwrap(), "--secret-file", k.to_str().unwrap(), "--stub", stub.to_str().unwrap()]);
+    let o = cli(
+        &d,
+        &[
+            "build",
+            proj.to_str().unwrap(),
+            "--secret-file",
+            k.to_str().unwrap(),
+            "--stub",
+            stub.to_str().unwrap(),
+        ],
+    );
     let t = text(&o);
-    assert!(!o.status.success() && t.contains("PANPAK-E6000") && t.contains("panpak.toml"), "{t}");
-    assert!(!d.join("home/cache/panpak/build/images").exists(), "nothing was fetched");
+    assert!(
+        !o.status.success() && t.contains("PANPAK-E6000") && t.contains("panpak.toml"),
+        "{t}"
+    );
+    assert!(
+        !d.join("home/cache/panpak/build/images").exists(),
+        "nothing was fetched"
+    );
     let _ = Command::new("chmod").args(["-R", "u+w"]).arg(&d).output();
     let _ = fs::remove_dir_all(&d);
 }
@@ -75,7 +126,19 @@ fn build_refuses_a_source_that_is_not_pinned_and_a_lock_for_another_image() {
     let k = key(&d);
     let stub = d.join("stub");
     fs::write(&stub, "x").unwrap();
-    let build = |d: &Path| cli(d, &["build", proj.to_str().unwrap(), "--secret-file", k.to_str().unwrap(), "--stub", stub.to_str().unwrap()]);
+    let build = |d: &Path| {
+        cli(
+            d,
+            &[
+                "build",
+                proj.to_str().unwrap(),
+                "--secret-file",
+                k.to_str().unwrap(),
+                "--stub",
+                stub.to_str().unwrap(),
+            ],
+        )
+    };
     for (what, src, want) in [
         ("a tag", "git = \"https://example.org/a.git\"\ncommit = \"v1.0\"", "full commit id"),
         ("no hash", "url = \"https://example.org/a.tar.gz\"", "sha256"),
@@ -89,7 +152,11 @@ fn build_refuses_a_source_that_is_not_pinned_and_a_lock_for_another_image() {
     fs::write(proj.join("panpak.toml"), recipe("git = \"https://example.org/a.git\"\ncommit = \"0123456789abcdef0123456789abcdef01234567\"").replace("system = \"meson\"", "system = \"meson\"\nimage = \"debian-13\"")).unwrap();
     fs::write(proj.join("panpak.lock"), "[image]\nname = \"debian-12\"\nmanifest_digest = \"sha256:7378260c0a098d27ac206225db5e7d92b8c7c84ea7afccc86eeb513756bbd392\"\nsnapshot = \"20261107T000000Z\"\n").unwrap();
     let o = build(&d);
-    assert!(!o.status.success() && text(&o).contains("unknown build image"), "a lock for an image this panpak does not know: {}", text(&o));
+    assert!(
+        !o.status.success() && text(&o).contains("unknown build image"),
+        "a lock for an image this panpak does not know: {}",
+        text(&o)
+    );
     let _ = Command::new("chmod").args(["-R", "u+w"]).arg(&d).output();
     let _ = fs::remove_dir_all(&d);
 }

@@ -5,7 +5,10 @@ use std::io::Read as _;
 /// A test that cannot run here says why and returns false (the caller returns). In the CI (`PANPAK_CI=1`) it fails with the reason instead:
 /// a skip there is a test that passes without having run.
 pub fn skip(reason: &str) -> bool {
-    assert!(std::env::var_os("PANPAK_CI").is_none_or(|v| v != "1"), "cannot run here and PANPAK_CI=1 forbids a skip: {reason}");
+    assert!(
+        std::env::var_os("PANPAK_CI").is_none_or(|v| v != "1"),
+        "cannot run here and PANPAK_CI=1 forbids a skip: {reason}"
+    );
     eprintln!("skipped: {reason}");
     false
 }
@@ -22,7 +25,11 @@ pub fn skip_known(reason: &str) -> bool {
     eprintln!("known skip (the CI runner cannot run this): {reason}");
     // The test may run in a child process whose output is not shown when it passes: the CI reads this file (`PANPAK_SKIP_LOG`).
     if let Some(path) = std::env::var_os("PANPAK_SKIP_LOG") {
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+        {
             let _ = writeln!(f, "{name}: {reason}");
         }
     }
@@ -36,7 +43,10 @@ pub fn skip_known(reason: &str) -> bool {
 /// or a run that is already alone), false in the first process, which has only waited for the result.
 pub fn alone() -> bool {
     const VAR: &str = "PANPAK_TEST_ALONE";
-    let name = std::thread::current().name().map(str::to_string).unwrap_or_default();
+    let name = std::thread::current()
+        .name()
+        .map(str::to_string)
+        .unwrap_or_default();
     if std::env::var_os(VAR).is_some() || !name.contains("::") {
         return true;
     }
@@ -60,7 +70,19 @@ pub fn alone() -> bool {
         std::thread::sleep(std::time::Duration::from_millis(20));
     };
     let mut out = String::new();
-    for mut pipe in [child.stdout.take().map(|p| Box::new(p) as Box<dyn std::io::Read>), child.stderr.take().map(|p| Box::new(p) as Box<dyn std::io::Read>)].into_iter().flatten() {
+    for mut pipe in [
+        child
+            .stdout
+            .take()
+            .map(|p| Box::new(p) as Box<dyn std::io::Read>),
+        child
+            .stderr
+            .take()
+            .map(|p| Box::new(p) as Box<dyn std::io::Read>),
+    ]
+    .into_iter()
+    .flatten()
+    {
         let _ = pipe.read_to_string(&mut out);
     }
     assert!(status.success(), "{name} failed when run alone:\n{out}");

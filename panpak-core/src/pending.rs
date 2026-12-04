@@ -42,11 +42,25 @@ pub fn staged_record(appdir: &Path) -> Option<PathBuf> {
 pub fn read_state(appdir: &Path) -> Option<State> {
     let text = std::fs::read_to_string(state_path(appdir)).ok()?;
     let has = |k: &str| text.lines().any(|l| l.trim() == k);
-    Some(State { needs_accept: has("needs_accept=1"), security: has("security=1"), accepted: has("accepted=1") })
+    Some(State {
+        needs_accept: has("needs_accept=1"),
+        security: has("security=1"),
+        accepted: has("accepted=1"),
+    })
 }
 
 pub fn write_state(appdir: &Path, state: State) -> Result<()> {
-    crate::durable::write_file(&state_path(appdir), format!("needs_accept={}\nsecurity={}\naccepted={}\n", u8::from(state.needs_accept), u8::from(state.security), u8::from(state.accepted)).as_bytes(), 0o644)
+    crate::durable::write_file(
+        &state_path(appdir),
+        format!(
+            "needs_accept={}\nsecurity={}\naccepted={}\n",
+            u8::from(state.needs_accept),
+            u8::from(state.security),
+            u8::from(state.accepted)
+        )
+        .as_bytes(),
+        0o644,
+    )
 }
 
 /// Take the staged version away (the link and its state). Nothing else: the record and the tree stay for whoever names them.
@@ -71,12 +85,46 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         assert_eq!(read_state(&d), None);
-        write_state(&d, State { needs_accept: true, security: false, accepted: false }).unwrap();
-        assert_eq!(read_state(&d), Some(State { needs_accept: true, security: false, accepted: false }));
-        write_state(&d, State { needs_accept: false, security: true, accepted: true }).unwrap();
-        assert_eq!(read_state(&d), Some(State { needs_accept: false, security: true, accepted: true }));
+        write_state(
+            &d,
+            State {
+                needs_accept: true,
+                security: false,
+                accepted: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            read_state(&d),
+            Some(State {
+                needs_accept: true,
+                security: false,
+                accepted: false
+            })
+        );
+        write_state(
+            &d,
+            State {
+                needs_accept: false,
+                security: true,
+                accepted: true,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            read_state(&d),
+            Some(State {
+                needs_accept: false,
+                security: true,
+                accepted: true
+            })
+        );
         std::os::unix::fs::symlink("../packages/x.rec", link_path(&d)).unwrap();
-        assert_eq!(staged_record(&d).unwrap(), d.parent().unwrap().join("packages/x.rec"), "a relative link is read as the path it names");
+        assert_eq!(
+            staged_record(&d).unwrap(),
+            d.parent().unwrap().join("packages/x.rec"),
+            "a relative link is read as the path it names"
+        );
         clear(&d).unwrap();
         clear(&d).unwrap();
         assert!(staged_record(&d).is_none() && read_state(&d).is_none());

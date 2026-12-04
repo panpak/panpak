@@ -63,7 +63,10 @@ const ALLOWED: &[i64] = &[];
 /// More calls for the builds of the tests: the standard library checks a descriptor with `fcntl` when it closes
 /// it if debug assertions are on, and the glibc tests use more of the C library. The release build, which is the
 /// only one that ships, has none of these.
-#[cfg(all(target_arch = "x86_64", any(debug_assertions, not(target_env = "musl"))))]
+#[cfg(all(
+    target_arch = "x86_64",
+    any(debug_assertions, not(target_env = "musl"))
+))]
 const TEST_EXTRA: &[i64] = &[
     libc::SYS_fcntl,
     libc::SYS_ppoll,
@@ -82,13 +85,23 @@ const TEST_EXTRA: &[i64] = &[
     libc::SYS_lseek,
     libc::SYS_getsockopt,
 ];
-#[cfg(not(all(target_arch = "x86_64", any(debug_assertions, not(target_env = "musl")))))]
+#[cfg(not(all(
+    target_arch = "x86_64",
+    any(debug_assertions, not(target_env = "musl"))
+)))]
 const TEST_EXTRA: &[i64] = &[];
 
 fn set_limit(resource: u32, value: u64) -> Result<()> {
-    let l = libc::rlimit { rlim_cur: value as libc::rlim_t, rlim_max: value as libc::rlim_t };
+    let l = libc::rlimit {
+        rlim_cur: value as libc::rlim_t,
+        rlim_max: value as libc::rlim_t,
+    };
     // SAFETY: setrlimit with a valid pointer.
-    ensure!(unsafe { libc::setrlimit(resource as _, &l) } == 0, "setrlimit: {}", std::io::Error::last_os_error());
+    ensure!(
+        unsafe { libc::setrlimit(resource as _, &l) } == 0,
+        "setrlimit: {}",
+        std::io::Error::last_os_error()
+    );
     Ok(())
 }
 
@@ -98,9 +111,25 @@ fn set_limit(resource: u32, value: u64) -> Result<()> {
 pub fn confine() -> Result<()> {
     // No core file, no ptrace from the same user, and nothing reads this process through /proc.
     // SAFETY: prctl with integer arguments.
-    ensure!(unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0) } == 0, "dumpable: {}", std::io::Error::last_os_error());
+    ensure!(
+        unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0) } == 0,
+        "dumpable: {}",
+        std::io::Error::last_os_error()
+    );
     // SAFETY: as above; the receiver ends with its parent.
-    ensure!(unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL as libc::c_ulong, 0, 0, 0) } == 0, "pdeathsig: {}", std::io::Error::last_os_error());
+    ensure!(
+        unsafe {
+            libc::prctl(
+                libc::PR_SET_PDEATHSIG,
+                libc::SIGKILL as libc::c_ulong,
+                0,
+                0,
+                0,
+            )
+        } == 0,
+        "pdeathsig: {}",
+        std::io::Error::last_os_error()
+    );
     set_limit(libc::RLIMIT_NOFILE as u32, MAX_FILES)?;
     set_limit(libc::RLIMIT_AS as u32, MAX_ADDRESS_SPACE)?;
     set_limit(libc::RLIMIT_CPU as u32, MAX_CPU_SECONDS)?;
@@ -118,12 +147,29 @@ pub fn confine() -> Result<()> {
     }
     // No rule is added: no path is reachable, no port.
     let st = b.create()?.restrict_self()?;
-    ensure!(st.ruleset == landlock::RulesetStatus::FullyEnforced, "partial Landlock ({:?}): the receiver does not run", st.ruleset);
+    ensure!(
+        st.ruleset == landlock::RulesetStatus::FullyEnforced,
+        "partial Landlock ({:?}): the receiver does not run",
+        st.ruleset
+    );
     // Fail closed: what must not work does not work.
-    ensure!(std::fs::File::open("/etc/passwd").is_err(), "receiver self-test: a file could be opened");
-    ensure!(std::fs::read_dir("/").is_err(), "receiver self-test: a folder could be listed");
+    ensure!(
+        std::fs::File::open("/etc/passwd").is_err(),
+        "receiver self-test: a file could be opened"
+    );
+    ensure!(
+        std::fs::read_dir("/").is_err(),
+        "receiver self-test: a folder could be listed"
+    );
     if abi >= landlock::ABI::V4 {
-        ensure!(std::net::TcpStream::connect_timeout(&std::net::SocketAddr::from(([127, 0, 0, 1], 9)), Duration::from_millis(200)).is_err_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied), "receiver self-test: a TCP connection was not refused");
+        ensure!(
+            std::net::TcpStream::connect_timeout(
+                &std::net::SocketAddr::from(([127, 0, 0, 1], 9)),
+                Duration::from_millis(200)
+            )
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied),
+            "receiver self-test: a TCP connection was not refused"
+        );
     }
     let allowed: Vec<i64> = ALLOWED.iter().chain(TEST_EXTRA).copied().collect();
     panpak_core::seccomp::install_allowlist(&allowed)?;
@@ -138,19 +184,29 @@ struct Forward {
 
 impl OpenTarget for Forward {
     fn open(&mut self, url: &str) -> Result<(), String> {
-        let frame = frames::encode_request(frames::KIND_OPEN_URI, url.as_bytes()).map_err(|e| e.to_string())?;
-        self.actor.write_all(&frame).map_err(|e| format!("the actor does not answer: {e}"))?;
+        let frame = frames::encode_request(frames::KIND_OPEN_URI, url.as_bytes())
+            .map_err(|e| e.to_string())?;
+        self.actor
+            .write_all(&frame)
+            .map_err(|e| format!("the actor does not answer: {e}"))?;
         let mut chunk = [0u8; 512];
         loop {
             match frames::parse_response(&self.pending) {
                 Ok(Some((r, used))) => {
                     self.pending.drain(..used);
-                    return if r.status == Status::Done { Ok(()) } else { Err(r.text) };
+                    return if r.status == Status::Done {
+                        Ok(())
+                    } else {
+                        Err(r.text)
+                    };
                 }
                 Ok(None) => {}
                 Err(e) => return Err(format!("bad answer from the actor: {e}")),
             }
-            let n = self.actor.read(&mut chunk).map_err(|e| format!("the actor does not answer: {e}"))?;
+            let n = self
+                .actor
+                .read(&mut chunk)
+                .map_err(|e| format!("the actor does not answer: {e}"))?;
             if n == 0 {
                 return Err("the actor ended".into());
             }
@@ -176,16 +232,31 @@ fn serve(conn: UnixStream, limit: &mut RateLimit, target: &mut dyn OpenTarget) {
 /// Serve the listener until the actor goes away or the listener fails. One connection at a time: a client that is
 /// slow or silent holds the others up for at most `IO_TIMEOUT`.
 pub fn serve_loop(listener: UnixListener, actor: UnixStream) -> Result<()> {
-    actor.set_read_timeout(Some(ACTOR_TIMEOUT)).context("actor timeout")?;
-    actor.set_write_timeout(Some(ACTOR_TIMEOUT)).context("actor timeout")?;
+    actor
+        .set_read_timeout(Some(ACTOR_TIMEOUT))
+        .context("actor timeout")?;
+    actor
+        .set_write_timeout(Some(ACTOR_TIMEOUT))
+        .context("actor timeout")?;
     let mut limit = RateLimit::new(Instant::now());
-    let mut target = Forward { actor, pending: Vec::new() };
+    let mut target = Forward {
+        actor,
+        pending: Vec::new(),
+    };
     loop {
         // Wait for a client or for the actor to end. The actor says nothing unless asked, so anything from its
         // side while idle (a hang-up, or data that nobody asked for) ends the receiver.
         let mut fds = [
-            libc::pollfd { fd: listener.as_raw_fd(), events: libc::POLLIN, revents: 0 },
-            libc::pollfd { fd: target.actor.as_raw_fd(), events: libc::POLLIN, revents: 0 },
+            libc::pollfd {
+                fd: listener.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            },
+            libc::pollfd {
+                fd: target.actor.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            },
         ];
         // SAFETY: two valid pollfd entries.
         let n = unsafe { libc::poll(fds.as_mut_ptr(), 2, -1) };
@@ -204,7 +275,13 @@ pub fn serve_loop(listener: UnixListener, actor: UnixStream) -> Result<()> {
         if fds[0].revents & libc::POLLIN != 0 {
             match listener.accept() {
                 Ok((c, _)) => serve(c, &mut limit, &mut target),
-                Err(e) if matches!(e.kind(), std::io::ErrorKind::Interrupted | std::io::ErrorKind::ConnectionAborted | std::io::ErrorKind::WouldBlock) => {}
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        std::io::ErrorKind::Interrupted
+                            | std::io::ErrorKind::ConnectionAborted
+                            | std::io::ErrorKind::WouldBlock
+                    ) => {}
                 Err(e) => bail!("accept: {e}"),
             }
         }
@@ -215,10 +292,18 @@ pub fn serve_loop(listener: UnixListener, actor: UnixStream) -> Result<()> {
 /// actor closed its side, which is the normal end.
 pub fn main_receiver() -> Result<()> {
     // The descriptors are exactly these two: the parent set them up before the exec.
-    let (is_listen, is_sock) = (socket_flag(LISTEN_FD, libc::SO_ACCEPTCONN), socket_flag(ACTOR_FD, libc::SO_TYPE));
+    let (is_listen, is_sock) = (
+        socket_flag(LISTEN_FD, libc::SO_ACCEPTCONN),
+        socket_flag(ACTOR_FD, libc::SO_TYPE),
+    );
     ensure!(is_listen && is_sock, "the receiver needs a listening socket on descriptor {LISTEN_FD} and a socket on {ACTOR_FD}");
     // SAFETY: the parent passed these descriptors to this process, which owns them from here.
-    let (listener, actor) = unsafe { (UnixListener::from_raw_fd(LISTEN_FD), UnixStream::from_raw_fd(ACTOR_FD)) };
+    let (listener, actor) = unsafe {
+        (
+            UnixListener::from_raw_fd(LISTEN_FD),
+            UnixStream::from_raw_fd(ACTOR_FD),
+        )
+    };
     confine()?;
     serve_loop(listener, actor)
 }
@@ -227,6 +312,14 @@ fn socket_flag(fd: RawFd, opt: libc::c_int) -> bool {
     let mut v: libc::c_int = 0;
     let mut len = std::mem::size_of::<libc::c_int>() as libc::socklen_t;
     // SAFETY: getsockopt into a c_int of the stated size.
-    let r = unsafe { libc::getsockopt(fd, libc::SOL_SOCKET, opt, (&mut v as *mut libc::c_int).cast(), &mut len) };
+    let r = unsafe {
+        libc::getsockopt(
+            fd,
+            libc::SOL_SOCKET,
+            opt,
+            (&mut v as *mut libc::c_int).cast(),
+            &mut len,
+        )
+    };
     r == 0 && v != 0
 }

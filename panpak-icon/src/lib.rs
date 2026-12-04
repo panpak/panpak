@@ -40,7 +40,10 @@ pub fn check(data: &[u8]) -> Result<Icon, String> {
         return Err(format!("larger than {} KiB", MAX_FILE / 1024));
     }
     if data.len() < SIGNATURE.len() || data[..8] != SIGNATURE {
-        return Err("not a PNG file (the signature is wrong; SVG and other formats are not accepted)".into());
+        return Err(
+            "not a PNG file (the signature is wrong; SVG and other formats are not accepted)"
+                .into(),
+        );
     }
     let mut pos = 8;
     let mut seen: Vec<[u8; 4]> = Vec::new();
@@ -63,7 +66,10 @@ pub fn check(data: &[u8]) -> Result<Icon, String> {
         let mut crc = Crc::new();
         crc.update(&data[pos + 4..pos + 8 + len]);
         if crc.sum() != be32(&data[pos + 8 + len..]) {
-            return Err(format!("bad checksum in chunk {}", String::from_utf8_lossy(&kind)));
+            return Err(format!(
+                "bad checksum in chunk {}",
+                String::from_utf8_lossy(&kind)
+            ));
         }
         pos += 12 + len;
         let name = String::from_utf8_lossy(&kind).into_owned();
@@ -76,7 +82,9 @@ pub fn check(data: &[u8]) -> Result<Icon, String> {
                 return Err(format!("not square ({w}x{h})"));
             }
             if !(MIN_SIDE..=MAX_SIDE).contains(&w) {
-                return Err(format!("{w}x{h} pixels: the side must be {MIN_SIDE} to {MAX_SIDE}"));
+                return Err(format!(
+                    "{w}x{h} pixels: the side must be {MIN_SIDE} to {MAX_SIDE}"
+                ));
             }
             if body[8] != 8 {
                 return Err(format!("bit depth {}: only 8 is accepted", body[8]));
@@ -157,7 +165,10 @@ pub fn check(data: &[u8]) -> Result<Icon, String> {
         return Err("the image data does not inflate".into());
     }
     if raw.len() as u64 != want {
-        return Err(format!("the image data inflates to {} bytes, the header needs {want}", raw.len()));
+        return Err(format!(
+            "the image data inflates to {} bytes, the header needs {want}",
+            raw.len()
+        ));
     }
     // The stream must also have ended on its own, with nothing behind it.
     let mut extra = [0u8; 1];
@@ -187,7 +198,10 @@ pub fn normalize(data: &[u8]) -> Result<Normalized, String> {
         return Err(format!("larger than {} MiB", MAX_INPUT / (1024 * 1024)));
     }
     if data.len() < SIGNATURE.len() || data[..8] != SIGNATURE {
-        return Err("not a PNG file (the signature is wrong; SVG and other formats are not accepted)".into());
+        return Err(
+            "not a PNG file (the signature is wrong; SVG and other formats are not accepted)"
+                .into(),
+        );
     }
     let mut out = SIGNATURE.to_vec();
     let mut dropped: Vec<(String, usize)> = Vec::new();
@@ -207,7 +221,10 @@ pub fn normalize(data: &[u8]) -> Result<Normalized, String> {
         let mut crc = Crc::new();
         crc.update(&data[pos + 4..pos + 8 + len]);
         if crc.sum() != be32(&data[pos + 8 + len..]) {
-            return Err(format!("bad checksum in chunk {}", String::from_utf8_lossy(&kind)));
+            return Err(format!(
+                "bad checksum in chunk {}",
+                String::from_utf8_lossy(&kind)
+            ));
         }
         let whole = &data[pos..pos + 12 + len];
         pos += 12 + len;
@@ -279,7 +296,11 @@ mod tests {
     }
 
     fn rgba(side: u32) -> Vec<u8> {
-        png(&[ihdr(side, side, 8, 6, 0), idat(&raw(side as usize, 4)), chunk(b"IEND", b"")])
+        png(&[
+            ihdr(side, side, 8, 6, 0),
+            idat(&raw(side as usize, 4)),
+            chunk(b"IEND", b""),
+        ])
     }
 
     #[test]
@@ -287,13 +308,30 @@ mod tests {
         assert_eq!(check(&rgba(16)), Ok(Icon { side: 16 }));
         assert_eq!(check(&rgba(256)), Ok(Icon { side: 256 }));
         for (color, ch) in [(0u8, 1usize), (2, 3), (4, 2), (6, 4)] {
-            let p = png(&[ihdr(32, 32, 8, color, 0), idat(&raw(32, ch)), chunk(b"IEND", b"")]);
+            let p = png(&[
+                ihdr(32, 32, 8, color, 0),
+                idat(&raw(32, ch)),
+                chunk(b"IEND", b""),
+            ]);
             assert_eq!(check(&p), Ok(Icon { side: 32 }), "colour type {color}");
         }
-        let pal = png(&[ihdr(32, 32, 8, 3, 0), chunk(b"PLTE", &[0, 0, 0, 255, 255, 255]), chunk(b"tRNS", &[0, 255]), idat(&raw(32, 1)), chunk(b"IEND", b"")]);
+        let pal = png(&[
+            ihdr(32, 32, 8, 3, 0),
+            chunk(b"PLTE", &[0, 0, 0, 255, 255, 255]),
+            chunk(b"tRNS", &[0, 255]),
+            idat(&raw(32, 1)),
+            chunk(b"IEND", b""),
+        ]);
         assert_eq!(check(&pal), Ok(Icon { side: 32 }));
         // Gamma, colour space and resolution are metadata: they are dropped by `normalize`, and `check` does not accept them.
-        let with_meta = png(&[ihdr(32, 32, 8, 6, 0), chunk(b"gAMA", &[0, 1, 0, 0]), chunk(b"sRGB", &[0]), chunk(b"pHYs", &[0; 9]), idat(&raw(32, 4)), chunk(b"IEND", b"")]);
+        let with_meta = png(&[
+            ihdr(32, 32, 8, 6, 0),
+            chunk(b"gAMA", &[0, 1, 0, 0]),
+            chunk(b"sRGB", &[0]),
+            chunk(b"pHYs", &[0; 9]),
+            idat(&raw(32, 4)),
+            chunk(b"IEND", b""),
+        ]);
         refused(&with_meta, "chunk gAMA is not accepted");
         // The data in several IDAT chunks.
         let r = raw(32, 4);
@@ -301,7 +339,12 @@ mod tests {
         e.write_all(&r).unwrap();
         let z = e.finish().unwrap();
         let (a, b) = z.split_at(z.len() / 2);
-        let split = png(&[ihdr(32, 32, 8, 6, 0), chunk(b"IDAT", a), chunk(b"IDAT", b), chunk(b"IEND", b"")]);
+        let split = png(&[
+            ihdr(32, 32, 8, 6, 0),
+            chunk(b"IDAT", a),
+            chunk(b"IDAT", b),
+            chunk(b"IEND", b""),
+        ]);
         assert_eq!(check(&split), Ok(Icon { side: 32 }));
     }
 
@@ -327,39 +370,139 @@ mod tests {
     #[test]
     fn the_header_rules() {
         let end = || chunk(b"IEND", b"");
-        refused(&png(&[ihdr(16, 32, 8, 6, 0), idat(&raw(16, 4)), end()]), "not square");
-        refused(&png(&[ihdr(8, 8, 8, 6, 0), idat(&raw(8, 4)), end()]), "side must be");
-        refused(&png(&[ihdr(1025, 1025, 8, 6, 0), idat(&[0]), end()]), "side must be");
-        refused(&png(&[ihdr(0, 0, 8, 6, 0), idat(&[0]), end()]), "side must be");
-        refused(&png(&[ihdr(16, 16, 16, 6, 0), idat(&raw(16, 8)), end()]), "bit depth");
-        refused(&png(&[ihdr(16, 16, 4, 3, 0), idat(&raw(16, 1)), end()]), "bit depth");
-        refused(&png(&[ihdr(16, 16, 8, 5, 0), idat(&raw(16, 4)), end()]), "colour type");
-        refused(&png(&[ihdr(16, 16, 8, 6, 1), idat(&raw(16, 4)), end()]), "interlaced");
+        refused(
+            &png(&[ihdr(16, 32, 8, 6, 0), idat(&raw(16, 4)), end()]),
+            "not square",
+        );
+        refused(
+            &png(&[ihdr(8, 8, 8, 6, 0), idat(&raw(8, 4)), end()]),
+            "side must be",
+        );
+        refused(
+            &png(&[ihdr(1025, 1025, 8, 6, 0), idat(&[0]), end()]),
+            "side must be",
+        );
+        refused(
+            &png(&[ihdr(0, 0, 8, 6, 0), idat(&[0]), end()]),
+            "side must be",
+        );
+        refused(
+            &png(&[ihdr(16, 16, 16, 6, 0), idat(&raw(16, 8)), end()]),
+            "bit depth",
+        );
+        refused(
+            &png(&[ihdr(16, 16, 4, 3, 0), idat(&raw(16, 1)), end()]),
+            "bit depth",
+        );
+        refused(
+            &png(&[ihdr(16, 16, 8, 5, 0), idat(&raw(16, 4)), end()]),
+            "colour type",
+        );
+        refused(
+            &png(&[ihdr(16, 16, 8, 6, 1), idat(&raw(16, 4)), end()]),
+            "interlaced",
+        );
         refused(&png(&[chunk(b"IDAT", &[0]), end()]), "IHDR");
         refused(&png(&[chunk(b"IHDR", &[0; 12]), end()]), "IHDR");
-        refused(&png(&[ihdr(16, 16, 8, 6, 0), ihdr(16, 16, 8, 6, 0), idat(&raw(16, 4)), end()]), "not accepted");
+        refused(
+            &png(&[
+                ihdr(16, 16, 8, 6, 0),
+                ihdr(16, 16, 8, 6, 0),
+                idat(&raw(16, 4)),
+                end(),
+            ]),
+            "not accepted",
+        );
     }
 
     #[test]
     fn only_listed_chunks_are_accepted() {
         let end = || chunk(b"IEND", b"");
-        for kind in [b"tEXt", b"zTXt", b"iTXt", b"iCCP", b"tIME", b"eXIf", b"bKGD", b"cHRM", b"sBIT", b"hIST", b"sPLT", b"acTL", b"prVt", b"IDAx"] {
-            refused(&png(&[ihdr(16, 16, 8, 6, 0), chunk(kind, b"x"), idat(&raw(16, 4)), end()]), "not accepted");
+        for kind in [
+            b"tEXt", b"zTXt", b"iTXt", b"iCCP", b"tIME", b"eXIf", b"bKGD", b"cHRM", b"sBIT",
+            b"hIST", b"sPLT", b"acTL", b"prVt", b"IDAx",
+        ] {
+            refused(
+                &png(&[
+                    ihdr(16, 16, 8, 6, 0),
+                    chunk(kind, b"x"),
+                    idat(&raw(16, 4)),
+                    end(),
+                ]),
+                "not accepted",
+            );
         }
-        let after = png(&[ihdr(16, 16, 8, 6, 0), idat(&raw(16, 4)), chunk(b"tEXt", b"a\0b"), end()]);
+        let after = png(&[
+            ihdr(16, 16, 8, 6, 0),
+            idat(&raw(16, 4)),
+            chunk(b"tEXt", b"a\0b"),
+            end(),
+        ]);
         refused(&after, "not accepted");
-        refused(&png(&[ihdr(16, 16, 8, 3, 0), chunk(b"PLTE", &[0; 3]), chunk(b"tRNS", &[0]), chunk(b"tRNS", &[0]), idat(&raw(16, 1)), end()]), "twice");
-        refused(&png(&[ihdr(16, 16, 8, 3, 0), chunk(b"PLTE", &[0; 3]), idat(&raw(16, 1)), chunk(b"tRNS", &[0]), end()]), "after the image data");
-        refused(&png(&[ihdr(16, 16, 8, 6, 0), chunk(b"tRNS", &[0; 2]), idat(&raw(16, 4)), end()]), "not valid here");
-        refused(&png(&[ihdr(16, 16, 8, 6, 0), chunk(b"gAMA", &[0; 4]), idat(&raw(16, 4)), end()]), "not accepted");
-        refused(&png(&[ihdr(16, 16, 8, 0, 0), chunk(b"PLTE", &[0; 3]), idat(&raw(16, 1)), end()]), "not valid here");
-        refused(&png(&[ihdr(16, 16, 8, 3, 0), idat(&raw(16, 1)), end()]), "PLTE");
+        refused(
+            &png(&[
+                ihdr(16, 16, 8, 3, 0),
+                chunk(b"PLTE", &[0; 3]),
+                chunk(b"tRNS", &[0]),
+                chunk(b"tRNS", &[0]),
+                idat(&raw(16, 1)),
+                end(),
+            ]),
+            "twice",
+        );
+        refused(
+            &png(&[
+                ihdr(16, 16, 8, 3, 0),
+                chunk(b"PLTE", &[0; 3]),
+                idat(&raw(16, 1)),
+                chunk(b"tRNS", &[0]),
+                end(),
+            ]),
+            "after the image data",
+        );
+        refused(
+            &png(&[
+                ihdr(16, 16, 8, 6, 0),
+                chunk(b"tRNS", &[0; 2]),
+                idat(&raw(16, 4)),
+                end(),
+            ]),
+            "not valid here",
+        );
+        refused(
+            &png(&[
+                ihdr(16, 16, 8, 6, 0),
+                chunk(b"gAMA", &[0; 4]),
+                idat(&raw(16, 4)),
+                end(),
+            ]),
+            "not accepted",
+        );
+        refused(
+            &png(&[
+                ihdr(16, 16, 8, 0, 0),
+                chunk(b"PLTE", &[0; 3]),
+                idat(&raw(16, 1)),
+                end(),
+            ]),
+            "not valid here",
+        );
+        refused(
+            &png(&[ihdr(16, 16, 8, 3, 0), idat(&raw(16, 1)), end()]),
+            "PLTE",
+        );
         let split = {
             let mut e = ZlibEncoder::new(Vec::new(), Compression::default());
             e.write_all(&raw(16, 4)).unwrap();
             let z = e.finish().unwrap();
             let (a, b) = z.split_at(z.len() / 2);
-            png(&[ihdr(16, 16, 8, 6, 0), chunk(b"IDAT", a), chunk(b"tEXt", b"k\0v"), chunk(b"IDAT", b), end()])
+            png(&[
+                ihdr(16, 16, 8, 6, 0),
+                chunk(b"IDAT", a),
+                chunk(b"tEXt", b"k\0v"),
+                chunk(b"IDAT", b),
+                end(),
+            ])
         };
         refused(&split, "not accepted");
     }
@@ -386,29 +529,72 @@ mod tests {
         let mut kind = good;
         kind[12] = b'1';
         refused(&kind, "bad type");
-        refused(&png(&[ihdr(16, 16, 8, 6, 0), idat(&raw(16, 4))]), "chunk header");
-        refused(&png(&[ihdr(16, 16, 8, 6, 0), chunk(b"IEND", b"")]), "no image data");
-        refused(&png(&[ihdr(16, 16, 8, 6, 0), idat(&raw(16, 4)), chunk(b"IEND", b"x")]), "IEND is not empty");
+        refused(
+            &png(&[ihdr(16, 16, 8, 6, 0), idat(&raw(16, 4))]),
+            "chunk header",
+        );
+        refused(
+            &png(&[ihdr(16, 16, 8, 6, 0), chunk(b"IEND", b"")]),
+            "no image data",
+        );
+        refused(
+            &png(&[
+                ihdr(16, 16, 8, 6, 0),
+                idat(&raw(16, 4)),
+                chunk(b"IEND", b"x"),
+            ]),
+            "IEND is not empty",
+        );
     }
 
     #[test]
     fn the_image_data_has_exactly_the_promised_size() {
         let end = || chunk(b"IEND", b"");
         // Too little, too much, a bomb, garbage, and bytes behind the stream.
-        refused(&png(&[ihdr(16, 16, 8, 6, 0), idat(&raw(15, 4)), end()]), "inflates to");
-        refused(&png(&[ihdr(16, 16, 8, 6, 0), idat(&raw(17, 4)), end()]), "inflates to");
-        refused(&png(&[ihdr(16, 16, 8, 6, 0), idat(&vec![0u8; 64 * 1024 * 1024]), end()]), "inflates to");
-        refused(&png(&[ihdr(16, 16, 8, 6, 0), chunk(b"IDAT", b"not zlib at all"), end()]), "inflate");
+        refused(
+            &png(&[ihdr(16, 16, 8, 6, 0), idat(&raw(15, 4)), end()]),
+            "inflates to",
+        );
+        refused(
+            &png(&[ihdr(16, 16, 8, 6, 0), idat(&raw(17, 4)), end()]),
+            "inflates to",
+        );
+        refused(
+            &png(&[
+                ihdr(16, 16, 8, 6, 0),
+                idat(&vec![0u8; 64 * 1024 * 1024]),
+                end(),
+            ]),
+            "inflates to",
+        );
+        refused(
+            &png(&[
+                ihdr(16, 16, 8, 6, 0),
+                chunk(b"IDAT", b"not zlib at all"),
+                end(),
+            ]),
+            "inflate",
+        );
         let mut e = ZlibEncoder::new(Vec::new(), Compression::default());
         e.write_all(&raw(16, 4)).unwrap();
         let mut z = e.finish().unwrap();
         z.extend_from_slice(b"tail");
-        refused(&png(&[ihdr(16, 16, 8, 6, 0), chunk(b"IDAT", &z), end()]), "does not end");
+        refused(
+            &png(&[ihdr(16, 16, 8, 6, 0), chunk(b"IDAT", &z), end()]),
+            "does not end",
+        );
         // A truncated stream.
         let mut e = ZlibEncoder::new(Vec::new(), Compression::default());
         e.write_all(&raw(16, 4)).unwrap();
         let z = e.finish().unwrap();
-        refused(&png(&[ihdr(16, 16, 8, 6, 0), chunk(b"IDAT", &z[..z.len() - 6]), end()]), "inflate");
+        refused(
+            &png(&[
+                ihdr(16, 16, 8, 6, 0),
+                chunk(b"IDAT", &z[..z.len() - 6]),
+                end(),
+            ]),
+            "inflate",
+        );
         // A scanline with an unknown filter type.
         let mut bad = raw(16, 4);
         bad[0] = 9;
@@ -444,7 +630,13 @@ mod tests {
     }
 
     fn clean_palette() -> Vec<u8> {
-        png(&[ihdr(32, 32, 8, 3, 0), chunk(b"PLTE", &[0, 0, 0, 255, 255, 255]), chunk(b"tRNS", &[0, 255]), idat(&raw(32, 1)), chunk(b"IEND", b"")])
+        png(&[
+            ihdr(32, 32, 8, 3, 0),
+            chunk(b"PLTE", &[0, 0, 0, 255, 255, 255]),
+            chunk(b"tRNS", &[0, 255]),
+            idat(&raw(32, 1)),
+            chunk(b"IEND", b""),
+        ])
     }
 
     #[test]
@@ -459,7 +651,10 @@ mod tests {
         let names: Vec<_> = n.dropped.iter().map(|(k, c)| format!("{k}x{c}")).collect();
         assert_eq!(
             names,
-            ["gAMAx1", "cHRMx1", "sRGBx1", "iCCPx1", "bKGDx1", "pHYsx1", "tIMEx1", "tEXtx2", "zTXtx1", "iTXtx1", "acTLx1", "fcTLx1", "prVtx1", "fdATx1", "eXIfx1"]
+            [
+                "gAMAx1", "cHRMx1", "sRGBx1", "iCCPx1", "bKGDx1", "pHYsx1", "tIMEx1", "tEXtx2",
+                "zTXtx1", "iTXtx1", "acTLx1", "fcTLx1", "prVtx1", "fdATx1", "eXIfx1"
+            ]
         );
         // The busy file itself is not acceptable for install.
         assert!(check(&busy_palette()).is_err());
@@ -471,18 +666,42 @@ mod tests {
         let twice = normalize(&once.data).unwrap();
         assert_eq!(twice.data, once.data);
         assert!(twice.dropped.is_empty());
-        assert_eq!(normalize(&busy_palette()).unwrap(), once, "the same input always gives the same output");
+        assert_eq!(
+            normalize(&busy_palette()).unwrap(),
+            once,
+            "the same input always gives the same output"
+        );
         let clean = rgba(48);
-        assert_eq!(normalize(&clean).unwrap(), Normalized { data: clean, dropped: vec![] });
+        assert_eq!(
+            normalize(&clean).unwrap(),
+            Normalized {
+                data: clean,
+                dropped: vec![]
+            }
+        );
         // The order of the kept chunks is the order of the file, also with the image data in several chunks.
         let r = raw(16, 4);
         let mut e = ZlibEncoder::new(Vec::new(), Compression::default());
         e.write_all(&r).unwrap();
         let z = e.finish().unwrap();
         let (a, b) = z.split_at(z.len() / 2);
-        let split = png(&[ihdr(16, 16, 8, 6, 0), chunk(b"IDAT", a), chunk(b"tEXt", b"k\0v"), chunk(b"IDAT", b), chunk(b"IEND", b"")]);
+        let split = png(&[
+            ihdr(16, 16, 8, 6, 0),
+            chunk(b"IDAT", a),
+            chunk(b"tEXt", b"k\0v"),
+            chunk(b"IDAT", b),
+            chunk(b"IEND", b""),
+        ]);
         let n = normalize(&split).unwrap();
-        assert_eq!(n.data, png(&[ihdr(16, 16, 8, 6, 0), chunk(b"IDAT", a), chunk(b"IDAT", b), chunk(b"IEND", b"")]));
+        assert_eq!(
+            n.data,
+            png(&[
+                ihdr(16, 16, 8, 6, 0),
+                chunk(b"IDAT", a),
+                chunk(b"IDAT", b),
+                chunk(b"IEND", b"")
+            ])
+        );
         assert_eq!(check(&n.data), Ok(Icon { side: 16 }));
     }
 
@@ -502,19 +721,62 @@ mod tests {
         err(&busy_palette()[..60], "chunk");
         err(&png(&[ihdr(32, 32, 8, 6, 0), idat(&raw(32, 4))]), "IEND");
         // Image rules are the ones of `check`.
-        err(&png(&[ihdr(32, 32, 8, 6, 1), chunk(b"tEXt", b"k\0v"), idat(&raw(32, 4)), chunk(b"IEND", b"")]), "interlaced");
-        err(&png(&[ihdr(32, 16, 8, 6, 0), idat(&raw(16, 4)), chunk(b"IEND", b"")]), "not square");
-        err(&png(&[ihdr(8, 8, 8, 6, 0), idat(&raw(8, 4)), chunk(b"IEND", b"")]), "side must be");
-        err(&png(&[ihdr(32, 32, 16, 6, 0), idat(&raw(32, 8)), chunk(b"IEND", b"")]), "bit depth");
-        err(&png(&[ihdr(32, 32, 8, 6, 0), idat(&raw(31, 4)), chunk(b"IEND", b"")]), "inflates to");
-        err(&png(&[ihdr(32, 32, 8, 3, 0), idat(&raw(32, 1)), chunk(b"IEND", b"")]), "PLTE");
+        err(
+            &png(&[
+                ihdr(32, 32, 8, 6, 1),
+                chunk(b"tEXt", b"k\0v"),
+                idat(&raw(32, 4)),
+                chunk(b"IEND", b""),
+            ]),
+            "interlaced",
+        );
+        err(
+            &png(&[
+                ihdr(32, 16, 8, 6, 0),
+                idat(&raw(16, 4)),
+                chunk(b"IEND", b""),
+            ]),
+            "not square",
+        );
+        err(
+            &png(&[ihdr(8, 8, 8, 6, 0), idat(&raw(8, 4)), chunk(b"IEND", b"")]),
+            "side must be",
+        );
+        err(
+            &png(&[
+                ihdr(32, 32, 16, 6, 0),
+                idat(&raw(32, 8)),
+                chunk(b"IEND", b""),
+            ]),
+            "bit depth",
+        );
+        err(
+            &png(&[
+                ihdr(32, 32, 8, 6, 0),
+                idat(&raw(31, 4)),
+                chunk(b"IEND", b""),
+            ]),
+            "inflates to",
+        );
+        err(
+            &png(&[
+                ihdr(32, 32, 8, 3, 0),
+                idat(&raw(32, 1)),
+                chunk(b"IEND", b""),
+            ]),
+            "PLTE",
+        );
         err(&vec![0; MAX_INPUT + 1], "larger");
         // A result over the limit of an icon is refused, not cut.
         let big = {
             let r = raw(256, 4);
             let mut e = ZlibEncoder::new(Vec::new(), Compression::none());
             e.write_all(&r).unwrap();
-            png(&[ihdr(256, 256, 8, 6, 0), chunk(b"IDAT", &e.finish().unwrap()), chunk(b"IEND", b"")])
+            png(&[
+                ihdr(256, 256, 8, 6, 0),
+                chunk(b"IDAT", &e.finish().unwrap()),
+                chunk(b"IEND", b""),
+            ])
         };
         err(&big, "larger than 256 KiB");
     }
@@ -534,10 +796,18 @@ mod tests {
         let mut n = 0;
         for e in std::fs::read_dir(dir).unwrap().flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
-            if let Some(side) = name.strip_prefix("ok-").and_then(|r| r.split(|c: char| !c.is_ascii_digit()).next()).and_then(|d| d.parse().ok()) {
+            if let Some(side) = name
+                .strip_prefix("ok-")
+                .and_then(|r| r.split(|c: char| !c.is_ascii_digit()).next())
+                .and_then(|d| d.parse().ok())
+            {
                 let data = std::fs::read(e.path()).unwrap();
                 assert_eq!(check(&data), Ok(Icon { side }), "{name}");
-                assert_eq!(normalize(&data).unwrap().data, data, "{name}: a clean file is not changed");
+                assert_eq!(
+                    normalize(&data).unwrap().data,
+                    data,
+                    "{name}: a clean file is not changed"
+                );
                 n += 1;
             } else if name.starts_with("bad-") {
                 let data = std::fs::read(e.path()).unwrap();

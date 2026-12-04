@@ -38,13 +38,17 @@ pub fn path(appdir: &Path) -> PathBuf {
 }
 
 pub fn now() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
 }
 
 pub fn parse(text: &str) -> BgState {
     let mut s = BgState::default();
     for line in text.lines() {
-        let Some((k, v)) = line.split_once('=') else { continue };
+        let Some((k, v)) = line.split_once('=') else {
+            continue;
+        };
         let n = || v.trim().parse::<u64>().unwrap_or(0);
         match k.trim() {
             "last_check" => s.last_check = n(),
@@ -56,8 +60,22 @@ pub fn parse(text: &str) -> BgState {
             "last_round" => s.last_round = n(),
             "damaged" => s.damaged = n().min(u32::MAX as u64) as u32,
             // A path of the tree, kept to say what is damaged: one line, no control characters.
-            "damaged_first" => s.damaged_first = v.trim().chars().filter(|c| !c.is_control()).take(200).collect(),
-            "notified" => s.notified = v.trim().chars().filter(char::is_ascii_hexdigit).take(12).collect(),
+            "damaged_first" => {
+                s.damaged_first = v
+                    .trim()
+                    .chars()
+                    .filter(|c| !c.is_control())
+                    .take(200)
+                    .collect()
+            }
+            "notified" => {
+                s.notified = v
+                    .trim()
+                    .chars()
+                    .filter(char::is_ascii_hexdigit)
+                    .take(12)
+                    .collect()
+            }
             _ => {}
         }
     }
@@ -65,7 +83,11 @@ pub fn parse(text: &str) -> BgState {
 }
 
 pub fn render(s: &BgState) -> String {
-    let first: String = s.damaged_first.chars().filter(|c| !c.is_control()).collect();
+    let first: String = s
+        .damaged_first
+        .chars()
+        .filter(|c| !c.is_control())
+        .collect();
     format!(
         "last_check={}\nnext_check={}\nfailures={}\ncursor={}\nverify_day={}\nverified_bytes={}\nlast_round={}\ndamaged={}\ndamaged_first={}\nnotified={}\n",
         s.last_check, s.next_check, s.failures, s.cursor, s.verify_day, s.verified_bytes, s.last_round, s.damaged, first, s.notified
@@ -74,7 +96,9 @@ pub fn render(s: &BgState) -> String {
 
 /// The state, or the empty one (never checked) when there is none or it cannot be read.
 pub fn read(appdir: &Path) -> BgState {
-    std::fs::read_to_string(path(appdir)).map(|t| parse(&t)).unwrap_or_default()
+    std::fs::read_to_string(path(appdir))
+        .map(|t| parse(&t))
+        .unwrap_or_default()
 }
 
 pub fn write(appdir: &Path, s: &BgState) -> Result<()> {
@@ -100,7 +124,18 @@ mod tests {
 
     #[test]
     fn the_state_goes_round_and_a_damaged_file_is_harmless() {
-        let s = BgState { last_check: 5, next_check: 9, failures: 2, cursor: 77, verify_day: 3, verified_bytes: 1 << 20, last_round: 4, damaged: 1, damaged_first: "lib/a.so".into(), notified: "0123456789ab".into() };
+        let s = BgState {
+            last_check: 5,
+            next_check: 9,
+            failures: 2,
+            cursor: 77,
+            verify_day: 3,
+            verified_bytes: 1 << 20,
+            last_round: 4,
+            damaged: 1,
+            damaged_first: "lib/a.so".into(),
+            notified: "0123456789ab".into(),
+        };
         assert_eq!(parse(&render(&s)), s);
         let junk = parse("next_check=banana\n\0\nfailures=99999999999\ndamaged_first=a\x1b[31mb\nnotified=zz12\n=\nx");
         assert_eq!(junk.next_check, 0);
@@ -111,6 +146,9 @@ mod tests {
 
     #[test]
     fn the_backoff_doubles_to_a_day() {
-        assert_eq!([backoff(1), backoff(2), backoff(3), backoff(6), backoff(40)], [3600, 7200, 14400, DAY, DAY]);
+        assert_eq!(
+            [backoff(1), backoff(2), backoff(3), backoff(6), backoff(40)],
+            [3600, 7200, 14400, DAY, DAY]
+        );
     }
 }

@@ -3,77 +3,90 @@
 //!
 //! All numbers in the format are little-endian. See PANPAK-FORMAT.md.
 
+pub mod applock;
+pub mod bgstate;
+pub mod cachewipe;
+pub mod chooserhost;
+pub mod config;
+pub mod dbus;
+pub mod desktop;
+pub mod docshare;
+pub mod domain;
+pub mod durable;
+mod elfsym;
+pub mod envrecord;
+mod errors;
+pub mod failpoint;
+pub mod filechooser;
+pub mod frames;
+pub mod host;
+pub mod i18n;
+pub mod iconcache;
+pub mod interp;
+mod layout;
+pub mod libpath;
+pub mod messages;
+pub mod modules;
+mod openchan;
+mod openurl;
+pub mod patch;
+pub mod pending;
+pub mod permissions;
+pub mod pkgenv;
+pub mod pyfirst;
+pub mod record;
+pub mod release;
+pub mod removal;
+pub mod safefs;
+pub mod sbom;
+pub mod seccomp;
+pub mod stalelocks;
+pub mod startfiles;
+pub mod starts;
 #[cfg(test)]
 #[path = "../../testsupport/testtmp.rs"]
 mod testtmp;
-pub mod dbus;
-pub mod desktop;
-pub mod frames;
-mod elfsym;
-pub mod host;
-pub mod domain;
-pub mod modules;
-pub mod sbom;
-pub mod chooserhost;
-pub mod docshare;
-pub mod filechooser;
-pub mod i18n;
-pub mod iconcache;
-pub mod applock;
-pub mod bgstate;
-pub mod config;
-pub mod durable;
-pub mod failpoint;
-pub mod envrecord;
-pub mod interp;
-pub mod libpath;
-pub mod record;
-pub mod release;
-pub mod trust;
-pub mod messages;
-pub mod startfiles;
-pub mod permissions;
-pub mod pending;
-pub mod patch;
-pub mod pkgenv;
-pub mod pyfirst;
-mod errors;
-mod layout;
-mod openchan;
-mod openurl;
-pub mod removal;
-pub mod safefs;
-pub mod seccomp;
-pub mod cachewipe;
-pub mod stalelocks;
-pub mod starts;
-pub mod unitname;
-pub mod wayland;
-mod userdirs;
-mod validate;
 #[cfg(test)]
 mod testutil;
+pub mod trust;
+pub mod unitname;
+mod userdirs;
+mod validate;
 mod view;
-pub use elfsym::{elf_soname, glibc_needed, glibc_version_number, parse_syms, read_elf_info, sym_hash, version_number, ElfInfo, ElfSyms, Needed};
-pub use openchan::{handle as handle_open_request, RateLimit, Target as OpenTarget, BURST, MAX_REQUEST, RATE_PER_SEC};
-pub use openurl::{check_mime_type, check_scheme_name, check_url, mime_types_from_desktop, UrlKind, MAX_MIME_TYPES, MAX_URL};
-pub use userdirs::{
-    default_user_dir, format_pin, generated_user_dirs, no_links, parse_pin, parse_user_dirs, resolve_xdg_dir, user_dirs_key, USER_DIRS_MARKER,
-    XDG_DIR_NAMES,
+pub mod wayland;
+pub use elfsym::{
+    elf_soname, glibc_needed, glibc_version_number, parse_syms, read_elf_info, sym_hash,
+    version_number, ElfInfo, ElfSyms, Needed,
 };
 pub use errors::{code_of, coded, render, ErrorCode, PanpakError};
 pub use layout::{
-    app_dirs, env_layers, env_layers_in, fonts_conf, is_bus_socket, readonly_user_paths, EnvLayers, system_cache_paths, with_tree_share, xdg_search_dirs, AppDirs,
-    allows_desktop_bus, allows_session_bus, allows_system_bus, is_system_bus_socket, socket_isolation, IsolationReport, SocketIsolation, ABSTRACT_SOCKETS_WARNING, FONTS_CONF_MARKER, VIEW_TMP,
-    PARTIAL_ISOLATION_WARNING,
+    allows_desktop_bus, allows_session_bus, allows_system_bus, app_dirs, env_layers, env_layers_in,
+    fonts_conf, is_bus_socket, is_system_bus_socket, readonly_user_paths, socket_isolation,
+    system_cache_paths, with_tree_share, xdg_search_dirs, AppDirs, EnvLayers, IsolationReport,
+    SocketIsolation, ABSTRACT_SOCKETS_WARNING, FONTS_CONF_MARKER, PARTIAL_ISOLATION_WARNING,
+    VIEW_TMP,
 };
-pub use view::{
-    bwrap_version, gio_local_vfs, gvfs_installed, implied_sockets, prepare_gvfsd_dir, gvfs_fuse_state, GvfsFuse, network_requested, GVFSD_DIR, GVFS_FUSE_DIR, open_o_path, resolv_conf_run_dir, unopenable_rule_paths, view_status, view_status_at, view_status_fresh, ViewProblem,
-    ViewStatus, BWRAP, SYSTEM_RULE_PATHS,
+pub use openchan::{
+    handle as handle_open_request, RateLimit, Target as OpenTarget, BURST, MAX_REQUEST,
+    RATE_PER_SEC,
+};
+pub use openurl::{
+    check_mime_type, check_scheme_name, check_url, mime_types_from_desktop, UrlKind,
+    MAX_MIME_TYPES, MAX_URL,
+};
+pub use userdirs::{
+    default_user_dir, format_pin, generated_user_dirs, no_links, parse_pin, parse_user_dirs,
+    resolve_xdg_dir, user_dirs_key, USER_DIRS_MARKER, XDG_DIR_NAMES,
 };
 pub use validate::{
-    validate_app_id, validate_manifest, BROAD_HOME_PATHS, FORBIDDEN_ENV, FORBIDDEN_ENV_PREFIXES, FORBIDDEN_HOME_PATHS, PLACEHOLDERS,
-    MAX_APP_ID_LEN,
+    validate_app_id, validate_manifest, BROAD_HOME_PATHS, FORBIDDEN_ENV, FORBIDDEN_ENV_PREFIXES,
+    FORBIDDEN_HOME_PATHS, MAX_APP_ID_LEN, PLACEHOLDERS,
+};
+pub use view::{
+    bwrap_version, gio_local_vfs, gvfs_fuse_state, gvfs_installed, implied_sockets,
+    network_requested, open_o_path, prepare_gvfsd_dir, resolv_conf_run_dir, unopenable_rule_paths,
+    view_status, view_status_at, view_status_fresh, GvfsFuse, ViewProblem, ViewStatus, BWRAP,
+    GVFSD_DIR, GVFS_FUSE_DIR, SYSTEM_RULE_PATHS,
 };
 
 use anyhow::{anyhow, bail, ensure, Context, Result};
@@ -121,10 +134,17 @@ pub const ZSTD_LEVEL_CONVERT: i32 = 3;
 /// How many threads read, decode and write the files of a tree: the cores, at most 8. The stub makes the tree with it and an update checks
 /// the files that its patches start from with it. `PANPAK_THREADS` (1 to 64) is for measuring, and for a machine where the default is wrong.
 pub fn work_threads() -> usize {
-    if let Some(n) = std::env::var("PANPAK_THREADS").ok().and_then(|v| v.parse::<usize>().ok()).filter(|n| (1..=64).contains(n)) {
+    if let Some(n) = std::env::var("PANPAK_THREADS")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .filter(|n| (1..=64).contains(n))
+    {
         return n;
     }
-    std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).clamp(1, 8)
+    std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(2)
+        .clamp(1, 8)
 }
 
 /// Stub (runtime) ABI v1. Packages declare `[runtime] min_runtime`:
@@ -145,7 +165,10 @@ pub fn is_storage_full(e: &anyhow::Error) -> bool {
 /// Human-readable error chain ("a: cause: detail"), without the
 /// internal Debug dumps (`Os { code: ... }`, structs, backtraces).
 pub fn err_text(e: &anyhow::Error) -> String {
-    e.chain().map(|c| c.to_string()).collect::<Vec<_>>().join(": ")
+    e.chain()
+        .map(|c| c.to_string())
+        .collect::<Vec<_>>()
+        .join(": ")
 }
 
 #[derive(Debug, Clone)]
@@ -227,13 +250,25 @@ fn parse_file_info(r: &mut Reader) -> Result<FileInfo> {
     if flags & !FILE_FLAGS_KNOWN != 0 {
         return Err(coded(ErrorCode::E0002, format!("a file entry sets the flag bits {:#x} that this panpak does not know: update panpak", flags & !FILE_FLAGS_KNOWN)));
     }
-    ensure!(flags & FILE_HAS_SONAME == 0 || flags & FILE_ELF != 0, "a SONAME on a file that is not marked as ELF");
-    ensure!(flags & FILE_ELF == 0 || flags & FILE_SETS_LD_PATH == 0, "a file marked as ELF and as a script");
+    ensure!(
+        flags & FILE_HAS_SONAME == 0 || flags & FILE_ELF != 0,
+        "a SONAME on a file that is not marked as ELF"
+    );
+    ensure!(
+        flags & FILE_ELF == 0 || flags & FILE_SETS_LD_PATH == 0,
+        "a file marked as ELF and as a script"
+    );
     let soname = if flags & FILE_HAS_SONAME != 0 {
         let l = r.u16()? as usize;
-        ensure!((1..=MAX_SONAME_LEN).contains(&l), "SONAME length out of range");
+        ensure!(
+            (1..=MAX_SONAME_LEN).contains(&l),
+            "SONAME length out of range"
+        );
         let t = std::str::from_utf8(r.take(l)?).context("non-UTF-8 SONAME")?;
-        ensure!(!t.chars().any(|c| c.is_control() || c == '/'), "unsafe SONAME");
+        ensure!(
+            !t.chars().any(|c| c.is_control() || c == '/'),
+            "unsafe SONAME"
+        );
         Some(t.to_string())
     } else {
         None
@@ -243,9 +278,20 @@ fn parse_file_info(r: &mut Reader) -> Result<FileInfo> {
         let off = r.u64()?;
         let len = r.u32()?;
         let hash: [u8; 32] = r.take(32)?.try_into().context("patch hash")?;
-        ensure!((1..=patch::MAX_PATCH_LEN).contains(&len), "patch length out of range");
-        ensure!(off.checked_add(len as u64).is_some(), "patch offset out of range");
-        Some(patch::PatchRef { base, off, len, hash })
+        ensure!(
+            (1..=patch::MAX_PATCH_LEN).contains(&len),
+            "patch length out of range"
+        );
+        ensure!(
+            off.checked_add(len as u64).is_some(),
+            "patch offset out of range"
+        );
+        Some(patch::PatchRef {
+            base,
+            off,
+            len,
+            hash,
+        })
     } else {
         None
     };
@@ -256,18 +302,39 @@ fn parse_file_info(r: &mut Reader) -> Result<FileInfo> {
     let mut at = 0;
     while at < ext.len() {
         ensure!(ext.len() - at >= 4, "extension area: an entry is cut short");
-        let (ty, len) = (u16::from_le_bytes([ext[at], ext[at + 1]]), u16::from_le_bytes([ext[at + 2], ext[at + 3]]) as usize);
-        ensure!(ext.len() - at - 4 >= len, "extension area: an entry is longer than the area");
+        let (ty, len) = (
+            u16::from_le_bytes([ext[at], ext[at + 1]]),
+            u16::from_le_bytes([ext[at + 2], ext[at + 3]]) as usize,
+        );
+        ensure!(
+            ext.len() - at - 4 >= len,
+            "extension area: an entry is longer than the area"
+        );
         if ty & 0x8000 != 0 {
             return Err(coded(ErrorCode::E0002, format!("a file entry has a critical extension of type {ty:#x} that this panpak does not know: update panpak")));
         }
         at += 4 + len;
     }
-    Ok(FileInfo { flags, soname, patch, ext })
+    Ok(FileInfo {
+        flags,
+        soname,
+        patch,
+        ext,
+    })
 }
 
 fn encode_file_info(out: &mut Vec<u8>, info: &FileInfo) {
-    let flags = (info.flags & !(FILE_HAS_SONAME | FILE_HAS_PATCH)) | if info.soname.is_some() { FILE_HAS_SONAME } else { 0 } | if info.patch.is_some() { FILE_HAS_PATCH } else { 0 };
+    let flags = (info.flags & !(FILE_HAS_SONAME | FILE_HAS_PATCH))
+        | if info.soname.is_some() {
+            FILE_HAS_SONAME
+        } else {
+            0
+        }
+        | if info.patch.is_some() {
+            FILE_HAS_PATCH
+        } else {
+            0
+        };
     out.push(flags);
     if let Some(s) = &info.soname {
         out.extend_from_slice(&(s.len() as u16).to_le_bytes());
@@ -495,7 +562,8 @@ pub fn valid_wm_class(w: &str) -> bool {
         && w.len() <= 100
         && !w.starts_with(' ')
         && !w.ends_with(' ')
-        && w.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'+' | b'-' | b' '))
+        && w.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'+' | b'-' | b' '))
 }
 
 /// `[desktop]`: what the generated `.desktop` file declares.
@@ -533,7 +601,10 @@ pub fn verify_stub_range(f: &mut File, stub_len: u64, man: &Manifest) -> Result<
     let want = man.runtime.as_ref().and_then(|r| r.stub_hash.as_deref()).context(
         "manifest without [runtime].stub_hash: previous format, not verifiable (reinstall from a recent .panpak)",
     )?;
-    ensure!(want.len() == 64 && want.bytes().all(|b| b.is_ascii_hexdigit()), "malformed stub_hash");
+    ensure!(
+        want.len() == 64 && want.bytes().all(|b| b.is_ascii_hexdigit()),
+        "malformed stub_hash"
+    );
     // Hashed in pieces of 64 KiB from one buffer: the stub is about 3 MB, and reading it whole allocates and faults in a buffer of that
     // size at every start (about 3 ms of the 5 that this check took); the hash is the same.
     f.seek(SeekFrom::Start(0))?;
@@ -557,7 +628,11 @@ pub fn verify_stub_range(f: &mut File, stub_len: u64, man: &Manifest) -> Result<
 
 /// Reject packages requiring a runtime newer than `us`.
 pub fn check_runtime(man: &Manifest, noi: u32) -> Result<()> {
-    let min = man.runtime.as_ref().and_then(|r| r.min_runtime).unwrap_or(1);
+    let min = man
+        .runtime
+        .as_ref()
+        .and_then(|r| r.min_runtime)
+        .unwrap_or(1);
     ensure!(
         min <= noi,
         "package requires runtime >= {min}, this runtime is {noi}: update the runtime"
@@ -581,8 +656,18 @@ pub fn hex(b: &[u8]) -> String {
 /// silently clamping unsupported rights. If none passes,
 /// there is no Landlock.
 pub fn detect_abi() -> Result<landlock::ABI> {
-    use landlock::{Access, AccessFs, Compatible, CompatLevel, Ruleset, RulesetAttr, ABI};
-    for abi in [ABI::V9, ABI::V8, ABI::V7, ABI::V6, ABI::V5, ABI::V4, ABI::V3, ABI::V2, ABI::V1] {
+    use landlock::{Access, AccessFs, CompatLevel, Compatible, Ruleset, RulesetAttr, ABI};
+    for abi in [
+        ABI::V9,
+        ABI::V8,
+        ABI::V7,
+        ABI::V6,
+        ABI::V5,
+        ABI::V4,
+        ABI::V3,
+        ABI::V2,
+        ABI::V1,
+    ] {
         let ok = Ruleset::default()
             .set_compatibility(CompatLevel::HardRequirement)
             .handle_access(AccessFs::from_all(abi))
@@ -592,16 +677,20 @@ pub fn detect_abi() -> Result<landlock::ABI> {
             return Ok(abi);
         }
     }
-    crate::bail_code!(ErrorCode::E3001, "kernel without Landlock: kernel >= 5.13 required, no execution without sandbox")
+    crate::bail_code!(
+        ErrorCode::E3001,
+        "kernel without Landlock: kernel >= 5.13 required, no execution without sandbox"
+    )
 }
 
 /// Expand leading `$XDG_RUNTIME_DIR` / `$HOME` in socket paths.
 /// Absolute paths only, no `..` past the root.
 pub fn expand_socket_path(s: &str) -> Result<PathBuf> {
     let mut out = s.to_string();
-    for (var, plain, braced) in
-        [("XDG_RUNTIME_DIR", "$XDG_RUNTIME_DIR", "${XDG_RUNTIME_DIR}"), ("HOME", "$HOME", "${HOME}")]
-    {
+    for (var, plain, braced) in [
+        ("XDG_RUNTIME_DIR", "$XDG_RUNTIME_DIR", "${XDG_RUNTIME_DIR}"),
+        ("HOME", "$HOME", "${HOME}"),
+    ] {
         for form in [plain, braced] {
             if out.starts_with(form) {
                 let val = std::env::var(var).with_context(|| format!("{var} not set"))?;
@@ -617,22 +706,51 @@ pub fn expand_socket_path(s: &str) -> Result<PathBuf> {
 
 /// Pure Content-Range parsing + consistency with the request (fuzzable).
 /// Return the declared total.
-pub fn check_range_parts(req_start: u64, req_end: u64, header: &str, body_len: usize) -> Result<u64> {
-    let (range, total) = header.strip_prefix("bytes ").and_then(|r| r.split_once('/')).context("unreadable Content-Range")?;
+pub fn check_range_parts(
+    req_start: u64,
+    req_end: u64,
+    header: &str,
+    body_len: usize,
+) -> Result<u64> {
+    let (range, total) = header
+        .strip_prefix("bytes ")
+        .and_then(|r| r.split_once('/'))
+        .context("unreadable Content-Range")?;
     let (s, e) = range.split_once('-').context("unreadable Content-Range")?;
-    let (s, e, total): (u64, u64, u64) =
-        (s.parse().context("Content-Range")?, e.parse().context("Content-Range")?, total.parse().context("Content-Range")?);
-    ensure!(s == req_start && e == req_end, "Content-Range {range}/{total} != requested {req_start}-{req_end}");
+    let (s, e, total): (u64, u64, u64) = (
+        s.parse().context("Content-Range")?,
+        e.parse().context("Content-Range")?,
+        total.parse().context("Content-Range")?,
+    );
+    ensure!(
+        s == req_start && e == req_end,
+        "Content-Range {range}/{total} != requested {req_start}-{req_end}"
+    );
     ensure!(total <= 1 << 33, "file too large: {total} bytes");
-    ensure!(body_len as u64 == req_end.checked_sub(req_start).and_then(|n| n.checked_add(1)).unwrap_or(u64::MAX), "incoherent body: {body_len} bytes");
+    ensure!(
+        body_len as u64
+            == req_end
+                .checked_sub(req_start)
+                .and_then(|n| n.checked_add(1))
+                .unwrap_or(u64::MAX),
+        "incoherent body: {body_len} bytes"
+    );
     Ok(total)
 }
 
 /// A key or section that this panpak does not know (`PANPAK-E0008`). It is a misspelling, or the file was written for a
 /// newer panpak; the message says both and how to get a newer one.
 fn unknown_key(place: &str, key: &str) -> anyhow::Error {
-    let what = if key.starts_with('[') { format!("the section {key}") } else { format!("the key `{key}`") };
-    let at = if place.is_empty() { String::new() } else { format!(" in {place}") };
+    let what = if key.starts_with('[') {
+        format!("the section {key}")
+    } else {
+        format!("the key `{key}`")
+    };
+    let at = if place.is_empty() {
+        String::new()
+    } else {
+        format!(" in {place}")
+    };
     coded(
         ErrorCode::E0008,
         format!(
@@ -663,23 +781,50 @@ pub const SECTIONS: &[(&str, bool)] = &[
 ];
 pub(crate) const TRUST_PATHS: &[&str] = &["root", "threshold", "recovery", "domain", "chain"];
 const RELEASE_KEYS: &[&str] = &["revision", "floor", "security", "channel", "history"];
-const FORMAT_KEYS: &[&str] = &["min_panpak", "critical", "compression", "chunking", "packed_by"];
+const FORMAT_KEYS: &[&str] = &[
+    "min_panpak",
+    "critical",
+    "compression",
+    "chunking",
+    "packed_by",
+];
 pub(crate) const SBOM_KEYS: &[&str] = &["hash", "coverage"];
 const ABI_KEYS: &[&str] = &["needs", "prefer_host", "modules"];
-const PERM_KEYS: &[&str] = &["x11", "audio", "network", "network_allow_tcp", "network_bind_tcp", "sockets_allow", "home_paths", "xdg_dirs", "portal", "notifications", "tray", "mpris", "devices", "exec_written", "gvfs", "dbus_own"];
+const PERM_KEYS: &[&str] = &[
+    "x11",
+    "audio",
+    "network",
+    "network_allow_tcp",
+    "network_bind_tcp",
+    "sockets_allow",
+    "home_paths",
+    "xdg_dirs",
+    "portal",
+    "notifications",
+    "tray",
+    "mpris",
+    "devices",
+    "exec_written",
+    "gvfs",
+    "dbus_own",
+];
 const LAUNCH_KEYS: &[&str] = &["args", "env"];
 const RUNTIME_KEYS: &[&str] = &["min_runtime", "stub_hash"];
 
 /// The critical paths of a manifest that is about to be signed: every key used in a critical section (`permissions.network`), and `env`.
 pub fn critical_paths(man: &Manifest) -> Vec<String> {
-    let Ok(toml::Value::Table(t)) = toml::Value::try_from(man) else { return Vec::new() };
+    let Ok(toml::Value::Table(t)) = toml::Value::try_from(man) else {
+        return Vec::new();
+    };
     let mut out = Vec::new();
     for (section, critical) in SECTIONS {
         if !critical {
             continue;
         }
         match t.get(*section) {
-            Some(toml::Value::Table(keys)) if *section != "env" => out.extend(keys.keys().map(|k| format!("{section}.{k}"))),
+            Some(toml::Value::Table(keys)) if *section != "env" => {
+                out.extend(keys.keys().map(|k| format!("{section}.{k}")))
+            }
             Some(_) => out.push((*section).to_string()),
             None => {}
         }
@@ -692,19 +837,35 @@ pub fn critical_paths(man: &Manifest) -> Vec<String> {
 /// made before the table existed.
 pub fn check_release(man: &Manifest) -> Result<()> {
     let r = man.release.as_ref().ok_or_else(|| coded(ErrorCode::E0011, "this package has no [release] table: it was made with a test version of panpak; make it again with the current panpak"))?;
-    let bad = |what: &str| coded(ErrorCode::E0003, format!("[release] {what} (corrupt or tampered file: redownload it from a trusted source)"));
+    let bad = |what: &str| {
+        coded(
+            ErrorCode::E0003,
+            format!(
+                "[release] {what} (corrupt or tampered file: redownload it from a trusted source)"
+            ),
+        )
+    };
     if r.revision == 0 || r.revision > i64::MAX as u64 {
         return Err(bad("revision must be a number from 1"));
     }
     if r.floor > r.revision || r.security > r.revision {
         return Err(bad("floor and security cannot be above the revision"));
     }
-    let ok_channel = !r.channel.is_empty() && r.channel.len() <= 32 && r.channel.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') && !r.channel.starts_with('-');
+    let ok_channel = !r.channel.is_empty()
+        && r.channel.len() <= 32
+        && r.channel
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        && !r.channel.starts_with('-');
     if !ok_channel {
         return Err(bad("channel must be 1 to 32 characters of a-z, 0-9 and -"));
     }
     if let Some(h) = &r.history {
-        if h.len() != 64 || !h.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
+        if h.len() != 64
+            || !h
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        {
             return Err(bad("history must be 64 lowercase hex characters"));
         }
     }
@@ -720,10 +881,25 @@ pub fn with_recomputed_critical(text: &str) -> Result<String> {
     if man.format.is_none() {
         return Ok(text.to_string());
     }
-    let list = critical_paths(&man).iter().map(|p| format!("{p:?}")).collect::<Vec<_>>().join(", ");
-    let at = text.find("\ncritical = [").context("[format] without a critical list")? + 1;
-    let end = at + text[at..].find(']').context("[format].critical is not closed")? + 1;
-    Ok(format!("{}critical = [{list}]{}", &text[..at], &text[end..]))
+    let list = critical_paths(&man)
+        .iter()
+        .map(|p| format!("{p:?}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let at = text
+        .find("\ncritical = [")
+        .context("[format] without a critical list")?
+        + 1;
+    let end = at
+        + text[at..]
+            .find(']')
+            .context("[format].critical is not closed")?
+        + 1;
+    Ok(format!(
+        "{}critical = [{list}]{}",
+        &text[..at],
+        &text[end..]
+    ))
 }
 
 /// Does this panpak know the critical path and act on it?
@@ -756,14 +932,32 @@ pub fn require_format(man: &Manifest) -> Result<()> {
 pub fn check_format(man: &Manifest) -> Result<()> {
     require_format(man)?;
     let f = man.format.as_ref().expect("checked");
-    let newer = |what: String| coded(ErrorCode::E0002, format!("{what}: update panpak to the latest version"));
+    let newer = |what: String| {
+        coded(
+            ErrorCode::E0002,
+            format!("{what}: update panpak to the latest version"),
+        )
+    };
     if f.min_panpak == 0 || f.min_panpak > FORMAT_LEVEL {
-        return Err(newer(format!("this package needs panpak format level {}, and this panpak understands {FORMAT_LEVEL}", f.min_panpak)));
+        return Err(newer(format!(
+            "this package needs panpak format level {}, and this panpak understands {FORMAT_LEVEL}",
+            f.min_panpak
+        )));
     }
     if f.compression != "zstd" {
-        return Err(newer(format!("this package uses the compression {:?}, which this panpak does not know", f.compression)));
+        return Err(newer(format!(
+            "this package uses the compression {:?}, which this panpak does not know",
+            f.compression
+        )));
     }
-    if f.critical.len() > 256 || f.critical.iter().any(|c| c.len() > 64 || !c.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'.')) {
+    if f.critical.len() > 256
+        || f.critical.iter().any(|c| {
+            c.len() > 64
+                || !c
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'.')
+        })
+    {
         return Err(coded(ErrorCode::E0003, "[format].critical is malformed (corrupt or tampered file: redownload it from a trusted source)"));
     }
     if let Some(c) = f.critical.iter().find(|c| !known_critical(c)) {
@@ -772,14 +966,20 @@ pub fn check_format(man: &Manifest) -> Result<()> {
     // The list must be complete for the fields that this panpak knows: a manifest that was changed after `pack` and signed again with the
     // old list would otherwise hide a field that restricts the app from an older panpak. The fields that this panpak does not know are
     // the author's tool to name; they cannot be judged here.
-    let missing: Vec<String> = critical_paths(man).into_iter().filter(|p| !f.critical.contains(p)).collect();
+    let missing: Vec<String> = critical_paths(man)
+        .into_iter()
+        .filter(|p| !f.critical.contains(p))
+        .collect();
     crate::ensure_code!(
         missing.is_empty(),
         ErrorCode::E0012,
         "the package is malformed: [format].critical does not list {} that the manifest uses (it was signed without making the list again; make the package again with the current panpak)",
         missing.iter().map(|m| format!("`{m}`")).collect::<Vec<_>>().join(", ")
     );
-    for (field, v) in [("format.chunking", &f.chunking), ("format.packed_by", &f.packed_by)] {
+    for (field, v) in [
+        ("format.chunking", &f.chunking),
+        ("format.packed_by", &f.packed_by),
+    ] {
         crate::validate::display_text(field, v, 128)?;
     }
     Ok(())
@@ -800,7 +1000,11 @@ fn unknown_keys_of(input: &str) -> Result<Vec<(String, String)>> {
     const ORIGIN: &[&str] = &["converted_from", "version", "sha256", "signed_by_upstream"];
     const UPDATE: &[&str] = &["url", "key"];
     fn keys<'a>(v: &'a toml::Value, path: &str) -> Result<Vec<&'a str>> {
-        Ok(v.as_table().with_context(|| format!("{path} must be a table"))?.keys().map(|s| s.as_str()).collect())
+        Ok(v.as_table()
+            .with_context(|| format!("{path} must be a table"))?
+            .keys()
+            .map(|s| s.as_str())
+            .collect())
     }
     for k in t.keys() {
         if !SECTIONS.iter().any(|(s, _)| *s == k.as_str()) {
@@ -821,7 +1025,12 @@ fn unknown_keys_of(input: &str) -> Result<Vec<(String, String)>> {
                 out.push(("[provenance]".to_string(), k.to_string()));
             }
         }
-        for d in v.get("image_deps").and_then(|h| h.as_array()).into_iter().flatten() {
+        for d in v
+            .get("image_deps")
+            .and_then(|h| h.as_array())
+            .into_iter()
+            .flatten()
+        {
             for k in keys(d, "[[provenance.image_deps]]")? {
                 if !IMAGE_DEP.contains(&k) {
                     out.push(("[[provenance.image_deps]]".to_string(), k.to_string()));
@@ -842,7 +1051,12 @@ fn unknown_keys_of(input: &str) -> Result<Vec<(String, String)>> {
                 out.push(("[trust]".to_string(), k.to_string()));
             }
         }
-        for st in v.get("chain").and_then(|c| c.as_array()).into_iter().flatten() {
+        for st in v
+            .get("chain")
+            .and_then(|c| c.as_array())
+            .into_iter()
+            .flatten()
+        {
             for k in keys(st, "[[trust.chain]]")? {
                 if !trust::STEP_KEYS.contains(&k) {
                     out.push(("[[trust.chain]]".to_string(), k.to_string()));
@@ -891,14 +1105,24 @@ fn unknown_keys_of(input: &str) -> Result<Vec<(String, String)>> {
                 out.push(("[permissions]".to_string(), k.to_string()));
             }
         }
-        for h in v.get("xdg_dirs").and_then(|h| h.as_array()).into_iter().flatten() {
+        for h in v
+            .get("xdg_dirs")
+            .and_then(|h| h.as_array())
+            .into_iter()
+            .flatten()
+        {
             for k in keys(h, "[[permissions.xdg_dirs]]")? {
                 if !XDG_DIR.contains(&k) {
                     out.push(("[[permissions.xdg_dirs]]".to_string(), k.to_string()));
                 }
             }
         }
-        for h in v.get("home_paths").and_then(|h| h.as_array()).into_iter().flatten() {
+        for h in v
+            .get("home_paths")
+            .and_then(|h| h.as_array())
+            .into_iter()
+            .flatten()
+        {
             for k in keys(h, "[[permissions.home_paths]]")? {
                 if !HOME_PATH.contains(&k) {
                     out.push(("[[permissions.home_paths]]".to_string(), k.to_string()));
@@ -950,24 +1174,53 @@ fn unknown_keys_of(input: &str) -> Result<Vec<(String, String)>> {
 /// `install` and `update` only warn about them (`unknown_manifest_keys`).
 pub fn check_panpak_toml_schema(input: &str) -> Result<()> {
     // `[format]` is written by `panpak pack` from what the manifest uses; an author does not write it.
-    if toml::from_str::<toml::Value>(input).ok().and_then(|v| v.get("format").cloned()).is_some() {
-        return Err(coded(ErrorCode::E0008, "panpak.toml: [format] is written by `panpak pack`, remove it"));
+    if toml::from_str::<toml::Value>(input)
+        .ok()
+        .and_then(|v| v.get("format").cloned())
+        .is_some()
+    {
+        return Err(coded(
+            ErrorCode::E0008,
+            "panpak.toml: [format] is written by `panpak pack`, remove it",
+        ));
     }
-    if toml::from_str::<toml::Value>(input).ok().and_then(|v| v.get("release")?.get("history").cloned()).is_some() {
+    if toml::from_str::<toml::Value>(input)
+        .ok()
+        .and_then(|v| v.get("release")?.get("history").cloned())
+        .is_some()
+    {
         return Err(coded(ErrorCode::E0008, "panpak.toml: release.history is written by `panpak pack` (give the earlier package with --previous), remove it"));
     }
-    if toml::from_str::<toml::Value>(input).ok().and_then(|v| v.get("sbom").cloned()).is_some() {
-        return Err(coded(ErrorCode::E0008, "panpak.toml: [sbom] is written by `panpak pack`, remove it"));
+    if toml::from_str::<toml::Value>(input)
+        .ok()
+        .and_then(|v| v.get("sbom").cloned())
+        .is_some()
+    {
+        return Err(coded(
+            ErrorCode::E0008,
+            "panpak.toml: [sbom] is written by `panpak pack`, remove it",
+        ));
     }
     // `permissions.devices` was a boolean in the test versions: it is a list of categories now.
-    if let Some(d) = toml::from_str::<toml::Value>(input).ok().and_then(|v| v.get("permissions")?.get("devices").cloned()) {
+    if let Some(d) = toml::from_str::<toml::Value>(input)
+        .ok()
+        .and_then(|v| v.get("permissions")?.get("devices").cloned())
+    {
         if d.is_bool() {
             return Err(coded(ErrorCode::E0008, "panpak.toml: permissions.devices is a list of categories now (devices = [\"gamepad\"]), not true or false; leave it out for none"));
         }
     }
     // `[trust]` is written by `panpak pack` from the signing key: an author gives the domain, nothing else.
-    if let Some(t) = toml::from_str::<toml::Value>(input).ok().and_then(|v| v.get("trust").cloned()) {
-        if let Some(k) = t.as_table().into_iter().flat_map(|t| t.keys()).find(|k| k.as_str() != "domain") {
+    if let Some(t) = toml::from_str::<toml::Value>(input)
+        .ok()
+        .and_then(|v| v.get("trust").cloned())
+    {
+        if let Some(k) = t
+            .as_table()
+            .into_iter()
+            .flat_map(|t| t.keys())
+            .find(|k| k.as_str() != "domain")
+        {
             return Err(coded(ErrorCode::E0008, format!("panpak.toml: trust.{k} is written by `panpak pack` from the signing key (give only trust.domain), remove it")));
         }
     }
@@ -980,14 +1233,24 @@ pub fn check_panpak_toml_schema(input: &str) -> Result<()> {
 /// The keys of the manifest inside a package that this panpak does not know, as `place key` texts (`desktop.icons`).
 /// A signed package is read tolerantly, so this only informs: `install` and `update` print a warning.
 pub fn unknown_manifest_keys(f: &mut File, ft: &Footer) -> Vec<String> {
-    let Ok(bytes) = read_at(f, ft.man_off, ft.man_len.min(1 << 20)) else { return Vec::new() };
-    let Ok(text) = std::str::from_utf8(&bytes) else { return Vec::new() };
-    let Ok(found) = unknown_keys_of(text) else { return Vec::new() };
+    let Ok(bytes) = read_at(f, ft.man_off, ft.man_len.min(1 << 20)) else {
+        return Vec::new();
+    };
+    let Ok(text) = std::str::from_utf8(&bytes) else {
+        return Vec::new();
+    };
+    let Ok(found) = unknown_keys_of(text) else {
+        return Vec::new();
+    };
     found
         .into_iter()
         .map(|(place, key)| {
             let sect = place.trim_matches(|c| c == '[' || c == ']');
-            if sect.is_empty() { key.trim_matches(|c| c == '[' || c == ']').to_string() } else { format!("{sect}.{key}") }
+            if sect.is_empty() {
+                key.trim_matches(|c| c == '[' || c == ']').to_string()
+            } else {
+                format!("{sect}.{key}")
+            }
         })
         .collect()
 }
@@ -1047,12 +1310,16 @@ pub fn elf_needs_bytes(b: &[u8]) -> Result<Vec<String>> {
     let is64 = b[4] == 2;
     let (phoff, phnum): (u64, usize) = if is64 {
         ensure!(b.len() >= 58, "truncated ehdr");
-        (u64::from_le_bytes(b[0x20..0x28].try_into().unwrap()),
-         u16::from_le_bytes(b[0x38..0x3A].try_into().unwrap()) as usize)
+        (
+            u64::from_le_bytes(b[0x20..0x28].try_into().unwrap()),
+            u16::from_le_bytes(b[0x38..0x3A].try_into().unwrap()) as usize,
+        )
     } else {
         ensure!(b.len() >= 52, "truncated ehdr");
-        (u32::from_le_bytes(b[0x1C..0x20].try_into().unwrap()) as u64,
-         u16::from_le_bytes(b[0x2C..0x2E].try_into().unwrap()) as usize)
+        (
+            u32::from_le_bytes(b[0x1C..0x20].try_into().unwrap()) as u64,
+            u16::from_le_bytes(b[0x2C..0x2E].try_into().unwrap()) as usize,
+        )
     };
     ensure!(phnum <= 64, "too many phdrs");
     let phsize: u64 = if is64 { 56 } else { 32 };
@@ -1060,22 +1327,28 @@ pub fn elf_needs_bytes(b: &[u8]) -> Result<Vec<String>> {
     let mut loads = Vec::new();
     let mut dyn_off: Option<u64> = None;
     for i in 0..phnum {
-        let o64 = phoff.checked_add(i as u64 * phsize).context("phdr overflow")?;
+        let o64 = phoff
+            .checked_add(i as u64 * phsize)
+            .context("phdr overflow")?;
         // Checked sums: a wrap would bypass the length check below.
         let end64 = o64.checked_add(phsize).context("phdr overflow")?;
         let o = usize::try_from(o64).context("phdr beyond usize")?;
         let end = usize::try_from(end64).context("phdr beyond usize")?;
         ensure!(b.len() >= end, "truncated phdr");
         let (typ, off, vaddr, memsz) = if is64 {
-            (u32::from_le_bytes(b[o..o + 4].try_into().unwrap()),
-             u64::from_le_bytes(b[o + 8..o + 16].try_into().unwrap()),
-             u64::from_le_bytes(b[o + 16..o + 24].try_into().unwrap()),
-             u64::from_le_bytes(b[o + 40..o + 48].try_into().unwrap()))
+            (
+                u32::from_le_bytes(b[o..o + 4].try_into().unwrap()),
+                u64::from_le_bytes(b[o + 8..o + 16].try_into().unwrap()),
+                u64::from_le_bytes(b[o + 16..o + 24].try_into().unwrap()),
+                u64::from_le_bytes(b[o + 40..o + 48].try_into().unwrap()),
+            )
         } else {
-            (u32::from_le_bytes(b[o..o + 4].try_into().unwrap()),
-             u32::from_le_bytes(b[o + 4..o + 8].try_into().unwrap()) as u64,
-             u32::from_le_bytes(b[o + 8..o + 12].try_into().unwrap()) as u64,
-             u32::from_le_bytes(b[o + 20..o + 24].try_into().unwrap()) as u64)
+            (
+                u32::from_le_bytes(b[o..o + 4].try_into().unwrap()),
+                u32::from_le_bytes(b[o + 4..o + 8].try_into().unwrap()) as u64,
+                u32::from_le_bytes(b[o + 8..o + 12].try_into().unwrap()) as u64,
+                u32::from_le_bytes(b[o + 20..o + 24].try_into().unwrap()) as u64,
+            )
         };
         if typ == 1 {
             loads.push((off, vaddr, memsz)); // PT_LOAD
@@ -1101,23 +1374,29 @@ pub fn elf_needs_bytes(b: &[u8]) -> Result<Vec<String>> {
     let (mut strtab_v, mut strsz) = (None, 0u64);
     let esz: usize = if is64 { 16 } else { 8 };
     for i in 0..4096 {
-        let o64 = dyn_off.checked_add(i * esz as u64).context("dyn overflow")?;
+        let o64 = dyn_off
+            .checked_add(i * esz as u64)
+            .context("dyn overflow")?;
         let end64 = o64.checked_add(esz as u64).context("dyn overflow")?;
         let o = usize::try_from(o64).context("dyn beyond usize")?;
         let end = usize::try_from(end64).context("dyn beyond usize")?;
         ensure!(b.len() >= end, "truncated dynamic");
         let (tag, val) = if is64 {
-            (i64::from_le_bytes(b[o..o + 8].try_into().unwrap()),
-             u64::from_le_bytes(b[o + 8..o + 16].try_into().unwrap()))
+            (
+                i64::from_le_bytes(b[o..o + 8].try_into().unwrap()),
+                u64::from_le_bytes(b[o + 8..o + 16].try_into().unwrap()),
+            )
         } else {
-            (i32::from_le_bytes(b[o..o + 4].try_into().unwrap()) as i64,
-             u32::from_le_bytes(b[o + 4..o + 8].try_into().unwrap()) as u64)
+            (
+                i32::from_le_bytes(b[o..o + 4].try_into().unwrap()) as i64,
+                u32::from_le_bytes(b[o + 4..o + 8].try_into().unwrap()) as u64,
+            )
         };
         match tag {
-            0 => break, // DT_NULL
+            0 => break,                // DT_NULL
             1 => needed_idx.push(val), // DT_NEEDED
             5 => strtab_v = Some(val), // DT_STRTAB
-            10 => strsz = val, // DT_STRSZ
+            10 => strsz = val,         // DT_STRSZ
             _ => {}
         }
     }
@@ -1128,7 +1407,9 @@ pub fn elf_needs_bytes(b: &[u8]) -> Result<Vec<String>> {
     let tab_end = if strsz == 0 {
         b.len() // no DT_STRSZ: the file is the only bound
     } else {
-        let end = (strtab as u64).checked_add(strsz).context("strtab overflow")?;
+        let end = (strtab as u64)
+            .checked_add(strsz)
+            .context("strtab overflow")?;
         ensure!(end <= b.len() as u64, "strtab outside file");
         end as usize
     };
@@ -1137,7 +1418,10 @@ pub fn elf_needs_bytes(b: &[u8]) -> Result<Vec<String>> {
         let idx = usize::try_from(idx).context("needed beyond usize")?;
         let o = strtab.checked_add(idx).context("needed overflow")?;
         ensure!(o < tab_end, "needed outside strtab");
-        let end = b[o..tab_end].iter().position(|&c| c == 0).context("string is not NUL-terminated")?;
+        let end = b[o..tab_end]
+            .iter()
+            .position(|&c| c == 0)
+            .context("string is not NUL-terminated")?;
         ensure!(end <= 512, "soname too long");
         out.push(String::from_utf8(b[o..o + end].to_vec()).context("non-UTF-8 soname")?);
     }
@@ -1175,8 +1459,12 @@ pub fn read_package_licenses(f: &mut File, raw_index: &[u8]) -> Result<Vec<(Stri
     let mut dec = ChunkDecoder::new()?;
     let mut raw = Vec::new();
     for e in &entries {
-        let Kind::File { chunks: ids } = &e.kind else { continue };
-        let Ok(rest) = e.path.strip_prefix(LICENSES_DIR) else { continue };
+        let Kind::File { chunks: ids } = &e.kind else {
+            continue;
+        };
+        let Ok(rest) = e.path.strip_prefix(LICENSES_DIR) else {
+            continue;
+        };
         let mut data = Vec::new();
         for &id in ids {
             let c = &chunks[id as usize];
@@ -1193,12 +1481,25 @@ pub fn read_package_licenses(f: &mut File, raw_index: &[u8]) -> Result<Vec<(Stri
 
 /// Read one file of an already verified package by its path in the tree, at most `max` bytes. A path that is not
 /// a regular file of the package (a link, a folder, nothing) is an error. Every chunk is checked against its hash.
-pub fn read_package_file(f: &mut File, raw_index: &[u8], path: &str, max: usize) -> Result<Vec<u8>> {
+pub fn read_package_file(
+    f: &mut File,
+    raw_index: &[u8],
+    path: &str,
+    max: usize,
+) -> Result<Vec<u8>> {
     let (chunks, entries) = parse_index(raw_index)?;
     let want = std::path::Path::new(path);
-    let e = entries.iter().find(|e| e.path == want).with_context(|| format!("{path}: not in the package"))?;
-    let Kind::File { chunks: ids } = &e.kind else { bail!("{path}: not a regular file") };
-    let total: u64 = ids.iter().map(|&id| chunks.get(id as usize).map_or(u64::MAX, |c| c.raw as u64)).fold(0, u64::saturating_add);
+    let e = entries
+        .iter()
+        .find(|e| e.path == want)
+        .with_context(|| format!("{path}: not in the package"))?;
+    let Kind::File { chunks: ids } = &e.kind else {
+        bail!("{path}: not a regular file")
+    };
+    let total: u64 = ids
+        .iter()
+        .map(|&id| chunks.get(id as usize).map_or(u64::MAX, |c| c.raw as u64))
+        .fold(0, u64::saturating_add);
     ensure!(total <= max as u64, "{path}: larger than {max} bytes");
     read_chunks(f, &chunks, ids)
 }
@@ -1232,7 +1533,9 @@ pub struct ChunkDecoder {
 
 impl ChunkDecoder {
     pub fn new() -> Result<Self> {
-        Ok(Self { dec: zstd::stream::raw::Decoder::new().context(CORRUPT_BLOCK)? })
+        Ok(Self {
+            dec: zstd::stream::raw::Decoder::new().context(CORRUPT_BLOCK)?,
+        })
     }
 
     /// Decompress `comp` into `out` (cleared first, capacity reused).
@@ -1241,8 +1544,8 @@ impl ChunkDecoder {
         self.dec.reinit().context(CORRUPT_BLOCK)?;
         out.clear();
         ensure!(!comp.is_empty(), "{CORRUPT_BLOCK}"); // not even a frame header
-        // limit+1 would wrap with limit=u64::MAX: explicit cap. One byte past
-        // the limit is enough to know it was exceeded.
+                                                      // limit+1 would wrap with limit=u64::MAX: explicit cap. One byte past
+                                                      // the limit is enough to know it was exceeded.
         let cap = limit.saturating_add(1);
         let mut input = InBuffer::around(comp);
         let mut filled = 0usize;
@@ -1290,7 +1593,10 @@ pub struct ChunkEncoder {
 
 impl ChunkEncoder {
     pub fn new(level: i32) -> Result<Self> {
-        Ok(Self { enc: zstd::stream::raw::Encoder::new(level)?, out: Vec::new() })
+        Ok(Self {
+            enc: zstd::stream::raw::Encoder::new(level)?,
+            out: Vec::new(),
+        })
     }
 
     /// Compress `data` into one frame; valid until the next call.
@@ -1331,26 +1637,56 @@ const CORRUPT_BLOCK: &str = "unreadable compressed block: corrupt file, redownlo
 
 pub fn read_footer(f: &mut File) -> Result<Footer> {
     let size = f.metadata()?.len();
-    ensure!(size > FOOTER_LEN, "file too short to be a .panpak: incomplete or corrupt file, redownload it");
+    ensure!(
+        size > FOOTER_LEN,
+        "file too short to be a .panpak: incomplete or corrupt file, redownload it"
+    );
     let b = read_at(f, size - FOOTER_LEN, FOOTER_LEN)?;
     parse_footer(size, &b)
 }
 
 /// Footer parsing from bytes (read_footer reads from the file and delegates here).
 pub fn parse_footer(size: u64, b: &[u8]) -> Result<Footer> {
-    ensure!(size > FOOTER_LEN, "file too short to be a .panpak: incomplete or corrupt file, redownload it");
-    ensure!(b.len() == FOOTER_LEN as usize, "truncated footer: incomplete or corrupt file, redownload it");
-    crate::ensure_code!(&b[0..8] != record::RECORD_MAGIC, ErrorCode::E0010, "{}", record::NOT_A_PACKAGE);
-    crate::ensure_code!(&b[0..8] == MAGIC, ErrorCode::E0001, "wrong magic: not a panpak file");
+    ensure!(
+        size > FOOTER_LEN,
+        "file too short to be a .panpak: incomplete or corrupt file, redownload it"
+    );
+    ensure!(
+        b.len() == FOOTER_LEN as usize,
+        "truncated footer: incomplete or corrupt file, redownload it"
+    );
+    crate::ensure_code!(
+        &b[0..8] != record::RECORD_MAGIC,
+        ErrorCode::E0010,
+        "{}",
+        record::NOT_A_PACKAGE
+    );
+    crate::ensure_code!(
+        &b[0..8] == MAGIC,
+        ErrorCode::E0001,
+        "wrong magic: not a panpak file"
+    );
     let mut r = Reader::new(&b[8..]);
     let version = r.u32()?;
     crate::ensure_code!(version == FORMAT_VERSION, ErrorCode::E0002, "unsupported format version {version} (this runtime reads only v1): update panpak to the latest version");
     let flags = r.u32()?;
-    crate::ensure_code!(flags == FORMAT_FLAGS, ErrorCode::E0002, "unknown flags ({flags:#x}): future format, update the runtime");
+    crate::ensure_code!(
+        flags == FORMAT_FLAGS,
+        ErrorCode::E0002,
+        "unknown flags ({flags:#x}): future format, update the runtime"
+    );
     let (index_off, index_len) = (r.u64()?, r.u64()?);
     let (man_off, man_len) = (r.u64()?, r.u64()?);
     let root: [u8; 32] = b[48..80].try_into()?;
-    Ok(Footer { version, flags, index_off, index_len, man_off, man_len, root })
+    Ok(Footer {
+        version,
+        flags,
+        index_off,
+        index_len,
+        man_off,
+        man_len,
+        root,
+    })
 }
 
 /// Layout coherence (spec §3): adjacent index and manifest, no extra bytes.
@@ -1372,8 +1708,16 @@ pub fn check_layout(size: u64, ft: &Footer) -> Result<()> {
     );
     // A manifest or an index of length 0 is not one: it would also make an empty range (`off + len - 1`) when the file is read by ranges.
     crate::ensure_code!(ft.man_len > 0 && ft.index_len > 0, ErrorCode::E0003, "incoherent layout: empty manifest or index (corrupt or tampered file: redownload it from a trusted source)");
-    crate::ensure_code!(ft.man_len <= MAX_MANIFEST_TOML, ErrorCode::E0003, "manifest too large");
-    crate::ensure_code!(ft.index_len <= MAX_INDEX_COMP, ErrorCode::E0003, "compressed index too large");
+    crate::ensure_code!(
+        ft.man_len <= MAX_MANIFEST_TOML,
+        ErrorCode::E0003,
+        "manifest too large"
+    );
+    crate::ensure_code!(
+        ft.index_len <= MAX_INDEX_COMP,
+        ErrorCode::E0003,
+        "compressed index too large"
+    );
     Ok(())
 }
 
@@ -1402,8 +1746,14 @@ impl<'a> Reader<'a> {
     }
 
     fn take(&mut self, n: usize) -> Result<&'a [u8]> {
-        let end = self.p.checked_add(n).context("truncated index: incomplete file, redownload it")?;
-        ensure!(end <= self.b.len(), "truncated index: incomplete file, redownload it");
+        let end = self
+            .p
+            .checked_add(n)
+            .context("truncated index: incomplete file, redownload it")?;
+        ensure!(
+            end <= self.b.len(),
+            "truncated index: incomplete file, redownload it"
+        );
         let s = &self.b[self.p..end];
         self.p = end;
         Ok(s)
@@ -1439,9 +1789,15 @@ impl<'a> Reader<'a> {
 pub fn safe_path(s: &str) -> Result<PathBuf> {
     ensure!(!s.is_empty(), "empty path");
     ensure!(s.len() <= MAX_PATH_LEN, "path too long");
-    ensure!(!s.chars().any(char::is_control), "unsafe path (control character): {s:?}");
+    ensure!(
+        !s.chars().any(char::is_control),
+        "unsafe path (control character): {s:?}"
+    );
     for comp in s.split('/') {
-        ensure!(!comp.is_empty() && comp != "." && comp != "..", "unsafe path: {s}");
+        ensure!(
+            !comp.is_empty() && comp != "." && comp != "..",
+            "unsafe path: {s}"
+        );
     }
     let p = PathBuf::from(s);
     for c in p.components() {
@@ -1461,7 +1817,10 @@ pub fn link_escapes(link: &std::path::Path, target: &str) -> bool {
     if t.is_absolute() {
         return true;
     }
-    let mut norm = link.parent().unwrap_or(std::path::Path::new("")).to_path_buf();
+    let mut norm = link
+        .parent()
+        .unwrap_or(std::path::Path::new(""))
+        .to_path_buf();
     for c in t.components() {
         match c {
             Component::Normal(x) => norm.push(x),
@@ -1514,9 +1873,20 @@ pub fn parse_index(raw: &[u8]) -> Result<(Vec<Chunk>, Vec<Entry>)> {
     for _ in 0..n {
         let hash: [u8; 32] = r.take(32)?.try_into().unwrap();
         let (off, comp, raw_len) = (r.u64()?, r.u32()?, r.u32()?);
-        ensure!((1..=MAX_CHUNK_COMP).contains(&comp), "comp_len out of range");
-        ensure!((1..=MAX_CHUNK_RAW).contains(&raw_len), "raw_len out of range");
-        chunks.push(Chunk { hash, off, comp, raw: raw_len });
+        ensure!(
+            (1..=MAX_CHUNK_COMP).contains(&comp),
+            "comp_len out of range"
+        );
+        ensure!(
+            (1..=MAX_CHUNK_RAW).contains(&raw_len),
+            "raw_len out of range"
+        );
+        chunks.push(Chunk {
+            hash,
+            off,
+            comp,
+            raw: raw_len,
+        });
     }
     let n_entries = r.u32()?;
     let mut entries = Vec::with_capacity(n_entries.min(65536) as usize);
@@ -1528,7 +1898,10 @@ pub fn parse_index(raw: &[u8]) -> Result<(Vec<Chunk>, Vec<Entry>)> {
         ensure!((1..=MAX_PATH_LEN).contains(&l), "path_len out of range");
         let path_s = std::str::from_utf8(r.take(l)?).context("non-UTF-8 path")?;
         let path = safe_path(path_s)?;
-        ensure!(seen.insert(path.clone()), "duplicate path in index: {path_s}");
+        ensure!(
+            seen.insert(path.clone()),
+            "duplicate path in index: {path_s}"
+        );
         let kind = r.u8()?;
         let mode = r.u32()? & 0o777;
         let mut info = FileInfo::default();
@@ -1553,14 +1926,25 @@ pub fn parse_index(raw: &[u8]) -> Result<(Vec<Chunk>, Vec<Entry>)> {
             1 => Kind::Dir,
             2 => {
                 let l = r.u16()? as usize;
-                ensure!((1..=MAX_SYMLINK_LEN).contains(&l), "symlink target out of range");
+                ensure!(
+                    (1..=MAX_SYMLINK_LEN).contains(&l),
+                    "symlink target out of range"
+                );
                 let t = String::from_utf8(r.take(l)?.to_vec()).context("non-UTF-8 target")?;
-                ensure!(!t.chars().any(char::is_control), "unsafe symlink target (control character)");
+                ensure!(
+                    !t.chars().any(char::is_control),
+                    "unsafe symlink target (control character)"
+                );
                 Kind::Link(t)
             }
             k => anyhow::bail!("unknown kind {k}"),
         };
-        entries.push(Entry { path, mode, kind, info });
+        entries.push(Entry {
+            path,
+            mode,
+            kind,
+            info,
+        });
     }
     r.finish()?;
     Ok((chunks, entries))
@@ -1611,8 +1995,14 @@ pub fn encode_index(chunks: &[Chunk], entries: &[Entry]) -> Vec<u8> {
 /// Strict public-key parsing (spec §3.2): exact prefix
 /// lowercase `ed25519:`, then exactly 64 [0-9a-f] characters.
 pub fn parse_pubkey(s: &str) -> Result<ed25519_dalek::VerifyingKey> {
-    let hexs = s.strip_prefix("ed25519:").context("key without `ed25519:` prefix")?;
-    ensure!(hexs.len() == 64, "key: expected 64 hex chars, found {}", hexs.len());
+    let hexs = s
+        .strip_prefix("ed25519:")
+        .context("key without `ed25519:` prefix")?;
+    ensure!(
+        hexs.len() == 64,
+        "key: expected 64 hex chars, found {}",
+        hexs.len()
+    );
     ensure!(
         hexs.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')),
         "key: only lowercase [0-9a-f]"
@@ -1632,8 +2022,16 @@ pub fn read_secret_file(path: &std::path::Path) -> Result<String> {
     use std::os::unix::fs::MetadataExt;
     let shown = path.display();
     let lmeta = std::fs::symlink_metadata(path).with_context(|| format!("secret file {shown}"))?;
-    crate::ensure_code!(!lmeta.file_type().is_symlink(), ErrorCode::E5003, "secret file {shown} is a symlink: refusing to follow it");
-    crate::ensure_code!(lmeta.file_type().is_file(), ErrorCode::E5003, "secret file {shown} is not a regular file");
+    crate::ensure_code!(
+        !lmeta.file_type().is_symlink(),
+        ErrorCode::E5003,
+        "secret file {shown} is a symlink: refusing to follow it"
+    );
+    crate::ensure_code!(
+        lmeta.file_type().is_file(),
+        ErrorCode::E5003,
+        "secret file {shown} is not a regular file"
+    );
     let f = std::fs::File::open(path).with_context(|| format!("secret file {shown}"))?;
     // Check the opened file, not the path: closes the lstat/open race.
     let meta = f.metadata()?;
@@ -1650,8 +2048,12 @@ pub fn read_secret_file(path: &std::path::Path) -> Result<String> {
     );
     let mut buf = Vec::new();
     f.take(129).read_to_end(&mut buf)?;
-    ensure!(buf.len() <= 128, "secret file {shown} is too large for a key");
-    let text = String::from_utf8(buf).map_err(|_| anyhow!("secret file {shown} is not valid UTF-8"))?;
+    ensure!(
+        buf.len() <= 128,
+        "secret file {shown} is too large for a key"
+    );
+    let text =
+        String::from_utf8(buf).map_err(|_| anyhow!("secret file {shown} is not valid UTF-8"))?;
     Ok(text.trim().to_string())
 }
 
@@ -1698,22 +2100,31 @@ pub fn encode_sig_block(sig: &[u8; 64]) -> Vec<u8> {
 
 /// The length of the signature block of a file of `size` bytes (check_layout has said it is a sound one).
 pub fn sig_block_len(size: u64, ft: &Footer) -> u64 {
-    size.saturating_sub(FOOTER_LEN).saturating_sub(ft.man_off.saturating_add(ft.man_len))
+    size.saturating_sub(FOOTER_LEN)
+        .saturating_sub(ft.man_off.saturating_add(ft.man_len))
 }
 
 /// Read a signature block and return the package signature. Rules: exactly one entry of type 1, critical, 64 bytes; an entry of a type
 /// that this reader does not know is ignored when it is not marked critical and refuses the file when it is; flag bits other than
 /// the critical bit are not defined and refuse; the entries fill the block exactly.
 pub fn parse_sig_block(block: &[u8]) -> Result<[u8; 64]> {
-    let bad = |m: &str| coded(ErrorCode::E0003, format!("signature block: {m} (corrupt or tampered file: redownload it from a trusted source)"));
+    let bad = |m: &str| {
+        coded(ErrorCode::E0003, format!("signature block: {m} (corrupt or tampered file: redownload it from a trusted source)"))
+    };
     if block.len() as u64 > MAX_SIG_BLOCK {
         return Err(bad("too large"));
     }
     let mut r = Reader::new(block);
     let mut found: Option<[u8; 64]> = None;
     while r.p < block.len() {
-        let (ty, fl, len) = (r.u16().map_err(|_| bad("truncated entry"))?, r.u16().map_err(|_| bad("truncated entry"))?, r.u32().map_err(|_| bad("truncated entry"))?);
-        let data = r.take(len as usize).map_err(|_| bad("an entry is longer than the block"))?;
+        let (ty, fl, len) = (
+            r.u16().map_err(|_| bad("truncated entry"))?,
+            r.u16().map_err(|_| bad("truncated entry"))?,
+            r.u32().map_err(|_| bad("truncated entry"))?,
+        );
+        let data = r
+            .take(len as usize)
+            .map_err(|_| bad("an entry is longer than the block"))?;
         if fl & !SIG_FLAG_CRITICAL != 0 {
             return Err(bad("an entry has flags that this panpak does not know"));
         }
@@ -1743,11 +2154,15 @@ pub fn verify(f: &mut File, ft: &Footer) -> Result<(Manifest, Vec<u8>)> {
 
     let blob = read_at(f, ft.man_off, ft.man_len + sig_block_len(size, ft))?;
     let (toml_b, block) = blob.split_at(ft.man_len as usize);
-    let man: Manifest =
-        toml::from_str(std::str::from_utf8(toml_b).context("non-UTF-8 manifest")?)?;
+    let man: Manifest = toml::from_str(std::str::from_utf8(toml_b).context("non-UTF-8 manifest")?)?;
     // Only to say the right thing about a package made before `[format]`: it would otherwise be told that its signature is not valid.
     require_format(&man)?;
-    let vk = parse_pubkey(trust::require(&man)?.root.first().context("[trust] without a root")?)?;
+    let vk = parse_pubkey(
+        trust::require(&man)?
+            .root
+            .first()
+            .context("[trust] without a root")?,
+    )?;
 
     let sig = ed25519_dalek::Signature::from_bytes(&parse_sig_block(block)?);
     let msg = package_message(ft.version, ft.flags, &ft.root, toml_b);
@@ -1764,7 +2179,11 @@ pub fn verify(f: &mut File, ft: &Footer) -> Result<(Manifest, Vec<u8>)> {
 
     let comp = read_at(f, ft.index_off, ft.index_len)?;
     let raw = decode_capped(&comp, MAX_INDEX_RAW)?;
-    crate::ensure_code!(blake3::hash(&raw).as_bytes() == &ft.root, ErrorCode::E0004, "root hash mismatch: tampered index or corrupt file, redownload it from a trusted source");
+    crate::ensure_code!(
+        blake3::hash(&raw).as_bytes() == &ft.root,
+        ErrorCode::E0004,
+        "root hash mismatch: tampered index or corrupt file, redownload it from a trusted source"
+    );
     Ok((man, raw))
 }
 
@@ -1808,7 +2227,10 @@ mod tests {
     #[test]
     fn a_manifest_without_format_is_a_package_of_a_test_version() {
         let man: Manifest = toml::from_str(MIN_MAN).unwrap();
-        for e in [require_format(&man).unwrap_err(), check_format(&man).unwrap_err()] {
+        for e in [
+            require_format(&man).unwrap_err(),
+            check_format(&man).unwrap_err(),
+        ] {
             assert_eq!(code_in(&e), ErrorCode::E0011);
             assert!(format!("{e:#}").contains("make it again"), "{e:#}");
         }
@@ -1837,8 +2259,19 @@ mod tests {
         m.format.as_mut().unwrap().critical = vec!["permissions.deny_udp".into()];
         let e = check_format(&m).unwrap_err();
         assert_eq!(code_in(&e), ErrorCode::E0002);
-        assert!(format!("{e:#}").contains("permissions.deny_udp") && format!("{e:#}").contains("update panpak"), "{e:#}");
-        for known in ["permissions.network", "permissions.exec_written", "launch.env", "abi.needs", "runtime.stub_hash", "env"] {
+        assert!(
+            format!("{e:#}").contains("permissions.deny_udp")
+                && format!("{e:#}").contains("update panpak"),
+            "{e:#}"
+        );
+        for known in [
+            "permissions.network",
+            "permissions.exec_written",
+            "launch.env",
+            "abi.needs",
+            "runtime.stub_hash",
+            "env",
+        ] {
             let mut m = with_format("");
             m.format.as_mut().unwrap().critical = vec![known.into()];
             assert!(check_format(&m).is_ok(), "{known}");
@@ -1856,10 +2289,19 @@ mod tests {
         let e = check_format(&m).unwrap_err();
         assert_eq!(code_in(&e), ErrorCode::E0012);
         let t = format!("{e:#}");
-        assert!(t.contains("`permissions.x11`") && t.contains("`permissions.network`") && t.contains("make the package again"), "{t}");
+        assert!(
+            t.contains("`permissions.x11`")
+                && t.contains("`permissions.network`")
+                && t.contains("make the package again"),
+            "{t}"
+        );
         // With the list complete it is accepted; a longer list (a field this panpak knows that is not used) is too.
         let mut ok = m.clone();
-        ok.format.as_mut().unwrap().critical = vec!["permissions.network".into(), "permissions.x11".into(), "launch.args".into()];
+        ok.format.as_mut().unwrap().critical = vec![
+            "permissions.network".into(),
+            "permissions.x11".into(),
+            "launch.args".into(),
+        ];
         assert!(check_format(&ok).is_ok());
         // A field of a section that is not critical is not asked for.
         assert!(check_format(&with_format("[desktop]\nwm_class = \"X\"\n")).is_ok());
@@ -1869,10 +2311,16 @@ mod tests {
     fn the_critical_list_is_made_again_in_the_text_and_the_rest_of_the_text_is_kept() {
         let text = format!("{MIN_MAN}[format]\nmin_panpak = 1\ncritical = []\ncompression = \"zstd\"\nchunking = \"c\"\npacked_by = \"t\"\n[permissions]\nx11 = true\n[future]\nthing = 1\n");
         let out = with_recomputed_critical(&text).unwrap();
-        assert!(out.contains("\ncritical = [\"permissions.x11\"]\ncompression"), "{out}");
+        assert!(
+            out.contains("\ncritical = [\"permissions.x11\"]\ncompression"),
+            "{out}"
+        );
         assert!(out.contains("[future]\nthing = 1\n") && out.contains("packed_by = \"t\""));
         // Made again over an old, wrong list, and idempotent.
-        let wrong = text.replace("critical = []", "critical = [\"launch.args\", \"permissions.x11\", \"permissions.deny_udp\"]");
+        let wrong = text.replace(
+            "critical = []",
+            "critical = [\"launch.args\", \"permissions.x11\", \"permissions.deny_udp\"]",
+        );
         assert_eq!(with_recomputed_critical(&wrong).unwrap(), out);
         assert_eq!(with_recomputed_critical(&out).unwrap(), out);
         assert!(check_format(&toml::from_str(&out).unwrap()).is_ok());
@@ -1886,14 +2334,25 @@ mod tests {
         let e = toml::from_str::<Manifest>(&text).unwrap_err();
         assert!(e.to_string().contains("future"), "{e}");
         // And the same text is flagged as an unknown key by the tolerant reader that only warns elsewhere.
-        assert!(unknown_keys_of(&text).unwrap().iter().any(|(p, k)| p == "[format]" && k == "future"));
+        assert!(unknown_keys_of(&text)
+            .unwrap()
+            .iter()
+            .any(|(p, k)| p == "[format]" && k == "future"));
     }
 
     #[test]
     fn pack_writes_the_critical_list_from_what_the_manifest_uses() {
         let m: Manifest = toml::from_str(&format!("{MIN_MAN}[permissions]\nnetwork = true\nx11 = true\n[launch]\nargs = [\"a\"]\n[desktop]\nwm_class = \"X\"\n[env]\nA = \"b\"\n")).unwrap();
         // A critical section lists its keys, `env` stands for itself, a section that does not change what is safe is not listed.
-        assert_eq!(critical_paths(&m), ["env", "launch.args", "permissions.network", "permissions.x11"]);
+        assert_eq!(
+            critical_paths(&m),
+            [
+                "env",
+                "launch.args",
+                "permissions.network",
+                "permissions.x11"
+            ]
+        );
         assert!(critical_paths(&toml::from_str(MIN_MAN).unwrap()).is_empty());
     }
 
@@ -1906,23 +2365,52 @@ mod tests {
         sorted.sort();
         sorted.dedup();
         assert_eq!(sorted.len(), names.len(), "a section twice in SECTIONS");
-        for s in ["app", "format", "abi", "permissions", "launch", "desktop", "runtime", "origin", "update", "env", "provenance"] {
+        for s in [
+            "app",
+            "format",
+            "abi",
+            "permissions",
+            "launch",
+            "desktop",
+            "runtime",
+            "origin",
+            "update",
+            "env",
+            "provenance",
+        ] {
             assert!(names.contains(&s), "{s} is not classified");
         }
-        assert!(SECTIONS.contains(&("permissions", true)) && SECTIONS.contains(&("launch", true)) && SECTIONS.contains(&("env", true)));
+        assert!(
+            SECTIONS.contains(&("permissions", true))
+                && SECTIONS.contains(&("launch", true))
+                && SECTIONS.contains(&("env", true))
+        );
         assert!(SECTIONS.contains(&("update", false)) && SECTIONS.contains(&("format", false)));
-        for (sect, keys) in [("permissions", PERM_KEYS), ("launch", LAUNCH_KEYS), ("abi", ABI_KEYS), ("runtime", RUNTIME_KEYS)] {
+        for (sect, keys) in [
+            ("permissions", PERM_KEYS),
+            ("launch", LAUNCH_KEYS),
+            ("abi", ABI_KEYS),
+            ("runtime", RUNTIME_KEYS),
+        ] {
             for k in keys {
                 assert!(known_critical(&format!("{sect}.{k}")), "{sect}.{k}");
             }
         }
-        assert!(!known_critical("permissions.deny_udp") && !known_critical("sandbox") && !known_critical("update.key"));
+        assert!(
+            !known_critical("permissions.deny_udp")
+                && !known_critical("sandbox")
+                && !known_critical("update.key")
+        );
     }
 
     #[test]
     fn the_input_of_pack_may_not_have_a_format_table() {
-        let e = check_panpak_toml_schema(&format!("{MIN_MAN}[format]\nmin_panpak = 1\n")).unwrap_err();
-        assert!(format!("{e:#}").contains("written by `panpak pack`"), "{e:#}");
+        let e =
+            check_panpak_toml_schema(&format!("{MIN_MAN}[format]\nmin_panpak = 1\n")).unwrap_err();
+        assert!(
+            format!("{e:#}").contains("written by `panpak pack`"),
+            "{e:#}"
+        );
         assert!(check_panpak_toml_schema(MIN_MAN).is_ok());
     }
 
@@ -1933,9 +2421,15 @@ mod tests {
         )
         .unwrap();
         assert!(check_runtime(&man, RUNTIME_ABI).is_ok()); // No [runtime] => 1.
-        man.runtime = Some(Runtime { min_runtime: Some(RUNTIME_ABI), stub_hash: None });
+        man.runtime = Some(Runtime {
+            min_runtime: Some(RUNTIME_ABI),
+            stub_hash: None,
+        });
         assert!(check_runtime(&man, RUNTIME_ABI).is_ok());
-        man.runtime = Some(Runtime { min_runtime: Some(RUNTIME_ABI + 1), stub_hash: None });
+        man.runtime = Some(Runtime {
+            min_runtime: Some(RUNTIME_ABI + 1),
+            stub_hash: None,
+        });
         assert!(check_runtime(&man, RUNTIME_ABI).is_err());
         // Serde roundtrip of the [runtime] section.
         let s = toml::to_string(&man).unwrap();
@@ -1982,8 +2476,14 @@ mod tests {
         std::os::unix::fs::symlink("libfoo.so.1.2.3", lib.join("libfoo.so.1")).unwrap();
         std::os::unix::fs::symlink("/etc/passwd", lib.join("libevil.so.9")).unwrap();
         let m = crate::abi::bundled_libs(&dir);
-        assert_eq!(m.get("libfoo.so.1"), Some(&std::path::PathBuf::from("lib/libfoo.so.1.2.3")));
-        assert!(!m.contains_key("libevil.so.9"), "symlink outside tree registered");
+        assert_eq!(
+            m.get("libfoo.so.1"),
+            Some(&std::path::PathBuf::from("lib/libfoo.so.1.2.3"))
+        );
+        assert!(
+            !m.contains_key("libevil.so.9"),
+            "symlink outside tree registered"
+        );
         assert!(!m.contains_key("libfoo.so.1.2.3") || true); // The real file may or may not be present.
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1992,7 +2492,13 @@ mod tests {
     fn inventory_dir(n: &str) -> std::path::PathBuf {
         use std::sync::atomic::{AtomicU32, Ordering};
         static N: AtomicU32 = AtomicU32::new(0);
-        let d = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/inventory-tests").join(format!("{n}-{}-{}", std::process::id(), N.fetch_add(1, Ordering::SeqCst)));
+        let d = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../target/inventory-tests")
+            .join(format!(
+                "{n}-{}-{}",
+                std::process::id(),
+                N.fetch_add(1, Ordering::SeqCst)
+            ));
         std::fs::create_dir_all(&d).unwrap();
         d
     }
@@ -2007,20 +2513,45 @@ mod tests {
 
     #[test]
     fn every_library_that_nothing_provides_is_named_at_once() {
-        let host: std::collections::HashMap<String, std::path::PathBuf> = [("libok.so.1".to_string(), std::path::PathBuf::from("/usr/lib/libok.so.1"))].into();
+        let host: std::collections::HashMap<String, std::path::PathBuf> = [(
+            "libok.so.1".to_string(),
+            std::path::PathBuf::from("/usr/lib/libok.so.1"),
+        )]
+        .into();
         let bundled = std::collections::HashMap::new();
-        let needs: Vec<String> = ["libaa.so.1", "libok.so.1", "Bb.so", "libcc.so.3"].iter().map(|s| s.to_string()).collect();
-        let e = crate::abi::decide(&needs, &[], &[], &host, &bundled).unwrap_err().to_string();
-        assert!(e.contains("libaa.so.1") && e.contains("Bb.so") && e.contains("libcc.so.3"), "all three are named: {e}");
+        let needs: Vec<String> = ["libaa.so.1", "libok.so.1", "Bb.so", "libcc.so.3"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let e = crate::abi::decide(&needs, &[], &[], &host, &bundled)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            e.contains("libaa.so.1") && e.contains("Bb.so") && e.contains("libcc.so.3"),
+            "all three are named: {e}"
+        );
         assert!(!e.contains("libok.so.1"), "{e}");
-        assert!(e.contains("missing on the host and not included in the tree"), "{e}");
+        assert!(
+            e.contains("missing on the host and not included in the tree"),
+            "{e}"
+        );
         // One library: the message that it always had.
         let one: Vec<String> = vec!["libaa.so.1".into()];
-        let e = crate::abi::decide(&one, &[], &[], &host, &bundled).unwrap_err().to_string();
-        assert!(e.starts_with("libaa.so.1 missing on the host and not included in the tree"), "{e}");
+        let e = crate::abi::decide(&one, &[], &[], &host, &bundled)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            e.starts_with("libaa.so.1 missing on the host and not included in the tree"),
+            "{e}"
+        );
         // A library that no program asks for is left out of the list.
-        let e = crate::abi::decide(&needs, &[], &["libaa.so.1".to_string()], &host, &bundled).unwrap_err().to_string();
-        assert!(!e.contains("libaa.so.1") && e.contains("Bb.so") && e.contains("libcc.so.3"), "{e}");
+        let e = crate::abi::decide(&needs, &[], &["libaa.so.1".to_string()], &host, &bundled)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            !e.contains("libaa.so.1") && e.contains("Bb.so") && e.contains("libcc.so.3"),
+            "{e}"
+        );
     }
 
     #[test]
@@ -2029,12 +2560,22 @@ mod tests {
         let d = inventory_dir("noprefix");
         std::fs::create_dir_all(d.join("usr/lib")).unwrap();
         std::fs::write(d.join("usr/lib/Mesh.so"), elf_named("Mesh.so")).unwrap();
-        std::fs::write(d.join("usr/lib/_PartDesign.so"), elf_named("_PartDesign.so")).unwrap();
+        std::fs::write(
+            d.join("usr/lib/_PartDesign.so"),
+            elf_named("_PartDesign.so"),
+        )
+        .unwrap();
         // Not an ELF file: a data file with a name like a module is not a library.
         std::fs::write(d.join("usr/lib/notes.so.txt"), b"text").unwrap();
         let m = crate::abi::bundled_libs(&d);
-        assert_eq!(m.get("Mesh.so"), Some(&std::path::PathBuf::from("usr/lib/Mesh.so")));
-        assert_eq!(m.get("_PartDesign.so"), Some(&std::path::PathBuf::from("usr/lib/_PartDesign.so")));
+        assert_eq!(
+            m.get("Mesh.so"),
+            Some(&std::path::PathBuf::from("usr/lib/Mesh.so"))
+        );
+        assert_eq!(
+            m.get("_PartDesign.so"),
+            Some(&std::path::PathBuf::from("usr/lib/_PartDesign.so"))
+        );
         assert!(!m.contains_key("notes.so.txt"));
     }
 
@@ -2050,9 +2591,20 @@ mod tests {
         // A file that is not ELF is not registered under the name of another library.
         std::fs::write(d.join("lib/readme"), b"libbar.so.2").unwrap();
         let m = crate::abi::bundled_libs(&d);
-        assert_eq!(m.get("libfoo.so.1"), Some(&std::path::PathBuf::from("lib/libfoo.so.1.2.3")), "by SONAME");
-        assert_eq!(m.get("libfoo.so.1.2.3"), Some(&std::path::PathBuf::from("lib/libfoo.so.1.2.3")), "by name");
-        assert_eq!(m.get("mymodule.node"), Some(&std::path::PathBuf::from("plugins/mymodule.node")));
+        assert_eq!(
+            m.get("libfoo.so.1"),
+            Some(&std::path::PathBuf::from("lib/libfoo.so.1.2.3")),
+            "by SONAME"
+        );
+        assert_eq!(
+            m.get("libfoo.so.1.2.3"),
+            Some(&std::path::PathBuf::from("lib/libfoo.so.1.2.3")),
+            "by name"
+        );
+        assert_eq!(
+            m.get("mymodule.node"),
+            Some(&std::path::PathBuf::from("plugins/mymodule.node"))
+        );
         assert!(!m.contains_key("libbar.so.2") && !m.contains_key("readme"));
     }
 
@@ -2067,9 +2619,18 @@ mod tests {
         // A lib-named file that is not ELF is registered as before.
         std::fs::write(d.join("a/libtext.so.9"), b"not elf").unwrap();
         let m = crate::abi::bundled_libs(&d);
-        assert_eq!(m.get("libx.so.1"), Some(&std::path::PathBuf::from("a/libx.so.1")));
-        assert_eq!(m.get("other.so"), Some(&std::path::PathBuf::from("b/other.so")));
-        assert_eq!(m.get("libtext.so.9"), Some(&std::path::PathBuf::from("a/libtext.so.9")));
+        assert_eq!(
+            m.get("libx.so.1"),
+            Some(&std::path::PathBuf::from("a/libx.so.1"))
+        );
+        assert_eq!(
+            m.get("other.so"),
+            Some(&std::path::PathBuf::from("b/other.so"))
+        );
+        assert_eq!(
+            m.get("libtext.so.9"),
+            Some(&std::path::PathBuf::from("a/libtext.so.9"))
+        );
     }
 
     #[test]
@@ -2080,17 +2641,45 @@ mod tests {
         std::os::unix::fs::symlink("Part.so.1", d.join("usr/lib/Part.so")).unwrap();
         std::os::unix::fs::symlink("/etc/passwd", d.join("usr/lib/Evil.so")).unwrap();
         let m = crate::abi::bundled_libs(&d);
-        assert_eq!(m.get("Part.so"), Some(&std::path::PathBuf::from("usr/lib/Part.so.1")));
-        assert!(!m.contains_key("Evil.so"), "a link that leaves the tree is not registered");
+        assert_eq!(
+            m.get("Part.so"),
+            Some(&std::path::PathBuf::from("usr/lib/Part.so.1"))
+        );
+        assert!(
+            !m.contains_key("Evil.so"),
+            "a link that leaves the tree is not registered"
+        );
     }
 
     #[test]
     fn the_patch_of_a_file_is_in_the_signed_index_and_read_back() {
         use crate::{patch::PatchRef, Chunk, Entry, FileInfo, Kind};
-        let chunk = Chunk { hash: [3u8; 32], off: 100, comp: 10, raw: 70_000 };
-        let patch = PatchRef { base: [1u8; 32], off: 12345, len: 777, hash: [2u8; 32] };
-        let mk = |info: FileInfo| vec![Entry { path: std::path::PathBuf::from("bin/app"), mode: 0o755, kind: Kind::File { chunks: vec![0] }, info }];
-        let with = mk(FileInfo { flags: crate::FILE_ELF, soname: Some("libx.so".into()), patch: Some(patch), ext: vec![] });
+        let chunk = Chunk {
+            hash: [3u8; 32],
+            off: 100,
+            comp: 10,
+            raw: 70_000,
+        };
+        let patch = PatchRef {
+            base: [1u8; 32],
+            off: 12345,
+            len: 777,
+            hash: [2u8; 32],
+        };
+        let mk = |info: FileInfo| {
+            vec![Entry {
+                path: std::path::PathBuf::from("bin/app"),
+                mode: 0o755,
+                kind: Kind::File { chunks: vec![0] },
+                info,
+            }]
+        };
+        let with = mk(FileInfo {
+            flags: crate::FILE_ELF,
+            soname: Some("libx.so".into()),
+            patch: Some(patch),
+            ext: vec![],
+        });
         let raw = crate::encode_index(std::slice::from_ref(&chunk), &with);
         let (_, back) = crate::parse_index(&raw).unwrap();
         assert_eq!(back[0].info.patch, Some(patch));
@@ -2098,18 +2687,30 @@ mod tests {
         assert!(back[0].info.flags & crate::FILE_HAS_PATCH != 0);
         // Without a patch the entry is as before: the flag is not set and the four fields are not there.
         let without = crate::encode_index(std::slice::from_ref(&chunk), &mk(FileInfo::default()));
-        assert_eq!(raw.len() - without.len(), (2 + 7) + (32 + 8 + 4 + 32), "the SONAME adds 9 bytes and the patch 76");
+        assert_eq!(
+            raw.len() - without.len(),
+            (2 + 7) + (32 + 8 + 4 + 32),
+            "the SONAME adds 9 bytes and the patch 76"
+        );
         let (_, back) = crate::parse_index(&without).unwrap();
         assert_eq!(back[0].info.patch, None);
         // A patch of length 0 is refused, and so is a flag bit that is not known.
-        let zero = mk(FileInfo { patch: Some(PatchRef { len: 0, ..patch }), ..Default::default() });
+        let zero = mk(FileInfo {
+            patch: Some(PatchRef { len: 0, ..patch }),
+            ..Default::default()
+        });
         assert!(crate::parse_index(&crate::encode_index(&[chunk], &zero)).is_err());
     }
 
     #[test]
     fn the_inventory_from_the_index_takes_files_with_so_in_the_name() {
         use crate::{Entry, Kind};
-        let e = |p: &str, kind| Entry { path: std::path::PathBuf::from(p), mode: 0o755, kind, info: Default::default() };
+        let e = |p: &str, kind| Entry {
+            path: std::path::PathBuf::from(p),
+            mode: 0o755,
+            kind,
+            info: Default::default(),
+        };
         let entries = vec![
             e("usr/lib/Mesh.so", Kind::File { chunks: vec![] }),
             e("usr/lib/libfoo.so.1", Kind::File { chunks: vec![] }),
@@ -2118,20 +2719,42 @@ mod tests {
         ];
         let mut entries = entries;
         // The index says what is an ELF file and what its SONAME is: no file is opened.
-        entries[0].info = crate::FileInfo { flags: crate::FILE_ELF | crate::FILE_HAS_SONAME, soname: Some("Mesh.so".into()), patch: None, ext: vec![] };
-        entries[3].info = crate::FileInfo { flags: crate::FILE_ELF | crate::FILE_HAS_SONAME, soname: Some("libplugin.so.2".into()), patch: None, ext: vec![] };
+        entries[0].info = crate::FileInfo {
+            flags: crate::FILE_ELF | crate::FILE_HAS_SONAME,
+            soname: Some("Mesh.so".into()),
+            patch: None,
+            ext: vec![],
+        };
+        entries[3].info = crate::FileInfo {
+            flags: crate::FILE_ELF | crate::FILE_HAS_SONAME,
+            soname: Some("libplugin.so.2".into()),
+            patch: None,
+            ext: vec![],
+        };
         let m = crate::abi::bundled_libs_from_entries(&entries);
-        assert_eq!(m.get("Mesh.so"), Some(&std::path::PathBuf::from("usr/lib/Mesh.so")));
+        assert_eq!(
+            m.get("Mesh.so"),
+            Some(&std::path::PathBuf::from("usr/lib/Mesh.so"))
+        );
         assert!(m.contains_key("libfoo.so.1") && !m.contains_key("data.txt"));
-        assert_eq!(m.get("libplugin.so.2"), Some(&std::path::PathBuf::from("usr/lib/plugin")), "a file is found by its SONAME");
-        assert!(m.contains_key("plugin"), "and by its name, when it is an ELF file");
+        assert_eq!(
+            m.get("libplugin.so.2"),
+            Some(&std::path::PathBuf::from("usr/lib/plugin")),
+            "a file is found by its SONAME"
+        );
+        assert!(
+            m.contains_key("plugin"),
+            "and by its name, when it is an ELF file"
+        );
     }
 
     /// A measurement, not a check: `PANPAK_BIG_TREE=<folder> cargo test --release -p panpak-core inventory_time -- --ignored --nocapture`.
     #[test]
     #[ignore]
     fn inventory_time_on_a_big_tree() {
-        let Some(tree) = std::env::var_os("PANPAK_BIG_TREE").map(std::path::PathBuf::from) else { return };
+        let Some(tree) = std::env::var_os("PANPAK_BIG_TREE").map(std::path::PathBuf::from) else {
+            return;
+        };
         let walk = || {
             let t = std::time::Instant::now();
             let (mut files, mut stack) = (0usize, vec![tree.clone()]);
@@ -2149,7 +2772,11 @@ mod tests {
         let (files, w) = walk();
         let t = std::time::Instant::now();
         let m = crate::abi::bundled_libs(&tree);
-        eprintln!("walk of {files} entries: {w:?}; bundled_libs: {:?}, {} names", t.elapsed(), m.len());
+        eprintln!(
+            "walk of {files} entries: {w:?}; bundled_libs: {:?}, {} names",
+            t.elapsed(),
+            m.len()
+        );
         let t = std::time::Instant::now();
         let m2 = crate::abi::bundled_libs(&tree);
         eprintln!("second time: {:?}, {} names", t.elapsed(), m2.len());
@@ -2160,12 +2787,21 @@ mod tests {
     #[test]
     fn tests_run_without_the_desktop_of_the_person() {
         for v in ["DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "XAUTHORITY"] {
-            assert!(std::env::var_os(v).is_none(), "{v} is set in a test: the runner of cargo (scripts/test-runner.sh) did not run");
+            assert!(
+                std::env::var_os(v).is_none(),
+                "{v} is set in a test: the runner of cargo (scripts/test-runner.sh) did not run"
+            );
         }
         let bus = std::env::var("DBUS_SESSION_BUS_ADDRESS").unwrap_or_default();
-        assert!(bus.contains("/nonexistent/") || std::env::var_os("PANPAK_CANARY_BUS").is_some(), "the session bus of a test leads to {bus:?}");
+        assert!(
+            bus.contains("/nonexistent/") || std::env::var_os("PANPAK_CANARY_BUS").is_some(),
+            "the session bus of a test leads to {bus:?}"
+        );
         let rt = std::env::var("XDG_RUNTIME_DIR").unwrap_or_default();
-        assert!(!rt.is_empty() && !rt.starts_with("/run/user/"), "XDG_RUNTIME_DIR of a test is {rt:?}");
+        assert!(
+            !rt.is_empty() && !rt.starts_with("/run/user/"),
+            "XDG_RUNTIME_DIR of a test is {rt:?}"
+        );
     }
 
     #[test]
@@ -2179,7 +2815,8 @@ mod tests {
     }
 
     #[test]
-    fn footer_roundtrip() {        let ft = Footer {
+    fn footer_roundtrip() {
+        let ft = Footer {
             version: 1,
             flags: 0,
             index_off: 123,
@@ -2206,7 +2843,15 @@ mod tests {
         assert_eq!(MAGIC.len(), 8);
         assert_eq!(MAGIC, b"PANP\0\x01\0\0");
         assert_eq!(FOOTER_LEN, 80);
-        let ft = Footer { version: 1, flags: 0, index_off: 1, index_len: 2, man_off: 3, man_len: 4, root: [5u8; 32] };
+        let ft = Footer {
+            version: 1,
+            flags: 0,
+            index_off: 1,
+            index_len: 2,
+            man_off: 3,
+            man_len: 4,
+            root: [5u8; 32],
+        };
         assert_eq!(encode_footer(&ft).len(), 80);
     }
 
@@ -2214,18 +2859,35 @@ mod tests {
     fn rejects_unknown_magic() {
         // A magic other than the one defined by the format must NOT
         // be accepted, here as in the verifier.
-        let ft = Footer { version: 1, flags: 0, index_off: 1, index_len: 2, man_off: 3, man_len: 4, root: [5u8; 32] };
+        let ft = Footer {
+            version: 1,
+            flags: 0,
+            index_off: 1,
+            index_len: 2,
+            man_off: 3,
+            man_len: 4,
+            root: [5u8; 32],
+        };
         let mut b = encode_footer(&ft);
         b[0..8].copy_from_slice(b"XXXX\0\x01\0\0");
         let e = parse_footer(81, &b).unwrap_err();
-        assert_eq!(code_of(&e, ErrorCode::E0000), ErrorCode::E0001, "unknown magic accepted");
+        assert_eq!(
+            code_of(&e, ErrorCode::E0000),
+            ErrorCode::E0001,
+            "unknown magic accepted"
+        );
     }
 
     #[test]
     fn docs_errors_lists_every_code() {
-        let docs = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../docs/ERRORS.md")).unwrap();
+        let docs =
+            std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../docs/ERRORS.md"))
+                .unwrap();
         for c in ErrorCode::ALL {
-            assert!(docs.contains(&format!("| {} |", c)), "{c} missing from docs/ERRORS.md");
+            assert!(
+                docs.contains(&format!("| {} |", c)),
+                "{c} missing from docs/ERRORS.md"
+            );
         }
         for c in ErrorCode::ALL {
             // Group digit matches the documented group.
@@ -2236,37 +2898,97 @@ mod tests {
     #[test]
     fn user_errors_have_stable_codes() {
         // Every user error carries a stable code; the text is not asserted.
-        let ft = Footer { version: 1, flags: 0, index_off: 0, index_len: 0, man_off: 0, man_len: 0, root: [7u8; 32] };
+        let ft = Footer {
+            version: 1,
+            flags: 0,
+            index_off: 0,
+            index_len: 0,
+            man_off: 0,
+            man_len: 0,
+            root: [7u8; 32],
+        };
         let code = |r: Result<(), anyhow::Error>| code_of(&r.unwrap_err(), ErrorCode::E0000);
         let mut b = encode_footer(&ft);
         b[8..12].copy_from_slice(&2u32.to_le_bytes());
-        assert_eq!(code(parse_footer(81, &b).map(|_| ())), ErrorCode::E0002, "version");
+        assert_eq!(
+            code(parse_footer(81, &b).map(|_| ())),
+            ErrorCode::E0002,
+            "version"
+        );
         let mut b = encode_footer(&ft);
         b[12..16].copy_from_slice(&1u32.to_le_bytes());
-        assert_eq!(code(parse_footer(81, &b).map(|_| ())), ErrorCode::E0002, "flags");
+        assert_eq!(
+            code(parse_footer(81, &b).map(|_| ())),
+            ErrorCode::E0002,
+            "flags"
+        );
         let mut b = encode_footer(&ft);
         b[0] = b'X';
-        assert_eq!(code(parse_footer(81, &b).map(|_| ())), ErrorCode::E0001, "magic");
+        assert_eq!(
+            code(parse_footer(81, &b).map(|_| ())),
+            ErrorCode::E0001,
+            "magic"
+        );
         // Too short: untyped, falls back to the generic format code.
-        assert_eq!(code(parse_footer(10, &encode_footer(&ft)).map(|_| ())), ErrorCode::E0000, "short");
+        assert_eq!(
+            code(parse_footer(10, &encode_footer(&ft)).map(|_| ())),
+            ErrorCode::E0000,
+            "short"
+        );
         // Incoherent layout.
         let mut bad = ft.clone();
         bad.man_off = 5;
-        assert_eq!(code(check_layout(200, &bad).map(|_| ())), ErrorCode::E0003, "layout");
+        assert_eq!(
+            code(check_layout(200, &bad).map(|_| ())),
+            ErrorCode::E0003,
+            "layout"
+        );
         // Unknown key in pack: untyped, generic.
-        assert_eq!(code(check_panpak_toml_schema("[app]\nid=\"a.b\"\nfuture = 1\n")), ErrorCode::E0008, "schema");
+        assert_eq!(
+            code(check_panpak_toml_schema("[app]\nid=\"a.b\"\nfuture = 1\n")),
+            ErrorCode::E0008,
+            "schema"
+        );
         // The message tells what to do, not only that a key is unknown.
-        let e = format!("{:#}", check_panpak_toml_schema("[desktop]\nfuture = 1\n").unwrap_err());
-        assert!(e.contains("the key `future` in [desktop] is not known to this panpak") && e.contains("needs a newer panpak") && e.contains("panpak install-runtime"), "{e}");
-        let e = format!("{:#}", check_panpak_toml_schema("[future-section]\nx = 1\n").unwrap_err());
-        assert!(e.contains("the section [future-section] is not known"), "{e}");
+        let e = format!(
+            "{:#}",
+            check_panpak_toml_schema("[desktop]\nfuture = 1\n").unwrap_err()
+        );
+        assert!(
+            e.contains("the key `future` in [desktop] is not known to this panpak")
+                && e.contains("needs a newer panpak")
+                && e.contains("panpak install-runtime"),
+            "{e}"
+        );
+        let e = format!(
+            "{:#}",
+            check_panpak_toml_schema("[future-section]\nx = 1\n").unwrap_err()
+        );
+        assert!(
+            e.contains("the section [future-section] is not known"),
+            "{e}"
+        );
         // Rotation with a non-pin key.
         let zero = "ed25519:0000000000000000000000000000000000000000000000000000000000000000";
         let one = "ed25519:1111111111111111111111111111111111111111111111111111111111111111";
         let two = "ed25519:2222222222222222222222222222222222222222222222222222222222222222";
         let _ = (zero, two);
-        let tr = trust::Trust { root: vec![one.into()], threshold: 1, recovery: format!("blake3:{}", "0".repeat(64)), domain: None, chain: vec![] };
-        let e = trust::follow("a.b", &trust::Pin { root: zero.into(), recovery: tr.recovery.clone() }, &tr).unwrap_err();
+        let tr = trust::Trust {
+            root: vec![one.into()],
+            threshold: 1,
+            recovery: format!("blake3:{}", "0".repeat(64)),
+            domain: None,
+            chain: vec![],
+        };
+        let e = trust::follow(
+            "a.b",
+            &trust::Pin {
+                root: zero.into(),
+                recovery: tr.recovery.clone(),
+            },
+            &tr,
+        )
+        .unwrap_err();
         assert_eq!(code_of(&e, ErrorCode::E1000), ErrorCode::E1005, "rotation");
         let m = render(&e, ErrorCode::E1000);
         assert!(m.starts_with("PANPAK-E1005: "), "{m}");
@@ -2274,10 +2996,20 @@ mod tests {
         assert!(!m.contains("panicked"), "internal trace");
         assert!(!m.contains("Os {"), "internal trace");
         // err_text: readable chain with no internal Debug dumps.
-        let chained: anyhow::Result<()> = Err(anyhow::anyhow!(std::io::Error::new(std::io::ErrorKind::NotFound, "missing"))).context("open /tmp/x.panpak");
+        let chained: anyhow::Result<()> = Err(anyhow::anyhow!(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "missing"
+        )))
+        .context("open /tmp/x.panpak");
         let t = err_text(&chained.unwrap_err());
-        assert!(t.contains("open /tmp/x.panpak") && t.contains("missing"), "chain: {t}");
-        assert!(!t.contains("Os {") && !t.contains("code:"), "internal dump: {t}");
+        assert!(
+            t.contains("open /tmp/x.panpak") && t.contains("missing"),
+            "chain: {t}"
+        );
+        assert!(
+            !t.contains("Os {") && !t.contains("code:"),
+            "internal dump: {t}"
+        );
         let full = anyhow::anyhow!(std::io::Error::new(std::io::ErrorKind::StorageFull, "x"));
         assert!(is_storage_full(&full));
         let wrapped = full.context("copy package");
@@ -2288,24 +3020,40 @@ mod tests {
         assert!(!is_storage_full(&plain));
     }
 
-
     fn sample_index() -> (Vec<Chunk>, Vec<Entry>) {
         (
             vec![
-                Chunk { hash: [1u8; 32], off: 100, comp: 50, raw: 70 },
-                Chunk { hash: [2u8; 32], off: 200, comp: 30, raw: 64 },
+                Chunk {
+                    hash: [1u8; 32],
+                    off: 100,
+                    comp: 50,
+                    raw: 70,
+                },
+                Chunk {
+                    hash: [2u8; 32],
+                    off: 200,
+                    comp: 30,
+                    raw: 64,
+                },
             ],
             vec![
                 Entry {
                     path: PathBuf::from("bin/hello"),
                     mode: 0o755,
-                    kind: Kind::File { chunks: vec![0, 1] }, info: Default::default(),
+                    kind: Kind::File { chunks: vec![0, 1] },
+                    info: Default::default(),
                 },
-                Entry { path: PathBuf::from("bin"), mode: 0o755, kind: Kind::Dir, info: Default::default() },
+                Entry {
+                    path: PathBuf::from("bin"),
+                    mode: 0o755,
+                    kind: Kind::Dir,
+                    info: Default::default(),
+                },
                 Entry {
                     path: PathBuf::from("latest"),
                     mode: 0o777,
-                    kind: Kind::Link("bin/hello".into()), info: Default::default(),
+                    kind: Kind::Link("bin/hello".into()),
+                    info: Default::default(),
                 },
             ],
         )
@@ -2363,7 +3111,10 @@ mod tests {
         assert!(l("usr/bin/x", "../../../etc"));
         assert!(l("a", "/etc/passwd"));
         assert!(l("a", ""));
-        assert!(l("python/sitecustomize.py", "/etc/python3.13/sitecustomize.py"));
+        assert!(l(
+            "python/sitecustomize.py",
+            "/etc/python3.13/sitecustomize.py"
+        ));
     }
 
     #[test]
@@ -2380,16 +3131,32 @@ mod tests {
 
     #[test]
     fn index_rejects_duplicate_paths() {
-        let chunks = vec![Chunk { hash: [1u8; 32], off: 0, comp: 10, raw: 20 }];
+        let chunks = vec![Chunk {
+            hash: [1u8; 32],
+            off: 0,
+            comp: 10,
+            raw: 20,
+        }];
         let entries = vec![
-            Entry { path: PathBuf::from("x"), mode: 0o755, kind: Kind::Dir, info: Default::default() },
-            Entry { path: PathBuf::from("x"), mode: 0o755, kind: Kind::Dir, info: Default::default() },
+            Entry {
+                path: PathBuf::from("x"),
+                mode: 0o755,
+                kind: Kind::Dir,
+                info: Default::default(),
+            },
+            Entry {
+                path: PathBuf::from("x"),
+                mode: 0o755,
+                kind: Kind::Dir,
+                info: Default::default(),
+            },
         ];
         assert!(parse_index(&encode_index(&chunks, &entries)).is_err());
     }
 
     #[test]
-    fn safe_path_accepts_relative_rejects_escapes() {        assert!(safe_path("bin/hello").is_ok());
+    fn safe_path_accepts_relative_rejects_escapes() {
+        assert!(safe_path("bin/hello").is_ok());
         assert!(safe_path("a/b/c.txt").is_ok());
         for bad in ["", "/", "/abs", "../x", "a/../../b", "a/../b", "..", "./b"] {
             assert!(safe_path(bad).is_err(), "{bad:?}");
@@ -2417,7 +3184,12 @@ mod tests {
         }
         let good_hash = hex(blake3::hash(stub).as_bytes());
         let man_ok = Manifest {
-            app: App { id: "a.b".into(), name: "N".into(), version: "1".into(), entry: "x".into() },
+            app: App {
+                id: "a.b".into(),
+                name: "N".into(),
+                version: "1".into(),
+                entry: "x".into(),
+            },
             format: None,
             release: None,
             host: None,
@@ -2426,7 +3198,10 @@ mod tests {
             permissions: None,
             launch: None,
             desktop: None,
-            runtime: Some(Runtime { min_runtime: None, stub_hash: Some(good_hash.clone()) }),
+            runtime: Some(Runtime {
+                min_runtime: None,
+                stub_hash: Some(good_hash.clone()),
+            }),
             origin: None,
             trust: None,
             update: None,
@@ -2470,11 +3245,17 @@ mod tests {
         let p = dir.join("chunk.bin");
         std::fs::write(&p, &comp).unwrap();
         let index_for = |declared: u32, hash: [u8; 32]| {
-            let chunks = vec![Chunk { hash, off: 0, comp: comp.len() as u32, raw: declared }];
+            let chunks = vec![Chunk {
+                hash,
+                off: 0,
+                comp: comp.len() as u32,
+                raw: declared,
+            }];
             let entries = vec![Entry {
                 path: PathBuf::from(".panpak/licenses/NOTICE"),
                 mode: 0o644,
-                kind: Kind::File { chunks: vec![0] }, info: Default::default(),
+                kind: Kind::File { chunks: vec![0] },
+                info: Default::default(),
             }];
             encode_index(&chunks, &entries)
         };
@@ -2486,7 +3267,10 @@ mod tests {
         // Declared 1 byte short: the decoder stops at the cap and the chunk is refused.
         let short = index_for(data.len() as u32 - 1, *blake3::hash(&data).as_bytes());
         let err = read_package_licenses(&mut f, &short).unwrap_err();
-        assert!(format!("{err:#}").contains("decompression past the limit"), "{err:#}");
+        assert!(
+            format!("{err:#}").contains("decompression past the limit"),
+            "{err:#}"
+        );
         // Same through the shared helper, as used for every chunk by the stub and the CLI.
         assert!(decode_capped(&comp, data.len() as u64 - 1).is_err());
         assert_eq!(decode_capped(&comp, data.len() as u64).unwrap(), data);
@@ -2500,7 +3284,18 @@ mod tests {
         let layout = |index_len: u64, man_len: u64| {
             let man_off = index_len;
             let size = man_off + man_len + MIN_SIG_BLOCK + FOOTER_LEN;
-            (size, Footer { version: 1, flags: 0, index_off: 0, index_len, man_off, man_len, root: [0; 32] })
+            (
+                size,
+                Footer {
+                    version: 1,
+                    flags: 0,
+                    index_off: 0,
+                    index_len,
+                    man_off,
+                    man_len,
+                    root: [0; 32],
+                },
+            )
         };
         let (size, ft) = layout(MAX_INDEX_COMP, MAX_MANIFEST_TOML);
         check_layout(size, &ft).expect("values at the limits are accepted");
@@ -2512,7 +3307,10 @@ mod tests {
 
         let (size, ft) = layout(MAX_INDEX_COMP + 1, 100);
         let err = check_layout(size, &ft).unwrap_err();
-        assert!(format!("{err:#}").contains("compressed index too large"), "{err:#}");
+        assert!(
+            format!("{err:#}").contains("compressed index too large"),
+            "{err:#}"
+        );
         assert_eq!(code_of(&err, ErrorCode::E0000), ErrorCode::E0003);
     }
 
@@ -2520,9 +3318,21 @@ mod tests {
     fn a_footer_with_an_empty_manifest_or_index_is_refused() {
         for (index_len, man_len) in [(0u64, 40u64), (100, 0), (0, 0)] {
             let size = index_len + man_len + MIN_SIG_BLOCK + FOOTER_LEN;
-            let ft = Footer { version: 1, flags: 0, index_off: 0, index_len, man_off: index_len, man_len, root: [0; 32] };
+            let ft = Footer {
+                version: 1,
+                flags: 0,
+                index_off: 0,
+                index_len,
+                man_off: index_len,
+                man_len,
+                root: [0; 32],
+            };
             let err = check_layout(size, &ft).unwrap_err();
-            assert_eq!(code_of(&err, ErrorCode::E0000), ErrorCode::E0003, "{index_len} {man_len}: {err:#}");
+            assert_eq!(
+                code_of(&err, ErrorCode::E0000),
+                ErrorCode::E0003,
+                "{index_len} {man_len}: {err:#}"
+            );
         }
     }
 
@@ -2551,18 +3361,36 @@ mod tests {
     fn decode_capped_reference(comp: &[u8], limit: u64) -> Result<Vec<u8>> {
         let mut dec = zstd::Decoder::new(comp)?;
         let mut out = Vec::new();
-        (&mut dec).take(limit.saturating_add(1)).read_to_end(&mut out)?;
+        (&mut dec)
+            .take(limit.saturating_add(1))
+            .read_to_end(&mut out)?;
         ensure!(out.len() as u64 <= limit, "past the limit");
         Ok(out)
     }
 
     #[test]
     fn one_decoder_handles_chunks_of_different_sizes() {
-        let sizes = [0usize, 1, 17, 4096, 131_071, 131_072, 131_073, 300_000, 1 << 20, 5, 700_000];
+        let sizes = [
+            0usize,
+            1,
+            17,
+            4096,
+            131_071,
+            131_072,
+            131_073,
+            300_000,
+            1 << 20,
+            5,
+            700_000,
+        ];
         let mut dec = ChunkDecoder::new().unwrap();
         let mut out = Vec::new();
         for (i, &n) in sizes.iter().enumerate() {
-            let data = if i % 2 == 0 { noise(n, i as u64 + 1) } else { vec![i as u8; n] };
+            let data = if i % 2 == 0 {
+                noise(n, i as u64 + 1)
+            } else {
+                vec![i as u8; n]
+            };
             let comp = zstd::encode_all(&data[..], ZSTD_LEVEL).unwrap();
             dec.decode(&comp, n as u64, &mut out).unwrap();
             assert_eq!(out, data, "chunk of {n} bytes");
@@ -2576,7 +3404,9 @@ mod tests {
         let mut dec = ChunkDecoder::new().unwrap();
         let mut out = Vec::new();
         assert!(dec.decode(&comp, 49_999, &mut out).is_err()); // past the limit
-        assert!(dec.decode(&comp[..comp.len() / 2], 50_000, &mut out).is_err()); // truncated
+        assert!(dec
+            .decode(&comp[..comp.len() / 2], 50_000, &mut out)
+            .is_err()); // truncated
         assert!(dec.decode(b"not zstd at all", 50_000, &mut out).is_err());
         dec.decode(&comp, 50_000, &mut out).unwrap();
         assert_eq!(out, data);
@@ -2619,9 +3449,25 @@ mod tests {
     #[test]
     fn chunk_encoder_produces_the_same_frames_as_encode_all() {
         let mut enc = ChunkEncoder::new(ZSTD_LEVEL).unwrap();
-        let sizes = [0usize, 1, 100, 4096, 8192, 8193, 131_072, 131_073, 262_144, 1 << 20, 3];
+        let sizes = [
+            0usize,
+            1,
+            100,
+            4096,
+            8192,
+            8193,
+            131_072,
+            131_073,
+            262_144,
+            1 << 20,
+            3,
+        ];
         for (i, &n) in sizes.iter().enumerate() {
-            for data in [noise(n, i as u64 + 3), vec![7u8; n], noise(n, 9).iter().map(|b| b & 3).collect()] {
+            for data in [
+                noise(n, i as u64 + 3),
+                vec![7u8; n],
+                noise(n, 9).iter().map(|b| b & 3).collect(),
+            ] {
                 let want = zstd::encode_all(&data[..], ZSTD_LEVEL).unwrap();
                 assert_eq!(enc.encode(&data).unwrap(), &want[..], "{n} bytes");
             }
@@ -2652,7 +3498,15 @@ mod tests {
         b[104..112].copy_from_slice(&total.to_le_bytes()); // p_memsz
         b[120..124].copy_from_slice(&2u32.to_le_bytes());
         b[128..136].copy_from_slice(&(dynoff as u64).to_le_bytes());
-        for (i, (tag, val)) in [(1i64, idx), (5, taboff as u64), (10, strsz.unwrap_or(tab.len() as u64)), (0, 0)].into_iter().enumerate() {
+        for (i, (tag, val)) in [
+            (1i64, idx),
+            (5, taboff as u64),
+            (10, strsz.unwrap_or(tab.len() as u64)),
+            (0, 0),
+        ]
+        .into_iter()
+        .enumerate()
+        {
             let o = dynoff + i * 16;
             b[o..o + 8].copy_from_slice(&tag.to_le_bytes());
             b[o + 8..o + 16].copy_from_slice(&val.to_le_bytes());
@@ -2669,11 +3523,26 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("libplugin.so");
-        std::fs::write(&path, elf_with_strtab(10, "/home/runner/work/FreeCAD/lib/libsqlite3.so", None)).unwrap();
-        assert_eq!(elf_needs_bytes(&std::fs::read(&path).unwrap()).unwrap(), ["/home/runner/work/FreeCAD/lib/libsqlite3.so"]);
+        std::fs::write(
+            &path,
+            elf_with_strtab(10, "/home/runner/work/FreeCAD/lib/libsqlite3.so", None),
+        )
+        .unwrap();
+        assert_eq!(
+            elf_needs_bytes(&std::fs::read(&path).unwrap()).unwrap(),
+            ["/home/runner/work/FreeCAD/lib/libsqlite3.so"]
+        );
         assert!(elf_needs(&path).unwrap().is_empty());
-        std::fs::write(&path, elf_with_strtab(10, "$ORIGIN/../lib/libpython3.so.1", None)).unwrap();
-        assert_eq!(elf_needs(&path).unwrap(), ["libpython3.so.1"], "$ORIGIN names are still reduced to the SONAME");
+        std::fs::write(
+            &path,
+            elf_with_strtab(10, "$ORIGIN/../lib/libpython3.so.1", None),
+        )
+        .unwrap();
+        assert_eq!(
+            elf_needs(&path).unwrap(),
+            ["libpython3.so.1"],
+            "$ORIGIN names are still reduced to the SONAME"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -2688,13 +3557,21 @@ mod tests {
         let honest = elf_with_strtab(100, "libfoo.so.1", None);
         let real = (honest.len() - (64 + 2 * 56 + 4 * 16)) as u64;
         assert!(elf_needs_bytes(&elf_with_strtab(100, "libfoo.so.1", Some(real + 1))).is_err());
-        assert!(elf_needs_bytes(&elf_with_strtab(100, "libfoo.so.1", Some(MAX_STRTAB + 1))).is_err());
+        assert!(
+            elf_needs_bytes(&elf_with_strtab(100, "libfoo.so.1", Some(MAX_STRTAB + 1))).is_err()
+        );
         assert!(elf_needs_bytes(&elf_with_strtab(100, "libfoo.so.1", Some(u64::MAX))).is_err());
         // A name that is cut by the end of the table is not read past it.
         assert!(elf_needs_bytes(&elf_with_strtab(100, "libfoo.so.1", Some(real - 3))).is_err());
         // A table smaller than the file is fine; a missing size falls back to the file.
-        assert_eq!(elf_needs_bytes(&elf_with_strtab(100, "libfoo.so.1", Some(real))).unwrap(), ["libfoo.so.1"]);
-        assert_eq!(elf_needs_bytes(&elf_with_strtab(100, "libfoo.so.1", Some(0))).unwrap(), ["libfoo.so.1"]);
+        assert_eq!(
+            elf_needs_bytes(&elf_with_strtab(100, "libfoo.so.1", Some(real))).unwrap(),
+            ["libfoo.so.1"]
+        );
+        assert_eq!(
+            elf_needs_bytes(&elf_with_strtab(100, "libfoo.so.1", Some(0))).unwrap(),
+            ["libfoo.so.1"]
+        );
     }
 
     #[test]
@@ -2753,10 +3630,13 @@ pub mod abi {
         let mut map = HashMap::new();
         for line in out.lines() {
             let line = line.trim();
-            let Some((left, path)) = line.split_once(" => ") else { continue };
+            let Some((left, path)) = line.split_once(" => ") else {
+                continue;
+            };
             let name = left.split_whitespace().next().unwrap_or("");
             if name.contains(".so") && !name.is_empty() {
-                map.entry(name.to_string()).or_insert_with(|| PathBuf::from(path.trim()));
+                map.entry(name.to_string())
+                    .or_insert_with(|| PathBuf::from(path.trim()));
             }
         }
         map
@@ -2772,7 +3652,8 @@ pub mod abi {
                 let name = e.file_name().to_string_lossy().into_owned();
                 if p.is_dir() && d < depth {
                     stack.push((p, d + 1));
-                } else if (name.starts_with("lib") && name.contains(".so")) || is_loader_name(&name) {
+                } else if (name.starts_with("lib") && name.contains(".so")) || is_loader_name(&name)
+                {
                     map.entry(name).or_insert(p);
                 }
             }
@@ -2789,10 +3670,16 @@ pub mod abi {
     /// The output of `ldconfig -p`: from `PATH` first, then from the folders of the system tools,
     /// which an ordinary user's `PATH` often lacks.
     pub fn ldconfig_output() -> Option<String> {
-        ["ldconfig", "/sbin/ldconfig", "/usr/sbin/ldconfig"].iter().find_map(|c| {
-            let out = std::process::Command::new(c).arg("-p").output().ok().filter(|o| o.status.success())?;
-            Some(String::from_utf8_lossy(&out.stdout).into_owned())
-        })
+        ["ldconfig", "/sbin/ldconfig", "/usr/sbin/ldconfig"]
+            .iter()
+            .find_map(|c| {
+                let out = std::process::Command::new(c)
+                    .arg("-p")
+                    .output()
+                    .ok()
+                    .filter(|o| o.status.success())?;
+                Some(String::from_utf8_lossy(&out.stdout).into_owned())
+            })
     }
 
     /// Host map SONAME -> path: `ldconfig -p`, fallback to dir scan.
@@ -2803,7 +3690,16 @@ pub mod abi {
                 return map;
             }
         }
-        scan_dirs(&["/lib", "/lib64", "/usr/lib", "/usr/lib64", "/usr/lib/x86_64-linux-gnu"], 2)
+        scan_dirs(
+            &[
+                "/lib",
+                "/lib64",
+                "/usr/lib",
+                "/usr/lib64",
+                "/usr/lib/x86_64-linux-gnu",
+            ],
+            2,
+        )
     }
 
     #[cfg(test)]
@@ -2815,13 +3711,23 @@ pub mod abi {
             let d = std::env::temp_dir().join(format!("panpak-scan-{}", std::process::id()));
             let _ = fs::remove_dir_all(&d);
             fs::create_dir_all(d.join("sub")).unwrap();
-            for f in ["libc.so.6", "ld-linux-x86-64.so.2", "sub/ld.so", "sub/libm.so.6", "notalib.txt", "ld-notaloader.txt"] {
+            for f in [
+                "libc.so.6",
+                "ld-linux-x86-64.so.2",
+                "sub/ld.so",
+                "sub/libm.so.6",
+                "notalib.txt",
+                "ld-notaloader.txt",
+            ] {
                 fs::write(d.join(f), b"x").unwrap();
             }
             let m = scan_dirs(&[d.to_str().unwrap()], 2);
             let mut names: Vec<&str> = m.keys().map(String::as_str).collect();
             names.sort();
-            assert_eq!(names, ["ld-linux-x86-64.so.2", "ld.so", "libc.so.6", "libm.so.6"]);
+            assert_eq!(
+                names,
+                ["ld-linux-x86-64.so.2", "ld.so", "libc.so.6", "libm.so.6"]
+            );
             let _ = fs::remove_dir_all(&d);
         }
     }
@@ -2851,14 +3757,20 @@ pub mod abi {
                 // But SONAMEs (lib*.so*) are almost always symlinks to the
                 // versioned file: registered under the link name (what
                 // DT_NEEDED asks for), pointing at the real target.
-                let Ok(m) = fs::symlink_metadata(&p) else { continue };
+                let Ok(m) = fs::symlink_metadata(&p) else {
+                    continue;
+                };
                 if m.file_type().is_symlink() {
                     let name = e.file_name().to_string_lossy().into_owned();
                     let is_lib = name.starts_with("lib") && name.contains(".so");
                     let is_loader = name.starts_with("ld-linux") || name == "ld.so";
                     if is_lib || is_loader || name.contains(".so") {
                         if let Ok(tgt) = fs::read_link(&p) {
-                            let abs = if tgt.is_absolute() { tgt } else { p.parent().unwrap_or(tree).join(tgt) };
+                            let abs = if tgt.is_absolute() {
+                                tgt
+                            } else {
+                                p.parent().unwrap_or(tree).join(tgt)
+                            };
                             if let Ok(rel) = abs.strip_prefix(tree) {
                                 if tree.join(rel).exists() {
                                     if is_lib || is_loader {
@@ -2921,8 +3833,15 @@ pub mod abi {
     /// is registered under its own name, as above.
     pub fn bundled_libs_from_entries(entries: &[crate::Entry]) -> HashMap<String, PathBuf> {
         use crate::Kind;
-        let by_path: HashMap<&Path, &Kind> = entries.iter().map(|e| (e.path.as_path(), &e.kind)).collect();
-        let is_lib_name = |name: &str| (name.starts_with("lib") && name.contains(".so")) || name.starts_with("ld-linux") || name == "ld.so";
+        let by_path: HashMap<&Path, &Kind> = entries
+            .iter()
+            .map(|e| (e.path.as_path(), &e.kind))
+            .collect();
+        let is_lib_name = |name: &str| {
+            (name.starts_with("lib") && name.contains(".so"))
+                || name.starts_with("ld-linux")
+                || name == "ld.so"
+        };
         // Where a path ends up, following links inside the tree (a few steps).
         let resolve = |start: &Path| -> Option<PathBuf> {
             let mut cur = start.to_path_buf();
@@ -2957,11 +3876,14 @@ pub mod abi {
         let mut elfs: Vec<&crate::Entry> = Vec::new();
         let mut other_links: Vec<(String, PathBuf)> = Vec::new();
         for e in sorted {
-            let Some(name) = e.path.file_name().and_then(|n| n.to_str()) else { continue };
+            let Some(name) = e.path.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
             match &e.kind {
                 Kind::File { .. } => {
                     if is_lib_name(name) {
-                        map.entry(name.to_string()).or_insert_with(|| e.path.clone());
+                        map.entry(name.to_string())
+                            .or_insert_with(|| e.path.clone());
                     }
                     if e.info.is_elf() {
                         elfs.push(e);
@@ -2981,7 +3903,8 @@ pub mod abi {
         }
         for e in &elfs {
             if let Some(name) = e.path.file_name().and_then(|n| n.to_str()) {
-                map.entry(name.to_string()).or_insert_with(|| e.path.clone());
+                map.entry(name.to_string())
+                    .or_insert_with(|| e.path.clone());
             }
         }
         for (name, real) in other_links {
@@ -3041,14 +3964,33 @@ pub mod abi {
     /// Ubuntu 26.04 by default, `docs/COMPATIBILITY.md`) or is the driver itself (`libnvidia-*`).
     pub const SYSTEM_ONLY: &[&str] = &[
         // glibc: the loader, libc and the libraries built with it.
-        "ld-linux.so.2", "ld-linux-x86-64.so.2", "libc.so.6", "libm.so.6", "libdl.so.2", "librt.so.1",
-        "libpthread.so.0", "libresolv.so.2", "libutil.so.1", "libanl.so.1", "libBrokenLocale.so.1",
-        "libmvec.so.1", "libthread_db.so.1", "libcidn.so.1", "libnss_*",
+        "ld-linux.so.2",
+        "ld-linux-x86-64.so.2",
+        "libc.so.6",
+        "libm.so.6",
+        "libdl.so.2",
+        "librt.so.1",
+        "libpthread.so.0",
+        "libresolv.so.2",
+        "libutil.so.1",
+        "libanl.so.1",
+        "libBrokenLocale.so.1",
+        "libmvec.so.1",
+        "libthread_db.so.1",
+        "libcidn.so.1",
+        "libnss_*",
         // Graphics stack that must match the driver: Vulkan, GBM, DRM and the drivers.
-        "libvulkan.so.1", "libgbm.so.1", "libdrm.so.2", "libdrm_*", "libxcb-dri3.so.0", "libnvidia-*",
+        "libvulkan.so.1",
+        "libgbm.so.1",
+        "libdrm.so.2",
+        "libdrm_*",
+        "libxcb-dri3.so.0",
+        "libnvidia-*",
         // The Wayland client libraries: Mesa's EGL (the host's) calls into them, and two different copies in one process make
         // `eglGetDisplay` fail ("Failed to create EGL display", observed with a bundled 1.23 next to a newer host).
-        "libwayland-client.so.0", "libwayland-egl.so.1", "libwayland-cursor.so.0",
+        "libwayland-client.so.0",
+        "libwayland-egl.so.1",
+        "libwayland-cursor.so.0",
     ];
 
     /// Libraries internal to Mesa that an app must not ask for: `libglapi` (absent on Fedora 45 and Ubuntu 26.04 by default; Mesa 25.2 and later
@@ -3088,7 +4030,13 @@ pub mod abi {
     /// puts all of them in the package when the tree asks for one, and the farm links all of them from the side chosen, for the programs that open one
     /// with `dlopen`. The symbol check never moves one of them (`system_first`).
     pub const GLVND_FAMILY: &[&str] = &[
-        "libGLdispatch.so.0", "libGL.so.1", "libGLX.so.0", "libOpenGL.so.0", "libEGL.so.1", "libGLESv1_CM.so.1", "libGLESv2.so.2",
+        "libGLdispatch.so.0",
+        "libGL.so.1",
+        "libGLX.so.0",
+        "libOpenGL.so.0",
+        "libEGL.so.1",
+        "libGLESv1_CM.so.1",
+        "libGLESv2.so.2",
     ];
 
     /// True for a library of the libglvnd family.
@@ -3119,14 +4067,26 @@ pub mod abi {
             return Ok(None);
         }
         // A name that only a module asks for and that neither side has is not a member: the module is not available, the app starts (§7.2).
-        let nowhere_optional = |n: &str| !host.contains_key(n) && !bundled.contains_key(n) && optional.iter().any(|g| glob_match(g, n));
+        let nowhere_optional = |n: &str| {
+            !host.contains_key(n)
+                && !bundled.contains_key(n)
+                && optional.iter().any(|g| glob_match(g, n))
+        };
         let members: Vec<&'static str> = GLVND_FAMILY
             .iter()
             .copied()
-            .filter(|n| *n == "libGLdispatch.so.0" || bundled.contains_key(*n) || needs.iter().any(|x| x == n))
+            .filter(|n| {
+                *n == "libGLdispatch.so.0"
+                    || bundled.contains_key(*n)
+                    || needs.iter().any(|x| x == n)
+            })
             .filter(|n| *n == "libGLdispatch.so.0" || !nowhere_optional(n))
             .collect();
-        let preferred: Vec<&str> = GLVND_FAMILY.iter().copied().filter(|n| prefer_host.iter().any(|g| glob_match(g, n))).collect();
+        let preferred: Vec<&str> = GLVND_FAMILY
+            .iter()
+            .copied()
+            .filter(|n| prefer_host.iter().any(|g| glob_match(g, n)))
+            .collect();
         let host_ok = members.iter().all(|n| host.contains_key(*n));
         let bundle_ok = members.iter().all(|n| bundled.contains_key(*n));
         let bundle_any = GLVND_FAMILY.iter().any(|n| bundled.contains_key(*n));
@@ -3155,11 +4115,19 @@ pub mod abi {
         if !bundle_any {
             return Ok(None);
         }
-        let nowhere: Vec<&str> = members.iter().copied().filter(|n| !host.contains_key(*n) && !bundled.contains_key(*n)).collect();
+        let nowhere: Vec<&str> = members
+            .iter()
+            .copied()
+            .filter(|n| !host.contains_key(*n) && !bundled.contains_key(*n))
+            .collect();
         if !nowhere.is_empty() {
             bail!("{} missing on the host and not included in the tree: the app cannot start here (try another distro or report it to the package author)", nowhere.join(", "));
         }
-        let missing: Vec<&str> = members.iter().copied().filter(|n| !bundled.contains_key(*n)).collect();
+        let missing: Vec<&str> = members
+            .iter()
+            .copied()
+            .filter(|n| !bundled.contains_key(*n))
+            .collect();
         bail!("incomplete libglvnd family in the package (missing {}) and on the system: a mix of the two is never used", missing.join(", "))
     }
 
@@ -3168,20 +4136,41 @@ pub mod abi {
 
     /// GLib: the libraries that share one source tree and one version number.
     const GLIB_FAMILY: &[&str] = &[
-        "libglib-2.0.so.0", "libgobject-2.0.so.0", "libgio-2.0.so.0", "libgmodule-2.0.so.0", "libgthread-2.0.so.0",
+        "libglib-2.0.so.0",
+        "libgobject-2.0.so.0",
+        "libgio-2.0.so.0",
+        "libgmodule-2.0.so.0",
+        "libgthread-2.0.so.0",
     ];
     /// GTK 2, 3 and 4 with GDK, and the libraries that are built with them and whose types they
     /// share: GdkPixbuf, ATK and AT-SPI, Pango, Cairo (and its GObject glue), Epoxy, Graphene.
     /// Globs as in `glob_match`.
     const GTK_FAMILY: &[&str] = &[
-        "libgtk-*", "libgdk-*", "libgdk_pixbuf-2.0.so.0", "libatk-1.0.so.0", "libatk-bridge-2.0.so.0", "libatspi.so.0",
-        "libpango-1.0.so.0", "libpangocairo-1.0.so.0", "libpangoft2-1.0.so.0", "libpangoxft-1.0.so.0",
-        "libcairo.so.2", "libcairo-gobject.so.2", "libepoxy.so.0", "libgraphene-1.0.so.0",
+        "libgtk-*",
+        "libgdk-*",
+        "libgdk_pixbuf-2.0.so.0",
+        "libatk-1.0.so.0",
+        "libatk-bridge-2.0.so.0",
+        "libatspi.so.0",
+        "libpango-1.0.so.0",
+        "libpangocairo-1.0.so.0",
+        "libpangoft2-1.0.so.0",
+        "libpangoxft-1.0.so.0",
+        "libcairo.so.2",
+        "libcairo-gobject.so.2",
+        "libepoxy.so.0",
+        "libgraphene-1.0.so.0",
     ];
     /// FFmpeg: the libraries of one release.
     const FFMPEG_FAMILY: &[&str] = &[
-        "libavcodec.*", "libavformat.*", "libavutil.*", "libswresample.*", "libswscale.*", "libavfilter.*",
-        "libavdevice.*", "libpostproc.*",
+        "libavcodec.*",
+        "libavformat.*",
+        "libavutil.*",
+        "libswresample.*",
+        "libswscale.*",
+        "libavfilter.*",
+        "libavdevice.*",
+        "libpostproc.*",
     ];
 
     /// The atomic family of a SONAME, if it belongs to one.
@@ -3247,19 +4236,29 @@ pub mod abi {
         if let Some((from_host, members)) = &glvnd {
             let from_host = *from_host;
             for n in members {
-                let src = if from_host { host.get(*n).map(|p| Source::Host(p.clone())) } else { bundled.get(*n).map(|p| Source::Bundled(p.clone())) };
+                let src = if from_host {
+                    host.get(*n).map(|p| Source::Host(p.clone()))
+                } else {
+                    bundled.get(*n).map(|p| Source::Bundled(p.clone()))
+                };
                 out.push((n.to_string(), src.expect("glvnd_source checked the side")));
             }
         }
         let mut bundle_fam_ok: HashMap<&str, bool> = Default::default();
         let mut host_fam_ok: HashMap<&str, bool> = Default::default();
         for fam in FAMILIES {
-            let fam_needs: Vec<&String> = needs.iter().filter(|n| family_of(n.as_str()) == Some(*fam)).collect();
+            let fam_needs: Vec<&String> = needs
+                .iter()
+                .filter(|n| family_of(n.as_str()) == Some(*fam))
+                .collect();
             if fam_needs.is_empty() {
                 continue;
             }
             let core_ok = family_core(fam).is_none_or(|c| bundled.contains_key(c));
-            bundle_fam_ok.insert(fam, core_ok && fam_needs.iter().all(|n| bundled.contains_key(n.as_str())));
+            bundle_fam_ok.insert(
+                fam,
+                core_ok && fam_needs.iter().all(|n| bundled.contains_key(n.as_str())),
+            );
             host_fam_ok.insert(fam, fam_needs.iter().all(|n| host.contains_key(n.as_str())));
         }
         for n in needs {
@@ -3295,8 +4294,17 @@ pub mod abi {
             // A choice made by the symbol check (see `resolve_consistent`) for a library that has two
             // copies. Not in the B-world, and never for the libraries the system must win.
             if !bundle_libc && !system_first(n) {
-                if let (Some(hp), Some(bp), Some(&use_host)) = (host.get(n), bundled.get(n), prefs.get(n)) {
-                    out.push((n.clone(), if use_host { Source::Host(hp.clone()) } else { Source::Bundled(bp.clone()) }));
+                if let (Some(hp), Some(bp), Some(&use_host)) =
+                    (host.get(n), bundled.get(n), prefs.get(n))
+                {
+                    out.push((
+                        n.clone(),
+                        if use_host {
+                            Source::Host(hp.clone())
+                        } else {
+                            Source::Bundled(bp.clone())
+                        },
+                    ));
                     continue;
                 }
             }
@@ -3323,9 +4331,7 @@ pub mod abi {
             }
             match (host.get(n), bundled.get(n)) {
                 // B-world (glibc in the bundle): bundle-first for build coherence.
-                (_, Some(bp)) if bundle_libc => {
-                    out.push((n.clone(), Source::Bundled(bp.clone())))
-                }
+                (_, Some(bp)) if bundle_libc => out.push((n.clone(), Source::Bundled(bp.clone()))),
                 // glibc and the graphics stack: the system copy, even if the package has one.
                 (Some(hp), Some(_)) if SYSTEM_ONLY.iter().any(|g| glob_match(g, n)) => {
                     out.push((n.clone(), Source::Host(hp.clone())))
@@ -3381,30 +4387,43 @@ pub mod abi {
 
         /// Read the files not yet read, on several threads (no more than the cores, at most 16).
         pub fn prefetch(&mut self, paths: &[PathBuf]) {
-            let mut todo: Vec<&PathBuf> = paths.iter().filter(|p| !self.map.contains_key(*p)).collect();
+            let mut todo: Vec<&PathBuf> = paths
+                .iter()
+                .filter(|p| !self.map.contains_key(*p))
+                .collect();
             todo.sort();
             todo.dedup();
             if todo.is_empty() {
                 return;
             }
-            let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).clamp(1, 16).min(todo.len());
+            let threads = std::thread::available_parallelism()
+                .map_or(1, |n| n.get())
+                .clamp(1, 16)
+                .min(todo.len());
             let next = std::sync::atomic::AtomicUsize::new(0);
-            let found: Vec<(usize, Option<std::sync::Arc<crate::ElfInfo>>)> = std::thread::scope(|sc| {
-                let handles: Vec<_> = (0..threads)
-                    .map(|_| {
-                        sc.spawn(|| {
-                            let mut mine = Vec::new();
-                            loop {
-                                let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                                let Some(p) = todo.get(i) else { break };
-                                mine.push((i, crate::read_elf_info(p).ok().map(std::sync::Arc::new)));
-                            }
-                            mine
+            let found: Vec<(usize, Option<std::sync::Arc<crate::ElfInfo>>)> =
+                std::thread::scope(|sc| {
+                    let handles: Vec<_> = (0..threads)
+                        .map(|_| {
+                            sc.spawn(|| {
+                                let mut mine = Vec::new();
+                                loop {
+                                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                                    let Some(p) = todo.get(i) else { break };
+                                    mine.push((
+                                        i,
+                                        crate::read_elf_info(p).ok().map(std::sync::Arc::new),
+                                    ));
+                                }
+                                mine
+                            })
                         })
-                    })
-                    .collect();
-                handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
-            });
+                        .collect();
+                    handles
+                        .into_iter()
+                        .flat_map(|h| h.join().unwrap_or_default())
+                        .collect()
+                });
             let keys: Vec<PathBuf> = todo.iter().map(|p| (*p).clone()).collect();
             for (i, info) in found {
                 self.map.insert(keys[i].clone(), info);
@@ -3413,7 +4432,12 @@ pub mod abi {
 
         /// Every file that was read.
         pub fn read_paths(&self) -> Vec<PathBuf> {
-            let mut v: Vec<PathBuf> = self.map.iter().filter(|(_, i)| i.is_some()).map(|(p, _)| p.clone()).collect();
+            let mut v: Vec<PathBuf> = self
+                .map
+                .iter()
+                .filter(|(_, i)| i.is_some())
+                .map(|(p, _)| p.clone())
+                .collect();
             v.sort();
             v
         }
@@ -3423,7 +4447,10 @@ pub mod abi {
     fn looks_like_elf(p: &Path) -> bool {
         use std::io::Read as _;
         let mut magic = [0u8; 4];
-        fs::File::open(p).and_then(|mut f| f.read_exact(&mut magic)).is_ok() && &magic == b"\x7fELF"
+        fs::File::open(p)
+            .and_then(|mut f| f.read_exact(&mut magic))
+            .is_ok()
+            && &magic == b"\x7fELF"
     }
 
     /// The ELF files whose needs count for the choices: the entry of the app and the other
@@ -3433,7 +4460,11 @@ pub mod abi {
         let exe = tree.join(entry);
         if let Some(dir) = exe.parent() {
             if let Ok(rd) = fs::read_dir(dir) {
-                let mut names: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.is_file()).collect();
+                let mut names: Vec<PathBuf> = rd
+                    .flatten()
+                    .map(|e| e.path())
+                    .filter(|p| p.is_file())
+                    .collect();
                 names.sort();
                 out.extend(names.into_iter().filter(|p| *p == exe || looks_like_elf(p)));
             }
@@ -3469,16 +4500,27 @@ pub mod abi {
             }
         }
         for lib in CXX_RUNTIME {
-            let (Some(hp), Some(bp)) = (host.get(*lib), bundled.get(*lib)) else { continue };
+            let (Some(hp), Some(bp)) = (host.get(*lib), bundled.get(*lib)) else {
+                continue;
+            };
             let bp = tree.join(bp);
-            let (Some(h), Some(b)) = (cache.get(hp), cache.get(&bp)) else { continue };
-            let (h, b): (HashSet<&String>, HashSet<&String>) = (h.syms.verdef.iter().collect(), b.syms.verdef.iter().collect());
+            let (Some(h), Some(b)) = (cache.get(hp), cache.get(&bp)) else {
+                continue;
+            };
+            let (h, b): (HashSet<&String>, HashSet<&String>) = (
+                h.syms.verdef.iter().collect(),
+                b.syms.verdef.iter().collect(),
+            );
             let want = asked.get(lib).cloned().unwrap_or_default();
-            let missing = |have: &HashSet<&String>| want.iter().filter(|v| !have.contains(v)).count();
-            let newest = |have: &HashSet<&String>| have.iter().filter_map(|v| crate::version_number(v)).max();
+            let missing =
+                |have: &HashSet<&String>| want.iter().filter(|v| !have.contains(v)).count();
+            let newest = |have: &HashSet<&String>| {
+                have.iter().filter_map(|v| crate::version_number(v)).max()
+            };
             let (mh, mb) = (missing(&h), missing(&b));
             // Fewer missing versions first, then the newer copy; a tie keeps the bundled one.
-            let use_host = (mb, std::cmp::Reverse(newest(&b))) > (mh, std::cmp::Reverse(newest(&h)));
+            let use_host =
+                (mb, std::cmp::Reverse(newest(&b))) > (mh, std::cmp::Reverse(newest(&h)));
             prefs.insert((*lib).to_string(), use_host);
         }
         prefs
@@ -3523,7 +4565,15 @@ pub mod abi {
         host: &HashMap<String, PathBuf>,
         optional: &[String],
     ) -> Diagnosis {
-        diagnose_cached(&mut InfoCache::default(), tree, entry, decisions, loader, host, optional)
+        diagnose_cached(
+            &mut InfoCache::default(),
+            tree,
+            entry,
+            decisions,
+            loader,
+            host,
+            optional,
+        )
     }
 
     /// `name` in the folder of `module` or in a folder directly below it.
@@ -3533,7 +4583,13 @@ pub mod abi {
         if here.is_file() {
             return Some(here);
         }
-        fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).filter(|p| p.is_dir()).map(|p| p.join(name)).find(|p| p.is_file())
+        fs::read_dir(dir)
+            .ok()?
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.is_dir())
+            .map(|p| p.join(name))
+            .find(|p| p.is_file())
     }
 
     fn diagnose_cached(
@@ -3578,12 +4634,22 @@ pub mod abi {
             defined.extend(info.syms.defined.iter().copied());
             parsed.push((m.clone(), info));
         }
-        let mut d = Diagnosis { modules: parsed.len(), missing: Vec::new() };
+        let mut d = Diagnosis {
+            modules: parsed.len(),
+            missing: Vec::new(),
+        };
         for (path, info) in &parsed {
-            let shown = path.strip_prefix(tree).unwrap_or(path).display().to_string();
+            let shown = path
+                .strip_prefix(tree)
+                .unwrap_or(path)
+                .display()
+                .to_string();
             for u in &info.syms.undefined {
                 // A versioned symbol asked of a library that only modules ask for is expected to be undefined.
-                if u.version.as_ref().is_some_and(|(_, file)| optional.iter().any(|g| glob_match(g, file))) {
+                if u.version
+                    .as_ref()
+                    .is_some_and(|(_, file)| optional.iter().any(|g| glob_match(g, file)))
+                {
                     continue;
                 }
                 let version = u.version.as_ref().map(|(v, _)| v.as_bytes());
@@ -3621,16 +4687,34 @@ pub mod abi {
     }
 
     /// The dynamic loader in use: the bundled one (glibc in the bundle) or the system's.
-    fn loader_path(tree: &Path, host: &HashMap<String, PathBuf>, bundled: &HashMap<String, PathBuf>) -> Option<PathBuf> {
+    fn loader_path(
+        tree: &Path,
+        host: &HashMap<String, PathBuf>,
+        bundled: &HashMap<String, PathBuf>,
+    ) -> Option<PathBuf> {
         const NAMES: [&str; 2] = ["ld-linux-x86-64.so.2", "ld-linux-aarch64.so.1"];
         // The loader of the bundle, else the one in the inventory of the system, else the one at the
         // standard places: without it every symbol it defines would be reported as missing.
         NAMES
             .iter()
-            .find_map(|n| bundled.get(*n).map(|r| tree.join(r)).or_else(|| host.get(*n).cloned()))
+            .find_map(|n| {
+                bundled
+                    .get(*n)
+                    .map(|r| tree.join(r))
+                    .or_else(|| host.get(*n).cloned())
+            })
             .or_else(|| {
-                let dirs = ["/lib64", "/lib", "/usr/lib64", "/usr/lib", "/usr/lib/x86_64-linux-gnu", "/usr/lib/aarch64-linux-gnu"];
-                dirs.iter().flat_map(|d| NAMES.iter().map(move |n| Path::new(d).join(n))).find(|p| p.is_file())
+                let dirs = [
+                    "/lib64",
+                    "/lib",
+                    "/usr/lib64",
+                    "/usr/lib",
+                    "/usr/lib/x86_64-linux-gnu",
+                    "/usr/lib/aarch64-linux-gnu",
+                ];
+                dirs.iter()
+                    .flat_map(|d| NAMES.iter().map(move |n| Path::new(d).join(n)))
+                    .find(|p| p.is_file())
             })
     }
 
@@ -3657,11 +4741,28 @@ pub mod abi {
         let modules = elf_modules(tree, entry, &first);
         let mut prefs = cxx_runtime_prefs(cache, &modules, host, bundled, tree);
         let mut decisions = decide_with(needs, prefer_host, optional, host, bundled, &prefs)?;
-        let mut diag = diagnose_cached(cache, tree, entry, &decisions, loader.as_deref(), host, optional);
+        let mut diag = diagnose_cached(
+            cache,
+            tree,
+            entry,
+            &decisions,
+            loader.as_deref(),
+            host,
+            optional,
+        );
         let (mut changed, mut blocked, mut steps) = (Vec::new(), HashSet::<String>::new(), 0usize);
         while !diag.missing.is_empty() && steps < MAX_CONSISTENCY_STEPS {
             steps += 1;
-            let flips = flip_candidates(cache, &diag, &decisions, tree, host, bundled, prefer_host, &blocked);
+            let flips = flip_candidates(
+                cache,
+                &diag,
+                &decisions,
+                tree,
+                host,
+                bundled,
+                prefer_host,
+                &blocked,
+            );
             if flips.is_empty() {
                 break;
             }
@@ -3693,7 +4794,13 @@ pub mod abi {
         inputs.extend(loader);
         inputs.sort();
         inputs.dedup();
-        Ok(Resolution { decisions, diagnosis: diag, changed, steps, inputs })
+        Ok(Resolution {
+            decisions,
+            diagnosis: diag,
+            changed,
+            steps,
+            inputs,
+        })
     }
 
     /// Libraries to take from their other copy so that a missing symbol gets defined: name -> true for
@@ -3723,10 +4830,20 @@ pub mod abi {
             }
         };
         // The other copies of the libraries that can move, read at once.
-        let alts: Vec<(&String, PathBuf, bool)> =
-            decisions.iter().filter(|(l, _)| movable(l)).filter_map(|(l, s)| other(l, s).map(|(p, h)| (l, p, h))).collect();
+        let alts: Vec<(&String, PathBuf, bool)> = decisions
+            .iter()
+            .filter(|(l, _)| movable(l))
+            .filter_map(|(l, s)| other(l, s).map(|(p, h)| (l, p, h)))
+            .collect();
         cache.prefetch(&alts.iter().map(|(_, p, _)| p.clone()).collect::<Vec<_>>());
-        let defs: Vec<Option<KeySet>> = alts.iter().map(|(_, p, _)| cache.get(p).map(|i| i.syms.defined.iter().copied().collect())).collect();
+        let defs: Vec<Option<KeySet>> = alts
+            .iter()
+            .map(|(_, p, _)| {
+                cache
+                    .get(p)
+                    .map(|i| i.syms.defined.iter().copied().collect())
+            })
+            .collect();
         let mut wanted = std::collections::BTreeMap::new();
         for (_, key) in &diag.missing {
             let (name, version) = match key.split_once('@') {
@@ -3747,10 +4864,14 @@ pub mod abi {
                 out.insert(lib.clone(), *to_host);
                 continue;
             };
-            let members: Vec<&(String, Source)> = decisions.iter().filter(|(m, _)| family_of(m) == Some(fam)).collect();
+            let members: Vec<&(String, Source)> = decisions
+                .iter()
+                .filter(|(m, _)| family_of(m) == Some(fam))
+                .collect();
             let all_can = members.iter().all(|(m, src)| {
                 let here_is_host = matches!(src, Source::Host(_));
-                here_is_host == *to_host || (movable(m) && other(m, src).is_some_and(|(_, h)| h == *to_host))
+                here_is_host == *to_host
+                    || (movable(m) && other(m, src).is_some_and(|(_, h)| h == *to_host))
             });
             if all_can {
                 for (m, src) in members {
@@ -3789,7 +4910,10 @@ pub mod abi {
         // makes the link. The names of the inventory are read from the files of the tree (a `DT_SONAME` is any bytes), so a name that is not one file name is
         // never used: a decided one stops the start, one that nothing asked for is left out.
         for (name, _) in decisions {
-            anyhow::ensure!(valid_farm_name(name), "the library name {name:?} cannot be a file name of the farm of the app");
+            anyhow::ensure!(
+                valid_farm_name(name),
+                "the library name {name:?} cannot be a file name of the farm of the app"
+            );
         }
         for (soname, src) in decisions {
             let target = match src {
@@ -3800,7 +4924,15 @@ pub mod abi {
         }
         // The loader is not part of the farm: it is the `loader` of the plan (a name of the loader family is left out).
         let is_loader = |n: &str| n.starts_with("ld-linux") || n == "ld.so";
-        let mut others: Vec<(&String, &PathBuf)> = bundled.iter().filter(|(n, _)| n.contains(".so") && !is_loader(n) && valid_farm_name(n) && !decided.contains(n.as_str())).collect();
+        let mut others: Vec<(&String, &PathBuf)> = bundled
+            .iter()
+            .filter(|(n, _)| {
+                n.contains(".so")
+                    && !is_loader(n)
+                    && valid_farm_name(n)
+                    && !decided.contains(n.as_str())
+            })
+            .collect();
         others.sort();
         for (name, rel) in others {
             links.push((name.as_str(), tree.join(rel)));
@@ -3817,11 +4949,17 @@ pub mod abi {
             // A library of the tree is named relative to the farm (`../../trees/<root>/...`), so that the store works after it is moved; a library of
             // the system keeps its absolute path.
             let in_tree = target.starts_with(tree);
-            let target = if in_tree && farm.is_absolute() && target.is_absolute() { crate::durable::relative_to(&target, &farm) } else { target };
+            let target = if in_tree && farm.is_absolute() && target.is_absolute() {
+                crate::durable::relative_to(&target, &farm)
+            } else {
+                target
+            };
             if fs::read_link(&link).ok().as_ref() != Some(&target) {
                 // Host/bundle decisions can change after host updates;
                 // a stale farm must not keep obsolete links.
-                if fs::symlink_metadata(&link).is_ok() { fs::remove_file(&link)?; }
+                if fs::symlink_metadata(&link).is_ok() {
+                    fs::remove_file(&link)?;
+                }
                 std::os::unix::fs::symlink(&target, &link)
                     .with_context(|| format!("farm {soname}"))?;
             }
@@ -3831,12 +4969,18 @@ pub mod abi {
         // Included loader? glibc in the bundle => use it for everything.
         let has_libc = bundled.keys().any(|n| n.starts_with("libc.so"));
         let loader = has_libc.then(|| find_loader(tree)).transpose()?;
-        Ok(Plan { loader, ld_path: libdirs })
+        Ok(Plan {
+            loader,
+            ld_path: libdirs,
+        })
     }
 
     /// Is `name` one plain file name: not empty, not `.` or `..`, no `/`, no NUL and no control character?
     fn valid_farm_name(name: &str) -> bool {
-        !name.is_empty() && name != "." && name != ".." && !name.chars().any(|c| c == '/' || c.is_control())
+        !name.is_empty()
+            && name != "."
+            && name != ".."
+            && !name.chars().any(|c| c == '/' || c.is_control())
     }
 
     fn find_loader(tree: &Path) -> Result<PathBuf> {
@@ -3857,5 +5001,4 @@ pub mod abi {
         }
         bail!("bundled glibc but loader (ld-linux) not found in tree")
     }
-
 }

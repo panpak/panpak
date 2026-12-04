@@ -31,7 +31,15 @@ pub struct Limits {
 
 impl Default for Limits {
     fn default() -> Self {
-        Limits { max_message: 1 << 20, max_header_fields: 4096, max_string: 1 << 16, max_array_bytes: 1 << 19, max_array_elems: 4096, max_depth: 32, max_fds: 16 }
+        Limits {
+            max_message: 1 << 20,
+            max_header_fields: 4096,
+            max_string: 1 << 16,
+            max_array_bytes: 1 << 19,
+            max_array_elems: 4096,
+            max_depth: 32,
+            max_fds: 16,
+        }
     }
 }
 
@@ -96,17 +104,28 @@ impl Value {
 /// End of the single complete type that starts at `pos` in `sig`. `arrays` and `structs` count the
 /// nesting already open (the protocol allows 32 of each).
 fn type_end(sig: &[u8], pos: usize, arrays: usize, structs: usize) -> Result<usize> {
-    let c = *sig.get(pos).ok_or_else(|| anyhow::anyhow!("signature ends inside a type"))?;
+    let c = *sig
+        .get(pos)
+        .ok_or_else(|| anyhow::anyhow!("signature ends inside a type"))?;
     match c {
-        b'y' | b'b' | b'n' | b'q' | b'i' | b'u' | b'x' | b't' | b'd' | b's' | b'o' | b'g' | b'h' | b'v' => Ok(pos + 1),
+        b'y' | b'b' | b'n' | b'q' | b'i' | b'u' | b'x' | b't' | b'd' | b's' | b'o' | b'g'
+        | b'h' | b'v' => Ok(pos + 1),
         b'a' => {
             ensure!(arrays < 32, "signature: arrays nested too deep");
             if sig.get(pos + 1) == Some(&b'{') {
                 ensure!(structs < 32, "signature: structs nested too deep");
-                let key = *sig.get(pos + 2).ok_or_else(|| anyhow::anyhow!("signature ends inside a dict entry"))?;
-                ensure!(b"ybnqiuxtdsogh".contains(&key), "signature: dict key must be a basic type");
+                let key = *sig
+                    .get(pos + 2)
+                    .ok_or_else(|| anyhow::anyhow!("signature ends inside a dict entry"))?;
+                ensure!(
+                    b"ybnqiuxtdsogh".contains(&key),
+                    "signature: dict key must be a basic type"
+                );
                 let v_end = type_end(sig, pos + 3, arrays + 1, structs + 1)?;
-                ensure!(sig.get(v_end) == Some(&b'}'), "signature: dict entry must have exactly a key and a value");
+                ensure!(
+                    sig.get(v_end) == Some(&b'}'),
+                    "signature: dict entry must have exactly a key and a value"
+                );
                 Ok(v_end + 1)
             } else {
                 type_end(sig, pos + 1, arrays + 1, structs)
@@ -146,7 +165,10 @@ pub fn check_elem(e: &str) -> Result<()> {
 /// A signature of exactly one complete type.
 pub fn check_single(sig: &str) -> Result<()> {
     ensure!(sig.len() <= 255, "signature longer than 255 bytes");
-    ensure!(type_end(sig.as_bytes(), 0, 0, 0)? == sig.len(), "signature: more than one complete type");
+    ensure!(
+        type_end(sig.as_bytes(), 0, 0, 0)? == sig.len(),
+        "signature: more than one complete type"
+    );
     Ok(())
 }
 
@@ -178,7 +200,10 @@ pub fn valid_object_path(p: &str) -> bool {
     if p == "/" {
         return true;
     }
-    p.starts_with('/') && p[1..].split('/').all(|e| !e.is_empty() && e.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
+    p.starts_with('/')
+        && p[1..]
+            .split('/')
+            .all(|e| !e.is_empty() && e.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
 }
 
 // ---- writer (little endian) ----
@@ -251,7 +276,11 @@ impl Writer {
             Value::Array(e, items) => {
                 check_elem(e)?;
                 for it in items {
-                    ensure!(it.signature() == *e, "array element has signature {} instead of {e}", it.signature());
+                    ensure!(
+                        it.signature() == *e,
+                        "array element has signature {} instead of {e}",
+                        it.signature()
+                    );
                 }
                 self.pad(4);
                 let len_at = self.buf.len();
@@ -310,7 +339,13 @@ impl<'a> Reader<'a> {
     /// `buf` is the whole message; `pos` is where the data to read starts, so that alignment is
     /// relative to the start of the message, as the protocol says.
     pub fn new(buf: &'a [u8], pos: usize, big: bool, nfds: usize, lim: Limits) -> Reader<'a> {
-        Reader { buf, pos, big, nfds, lim }
+        Reader {
+            buf,
+            pos,
+            big,
+            nfds,
+            lim,
+        }
     }
     pub fn pos(&self) -> usize {
         self.pos
@@ -333,28 +368,48 @@ impl<'a> Reader<'a> {
     fn u16(&mut self) -> Result<u16> {
         self.align(2)?;
         let b: [u8; 2] = self.take(2)?.try_into()?;
-        Ok(if self.big { u16::from_be_bytes(b) } else { u16::from_le_bytes(b) })
+        Ok(if self.big {
+            u16::from_be_bytes(b)
+        } else {
+            u16::from_le_bytes(b)
+        })
     }
     fn u32(&mut self) -> Result<u32> {
         self.align(4)?;
         let b: [u8; 4] = self.take(4)?.try_into()?;
-        Ok(if self.big { u32::from_be_bytes(b) } else { u32::from_le_bytes(b) })
+        Ok(if self.big {
+            u32::from_be_bytes(b)
+        } else {
+            u32::from_le_bytes(b)
+        })
     }
     fn u64(&mut self) -> Result<u64> {
         self.align(8)?;
         let b: [u8; 8] = self.take(8)?.try_into()?;
-        Ok(if self.big { u64::from_be_bytes(b) } else { u64::from_le_bytes(b) })
+        Ok(if self.big {
+            u64::from_be_bytes(b)
+        } else {
+            u64::from_le_bytes(b)
+        })
     }
     fn string_body(&mut self, len: usize) -> Result<String> {
-        ensure!(len <= self.lim.max_string, "string longer than the limit ({len} bytes)");
+        ensure!(
+            len <= self.lim.max_string,
+            "string longer than the limit ({len} bytes)"
+        );
         let b = self.take(len)?;
         ensure!(self.take(1)?[0] == 0, "string is not NUL-terminated");
         ensure!(!b.contains(&0), "string with a NUL byte");
-        Ok(std::str::from_utf8(b).map_err(|_| anyhow::anyhow!("string is not UTF-8"))?.to_string())
+        Ok(std::str::from_utf8(b)
+            .map_err(|_| anyhow::anyhow!("string is not UTF-8"))?
+            .to_string())
     }
     /// Read one value of the single complete type `sig`.
     pub fn value(&mut self, sig: &str, depth: usize) -> Result<Value> {
-        ensure!(depth <= self.lim.max_depth, "values nested deeper than the limit");
+        ensure!(
+            depth <= self.lim.max_depth,
+            "values nested deeper than the limit"
+        );
         let b = sig.as_bytes();
         match b[0] {
             b'y' => Ok(Value::Byte(self.take(1)?[0])),
@@ -372,7 +427,11 @@ impl<'a> Reader<'a> {
             b'd' => Ok(Value::F64(f64::from_bits(self.u64()?))),
             b'h' => {
                 let i = self.u32()?;
-                ensure!((i as usize) < self.nfds, "file descriptor index {i} but {} arrived", self.nfds);
+                ensure!(
+                    (i as usize) < self.nfds,
+                    "file descriptor index {i} but {} arrived",
+                    self.nfds
+                );
                 Ok(Value::Fd(i))
             }
             b's' => {
@@ -400,16 +459,26 @@ impl<'a> Reader<'a> {
             b'a' => {
                 let elem = &sig[1..];
                 let len = self.u32()? as usize;
-                ensure!(len <= self.lim.max_array_bytes, "array longer than the limit ({len} bytes)");
+                ensure!(
+                    len <= self.lim.max_array_bytes,
+                    "array longer than the limit ({len} bytes)"
+                );
                 self.align(alignment(elem.as_bytes()[0]))?;
                 let end = self.pos.checked_add(len).filter(|e| *e <= self.buf.len());
-                let end = end.ok_or_else(|| anyhow::anyhow!("array runs past the end of the message"))?;
+                let end =
+                    end.ok_or_else(|| anyhow::anyhow!("array runs past the end of the message"))?;
                 let mut items = Vec::new();
                 while self.pos < end {
-                    ensure!(items.len() < self.lim.max_array_elems, "array with more elements than the limit");
+                    ensure!(
+                        items.len() < self.lim.max_array_elems,
+                        "array with more elements than the limit"
+                    );
                     items.push(self.value(elem, depth + 1)?);
                 }
-                ensure!(self.pos == end, "array element runs past the length of the array");
+                ensure!(
+                    self.pos == end,
+                    "array element runs past the length of the array"
+                );
                 Ok(Value::Array(elem.to_string(), items))
             }
             b'(' => {
@@ -466,15 +535,18 @@ pub fn valid_dotted_name(s: &str, bus: bool) -> bool {
         return false;
     }
     let parts: Vec<&str> = s.split('.').collect();
-    parts.len() >= 2
-        && parts.iter().all(|e| {
-            let mut c = e.bytes();
-            matches!(c.next(), Some(b) if b.is_ascii_alphabetic() || b == b'_' || (bus && b == b'-')) && c.all(|b| b.is_ascii_alphanumeric() || b == b'_' || (bus && b == b'-'))
-        })
+    parts.len() >= 2 && parts.iter().all(|e| {
+        let mut c = e.bytes();
+        matches!(c.next(), Some(b) if b.is_ascii_alphabetic() || b == b'_' || (bus && b == b'-'))
+            && c.all(|b| b.is_ascii_alphanumeric() || b == b'_' || (bus && b == b'-'))
+    })
 }
 
 fn valid_member(s: &str) -> bool {
-    !s.is_empty() && s.len() <= 255 && !s.as_bytes()[0].is_ascii_digit() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+    !s.is_empty()
+        && s.len() <= 255
+        && !s.as_bytes()[0].is_ascii_digit()
+        && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
 /// Total length of the message whose fixed header is in `head` (the first 16 bytes), checked
@@ -485,7 +557,11 @@ pub fn message_len(head: &[u8; 16], lim: &Limits) -> Result<usize> {
         b'B' => true,
         c => bail!("unknown byte order {c:#x}"),
     };
-    ensure!(head[3] == 1, "protocol version {} is not supported", head[3]);
+    ensure!(
+        head[3] == 1,
+        "protocol version {} is not supported",
+        head[3]
+    );
     let rd = |o: usize| -> u32 {
         let b: [u8; 4] = head[o..o + 4].try_into().unwrap();
         if big {
@@ -495,8 +571,13 @@ pub fn message_len(head: &[u8; 16], lim: &Limits) -> Result<usize> {
         }
     };
     let (body, fields) = (rd(4) as usize, rd(12) as usize);
-    ensure!(fields <= lim.max_header_fields, "header fields longer than the limit ({fields} bytes)");
-    let total = 16usize.checked_add(fields.div_ceil(8) * 8).and_then(|t| t.checked_add(body));
+    ensure!(
+        fields <= lim.max_header_fields,
+        "header fields longer than the limit ({fields} bytes)"
+    );
+    let total = 16usize
+        .checked_add(fields.div_ceil(8) * 8)
+        .and_then(|t| t.checked_add(body));
     match total {
         Some(t) if t <= lim.max_message => Ok(t),
         _ => bail!("message longer than the limit"),
@@ -559,10 +640,22 @@ pub fn parse_head(buf: &[u8], avail_fds: usize, lim: &Limits) -> Result<Head> {
     ensure!(buf.len() >= 16, "message shorter than its fixed header");
     let head: [u8; 16] = buf[..16].try_into().unwrap();
     let total = message_len(&head, lim)?;
-    ensure!(buf.len() == total, "message is {} bytes, header says {total}", buf.len());
+    ensure!(
+        buf.len() == total,
+        "message is {} bytes, header says {total}",
+        buf.len()
+    );
     let big = head[0] == b'B';
-    let mut m = Message { kind: head[1], flags: head[2], ..Default::default() };
-    ensure!((CALL..=SIGNAL).contains(&m.kind), "unknown message type {}", m.kind);
+    let mut m = Message {
+        kind: head[1],
+        flags: head[2],
+        ..Default::default()
+    };
+    ensure!(
+        (CALL..=SIGNAL).contains(&m.kind),
+        "unknown message type {}",
+        m.kind
+    );
     let rd32 = |o: usize| -> u32 {
         let b: [u8; 4] = head[o..o + 4].try_into().unwrap();
         if big {
@@ -578,12 +671,23 @@ pub fn parse_head(buf: &[u8], avail_fds: usize, lim: &Limits) -> Result<Head> {
     let mut r = Reader::new(&buf[..16 + fields_len], 12, big, 0, *lim);
     let fields = r.value("a(yv)", 0)?;
     // The header ends at a multiple of 8; the bytes between are zero padding.
-    ensure!(buf[16 + fields_len..16 + fields_len.div_ceil(8) * 8].iter().all(|b| *b == 0), "padding is not zero");
-    let Value::Array(_, items) = fields else { bail!("header fields") };
+    ensure!(
+        buf[16 + fields_len..16 + fields_len.div_ceil(8) * 8]
+            .iter()
+            .all(|b| *b == 0),
+        "padding is not zero"
+    );
+    let Value::Array(_, items) = fields else {
+        bail!("header fields")
+    };
     let mut seen = [false; 10];
     for it in items {
-        let Value::Struct(mut p) = it else { bail!("header field") };
-        let (Some(Value::Variant(val)), Some(Value::Byte(code))) = (p.pop(), p.pop()) else { bail!("header field") };
+        let Value::Struct(mut p) = it else {
+            bail!("header field")
+        };
+        let (Some(Value::Variant(val)), Some(Value::Byte(code))) = (p.pop(), p.pop()) else {
+            bail!("header field")
+        };
         let code = code as usize;
         if code == 0 || code > 9 {
             continue; // unknown fields are ignored, as the protocol says
@@ -606,11 +710,17 @@ pub fn parse_head(buf: &[u8], avail_fds: usize, lim: &Limits) -> Result<Head> {
             }
             (5, Value::U32(n)) => m.reply_serial = Some(n),
             (6, Value::Str(s)) => {
-                ensure!(s.starts_with(':') || valid_dotted_name(&s, true), "invalid destination");
+                ensure!(
+                    s.starts_with(':') || valid_dotted_name(&s, true),
+                    "invalid destination"
+                );
                 m.destination = Some(s)
             }
             (7, Value::Str(s)) => {
-                ensure!(s.starts_with(':') || valid_dotted_name(&s, true), "invalid sender");
+                ensure!(
+                    s.starts_with(':') || valid_dotted_name(&s, true),
+                    "invalid sender"
+                );
                 m.sender = Some(s)
             }
             (8, Value::Sig(s)) => m.signature = s,
@@ -619,16 +729,45 @@ pub fn parse_head(buf: &[u8], avail_fds: usize, lim: &Limits) -> Result<Head> {
         }
     }
     match m.kind {
-        CALL => ensure!(m.path.is_some() && m.member.is_some(), "method call without path or member"),
-        SIGNAL => ensure!(m.path.is_some() && m.interface.is_some() && m.member.is_some(), "signal without path, interface or member"),
-        ERROR => ensure!(m.error_name.is_some() && m.reply_serial.is_some(), "error without name or reply serial"),
-        _ => ensure!(m.reply_serial.is_some(), "method return without reply serial"),
+        CALL => ensure!(
+            m.path.is_some() && m.member.is_some(),
+            "method call without path or member"
+        ),
+        SIGNAL => ensure!(
+            m.path.is_some() && m.interface.is_some() && m.member.is_some(),
+            "signal without path, interface or member"
+        ),
+        ERROR => ensure!(
+            m.error_name.is_some() && m.reply_serial.is_some(),
+            "error without name or reply serial"
+        ),
+        _ => ensure!(
+            m.reply_serial.is_some(),
+            "method return without reply serial"
+        ),
     }
-    ensure!(m.unix_fds as usize <= lim.max_fds, "message announces {} descriptors, limit is {}", m.unix_fds, lim.max_fds);
-    ensure!(m.unix_fds as usize <= avail_fds, "message announces {} descriptors, {avail_fds} arrived", m.unix_fds);
+    ensure!(
+        m.unix_fds as usize <= lim.max_fds,
+        "message announces {} descriptors, limit is {}",
+        m.unix_fds,
+        lim.max_fds
+    );
+    ensure!(
+        m.unix_fds as usize <= avail_fds,
+        "message announces {} descriptors, {avail_fds} arrived",
+        m.unix_fds
+    );
     check_signature(&m.signature)?;
-    ensure!(m.signature.is_empty() == (body_len == 0), "body and signature disagree");
-    Ok(Head { msg: m, body_start: 16 + fields_len.div_ceil(8) * 8, body_len, big })
+    ensure!(
+        m.signature.is_empty() == (body_len == 0),
+        "body and signature disagree"
+    );
+    Ok(Head {
+        msg: m,
+        body_start: 16 + fields_len.div_ceil(8) * 8,
+        body_len,
+        big,
+    })
 }
 
 /// Parse a whole message. `avail_fds` is how many descriptors are waiting; the message says how
@@ -637,11 +776,20 @@ pub fn parse_message(buf: &[u8], avail_fds: usize, lim: &Limits) -> Result<Messa
     let h = parse_head(buf, avail_fds, lim)?;
     let mut m = h.msg;
     let nfds = m.unix_fds as usize;
-    let mut r = Reader::new(&buf[..h.body_start + h.body_len], h.body_start, h.big, nfds, *lim);
+    let mut r = Reader::new(
+        &buf[..h.body_start + h.body_len],
+        h.body_start,
+        h.big,
+        nfds,
+        *lim,
+    );
     for t in split_signature(&m.signature)? {
         m.body.push(r.value(t, 0)?);
     }
-    ensure!(r.pos() == h.body_start + h.body_len, "bytes left over after the body");
+    ensure!(
+        r.pos() == h.body_start + h.body_len,
+        "bytes left over after the body"
+    );
     Ok(m)
 }
 
@@ -651,9 +799,18 @@ pub fn encode_message(m: &Message) -> Result<Vec<u8>> {
     let mut body = Writer::new();
     // The body is aligned as if it started at a multiple of 8, which it does.
     let sigs = split_signature(&m.signature)?;
-    ensure!(sigs.len() == m.body.len(), "body has {} values, signature has {}", m.body.len(), sigs.len());
+    ensure!(
+        sigs.len() == m.body.len(),
+        "body has {} values, signature has {}",
+        m.body.len(),
+        sigs.len()
+    );
     for (v, s) in m.body.iter().zip(&sigs) {
-        ensure!(v.signature() == *s, "body value has signature {} instead of {s}", v.signature());
+        ensure!(
+            v.signature() == *s,
+            "body value has signature {} instead of {s}",
+            v.signature()
+        );
         body.value(v)?;
     }
     encode_with_body(m, &body.buf)
@@ -665,7 +822,8 @@ pub fn encode_message(m: &Message) -> Result<Vec<u8>> {
 pub fn encode_with_body(m: &Message, body: &[u8]) -> Result<Vec<u8>> {
     check_signature(&m.signature)?;
     let mut fields = Vec::new();
-    let mut field = |code: u8, v: Value| fields.push(Value::Struct(vec![Value::Byte(code), Value::variant(v)]));
+    let mut field =
+        |code: u8, v: Value| fields.push(Value::Struct(vec![Value::Byte(code), Value::variant(v)]));
     if let Some(s) = &m.path {
         field(1, Value::Path(s.clone()));
     }
@@ -708,12 +866,31 @@ mod tests {
     #[test]
     fn the_reply_serial_is_found_in_place() {
         use super::*;
-        let mut m = Message { kind: RETURN, flags: 1, serial: 7, reply_serial: Some(0x11223344), destination: Some(":1.5".into()), sender: Some("org.x.Y".into()), signature: "s".into(), body: vec![Value::str("hi")], ..Default::default() };
+        let mut m = Message {
+            kind: RETURN,
+            flags: 1,
+            serial: 7,
+            reply_serial: Some(0x11223344),
+            destination: Some(":1.5".into()),
+            sender: Some("org.x.Y".into()),
+            signature: "s".into(),
+            body: vec![Value::str("hi")],
+            ..Default::default()
+        };
         let mut raw = encode_message(&m).unwrap();
         let at = reply_serial_offset(&raw).expect("offset");
-        assert_eq!(u32::from_le_bytes(raw[at..at + 4].try_into().unwrap()), 0x11223344);
+        assert_eq!(
+            u32::from_le_bytes(raw[at..at + 4].try_into().unwrap()),
+            0x11223344
+        );
         raw[at..at + 4].copy_from_slice(&9u32.to_le_bytes());
-        assert_eq!(parse_head(&raw, 0, &Limits::default()).unwrap().msg.reply_serial, Some(9));
+        assert_eq!(
+            parse_head(&raw, 0, &Limits::default())
+                .unwrap()
+                .msg
+                .reply_serial,
+            Some(9)
+        );
         m.reply_serial = None;
         m.kind = SIGNAL;
         m.path = Some("/a".into());
@@ -745,19 +922,46 @@ mod tests {
         rt(Value::Path("/org/freedesktop/DBus".into()));
         rt(Value::Sig("a{sv}".into()));
         rt(Value::Fd(3));
-        rt(Value::Array("s".into(), vec![Value::str("a"), Value::str("bc")]));
+        rt(Value::Array(
+            "s".into(),
+            vec![Value::str("a"), Value::str("bc")],
+        ));
         rt(Value::Array("u".into(), vec![]));
-        rt(Value::Array("(sv)".into(), vec![Value::Struct(vec![Value::str("PIDs"), Value::variant(Value::Array("u".into(), vec![Value::U32(1)]))])]));
-        rt(Value::Array("{sv}".into(), vec![Value::Entry(Box::new(Value::str("k")), Box::new(Value::variant(Value::U64(9))))]));
+        rt(Value::Array(
+            "(sv)".into(),
+            vec![Value::Struct(vec![
+                Value::str("PIDs"),
+                Value::variant(Value::Array("u".into(), vec![Value::U32(1)])),
+            ])],
+        ));
+        rt(Value::Array(
+            "{sv}".into(),
+            vec![Value::Entry(
+                Box::new(Value::str("k")),
+                Box::new(Value::variant(Value::U64(9))),
+            )],
+        ));
         rt(Value::Array("x".into(), vec![Value::I64(1), Value::I64(2)]));
     }
 
     #[test]
     fn signatures_are_checked() {
-        for ok in ["", "s", "a{sv}", "a(ss)", "(i(ii))", "aay", "ssa{sv}as", "ah"] {
+        for ok in [
+            "",
+            "s",
+            "a{sv}",
+            "a(ss)",
+            "(i(ii))",
+            "aay",
+            "ssa{sv}as",
+            "ah",
+        ] {
             check_signature(ok).unwrap_or_else(|e| panic!("{ok}: {e}"));
         }
-        for bad in ["a", "(", "()", "(i", "i)", "{sv}", "a{vs}", "a{s}", "a{svx}", "z", "a{(i)s}", "aa", "(a)"] {
+        for bad in [
+            "a", "(", "()", "(i", "i)", "{sv}", "a{vs}", "a{s}", "a{svx}", "z", "a{(i)s}", "aa",
+            "(a)",
+        ] {
             assert!(check_signature(bad).is_err(), "{bad} was accepted");
         }
         assert!(check_signature(&"i".repeat(256)).is_err());
@@ -792,7 +996,17 @@ mod tests {
             destination: Some("org.x".into()),
             signature: "sa{sv}h".into(),
             unix_fds: 1,
-            body: vec![Value::str("hi"), Value::Array("{sv}".into(), vec![Value::Entry(Box::new(Value::str("n")), Box::new(Value::variant(Value::U32(3))))]), Value::Fd(0)],
+            body: vec![
+                Value::str("hi"),
+                Value::Array(
+                    "{sv}".into(),
+                    vec![Value::Entry(
+                        Box::new(Value::str("n")),
+                        Box::new(Value::variant(Value::U32(3))),
+                    )],
+                ),
+                Value::Fd(0),
+            ],
             ..Default::default()
         }
     }
@@ -832,7 +1046,10 @@ mod tests {
             b.push(0);
         }
         let m = parse_message(&b, 0, &Limits::default()).unwrap();
-        assert_eq!((m.member.as_deref(), m.path.as_deref(), m.serial), (Some("Ping"), Some("/"), 1));
+        assert_eq!(
+            (m.member.as_deref(), m.path.as_deref(), m.serial),
+            (Some("Ping"), Some("/"), 1)
+        );
     }
 
     #[test]
@@ -851,15 +1068,28 @@ mod tests {
         assert!(message_len(&head, &Limits::default()).is_err(), "version 2");
         head[3] = 1;
         head[0] = b'x';
-        assert!(message_len(&head, &Limits::default()).is_err(), "byte order");
+        assert!(
+            message_len(&head, &Limits::default()).is_err(),
+            "byte order"
+        );
         // An array longer than the limit, a string longer than the limit.
-        let lim = Limits { max_string: 4, max_array_elems: 2, ..Limits::default() };
+        let lim = Limits {
+            max_string: 4,
+            max_array_elems: 2,
+            ..Limits::default()
+        };
         let mut w = Writer::new();
         w.value(&Value::str("hello")).unwrap();
         assert!(Reader::new(&w.buf, 0, false, 0, lim).value("s", 0).is_err());
         let mut w = Writer::new();
-        w.value(&Value::Array("y".into(), vec![Value::Byte(1), Value::Byte(2), Value::Byte(3)])).unwrap();
-        assert!(Reader::new(&w.buf, 0, false, 0, lim).value("ay", 0).is_err());
+        w.value(&Value::Array(
+            "y".into(),
+            vec![Value::Byte(1), Value::Byte(2), Value::Byte(3)],
+        ))
+        .unwrap();
+        assert!(Reader::new(&w.buf, 0, false, 0, lim)
+            .value("ay", 0)
+            .is_err());
     }
 
     #[test]
@@ -870,7 +1100,9 @@ mod tests {
             b.extend_from_slice(&[1, b'v', 0]);
         }
         b.extend_from_slice(&[1, b'y', 0, 9]);
-        assert!(Reader::new(&b, 0, false, 0, Limits::default()).value("v", 0).is_err());
+        assert!(Reader::new(&b, 0, false, 0, Limits::default())
+            .value("v", 0)
+            .is_err());
     }
 
     #[test]
@@ -878,11 +1110,17 @@ mod tests {
         let l = Limits::default();
         let rd = |b: &[u8], s: &str| Reader::new(b, 0, false, 2, l).value(s, 0);
         assert!(rd(&[2, 0, 0, 0], "b").is_err(), "boolean 2");
-        assert!(rd(&[5, 0, 0, 0, b'a', b'b', b'c', b'd', b'e', 1], "s").is_err(), "no NUL");
+        assert!(
+            rd(&[5, 0, 0, 0, b'a', b'b', b'c', b'd', b'e', 1], "s").is_err(),
+            "no NUL"
+        );
         assert!(rd(&[1, 0, 0, 0, 0, 0], "s").is_err(), "NUL inside");
         assert!(rd(&[2, 0, 0, 0, 0xff, 0xfe, 0], "s").is_err(), "not UTF-8");
         assert!(rd(&[1, 0, 0, 0], "h").is_ok());
-        assert!(rd(&[2, 0, 0, 0], "h").is_err(), "descriptor index past the ones that arrived");
+        assert!(
+            rd(&[2, 0, 0, 0], "h").is_err(),
+            "descriptor index past the ones that arrived"
+        );
         assert!(rd(&[7, 0, 0, 0], "h").is_err());
         // padding that is not zero
         let mut r = Reader::new(&[1, 9, 0, 0, 5, 0, 0, 0], 0, false, 0, l);
@@ -890,7 +1128,11 @@ mod tests {
         assert!(r.value("u", 0).is_err(), "non-zero padding");
         // an array whose elements run past its length
         let mut w = Writer::new();
-        w.value(&Value::Array("u".into(), vec![Value::U32(1), Value::U32(2)])).unwrap();
+        w.value(&Value::Array(
+            "u".into(),
+            vec![Value::U32(1), Value::U32(2)],
+        ))
+        .unwrap();
         w.buf[0] = 6; // length 6 is not a multiple of 4
         assert!(rd(&w.buf, "au").is_err());
     }
@@ -904,7 +1146,8 @@ mod tests {
             let p = e.unwrap().path();
             let b = std::fs::read(&p).unwrap();
             let avail = (b[0] % 20) as usize;
-            parse_message(&b[1..], avail, &Limits::default()).unwrap_or_else(|e| panic!("{}: {e:#}", p.display()));
+            parse_message(&b[1..], avail, &Limits::default())
+                .unwrap_or_else(|e| panic!("{}: {e:#}", p.display()));
             n += 1;
         }
         assert!(n >= 6, "{n} seeds");

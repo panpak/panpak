@@ -19,7 +19,9 @@ pub fn parse_size(s: &str) -> Result<u64> {
         Some('K') => (&s[..s.len() - 1], 1024.0),
         _ => (s, 1.0),
     };
-    let n: f64 = num.parse().with_context(|| format!("{s:?} is not a size like 3G, 0.6G or 512M"))?;
+    let n: f64 = num
+        .parse()
+        .with_context(|| format!("{s:?} is not a size like 3G, 0.6G or 512M"))?;
     if !(n.is_finite() && n > 0.0 && n < 1e6) {
         bail!("{s:?} is not a size like 3G, 0.6G or 512M");
     }
@@ -43,13 +45,28 @@ pub struct Avail {
 
 /// Read `/proc/meminfo` text (`MemAvailable`, `SwapTotal` in kB).
 pub fn parse_meminfo(text: &str) -> (u64, u64) {
-    let kb = |key: &str| text.lines().find_map(|l| l.strip_prefix(key)).and_then(|r| r.split_whitespace().next()).and_then(|n| n.parse::<u64>().ok()).unwrap_or(0) * 1024;
+    let kb = |key: &str| {
+        text.lines()
+            .find_map(|l| l.strip_prefix(key))
+            .and_then(|r| r.split_whitespace().next())
+            .and_then(|n| n.parse::<u64>().ok())
+            .unwrap_or(0)
+            * 1024
+    };
     (kb("MemAvailable:"), kb("SwapTotal:"))
 }
 
 pub fn available() -> Avail {
-    let (mem, swap) = std::fs::read_to_string("/proc/meminfo").map(|t| parse_meminfo(&t)).unwrap_or((0, 0));
-    Avail { mem, swap, cpus: std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1) }
+    let (mem, swap) = std::fs::read_to_string("/proc/meminfo")
+        .map(|t| parse_meminfo(&t))
+        .unwrap_or((0, 0));
+    Avail {
+        mem,
+        swap,
+        cpus: std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(1),
+    }
 }
 
 /// What a build will run with.
@@ -64,12 +81,25 @@ pub struct Plan {
 
 /// `memory` and `per_job` are the recipe's (`None`: not declared); `jobs` is the most it was tested with (`None`: the processors).
 /// With no declared memory nothing can be checked: the build runs with the processors and a cap of the available memory.
-pub fn plan(jobs: Option<u32>, memory: Option<u64>, per_job: Option<u64>, a: Avail) -> Result<Plan> {
-    let max_jobs = jobs.map(|j| j as usize).unwrap_or(a.cpus).min(a.cpus).max(1);
+pub fn plan(
+    jobs: Option<u32>,
+    memory: Option<u64>,
+    per_job: Option<u64>,
+    a: Avail,
+) -> Result<Plan> {
+    let max_jobs = jobs
+        .map(|j| j as usize)
+        .unwrap_or(a.cpus)
+        .min(a.cpus)
+        .max(1);
     let mut notes = Vec::new();
     let Some(mem) = memory else {
         notes.push("the recipe does not say how much memory it needs (build.memory): nothing was checked, and the peak is measured and shown at the end".to_string());
-        return Ok(Plan { jobs: max_jobs, cap: a.mem.max(1 << 30), notes });
+        return Ok(Plan {
+            jobs: max_jobs,
+            cap: a.mem.max(1 << 30),
+            notes,
+        });
     };
     let declared_jobs = jobs.map(|j| j as u64).unwrap_or(max_jobs as u64).max(1);
     let per = per_job.unwrap_or(mem / declared_jobs).max(1);
@@ -77,7 +107,11 @@ pub fn plan(jobs: Option<u32>, memory: Option<u64>, per_job: Option<u64>, a: Ava
     if a.mem < mem && a.mem > 0 {
         // The part of the need that does not depend on the number of jobs is what is left of `memory` with one job: `mem - per * (declared - 1)`.
         let base = mem.saturating_sub(per.saturating_mul(declared_jobs - 1));
-        let fit = if a.mem > base { ((a.mem - base) / per) as usize + 1 } else { 0 };
+        let fit = if a.mem > base {
+            ((a.mem - base) / per) as usize + 1
+        } else {
+            0
+        };
         if fit == 0 {
             return Err(panpak_core::coded(
                 panpak_core::ErrorCode::E6005,
@@ -88,44 +122,91 @@ pub fn plan(jobs: Option<u32>, memory: Option<u64>, per_job: Option<u64>, a: Ava
         notes.push(format!("{} of memory is available and the recipe needs {}: running {j} job(s) instead of {max_jobs}", fmt_size(a.mem), fmt_size(mem)));
     }
     let need = mem.max(per.saturating_mul(j as u64));
-    Ok(Plan { jobs: j, cap: need + need / 4, notes })
+    Ok(Plan {
+        jobs: j,
+        cap: need + need / 4,
+        notes,
+    })
 }
 
 /// Where the kernel keeps the memory counters of a user scope.
 pub fn scope_cgroup(unit: &str) -> PathBuf {
     let uid = unsafe { libc::getuid() };
-    PathBuf::from(format!("/sys/fs/cgroup/user.slice/user-{uid}.slice/user@{uid}.service/app.slice/{unit}.scope"))
+    PathBuf::from(format!(
+        "/sys/fs/cgroup/user.slice/user-{uid}.slice/user@{uid}.service/app.slice/{unit}.scope"
+    ))
 }
 
 /// Can a scope be made here (`systemd-run --user`)?
 pub fn scope_available() -> bool {
-    Command::new("systemd-run").args(["--user", "--scope", "--quiet", "--collect", "--", "true"]).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
+    Command::new("systemd-run")
+        .args(["--user", "--scope", "--quiet", "--collect", "--", "true"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
 }
 
 /// Run `argv` in a systemd user scope with `MemoryMax=cap` and `MemorySwapMax=swap`, output to `log`. Returns the status and the peak
 /// memory of the scope (sampled twice a second; the counter only grows, so the last sample is close to the true peak).
-pub fn run_capped(argv: &[std::ffi::OsString], cap: u64, swap: u64, log: &Path, scoped: bool) -> Result<(ExitStatus, Option<u64>)> {
+pub fn run_capped(
+    argv: &[std::ffi::OsString],
+    cap: u64,
+    swap: u64,
+    log: &Path,
+    scoped: bool,
+) -> Result<(ExitStatus, Option<u64>)> {
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     let out = std::fs::File::create(log).with_context(|| format!("create {}", log.display()))?;
     let err = out.try_clone()?;
-    let unit = format!("panpak-build-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0) % 1_000_000);
+    let unit = format!(
+        "panpak-build-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+            % 1_000_000
+    );
     let mut cmd;
     if scoped {
         cmd = Command::new("systemd-run");
-        cmd.args(["--user", "--scope", "--quiet", "--collect", "--unit", &unit, "-p", &format!("MemoryMax={cap}"), "-p", &format!("MemorySwapMax={swap}"), "--"]).args(argv);
+        cmd.args([
+            "--user",
+            "--scope",
+            "--quiet",
+            "--collect",
+            "--unit",
+            &unit,
+            "-p",
+            &format!("MemoryMax={cap}"),
+            "-p",
+            &format!("MemorySwapMax={swap}"),
+            "--",
+        ])
+        .args(argv);
     } else {
         cmd = Command::new(&argv[0]);
         cmd.args(&argv[1..]);
     }
     cmd.stdin(Stdio::null()).stdout(out).stderr(err);
-    let mut child = cmd.spawn().with_context(|| format!("run {}", argv[0].to_string_lossy()))?;
+    let mut child = cmd
+        .spawn()
+        .with_context(|| format!("run {}", argv[0].to_string_lossy()))?;
     let peak = std::sync::Arc::new(AtomicU64::new(0));
     let stop = std::sync::Arc::new(AtomicBool::new(false));
     let poll = scoped.then(|| {
-        let (peak, stop, path) = (peak.clone(), stop.clone(), scope_cgroup(&unit).join("memory.peak"));
+        let (peak, stop, path) = (
+            peak.clone(),
+            stop.clone(),
+            scope_cgroup(&unit).join("memory.peak"),
+        );
         std::thread::spawn(move || {
             while !stop.load(Ordering::Relaxed) {
-                if let Some(v) = std::fs::read_to_string(&path).ok().and_then(|t| t.trim().parse::<u64>().ok()) {
+                if let Some(v) = std::fs::read_to_string(&path)
+                    .ok()
+                    .and_then(|t| t.trim().parse::<u64>().ok())
+                {
                     peak.store(v, Ordering::Relaxed);
                 }
                 std::thread::sleep(std::time::Duration::from_millis(500));
@@ -182,11 +263,22 @@ mod tests {
         let p = plan(Some(3), Some(4 * G), Some(G), avail(2 * G + G / 2, 16)).unwrap();
         assert_eq!(p.jobs, 1);
         // Not even one job fits.
-        let e = plan(Some(3), Some(4 * G), Some(G), avail(G, 16)).unwrap_err().to_string();
+        let e = plan(Some(3), Some(4 * G), Some(G), avail(G, 16))
+            .unwrap_err()
+            .to_string();
         assert!(e.contains("needs 4.0G") && e.contains("only 1.0G"), "{e}");
-        assert_eq!(panpak_core::code_of(&plan(Some(3), Some(4 * G), Some(G), avail(G, 16)).unwrap_err(), panpak_core::ErrorCode::E6000), panpak_core::ErrorCode::E6005);
+        assert_eq!(
+            panpak_core::code_of(
+                &plan(Some(3), Some(4 * G), Some(G), avail(G, 16)).unwrap_err(),
+                panpak_core::ErrorCode::E6000
+            ),
+            panpak_core::ErrorCode::E6005
+        );
         // Never more jobs than processors.
-        assert_eq!(plan(Some(6), Some(G), None, avail(16 * G, 2)).unwrap().jobs, 2);
+        assert_eq!(
+            plan(Some(6), Some(G), None, avail(16 * G, 2)).unwrap().jobs,
+            2
+        );
         // No declared memory: runs, says it did not check.
         let p = plan(None, None, None, avail(8 * G, 4)).unwrap();
         assert_eq!(p.jobs, 4);

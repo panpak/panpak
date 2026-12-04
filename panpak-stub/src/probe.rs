@@ -100,10 +100,30 @@ fn assemble(prog: &[Ins]) -> Vec<libc::sock_filter> {
         };
         let ins = match i {
             Ins::Label(_) => continue,
-            Ins::Ld(off) => libc::sock_filter { code: BPF_LD_W_ABS, jt: 0, jf: 0, k: *off },
-            Ins::Jeq(k, t, f) => libc::sock_filter { code: BPF_JEQ_K, jt: rel(t), jf: rel(f), k: *k },
-            Ins::Jset(k, t, f) => libc::sock_filter { code: BPF_JSET_K, jt: rel(t), jf: rel(f), k: *k },
-            Ins::Ret(k) => libc::sock_filter { code: BPF_RET_K, jt: 0, jf: 0, k: *k },
+            Ins::Ld(off) => libc::sock_filter {
+                code: BPF_LD_W_ABS,
+                jt: 0,
+                jf: 0,
+                k: *off,
+            },
+            Ins::Jeq(k, t, f) => libc::sock_filter {
+                code: BPF_JEQ_K,
+                jt: rel(t),
+                jf: rel(f),
+                k: *k,
+            },
+            Ins::Jset(k, t, f) => libc::sock_filter {
+                code: BPF_JSET_K,
+                jt: rel(t),
+                jf: rel(f),
+                k: *k,
+            },
+            Ins::Ret(k) => libc::sock_filter {
+                code: BPF_RET_K,
+                jt: 0,
+                jf: 0,
+                k: *k,
+            },
         };
         out.push(ins);
     }
@@ -172,7 +192,11 @@ fn parse_sockaddr(b: &[u8]) -> Option<Addr> {
         return None;
     }
     let family = u16::from_le_bytes([b[0], b[1]]);
-    let mut a = Addr { family, text: None, port: None };
+    let mut a = Addr {
+        family,
+        text: None,
+        port: None,
+    };
     match family {
         1 => {
             let p = &b[2..];
@@ -188,7 +212,10 @@ fn parse_sockaddr(b: &[u8]) -> Option<Addr> {
         }
         2 if b.len() >= 8 => {
             a.port = Some(u16::from_be_bytes([b[2], b[3]]));
-            a.text = Some(("addr", std::net::Ipv4Addr::new(b[4], b[5], b[6], b[7]).to_string()));
+            a.text = Some((
+                "addr",
+                std::net::Ipv4Addr::new(b[4], b[5], b[6], b[7]).to_string(),
+            ));
         }
         10 if b.len() >= 24 => {
             a.port = Some(u16::from_be_bytes([b[2], b[3]]));
@@ -214,7 +241,10 @@ struct Control {
 /// Walk `cmsghdr`s (`len: u64, level: i32, type: i32`, data aligned to 8). `declared` is the length the
 /// app gave; `buf` is what was read of it.
 fn scan_control(buf: &[u8], declared: u64) -> Control {
-    let mut c = Control { present: declared > 0, ..Control::default() };
+    let mut c = Control {
+        present: declared > 0,
+        ..Control::default()
+    };
     let mut off = 0usize;
     while off + 16 <= buf.len() {
         let len = u64::from_le_bytes(buf[off..off + 8].try_into().unwrap()) as usize;
@@ -276,7 +306,12 @@ fn parse_notif(b: &[u8; 80]) -> Notif {
     for (i, a) in args.iter_mut().enumerate() {
         *a = u64_at(b, 32 + 8 * i);
     }
-    Notif { id: u64_at(b, 0), tid: u32::from_le_bytes(b[8..12].try_into().unwrap()), nr: i32::from_le_bytes(b[16..20].try_into().unwrap()) as u32, args }
+    Notif {
+        id: u64_at(b, 0),
+        tid: u32::from_le_bytes(b[8..12].try_into().unwrap()),
+        nr: i32::from_le_bytes(b[16..20].try_into().unwrap()) as u32,
+        args,
+    }
 }
 
 /// Read `len` bytes of the memory of thread `tid` at `addr`.
@@ -337,12 +372,20 @@ impl Supervisor {
                 }
                 None => {
                     self.count(format!("{syscall}:short:addr"));
-                    self.line(n.tid, syscall, &format!(",\"error\":\"address shorter than 2 bytes\"{extra}"));
+                    self.line(
+                        n.tid,
+                        syscall,
+                        &format!(",\"error\":\"address shorter than 2 bytes\"{extra}"),
+                    );
                 }
             },
             Err(e) => {
                 self.count(format!("{syscall}:unreadable:addr"));
-                self.line(n.tid, syscall, &format!(",\"error\":{}{extra}", json_str(&format!("read: {e}"))));
+                self.line(
+                    n.tid,
+                    syscall,
+                    &format!(",\"error\":{}{extra}", json_str(&format!("read: {e}"))),
+                );
             }
         }
     }
@@ -357,10 +400,18 @@ impl Supervisor {
                 return;
             }
         };
-        let (name, namelen) = (u64_at(&h, 0), u32::from_le_bytes(h[8..12].try_into().unwrap()) as u64);
+        let (name, namelen) = (
+            u64_at(&h, 0),
+            u32::from_le_bytes(h[8..12].try_into().unwrap()) as u64,
+        );
         let (ctl, ctllen) = (u64_at(&h, 32), u64_at(&h, 40));
         let control = if ctl != 0 && ctllen > 0 {
-            read_mem(n.tid, ctl, (ctllen as usize).min(MAX_CONTROL)).map(|b| scan_control(&b, ctllen)).unwrap_or(Control { present: true, ..Control::default() })
+            read_mem(n.tid, ctl, (ctllen as usize).min(MAX_CONTROL))
+                .map(|b| scan_control(&b, ctllen))
+                .unwrap_or(Control {
+                    present: true,
+                    ..Control::default()
+                })
         } else {
             Control::default()
         };
@@ -395,7 +446,14 @@ impl Supervisor {
                 }
             }
             SYS_CLONE | SYS_UNSHARE => {
-                let (name, flags) = (if n.nr == SYS_CLONE { "clone" } else { "unshare" }, n.args[0] & 0xffff_ffff);
+                let (name, flags) = (
+                    if n.nr == SYS_CLONE {
+                        "clone"
+                    } else {
+                        "unshare"
+                    },
+                    n.args[0] & 0xffff_ffff,
+                );
                 self.namespace_call(n, name, flags);
             }
             SYS_CLONE3 => {
@@ -416,13 +474,26 @@ impl Supervisor {
             return;
         }
         let user = flags & CLONE_NEWUSER != 0;
-        self.count(format!("{name}:{}", if user { "newuser" } else { "newns_other" }));
-        self.line(n.tid, name, &format!(",\"flags\":\"0x{flags:x}\",\"newuser\":{user}"));
+        self.count(format!(
+            "{name}:{}",
+            if user { "newuser" } else { "newns_other" }
+        ));
+        self.line(
+            n.tid,
+            name,
+            &format!(",\"flags\":\"0x{flags:x}\",\"newuser\":{user}"),
+        );
     }
 
     fn summary(&mut self) {
-        let items: Vec<String> = self.counts.iter().map(|(k, v)| format!("{}:{v}", json_str(k))).collect();
-        let _ = self.log.write_all(format!("{{\"summary\":{{{}}}}}\n", items.join(",")).as_bytes());
+        let items: Vec<String> = self
+            .counts
+            .iter()
+            .map(|(k, v)| format!("{}:{v}", json_str(k)))
+            .collect();
+        let _ = self
+            .log
+            .write_all(format!("{{\"summary\":{{{}}}}}\n", items.join(",")).as_bytes());
     }
 }
 
@@ -454,7 +525,9 @@ struct ExecPlan {
 impl ExecPlan {
     fn new(cmd: &Command) -> Result<Self> {
         use std::os::unix::ffi::OsStrExt as _;
-        let c = |s: &std::ffi::OsStr| std::ffi::CString::new(s.as_bytes()).context("NUL in the command of the app");
+        let c = |s: &std::ffi::OsStr| {
+            std::ffi::CString::new(s.as_bytes()).context("NUL in the command of the app")
+        };
         let program = c(cmd.get_program())?;
         if cmd.get_current_dir().is_some() || !program.as_bytes().contains(&b'/') {
             bail!("the probe needs an absolute program and no working directory");
@@ -464,7 +537,8 @@ impl ExecPlan {
             argv.push(c(a)?);
         }
         // The environment of this process, changed as the command says.
-        let mut env: BTreeMap<std::ffi::OsString, std::ffi::OsString> = std::env::vars_os().collect();
+        let mut env: BTreeMap<std::ffi::OsString, std::ffi::OsString> =
+            std::env::vars_os().collect();
         for (k, v) in cmd.get_envs() {
             match v {
                 Some(v) => env.insert(k.to_os_string(), v.to_os_string()),
@@ -478,9 +552,20 @@ impl ExecPlan {
             kv.extend_from_slice(v.as_bytes());
             envp.push(std::ffi::CString::new(kv).context("NUL in the environment of the app")?);
         }
-        let ptrs = |v: &[std::ffi::CString]| v.iter().map(|s| s.as_ptr()).chain(std::iter::once(std::ptr::null())).collect::<Vec<_>>();
+        let ptrs = |v: &[std::ffi::CString]| {
+            v.iter()
+                .map(|s| s.as_ptr())
+                .chain(std::iter::once(std::ptr::null()))
+                .collect::<Vec<_>>()
+        };
         let (argv_ptrs, envp_ptrs) = (ptrs(&argv), ptrs(&envp));
-        Ok(Self { program, _argv: argv, _envp: envp, argv_ptrs, envp_ptrs })
+        Ok(Self {
+            program,
+            _argv: argv,
+            _envp: envp,
+            argv_ptrs,
+            envp_ptrs,
+        })
     }
 }
 
@@ -493,9 +578,20 @@ fn say(msg: &'static [u8]) {
 /// In the forked child: set the death signal, install the filter, hand the listener to the parent,
 /// wait for its acknowledgement. Only async-signal-safe calls (no allocation, no formatting): the
 /// error is the `errno` value, 0 for success.
-unsafe fn child_setup(prog: &libc::sock_fprog, to_parent: libc::c_int, from_parent: libc::c_int) -> libc::c_int {
+unsafe fn child_setup(
+    prog: &libc::sock_fprog,
+    to_parent: libc::c_int,
+    from_parent: libc::c_int,
+) -> libc::c_int {
     let errno = || *libc::__errno_location();
-    if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL as libc::c_ulong, 0, 0, 0) != 0 {
+    if libc::prctl(
+        libc::PR_SET_PDEATHSIG,
+        libc::SIGKILL as libc::c_ulong,
+        0,
+        0,
+        0,
+    ) != 0
+    {
         return errno();
     }
     if libc::getppid() == 1 {
@@ -504,7 +600,12 @@ unsafe fn child_setup(prog: &libc::sock_fprog, to_parent: libc::c_int, from_pare
     if libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1 as libc::c_ulong, 0, 0, 0) != 0 {
         return errno();
     }
-    let fd = libc::syscall(libc::SYS_seccomp, SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_NEW_LISTENER, prog as *const _);
+    let fd = libc::syscall(
+        libc::SYS_seccomp,
+        SECCOMP_SET_MODE_FILTER,
+        SECCOMP_FILTER_FLAG_NEW_LISTENER,
+        prog as *const _,
+    );
     let e = if fd < 0 { errno() } else { 0 };
     let msg: i32 = if fd < 0 { -e } else { fd as i32 };
     if libc::write(to_parent, msg.to_ne_bytes().as_ptr().cast(), 4) != 4 {
@@ -525,12 +626,17 @@ unsafe fn child_setup(prog: &libc::sock_fprog, to_parent: libc::c_int, from_pare
 pub fn run(cmd: Command, log: File) -> Result<i32> {
     eprintln!("panpak: SOCKET PROBE is on: measurement only, it checks and blocks nothing (PANPAK_SOCKET_PROBE)");
     let prog_insns = filter_program();
-    let prog = libc::sock_fprog { len: prog_insns.len() as u16, filter: prog_insns.as_ptr() as *mut libc::sock_filter };
+    let prog = libc::sock_fprog {
+        len: prog_insns.len() as u16,
+        filter: prog_insns.as_ptr() as *mut libc::sock_filter,
+    };
     let mut c2p = [0; 2];
     let mut p2c = [0; 2];
     // SAFETY: plain system calls on arrays of the right size.
     unsafe {
-        if libc::pipe2(c2p.as_mut_ptr(), libc::O_CLOEXEC) != 0 || libc::pipe2(p2c.as_mut_ptr(), libc::O_CLOEXEC) != 0 {
+        if libc::pipe2(c2p.as_mut_ptr(), libc::O_CLOEXEC) != 0
+            || libc::pipe2(p2c.as_mut_ptr(), libc::O_CLOEXEC) != 0
+        {
             bail!("pipe: {}", last_err());
         }
         if libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1 as libc::c_ulong, 0, 0, 0) != 0 {
@@ -552,14 +658,32 @@ pub fn run(cmd: Command, log: File) -> Result<i32> {
             unsafe { libc::_exit(126) };
         }
         // SAFETY: execve with NUL-terminated arrays built before the fork.
-        unsafe { libc::execve(plan.program.as_ptr(), plan.argv_ptrs.as_ptr(), plan.envp_ptrs.as_ptr()) };
+        unsafe {
+            libc::execve(
+                plan.program.as_ptr(),
+                plan.argv_ptrs.as_ptr(),
+                plan.envp_ptrs.as_ptr(),
+            )
+        };
         say(b"panpak: exec failed\n");
         unsafe { libc::_exit(127) };
     }
     CHILD.store(pid, Ordering::Relaxed);
-    for sig in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP, libc::SIGQUIT, libc::SIGUSR1, libc::SIGUSR2] {
+    for sig in [
+        libc::SIGINT,
+        libc::SIGTERM,
+        libc::SIGHUP,
+        libc::SIGQUIT,
+        libc::SIGUSR1,
+        libc::SIGUSR2,
+    ] {
         // SAFETY: the handler only calls kill.
-        unsafe { libc::signal(sig, forward_signal as extern "C" fn(libc::c_int) as libc::sighandler_t) };
+        unsafe {
+            libc::signal(
+                sig,
+                forward_signal as extern "C" fn(libc::c_int) as libc::sighandler_t,
+            )
+        };
     }
     // SAFETY: fds from pipe2 above; the parent closes the child's ends.
     let (mut from_child, mut to_child) = unsafe {
@@ -568,12 +692,17 @@ pub fn run(cmd: Command, log: File) -> Result<i32> {
         (File::from_raw_fd(c2p[0]), File::from_raw_fd(p2c[1]))
     };
     let mut word = [0u8; 4];
-    from_child.read_exact(&mut word).context("the child did not report the listener")?;
+    from_child
+        .read_exact(&mut word)
+        .context("the child did not report the listener")?;
     let child_fd = i32::from_ne_bytes(word);
     if child_fd < 0 {
         let mut st = 0;
         unsafe { libc::waitpid(pid, &mut st, 0) };
-        bail!("seccomp user notification is not available here: {}", std::io::Error::from_raw_os_error(-child_fd));
+        bail!(
+            "seccomp user notification is not available here: {}",
+            std::io::Error::from_raw_os_error(-child_fd)
+        );
     }
     // SAFETY: pidfd_open and pidfd_getfd (Linux 5.6) take plain integers.
     let lfd = unsafe {
@@ -588,12 +717,22 @@ pub fn run(cmd: Command, log: File) -> Result<i32> {
         }
         l as i32
     };
-    to_child.write_all(&[1]).context("acknowledge to the child")?;
+    to_child
+        .write_all(&[1])
+        .context("acknowledge to the child")?;
     drop(to_child);
     drop(from_child);
 
-    let wall0 = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
-    let mut sup = Supervisor { log, counts: BTreeMap::new(), t0: std::time::Instant::now(), wall0 };
+    let wall0 = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let mut sup = Supervisor {
+        log,
+        counts: BTreeMap::new(),
+        t0: std::time::Instant::now(),
+        wall0,
+    };
     let mut main_status: Option<i32> = None;
     let mut buf = [0u8; 80];
     // The summary is written again every two seconds when the counts changed, so a log of an app that
@@ -608,7 +747,11 @@ pub fn run(cmd: Command, log: File) -> Result<i32> {
             }
             last_summary = std::time::Instant::now();
         }
-        let mut p = libc::pollfd { fd: lfd, events: libc::POLLIN, revents: 0 };
+        let mut p = libc::pollfd {
+            fd: lfd,
+            events: libc::POLLIN,
+            revents: 0,
+        };
         // SAFETY: one valid pollfd.
         let r = unsafe { libc::poll(&mut p, 1, 100) };
         if r > 0 && p.revents & libc::POLLIN != 0 {
@@ -675,23 +818,42 @@ mod tests {
         v6.extend_from_slice(&std::net::Ipv6Addr::LOCALHOST.octets());
         v6.extend_from_slice(&[0; 4]);
         let a = parse_sockaddr(&v6).unwrap();
-        assert_eq!((a.family, a.port, a.text), (10, Some(443), Some(("addr", "::1".to_string()))));
+        assert_eq!(
+            (a.family, a.port, a.text),
+            (10, Some(443), Some(("addr", "::1".to_string())))
+        );
         let mut un = vec![1, 0];
         un.extend_from_slice(b"/run/user/1000/bus\0junk");
-        assert_eq!(parse_sockaddr(&un).unwrap().text, Some(("path", "/run/user/1000/bus".to_string())));
+        assert_eq!(
+            parse_sockaddr(&un).unwrap().text,
+            Some(("path", "/run/user/1000/bus".to_string()))
+        );
         // A path with no NUL ends at the length given.
         let mut un = vec![1, 0];
         un.extend_from_slice(b"/tmp/x");
-        assert_eq!(parse_sockaddr(&un).unwrap().text, Some(("path", "/tmp/x".to_string())));
+        assert_eq!(
+            parse_sockaddr(&un).unwrap().text,
+            Some(("path", "/tmp/x".to_string()))
+        );
         // Abstract and unnamed.
         let mut ab = vec![1, 0, 0];
         ab.extend_from_slice(b"dbus-x");
-        assert_eq!(parse_sockaddr(&ab).unwrap().text, Some(("path", "@dbus-x".to_string())));
-        assert_eq!(parse_sockaddr(&[1, 0]).unwrap().text, Some(("path", String::new())));
+        assert_eq!(
+            parse_sockaddr(&ab).unwrap().text,
+            Some(("path", "@dbus-x".to_string()))
+        );
+        assert_eq!(
+            parse_sockaddr(&[1, 0]).unwrap().text,
+            Some(("path", String::new()))
+        );
         // Short, and other families.
         assert_eq!(parse_sockaddr(&[1]), None);
         assert_eq!(parse_sockaddr(&[16, 0, 0, 0]).unwrap().family, 16);
-        assert_eq!(parse_sockaddr(&[2, 0, 0, 80]).unwrap().port, None, "AF_INET shorter than 8 bytes has no port");
+        assert_eq!(
+            parse_sockaddr(&[2, 0, 0, 80]).unwrap().port,
+            None,
+            "AF_INET shorter than 8 bytes has no port"
+        );
         assert_eq!(family_name(16), "AF_NETLINK");
         assert_eq!(family_name(99), "AF_99");
     }
@@ -712,7 +874,15 @@ mod tests {
     fn control_data_scan() {
         let rights = cmsg(1, 1, &[3, 0, 0, 0, 4, 0, 0, 0]);
         let c = scan_control(&rights, rights.len() as u64);
-        assert_eq!(c, Control { present: true, scm_rights: true, fds: 2, other: false });
+        assert_eq!(
+            c,
+            Control {
+                present: true,
+                scm_rights: true,
+                fds: 2,
+                other: false
+            }
+        );
         let mut both = cmsg(1, 2, &[0; 12]);
         both.extend(cmsg(1, 1, &[5, 0, 0, 0]));
         let c = scan_control(&both, both.len() as u64);
@@ -744,7 +914,11 @@ mod tests {
                         k => {
                             let n = ((k - 16) / 8) as usize;
                             let w = args[n];
-                            if (k - 16).is_multiple_of(8) { w as u32 } else { (w >> 32) as u32 }
+                            if (k - 16).is_multiple_of(8) {
+                                w as u32
+                            } else {
+                                (w >> 32) as u32
+                            }
                         }
                     }
                 }
@@ -766,15 +940,40 @@ mod tests {
         }
         // sendto: only with an address.
         assert_eq!(run_filter(SYS_SENDTO, z, AUDIT_ARCH_X86_64), ok);
-        assert_eq!(run_filter(SYS_SENDTO, [0, 0, 0, 0, 0x7fff_0000_1000, 16], AUDIT_ARCH_X86_64), n);
-        assert_eq!(run_filter(SYS_SENDTO, [0, 0, 0, 0, 0x1000, 16], AUDIT_ARCH_X86_64), n);
-        assert_eq!(run_filter(SYS_SENDTO, [0, 0, 0, 0, 1 << 40, 16], AUDIT_ARCH_X86_64), n, "high word set");
+        assert_eq!(
+            run_filter(
+                SYS_SENDTO,
+                [0, 0, 0, 0, 0x7fff_0000_1000, 16],
+                AUDIT_ARCH_X86_64
+            ),
+            n
+        );
+        assert_eq!(
+            run_filter(SYS_SENDTO, [0, 0, 0, 0, 0x1000, 16], AUDIT_ARCH_X86_64),
+            n
+        );
+        assert_eq!(
+            run_filter(SYS_SENDTO, [0, 0, 0, 0, 1 << 40, 16], AUDIT_ARCH_X86_64),
+            n,
+            "high word set"
+        );
         // clone and unshare: only with a new namespace.
         for nr in [SYS_CLONE, SYS_UNSHARE] {
             assert_eq!(run_filter(nr, [0x11, 0, 0, 0, 0, 0], AUDIT_ARCH_X86_64), ok);
-            assert_eq!(run_filter(nr, [CLONE_NEWUSER | 0x11, 0, 0, 0, 0, 0], AUDIT_ARCH_X86_64), n);
-            assert_eq!(run_filter(nr, [0x2000_0000, 0, 0, 0, 0, 0], AUDIT_ARCH_X86_64), n, "CLONE_NEWPID");
-            assert_eq!(run_filter(nr, [0x0002_0000, 0, 0, 0, 0, 0], AUDIT_ARCH_X86_64), n, "CLONE_NEWNS");
+            assert_eq!(
+                run_filter(nr, [CLONE_NEWUSER | 0x11, 0, 0, 0, 0, 0], AUDIT_ARCH_X86_64),
+                n
+            );
+            assert_eq!(
+                run_filter(nr, [0x2000_0000, 0, 0, 0, 0, 0], AUDIT_ARCH_X86_64),
+                n,
+                "CLONE_NEWPID"
+            );
+            assert_eq!(
+                run_filter(nr, [0x0002_0000, 0, 0, 0, 0, 0], AUDIT_ARCH_X86_64),
+                n,
+                "CLONE_NEWNS"
+            );
         }
         // Everything else, and other architectures, pass.
         assert_eq!(run_filter(0, z, AUDIT_ARCH_X86_64), ok);

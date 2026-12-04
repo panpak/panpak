@@ -15,14 +15,22 @@
 //! The router never decides what the app may do on the host bus: whatever it does not serve goes to the proxy, which filters. It never
 //! reads a body except for the calls above, so that a message it does not understand is a message it passes on.
 
-use super::wire::{reply_serial_offset, encode_message, encode_with_body, parse_head, parse_message, valid_dotted_name, Head, Limits, Message, Value, CALL, ERROR, RETURN, SIGNAL};
+use super::wire::{
+    encode_message, encode_with_body, parse_head, parse_message, reply_serial_offset,
+    valid_dotted_name, Head, Limits, Message, Value, CALL, ERROR, RETURN, SIGNAL,
+};
 use std::collections::{HashMap, HashSet, VecDeque};
 
 pub type ClientId = u32;
 
 /// A unique connection name as the daemon gives it: `:` and digits, dots, `_` or `-`, at most 255 bytes.
 fn valid_unique(s: &str) -> bool {
-    s.len() > 1 && s.len() <= 255 && s.starts_with(':') && s[1..].bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+    s.len() > 1
+        && s.len() <= 255
+        && s.starts_with(':')
+        && s[1..]
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
 }
 
 /// The name of the daemon and its object.
@@ -58,7 +66,14 @@ const PORTAL_IFACE_PREFIX: &str = "org.freedesktop.portal.";
 const DOCUMENTS: &str = "org.freedesktop.portal.Documents";
 /// The portal interfaces that stay open when the portal did not give the app an identity: appearance, the inhibit calls, the two the router serves,
 /// and the requests and sessions of those. Every other `org.freedesktop.portal.*` interface (notifications, and the portals of tomorrow) is closed.
-const OPEN_WITHOUT_IDENTITY: [&str; 6] = [SETTINGS_IFACE, INHIBIT_IFACE, OPENURI_IFACE, crate::filechooser::IFACE, REQUEST_IFACE, SESSION_IFACE];
+const OPEN_WITHOUT_IDENTITY: [&str; 6] = [
+    SETTINGS_IFACE,
+    INHIBIT_IFACE,
+    OPENURI_IFACE,
+    crate::filechooser::IFACE,
+    REQUEST_IFACE,
+    SESSION_IFACE,
+];
 
 /// What the portal said to the `Register` call of this connection.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -75,7 +90,13 @@ enum Identity {
 }
 
 /// Errors that mean the portal does not have the call (a portal older than 1.20, or none): the identity then comes from the scope, as before.
-const NO_REGISTER_ERRORS: [&str; 5] = ["org.freedesktop.DBus.Error.UnknownMethod", "org.freedesktop.DBus.Error.UnknownInterface", "org.freedesktop.DBus.Error.UnknownObject", "org.freedesktop.DBus.Error.ServiceUnknown", "org.freedesktop.DBus.Error.NameHasNoOwner"];
+const NO_REGISTER_ERRORS: [&str; 5] = [
+    "org.freedesktop.DBus.Error.UnknownMethod",
+    "org.freedesktop.DBus.Error.UnknownInterface",
+    "org.freedesktop.DBus.Error.UnknownObject",
+    "org.freedesktop.DBus.Error.ServiceUnknown",
+    "org.freedesktop.DBus.Error.NameHasNoOwner",
+];
 
 const FLAG_NO_REPLY: u8 = 0x1;
 const NAME_ALLOW_REPLACEMENT: u32 = 1;
@@ -116,9 +137,17 @@ pub enum Out<F> {
     /// Send to the host, on the connection behind this one.
     Up(ClientId, Msg<F>),
     /// Hand an address to the opener; answer with `open_done(token, ...)`.
-    Open { client: ClientId, token: u64, uri: String },
+    Open {
+        client: ClientId,
+        token: u64,
+        uri: String,
+    },
     /// Hand the call of a file dialog (the message as the app sent it) to the actor; answer with `choose_done(token, ...)` when the user has chosen.
-    Choose { client: ClientId, token: u64, call: Vec<u8> },
+    Choose {
+        client: ClientId,
+        token: u64,
+        call: Vec<u8>,
+    },
     /// End this connection (the app sent something that is not D-Bus, or too much).
     Close(ClientId, String),
     /// A line for the log.
@@ -126,10 +155,22 @@ pub enum Out<F> {
 }
 
 fn app<F>(c: ClientId, raw: Vec<u8>) -> Out<F> {
-    Out::App(c, Msg { raw, fds: Vec::new() })
+    Out::App(
+        c,
+        Msg {
+            raw,
+            fds: Vec::new(),
+        },
+    )
 }
 fn up<F>(c: ClientId, raw: Vec<u8>) -> Out<F> {
-    Out::Up(c, Msg { raw, fds: Vec::new() })
+    Out::Up(
+        c,
+        Msg {
+            raw,
+            fds: Vec::new(),
+        },
+    )
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -157,7 +198,17 @@ fn parse_rule(s: &str) -> Option<Rule> {
     if s.len() > MAX_RULE_LEN {
         return None;
     }
-    let mut r = Rule { kind: None, sender: None, interface: None, member: None, path: None, path_namespace: None, destination: None, args: Vec::new(), unknown: false };
+    let mut r = Rule {
+        kind: None,
+        sender: None,
+        interface: None,
+        member: None,
+        path: None,
+        path_namespace: None,
+        destination: None,
+        args: Vec::new(),
+        unknown: false,
+    };
     let b = s.as_bytes();
     let mut i = 0;
     while i < b.len() {
@@ -302,21 +353,51 @@ pub struct Router<F> {
 }
 
 fn new_message(kind: u8, serial: u32) -> Message {
-    Message { kind, serial, ..Default::default() }
+    Message {
+        kind,
+        serial,
+        ..Default::default()
+    }
 }
 
 impl<F> Router<F> {
     pub fn new(cfg: Config) -> Router<F> {
-        let lim = Limits { max_message: MAX_MESSAGE, max_header_fields: 4096, ..Limits::default() };
-        Router { cfg, lim, clients: HashMap::new(), by_unique: HashMap::new(), names: HashMap::new(), opens: HashMap::new(), choosers: HashMap::new(), held: HashMap::new(), next_client: 1, next_token: 1, _f: std::marker::PhantomData }
+        let lim = Limits {
+            max_message: MAX_MESSAGE,
+            max_header_fields: 4096,
+            ..Limits::default()
+        };
+        Router {
+            cfg,
+            lim,
+            clients: HashMap::new(),
+            by_unique: HashMap::new(),
+            names: HashMap::new(),
+            opens: HashMap::new(),
+            choosers: HashMap::new(),
+            held: HashMap::new(),
+            next_client: 1,
+            next_token: 1,
+            _f: std::marker::PhantomData,
+        }
     }
 
     pub fn new_client(&mut self) -> ClientId {
         let id = self.next_client;
         self.next_client = self.next_client.wrapping_add(1).max(1);
         // With an identity to register the connection is pending from the start: a call sent before the answer to `Hello` (clients may pipeline) waits too.
-        let identity = if self.cfg.portal_id.is_some() { Identity::Pending } else { Identity::Open };
-        self.clients.insert(id, Client { identity, ..Client::default() });
+        let identity = if self.cfg.portal_id.is_some() {
+            Identity::Pending
+        } else {
+            Identity::Open
+        };
+        self.clients.insert(
+            id,
+            Client {
+                identity,
+                ..Client::default()
+            },
+        );
         id
     }
 
@@ -337,18 +418,35 @@ impl<F> Router<F> {
 
     // ---- building messages ---------------------------------------------------------------------------------------------
 
-    fn reply_msg(&mut self, to: ClientId, call: &Message, sig: &str, body: Vec<Value>) -> Option<Vec<u8>> {
+    fn reply_msg(
+        &mut self,
+        to: ClientId,
+        call: &Message,
+        sig: &str,
+        body: Vec<Value>,
+    ) -> Option<Vec<u8>> {
         let cl = self.clients.get_mut(&to)?;
         let mut m = new_message(RETURN, cl.next_serial());
         m.reply_serial = Some(call.serial);
         m.destination = cl.unique.clone();
-        m.sender = Some(call.destination.clone().filter(|d| !d.starts_with(':')).unwrap_or_else(|| BUS.to_string()));
+        m.sender = Some(
+            call.destination
+                .clone()
+                .filter(|d| !d.starts_with(':'))
+                .unwrap_or_else(|| BUS.to_string()),
+        );
         m.signature = sig.to_string();
         m.body = body;
         encode_message(&m).ok()
     }
 
-    fn error_msg(&mut self, to: ClientId, call: &Message, name: &str, text: &str) -> Option<Vec<u8>> {
+    fn error_msg(
+        &mut self,
+        to: ClientId,
+        call: &Message,
+        name: &str,
+        text: &str,
+    ) -> Option<Vec<u8>> {
         if call.flags & FLAG_NO_REPLY != 0 {
             return None;
         }
@@ -363,7 +461,13 @@ impl<F> Router<F> {
         encode_message(&m).ok()
     }
 
-    fn bus_signal(&mut self, to: Option<ClientId>, member: &str, sig: &str, body: Vec<Value>) -> Option<Vec<u8>> {
+    fn bus_signal(
+        &mut self,
+        to: Option<ClientId>,
+        member: &str,
+        sig: &str,
+        body: Vec<Value>,
+    ) -> Option<Vec<u8>> {
         let mut m = new_message(SIGNAL, 1);
         m.path = Some(BUS_PATH.into());
         m.interface = Some(BUS.into());
@@ -381,7 +485,16 @@ impl<F> Router<F> {
 
     /// A message of the router's own to the host, on behalf of a connection; the reply is not passed to the app.
     #[allow(clippy::too_many_arguments)]
-    fn own_call(&mut self, c: ClientId, dest: &str, path: &str, iface: &str, member: &str, sig: &str, body: Vec<Value>) -> Option<Vec<u8>> {
+    fn own_call(
+        &mut self,
+        c: ClientId,
+        dest: &str,
+        path: &str,
+        iface: &str,
+        member: &str,
+        sig: &str,
+        body: Vec<Value>,
+    ) -> Option<Vec<u8>> {
         let cl = self.clients.get_mut(&c)?;
         let serial = cl.next_serial();
         if cl.swallow.len() >= MAX_SWALLOW {
@@ -420,15 +533,32 @@ impl<F> Router<F> {
             return false;
         }
         if let Some(s) = &rule.sender {
-            let resolved = self.names.get(s).and_then(|q| q.front()).and_then(|o| self.clients.get(&o.client)).and_then(|c| c.unique.as_deref());
+            let resolved = self
+                .names
+                .get(s)
+                .and_then(|q| q.front())
+                .and_then(|o| self.clients.get(&o.client))
+                .and_then(|c| c.unique.as_deref());
             if s != sender && resolved != Some(sender) {
                 return false;
             }
         }
-        if rule.interface.as_deref().is_some_and(|i| m.interface.as_deref() != Some(i)) || rule.member.as_deref().is_some_and(|x| m.member.as_deref() != Some(x)) {
+        if rule
+            .interface
+            .as_deref()
+            .is_some_and(|i| m.interface.as_deref() != Some(i))
+            || rule
+                .member
+                .as_deref()
+                .is_some_and(|x| m.member.as_deref() != Some(x))
+        {
             return false;
         }
-        if rule.path.as_deref().is_some_and(|p| m.path.as_deref() != Some(p)) {
+        if rule
+            .path
+            .as_deref()
+            .is_some_and(|p| m.path.as_deref() != Some(p))
+        {
             return false;
         }
         if let Some(ns) = &rule.path_namespace {
@@ -437,17 +567,33 @@ impl<F> Router<F> {
                 return false;
             }
         }
-        if rule.destination.as_deref().is_some_and(|d| m.destination.as_deref() != Some(d)) {
+        if rule
+            .destination
+            .as_deref()
+            .is_some_and(|d| m.destination.as_deref() != Some(d))
+        {
             return false;
         }
         if !rule.args.is_empty() {
-            let Ok(full) = parse_message(raw, m.unix_fds as usize, &self.lim) else { return false };
+            let Ok(full) = parse_message(raw, m.unix_fds as usize, &self.lim) else {
+                return false;
+            };
             for (n, want, kind) in &rule.args {
-                let Some(Value::Str(s)) = full.body.get(*n) else { return false };
+                let Some(Value::Str(s)) = full.body.get(*n) else {
+                    return false;
+                };
                 let ok = match kind {
                     ArgKind::Exact => s == want,
-                    ArgKind::Namespace => s == want || s.strip_prefix(want.as_str()).is_some_and(|r| r.starts_with('.')),
-                    ArgKind::Path => s == want || (s.ends_with('/') && want.starts_with(s.as_str())) || (want.ends_with('/') && s.starts_with(want.as_str())),
+                    ArgKind::Namespace => {
+                        s == want
+                            || s.strip_prefix(want.as_str())
+                                .is_some_and(|r| r.starts_with('.'))
+                    }
+                    ArgKind::Path => {
+                        s == want
+                            || (s.ends_with('/') && want.starts_with(s.as_str()))
+                            || (want.ends_with('/') && s.starts_with(want.as_str()))
+                    }
                 };
                 if !ok {
                     return false;
@@ -457,25 +603,49 @@ impl<F> Router<F> {
         true
     }
 
-    fn deliver_local(&mut self, from: ClientId, to: ClientId, h: &Head, msg: Msg<F>, outs: &mut Vec<Out<F>>) {
+    fn deliver_local(
+        &mut self,
+        from: ClientId,
+        to: ClientId,
+        h: &Head,
+        msg: Msg<F>,
+        outs: &mut Vec<Out<F>>,
+    ) {
         let Some(sender) = self.clients.get(&from).and_then(|c| c.unique.clone()) else {
-            outs.push(Out::Log("a message from a connection that has not said Hello".into()));
+            outs.push(Out::Log(
+                "a message from a connection that has not said Hello".into(),
+            ));
             return;
         };
         match Self::restamp(h, &msg.raw, &sender) {
             Some(raw) => outs.push(Out::App(to, Msg { raw, fds: msg.fds })),
-            None => outs.push(Out::Close(from, "big endian messages are not delivered between connections".into())),
+            None => outs.push(Out::Close(
+                from,
+                "big endian messages are not delivered between connections".into(),
+            )),
         }
     }
 
     // ---- names -------------------------------------------------------------------------------------------------------------
 
     fn name_changed(&mut self, name: &str, old: &str, new: &str, outs: &mut Vec<Out<F>>) {
-        let Some(raw) = self.bus_signal(None, "NameOwnerChanged", "sss", vec![Value::str(name), Value::str(old), Value::str(new)]) else { return };
-        let Ok(h) = parse_head(&raw, 0, &self.lim) else { return };
+        let Some(raw) = self.bus_signal(
+            None,
+            "NameOwnerChanged",
+            "sss",
+            vec![Value::str(name), Value::str(old), Value::str(new)],
+        ) else {
+            return;
+        };
+        let Ok(h) = parse_head(&raw, 0, &self.lim) else {
+            return;
+        };
         let ids: Vec<ClientId> = self.clients.keys().copied().collect();
         for id in ids {
-            let hit = self.clients.get(&id).is_some_and(|c| c.rules.iter().any(|r| self.rule_matches(r, &h, &raw, BUS)));
+            let hit = self
+                .clients
+                .get(&id)
+                .is_some_and(|c| c.rules.iter().any(|r| self.rule_matches(r, &h, &raw, BUS)));
             if hit {
                 outs.push(app(id, raw.clone()));
             }
@@ -495,7 +665,10 @@ impl<F> Router<F> {
     }
 
     fn unique(&self, c: ClientId) -> String {
-        self.clients.get(&c).and_then(|x| x.unique.clone()).unwrap_or_default()
+        self.clients
+            .get(&c)
+            .and_then(|x| x.unique.clone())
+            .unwrap_or_default()
     }
 
     /// `RequestName`: the reply code.
@@ -508,7 +681,10 @@ impl<F> Router<F> {
         } else if q.is_empty() {
             q.push_back(Owner { client: c, flags });
             1
-        } else if flags & NAME_REPLACE_EXISTING != 0 && q.front().is_some_and(|o| o.flags & NAME_ALLOW_REPLACEMENT != 0) {
+        } else if flags & NAME_REPLACE_EXISTING != 0
+            && q.front()
+                .is_some_and(|o| o.flags & NAME_ALLOW_REPLACEMENT != 0)
+        {
             let old = q.pop_front().expect("checked above");
             replaced = Some(old.client);
             let keep = old.flags & NAME_DO_NOT_QUEUE == 0;
@@ -529,7 +705,10 @@ impl<F> Router<F> {
             }
         }
         if let Some(old) = replaced {
-            let still = self.names.get(name).is_some_and(|q| q.iter().any(|o| o.client == old));
+            let still = self
+                .names
+                .get(name)
+                .is_some_and(|q| q.iter().any(|o| o.client == old));
             if !still {
                 if let Some(cl) = self.clients.get_mut(&old) {
                     cl.names.remove(name);
@@ -546,8 +725,12 @@ impl<F> Router<F> {
     }
 
     fn release_name(&mut self, c: ClientId, name: &str, outs: &mut Vec<Out<F>>) -> u32 {
-        let Some(q) = self.names.get_mut(name) else { return 2 };
-        let Some(pos) = q.iter().position(|o| o.client == c) else { return 3 };
+        let Some(q) = self.names.get_mut(name) else {
+            return 2;
+        };
+        let Some(pos) = q.iter().position(|o| o.client == c) else {
+            return 3;
+        };
         let was_owner = pos == 0;
         q.remove(pos);
         if let Some(cl) = self.clients.get_mut(&c) {
@@ -555,7 +738,11 @@ impl<F> Router<F> {
         }
         let me = self.unique(c);
         if was_owner {
-            let next = self.names.get(name).and_then(|q| q.front()).map(|o| o.client);
+            let next = self
+                .names
+                .get(name)
+                .and_then(|q| q.front())
+                .map(|o| o.client);
             self.lost(c, name, outs);
             match next {
                 Some(n) => {
@@ -582,7 +769,9 @@ impl<F> Router<F> {
     /// A connection of the app ended (or the router dropped it): release its names.
     pub fn client_gone(&mut self, c: ClientId) -> Vec<Out<F>> {
         let mut outs = Vec::new();
-        let Some(cl) = self.clients.get(&c) else { return outs };
+        let Some(cl) = self.clients.get(&c) else {
+            return outs;
+        };
         let names: Vec<String> = cl.names.iter().cloned().collect();
         for n in names {
             self.release_name(c, &n, &mut outs);
@@ -610,7 +799,8 @@ impl<F> Router<F> {
     /// The answer to the router's own `Register`, if `msg` is it (by the number the call went up with): what the portal said decides the identity of the
     /// connection, and the calls that waited are decided. The message is not for the app.
     fn register_answer(&mut self, c: ClientId, msg: &Msg<F>) -> Option<Vec<Out<F>>> {
-        if !matches!(msg.raw.get(1), Some(&RETURN) | Some(&ERROR)) || msg.raw.first() != Some(&b'l') {
+        if !matches!(msg.raw.get(1), Some(&RETURN) | Some(&ERROR)) || msg.raw.first() != Some(&b'l')
+        {
             return None;
         }
         let at = reply_serial_offset(&msg.raw)?;
@@ -647,11 +837,16 @@ impl<F> Router<F> {
 
     /// A reply from the host side carries the number this router gave to the call: put the number of the sender back.
     fn give_back_serial(&mut self, c: ClientId, mut msg: Msg<F>) -> Msg<F> {
-        if !matches!(msg.raw.get(1), Some(&RETURN) | Some(&ERROR)) || msg.raw.first() != Some(&b'l') {
+        if !matches!(msg.raw.get(1), Some(&RETURN) | Some(&ERROR)) || msg.raw.first() != Some(&b'l')
+        {
             return msg;
         }
-        let (Some(cl), Some(at)) = (self.clients.get_mut(&c), reply_serial_offset(&msg.raw)) else { return msg };
-        let Some(bytes) = msg.raw.get(at..at + 4) else { return msg };
+        let (Some(cl), Some(at)) = (self.clients.get_mut(&c), reply_serial_offset(&msg.raw)) else {
+            return msg;
+        };
+        let Some(bytes) = msg.raw.get(at..at + 4) else {
+            return msg;
+        };
         let now = u32::from_le_bytes(bytes.try_into().unwrap());
         if let Some(old) = cl.calls.remove(&now) {
             msg.raw[at..at + 4].copy_from_slice(&old.to_le_bytes());
@@ -663,7 +858,9 @@ impl<F> Router<F> {
     fn number_up(&mut self, mut outs: Vec<Out<F>>) -> Vec<Out<F>> {
         for o in outs.iter_mut() {
             let Out::Up(c, m) = o else { continue };
-            let Some(cl) = self.clients.get_mut(c) else { continue };
+            let Some(cl) = self.clients.get_mut(c) else {
+                continue;
+            };
             if m.raw.len() < 16 || m.raw[0] != b'l' {
                 continue;
             }
@@ -689,14 +886,19 @@ impl<F> Router<F> {
         let h = match parse_head(&msg.raw, msg.fds.len(), &self.lim) {
             Ok(h) => h,
             Err(e) => {
-                outs.push(Out::Close(c, format!("bad message from the host side: {e:#}")));
+                outs.push(Out::Close(
+                    c,
+                    format!("bad message from the host side: {e:#}"),
+                ));
                 return outs;
             }
         };
         let m = &h.msg;
         let mut first_reply = false;
         {
-            let Some(cl) = self.clients.get_mut(&c) else { return outs };
+            let Some(cl) = self.clients.get_mut(&c) else {
+                return outs;
+            };
             if let (RETURN | ERROR, Some(rs)) = (m.kind, m.reply_serial) {
                 if cl.owner_query == Some(rs) {
                     cl.owner_query = None;
@@ -712,7 +914,10 @@ impl<F> Router<F> {
                 }
                 if cl.swallow.remove(&rs) {
                     if m.kind == ERROR {
-                        outs.push(Out::Log(format!("a call of the router failed: {}", m.error_name.as_deref().unwrap_or("?"))));
+                        outs.push(Out::Log(format!(
+                            "a call of the router failed: {}",
+                            m.error_name.as_deref().unwrap_or("?")
+                        )));
                     }
                     return outs;
                 }
@@ -723,7 +928,10 @@ impl<F> Router<F> {
             if let Ok(full) = parse_message(&msg.raw, 0, &self.lim) {
                 if let Some(Value::Str(u)) = full.body.first() {
                     if !valid_unique(u) || self.by_unique.contains_key(u) {
-                        outs.push(Out::Close(c, "the host gave this connection a name that cannot be one".into()));
+                        outs.push(Out::Close(
+                            c,
+                            "the host gave this connection a name that cannot be one".into(),
+                        ));
                         return outs;
                     }
                     if let Some(cl) = self.clients.get_mut(&c) {
@@ -734,8 +942,18 @@ impl<F> Router<F> {
                     // app after the call is on its way to the host (the order of `outs`).
                     if let Some(id) = self.cfg.portal_id.clone() {
                         let body = vec![Value::str(&id), Value::Array("{sv}".into(), Vec::new())];
-                        if let Some(raw) = self.own_call(c, PORTAL, PORTAL_PATH, REGISTRY_IFACE, "Register", "sa{sv}", body) {
-                            if let (Some(cl), Ok(rh)) = (self.clients.get_mut(&c), parse_head(&raw, 0, &self.lim)) {
+                        if let Some(raw) = self.own_call(
+                            c,
+                            PORTAL,
+                            PORTAL_PATH,
+                            REGISTRY_IFACE,
+                            "Register",
+                            "sa{sv}",
+                            body,
+                        ) {
+                            if let (Some(cl), Ok(rh)) =
+                                (self.clients.get_mut(&c), parse_head(&raw, 0, &self.lim))
+                            {
                                 cl.register = Some(rh.msg.serial);
                             }
                             outs.push(up(c, raw));
@@ -750,8 +968,18 @@ impl<F> Router<F> {
                         }
                     }
                     if self.cfg.open_uri {
-                        if let Some(raw) = self.own_call(c, BUS, BUS_PATH, BUS, "GetNameOwner", "s", vec![Value::str(PORTAL)]) {
-                            if let (Some(cl), Ok(h)) = (self.clients.get_mut(&c), parse_head(&raw, 0, &self.lim)) {
+                        if let Some(raw) = self.own_call(
+                            c,
+                            BUS,
+                            BUS_PATH,
+                            BUS,
+                            "GetNameOwner",
+                            "s",
+                            vec![Value::str(PORTAL)],
+                        ) {
+                            if let (Some(cl), Ok(h)) =
+                                (self.clients.get_mut(&c), parse_head(&raw, 0, &self.lim))
+                            {
                                 cl.owner_query = Some(h.msg.serial);
                             }
                             outs.push(up(c, raw));
@@ -783,13 +1011,19 @@ impl<F> Router<F> {
             }
         };
         if h.big {
-            outs.push(Out::Close(c, "big endian messages are not supported".into()));
+            outs.push(Out::Close(
+                c,
+                "big endian messages are not supported".into(),
+            ));
             return outs;
         }
         // The router numbers its own messages from this value up. A message of the app with such a number could be taken for the answer to one of the
         // router's calls (the identity): no app counts that far.
         if h.msg.serial >= ROUTER_SERIAL_BASE {
-            outs.push(Out::Close(c, "a message with a number in the range of the router".into()));
+            outs.push(Out::Close(
+                c,
+                "a message with a number in the range of the router".into(),
+            ));
             return outs;
         }
         let m = h.msg.clone();
@@ -798,23 +1032,45 @@ impl<F> Router<F> {
             CALL => {
                 let iface = m.interface.clone().unwrap_or_default();
                 if iface == REGISTRY_IFACE {
-                    if let Some(raw) = self.error_msg(c, &m, "org.freedesktop.DBus.Error.AccessDenied", "the identity is registered by the runtime, not by the app") {
+                    if let Some(raw) = self.error_msg(
+                        c,
+                        &m,
+                        "org.freedesktop.DBus.Error.AccessDenied",
+                        "the identity is registered by the runtime, not by the app",
+                    ) {
                         outs.push(app(c, raw));
                     }
                     outs.push(Out::Log("the app called the host registry: refused".into()));
                     return outs;
                 }
                 // The order of the calls of one connection is kept: while an earlier call waits, the ones after it wait behind it.
-                let behind = self.clients.get(&c).is_some_and(|x| x.identity == Identity::Pending) && self.held.get(&c).is_some_and(|q| !q.is_empty());
-                let gate = if behind { Gate::Hold } else { self.identity_gate(c, dest.as_deref(), &iface) };
+                let behind = self
+                    .clients
+                    .get(&c)
+                    .is_some_and(|x| x.identity == Identity::Pending)
+                    && self.held.get(&c).is_some_and(|q| !q.is_empty());
+                let gate = if behind {
+                    Gate::Hold
+                } else {
+                    self.identity_gate(c, dest.as_deref(), &iface)
+                };
                 match gate {
                     Gate::Pass => {}
                     Gate::Hold => {
                         let q = self.held.entry(c).or_default();
-                        if q.len() < MAX_HELD && msg.fds.is_empty() && q.iter().map(|x| x.raw.len()).sum::<usize>() + msg.raw.len() <= MAX_HELD_BYTES {
+                        if q.len() < MAX_HELD
+                            && msg.fds.is_empty()
+                            && q.iter().map(|x| x.raw.len()).sum::<usize>() + msg.raw.len()
+                                <= MAX_HELD_BYTES
+                        {
                             q.push(msg);
                         } else {
-                            if let Some(raw) = self.error_msg(c, &m, "org.freedesktop.portal.Error.NotAllowed", NOT_ALLOWED_TEXT) {
+                            if let Some(raw) = self.error_msg(
+                                c,
+                                &m,
+                                "org.freedesktop.portal.Error.NotAllowed",
+                                NOT_ALLOWED_TEXT,
+                            ) {
                                 outs.push(app(c, raw));
                             }
                             outs.push(Out::Log("a call that waits for the identity was refused: too many, too large, or with descriptors".into()));
@@ -822,10 +1078,17 @@ impl<F> Router<F> {
                         return outs;
                     }
                     Gate::Deny => {
-                        if let Some(raw) = self.error_msg(c, &m, "org.freedesktop.portal.Error.NotAllowed", NOT_ALLOWED_TEXT) {
+                        if let Some(raw) = self.error_msg(
+                            c,
+                            &m,
+                            "org.freedesktop.portal.Error.NotAllowed",
+                            NOT_ALLOWED_TEXT,
+                        ) {
                             outs.push(app(c, raw));
                         }
-                        outs.push(Out::Log(format!("a call of {iface} refused: the app has no identity for the portal")));
+                        outs.push(Out::Log(format!(
+                            "a call of {iface} refused: the app has no identity for the portal"
+                        )));
                         return outs;
                     }
                 }
@@ -846,7 +1109,11 @@ impl<F> Router<F> {
                 }
                 // GTK reads the version of the OpenURI interface before it uses the portal (without it, a click on a link does nothing). The router answers
                 // for that one interface; every other interface stays with the host (where the rules refuse it), so the file chooser is not reached.
-                if iface == "org.freedesktop.DBus.Properties" && (self.cfg.open_uri || self.cfg.file_chooser.is_some()) && self.is_portal(c, dest.as_deref()) && m.path.as_deref() == Some(PORTAL_PATH) {
+                if iface == "org.freedesktop.DBus.Properties"
+                    && (self.cfg.open_uri || self.cfg.file_chooser.is_some())
+                    && self.is_portal(c, dest.as_deref())
+                    && m.path.as_deref() == Some(PORTAL_PATH)
+                {
                     if let Some(raw) = self.portal_properties(c, &m, &msg) {
                         outs.push(app(c, raw));
                         return outs;
@@ -863,7 +1130,11 @@ impl<F> Router<F> {
                     let sender = self.unique(c);
                     let ids: Vec<ClientId> = self.clients.keys().copied().collect();
                     for id in ids {
-                        let hit = self.clients.get(&id).is_some_and(|x| x.rules.iter().any(|r| self.rule_matches(r, &h, &msg.raw, &sender)));
+                        let hit = self.clients.get(&id).is_some_and(|x| {
+                            x.rules
+                                .iter()
+                                .any(|r| self.rule_matches(r, &h, &msg.raw, &sender))
+                        });
                         if hit {
                             if let Some(raw) = Self::restamp(&h, &msg.raw, &sender) {
                                 outs.push(app(id, raw));
@@ -878,7 +1149,11 @@ impl<F> Router<F> {
         }
         // Calls, replies and errors, and signals with a destination: to a name or a connection of this app, or to the host.
         if let Some(d) = dest {
-            let target = if d.starts_with(':') { self.by_unique.get(&d).copied() } else { self.names.get(&d).and_then(|q| q.front()).map(|o| o.client) };
+            let target = if d.starts_with(':') {
+                self.by_unique.get(&d).copied()
+            } else {
+                self.names.get(&d).and_then(|q| q.front()).map(|o| o.client)
+            };
             if let Some(t) = target {
                 if self.clients.contains_key(&t) {
                     self.deliver_local(c, t, &h, msg, &mut outs);
@@ -887,7 +1162,12 @@ impl<F> Router<F> {
             }
             if m.kind == CALL && !d.starts_with(':') && self.names.contains_key(&d) {
                 // A name that was owned here a moment ago (the queue is empty or being emptied): not the host's business either.
-                if let Some(raw) = self.error_msg(c, &m, "org.freedesktop.DBus.Error.ServiceUnknown", &format!("the name {d} has no owner")) {
+                if let Some(raw) = self.error_msg(
+                    c,
+                    &m,
+                    "org.freedesktop.DBus.Error.ServiceUnknown",
+                    &format!("the name {d} has no owner"),
+                ) {
                     outs.push(app(c, raw));
                 }
                 return outs;
@@ -929,14 +1209,27 @@ impl<F> Router<F> {
             }
             "RequestName" => {
                 let (Some(name), Some(flags)) = (s(0), u(1)) else {
-                    if let Some(raw) = self.error_msg(c, m, "org.freedesktop.DBus.Error.InvalidArgs", "RequestName takes a name and flags") {
+                    if let Some(raw) = self.error_msg(
+                        c,
+                        m,
+                        "org.freedesktop.DBus.Error.InvalidArgs",
+                        "RequestName takes a name and flags",
+                    ) {
                         outs.push(app(c, raw));
                     }
                     return;
                 };
                 let local_count = self.clients.get(&c).map_or(0, |x| x.names.len());
-                if name.starts_with(':') || !valid_dotted_name(&name, true) || (local_count >= MAX_NAMES_PER_CLIENT && !self.names.contains_key(&name)) {
-                    if let Some(raw) = self.error_msg(c, m, "org.freedesktop.DBus.Error.InvalidArgs", "not a name this bus can give") {
+                if name.starts_with(':')
+                    || !valid_dotted_name(&name, true)
+                    || (local_count >= MAX_NAMES_PER_CLIENT && !self.names.contains_key(&name))
+                {
+                    if let Some(raw) = self.error_msg(
+                        c,
+                        m,
+                        "org.freedesktop.DBus.Error.InvalidArgs",
+                        "not a name this bus can give",
+                    ) {
                         outs.push(app(c, raw));
                     }
                     return;
@@ -945,7 +1238,15 @@ impl<F> Router<F> {
                 if code == 1 && name.starts_with(MPRIS_PREFIX) {
                     if let Some(alias) = self.cfg.mpris_alias.clone() {
                         if name != alias {
-                            if let Some(raw) = self.own_call(c, BUS, BUS_PATH, BUS, "RequestName", "su", vec![Value::str(&alias), Value::U32(NAME_DO_NOT_QUEUE)]) {
+                            if let Some(raw) = self.own_call(
+                                c,
+                                BUS,
+                                BUS_PATH,
+                                BUS,
+                                "RequestName",
+                                "su",
+                                vec![Value::str(&alias), Value::U32(NAME_DO_NOT_QUEUE)],
+                            ) {
                                 outs.push(up(c, raw));
                             }
                         }
@@ -956,21 +1257,42 @@ impl<F> Router<F> {
                 }
             }
             "ReleaseName" => {
-                let Some(name) = s(0) else { return self.bad_args(c, m, outs) };
+                let Some(name) = s(0) else {
+                    return self.bad_args(c, m, outs);
+                };
                 let code = self.release_name(c, &name, outs);
                 if let Some(raw) = self.reply_msg(c, m, "u", vec![Value::U32(code)]) {
                     outs.push(app(c, raw));
                 }
             }
             "GetNameOwner" | "NameHasOwner" | "ListQueuedOwners" | "StartServiceByName" => {
-                let Some(name) = s(0) else { return self.bad_args(c, m, outs) };
+                let Some(name) = s(0) else {
+                    return self.bad_args(c, m, outs);
+                };
                 if self.names.contains_key(&name) {
                     let reply = match member {
-                        "GetNameOwner" => self.owner_unique(&name).map(|o| ("s", vec![Value::str(&o)])),
-                        "NameHasOwner" => Some(("b", vec![Value::Bool(self.owner_unique(&name).is_some())])),
+                        "GetNameOwner" => self
+                            .owner_unique(&name)
+                            .map(|o| ("s", vec![Value::str(&o)])),
+                        "NameHasOwner" => {
+                            Some(("b", vec![Value::Bool(self.owner_unique(&name).is_some())]))
+                        }
                         "StartServiceByName" => Some(("u", vec![Value::U32(1)])), // already running
                         _ => {
-                            let list: Vec<Value> = self.names.get(&name).map(|q| q.iter().filter_map(|o| self.clients.get(&o.client).and_then(|x| x.unique.clone())).map(|u| Value::str(&u)).collect()).unwrap_or_default();
+                            let list: Vec<Value> = self
+                                .names
+                                .get(&name)
+                                .map(|q| {
+                                    q.iter()
+                                        .filter_map(|o| {
+                                            self.clients
+                                                .get(&o.client)
+                                                .and_then(|x| x.unique.clone())
+                                        })
+                                        .map(|u| Value::str(&u))
+                                        .collect()
+                                })
+                                .unwrap_or_default();
                             Some(("as", vec![Value::Array("s".into(), list)]))
                         }
                     };
@@ -981,7 +1303,12 @@ impl<F> Router<F> {
                             }
                         }
                         None => {
-                            if let Some(raw) = self.error_msg(c, m, "org.freedesktop.DBus.Error.NameHasNoOwner", "no owner") {
+                            if let Some(raw) = self.error_msg(
+                                c,
+                                m,
+                                "org.freedesktop.DBus.Error.NameHasNoOwner",
+                                "no owner",
+                            ) {
                                 outs.push(app(c, raw));
                             }
                         }
@@ -991,7 +1318,9 @@ impl<F> Router<F> {
                 }
             }
             "AddMatch" => {
-                let Some(text) = s(0) else { return self.bad_args(c, m, outs) };
+                let Some(text) = s(0) else {
+                    return self.bad_args(c, m, outs);
+                };
                 if let Some(rule) = parse_rule(&text) {
                     if let Some(cl) = self.clients.get_mut(&c) {
                         if cl.rules.len() < MAX_RULES_PER_CLIENT {
@@ -1016,7 +1345,12 @@ impl<F> Router<F> {
     }
 
     fn bad_args(&mut self, c: ClientId, m: &Message, outs: &mut Vec<Out<F>>) {
-        if let Some(raw) = self.error_msg(c, m, "org.freedesktop.DBus.Error.InvalidArgs", "wrong arguments") {
+        if let Some(raw) = self.error_msg(
+            c,
+            m,
+            "org.freedesktop.DBus.Error.InvalidArgs",
+            "wrong arguments",
+        ) {
             outs.push(app(c, raw));
         }
     }
@@ -1026,7 +1360,12 @@ impl<F> Router<F> {
     fn open_uri(&mut self, c: ClientId, h: &Head, msg: &Msg<F>, outs: &mut Vec<Out<F>>) {
         let m = &h.msg;
         if m.member.as_deref() != Some("OpenURI") {
-            if let Some(raw) = self.error_msg(c, m, "org.freedesktop.DBus.Error.NotSupported", "this runtime opens addresses (http, https, mailto) only") {
+            if let Some(raw) = self.error_msg(
+                c,
+                m,
+                "org.freedesktop.DBus.Error.NotSupported",
+                "this runtime opens addresses (http, https, mailto) only",
+            ) {
                 outs.push(app(c, raw));
             }
             return;
@@ -1052,39 +1391,65 @@ impl<F> Router<F> {
                 (uri.clone(), tok)
             }
             _ => {
-                if let Some(raw) = self.error_msg(c, m, "org.freedesktop.DBus.Error.InvalidArgs", "OpenURI takes (parent_window, uri, options)") {
+                if let Some(raw) = self.error_msg(
+                    c,
+                    m,
+                    "org.freedesktop.DBus.Error.InvalidArgs",
+                    "OpenURI takes (parent_window, uri, options)",
+                ) {
                     outs.push(app(c, raw));
                 }
                 return;
             }
         };
-        let busy = self.clients.get(&c).is_none_or(|x| x.opens >= MAX_OPENS_PER_CLIENT);
+        let busy = self
+            .clients
+            .get(&c)
+            .is_none_or(|x| x.opens >= MAX_OPENS_PER_CLIENT);
         if busy {
-            if let Some(raw) = self.error_msg(c, m, "org.freedesktop.DBus.Error.LimitsExceeded", "too many addresses at once") {
+            if let Some(raw) = self.error_msg(
+                c,
+                m,
+                "org.freedesktop.DBus.Error.LimitsExceeded",
+                "too many addresses at once",
+            ) {
                 outs.push(app(c, raw));
             }
             return;
         }
         let unique = self.unique(c);
         // The handle the portal would give: the connection's name with `.` as `_`, and the app's token (or one of ours).
-        let token_s = token.filter(|t| !t.is_empty() && t.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')).unwrap_or_else(|| format!("panpak{}", m.serial));
-        let handle = format!("/org/freedesktop/portal/desktop/request/{}/{}", unique.trim_start_matches(':').replace('.', "_"), token_s);
+        let token_s = token
+            .filter(|t| !t.is_empty() && t.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
+            .unwrap_or_else(|| format!("panpak{}", m.serial));
+        let handle = format!(
+            "/org/freedesktop/portal/desktop/request/{}/{}",
+            unique.trim_start_matches(':').replace('.', "_"),
+            token_s
+        );
         let t = self.next_token;
         self.next_token += 1;
         self.opens.insert(t, (c, m.serial, handle));
         if let Some(cl) = self.clients.get_mut(&c) {
             cl.opens += 1;
         }
-        outs.push(Out::Open { client: c, token: t, uri });
+        outs.push(Out::Open {
+            client: c,
+            token: t,
+            uri,
+        });
     }
 
     /// What to do with a call to a portal interface that needs the identity of the app. A call to the portals that stay open, to the documents portal, to a
     /// name or connection of this app, or from an app whose identity is known (or was never asked for) goes on. While the answer to `Register` is
     /// not there the call waits; when it says no, the call is refused with `NotAllowed`.
     fn identity_gate(&self, c: ClientId, dest: Option<&str>, iface: &str) -> Gate {
-        let Some(cl) = self.clients.get(&c) else { return Gate::Pass };
+        let Some(cl) = self.clients.get(&c) else {
+            return Gate::Pass;
+        };
         // A call with no interface field is dispatched by member name: it is as closed as the interfaces are (the bus daemon excepted).
-        let portal_call = iface.starts_with(PORTAL_IFACE_PREFIX) || (iface.is_empty() && dest != Some(BUS));
+        let portal_call =
+            iface.starts_with(PORTAL_IFACE_PREFIX) || (iface.is_empty() && dest != Some(BUS));
         if !portal_call || OPEN_WITHOUT_IDENTITY.contains(&iface) || dest == Some(DOCUMENTS) {
             return Gate::Pass;
         }
@@ -1103,7 +1468,12 @@ impl<F> Router<F> {
     fn is_portal(&self, c: ClientId, dest: Option<&str>) -> bool {
         match dest {
             Some(PORTAL) => true,
-            Some(d) => self.clients.get(&c).and_then(|cl| cl.portal_owner.as_deref()) == Some(d),
+            Some(d) => {
+                self.clients
+                    .get(&c)
+                    .and_then(|cl| cl.portal_owner.as_deref())
+                    == Some(d)
+            }
             None => false,
         }
     }
@@ -1116,7 +1486,9 @@ impl<F> Router<F> {
             return None;
         }
         let full = parse_message(&msg.raw, msg.fds.len(), &self.lim).ok()?;
-        let Some(Value::Str(i)) = full.body.first() else { return None };
+        let Some(Value::Str(i)) = full.body.first() else {
+            return None;
+        };
         let number = match i.as_str() {
             OPENURI_IFACE if self.cfg.open_uri => 3,
             crate::filechooser::IFACE => self.cfg.file_chooser?,
@@ -1129,13 +1501,26 @@ impl<F> Router<F> {
         let (sig, body) = if member == "Get" {
             ("v", vec![version])
         } else {
-            ("a{sv}", vec![Value::Array("{sv}".into(), vec![Value::Entry(Box::new(Value::Str("version".into())), Box::new(version))])])
+            (
+                "a{sv}",
+                vec![Value::Array(
+                    "{sv}".into(),
+                    vec![Value::Entry(
+                        Box::new(Value::Str("version".into())),
+                        Box::new(version),
+                    )],
+                )],
+            )
         };
         let cl = self.clients.get_mut(&c)?;
         let mut r = new_message(RETURN, cl.next_serial());
         r.reply_serial = Some(m.serial);
         r.destination = cl.unique.clone();
-        r.sender = Some(cl.portal_owner.clone().unwrap_or_else(|| PORTAL.to_string()));
+        r.sender = Some(
+            cl.portal_owner
+                .clone()
+                .unwrap_or_else(|| PORTAL.to_string()),
+        );
         r.signature = sig.into();
         r.body = body;
         encode_message(&r).ok()
@@ -1147,16 +1532,29 @@ impl<F> Router<F> {
     /// user takes, and a caller gives up on a method call after a while), and handed to the actor. The `Response` comes from `choose_done`.
     fn choose(&mut self, c: ClientId, h: &Head, msg: &Msg<F>, outs: &mut Vec<Out<F>>) {
         let m = &h.msg;
-        let known = m.member.as_deref().and_then(crate::filechooser::Method::from_name).is_some();
+        let known = m
+            .member
+            .as_deref()
+            .and_then(crate::filechooser::Method::from_name)
+            .is_some();
         if !known {
-            if let Some(raw) = self.error_msg(c, m, "org.freedesktop.DBus.Error.NotSupported", "this runtime serves OpenFile, SaveFile and SaveFiles of the file chooser") {
+            if let Some(raw) = self.error_msg(
+                c,
+                m,
+                "org.freedesktop.DBus.Error.NotSupported",
+                "this runtime serves OpenFile, SaveFile and SaveFiles of the file chooser",
+            ) {
                 outs.push(app(c, raw));
             }
             return;
         }
         let full = parse_message(&msg.raw, msg.fds.len(), &self.lim);
         let token = match &full {
-            Ok(f) if f.signature == "ssa{sv}" && msg.fds.is_empty() && msg.raw.len() <= crate::filechooser::MAX_CALL => {
+            Ok(f)
+                if f.signature == "ssa{sv}"
+                    && msg.fds.is_empty()
+                    && msg.raw.len() <= crate::filechooser::MAX_CALL =>
+            {
                 let mut tok = None;
                 if let Value::Array(_, items) = &f.body[2] {
                     for it in items {
@@ -1174,17 +1572,36 @@ impl<F> Router<F> {
                 tok
             }
             _ => {
-                if let Some(raw) = self.error_msg(c, m, "org.freedesktop.DBus.Error.InvalidArgs", "the file chooser takes (parent_window, title, options)") {
+                if let Some(raw) = self.error_msg(
+                    c,
+                    m,
+                    "org.freedesktop.DBus.Error.InvalidArgs",
+                    "the file chooser takes (parent_window, title, options)",
+                ) {
                     outs.push(app(c, raw));
                 }
                 return;
             }
         };
         let unique = self.unique(c);
-        let token_s = token.filter(|t| !t.is_empty() && t.len() <= 64 && t.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')).unwrap_or_else(|| format!("panpak{}", m.serial));
-        let handle = format!("/org/freedesktop/portal/desktop/request/{}/{}", unique.trim_start_matches(':').replace('.', "_"), token_s);
+        let token_s = token
+            .filter(|t| {
+                !t.is_empty()
+                    && t.len() <= 64
+                    && t.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+            })
+            .unwrap_or_else(|| format!("panpak{}", m.serial));
+        let handle = format!(
+            "/org/freedesktop/portal/desktop/request/{}/{}",
+            unique.trim_start_matches(':').replace('.', "_"),
+            token_s
+        );
         let busy = self.clients.get(&c).is_none_or(|x| x.choosing);
-        let from = self.clients.get(&c).and_then(|cl| cl.portal_owner.clone()).unwrap_or_else(|| PORTAL.to_string());
+        let from = self
+            .clients
+            .get(&c)
+            .and_then(|cl| cl.portal_owner.clone())
+            .unwrap_or_else(|| PORTAL.to_string());
         // The handle first, as the portal answers.
         if let Some(cl) = self.clients.get_mut(&c) {
             let mut r = new_message(RETURN, cl.next_serial());
@@ -1202,13 +1619,22 @@ impl<F> Router<F> {
             // ended at once, as a dialog that was cancelled (see `choose_done`).
             if let Some(cl) = self.clients.get_mut(&c).filter(|x| x.queued.is_none()) {
                 cl.queued = Some((handle, msg.raw.clone()));
-                outs.push(Out::Log("a second file dialog while one is open: it waits".into()));
+                outs.push(Out::Log(
+                    "a second file dialog while one is open: it waits".into(),
+                ));
                 return;
             }
-            if let Some(raw) = self.response_signal(c, &handle, CANCELLED, crate::filechooser::result_dict(&[], &[])) {
+            if let Some(raw) = self.response_signal(
+                c,
+                &handle,
+                CANCELLED,
+                crate::filechooser::result_dict(&[], &[]),
+            ) {
                 outs.push(app(c, raw));
             }
-            outs.push(Out::Log("a file dialog while one is open and another waits: refused".into()));
+            outs.push(Out::Log(
+                "a file dialog while one is open and another waits: refused".into(),
+            ));
             return;
         }
         let t = self.next_token;
@@ -1217,17 +1643,31 @@ impl<F> Router<F> {
         if let Some(cl) = self.clients.get_mut(&c) {
             cl.choosing = true;
         }
-        outs.push(Out::Choose { client: c, token: t, call: msg.raw.clone() });
+        outs.push(Out::Choose {
+            client: c,
+            token: t,
+            call: msg.raw.clone(),
+        });
     }
 
-    fn response_signal(&mut self, c: ClientId, handle: &str, code: u32, dict: Value) -> Option<Vec<u8>> {
+    fn response_signal(
+        &mut self,
+        c: ClientId,
+        handle: &str,
+        code: u32,
+        dict: Value,
+    ) -> Option<Vec<u8>> {
         let cl = self.clients.get_mut(&c)?;
         let mut s = new_message(SIGNAL, cl.next_serial());
         s.path = Some(handle.to_string());
         s.interface = Some(REQUEST_IFACE.into());
         s.member = Some("Response".into());
         s.destination = cl.unique.clone();
-        s.sender = Some(cl.portal_owner.clone().unwrap_or_else(|| PORTAL.to_string()));
+        s.sender = Some(
+            cl.portal_owner
+                .clone()
+                .unwrap_or_else(|| PORTAL.to_string()),
+        );
         s.signature = "ua{sv}".into();
         s.body = vec![Value::U32(code), dict];
         encode_message(&s).ok()
@@ -1235,9 +1675,20 @@ impl<F> Router<F> {
 
     /// The app closes the request of its dialog (a toolkit does when its window is destroyed): answered, and the dialog's result is not delivered. The
     /// dialog of the desktop stays until the user closes it. False if the path is not the handle of a dialog of this connection.
-    fn close_chooser(&mut self, c: ClientId, m: &Message, path: &str, outs: &mut Vec<Out<F>>) -> bool {
+    fn close_chooser(
+        &mut self,
+        c: ClientId,
+        m: &Message,
+        path: &str,
+        outs: &mut Vec<Out<F>>,
+    ) -> bool {
         // The request that waits for its turn: taken out of the queue, never shown.
-        if self.clients.get(&c).and_then(|x| x.queued.as_ref()).is_some_and(|(h, _)| h == path) {
+        if self
+            .clients
+            .get(&c)
+            .and_then(|x| x.queued.as_ref())
+            .is_some_and(|(h, _)| h == path)
+        {
             if let Some(cl) = self.clients.get_mut(&c) {
                 cl.queued = None;
             }
@@ -1246,7 +1697,14 @@ impl<F> Router<F> {
             }
             return true;
         }
-        let Some(t) = self.choosers.iter().find(|(_, (cl, h))| *cl == c && h == path).map(|(t, _)| *t) else { return false };
+        let Some(t) = self
+            .choosers
+            .iter()
+            .find(|(_, (cl, h))| *cl == c && h == path)
+            .map(|(t, _)| *t)
+        else {
+            return false;
+        };
         self.choosers.remove(&t);
         if let Some(cl) = self.clients.get_mut(&c) {
             cl.choosing = false;
@@ -1260,14 +1718,20 @@ impl<F> Router<F> {
 
     /// The dialog of the connection ended: the one that waits, if any, goes to the actor now.
     fn start_queued(&mut self, c: ClientId, outs: &mut Vec<Out<F>>) {
-        let Some((handle, raw)) = self.clients.get_mut(&c).and_then(|cl| cl.queued.take()) else { return };
+        let Some((handle, raw)) = self.clients.get_mut(&c).and_then(|cl| cl.queued.take()) else {
+            return;
+        };
         if let Some(cl) = self.clients.get_mut(&c) {
             cl.choosing = true;
         }
         let t = self.next_token;
         self.next_token += 1;
         self.choosers.insert(t, (c, handle));
-        outs.push(Out::Choose { client: c, token: t, call: raw });
+        outs.push(Out::Choose {
+            client: c,
+            token: t,
+            call: raw,
+        });
     }
 
     /// The actor answered: `code` 0 with the dictionary (checked), anything else for a dialog that did not give a file. The app is always told "cancelled" (1)
@@ -1276,14 +1740,29 @@ impl<F> Router<F> {
     /// by the app, or whose connection is gone, is dropped.
     pub fn choose_done(&mut self, token: u64, code: u32, dict: Option<Value>) -> Vec<Out<F>> {
         let mut outs = Vec::new();
-        let Some((c, handle)) = self.choosers.remove(&token) else { return outs };
-        let Some(cl) = self.clients.get_mut(&c) else { return outs };
+        let Some((c, handle)) = self.choosers.remove(&token) else {
+            return outs;
+        };
+        let Some(cl) = self.clients.get_mut(&c) else {
+            return outs;
+        };
         cl.choosing = false;
-        let dict = match (code, dict.as_ref().and_then(crate::filechooser::check_result_dict)) {
+        let dict = match (
+            code,
+            dict.as_ref()
+                .and_then(crate::filechooser::check_result_dict),
+        ) {
             (0, Some(d)) => d,
             (0, None) => {
-                outs.push(Out::Log("the actor gave a file dialog answer that is not valid".into()));
-                if let Some(raw) = self.response_signal(c, &handle, CANCELLED, crate::filechooser::result_dict(&[], &[])) {
+                outs.push(Out::Log(
+                    "the actor gave a file dialog answer that is not valid".into(),
+                ));
+                if let Some(raw) = self.response_signal(
+                    c,
+                    &handle,
+                    CANCELLED,
+                    crate::filechooser::result_dict(&[], &[]),
+                ) {
                     outs.push(app(c, raw));
                 }
                 self.start_queued(c, &mut outs);
@@ -1292,7 +1771,9 @@ impl<F> Router<F> {
             // No file: an empty list of addresses, not an empty dictionary (GTK 4.18 to 4.22 crash on a Save when `uris` is missing, whatever the code).
             _ => crate::filechooser::result_dict(&[], &[]),
         };
-        if let Some(raw) = self.response_signal(c, &handle, if code == 0 { 0 } else { CANCELLED }, dict) {
+        if let Some(raw) =
+            self.response_signal(c, &handle, if code == 0 { 0 } else { CANCELLED }, dict)
+        {
             outs.push(app(c, raw));
         }
         self.start_queued(c, &mut outs);
@@ -1306,11 +1787,18 @@ impl<F> Router<F> {
 
     fn open_done_inner(&mut self, token: u64, result: Result<(), String>) -> Vec<Out<F>> {
         let mut outs = Vec::new();
-        let Some((c, serial, handle)) = self.opens.remove(&token) else { return outs };
-        let Some(cl) = self.clients.get_mut(&c) else { return outs };
+        let Some((c, serial, handle)) = self.opens.remove(&token) else {
+            return outs;
+        };
+        let Some(cl) = self.clients.get_mut(&c) else {
+            return outs;
+        };
         cl.opens = cl.opens.saturating_sub(1);
         let unique = cl.unique.clone();
-        let from = cl.portal_owner.clone().unwrap_or_else(|| PORTAL.to_string());
+        let from = cl
+            .portal_owner
+            .clone()
+            .unwrap_or_else(|| PORTAL.to_string());
         // The method return: the handle of the request.
         let mut r = new_message(RETURN, cl.next_serial());
         r.reply_serial = Some(serial);
@@ -1329,7 +1817,10 @@ impl<F> Router<F> {
         s.destination = unique;
         s.sender = Some(from);
         s.signature = "ua{sv}".into();
-        s.body = vec![Value::U32(if result.is_ok() { 0 } else { 2 }), Value::Array("{sv}".into(), Vec::new())];
+        s.body = vec![
+            Value::U32(if result.is_ok() { 0 } else { 2 }),
+            Value::Array("{sv}".into(), Vec::new()),
+        ];
         if let Ok(raw) = encode_message(&s) {
             outs.push(app(c, raw));
         }
@@ -1348,14 +1839,30 @@ mod tests {
 
     /// The messages with the serial field set to 0: the router gives its own numbers to what goes to the host side.
     fn unnumbered(v: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
-        v.into_iter().map(|mut m| { m[8..12].fill(0); m }).collect()
+        v.into_iter()
+            .map(|mut m| {
+                m[8..12].fill(0);
+                m
+            })
+            .collect()
     }
 
     fn msg(raw: Vec<u8>) -> Msg<()> {
-        Msg { raw, fds: Vec::new() }
+        Msg {
+            raw,
+            fds: Vec::new(),
+        }
     }
 
-    fn call(serial: u32, dest: &str, path: &str, iface: &str, member: &str, sig: &str, body: Vec<Value>) -> Vec<u8> {
+    fn call(
+        serial: u32,
+        dest: &str,
+        path: &str,
+        iface: &str,
+        member: &str,
+        sig: &str,
+        body: Vec<Value>,
+    ) -> Vec<u8> {
         let mut m = new_message(CALL, serial);
         m.destination = Some(dest.into());
         m.path = Some(path.into());
@@ -1380,7 +1887,14 @@ mod tests {
         encode_message(&m).unwrap()
     }
 
-    fn signal(serial: u32, path: &str, iface: &str, member: &str, sig: &str, body: Vec<Value>) -> Vec<u8> {
+    fn signal(
+        serial: u32,
+        path: &str,
+        iface: &str,
+        member: &str,
+        sig: &str,
+        body: Vec<Value>,
+    ) -> Vec<u8> {
         let mut m = new_message(SIGNAL, serial);
         m.path = Some(path.into());
         m.interface = Some(iface.into());
@@ -1395,15 +1909,36 @@ mod tests {
     }
 
     fn apps(outs: &[Out<()>], c: ClientId) -> Vec<Message> {
-        outs.iter().filter_map(|o| if let Out::App(id, m) = o { (*id == c).then(|| parsed(&m.raw)) } else { None }).collect()
+        outs.iter()
+            .filter_map(|o| {
+                if let Out::App(id, m) = o {
+                    (*id == c).then(|| parsed(&m.raw))
+                } else {
+                    None
+                }
+            })
+            .collect()
     }
 
     fn ups(outs: &[Out<()>], c: ClientId) -> Vec<Vec<u8>> {
-        outs.iter().filter_map(|o| if let Out::Up(id, m) = o { (*id == c).then(|| m.raw.clone()) } else { None }).collect()
+        outs.iter()
+            .filter_map(|o| {
+                if let Out::Up(id, m) = o {
+                    (*id == c).then(|| m.raw.clone())
+                } else {
+                    None
+                }
+            })
+            .collect()
     }
 
     fn config() -> Config {
-        Config { portal_id: Some("panpak.org.example.App".into()), mpris_alias: Some(mpris_alias("org.example.App")), open_uri: true, file_chooser: Some(4) }
+        Config {
+            portal_id: Some("panpak.org.example.App".into()),
+            mpris_alias: Some(mpris_alias("org.example.App")),
+            open_uri: true,
+            file_chooser: Some(4),
+        }
     }
 
     /// A connection that said Hello and got `:1.<n>`.
@@ -1411,13 +1946,33 @@ mod tests {
         let c = r.new_client();
         let outs = r.from_app(c, msg(bus_call(1, "Hello", "", vec![])));
         assert_eq!(ups(&outs, c).len(), 1);
-        let outs = r.from_up(c, msg(reply_to(1, &format!(":1.{n}"), "s", vec![Value::str(&format!(":1.{n}"))])));
+        let outs = r.from_up(
+            c,
+            msg(reply_to(
+                1,
+                &format!(":1.{n}"),
+                "s",
+                vec![Value::str(&format!(":1.{n}"))],
+            )),
+        );
         assert!(!apps(&outs, c).is_empty());
         // The router asked who owns the portal; the host answers (it is not for the app).
         for raw in ups(&outs, c) {
             let m = parsed(&raw);
             if m.member.as_deref() == Some("GetNameOwner") {
-                assert!(apps(&r.from_up(c, msg(reply_to(m.serial, &format!(":1.{n}"), "s", vec![Value::str(":1.74")]))), c).is_empty());
+                assert!(apps(
+                    &r.from_up(
+                        c,
+                        msg(reply_to(
+                            m.serial,
+                            &format!(":1.{n}"),
+                            "s",
+                            vec![Value::str(":1.74")]
+                        ))
+                    ),
+                    c
+                )
+                .is_empty());
             }
         }
         assert_eq!(r.unique_of(c), Some(format!(":1.{n}").as_str()));
@@ -1425,11 +1980,22 @@ mod tests {
     }
 
     fn request(r: &mut R, c: ClientId, serial: u32, name: &str, flags: u32) -> (u32, Vec<Out<()>>) {
-        let outs = r.from_app(c, msg(bus_call(serial, "RequestName", "su", vec![Value::str(name), Value::U32(flags)])));
-        let code = apps(&outs, c).iter().find(|m| m.kind == RETURN && m.reply_serial == Some(serial)).map(|m| match m.body[0] {
-            Value::U32(x) => x,
-            _ => 0,
-        });
+        let outs = r.from_app(
+            c,
+            msg(bus_call(
+                serial,
+                "RequestName",
+                "su",
+                vec![Value::str(name), Value::U32(flags)],
+            )),
+        );
+        let code = apps(&outs, c)
+            .iter()
+            .find(|m| m.kind == RETURN && m.reply_serial == Some(serial))
+            .map(|m| match m.body[0] {
+                Value::U32(x) => x,
+                _ => 0,
+            });
         (code.expect("a reply"), outs)
     }
 
@@ -1439,12 +2005,28 @@ mod tests {
         let c = r.new_client();
         let hello = bus_call(1, "Hello", "", vec![]);
         let outs = r.from_app(c, msg(hello.clone()));
-        assert_eq!(ups(&outs, c), vec![hello], "Hello goes to the host unchanged");
+        assert_eq!(
+            ups(&outs, c),
+            vec![hello],
+            "Hello goes to the host unchanged"
+        );
         let outs = r.from_up(c, msg(reply_to(1, ":1.9", "s", vec![Value::str(":1.9")])));
         // First the calls of the router (the identity, and who owns the portal), then the reply to the app.
-        assert!(matches!(outs[0], Out::Up(..)) && matches!(outs[1], Out::Up(..)) && matches!(outs[2], Out::App(..)), "{outs:?}");
+        assert!(
+            matches!(outs[0], Out::Up(..))
+                && matches!(outs[1], Out::Up(..))
+                && matches!(outs[2], Out::App(..)),
+            "{outs:?}"
+        );
         let reg = parsed(&ups(&outs, c)[0]);
-        assert_eq!((reg.destination.as_deref(), reg.interface.as_deref(), reg.member.as_deref()), (Some(PORTAL), Some(REGISTRY_IFACE), Some("Register")));
+        assert_eq!(
+            (
+                reg.destination.as_deref(),
+                reg.interface.as_deref(),
+                reg.member.as_deref()
+            ),
+            (Some(PORTAL), Some(REGISTRY_IFACE), Some("Register"))
+        );
         assert_eq!(reg.body[0], Value::str("panpak.org.example.App"));
         // Its reply is not for the app; an error is only logged.
         let rs = reg.serial;
@@ -1467,49 +2049,132 @@ mod tests {
     fn hello_pending(r: &mut R, n: u32) -> (ClientId, u32) {
         let c = r.new_client();
         r.from_app(c, msg(bus_call(1, "Hello", "", vec![])));
-        let outs = r.from_up(c, msg(reply_to(1, &format!(":1.{n}"), "s", vec![Value::str(&format!(":1.{n}"))])));
-        let reg = ups(&outs, c).iter().map(|raw| parsed(raw)).find(|m| m.member.as_deref() == Some("Register")).expect("Register").serial;
+        let outs = r.from_up(
+            c,
+            msg(reply_to(
+                1,
+                &format!(":1.{n}"),
+                "s",
+                vec![Value::str(&format!(":1.{n}"))],
+            )),
+        );
+        let reg = ups(&outs, c)
+            .iter()
+            .map(|raw| parsed(raw))
+            .find(|m| m.member.as_deref() == Some("Register"))
+            .expect("Register")
+            .serial;
         (c, reg)
     }
 
     fn notify(serial: u32) -> Vec<u8> {
-        call(serial, PORTAL, PORTAL_PATH, "org.freedesktop.portal.Notification", "AddNotification", "sa{sv}", vec![Value::str("n"), Value::Array("{sv}".into(), vec![])])
+        call(
+            serial,
+            PORTAL,
+            PORTAL_PATH,
+            "org.freedesktop.portal.Notification",
+            "AddNotification",
+            "sa{sv}",
+            vec![Value::str("n"), Value::Array("{sv}".into(), vec![])],
+        )
     }
 
     fn not_allowed(outs: &[Out<()>], c: ClientId, serial: u32) -> bool {
-        apps(outs, c).iter().any(|m| m.kind == ERROR && m.reply_serial == Some(serial) && m.error_name.as_deref() == Some("org.freedesktop.portal.Error.NotAllowed"))
+        apps(outs, c).iter().any(|m| {
+            m.kind == ERROR
+                && m.reply_serial == Some(serial)
+                && m.error_name.as_deref() == Some("org.freedesktop.portal.Error.NotAllowed")
+        })
     }
 
     #[test]
     fn a_portal_that_refused_the_identity_keeps_only_the_open_interfaces() {
         let mut r = R::new(config());
         let (c, reg) = hello_pending(&mut r, 5);
-        let outs = r.from_up(c, msg(error_to(reg, ":1.5", "org.freedesktop.portal.Error.Failed")));
+        let outs = r.from_up(
+            c,
+            msg(error_to(reg, ":1.5", "org.freedesktop.portal.Error.Failed")),
+        );
         assert!(apps(&outs, c).is_empty());
-        assert!(outs.iter().any(|o| matches!(o, Out::Log(l) if l.contains("did not accept the identity"))), "{outs:?}");
+        assert!(
+            outs.iter()
+                .any(|o| matches!(o, Out::Log(l) if l.contains("did not accept the identity"))),
+            "{outs:?}"
+        );
         // Closed: the notifications and a portal of tomorrow; the error is the one the portals use and nothing reaches the host.
-        for (serial, raw) in [(10, notify(10)), (11, call(11, PORTAL, PORTAL_PATH, "org.freedesktop.portal.Camera", "AccessCamera", "a{sv}", vec![Value::Array("{sv}".into(), vec![])]))] {
+        for (serial, raw) in [
+            (10, notify(10)),
+            (
+                11,
+                call(
+                    11,
+                    PORTAL,
+                    PORTAL_PATH,
+                    "org.freedesktop.portal.Camera",
+                    "AccessCamera",
+                    "a{sv}",
+                    vec![Value::Array("{sv}".into(), vec![])],
+                ),
+            ),
+        ] {
             let outs = r.from_app(c, msg(raw));
             assert!(ups(&outs, c).is_empty(), "{outs:?}");
             assert!(not_allowed(&outs, c, serial), "{outs:?}");
         }
         // Also by the unique name of the portal.
-        let outs = r.from_app(c, msg(call(12, ":1.74", PORTAL_PATH, "org.freedesktop.portal.Notification", "AddNotification", "s", vec![Value::str("n")])));
-        assert!(ups(&outs, c).is_empty() && not_allowed(&outs, c, 12), "{outs:?}");
+        let outs = r.from_app(
+            c,
+            msg(call(
+                12,
+                ":1.74",
+                PORTAL_PATH,
+                "org.freedesktop.portal.Notification",
+                "AddNotification",
+                "s",
+                vec![Value::str("n")],
+            )),
+        );
+        assert!(
+            ups(&outs, c).is_empty() && not_allowed(&outs, c, 12),
+            "{outs:?}"
+        );
         // A call that expects no reply is dropped without one.
         let mut m = parsed(&notify(13));
         m.flags = FLAG_NO_REPLY;
         let outs = r.from_app(c, msg(encode_message(&m).unwrap()));
-        assert!(ups(&outs, c).is_empty() && apps(&outs, c).is_empty(), "{outs:?}");
+        assert!(
+            ups(&outs, c).is_empty() && apps(&outs, c).is_empty(),
+            "{outs:?}"
+        );
         // Open: appearance, the inhibit calls, the requests; and the properties of any object.
-        for (iface, member) in [("org.freedesktop.portal.Settings", "ReadOne"), ("org.freedesktop.portal.Inhibit", "Inhibit"), ("org.freedesktop.portal.Request", "Close"), ("org.freedesktop.portal.Session", "Close"), ("org.freedesktop.DBus.Properties", "Get")] {
+        for (iface, member) in [
+            ("org.freedesktop.portal.Settings", "ReadOne"),
+            ("org.freedesktop.portal.Inhibit", "Inhibit"),
+            ("org.freedesktop.portal.Request", "Close"),
+            ("org.freedesktop.portal.Session", "Close"),
+            ("org.freedesktop.DBus.Properties", "Get"),
+        ] {
             let raw = call(20, PORTAL, PORTAL_PATH, iface, member, "", vec![]);
             let outs = r.from_app(c, msg(raw.clone()));
-            assert!(!ups(&outs, c).is_empty() || !apps(&outs, c).is_empty(), "{iface}: {outs:?}");
+            assert!(
+                !ups(&outs, c).is_empty() || !apps(&outs, c).is_empty(),
+                "{iface}: {outs:?}"
+            );
             assert!(!not_allowed(&outs, c, 20), "{iface}");
         }
         // The documents portal is not part of this rule.
-        let outs = r.from_app(c, msg(call(21, "org.freedesktop.portal.Documents", "/org/freedesktop/portal/documents", "org.freedesktop.portal.Documents", "GetMountPoint", "", vec![])));
+        let outs = r.from_app(
+            c,
+            msg(call(
+                21,
+                "org.freedesktop.portal.Documents",
+                "/org/freedesktop/portal/documents",
+                "org.freedesktop.portal.Documents",
+                "GetMountPoint",
+                "",
+                vec![],
+            )),
+        );
         assert_eq!(ups(&outs, c).len(), 1);
     }
 
@@ -1528,21 +2193,42 @@ mod tests {
         // The answer is yes: the waiting calls go to the host, in order, and the open interfaces did not wait.
         let mut r = R::new(config());
         let (c, reg) = hello_pending(&mut r, 5);
-        let settings = call(9, PORTAL, PORTAL_PATH, "org.freedesktop.portal.Settings", "ReadOne", "ss", vec![Value::str("a"), Value::str("b")]);
-        assert_eq!(ups(&r.from_app(c, msg(settings)), c).len(), 1, "an open interface does not wait");
+        let settings = call(
+            9,
+            PORTAL,
+            PORTAL_PATH,
+            "org.freedesktop.portal.Settings",
+            "ReadOne",
+            "ss",
+            vec![Value::str("a"), Value::str("b")],
+        );
+        assert_eq!(
+            ups(&r.from_app(c, msg(settings)), c).len(),
+            1,
+            "an open interface does not wait"
+        );
         let (first, second) = (notify(10), notify(11));
         for raw in [&first, &second] {
             let outs = r.from_app(c, msg(raw.clone()));
             assert!(outs.is_empty(), "{outs:?}");
         }
         let outs = r.from_up(c, msg(reply_to(reg, ":1.5", "", vec![])));
-        assert_eq!(unnumbered(ups(&outs, c)), unnumbered(vec![first.clone(), second.clone()]));
+        assert_eq!(
+            unnumbered(ups(&outs, c)),
+            unnumbered(vec![first.clone(), second.clone()])
+        );
         // The answer is no: the waiting calls are refused.
         let mut r = R::new(config());
         let (c, reg) = hello_pending(&mut r, 5);
         assert!(r.from_app(c, msg(notify(10))).is_empty());
-        let outs = r.from_up(c, msg(error_to(reg, ":1.5", "org.freedesktop.portal.Error.Failed")));
-        assert!(ups(&outs, c).is_empty() && not_allowed(&outs, c, 10), "{outs:?}");
+        let outs = r.from_up(
+            c,
+            msg(error_to(reg, ":1.5", "org.freedesktop.portal.Error.Failed")),
+        );
+        assert!(
+            ups(&outs, c).is_empty() && not_allowed(&outs, c, 10),
+            "{outs:?}"
+        );
         // At most MAX_HELD wait; the next one is refused at once.
         let mut r = R::new(config());
         let (c, _reg) = hello_pending(&mut r, 5);
@@ -1558,7 +2244,10 @@ mod tests {
 
     #[test]
     fn a_portal_without_the_call_leaves_the_rules_of_the_proxy_alone() {
-        for e in ["org.freedesktop.DBus.Error.UnknownMethod", "org.freedesktop.DBus.Error.ServiceUnknown"] {
+        for e in [
+            "org.freedesktop.DBus.Error.UnknownMethod",
+            "org.freedesktop.DBus.Error.ServiceUnknown",
+        ] {
             let mut r = R::new(config());
             let (c, reg) = hello_pending(&mut r, 5);
             r.from_up(c, msg(error_to(reg, ":1.5", e)));
@@ -1567,7 +2256,10 @@ mod tests {
             assert_eq!(unnumbered(ups(&outs, c)), unnumbered(vec![raw]), "{e}");
         }
         // No id in the configuration: nothing was registered and nothing is closed.
-        let mut r = R::new(Config { portal_id: None, ..config() });
+        let mut r = R::new(Config {
+            portal_id: None,
+            ..config()
+        });
         let c = connect(&mut r, 5);
         let outs = r.from_app(c, msg(notify(10)));
         assert_eq!(ups(&outs, c).len(), 1);
@@ -1579,9 +2271,20 @@ mod tests {
         let mut r = R::new(config());
         let (c, reg) = hello_pending(&mut r, 5);
         let _ = reg;
-        let raw = call(ROUTER_SERIAL_BASE, BUS, BUS_PATH, BUS, "ListNames", "", vec![]);
+        let raw = call(
+            ROUTER_SERIAL_BASE,
+            BUS,
+            BUS_PATH,
+            BUS,
+            "ListNames",
+            "",
+            vec![],
+        );
         let outs = r.from_app(c, msg(raw));
-        assert!(outs.iter().any(|o| matches!(o, Out::Close(..))) && ups(&outs, c).is_empty(), "{outs:?}");
+        assert!(
+            outs.iter().any(|o| matches!(o, Out::Close(..))) && ups(&outs, c).is_empty(),
+            "{outs:?}"
+        );
         // The closed portals are still closed (the answer to Register has not come).
         assert!(r.from_app(c, msg(notify(10))).is_empty());
     }
@@ -1591,11 +2294,25 @@ mod tests {
         let mut r = R::new(config());
         let c = r.new_client();
         r.from_app(c, msg(bus_call(1, "Hello", "", vec![])));
-        assert!(r.from_app(c, msg(notify(2))).is_empty(), "a call sent with Hello must not reach the host");
+        assert!(
+            r.from_app(c, msg(notify(2))).is_empty(),
+            "a call sent with Hello must not reach the host"
+        );
         let outs = r.from_up(c, msg(reply_to(1, ":1.5", "s", vec![Value::str(":1.5")])));
-        let reg = ups(&outs, c).iter().map(|raw| parsed(raw)).find(|m| m.member.as_deref() == Some("Register")).unwrap().serial;
-        let outs = r.from_up(c, msg(error_to(reg, ":1.5", "org.freedesktop.portal.Error.Failed")));
-        assert!(not_allowed(&outs, c, 2) && ups(&outs, c).is_empty(), "{outs:?}");
+        let reg = ups(&outs, c)
+            .iter()
+            .map(|raw| parsed(raw))
+            .find(|m| m.member.as_deref() == Some("Register"))
+            .unwrap()
+            .serial;
+        let outs = r.from_up(
+            c,
+            msg(error_to(reg, ":1.5", "org.freedesktop.portal.Error.Failed")),
+        );
+        assert!(
+            not_allowed(&outs, c, 2) && ups(&outs, c).is_empty(),
+            "{outs:?}"
+        );
     }
 
     #[test]
@@ -1605,33 +2322,67 @@ mod tests {
         let mut m = parsed(&notify(10));
         m.interface = None;
         assert!(r.from_app(c, msg(encode_message(&m).unwrap())).is_empty());
-        let outs = r.from_up(c, msg(error_to(reg, ":1.5", "org.freedesktop.portal.Error.Failed")));
+        let outs = r.from_up(
+            c,
+            msg(error_to(reg, ":1.5", "org.freedesktop.portal.Error.Failed")),
+        );
         assert!(not_allowed(&outs, c, 10), "{outs:?}");
         let mut m = parsed(&notify(11));
         m.interface = None;
         let outs = r.from_app(c, msg(encode_message(&m).unwrap()));
-        assert!(ups(&outs, c).is_empty() && not_allowed(&outs, c, 11), "{outs:?}");
+        assert!(
+            ups(&outs, c).is_empty() && not_allowed(&outs, c, 11),
+            "{outs:?}"
+        );
     }
 
     #[test]
     fn waiting_calls_are_bounded_in_bytes_and_carry_no_descriptors() {
         let mut r = R::new(config());
         let (c, _reg) = hello_pending(&mut r, 5);
-        let big = call(30, PORTAL, PORTAL_PATH, "org.freedesktop.portal.Notification", "AddNotification", "s", vec![Value::str(&"x".repeat(MAX_HELD_BYTES))]);
+        let big = call(
+            30,
+            PORTAL,
+            PORTAL_PATH,
+            "org.freedesktop.portal.Notification",
+            "AddNotification",
+            "s",
+            vec![Value::str(&"x".repeat(MAX_HELD_BYTES))],
+        );
         assert!(not_allowed(&r.from_app(c, msg(big)), c, 30));
-        let with_fd = Msg { raw: notify(31), fds: vec![()] };
+        let with_fd = Msg {
+            raw: notify(31),
+            fds: vec![()],
+        };
         assert!(not_allowed(&r.from_app(c, with_fd), c, 31));
     }
 
     #[test]
     fn the_serial_of_register_stays_when_the_router_has_many_calls_out() {
-        let mut r = R::new(Config { mpris_alias: Some(mpris_alias("org.example.App")), ..config() });
+        let mut r = R::new(Config {
+            mpris_alias: Some(mpris_alias("org.example.App")),
+            ..config()
+        });
         let (c, reg) = hello_pending(&mut r, 5);
         for i in 0..40u32 {
-            r.from_app(c, msg(bus_call(100 + i, "RequestName", "su", vec![Value::str(&format!("org.mpris.MediaPlayer2.x{i}")), Value::U32(NAME_DO_NOT_QUEUE)])));
+            r.from_app(
+                c,
+                msg(bus_call(
+                    100 + i,
+                    "RequestName",
+                    "su",
+                    vec![
+                        Value::str(&format!("org.mpris.MediaPlayer2.x{i}")),
+                        Value::U32(NAME_DO_NOT_QUEUE),
+                    ],
+                )),
+            );
         }
         assert!(r.from_app(c, msg(notify(10))).is_empty());
-        let outs = r.from_up(c, msg(error_to(reg, ":1.5", "org.freedesktop.portal.Error.Failed")));
+        let outs = r.from_up(
+            c,
+            msg(error_to(reg, ":1.5", "org.freedesktop.portal.Error.Failed")),
+        );
         assert!(not_allowed(&outs, c, 10), "{outs:?}");
     }
 
@@ -1640,9 +2391,20 @@ mod tests {
         let mut r = R::new(config());
         let (c, reg) = hello_pending(&mut r, 5);
         let first = notify(10);
-        let close = call(11, PORTAL, "/org/freedesktop/portal/desktop/request/1_5/t", "org.freedesktop.portal.Request", "Close", "", vec![]);
+        let close = call(
+            11,
+            PORTAL,
+            "/org/freedesktop/portal/desktop/request/1_5/t",
+            "org.freedesktop.portal.Request",
+            "Close",
+            "",
+            vec![],
+        );
         assert!(r.from_app(c, msg(first.clone())).is_empty());
-        assert!(r.from_app(c, msg(close.clone())).is_empty(), "an open call must not overtake the one that waits");
+        assert!(
+            r.from_app(c, msg(close.clone())).is_empty(),
+            "an open call must not overtake the one that waits"
+        );
         let outs = r.from_up(c, msg(reply_to(reg, ":1.5", "", vec![])));
         assert_eq!(unnumbered(ups(&outs, c)), unnumbered(vec![first, close]));
     }
@@ -1663,16 +2425,34 @@ mod tests {
         }
         assert_eq!(up, MAX_CALLS + 100, "the calls were not held");
         assert!(r.from_app(c, msg(notify(10))).is_empty());
-        let outs = r.from_up(c, msg(error_to(reg, ":1.5", "org.freedesktop.portal.Error.Failed")));
+        let outs = r.from_up(
+            c,
+            msg(error_to(reg, ":1.5", "org.freedesktop.portal.Error.Failed")),
+        );
         assert!(not_allowed(&outs, c, 10), "{outs:?}");
-        assert_eq!(apps(&outs, c).len(), 1, "the answer to Register is not for the app: {outs:?}");
+        assert_eq!(
+            apps(&outs, c).len(),
+            1,
+            "the answer to Register is not for the app: {outs:?}"
+        );
     }
 
     #[test]
     fn a_message_that_is_not_ours_is_passed_on_byte_for_byte() {
         let mut r = R::new(config());
         let c = connect(&mut r, 5);
-        let raw = call(9, PORTAL, PORTAL_PATH, "org.freedesktop.portal.Settings", "ReadOne", "ss", vec![Value::str("org.freedesktop.appearance"), Value::str("color-scheme")]);
+        let raw = call(
+            9,
+            PORTAL,
+            PORTAL_PATH,
+            "org.freedesktop.portal.Settings",
+            "ReadOne",
+            "ss",
+            vec![
+                Value::str("org.freedesktop.appearance"),
+                Value::str("color-scheme"),
+            ],
+        );
         let outs = r.from_app(c, msg(raw.clone()));
         assert_eq!(unnumbered(ups(&outs, c)), unnumbered(vec![raw]));
         assert_eq!(outs.len(), 1);
@@ -1687,11 +2467,28 @@ mod tests {
         let mut r = R::new(config());
         let c = connect(&mut r, 5);
         for dest in [PORTAL, ":1.74"] {
-            let raw = call(12, dest, PORTAL_PATH, REGISTRY_IFACE, "Register", "sa{sv}", vec![Value::str("org.mozilla.firefox"), Value::Array("{sv}".into(), vec![])]);
+            let raw = call(
+                12,
+                dest,
+                PORTAL_PATH,
+                REGISTRY_IFACE,
+                "Register",
+                "sa{sv}",
+                vec![
+                    Value::str("org.mozilla.firefox"),
+                    Value::Array("{sv}".into(), vec![]),
+                ],
+            );
             let outs = r.from_app(c, msg(raw));
-            assert!(ups(&outs, c).is_empty(), "the call reached the host: {outs:?}");
+            assert!(
+                ups(&outs, c).is_empty(),
+                "the call reached the host: {outs:?}"
+            );
             let e = &apps(&outs, c)[0];
-            assert_eq!((e.kind, e.error_name.as_deref()), (ERROR, Some("org.freedesktop.DBus.Error.AccessDenied")));
+            assert_eq!(
+                (e.kind, e.error_name.as_deref()),
+                (ERROR, Some("org.freedesktop.DBus.Error.AccessDenied"))
+            );
         }
     }
 
@@ -1701,21 +2498,55 @@ mod tests {
         let c = connect(&mut r, 5);
         let (code, outs) = request(&mut r, c, 2, "com.example.Other", NAME_DO_NOT_QUEUE);
         assert_eq!(code, 1);
-        assert!(ups(&outs, c).is_empty(), "a name must not be asked from the host: {outs:?}");
+        assert!(
+            ups(&outs, c).is_empty(),
+            "a name must not be asked from the host: {outs:?}"
+        );
         assert_eq!(r.local_names(), vec!["com.example.Other"]);
         // Who owns it: answered here. Another name: the host is asked.
-        let outs = r.from_app(c, msg(bus_call(3, "GetNameOwner", "s", vec![Value::str("com.example.Other")])));
+        let outs = r.from_app(
+            c,
+            msg(bus_call(
+                3,
+                "GetNameOwner",
+                "s",
+                vec![Value::str("com.example.Other")],
+            )),
+        );
         assert_eq!(apps(&outs, c)[0].body[0], Value::str(":1.5"));
-        let raw = bus_call(4, "GetNameOwner", "s", vec![Value::str("com.example.Foreign")]);
+        let raw = bus_call(
+            4,
+            "GetNameOwner",
+            "s",
+            vec![Value::str("com.example.Foreign")],
+        );
         let outs = r.from_app(c, msg(raw.clone()));
         assert_eq!(ups(&outs, c), vec![raw]);
         // A call to a name of the app is never sent to the host, even from another connection of the app.
         let d = connect(&mut r, 6);
-        let outs = r.from_app(d, msg(call(5, "com.example.Other", "/x", "com.example.I", "Ping", "", vec![])));
+        let outs = r.from_app(
+            d,
+            msg(call(
+                5,
+                "com.example.Other",
+                "/x",
+                "com.example.I",
+                "Ping",
+                "",
+                vec![],
+            )),
+        );
         assert!(ups(&outs, d).is_empty());
         let delivered = apps(&outs, c);
         assert_eq!(delivered.len(), 1);
-        assert_eq!((delivered[0].sender.as_deref(), delivered[0].member.as_deref(), delivered[0].serial), (Some(":1.6"), Some("Ping"), 5));
+        assert_eq!(
+            (
+                delivered[0].sender.as_deref(),
+                delivered[0].member.as_deref(),
+                delivered[0].serial
+            ),
+            (Some(":1.6"), Some("Ping"), 5)
+        );
         // The answer goes back to the caller by its unique name.
         let outs = r.from_app(c, msg(reply_to(5, ":1.6", "", vec![])));
         assert!(ups(&outs, c).is_empty());
@@ -1727,14 +2558,31 @@ mod tests {
         let mut r = R::new(config());
         let (a, b) = (connect(&mut r, 5), connect(&mut r, 6));
         assert_eq!(request(&mut r, a, 2, "org.example.App", 0).0, 1);
-        assert_eq!(request(&mut r, b, 2, "org.example.App", NAME_DO_NOT_QUEUE).0, 3, "single instance: the second copy is refused");
+        assert_eq!(
+            request(&mut r, b, 2, "org.example.App", NAME_DO_NOT_QUEUE).0,
+            3,
+            "single instance: the second copy is refused"
+        );
         assert_eq!(request(&mut r, a, 3, "org.example.App", 0).0, 4);
         assert_eq!(request(&mut r, b, 3, "org.example.App", 0).0, 2, "queued");
         // The owner goes: the next one gets the name.
         let outs = r.client_gone(a);
         let got = apps(&outs, b);
-        assert!(got.iter().any(|m| m.member.as_deref() == Some("NameAcquired") && m.body[0] == Value::str("org.example.App")), "{got:?}");
-        let outs = r.from_app(b, msg(bus_call(4, "GetNameOwner", "s", vec![Value::str("org.example.App")])));
+        assert!(
+            got.iter()
+                .any(|m| m.member.as_deref() == Some("NameAcquired")
+                    && m.body[0] == Value::str("org.example.App")),
+            "{got:?}"
+        );
+        let outs = r.from_app(
+            b,
+            msg(bus_call(
+                4,
+                "GetNameOwner",
+                "s",
+                vec![Value::str("org.example.App")],
+            )),
+        );
         assert_eq!(apps(&outs, b)[0].body[0], Value::str(":1.6"));
         // The last one goes: the name is free and nothing is left.
         r.client_gone(b);
@@ -1746,40 +2594,113 @@ mod tests {
     fn replacing_an_owner_that_allows_it() {
         let mut r = R::new(config());
         let (a, b) = (connect(&mut r, 5), connect(&mut r, 6));
-        assert_eq!(request(&mut r, a, 2, "org.example.R", NAME_ALLOW_REPLACEMENT).0, 1);
+        assert_eq!(
+            request(&mut r, a, 2, "org.example.R", NAME_ALLOW_REPLACEMENT).0,
+            1
+        );
         let (code, outs) = request(&mut r, b, 2, "org.example.R", NAME_REPLACE_EXISTING);
         assert_eq!(code, 1);
-        assert!(apps(&outs, a).iter().any(|m| m.member.as_deref() == Some("NameLost")));
+        assert!(apps(&outs, a)
+            .iter()
+            .any(|m| m.member.as_deref() == Some("NameLost")));
         // The old owner stays in the queue (it did not say do-not-queue).
         let outs = r.client_gone(b);
-        assert!(apps(&outs, a).iter().any(|m| m.member.as_deref() == Some("NameAcquired")));
+        assert!(apps(&outs, a)
+            .iter()
+            .any(|m| m.member.as_deref() == Some("NameAcquired")));
         // Without the permission to be replaced: refused, queued or not.
         let (c, d) = (connect(&mut r, 7), connect(&mut r, 8));
         assert_eq!(request(&mut r, c, 2, "org.example.S", 0).0, 1);
-        assert_eq!(request(&mut r, d, 2, "org.example.S", NAME_REPLACE_EXISTING | NAME_DO_NOT_QUEUE).0, 3);
+        assert_eq!(
+            request(
+                &mut r,
+                d,
+                2,
+                "org.example.S",
+                NAME_REPLACE_EXISTING | NAME_DO_NOT_QUEUE
+            )
+            .0,
+            3
+        );
     }
 
     #[test]
     fn match_rules_decide_what_other_connections_of_the_app_get() {
         let mut r = R::new(config());
         let (a, b) = (connect(&mut r, 5), connect(&mut r, 6));
-        let add = bus_call(2, "AddMatch", "s", vec![Value::str("type='signal',interface='com.example.I',member='Changed',arg0='yes'")]);
+        let add = bus_call(
+            2,
+            "AddMatch",
+            "s",
+            vec![Value::str(
+                "type='signal',interface='com.example.I',member='Changed',arg0='yes'",
+            )],
+        );
         let outs = r.from_app(b, msg(add.clone()));
-        assert_eq!(unnumbered(ups(&outs, b)), unnumbered(vec![add]), "the host gets the rule too");
-        let hit = signal(3, "/x", "com.example.I", "Changed", "s", vec![Value::str("yes")]);
-        let miss = signal(4, "/x", "com.example.I", "Changed", "s", vec![Value::str("no")]);
-        let other = signal(5, "/x", "com.example.J", "Changed", "s", vec![Value::str("yes")]);
+        assert_eq!(
+            unnumbered(ups(&outs, b)),
+            unnumbered(vec![add]),
+            "the host gets the rule too"
+        );
+        let hit = signal(
+            3,
+            "/x",
+            "com.example.I",
+            "Changed",
+            "s",
+            vec![Value::str("yes")],
+        );
+        let miss = signal(
+            4,
+            "/x",
+            "com.example.I",
+            "Changed",
+            "s",
+            vec![Value::str("no")],
+        );
+        let other = signal(
+            5,
+            "/x",
+            "com.example.J",
+            "Changed",
+            "s",
+            vec![Value::str("yes")],
+        );
         let outs = r.from_app(a, msg(hit.clone()));
         assert_eq!(apps(&outs, b).len(), 1);
         assert_eq!(apps(&outs, b)[0].sender.as_deref(), Some(":1.5"));
-        assert_eq!(unnumbered(ups(&outs, a)), unnumbered(vec![hit]), "a broadcast also goes to the host, which filters it");
+        assert_eq!(
+            unnumbered(ups(&outs, a)),
+            unnumbered(vec![hit]),
+            "a broadcast also goes to the host, which filters it"
+        );
         for raw in [miss, other] {
             let outs = r.from_app(a, msg(raw));
             assert!(apps(&outs, b).is_empty());
         }
         // A rule that was removed does not match any more.
-        r.from_app(b, msg(bus_call(6, "RemoveMatch", "s", vec![Value::str("type='signal',interface='com.example.I',member='Changed',arg0='yes'")])));
-        let outs = r.from_app(a, msg(signal(7, "/x", "com.example.I", "Changed", "s", vec![Value::str("yes")])));
+        r.from_app(
+            b,
+            msg(bus_call(
+                6,
+                "RemoveMatch",
+                "s",
+                vec![Value::str(
+                    "type='signal',interface='com.example.I',member='Changed',arg0='yes'",
+                )],
+            )),
+        );
+        let outs = r.from_app(
+            a,
+            msg(signal(
+                7,
+                "/x",
+                "com.example.I",
+                "Changed",
+                "s",
+                vec![Value::str("yes")],
+            )),
+        );
         assert!(apps(&outs, b).is_empty());
     }
 
@@ -1789,26 +2710,55 @@ mod tests {
         let (a, b) = (connect(&mut r, 5), connect(&mut r, 6));
         r.from_app(b, msg(bus_call(2, "AddMatch", "s", vec![Value::str("type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',member='NameOwnerChanged',arg0namespace='org.example'")])));
         let (_, outs) = request(&mut r, a, 2, "org.example.App", 0);
-        let seen: Vec<Message> = apps(&outs, b).into_iter().filter(|m| m.member.as_deref() == Some("NameOwnerChanged")).collect();
+        let seen: Vec<Message> = apps(&outs, b)
+            .into_iter()
+            .filter(|m| m.member.as_deref() == Some("NameOwnerChanged"))
+            .collect();
         assert_eq!(seen.len(), 1);
-        assert_eq!(seen[0].body, vec![Value::str("org.example.App"), Value::str(""), Value::str(":1.5")]);
+        assert_eq!(
+            seen[0].body,
+            vec![
+                Value::str("org.example.App"),
+                Value::str(""),
+                Value::str(":1.5")
+            ]
+        );
         let (_, outs) = request(&mut r, a, 3, "com.other.X", 0);
-        assert!(apps(&outs, b).iter().all(|m| m.member.as_deref() != Some("NameOwnerChanged")), "outside the namespace");
+        assert!(
+            apps(&outs, b)
+                .iter()
+                .all(|m| m.member.as_deref() != Some("NameOwnerChanged")),
+            "outside the namespace"
+        );
         let outs = r.client_gone(a);
-        assert!(apps(&outs, b).iter().any(|m| m.member.as_deref() == Some("NameOwnerChanged") && m.body[2] == Value::str("")));
+        assert!(apps(&outs, b).iter().any(
+            |m| m.member.as_deref() == Some("NameOwnerChanged") && m.body[2] == Value::str("")
+        ));
     }
 
     #[test]
     fn a_media_player_name_gets_an_alias_on_the_host() {
         let mut r = R::new(config());
         let c = connect(&mut r, 5);
-        let (code, outs) = request(&mut r, c, 2, "org.mpris.MediaPlayer2.vlc", NAME_DO_NOT_QUEUE);
+        let (code, outs) = request(
+            &mut r,
+            c,
+            2,
+            "org.mpris.MediaPlayer2.vlc",
+            NAME_DO_NOT_QUEUE,
+        );
         assert_eq!(code, 1);
         let u = ups(&outs, c);
         assert_eq!(u.len(), 1, "one call to the host");
         let m = parsed(&u[0]);
-        assert_eq!((m.destination.as_deref(), m.member.as_deref()), (Some(BUS), Some("RequestName")));
-        assert_eq!(m.body[0], Value::str("org.mpris.MediaPlayer2.panpak.org_example_App"));
+        assert_eq!(
+            (m.destination.as_deref(), m.member.as_deref()),
+            (Some(BUS), Some("RequestName"))
+        );
+        assert_eq!(
+            m.body[0],
+            Value::str("org.mpris.MediaPlayer2.panpak.org_example_App")
+        );
         assert_eq!(m.body[1], Value::U32(NAME_DO_NOT_QUEUE));
         // The answer from the host is not for the app.
         let outs = r.from_up(c, msg(reply_to(m.serial, ":1.5", "u", vec![Value::U32(1)])));
@@ -1817,7 +2767,10 @@ mod tests {
         let (_, outs) = request(&mut r, c, 3, "com.example.Plain", 0);
         assert!(ups(&outs, c).is_empty());
         // Without the permission there is no alias.
-        let mut r2 = R::new(Config { mpris_alias: None, ..config() });
+        let mut r2 = R::new(Config {
+            mpris_alias: None,
+            ..config()
+        });
         let c2 = connect(&mut r2, 5);
         let (_, outs) = request(&mut r2, c2, 2, "org.mpris.MediaPlayer2.vlc", 0);
         assert!(ups(&outs, c2).is_empty());
@@ -1831,7 +2784,15 @@ mod tests {
         let mut last = 0;
         let mut ups_seen = Vec::new();
         for (serial, member) in [(2u32, "Ping"), (3, "Ping"), (9, "Ping")] {
-            let raw = call(serial, "org.example.Other", "/", "org.freedesktop.DBus.Peer", member, "", vec![]);
+            let raw = call(
+                serial,
+                "org.example.Other",
+                "/",
+                "org.freedesktop.DBus.Peer",
+                member,
+                "",
+                vec![],
+            );
             for raw in ups(&r.from_app(c, msg(raw)), c) {
                 let m = parsed(&raw);
                 assert!(m.serial > last, "serial {} after {last}", m.serial);
@@ -1851,15 +2812,47 @@ mod tests {
     fn the_version_of_openuri_is_answered_and_nothing_else_of_the_portal() {
         let mut r = R::new(config());
         let c = connect(&mut r, 5);
-        for (member, sig, args) in [("Get", "ss", vec![Value::str(OPENURI_IFACE), Value::str("version")]), ("GetAll", "s", vec![Value::str(OPENURI_IFACE)])] {
-            let raw = call(30, PORTAL, PORTAL_PATH, "org.freedesktop.DBus.Properties", member, sig, args);
+        for (member, sig, args) in [
+            (
+                "Get",
+                "ss",
+                vec![Value::str(OPENURI_IFACE), Value::str("version")],
+            ),
+            ("GetAll", "s", vec![Value::str(OPENURI_IFACE)]),
+        ] {
+            let raw = call(
+                30,
+                PORTAL,
+                PORTAL_PATH,
+                "org.freedesktop.DBus.Properties",
+                member,
+                sig,
+                args,
+            );
             let outs = r.from_app(c, msg(raw));
-            assert!(outs.iter().all(|o| !matches!(o, Out::Up(..))), "{member}: {outs:?}");
+            assert!(
+                outs.iter().all(|o| !matches!(o, Out::Up(..))),
+                "{member}: {outs:?}"
+            );
             assert_eq!(apps(&outs, c).len(), 1, "{member}");
         }
         // Another interface, or another property: to the host (where it is refused).
-        for args in [vec![Value::str("org.freedesktop.portal.Settings"), Value::str("version")], vec![Value::str(OPENURI_IFACE), Value::str("other")]] {
-            let raw = call(31, PORTAL, PORTAL_PATH, "org.freedesktop.DBus.Properties", "Get", "ss", args);
+        for args in [
+            vec![
+                Value::str("org.freedesktop.portal.Settings"),
+                Value::str("version"),
+            ],
+            vec![Value::str(OPENURI_IFACE), Value::str("other")],
+        ] {
+            let raw = call(
+                31,
+                PORTAL,
+                PORTAL_PATH,
+                "org.freedesktop.DBus.Properties",
+                "Get",
+                "ss",
+                args,
+            );
             let outs = r.from_app(c, msg(raw));
             assert!(outs.iter().any(|o| matches!(o, Out::Up(..))), "{outs:?}");
         }
@@ -1869,48 +2862,149 @@ mod tests {
     fn links_go_to_the_opener_and_the_app_is_told_the_truth() {
         let mut r = R::new(config());
         let c = connect(&mut r, 5);
-        let opts = Value::Array("{sv}".into(), vec![Value::Entry(Box::new(Value::str("handle_token")), Box::new(Value::variant(Value::str("tk1"))))]);
-        let raw = call(20, PORTAL, PORTAL_PATH, OPENURI_IFACE, "OpenURI", "ssa{sv}", vec![Value::str(""), Value::str("https://example.org/a"), opts.clone()]);
+        let opts = Value::Array(
+            "{sv}".into(),
+            vec![Value::Entry(
+                Box::new(Value::str("handle_token")),
+                Box::new(Value::variant(Value::str("tk1"))),
+            )],
+        );
+        let raw = call(
+            20,
+            PORTAL,
+            PORTAL_PATH,
+            OPENURI_IFACE,
+            "OpenURI",
+            "ssa{sv}",
+            vec![
+                Value::str(""),
+                Value::str("https://example.org/a"),
+                opts.clone(),
+            ],
+        );
         let outs = r.from_app(c, msg(raw));
         assert!(ups(&outs, c).is_empty(), "OpenURI is not the portal's here");
-        let Some(Out::Open { token, uri, client }) = outs.into_iter().next() else { panic!("no Open") };
+        let Some(Out::Open { token, uri, client }) = outs.into_iter().next() else {
+            panic!("no Open")
+        };
         assert_eq!((client, uri.as_str()), (c, "https://example.org/a"));
         let outs = r.open_done(token, Ok(()));
         let got = apps(&outs, c);
         assert_eq!(got[0].kind, RETURN);
-        assert_eq!(got[0].sender.as_deref(), Some(":1.74"), "answers carry the unique name of the portal's owner");
+        assert_eq!(
+            got[0].sender.as_deref(),
+            Some(":1.74"),
+            "answers carry the unique name of the portal's owner"
+        );
         assert_eq!(got[1].sender.as_deref(), Some(":1.74"));
-        assert_eq!(got[0].body[0], Value::Path("/org/freedesktop/portal/desktop/request/1_5/tk1".into()));
-        assert_eq!((got[1].member.as_deref(), got[1].path.as_deref()), (Some("Response"), Some("/org/freedesktop/portal/desktop/request/1_5/tk1")));
+        assert_eq!(
+            got[0].body[0],
+            Value::Path("/org/freedesktop/portal/desktop/request/1_5/tk1".into())
+        );
+        assert_eq!(
+            (got[1].member.as_deref(), got[1].path.as_deref()),
+            (
+                Some("Response"),
+                Some("/org/freedesktop/portal/desktop/request/1_5/tk1")
+            )
+        );
         assert_eq!(got[1].body[0], Value::U32(0));
         // A refusal: the code is 2 and the reason is logged.
-        let raw = call(21, PORTAL, PORTAL_PATH, OPENURI_IFACE, "OpenURI", "ssa{sv}", vec![Value::str(""), Value::str("file:///etc/passwd"), opts]);
+        let raw = call(
+            21,
+            PORTAL,
+            PORTAL_PATH,
+            OPENURI_IFACE,
+            "OpenURI",
+            "ssa{sv}",
+            vec![Value::str(""), Value::str("file:///etc/passwd"), opts],
+        );
         let outs = r.from_app(c, msg(raw));
-        let Some(Out::Open { token, .. }) = outs.into_iter().next() else { panic!() };
+        let Some(Out::Open { token, .. }) = outs.into_iter().next() else {
+            panic!()
+        };
         let outs = r.open_done(token, Err("scheme file is not allowed".into()));
         assert_eq!(apps(&outs, c)[1].body[0], Value::U32(2));
-        assert!(outs.iter().any(|o| matches!(o, Out::Log(l) if l.contains("not allowed"))));
+        assert!(outs
+            .iter()
+            .any(|o| matches!(o, Out::Log(l) if l.contains("not allowed"))));
         // The other calls of the interface are not served.
-        let raw = call(22, PORTAL, PORTAL_PATH, OPENURI_IFACE, "OpenFile", "sha{sv}", vec![Value::str(""), Value::Fd(0), Value::Array("{sv}".into(), vec![])]);
+        let raw = call(
+            22,
+            PORTAL,
+            PORTAL_PATH,
+            OPENURI_IFACE,
+            "OpenFile",
+            "sha{sv}",
+            vec![
+                Value::str(""),
+                Value::Fd(0),
+                Value::Array("{sv}".into(), vec![]),
+            ],
+        );
         let mut x = msg(raw);
         x.fds.push(());
         let outs = r.from_app(c, x);
-        assert_eq!(apps(&outs, c)[0].error_name.as_deref(), Some("org.freedesktop.DBus.Error.NotSupported"));
+        assert_eq!(
+            apps(&outs, c)[0].error_name.as_deref(),
+            Some("org.freedesktop.DBus.Error.NotSupported")
+        );
         // With OpenURI not served by the router the call goes to the host unchanged.
-        let mut r2 = R::new(Config { open_uri: false, ..config() });
+        let mut r2 = R::new(Config {
+            open_uri: false,
+            ..config()
+        });
         let c2 = connect(&mut r2, 5);
-        let raw = call(23, PORTAL, PORTAL_PATH, OPENURI_IFACE, "OpenURI", "ssa{sv}", vec![Value::str(""), Value::str("https://example.org"), Value::Array("{sv}".into(), vec![])]);
-        assert_eq!(unnumbered(ups(&r2.from_app(c2, msg(raw.clone())), c2)), unnumbered(vec![raw]));
+        let raw = call(
+            23,
+            PORTAL,
+            PORTAL_PATH,
+            OPENURI_IFACE,
+            "OpenURI",
+            "ssa{sv}",
+            vec![
+                Value::str(""),
+                Value::str("https://example.org"),
+                Value::Array("{sv}".into(), vec![]),
+            ],
+        );
+        assert_eq!(
+            unnumbered(ups(&r2.from_app(c2, msg(raw.clone())), c2)),
+            unnumbered(vec![raw])
+        );
     }
 
-    fn chooser_call(r: &mut R, c: ClientId, serial: u32, member: &str, token: &str) -> Vec<Out<()>> {
-        let opts = Value::Array("{sv}".into(), vec![Value::Entry(Box::new(Value::str("handle_token")), Box::new(Value::variant(Value::str(token))))]);
-        let raw = call(serial, PORTAL, PORTAL_PATH, crate::filechooser::IFACE, member, "ssa{sv}", vec![Value::str("x11:1a2b"), Value::str("Open"), opts]);
+    fn chooser_call(
+        r: &mut R,
+        c: ClientId,
+        serial: u32,
+        member: &str,
+        token: &str,
+    ) -> Vec<Out<()>> {
+        let opts = Value::Array(
+            "{sv}".into(),
+            vec![Value::Entry(
+                Box::new(Value::str("handle_token")),
+                Box::new(Value::variant(Value::str(token))),
+            )],
+        );
+        let raw = call(
+            serial,
+            PORTAL,
+            PORTAL_PATH,
+            crate::filechooser::IFACE,
+            member,
+            "ssa{sv}",
+            vec![Value::str("x11:1a2b"), Value::str("Open"), opts],
+        );
         r.from_app(c, msg(raw))
     }
 
     fn dict(uris: &[&str]) -> Value {
-        crate::filechooser::result_dict(&uris.iter().map(|u| u.to_string()).collect::<Vec<_>>(), &[])
+        crate::filechooser::result_dict(
+            &uris.iter().map(|u| u.to_string()).collect::<Vec<_>>(),
+            &[],
+        )
     }
 
     #[test]
@@ -1918,16 +3012,72 @@ mod tests {
         let mut r = R::new(config());
         let c = connect(&mut r, 5);
         let args = vec![Value::str(crate::filechooser::IFACE), Value::str("version")];
-        let outs = r.from_app(c, msg(call(30, PORTAL, PORTAL_PATH, "org.freedesktop.DBus.Properties", "Get", "ss", args.clone())));
+        let outs = r.from_app(
+            c,
+            msg(call(
+                30,
+                PORTAL,
+                PORTAL_PATH,
+                "org.freedesktop.DBus.Properties",
+                "Get",
+                "ss",
+                args.clone(),
+            )),
+        );
         assert!(ups(&outs, c).is_empty());
-        assert_eq!(apps(&outs, c)[0].body[0], Value::Variant(Box::new(Value::U32(4))));
+        assert_eq!(
+            apps(&outs, c)[0].body[0],
+            Value::Variant(Box::new(Value::U32(4)))
+        );
         // Another interface of the portal is the host's business.
-        let other = vec![Value::str("org.freedesktop.portal.Settings"), Value::str("version")];
-        assert_eq!(ups(&r.from_app(c, msg(call(31, PORTAL, PORTAL_PATH, "org.freedesktop.DBus.Properties", "Get", "ss", other))), c).len(), 1);
+        let other = vec![
+            Value::str("org.freedesktop.portal.Settings"),
+            Value::str("version"),
+        ];
+        assert_eq!(
+            ups(
+                &r.from_app(
+                    c,
+                    msg(call(
+                        31,
+                        PORTAL,
+                        PORTAL_PATH,
+                        "org.freedesktop.DBus.Properties",
+                        "Get",
+                        "ss",
+                        other
+                    ))
+                ),
+                c
+            )
+            .len(),
+            1
+        );
         // Not served: the call goes to the host, which refuses it.
-        let mut r2 = R::new(Config { file_chooser: None, ..config() });
+        let mut r2 = R::new(Config {
+            file_chooser: None,
+            ..config()
+        });
         let c2 = connect(&mut r2, 5);
-        assert_eq!(ups(&r2.from_app(c2, msg(call(32, PORTAL, PORTAL_PATH, "org.freedesktop.DBus.Properties", "Get", "ss", args))), c2).len(), 1);
+        assert_eq!(
+            ups(
+                &r2.from_app(
+                    c2,
+                    msg(call(
+                        32,
+                        PORTAL,
+                        PORTAL_PATH,
+                        "org.freedesktop.DBus.Properties",
+                        "Get",
+                        "ss",
+                        args
+                    ))
+                ),
+                c2
+            )
+            .len(),
+            1
+        );
     }
 
     #[test]
@@ -1935,25 +3085,66 @@ mod tests {
         let mut r = R::new(config());
         let c = connect(&mut r, 5);
         let outs = chooser_call(&mut r, c, 40, "OpenFile", "tk7");
-        assert!(ups(&outs, c).is_empty(), "the dialog is not the portal's here");
+        assert!(
+            ups(&outs, c).is_empty(),
+            "the dialog is not the portal's here"
+        );
         let got = apps(&outs, c);
         assert_eq!(got.len(), 1, "only the handle until the user has chosen");
-        assert_eq!((got[0].kind, got[0].sender.as_deref()), (RETURN, Some(":1.74")));
-        assert_eq!(got[0].body[0], Value::Path("/org/freedesktop/portal/desktop/request/1_5/tk7".into()));
-        let Some(Out::Choose { token, client, call: raw }) = outs.into_iter().find(|o| matches!(o, Out::Choose { .. })) else { panic!("no Choose") };
+        assert_eq!(
+            (got[0].kind, got[0].sender.as_deref()),
+            (RETURN, Some(":1.74"))
+        );
+        assert_eq!(
+            got[0].body[0],
+            Value::Path("/org/freedesktop/portal/desktop/request/1_5/tk7".into())
+        );
+        let Some(Out::Choose {
+            token,
+            client,
+            call: raw,
+        }) = outs.into_iter().find(|o| matches!(o, Out::Choose { .. }))
+        else {
+            panic!("no Choose")
+        };
         assert_eq!(client, c);
-        assert_eq!(parse_message(&raw, 0, &Limits::default()).unwrap().member.as_deref(), Some("OpenFile"));
-        let outs = r.choose_done(token, 0, Some(dict(&["file:///run/user/1000/doc/ab12/a.txt"])));
+        assert_eq!(
+            parse_message(&raw, 0, &Limits::default())
+                .unwrap()
+                .member
+                .as_deref(),
+            Some("OpenFile")
+        );
+        let outs = r.choose_done(
+            token,
+            0,
+            Some(dict(&["file:///run/user/1000/doc/ab12/a.txt"])),
+        );
         let sig = &apps(&outs, c)[0];
-        assert_eq!((sig.member.as_deref(), sig.path.as_deref()), (Some("Response"), Some("/org/freedesktop/portal/desktop/request/1_5/tk7")));
+        assert_eq!(
+            (sig.member.as_deref(), sig.path.as_deref()),
+            (
+                Some("Response"),
+                Some("/org/freedesktop/portal/desktop/request/1_5/tk7")
+            )
+        );
         assert_eq!(sig.body[0], Value::U32(0));
-        let Value::Array(_, e) = &sig.body[1] else { panic!() };
+        let Value::Array(_, e) = &sig.body[1] else {
+            panic!()
+        };
         assert_eq!(e.len(), 1);
         // The user closed the dialog: 1, no files.
         let outs = chooser_call(&mut r, c, 41, "SaveFile", "tk8");
-        let Some(Out::Choose { token, .. }) = outs.into_iter().find(|o| matches!(o, Out::Choose { .. })) else { panic!() };
+        let Some(Out::Choose { token, .. }) =
+            outs.into_iter().find(|o| matches!(o, Out::Choose { .. }))
+        else {
+            panic!()
+        };
         let sig = apps(&r.choose_done(token, 1, None), c).remove(0);
-        assert_eq!((sig.body[0].clone(), sig.body[1].clone()), (Value::U32(1), crate::filechooser::result_dict(&[], &[])));
+        assert_eq!(
+            (sig.body[0].clone(), sig.body[1].clone()),
+            (Value::U32(1), crate::filechooser::result_dict(&[], &[]))
+        );
     }
 
     /// Whatever the actor says went wrong (2, or a code that does not exist), the app is told "cancelled" with an empty dictionary, never 2 and never a
@@ -1964,9 +3155,17 @@ mod tests {
         let c = connect(&mut r, 5);
         for (i, code) in [1u32, 2, 3, 99].into_iter().enumerate() {
             let outs = chooser_call(&mut r, c, 70 + i as u32, "SaveFile", &format!("c{i}"));
-            let Some(Out::Choose { token, .. }) = outs.into_iter().find(|o| matches!(o, Out::Choose { .. })) else { panic!() };
+            let Some(Out::Choose { token, .. }) =
+                outs.into_iter().find(|o| matches!(o, Out::Choose { .. }))
+            else {
+                panic!()
+            };
             let sig = apps(&r.choose_done(token, code, None), c).remove(0);
-            assert_eq!((sig.body[0].clone(), sig.body[1].clone()), (Value::U32(1), crate::filechooser::result_dict(&[], &[])), "code {code}");
+            assert_eq!(
+                (sig.body[0].clone(), sig.body[1].clone()),
+                (Value::U32(1), crate::filechooser::result_dict(&[], &[])),
+                "code {code}"
+            );
         }
     }
 
@@ -1975,49 +3174,112 @@ mod tests {
     fn the_save_call_of_gnome_with_its_real_handle_reaches_the_actor() {
         let mut r = R::new(config());
         let c = connect(&mut r, 5);
-        let opts = Value::Array("{sv}".into(), vec![
-            Value::Entry(Box::new(Value::str("handle_token")), Box::new(Value::variant(Value::str("gtk94249923")))),
-            Value::Entry(Box::new(Value::str("current_name")), Box::new(Value::variant(Value::str("")))),
-        ]);
-        let raw = call(80, PORTAL, PORTAL_PATH, crate::filechooser::IFACE, "SaveFile", "ssa{sv}", vec![Value::str("wayland:WR59{Q`_1R>B nNso%~-Y8FWc1!a)gD~"), Value::str("Salva un file"), opts]);
+        let opts = Value::Array(
+            "{sv}".into(),
+            vec![
+                Value::Entry(
+                    Box::new(Value::str("handle_token")),
+                    Box::new(Value::variant(Value::str("gtk94249923"))),
+                ),
+                Value::Entry(
+                    Box::new(Value::str("current_name")),
+                    Box::new(Value::variant(Value::str(""))),
+                ),
+            ],
+        );
+        let raw = call(
+            80,
+            PORTAL,
+            PORTAL_PATH,
+            crate::filechooser::IFACE,
+            "SaveFile",
+            "ssa{sv}",
+            vec![
+                Value::str("wayland:WR59{Q`_1R>B nNso%~-Y8FWc1!a)gD~"),
+                Value::str("Salva un file"),
+                opts,
+            ],
+        );
         let outs = r.from_app(c, msg(raw));
-        let Some(Out::Choose { call: sent, .. }) = outs.into_iter().find(|o| matches!(o, Out::Choose { .. })) else { panic!("not handed to the actor") };
+        let Some(Out::Choose { call: sent, .. }) =
+            outs.into_iter().find(|o| matches!(o, Out::Choose { .. }))
+        else {
+            panic!("not handed to the actor")
+        };
         let parsed = crate::filechooser::parse_call(&sent, "/run/user/1000/doc/").unwrap();
         assert_eq!(parsed.parent, "wayland:WR59{Q`_1R>B nNso%~-Y8FWc1!a)gD~");
     }
 
     fn choose_of(outs: Vec<Out<()>>) -> Option<(u64, Vec<u8>)> {
-        outs.into_iter().find_map(|o| if let Out::Choose { token, call, .. } = o { Some((token, call)) } else { None })
+        outs.into_iter().find_map(|o| {
+            if let Out::Choose { token, call, .. } = o {
+                Some((token, call))
+            } else {
+                None
+            }
+        })
     }
 
     fn close_call(serial: u32, handle_token: &str) -> Vec<u8> {
-        call(serial, PORTAL, &format!("/org/freedesktop/portal/desktop/request/1_5/{handle_token}"), "org.freedesktop.portal.Request", "Close", "", vec![])
+        call(
+            serial,
+            PORTAL,
+            &format!("/org/freedesktop/portal/desktop/request/1_5/{handle_token}"),
+            "org.freedesktop.portal.Request",
+            "Close",
+            "",
+            vec![],
+        )
     }
 
     #[test]
     fn a_second_dialog_waits_for_the_first_and_only_one_may_wait() {
         let mut r = R::new(config());
         let c = connect(&mut r, 5);
-        let (t1, _) = choose_of(chooser_call(&mut r, c, 50, "OpenFile", "a1")).expect("the first goes to the actor");
+        let (t1, _) = choose_of(chooser_call(&mut r, c, 50, "OpenFile", "a1"))
+            .expect("the first goes to the actor");
         // The second: its handle at once, nothing to the actor, no answer yet.
         let outs = chooser_call(&mut r, c, 51, "SaveFile", "a2");
         assert!(!outs.iter().any(|o| matches!(o, Out::Choose { .. })));
         let got = apps(&outs, c);
-        assert_eq!((got.len(), got[0].kind), (1, RETURN), "only the handle: the request waits");
+        assert_eq!(
+            (got.len(), got[0].kind),
+            (1, RETURN),
+            "only the handle: the request waits"
+        );
         // The third: the handle, and "cancelled" at once (one may wait).
         let outs = chooser_call(&mut r, c, 52, "OpenFile", "a3");
         assert!(!outs.iter().any(|o| matches!(o, Out::Choose { .. })));
         let got = apps(&outs, c);
-        assert_eq!((got[0].kind, got[1].member.as_deref(), got[1].body[0].clone()), (RETURN, Some("Response"), Value::U32(1)));
+        assert_eq!(
+            (
+                got[0].kind,
+                got[1].member.as_deref(),
+                got[1].body[0].clone()
+            ),
+            (RETURN, Some("Response"), Value::U32(1))
+        );
         // The first ends: its answer, and the second goes to the actor with its own call and a new token.
         let outs = r.choose_done(t1, 0, Some(dict(&["file:///run/user/1000/doc/ab12/a.txt"])));
         assert_eq!(apps(&outs, c)[0].body[0], Value::U32(0));
         let (t2, raw) = choose_of(outs).expect("the waiting dialog starts");
         assert_ne!(t1, t2);
-        assert_eq!(parse_message(&raw, 0, &Limits::default()).unwrap().member.as_deref(), Some("SaveFile"));
+        assert_eq!(
+            parse_message(&raw, 0, &Limits::default())
+                .unwrap()
+                .member
+                .as_deref(),
+            Some("SaveFile")
+        );
         // And the answer of the second reaches the handle of the second.
         let sig = apps(&r.choose_done(t2, 1, None), c).remove(0);
-        assert_eq!((sig.path.as_deref(), sig.body[0].clone()), (Some("/org/freedesktop/portal/desktop/request/1_5/a2"), Value::U32(1)));
+        assert_eq!(
+            (sig.path.as_deref(), sig.body[0].clone()),
+            (
+                Some("/org/freedesktop/portal/desktop/request/1_5/a2"),
+                Value::U32(1)
+            )
+        );
         // Nothing is left: the next one goes straight to the actor.
         assert!(choose_of(chooser_call(&mut r, c, 53, "OpenFile", "a4")).is_some());
     }
@@ -2032,24 +3294,40 @@ mod tests {
         let outs = r.from_app(c, msg(close_call(62, "a2")));
         assert_eq!(apps(&outs, c)[0].kind, RETURN);
         assert!(ups(&outs, c).is_empty() && !outs.iter().any(|o| matches!(o, Out::Choose { .. })));
-        assert!(choose_of(chooser_call(&mut r, c, 63, "OpenFile", "a3")).is_none(), "it waits (and does not start)");
+        assert!(
+            choose_of(chooser_call(&mut r, c, 63, "OpenFile", "a3")).is_none(),
+            "it waits (and does not start)"
+        );
         // The first ends: the one that waits is a3, not a2.
         let (t3, raw) = choose_of(r.choose_done(t1, 1, None)).expect("a3 starts");
         let m = parse_message(&raw, 0, &Limits::default()).unwrap();
-        assert!(matches!(&m.body[2], Value::Array(_, e) if e.iter().any(|x| matches!(x, Value::Entry(_, v) if matches!(&**v, Value::Variant(i) if **i == Value::str("a3")))))); // the handle token of a3
-        // The app closes the open dialog while one waits: the call is answered, the result that comes later is dropped, and the waiting one starts.
+        assert!(
+            matches!(&m.body[2], Value::Array(_, e) if e.iter().any(|x| matches!(x, Value::Entry(_, v) if matches!(&**v, Value::Variant(i) if **i == Value::str("a3")))))
+        ); // the handle token of a3
+           // The app closes the open dialog while one waits: the call is answered, the result that comes later is dropped, and the waiting one starts.
         assert!(choose_of(chooser_call(&mut r, c, 64, "OpenFile", "a5")).is_none());
         let outs = r.from_app(c, msg(close_call(65, "a3")));
         assert_eq!(apps(&outs, c)[0].kind, RETURN);
         let (t5, _) = choose_of(outs).expect("a5 starts when a3 is closed");
-        assert!(r.choose_done(t3, 0, Some(dict(&["file:///x"]))).is_empty(), "the result of a closed dialog is dropped");
+        assert!(
+            r.choose_done(t3, 0, Some(dict(&["file:///x"]))).is_empty(),
+            "the result of a closed dialog is dropped"
+        );
         // The connection ends while one waits: nothing goes to the actor for it.
         assert!(choose_of(chooser_call(&mut r, c, 66, "OpenFile", "a6")).is_none());
         r.client_gone(c);
         assert!(r.choose_done(t5, 0, Some(dict(&["file:///x"]))).is_empty());
         // A Close for something else goes to the host.
         let c2 = connect(&mut r, 6);
-        let other = call(67, PORTAL, "/org/freedesktop/portal/desktop/request/1_6/zz", "org.freedesktop.portal.Request", "Close", "", vec![]);
+        let other = call(
+            67,
+            PORTAL,
+            "/org/freedesktop/portal/desktop/request/1_6/zz",
+            "org.freedesktop.portal.Request",
+            "Close",
+            "",
+            vec![],
+        );
         assert_eq!(ups(&r.from_app(c2, msg(other)), c2).len(), 1);
     }
 
@@ -2058,31 +3336,93 @@ mod tests {
         let mut r = R::new(config());
         let c = connect(&mut r, 5);
         // Wrong arguments.
-        let raw = call(60, PORTAL, PORTAL_PATH, crate::filechooser::IFACE, "OpenFile", "s", vec![Value::str("x")]);
-        assert_eq!(apps(&r.from_app(c, msg(raw)), c)[0].error_name.as_deref(), Some("org.freedesktop.DBus.Error.InvalidArgs"));
+        let raw = call(
+            60,
+            PORTAL,
+            PORTAL_PATH,
+            crate::filechooser::IFACE,
+            "OpenFile",
+            "s",
+            vec![Value::str("x")],
+        );
+        assert_eq!(
+            apps(&r.from_app(c, msg(raw)), c)[0].error_name.as_deref(),
+            Some("org.freedesktop.DBus.Error.InvalidArgs")
+        );
         // A method the router does not serve.
-        let raw = call(61, PORTAL, PORTAL_PATH, crate::filechooser::IFACE, "Other", "ssa{sv}", vec![Value::str(""), Value::str(""), Value::Array("{sv}".into(), vec![])]);
-        assert_eq!(apps(&r.from_app(c, msg(raw)), c)[0].error_name.as_deref(), Some("org.freedesktop.DBus.Error.NotSupported"));
+        let raw = call(
+            61,
+            PORTAL,
+            PORTAL_PATH,
+            crate::filechooser::IFACE,
+            "Other",
+            "ssa{sv}",
+            vec![
+                Value::str(""),
+                Value::str(""),
+                Value::Array("{sv}".into(), vec![]),
+            ],
+        );
+        assert_eq!(
+            apps(&r.from_app(c, msg(raw)), c)[0].error_name.as_deref(),
+            Some("org.freedesktop.DBus.Error.NotSupported")
+        );
         // An answer with a key the router does not know, or too many files, is Response 1 (cancelled): GTK does not survive a 2 with an empty dictionary.
         let outs = chooser_call(&mut r, c, 62, "OpenFile", "b1");
-        let Some(Out::Choose { token, .. }) = outs.into_iter().find(|o| matches!(o, Out::Choose { .. })) else { panic!() };
-        let evil = Value::Array("{sv}".into(), vec![Value::Entry(Box::new(Value::str("uris")), Box::new(Value::variant(Value::Array("s".into(), vec![])))), Value::Entry(Box::new(Value::str("writable")), Box::new(Value::variant(Value::Bool(true))))]);
+        let Some(Out::Choose { token, .. }) =
+            outs.into_iter().find(|o| matches!(o, Out::Choose { .. }))
+        else {
+            panic!()
+        };
+        let evil = Value::Array(
+            "{sv}".into(),
+            vec![
+                Value::Entry(
+                    Box::new(Value::str("uris")),
+                    Box::new(Value::variant(Value::Array("s".into(), vec![]))),
+                ),
+                Value::Entry(
+                    Box::new(Value::str("writable")),
+                    Box::new(Value::variant(Value::Bool(true))),
+                ),
+            ],
+        );
         let outs = r.choose_done(token, 0, Some(evil));
         assert_eq!(apps(&outs, c)[0].body[0], Value::U32(1));
         let outs = chooser_call(&mut r, c, 63, "OpenFile", "b2");
-        let Some(Out::Choose { token, .. }) = outs.into_iter().find(|o| matches!(o, Out::Choose { .. })) else { panic!() };
+        let Some(Out::Choose { token, .. }) =
+            outs.into_iter().find(|o| matches!(o, Out::Choose { .. }))
+        else {
+            panic!()
+        };
         let many: Vec<String> = (0..65).map(|i| format!("file:///x/{i}")).collect();
         let refs: Vec<&str> = many.iter().map(String::as_str).collect();
-        assert_eq!(apps(&r.choose_done(token, 0, Some(dict(&refs))), c)[0].body[0], Value::U32(1));
+        assert_eq!(
+            apps(&r.choose_done(token, 0, Some(dict(&refs))), c)[0].body[0],
+            Value::U32(1)
+        );
         // A success without a dictionary is not a success.
         let outs = chooser_call(&mut r, c, 64, "SaveFile", "b3");
-        let Some(Out::Choose { token, .. }) = outs.into_iter().find(|o| matches!(o, Out::Choose { .. })) else { panic!() };
-        assert_eq!(apps(&r.choose_done(token, 0, None), c)[0].body[0], Value::U32(1));
+        let Some(Out::Choose { token, .. }) =
+            outs.into_iter().find(|o| matches!(o, Out::Choose { .. }))
+        else {
+            panic!()
+        };
+        assert_eq!(
+            apps(&r.choose_done(token, 0, None), c)[0].body[0],
+            Value::U32(1)
+        );
         // A connection that went away takes its dialog with it.
         let outs = chooser_call(&mut r, c, 65, "OpenFile", "b4");
-        let Some(Out::Choose { token, .. }) = outs.into_iter().find(|o| matches!(o, Out::Choose { .. })) else { panic!() };
+        let Some(Out::Choose { token, .. }) =
+            outs.into_iter().find(|o| matches!(o, Out::Choose { .. }))
+        else {
+            panic!()
+        };
         r.client_gone(c);
-        assert!(r.choose_done(token, 0, Some(dict(&["file:///x"]))).is_empty());
+        assert!(r
+            .choose_done(token, 0, Some(dict(&["file:///x"])))
+            .is_empty());
     }
 
     #[test]
@@ -2100,12 +3440,34 @@ mod tests {
         // Too many names are refused, not granted.
         let d = connect(&mut r, 6);
         for i in 0..MAX_NAMES_PER_CLIENT {
-            assert_eq!(request(&mut r, d, 10 + i as u32, &format!("com.example.N{i}"), 0).0, 1);
+            assert_eq!(
+                request(&mut r, d, 10 + i as u32, &format!("com.example.N{i}"), 0).0,
+                1
+            );
         }
-        let outs = r.from_app(d, msg(bus_call(99, "RequestName", "su", vec![Value::str("com.example.Extra"), Value::U32(0)])));
-        assert_eq!(apps(&outs, d)[0].error_name.as_deref(), Some("org.freedesktop.DBus.Error.InvalidArgs"));
+        let outs = r.from_app(
+            d,
+            msg(bus_call(
+                99,
+                "RequestName",
+                "su",
+                vec![Value::str("com.example.Extra"), Value::U32(0)],
+            )),
+        );
+        assert_eq!(
+            apps(&outs, d)[0].error_name.as_deref(),
+            Some("org.freedesktop.DBus.Error.InvalidArgs")
+        );
         // A unique name cannot be requested.
-        let outs = r.from_app(d, msg(bus_call(100, "RequestName", "su", vec![Value::str(":1.99"), Value::U32(0)])));
+        let outs = r.from_app(
+            d,
+            msg(bus_call(
+                100,
+                "RequestName",
+                "su",
+                vec![Value::str(":1.99"), Value::U32(0)],
+            )),
+        );
         assert_eq!(apps(&outs, d)[0].kind, ERROR);
     }
 
@@ -2132,6 +3494,9 @@ mod tests {
         let c = connect(&mut r, 5);
         // The host may answer a call to a unique name that is not ours (an error, or a reply to a call from the host).
         let raw = reply_to(3, ":1.77", "", vec![]);
-        assert_eq!(unnumbered(ups(&r.from_app(c, msg(raw.clone())), c)), unnumbered(vec![raw]));
+        assert_eq!(
+            unnumbered(ups(&r.from_app(c, msg(raw.clone())), c)),
+            unnumbered(vec![raw])
+        );
     }
 }

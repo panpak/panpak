@@ -27,9 +27,16 @@ pub fn work_dir(cache: Option<&Path>) -> Result<PathBuf> {
     use std::os::unix::fs::DirBuilderExt;
     let dir = cache.context("no cache folder (set XDG_CACHE_HOME or HOME): `convert` does not unpack in the temporary folder, which may be in memory")?.join("panpak").join("convert");
     // Nothing is made in memory: the file system is looked at on the nearest folder that exists.
-    let existing = dir.ancestors().find(|a| a.is_dir()).context("no folder of the cache path exists")?;
+    let existing = dir
+        .ancestors()
+        .find(|a| a.is_dir())
+        .context("no folder of the cache path exists")?;
     ensure!(!in_memory(existing)?, "{} is in memory (tmpfs): `convert` unpacks on disk, and a large AppImage would fill the memory; set XDG_CACHE_HOME to a folder on disk", existing.display());
-    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir).with_context(|| format!("make the work folder {}", dir.display()))?;
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&dir)
+        .with_context(|| format!("make the work folder {}", dir.display()))?;
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
     Ok(dir)
 }
@@ -43,7 +50,12 @@ fn in_memory(dir: &Path) -> Result<bool> {
     let mut st: libc::statfs = unsafe { std::mem::zeroed() };
     // SAFETY: statfs(2) with a NUL-terminated path and a buffer that this function owns.
     let r = unsafe { libc::statfs(c.as_ptr(), &mut st) };
-    ensure!(r == 0, "cannot look at {}: {}", dir.display(), std::io::Error::last_os_error());
+    ensure!(
+        r == 0,
+        "cannot look at {}: {}",
+        dir.display(),
+        std::io::Error::last_os_error()
+    );
     let t = st.f_type as u64 & 0xffff_ffff;
     Ok(t == TMPFS_MAGIC || t == RAMFS_MAGIC)
 }
@@ -57,13 +69,22 @@ impl TempTree {
 
     /// A new folder `<prefix>-XXXXXX` in `base`.
     pub fn new_in(base: &Path, prefix: &str) -> Result<TempTree> {
-        let mut template = base.join(format!("{prefix}-XXXXXX")).into_os_string().into_vec();
+        let mut template = base
+            .join(format!("{prefix}-XXXXXX"))
+            .into_os_string()
+            .into_vec();
         template.push(0);
         // SAFETY: mkdtemp(3) rewrites the XXXXXX of a NUL-terminated buffer that this function owns.
         let r = unsafe { libc::mkdtemp(template.as_mut_ptr().cast()) };
-        ensure!(!r.is_null(), "cannot make a temporary folder: {}", std::io::Error::last_os_error());
+        ensure!(
+            !r.is_null(),
+            "cannot make a temporary folder: {}",
+            std::io::Error::last_os_error()
+        );
         template.pop();
-        Ok(TempTree { path: PathBuf::from(std::ffi::OsString::from_vec(template)) })
+        Ok(TempTree {
+            path: PathBuf::from(std::ffi::OsString::from_vec(template)),
+        })
     }
     pub fn path(&self) -> &Path {
         &self.path
@@ -100,7 +121,11 @@ impl Limits {
 
 impl Default for Limits {
     fn default() -> Limits {
-        Limits { file_bytes: 1 << 33, tree_bytes: 1 << 33, entries: 1_000_000 }
+        Limits {
+            file_bytes: 1 << 33,
+            tree_bytes: 1 << 33,
+            entries: 1_000_000,
+        }
     }
 }
 
@@ -142,7 +167,10 @@ pub struct TreeWriter {
 /// The plain reason of an error of `convert` when the process had no descriptors left (`EMFILE`, `ENFILE`), anywhere in it; other errors are left as
 /// they are.
 pub fn fd_message(e: anyhow::Error) -> anyhow::Error {
-    let no_fd = e.chain().any(|c| c.downcast_ref::<std::io::Error>().is_some_and(|io| matches!(io.raw_os_error(), Some(libc::EMFILE) | Some(libc::ENFILE))));
+    let no_fd = e.chain().any(|c| {
+        c.downcast_ref::<std::io::Error>()
+            .is_some_and(|io| matches!(io.raw_os_error(), Some(libc::EMFILE) | Some(libc::ENFILE)))
+    });
     if !no_fd || format!("{e:#}").contains("no file descriptors are left") {
         return e;
     }
@@ -150,7 +178,10 @@ pub fn fd_message(e: anyhow::Error) -> anyhow::Error {
 }
 
 fn soft_nofile() -> String {
-    let mut lim = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+    let mut lim = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
     // SAFETY: getrlimit(2) into a value this function owns.
     if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut lim) } == 0 {
         lim.rlim_cur.to_string()
@@ -176,7 +207,10 @@ fn io_context(e: std::io::Error, what: String) -> anyhow::Error {
 /// a chain of more than 40 links (a loop), are.
 pub fn resolves_inside(root: &Path, rel: &Path) -> bool {
     use std::collections::VecDeque;
-    let mut todo: VecDeque<std::ffi::OsString> = rel.components().map(|c| c.as_os_str().to_os_string()).collect();
+    let mut todo: VecDeque<std::ffi::OsString> = rel
+        .components()
+        .map(|c| c.as_os_str().to_os_string())
+        .collect();
     let mut at: Vec<std::ffi::OsString> = Vec::new();
     let mut hops = 0;
     while let Some(n) = todo.pop_front() {
@@ -194,7 +228,9 @@ pub fn resolves_inside(root: &Path, rel: &Path) -> bool {
         if let Ok(m) = std::fs::symlink_metadata(&here) {
             if m.file_type().is_symlink() {
                 hops += 1;
-                let Ok(target) = std::fs::read_link(&here) else { return false };
+                let Ok(target) = std::fs::read_link(&here) else {
+                    return false;
+                };
                 if hops > 40 || target.is_absolute() {
                     return false;
                 }
@@ -226,7 +262,8 @@ impl TreeWriter {
     }
 
     pub fn with_limits(root: &Path, limits: Limits) -> Result<TreeWriter> {
-        let dir = Dir::open_path(root).map_err(|e| io_context(e, format!("open {}", root.display())))?;
+        let dir =
+            Dir::open_path(root).map_err(|e| io_context(e, format!("open {}", root.display())))?;
         Ok(TreeWriter {
             root: dir,
             root_path: root.to_path_buf(),
@@ -242,7 +279,12 @@ impl TreeWriter {
 
     fn count_entry(&mut self, rel: &Path) -> Result<()> {
         self.entries += 1;
-        ensure!(self.entries <= self.limits.entries, "the AppImage has more than {} entries (at {}): refused", self.limits.entries, rel.display());
+        ensure!(
+            self.entries <= self.limits.entries,
+            "the AppImage has more than {} entries (at {}): refused",
+            self.limits.entries,
+            rel.display()
+        );
         Ok(())
     }
 
@@ -254,9 +296,13 @@ impl TreeWriter {
             if resolves_inside(&self.root_path, rel) {
                 continue;
             }
-            let target = std::fs::read_link(self.root_path.join(rel)).map(|t| t.to_string_lossy().into_owned()).unwrap_or_default();
+            let target = std::fs::read_link(self.root_path.join(rel))
+                .map(|t| t.to_string_lossy().into_owned())
+                .unwrap_or_default();
             let (parent, name) = Self::split(rel)?;
-            self.dir(&parent)?.unlink(name).with_context(|| format!("take out the link {}", rel.display()))?;
+            self.dir(&parent)?
+                .unlink(name)
+                .with_context(|| format!("take out the link {}", rel.display()))?;
             dropped.push((rel.clone(), target));
         }
         Ok(dropped)
@@ -267,8 +313,17 @@ impl TreeWriter {
     /// opened again (a folder made before) or made, from its parent, without following a link.
     pub fn dir(&mut self, rel: &Path) -> Result<&Dir> {
         let names = plain(rel)?;
-        ensure!(names.len() <= MAX_DEPTH, "{} is deeper than {MAX_DEPTH} names: refused", rel.display());
-        let shared = self.chain.iter().zip(&names).take_while(|((have, _), want)| have.as_os_str() == **want).count();
+        ensure!(
+            names.len() <= MAX_DEPTH,
+            "{} is deeper than {MAX_DEPTH} names: refused",
+            rel.display()
+        );
+        let shared = self
+            .chain
+            .iter()
+            .zip(&names)
+            .take_while(|((have, _), want)| have.as_os_str() == **want)
+            .count();
         self.chain.truncate(shared);
         let mut at: PathBuf = names[..shared].iter().collect();
         for name in &names[shared..] {
@@ -279,9 +334,19 @@ impl TreeWriter {
             }
             let parent = self.chain.last().map_or(&self.root, |(_, d)| d);
             let d = if made_before {
-                parent.open_dir(name).map_err(|e| io_context(e, format!("open the folder {} again", at.display())))?
+                parent
+                    .open_dir(name)
+                    .map_err(|e| io_context(e, format!("open the folder {} again", at.display())))?
             } else {
-                let d = parent.create_dir(name).map_err(|e| io_context(e, format!("make the folder {} (a link or a file may be in the way)", at.display())))?;
+                let d = parent.create_dir(name).map_err(|e| {
+                    io_context(
+                        e,
+                        format!(
+                            "make the folder {} (a link or a file may be in the way)",
+                            at.display()
+                        ),
+                    )
+                })?;
                 d.set_mode(0o755)?;
                 d
             };
@@ -314,18 +379,37 @@ impl TreeWriter {
 
     /// Make the file `rel` with the bytes of `from` and the permission bits `mode`. Anything already there is an error. Returns the file, open for
     /// reading and writing (the mode does not limit a descriptor that is already open), so that the caller can change it without opening it again by path.
-    pub fn write_from(&mut self, rel: &Path, from: &mut dyn Read, mode: u32) -> Result<std::fs::File> {
+    pub fn write_from(
+        &mut self,
+        rel: &Path,
+        from: &mut dyn Read,
+        mode: u32,
+    ) -> Result<std::fs::File> {
         let (parent, name) = Self::split(rel)?;
         self.count_entry(rel)?;
-        let room = self.limits.file_bytes.min(self.limits.tree_bytes.saturating_sub(self.bytes));
-        let mut f = self.dir(&parent)?.create_new_rw_file(name, 0o600).map_err(|e| io_context(e, format!("make the file {}", rel.display())))?;
+        let room = self
+            .limits
+            .file_bytes
+            .min(self.limits.tree_bytes.saturating_sub(self.bytes));
+        let mut f = self
+            .dir(&parent)?
+            .create_new_rw_file(name, 0o600)
+            .map_err(|e| io_context(e, format!("make the file {}", rel.display())))?;
         // One byte more than there is room for: if it is read, the file is too large.
         let n = std::io::copy(&mut from.take(room + 1), &mut f)?;
         if n > room {
             if room == self.limits.file_bytes {
-                bail!("{} is larger than {} bytes: refused", rel.display(), self.limits.file_bytes);
+                bail!(
+                    "{} is larger than {} bytes: refused",
+                    rel.display(),
+                    self.limits.file_bytes
+                );
             }
-            bail!("the AppImage unpacks to more than {} bytes (at {}): refused", self.limits.tree_bytes, rel.display());
+            bail!(
+                "the AppImage unpacks to more than {} bytes (at {}): refused",
+                self.limits.tree_bytes,
+                rel.display()
+            );
         }
         self.bytes += n;
         f.set_permissions(std::fs::Permissions::from_mode(mode & 0o7777))?;
@@ -337,7 +421,11 @@ impl TreeWriter {
         let (parent, name) = Self::split(rel)?;
         let d = self.dir(&parent)?;
         if let Some(st) = d.lstat(name)? {
-            ensure!(st.kind != Kind::Dir, "{} is a folder in the AppImage", rel.display());
+            ensure!(
+                st.kind != Kind::Dir,
+                "{} is a folder in the AppImage",
+                rel.display()
+            );
             d.unlink(name)?;
         }
         self.write_from(rel, &mut &data[..], mode).map(drop)
@@ -347,7 +435,9 @@ impl TreeWriter {
     pub fn symlink(&mut self, rel: &Path, target: &Path) -> Result<()> {
         let (parent, name) = Self::split(rel)?;
         self.count_entry(rel)?;
-        self.dir(&parent)?.symlink(name, target.as_os_str()).map_err(|e| io_context(e, format!("make the link {}", rel.display())))
+        self.dir(&parent)?
+            .symlink(name, target.as_os_str())
+            .map_err(|e| io_context(e, format!("make the link {}", rel.display())))
     }
 }
 
@@ -357,7 +447,11 @@ mod tests {
     use std::fs;
 
     fn names(p: &Path) -> Vec<String> {
-        let mut v: Vec<String> = fs::read_dir(p).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        let mut v: Vec<String> = fs::read_dir(p)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
         v.sort();
         v
     }
@@ -370,20 +464,42 @@ mod tests {
         let mut tw = TreeWriter::new(t.path()).unwrap();
         for i in 0..300 {
             for j in 0..10 {
-                tw.write_from(&Path::new("usr/share").join(format!("d{i}")).join(format!("e{j}")).join("f"), &mut &b"x"[..], 0o644).unwrap();
+                tw.write_from(
+                    &Path::new("usr/share")
+                        .join(format!("d{i}"))
+                        .join(format!("e{j}"))
+                        .join("f"),
+                    &mut &b"x"[..],
+                    0o644,
+                )
+                .unwrap();
             }
         }
         assert!(tw.open_dirs() <= 4, "{}", tw.open_dirs());
         // usr/share/d0/e0 was closed long ago: a second file in it opens it again, and counts one entry (the file), not the folder again
         let before = tw.entries;
-        tw.write_from(Path::new("usr/share/d0/e0/g"), &mut &b"y"[..], 0o644).unwrap();
+        tw.write_from(Path::new("usr/share/d0/e0/g"), &mut &b"y"[..], 0o644)
+            .unwrap();
         assert_eq!(tw.entries, before + 1);
         assert_eq!(fs::read(t.path().join("usr/share/d0/e0/g")).unwrap(), b"y");
-        assert_eq!(fs::read_dir(t.path().join("usr/share")).unwrap().count(), 300);
+        assert_eq!(
+            fs::read_dir(t.path().join("usr/share")).unwrap().count(),
+            300
+        );
         // a closed folder replaced by a link (as nothing in convert can do, but a check must not trust it) is not followed
-        fs::rename(t.path().join("usr/share/d1"), t.path().join("usr/share/d1-moved")).unwrap();
-        std::os::unix::fs::symlink(t.path().join("usr/share/d1-moved"), t.path().join("usr/share/d1")).unwrap();
-        assert!(tw.write_from(Path::new("usr/share/d1/e0/h"), &mut &b"z"[..], 0o644).is_err());
+        fs::rename(
+            t.path().join("usr/share/d1"),
+            t.path().join("usr/share/d1-moved"),
+        )
+        .unwrap();
+        std::os::unix::fs::symlink(
+            t.path().join("usr/share/d1-moved"),
+            t.path().join("usr/share/d1"),
+        )
+        .unwrap();
+        assert!(tw
+            .write_from(Path::new("usr/share/d1/e0/h"), &mut &b"z"[..], 0o644)
+            .is_err());
         assert!(!t.path().join("usr/share/d1-moved/e0/h").exists());
     }
 
@@ -409,21 +525,45 @@ mod tests {
             tw.write_from(p, &mut &b"1"[..], 0o644).unwrap();
             most = most.max(tw.open_dirs());
         }
-        assert!(started.elapsed() < std::time::Duration::from_secs(10), "{:?}", started.elapsed());
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(10),
+            "{:?}",
+            started.elapsed()
+        );
         assert!(most <= 121, "{most}");
         assert_eq!(tw.made.len(), 120 + 120 * 33);
         // in the order of the paths each folder is opened (made) once: without the reuse of the chain every entry would open its whole path again
-        assert_eq!(tw.opens, tw.made.len(), "{} opens for {} folders", tw.opens, tw.made.len());
+        assert_eq!(
+            tw.opens,
+            tw.made.len(),
+            "{} opens for {} folders",
+            tw.opens,
+            tw.made.len()
+        );
         // out of order (two deep paths in turn), one call opens at most the depth of its path
         // (the first call starts from another branch, so it may open its whole path; the next ones open only what they do not share)
-        let a: PathBuf = (0..100).map(|k| format!("c{k}")).collect::<PathBuf>().join("y");
-        let b: PathBuf = (0..100).map(|k| format!("c{k}")).collect::<PathBuf>().join("s0").join("z");
+        let a: PathBuf = (0..100)
+            .map(|k| format!("c{k}"))
+            .collect::<PathBuf>()
+            .join("y");
+        let b: PathBuf = (0..100)
+            .map(|k| format!("c{k}"))
+            .collect::<PathBuf>()
+            .join("s0")
+            .join("z");
         for i in 0..50 {
-            let p = if i % 2 == 0 { a.join(format!("a{i}")) } else { b.join(format!("b{i}")) };
+            let p = if i % 2 == 0 {
+                a.join(format!("a{i}"))
+            } else {
+                b.join(format!("b{i}"))
+            };
             let before = tw.opens;
             tw.write_from(&p, &mut &b"2"[..], 0o644).unwrap();
             let opened = tw.opens - before;
-            assert!(opened < p.components().count(), "call {i} opened {opened} folders");
+            assert!(
+                opened < p.components().count(),
+                "call {i} opened {opened} folders"
+            );
             if i > 0 {
                 assert!(opened <= 2, "call {i} opened {opened} folders");
             }
@@ -433,7 +573,10 @@ mod tests {
     #[test]
     fn a_path_too_deep_or_too_long_is_refused() {
         let deep: PathBuf = (0..=MAX_DEPTH).map(|i| format!("d{i}")).collect();
-        assert!(check_path(&deep).unwrap_err().to_string().contains("129 names"));
+        assert!(check_path(&deep)
+            .unwrap_err()
+            .to_string()
+            .contains("129 names"));
         let ok: PathBuf = (0..MAX_DEPTH).map(|i| format!("d{i}")).collect();
         check_path(&ok).unwrap();
         let long = PathBuf::from("a".repeat(panpak_core::MAX_PATH_LEN + 1));
@@ -445,9 +588,13 @@ mod tests {
 
     #[test]
     fn running_out_of_descriptors_is_said_plainly() {
-        let raw = anyhow::Error::new(std::io::Error::from_raw_os_error(libc::EMFILE)).context("pack: open a chunk");
+        let raw = anyhow::Error::new(std::io::Error::from_raw_os_error(libc::EMFILE))
+            .context("pack: open a chunk");
         let text = format!("{:#}", fd_message(raw));
-        assert!(text.contains("no file descriptors are left") && text.contains("pack: open a chunk"), "{text}");
+        assert!(
+            text.contains("no file descriptors are left") && text.contains("pack: open a chunk"),
+            "{text}"
+        );
         let other = anyhow::anyhow!("something else");
         assert_eq!(format!("{:#}", fd_message(other)), "something else");
     }
@@ -455,19 +602,43 @@ mod tests {
     #[test]
     fn writes_files_links_and_folders_inside_the_tree() {
         let t = TempTree::new("panpak-treewriter").unwrap();
-        assert_eq!(fs::metadata(t.path()).unwrap().permissions().mode() & 0o777, 0o700);
+        assert_eq!(
+            fs::metadata(t.path()).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
         let mut w = TreeWriter::new(t.path()).unwrap();
-        w.write_from(Path::new("a/b/c.txt"), &mut &b"hello"[..], 0o755).unwrap();
+        w.write_from(Path::new("a/b/c.txt"), &mut &b"hello"[..], 0o755)
+            .unwrap();
         w.symlink(Path::new("a/l"), Path::new("b/c.txt")).unwrap();
         w.make_dir(Path::new("empty")).unwrap();
         assert_eq!(fs::read(t.path().join("a/b/c.txt")).unwrap(), b"hello");
-        assert_eq!(fs::metadata(t.path().join("a/b/c.txt")).unwrap().permissions().mode() & 0o777, 0o755);
-        assert_eq!(fs::read_link(t.path().join("a/l")).unwrap(), Path::new("b/c.txt"));
-        assert_eq!(fs::metadata(t.path().join("a/b")).unwrap().permissions().mode() & 0o777, 0o755);
+        assert_eq!(
+            fs::metadata(t.path().join("a/b/c.txt"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o755
+        );
+        assert_eq!(
+            fs::read_link(t.path().join("a/l")).unwrap(),
+            Path::new("b/c.txt")
+        );
+        assert_eq!(
+            fs::metadata(t.path().join("a/b"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o755
+        );
         // Replacing a file, and a second plain write that must fail.
-        w.replace_file(Path::new("a/b/c.txt"), b"new", 0o644).unwrap();
+        w.replace_file(Path::new("a/b/c.txt"), b"new", 0o644)
+            .unwrap();
         assert_eq!(fs::read(t.path().join("a/b/c.txt")).unwrap(), b"new");
-        assert!(w.write_from(Path::new("a/b/c.txt"), &mut &b"x"[..], 0o644).is_err());
+        assert!(w
+            .write_from(Path::new("a/b/c.txt"), &mut &b"x"[..], 0o644)
+            .is_err());
         let p = t.path().to_path_buf();
         drop(t);
         assert!(!p.exists(), "the folder goes with the value, links and all");
@@ -482,18 +653,39 @@ mod tests {
         // A link to an absolute folder, one to a relative folder above the tree, and one to a file.
         w.symlink(Path::new("usr"), outside.path()).unwrap();
         w.symlink(Path::new("up"), Path::new("..")).unwrap();
-        w.symlink(Path::new("panpak.toml"), &outside.path().join("victim")).unwrap();
+        w.symlink(Path::new("panpak.toml"), &outside.path().join("victim"))
+            .unwrap();
         for rel in ["usr/share/x", "usr/f", "up/f", "bin/../f"] {
-            assert!(w.write_from(Path::new(rel), &mut &b"x"[..], 0o644).is_err(), "{rel}");
+            assert!(
+                w.write_from(Path::new(rel), &mut &b"x"[..], 0o644).is_err(),
+                "{rel}"
+            );
         }
         assert!(w.make_dir(Path::new("usr/sub")).is_err());
         assert!(w.symlink(Path::new("usr/l"), Path::new("x")).is_err());
         // `panpak.toml` is replaced as a link, not written through.
-        w.replace_file(Path::new("panpak.toml"), b"[app]\n", 0o644).unwrap();
-        assert_eq!(fs::read_to_string(outside.path().join("victim")).unwrap(), "keep");
-        assert!(fs::symlink_metadata(t.path().join("panpak.toml")).unwrap().file_type().is_file());
-        assert_eq!(names(outside.path()), ["victim"], "nothing was written outside the tree");
-        assert_eq!(names(t.path().parent().unwrap()).iter().filter(|n| *n == "f").count(), 0);
+        w.replace_file(Path::new("panpak.toml"), b"[app]\n", 0o644)
+            .unwrap();
+        assert_eq!(
+            fs::read_to_string(outside.path().join("victim")).unwrap(),
+            "keep"
+        );
+        assert!(fs::symlink_metadata(t.path().join("panpak.toml"))
+            .unwrap()
+            .file_type()
+            .is_file());
+        assert_eq!(
+            names(outside.path()),
+            ["victim"],
+            "nothing was written outside the tree"
+        );
+        assert_eq!(
+            names(t.path().parent().unwrap())
+                .iter()
+                .filter(|n| *n == "f")
+                .count(),
+            0
+        );
     }
 
     #[test]
@@ -501,11 +693,17 @@ mod tests {
         let t = TempTree::new("panpak-treewriter").unwrap();
         let mut w = TreeWriter::new(t.path()).unwrap();
         for rel in ["../x", "/abs", "a/../../x", "./x", ""] {
-            assert!(w.write_from(Path::new(rel), &mut &b"x"[..], 0o644).is_err(), "{rel:?}");
+            assert!(
+                w.write_from(Path::new(rel), &mut &b"x"[..], 0o644).is_err(),
+                "{rel:?}"
+            );
         }
         assert!(w.replace_file(Path::new("d"), b"x", 0o644).is_ok());
         w.make_dir(Path::new("dir")).unwrap();
-        assert!(w.replace_file(Path::new("dir"), b"x", 0o644).is_err(), "a folder is not replaced by a file");
+        assert!(
+            w.replace_file(Path::new("dir"), b"x", 0o644).is_err(),
+            "a folder is not replaced by a file"
+        );
     }
 
     #[test]
@@ -514,19 +712,30 @@ mod tests {
         let mut w = TreeWriter::new(t.path()).unwrap();
         w.make_dir(Path::new("d/e")).unwrap();
         w.symlink(Path::new("d/e/l"), Path::new("..")).unwrap();
-        w.write_from(Path::new("d/real"), &mut &b"x"[..], 0o644).unwrap();
+        w.write_from(Path::new("d/real"), &mut &b"x"[..], 0o644)
+            .unwrap();
         // Each is inside when read one link at a time; the first two leave the tree together.
-        w.symlink(Path::new("out"), Path::new("d/e/l/../../secret")).unwrap();
-        w.symlink(Path::new("out2"), Path::new("d/e/l/../../../x")).unwrap();
+        w.symlink(Path::new("out"), Path::new("d/e/l/../../secret"))
+            .unwrap();
+        w.symlink(Path::new("out2"), Path::new("d/e/l/../../../x"))
+            .unwrap();
         w.symlink(Path::new("in"), Path::new("d/e/l/real")).unwrap();
         w.symlink(Path::new("in2"), Path::new("in")).unwrap();
-        w.symlink(Path::new("abs"), Path::new("/etc/passwd")).unwrap();
+        w.symlink(Path::new("abs"), Path::new("/etc/passwd"))
+            .unwrap();
         w.symlink(Path::new("loop1"), Path::new("loop2")).unwrap();
         w.symlink(Path::new("loop2"), Path::new("loop1")).unwrap();
-        w.symlink(Path::new("dangling"), Path::new("not/there")).unwrap();
+        w.symlink(Path::new("dangling"), Path::new("not/there"))
+            .unwrap();
         let inside = |r: &str| resolves_inside(t.path(), Path::new(r));
         assert!(!inside("out") && !inside("out2") && !inside("abs") && !inside("loop1"));
-        assert!(inside("in") && inside("in2") && inside("dangling") && inside("d/e/l") && inside("d/real"));
+        assert!(
+            inside("in")
+                && inside("in2")
+                && inside("dangling")
+                && inside("d/e/l")
+                && inside("d/real")
+        );
     }
 
     #[test]
@@ -535,33 +744,86 @@ mod tests {
         let mut w = TreeWriter::new(t.path()).unwrap();
         w.make_dir(Path::new("d/e")).unwrap();
         w.symlink(Path::new("d/e/l"), Path::new("..")).unwrap();
-        w.symlink(Path::new("app.desktop"), Path::new("d/e/l/../../secret")).unwrap();
+        w.symlink(Path::new("app.desktop"), Path::new("d/e/l/../../secret"))
+            .unwrap();
         w.symlink(Path::new("fine"), Path::new("d")).unwrap();
-        let links: Vec<PathBuf> = ["d/e/l", "app.desktop", "fine"].iter().map(PathBuf::from).collect();
+        let links: Vec<PathBuf> = ["d/e/l", "app.desktop", "fine"]
+            .iter()
+            .map(PathBuf::from)
+            .collect();
         let dropped = w.drop_escaping_links(&links).unwrap();
-        assert_eq!(dropped, [(PathBuf::from("app.desktop"), "d/e/l/../../secret".to_string())]);
-        assert!(fs::symlink_metadata(t.path().join("app.desktop")).is_err(), "the link is gone");
-        assert!(fs::symlink_metadata(t.path().join("fine")).is_ok() && fs::symlink_metadata(t.path().join("d/e/l")).is_ok());
+        assert_eq!(
+            dropped,
+            [(
+                PathBuf::from("app.desktop"),
+                "d/e/l/../../secret".to_string()
+            )]
+        );
+        assert!(
+            fs::symlink_metadata(t.path().join("app.desktop")).is_err(),
+            "the link is gone"
+        );
+        assert!(
+            fs::symlink_metadata(t.path().join("fine")).is_ok()
+                && fs::symlink_metadata(t.path().join("d/e/l")).is_ok()
+        );
     }
 
     #[test]
     fn a_file_larger_than_the_limit_stops_the_unpacking() {
         let t = TempTree::new("panpak-treewriter").unwrap();
-        let mut w = TreeWriter::with_limits(t.path(), Limits { file_bytes: 100, tree_bytes: 150, entries: 1000 }).unwrap();
+        let mut w = TreeWriter::with_limits(
+            t.path(),
+            Limits {
+                file_bytes: 100,
+                tree_bytes: 150,
+                entries: 1000,
+            },
+        )
+        .unwrap();
         // An endless reader: the limit is what stops it, not the end of the data.
-        let e = w.write_from(Path::new("big"), &mut std::io::repeat(7), 0o644).unwrap_err().to_string();
+        let e = w
+            .write_from(Path::new("big"), &mut std::io::repeat(7), 0o644)
+            .unwrap_err()
+            .to_string();
         assert!(e.contains("big") && e.contains("100"), "{e}");
-        assert!(fs::metadata(t.path().join("big")).unwrap().len() <= 101, "no more than the limit and a byte was written");
+        assert!(
+            fs::metadata(t.path().join("big")).unwrap().len() <= 101,
+            "no more than the limit and a byte was written"
+        );
     }
 
     #[test]
     fn the_whole_tree_and_the_number_of_entries_have_limits() {
         let t = TempTree::new("panpak-treewriter").unwrap();
-        let mut w = TreeWriter::with_limits(t.path(), Limits { file_bytes: 100, tree_bytes: 150, entries: 1000 }).unwrap();
-        w.write_from(Path::new("a"), &mut &[1u8; 100][..], 0o644).unwrap();
-        assert!(w.write_from(Path::new("b"), &mut &[1u8; 100][..], 0o644).unwrap_err().to_string().contains("150"), "the second file passes the total");
+        let mut w = TreeWriter::with_limits(
+            t.path(),
+            Limits {
+                file_bytes: 100,
+                tree_bytes: 150,
+                entries: 1000,
+            },
+        )
+        .unwrap();
+        w.write_from(Path::new("a"), &mut &[1u8; 100][..], 0o644)
+            .unwrap();
+        assert!(
+            w.write_from(Path::new("b"), &mut &[1u8; 100][..], 0o644)
+                .unwrap_err()
+                .to_string()
+                .contains("150"),
+            "the second file passes the total"
+        );
         let t2 = TempTree::new("panpak-treewriter").unwrap();
-        let mut w = TreeWriter::with_limits(t2.path(), Limits { file_bytes: 100, tree_bytes: 1 << 20, entries: 5 }).unwrap();
+        let mut w = TreeWriter::with_limits(
+            t2.path(),
+            Limits {
+                file_bytes: 100,
+                tree_bytes: 1 << 20,
+                entries: 5,
+            },
+        )
+        .unwrap();
         let mut err = None;
         for i in 0..10 {
             if let Err(e) = w.symlink(Path::new(&format!("l{i}")), Path::new("x")) {
@@ -569,24 +831,51 @@ mod tests {
                 break;
             }
         }
-        assert!(err.is_some_and(|e| e.contains('5')), "the sixth entry is refused");
+        assert!(
+            err.is_some_and(|e| e.contains('5')),
+            "the sixth entry is refused"
+        );
     }
 
     #[test]
     fn the_limits_of_a_normal_unpacking_are_those_of_pack() {
         let l = Limits::default();
-        assert_eq!(l.tree_bytes, 1 << 33, "`pack` refuses a tree of more than 8 GiB");
+        assert_eq!(
+            l.tree_bytes,
+            1 << 33,
+            "`pack` refuses a tree of more than 8 GiB"
+        );
         assert!(l.file_bytes <= l.tree_bytes && l.entries >= 100_000);
     }
 
     #[test]
     fn the_index_is_checked_before_anything_is_written() {
-        let l = Limits { file_bytes: 100, tree_bytes: 250, entries: 10 };
+        let l = Limits {
+            file_bytes: 100,
+            tree_bytes: 250,
+            entries: 10,
+        };
         l.check_index(10, 250, 100).unwrap();
-        let e = |entries, total, largest| l.check_index(entries, total, largest).unwrap_err().to_string();
-        assert!(e(11, 0, 0).contains("11 entries") && e(11, 0, 0).contains("10"), "{}", e(11, 0, 0));
-        assert!(e(1, 101, 101).contains("101") && e(1, 101, 101).contains("100"), "{}", e(1, 101, 101));
-        assert!(e(1, 251, 100).contains("251") && e(1, 251, 100).contains("250"), "{}", e(1, 251, 100));
+        let e = |entries, total, largest| {
+            l.check_index(entries, total, largest)
+                .unwrap_err()
+                .to_string()
+        };
+        assert!(
+            e(11, 0, 0).contains("11 entries") && e(11, 0, 0).contains("10"),
+            "{}",
+            e(11, 0, 0)
+        );
+        assert!(
+            e(1, 101, 101).contains("101") && e(1, 101, 101).contains("100"),
+            "{}",
+            e(1, 101, 101)
+        );
+        assert!(
+            e(1, 251, 100).contains("251") && e(1, 251, 100).contains("250"),
+            "{}",
+            e(1, 251, 100)
+        );
         // Sums that would wrap are refused too.
         assert!(l.check_index(1, u64::MAX, 1).is_err());
     }
@@ -594,11 +883,16 @@ mod tests {
     #[test]
     fn the_work_folder_is_a_private_folder_of_the_cache_on_disk() {
         // On disk (the build folder), not in the temporary folder, which is in memory on many machines. Made once for each test run and left: it is small.
-        let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/treewriter-work").join(std::process::id().to_string());
+        let base = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../target/treewriter-work")
+            .join(std::process::id().to_string());
         let cache = base.join("cache");
         let w = work_dir(Some(&cache)).unwrap();
         assert_eq!(w, cache.join("panpak/convert"));
-        assert_eq!(fs::metadata(&w).unwrap().permissions().mode() & 0o777, 0o700);
+        assert_eq!(
+            fs::metadata(&w).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
         // A cache in memory is refused before anything is made there.
         let shm = Path::new("/dev/shm");
         if shm.is_dir() && in_memory(shm).unwrap_or(false) {
@@ -607,6 +901,9 @@ mod tests {
             assert!(e.contains("memory"), "{e}");
             assert!(!mem.exists(), "nothing was made in memory");
         }
-        assert!(work_dir(None).is_err(), "no cache folder: no work folder, never the temporary folder");
+        assert!(
+            work_dir(None).is_err(),
+            "no cache folder: no work folder, never the temporary folder"
+        );
     }
 }

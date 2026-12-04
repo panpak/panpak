@@ -27,7 +27,12 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Config {
-        Config { updates: true, verify_mb: 64, ca_file: None, confirm_domain: true }
+        Config {
+            updates: true,
+            verify_mb: 64,
+            ca_file: None,
+            confirm_domain: true,
+        }
     }
 }
 
@@ -37,7 +42,9 @@ pub fn path() -> Option<PathBuf> {
 
 pub fn parse(text: &str) -> Config {
     let mut c = Config::default();
-    let Ok(v) = text.parse::<toml::Table>() else { return c };
+    let Ok(v) = text.parse::<toml::Table>() else {
+        return c;
+    };
     if let Some(b) = v.get("background").and_then(|b| b.as_table()) {
         if let Some(u) = b.get("updates").and_then(|u| u.as_bool()) {
             c.updates = u;
@@ -46,19 +53,36 @@ pub fn parse(text: &str) -> Config {
             c.verify_mb = m.clamp(0, 100_000) as u64;
         }
     }
-    if let Some(f) = v.get("network").and_then(|n| n.as_table()).and_then(|n| n.get("ca_file")).and_then(|f| f.as_str()).filter(|f| !f.is_empty()) {
+    if let Some(f) = v
+        .get("network")
+        .and_then(|n| n.as_table())
+        .and_then(|n| n.get("ca_file"))
+        .and_then(|f| f.as_str())
+        .filter(|f| !f.is_empty())
+    {
         c.ca_file = Some(f.to_string());
     }
-    if let Some(b) = v.get("trust").and_then(|t| t.as_table()).and_then(|t| t.get("confirm_domain")).and_then(|b| b.as_bool()) {
+    if let Some(b) = v
+        .get("trust")
+        .and_then(|t| t.as_table())
+        .and_then(|t| t.get("confirm_domain"))
+        .and_then(|b| b.as_bool())
+    {
         c.confirm_domain = b;
     }
     c
 }
 
 pub fn render(c: &Config) -> String {
-    let mut t = format!("[background]\nupdates = {}\nverify_mb = {}\n", c.updates, c.verify_mb);
+    let mut t = format!(
+        "[background]\nupdates = {}\nverify_mb = {}\n",
+        c.updates, c.verify_mb
+    );
     if let Some(f) = &c.ca_file {
-        t.push_str(&format!("\n[network]\nca_file = {}\n", toml::Value::String(f.clone())));
+        t.push_str(&format!(
+            "\n[network]\nca_file = {}\n",
+            toml::Value::String(f.clone())
+        ));
     }
     if !c.confirm_domain {
         t.push_str("\n[trust]\nconfirm_domain = false\n");
@@ -68,12 +92,17 @@ pub fn render(c: &Config) -> String {
 
 /// The settings; the defaults when there is no file or it is not valid.
 pub fn load() -> Config {
-    path().and_then(|p| std::fs::read_to_string(p).ok()).map(|t| parse(&t)).unwrap_or_default()
+    path()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .map(|t| parse(&t))
+        .unwrap_or_default()
 }
 
 /// Change one setting by its name (`background.updates`, `background.verify_mb`) and write the file.
 pub fn set(config_file: &Path, key: &str, value: &str) -> Result<Config> {
-    let mut c = std::fs::read_to_string(config_file).map(|t| parse(&t)).unwrap_or_default();
+    let mut c = std::fs::read_to_string(config_file)
+        .map(|t| parse(&t))
+        .unwrap_or_default();
     match key {
         "background.updates" => {
             c.updates = match value {
@@ -107,19 +136,62 @@ mod tests {
     #[test]
     fn defaults_on_a_bad_file_and_set_round_trips() {
         assert_eq!(parse("not toml ["), Config::default());
-        assert_eq!(parse("[background]\nupdates = false\nverify_mb = 5\n"), Config { updates: false, verify_mb: 5, ca_file: None, confirm_domain: true });
+        assert_eq!(
+            parse("[background]\nupdates = false\nverify_mb = 5\n"),
+            Config {
+                updates: false,
+                verify_mb: 5,
+                ca_file: None,
+                confirm_domain: true
+            }
+        );
         let d = std::env::temp_dir().join(format!("panpak-config-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         let f = d.join("sub/config.toml");
-        assert_eq!(set(&f, "background.updates", "off").unwrap(), Config { updates: false, verify_mb: 64, ca_file: None, confirm_domain: true });
-        assert_eq!(set(&f, "background.verify_mb", "0").unwrap(), Config { updates: false, verify_mb: 0, ca_file: None, confirm_domain: true });
+        assert_eq!(
+            set(&f, "background.updates", "off").unwrap(),
+            Config {
+                updates: false,
+                verify_mb: 64,
+                ca_file: None,
+                confirm_domain: true
+            }
+        );
+        assert_eq!(
+            set(&f, "background.verify_mb", "0").unwrap(),
+            Config {
+                updates: false,
+                verify_mb: 0,
+                ca_file: None,
+                confirm_domain: true
+            }
+        );
         assert!(set(&f, "background.updates", "maybe").is_err() && set(&f, "x", "1").is_err());
-        assert_eq!(set(&f, "network.ca_file", "/x/my ca.pem").unwrap().ca_file.as_deref(), Some("/x/my ca.pem"));
-        assert_eq!(parse(&std::fs::read_to_string(&f).unwrap()).ca_file.as_deref(), Some("/x/my ca.pem"));
+        assert_eq!(
+            set(&f, "network.ca_file", "/x/my ca.pem")
+                .unwrap()
+                .ca_file
+                .as_deref(),
+            Some("/x/my ca.pem")
+        );
+        assert_eq!(
+            parse(&std::fs::read_to_string(&f).unwrap())
+                .ca_file
+                .as_deref(),
+            Some("/x/my ca.pem")
+        );
         assert_eq!(set(&f, "network.ca_file", "default").unwrap().ca_file, None);
-        assert!(!set(&f, "trust.confirm_domain", "off").unwrap().confirm_domain);
+        assert!(
+            !set(&f, "trust.confirm_domain", "off")
+                .unwrap()
+                .confirm_domain
+        );
         assert!(!parse(&std::fs::read_to_string(&f).unwrap()).confirm_domain);
-        assert!(set(&f, "trust.confirm_domain", "on").unwrap().confirm_domain);
+        assert!(
+            set(&f, "trust.confirm_domain", "on")
+                .unwrap()
+                .confirm_domain
+        );
         assert!(set(&f, "trust.confirm_domain", "perhaps").is_err());
         let _ = std::fs::remove_dir_all(&d);
     }

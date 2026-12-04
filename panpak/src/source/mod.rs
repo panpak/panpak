@@ -29,7 +29,8 @@ pub fn cache_dir() -> Result<PathBuf> {
 fn cache_in(base: &Path) -> Result<PathBuf> {
     let d = base.join("panpak").join("build");
     std::fs::create_dir_all(&d).with_context(|| format!("create {}", d.display()))?;
-    d.canonicalize().with_context(|| format!("resolve {}", d.display()))
+    d.canonicalize()
+        .with_context(|| format!("resolve {}", d.display()))
 }
 
 /// Print one line of progress to the standard error.
@@ -40,7 +41,11 @@ pub fn say(what: &str) {
 /// The line that tells how long a phase of the build took: `time <phase>: <seconds> s`, with ` (kept)` when the phase had nothing to do because its
 /// result was in the cache. The harness copies these lines into its log (tests/apps/pipeline.py).
 pub fn phase_line(phase: &str, took: std::time::Duration, kept: bool) -> String {
-    format!("time {phase}: {:.1} s{}", took.as_secs_f64(), if kept { " (kept)" } else { "" })
+    format!(
+        "time {phase}: {:.1} s{}",
+        took.as_secs_f64(),
+        if kept { " (kept)" } else { "" }
+    )
 }
 
 /// Say how long a phase took.
@@ -53,8 +58,14 @@ mod phase_tests {
     use std::time::Duration;
     #[test]
     fn a_phase_line_has_the_name_the_seconds_and_says_when_it_was_kept() {
-        assert_eq!(super::phase_line("image", Duration::from_millis(312_450), false), "time image: 312.4 s");
-        assert_eq!(super::phase_line("patch", Duration::from_millis(40), true), "time patch: 0.0 s (kept)");
+        assert_eq!(
+            super::phase_line("image", Duration::from_millis(312_450), false),
+            "time image: 312.4 s"
+        );
+        assert_eq!(
+            super::phase_line("patch", Duration::from_millis(40), true),
+            "time patch: 0.0 s (kept)"
+        );
     }
 }
 

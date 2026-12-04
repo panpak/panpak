@@ -14,7 +14,8 @@ use std::{
 };
 
 fn work(name: &str) -> PathBuf {
-    let d = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("remove-{name}-{}", std::process::id()));
+    let d = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("remove-{name}-{}", std::process::id()));
     let _ = Command::new("chmod").args(["-R", "u+w"]).arg(&d).output();
     let _ = fs::remove_dir_all(&d);
     fs::create_dir_all(d.join("run")).unwrap();
@@ -24,7 +25,10 @@ fn work(name: &str) -> PathBuf {
 
 fn cmd(home: &Path, args: &[&str]) -> Command {
     let mut c = Command::new(env!("CARGO_BIN_EXE_panpak"));
-    c.env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/panpak-test-no-bus");
+    c.env(
+        "DBUS_SESSION_BUS_ADDRESS",
+        "unix:path=/nonexistent/panpak-test-no-bus",
+    );
     c.args(args)
         .current_dir(home)
         .env("HOME", home)
@@ -48,7 +52,11 @@ fn cli(home: &Path, args: &[&str]) -> Output {
 }
 
 fn text(o: &Output) -> String {
-    format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr))
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&o.stdout),
+        String::from_utf8_lossy(&o.stderr)
+    )
 }
 
 struct Env {
@@ -62,7 +70,10 @@ struct Env {
 impl Drop for Env {
     fn drop(&mut self) {
         if !std::thread::panicking() {
-            let _ = std::process::Command::new("chmod").args(["-R", "u+w"]).arg(&self.home).output();
+            let _ = std::process::Command::new("chmod")
+                .args(["-R", "u+w"])
+                .arg(&self.home)
+                .output();
             let _ = std::fs::remove_dir_all(&self.home);
         }
     }
@@ -76,7 +87,12 @@ fn the_store_of_a_test_holds_a_link_to_the_binary_not_a_copy() {
     e.install(A, "1", "a");
     let stored = e.store().join("bin/panpak");
     let me = Path::new(env!("CARGO_BIN_EXE_panpak"));
-    assert_eq!(fs::metadata(&stored).unwrap().ino(), fs::metadata(me).unwrap().ino(), "{} is a copy", stored.display());
+    assert_eq!(
+        fs::metadata(&stored).unwrap().ino(),
+        fs::metadata(me).unwrap().ino(),
+        "{} is a copy",
+        stored.display()
+    );
 }
 
 fn env(name: &str) -> Env {
@@ -84,11 +100,23 @@ fn env(name: &str) -> Env {
     let key = home.join("secret.key");
     let o = cli(&home, &["keygen", "-o", key.to_str().unwrap()]);
     assert!(o.status.success(), "{}", text(&o));
-    let pubkey = text(&o).lines().find_map(|l| l.strip_prefix("key:    ")).unwrap().trim().to_string();
+    let pubkey = text(&o)
+        .lines()
+        .find_map(|l| l.strip_prefix("key:    "))
+        .unwrap()
+        .trim()
+        .to_string();
     let stub = home.join("stub");
     fs::write(&stub, "#!/bin/sh\necho 1\n").unwrap();
     fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
-    let o = cli(&home, &["install-runtime", stub.to_str().unwrap(), "--allow-unsigned"]);
+    let o = cli(
+        &home,
+        &[
+            "install-runtime",
+            stub.to_str().unwrap(),
+            "--allow-unsigned",
+        ],
+    );
     assert!(o.status.success(), "{}", text(&o));
     Env { home, key, pubkey }
 }
@@ -107,14 +135,34 @@ impl Env {
         .unwrap();
         let pkg = self.home.join(format!("{id}-{version}.src.panpak"));
         let stub = self.home.join("stub");
-        let o = cli(&self.home, &["pack", tree.to_str().unwrap(), "--stub", stub.to_str().unwrap(), "--secret-file", self.key.to_str().unwrap(), "-o", pkg.to_str().unwrap()]);
+        let o = cli(
+            &self.home,
+            &[
+                "pack",
+                tree.to_str().unwrap(),
+                "--stub",
+                stub.to_str().unwrap(),
+                "--secret-file",
+                self.key.to_str().unwrap(),
+                "-o",
+                pkg.to_str().unwrap(),
+            ],
+        );
         assert!(o.status.success(), "{}", text(&o));
         pkg
     }
 
     fn install(&self, id: &str, version: &str, body: &str) -> String {
         let pkg = self.pack(id, version, body);
-        let o = cli(&self.home, &["install", "--yes", "--trust-first-key", pkg.to_str().unwrap()]);
+        let o = cli(
+            &self.home,
+            &[
+                "install",
+                "--yes",
+                "--trust-first-key",
+                pkg.to_str().unwrap(),
+            ],
+        );
         assert!(o.status.success(), "{}", text(&o));
         root_of(&pkg)
     }
@@ -126,7 +174,9 @@ impl Env {
         self.home.join(".local/bin").join(id)
     }
     fn desktop(&self, id: &str) -> PathBuf {
-        self.home.join(".local/share/applications").join(format!("panpak.{id}.desktop"))
+        self.home
+            .join(".local/share/applications")
+            .join(format!("panpak.{id}.desktop"))
     }
     fn userdata(&self, id: &str) -> PathBuf {
         self.store().join("userdata").join(id)
@@ -140,13 +190,23 @@ impl Env {
     /// What an app leaves in the store once it has run: an unpacked tree and a farm, read-only like the real ones.
     fn fake_tree(&self, root: &str) {
         // `install` makes the real tree now (and its farm): nothing to fake.
-        if self.store().join("trees").join(root).join(".complete").exists() {
+        if self
+            .store()
+            .join("trees")
+            .join(root)
+            .join(".complete")
+            .exists()
+        {
             return;
         }
         let t = self.store().join("trees").join(root);
         fs::create_dir_all(t.join("bin/sub")).unwrap();
         fs::write(t.join("bin/sub/file"), "x").unwrap();
-        fs::write(self.store().join("trees").join(format!("{root}.readonly")), "").unwrap();
+        fs::write(
+            self.store().join("trees").join(format!("{root}.readonly")),
+            "",
+        )
+        .unwrap();
         for p in ["bin/sub", "bin", ""] {
             fs::set_permissions(t.join(p), fs::Permissions::from_mode(0o555)).unwrap();
         }
@@ -160,7 +220,11 @@ impl Env {
             fs::create_dir_all(&d).unwrap();
             fs::write(d.join("file"), "user data").unwrap();
         }
-        fs::write(self.store().join("userdata").join(format!("{id}.in-use")), "").unwrap();
+        fs::write(
+            self.store().join("userdata").join(format!("{id}.in-use")),
+            "",
+        )
+        .unwrap();
     }
     fn shared_tmp(&self, id: &str) {
         let d = self.home.join("run/panpak").join(id);
@@ -172,17 +236,34 @@ impl Env {
 /// The tree root of a package: the last 32 bytes of its footer, as hex.
 fn root_of(pkg: &Path) -> String {
     let b = fs::read(pkg).unwrap();
-    b[b.len() - 32..].iter().map(|x| format!("{x:02x}")).collect()
+    b[b.len() - 32..]
+        .iter()
+        .map(|x| format!("{x:02x}"))
+        .collect()
 }
 
 /// The file name of the record that `install` made for `id` at `version` (`<id>@<version>@<root>.rec`).
 fn rec_of(e: &Env, id: &str, version: &str) -> String {
     let prefix = format!("{id}@{version}@");
-    names(&e.store().join("packages")).into_iter().find(|n| n.starts_with(&prefix) && n.ends_with(".rec")).unwrap_or_else(|| panic!("no record for {id} {version}: {:?}", names(&e.store().join("packages"))))
+    names(&e.store().join("packages"))
+        .into_iter()
+        .find(|n| n.starts_with(&prefix) && n.ends_with(".rec"))
+        .unwrap_or_else(|| {
+            panic!(
+                "no record for {id} {version}: {:?}",
+                names(&e.store().join("packages"))
+            )
+        })
 }
 
 fn names(dir: &Path) -> Vec<String> {
-    let mut v: Vec<String> = fs::read_dir(dir).map(|r| r.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default();
+    let mut v: Vec<String> = fs::read_dir(dir)
+        .map(|r| {
+            r.flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
     v.sort();
     v
 }
@@ -218,13 +299,25 @@ fn remove_takes_the_app_away_and_keeps_the_data_and_a_reinstall_works() {
     assert!(o.status.success(), "{t}");
     assert!(!e.launcher(A).exists() && !e.desktop(A).exists(), "{t}");
     assert!(!e.store().join("apps").join(A).exists());
-    assert!(names(&e.store().join("packages")).is_empty(), "{:?}", names(&e.store().join("packages")));
-    assert!(names(&e.store().join("trees")).is_empty() && names(&e.store().join("farms")).is_empty());
+    assert!(
+        names(&e.store().join("packages")).is_empty(),
+        "{:?}",
+        names(&e.store().join("packages"))
+    );
+    assert!(
+        names(&e.store().join("trees")).is_empty() && names(&e.store().join("farms")).is_empty()
+    );
     assert!(names(&e.store().join("removing")).is_empty());
-    assert!(!e.home.join("run/panpak").join(A).exists(), "the shared /tmp is gone");
+    assert!(
+        !e.home.join("run/panpak").join(A).exists(),
+        "the shared /tmp is gone"
+    );
     // The data stays, and the output says where and how much.
     assert!(e.userdata(A).join(".local/share/file").exists() && e.cache(A).join("file").exists());
-    assert!(t.contains(e.userdata(A).to_str().unwrap()) && t.contains("--purge-data"), "{t}");
+    assert!(
+        t.contains(e.userdata(A).to_str().unwrap()) && t.contains("--purge-data"),
+        "{t}"
+    );
     // The runtime stays.
     assert!(e.store().join("runtimes/1/panpak-stub").exists());
     // The same id installs again and finds its data.
@@ -244,13 +337,25 @@ fn a_running_copy_stops_the_removal_and_nothing_is_touched() {
     fs::create_dir_all(&lock_dir).unwrap();
     let lock = File::create(lock_dir.join("lock")).unwrap();
     // SAFETY: flock on a descriptor of this test.
-    assert_eq!(unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) }, 0);
+    assert_eq!(
+        unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) },
+        0
+    );
     for args in [&[A][..], &["--purge-data", "--yes", A][..]] {
         let o = e.remove(args);
         let t = text(&o);
-        assert!(!o.status.success() && t.contains("PANPAK-E2002") && t.contains("is open. Close it and try again"), "{t}");
+        assert!(
+            !o.status.success()
+                && t.contains("PANPAK-E2002")
+                && t.contains("is open. Close it and try again"),
+            "{t}"
+        );
     }
-    assert!(e.launcher(A).exists() && e.desktop(A).exists() && e.store().join("apps").join(A).join("current").exists());
+    assert!(
+        e.launcher(A).exists()
+            && e.desktop(A).exists()
+            && e.store().join("apps").join(A).join("current").exists()
+    );
     assert!(e.userdata(A).join(".local/share/file").exists());
     drop(lock);
     assert!(e.remove(&[A]).status.success());
@@ -265,12 +370,20 @@ fn purge_asks_and_without_an_answer_deletes_nothing() {
     let o = e.remove(&["--purge-data", A]);
     let t = text(&o);
     assert!(!o.status.success() && t.contains("PANPAK-E5004"), "{t}");
-    assert!(e.launcher(A).exists() && e.userdata(A).join(".local/share/file").exists() && e.cache(A).join("file").exists());
+    assert!(
+        e.launcher(A).exists()
+            && e.userdata(A).join(".local/share/file").exists()
+            && e.cache(A).join("file").exists()
+    );
     // With --yes the data and the cache go, and the mark.
     let o = e.remove(&["--purge-data", "--yes", A]);
     assert!(o.status.success(), "{}", text(&o));
     assert!(!e.userdata(A).exists() && !e.cache(A).exists());
-    assert!(!e.store().join("userdata").join(format!("{A}.in-use")).exists());
+    assert!(!e
+        .store()
+        .join("userdata")
+        .join(format!("{A}.in-use"))
+        .exists());
     assert!(!e.launcher(A).exists());
 }
 
@@ -283,22 +396,34 @@ fn a_shared_tree_stays_while_another_package_uses_it() {
     e.fake_tree(&ra);
     let o = e.remove(&[A]);
     assert!(o.status.success(), "{}", text(&o));
-    assert!(e.store().join("trees").join(&ra).exists() && e.store().join("farms").join(&ra).exists(), "B still uses it");
+    assert!(
+        e.store().join("trees").join(&ra).exists() && e.store().join("farms").join(&ra).exists(),
+        "B still uses it"
+    );
     assert!(names(&e.store().join("packages")) == vec![rec_of(&e, B, "1")]);
     assert!(e.remove(&[B]).status.success());
-    assert!(!e.store().join("trees").join(&ra).exists() && !e.store().join("farms").join(&ra).exists());
+    assert!(
+        !e.store().join("trees").join(&ra).exists() && !e.store().join("farms").join(&ra).exists()
+    );
 }
 
 #[test]
 fn the_temporary_file_of_a_record_that_a_kill_left_goes_with_the_app() {
     let e = env("rectmp");
     e.install(A, "1", "a");
-    let left = e.store().join("packages").join(format!("{}.tmp4242", rec_of(&e, A, "1")));
+    let left = e
+        .store()
+        .join("packages")
+        .join(format!("{}.tmp4242", rec_of(&e, A, "1")));
     fs::write(&left, "half a record").unwrap();
     let o = e.remove(&[A]);
     assert!(o.status.success(), "{}", text(&o));
     assert!(!text(&o).contains("unreadable"), "{}", text(&o));
-    assert!(names(&e.store().join("packages")).is_empty(), "{:?}", names(&e.store().join("packages")));
+    assert!(
+        names(&e.store().join("packages")).is_empty(),
+        "{:?}",
+        names(&e.store().join("packages"))
+    );
 }
 
 #[test]
@@ -308,8 +433,14 @@ fn an_id_that_is_a_prefix_of_another_does_not_take_its_packages() {
     e.install("org.example.app-extra", "1", "b");
     let o = e.remove(&["org.example.app"]);
     assert!(o.status.success(), "{}", text(&o));
-    assert_eq!(names(&e.store().join("packages")), vec![rec_of(&e, "org.example.app-extra", "1")]);
-    assert!(e.store().join("apps/org.example.app-extra/current").exists());
+    assert_eq!(
+        names(&e.store().join("packages")),
+        vec![rec_of(&e, "org.example.app-extra", "1")]
+    );
+    assert!(e
+        .store()
+        .join("apps/org.example.app-extra/current")
+        .exists());
 }
 
 #[test]
@@ -318,8 +449,16 @@ fn old_versions_and_the_previous_link_go_with_the_app() {
     e.install(A, "1", "a");
     e.install(A, "2", "b");
     assert_eq!(names(&e.store().join("packages")).len(), 2);
-    fs::write(e.store().join("apps").join(A).join("update.url"), "https://example.invalid/\n").unwrap();
-    symlink(e.store().join("packages").join(rec_of(&e, A, "1")), e.store().join("apps").join(A).join("previous")).unwrap();
+    fs::write(
+        e.store().join("apps").join(A).join("update.url"),
+        "https://example.invalid/\n",
+    )
+    .unwrap();
+    symlink(
+        e.store().join("packages").join(rec_of(&e, A, "1")),
+        e.store().join("apps").join(A).join("previous"),
+    )
+    .unwrap();
     assert!(e.remove(&[A]).status.success());
     assert!(names(&e.store().join("packages")).is_empty());
     assert!(!e.store().join("apps").join(A).exists());
@@ -330,7 +469,11 @@ fn incomplete_and_hand_cleaned_installs_are_finished_without_errors() {
     let e = env("incomplete");
     // Only the key pin is left: no current link, no launcher, no entry, no package.
     fs::create_dir_all(e.store().join("apps").join(A)).unwrap();
-    fs::write(e.store().join("apps").join(A).join("trust"), "root=ed25519:x\n").unwrap();
+    fs::write(
+        e.store().join("apps").join(A).join("trust"),
+        "root=ed25519:x\n",
+    )
+    .unwrap();
     let t = text(&cli(&e.home, &["list"]));
     assert!(t.contains(A) && t.contains("incomplete"), "{t}");
     let o = e.remove(&[A]);
@@ -348,13 +491,20 @@ fn incomplete_and_hand_cleaned_installs_are_finished_without_errors() {
     // Only data left behind: removed with --purge-data, and listed as such.
     e.fake_data("org.example.gamma");
     let t = text(&cli(&e.home, &["list"]));
-    assert!(t.contains("org.example.gamma") && t.contains("data-only"), "{t}");
+    assert!(
+        t.contains("org.example.gamma") && t.contains("data-only"),
+        "{t}"
+    );
     let o = e.remove(&["--purge-data", "--yes", "org.example.gamma"]);
     assert!(o.status.success(), "{}", text(&o));
     assert!(!e.userdata("org.example.gamma").exists());
     // Nothing at all under an id is an error with a code.
     let o = e.remove(&["org.example.unknown"]);
-    assert!(!o.status.success() && text(&o).contains("PANPAK-E2004"), "{}", text(&o));
+    assert!(
+        !o.status.success() && text(&o).contains("PANPAK-E2004"),
+        "{}",
+        text(&o)
+    );
     let o = e.remove(&["../x"]);
     assert!(!o.status.success());
 }
@@ -365,7 +515,10 @@ fn a_foreign_launcher_and_entry_are_left_alone() {
     e.install(A, "1", "a");
     fs::write(e.launcher(A), "#!/bin/sh\necho mine\n").unwrap();
     fs::write(e.desktop(A), "[Desktop Entry]\nName=mine\n").unwrap();
-    let legacy = e.home.join(".local/share/applications").join(format!("{A}.desktop"));
+    let legacy = e
+        .home
+        .join(".local/share/applications")
+        .join(format!("{A}.desktop"));
     fs::write(&legacy, "[Desktop Entry]\nName=other\n").unwrap();
     let o = e.remove(&[A]);
     let t = text(&o);
@@ -375,15 +528,25 @@ fn a_foreign_launcher_and_entry_are_left_alone() {
     assert!(t.contains("kept:"), "{t}");
     // An old entry that panpak wrote goes.
     e.install(B, "1", "b");
-    let old = e.home.join(".local/share/applications").join(format!("{B}.desktop"));
-    fs::write(&old, format!("[Desktop Entry]\nType=Application\nName=old\nX-Panpak-App-Id={B}\n")).unwrap();
+    let old = e
+        .home
+        .join(".local/share/applications")
+        .join(format!("{B}.desktop"));
+    fs::write(
+        &old,
+        format!("[Desktop Entry]\nType=Application\nName=old\nX-Panpak-App-Id={B}\n"),
+    )
+    .unwrap();
     assert!(e.remove(&[B]).status.success());
     assert!(!old.exists());
 }
 
 /// Put something precious outside, and make `at` a link to it.
 fn plant(e: &Env, at: &Path) -> PathBuf {
-    let outside = e.home.join(format!("outside-{}", at.file_name().unwrap().to_string_lossy()));
+    let outside = e.home.join(format!(
+        "outside-{}",
+        at.file_name().unwrap().to_string_lossy()
+    ));
     fs::create_dir_all(outside.join("deep")).unwrap();
     fs::write(outside.join("precious"), "keep").unwrap();
     fs::write(outside.join("deep/precious"), "keep").unwrap();
@@ -396,12 +559,21 @@ fn plant(e: &Env, at: &Path) -> PathBuf {
 }
 
 fn intact(outside: &Path) {
-    assert_eq!(fs::read_to_string(outside.join("precious")).unwrap(), "keep");
-    assert_eq!(fs::read_to_string(outside.join("deep/precious")).unwrap(), "keep");
+    assert_eq!(
+        fs::read_to_string(outside.join("precious")).unwrap(),
+        "keep"
+    );
+    assert_eq!(
+        fs::read_to_string(outside.join("deep/precious")).unwrap(),
+        "keep"
+    );
 }
 
 /// One case: install, make `place` a link to a folder with precious files, remove with --purge-data; nothing outside may change.
-fn a_link_in_place_of_the_folder_never_deletes_outside(label: &str, place: impl Fn(&Env) -> PathBuf) {
+fn a_link_in_place_of_the_folder_never_deletes_outside(
+    label: &str,
+    place: impl Fn(&Env) -> PathBuf,
+) {
     let e = env(&format!("link-{}", label.replace(['/', '<', '>'], "_")));
     let root = e.install(A, "1", "a");
     e.fake_tree(&root);
@@ -485,7 +657,10 @@ fn a_removal_killed_after_the_move_is_finished_by_the_next_command() {
         let e = env(&format!("kill-{}", next.len()));
         let root = e.install(A, "1", "a");
         e.fake_tree(&root);
-        let o = cmd(&e.home, &["remove", A]).env("PANPAK_TEST_KILL_AT", "moved").output().unwrap();
+        let o = cmd(&e.home, &["remove", A])
+            .env("PANPAK_TEST_KILL_AT", "moved")
+            .output()
+            .unwrap();
         assert!(!o.status.success(), "the process was killed");
         // Killed after the rename: the app is already out of apps/, the rest is waiting in removing/.
         assert!(!e.store().join("apps").join(A).exists());
@@ -494,9 +669,19 @@ fn a_removal_killed_after_the_move_is_finished_by_the_next_command() {
         assert_eq!(names(&e.store().join("removing")).len(), 1);
         let o = cli(&e.home, next);
         assert!(o.status.success(), "{}", text(&o));
-        assert!(String::from_utf8_lossy(&o.stderr).contains("finished an interrupted removal"), "{}", text(&o));
-        assert!(names(&e.store().join("packages")).is_empty() && names(&e.store().join("trees")).is_empty());
-        assert!(names(&e.store().join("farms")).is_empty() && names(&e.store().join("removing")).is_empty());
+        assert!(
+            String::from_utf8_lossy(&o.stderr).contains("finished an interrupted removal"),
+            "{}",
+            text(&o)
+        );
+        assert!(
+            names(&e.store().join("packages")).is_empty()
+                && names(&e.store().join("trees")).is_empty()
+        );
+        assert!(
+            names(&e.store().join("farms")).is_empty()
+                && names(&e.store().join("removing")).is_empty()
+        );
     }
 }
 
@@ -505,7 +690,10 @@ fn a_removal_killed_before_the_move_leaves_the_app_installed() {
     let e = env("kill-early");
     let root = e.install(A, "1", "a");
     e.fake_tree(&root);
-    let o = cmd(&e.home, &["remove", A]).env("PANPAK_TEST_KILL_AT", "journal").output().unwrap();
+    let o = cmd(&e.home, &["remove", A])
+        .env("PANPAK_TEST_KILL_AT", "journal")
+        .output()
+        .unwrap();
     assert!(!o.status.success());
     // The journal was not final and the app was not moved: the next command must not delete its packages.
     let o = cli(&e.home, &["list"]);
@@ -522,7 +710,10 @@ fn a_removal_killed_before_the_move_leaves_the_app_installed() {
 fn a_reinstall_after_an_interrupted_removal_is_not_hit_by_it() {
     let e = env("kill-reinstall");
     e.install(A, "1", "a");
-    let o = cmd(&e.home, &["remove", A]).env("PANPAK_TEST_KILL_AT", "moved").output().unwrap();
+    let o = cmd(&e.home, &["remove", A])
+        .env("PANPAK_TEST_KILL_AT", "moved")
+        .output()
+        .unwrap();
     assert!(!o.status.success());
     // `install` finishes the old removal first, then writes the new package.
     e.install(A, "1", "a");
@@ -537,11 +728,22 @@ fn a_damaged_journal_deletes_nothing_it_names() {
     e.install(A, "1", "a");
     let entry = e.store().join("removing").join("x.1");
     fs::create_dir_all(entry.join("app")).unwrap();
-    fs::write(entry.join("journal"), format!("panpak-removal 1\napp {A}\npackage ../../secret.key\n")).unwrap();
+    fs::write(
+        entry.join("journal"),
+        format!("panpak-removal 1\napp {A}\npackage ../../secret.key\n"),
+    )
+    .unwrap();
     let o = cli(&e.home, &["list"]);
     assert!(o.status.success());
-    assert!(String::from_utf8_lossy(&o.stderr).contains("could not finish"), "{}", text(&o));
-    assert!(e.home.join("secret.key").exists() && e.store().join("packages").join(rec_of(&e, A, "1")).exists());
+    assert!(
+        String::from_utf8_lossy(&o.stderr).contains("could not finish"),
+        "{}",
+        text(&o)
+    );
+    assert!(
+        e.home.join("secret.key").exists()
+            && e.store().join("packages").join(rec_of(&e, A, "1")).exists()
+    );
 }
 
 #[test]
@@ -552,7 +754,13 @@ fn list_with_none_one_and_several_apps() {
     assert_eq!(text(&cli(&e.home, &["list", "--json"])).trim(), "[]");
     e.install(A, "1", "a");
     let t = text(&cli(&e.home, &["list"]));
-    assert!(t.contains("ID") && t.contains(A) && t.contains("App org.example.alpha") && t.contains(" ok"), "{t}");
+    assert!(
+        t.contains("ID")
+            && t.contains(A)
+            && t.contains("App org.example.alpha")
+            && t.contains(" ok"),
+        "{t}"
+    );
     e.install(B, "2", "b");
     e.fake_data(B);
     let t = text(&cli(&e.home, &["list"]));
@@ -566,7 +774,10 @@ fn list_with_none_one_and_several_apps() {
     }) {
         assert!(o.status.success(), "{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
     }
-    assert!(j.starts_with("[\n") && j.contains("\"package_bytes\":"), "{j}");
+    assert!(
+        j.starts_with("[\n") && j.contains("\"package_bytes\":"),
+        "{j}"
+    );
     // Unknown arguments are refused with a code.
     let o = cli(&e.home, &["list", "--bogus"]);
     assert!(!o.status.success() && text(&o).contains("PANPAK-E5001"));
@@ -582,7 +793,15 @@ fn control_characters_in_a_name_do_not_reach_the_terminal() {
     let pkg = e.pack(A, "1", "a");
     // A name with an escape sequence cannot be packed; the list cleans what it prints anyway (unit test),
     // so here only check that the plain output has no escape byte.
-    let o = cli(&e.home, &["install", "--yes", "--trust-first-key", pkg.to_str().unwrap()]);
+    let o = cli(
+        &e.home,
+        &[
+            "install",
+            "--yes",
+            "--trust-first-key",
+            pkg.to_str().unwrap(),
+        ],
+    );
     assert!(o.status.success());
     assert!(!cli(&e.home, &["list"]).stdout.contains(&0x1b));
 }
@@ -593,12 +812,19 @@ fn a_data_folder_that_is_a_link_is_reported_and_left_for_the_user() {
         let e = env(&format!("datalink-{which}"));
         e.install(A, "1", "a");
         e.fake_data(A);
-        let at = if which == "userdata" { e.userdata(A) } else { e.cache(A) };
+        let at = if which == "userdata" {
+            e.userdata(A)
+        } else {
+            e.cache(A)
+        };
         let outside = plant(&e, &at);
         let o = e.remove(&["--purge-data", "--yes", A]);
         let t = text(&o);
         // The app itself is gone; the link is not followed and not removed, and the exit status says it is not complete.
-        assert!(!o.status.success() && t.contains("PANPAK-E2003") && t.contains("not followed"), "{t}");
+        assert!(
+            !o.status.success() && t.contains("PANPAK-E2003") && t.contains("not followed"),
+            "{t}"
+        );
         assert!(!e.launcher(A).exists() && !e.store().join("apps").join(A).exists());
         assert!(fs::symlink_metadata(&at).unwrap().file_type().is_symlink());
         intact(&outside);
@@ -613,7 +839,14 @@ fn fake_tools(home: &Path, tools: &[(&str, i32)]) -> PathBuf {
     fs::create_dir_all(&dir).unwrap();
     for (name, status) in tools {
         let p = dir.join(name);
-        fs::write(&p, format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\nexit {status}\n", dir.join(format!("{name}.args")).display())).unwrap();
+        fs::write(
+            &p,
+            format!(
+                "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\nexit {status}\n",
+                dir.join(format!("{name}.args")).display()
+            ),
+        )
+        .unwrap();
         fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
     }
     dir
@@ -632,7 +865,11 @@ macro_rules! only_with_fake_tools {
 }
 
 fn ask(e: &Env, tools: &Path, id: &str) -> Output {
-    cmd(&e.home, &["remove", "--ask", id]).env("PANPAK_TEST_TOOLS_DIR", tools).env("XDG_CURRENT_DESKTOP", "GNOME").output().unwrap()
+    cmd(&e.home, &["remove", "--ask", id])
+        .env("PANPAK_TEST_TOOLS_DIR", tools)
+        .env("XDG_CURRENT_DESKTOP", "GNOME")
+        .output()
+        .unwrap()
 }
 
 #[test]
@@ -645,11 +882,27 @@ fn the_entry_has_an_uninstall_action_that_runs_the_stable_panpak() {
     let exe = exe.to_str().unwrap();
     assert!(exe != env!("CARGO_BIN_EXE_panpak") && Path::new(exe).is_file());
     assert!(d.contains("\nActions=Uninstall;\n"), "{d}");
-    assert!(d.contains("\n[Desktop Action Uninstall]\nName=Uninstall\n"), "{d}");
-    assert!(d.contains("Name[it]=Disinstalla\n") && d.contains("Name[de]=") && d.contains("Name[fr]=") && d.contains("Name[es]="), "{d}");
-    assert!(d.contains(&format!("Exec=\"{exe}\" remove --ask {A}\n")), "{d}");
+    assert!(
+        d.contains("\n[Desktop Action Uninstall]\nName=Uninstall\n"),
+        "{d}"
+    );
+    assert!(
+        d.contains("Name[it]=Disinstalla\n")
+            && d.contains("Name[de]=")
+            && d.contains("Name[fr]=")
+            && d.contains("Name[es]="),
+        "{d}"
+    );
+    assert!(
+        d.contains(&format!("Exec=\"{exe}\" remove --ask {A}\n")),
+        "{d}"
+    );
     // The main group still comes first and carries the marker, so the entry is still recognised as ours.
-    assert!(d.starts_with("[Desktop Entry]\n") && d.find("X-Panpak-App-Id=").unwrap() < d.find("[Desktop Action").unwrap(), "{d}");
+    assert!(
+        d.starts_with("[Desktop Entry]\n")
+            && d.find("X-Panpak-App-Id=").unwrap() < d.find("[Desktop Action").unwrap(),
+        "{d}"
+    );
     assert!(e.remove(&[A]).status.success() && !e.desktop(A).exists());
 }
 
@@ -662,14 +915,24 @@ fn ask_without_a_dialog_tool_removes_nothing_and_says_the_command() {
     let tools = fake_tools(&e.home, &[]);
     let o = ask(&e, &tools, A);
     let t = text(&o);
-    assert!(!o.status.success() && t.contains("PANPAK-E5004") && t.contains("remove "), "{t}");
-    assert!(e.launcher(A).exists() && e.desktop(A).exists() && e.userdata(A).join(".local/share/file").exists());
+    assert!(
+        !o.status.success() && t.contains("PANPAK-E5004") && t.contains("remove "),
+        "{t}"
+    );
+    assert!(
+        e.launcher(A).exists()
+            && e.desktop(A).exists()
+            && e.userdata(A).join(".local/share/file").exists()
+    );
     // With only a notification tool, the explanation goes there.
     let tools = fake_tools(&e.home, &[("notify-send", 0)]);
     let o = ask(&e, &tools, A);
     assert!(!o.status.success());
     let n = fs::read_to_string(tools.join("notify-send.args")).unwrap();
-    assert!(n.contains("nothing was removed") && n.contains(&format!("remove {A}")), "{n}");
+    assert!(
+        n.contains("nothing was removed") && n.contains(&format!("remove {A}")),
+        "{n}"
+    );
     assert!(e.launcher(A).exists());
 }
 
@@ -682,15 +945,38 @@ fn ask_with_the_answer_no_removes_nothing() {
     let tools = fake_tools(&e.home, &[("zenity", 1), ("notify-send", 0)]);
     let o = ask(&e, &tools, A);
     assert!(o.status.success(), "{}", text(&o));
-    assert!(e.launcher(A).exists() && e.desktop(A).exists() && e.store().join("apps").join(A).join("current").exists());
+    assert!(
+        e.launcher(A).exists()
+            && e.desktop(A).exists()
+            && e.store().join("apps").join(A).join("current").exists()
+    );
     assert!(e.userdata(A).join(".local/share/file").exists());
     // The dialog tells in plain words what is removed and what stays; no command, no path, and no stray "?" (a new line is a new line).
     let q = fs::read_to_string(tools.join("zenity.args")).unwrap();
-    assert!(q.contains("--question") && q.contains(&format!("Remove App {A}?")), "{q}");
-    assert!(q.contains("Your settings and data are kept (") && q.contains("If you install the app again, they are still there."), "{q}");
-    assert!(!q.contains("--purge-data") && !q.contains(e.userdata(A).to_str().unwrap()) && !q.contains("terminal"), "{q}");
-    assert_eq!(q.matches('?').count(), 1, "only the question mark of the question: {q}");
-    assert!(!tools.join("notify-send.args").exists(), "no notification for a refusal by the user");
+    assert!(
+        q.contains("--question") && q.contains(&format!("Remove App {A}?")),
+        "{q}"
+    );
+    assert!(
+        q.contains("Your settings and data are kept (")
+            && q.contains("If you install the app again, they are still there."),
+        "{q}"
+    );
+    assert!(
+        !q.contains("--purge-data")
+            && !q.contains(e.userdata(A).to_str().unwrap())
+            && !q.contains("terminal"),
+        "{q}"
+    );
+    assert_eq!(
+        q.matches('?').count(),
+        1,
+        "only the question mark of the question: {q}"
+    );
+    assert!(
+        !tools.join("notify-send.args").exists(),
+        "no notification for a refusal by the user"
+    );
 }
 
 #[test]
@@ -702,22 +988,43 @@ fn ask_with_the_answer_yes_removes_the_app_keeps_the_data_and_notifies() {
     let tools = fake_tools(&e.home, &[("zenity", 0), ("notify-send", 0)]);
     let o = ask(&e, &tools, A);
     assert!(o.status.success(), "{}", text(&o));
-    assert!(!e.launcher(A).exists() && !e.desktop(A).exists() && !e.store().join("apps").join(A).exists());
-    assert!(e.userdata(A).join(".local/share/file").exists() && e.cache(A).join("file").exists(), "the data stays");
+    assert!(
+        !e.launcher(A).exists()
+            && !e.desktop(A).exists()
+            && !e.store().join("apps").join(A).exists()
+    );
+    assert!(
+        e.userdata(A).join(".local/share/file").exists() && e.cache(A).join("file").exists(),
+        "the data stays"
+    );
     let n = fs::read_to_string(tools.join("notify-send.args")).unwrap();
-    assert!(n.contains(&format!("App {A} was removed. Your settings and data are kept.")), "{n}");
+    assert!(
+        n.contains(&format!(
+            "App {A} was removed. Your settings and data are kept."
+        )),
+        "{n}"
+    );
     // KDE gets kdialog first.
     let e = env("ask-kde");
     e.install(A, "1", "a");
     let tools = fake_tools(&e.home, &[("zenity", 0), ("kdialog", 1)]);
-    let o = cmd(&e.home, &["remove", "--ask", A]).env("PANPAK_TEST_TOOLS_DIR", &tools).env("XDG_CURRENT_DESKTOP", "KDE").output().unwrap();
+    let o = cmd(&e.home, &["remove", "--ask", A])
+        .env("PANPAK_TEST_TOOLS_DIR", &tools)
+        .env("XDG_CURRENT_DESKTOP", "KDE")
+        .output()
+        .unwrap();
     assert!(o.status.success() && e.launcher(A).exists(), "{}", text(&o));
     assert!(tools.join("kdialog.args").exists() && !tools.join("zenity.args").exists());
 }
 
 /// The words come from `po/it.po`, so this file has none of its own.
 fn italian(id: &'static str) -> String {
-    panpak_core::i18n::catalogs().iter().find(|c| c.name == "it").and_then(|c| c.entries.iter().find(|e| e.0 == id)).map(|e| e.1.to_string()).expect("po/it.po has the message")
+    panpak_core::i18n::catalogs()
+        .iter()
+        .find(|c| c.name == "it")
+        .and_then(|c| c.entries.iter().find(|e| e.0 == id))
+        .map(|e| e.1.to_string())
+        .expect("po/it.po has the message")
 }
 
 #[test]
@@ -728,15 +1035,33 @@ fn the_dialog_and_the_notification_speak_the_language_of_the_system() {
     e.install(A, "1", "a");
     e.fake_data(A);
     let tools = fake_tools(&e.home, &[("zenity", 0), ("notify-send", 0)]);
-    let o = cmd(&e.home, &["remove", "--ask", A]).env("PANPAK_TEST_TOOLS_DIR", &tools).env("XDG_CURRENT_DESKTOP", "GNOME").env("LC_ALL", "it_IT.UTF-8").output().unwrap();
+    let o = cmd(&e.home, &["remove", "--ask", A])
+        .env("PANPAK_TEST_TOOLS_DIR", &tools)
+        .env("XDG_CURRENT_DESKTOP", "GNOME")
+        .env("LC_ALL", "it_IT.UTF-8")
+        .output()
+        .unwrap();
     assert!(o.status.success(), "{}", text(&o));
     let q = fs::read_to_string(tools.join("zenity.args")).unwrap();
     let ask = italian(m::REMOVE_ASK).replace("{name}", &format!("App {A}"));
-    assert!(q.contains(&ask) && q.contains(&italian(m::REMOVE_WHAT)) && q.contains(&italian(m::REMOVE_TITLE)) && q.contains(&italian(m::REMOVE_OK_LABEL)), "{q}");
-    assert!(!q.contains("Remove App") && !q.contains("are kept") && !q.contains("--purge-data"), "{q}");
+    assert!(
+        q.contains(&ask)
+            && q.contains(&italian(m::REMOVE_WHAT))
+            && q.contains(&italian(m::REMOVE_TITLE))
+            && q.contains(&italian(m::REMOVE_OK_LABEL)),
+        "{q}"
+    );
+    assert!(
+        !q.contains("Remove App") && !q.contains("are kept") && !q.contains("--purge-data"),
+        "{q}"
+    );
     assert_eq!(q.matches('?').count(), 1, "{q}");
     let n = fs::read_to_string(tools.join("notify-send.args")).unwrap();
-    assert!(n.contains(&italian(m::REMOVED_TITLE)) && n.contains(&italian(m::REMOVED_KEPT).replace("{name}", &format!("App {A}"))), "{n}");
+    assert!(
+        n.contains(&italian(m::REMOVED_TITLE))
+            && n.contains(&italian(m::REMOVED_KEPT).replace("{name}", &format!("App {A}"))),
+        "{n}"
+    );
 }
 
 #[test]
@@ -748,10 +1073,17 @@ fn ask_with_a_running_copy_or_a_wrong_id_removes_nothing_and_says_why() {
     fs::create_dir_all(&lock_dir).unwrap();
     let lock = File::create(lock_dir.join("lock")).unwrap();
     // SAFETY: flock on a descriptor of this test.
-    assert_eq!(unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) }, 0);
+    assert_eq!(
+        unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) },
+        0
+    );
     let tools = fake_tools(&e.home, &[("zenity", 0), ("notify-send", 0)]);
     let o = ask(&e, &tools, A);
-    assert!(!o.status.success() && text(&o).contains("PANPAK-E2002"), "{}", text(&o));
+    assert!(
+        !o.status.success() && text(&o).contains("PANPAK-E2002"),
+        "{}",
+        text(&o)
+    );
     let n = fs::read_to_string(tools.join("notify-send.args")).unwrap();
     assert!(n.contains("is open. Close it and try again"), "{n}");
     assert!(e.launcher(A).exists());
@@ -771,23 +1103,54 @@ fn remove_reports_version_and_space_and_a_second_run_has_nothing_to_do() {
     assert!(o.status.success(), "{}", text(&o));
     let out = String::from_utf8_lossy(&o.stdout);
     let first = out.lines().next().unwrap();
-    assert!(first.starts_with(&format!("removed {A} 1.2: freed ")), "{out}");
-    assert!(out.contains("kept (use `panpak remove --purge-data"), "{out}");
-    assert!(out.contains("launcher ") && out.contains("desktop entry "), "{out}");
+    assert!(
+        first.starts_with(&format!("removed {A} 1.2: freed ")),
+        "{out}"
+    );
+    assert!(
+        out.contains("kept (use `panpak remove --purge-data"),
+        "{out}"
+    );
+    assert!(
+        out.contains("launcher ") && out.contains("desktop entry "),
+        "{out}"
+    );
     // The same command again: nothing to do, said plainly, with the code and a failing exit; no "removed" line.
     let o = e.remove(&[A]);
-    let (so, se) = (String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
-    assert!(!o.status.success() && se.contains("PANPAK-E2004") && se.contains(&format!("{A} is not installed: no app to remove")), "{so}{se}");
+    let (so, se) = (
+        String::from_utf8_lossy(&o.stdout),
+        String::from_utf8_lossy(&o.stderr),
+    );
+    assert!(
+        !o.status.success()
+            && se.contains("PANPAK-E2004")
+            && se.contains(&format!("{A} is not installed: no app to remove")),
+        "{so}{se}"
+    );
     // The data of the removed app is still there, so the message says how to delete it.
-    assert!(se.contains("settings and data") && se.contains("--purge-data"), "{se}");
+    assert!(
+        se.contains("settings and data") && se.contains("--purge-data"),
+        "{se}"
+    );
     assert!(!so.contains("removed"), "{so}");
     // Without the data there is just nothing.
     let o = e.remove(&["--purge-data", "--yes", A]);
     assert!(o.status.success(), "{}", text(&o));
-    assert!(String::from_utf8_lossy(&o.stdout).lines().any(|l| l.starts_with(&format!("removed {A}: freed "))), "{}", text(&o));
+    assert!(
+        String::from_utf8_lossy(&o.stdout)
+            .lines()
+            .any(|l| l.starts_with(&format!("removed {A}: freed "))),
+        "{}",
+        text(&o)
+    );
     let o = e.remove(&[A]);
     let se = String::from_utf8_lossy(&o.stderr);
-    assert!(!o.status.success() && se.contains("it was removed already, or never installed") && se.contains("panpak list"), "{se}");
+    assert!(
+        !o.status.success()
+            && se.contains("it was removed already, or never installed")
+            && se.contains("panpak list"),
+        "{se}"
+    );
 }
 
 #[test]
@@ -796,31 +1159,61 @@ fn freed_space_leaves_out_a_tree_that_another_app_uses() {
     let root = e.install(A, "1", "same");
     e.install(B, "1", "same");
     e.fake_tree(&root);
-    let tree_len = |o: &Output| String::from_utf8_lossy(&o.stdout).lines().next().unwrap().to_string();
+    let tree_len = |o: &Output| {
+        String::from_utf8_lossy(&o.stdout)
+            .lines()
+            .next()
+            .unwrap()
+            .to_string()
+    };
     let o = e.remove(&[A]);
     let first = tree_len(&o);
-    assert!(o.status.success() && first.starts_with(&format!("removed {A} 1: freed ")), "{}", text(&o));
-    assert!(String::from_utf8_lossy(&o.stdout).contains("stays (another package uses it)"), "{}", text(&o));
+    assert!(
+        o.status.success() && first.starts_with(&format!("removed {A} 1: freed ")),
+        "{}",
+        text(&o)
+    );
+    assert!(
+        String::from_utf8_lossy(&o.stdout).contains("stays (another package uses it)"),
+        "{}",
+        text(&o)
+    );
     // B was the last user: its tree goes with it, so more is freed.
     let o = e.remove(&[B]);
     assert!(o.status.success(), "{}", text(&o));
-    assert!(!e.store().join("trees").join(&root).exists(), "the tree stays after the last app");
+    assert!(
+        !e.store().join("trees").join(&root).exists(),
+        "the tree stays after the last app"
+    );
 }
 
 #[test]
 fn list_of_an_empty_store_says_how_to_install() {
     let e = env("list-empty");
     let t = text(&cli(&e.home, &["list"]));
-    assert!(t.contains("no apps installed. Install one with `panpak install <file.panpak>`."), "{t}");
+    assert!(
+        t.contains("no apps installed. Install one with `panpak install <file.panpak>`."),
+        "{t}"
+    );
     e.install(A, "1", "a");
     let t = String::from_utf8_lossy(&cli(&e.home, &["list"]).stdout).to_string();
     // The table, a blank line, then the explanation of the columns.
     let lines: Vec<&str> = t.lines().collect();
-    assert!(lines[0].starts_with("ID") && lines[1].starts_with(A) && lines[2].is_empty() && lines[3].starts_with("APP is "), "{t}");
+    assert!(
+        lines[0].starts_with("ID")
+            && lines[1].starts_with(A)
+            && lines[2].is_empty()
+            && lines[3].starts_with("APP is "),
+        "{t}"
+    );
 }
 
 /// The revision of a test package follows the number in its version or name ("2" and "v2" are revision 2): a package that replaces another
 /// of the same app has to be a later release, and two different packages of one revision are refused.
 fn revision_of(name: &str) -> u64 {
-    name.split(|c: char| !c.is_ascii_digit()).rfind(|s| !s.is_empty()).and_then(|s| s.parse().ok()).unwrap_or(1).max(1)
+    name.split(|c: char| !c.is_ascii_digit())
+        .rfind(|s| !s.is_empty())
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(1)
+        .max(1)
 }

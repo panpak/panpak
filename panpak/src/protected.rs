@@ -82,7 +82,11 @@ impl Status {
         if self.update.is_some() {
             a.push("update");
         }
-        a.push(if self.internet_back_on { "internet_off" } else { "internet_on" });
+        a.push(if self.internet_back_on {
+            "internet_off"
+        } else {
+            "internet_on"
+        });
         a
     }
 
@@ -101,12 +105,23 @@ impl Status {
     }
 
     fn line(&self) -> String {
-        fill(&tr(if self.internet_back_on { m::PROTECTED_LINE_NET } else { m::PROTECTED_LINE }), &[("name", self.name.clone())])
+        fill(
+            &tr(if self.internet_back_on {
+                m::PROTECTED_LINE_NET
+            } else {
+                m::PROTECTED_LINE
+            }),
+            &[("name", self.name.clone())],
+        )
     }
 
     /// What the terminal questions were asked about: the floor and the update that is ready. Asked once for each; a new version asks again.
     fn question_token(&self) -> String {
-        format!("{}:{}", self.floor, self.update.as_ref().map_or("", |u| u.version.as_str()))
+        format!(
+            "{}:{}",
+            self.floor,
+            self.update.as_ref().map_or("", |u| u.version.as_str())
+        )
     }
 
     /// The state as JSON, with the texts in the language of the person (the same messages for every front end).
@@ -116,12 +131,21 @@ impl Status {
             Some(u) => format!(
                 "{{\"version\":{},\"new_permissions\":[{}],\"accepted\":{}}}",
                 j(&u.version),
-                u.new_permissions.iter().map(|p| j(p)).collect::<Vec<_>>().join(","),
+                u.new_permissions
+                    .iter()
+                    .map(|p| j(p))
+                    .collect::<Vec<_>>()
+                    .join(","),
                 u.accepted
             ),
             None => "null".to_string(),
         };
-        let actions = self.actions().iter().map(|a| j(a)).collect::<Vec<_>>().join(",");
+        let actions = self
+            .actions()
+            .iter()
+            .map(|a| j(a))
+            .collect::<Vec<_>>()
+            .join(",");
         let texts = format!(
             "{{\"title\":{},\"body\":{},\"line\":{},\"update\":{},\"internet_risk\":{}}}",
             j(&self.title()),
@@ -158,9 +182,13 @@ fn appdir_of(app_id: &str) -> Result<PathBuf> {
 /// The state of protected mode of an installed app.
 pub fn status_of(app_id: &str) -> Result<Option<Status>> {
     let appdir = appdir_of(app_id)?;
-    let Some(man) = installed_manifest(&appdir) else { return Ok(None) };
+    let Some(man) = installed_manifest(&appdir) else {
+        return Ok(None);
+    };
     let revision = revision_of(&man);
-    let Some(floor) = release::protected_floor(&appdir, revision) else { return Ok(None) };
+    let Some(floor) = release::protected_floor(&appdir, revision) else {
+        return Ok(None);
+    };
     Ok(Some(Status {
         app_id: app_id.to_string(),
         name: clean_name(&man),
@@ -174,13 +202,22 @@ pub fn status_of(app_id: &str) -> Result<Option<Status>> {
 
 fn ready_update(appdir: &Path, installed: &Manifest, floor: u64) -> Option<Update> {
     let staged = panpak_core::pending::staged_record(appdir)?;
-    let new = panpak_core::record::open_verified(&staged).ok().filter(|n| n.is_record)?;
+    let new = panpak_core::record::open_verified(&staged)
+        .ok()
+        .filter(|n| n.is_record)?;
     if revision_of(&new.manifest) < floor {
         return None;
     }
     let (lang, style) = (panpak_core::i18n::current(), super::perm_style());
-    let new_permissions = panpak_core::permissions::added(installed, &new.manifest).iter().map(|a| panpak_core::permissions::render_item(lang, style, a)).collect();
-    Some(Update { version: new.manifest.app.version.clone(), new_permissions, accepted: panpak_core::pending::read_state(appdir).is_some_and(|s| s.accepted) })
+    let new_permissions = panpak_core::permissions::added(installed, &new.manifest)
+        .iter()
+        .map(|a| panpak_core::permissions::render_item(lang, style, a))
+        .collect();
+    Some(Update {
+        version: new.manifest.app.version.clone(),
+        new_permissions,
+        accepted: panpak_core::pending::read_state(appdir).is_some_and(|s| s.accepted),
+    })
 }
 
 /// What `act_update` came to.
@@ -199,8 +236,12 @@ pub enum Outcome {
 
 /// Action: update to the staged version. `accept` says the person accepted the new permissions it asks for (if any).
 pub fn act_update(app_id: &str, accept: bool) -> Outcome {
-    let Ok(Some(st)) = status_of(app_id) else { return Outcome::NothingReady };
-    let Some(u) = st.update else { return Outcome::NothingReady };
+    let Ok(Some(st)) = status_of(app_id) else {
+        return Outcome::NothingReady;
+    };
+    let Some(u) = st.update else {
+        return Outcome::NothingReady;
+    };
     if !u.new_permissions.is_empty() && !accept {
         return Outcome::NeedsAccept;
     }
@@ -211,7 +252,13 @@ pub fn act_update(app_id: &str, accept: bool) -> Outcome {
     // Accepted first, so that a start that finds a copy running now applies it without asking again.
     if accept && !u.new_permissions.is_empty() {
         if let Some(s) = panpak_core::pending::read_state(&appdir) {
-            if let Err(e) = panpak_core::pending::write_state(&appdir, panpak_core::pending::State { accepted: true, ..s }) {
+            if let Err(e) = panpak_core::pending::write_state(
+                &appdir,
+                panpak_core::pending::State {
+                    accepted: true,
+                    ..s
+                },
+            ) {
                 return Outcome::Failed(panpak_core::err_text(&e));
             }
         }
@@ -253,7 +300,10 @@ pub fn mode_ended(appdir: &Path, new: &Manifest, was_marked: bool) {
         return;
     }
     let name = clean_name(new);
-    let (title, body) = (fill(&tr(m::ENDED_TITLE), &[("name", name.clone())]), fill(&tr(m::ENDED_BODY), &[("name", name)]));
+    let (title, body) = (
+        fill(&tr(m::ENDED_TITLE), &[("name", name.clone())]),
+        fill(&tr(m::ENDED_BODY), &[("name", name)]),
+    );
     eprintln!("panpak: {title}\n{body}");
     tell(&title, &body);
 }
@@ -312,38 +362,75 @@ fn ask_in_terminal(st: &Status) -> bool {
     if let Some(u) = &st.update {
         let with_permissions = !u.new_permissions.is_empty();
         if with_permissions {
-            eprintln!("{}", tr("This update asks for more than the version you have:"));
+            eprintln!(
+                "{}",
+                tr("This update asks for more than the version you have:")
+            );
             for p in &u.new_permissions {
                 eprintln!("  {p}");
             }
-            eprintln!("{}", tr("If you do not accept, you stay on the current version."));
+            eprintln!(
+                "{}",
+                tr("If you do not accept, you stay on the current version.")
+            );
         }
-        let question = fill(&tr(if with_permissions { m::ASK_UPDATE_NEW } else { m::ASK_UPDATE }), &[("name", st.name.clone())]);
+        let question = fill(
+            &tr(if with_permissions {
+                m::ASK_UPDATE_NEW
+            } else {
+                m::ASK_UPDATE
+            }),
+            &[("name", st.name.clone())],
+        );
         let answer = ask_key(&question, !with_permissions);
         answered |= answer.is_some();
         if answer == Some(true) {
             match act_update(&st.app_id, true) {
                 Outcome::Done | Outcome::NothingReady | Outcome::NeedsAccept => {}
-                Outcome::Waits => eprintln!("{}", fill(&tr(m::UPDATE_WAITS), &[("name", st.name.clone())])),
-                Outcome::Failed(why) => eprintln!("{}", fill(&tr(m::UPDATE_FAILED), &[("name", st.name.clone()), ("why", why)])),
+                Outcome::Waits => eprintln!(
+                    "{}",
+                    fill(&tr(m::UPDATE_WAITS), &[("name", st.name.clone())])
+                ),
+                Outcome::Failed(why) => eprintln!(
+                    "{}",
+                    fill(
+                        &tr(m::UPDATE_FAILED),
+                        &[("name", st.name.clone()), ("why", why)]
+                    )
+                ),
             }
             return answered;
         }
     }
     if st.internet_back_on {
-        let answer = ask_key(&fill(&tr(m::ASK_INTERNET_OFF), &[("name", st.name.clone())]), false);
+        let answer = ask_key(
+            &fill(&tr(m::ASK_INTERNET_OFF), &[("name", st.name.clone())]),
+            false,
+        );
         answered |= answer.is_some();
         if answer == Some(true) {
             let _ = set_internet(&st.app_id, false);
-            eprintln!("{}", fill(&tr(m::INTERNET_OFF_DONE), &[("name", st.name.clone())]));
+            eprintln!(
+                "{}",
+                fill(&tr(m::INTERNET_OFF_DONE), &[("name", st.name.clone())])
+            );
         }
     } else {
-        eprintln!("{}", fill(&tr(m::INTERNET_RISK), &[("name", st.name.clone())]));
-        let answer = ask_key(&fill(&tr(m::ASK_INTERNET), &[("name", st.name.clone())]), false);
+        eprintln!(
+            "{}",
+            fill(&tr(m::INTERNET_RISK), &[("name", st.name.clone())])
+        );
+        let answer = ask_key(
+            &fill(&tr(m::ASK_INTERNET), &[("name", st.name.clone())]),
+            false,
+        );
         answered |= answer.is_some();
         if answer == Some(true) {
             let _ = set_internet(&st.app_id, true);
-            eprintln!("{}", fill(&tr(m::INTERNET_ON_NOW), &[("name", st.name.clone())]));
+            eprintln!(
+                "{}",
+                fill(&tr(m::INTERNET_ON_NOW), &[("name", st.name.clone())])
+            );
         }
     }
     answered
@@ -388,9 +475,14 @@ pub fn cmd_start(app_id: &str) -> Result<()> {
 /// Start the notification as a process of its own, detached: it waits for the button, and the start does not.
 fn spawn_notice(app_id: &str) {
     use std::os::unix::process::CommandExt;
-    let Ok(exe) = std::env::current_exe() else { return };
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
     let mut cmd = std::process::Command::new(exe);
-    cmd.args(["protected-notice", app_id]).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    cmd.args(["protected-notice", app_id])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
     // SAFETY: setsid is async-signal-safe; the notice leaves the process group of the app and survives its end.
     unsafe {
         cmd.pre_exec(|| {
@@ -404,20 +496,31 @@ fn spawn_notice(app_id: &str) {
 /// `panpak protected-notice <app-id>` (started by `cmd_start`, never by a person): the notification, with the button "Update now" only when an update is
 /// ready, and what the button does.
 pub fn cmd_notice(app_id: &str, pressed: bool) -> Result<()> {
-    let Some(st) = status_of(app_id)? else { return Ok(()) };
+    let Some(st) = status_of(app_id)? else {
+        return Ok(());
+    };
     // `--pressed`: what happens when the button is pressed, without the notification (for a front end that has its own button, and for the tests).
     if pressed {
         update_with_windows(&st);
         return Ok(());
     }
     // No bus, no notification service: nothing to show and nothing to wait for.
-    let Ok(mut conn) = panpak_core::dbus::Connection::session(std::time::Duration::from_secs(3)) else { return Ok(()) };
+    let Ok(mut conn) = panpak_core::dbus::Connection::session(std::time::Duration::from_secs(3))
+    else {
+        return Ok(());
+    };
     use panpak_core::dbus::Value;
-    let Some(owner) = crate::dialog::notification_owner(&mut conn) else { return Ok(()) };
+    let Some(owner) = crate::dialog::notification_owner(&mut conn) else {
+        return Ok(());
+    };
     // The button only when the answer can be heard, and only from the service: another client's `ActionInvoked` is no answer (the same functions as the questions of
     // `dialog.rs`). A button that nobody hears is not shown.
     let buttons = st.update.is_some() && crate::dialog::subscribe(&mut conn, &["ActionInvoked"]);
-    let actions = if buttons { vec![Value::str("update"), Value::str(&tr(m::UPDATE_NOW))] } else { Vec::new() };
+    let actions = if buttons {
+        vec![Value::str("update"), Value::str(&tr(m::UPDATE_NOW))]
+    } else {
+        Vec::new()
+    };
     let args = vec![
         Value::str("Panpak"),
         Value::U32(0),
@@ -428,12 +531,25 @@ pub fn cmd_notice(app_id: &str, pressed: bool) -> Result<()> {
         Value::Array("{sv}".into(), Vec::new()),
         Value::I32(NOTICE_SHOWN_MS),
     ];
-    let Ok(reply) = conn.call(&owner, "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify", args, vec![]) else { return Ok(()) };
+    let Ok(reply) = conn.call(
+        &owner,
+        "/org/freedesktop/Notifications",
+        "org.freedesktop.Notifications",
+        "Notify",
+        args,
+        vec![],
+    ) else {
+        return Ok(());
+    };
     if !buttons {
         return Ok(());
     }
-    let Some(Value::U32(id)) = reply.body.first().cloned() else { return Ok(()) };
-    let pressed = conn.wait_signal(NOTICE_WAIT, |msg| crate::dialog::action_of(msg, &owner, id).as_deref() == Some("update"));
+    let Some(Value::U32(id)) = reply.body.first().cloned() else {
+        return Ok(());
+    };
+    let pressed = conn.wait_signal(NOTICE_WAIT, |msg| {
+        crate::dialog::action_of(msg, &owner, id).as_deref() == Some("update")
+    });
     if matches!(pressed, Ok(Some(_))) {
         update_with_windows(&st);
     }
@@ -445,23 +561,46 @@ fn update_with_windows(st: &Status) {
     let Some(u) = &st.update else { return };
     let accept = !u.new_permissions.is_empty();
     if accept {
-        let mut text = format!("{}\n", tr("This update asks for more than the version you have:"));
+        let mut text = format!(
+            "{}\n",
+            tr("This update asks for more than the version you have:")
+        );
         for p in &u.new_permissions {
             text.push_str(&format!("\n  {p}"));
         }
-        text.push_str(&format!("\n\n{}", tr("If you do not accept, you stay on the current version.")));
+        text.push_str(&format!(
+            "\n\n{}",
+            tr("If you do not accept, you stay on the current version.")
+        ));
         let title = fill(&tr(m::UPDATE_DIALOG_TITLE), &[("name", st.name.clone())]);
         match dialog::ask(&title, &text, &tr(m::UPDATE_DIALOG_OK), &tr(m::NOT_NOW)) {
             Answer::Yes => {}
             // No button in time: the update stays staged, and the question comes back with the next notice.
             Answer::No | Answer::Unanswered => return,
-            Answer::NoTool => return tell(&st.title(), &fill(&tr(m::NO_DIALOG_FOR_PERMISSIONS), &[("name", st.name.clone()), ("id", st.app_id.clone())])),
+            Answer::NoTool => {
+                return tell(
+                    &st.title(),
+                    &fill(
+                        &tr(m::NO_DIALOG_FOR_PERMISSIONS),
+                        &[("name", st.name.clone()), ("id", st.app_id.clone())],
+                    ),
+                )
+            }
         }
     }
     match act_update(&st.app_id, accept) {
         Outcome::Done | Outcome::NothingReady | Outcome::NeedsAccept => {}
-        Outcome::Waits => tell(&st.title(), &fill(&tr(m::UPDATE_WAITS), &[("name", st.name.clone())])),
-        Outcome::Failed(why) => tell(&st.title(), &fill(&tr(m::UPDATE_FAILED), &[("name", st.name.clone()), ("why", why)])),
+        Outcome::Waits => tell(
+            &st.title(),
+            &fill(&tr(m::UPDATE_WAITS), &[("name", st.name.clone())]),
+        ),
+        Outcome::Failed(why) => tell(
+            &st.title(),
+            &fill(
+                &tr(m::UPDATE_FAILED),
+                &[("name", st.name.clone()), ("why", why)],
+            ),
+        ),
     }
 }
 
@@ -481,9 +620,20 @@ pub fn cmd_action(what: &str, app_id: &str, accept: bool) -> Result<()> {
             Ok(()) => ("done", String::new()),
             Err(e) => ("failed", panpak_core::err_text(&e)),
         },
-        other => panpak_core::bail_code!(ErrorCode::E5001, "unknown action {other}: update, internet-on or internet-off"),
+        other => panpak_core::bail_code!(
+            ErrorCode::E5001,
+            "unknown action {other}: update, internet-on or internet-off"
+        ),
     };
-    println!("{{\"result\":{},\"why\":{}}}", j(result), if why.is_empty() { "null".to_string() } else { j(&why) });
+    println!(
+        "{{\"result\":{},\"why\":{}}}",
+        j(result),
+        if why.is_empty() {
+            "null".to_string()
+        } else {
+            j(&why)
+        }
+    );
     if result == "failed" {
         bail!("{why}");
     }
@@ -494,7 +644,9 @@ pub fn cmd_action(what: &str, app_id: &str, accept: bool) -> Result<()> {
 /// answers, and without it an interactive terminal is asked and anything else is refused.
 pub fn cmd_allow_internet(app_id: &str, undo: bool, yes: bool, ask: bool) -> Result<()> {
     let appdir = appdir_of(app_id)?;
-    let Some(man) = installed_manifest(&appdir) else { panpak_core::bail_code!(ErrorCode::E2004, "{app_id} is not installed") };
+    let Some(man) = installed_manifest(&appdir) else {
+        panpak_core::bail_code!(ErrorCode::E2004, "{app_id} is not installed")
+    };
     let name = clean_name(&man);
     let vals = || [("name", name.clone())];
     let on_now = release::internet_is_back_on(&appdir);
@@ -505,7 +657,10 @@ pub fn cmd_allow_internet(app_id: &str, undo: bool, yes: bool, ask: bool) -> Res
     }
     if release::protected_floor(&appdir, revision_of(&man)).is_none() {
         if ask {
-            tell(&fill(&tr(m::PROTECTED_TITLE), &vals()), &fill(&tr(m::INTERNET_NOT_NEEDED), &vals()));
+            tell(
+                &fill(&tr(m::PROTECTED_TITLE), &vals()),
+                &fill(&tr(m::INTERNET_NOT_NEEDED), &vals()),
+            );
             return Ok(());
         }
         bail!("{}", fill(&tr(m::INTERNET_NOT_NEEDED), &vals()));
@@ -513,29 +668,63 @@ pub fn cmd_allow_internet(app_id: &str, undo: bool, yes: bool, ask: bool) -> Res
     if ask {
         // The menu: a window that explains, and the answer. The same action turns the internet off again when it is on.
         let (title, text, ok) = if on_now {
-            (fill(&tr(m::INTERNET_OFF_DIALOG_TITLE), &vals()), String::new(), tr(m::INTERNET_OFF_LABEL).into_owned())
+            (
+                fill(&tr(m::INTERNET_OFF_DIALOG_TITLE), &vals()),
+                String::new(),
+                tr(m::INTERNET_OFF_LABEL).into_owned(),
+            )
         } else {
-            (fill(&tr(m::INTERNET_DIALOG_TITLE), &vals()), fill(&tr(m::INTERNET_RISK), &vals()), tr(m::INTERNET_ON_LABEL).into_owned())
+            (
+                fill(&tr(m::INTERNET_DIALOG_TITLE), &vals()),
+                fill(&tr(m::INTERNET_RISK), &vals()),
+                tr(m::INTERNET_ON_LABEL).into_owned(),
+            )
         };
         let text = if text.is_empty() { title.clone() } else { text };
         match dialog::ask(&title, &text, &ok, &tr(m::NOT_NOW)) {
             Answer::Yes => {
                 set_internet(app_id, !on_now)?;
-                tell(&fill(&tr(m::PROTECTED_TITLE), &vals()), &fill(&tr(if on_now { m::INTERNET_OFF_DONE } else { m::INTERNET_ON_DONE }), &vals()));
+                tell(
+                    &fill(&tr(m::PROTECTED_TITLE), &vals()),
+                    &fill(
+                        &tr(if on_now {
+                            m::INTERNET_OFF_DONE
+                        } else {
+                            m::INTERNET_ON_DONE
+                        }),
+                        &vals(),
+                    ),
+                );
             }
             // No button in time: nothing changes, and the menu action asks again.
             Answer::No | Answer::Unanswered => {}
-            Answer::NoTool => tell(&fill(&tr(m::PROTECTED_TITLE), &vals()), &fill(&tr(if on_now { m::NO_DIALOG_FOR_INTERNET_OFF } else { m::NO_DIALOG_FOR_INTERNET }), &[("name", name.clone()), ("id", app_id.to_string())])),
+            Answer::NoTool => tell(
+                &fill(&tr(m::PROTECTED_TITLE), &vals()),
+                &fill(
+                    &tr(if on_now {
+                        m::NO_DIALOG_FOR_INTERNET_OFF
+                    } else {
+                        m::NO_DIALOG_FOR_INTERNET
+                    }),
+                    &[("name", name.clone()), ("id", app_id.to_string())],
+                ),
+            ),
         }
         return Ok(());
     }
     println!("{}", fill(&tr(m::INTERNET_RISK), &vals()));
     if !yes {
         if !(is_tty(0) && is_tty(2)) {
-            return Err(coded(ErrorCode::E5004, tr(m::NEEDS_CONFIRMATION).into_owned()));
+            return Err(coded(
+                ErrorCode::E5004,
+                tr(m::NEEDS_CONFIRMATION).into_owned(),
+            ));
         }
         if ask_key(&fill(&tr(m::ASK_INTERNET), &vals()), false) != Some(true) {
-            return Err(coded(ErrorCode::E1003, "turning the internet back on: cancelled".to_string()));
+            return Err(coded(
+                ErrorCode::E1003,
+                "turning the internet back on: cancelled".to_string(),
+            ));
         }
     }
     set_internet(app_id, true)?;
@@ -549,27 +738,63 @@ pub fn cmd_protected(json: bool, app_id: Option<&str>) -> Result<()> {
         Some(id) => vec![id.to_string()],
         None => installed_ids(),
     };
-    let states: Vec<Status> = ids.iter().filter_map(|id| status_of(id).ok().flatten()).collect();
+    let states: Vec<Status> = ids
+        .iter()
+        .filter_map(|id| status_of(id).ok().flatten())
+        .collect();
     if json {
         match app_id {
-            Some(_) => println!("{}", states.first().map_or("{\"protected\":false}".to_string(), Status::json)),
-            None => println!("[{}]", states.iter().map(Status::json).collect::<Vec<_>>().join(",")),
+            Some(_) => println!(
+                "{}",
+                states
+                    .first()
+                    .map_or("{\"protected\":false}".to_string(), Status::json)
+            ),
+            None => println!(
+                "[{}]",
+                states
+                    .iter()
+                    .map(Status::json)
+                    .collect::<Vec<_>>()
+                    .join(",")
+            ),
         }
         return Ok(());
     }
     if states.is_empty() {
-        println!("{}", if app_id.is_some() { "not in protected mode" } else { "no app is in protected mode" });
+        println!(
+            "{}",
+            if app_id.is_some() {
+                "not in protected mode"
+            } else {
+                "no app is in protected mode"
+            }
+        );
     }
     for st in &states {
-        println!("{}", fill(&tr(m::PROTECTED_DOCTOR), &[("name", st.name.clone()), ("id", st.app_id.clone())]));
+        println!(
+            "{}",
+            fill(
+                &tr(m::PROTECTED_DOCTOR),
+                &[("name", st.name.clone()), ("id", st.app_id.clone())]
+            )
+        );
     }
     Ok(())
 }
 
 pub(crate) fn installed_ids() -> Vec<String> {
-    let Ok(store) = store_dir() else { return Vec::new() };
-    let Ok(rd) = std::fs::read_dir(store.join("apps")) else { return Vec::new() };
-    let mut ids: Vec<String> = rd.flatten().filter_map(|e| e.file_name().into_string().ok()).filter(|n| panpak_core::validate_app_id(n).is_ok()).collect();
+    let Ok(store) = store_dir() else {
+        return Vec::new();
+    };
+    let Ok(rd) = std::fs::read_dir(store.join("apps")) else {
+        return Vec::new();
+    };
+    let mut ids: Vec<String> = rd
+        .flatten()
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| panpak_core::validate_app_id(n).is_ok())
+        .collect();
     ids.sort();
     ids
 }
@@ -580,7 +805,10 @@ pub fn doctor_lines() -> Vec<String> {
         .into_iter()
         .filter_map(|id| status_of(&id).ok().flatten())
         .map(|st| {
-            let mut line = fill(&tr(m::PROTECTED_DOCTOR), &[("name", st.name.clone()), ("id", st.app_id.clone())]);
+            let mut line = fill(
+                &tr(m::PROTECTED_DOCTOR),
+                &[("name", st.name.clone()), ("id", st.app_id.clone())],
+            );
             if st.internet_back_on {
                 line.push_str(&format!(" ({})", tr(m::PROTECTED_LIST_NET)));
             }
@@ -595,9 +823,16 @@ pub fn trust_lines() -> Vec<String> {
     let mut out = Vec::new();
     for id in installed_ids() {
         let Ok(appdir) = appdir_of(&id) else { continue };
-        let name = installed_manifest(&appdir).map(|m| clean_name(&m)).unwrap_or_else(|| id.clone());
-        let url = std::fs::read_to_string(appdir.join("update.url")).ok().map(|u| u.trim().to_string());
-        out.push(format!("{name} ({id}): {}", super::updates_line(url.as_deref())));
+        let name = installed_manifest(&appdir)
+            .map(|m| clean_name(&m))
+            .unwrap_or_else(|| id.clone());
+        let url = std::fs::read_to_string(appdir.join("update.url"))
+            .ok()
+            .map(|u| u.trim().to_string());
+        out.push(format!(
+            "{name} ({id}): {}",
+            super::updates_line(url.as_deref())
+        ));
         if let Some(note) = panpak_core::trust::read(&appdir).and_then(|s| s.switch_note) {
             out.push(fill(&tr(m::DOCTOR_SWITCH), &[("name", name)]));
             // The details (the app and what was recorded) come after the sentence, not in it.
@@ -613,13 +848,33 @@ mod tests {
 
     #[test]
     fn the_actions_follow_the_update_and_the_internet() {
-        let mut st = Status { app_id: "org.x".into(), name: "X".into(), kind: Kind::Graphical, floor: 2, revision: 1, internet_back_on: false, update: None };
+        let mut st = Status {
+            app_id: "org.x".into(),
+            name: "X".into(),
+            kind: Kind::Graphical,
+            floor: 2,
+            revision: 1,
+            internet_back_on: false,
+            update: None,
+        };
         assert_eq!(st.actions(), vec!["internet_on"]);
-        st.update = Some(Update { version: "2".into(), new_permissions: vec!["a \"b\"".into()], accepted: false });
+        st.update = Some(Update {
+            version: "2".into(),
+            new_permissions: vec!["a \"b\"".into()],
+            accepted: false,
+        });
         st.internet_back_on = true;
         assert_eq!(st.actions(), vec!["update", "internet_off"]);
         let j = st.json();
-        assert!(j.contains("\"actions\":[\"update\",\"internet_off\"]") && j.contains("\"new_permissions\":[\"a \\\"b\\\"\"]") && j.contains("\"kind\":\"graphical\""), "{j}");
-        assert!(j.contains("\"texts\":{\"title\":") && j.contains("\"protected\":true"), "{j}");
+        assert!(
+            j.contains("\"actions\":[\"update\",\"internet_off\"]")
+                && j.contains("\"new_permissions\":[\"a \\\"b\\\"\"]")
+                && j.contains("\"kind\":\"graphical\""),
+            "{j}"
+        );
+        assert!(
+            j.contains("\"texts\":{\"title\":") && j.contains("\"protected\":true"),
+            "{j}"
+        );
     }
 }

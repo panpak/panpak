@@ -14,7 +14,10 @@ use anyhow::{bail, Context, Result};
 use std::{
     ffi::{CStr, CString, OsStr, OsString},
     fs::File,
-    os::unix::{ffi::{OsStrExt, OsStringExt}, io::{AsRawFd, FromRawFd, RawFd}},
+    os::unix::{
+        ffi::{OsStrExt, OsStringExt},
+        io::{AsRawFd, FromRawFd, RawFd},
+    },
     path::{Path, PathBuf},
 };
 
@@ -22,7 +25,19 @@ use std::{
 pub const MAX_DEPTH: usize = 3;
 
 /// Folders of caches that are large and hold no lock: not entered.
-const SKIP_DIRS: &[&str] = &["Cache", "Code Cache", "GPUCache", "GrShaderCache", "ShaderCache", "DawnCache", "CacheStorage", "node_modules", "blob_storage", "IndexedDB", "Service Worker"];
+const SKIP_DIRS: &[&str] = &[
+    "Cache",
+    "Code Cache",
+    "GPUCache",
+    "GrShaderCache",
+    "ShaderCache",
+    "DawnCache",
+    "CacheStorage",
+    "node_modules",
+    "blob_storage",
+    "IndexedDB",
+    "Service Worker",
+];
 
 /// A lock file the size of which is above this is not one (Qt writes about 50 bytes).
 const MAX_LOCK_SIZE: i64 = 512;
@@ -33,7 +48,13 @@ fn cstr(s: &OsStr) -> Option<CString> {
 
 fn open_dir_at(dirfd: RawFd, name: &CStr) -> Option<File> {
     // SAFETY: plain openat(2); the result is owned by the File.
-    let fd = unsafe { libc::openat(dirfd, name.as_ptr(), libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC) };
+    let fd = unsafe {
+        libc::openat(
+            dirfd,
+            name.as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+        )
+    };
     // SAFETY: fd is a new descriptor that nothing else owns.
     (fd >= 0).then(|| unsafe { File::from_raw_fd(fd) })
 }
@@ -88,7 +109,13 @@ fn link_target(dirfd: RawFd, name: &CStr) -> Option<Vec<u8>> {
 fn read_small(dirfd: RawFd, name: &CStr) -> Option<Vec<u8>> {
     use std::io::Read;
     // SAFETY: plain openat(2); O_NONBLOCK so that a fifo cannot hold the caller.
-    let fd = unsafe { libc::openat(dirfd, name.as_ptr(), libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC) };
+    let fd = unsafe {
+        libc::openat(
+            dirfd,
+            name.as_ptr(),
+            libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC,
+        )
+    };
     if fd < 0 {
         return None;
     }
@@ -105,12 +132,20 @@ fn digits(b: &[u8]) -> bool {
 
 /// Chromium: `SingletonLock` -> `<host>-<pid>`.
 pub fn is_chromium_lock_target(t: &[u8]) -> bool {
-    t.iter().rposition(|&c| c == b'-').is_some_and(|i| i > 0 && digits(&t[i + 1..]))
+    t.iter()
+        .rposition(|&c| c == b'-')
+        .is_some_and(|i| i > 0 && digits(&t[i + 1..]))
 }
 
 /// Firefox: `lock` -> `<ip>:+<pid>`.
 pub fn is_firefox_lock_target(t: &[u8]) -> bool {
-    t.windows(2).position(|w| w == b":+").is_some_and(|i| i > 0 && t[..i].iter().all(|c| c.is_ascii_hexdigit() || *c == b'.' || *c == b':') && digits(&t[i + 2..]))
+    t.windows(2).position(|w| w == b":+").is_some_and(|i| {
+        i > 0
+            && t[..i]
+                .iter()
+                .all(|c| c.is_ascii_hexdigit() || *c == b'.' || *c == b':')
+            && digits(&t[i + 2..])
+    })
 }
 
 /// Qt `QLockFile`: the process id, the name of the application and the host, one per line.
@@ -118,7 +153,9 @@ pub fn is_qt_lock_content(c: &[u8]) -> bool {
     if c.contains(&0) {
         return false;
     }
-    let Ok(text) = std::str::from_utf8(c) else { return false };
+    let Ok(text) = std::str::from_utf8(c) else {
+        return false;
+    };
     let lines: Vec<&str> = text.split_terminator('\n').collect();
     lines.len() >= 3 && digits(lines[0].as_bytes()) && !lines[2].is_empty()
 }
@@ -151,7 +188,9 @@ impl Walk<'_> {
             match st.st_mode & libc::S_IFMT {
                 libc::S_IFLNK => {
                     let target = link_target(fd, &c).unwrap_or_default();
-                    if (name.as_bytes() == b"SingletonLock" && is_chromium_lock_target(&target)) || (name.as_bytes() == b"lock" && is_firefox_lock_target(&target)) {
+                    if (name.as_bytes() == b"SingletonLock" && is_chromium_lock_target(&target))
+                        || (name.as_bytes() == b"lock" && is_firefox_lock_target(&target))
+                    {
                         chromium |= name.as_bytes() == b"SingletonLock";
                         self.hit(fd, shown, name);
                     }
@@ -161,7 +200,10 @@ impl Walk<'_> {
                         self.hit(fd, shown, name);
                     }
                 }
-                libc::S_IFDIR if depth < MAX_DEPTH && !SKIP_DIRS.contains(&name.to_string_lossy().as_ref()) => {
+                libc::S_IFDIR
+                    if depth < MAX_DEPTH
+                        && !SKIP_DIRS.contains(&name.to_string_lossy().as_ref()) =>
+                {
                     if let Some(sub) = open_dir_at(fd, &c) {
                         self.dir(&sub, &shown.join(name), depth + 1);
                     }
@@ -172,7 +214,10 @@ impl Walk<'_> {
         // The companions of a Chromium lock, in the same folder and only as links.
         if chromium {
             for n in ["SingletonSocket", "SingletonCookie"] {
-                let is_link = CString::new(n).ok().and_then(|c| stat_at(fd, &c)).is_some_and(|s| s.st_mode & libc::S_IFMT == libc::S_IFLNK);
+                let is_link = CString::new(n)
+                    .ok()
+                    .and_then(|c| stat_at(fd, &c))
+                    .is_some_and(|s| s.st_mode & libc::S_IFMT == libc::S_IFLNK);
                 if is_link {
                     self.hit(fd, shown, OsStr::new(n));
                 }
@@ -184,9 +229,15 @@ impl Walk<'_> {
 fn walk(roots: &[&Path], remove: bool) -> Vec<PathBuf> {
     let mut found = Vec::new();
     for root in roots {
-        let Some(c) = cstr(root.as_os_str()) else { continue };
+        let Some(c) = cstr(root.as_os_str()) else {
+            continue;
+        };
         if let Some(dir) = open_dir_at(libc::AT_FDCWD, &c) {
-            Walk { remove, found: &mut found }.dir(&dir, root, 0);
+            Walk {
+                remove,
+                found: &mut found,
+            }
+            .dir(&dir, root, 0);
         }
     }
     found
@@ -206,7 +257,12 @@ pub fn remove(roots: &[&Path]) -> Vec<PathBuf> {
 /// The folders searched for an app: `config`, `data`, `state` and the cache folder. Not the `tmp` of
 /// the app and nothing granted by the manifest.
 pub fn roots_of(d: &crate::AppDirs) -> [PathBuf; 4] {
-    [d.config.clone(), d.data.clone(), d.state.clone(), d.cache.clone()]
+    [
+        d.config.clone(),
+        d.data.clone(),
+        d.state.clone(),
+        d.cache.clone(),
+    ]
 }
 
 /// The mark "in use" of an app: a file beside its `userdata/<id>` folder (so the app cannot see it) that the
@@ -214,7 +270,11 @@ pub fn roots_of(d: &crate::AppDirs) -> [PathBuf; 4] {
 /// folder, so that it survives a shutdown or a crash of the session. When the next start finds it, the last
 /// run did not end normally and the lock files are searched; otherwise they are not.
 pub fn in_use_marker(d: &crate::AppDirs) -> PathBuf {
-    let name = d.root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let name = d
+        .root
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
     d.root.with_file_name(format!("{name}.in-use"))
 }
 
@@ -238,12 +298,16 @@ pub(crate) fn copy_alive(lock: &Path) -> Result<bool> {
 /// The stale locks of an app, or none while a copy is alive (then they are not stale).
 pub fn find_for_app(app_id: &str) -> Result<Vec<PathBuf>> {
     let dirs = crate::app_dirs(app_id)?;
-    let Some(rt) = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from) else { return Ok(Vec::new()) };
+    let Some(rt) = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from) else {
+        return Ok(Vec::new());
+    };
     if copy_alive(&copies_lock_path(&rt, app_id))? {
         return Ok(Vec::new());
     }
     let roots = roots_of(&dirs);
-    Ok(find(&roots.iter().map(PathBuf::as_path).collect::<Vec<_>>()))
+    Ok(find(
+        &roots.iter().map(PathBuf::as_path).collect::<Vec<_>>(),
+    ))
 }
 
 /// `panpak data unlock`: remove the stale locks of an app, and refuse while a copy is alive.
@@ -256,7 +320,9 @@ pub fn unlock_app(app_id: &str) -> Result<Vec<PathBuf>> {
         bail!("a copy of {app_id} is running: close it first");
     }
     let roots = roots_of(&dirs);
-    Ok(remove(&roots.iter().map(PathBuf::as_path).collect::<Vec<_>>()))
+    Ok(remove(
+        &roots.iter().map(PathBuf::as_path).collect::<Vec<_>>(),
+    ))
 }
 
 #[cfg(test)]
@@ -275,11 +341,29 @@ mod tests {
     fn the_formats_are_told_by_their_content() {
         assert!(is_chromium_lock_target(b"myhost-4242"));
         assert!(is_chromium_lock_target(b"my-host-name-17"));
-        assert!(!is_chromium_lock_target(b"-17") && !is_chromium_lock_target(b"host-") && !is_chromium_lock_target(b"host-12a") && !is_chromium_lock_target(b"/etc/passwd"));
+        assert!(
+            !is_chromium_lock_target(b"-17")
+                && !is_chromium_lock_target(b"host-")
+                && !is_chromium_lock_target(b"host-12a")
+                && !is_chromium_lock_target(b"/etc/passwd")
+        );
         assert!(is_firefox_lock_target(b"127.0.0.1:+4242") && is_firefox_lock_target(b"::1:+9"));
-        assert!(!is_firefox_lock_target(b"127.0.0.1:4242") && !is_firefox_lock_target(b":+5") && !is_firefox_lock_target(b"host:+x"));
-        assert!(is_qt_lock_content(b"4242\nqbittorrent\nmyhost\n") && is_qt_lock_content(b"4242\napp\nhost\nbootid\n"));
-        assert!(!is_qt_lock_content(b"4242\n") && !is_qt_lock_content(b"x\na\nb\n") && !is_qt_lock_content(b"{\"a\":1}\n\n\n") && !is_qt_lock_content(b"1\n2\n\n") && !is_qt_lock_content(b"1\n\0\nh\n"));
+        assert!(
+            !is_firefox_lock_target(b"127.0.0.1:4242")
+                && !is_firefox_lock_target(b":+5")
+                && !is_firefox_lock_target(b"host:+x")
+        );
+        assert!(
+            is_qt_lock_content(b"4242\nqbittorrent\nmyhost\n")
+                && is_qt_lock_content(b"4242\napp\nhost\nbootid\n")
+        );
+        assert!(
+            !is_qt_lock_content(b"4242\n")
+                && !is_qt_lock_content(b"x\na\nb\n")
+                && !is_qt_lock_content(b"{\"a\":1}\n\n\n")
+                && !is_qt_lock_content(b"1\n2\n\n")
+                && !is_qt_lock_content(b"1\n\0\nh\n")
+        );
     }
 
     #[test]
@@ -292,7 +376,11 @@ mod tests {
         // Chromium, with its companions.
         let app = cfg.join("App");
         symlink("host-4242", app.join("SingletonLock")).unwrap();
-        symlink("/tmp/org.chromium.x/SingletonSocket", app.join("SingletonSocket")).unwrap();
+        symlink(
+            "/tmp/org.chromium.x/SingletonSocket",
+            app.join("SingletonSocket"),
+        )
+        .unwrap();
         symlink("123456", app.join("SingletonCookie")).unwrap();
         // Qt, with and without .lock in the name; Firefox.
         fs::write(data.join("lockfile"), "4242\nqbittorrent\nhost\n").unwrap();
@@ -310,16 +398,31 @@ mod tests {
         symlink("host-1", outside.join("SingletonLock")).unwrap();
         let seen = find(&[&cfg, &data]);
         assert_eq!(seen.len(), 6, "{seen:?}");
-        assert!(fs::symlink_metadata(app.join("SingletonLock")).is_ok(), "find removes nothing");
+        assert!(
+            fs::symlink_metadata(app.join("SingletonLock")).is_ok(),
+            "find removes nothing"
+        );
         let gone = remove(&[&cfg, &data]);
         assert_eq!(gone.len(), 6, "{gone:?}");
-        for f in ["App/SingletonLock", "App/SingletonSocket", "App/SingletonCookie"] {
+        for f in [
+            "App/SingletonLock",
+            "App/SingletonSocket",
+            "App/SingletonCookie",
+        ] {
             assert!(fs::symlink_metadata(cfg.join(f)).is_err(), "{f}");
         }
         for f in ["lockfile", "note.lock", "lock"] {
             assert!(fs::symlink_metadata(data.join(f)).is_err(), "{f}");
         }
-        for (d, f) in [(&data, "yarn.lock"), (&data, "app.pid"), (&data, "SingletonLock"), (&cfg, "App/deep/er/est/deep.lock"), (&data, "Cache/x.lock"), (&outside, "o.lock"), (&outside, "SingletonLock")] {
+        for (d, f) in [
+            (&data, "yarn.lock"),
+            (&data, "app.pid"),
+            (&data, "SingletonLock"),
+            (&cfg, "App/deep/er/est/deep.lock"),
+            (&data, "Cache/x.lock"),
+            (&outside, "o.lock"),
+            (&outside, "SingletonLock"),
+        ] {
             assert!(fs::symlink_metadata(d.join(f)).is_ok(), "{f} was removed");
         }
         let _ = fs::remove_dir_all(&base);
@@ -340,7 +443,10 @@ mod tests {
         // A lock file that is a link to a real lock file: the link is not read as a file.
         symlink(target.join("x.lock"), root.join("l.lock")).unwrap();
         assert!(remove(&[&root, &link_root]).is_empty());
-        assert!(target.join("x.lock").exists() && fs::symlink_metadata(target.join("SingletonLock")).is_ok());
+        assert!(
+            target.join("x.lock").exists()
+                && fs::symlink_metadata(target.join("SingletonLock")).is_ok()
+        );
         let _ = fs::remove_dir_all(&base);
     }
 
@@ -353,8 +459,16 @@ mod tests {
         let base = tmp("alive");
         let lock = copies_lock_path(&base, "org.example.app");
         fs::create_dir_all(lock.parent().unwrap()).unwrap();
-        assert!(!copy_alive(&lock.with_file_name("none")).unwrap(), "no lock file: nobody is alive");
-        let held = fs::OpenOptions::new().create(true).truncate(false).write(true).open(&lock).unwrap();
+        assert!(
+            !copy_alive(&lock.with_file_name("none")).unwrap(),
+            "no lock file: nobody is alive"
+        );
+        let held = fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&lock)
+            .unwrap();
         // SAFETY: flock(2) on a descriptor owned here.
         assert_eq!(unsafe { libc::flock(held.as_raw_fd(), libc::LOCK_SH) }, 0);
         assert!(copy_alive(&lock).unwrap());

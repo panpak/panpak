@@ -148,7 +148,10 @@ impl Recipe {
     }
 
     pub fn sizes(&self) -> Vec<u32> {
-        self.desktop.as_ref().and_then(|d| d.sizes.clone()).unwrap_or_else(|| DEFAULT_SIZES.to_vec())
+        self.desktop
+            .as_ref()
+            .and_then(|d| d.sizes.clone())
+            .unwrap_or_else(|| DEFAULT_SIZES.to_vec())
     }
 
     pub fn network_fetch(&self) -> bool {
@@ -169,39 +172,89 @@ impl Recipe {
 
     pub fn validate(&self) -> Result<()> {
         panpak_core::validate_app_id(&self.app.id)?;
-        ensure!(!self.app.name.is_empty() && !self.app.version.is_empty() && !self.app.entry.is_empty(), "[app] needs id, name, version and entry");
+        ensure!(
+            !self.app.name.is_empty() && !self.app.version.is_empty() && !self.app.entry.is_empty(),
+            "[app] needs id, name, version and entry"
+        );
         panpak_core::safe_path(&self.app.entry).context("app.entry")?;
         let s = &self.source;
         match (&s.git, &s.url) {
             (Some(g), None) => {
-                ensure!(g.starts_with("https://"), "source.git must be an https:// URL");
+                ensure!(
+                    g.starts_with("https://"),
+                    "source.git must be an https:// URL"
+                );
                 let c = s.commit.as_deref().unwrap_or("");
                 ensure!(c.len() == 40 && c.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()), "source.commit must be the full commit id (40 lowercase hex): a tag or a branch can move, so it is refused");
-                ensure!(s.sha256.is_none(), "source.sha256 goes with source.url, not source.git");
+                ensure!(
+                    s.sha256.is_none(),
+                    "source.sha256 goes with source.url, not source.git"
+                );
             }
             (None, Some(u)) => {
-                ensure!(u.starts_with("https://"), "source.url must be an https:// URL");
+                ensure!(
+                    u.starts_with("https://"),
+                    "source.url must be an https:// URL"
+                );
                 let h = s.sha256.as_deref().unwrap_or("");
                 ensure!(h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()), "source.sha256 must be 64 lowercase hex digits: a download without a hash is refused");
-                ensure!(s.commit.is_none(), "source.commit goes with source.git, not source.url");
+                ensure!(
+                    s.commit.is_none(),
+                    "source.commit goes with source.git, not source.url"
+                );
             }
             _ => bail!("[source] needs exactly one of git (with commit) or url (with sha256)"),
         }
         let b = &self.build;
-        ensure!(["meson", "cmake", "zig", "custom"].contains(&b.system.as_str()), "build.system must be meson, cmake, zig or custom (not {:?})", b.system);
-        ensure!(b.system != "custom" || !b.steps.is_empty(), "build.system = \"custom\" needs build.steps");
-        ensure!(b.system == "custom" || b.steps.is_empty(), "build.steps is only for build.system = \"custom\"");
+        ensure!(
+            ["meson", "cmake", "zig", "custom"].contains(&b.system.as_str()),
+            "build.system must be meson, cmake, zig or custom (not {:?})",
+            b.system
+        );
+        ensure!(
+            b.system != "custom" || !b.steps.is_empty(),
+            "build.system = \"custom\" needs build.steps"
+        );
+        ensure!(
+            b.system == "custom" || b.steps.is_empty(),
+            "build.steps is only for build.system = \"custom\""
+        );
         ensure!(b.system != "zig" || b.zig.is_some(), "build.system = \"zig\" needs build.zig = {{ version, sha256 }}: the compiler is pinned in the recipe");
         if let Some(z) = &b.zig {
-            ensure!(!z.version.is_empty() && z.version.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'.' || c == b'-' || c == b'+'), "build.zig.version is not a version");
-            ensure!(z.sha256.len() == 64 && z.sha256.bytes().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()), "build.zig.sha256 must be 64 lowercase hex digits");
+            ensure!(
+                !z.version.is_empty()
+                    && z.version
+                        .bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || c == b'.' || c == b'-' || c == b'+'),
+                "build.zig.version is not a version"
+            );
+            ensure!(
+                z.sha256.len() == 64
+                    && z.sha256
+                        .bytes()
+                        .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()),
+                "build.zig.sha256 must be 64 lowercase hex digits"
+            );
         }
         for step in &b.steps {
-            ensure!(!step.is_empty() && step.iter().all(|a| !a.contains('\0')), "a build step is a list of arguments, with no empty step");
+            ensure!(
+                !step.is_empty() && step.iter().all(|a| !a.contains('\0')),
+                "a build step is a list of arguments, with no empty step"
+            );
         }
-        ensure!(b.network.as_deref().is_none_or(|n| n == "none" || n == "fetch"), "build.network must be none or fetch");
+        ensure!(
+            b.network
+                .as_deref()
+                .is_none_or(|n| n == "none" || n == "fetch"),
+            "build.network must be none or fetch"
+        );
         for p in &b.packages {
-            ensure!(p.bytes().next().is_some_and(|c| c.is_ascii_alphanumeric()) && p.bytes().all(|c| c.is_ascii_alphanumeric() || b"+-.:".contains(&c)), "build.packages: {p:?} is not a package name");
+            ensure!(
+                p.bytes().next().is_some_and(|c| c.is_ascii_alphanumeric())
+                    && p.bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || b"+-.:".contains(&c)),
+                "build.packages: {p:?} is not a package name"
+            );
         }
         if let Some(m) = &b.memory {
             super::memory::parse_size(m).context("build.memory")?;
@@ -209,34 +262,78 @@ impl Recipe {
         if let Some(m) = &b.memory_per_job {
             super::memory::parse_size(m).context("build.memory_per_job")?;
         }
-        ensure!(b.jobs.is_none_or(|j| (1..=256).contains(&j)), "build.jobs must be between 1 and 256");
+        ensure!(
+            b.jobs.is_none_or(|j| (1..=256).contains(&j)),
+            "build.jobs must be between 1 and 256"
+        );
         ensure!(b.deps.len() <= 8, "build.deps: at most 8");
         for d in &b.deps {
-            ensure!(!d.name.is_empty() && d.name.len() <= 64 && d.name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_' || c == b'.'), "build.deps: {:?} is not a name (letters, digits, - _ .)", d.name);
-            ensure!(d.url.starts_with("https://"), "build.deps {}: url must be an https:// URL", d.name);
+            ensure!(
+                !d.name.is_empty()
+                    && d.name.len() <= 64
+                    && d.name
+                        .bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_' || c == b'.'),
+                "build.deps: {:?} is not a name (letters, digits, - _ .)",
+                d.name
+            );
+            ensure!(
+                d.url.starts_with("https://"),
+                "build.deps {}: url must be an https:// URL",
+                d.name
+            );
             ensure!(d.sha256.len() == 64 && d.sha256.bytes().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()), "build.deps {}: sha256 must be 64 lowercase hex digits: a download without a hash is refused", d.name);
-            ensure!(d.configure.iter().all(|a| !a.contains('\0')), "build.deps {}: configure is a list of arguments", d.name);
+            ensure!(
+                d.configure.iter().all(|a| !a.contains('\0')),
+                "build.deps {}: configure is a list of arguments",
+                d.name
+            );
         }
         let mut names: Vec<&str> = b.deps.iter().map(|d| d.name.as_str()).collect();
         names.sort_unstable();
         names.dedup();
-        ensure!(names.len() == b.deps.len(), "build.deps: a name is used twice");
+        ensure!(
+            names.len() == b.deps.len(),
+            "build.deps: a name is used twice"
+        );
         for d in &b.image_deps {
             ensure!(!d.name.is_empty() && !d.package.is_empty() && !d.why.trim().is_empty(), "each [[build.image_deps]] needs name, package and why: a dependency taken from the image is declared with its reason");
-            ensure!(b.packages.contains(&d.package), "image dependency {}: its package {} is not in build.packages", d.name, d.package);
+            ensure!(
+                b.packages.contains(&d.package),
+                "image dependency {}: its package {} is not in build.packages",
+                d.name,
+                d.package
+            );
         }
         if let Some(c) = &self.collect {
-            ensure!(c.toolkit.as_deref().is_none_or(|t| ["gtk4", "qt6", "none"].contains(&t)), "collect.toolkit must be gtk4, qt6 or none");
+            ensure!(
+                c.toolkit
+                    .as_deref()
+                    .is_none_or(|t| ["gtk4", "qt6", "none"].contains(&t)),
+                "collect.toolkit must be gtk4, qt6 or none"
+            );
             for d in &c.data {
-                ensure!(d.starts_with("share/") && panpak_core::safe_path(d).is_ok(), "collect.data: {d:?} must be a folder under share/");
+                ensure!(
+                    d.starts_with("share/") && panpak_core::safe_path(d).is_ok(),
+                    "collect.data: {d:?} must be a folder under share/"
+                );
             }
         }
         if let Some(d) = &self.desktop {
-            ensure!(!(d.icon_svg.is_some() && !d.icons_png.is_empty()), "desktop: icon_svg and icons_png are alternatives");
+            ensure!(
+                !(d.icon_svg.is_some() && !d.icons_png.is_empty()),
+                "desktop: icon_svg and icons_png are alternatives"
+            );
             for s in d.sizes.iter().flatten() {
-                ensure!((16..=1024).contains(s), "desktop.sizes: {s} is not between 16 and 1024");
+                ensure!(
+                    (16..=1024).contains(s),
+                    "desktop.sizes: {s} is not between 16 and 1024"
+                );
             }
-            ensure!(d.sizes.as_ref().is_none_or(|s| s.len() <= 6), "desktop.sizes: at most 6");
+            ensure!(
+                d.sizes.as_ref().is_none_or(|s| s.len() <= 6),
+                "desktop.sizes: at most 6"
+            );
             for p in d.icon_svg.iter().chain(d.icons_png.iter()) {
                 panpak_core::safe_path(p).with_context(|| format!("desktop icon {p:?}"))?;
             }
@@ -245,7 +342,12 @@ impl Recipe {
             panpak_core::pkgenv::check(env)?;
         }
         if let Some(l) = &self.license {
-            ensure!(l.bundled.as_deref().is_none_or(|b| b == "auto" || b == "none"), "license.bundled must be auto or none");
+            ensure!(
+                l.bundled
+                    .as_deref()
+                    .is_none_or(|b| b == "auto" || b == "none"),
+                "license.bundled must be auto or none"
+            );
             for f in &l.files {
                 panpak_core::safe_path(f).with_context(|| format!("license file {f:?}"))?;
             }
@@ -283,9 +385,18 @@ why = "the system copy"
         let ok = format!("name = \"libtorrent\"\nurl = \"https://e.org/lt.tar.gz\"\nsha256 = \"{h}\"\nconfigure = [\"-DBUILD_SHARED_LIBS=OFF\"]\n");
         assert_eq!(with(&ok).unwrap().build.deps[0].name, "libtorrent");
         for (bad, why) in [
-            (format!("name = \"a/b\"\nurl = \"https://e.org/x.tar.gz\"\nsha256 = \"{h}\"\n"), "not a name"),
-            (format!("name = \"a\"\nurl = \"http://e.org/x.tar.gz\"\nsha256 = \"{h}\"\n"), "https"),
-            ("name = \"a\"\nurl = \"https://e.org/x.tar.gz\"\nsha256 = \"ABC\"\n".to_string(), "sha256"),
+            (
+                format!("name = \"a/b\"\nurl = \"https://e.org/x.tar.gz\"\nsha256 = \"{h}\"\n"),
+                "not a name",
+            ),
+            (
+                format!("name = \"a\"\nurl = \"http://e.org/x.tar.gz\"\nsha256 = \"{h}\"\n"),
+                "https",
+            ),
+            (
+                "name = \"a\"\nurl = \"https://e.org/x.tar.gz\"\nsha256 = \"ABC\"\n".to_string(),
+                "sha256",
+            ),
             (format!("{ok}\n[[build.deps]]\n{ok}"), "used twice"),
         ] {
             let e = format!("{:#}", with(&bad).unwrap_err());
@@ -308,15 +419,30 @@ why = "the system copy"
     #[test]
     fn a_source_must_be_pinned() {
         for bad in [
-            with("commit = \"0123456789abcdef0123456789abcdef01234567\"", "commit = \"v1.0\""),
+            with(
+                "commit = \"0123456789abcdef0123456789abcdef01234567\"",
+                "commit = \"v1.0\"",
+            ),
             with("commit = \"0123456789abcdef0123456789abcdef01234567\"", ""),
-            with("git = \"https://example.org/app.git\"", "git = \"http://example.org/app.git\""),
-            with("git = \"https://example.org/app.git\"", "url = \"https://example.org/a.tar.gz\""),
+            with(
+                "git = \"https://example.org/app.git\"",
+                "git = \"http://example.org/app.git\"",
+            ),
+            with(
+                "git = \"https://example.org/app.git\"",
+                "url = \"https://example.org/a.tar.gz\"",
+            ),
         ] {
             assert!(Recipe::parse(&bad).is_err(), "{bad}");
         }
         let url = with("git = \"https://example.org/app.git\"\ncommit = \"0123456789abcdef0123456789abcdef01234567\"", "url = \"https://example.org/a.tar.gz\"");
-        assert!(Recipe::parse(&url).unwrap_err().to_string().contains("sha256"), "a download without a hash");
+        assert!(
+            Recipe::parse(&url)
+                .unwrap_err()
+                .to_string()
+                .contains("sha256"),
+            "a download without a hash"
+        );
         let ok = with("git = \"https://example.org/app.git\"\ncommit = \"0123456789abcdef0123456789abcdef01234567\"", &format!("url = \"https://example.org/a.tar.gz\"\nsha256 = \"{}\"", "ab".repeat(32)));
         Recipe::parse(&ok).unwrap();
     }
@@ -327,11 +453,27 @@ why = "the system copy"
             ("system = \"meson\"", "system = \"make\"", "build.system"),
             ("system = \"meson\"", "system = \"zig\"", "build.zig"),
             ("system = \"meson\"", "system = \"custom\"", "build.steps"),
-            ("system = \"meson\"", "system = \"meson\"\nmemory = \"lots\"", "build.memory"),
-            ("system = \"meson\"", "system = \"meson\"\nnetwork = \"always\"", "build.network"),
+            (
+                "system = \"meson\"",
+                "system = \"meson\"\nmemory = \"lots\"",
+                "build.memory",
+            ),
+            (
+                "system = \"meson\"",
+                "system = \"meson\"\nnetwork = \"always\"",
+                "build.network",
+            ),
             ("why = \"the system copy\"", "why = \"\"", "why"),
-            ("package = \"libgtk-4-dev\"", "package = \"libother-dev\"", "not in build.packages"),
-            ("system = \"meson\"", "system = \"meson\"\nunknown_key = 1", "unknown field"),
+            (
+                "package = \"libgtk-4-dev\"",
+                "package = \"libother-dev\"",
+                "not in build.packages",
+            ),
+            (
+                "system = \"meson\"",
+                "system = \"meson\"\nunknown_key = 1",
+                "unknown field",
+            ),
             ("version = \"1.0\"", "version = \"\"", "[app] needs"),
         ];
         for (from, to, want) in cases {
@@ -339,13 +481,32 @@ why = "the system copy"
             assert!(e.contains(want), "{to}: {e}");
         }
         // A package name is not an option of `apt-get`.
-        for bad in ["--allow-unauthenticated", "-oAPT::Get::AllowUnauthenticated=true", "+x", ".x", ":x"] {
-            let e = Recipe::parse(&with("packages = [\"meson\", \"libgtk-4-dev\"]", &format!("packages = [\"meson\", \"libgtk-4-dev\", {bad:?}]"))).unwrap_err().to_string();
+        for bad in [
+            "--allow-unauthenticated",
+            "-oAPT::Get::AllowUnauthenticated=true",
+            "+x",
+            ".x",
+            ":x",
+        ] {
+            let e = Recipe::parse(&with(
+                "packages = [\"meson\", \"libgtk-4-dev\"]",
+                &format!("packages = [\"meson\", \"libgtk-4-dev\", {bad:?}]"),
+            ))
+            .unwrap_err()
+            .to_string();
             assert!(e.contains("is not a package name"), "{bad}: {e}");
         }
-        Recipe::parse(&with("packages = [\"meson\", \"libgtk-4-dev\"]", "packages = [\"meson\", \"libgtk-4-dev\", \"g++-12\", \"libc6:amd64\", \"7zip\"]")).unwrap();
+        Recipe::parse(&with(
+            "packages = [\"meson\", \"libgtk-4-dev\"]",
+            "packages = [\"meson\", \"libgtk-4-dev\", \"g++-12\", \"libc6:amd64\", \"7zip\"]",
+        ))
+        .unwrap();
         // [env] goes through the same check as in a manifest.
-        let e = Recipe::parse(&format!("{GOOD}\n[env]\nLD_PRELOAD = \"${{PANPAK_ROOT}}/x\"\n")).unwrap_err().to_string();
+        let e = Recipe::parse(&format!(
+            "{GOOD}\n[env]\nLD_PRELOAD = \"${{PANPAK_ROOT}}/x\"\n"
+        ))
+        .unwrap_err()
+        .to_string();
         assert!(e.contains("env.LD_PRELOAD"), "{e}");
     }
 }

@@ -37,15 +37,37 @@ pub fn window_log(base: u64, out: u64) -> Option<u32> {
 
 /// The memory that this process can still use: what the system says is available, or less when the control group of the process has a limit (a scope, a container).
 pub fn available_memory() -> Option<u64> {
-    let kib = |s: &str, key: &str| -> Option<u64> { s.lines().find_map(|l| l.strip_prefix(key)).and_then(|r| r.trim().trim_end_matches("kB").trim().parse::<u64>().ok()).map(|k| k << 10) };
-    let sys = kib(&std::fs::read_to_string("/proc/meminfo").ok()?, "MemAvailable:");
-    let cg = std::fs::read_to_string("/proc/self/cgroup").ok().and_then(|c| {
-        let rel = c.lines().find_map(|l| l.strip_prefix("0::"))?.trim().to_string();
-        let dir = std::path::Path::new("/sys/fs/cgroup").join(rel.trim_start_matches('/'));
-        let max = std::fs::read_to_string(dir.join("memory.max")).ok()?.trim().parse::<u64>().ok()?;
-        let cur = std::fs::read_to_string(dir.join("memory.current")).ok()?.trim().parse::<u64>().ok()?;
-        Some(max.saturating_sub(cur))
-    });
+    let kib = |s: &str, key: &str| -> Option<u64> {
+        s.lines()
+            .find_map(|l| l.strip_prefix(key))
+            .and_then(|r| r.trim().trim_end_matches("kB").trim().parse::<u64>().ok())
+            .map(|k| k << 10)
+    };
+    let sys = kib(
+        &std::fs::read_to_string("/proc/meminfo").ok()?,
+        "MemAvailable:",
+    );
+    let cg = std::fs::read_to_string("/proc/self/cgroup")
+        .ok()
+        .and_then(|c| {
+            let rel = c
+                .lines()
+                .find_map(|l| l.strip_prefix("0::"))?
+                .trim()
+                .to_string();
+            let dir = std::path::Path::new("/sys/fs/cgroup").join(rel.trim_start_matches('/'));
+            let max = std::fs::read_to_string(dir.join("memory.max"))
+                .ok()?
+                .trim()
+                .parse::<u64>()
+                .ok()?;
+            let cur = std::fs::read_to_string(dir.join("memory.current"))
+                .ok()?
+                .trim()
+                .parse::<u64>()
+                .ok()?;
+            Some(max.saturating_sub(cur))
+        });
     match (sys, cg) {
         (Some(a), Some(b)) => Some(a.min(b)),
         (a, b) => a.or(b),
@@ -69,21 +91,42 @@ pub fn unversioned_library(path: &Path) -> Option<String> {
     let at = name.find(".so")?;
     let (stem, tail) = name.split_at(at);
     // `.so` followed only by `.<digits>` groups.
-    if !tail[3..].split('.').filter(|g| !g.is_empty()).all(|g| g.bytes().all(|b| b.is_ascii_digit())) || (!tail[3..].is_empty() && !tail[3..].starts_with('.')) {
+    if !tail[3..]
+        .split('.')
+        .filter(|g| !g.is_empty())
+        .all(|g| g.bytes().all(|b| b.is_ascii_digit()))
+        || (!tail[3..].is_empty() && !tail[3..].starts_with('.'))
+    {
         return None;
     }
     // A version of the form `-1.2` before `.so`.
     let stem = match stem.rfind('-') {
-        Some(d) if !stem[d + 1..].is_empty() && stem[d + 1..].bytes().all(|b| b.is_ascii_digit() || b == b'.') => &stem[..d],
+        Some(d)
+            if !stem[d + 1..].is_empty()
+                && stem[d + 1..]
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || b == b'.') =>
+        {
+            &stem[..d]
+        }
         _ => stem,
     };
-    Some(format!("{}/{stem}.so", path.parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default()))
+    Some(format!(
+        "{}/{stem}.so",
+        path.parent()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    ))
 }
 
 /// Where the file that a patch starts from is in the previous release, for the file at `path` of the new one: the same path, else the one shared library of the folder that has
 /// the same name without its version. `by_name` maps the name without version to the files of the previous release that have it. The hash in the index
 /// (`PatchRef::base`) says whether the guess was right, so a wrong one costs nothing but the patch.
-pub fn locate_base(path: &Path, exists: &dyn Fn(&Path) -> bool, by_name: &HashMap<String, Vec<PathBuf>>) -> Option<PathBuf> {
+pub fn locate_base(
+    path: &Path,
+    exists: &dyn Fn(&Path) -> bool,
+    by_name: &HashMap<String, Vec<PathBuf>>,
+) -> Option<PathBuf> {
     if exists(path) {
         return Some(path.to_path_buf());
     }
@@ -94,7 +137,9 @@ pub fn locate_base(path: &Path, exists: &dyn Fn(&Path) -> bool, by_name: &HashMa
 }
 
 /// The previous release's shared libraries by their name without version, from the paths of its files.
-pub fn libraries_by_name<'a>(paths: impl Iterator<Item = &'a Path>) -> HashMap<String, Vec<PathBuf>> {
+pub fn libraries_by_name<'a>(
+    paths: impl Iterator<Item = &'a Path>,
+) -> HashMap<String, Vec<PathBuf>> {
     let mut m: HashMap<String, Vec<PathBuf>> = HashMap::new();
     for p in paths {
         if let Some(k) = unversioned_library(p) {
@@ -106,7 +151,8 @@ pub fn libraries_by_name<'a>(paths: impl Iterator<Item = &'a Path>) -> HashMap<S
 
 /// The patch that makes `new` from `base`.
 pub fn make(base: &[u8], new: &[u8], level: i32) -> Result<Vec<u8>> {
-    let log = window_log(base.len() as u64, new.len() as u64).context("the files are too large for a patch")?;
+    let log = window_log(base.len() as u64, new.len() as u64)
+        .context("the files are too large for a patch")?;
     let mut enc = Encoder::with_ref_prefix(level, base)?;
     enc.set_parameter(CParameter::WindowLog(log))?;
     enc.set_parameter(CParameter::EnableLongDistanceMatching(true))?;
@@ -139,7 +185,12 @@ pub fn make(base: &[u8], new: &[u8], level: i32) -> Result<Vec<u8>> {
 
 /// Decompress `patch` (a zstd frame that starts from `base`) and give the bytes to `sink`, in pieces. The output is exactly `out_len` bytes: more is refused as it
 /// comes, less is an error at the end. The caller has checked the hash of the patch and the hash of `base`.
-pub fn apply(base: &[u8], patch: &[u8], out_len: u64, sink: &mut dyn FnMut(&[u8]) -> Result<()>) -> Result<()> {
+pub fn apply(
+    base: &[u8],
+    patch: &[u8],
+    out_len: u64,
+    sink: &mut dyn FnMut(&[u8]) -> Result<()>,
+) -> Result<()> {
     window_log(base.len() as u64, out_len).context("the files are too large for a patch")?;
     let mut dec = Decoder::with_ref_prefix(base).context("start the patch decoder")?;
     dec.set_parameter(DParameter::WindowLogMax(PATCH_WINDOW_LOG_MAX))?;
@@ -149,10 +200,15 @@ pub fn apply(base: &[u8], patch: &[u8], out_len: u64, sink: &mut dyn FnMut(&[u8]
     let mut ended = false;
     while !ended {
         let mut dst = OutBuffer::around(&mut buf[..]);
-        let hint = dec.run(&mut input, &mut dst).context("the patch is damaged")?;
+        let hint = dec
+            .run(&mut input, &mut dst)
+            .context("the patch is damaged")?;
         let n = dst.pos();
         made += n as u64;
-        ensure!(made <= out_len, "the patch makes more than the {out_len} bytes of the file");
+        ensure!(
+            made <= out_len,
+            "the patch makes more than the {out_len} bytes of the file"
+        );
         if n > 0 {
             sink(&buf[..n])?;
         }
@@ -162,8 +218,14 @@ pub fn apply(base: &[u8], patch: &[u8], out_len: u64, sink: &mut dyn FnMut(&[u8]
             anyhow::bail!("the patch is cut short");
         }
     }
-    ensure!(input.pos == patch.len(), "the patch has bytes after its frame");
-    ensure!(made == out_len, "the patch makes {made} bytes and the file has {out_len}");
+    ensure!(
+        input.pos == patch.len(),
+        "the patch has bytes after its frame"
+    );
+    ensure!(
+        made == out_len,
+        "the patch makes {made} bytes and the file has {out_len}"
+    );
     Ok(())
 }
 
@@ -174,20 +236,51 @@ mod tests {
     #[test]
     fn a_renamed_library_is_found_by_its_name_without_the_version() {
         let u = |s: &str| unversioned_library(Path::new(s));
-        assert_eq!(u("usr/lib/libQt6Core.so.6.12.0").as_deref(), Some("usr/lib/libQt6Core.so"));
-        assert_eq!(u("usr/lib/libQt6Core.so.6.12.1"), u("usr/lib/libQt6Core.so.6"));
-        assert_eq!(u("usr/lib/libicudata.so.78.3").as_deref(), Some("usr/lib/libicudata.so"));
-        assert_eq!(u("usr/lib/libfoo-1.2.so").as_deref(), Some("usr/lib/libfoo.so"));
+        assert_eq!(
+            u("usr/lib/libQt6Core.so.6.12.0").as_deref(),
+            Some("usr/lib/libQt6Core.so")
+        );
+        assert_eq!(
+            u("usr/lib/libQt6Core.so.6.12.1"),
+            u("usr/lib/libQt6Core.so.6")
+        );
+        assert_eq!(
+            u("usr/lib/libicudata.so.78.3").as_deref(),
+            Some("usr/lib/libicudata.so")
+        );
+        assert_eq!(
+            u("usr/lib/libfoo-1.2.so").as_deref(),
+            Some("usr/lib/libfoo.so")
+        );
         assert_eq!(u("usr/lib/libfoo.so").as_deref(), Some("usr/lib/libfoo.so"));
         assert_eq!(u("usr/bin/kdenlive"), None);
         assert_eq!(u("usr/share/x.sock.d/a"), None);
-        assert_ne!(u("usr/lib/libz.so.1"), u("usr/lib64/libz.so.1"), "the folder counts");
-        let old = [Path::new("usr/lib/libQt6Core.so.6.12.0"), Path::new("usr/lib/libx.so.1"), Path::new("usr/lib/libx.so.2")];
+        assert_ne!(
+            u("usr/lib/libz.so.1"),
+            u("usr/lib64/libz.so.1"),
+            "the folder counts"
+        );
+        let old = [
+            Path::new("usr/lib/libQt6Core.so.6.12.0"),
+            Path::new("usr/lib/libx.so.1"),
+            Path::new("usr/lib/libx.so.2"),
+        ];
         let by = libraries_by_name(old.iter().copied());
         let ex = |p: &Path| old.contains(&p);
-        assert_eq!(locate_base(Path::new("usr/lib/libQt6Core.so.6.12.1"), &ex, &by).as_deref(), Some(Path::new("usr/lib/libQt6Core.so.6.12.0")));
-        assert_eq!(locate_base(Path::new("usr/lib/libQt6Core.so.6.12.0"), &ex, &by).as_deref(), Some(Path::new("usr/lib/libQt6Core.so.6.12.0")), "the same path first");
-        assert_eq!(locate_base(Path::new("usr/lib/libx.so.3"), &ex, &by), None, "two libraries with that name: no guess");
+        assert_eq!(
+            locate_base(Path::new("usr/lib/libQt6Core.so.6.12.1"), &ex, &by).as_deref(),
+            Some(Path::new("usr/lib/libQt6Core.so.6.12.0"))
+        );
+        assert_eq!(
+            locate_base(Path::new("usr/lib/libQt6Core.so.6.12.0"), &ex, &by).as_deref(),
+            Some(Path::new("usr/lib/libQt6Core.so.6.12.0")),
+            "the same path first"
+        );
+        assert_eq!(
+            locate_base(Path::new("usr/lib/libx.so.3"), &ex, &by),
+            None,
+            "two libraries with that name: no guess"
+        );
         assert_eq!(locate_base(Path::new("usr/bin/other"), &ex, &by), None);
     }
 
@@ -195,7 +288,9 @@ mod tests {
         let mut s = seed;
         (0..n)
             .map(|_| {
-                s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                s = s
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
                 (s >> 33) as u8
             })
             .collect()
@@ -229,15 +324,30 @@ mod tests {
         let mut new = base.clone();
         new[1000] ^= 1;
         let p = make(&base, &new, 9).unwrap();
-        assert!(rebuild(&base, &p, new.len() as u64 - 1).is_err(), "more than declared");
-        assert!(rebuild(&base, &p, new.len() as u64 + 1).is_err(), "less than declared");
-        assert!(rebuild(&base, &p[..p.len() - 3], new.len() as u64).is_err(), "cut short");
+        assert!(
+            rebuild(&base, &p, new.len() as u64 - 1).is_err(),
+            "more than declared"
+        );
+        assert!(
+            rebuild(&base, &p, new.len() as u64 + 1).is_err(),
+            "less than declared"
+        );
+        assert!(
+            rebuild(&base, &p[..p.len() - 3], new.len() as u64).is_err(),
+            "cut short"
+        );
         let mut longer = p.clone();
         longer.push(0);
-        assert!(rebuild(&base, &longer, new.len() as u64).is_err(), "bytes after the frame");
+        assert!(
+            rebuild(&base, &longer, new.len() as u64).is_err(),
+            "bytes after the frame"
+        );
         let other = data(300_000, 3);
         let wrong = rebuild(&other, &p, new.len() as u64);
-        assert!(wrong.is_err() || wrong.unwrap() != new, "another base must not give the file");
+        assert!(
+            wrong.is_err() || wrong.unwrap() != new,
+            "another base must not give the file"
+        );
     }
 
     #[test]

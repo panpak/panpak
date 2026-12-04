@@ -22,15 +22,37 @@ const MAX_HOME_PATHS: usize = 32;
 
 /// Placeholders allowed in `launch.args` and `launch.env` values. The stub replaces
 /// each one with the private folder of the app. No other `${...}` is valid.
-pub const PLACEHOLDERS: &[&str] = &["XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "TMPDIR"];
+pub const PLACEHOLDERS: &[&str] = &[
+    "XDG_CONFIG_HOME",
+    "XDG_DATA_HOME",
+    "XDG_STATE_HOME",
+    "XDG_CACHE_HOME",
+    "TMPDIR",
+];
 
 /// Variables a manifest MUST NOT set in `launch.env`: they change how code is
 /// loaded or what the sandbox protects, or the stub sets them itself.
 pub const FORBIDDEN_ENV: &[&str] = &[
-    "PATH", "HOME", "XDG_RUNTIME_DIR", "PYTHONPATH", "PYTHONHOME", "PERL5LIB", "NODE_OPTIONS", "ELECTRON_RUN_AS_NODE",
-    "GIO_MODULE_DIR", "GTK_MODULES", "GTK_PATH", "QT_PLUGIN_PATH",
+    "PATH",
+    "HOME",
+    "XDG_RUNTIME_DIR",
+    "PYTHONPATH",
+    "PYTHONHOME",
+    "PERL5LIB",
+    "NODE_OPTIONS",
+    "ELECTRON_RUN_AS_NODE",
+    "GIO_MODULE_DIR",
+    "GTK_MODULES",
+    "GTK_PATH",
+    "QT_PLUGIN_PATH",
     // Set by the stub from the private folders.
-    "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "XDG_CONFIG_DIRS", "XDG_DATA_DIRS", "TMPDIR",
+    "XDG_CONFIG_HOME",
+    "XDG_DATA_HOME",
+    "XDG_STATE_HOME",
+    "XDG_CACHE_HOME",
+    "XDG_CONFIG_DIRS",
+    "XDG_DATA_DIRS",
+    "TMPDIR",
     "SQLITE_TMPDIR",
 ];
 /// Forbidden variable name prefixes (`LD_*` and `PANPAK_*`).
@@ -46,19 +68,65 @@ pub const BROAD_HOME_PATHS: &[&str] = &[".config", ".local", ".local/share", ".c
 /// of other programs.
 pub const FORBIDDEN_HOME_PATHS: &[&str] = &[
     // Run code at login, shell or session start.
-    ".config/autostart", ".config/systemd", ".config/environment.d", ".local/bin", ".local/share/applications",
-    ".xinitrc", ".xsession", ".xsessionrc", ".xprofile", ".Xresources", ".bashrc", ".bash_profile", ".bash_login",
-    ".profile", ".zshrc", ".zprofile", ".zshenv", ".pam_environment",
+    ".config/autostart",
+    ".config/systemd",
+    ".config/environment.d",
+    ".local/bin",
+    ".local/share/applications",
+    ".xinitrc",
+    ".xsession",
+    ".xsessionrc",
+    ".xprofile",
+    ".Xresources",
+    ".bashrc",
+    ".bash_profile",
+    ".bash_login",
+    ".profile",
+    ".zshrc",
+    ".zprofile",
+    ".zshenv",
+    ".pam_environment",
     // File manager and desktop integration.
-    ".local/share/nautilus", ".local/share/nemo", ".local/share/kio", ".config/mimeapps.list",
+    ".local/share/nautilus",
+    ".local/share/nemo",
+    ".local/share/kio",
+    ".config/mimeapps.list",
     // Panpak itself.
-    ".config/panpak", ".local/share/panpak", ".cache/panpak",
+    ".config/panpak",
+    ".local/share/panpak",
+    ".cache/panpak",
     // Editors, shells, window managers, terminals and git.
-    ".config/git", ".gitconfig", ".config/fish", ".config/nvim", ".vimrc", ".vim", ".emacs", ".emacs.d", ".config/i3",
-    ".config/sway", ".config/hypr", ".config/openbox", ".config/kitty", ".config/alacritty",
+    ".config/git",
+    ".gitconfig",
+    ".config/fish",
+    ".config/nvim",
+    ".vimrc",
+    ".vim",
+    ".emacs",
+    ".emacs.d",
+    ".config/i3",
+    ".config/sway",
+    ".config/hypr",
+    ".config/openbox",
+    ".config/kitty",
+    ".config/alacritty",
     // Credentials and keys.
-    ".ssh", ".gnupg", ".pki", ".password-store", ".local/share/keyrings", ".mozilla", ".config/google-chrome",
-    ".config/chromium", ".netrc", ".git-credentials", ".config/gh", ".docker", ".kube", ".aws", ".cargo", ".npmrc",
+    ".ssh",
+    ".gnupg",
+    ".pki",
+    ".password-store",
+    ".local/share/keyrings",
+    ".mozilla",
+    ".config/google-chrome",
+    ".config/chromium",
+    ".netrc",
+    ".git-credentials",
+    ".config/gh",
+    ".docker",
+    ".kube",
+    ".aws",
+    ".cargo",
+    ".npmrc",
 ];
 
 /// Escaped, truncated copy of untrusted text, safe to put in a message.
@@ -74,20 +142,36 @@ pub const DEVICE_CATEGORIES_RESERVED: &[&str] = &["input", "usb"];
 
 /// `permissions.devices`: one to four different categories, all of them known.
 fn check_devices(list: &[String]) -> Result<()> {
-    if list.is_empty() || list.len() > 4 || list.iter().enumerate().any(|(i, x)| list[..i].contains(x)) {
-        return Err(bad_field("permissions.devices", "must be a list of one to four different categories (leave it out for none)"));
+    if list.is_empty()
+        || list.len() > 4
+        || list.iter().enumerate().any(|(i, x)| list[..i].contains(x))
+    {
+        return Err(bad_field(
+            "permissions.devices",
+            "must be a list of one to four different categories (leave it out for none)",
+        ));
     }
     for c in list {
         if !DEVICE_CATEGORIES.contains(&c.as_str()) {
-            let why = if DEVICE_CATEGORIES_RESERVED.contains(&c.as_str()) { "is reserved for a later version and does nothing in this one" } else { "is not a category that this panpak knows" };
-            return Err(coded(ErrorCode::E0002, format!("permissions.devices {c:?} {why}: update panpak to the latest version")));
+            let why = if DEVICE_CATEGORIES_RESERVED.contains(&c.as_str()) {
+                "is reserved for a later version and does nothing in this one"
+            } else {
+                "is not a category that this panpak knows"
+            };
+            return Err(coded(
+                ErrorCode::E0002,
+                format!("permissions.devices {c:?} {why}: update panpak to the latest version"),
+            ));
         }
     }
     Ok(())
 }
 
 pub(crate) fn bad_field(field: &str, why: &str) -> anyhow::Error {
-    coded(ErrorCode::E0007, format!("invalid manifest field {field}: {why}"))
+    coded(
+        ErrorCode::E0007,
+        format!("invalid manifest field {field}: {why}"),
+    )
 }
 
 /// `app.id`: a D-Bus and Flatpak style name, ASCII only. The XDG portals identify
@@ -101,7 +185,12 @@ pub(crate) fn bad_field(field: &str, why: &str) -> anyhow::Error {
 /// after the id, and a name starting with `-` would be read as an option), no `/`, no empty or leading or
 /// trailing dot segment, no `..`, no control character and no NUL.
 pub fn validate_app_id(id: &str) -> Result<()> {
-    let bad = |why: &str| coded(ErrorCode::E0006, format!("invalid app.id {}: {why}", shown(id)));
+    let bad = |why: &str| {
+        coded(
+            ErrorCode::E0006,
+            format!("invalid app.id {}: {why}", shown(id)),
+        )
+    };
     if id.is_empty() {
         return Err(bad("empty"));
     }
@@ -122,7 +211,10 @@ pub fn validate_app_id(id: &str) -> Result<()> {
         if seg.len() > MAX_LABEL_LEN {
             return Err(bad(&format!("segment longer than {MAX_LABEL_LEN} bytes")));
         }
-        if !seg.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {
+        if !seg
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        {
             return Err(bad("segments may contain only A-Z, a-z, 0-9, '_' and '-'"));
         }
         if seg.as_bytes()[0].is_ascii_digit() || seg.as_bytes()[0] == b'-' {
@@ -148,7 +240,10 @@ pub(crate) fn display_text(field: &str, s: &str, max: usize) -> Result<()> {
         return Err(bad_field(field, &format!("longer than {max} bytes")));
     }
     if s.chars().any(is_unsafe_char) {
-        return Err(bad_field(field, "contains a control, line-separator or bidirectional character"));
+        return Err(bad_field(
+            field,
+            "contains a control, line-separator or bidirectional character",
+        ));
     }
     Ok(())
 }
@@ -158,7 +253,8 @@ fn version(field: &str, s: &str) -> Result<()> {
     let ok = !s.is_empty()
         && s.len() <= MAX_VERSION_LEN
         && s.as_bytes()[0].is_ascii_alphanumeric()
-        && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"._+~-".contains(&b));
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._+~-".contains(&b));
     if ok {
         Ok(())
     } else {
@@ -176,14 +272,20 @@ fn soname(field: &str, s: &str) -> Result<()> {
     if ok {
         Ok(())
     } else {
-        Err(bad_field(field, "library names are printable ASCII without '/', ' ', '.' or '..'"))
+        Err(bad_field(
+            field,
+            "library names are printable ASCII without '/', ' ', '.' or '..'",
+        ))
     }
 }
 
 /// Text with no control character, bounded; `${...}` only for `PLACEHOLDERS`.
 fn launch_text(field: &str, s: &str) -> Result<()> {
     if s.len() > MAX_LAUNCH_LEN {
-        return Err(bad_field(field, &format!("longer than {MAX_LAUNCH_LEN} bytes")));
+        return Err(bad_field(
+            field,
+            &format!("longer than {MAX_LAUNCH_LEN} bytes"),
+        ));
     }
     if s.chars().any(char::is_control) {
         return Err(bad_field(field, "contains a control character"));
@@ -191,9 +293,14 @@ fn launch_text(field: &str, s: &str) -> Result<()> {
     let mut rest = s;
     while let Some(i) = rest.find("${") {
         let after = &rest[i + 2..];
-        let end = after.find('}').ok_or_else(|| bad_field(field, "unterminated '${'"))?;
+        let end = after
+            .find('}')
+            .ok_or_else(|| bad_field(field, "unterminated '${'"))?;
         if !PLACEHOLDERS.contains(&&after[..end]) {
-            return Err(bad_field(field, &format!("unknown placeholder {}", shown(&rest[i..i + 3 + end]))));
+            return Err(bad_field(
+                field,
+                &format!("unknown placeholder {}", shown(&rest[i..i + 3 + end])),
+            ));
         }
         rest = &after[end + 1..];
     }
@@ -205,27 +312,42 @@ fn env_name_ok(n: &str) -> bool {
     !b.is_empty()
         && b.len() <= MAX_ENV_NAME_LEN
         && (b[0].is_ascii_uppercase() || b[0] == b'_')
-        && b.iter().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == b'_')
+        && b.iter()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == b'_')
 }
 
 fn launch(l: &Launch) -> Result<()> {
     let args = l.args.as_deref().unwrap_or_default();
     if args.len() > MAX_LAUNCH_ITEMS {
-        return Err(bad_field("launch.args", &format!("more than {MAX_LAUNCH_ITEMS} items")));
+        return Err(bad_field(
+            "launch.args",
+            &format!("more than {MAX_LAUNCH_ITEMS} items"),
+        ));
     }
     for a in args {
         launch_text("launch.args", a)?;
     }
     if let Some(env) = &l.env {
         if env.len() > MAX_LAUNCH_ITEMS {
-            return Err(bad_field("launch.env", &format!("more than {MAX_LAUNCH_ITEMS} variables")));
+            return Err(bad_field(
+                "launch.env",
+                &format!("more than {MAX_LAUNCH_ITEMS} variables"),
+            ));
         }
         for (k, v) in env {
             if !env_name_ok(k) {
-                return Err(bad_field("launch.env", &format!("variable name {} must match [A-Z_][A-Z0-9_]*", shown(k))));
+                return Err(bad_field(
+                    "launch.env",
+                    &format!("variable name {} must match [A-Z_][A-Z0-9_]*", shown(k)),
+                ));
             }
-            if FORBIDDEN_ENV.contains(&k.as_str()) || FORBIDDEN_ENV_PREFIXES.iter().any(|p| k.starts_with(p)) {
-                return Err(bad_field("launch.env", &format!("variable {k} is not allowed")));
+            if FORBIDDEN_ENV.contains(&k.as_str())
+                || FORBIDDEN_ENV_PREFIXES.iter().any(|p| k.starts_with(p))
+            {
+                return Err(bad_field(
+                    "launch.env",
+                    &format!("variable {k} is not allowed"),
+                ));
             }
             launch_text("launch.env", v)?;
         }
@@ -256,7 +378,10 @@ pub fn home_rel_problem(p: &str) -> Option<String> {
     if BROAD_HOME_PATHS.contains(&p) {
         return Some(format!("path {} is too broad", shown(p)));
     }
-    FORBIDDEN_HOME_PATHS.iter().find(|f| overlaps(p, f)).map(|f| format!("path {} overlaps the protected path {f}", shown(p)))
+    FORBIDDEN_HOME_PATHS
+        .iter()
+        .find(|f| overlaps(p, f))
+        .map(|f| format!("path {} overlaps the protected path {f}", shown(p)))
 }
 
 fn home_paths(list: &[HomePath]) -> Result<()> {
@@ -286,7 +411,14 @@ fn xdg_dirs(list: &[crate::XdgDir]) -> Result<()> {
     }
     for (i, d) in list.iter().enumerate() {
         if !crate::XDG_DIR_NAMES.contains(&d.name.as_str()) {
-            return Err(bad_field(F, &format!("name {} is not one of {}", shown(&d.name), crate::XDG_DIR_NAMES.join(", "))));
+            return Err(bad_field(
+                F,
+                &format!(
+                    "name {} is not one of {}",
+                    shown(&d.name),
+                    crate::XDG_DIR_NAMES.join(", ")
+                ),
+            ));
         }
         if d.access != "ro" && d.access != "rw" {
             return Err(bad_field(F, "access must be \"ro\" or \"rw\""));
@@ -314,14 +446,23 @@ fn desktop(d: &crate::Desktop) -> Result<()> {
     }
     let mimes = d.mime_types.as_deref().unwrap_or_default();
     if mimes.len() > crate::MAX_MIME_TYPES {
-        return Err(bad_field("desktop.mime_types", &format!("more than {} types", crate::MAX_MIME_TYPES)));
+        return Err(bad_field(
+            "desktop.mime_types",
+            &format!("more than {} types", crate::MAX_MIME_TYPES),
+        ));
     }
     for (i, m) in mimes.iter().enumerate() {
         if let Err(why) = crate::check_mime_type(m) {
-            return Err(bad_field("desktop.mime_types", &format!("{}: {why}", shown(m))));
+            return Err(bad_field(
+                "desktop.mime_types",
+                &format!("{}: {why}", shown(m)),
+            ));
         }
         if mimes[..i].contains(m) {
-            return Err(bad_field("desktop.mime_types", &format!("{m} listed twice")));
+            return Err(bad_field(
+                "desktop.mime_types",
+                &format!("{m} listed twice"),
+            ));
         }
     }
     let icons = d.icons.as_deref().unwrap_or_default();
@@ -329,16 +470,25 @@ fn desktop(d: &crate::Desktop) -> Result<()> {
         return Err(bad_field("desktop.icons", "more than 6 icons"));
     }
     for (i, f) in icons.iter().enumerate() {
-        if f.len() > MAX_PATH_LEN || safe_path(f).is_err() || !f.to_ascii_lowercase().ends_with(".png") {
+        if f.len() > MAX_PATH_LEN
+            || safe_path(f).is_err()
+            || !f.to_ascii_lowercase().ends_with(".png")
+        {
             return Err(bad_field("desktop.icons", &format!("{}: must be a relative path to a .png file, without '.', '..' or empty segments", shown(f))));
         }
         if icons[..i].contains(f) {
-            return Err(bad_field("desktop.icons", &format!("{} listed twice", shown(f))));
+            return Err(bad_field(
+                "desktop.icons",
+                &format!("{} listed twice", shown(f)),
+            ));
         }
     }
     if let Some(w) = &d.wm_class {
         if !crate::valid_wm_class(w) {
-            return Err(bad_field("desktop.wm_class", "1 to 100 characters of letters, digits, space and . _ + -, no space at either end"));
+            return Err(bad_field(
+                "desktop.wm_class",
+                "1 to 100 characters of letters, digits, space and . _ + -, no space at either end",
+            ));
         }
     }
     Ok(())
@@ -351,13 +501,19 @@ pub fn validate_manifest(man: &Manifest) -> Result<()> {
     display_text("app.name", &man.app.name, MAX_NAME_LEN)?;
     version("app.version", &man.app.version)?;
     if man.app.entry.len() > MAX_PATH_LEN || safe_path(&man.app.entry).is_err() {
-        return Err(bad_field("app.entry", "must be a relative path without '.', '..' or empty segments"));
+        return Err(bad_field(
+            "app.entry",
+            "must be a relative path without '.', '..' or empty segments",
+        ));
     }
     if let Some(env) = &man.env {
         crate::pkgenv::check(env)?;
     }
     if let Some(p) = &man.provenance {
-        for (field, v) in [("provenance.source", &p.source), ("provenance.image", &p.image)] {
+        for (field, v) in [
+            ("provenance.source", &p.source),
+            ("provenance.image", &p.image),
+        ] {
             if let Some(v) = v {
                 display_text(field, v, 512)?;
             }
@@ -381,12 +537,29 @@ pub fn validate_manifest(man: &Manifest) -> Result<()> {
         crate::host::validate(h)?;
     }
     if let Some(s) = &man.sbom {
-        if s.hash.len() != 64 || !s.hash.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
-            return Err(bad_field("sbom.hash", "must be 64 lowercase hex characters"));
+        if s.hash.len() != 64
+            || !s
+                .hash
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        {
+            return Err(bad_field(
+                "sbom.hash",
+                "must be 64 lowercase hex characters",
+            ));
         }
         // A coverage this panpak does not know is shown as it is: the table is not critical.
-        if s.coverage.is_empty() || s.coverage.len() > 16 || !s.coverage.bytes().all(|b| b.is_ascii_lowercase() || b == b'-') {
-            return Err(bad_field("sbom.coverage", "must be lowercase letters and dashes, 16 characters at most"));
+        if s.coverage.is_empty()
+            || s.coverage.len() > 16
+            || !s
+                .coverage
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b == b'-')
+        {
+            return Err(bad_field(
+                "sbom.coverage",
+                "must be lowercase letters and dashes, 16 characters at most",
+            ));
         }
     }
     if let Some(a) = &man.abi {
@@ -397,20 +570,31 @@ pub fn validate_manifest(man: &Manifest) -> Result<()> {
         }
         if let Some(h) = &a.modules {
             if h.len() != 64 || !h.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
-                return Err(bad_field("abi.modules", "must be 64 lowercase hex characters"));
+                return Err(bad_field(
+                    "abi.modules",
+                    "must be 64 lowercase hex characters",
+                ));
             }
         }
     }
     if let Some(p) = &man.permissions {
         for s in p.sockets_allow.iter().flatten() {
             if s.is_empty() || s.len() > MAX_PATH_LEN || s.chars().any(char::is_control) {
-                return Err(bad_field("permissions.sockets_allow", "empty, too long or with control characters"));
+                return Err(bad_field(
+                    "permissions.sockets_allow",
+                    "empty, too long or with control characters",
+                ));
             }
         }
         if let Some(d) = &p.devices {
             check_devices(d)?;
         }
-        if let Err(e) = crate::dbus::check_dbus_own(p.dbus_own.as_deref().unwrap_or_default(), &man.app.id, &man.app.name, &man.app.entry) {
+        if let Err(e) = crate::dbus::check_dbus_own(
+            p.dbus_own.as_deref().unwrap_or_default(),
+            &man.app.id,
+            &man.app.name,
+            &man.app.entry,
+        ) {
             return Err(bad_field("permissions.dbus_own", &format!("{e}")));
         }
         home_paths(p.home_paths.as_deref().unwrap_or_default())?;
@@ -425,16 +609,30 @@ pub fn validate_manifest(man: &Manifest) -> Result<()> {
     if let Some(o) = &man.origin {
         display_text("origin.converted_from", &o.converted_from, MAX_NAME_LEN)?;
         if o.converted_from.contains('/') {
-            return Err(bad_field("origin.converted_from", "must be a file name, not a path"));
+            return Err(bad_field(
+                "origin.converted_from",
+                "must be a file name, not a path",
+            ));
         }
         display_text("origin.version", &o.version, MAX_VERSION_LEN)?;
-        if o.sha256.len() != 64 || !o.sha256.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
-            return Err(bad_field("origin.sha256", "must be 64 lowercase hex digits"));
+        if o.sha256.len() != 64
+            || !o
+                .sha256
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        {
+            return Err(bad_field(
+                "origin.sha256",
+                "must be 64 lowercase hex digits",
+            ));
         }
     }
     if let Some(u) = man.update.as_ref().and_then(|u| u.url.as_deref()) {
         if u.len() > MAX_URL_LEN || u.bytes().any(|b| b <= b' ' || b == 0x7f) {
-            return Err(bad_field("update.url", "too long, or with spaces or control characters"));
+            return Err(bad_field(
+                "update.url",
+                "too long, or with spaces or control characters",
+            ));
         }
     }
     Ok(())
@@ -444,11 +642,17 @@ pub fn validate_manifest(man: &Manifest) -> Result<()> {
 mod tests {
     #[test]
     fn devices_is_a_list_of_known_categories() {
-        let man = |v: &str| -> Manifest { toml::from_str(&format!("[app]\nid = \"org.example.a\"\nname = \"A\"\nversion = \"1\"\nentry = \"bin/a\"\n[permissions]\ndevices = {v}\n")).unwrap() };
+        let man = |v: &str| -> Manifest {
+            toml::from_str(&format!("[app]\nid = \"org.example.a\"\nname = \"A\"\nversion = \"1\"\nentry = \"bin/a\"\n[permissions]\ndevices = {v}\n")).unwrap()
+        };
         for ok in ["[\"gamepad\"]", "[\"camera\", \"gamepad\"]"] {
             assert!(validate_manifest(&man(ok)).is_ok(), "{ok}");
         }
-        for bad in ["[]", "[\"gamepad\", \"gamepad\"]", "[\"gamepad\", \"camera\", \"gamepad\", \"camera\", \"gamepad\"]"] {
+        for bad in [
+            "[]",
+            "[\"gamepad\", \"gamepad\"]",
+            "[\"gamepad\", \"camera\", \"gamepad\", \"camera\", \"gamepad\"]",
+        ] {
             let e = validate_manifest(&man(bad)).unwrap_err().to_string();
             assert!(e.contains("permissions.devices"), "{bad}: {e}");
         }
@@ -481,8 +685,17 @@ mod tests {
     #[test]
     fn app_id_accepts_dbus_style_names() {
         for id in [
-            "org.example.app", "a.b", "io.github.AppImageLauncher", "com.x-y.app9", "org.example.my_app", "_a._b", "a.b1",
-            "org.example.app-name", "org.example.a-", "org.ex-ample.app", &format!("a.{}", "b".repeat(63)),
+            "org.example.app",
+            "a.b",
+            "io.github.AppImageLauncher",
+            "com.x-y.app9",
+            "org.example.my_app",
+            "_a._b",
+            "a.b1",
+            "org.example.app-name",
+            "org.example.a-",
+            "org.ex-ample.app",
+            &format!("a.{}", "b".repeat(63)),
         ] {
             assert!(validate_app_id(id).is_ok(), "{id}");
         }
@@ -493,10 +706,33 @@ mod tests {
         let long_label = format!("a.{}", "b".repeat(64));
         let too_long = format!("a.{}", "b.".repeat(MAX_APP_ID_LEN));
         for id in [
-            "", "app", ".org.example", "org.example.", "org..example", "../x.y", "a/b.c", "org.example/../x", "org.exa mple.app",
-            "org.example.app\n", "org.example.app\nExec=/bin/sh", "org.exa\0mple.app", "org.example.\u{1b}app", "org.exämple.app",
-            "org.example.app\u{7f}", "/etc.x", "org.example.1app", "1org.example.app", "org.7.app", "-app.example", "org.-app.example", "org.example.-app", "a.-", "org.example.a+b", "org.example.a:b",
-            &long_label, &too_long,
+            "",
+            "app",
+            ".org.example",
+            "org.example.",
+            "org..example",
+            "../x.y",
+            "a/b.c",
+            "org.example/../x",
+            "org.exa mple.app",
+            "org.example.app\n",
+            "org.example.app\nExec=/bin/sh",
+            "org.exa\0mple.app",
+            "org.example.\u{1b}app",
+            "org.exämple.app",
+            "org.example.app\u{7f}",
+            "/etc.x",
+            "org.example.1app",
+            "1org.example.app",
+            "org.7.app",
+            "-app.example",
+            "org.-app.example",
+            "org.example.-app",
+            "a.-",
+            "org.example.a+b",
+            "org.example.a:b",
+            &long_label,
+            &too_long,
         ] {
             let e = validate_app_id(id).expect_err(id);
             assert_eq!(code_of(&e, ErrorCode::E0000), ErrorCode::E0006, "{id:?}");
@@ -529,7 +765,14 @@ mod tests {
         let mut m = man("");
         m.app.name = "Evil\nExec=/bin/sh".into();
         assert_eq!(code(validate_manifest(&m)), ErrorCode::E0007);
-        for name in ["", "a\rb", "a\u{0}b", "a\u{9b}b", "a\u{2028}b", "a\u{202e}b"] {
+        for name in [
+            "",
+            "a\rb",
+            "a\u{0}b",
+            "a\u{9b}b",
+            "a\u{2028}b",
+            "a\u{202e}b",
+        ] {
             let mut m = man("");
             m.app.name = name.into();
             assert_eq!(code(validate_manifest(&m)), ErrorCode::E0007, "{name:?}");
@@ -553,12 +796,26 @@ mod tests {
     fn manifest_rejects_bad_library_names_and_urls() {
         let abi = |n: &str| -> Manifest {
             let mut m = man("");
-            m.abi = Some(crate::Abi { needs: Some(vec![n.into()]), prefer_host: None, modules: None });
+            m.abi = Some(crate::Abi {
+                needs: Some(vec![n.into()]),
+                prefer_host: None,
+                modules: None,
+            });
             m
         };
         assert!(validate_manifest(&abi("libc.so.6")).is_ok());
         assert!(validate_manifest(&abi("libQt*.so.*")).is_ok());
-        for n in ["", "../libx.so", "/etc/passwd", "a/b", "..", ".", "a b", "a\nb", "lib\u{0}"] {
+        for n in [
+            "",
+            "../libx.so",
+            "/etc/passwd",
+            "a/b",
+            "..",
+            ".",
+            "a b",
+            "a\nb",
+            "lib\u{0}",
+        ] {
             assert_eq!(code(validate_manifest(&abi(n))), ErrorCode::E0007, "{n:?}");
         }
         let mut m = man("");
@@ -572,13 +829,27 @@ mod tests {
     fn manifest_checks_origin() {
         let origin = |from: &str, sha: &str| -> Manifest {
             let mut m = man("");
-            m.origin = Some(crate::Origin { converted_from: from.into(), version: "1.0".into(), sha256: sha.into(), signed_by_upstream: false });
+            m.origin = Some(crate::Origin {
+                converted_from: from.into(),
+                version: "1.0".into(),
+                sha256: sha.into(),
+                signed_by_upstream: false,
+            });
             m
         };
         let sha = "a".repeat(64);
         assert!(validate_manifest(&origin("Foo-1.0-x86_64.AppImage", &sha)).is_ok());
-        for (f, s) in [("a/b", sha.as_str()), ("a\nb", sha.as_str()), ("Foo", "XYZ"), ("Foo", &"A".repeat(64))] {
-            assert_eq!(code(validate_manifest(&origin(f, s))), ErrorCode::E0007, "{f:?} {s:?}");
+        for (f, s) in [
+            ("a/b", sha.as_str()),
+            ("a\nb", sha.as_str()),
+            ("Foo", "XYZ"),
+            ("Foo", &"A".repeat(64)),
+        ] {
+            assert_eq!(
+                code(validate_manifest(&origin(f, s))),
+                ErrorCode::E0007,
+                "{f:?} {s:?}"
+            );
         }
     }
 
@@ -591,12 +862,21 @@ mod tests {
     }
 
     fn home(path: &str, access: &str) -> Manifest {
-        with(&format!("[permissions]\n[[permissions.home_paths]]\npath={path:?}\naccess={access:?}\n"))
+        with(&format!(
+            "[permissions]\n[[permissions.home_paths]]\npath={path:?}\naccess={access:?}\n"
+        ))
     }
 
     #[test]
     fn home_paths_accept_app_folders() {
-        for p in [".config/joplin-desktop", "mu_code", ".local/share/org.example", "Documents/My Notes", ".cache/app", ".config/gh-not"] {
+        for p in [
+            ".config/joplin-desktop",
+            "mu_code",
+            ".local/share/org.example",
+            "Documents/My Notes",
+            ".cache/app",
+            ".config/gh-not",
+        ] {
             assert!(validate_manifest(&home(p, "rw")).is_ok(), "{p}");
             assert!(validate_manifest(&home(p, "ro")).is_ok(), "{p}");
         }
@@ -605,11 +885,41 @@ mod tests {
     #[test]
     fn home_paths_reject_bad_and_protected_paths() {
         for p in [
-            "", ".", "..", "../x", "a/../b", "/etc", "a/", "a//b", "a/./b", ".config", ".local", ".local/share", ".cache",
-            ".config/autostart", ".config/autostart/x.desktop", ".local/bin", ".local/bin/tool", ".ssh", ".ssh/id_rsa", ".config/gh",
-            ".config/gh/hosts.yml", ".bashrc", ".local/share/panpak", ".local/share/panpak/userdata", ".cache/panpak", ".config/panpak",
-            ".config/mimeapps.list", ".local/share/applications", ".local/share/keyrings", ".mozilla/firefox", ".cargo/bin",
-            "caf\u{e9}", "a\nb", "a\tb", ".gnupg",
+            "",
+            ".",
+            "..",
+            "../x",
+            "a/../b",
+            "/etc",
+            "a/",
+            "a//b",
+            "a/./b",
+            ".config",
+            ".local",
+            ".local/share",
+            ".cache",
+            ".config/autostart",
+            ".config/autostart/x.desktop",
+            ".local/bin",
+            ".local/bin/tool",
+            ".ssh",
+            ".ssh/id_rsa",
+            ".config/gh",
+            ".config/gh/hosts.yml",
+            ".bashrc",
+            ".local/share/panpak",
+            ".local/share/panpak/userdata",
+            ".cache/panpak",
+            ".config/panpak",
+            ".config/mimeapps.list",
+            ".local/share/applications",
+            ".local/share/keyrings",
+            ".mozilla/firefox",
+            ".cargo/bin",
+            "caf\u{e9}",
+            "a\nb",
+            "a\tb",
+            ".gnupg",
         ] {
             let e = validate_manifest(&home(p, "rw")).expect_err(p);
             assert_eq!(code_of(&e, ErrorCode::E0000), ErrorCode::E0007, "{p:?}");
@@ -625,7 +935,10 @@ mod tests {
     fn protected_home_paths_are_all_refused_with_what_is_under_them() {
         for f in FORBIDDEN_HOME_PATHS {
             assert!(validate_manifest(&home(f, "ro")).is_err(), "{f}");
-            assert!(validate_manifest(&home(&format!("{f}/sub"), "ro")).is_err(), "{f}/sub");
+            assert!(
+                validate_manifest(&home(&format!("{f}/sub"), "ro")).is_err(),
+                "{f}/sub"
+            );
         }
         for b in BROAD_HOME_PATHS {
             assert!(validate_manifest(&home(b, "ro")).is_err(), "{b}");
@@ -639,16 +952,35 @@ mod tests {
     #[test]
     fn bus_fields_are_validated() {
         let ok = |extra: &str| validate_manifest(&with(extra));
-        ok("[permissions]\nnotifications=true\ntray=true\ndbus_own=[\"org.example.app.Second\"]\n").unwrap();
+        ok("[permissions]\nnotifications=true\ntray=true\ndbus_own=[\"org.example.app.Second\"]\n")
+            .unwrap();
         ok("[desktop]\nwm_class=\"Audacity\"\n").unwrap();
-        assert_eq!(code(ok("[permissions]\ndbus_own=[\"org.freedesktop.Notifications\"]\n")), ErrorCode::E0007);
-        assert_eq!(code(ok("[permissions]\ndbus_own=[\"org.example.*\"]\n")), ErrorCode::E0007);
+        assert_eq!(
+            code(ok(
+                "[permissions]\ndbus_own=[\"org.freedesktop.Notifications\"]\n"
+            )),
+            ErrorCode::E0007
+        );
+        assert_eq!(
+            code(ok("[permissions]\ndbus_own=[\"org.example.*\"]\n")),
+            ErrorCode::E0007
+        );
         assert_eq!(code(ok("[permissions]\ndbus_own=[\"a.b.c1\",\"a.b.c2\",\"a.b.c3\",\"a.b.c4\",\"a.b.c5\",\"a.b.c6\",\"a.b.c7\",\"a.b.c8\",\"a.b.c9\"]\n")), ErrorCode::E0007);
         ok("[desktop]\nwm_class=\"Audacity 4\"\n").unwrap();
         for w in ["", " a", "a ", "a;b", "a\\nb", "é", "a\\tb"] {
-            assert_eq!(code(ok(&format!("[desktop]\nwm_class={w:?}\n"))), ErrorCode::E0007, "{w:?}");
+            assert_eq!(
+                code(ok(&format!("[desktop]\nwm_class={w:?}\n"))),
+                ErrorCode::E0007,
+                "{w:?}"
+            );
         }
-        assert_eq!(code(ok(&format!("[desktop]\nwm_class=\"{}\"\n", "a".repeat(101)))), ErrorCode::E0007);
+        assert_eq!(
+            code(ok(&format!(
+                "[desktop]\nwm_class=\"{}\"\n",
+                "a".repeat(101)
+            ))),
+            ErrorCode::E0007
+        );
     }
 
     #[test]
@@ -659,25 +991,57 @@ mod tests {
         );
         assert!(validate_manifest(&m).is_ok());
         for n in PLACEHOLDERS {
-            assert!(validate_manifest(&launch_manifest(&format!("[\"${{{n}}}\"]"), "")).is_ok(), "{n}");
+            assert!(
+                validate_manifest(&launch_manifest(&format!("[\"${{{n}}}\"]"), "")).is_ok(),
+                "{n}"
+            );
         }
     }
 
     #[test]
     fn launch_rejects_unsafe_values() {
-        for args in ["[\"${HOME}\"]", "[\"${XDG_RUNTIME_DIR}/x\"]", "[\"${XDG_CONFIG_HOME\"]", "[\"a\\nb\"]", "[\"a\\u0000b\"]", "[\"${}\"]"] {
+        for args in [
+            "[\"${HOME}\"]",
+            "[\"${XDG_RUNTIME_DIR}/x\"]",
+            "[\"${XDG_CONFIG_HOME\"]",
+            "[\"a\\nb\"]",
+            "[\"a\\u0000b\"]",
+            "[\"${}\"]",
+        ] {
             let e = validate_manifest(&launch_manifest(args, "")).expect_err(args);
             assert_eq!(code_of(&e, ErrorCode::E0000), ErrorCode::E0007, "{args}");
         }
         let too_many = format!("[{}]", vec!["\"a\""; 65].join(","));
         assert!(validate_manifest(&launch_manifest(&too_many, "")).is_err());
         for env in [
-            "LD_PRELOAD=\"x\"", "LD_LIBRARY_PATH=\"x\"", "PATH=\"x\"", "HOME=\"x\"", "XDG_RUNTIME_DIR=\"x\"", "PYTHONPATH=\"x\"",
-            "PYTHONHOME=\"x\"", "PERL5LIB=\"x\"", "NODE_OPTIONS=\"x\"", "ELECTRON_RUN_AS_NODE=\"1\"", "GIO_MODULE_DIR=\"x\"",
-            "GTK_MODULES=\"x\"", "GTK_PATH=\"x\"", "QT_PLUGIN_PATH=\"x\"", "PANPAK_X=\"x\"", "XDG_CONFIG_HOME=\"x\"", "TMPDIR=\"x\"",
-            "lower=\"x\"", "\"1A\"=\"x\"", "\"A-B\"=\"x\"", "\"A B\"=\"x\"", "A=\"${NOPE}\"", "A=\"a\\u0001b\"",
+            "LD_PRELOAD=\"x\"",
+            "LD_LIBRARY_PATH=\"x\"",
+            "PATH=\"x\"",
+            "HOME=\"x\"",
+            "XDG_RUNTIME_DIR=\"x\"",
+            "PYTHONPATH=\"x\"",
+            "PYTHONHOME=\"x\"",
+            "PERL5LIB=\"x\"",
+            "NODE_OPTIONS=\"x\"",
+            "ELECTRON_RUN_AS_NODE=\"1\"",
+            "GIO_MODULE_DIR=\"x\"",
+            "GTK_MODULES=\"x\"",
+            "GTK_PATH=\"x\"",
+            "QT_PLUGIN_PATH=\"x\"",
+            "PANPAK_X=\"x\"",
+            "XDG_CONFIG_HOME=\"x\"",
+            "TMPDIR=\"x\"",
+            "lower=\"x\"",
+            "\"1A\"=\"x\"",
+            "\"A-B\"=\"x\"",
+            "\"A B\"=\"x\"",
+            "A=\"${NOPE}\"",
+            "A=\"a\\u0001b\"",
         ] {
-            assert!(validate_manifest(&launch_manifest("[]", env)).is_err(), "{env}");
+            assert!(
+                validate_manifest(&launch_manifest("[]", env)).is_err(),
+                "{env}"
+            );
         }
     }
 

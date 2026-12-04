@@ -42,7 +42,9 @@ pub fn history_hash(text: &[u8]) -> String {
 
 /// Read a history file. Strict: the magic line, rising revisions from 1, lowercase hex hashes, no blank or extra line.
 pub fn parse_history(bytes: &[u8]) -> Result<Vec<Entry>> {
-    let bad = |m: &str| coded(ErrorCode::E4006, format!("the history of the release is malformed ({m}): the package is damaged or was made by a faulty tool"));
+    let bad = |m: &str| {
+        coded(ErrorCode::E4006, format!("the history of the release is malformed ({m}): the package is damaged or was made by a faulty tool"))
+    };
     if bytes.len() > MAX_HISTORY_FILE {
         return Err(bad("too large"));
     }
@@ -57,17 +59,29 @@ pub fn parse_history(bytes: &[u8]) -> Result<Vec<Entry>> {
         return Err(bad("the last line does not end"));
     }
     for line in &rest[..rest.len() - 1] {
-        let (rev_text, hash) = line.split_once(' ').ok_or_else(|| bad("a line has no hash"))?;
-        let rev: u64 = rev_text.parse().map_err(|_| bad("a revision is not a number"))?;
-        if rev == 0 || rev.to_string() != rev_text || out.last().is_some_and(|(last, _)| rev <= *last) {
+        let (rev_text, hash) = line
+            .split_once(' ')
+            .ok_or_else(|| bad("a line has no hash"))?;
+        let rev: u64 = rev_text
+            .parse()
+            .map_err(|_| bad("a revision is not a number"))?;
+        if rev == 0
+            || rev.to_string() != rev_text
+            || out.last().is_some_and(|(last, _)| rev <= *last)
+        {
             return Err(bad("revisions are not rising from 1"));
         }
-        if hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
+        if hash.len() != 64
+            || !hash
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        {
             return Err(bad("a hash is not 64 lowercase hex characters"));
         }
         let mut h = [0u8; 32];
         for (i, d) in h.iter_mut().enumerate() {
-            *d = u8::from_str_radix(&hash[2 * i..2 * i + 2], 16).map_err(|_| bad("a hash is not hex"))?;
+            *d = u8::from_str_radix(&hash[2 * i..2 * i + 2], 16)
+                .map_err(|_| bad("a hash is not hex"))?;
         }
         out.push((rev, h));
         if out.len() > MAX_HISTORY {
@@ -116,7 +130,12 @@ pub enum Standing {
 
 /// A candidate that enters over an installed release (an `install` of a file, an `update`, an `apply`): its revision, its channel and
 /// the floor. `candidate_signed` is the hash of its signed message.
-pub fn check_entering(installed: &Installed, cand: &Release, candidate_signed: &[u8; 32], allow: Allow) -> Result<Standing> {
+pub fn check_entering(
+    installed: &Installed,
+    cand: &Release,
+    candidate_signed: &[u8; 32],
+    allow: Allow,
+) -> Result<Standing> {
     if cand.channel != installed.channel && !allow.switch_channel {
         return Err(coded(
             ErrorCode::E4005,
@@ -133,11 +152,20 @@ pub fn check_entering(installed: &Installed, cand: &Release, candidate_signed: &
         ));
     }
     if cand.channel != installed.channel {
-        return Ok(Standing::Switch { same_revision: cand.revision == installed.revision && *candidate_signed != installed.signed });
+        return Ok(Standing::Switch {
+            same_revision: cand.revision == installed.revision
+                && *candidate_signed != installed.signed,
+        });
     }
     if cand.revision < installed.revision {
         if !allow.downgrade {
-            return Err(coded(ErrorCode::E4001, format!("revision {} is older than the installed {}: refused (use --allow-downgrade)", cand.revision, installed.revision)));
+            return Err(coded(
+                ErrorCode::E4001,
+                format!(
+                    "revision {} is older than the installed {}: refused (use --allow-downgrade)",
+                    cand.revision, installed.revision
+                ),
+            ));
         }
         return Ok(Standing::Older);
     }
@@ -167,19 +195,33 @@ pub fn check_rollback(floor: u64, previous_revision: u64) -> Result<()> {
 /// A version that continues the installed one: the installed release is in the history of the candidate, and the history that the installed
 /// release had is the beginning of the candidate's. An app whose installed release has no history and a candidate that has none claim
 /// nothing, and pass; once there is a history it cannot be dropped.
-pub fn check_continuity(installed: &Installed, cand_revision: u64, cand_history: Option<&[Entry]>) -> Result<()> {
-    let fork = |m: String| coded(ErrorCode::E4006, format!("{m}: this is not a continuation of the installed version, it may be a fork or a forgery; nothing was changed"));
+pub fn check_continuity(
+    installed: &Installed,
+    cand_revision: u64,
+    cand_history: Option<&[Entry]>,
+) -> Result<()> {
+    let fork = |m: String| {
+        coded(ErrorCode::E4006, format!("{m}: this is not a continuation of the installed version, it may be a fork or a forgery; nothing was changed"))
+    };
     let Some(h) = cand_history else {
         if installed.history.is_some() {
-            return Err(fork("the new version has no history, and the installed one has".to_string()));
+            return Err(fork(
+                "the new version has no history, and the installed one has".to_string(),
+            ));
         }
         return Ok(());
     };
     if h.last().is_some_and(|(r, _)| *r >= cand_revision) {
         return Err(fork(format!("the history of the new version lists revisions up to {}, not below its own {cand_revision}", h.last().map(|e| e.0).unwrap_or(0))));
     }
-    if !h.iter().any(|(r, s)| *r == installed.revision && *s == installed.signed) {
-        return Err(fork(format!("the installed version (revision {}) is not in the history of the new one", installed.revision)));
+    if !h
+        .iter()
+        .any(|(r, s)| *r == installed.revision && *s == installed.signed)
+    {
+        return Err(fork(format!(
+            "the installed version (revision {}) is not in the history of the new one",
+            installed.revision
+        )));
     }
     if let Some(old) = &installed.history {
         if h.len() < old.len() || h[..old.len()] != old[..] {
@@ -192,9 +234,12 @@ pub fn check_continuity(installed: &Installed, cand_revision: u64, cand_history:
 /// The history of a release, read from its tree. A release whose manifest names no history has none; one that names it must have the
 /// file, regular and with the hash that the signed manifest gives.
 pub fn read_tree_history(tree: &std::path::Path, rel: &Release) -> Result<Option<Vec<Entry>>> {
-    let Some(want) = &rel.history else { return Ok(None) };
+    let Some(want) = &rel.history else {
+        return Ok(None);
+    };
     let path = tree.join(HISTORY_PATH);
-    let regular = std::fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_file() && m.len() as usize <= MAX_HISTORY_FILE);
+    let regular = std::fs::symlink_metadata(&path)
+        .is_ok_and(|m| m.file_type().is_file() && m.len() as usize <= MAX_HISTORY_FILE);
     if !regular {
         return Err(coded(ErrorCode::E4006, format!("the history file of the release is missing from {} or is not a regular file: `panpak repair` the app", tree.display())));
     }
@@ -204,8 +249,14 @@ pub fn read_tree_history(tree: &std::path::Path, rel: &Release) -> Result<Option
 }
 
 /// The history of a package that is a file: read from its tree entry, with every chunk checked.
-pub fn read_package_history(f: &mut std::fs::File, raw_index: &[u8], rel: &Release) -> Result<Option<Vec<Entry>>> {
-    let Some(want) = &rel.history else { return Ok(None) };
+pub fn read_package_history(
+    f: &mut std::fs::File,
+    raw_index: &[u8],
+    rel: &Release,
+) -> Result<Option<Vec<Entry>>> {
+    let Some(want) = &rel.history else {
+        return Ok(None);
+    };
     let bytes = crate::read_package_file(f, raw_index, HISTORY_PATH, MAX_HISTORY_FILE)?;
     check_history_hash(&bytes, want)?;
     Ok(Some(parse_history(&bytes)?))
@@ -232,7 +283,9 @@ pub fn note_floor(appdir: &std::path::Path, floor: u64) -> Result<()> {
 /// Remember the floor and the revision of a release whose signature was verified here: both only grow.
 pub fn note_release(appdir: &std::path::Path, floor: u64, revision: u64) -> Result<()> {
     let have = crate::trust::read(appdir);
-    if floor > have.as_ref().map_or(0, |s| s.floor) || revision > have.as_ref().map_or(0, |s| s.seen_revision) {
+    if floor > have.as_ref().map_or(0, |s| s.floor)
+        || revision > have.as_ref().map_or(0, |s| s.seen_revision)
+    {
         crate::trust::modify(appdir, |s| {
             s.floor = s.floor.max(floor);
             s.seen_revision = s.seen_revision.max(revision);
@@ -245,7 +298,10 @@ pub fn note_release(appdir: &std::path::Path, floor: u64, revision: u64) -> Resu
 /// program of the terminal. The manifest has no field that says it outright; when it has one (step 14), that field is the rule. It decides how protected mode
 /// speaks to the person: a notification for a graphical app, the terminal for the other.
 pub fn is_graphical(man: &crate::Manifest) -> bool {
-    let desktop = man.desktop.as_ref().is_some_and(|d| d.wm_class.is_some() || d.icons.as_ref().is_some_and(|i| !i.is_empty()));
+    let desktop = man
+        .desktop
+        .as_ref()
+        .is_some_and(|d| d.wm_class.is_some() || d.icons.as_ref().is_some_and(|i| !i.is_empty()));
     desktop || man.permissions.as_ref().and_then(|p| p.x11) == Some(true)
 }
 
@@ -323,7 +379,11 @@ pub fn protect(perms: &mut crate::Permissions, internet_back_on: bool) {
 }
 
 /// The history that a package made after `previous` carries: the previous one, then the previous release itself.
-pub fn extend_history(previous_history: Option<&[Entry]>, previous_revision: u64, previous_signed: [u8; 32]) -> Result<Vec<Entry>> {
+pub fn extend_history(
+    previous_history: Option<&[Entry]>,
+    previous_revision: u64,
+    previous_signed: [u8; 32],
+) -> Result<Vec<Entry>> {
     let mut h: Vec<Entry> = previous_history.map(|h| h.to_vec()).unwrap_or_default();
     if h.last().is_some_and(|(r, _)| *r >= previous_revision) {
         bail!("the history of the previous package lists revisions that are not below its own {previous_revision}");
@@ -344,11 +404,23 @@ mod tests {
     }
 
     fn rel(revision: u64, channel: &str) -> Release {
-        Release { revision, floor: 0, security: 0, channel: channel.into(), history: None }
+        Release {
+            revision,
+            floor: 0,
+            security: 0,
+            channel: channel.into(),
+            history: None,
+        }
     }
 
     fn installed(revision: u64, hist: Option<Vec<Entry>>) -> Installed {
-        Installed { revision, channel: "stable".into(), signed: h(revision as u8), history: hist, floor: 0 }
+        Installed {
+            revision,
+            channel: "stable".into(),
+            signed: h(revision as u8),
+            history: hist,
+            floor: 0,
+        }
     }
 
     fn code(e: anyhow::Error) -> ErrorCode {
@@ -356,14 +428,19 @@ mod tests {
     }
 
     #[test]
-    fn protected_mode_is_a_floor_above_the_installed_revision_and_takes_the_network_and_written_programs() {
+    fn protected_mode_is_a_floor_above_the_installed_revision_and_takes_the_network_and_written_programs(
+    ) {
         let d = std::env::temp_dir().join(format!("panpak-protected-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         assert_eq!(protected_floor(&d, 1), None, "no floor seen: not protected");
         note_floor(&d, 3).unwrap();
         assert_eq!(protected_floor(&d, 2), Some(3));
-        assert_eq!(protected_floor(&d, 3), None, "the revision of the floor itself is fine");
+        assert_eq!(
+            protected_floor(&d, 3),
+            None,
+            "the revision of the floor itself is fine"
+        );
         assert_eq!(protected_floor(&d, 9), None);
         assert!(!internet_is_back_on(&d));
         set_internet_back_on(&d, true).unwrap();
@@ -385,7 +462,15 @@ mod tests {
         };
         let mut p = asked();
         protect(&mut p, false);
-        assert_eq!((p.network, p.network_allow_tcp, p.network_bind_tcp, p.exec_written), (Some(false), None, None, Some(false)));
+        assert_eq!(
+            (
+                p.network,
+                p.network_allow_tcp,
+                p.network_bind_tcp,
+                p.exec_written
+            ),
+            (Some(false), None, None, Some(false))
+        );
         let mut p = asked();
         protect(&mut p, true);
         assert_eq!((p.network, p.network_allow_tcp.clone(), p.network_bind_tcp.clone(), p.exec_written), (Some(true), Some(vec![443]), Some(vec![8080]), Some(false)), "the internet back on keeps the network that the app asked for, not the programs it wrote");
@@ -397,7 +482,10 @@ mod tests {
         let text = encode_history(&list);
         assert!(text.starts_with("panpak-history 1\n1 0101"), "{text}");
         assert_eq!(parse_history(text.as_bytes()).unwrap(), list);
-        assert_eq!(parse_history(encode_history(&[]).as_bytes()).unwrap(), vec![]);
+        assert_eq!(
+            parse_history(encode_history(&[]).as_bytes()).unwrap(),
+            vec![]
+        );
         let one = crate::hex(&h(1));
         for (name, bad) in [
             ("no magic", format!("1 {one}\n")),
@@ -406,10 +494,19 @@ mod tests {
             ("revision 0", format!("panpak-history 1\n0 {one}\n")),
             ("leading zero", format!("panpak-history 1\n01 {one}\n")),
             ("a plus", format!("panpak-history 1\n+1 {one}\n")),
-            ("not rising", format!("panpak-history 1\n2 {one}\n2 {one}\n")),
+            (
+                "not rising",
+                format!("panpak-history 1\n2 {one}\n2 {one}\n"),
+            ),
             ("falling", format!("panpak-history 1\n3 {one}\n2 {one}\n")),
             ("short hash", "panpak-history 1\n1 abcd\n".to_string()),
-            ("upper hash", format!("panpak-history 1\n1 {}\n", one.to_uppercase().replace('0', "A"))),
+            (
+                "upper hash",
+                format!(
+                    "panpak-history 1\n1 {}\n",
+                    one.to_uppercase().replace('0', "A")
+                ),
+            ),
             ("no hash", "panpak-history 1\n1\n".to_string()),
         ] {
             let e = parse_history(bad.as_bytes()).expect_err(name);
@@ -423,22 +520,51 @@ mod tests {
     fn a_candidate_is_told_by_its_revision_and_never_by_its_version_text() {
         let i = installed(5, None);
         let go = |c: &Release, s: u8, a: Allow| check_entering(&i, c, &h(s), a);
-        assert_eq!(go(&rel(6, "stable"), 6, Allow::default()).unwrap(), Standing::Newer);
+        assert_eq!(
+            go(&rel(6, "stable"), 6, Allow::default()).unwrap(),
+            Standing::Newer
+        );
         // The same release again: nothing to do.
-        assert_eq!(go(&rel(5, "stable"), 5, Allow::default()).unwrap(), Standing::Same);
+        assert_eq!(
+            go(&rel(5, "stable"), 5, Allow::default()).unwrap(),
+            Standing::Same
+        );
         // The same number with other bytes: two publications under one number.
-        assert_eq!(code(go(&rel(5, "stable"), 99, Allow::default()).unwrap_err()), ErrorCode::E4004);
+        assert_eq!(
+            code(go(&rel(5, "stable"), 99, Allow::default()).unwrap_err()),
+            ErrorCode::E4004
+        );
         // Older: a downgrade, which only an explicit option allows.
-        assert_eq!(code(go(&rel(4, "stable"), 4, Allow::default()).unwrap_err()), ErrorCode::E4001);
-        assert_eq!(go(&rel(4, "stable"), 4, Allow { downgrade: true, ..Allow::default() }).unwrap(), Standing::Older);
+        assert_eq!(
+            code(go(&rel(4, "stable"), 4, Allow::default()).unwrap_err()),
+            ErrorCode::E4001
+        );
+        assert_eq!(
+            go(
+                &rel(4, "stable"),
+                4,
+                Allow {
+                    downgrade: true,
+                    ..Allow::default()
+                }
+            )
+            .unwrap(),
+            Standing::Older
+        );
     }
 
     #[test]
     fn nothing_below_the_floor_enters_not_even_with_allow_downgrade() {
         let mut i = installed(8, None);
         i.floor = 6;
-        let allow = Allow { downgrade: true, ..Allow::default() };
-        assert_eq!(code(check_entering(&i, &rel(5, "stable"), &h(5), allow).unwrap_err()), ErrorCode::E4003);
+        let allow = Allow {
+            downgrade: true,
+            ..Allow::default()
+        };
+        assert_eq!(
+            code(check_entering(&i, &rel(5, "stable"), &h(5), allow).unwrap_err()),
+            ErrorCode::E4003
+        );
         assert!(check_entering(&i, &rel(6, "stable"), &h(6), allow).is_ok());
         // A rollback is the same rule: the previous version below the floor is refused, one at the floor is allowed.
         assert_eq!(code(check_rollback(6, 5).unwrap_err()), ErrorCode::E4003);
@@ -450,23 +576,50 @@ mod tests {
         let i = installed(5, None);
         let e = check_entering(&i, &rel(9, "beta"), &h(9), Allow::default()).unwrap_err();
         assert_eq!(code(e), ErrorCode::E4005);
-        let sw = Allow { switch_channel: true, ..Allow::default() };
-        assert_eq!(check_entering(&i, &rel(9, "beta"), &h(9), sw).unwrap(), Standing::Switch { same_revision: false });
+        let sw = Allow {
+            switch_channel: true,
+            ..Allow::default()
+        };
+        assert_eq!(
+            check_entering(&i, &rel(9, "beta"), &h(9), sw).unwrap(),
+            Standing::Switch {
+                same_revision: false
+            }
+        );
     }
 
     #[test]
     fn a_switch_of_channel_may_go_down_and_skips_the_history_but_not_the_floor() {
         let mut i = installed(8, None);
         i.floor = 3;
-        let sw = Allow { switch_channel: true, ..Allow::default() };
+        let sw = Allow {
+            switch_channel: true,
+            ..Allow::default()
+        };
         // Beta (revision 8) to stable (revision 5): lower, and no downgrade option is needed.
-        assert_eq!(check_entering(&i, &rel(5, "beta2"), &h(5), sw).unwrap(), Standing::Switch { same_revision: false });
+        assert_eq!(
+            check_entering(&i, &rel(5, "beta2"), &h(5), sw).unwrap(),
+            Standing::Switch {
+                same_revision: false
+            }
+        );
         // The same revision with other bytes is another channel's own release, not a replay.
-        assert_eq!(check_entering(&i, &rel(8, "beta2"), &h(99), sw).unwrap(), Standing::Switch { same_revision: true });
+        assert_eq!(
+            check_entering(&i, &rel(8, "beta2"), &h(99), sw).unwrap(),
+            Standing::Switch {
+                same_revision: true
+            }
+        );
         // The floor still holds.
-        assert_eq!(code(check_entering(&i, &rel(2, "beta2"), &h(2), sw).unwrap_err()), ErrorCode::E4003);
+        assert_eq!(
+            code(check_entering(&i, &rel(2, "beta2"), &h(2), sw).unwrap_err()),
+            ErrorCode::E4003
+        );
         // Without the option the channel is refused first.
-        assert_eq!(code(check_entering(&i, &rel(5, "beta2"), &h(5), Allow::default()).unwrap_err()), ErrorCode::E4005);
+        assert_eq!(
+            code(check_entering(&i, &rel(5, "beta2"), &h(5), Allow::default()).unwrap_err()),
+            ErrorCode::E4005
+        );
     }
 
     #[test]
@@ -475,18 +628,39 @@ mod tests {
         // The installed release is in the history: it continues.
         assert!(check_continuity(&inst, 4, Some(&[(1, h(1)), (3, h(3))])).is_ok());
         // It is not: a fork (revision 3 with another message), or a history that skips it.
-        assert_eq!(code(check_continuity(&inst, 4, Some(&[(1, h(1)), (3, h(9))])).unwrap_err()), ErrorCode::E4006);
-        assert_eq!(code(check_continuity(&inst, 4, Some(&[(1, h(1)), (2, h(2))])).unwrap_err()), ErrorCode::E4006);
+        assert_eq!(
+            code(check_continuity(&inst, 4, Some(&[(1, h(1)), (3, h(9))])).unwrap_err()),
+            ErrorCode::E4006
+        );
+        assert_eq!(
+            code(check_continuity(&inst, 4, Some(&[(1, h(1)), (2, h(2))])).unwrap_err()),
+            ErrorCode::E4006
+        );
         // A history that reaches its own revision or beyond is not the history of that release.
-        assert_eq!(code(check_continuity(&inst, 3, Some(&[(3, h(3))])).unwrap_err()), ErrorCode::E4006);
+        assert_eq!(
+            code(check_continuity(&inst, 3, Some(&[(3, h(3))])).unwrap_err()),
+            ErrorCode::E4006
+        );
         // Neither has a history: nothing is claimed. Once there is one it cannot be dropped.
         assert!(check_continuity(&inst, 4, None).is_ok());
         let chained = installed(3, Some(vec![(1, h(1)), (2, h(2))]));
-        assert_eq!(code(check_continuity(&chained, 4, None).unwrap_err()), ErrorCode::E4006);
+        assert_eq!(
+            code(check_continuity(&chained, 4, None).unwrap_err()),
+            ErrorCode::E4006
+        );
         // The history of the installed release is the beginning of the new one's, not another past.
         assert!(check_continuity(&chained, 4, Some(&[(1, h(1)), (2, h(2)), (3, h(3))])).is_ok());
-        assert_eq!(code(check_continuity(&chained, 4, Some(&[(1, h(1)), (2, h(8)), (3, h(3))])).unwrap_err()), ErrorCode::E4006);
-        assert_eq!(code(check_continuity(&chained, 4, Some(&[(2, h(2)), (3, h(3))])).unwrap_err()), ErrorCode::E4006);
+        assert_eq!(
+            code(
+                check_continuity(&chained, 4, Some(&[(1, h(1)), (2, h(8)), (3, h(3))]))
+                    .unwrap_err()
+            ),
+            ErrorCode::E4006
+        );
+        assert_eq!(
+            code(check_continuity(&chained, 4, Some(&[(2, h(2)), (3, h(3))])).unwrap_err()),
+            ErrorCode::E4006
+        );
     }
 
     #[test]
@@ -517,12 +691,18 @@ mod tests {
         assert_eq!(read_tree_history(&d, &r).unwrap(), None);
         r.history = Some(history_hash(text.as_bytes()));
         // The file is missing: the tree is incomplete.
-        assert_eq!(code(read_tree_history(&d, &r).unwrap_err()), ErrorCode::E4006);
+        assert_eq!(
+            code(read_tree_history(&d, &r).unwrap_err()),
+            ErrorCode::E4006
+        );
         std::fs::write(d.join(HISTORY_PATH), &text).unwrap();
         assert_eq!(read_tree_history(&d, &r).unwrap(), Some(vec![(1, h(1))]));
         // Changed after the signature: the hash does not match.
         std::fs::write(d.join(HISTORY_PATH), encode_history(&[(1, h(2))])).unwrap();
-        assert_eq!(code(read_tree_history(&d, &r).unwrap_err()), ErrorCode::E4006);
+        assert_eq!(
+            code(read_tree_history(&d, &r).unwrap_err()),
+            ErrorCode::E4006
+        );
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -558,6 +738,9 @@ mod tests {
             assert!(check_release(&man(bad)).is_err(), "{bad}");
         }
         // The table is closed.
-        assert!(toml::from_str::<Manifest>(&format!("{base}[release]\nrevision = 1\nfuture = 1\n")).is_err());
+        assert!(toml::from_str::<Manifest>(&format!(
+            "{base}[release]\nrevision = 1\nfuture = 1\n"
+        ))
+        .is_err());
     }
 }

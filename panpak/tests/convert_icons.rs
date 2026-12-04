@@ -12,7 +12,8 @@ use std::{
 };
 
 fn work(name: &str) -> PathBuf {
-    let d = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("convert-icons-{name}-{}", std::process::id()));
+    let d = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("convert-icons-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&d);
     fs::create_dir_all(d.join("run")).unwrap();
     fs::set_permissions(d.join("run"), fs::Permissions::from_mode(0o700)).unwrap();
@@ -20,7 +21,11 @@ fn work(name: &str) -> PathBuf {
 }
 
 fn cli(home: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_panpak")).env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/panpak-test-no-bus")
+    Command::new(env!("CARGO_BIN_EXE_panpak"))
+        .env(
+            "DBUS_SESSION_BUS_ADDRESS",
+            "unix:path=/nonexistent/panpak-test-no-bus",
+        )
         .args(args)
         .current_dir(home)
         .env("HOME", home)
@@ -34,11 +39,20 @@ fn cli(home: &Path, args: &[&str]) -> Output {
 }
 
 fn text(o: &Output) -> String {
-    format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr))
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&o.stdout),
+        String::from_utf8_lossy(&o.stderr)
+    )
 }
 
 fn fixture(name: &str) -> Vec<u8> {
-    fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../panpak-icon/tests/data").join(name)).unwrap()
+    fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../panpak-icon/tests/data")
+            .join(name),
+    )
+    .unwrap()
 }
 
 const ID: &str = "org.example.converted";
@@ -53,7 +67,10 @@ struct Lab {
 impl Drop for Lab {
     fn drop(&mut self) {
         if !std::thread::panicking() {
-            let _ = Command::new("chmod").args(["-R", "u+w"]).arg(&self.home).output();
+            let _ = Command::new("chmod")
+                .args(["-R", "u+w"])
+                .arg(&self.home)
+                .output();
             let _ = fs::remove_dir_all(&self.home);
         }
     }
@@ -62,11 +79,20 @@ impl Drop for Lab {
 fn lab(name: &str) -> Lab {
     let home = work(name);
     let key = home.join("secret.key");
-    assert!(cli(&home, &["keygen", "-o", key.to_str().unwrap()]).status.success());
+    assert!(cli(&home, &["keygen", "-o", key.to_str().unwrap()])
+        .status
+        .success());
     let stub = home.join("stub");
     fs::write(&stub, "#!/bin/sh\necho 1\n").unwrap();
     fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
-    let o = cli(&home, &["install-runtime", stub.to_str().unwrap(), "--allow-unsigned"]);
+    let o = cli(
+        &home,
+        &[
+            "install-runtime",
+            stub.to_str().unwrap(),
+            "--allow-unsigned",
+        ],
+    );
     assert!(o.status.success(), "{}", text(&o));
     Lab { home, key, stub }
 }
@@ -114,24 +140,52 @@ impl Lab {
         fs::write(&src, image).unwrap();
         let out = self.home.join("converted.panpak");
         let _ = fs::remove_file(&out);
-        let mut args = vec!["convert", src.to_str().unwrap(), "--id", ID, "--stub", self.stub.to_str().unwrap(), "--secret-file", self.key.to_str().unwrap(), "-o", out.to_str().unwrap()];
+        let mut args = vec![
+            "convert",
+            src.to_str().unwrap(),
+            "--id",
+            ID,
+            "--stub",
+            self.stub.to_str().unwrap(),
+            "--secret-file",
+            self.key.to_str().unwrap(),
+            "-o",
+            out.to_str().unwrap(),
+        ];
         args.extend_from_slice(extra);
         (cli(&self.home, &args), out)
     }
     fn manifest(&self, pkg: &Path) -> String {
         let m = self.home.join("manifest.toml");
-        let o = cli(&self.home, &["dump-manifest", pkg.to_str().unwrap(), m.to_str().unwrap()]);
+        let o = cli(
+            &self.home,
+            &["dump-manifest", pkg.to_str().unwrap(), m.to_str().unwrap()],
+        );
         assert!(o.status.success(), "{}", text(&o));
         fs::read_to_string(m).unwrap()
     }
     fn install(&self, pkg: &Path) -> Output {
-        cli(&self.home, &["install", "--yes", "--trust-first-key", pkg.to_str().unwrap()])
+        cli(
+            &self.home,
+            &[
+                "install",
+                "--yes",
+                "--trust-first-key",
+                pkg.to_str().unwrap(),
+            ],
+        )
     }
     fn icon(&self, side: u32) -> PathBuf {
-        self.home.join(format!(".local/share/icons/hicolor/{side}x{side}/apps/panpak.{ID}.png"))
+        self.home.join(format!(
+            ".local/share/icons/hicolor/{side}x{side}/apps/panpak.{ID}.png"
+        ))
     }
     fn entry(&self) -> String {
-        fs::read_to_string(self.home.join(format!(".local/share/applications/panpak.{ID}.desktop"))).unwrap()
+        fs::read_to_string(
+            self.home
+                .join(format!(".local/share/applications/panpak.{ID}.desktop")),
+        )
+        .unwrap()
     }
     fn icons_installed(&self) -> Vec<u32> {
         (1..=1024).filter(|s| self.icon(*s).exists()).collect()
@@ -142,13 +196,25 @@ impl Lab {
 /// icon are links.
 fn real_layout() -> Vec<Node<'static>> {
     vec![
-        Node::File("AppRun", b"#!/bin/sh\nexec \"$APPDIR/bin/app\" \"$@\"\n".to_vec()),
+        Node::File(
+            "AppRun",
+            b"#!/bin/sh\nexec \"$APPDIR/bin/app\" \"$@\"\n".to_vec(),
+        ),
         Node::File("app.desktop", desktop_file()),
         Node::File("bin/app", b"#!/bin/sh\nexit 0\n".to_vec()),
         Node::Link("usr", "."),
-        Node::File("share/icons/hicolor/256x256/apps/app.png", fixture("ok-256-rgba.png")),
-        Node::File("share/icons/hicolor/32x32/apps/app.png", fixture("bad-text.png")),
-        Node::File("share/icons/hicolor/16x16/apps/app.png", fixture("ok-16-rgba.png")),
+        Node::File(
+            "share/icons/hicolor/256x256/apps/app.png",
+            fixture("ok-256-rgba.png"),
+        ),
+        Node::File(
+            "share/icons/hicolor/32x32/apps/app.png",
+            fixture("bad-text.png"),
+        ),
+        Node::File(
+            "share/icons/hicolor/16x16/apps/app.png",
+            fixture("ok-16-rgba.png"),
+        ),
         Node::Link("app.png", "share/icons/hicolor/256x256/apps/app.png"),
         Node::Link(".DirIcon", "app.png"),
     ]
@@ -161,27 +227,63 @@ fn an_appimage_with_usr_linked_to_dot_gets_its_icons_cleaned_in_the_package() {
     assert!(o.status.success(), "{}", text(&o));
     let t = text(&o);
     // The text chunk of the 32 icon is removed and said; two other sources have the size of the first (256).
-    assert!(t.contains("panpak pack: icon usr/share/icons/hicolor/32x32/apps/app.png: removed the chunks tEXt"), "{t}");
-    assert!(t.contains("note: icon not used: app.png: same size (256x256) as .DirIcon") && t.contains("same size (256x256) as .DirIcon, which is used"), "{t}");
+    assert!(
+        t.contains(
+            "panpak pack: icon usr/share/icons/hicolor/32x32/apps/app.png: removed the chunks tEXt"
+        ),
+        "{t}"
+    );
+    assert!(
+        t.contains("note: icon not used: app.png: same size (256x256) as .DirIcon")
+            && t.contains("same size (256x256) as .DirIcon, which is used"),
+        "{t}"
+    );
     // The signed manifest points only into `.panpak/icons`, the largest first.
     let m = l.manifest(&pkg);
-    assert!(m.contains("\".panpak/icons/256.png\", \".panpak/icons/32.png\", \".panpak/icons/16.png\""), "{m}");
+    assert!(
+        m.contains("\".panpak/icons/256.png\", \".panpak/icons/32.png\", \".panpak/icons/16.png\""),
+        "{m}"
+    );
     assert!(!m.contains("share/icons"), "{m}");
     // Converting again gives the same package. It is asked before the install: once the app is installed a conversion follows it (the revision
     // after the installed one), which is a different package on purpose.
     let first = fs::read(&pkg).unwrap();
     let (o, pkg2) = l.convert(&appimage(real_layout()), &[]);
     assert!(o.status.success());
-    assert_eq!(first, fs::read(pkg2).unwrap(), "the same AppImage always gives the same package");
+    assert_eq!(
+        first,
+        fs::read(pkg2).unwrap(),
+        "the same AppImage always gives the same package"
+    );
     let o = l.install(&pkg);
     assert!(o.status.success(), "{}", text(&o));
-    assert_eq!(l.icons_installed(), Vec::<u32>::new(), "nothing is copied to the user's hicolor");
+    assert_eq!(
+        l.icons_installed(),
+        Vec::<u32>::new(),
+        "nothing is copied to the user's hicolor"
+    );
     // The entry names the stable link `<store>/apps/<id>/icon.png`, which points at the largest icon of the tree (256); the 32-pixel icon of the tree is the cleaned one.
-    let icon = l.entry().lines().find_map(|x| x.strip_prefix("Icon=").map(PathBuf::from)).unwrap();
-    assert_eq!(icon, l.home.join(".local/share/panpak/apps").join(ID).join("icon.png"), "{}", icon.display());
+    let icon = l
+        .entry()
+        .lines()
+        .find_map(|x| x.strip_prefix("Icon=").map(PathBuf::from))
+        .unwrap();
+    assert_eq!(
+        icon,
+        l.home
+            .join(".local/share/panpak/apps")
+            .join(ID)
+            .join("icon.png"),
+        "{}",
+        icon.display()
+    );
     assert_eq!(fs::read(&icon).unwrap(), fixture("ok-256-rgba.png"));
     let tree_file = fs::canonicalize(&icon).unwrap();
-    assert!(tree_file.starts_with(fs::canonicalize(l.home.join(".local/share/panpak/trees")).unwrap()), "{}", tree_file.display());
+    assert!(
+        tree_file.starts_with(fs::canonicalize(l.home.join(".local/share/panpak/trees")).unwrap()),
+        "{}",
+        tree_file.display()
+    );
     let cleaned = fs::read(tree_file.with_file_name("32.png")).unwrap();
     assert_ne!(cleaned, fixture("bad-text.png"));
     assert!(!cleaned.windows(4).any(|w| w == b"tEXt"));
@@ -189,7 +291,10 @@ fn an_appimage_with_usr_linked_to_dot_gets_its_icons_cleaned_in_the_package() {
     let (o, pkg3) = l.convert(&appimage(real_layout()), &[]);
     assert!(o.status.success(), "{}", text(&o));
     let m = l.manifest(&pkg3);
-    assert!(m.contains("revision = 2") && !m.contains("revision = 1"), "{m}");
+    assert!(
+        m.contains("revision = 2") && !m.contains("revision = 1"),
+        "{m}"
+    );
     let o = l.install(&pkg3);
     assert!(o.status.success(), "{}", text(&o));
 }
@@ -199,14 +304,21 @@ fn a_usr_link_to_a_folder_outside_the_tree_is_never_written_through_or_read() {
     let l = lab("usr-outside");
     let outside = l.home.join("outside");
     fs::create_dir_all(outside.join("share/icons/hicolor/48x48/apps")).unwrap();
-    fs::write(outside.join("share/icons/hicolor/48x48/apps/app.png"), fixture("ok-48-rgba.png")).unwrap();
+    fs::write(
+        outside.join("share/icons/hicolor/48x48/apps/app.png"),
+        fixture("ok-48-rgba.png"),
+    )
+    .unwrap();
     fs::write(outside.join("victim"), "keep").unwrap();
     let snapshot = |d: &Path| {
         let mut v = Vec::new();
         let mut stack = vec![d.to_path_buf()];
         while let Some(p) = stack.pop() {
             for e in fs::read_dir(&p).unwrap().flatten() {
-                v.push((e.path(), fs::metadata(e.path()).map(|m| m.len()).unwrap_or(0)));
+                v.push((
+                    e.path(),
+                    fs::metadata(e.path()).map(|m| m.len()).unwrap_or(0),
+                ));
                 if e.file_type().unwrap().is_dir() {
                     stack.push(e.path());
                 }
@@ -222,16 +334,26 @@ fn a_usr_link_to_a_folder_outside_the_tree_is_never_written_through_or_read() {
         Node::File("bin/app", b"#!/bin/sh\nexit 0\n".to_vec()),
         Node::Link("usr", &abs),
         // The icon is only reachable through the link; `.DirIcon` and a `panpak.toml` point out as well.
-        Node::Link(".DirIcon", &format!("{abs}/share/icons/hicolor/48x48/apps/app.png")),
+        Node::Link(
+            ".DirIcon",
+            &format!("{abs}/share/icons/hicolor/48x48/apps/app.png"),
+        ),
         Node::Link("panpak.toml", &format!("{abs}/victim")),
     ]);
     let (o, pkg) = l.convert(&image, &[]);
     assert!(o.status.success(), "{}", text(&o));
     let t = text(&o);
     // The links that lead out are not taken at all, and the conversion says so.
-    assert!(t.contains("3 symbolic link(s) point outside the AppImage and were not taken"), "{t}");
+    assert!(
+        t.contains("3 symbolic link(s) point outside the AppImage and were not taken"),
+        "{t}"
+    );
     assert!(t.contains("WARNING: no usable PNG icon"), "{t}");
-    assert_eq!(snapshot(&outside), before, "a file was written outside the tree");
+    assert_eq!(
+        snapshot(&outside),
+        before,
+        "a file was written outside the tree"
+    );
     assert_eq!(fs::read_to_string(outside.join("victim")).unwrap(), "keep");
     // The package has no icon, and the app gets the generic one.
     assert!(!l.manifest(&pkg).contains("icons"), "{}", l.manifest(&pkg));
@@ -248,20 +370,38 @@ fn a_bin_link_to_a_folder_outside_the_tree_stops_the_wrapper_from_being_written(
     fs::write(outside.join("app"), "#!/bin/sh\nexit 0\n").unwrap();
     let abs = outside.to_str().unwrap().to_string();
     // The entry is a script (so convert wants a wrapper in `bin/`), and `bin` leads out of the tree.
-    let image = appimage(vec![Node::File("app.desktop", desktop_file()), Node::Link("bin", &abs)]);
+    let image = appimage(vec![
+        Node::File("app.desktop", desktop_file()),
+        Node::Link("bin", &abs),
+    ]);
     let (o, _) = l.convert(&image, &[]);
     assert!(!o.status.success(), "{}", text(&o));
-    let names: Vec<_> = fs::read_dir(&outside).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
-    assert_eq!(names, ["app"], "a file was written outside the tree: {names:?}");
+    let names: Vec<_> = fs::read_dir(&outside)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(
+        names,
+        ["app"],
+        "a file was written outside the tree: {names:?}"
+    );
 }
 
 #[test]
 fn an_appimage_with_a_dot_panpak_folder_is_refused() {
     let l = lab("reserved");
     let mut nodes = real_layout();
-    nodes.push(Node::File(".panpak/icons/48.png", fixture("ok-48-rgba.png")));
+    nodes.push(Node::File(
+        ".panpak/icons/48.png",
+        fixture("ok-48-rgba.png"),
+    ));
     let (o, _) = l.convert(&appimage(nodes), &[]);
-    assert!(!o.status.success() && text(&o).contains("reserved"), "{}", text(&o));
+    assert!(
+        !o.status.success() && text(&o).contains("reserved"),
+        "{}",
+        text(&o)
+    );
 }
 
 #[test]
@@ -269,20 +409,54 @@ fn the_icon_option_replaces_what_the_appimage_has_and_is_read_from_outside_the_t
     let l = lab("icon-option");
     let mine = l.home.join("mine.png");
     fs::write(&mine, fixture("bad-icc.png")).unwrap();
-    let (o, pkg) = l.convert(&appimage(real_layout()), &["--icon", mine.to_str().unwrap()]);
+    let (o, pkg) = l.convert(
+        &appimage(real_layout()),
+        &["--icon", mine.to_str().unwrap()],
+    );
     assert!(o.status.success(), "{}", text(&o));
     assert!(text(&o).contains("removed the chunks iCCP"), "{}", text(&o));
-    assert!(l.manifest(&pkg).contains("icons = [\".panpak/icons/32.png\"]"), "{}", l.manifest(&pkg));
+    assert!(
+        l.manifest(&pkg)
+            .contains("icons = [\".panpak/icons/32.png\"]"),
+        "{}",
+        l.manifest(&pkg)
+    );
     assert!(l.install(&pkg).status.success());
-    let icon = l.entry().lines().find_map(|x| x.strip_prefix("Icon=").map(PathBuf::from)).unwrap();
-    assert_eq!(icon, l.home.join(".local/share/panpak/apps").join(ID).join("icon.png"), "the entry names the stable link: {}", l.entry());
-    assert_eq!(fs::canonicalize(&icon).unwrap().file_name().unwrap(), "32.png", "it reaches the 32-pixel icon of the tree");
+    let icon = l
+        .entry()
+        .lines()
+        .find_map(|x| x.strip_prefix("Icon=").map(PathBuf::from))
+        .unwrap();
+    assert_eq!(
+        icon,
+        l.home
+            .join(".local/share/panpak/apps")
+            .join(ID)
+            .join("icon.png"),
+        "the entry names the stable link: {}",
+        l.entry()
+    );
+    assert_eq!(
+        fs::canonicalize(&icon).unwrap().file_name().unwrap(),
+        "32.png",
+        "it reaches the 32-pixel icon of the tree"
+    );
     assert!(l.icons_installed().is_empty());
     // A bad file given with --icon is an error, and so is a missing one.
     fs::write(&mine, "<svg/>").unwrap();
-    let (o, _) = l.convert(&appimage(real_layout()), &["--icon", mine.to_str().unwrap()]);
-    assert!(!o.status.success() && text(&o).contains("SVG"), "{}", text(&o));
-    let (o, _) = l.convert(&appimage(real_layout()), &["--icon", l.home.join("missing.png").to_str().unwrap()]);
+    let (o, _) = l.convert(
+        &appimage(real_layout()),
+        &["--icon", mine.to_str().unwrap()],
+    );
+    assert!(
+        !o.status.success() && text(&o).contains("SVG"),
+        "{}",
+        text(&o)
+    );
+    let (o, _) = l.convert(
+        &appimage(real_layout()),
+        &["--icon", l.home.join("missing.png").to_str().unwrap()],
+    );
     assert!(!o.status.success());
 }
 
@@ -291,31 +465,82 @@ fn the_permissions_option_declares_what_the_converter_gives_the_app_and_reads_no
     let l = lab("perms-option");
     let file = l.home.join("perms.toml");
     fs::write(&file, "[permissions]\nx11 = true\nnetwork = true\naudio = true\n[[permissions.xdg_dirs]]\nname = \"pictures\"\naccess = \"rw\"\n").unwrap();
-    let (o, pkg) = l.convert(&appimage(real_layout()), &["--permissions", file.to_str().unwrap()]);
+    let (o, pkg) = l.convert(
+        &appimage(real_layout()),
+        &["--permissions", file.to_str().unwrap()],
+    );
     assert!(o.status.success(), "{}", text(&o));
     let m = l.manifest(&pkg);
-    assert!(m.contains("network = true") && m.contains("audio = true") && m.contains("name = \"pictures\""), "{m}");
+    assert!(
+        m.contains("network = true")
+            && m.contains("audio = true")
+            && m.contains("name = \"pictures\""),
+        "{m}"
+    );
     // Without the option the manifest has none of it.
     let (o, plain) = l.convert(&appimage(real_layout()), &[]);
     assert!(o.status.success(), "{}", text(&o));
-    assert!(!l.manifest(&plain).contains("network"), "{}", l.manifest(&plain));
+    assert!(
+        !l.manifest(&plain).contains("network"),
+        "{}",
+        l.manifest(&plain)
+    );
     // Another section in the file is not read: a converter gives permissions, not another table of the manifest.
-    fs::write(&file, "[permissions]\nnetwork = true\n[update]\nurl = \"https://e.org/x\"\n").unwrap();
-    let (o, _) = l.convert(&appimage(real_layout()), &["--permissions", file.to_str().unwrap()]);
-    assert!(!o.status.success() && text(&o).contains("only [permissions] tables and [launch.env]"), "{}", text(&o));
+    fs::write(
+        &file,
+        "[permissions]\nnetwork = true\n[update]\nurl = \"https://e.org/x\"\n",
+    )
+    .unwrap();
+    let (o, _) = l.convert(
+        &appimage(real_layout()),
+        &["--permissions", file.to_str().unwrap()],
+    );
+    assert!(
+        !o.status.success() && text(&o).contains("only [permissions] tables and [launch.env]"),
+        "{}",
+        text(&o)
+    );
     // The environment of the launch is read (`[launch.env]`), the start arguments are not.
     fs::write(&file, "[permissions]\nnetwork = true\n[launch.env]\nQT_QPA_PLATFORMTHEME = \"xdgdesktopportal\"\n").unwrap();
-    let (o, pkg) = l.convert(&appimage(real_layout()), &["--permissions", file.to_str().unwrap()]);
+    let (o, pkg) = l.convert(
+        &appimage(real_layout()),
+        &["--permissions", file.to_str().unwrap()],
+    );
     assert!(o.status.success(), "{}", text(&o));
-    assert!(l.manifest(&pkg).contains("QT_QPA_PLATFORMTHEME = \"xdgdesktopportal\""), "{}", l.manifest(&pkg));
-    fs::write(&file, "[permissions]\nnetwork = true\n[launch]\nargs = [\"--x\"]\n").unwrap();
-    let (o, _) = l.convert(&appimage(real_layout()), &["--permissions", file.to_str().unwrap()]);
-    assert!(!o.status.success() && text(&o).contains("not start arguments"), "{}", text(&o));
+    assert!(
+        l.manifest(&pkg)
+            .contains("QT_QPA_PLATFORMTHEME = \"xdgdesktopportal\""),
+        "{}",
+        l.manifest(&pkg)
+    );
+    fs::write(
+        &file,
+        "[permissions]\nnetwork = true\n[launch]\nargs = [\"--x\"]\n",
+    )
+    .unwrap();
+    let (o, _) = l.convert(
+        &appimage(real_layout()),
+        &["--permissions", file.to_str().unwrap()],
+    );
+    assert!(
+        !o.status.success() && text(&o).contains("not start arguments"),
+        "{}",
+        text(&o)
+    );
     // A permission that `pack` refuses is refused, and so is a file that is not there.
     fs::write(&file, "[permissions]\nnetwork = \"yes\"\n").unwrap();
-    let (o, _) = l.convert(&appimage(real_layout()), &["--permissions", file.to_str().unwrap()]);
+    let (o, _) = l.convert(
+        &appimage(real_layout()),
+        &["--permissions", file.to_str().unwrap()],
+    );
     assert!(!o.status.success());
-    let (o, _) = l.convert(&appimage(real_layout()), &["--permissions", l.home.join("missing.toml").to_str().unwrap()]);
+    let (o, _) = l.convert(
+        &appimage(real_layout()),
+        &[
+            "--permissions",
+            l.home.join("missing.toml").to_str().unwrap(),
+        ],
+    );
     assert!(!o.status.success());
 }
 
@@ -325,11 +550,18 @@ fn the_level_option_takes_a_zstd_level_from_1_to_22_and_refuses_other_words() {
     for level in ["1", "19", "22"] {
         let (o, pkg) = l.convert(&appimage(real_layout()), &["--level", level]);
         assert!(o.status.success(), "{level}: {}", text(&o));
-        assert!(l.manifest(&pkg).contains("compression = \"zstd\""), "level {level}");
+        assert!(
+            l.manifest(&pkg).contains("compression = \"zstd\""),
+            "level {level}"
+        );
     }
     for bad in ["0", "23", "fast", "-1"] {
         let (o, _) = l.convert(&appimage(real_layout()), &["--level", bad]);
-        assert!(!o.status.success() && text(&o).contains("--level must be a number from 1 to 22"), "{bad}: {}", text(&o));
+        assert!(
+            !o.status.success() && text(&o).contains("--level must be a number from 1 to 22"),
+            "{bad}: {}",
+            text(&o)
+        );
     }
 }
 
@@ -341,33 +573,71 @@ fn the_wm_class_option_sets_the_window_class_that_the_desktop_groups_by() {
     assert!(o.status.success(), "{}", text(&o));
     let before = l.manifest(&plain);
     // With it, the class that the converter gives is the one in the manifest, whatever the desktop file says.
-    let (o, pkg) = l.convert(&appimage(real_layout()), &["--wm-class", "org.example.Window"]);
+    let (o, pkg) = l.convert(
+        &appimage(real_layout()),
+        &["--wm-class", "org.example.Window"],
+    );
     assert!(o.status.success(), "{}", text(&o));
     let m = l.manifest(&pkg);
-    assert!(m.contains("wm_class = \"org.example.Window\""), "{m}\n(without the option:)\n{before}");
+    assert!(
+        m.contains("wm_class = \"org.example.Window\""),
+        "{m}\n(without the option:)\n{before}"
+    );
     // A class that is not a plain window class is refused.
-    let (o, _) = l.convert(&appimage(real_layout()), &["--wm-class", "bad class\nwith lines"]);
-    assert!(!o.status.success() && text(&o).contains("not a plain window class"), "{}", text(&o));
+    let (o, _) = l.convert(
+        &appimage(real_layout()),
+        &["--wm-class", "bad class\nwith lines"],
+    );
+    assert!(
+        !o.status.success() && text(&o).contains("not a plain window class"),
+        "{}",
+        text(&o)
+    );
 }
 
 #[test]
 fn the_append_option_adds_a_setting_at_the_end_of_a_file_of_the_app_and_nothing_else() {
     let l = lab("append-option");
     let mut layout = real_layout();
-    layout.push(Node::File("etc/app/rc", b"# defaults
+    layout.push(Node::File(
+        "etc/app/rc",
+        b"# defaults
 # (check yes)
-".to_vec()));
+"
+        .to_vec(),
+    ));
     layout.push(Node::Link("etc/app/rc-link", "rc"));
     layout.push(Node::Link("etc/via", "app"));
     let text_file = l.home.join("append.txt");
-    fs::write(&text_file, "# Updates come from Panpak, not from the program.\n(check no)\n").unwrap();
+    fs::write(
+        &text_file,
+        "# Updates come from Panpak, not from the program.\n(check no)\n",
+    )
+    .unwrap();
     let arg = format!("etc/app/rc={}", text_file.display());
     let (o, pkg) = l.convert(&appimage(layout), &["--append", &arg]);
     assert!(o.status.success(), "{}", text(&o));
-    assert!(text(&o).contains("appended 61 bytes to etc/app/rc (Updates come from Panpak, not from the program.)"), "{}", text(&o));
-    assert!(l.manifest(&pkg).contains("[origin]"), "{}", l.manifest(&pkg));
+    assert!(
+        text(&o).contains(
+            "appended 61 bytes to etc/app/rc (Updates come from Panpak, not from the program.)"
+        ),
+        "{}",
+        text(&o)
+    );
+    assert!(
+        l.manifest(&pkg).contains("[origin]"),
+        "{}",
+        l.manifest(&pkg)
+    );
     // What is refused: a file that is not in the app, a path that leaves the tree, a link (as the last name and on the way), a folder.
-    for bad in ["etc/app/other", "../etc/app/rc", "/etc/app/rc", "etc/app/rc-link", "etc/via/rc", "etc/app"] {
+    for bad in [
+        "etc/app/other",
+        "../etc/app/rc",
+        "/etc/app/rc",
+        "etc/app/rc-link",
+        "etc/via/rc",
+        "etc/app",
+    ] {
         let arg = format!("{bad}={}", text_file.display());
         let mut layout = real_layout();
         layout.push(Node::File("etc/app/rc", b"# defaults\n".to_vec()));
@@ -383,24 +653,56 @@ fn the_append_option_adds_a_setting_at_the_end_of_a_file_of_the_app_and_nothing_
     layout.push(Node::File("etc/app/rc", b"x\n".to_vec()));
     let arg = format!("etc/app/rc={}", big.display());
     let (o, _) = l.convert(&appimage(layout), &["--append", &arg]);
-    assert!(!o.status.success() && text(&o).contains("larger than 4 KiB"), "{}", text(&o));
+    assert!(
+        !o.status.success() && text(&o).contains("larger than 4 KiB"),
+        "{}",
+        text(&o)
+    );
 }
 
 #[test]
 fn a_conversion_can_name_where_it_is_updated_from_and_follow_an_earlier_one() {
     let l = lab("update-url");
-    let (o, v1) = l.convert(&appimage(real_layout()), &["--update-url", "https://example.org/conversions/app.panpak"]);
+    let (o, v1) = l.convert(
+        &appimage(real_layout()),
+        &["--update-url", "https://example.org/conversions/app.panpak"],
+    );
     assert!(o.status.success(), "{}", text(&o));
-    assert!(l.manifest(&v1).contains("url = \"https://example.org/conversions/app.panpak\"") && l.manifest(&v1).contains("revision = 1"), "{}", l.manifest(&v1));
+    assert!(
+        l.manifest(&v1)
+            .contains("url = \"https://example.org/conversions/app.panpak\"")
+            && l.manifest(&v1).contains("revision = 1"),
+        "{}",
+        l.manifest(&v1)
+    );
     // The second conversion follows the first one: the revision goes up (the helper writes every conversion to one file, so the first is kept under another name).
     let first = l.home.join("first.panpak");
     fs::copy(&v1, &first).unwrap();
-    let (o, v2) = l.convert(&appimage(real_layout()), &["--update-url", "https://example.org/conversions/app.panpak", "--previous", first.to_str().unwrap()]);
+    let (o, v2) = l.convert(
+        &appimage(real_layout()),
+        &[
+            "--update-url",
+            "https://example.org/conversions/app.panpak",
+            "--previous",
+            first.to_str().unwrap(),
+        ],
+    );
     assert!(o.status.success(), "{}", text(&o));
-    assert!(l.manifest(&v2).contains("revision = 2") && l.manifest(&v2).contains("history = "), "{}", l.manifest(&v2));
+    assert!(
+        l.manifest(&v2).contains("revision = 2") && l.manifest(&v2).contains("history = "),
+        "{}",
+        l.manifest(&v2)
+    );
     // An address that is not https is refused.
-    let (o, _) = l.convert(&appimage(real_layout()), &["--update-url", "http://example.org/app.panpak"]);
-    assert!(!o.status.success() && text(&o).contains("https://"), "{}", text(&o));
+    let (o, _) = l.convert(
+        &appimage(real_layout()),
+        &["--update-url", "http://example.org/app.panpak"],
+    );
+    assert!(
+        !o.status.success() && text(&o).contains("https://"),
+        "{}",
+        text(&o)
+    );
 }
 
 #[test]
@@ -414,11 +716,32 @@ fn only_a_dir_icon_link_is_enough() {
     ]);
     let (o, pkg) = l.convert(&image, &[]);
     assert!(o.status.success(), "{}", text(&o));
-    assert!(l.manifest(&pkg).contains("icons = [\".panpak/icons/32.png\"]"), "{}", l.manifest(&pkg));
+    assert!(
+        l.manifest(&pkg)
+            .contains("icons = [\".panpak/icons/32.png\"]"),
+        "{}",
+        l.manifest(&pkg)
+    );
     assert!(l.install(&pkg).status.success());
-    let icon = l.entry().lines().find_map(|x| x.strip_prefix("Icon=").map(PathBuf::from)).unwrap();
-    assert_eq!(icon, l.home.join(".local/share/panpak/apps").join(ID).join("icon.png"), "the entry names the stable link: {}", l.entry());
-    assert_eq!(fs::canonicalize(&icon).unwrap().file_name().unwrap(), "32.png", "it reaches the 32-pixel icon of the tree");
+    let icon = l
+        .entry()
+        .lines()
+        .find_map(|x| x.strip_prefix("Icon=").map(PathBuf::from))
+        .unwrap();
+    assert_eq!(
+        icon,
+        l.home
+            .join(".local/share/panpak/apps")
+            .join(ID)
+            .join("icon.png"),
+        "the entry names the stable link: {}",
+        l.entry()
+    );
+    assert_eq!(
+        fs::canonicalize(&icon).unwrap().file_name().unwrap(),
+        "32.png",
+        "it reaches the 32-pixel icon of the tree"
+    );
     assert!(l.icons_installed().is_empty());
 }
 
@@ -427,24 +750,42 @@ fn a_link_that_points_outside_the_appimage_is_left_out_and_listed() {
     let l = lab("link-dropped");
     let mut nodes = real_layout();
     // Like the man page of MuseScore (a path of the build machine) and the sitecustomize.py of the Python of GIMP (a file of /etc).
-    nodes.push(Node::Link("share/man/man1/app.1.gz", "/home/runner/work/App/App/build/app.1.gz"));
-    nodes.push(Node::Link("lib/python3/sitecustomize.py", "/etc/python3/sitecustomize.py"));
+    nodes.push(Node::Link(
+        "share/man/man1/app.1.gz",
+        "/home/runner/work/App/App/build/app.1.gz",
+    ));
+    nodes.push(Node::Link(
+        "lib/python3/sitecustomize.py",
+        "/etc/python3/sitecustomize.py",
+    ));
     nodes.push(Node::Link("lib/up.so", "../../../elsewhere/up.so"));
     let (o, pkg) = l.convert(&appimage(nodes), &[]);
     let t = text(&o);
     assert!(o.status.success(), "{t}");
-    assert!(t.contains("3 symbolic link(s) point outside the AppImage and were not taken"), "{t}");
-    assert!(t.contains("share/man/man1/app.1.gz -> /home/runner/work/App/App/build/app.1.gz"), "{t}");
+    assert!(
+        t.contains("3 symbolic link(s) point outside the AppImage and were not taken"),
+        "{t}"
+    );
+    assert!(
+        t.contains("share/man/man1/app.1.gz -> /home/runner/work/App/App/build/app.1.gz"),
+        "{t}"
+    );
     // The package installs, and the links are not in it (the index holds the path of every entry).
     let o = l.install(&pkg);
     assert!(o.status.success(), "{}", text(&o));
     let idx = l.home.join("index.raw");
-    let o = cli(&l.home, &["dump-index", pkg.to_str().unwrap(), idx.to_str().unwrap()]);
+    let o = cli(
+        &l.home,
+        &["dump-index", pkg.to_str().unwrap(), idx.to_str().unwrap()],
+    );
     assert!(o.status.success(), "{}", text(&o));
     let raw = fs::read(idx).unwrap();
     let has = |needle: &str| raw.windows(needle.len()).any(|w| w == needle.as_bytes());
     assert!(has("bin/app"), "the program is in the package");
-    assert!(!has("app.1.gz") && !has("sitecustomize.py") && !has("up.so"), "a link that points outside is in the package");
+    assert!(
+        !has("app.1.gz") && !has("sitecustomize.py") && !has("up.so"),
+        "a link that points outside is in the package"
+    );
 }
 
 #[test]
@@ -457,7 +798,10 @@ fn an_entry_that_is_a_link_outside_the_appimage_stops_the_conversion_with_a_clea
     let (o, _) = l.convert(&image, &[]);
     let t = text(&o);
     assert!(!o.status.success(), "{t}");
-    assert!(t.contains("usr/bin/app") && t.contains("outside the AppImage") && t.contains("--entry"), "{t}");
+    assert!(
+        t.contains("usr/bin/app") && t.contains("outside the AppImage") && t.contains("--entry"),
+        "{t}"
+    );
 }
 
 #[test]
@@ -473,7 +817,12 @@ fn a_library_that_is_a_link_outside_the_appimage_and_is_asked_for_stops_the_conv
     let (o, _) = l.convert(&image, &[]);
     let t = text(&o);
     assert!(!o.status.success(), "{t}");
-    assert!(t.contains("libgone.so.1") && t.contains("outside the AppImage") && t.contains("asks for it"), "{t}");
+    assert!(
+        t.contains("libgone.so.1")
+            && t.contains("outside the AppImage")
+            && t.contains("asks for it"),
+        "{t}"
+    );
 }
 
 /// A minimal little-endian ELF64 shared object whose only dynamic entry is DT_NEEDED `name` (enough for the DT_NEEDED reader).
@@ -527,8 +876,21 @@ fn convert_without_a_key_makes_none_and_says_which_command_makes_one() {
     fs::write(&src, appimage(real_layout())).unwrap();
     let out = l.home.join("converted.panpak");
     let run = |extra: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_panpak")).env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/panpak-test-no-bus")
-            .args(["convert", src.to_str().unwrap(), "--id", ID, "--stub", l.stub.to_str().unwrap(), "-o", out.to_str().unwrap()])
+        Command::new(env!("CARGO_BIN_EXE_panpak"))
+            .env(
+                "DBUS_SESSION_BUS_ADDRESS",
+                "unix:path=/nonexistent/panpak-test-no-bus",
+            )
+            .args([
+                "convert",
+                src.to_str().unwrap(),
+                "--id",
+                ID,
+                "--stub",
+                l.stub.to_str().unwrap(),
+                "-o",
+                out.to_str().unwrap(),
+            ])
             .args(extra)
             .current_dir(&l.home)
             .env("HOME", &l.home)
@@ -545,24 +907,80 @@ fn convert_without_a_key_makes_none_and_says_which_command_makes_one() {
     // No key: an error that names the command. A key is never made by itself, and nothing is written.
     let o = run(&[]);
     let t = text(&o);
-    assert!(!o.status.success() && t.contains("PANPAK-E1000") && t.contains("panpak key new"), "{t}");
-    assert!(!key.exists() && !l.home.join(".config/panpak").exists() && !out.exists(), "a key or a package was made without being asked for");
+    assert!(
+        !o.status.success() && t.contains("PANPAK-E1000") && t.contains("panpak key new"),
+        "{t}"
+    );
+    assert!(
+        !key.exists() && !l.home.join(".config/panpak").exists() && !out.exists(),
+        "a key or a package was made without being asked for"
+    );
     // `key new` makes the key, the recovery commitment beside it and the words of the recovery key (shown once).
-    let o = Command::new(env!("CARGO_BIN_EXE_panpak")).env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/panpak-test-no-bus").args(["key", "new"]).env("HOME", &l.home).env("XDG_CONFIG_HOME", l.home.join(".config")).stdin(std::process::Stdio::null()).output().unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_panpak"))
+        .env(
+            "DBUS_SESSION_BUS_ADDRESS",
+            "unix:path=/nonexistent/panpak-test-no-bus",
+        )
+        .args(["key", "new"])
+        .env("HOME", &l.home)
+        .env("XDG_CONFIG_HOME", l.home.join(".config"))
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
     let t = text(&o);
-    assert!(o.status.success() && t.contains("RECOVERY PHRASE") && t.contains("key:    ed25519:"), "{t}");
-    assert_eq!(fs::metadata(&key).unwrap().permissions().mode() & 0o777, 0o600);
-    assert_eq!(fs::metadata(key.parent().unwrap()).unwrap().permissions().mode() & 0o777, 0o700);
-    assert!(fs::read_to_string(l.home.join(".config/panpak/secret.key.recovery")).unwrap().starts_with("blake3:"));
+    assert!(
+        o.status.success() && t.contains("RECOVERY PHRASE") && t.contains("key:    ed25519:"),
+        "{t}"
+    );
+    assert_eq!(
+        fs::metadata(&key).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    assert_eq!(
+        fs::metadata(key.parent().unwrap())
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o700
+    );
+    assert!(
+        fs::read_to_string(l.home.join(".config/panpak/secret.key.recovery"))
+            .unwrap()
+            .starts_with("blake3:")
+    );
     // The words are not kept anywhere on the machine, and a second `key new` does not overwrite.
-    let words: Vec<&str> = t.lines().skip_while(|l| !l.contains("RECOVERY PHRASE")).filter(|l| l.starts_with("    ")).flat_map(|l| l.split_whitespace()).collect();
+    let words: Vec<&str> = t
+        .lines()
+        .skip_while(|l| !l.contains("RECOVERY PHRASE"))
+        .filter(|l| l.starts_with("    "))
+        .flat_map(|l| l.split_whitespace())
+        .collect();
     assert_eq!(words.len(), 24, "{t}");
     assert!(!fs::read_to_string(&key).unwrap().contains(words[0]));
-    let again = Command::new(env!("CARGO_BIN_EXE_panpak")).env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/panpak-test-no-bus").args(["key", "new"]).env("HOME", &l.home).env("XDG_CONFIG_HOME", l.home.join(".config")).stdin(std::process::Stdio::null()).output().unwrap();
-    assert!(!again.status.success() && text(&again).contains("must not exist"), "{}", text(&again));
+    let again = Command::new(env!("CARGO_BIN_EXE_panpak"))
+        .env(
+            "DBUS_SESSION_BUS_ADDRESS",
+            "unix:path=/nonexistent/panpak-test-no-bus",
+        )
+        .args(["key", "new"])
+        .env("HOME", &l.home)
+        .env("XDG_CONFIG_HOME", l.home.join(".config"))
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    assert!(
+        !again.status.success() && text(&again).contains("must not exist"),
+        "{}",
+        text(&again)
+    );
     // With the key, convert works, and says nothing about a key.
     let first = fs::read_to_string(&key).unwrap();
     let o = run(&[]);
-    assert!(o.status.success() && !text(&o).contains("made your key"), "{}", text(&o));
+    assert!(
+        o.status.success() && !text(&o).contains("made your key"),
+        "{}",
+        text(&o)
+    );
     assert_eq!(fs::read_to_string(&key).unwrap(), first);
 }

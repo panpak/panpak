@@ -31,13 +31,27 @@ pub struct Slice {
 
 /// Check the files of `entries` from `cursor` on against the signed index, until `budget` bytes have been read or `until` has passed.
 /// At least one entry is checked per call, so that a budget smaller than a file still goes forward.
-pub fn verify_slice(tree: &Path, chunks: &[panpak_core::Chunk], entries: &[panpak_core::Entry], cursor: u64, budget: u64, until: std::time::Instant) -> Slice {
-    let start = if (cursor as usize) < entries.len() { cursor as usize } else { 0 };
+pub fn verify_slice(
+    tree: &Path,
+    chunks: &[panpak_core::Chunk],
+    entries: &[panpak_core::Entry],
+    cursor: u64,
+    budget: u64,
+    until: std::time::Instant,
+) -> Slice {
+    let start = if (cursor as usize) < entries.len() {
+        cursor as usize
+    } else {
+        0
+    };
     let (mut i, mut bytes, mut bad) = (start, 0u64, Vec::new());
     while i < entries.len() {
         let e = &entries[i];
         if let panpak_core::Kind::File { chunks: ids } = &e.kind {
-            bytes += ids.iter().map(|&c| chunks[c as usize].raw as u64).sum::<u64>();
+            bytes += ids
+                .iter()
+                .map(|&c| chunks[c as usize].raw as u64)
+                .sum::<u64>();
         }
         bad.extend(verify_tree(tree, chunks, std::slice::from_ref(e)).0);
         i += 1;
@@ -46,7 +60,12 @@ pub fn verify_slice(tree: &Path, chunks: &[panpak_core::Chunk], entries: &[panpa
         }
     }
     let wrapped = i >= entries.len();
-    Slice { next_cursor: if wrapped { 0 } else { i as u64 }, bytes, bad, wrapped }
+    Slice {
+        next_cursor: if wrapped { 0 } else { i as u64 },
+        bytes,
+        bad,
+        wrapped,
+    }
 }
 
 /// The arguments of `org.freedesktop.portal.Notification.AddNotification (s id, a{sv} notification)`: the id that replaces an older notice of the same app, and the
@@ -56,13 +75,27 @@ pub fn notification_args(app_id: &str, name: &str, version: &str) -> Vec<panpak_
     let clean = |s: &str| s.chars().filter(|c| !c.is_control()).collect::<String>();
     let title = format!("{}: a security update is ready", clean(name));
     let body = format!("Version {} is ready and is applied the next time {} is started. Close it and open it again to be protected now.", clean(version), clean(name));
-    let entry = |k: &str, v: String| Value::Entry(Box::new(Value::str(k)), Box::new(Value::variant(Value::Str(v))));
-    vec![Value::Str(format!("panpak-update-{app_id}")), Value::Array("{sv}".into(), vec![entry("title", title), entry("body", body)])]
+    let entry = |k: &str, v: String| {
+        Value::Entry(
+            Box::new(Value::str(k)),
+            Box::new(Value::variant(Value::Str(v))),
+        )
+    };
+    vec![
+        Value::Str(format!("panpak-update-{app_id}")),
+        Value::Array(
+            "{sv}".into(),
+            vec![entry("title", title), entry("body", body)],
+        ),
+    ]
 }
 
 /// Show the notice through the notification portal, with the D-Bus client of panpak. Nothing is shown (and nothing fails) when there is no session bus or no portal.
 fn notify(app_id: &str, name: &str, version: &str) {
-    let Ok(mut conn) = panpak_core::dbus::Connection::session(std::time::Duration::from_secs(3)) else { return };
+    let Ok(mut conn) = panpak_core::dbus::Connection::session(std::time::Duration::from_secs(3))
+    else {
+        return;
+    };
     let _ = conn.call(
         "org.freedesktop.portal.Desktop",
         "/org/freedesktop/portal/desktop",
@@ -78,7 +111,13 @@ fn copy_runs(app_id: &str) -> bool {
 }
 
 /// `panpak background [--force] [--after-start] [--allow-insecure-http] <app id>`.
-pub fn cmd_background(app_id: &str, force: bool, after_start: bool, at_exit: bool, allow_insecure: bool) -> Result<()> {
+pub fn cmd_background(
+    app_id: &str,
+    force: bool,
+    after_start: bool,
+    at_exit: bool,
+    allow_insecure: bool,
+) -> Result<()> {
     panpak_core::validate_app_id(app_id)?;
     let store = store_dir()?;
     let appdir = store.join("apps").join(app_id);
@@ -89,8 +128,17 @@ pub fn cmd_background(app_id: &str, force: bool, after_start: bool, at_exit: boo
     if at_exit {
         // The last copy has just ended: what it left undone, in this order. The staged update is applied (nothing is asked: a version with new permissions waits for the user), then
         // the files found damaged are repaired (this may use the network), then the rest of the job as usual.
-        if let Err(e) = cmd_apply(app_id, false, false, true, panpak_core::release::Allow::default()) {
-            eprintln!("panpak: {app_id}: the staged update was not applied: {}", panpak_core::err_text(&e));
+        if let Err(e) = cmd_apply(
+            app_id,
+            false,
+            false,
+            true,
+            panpak_core::release::Allow::default(),
+        ) {
+            eprintln!(
+                "panpak: {app_id}: the staged update was not applied: {}",
+                panpak_core::err_text(&e)
+            );
         }
         cmd_repair_if_damaged(app_id, allow_insecure)?;
         gc::after(&store, &[]);
@@ -103,7 +151,9 @@ pub fn cmd_background(app_id: &str, force: bool, after_start: bool, at_exit: boo
         }
     }
     // One job per app: a second one that finds the first at work has nothing to do.
-    let Some(_job) = job_lock(&store, app_id)? else { return Ok(()) };
+    let Some(_job) = job_lock(&store, app_id)? else {
+        return Ok(());
+    };
     let now = bgstate::now();
     if !force && !bgstate::due(&appdir, now) {
         return Ok(());
@@ -114,7 +164,15 @@ pub fn cmd_background(app_id: &str, force: bool, after_start: bool, at_exit: boo
     // 1. The update: staged, never applied here.
     let has_url = fs::read_to_string(appdir.join("update.url")).is_ok_and(|u| !u.trim().is_empty());
     if config.updates && has_url {
-        match cmd_update(app_id, false, false, panpak_core::release::Allow::default(), allow_insecure, 30, true) {
+        match cmd_update(
+            app_id,
+            false,
+            false,
+            panpak_core::release::Allow::default(),
+            allow_insecure,
+            30,
+            true,
+        ) {
             Ok(_) => {
                 st.failures = 0;
                 st.last_check = now;
@@ -123,7 +181,10 @@ pub fn cmd_background(app_id: &str, force: bool, after_start: bool, at_exit: boo
             Err(e) => {
                 st.failures += 1;
                 st.next_check = now + bgstate::backoff(st.failures);
-                eprintln!("panpak: the check for an update of {app_id} failed: {}", panpak_core::err_text(&e));
+                eprintln!(
+                    "panpak: the check for an update of {app_id} failed: {}",
+                    panpak_core::err_text(&e)
+                );
             }
         }
     } else {
@@ -131,7 +192,10 @@ pub fn cmd_background(app_id: &str, force: bool, after_start: bool, at_exit: boo
     }
 
     // 2. A security update that waits because the app runs: one notice per version.
-    if let (Some(staged), Some(state)) = (panpak_core::pending::staged_record(&appdir), panpak_core::pending::read_state(&appdir)) {
+    if let (Some(staged), Some(state)) = (
+        panpak_core::pending::staged_record(&appdir),
+        panpak_core::pending::read_state(&appdir),
+    ) {
         if state.security && !state.needs_accept {
             if let Ok(o) = panpak_core::record::open_verified(&staged) {
                 let root12: String = panpak_core::hex(&o.footer.root).chars().take(12).collect();
@@ -145,7 +209,15 @@ pub fn cmd_background(app_id: &str, force: bool, after_start: bool, at_exit: boo
 
     // 3. The rotating verification of the installed files.
     if config.verify_mb > 0 {
-        verify_step(app_id, &store, &appdir, &config, &mut st, now, allow_insecure);
+        verify_step(
+            app_id,
+            &store,
+            &appdir,
+            &config,
+            &mut st,
+            now,
+            allow_insecure,
+        );
     }
     bgstate::write(&appdir, &st)
 }
@@ -155,13 +227,24 @@ fn job_lock(store: &Path, app_id: &str) -> Result<Option<File>> {
     use std::os::unix::io::AsRawFd;
     let dir = store.join("locks");
     fs::create_dir_all(&dir)?;
-    let f = fs::OpenOptions::new().create(true).append(true).open(dir.join(format!("{app_id}.bg")))?;
+    let f = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join(format!("{app_id}.bg")))?;
     // SAFETY: flock on a descriptor that `f` owns.
     let r = unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
     Ok((r == 0).then_some(f))
 }
 
-fn verify_step(app_id: &str, store: &Path, appdir: &Path, config: &panpak_core::config::Config, st: &mut BgState, now: u64, allow_insecure: bool) {
+fn verify_step(
+    app_id: &str,
+    store: &Path,
+    appdir: &Path,
+    config: &panpak_core::config::Config,
+    st: &mut BgState,
+    now: u64,
+    allow_insecure: bool,
+) {
     let today = now / bgstate::DAY;
     if st.verify_day != today {
         st.verify_day = today;
@@ -172,11 +255,20 @@ fn verify_step(app_id: &str, store: &Path, appdir: &Path, config: &panpak_core::
         return;
     }
     // The app lock keeps a removal or an update from moving the files while they are read.
-    let Ok(_app) = panpak_core::applock::lock_for(store, app_id, std::time::Duration::from_secs(2)) else { return };
-    let Ok(rec_path) = panpak_core::durable::resolve_link(&appdir.join("current")) else { return };
-    let Ok(rec) = panpak_core::record::open_verified(&rec_path) else { return };
+    let Ok(_app) = panpak_core::applock::lock_for(store, app_id, std::time::Duration::from_secs(2))
+    else {
+        return;
+    };
+    let Ok(rec_path) = panpak_core::durable::resolve_link(&appdir.join("current")) else {
+        return;
+    };
+    let Ok(rec) = panpak_core::record::open_verified(&rec_path) else {
+        return;
+    };
     let tree = store.join("trees").join(panpak_core::hex(&rec.footer.root));
-    let Ok((chunks, entries)) = panpak_core::parse_index(&rec.raw_index) else { return };
+    let Ok((chunks, entries)) = panpak_core::parse_index(&rec.raw_index) else {
+        return;
+    };
     if !tree.join(".complete").exists() {
         return;
     }
@@ -192,7 +284,11 @@ fn verify_step(app_id: &str, store: &Path, appdir: &Path, config: &panpak_core::
     }
     st.damaged = st.damaged.saturating_add(slice.bad.len() as u32);
     st.damaged_first = slice.bad[0].display().to_string();
-    eprintln!("panpak: {app_id}: {} file(s) do not match the signed index, for example {}", slice.bad.len(), st.damaged_first);
+    eprintln!(
+        "panpak: {app_id}: {} file(s) do not match the signed index, for example {}",
+        slice.bad.len(),
+        st.damaged_first
+    );
     drop(_app);
     // Made right now when no copy of the app runs; otherwise at a start with none (the stub asks for it), or by `panpak repair`.
     if try_repair(app_id, allow_insecure) {
@@ -210,7 +306,10 @@ fn try_repair(app_id: &str, allow_insecure: bool) -> bool {
     match cmd_repair(app_id, None, allow_insecure, 30) {
         Ok(()) => true,
         Err(e) => {
-            eprintln!("panpak: {app_id} could not be repaired now: {}", panpak_core::err_text(&e));
+            eprintln!(
+                "panpak: {app_id} could not be repaired now: {}",
+                panpak_core::err_text(&e)
+            );
             false
         }
     }
@@ -244,8 +343,15 @@ mod tests {
         let sig: String = a.iter().map(Value::signature).collect();
         assert_eq!(sig, "sa{sv}");
         assert_eq!(a[0], Value::str("panpak-update-org.example.app"));
-        let Value::Array(_, entries) = &a[1] else { panic!() };
+        let Value::Array(_, entries) = &a[1] else {
+            panic!()
+        };
         let text = format!("{entries:?}");
-        assert!(text.contains("Aname: a security update is ready") && text.contains("Version 1.2 is ready") && !text.contains('\n'), "{text}");
+        assert!(
+            text.contains("Aname: a security update is ready")
+                && text.contains("Version 1.2 is ready")
+                && !text.contains('\n'),
+            "{text}"
+        );
     }
 }

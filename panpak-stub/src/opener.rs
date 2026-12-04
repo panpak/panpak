@@ -4,19 +4,29 @@
 //! checks it and passes it on to a `Target`. Today the target is the real `xdg-open` of the system;
 //! it can be replaced by the OpenURI portal without touching the channel or the rules.
 //! Rules: PANPAK-FORMAT.md §9.3, THREAT-MODEL.md §3.
-use anyhow::{bail, ensure, Context, Result};
 use crate::receiver;
+use anyhow::{bail, ensure, Context, Result};
 use panpak_core::{frames, OpenTarget as Target, RateLimit};
 use std::{
     io::{BufRead, BufReader, Read, Write},
-    os::unix::{fs::DirBuilderExt, net::{UnixListener, UnixStream}, process::CommandExt},
+    os::unix::{
+        fs::DirBuilderExt,
+        net::{UnixListener, UnixStream},
+        process::CommandExt,
+    },
     path::{Path, PathBuf},
     process::{Command, Stdio},
     time::{Duration, Instant},
 };
 
 /// Names the view answers to. The stub looks at `argv[0]`.
-pub const NAMES: &[&str] = &["xdg-open", "gnome-open", "kde-open", "kde-open5", "kde-open6"];
+pub const NAMES: &[&str] = &[
+    "xdg-open",
+    "gnome-open",
+    "kde-open",
+    "kde-open5",
+    "kde-open6",
+];
 
 /// In the view, below the runtime folder: the folder of the links (first in `PATH`) and the socket.
 pub const BIN_DIR: &str = "panpak/bin";
@@ -30,7 +40,10 @@ const IO_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Is this program name one of the opener commands?
 pub fn is_opener_name(argv0: &str) -> bool {
-    Path::new(argv0).file_name().and_then(|n| n.to_str()).is_some_and(|n| NAMES.contains(&n))
+    Path::new(argv0)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| NAMES.contains(&n))
 }
 
 /// The first `name` in `path` (a `PATH` value) that is a file someone can execute.
@@ -39,7 +52,9 @@ pub fn find_in_path(name: &str, path: &std::ffi::OsStr) -> Option<PathBuf> {
     std::env::split_paths(path)
         .filter(|d| d.is_absolute())
         .map(|d| d.join(name))
-        .find(|p| std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0))
+        .find(|p| {
+            std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        })
 }
 
 /// The `xdg-open` of the system, found in the `PATH` of the outer stub at start and run with the
@@ -57,7 +72,10 @@ pub struct SystemXdgOpen {
 
 impl SystemXdgOpen {
     pub fn new(program: PathBuf) -> Self {
-        Self { program, live: Default::default() }
+        Self {
+            program,
+            live: Default::default(),
+        }
     }
 }
 
@@ -85,7 +103,11 @@ fn close_from_3() {
 /// stub (the launch environment, which is the user's session when started from the menu); the one of the user's systemd manager (a start from a unit or a
 /// terminal without it); the defaults of the specification with the folders where Flatpak and Snap export their applications. On Bluefin the only browser
 /// is a Flatpak, and without those folders `xdg-open` ended with "Not Found" (defect 55).
-fn data_dirs_for_open(own: Option<String>, home: Option<String>, manager: impl FnOnce() -> Option<String>) -> Option<String> {
+fn data_dirs_for_open(
+    own: Option<String>,
+    home: Option<String>,
+    manager: impl FnOnce() -> Option<String>,
+) -> Option<String> {
     if own.as_deref().is_some_and(|v| !v.is_empty()) {
         return None;
     }
@@ -97,7 +119,15 @@ fn data_dirs_for_open(own: Option<String>, home: Option<String>, manager: impl F
         dirs.push(format!("{h}/.local/share/flatpak/exports/share"));
         dirs.push(format!("{h}/.local/share"));
     }
-    dirs.extend(["/var/lib/flatpak/exports/share", "/var/lib/snapd/desktop", "/usr/local/share", "/usr/share"].map(String::from));
+    dirs.extend(
+        [
+            "/var/lib/flatpak/exports/share",
+            "/var/lib/snapd/desktop",
+            "/usr/local/share",
+            "/usr/share",
+        ]
+        .map(String::from),
+    );
     Some(dirs.join(":"))
 }
 
@@ -112,18 +142,33 @@ fn user_manager_data_dirs() -> Option<String> {
 
 #[cfg(not(test))]
 fn user_manager_data_dirs_now() -> Option<String> {
-    let exe = ["/usr/bin/systemctl", "/bin/systemctl", "/run/current-system/sw/bin/systemctl"].into_iter().find(|p| Path::new(p).exists())?;
-    let out = Command::new(exe).args(["--user", "show-environment"]).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
+    let exe = [
+        "/usr/bin/systemctl",
+        "/bin/systemctl",
+        "/run/current-system/sw/bin/systemctl",
+    ]
+    .into_iter()
+    .find(|p| Path::new(p).exists())?;
+    let out = Command::new(exe)
+        .args(["--user", "show-environment"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
     if !out.status.success() {
         return None;
     }
-    String::from_utf8_lossy(&out.stdout).lines().find_map(|l| l.strip_prefix("XDG_DATA_DIRS=")).map(|v| v.trim_matches('\'').to_string())
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .find_map(|l| l.strip_prefix("XDG_DATA_DIRS="))
+        .map(|v| v.trim_matches('\'').to_string())
 }
 
 /// Protected mode: no address is opened (an address, `https://host/?data=...` in the browser of the person, is a way for data to leave). Set once by the
 /// outer stub, before any thread that opens addresses starts; both ways of opening (the channel of `xdg-open` and OpenURI of the router) end in
 /// `SystemXdgOpen`, so the one flag covers both. A refusal is told to the person (`Notice`): the app alone would just see a link that does nothing.
-static ADDRESSES_FORBIDDEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static ADDRESSES_FORBIDDEN: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 static NOTICE: std::sync::OnceLock<Notice> = std::sync::OnceLock::new();
 /// When the person was told last (seconds since the epoch): an app that tries a hundred links is told about once.
 static TOLD_AT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -148,7 +193,9 @@ pub fn forbid_addresses(forbid: bool, notice: Option<Notice>) {
 fn tell_refusal() {
     use std::sync::atomic::Ordering::SeqCst;
     let Some(n) = NOTICE.get() else { return };
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
     let last = TOLD_AT.load(SeqCst);
     if last != 0 && now.saturating_sub(last) < TELL_EVERY_SECS {
         return;
@@ -189,8 +236,15 @@ impl SystemXdgOpen {
         }
         let mut cmd = Command::new(&self.program);
         // The address starts with http:, https: or mailto:, so it cannot be taken for an option.
-        cmd.arg(url).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
-        if let Some(v) = data_dirs_for_open(std::env::var("XDG_DATA_DIRS").ok(), std::env::var("HOME").ok(), user_manager_data_dirs) {
+        cmd.arg(url)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped());
+        if let Some(v) = data_dirs_for_open(
+            std::env::var("XDG_DATA_DIRS").ok(),
+            std::env::var("HOME").ok(),
+            user_manager_data_dirs,
+        ) {
             cmd.env("XDG_DATA_DIRS", v);
         }
         // SAFETY: the closure calls only setsid and close_range/close (async-signal-safe).
@@ -201,7 +255,9 @@ impl SystemXdgOpen {
                 Ok(())
             });
         }
-        let mut child = cmd.spawn().map_err(|e| format!("run {}: {e}", self.program.display()))?;
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| format!("run {}: {e}", self.program.display()))?;
         self.live.fetch_add(1, SeqCst);
         let live = self.live.clone();
         let end = Instant::now() + OPEN_WAIT;
@@ -234,7 +290,11 @@ impl SystemXdgOpen {
                     None => "xdg-open was stopped by a signal".to_string(),
                 };
                 let text = text.trim();
-                Err(if text.is_empty() { why } else { format!("{why}: {}", text.lines().next().unwrap_or("")) })
+                Err(if text.is_empty() {
+                    why
+                } else {
+                    format!("{why}: {}", text.lines().next().unwrap_or(""))
+                })
             }
             None => {
                 // Still running: a browser that xdg-open started and waits for. A thread reaps it.
@@ -306,7 +366,11 @@ fn place_fds(listener: i32, actor: i32) -> std::io::Result<()> {
     unsafe {
         let l = libc::fcntl(listener, libc::F_DUPFD, 10);
         let a = libc::fcntl(actor, libc::F_DUPFD, 10);
-        if l < 0 || a < 0 || libc::dup2(l, receiver::LISTEN_FD) < 0 || libc::dup2(a, receiver::ACTOR_FD) < 0 {
+        if l < 0
+            || a < 0
+            || libc::dup2(l, receiver::LISTEN_FD) < 0
+            || libc::dup2(a, receiver::ACTOR_FD) < 0
+        {
             return Err(std::io::Error::last_os_error());
         }
     }
@@ -327,13 +391,23 @@ impl Server {
     /// `Pending::spawn`, which the stub calls once it is in the final scope of the app, so that the receiver is in it too
     /// (PANPAK-FORMAT.md §9.5: one unit for the whole app). Until then a client waits in the queue of the socket.
     pub fn bind<T: Target>(dir: &Path, target: T, launch: Launch) -> Result<Pending<T>> {
-        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir).with_context(|| format!("create {}", dir.display()))?;
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(dir)
+            .with_context(|| format!("create {}", dir.display()))?;
         clean_stale(dir);
         let path = dir.join(format!("open.{}.sock", std::process::id()));
         let _ = std::fs::remove_file(&path);
-        let listener = UnixListener::bind(&path).with_context(|| format!("bind {}", path.display()))?;
+        let listener =
+            UnixListener::bind(&path).with_context(|| format!("bind {}", path.display()))?;
         std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
-        Ok(Pending { path, listener, launch, target })
+        Ok(Pending {
+            path,
+            listener,
+            launch,
+            target,
+        })
     }
 
     #[cfg(test)]
@@ -357,7 +431,12 @@ impl<T: Target> Pending<T> {
 
     /// Start the receiver on the socket and act on what it passes on. On failure the socket is removed.
     pub fn spawn(self) -> Result<Server> {
-        let Pending { path, listener, launch, target } = self;
+        let Pending {
+            path,
+            listener,
+            launch,
+            target,
+        } = self;
         let (mine, theirs) = UnixStream::pair().context("socket pair")?;
         let receiver = match spawn_receiver(launch, &listener, &theirs) {
             Ok(r) => r,
@@ -371,7 +450,9 @@ impl<T: Target> Pending<T> {
         drop(listener);
         drop(theirs);
         let mut server = Server { path, receiver };
-        let spawned = std::thread::Builder::new().name("opener".into()).spawn(move || act_loop(mine, Some(target), None));
+        let spawned = std::thread::Builder::new()
+            .name("opener".into())
+            .spawn(move || act_loop(mine, Some(target), None));
         if let Err(e) = spawned {
             server.receiver.end();
             return Err(e).context("start the opener thread");
@@ -380,17 +461,26 @@ impl<T: Target> Pending<T> {
     }
 }
 
-fn spawn_receiver(launch: Launch, listener: &UnixListener, theirs: &UnixStream) -> Result<Receiver> {
+fn spawn_receiver(
+    launch: Launch,
+    listener: &UnixListener,
+    theirs: &UnixStream,
+) -> Result<Receiver> {
     use std::os::fd::AsRawFd;
     let (l, a) = (listener.as_raw_fd(), theirs.as_raw_fd());
     match launch {
         Launch::Exec(exe) => {
             let mut cmd = Command::new(exe);
-            cmd.arg(receiver::FLAG).stdin(Stdio::null()).stdout(Stdio::null());
+            cmd.arg(receiver::FLAG)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null());
             // SAFETY: the closure calls only fcntl, dup2 and close_range (async-signal-safe).
             unsafe { cmd.pre_exec(move || place_fds(l, a)) };
             let child = cmd.spawn().context("start the receiver")?;
-            Ok(Receiver { pid: child.id() as i32, child: Some(child) })
+            Ok(Receiver {
+                pid: child.id() as i32,
+                child: Some(child),
+            })
         }
         #[cfg(test)]
         Launch::Fork => {
@@ -425,7 +515,9 @@ pub fn serve_actor_with(
     target: Option<impl Target>,
     chooser: Option<crate::chooser::Actor>,
 ) -> std::io::Result<std::thread::JoinHandle<()>> {
-    std::thread::Builder::new().name("opener-router".into()).spawn(move || act_loop(sock, target, chooser))
+    std::thread::Builder::new()
+        .name("opener-router".into())
+        .spawn(move || act_loop(sock, target, chooser))
 }
 
 /// The program that opens addresses, found in the `PATH` of this process.
@@ -446,7 +538,11 @@ impl Target for NoOpener {
 /// The actor: read frames from the receiver, check each one again, act on it, answer. Ends when the receiver closes
 /// its side or sends something that is not a frame (the receiver is then not trusted any more). A file dialog request is
 /// handled on a thread of its own, because the dialog takes as long as the user takes; its answer carries the token of the request.
-fn act_loop(mut sock: UnixStream, target: Option<impl Target>, chooser: Option<crate::chooser::Actor>) {
+fn act_loop(
+    mut sock: UnixStream,
+    target: Option<impl Target>,
+    chooser: Option<crate::chooser::Actor>,
+) {
     let mut target: Box<dyn Target> = match target {
         Some(t) => Box::new(t),
         None => Box::new(NoOpener),
@@ -464,22 +560,36 @@ fn act_loop(mut sock: UnixStream, target: Option<impl Target>, chooser: Option<c
                 Ok(Some((req, used))) => {
                     pending.drain(..used);
                     // A dialog request has the token of the router in front; one without it is not one (the answer is the old "not done").
-                    if req.kind == frames::KIND_FILE_CHOOSER && panpak_core::filechooser::parse_request_payload(&req.payload).is_some() {
+                    if req.kind == frames::KIND_FILE_CHOOSER
+                        && panpak_core::filechooser::parse_request_payload(&req.payload).is_some()
+                    {
                         match &chooser {
                             Some(c) => c.request(&req.payload, writer.clone()),
-                            None => crate::chooser::answer_ended(&writer, &req.payload, "this system has no file dialog for the app"),
+                            None => crate::chooser::answer_ended(
+                                &writer,
+                                &req.payload,
+                                "this system has no file dialog for the app",
+                            ),
                         }
                         continue;
                     }
                     let resp = frames::act(&req, &mut limit, Instant::now(), &mut *target);
-                    let ok = writer.lock().map(|mut w| w.write_all(&frames::encode_response(resp.status, &resp.text)).is_ok()).unwrap_or(false);
+                    let ok = writer
+                        .lock()
+                        .map(|mut w| {
+                            w.write_all(&frames::encode_response(resp.status, &resp.text))
+                                .is_ok()
+                        })
+                        .unwrap_or(false);
                     if !ok {
                         return;
                     }
                 }
                 Ok(None) => break,
                 Err(e) => {
-                    eprintln!("panpak: the receiver sent a bad frame ({e}); the open channel is closed");
+                    eprintln!(
+                        "panpak: the receiver sent a bad frame ({e}); the open channel is closed"
+                    );
                     return;
                 }
             }
@@ -500,10 +610,17 @@ impl Drop for Server {
 
 /// Remove `open.<pid>.sock` files whose process is gone.
 fn clean_stale(dir: &Path) {
-    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
     for e in rd.flatten() {
         let name = e.file_name();
-        let Some(pid) = name.to_str().and_then(|n| n.strip_prefix("open.")).and_then(|n| n.strip_suffix(".sock")).and_then(|n| n.parse::<u32>().ok()) else {
+        let Some(pid) = name
+            .to_str()
+            .and_then(|n| n.strip_prefix("open."))
+            .and_then(|n| n.strip_suffix(".sock"))
+            .and_then(|n| n.parse::<u32>().ok())
+        else {
             continue;
         };
         if !Path::new(&format!("/proc/{pid}")).exists() {
@@ -515,16 +632,23 @@ fn clean_stale(dir: &Path) {
 /// The inner side: `xdg-open <address>` in the view. Returns the exit status.
 pub fn client(args: &[String], runtime_dir: Option<&Path>) -> i32 {
     let run = || -> Result<()> {
-        let [url] = args else { bail!("usage: xdg-open <address> (one address: http, https or mailto)") };
+        let [url] = args else {
+            bail!("usage: xdg-open <address> (one address: http, https or mailto)")
+        };
         panpak_core::check_url(url)?;
         let dir = runtime_dir.context("no runtime folder")?;
-        let mut s = UnixStream::connect(dir.join(SOCKET)).context("no opener channel (the app has no way to open addresses)")?;
+        let mut s = UnixStream::connect(dir.join(SOCKET))
+            .context("no opener channel (the app has no way to open addresses)")?;
         s.set_read_timeout(Some(Duration::from_secs(5)))?;
         s.set_write_timeout(Some(IO_TIMEOUT))?;
         s.write_all(format!("OPEN {url}\n").as_bytes())?;
         let mut reply = String::new();
         BufReader::new(s.take(256)).read_line(&mut reply)?;
-        ensure!(reply.trim_end() == "OK", "{}", reply.trim_end().strip_prefix("ERR ").unwrap_or("no answer"));
+        ensure!(
+            reply.trim_end() == "OK",
+            "{}",
+            reply.trim_end().strip_prefix("ERR ").unwrap_or("no answer")
+        );
         Ok(())
     };
     match run() {
@@ -553,7 +677,11 @@ mod tests {
         std::fs::write(dir.join("xdg-open"), b"#!/bin/sh\n").unwrap();
         let path = std::env::join_paths([Path::new("relative"), dir.as_path()]).unwrap();
         assert_eq!(find_in_path("xdg-open", &path), None, "not executable");
-        std::fs::set_permissions(dir.join("xdg-open"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        std::fs::set_permissions(
+            dir.join("xdg-open"),
+            std::os::unix::fs::PermissionsExt::from_mode(0o755),
+        )
+        .unwrap();
         assert_eq!(find_in_path("xdg-open", &path), Some(dir.join("xdg-open")));
         assert_eq!(find_in_path("nothing-here", &path), None);
         std::fs::remove_dir_all(&dir).unwrap();
@@ -591,7 +719,9 @@ mod tests {
         let long = vec![b'a'; 100_000];
         assert!(ask(&long).starts_with("ERR"));
         // A flood: most requests are refused and the target sees few.
-        let ok = (0..30).filter(|_| ask(b"OPEN https://example.org/b\n") == "OK").count();
+        let ok = (0..30)
+            .filter(|_| ask(b"OPEN https://example.org/b\n") == "OK")
+            .count();
         assert!(ok <= 4, "{ok} requests passed in a flood");
         assert!(sent.lock().unwrap().len() <= 5);
         let path = server.socket().to_path_buf();
@@ -631,25 +761,74 @@ mod tests {
         };
         let req = |kind, payload: &[u8]| frames::encode_request(kind, payload).unwrap();
         // A good one passes; one that the receiver should have refused is refused again; other kinds are not done.
-        let r = ask(&[req(1, b"https://example.org/x"), req(1, b"file:///etc/passwd"), req(1, b"\xff\xfe"), req(2, b""), req(3, b""), req(77, b"x")].concat());
+        let r = ask(&[
+            req(1, b"https://example.org/x"),
+            req(1, b"file:///etc/passwd"),
+            req(1, b"\xff\xfe"),
+            req(2, b""),
+            req(3, b""),
+            req(77, b"x"),
+        ]
+        .concat());
         let st: Vec<_> = r.iter().map(|r| r.status).collect();
         use frames::Status::*;
-        assert_eq!(st, [Done, Refused, Refused, Unsupported, Unsupported, Unsupported]);
-        assert_eq!(*sent.lock().unwrap(), vec!["https://example.org/x".to_string()]);
+        assert_eq!(
+            st,
+            [
+                Done,
+                Refused,
+                Refused,
+                Unsupported,
+                Unsupported,
+                Unsupported
+            ]
+        );
+        assert_eq!(
+            *sent.lock().unwrap(),
+            vec!["https://example.org/x".to_string()]
+        );
         // A file dialog request with the token of the router, and no chooser here: ended (status 4, code 2), so that the router answers the app.
-        let r = ask(&req(2, &panpak_core::filechooser::request_payload(41, b"call")));
+        let r = ask(&req(
+            2,
+            &panpak_core::filechooser::request_payload(41, b"call"),
+        ));
         assert_eq!(r.len(), 1);
-        assert_eq!((r[0].status, panpak_core::filechooser::parse_response_text(&r[0].text)), (frames::Status::Chooser, Some((41, 2, None))));
+        assert_eq!(
+            (
+                r[0].status,
+                panpak_core::filechooser::parse_response_text(&r[0].text)
+            ),
+            (frames::Status::Chooser, Some((41, 2, None)))
+        );
         // Garbage ends the conversation without an answer; so does a frame cut short; a frame after garbage is not read.
         assert!(ask(b"hello hello hello").is_empty());
         assert!(ask(&req(1, b"https://example.org/")[..12]).is_empty());
-        assert!(ask(&[b"PKRQ\x09\x01\x00\x00".to_vec(), req(1, b"https://example.org/after")].concat()).is_empty());
-        assert!(ask(&[b"PKRQ\x01\x01\xff\xff".to_vec(), req(1, b"https://example.org/after")].concat()).is_empty(), "a length over the limit");
+        assert!(ask(&[
+            b"PKRQ\x09\x01\x00\x00".to_vec(),
+            req(1, b"https://example.org/after")
+        ]
+        .concat())
+        .is_empty());
+        assert!(
+            ask(&[
+                b"PKRQ\x01\x01\xff\xff".to_vec(),
+                req(1, b"https://example.org/after")
+            ]
+            .concat())
+            .is_empty(),
+            "a length over the limit"
+        );
         // A flood is limited by the actor itself.
-        let flood: Vec<u8> = (0..40).flat_map(|_| req(1, b"https://example.org/f")).collect();
+        let flood: Vec<u8> = (0..40)
+            .flat_map(|_| req(1, b"https://example.org/f"))
+            .collect();
         let done = ask(&flood).iter().filter(|r| r.status == Done).count();
         assert!(done <= 3, "{done}");
-        assert!(!sent.lock().unwrap().iter().any(|u| u.contains("after") || u.contains("passwd")));
+        assert!(!sent
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|u| u.contains("after") || u.contains("passwd")));
     }
 
     /// The receiver is confined: it runs, serves requests, and shows the marks of its confinement.
@@ -675,20 +854,47 @@ mod tests {
         BufReader::new(s).read_line(&mut r).unwrap();
         assert_eq!(r.trim_end(), "OK", "the receiver does not serve");
         let status = std::fs::read_to_string(format!("/proc/{pid}/status")).unwrap();
-        let field = |k: &str| status.lines().find_map(|l| l.strip_prefix(k)).map(|v| v.trim().to_string()).unwrap_or_default();
+        let field = |k: &str| {
+            status
+                .lines()
+                .find_map(|l| l.strip_prefix(k))
+                .map(|v| v.trim().to_string())
+                .unwrap_or_default()
+        };
         assert_eq!(field("NoNewPrivs:"), "1");
         assert_eq!(field("Seccomp:"), "2");
         // The limits.
         let limits = std::fs::read_to_string(format!("/proc/{pid}/limits")).unwrap();
-        let line = |k: &str| limits.lines().find(|l| l.starts_with(k)).unwrap_or_default().to_string();
-        assert!(line("Max open files").contains("32"), "{}", line("Max open files"));
-        assert!(line("Max processes").split_whitespace().rev().nth(1) == Some("0"), "{}", line("Max processes"));
+        let line = |k: &str| {
+            limits
+                .lines()
+                .find(|l| l.starts_with(k))
+                .unwrap_or_default()
+                .to_string()
+        };
+        assert!(
+            line("Max open files").contains("32"),
+            "{}",
+            line("Max open files")
+        );
+        assert!(
+            line("Max processes").split_whitespace().rev().nth(1) == Some("0"),
+            "{}",
+            line("Max processes")
+        );
         // Nothing but the two sockets and the standard descriptors.
-        let fds = std::fs::read_dir(format!("/proc/{pid}/fd")).map(|d| d.count()).unwrap_or(0);
+        let fds = std::fs::read_dir(format!("/proc/{pid}/fd"))
+            .map(|d| d.count())
+            .unwrap_or(0);
         assert!(fds <= 8, "{fds} descriptors open in the receiver");
         drop(server);
         // The receiver is gone with the server.
-        assert!(!Path::new(&format!("/proc/{pid}")).exists() || std::fs::read_to_string(format!("/proc/{pid}/status")).map(|s| s.contains("Z (zombie)")).unwrap_or(true));
+        assert!(
+            !Path::new(&format!("/proc/{pid}")).exists()
+                || std::fs::read_to_string(format!("/proc/{pid}/status"))
+                    .map(|s| s.contains("Z (zombie)"))
+                    .unwrap_or(true)
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -698,10 +904,20 @@ mod tests {
     #[test]
     fn in_protected_mode_no_address_reaches_the_program_and_the_app_is_told_why() {
         let mut t = SystemXdgOpen::new(PathBuf::from("/bin/true"));
-        let e = t.open_unless("https://example.org/?data=secret", true).unwrap_err();
-        assert!(e.contains("protected mode") && e.contains("cannot open addresses"), "{e}");
-        assert_eq!(t.live.load(std::sync::atomic::Ordering::SeqCst), 0, "no program was started");
-        t.open_unless("https://example.org/", false).expect("outside protected mode the program is started");
+        let e = t
+            .open_unless("https://example.org/?data=secret", true)
+            .unwrap_err();
+        assert!(
+            e.contains("protected mode") && e.contains("cannot open addresses"),
+            "{e}"
+        );
+        assert_eq!(
+            t.live.load(std::sync::atomic::Ordering::SeqCst),
+            0,
+            "no program was started"
+        );
+        t.open_unless("https://example.org/", false)
+            .expect("outside protected mode the program is started");
     }
 
     #[test]
@@ -763,7 +979,8 @@ mod tests {
             ),
         )
         .unwrap();
-        std::fs::set_permissions(&prog, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        std::fs::set_permissions(&prog, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+            .unwrap();
         prog
     }
 
@@ -771,15 +988,26 @@ mod tests {
     fn data_dirs_for_xdg_open_come_from_the_launch_then_the_manager_then_the_defaults() {
         let home = Some("/h".to_string());
         // The launch environment has it: nothing is changed.
-        assert_eq!(data_dirs_for_open(Some("/a:/b".into()), home.clone(), || panic!("not asked")), None);
+        assert_eq!(
+            data_dirs_for_open(Some("/a:/b".into()), home.clone(), || panic!("not asked")),
+            None
+        );
         // Empty or missing: the user's manager, when it knows.
-        assert_eq!(data_dirs_for_open(None, home.clone(), || Some("/m1:/m2".into())), Some("/m1:/m2".into()));
-        assert_eq!(data_dirs_for_open(Some(String::new()), home.clone(), || Some("/m1".into())), Some("/m1".into()));
+        assert_eq!(
+            data_dirs_for_open(None, home.clone(), || Some("/m1:/m2".into())),
+            Some("/m1:/m2".into())
+        );
+        assert_eq!(
+            data_dirs_for_open(Some(String::new()), home.clone(), || Some("/m1".into())),
+            Some("/m1".into())
+        );
         // Nothing else: the defaults with Flatpak and Snap.
         let d = data_dirs_for_open(None, home, || None).unwrap();
         assert!(d.starts_with("/h/.local/share/flatpak/exports/share:/h/.local/share:/var/lib/flatpak/exports/share:/var/lib/snapd/desktop:"), "{d}");
         assert!(d.ends_with(":/usr/local/share:/usr/share"));
-        assert!(!data_dirs_for_open(None, None, || None).unwrap().starts_with(':'));
+        assert!(!data_dirs_for_open(None, None, || None)
+            .unwrap()
+            .starts_with(':'));
     }
 
     #[test]
@@ -799,33 +1027,60 @@ mod tests {
         let mut t = SystemXdgOpen::new(fake_browser(&dir));
         let started = Instant::now();
         t.open("https://example.org/stay").unwrap();
-        assert!(started.elapsed() < OPEN_WAIT + Duration::from_secs(1), "open() waited for the process for too long");
+        assert!(
+            started.elapsed() < OPEN_WAIT + Duration::from_secs(1),
+            "open() waited for the process for too long"
+        );
         let pid_file = dir.join("pid");
         for _ in 0..100 {
-            if dir.join("sid").exists() && std::fs::metadata(dir.join("sid")).map(|m| m.len() > 0).unwrap_or(false) {
+            if dir.join("sid").exists()
+                && std::fs::metadata(dir.join("sid"))
+                    .map(|m| m.len() > 0)
+                    .unwrap_or(false)
+            {
                 break;
             }
             std::thread::sleep(Duration::from_millis(50));
         }
-        let pid: i32 = std::fs::read_to_string(&pid_file).unwrap().trim().parse().unwrap();
-        assert_eq!(std::fs::read_to_string(dir.join("arg")).unwrap().trim(), "https://example.org/stay");
+        let pid: i32 = std::fs::read_to_string(&pid_file)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dir.join("arg")).unwrap().trim(),
+            "https://example.org/stay"
+        );
         // Own session and process group, neither ours.
         let sid_pgrp = std::fs::read_to_string(dir.join("sid")).unwrap();
         let mut it = sid_pgrp.split_whitespace();
-        let (sid, pgrp): (i32, i32) = (it.next().unwrap().parse().unwrap(), it.next().unwrap().parse().unwrap());
+        let (sid, pgrp): (i32, i32) = (
+            it.next().unwrap().parse().unwrap(),
+            it.next().unwrap().parse().unwrap(),
+        );
         // SAFETY: plain queries about this process.
         let (my_sid, my_pgrp) = unsafe { (libc::getsid(0), libc::getpgrp()) };
         assert_ne!(sid, my_sid, "the process is in the session of the stub");
         assert_ne!(pgrp, my_pgrp);
         assert_eq!(sid, pid, "the process leads a session of its own");
         // Only the standard descriptors (plus the one `ls` opens to list them).
-        let fds: Vec<i32> = std::fs::read_to_string(dir.join("fds")).unwrap().split_whitespace().filter_map(|n| n.parse().ok()).collect();
-        assert!(fds.iter().all(|&fd| fd <= 3), "inherited descriptors: {fds:?}");
+        let fds: Vec<i32> = std::fs::read_to_string(dir.join("fds"))
+            .unwrap()
+            .split_whitespace()
+            .filter_map(|n| n.parse().ok())
+            .collect();
+        assert!(
+            fds.iter().all(|&fd| fd <= 3),
+            "inherited descriptors: {fds:?}"
+        );
         assert!(!fds.contains(&leaked.as_raw_fd()) || leaked.as_raw_fd() <= 3);
         // The stub's side is gone and the process is still there: it does not depend on us.
         drop(t);
         std::thread::sleep(Duration::from_millis(100));
-        assert!(Path::new(&format!("/proc/{pid}")).exists(), "the fake browser died with the opener");
+        assert!(
+            Path::new(&format!("/proc/{pid}")).exists(),
+            "the fake browser died with the opener"
+        );
         // SAFETY: end the process this test started.
         unsafe { libc::kill(pid, libc::SIGKILL) };
         std::fs::remove_dir_all(&dir).unwrap();
@@ -841,13 +1096,24 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let prog = dir.join("xdg-open");
-        std::fs::write(&prog, "#!/bin/sh\necho $$ >> PIDS\nexec sleep 120\n".replace("PIDS", &dir.join("pids").display().to_string())).unwrap();
-        std::fs::set_permissions(&prog, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        std::fs::write(
+            &prog,
+            "#!/bin/sh\necho $$ >> PIDS\nexec sleep 120\n"
+                .replace("PIDS", &dir.join("pids").display().to_string()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&prog, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+            .unwrap();
         let mut t = SystemXdgOpen::new(prog);
-        let results: Vec<bool> = (0..6).map(|_| t.open("https://example.org/").is_ok()).collect();
+        let results: Vec<bool> = (0..6)
+            .map(|_| t.open("https://example.org/").is_ok())
+            .collect();
         assert_eq!(results, [true, true, true, true, false, false]);
         std::thread::sleep(Duration::from_millis(300));
-        for pid in std::fs::read_to_string(dir.join("pids")).unwrap().split_whitespace() {
+        for pid in std::fs::read_to_string(dir.join("pids"))
+            .unwrap()
+            .split_whitespace()
+        {
             // SAFETY: end the processes this test started.
             unsafe { libc::kill(pid.parse().unwrap(), libc::SIGKILL) };
         }
@@ -864,7 +1130,9 @@ mod tests {
         std::fs::write(dir.join("other"), b"").unwrap();
         clean_stale(&dir);
         assert!(!dir.join("open.4000000000.sock").exists());
-        assert!(dir.join(format!("open.{}.sock", std::process::id())).exists());
+        assert!(dir
+            .join(format!("open.{}.sock", std::process::id()))
+            .exists());
         assert!(dir.join("other").exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -875,6 +1143,10 @@ mod tests {
         assert_eq!(client(&[], none), 1);
         assert_eq!(client(&["a".into(), "b".into()], none), 1);
         assert_eq!(client(&["file:///etc/passwd".into()], none), 1);
-        assert_eq!(client(&["https://example.org/".into()], none), 1, "no channel");
+        assert_eq!(
+            client(&["https://example.org/".into()], none),
+            1,
+            "no channel"
+        );
     }
 }

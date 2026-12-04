@@ -50,11 +50,14 @@ fn kernel_enforces_the_filter() {
                 extern "C" fn nop(_: *mut libc::c_void) -> *mut libc::c_void {
                     std::ptr::null_mut()
                 }
-                if libc::pthread_create(&mut tid, std::ptr::null(), nop, std::ptr::null_mut()) != 0 {
+                if libc::pthread_create(&mut tid, std::ptr::null(), nop, std::ptr::null_mut()) != 0
+                {
                     return 18;
                 }
                 libc::pthread_join(tid, std::ptr::null_mut());
-                let Some((nnp, mode)) = self_status() else { return 19 };
+                let Some((nnp, mode)) = self_status() else {
+                    return 19;
+                };
                 if (nnp, mode) != (1, 2) {
                     return 20;
                 }
@@ -65,6 +68,11 @@ fn kernel_enforces_the_filter() {
         let mut st = 0;
         libc::waitpid(pid, &mut st, 0);
         assert!(libc::WIFEXITED(st), "child ended abnormally: {st:#x}");
-        assert_eq!(libc::WEXITSTATUS(st), 0, "step {} of the child failed", libc::WEXITSTATUS(st));
+        assert_eq!(
+            libc::WEXITSTATUS(st),
+            0,
+            "step {} of the child failed",
+            libc::WEXITSTATUS(st)
+        );
     }
 }

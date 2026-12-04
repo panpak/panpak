@@ -51,8 +51,18 @@ pub fn read(f: &File) -> io::Result<Option<Interp>> {
     }
     let u16_at = |o: usize| u16::from_le_bytes([h[o], h[o + 1]]) as usize;
     let (phoff, phsize, phnum, wide) = match h[4] {
-        2 => (u64::from_le_bytes(h[0x20..0x28].try_into().expect("8 bytes")), u16_at(0x36), u16_at(0x38), true),
-        1 => (u32::from_le_bytes(h[0x1c..0x20].try_into().expect("4 bytes")) as u64, u16_at(0x2a), u16_at(0x2c), false),
+        2 => (
+            u64::from_le_bytes(h[0x20..0x28].try_into().expect("8 bytes")),
+            u16_at(0x36),
+            u16_at(0x38),
+            true,
+        ),
+        1 => (
+            u32::from_le_bytes(h[0x1c..0x20].try_into().expect("4 bytes")) as u64,
+            u16_at(0x2a),
+            u16_at(0x2c),
+            false,
+        ),
         _ => return Ok(None),
     };
     let min = if wide { 56 } else { 32 };
@@ -71,9 +81,15 @@ pub fn read(f: &File) -> io::Result<Option<Interp>> {
             continue;
         }
         let (offset, size) = if wide {
-            (u64::from_le_bytes(p[8..16].try_into().expect("8 bytes")), u64::from_le_bytes(p[32..40].try_into().expect("8 bytes")))
+            (
+                u64::from_le_bytes(p[8..16].try_into().expect("8 bytes")),
+                u64::from_le_bytes(p[32..40].try_into().expect("8 bytes")),
+            )
         } else {
-            (u32::from_le_bytes(p[4..8].try_into().expect("4 bytes")) as u64, u32::from_le_bytes(p[16..20].try_into().expect("4 bytes")) as u64)
+            (
+                u32::from_le_bytes(p[4..8].try_into().expect("4 bytes")) as u64,
+                u32::from_le_bytes(p[16..20].try_into().expect("4 bytes")) as u64,
+            )
         };
         if size == 0 || size > MAX_INTERP {
             return Ok(None);
@@ -87,7 +103,12 @@ pub fn read(f: &File) -> io::Result<Option<Interp>> {
         let ends_with_nul = raw.last() == Some(&0);
         let end = raw.iter().position(|&b| b == 0).unwrap_or(raw.len());
         raw.truncate(end);
-        return Ok(Some(Interp { offset, size, path: raw, ends_with_nul }));
+        return Ok(Some(Interp {
+            offset,
+            size,
+            path: raw,
+            ends_with_nul,
+        }));
     }
     Ok(None)
 }
@@ -95,7 +116,10 @@ pub fn read(f: &File) -> io::Result<Option<Interp>> {
 /// An offset past the end of the file, or one that the kernel does not take (above `i64::MAX`: `EINVAL`), comes from a damaged or hostile
 /// header: that file has no interpreter to read (the kernel would refuse to run it), and the conversion goes on.
 fn unreadable(e: &io::Error) -> bool {
-    matches!(e.kind(), io::ErrorKind::UnexpectedEof | io::ErrorKind::InvalidInput)
+    matches!(
+        e.kind(),
+        io::ErrorKind::UnexpectedEof | io::ErrorKind::InvalidInput
+    )
 }
 
 /// Does this interpreter path lead into the tree through the link of the view (`/t/...`)?
@@ -137,14 +161,25 @@ pub enum Rewrite {
 /// inside the tree (no `..`, not empty): it becomes `/t/X`, the same number of bytes, at the same place. Nothing else of the file
 /// changes, so the result is the same bytes every time.
 pub fn rewrite(f: &File) -> io::Result<Rewrite> {
-    let Some(i) = read(f)? else { return Ok(Rewrite::Untouched) };
+    let Some(i) = read(f)? else {
+        return Ok(Rewrite::Untouched);
+    };
     if i.path.first() == Some(&b'/') {
         return Ok(Rewrite::Untouched);
     }
-    let shown = || String::from_utf8_lossy(&i.path).chars().map(|c| if c.is_control() { '?' } else { c }).take(200).collect::<String>();
+    let shown = || {
+        String::from_utf8_lossy(&i.path)
+            .chars()
+            .map(|c| if c.is_control() { '?' } else { c })
+            .take(200)
+            .collect::<String>()
+    };
     let rest = i.path.strip_prefix(RELATIVE);
     let plain = rest.is_some_and(|r| {
-        !r.is_empty() && r[0] != b'/' && r.iter().all(|&b| b >= 0x20 && b != 0x7f) && r.split(|&b| b == b'/').all(|c| c != b".." && c != b".")
+        !r.is_empty()
+            && r[0] != b'/'
+            && r.iter().all(|&b| b >= 0x20 && b != 0x7f)
+            && r.split(|&b| b == b'/').all(|c| c != b".." && c != b".")
     });
     if !plain || !i.ends_with_nul {
         return Ok(Rewrite::Left(shown()));
@@ -152,9 +187,15 @@ pub fn rewrite(f: &File) -> io::Result<Rewrite> {
     f.write_all_at(&IN_TREE[..RELATIVE.len() - 1], i.offset)?;
     // Read back: the segment must now name the same file under `/t`.
     let after = read(f)?;
-    let want: Vec<u8> = IN_TREE.iter().chain(rest.unwrap_or_default()).copied().collect();
+    let want: Vec<u8> = IN_TREE
+        .iter()
+        .chain(rest.unwrap_or_default())
+        .copied()
+        .collect();
     if after.as_ref().map(|a| &a.path) != Some(&want) {
-        return Err(io::Error::other("the interpreter did not read back as written"));
+        return Err(io::Error::other(
+            "the interpreter did not read back as written",
+        ));
     }
     Ok(Rewrite::Rewritten)
 }
@@ -205,7 +246,14 @@ mod tests {
         let p = std::env::temp_dir().join(format!("panpak-interp-{tag}-{}", std::process::id()));
         let mut f = File::create(&p).unwrap();
         f.write_all(bytes).unwrap();
-        (p.clone(), fs::OpenOptions::new().read(true).write(true).open(&p).unwrap())
+        (
+            p.clone(),
+            fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(&p)
+                .unwrap(),
+        )
     }
 
     const GIMP: &[u8] = b".//usr/lib64/ld-linux-x86-64.so.2\0";
@@ -217,9 +265,14 @@ mod tests {
         assert_eq!(rewrite(&f).unwrap(), Rewrite::Rewritten);
         let after = fs::read(&p).unwrap();
         assert_eq!(after.len(), before.len());
-        let changed: Vec<usize> = (0..after.len()).filter(|&i| after[i] != before[i]).collect();
+        let changed: Vec<usize> = (0..after.len())
+            .filter(|&i| after[i] != before[i])
+            .collect();
         assert_eq!(changed, vec![4096, 4097], "only `./` changes");
-        assert_eq!(read(&f).unwrap().unwrap().path, b"/t/usr/lib64/ld-linux-x86-64.so.2");
+        assert_eq!(
+            read(&f).unwrap().unwrap().path,
+            b"/t/usr/lib64/ld-linux-x86-64.so.2"
+        );
         assert!(in_tree(&read(&f).unwrap().unwrap().path));
         // A second pass finds an absolute path and leaves the file alone.
         assert_eq!(rewrite(&f).unwrap(), Rewrite::Untouched);
@@ -260,7 +313,11 @@ mod tests {
         ] {
             let before = elf64(interp, 300);
             let (p, f) = file(tag, &before);
-            assert_eq!(rewrite(&f).unwrap(), Rewrite::Left(shown.to_string()), "{tag}");
+            assert_eq!(
+                rewrite(&f).unwrap(),
+                Rewrite::Left(shown.to_string()),
+                "{tag}"
+            );
             assert_eq!(fs::read(&p).unwrap(), before, "{tag}: not written");
             let _ = fs::remove_file(&p);
         }
@@ -310,11 +367,23 @@ mod tests {
         fs::create_dir_all(tree.join("bin")).unwrap();
         fs::write(tree.join("bin/a"), elf64(b"/t/lib/ld.so\0", 200)).unwrap();
         fs::write(tree.join("bin/b"), elf64(b"/t/lib/ld.so\0", 200)).unwrap();
-        fs::write(tree.join("bin/c"), elf64(b"/lib64/ld-linux-x86-64.so.2\0", 200)).unwrap();
+        fs::write(
+            tree.join("bin/c"),
+            elf64(b"/lib64/ld-linux-x86-64.so.2\0", 200),
+        )
+        .unwrap();
         fs::write(tree.join("bin/d"), elf64(b".//lib/ld.so\0", 200)).unwrap();
         std::os::unix::fs::symlink("a", tree.join("bin/l")).unwrap();
-        let elf = crate::FileInfo { flags: crate::FILE_ELF, ..Default::default() };
-        let file = |p: &str, info: crate::FileInfo| crate::Entry { path: PathBuf::from(p), mode: 0o755, kind: crate::Kind::File { chunks: vec![] }, info };
+        let elf = crate::FileInfo {
+            flags: crate::FILE_ELF,
+            ..Default::default()
+        };
+        let file = |p: &str, info: crate::FileInfo| crate::Entry {
+            path: PathBuf::from(p),
+            mode: 0o755,
+            kind: crate::Kind::File { chunks: vec![] },
+            info,
+        };
         let entries = vec![
             file("bin/a", elf.clone()),
             file("bin/b", Default::default()), // not marked ELF by the index: not read

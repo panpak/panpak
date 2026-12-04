@@ -37,7 +37,10 @@ const ASK_WAIT_PORTAL: std::time::Duration = std::time::Duration::from_secs(60);
 /// The wait, which a debug build can shorten for the tests (`PANPAK_TEST_ASK_SECS`).
 fn ask_wait(portal: bool) -> std::time::Duration {
     #[cfg(debug_assertions)]
-    if let Some(s) = std::env::var("PANPAK_TEST_ASK_SECS").ok().and_then(|v| v.parse::<f64>().ok()) {
+    if let Some(s) = std::env::var("PANPAK_TEST_ASK_SECS")
+        .ok()
+        .and_then(|v| v.parse::<f64>().ok())
+    {
         return std::time::Duration::from_secs_f64(s);
     }
     if portal {
@@ -51,7 +54,13 @@ fn ask_wait(portal: bool) -> std::time::Duration {
 /// the shell started from the menu may be in the service of the shell instead, and the portal refuses it in silence.
 pub fn portal_knows_app(cgroup: &str) -> bool {
     cgroup.lines().any(|l| {
-        let last = l.splitn(3, ':').nth(2).unwrap_or("").rsplit('/').next().unwrap_or("");
+        let last = l
+            .splitn(3, ':')
+            .nth(2)
+            .unwrap_or("")
+            .rsplit('/')
+            .next()
+            .unwrap_or("");
         last.starts_with("app-") && (last.ends_with(".scope") || last.ends_with(".service"))
     })
 }
@@ -66,10 +75,25 @@ fn portal_knows_us() -> bool {
 
 /// The arguments of `org.freedesktop.portal.Notification.AddNotification (s id, a{sv} notification)` for a question with two buttons. A click on the body
 /// is no answer: its default action is a name that nothing listens to (without one the shell starts the app that the portal names).
-pub fn question_args(id: &str, title: &str, text: &str, ok: &str, cancel: &str) -> Vec<panpak_core::dbus::Value> {
+pub fn question_args(
+    id: &str,
+    title: &str,
+    text: &str,
+    ok: &str,
+    cancel: &str,
+) -> Vec<panpak_core::dbus::Value> {
     use panpak_core::dbus::Value;
-    let entry = |k: &str, v: Value| Value::Entry(Box::new(Value::str(k)), Box::new(Value::variant(v)));
-    let button = |label: &str, action: &str| Value::Array("{sv}".into(), vec![entry("label", Value::Str(clean(label))), entry("action", Value::str(action))]);
+    let entry =
+        |k: &str, v: Value| Value::Entry(Box::new(Value::str(k)), Box::new(Value::variant(v)));
+    let button = |label: &str, action: &str| {
+        Value::Array(
+            "{sv}".into(),
+            vec![
+                entry("label", Value::Str(clean(label))),
+                entry("action", Value::str(action)),
+            ],
+        )
+    };
     vec![
         Value::str(id),
         Value::Array(
@@ -78,7 +102,13 @@ pub fn question_args(id: &str, title: &str, text: &str, ok: &str, cancel: &str) 
                 entry("title", Value::Str(clean(title))),
                 entry("body", Value::Str(lines(text, clean))),
                 entry("default-action", Value::str("ignore")),
-                entry("buttons", Value::Array("a{sv}".into(), vec![button(ok, "yes"), button(cancel, "no")])),
+                entry(
+                    "buttons",
+                    Value::Array(
+                        "a{sv}".into(),
+                        vec![button(ok, "yes"), button(cancel, "no")],
+                    ),
+                ),
             ],
         ),
     ]
@@ -90,7 +120,12 @@ const FDO: &str = "org.freedesktop.Notifications";
 /// The actions are the two buttons and a `default` action that is no answer (it is what a click on the body sends; our reader ignores it), and the hint `resident` keeps
 /// the notification after such a click. There is no `desktop-entry` hint, so that the shell does not start the app of that name. The body is read as markup by some servers: the characters that start it are written as entities. Never expires by itself (0):
 /// the process that asks withdraws it.
-pub fn notify_args(title: &str, text: &str, ok: &str, cancel: &str) -> Vec<panpak_core::dbus::Value> {
+pub fn notify_args(
+    title: &str,
+    text: &str,
+    ok: &str,
+    cancel: &str,
+) -> Vec<panpak_core::dbus::Value> {
     use panpak_core::dbus::Value;
     vec![
         Value::str("Panpak"),
@@ -98,8 +133,24 @@ pub fn notify_args(title: &str, text: &str, ok: &str, cancel: &str) -> Vec<panpa
         Value::str("dialog-question-symbolic"),
         Value::Str(clean(title)),
         Value::Str(lines(text, markup_safe)),
-        Value::Array("s".into(), vec![Value::str("default"), Value::str(""), Value::str("yes"), Value::Str(clean(ok)), Value::str("no"), Value::Str(clean(cancel))]),
-        Value::Array("{sv}".into(), vec![Value::Entry(Box::new(Value::str("resident")), Box::new(Value::variant(Value::Bool(true))))]),
+        Value::Array(
+            "s".into(),
+            vec![
+                Value::str("default"),
+                Value::str(""),
+                Value::str("yes"),
+                Value::Str(clean(ok)),
+                Value::str("no"),
+                Value::Str(clean(cancel)),
+            ],
+        ),
+        Value::Array(
+            "{sv}".into(),
+            vec![Value::Entry(
+                Box::new(Value::str("resident")),
+                Box::new(Value::variant(Value::Bool(true))),
+            )],
+        ),
         Value::I32(0),
     ]
 }
@@ -107,7 +158,11 @@ pub fn notify_args(title: &str, text: &str, ok: &str, cancel: &str) -> Vec<panpa
 /// The arguments of `Notify` for the notice of an app that did not start: a warning with the reason as the body, an optional button (`details`), and the hint `transient`:
 /// it shows as a banner and the desktop does not keep it in the list of notifications. The body is read as markup by some servers, so the characters that start it are written
 /// as entities. The server chooses how long the banner stays (-1).
-pub(crate) fn notice_args(title: &str, body: &str, button: Option<&str>) -> Vec<panpak_core::dbus::Value> {
+pub(crate) fn notice_args(
+    title: &str,
+    body: &str,
+    button: Option<&str>,
+) -> Vec<panpak_core::dbus::Value> {
     use panpak_core::dbus::Value;
     let actions = match button {
         Some(label) => vec![Value::str("details"), Value::Str(clean(label))],
@@ -120,20 +175,53 @@ pub(crate) fn notice_args(title: &str, body: &str, button: Option<&str>) -> Vec<
         Value::Str(clean(title)),
         Value::Str(lines(body, markup_safe)),
         Value::Array("s".into(), actions),
-        Value::Array("{sv}".into(), vec![Value::Entry(Box::new(Value::str("transient")), Box::new(Value::variant(Value::Bool(true))))]),
+        Value::Array(
+            "{sv}".into(),
+            vec![Value::Entry(
+                Box::new(Value::str("transient")),
+                Box::new(Value::variant(Value::Bool(true))),
+            )],
+        ),
         Value::I32(-1),
     ]
 }
 
 /// Show that notice through the notification service of the desktop and wait up to `wait` for the button. `true` when the button was pressed (and only by the service
 /// itself, for our number). With no service nothing is shown (`false`): the log stays on disk. The button is offered only when the service lists `actions` and the answer can be heard.
-pub(crate) fn notice(title: &str, body: &str, button: Option<&str>, wait: std::time::Duration) -> bool {
+pub(crate) fn notice(
+    title: &str,
+    body: &str,
+    button: Option<&str>,
+    wait: std::time::Duration,
+) -> bool {
     use panpak_core::dbus::{Connection, Value};
-    let Ok(mut conn) = Connection::session(std::time::Duration::from_secs(3)) else { return false };
-    let Some(owner) = notification_owner(&mut conn) else { return false };
-    let caps = conn.call(&owner, "/org/freedesktop/Notifications", FDO, "GetCapabilities", vec![], vec![]).ok();
-    let button = button.filter(|_| caps.is_some_and(|c| shows_buttons(&c.body)) && subscribe(&mut conn, &["ActionInvoked"]));
-    let id = match conn.call(&owner, "/org/freedesktop/Notifications", FDO, "Notify", notice_args(title, body, button), vec![]) {
+    let Ok(mut conn) = Connection::session(std::time::Duration::from_secs(3)) else {
+        return false;
+    };
+    let Some(owner) = notification_owner(&mut conn) else {
+        return false;
+    };
+    let caps = conn
+        .call(
+            &owner,
+            "/org/freedesktop/Notifications",
+            FDO,
+            "GetCapabilities",
+            vec![],
+            vec![],
+        )
+        .ok();
+    let button = button.filter(|_| {
+        caps.is_some_and(|c| shows_buttons(&c.body)) && subscribe(&mut conn, &["ActionInvoked"])
+    });
+    let id = match conn.call(
+        &owner,
+        "/org/freedesktop/Notifications",
+        FDO,
+        "Notify",
+        notice_args(title, body, button),
+        vec![],
+    ) {
         Ok(r) => match r.body.as_slice() {
             [Value::U32(i)] => *i,
             _ => return false,
@@ -143,8 +231,19 @@ pub(crate) fn notice(title: &str, body: &str, button: Option<&str>, wait: std::t
     if button.is_none() {
         return false;
     }
-    let pressed = matches!(conn.wait_signal(wait, |m| action_of(m, &owner, id).as_deref() == Some("details")), Ok(Some(_)));
-    let _ = conn.call(&owner, "/org/freedesktop/Notifications", FDO, "CloseNotification", vec![Value::U32(id)], vec![]);
+    let pressed = matches!(
+        conn.wait_signal(wait, |m| action_of(m, &owner, id).as_deref()
+            == Some("details")),
+        Ok(Some(_))
+    );
+    let _ = conn.call(
+        &owner,
+        "/org/freedesktop/Notifications",
+        FDO,
+        "CloseNotification",
+        vec![Value::U32(id)],
+        vec![],
+    );
     pressed
 }
 
@@ -162,7 +261,10 @@ pub enum Signal {
 /// number are what make a signal an answer.
 pub(crate) fn action_of(m: &panpak_core::dbus::Message, owner: &str, id: u32) -> Option<String> {
     use panpak_core::dbus::Value;
-    if m.sender.as_deref() != Some(owner) || m.interface.as_deref() != Some(FDO) || m.member.as_deref() != Some("ActionInvoked") {
+    if m.sender.as_deref() != Some(owner)
+        || m.interface.as_deref() != Some(FDO)
+        || m.member.as_deref() != Some("ActionInvoked")
+    {
         return None;
     }
     match m.body.as_slice() {
@@ -185,7 +287,11 @@ pub fn read_signal(m: &panpak_core::dbus::Message, owner: &str, id: u32) -> Opti
         return None;
     }
     match (m.member.as_deref(), m.body.as_slice()) {
-        (Some("NotificationClosed"), [Value::U32(i), Value::U32(reason), ..]) if *i == id && (*reason == 1 || *reason == 2) => Some(Signal::Closed),
+        (Some("NotificationClosed"), [Value::U32(i), Value::U32(reason), ..])
+            if *i == id && (*reason == 1 || *reason == 2) =>
+        {
+            Some(Signal::Closed)
+        }
         _ => None,
     }
 }
@@ -193,7 +299,19 @@ pub fn read_signal(m: &panpak_core::dbus::Message, owner: &str, id: u32) -> Opti
 /// The unique name that owns the notification service, or `None` when nobody does (or the bus does not say).
 pub(crate) fn notification_owner(conn: &mut panpak_core::dbus::Connection) -> Option<String> {
     use panpak_core::dbus::Value;
-    match conn.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "GetNameOwner", vec![Value::str(FDO)], vec![]).ok()?.body.as_slice() {
+    match conn
+        .call(
+            "org.freedesktop.DBus",
+            "/org/freedesktop/DBus",
+            "org.freedesktop.DBus",
+            "GetNameOwner",
+            vec![Value::str(FDO)],
+            vec![],
+        )
+        .ok()?
+        .body
+        .as_slice()
+    {
         [Value::Str(n)] => Some(n.clone()),
         _ => None,
     }
@@ -204,7 +322,15 @@ pub(crate) fn subscribe(conn: &mut panpak_core::dbus::Connection, members: &[&st
     use panpak_core::dbus::Value;
     members.iter().all(|member| {
         let rule = format!("type='signal',sender='{FDO}',interface='{FDO}',member='{member}'");
-        conn.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "AddMatch", vec![Value::str(&rule)], vec![]).is_ok()
+        conn.call(
+            "org.freedesktop.DBus",
+            "/org/freedesktop/DBus",
+            "org.freedesktop.DBus",
+            "AddMatch",
+            vec![Value::str(&rule)],
+            vec![],
+        )
+        .is_ok()
     })
 }
 
@@ -226,7 +352,16 @@ fn ask_by_service(title: &str, text: &str, ok: &str, cancel: &str) -> Option<Ans
     // The owner of the name first: its name is what an answer has to come from.
     let owner = notification_owner(&mut conn)?;
     // A service that does not list "actions" shows no buttons: the portal is the way then.
-    let caps = conn.call(&owner, "/org/freedesktop/Notifications", FDO, "GetCapabilities", vec![], vec![]).ok()?;
+    let caps = conn
+        .call(
+            &owner,
+            "/org/freedesktop/Notifications",
+            FDO,
+            "GetCapabilities",
+            vec![],
+            vec![],
+        )
+        .ok()?;
     if !shows_buttons(&caps.body) {
         return None;
     }
@@ -234,7 +369,19 @@ fn ask_by_service(title: &str, text: &str, ok: &str, cancel: &str) -> Option<Ans
     if !subscribe(&mut conn, &["ActionInvoked", "NotificationClosed"]) {
         return None;
     }
-    let id = match conn.call(&owner, "/org/freedesktop/Notifications", FDO, "Notify", notify_args(title, text, ok, cancel), vec![]).ok()?.body.as_slice() {
+    let id = match conn
+        .call(
+            &owner,
+            "/org/freedesktop/Notifications",
+            FDO,
+            "Notify",
+            notify_args(title, text, ok, cancel),
+            vec![],
+        )
+        .ok()?
+        .body
+        .as_slice()
+    {
         [Value::U32(i)] => *i,
         _ => return None,
     };
@@ -244,7 +391,14 @@ fn ask_by_service(title: &str, text: &str, ok: &str, cancel: &str) -> Option<Ans
         got.is_some()
     });
     // Withdrawn in every case: after a button the desktop closes it, after the wait or a dismissal there is nothing left to press (a notification that is already closed is ignored).
-    let _ = conn.call(&owner, "/org/freedesktop/Notifications", FDO, "CloseNotification", vec![Value::U32(id)], vec![]);
+    let _ = conn.call(
+        &owner,
+        "/org/freedesktop/Notifications",
+        FDO,
+        "CloseNotification",
+        vec![Value::U32(id)],
+        vec![],
+    );
     Some(match (waited, got) {
         (Ok(Some(_)), Some(Signal::Yes)) => Answer::Yes,
         (Ok(Some(_)), Some(Signal::No)) => Answer::No,
@@ -267,14 +421,43 @@ fn ask_by_portal(title: &str, text: &str, ok: &str, cancel: &str) -> Answer {
     if !portal_knows_us() {
         return Answer::NoTool;
     }
-    let Ok(mut conn) = Connection::session(std::time::Duration::from_secs(3)) else { return Answer::NoTool };
-    let id = format!("panpak-ask-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos()));
-    let rule = "type='signal',interface='org.freedesktop.portal.Notification',member='ActionInvoked'";
-    let _ = conn.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "AddMatch", vec![Value::str(rule)], vec![]);
-    let portal = |conn: &mut Connection, member: &str, args: Vec<Value>| {
-        conn.call("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop", "org.freedesktop.portal.Notification", member, args, vec![])
+    let Ok(mut conn) = Connection::session(std::time::Duration::from_secs(3)) else {
+        return Answer::NoTool;
     };
-    if portal(&mut conn, "AddNotification", question_args(&id, title, text, ok, cancel)).is_err() {
+    let id = format!(
+        "panpak-ask-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    );
+    let rule =
+        "type='signal',interface='org.freedesktop.portal.Notification',member='ActionInvoked'";
+    let _ = conn.call(
+        "org.freedesktop.DBus",
+        "/org/freedesktop/DBus",
+        "org.freedesktop.DBus",
+        "AddMatch",
+        vec![Value::str(rule)],
+        vec![],
+    );
+    let portal = |conn: &mut Connection, member: &str, args: Vec<Value>| {
+        conn.call(
+            "org.freedesktop.portal.Desktop",
+            "/org/freedesktop/portal/desktop",
+            "org.freedesktop.portal.Notification",
+            member,
+            args,
+            vec![],
+        )
+    };
+    if portal(
+        &mut conn,
+        "AddNotification",
+        question_args(&id, title, text, ok, cancel),
+    )
+    .is_err()
+    {
         return Answer::NoTool;
     }
     let pressed = conn.wait_signal(ask_wait(true), |m| {
@@ -300,15 +483,49 @@ fn lines(text: &str, f: impl Fn(&str) -> String) -> String {
 /// markup.
 pub fn ask(title: &str, text: &str, ok: &str, cancel: &str) -> Answer {
     let kde = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.to_uppercase().contains("KDE"));
-    let order: [&str; 2] = if kde { ["kdialog", "zenity"] } else { ["zenity", "kdialog"] };
-    let Some((tool, path)) = order.iter().find_map(|t| find_tool(t).map(|p| (*t, p))) else { return ask_by_notification(title, text, ok, cancel) };
+    let order: [&str; 2] = if kde {
+        ["kdialog", "zenity"]
+    } else {
+        ["zenity", "kdialog"]
+    };
+    let Some((tool, path)) = order.iter().find_map(|t| find_tool(t).map(|p| (*t, p))) else {
+        return ask_by_notification(title, text, ok, cancel);
+    };
     let mut cmd = Command::new(&path);
     if tool == "zenity" {
-        cmd.args(["--question", "--no-markup", "--title", title, "--text", &lines(text, clean), "--ok-label", ok, "--cancel-label", cancel, "--width", "460"]);
+        cmd.args([
+            "--question",
+            "--no-markup",
+            "--title",
+            title,
+            "--text",
+            &lines(text, clean),
+            "--ok-label",
+            ok,
+            "--cancel-label",
+            cancel,
+            "--width",
+            "460",
+        ]);
     } else {
-        cmd.args(["--title", title, "--warningyesno", &lines(text, markup_safe).replace('\n', "<br>"), "--yes-label", ok, "--no-label", cancel]);
+        cmd.args([
+            "--title",
+            title,
+            "--warningyesno",
+            &lines(text, markup_safe).replace('\n', "<br>"),
+            "--yes-label",
+            ok,
+            "--no-label",
+            cancel,
+        ]);
     }
-    if cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success()) {
+    if cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+    {
         Answer::Yes
     } else {
         Answer::No
@@ -329,12 +546,15 @@ pub enum Choice {
 fn display_reachable() -> bool {
     use std::os::unix::fs::FileTypeExt;
     let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
-    let is_socket = |p: &std::path::Path| std::fs::metadata(p).is_ok_and(|m| m.file_type().is_socket());
+    let is_socket =
+        |p: &std::path::Path| std::fs::metadata(p).is_ok_and(|m| m.file_type().is_socket());
     if let Some(w) = var("WAYLAND_DISPLAY") {
         let p = if w.starts_with('/') {
             Some(std::path::PathBuf::from(&w))
         } else {
-            var("XDG_RUNTIME_DIR").filter(|d| d.starts_with('/')).map(|d| std::path::PathBuf::from(d).join(&w))
+            var("XDG_RUNTIME_DIR")
+                .filter(|d| d.starts_with('/'))
+                .map(|d| std::path::PathBuf::from(d).join(&w))
         };
         if p.is_some_and(|p| is_socket(&p)) {
             return true;
@@ -342,7 +562,10 @@ fn display_reachable() -> bool {
     }
     match var("DISPLAY") {
         Some(d) => match d.split_once(':') {
-            Some(("", n)) => is_socket(std::path::Path::new(&format!("/tmp/.X11-unix/X{}", n.split('.').next().unwrap_or(n)))),
+            Some(("", n)) => is_socket(std::path::Path::new(&format!(
+                "/tmp/.X11-unix/X{}",
+                n.split('.').next().unwrap_or(n)
+            ))),
             Some((host, _)) => host != "unix",
             None => false,
         },
@@ -357,7 +580,16 @@ pub fn ask_choice(title: &str, text: &str, first: &str, second: &str) -> Choice 
     if display_reachable() {
         if let Some(zenity) = find_tool("zenity") {
             let out = Command::new(zenity)
-                .args(["--question".to_string(), "--switch".into(), "--no-markup".into(), format!("--title={title}"), format!("--text={}", lines(text, clean)), format!("--extra-button={first}"), format!("--extra-button={second}"), "--width=460".into()])
+                .args([
+                    "--question".to_string(),
+                    "--switch".into(),
+                    "--no-markup".into(),
+                    format!("--title={title}"),
+                    format!("--text={}", lines(text, clean)),
+                    format!("--extra-button={first}"),
+                    format!("--extra-button={second}"),
+                    "--width=460".into(),
+                ])
                 .stdin(Stdio::null())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null())
@@ -401,13 +633,40 @@ mod tests {
     #[test]
     fn only_a_pressed_button_is_a_choice() {
         // zenity prints the label of the extra button that was pressed; a closed window, a tool that fails and a status of 1 print nothing.
-        assert_eq!(choice_from_output("Yes, keep it hidden\n", "Yes, keep it hidden", "No, put it back in the menu"), Choice::First);
-        assert_eq!(choice_from_output("No, put it back in the menu\n", "Yes, keep it hidden", "No, put it back in the menu"), Choice::Second);
-        for none in ["", "\n", "  ", "something else\n", "Yes, keep it hidden and more"] {
-            assert_eq!(choice_from_output(none, "Yes, keep it hidden", "No, put it back in the menu"), Choice::Nothing, "{none:?}");
+        assert_eq!(
+            choice_from_output(
+                "Yes, keep it hidden\n",
+                "Yes, keep it hidden",
+                "No, put it back in the menu"
+            ),
+            Choice::First
+        );
+        assert_eq!(
+            choice_from_output(
+                "No, put it back in the menu\n",
+                "Yes, keep it hidden",
+                "No, put it back in the menu"
+            ),
+            Choice::Second
+        );
+        for none in [
+            "",
+            "\n",
+            "  ",
+            "something else\n",
+            "Yes, keep it hidden and more",
+        ] {
+            assert_eq!(
+                choice_from_output(none, "Yes, keep it hidden", "No, put it back in the menu"),
+                Choice::Nothing,
+                "{none:?}"
+            );
         }
         // Labels that cannot be told apart are no answer either.
-        assert_eq!(choice_from_output("Same\n", "Same", "Same"), Choice::Nothing);
+        assert_eq!(
+            choice_from_output("Same\n", "Same", "Same"),
+            Choice::Nothing
+        );
         assert_eq!(choice_from_output("", "", "No"), Choice::Nothing);
         // A notification: the two buttons are answers; ignored, dismissed, expired (all `Unanswered`) and no way to show it are not.
         assert_eq!(choice_from_answer(Answer::Yes), Choice::First);
@@ -418,7 +677,12 @@ mod tests {
 
     #[test]
     fn the_service_must_list_actions() {
-        let caps = |l: &[&str]| vec![Value::Array("s".into(), l.iter().map(|c| Value::str(c)).collect())];
+        let caps = |l: &[&str]| {
+            vec![Value::Array(
+                "s".into(),
+                l.iter().map(|c| Value::str(c)).collect(),
+            )]
+        };
         assert!(shows_buttons(&caps(&["body", "actions"])));
         assert!(!shows_buttons(&caps(&["body", "persistence"])));
         assert!(!shows_buttons(&caps(&[])));
@@ -430,15 +694,32 @@ mod tests {
     fn the_notification_of_the_portal_has_two_buttons_and_a_default_action_that_is_no_answer() {
         let a = question_args("id1", "Title\u{7}", "Line one\nLine two", "Yes", "No");
         assert_eq!(a[0], Value::str("id1"));
-        let Value::Array(sig, entries) = &a[1] else { panic!("not a dictionary") };
+        let Value::Array(sig, entries) = &a[1] else {
+            panic!("not a dictionary")
+        };
         assert_eq!(sig, "{sv}");
-        let keys: Vec<String> = entries.iter().map(|e| if let Value::Entry(k, _) = e { format!("{:?}", k) } else { String::new() }).collect();
+        let keys: Vec<String> = entries
+            .iter()
+            .map(|e| {
+                if let Value::Entry(k, _) = e {
+                    format!("{:?}", k)
+                } else {
+                    String::new()
+                }
+            })
+            .collect();
         assert_eq!(keys.len(), 4);
         // a default action that no code listens to: a click on the body is no answer and starts nothing
         let text = format!("{:?}", a[1]);
-        assert!(text.contains("default-action") && text.contains("\"ignore\""), "{text}");
+        assert!(
+            text.contains("default-action") && text.contains("\"ignore\""),
+            "{text}"
+        );
         let text = format!("{:?}", a[1]);
-        assert!(text.contains("Title?") && text.contains("Line one\\nLine two"), "{text}");
+        assert!(
+            text.contains("Title?") && text.contains("Line one\\nLine two"),
+            "{text}"
+        );
         assert!(text.contains("\"yes\"") && text.contains("\"no\""));
     }
 
@@ -448,7 +729,9 @@ mod tests {
         assert!(portal_knows_app("0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.gnome.Foo@autostart.service\n"));
         // the case of 2026-11-26: a menu entry in the service of the shell, and a login session
         assert!(!portal_knows_app("0::/user.slice/user-1000.slice/user@1000.service/session.slice/org.gnome.Shell@user.service\n"));
-        assert!(!portal_knows_app("0::/user.slice/user-1000.slice/session-9.scope\n"));
+        assert!(!portal_knows_app(
+            "0::/user.slice/user-1000.slice/session-9.scope\n"
+        ));
         // a scope of ours is no app scope; the name of a folder above is not the last part
         assert!(!portal_knows_app("0::/user.slice/user-1000.slice/user@1000.service/app.slice/panpak-remove-org.example.keptapp-8679.scope\n"));
         assert!(!portal_knows_app("0::/app-x.scope/other.scope\n"));
@@ -464,39 +747,96 @@ mod tests {
     }
 
     fn signal(sender: &str, member: &str, body: Vec<Value>) -> panpak_core::dbus::Message {
-        panpak_core::dbus::Message { kind: panpak_core::dbus::SIGNAL, sender: Some(sender.into()), interface: Some(FDO.into()), member: Some(member.into()), body, ..Default::default() }
+        panpak_core::dbus::Message {
+            kind: panpak_core::dbus::SIGNAL,
+            sender: Some(sender.into()),
+            interface: Some(FDO.into()),
+            member: Some(member.into()),
+            body,
+            ..Default::default()
+        }
     }
 
     #[test]
-    fn the_service_gets_two_buttons_a_default_that_is_no_answer_resident_no_desktop_entry_and_text_that_is_not_markup() {
-        let a = notify_args("Title\u{7}", "Use <b>this</b> & that\nLine two", "Yes", "No");
+    fn the_service_gets_two_buttons_a_default_that_is_no_answer_resident_no_desktop_entry_and_text_that_is_not_markup(
+    ) {
+        let a = notify_args(
+            "Title\u{7}",
+            "Use <b>this</b> & that\nLine two",
+            "Yes",
+            "No",
+        );
         assert_eq!(a.len(), 8);
         assert_eq!(a[0], Value::str("Panpak"));
         assert_eq!(a[3], Value::str("Title?"));
-        assert_eq!(a[4], Value::str("Use &lt;b&gt;this&lt;/b&gt; &amp; that\nLine two"));
+        assert_eq!(
+            a[4],
+            Value::str("Use &lt;b&gt;this&lt;/b&gt; &amp; that\nLine two")
+        );
         // the actions, in pairs of key and label: `default` (a click on the body: no answer) and the two buttons
-        assert_eq!(a[5], Value::Array("s".into(), vec![Value::str("default"), Value::str(""), Value::str("yes"), Value::str("Yes"), Value::str("no"), Value::str("No")]));
+        assert_eq!(
+            a[5],
+            Value::Array(
+                "s".into(),
+                vec![
+                    Value::str("default"),
+                    Value::str(""),
+                    Value::str("yes"),
+                    Value::str("Yes"),
+                    Value::str("no"),
+                    Value::str("No")
+                ]
+            )
+        );
         // the one hint is `resident` (the notification stays after a click on the body), no `desktop-entry` (the shell must not start an app of that name), no expiry by itself
         let hints = format!("{:?}", a[6]);
-        assert!(hints.contains("resident") && hints.contains("Bool(true)") && !hints.contains("desktop-entry"), "{hints}");
+        assert!(
+            hints.contains("resident")
+                && hints.contains("Bool(true)")
+                && !hints.contains("desktop-entry"),
+            "{hints}"
+        );
         assert_eq!(a[7], Value::I32(0));
     }
 
     #[test]
-    fn the_notice_of_an_app_that_did_not_start_is_transient_has_the_button_only_when_asked_and_escapes_the_body() {
-        let a = notice_args("Ask\u{7} App didn't start", "The app <b>closed</b> & stopped.\nSecond line", Some("Show details"));
+    fn the_notice_of_an_app_that_did_not_start_is_transient_has_the_button_only_when_asked_and_escapes_the_body(
+    ) {
+        let a = notice_args(
+            "Ask\u{7} App didn't start",
+            "The app <b>closed</b> & stopped.\nSecond line",
+            Some("Show details"),
+        );
         assert_eq!(a.len(), 8);
         assert_eq!((&a[0], &a[1]), (&Value::str("Panpak"), &Value::U32(0)));
         assert_eq!(a[3], Value::str("Ask? App didn't start"));
-        assert_eq!(a[4], Value::str("The app &lt;b&gt;closed&lt;/b&gt; &amp; stopped.\nSecond line"));
+        assert_eq!(
+            a[4],
+            Value::str("The app &lt;b&gt;closed&lt;/b&gt; &amp; stopped.\nSecond line")
+        );
         // the button `details` only (a click on the body is no answer and no default action is made), and the hint `transient`: it is not kept in the list
-        assert_eq!(a[5], Value::Array("s".into(), vec![Value::str("details"), Value::str("Show details")]));
+        assert_eq!(
+            a[5],
+            Value::Array(
+                "s".into(),
+                vec![Value::str("details"), Value::str("Show details")]
+            )
+        );
         let hints = format!("{:?}", a[6]);
-        assert!(hints.contains("transient") && hints.contains("Bool(true)") && !hints.contains("resident") && !hints.contains("desktop-entry"), "{hints}");
+        assert!(
+            hints.contains("transient")
+                && hints.contains("Bool(true)")
+                && !hints.contains("resident")
+                && !hints.contains("desktop-entry"),
+            "{hints}"
+        );
         // the server chooses how long the banner stays
         assert_eq!(a[7], Value::I32(-1));
         // no button: no action at all
-        assert_eq!(notice_args("T", "t", None)[5], Value::Array("s".into(), Vec::new()));
+        assert_eq!(
+            notice_args("T", "t", None)[5],
+            Value::Array("s".into(), Vec::new())
+        );
     }
 
     #[test]
@@ -504,18 +844,55 @@ mod tests {
         let owner = ":1.28";
         let act = |id: u32, key: &str| vec![Value::U32(id), Value::str(key)];
         // the right sender and number: the key, whatever it is (the callers decide which keys they take)
-        assert_eq!(action_of(&signal(owner, "ActionInvoked", act(7, "update")), owner, 7).as_deref(), Some("update"));
-        assert_eq!(action_of(&signal(owner, "ActionInvoked", act(7, "default")), owner, 7).as_deref(), Some("default"));
+        assert_eq!(
+            action_of(&signal(owner, "ActionInvoked", act(7, "update")), owner, 7).as_deref(),
+            Some("update")
+        );
+        assert_eq!(
+            action_of(&signal(owner, "ActionInvoked", act(7, "default")), owner, 7).as_deref(),
+            Some("default")
+        );
         // another client that sends the same signal, with the right number and key
-        assert_eq!(action_of(&signal(":1.99", "ActionInvoked", act(7, "update")), owner, 7), None);
+        assert_eq!(
+            action_of(
+                &signal(":1.99", "ActionInvoked", act(7, "update")),
+                owner,
+                7
+            ),
+            None
+        );
         // another number, another member, another interface, a body that is not (u, s)
-        assert_eq!(action_of(&signal(owner, "ActionInvoked", act(8, "update")), owner, 7), None);
-        assert_eq!(action_of(&signal(owner, "NotificationClosed", act(7, "update")), owner, 7), None);
+        assert_eq!(
+            action_of(&signal(owner, "ActionInvoked", act(8, "update")), owner, 7),
+            None
+        );
+        assert_eq!(
+            action_of(
+                &signal(owner, "NotificationClosed", act(7, "update")),
+                owner,
+                7
+            ),
+            None
+        );
         let mut other = signal(owner, "ActionInvoked", act(7, "update"));
         other.interface = Some("org.example.Other".into());
         assert_eq!(action_of(&other, owner, 7), None);
-        assert_eq!(action_of(&signal(owner, "ActionInvoked", vec![Value::str("update"), Value::U32(7)]), owner, 7), None);
-        assert_eq!(action_of(&signal(owner, "ActionInvoked", vec![]), owner, 7), None);
+        assert_eq!(
+            action_of(
+                &signal(
+                    owner,
+                    "ActionInvoked",
+                    vec![Value::str("update"), Value::U32(7)]
+                ),
+                owner,
+                7
+            ),
+            None
+        );
+        assert_eq!(
+            action_of(&signal(owner, "ActionInvoked", vec![]), owner, 7),
+            None
+        );
     }
 
     #[test]
@@ -523,19 +900,53 @@ mod tests {
         let owner = ":1.28";
         let act = |id: u32, key: &str| vec![Value::U32(id), Value::str(key)];
         let closed = |id: u32, why: u32| vec![Value::U32(id), Value::U32(why)];
-        assert_eq!(read_signal(&signal(owner, "ActionInvoked", act(7, "yes")), owner, 7), Some(Signal::Yes));
-        assert_eq!(read_signal(&signal(owner, "ActionInvoked", act(7, "no")), owner, 7), Some(Signal::No));
+        assert_eq!(
+            read_signal(&signal(owner, "ActionInvoked", act(7, "yes")), owner, 7),
+            Some(Signal::Yes)
+        );
+        assert_eq!(
+            read_signal(&signal(owner, "ActionInvoked", act(7, "no")), owner, 7),
+            Some(Signal::No)
+        );
         // another notification, another key
-        assert_eq!(read_signal(&signal(owner, "ActionInvoked", act(8, "yes")), owner, 7), None);
-        assert_eq!(read_signal(&signal(owner, "ActionInvoked", act(7, "default")), owner, 7), None);
+        assert_eq!(
+            read_signal(&signal(owner, "ActionInvoked", act(8, "yes")), owner, 7),
+            None
+        );
+        assert_eq!(
+            read_signal(&signal(owner, "ActionInvoked", act(7, "default")), owner, 7),
+            None
+        );
         // a signal that another client sends with the number of ours is not an answer: only the owner of the name counts
-        assert_eq!(read_signal(&signal(":1.99", "ActionInvoked", act(7, "yes")), owner, 7), None);
-        assert_eq!(read_signal(&signal(":1.99", "NotificationClosed", closed(7, 2)), owner, 7), None);
+        assert_eq!(
+            read_signal(&signal(":1.99", "ActionInvoked", act(7, "yes")), owner, 7),
+            None
+        );
+        assert_eq!(
+            read_signal(
+                &signal(":1.99", "NotificationClosed", closed(7, 2)),
+                owner,
+                7
+            ),
+            None
+        );
         // closed: expired (1) or dismissed (2) is "nothing answered, nothing to wait for"; the call to CloseNotification (3) and the others are not
-        assert_eq!(read_signal(&signal(owner, "NotificationClosed", closed(7, 2)), owner, 7), Some(Signal::Closed));
-        assert_eq!(read_signal(&signal(owner, "NotificationClosed", closed(7, 1)), owner, 7), Some(Signal::Closed));
-        assert_eq!(read_signal(&signal(owner, "NotificationClosed", closed(7, 3)), owner, 7), None);
-        assert_eq!(read_signal(&signal(owner, "NotificationClosed", closed(8, 2)), owner, 7), None);
+        assert_eq!(
+            read_signal(&signal(owner, "NotificationClosed", closed(7, 2)), owner, 7),
+            Some(Signal::Closed)
+        );
+        assert_eq!(
+            read_signal(&signal(owner, "NotificationClosed", closed(7, 1)), owner, 7),
+            Some(Signal::Closed)
+        );
+        assert_eq!(
+            read_signal(&signal(owner, "NotificationClosed", closed(7, 3)), owner, 7),
+            None
+        );
+        assert_eq!(
+            read_signal(&signal(owner, "NotificationClosed", closed(8, 2)), owner, 7),
+            None
+        );
         // a message without a sender, or of another interface
         let mut m = signal(owner, "ActionInvoked", act(7, "yes"));
         m.sender = None;

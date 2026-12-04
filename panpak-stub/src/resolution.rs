@@ -10,7 +10,12 @@
 //! `ldconfig` and never reads a library.
 use anyhow::{Context, Result};
 use panpak_core::{abi, Manifest};
-use std::{collections::HashSet, fs, os::unix::fs::MetadataExt, path::{Path, PathBuf}};
+use std::{
+    collections::HashSet,
+    fs,
+    os::unix::fs::MetadataExt,
+    path::{Path, PathBuf},
+};
 
 const MAX_CACHE: u64 = 4 << 20;
 
@@ -31,8 +36,16 @@ impl Stamp {
     /// Follows symbolic links: a link moved to another file changes the identity.
     fn read(path: &Path) -> Result<Self> {
         let m = fs::metadata(path)?;
-        Ok(Self { path: path.into(), dev: m.dev(), inode: m.ino(), len: m.len(),
-            mtime: m.mtime(), mtime_ns: m.mtime_nsec(), ctime: m.ctime(), ctime_ns: m.ctime_nsec() })
+        Ok(Self {
+            path: path.into(),
+            dev: m.dev(),
+            inode: m.ino(),
+            len: m.len(),
+            mtime: m.mtime(),
+            mtime_ns: m.mtime_nsec(),
+            ctime: m.ctime(),
+            ctime_ns: m.ctime_nsec(),
+        })
     }
 }
 
@@ -57,7 +70,17 @@ fn encode(c: &Cached) -> Option<String> {
         out += &format!("ld {}\n", one_line(d)?);
     }
     for s in &c.stamps {
-        out += &format!("s {} {} {} {} {} {} {} {}\n", s.dev, s.inode, s.len, s.mtime, s.mtime_ns, s.ctime, s.ctime_ns, one_line(&s.path)?);
+        out += &format!(
+            "s {} {} {} {} {} {} {} {}\n",
+            s.dev,
+            s.inode,
+            s.len,
+            s.mtime,
+            s.mtime_ns,
+            s.ctime,
+            s.ctime_ns,
+            one_line(&s.path)?
+        );
     }
     Some(out)
 }
@@ -80,7 +103,8 @@ fn decode(text: &str) -> Option<Cached> {
         }
         let mut f = line.strip_prefix("s ")?.splitn(8, ' ');
         let mut n = || f.next()?.parse::<i64>().ok();
-        let (dev, inode, len, mtime, mtime_ns, ctime, ctime_ns) = (n()?, n()?, n()?, n()?, n()?, n()?, n()?);
+        let (dev, inode, len, mtime, mtime_ns, ctime, ctime_ns) =
+            (n()?, n()?, n()?, n()?, n()?, n()?, n()?);
         stamps.push(Stamp {
             path: PathBuf::from(f.next()?),
             dev: dev as u64,
@@ -92,13 +116,25 @@ fn decode(text: &str) -> Option<Cached> {
             ctime_ns,
         });
     }
-    Some(Cached { key, loader, ld_path, stamps })
+    Some(Cached {
+        key,
+        loader,
+        ld_path,
+        stamps,
+    })
 }
 
 /// The identity of a file as text, or "none" if it is not there.
 fn identity(p: &Path) -> String {
     match fs::metadata(p) {
-        Ok(m) => format!("{}:{}:{}:{}.{}", m.dev(), m.ino(), m.len(), m.ctime(), m.ctime_nsec()),
+        Ok(m) => format!(
+            "{}:{}:{}:{}.{}",
+            m.dev(),
+            m.ino(),
+            m.len(),
+            m.ctime(),
+            m.ctime_nsec()
+        ),
         Err(_) => "none".to_string(),
     }
 }
@@ -115,7 +151,14 @@ struct KeyParts<'a> {
 
 fn cache_key(p: &KeyParts) -> String {
     let mut h = blake3::Hasher::new();
-    for part in [p.root.as_bytes(), p.abi_toml.as_bytes(), p.entry.as_bytes(), p.stub.as_bytes(), p.kernel, p.ld_cache.as_bytes()] {
+    for part in [
+        p.root.as_bytes(),
+        p.abi_toml.as_bytes(),
+        p.entry.as_bytes(),
+        p.stub.as_bytes(),
+        p.kernel,
+        p.ld_cache.as_bytes(),
+    ] {
         h.update(&(part.len() as u64).to_le_bytes());
         h.update(part);
     }
@@ -123,13 +166,22 @@ fn cache_key(p: &KeyParts) -> String {
 }
 
 fn load(path: &Path, key: &str) -> Option<abi::Plan> {
-    if fs::metadata(path).ok()?.len() > MAX_CACHE { return None; }
-    let cached = decode(&fs::read_to_string(path).ok()?)?;
-    if cached.key != key || cached.stamps.is_empty() { return None; }
-    for stamp in &cached.stamps {
-        if Stamp::read(&stamp.path).ok().as_ref() != Some(stamp) { return None; }
+    if fs::metadata(path).ok()?.len() > MAX_CACHE {
+        return None;
     }
-    Some(abi::Plan { loader: cached.loader, ld_path: cached.ld_path })
+    let cached = decode(&fs::read_to_string(path).ok()?)?;
+    if cached.key != key || cached.stamps.is_empty() {
+        return None;
+    }
+    for stamp in &cached.stamps {
+        if Stamp::read(&stamp.path).ok().as_ref() != Some(stamp) {
+            return None;
+        }
+    }
+    Some(abi::Plan {
+        loader: cached.loader,
+        ld_path: cached.ld_path,
+    })
 }
 
 /// The system library inventory: `ldconfig -p`, or None if it is missing or empty (musl, minimal
@@ -139,10 +191,27 @@ fn host_inventory() -> Option<std::collections::HashMap<String, PathBuf>> {
     (!map.is_empty()).then_some(map)
 }
 
-pub fn resolve(store: &Path, _package: &Path, root: &str, tree: &Path, man: &Manifest) -> Result<abi::Plan> {
+pub fn resolve(
+    store: &Path,
+    _package: &Path,
+    root: &str,
+    tree: &Path,
+    man: &Manifest,
+) -> Result<abi::Plan> {
     let kernel = fs::read("/proc/sys/kernel/osrelease")?;
-    let stub = std::env::current_exe().map(|p| identity(&p)).unwrap_or_default();
-    resolve_in(store, root, tree, man, &kernel, &stub, &identity(Path::new("/etc/ld.so.cache")), host_inventory)
+    let stub = std::env::current_exe()
+        .map(|p| identity(&p))
+        .unwrap_or_default();
+    resolve_in(
+        store,
+        root,
+        tree,
+        man,
+        &kernel,
+        &stub,
+        &identity(Path::new("/etc/ld.so.cache")),
+        host_inventory,
+    )
 }
 
 /// `resolve` with the identity of the stub, the kernel, the library cache and the inventory of the
@@ -158,16 +227,32 @@ fn resolve_in(
     ld_cache: &str,
     inventory: impl Fn() -> Option<std::collections::HashMap<String, PathBuf>>,
 ) -> Result<abi::Plan> {
-    let abi_toml = man.abi.as_ref().map(|a| toml::to_string(a).unwrap_or_default()).unwrap_or_default();
+    let abi_toml = man
+        .abi
+        .as_ref()
+        .map(|a| toml::to_string(a).unwrap_or_default())
+        .unwrap_or_default();
     let key = std::env::var_os("PANPAK_NO_ABI_CACHE").is_none().then(|| {
-        cache_key(&KeyParts { root, abi_toml: &abi_toml, entry: &man.app.entry, stub, kernel, ld_cache })
+        cache_key(&KeyParts {
+            root,
+            abi_toml: &abi_toml,
+            entry: &man.app.entry,
+            stub,
+            kernel,
+            ld_cache,
+        })
     });
     let cache_dir = store.join("abi-cache");
-    let cache_path = key.as_ref().map(|key| cache_dir.join(format!("{key}.toml")));
+    let cache_path = key
+        .as_ref()
+        .map(|key| cache_dir.join(format!("{key}.toml")));
     let checked = std::time::Instant::now();
     if let (Some(key), Some(path)) = (&key, &cache_path) {
         if let Some(plan) = load(path, key) {
-            trace(&format!("hit (key and files checked in {} us)", checked.elapsed().as_micros()));
+            trace(&format!(
+                "hit (key and files checked in {} us)",
+                checked.elapsed().as_micros()
+            ));
             return Ok(plan);
         }
     }
@@ -176,11 +261,19 @@ fn resolve_in(
     let mut needs = a.and_then(|v| v.needs.clone()).unwrap_or_default();
     let prefer = a.and_then(|v| v.prefer_host.clone()).unwrap_or_default();
     // The libraries that only modules ask for are left out when nothing provides them; a library that a program asks for is an error (the signed report of the modules).
-    let report = panpak_core::modules::load_from_tree(tree, man).context("the report of the modules")?;
-    let optional_of = |needs: &[String]| -> Vec<String> { report.as_ref().map_or_else(|| needs.to_vec(), |r| r.optional_of(needs)) };
+    let report =
+        panpak_core::modules::load_from_tree(tree, man).context("the report of the modules")?;
+    let optional_of = |needs: &[String]| -> Vec<String> {
+        report
+            .as_ref()
+            .map_or_else(|| needs.to_vec(), |r| r.optional_of(needs))
+    };
     let t_b = std::time::Instant::now();
     let bundled = abi::bundled_libs(tree);
-    trace(&format!("bundled inventory of the tree: {} us", t_b.elapsed().as_micros()));
+    trace(&format!(
+        "bundled inventory of the tree: {} us",
+        t_b.elapsed().as_micros()
+    ));
     let t_i = std::time::Instant::now();
     let inv = inventory();
     trace(&format!("host inventory: {} us", t_i.elapsed().as_micros()));
@@ -195,16 +288,25 @@ fn resolve_in(
     let mut seen: HashSet<String> = needs.iter().cloned().collect();
     loop {
         let decisions = abi::decide(&needs, &prefer, &optional_of(&needs), &host, &bundled)?;
-        let paths: Vec<PathBuf> = decisions.iter().map(|(_, s)| abi::source_path(tree, s)).collect();
+        let paths: Vec<PathBuf> = decisions
+            .iter()
+            .map(|(_, s)| abi::source_path(tree, s))
+            .collect();
         files.prefetch(&paths);
         let mut extra = Vec::new();
         for path in &paths {
-            let info = files.get(path).with_context(|| format!("DT_NEEDED of {}", path.display()))?;
+            let info = files
+                .get(path)
+                .with_context(|| format!("DT_NEEDED of {}", path.display()))?;
             for name in &info.needs {
-                if seen.insert(name.clone()) { extra.push(name.clone()); }
+                if seen.insert(name.clone()) {
+                    extra.push(name.clone());
+                }
             }
         }
-        if extra.is_empty() { break; }
+        if extra.is_empty() {
+            break;
+        }
         needs.extend(extra);
     }
     // The rules again with the C++ runtime choice, then the symbol check: a library whose other copy
@@ -214,7 +316,16 @@ fn resolve_in(
     let allowed = optional_of(&needs);
     let _ = abi::decide(&needs, &prefer, &allowed, &host, &bundled)?;
     let rules_ms = rules.elapsed().as_millis();
-    let resolution = abi::resolve_consistent(&mut files, tree, &man.app.entry, &needs, &prefer, &allowed, &host, &bundled)?;
+    let resolution = abi::resolve_consistent(
+        &mut files,
+        tree,
+        &man.app.entry,
+        &needs,
+        &prefer,
+        &allowed,
+        &host,
+        &bundled,
+    )?;
     trace(&format!(
         "resolved in {} ms (the rules alone: {rules_ms} ms), {} steps, {} libraries changed",
         started.elapsed().as_millis(),
@@ -223,7 +334,10 @@ fn resolve_in(
     ));
     let decisions = &resolution.decisions;
     if panpak_core::debug_enabled() && !resolution.changed.is_empty() {
-        eprintln!("panpak: libraries taken from their other copy so that every symbol is defined: {}", resolution.changed.join(", "));
+        eprintln!(
+            "panpak: libraries taken from their other copy so that every symbol is defined: {}",
+            resolution.changed.join(", ")
+        );
     }
     if panpak_core::debug_enabled() && !resolution.diagnosis.missing.is_empty() {
         let d = &resolution.diagnosis;
@@ -243,20 +357,37 @@ fn resolve_in(
         // a replaced or deleted link, or a system library updated in place, is a miss.
         // The files of the tree cannot change (it is read-only and named by its root), so only the system
         // files count, with the tree and the farm folder (a replaced or deleted link changes the folder).
-        let mut paths: HashSet<PathBuf> = resolution.inputs.iter().filter(|p| !p.starts_with(tree)).cloned().collect();
+        let mut paths: HashSet<PathBuf> = resolution
+            .inputs
+            .iter()
+            .filter(|p| !p.starts_with(tree))
+            .cloned()
+            .collect();
         paths.insert(tree.to_path_buf());
         paths.insert(store.join("farms").join(root));
         for (_, source) in decisions {
             let p = abi::source_path(tree, source);
-            if !p.starts_with(tree) { paths.insert(p); }
+            if !p.starts_with(tree) {
+                paths.insert(p);
+            }
         }
-        if let Some(loader) = &plan.loader { paths.insert(loader.clone()); }
+        if let Some(loader) = &plan.loader {
+            paths.insert(loader.clone());
+        }
         let mut list: Vec<&PathBuf> = paths.iter().collect();
         list.sort();
         // A file that cannot be read now (a system library that is listed but gone) is left out:
         // it is not a reason to skip the cache.
-        let stamps: Vec<Stamp> = list.into_iter().filter_map(|p| Stamp::read(p).ok()).collect();
-        let record = Cached { key, loader: plan.loader.clone(), ld_path: plan.ld_path.clone(), stamps };
+        let stamps: Vec<Stamp> = list
+            .into_iter()
+            .filter_map(|p| Stamp::read(p).ok())
+            .collect();
+        let record = Cached {
+            key,
+            loader: plan.loader.clone(),
+            ld_path: plan.ld_path.clone(),
+            stamps,
+        };
         // Optional cache: full/RO disk must not block a valid resolution.
         if let Some(text) = encode(&record) {
             let _ = (|| -> Result<()> {
@@ -272,7 +403,9 @@ fn resolve_in(
 }
 
 fn trace(state: &str) {
-    if std::env::var_os("PANPAK_ABI_TRACE").is_some() { eprintln!("panpak: ABI cache {state}"); }
+    if std::env::var_os("PANPAK_ABI_TRACE").is_some() {
+        eprintln!("panpak: ABI cache {state}");
+    }
 }
 
 #[cfg(test)]
@@ -280,15 +413,32 @@ mod tests {
     use super::*;
     use std::{collections::HashMap, process::Command};
 
-    fn parts<'a>(root: &'a str, kernel: &'a [u8], stub: &'a str, ld_cache: &'a str) -> KeyParts<'a> {
-        KeyParts { root, abi_toml: "needs=[\"a\"]", entry: "bin/app", stub, kernel, ld_cache }
+    fn parts<'a>(
+        root: &'a str,
+        kernel: &'a [u8],
+        stub: &'a str,
+        ld_cache: &'a str,
+    ) -> KeyParts<'a> {
+        KeyParts {
+            root,
+            abi_toml: "needs=[\"a\"]",
+            entry: "bin/app",
+            stub,
+            kernel,
+            ld_cache,
+        }
     }
 
     #[test]
     fn the_key_follows_every_part_of_it() {
         let base = cache_key(&parts("r1", b"k1", "s1", "c1"));
         assert_eq!(base, cache_key(&parts("r1", b"k1", "s1", "c1")));
-        for other in [parts("r2", b"k1", "s1", "c1"), parts("r1", b"k2", "s1", "c1"), parts("r1", b"k1", "s2", "c1"), parts("r1", b"k1", "s1", "c2")] {
+        for other in [
+            parts("r2", b"k1", "s1", "c1"),
+            parts("r1", b"k2", "s1", "c1"),
+            parts("r1", b"k1", "s2", "c1"),
+            parts("r1", b"k1", "s1", "c2"),
+        ] {
             assert_ne!(base, cache_key(&other));
         }
         let mut p = parts("r1", b"k1", "s1", "c1");
@@ -298,7 +448,10 @@ mod tests {
         p.entry = "bin/other";
         assert_ne!(base, cache_key(&p));
         // The parts are length-prefixed: moving a byte from one to the next changes the key.
-        assert_ne!(cache_key(&parts("ab", b"c", "s", "x")), cache_key(&parts("a", b"bc", "s", "x")));
+        assert_ne!(
+            cache_key(&parts("ab", b"c", "s", "x")),
+            cache_key(&parts("a", b"bc", "s", "x"))
+        );
     }
 
     #[test]
@@ -340,12 +493,24 @@ mod tests {
         let farm = dir.join("farm");
         fs::create_dir_all(&farm).unwrap();
         let path = dir.join("cache");
-        let rec = Cached { key: "k".into(), loader: Some(lib.clone()), ld_path: vec![dir.clone()],
-            stamps: vec![Stamp::read(&lib).unwrap(), Stamp::read(&farm).unwrap()] };
+        let rec = Cached {
+            key: "k".into(),
+            loader: Some(lib.clone()),
+            ld_path: vec![dir.clone()],
+            stamps: vec![Stamp::read(&lib).unwrap(), Stamp::read(&farm).unwrap()],
+        };
         let text = encode(&rec).unwrap();
         // The text format round-trips, including a path with a space.
         let back = decode(&text).unwrap();
-        assert_eq!((back.key.as_str(), back.loader.as_deref(), back.ld_path.len(), back.stamps.len()), ("k", Some(lib.as_path()), 1, 2));
+        assert_eq!(
+            (
+                back.key.as_str(),
+                back.loader.as_deref(),
+                back.ld_path.len(),
+                back.stamps.len()
+            ),
+            ("k", Some(lib.as_path()), 1, 2)
+        );
         assert_eq!(back.stamps[0], rec.stamps[0]);
         fs::write(&path, &text).unwrap();
         assert!(load(&path, "k").is_some());
@@ -354,16 +519,35 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(20));
         fs::write(farm.join("libx.so"), b"x").unwrap();
         assert!(load(&path, "k").is_none());
-        let rec = Cached { key: "k".into(), loader: None, ld_path: vec![], stamps: vec![Stamp::read(&lib).unwrap()] };
+        let rec = Cached {
+            key: "k".into(),
+            loader: None,
+            ld_path: vec![],
+            stamps: vec![Stamp::read(&lib).unwrap()],
+        };
         fs::write(&path, encode(&rec).unwrap()).unwrap();
         assert!(load(&path, "k").is_some());
         fs::write(&lib, b"changed").unwrap();
         assert!(load(&path, "k").is_none());
         // Garbage and a path with a newline are not entries.
-        for bad in ["", "garbage", "panpak-abi-cache 2\nkey k\n", "panpak-abi-cache 1\nkey k\nloader -\nx nonsense\n", "panpak-abi-cache 1\nkey k\nloader -\ns 1 2 3\n"] {
-            assert!(decode(bad).is_none() || decode(bad).unwrap().stamps.is_empty(), "{bad:?}");
+        for bad in [
+            "",
+            "garbage",
+            "panpak-abi-cache 2\nkey k\n",
+            "panpak-abi-cache 1\nkey k\nloader -\nx nonsense\n",
+            "panpak-abi-cache 1\nkey k\nloader -\ns 1 2 3\n",
+        ] {
+            assert!(
+                decode(bad).is_none() || decode(bad).unwrap().stamps.is_empty(),
+                "{bad:?}"
+            );
         }
-        let nl = Cached { key: "k".into(), loader: Some(PathBuf::from("a\nb")), ld_path: vec![], stamps: vec![] };
+        let nl = Cached {
+            key: "k".into(),
+            loader: Some(PathBuf::from("a\nb")),
+            ld_path: vec![],
+            stamps: vec![],
+        };
         assert!(encode(&nl).is_none());
         fs::remove_dir_all(dir).unwrap();
     }
@@ -391,19 +575,58 @@ mod tests {
         let w = |f: &str, t: &str| fs::write(dir.join(f), t).unwrap();
         w("bglib.c", "int g_old(void) { return 1; }\n");
         w("hglib1.c", "int g_old(void) { return 1; }\n");
-        w("hglib2.c", "int g_old(void) { return 1; }\nint g_new(void) { return 2; }\n");
-        w("gobj.c", "int g_new(void);\nint gobj_fn(void) { return g_new() + 10; }\n");
-        w("px.c", "int gobj_fn(void);\nint px_fn(void) { return gobj_fn() + 100; }\n");
+        w(
+            "hglib2.c",
+            "int g_old(void) { return 1; }\nint g_new(void) { return 2; }\n",
+        );
+        w(
+            "gobj.c",
+            "int g_new(void);\nint gobj_fn(void) { return g_new() + 10; }\n",
+        );
+        w(
+            "px.c",
+            "int gobj_fn(void);\nint px_fn(void) { return gobj_fn() + 100; }\n",
+        );
         w("main.c", "int px_fn(void);\nint g_old(void);\nint main(void) { return px_fn() + g_old() == 0; }\n");
         let so = ["-shared", "-fPIC", "-Wl,-z,now"];
         let cc = |extra: &[&str]| zig_cc(&dir, &[so.as_slice(), extra].concat());
-        let built = cc(&["-Wl,-soname,libfoo.so.1", "-o", "tree/lib/libfoo.so.1", "bglib.c"])
-            && cc(&["-Wl,-soname,libfoo.so.1", "-o", "host/libfoo.so.1", "hglib1.c"])
-            && cc(&["-Wl,-soname,libbar.so.1", "-o", "host/libbar.so.1", "gobj.c", "host/libfoo.so.1"])
-            && cc(&["-Wl,-soname,libpx.so.1", "-o", "host/libpx.so.1", "px.c", "host/libbar.so.1"])
-            && zig_cc(&dir, &["-o", "tree/bin/app", "main.c", "host/libpx.so.1", "tree/lib/libfoo.so.1", "-Wl,-z,now"]);
+        let built = cc(&[
+            "-Wl,-soname,libfoo.so.1",
+            "-o",
+            "tree/lib/libfoo.so.1",
+            "bglib.c",
+        ]) && cc(&[
+            "-Wl,-soname,libfoo.so.1",
+            "-o",
+            "host/libfoo.so.1",
+            "hglib1.c",
+        ]) && cc(&[
+            "-Wl,-soname,libbar.so.1",
+            "-o",
+            "host/libbar.so.1",
+            "gobj.c",
+            "host/libfoo.so.1",
+        ]) && cc(&[
+            "-Wl,-soname,libpx.so.1",
+            "-o",
+            "host/libpx.so.1",
+            "px.c",
+            "host/libbar.so.1",
+        ]) && zig_cc(
+            &dir,
+            &[
+                "-o",
+                "tree/bin/app",
+                "main.c",
+                "host/libpx.so.1",
+                "tree/lib/libfoo.so.1",
+                "-Wl,-z,now",
+            ],
+        );
         if !built || !Path::new("/lib64/ld-linux-x86-64.so.2").exists() {
-            crate::testutil::skip("Zig cannot be run (set PANPAK_ZIG) or no glibc at the usual place");
+            crate::testutil::skip(
+                "Zig cannot be run (set PANPAK_ZIG) or no glibc at the usual place",
+            );
             let _ = fs::remove_dir_all(&dir);
             return;
         }
@@ -416,7 +639,17 @@ mod tests {
             // The glibc libraries are the real ones (read only); the others are the test's.
             let mut map: HashMap<String, PathBuf> = abi::host_libs()
                 .into_iter()
-                .filter(|(n, _)| n.starts_with("lib") && (n.starts_with("libc.so") || n.starts_with("libm.so") || n.starts_with("libpthread") || n.starts_with("libdl.so") || n.starts_with("librt.so") || n.starts_with("libutil.so") || n.starts_with("libresolv.so")) || n.starts_with("ld-linux"))
+                .filter(|(n, _)| {
+                    n.starts_with("lib")
+                        && (n.starts_with("libc.so")
+                            || n.starts_with("libm.so")
+                            || n.starts_with("libpthread")
+                            || n.starts_with("libdl.so")
+                            || n.starts_with("librt.so")
+                            || n.starts_with("libutil.so")
+                            || n.starts_with("libresolv.so"))
+                        || n.starts_with("ld-linux")
+                })
                 .collect();
             map.extend([
                 ("libfoo.so.1".to_string(), dir.join("host/libfoo.so.1")),
@@ -427,13 +660,29 @@ mod tests {
         };
         let store = dir.join("store");
         let tree = dir.join("tree");
-        let go = || resolve_in(&store, "root", &tree, &man, b"6.0", "stub1", "ldcache1", inventory).unwrap();
+        let go = || {
+            resolve_in(
+                &store, "root", &tree, &man, b"6.0", "stub1", "ldcache1", inventory,
+            )
+            .unwrap()
+        };
         let glib_link = store.join("farms/root/libfoo.so.1");
-        let entries = || fs::read_dir(store.join("abi-cache")).map(|r| r.count()).unwrap_or(0);
+        let entries = || {
+            fs::read_dir(store.join("abi-cache"))
+                .map(|r| r.count())
+                .unwrap_or(0)
+        };
         // First: the system libglib lacks g_new, so no copy fixes it: the included libglib stays.
         go();
-        assert_eq!(fs::read_link(&glib_link).unwrap(), Path::new("../../../tree/lib/libfoo.so.1"), "a bundled library is named relative to the farm");
-        assert_eq!(fs::canonicalize(&glib_link).unwrap(), fs::canonicalize(tree.join("lib/libfoo.so.1")).unwrap());
+        assert_eq!(
+            fs::read_link(&glib_link).unwrap(),
+            Path::new("../../../tree/lib/libfoo.so.1"),
+            "a bundled library is named relative to the farm"
+        );
+        assert_eq!(
+            fs::canonicalize(&glib_link).unwrap(),
+            fs::canonicalize(tree.join("lib/libfoo.so.1")).unwrap()
+        );
         assert_eq!(entries(), 1);
         // Again: answered from the cache, nothing new is written.
         go();
@@ -441,13 +690,38 @@ mod tests {
         // The system libglib is updated (a new file, as a package manager does): the cache no longer
         // answers, the decision is made again and the system copy is taken.
         std::thread::sleep(std::time::Duration::from_millis(20));
-        assert!(zig_cc(&dir, &[so.as_slice(), &["-Wl,-soname,libfoo.so.1", "-o", "host/libfoo.so.1.new", "hglib2.c"]].concat()));
-        fs::rename(dir.join("host/libfoo.so.1.new"), dir.join("host/libfoo.so.1")).unwrap();
+        assert!(zig_cc(
+            &dir,
+            &[
+                so.as_slice(),
+                &[
+                    "-Wl,-soname,libfoo.so.1",
+                    "-o",
+                    "host/libfoo.so.1.new",
+                    "hglib2.c"
+                ]
+            ]
+            .concat()
+        ));
+        fs::rename(
+            dir.join("host/libfoo.so.1.new"),
+            dir.join("host/libfoo.so.1"),
+        )
+        .unwrap();
         go();
-        assert_eq!(fs::read_link(&glib_link).unwrap(), dir.join("host/libfoo.so.1"));
+        assert_eq!(
+            fs::read_link(&glib_link).unwrap(),
+            dir.join("host/libfoo.so.1")
+        );
         // A change of the stub or of the library cache is a new key.
-        resolve_in(&store, "root", &tree, &man, b"6.0", "stub2", "ldcache1", inventory).unwrap();
-        resolve_in(&store, "root", &tree, &man, b"6.0", "stub2", "ldcache2", inventory).unwrap();
+        resolve_in(
+            &store, "root", &tree, &man, b"6.0", "stub2", "ldcache1", inventory,
+        )
+        .unwrap();
+        resolve_in(
+            &store, "root", &tree, &man, b"6.0", "stub2", "ldcache2", inventory,
+        )
+        .unwrap();
         assert_eq!(entries(), 3);
         let _ = fs::remove_dir_all(&dir);
     }

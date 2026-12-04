@@ -8,7 +8,9 @@ use panpak_core::dbus::{encode_message, message_len, parse_message, Limits};
 // accepted must encode again and read back as the same message (the oracle for the writer and
 // the reader together), and it must respect the limits it was read under.
 fuzz_target!(|data: &[u8]| {
-    let Some((&n, msg)) = data.split_first() else { return };
+    let Some((&n, msg)) = data.split_first() else {
+        return;
+    };
     let avail = (n % 20) as usize;
     let lim = Limits::default();
     if msg.len() >= 16 {
@@ -17,7 +19,9 @@ fuzz_target!(|data: &[u8]| {
             assert!(total <= lim.max_message);
         }
     }
-    let Ok(mut m) = parse_message(msg, avail, &lim) else { return };
+    let Ok(mut m) = parse_message(msg, avail, &lim) else {
+        return;
+    };
     assert!(m.unix_fds as usize <= avail && m.unix_fds as usize <= lim.max_fds);
     assert!(msg.len() <= lim.max_message);
     // The sender is not part of what we encode.

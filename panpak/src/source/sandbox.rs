@@ -41,11 +41,23 @@ pub fn shim_in(dir: &Path) -> Result<PathBuf> {
 
 impl Run {
     pub fn new(root: &Path, shim: &Path, argv: &[&str]) -> Run {
-        Run { root: root.to_path_buf(), shim: shim.to_path_buf(), mounts: Vec::new(), env: Vec::new(), net: false, cwd: None, argv: argv.iter().map(|s| s.to_string()).collect() }
+        Run {
+            root: root.to_path_buf(),
+            shim: shim.to_path_buf(),
+            mounts: Vec::new(),
+            env: Vec::new(),
+            net: false,
+            cwd: None,
+            argv: argv.iter().map(|s| s.to_string()).collect(),
+        }
     }
 
     pub fn bind(mut self, src: &Path, dst: &str, rw: bool) -> Run {
-        self.mounts.push(Mount { src: src.to_path_buf(), dst: dst.to_string(), rw });
+        self.mounts.push(Mount {
+            src: src.to_path_buf(),
+            dst: dst.to_string(),
+            rw,
+        });
         self
     }
 
@@ -66,7 +78,15 @@ impl Run {
         push("--bind");
         a.push(self.root.clone().into());
         a.push("/".into());
-        for s in ["--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--ro-bind"] {
+        for s in [
+            "--dev",
+            "/dev",
+            "--proc",
+            "/proc",
+            "--tmpfs",
+            "/tmp",
+            "--ro-bind",
+        ] {
             a.push(s.into());
         }
         a.push(self.shim.clone().into());
@@ -76,7 +96,16 @@ impl Run {
             a.push(m.src.clone().into());
             a.push(m.dst.clone().into());
         }
-        for s in ["--unshare-user", "--uid", "0", "--gid", "0", "--unshare-pid", "--unshare-ipc", "--unshare-uts"] {
+        for s in [
+            "--unshare-user",
+            "--uid",
+            "0",
+            "--gid",
+            "0",
+            "--unshare-pid",
+            "--unshare-ipc",
+            "--unshare-uts",
+        ] {
             a.push(s.into());
         }
         if !self.net {
@@ -88,12 +117,19 @@ impl Run {
         }
         let mut env = vec![
             ("HOME", "/root"),
-            ("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"),
+            (
+                "PATH",
+                "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+            ),
             ("LANG", "C.UTF-8"),
             ("LD_PRELOAD", "/opt/nochown.so"),
             ("DEBIAN_FRONTEND", "noninteractive"),
         ];
-        let own: Vec<(&str, &str)> = self.env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        let own: Vec<(&str, &str)> = self
+            .env
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .collect();
         env.retain(|(k, _)| !own.iter().any(|(o, _)| o == k));
         for (k, v) in env.into_iter().chain(own) {
             a.extend(["--setenv".into(), k.into(), v.into()]);
@@ -109,15 +145,24 @@ impl Run {
             // the file is made through folder descriptors, so a link of the image (`etc -> /some/folder`) can neither take the removal nor the write out of it.
             if let Ok(t) = std::fs::read(Path::new("/etc/resolv.conf")) {
                 use std::ffi::OsStr;
-                let root = panpak_core::safefs::Dir::open_path(&self.root).context("open the image")?;
-                let etc = root.open_dir(OsStr::new("etc")).context("etc of the image is not a folder (or is a link): refused")?;
+                let root =
+                    panpak_core::safefs::Dir::open_path(&self.root).context("open the image")?;
+                let etc = root
+                    .open_dir(OsStr::new("etc"))
+                    .context("etc of the image is not a folder (or is a link): refused")?;
                 let name = OsStr::new("resolv.conf");
                 if let Some(st) = etc.lstat(name)? {
-                    ensure!(st.kind != panpak_core::safefs::Kind::Dir, "etc/resolv.conf of the image is a folder");
+                    ensure!(
+                        st.kind != panpak_core::safefs::Kind::Dir,
+                        "etc/resolv.conf of the image is a folder"
+                    );
                     etc.unlink(name)?;
                 }
                 use std::io::Write;
-                etc.create_new_file(name, 0o644).context("write resolv.conf in the image")?.write_all(&t).context("write resolv.conf in the image")?;
+                etc.create_new_file(name, 0o644)
+                    .context("write resolv.conf in the image")?
+                    .write_all(&t)
+                    .context("write resolv.conf in the image")?;
             }
         }
         Ok(())
@@ -126,16 +171,35 @@ impl Run {
     /// Run and capture the output.
     pub fn output(&self) -> Result<Output> {
         self.prepare()?;
-        Command::new("bwrap").args(self.args()).stdin(Stdio::null()).output().context("run bwrap (bubblewrap must be installed and allowed to make a user namespace)")
+        Command::new("bwrap")
+            .args(self.args())
+            .stdin(Stdio::null())
+            .output()
+            .context(
+                "run bwrap (bubblewrap must be installed and allowed to make a user namespace)",
+            )
     }
 
     /// Run with the output to a log file; the error carries the end of the log.
     pub fn run_logged(&self, log: &Path, what: &str) -> Result<()> {
         self.prepare()?;
-        let out = std::fs::File::create(log).with_context(|| format!("create {}", log.display()))?;
-        let st = Command::new("bwrap").args(self.args()).stdin(Stdio::null()).stdout(out.try_clone()?).stderr(out).status().context("run bwrap (bubblewrap must be installed and allowed to make a user namespace)")?;
+        let out =
+            std::fs::File::create(log).with_context(|| format!("create {}", log.display()))?;
+        let st = Command::new("bwrap")
+            .args(self.args())
+            .stdin(Stdio::null())
+            .stdout(out.try_clone()?)
+            .stderr(out)
+            .status()
+            .context(
+                "run bwrap (bubblewrap must be installed and allowed to make a user namespace)",
+            )?;
         if !st.success() {
-            bail!("{what} failed ({st}); the end of {}:\n{}", log.display(), tail(log, 25));
+            bail!(
+                "{what} failed ({st}); the end of {}:\n{}",
+                log.display(),
+                tail(log, 25)
+            );
         }
         Ok(())
     }
@@ -154,13 +218,32 @@ mod tests {
 
     #[test]
     fn the_command_line_has_one_uid_no_network_and_the_shim() {
-        let r = Run::new(Path::new("/img"), Path::new("/c/nochown.so"), &["/usr/bin/true"]).bind(Path::new("/src"), "/src", false).bind(Path::new("/out"), "/out", true).env("A", "b");
-        let a: Vec<String> = r.args().iter().map(|s| s.to_string_lossy().into_owned()).collect();
+        let r = Run::new(
+            Path::new("/img"),
+            Path::new("/c/nochown.so"),
+            &["/usr/bin/true"],
+        )
+        .bind(Path::new("/src"), "/src", false)
+        .bind(Path::new("/out"), "/out", true)
+        .env("A", "b");
+        let a: Vec<String> = r
+            .args()
+            .iter()
+            .map(|s| s.to_string_lossy().into_owned())
+            .collect();
         let has = |w: &[&str]| a.windows(w.len()).any(|x| x == w);
-        assert!(has(&["--bind", "/img", "/"]) && has(&["--ro-bind", "/c/nochown.so", "/opt/nochown.so"]));
+        assert!(
+            has(&["--bind", "/img", "/"])
+                && has(&["--ro-bind", "/c/nochown.so", "/opt/nochown.so"])
+        );
         assert!(has(&["--ro-bind", "/src", "/src"]) && has(&["--bind", "/out", "/out"]));
-        assert!(has(&["--unshare-user", "--uid", "0", "--gid", "0"]) && a.contains(&"--unshare-net".to_string()));
-        assert!(has(&["--setenv", "A", "b"]) && has(&["--setenv", "LD_PRELOAD", "/opt/nochown.so"]));
+        assert!(
+            has(&["--unshare-user", "--uid", "0", "--gid", "0"])
+                && a.contains(&"--unshare-net".to_string())
+        );
+        assert!(
+            has(&["--setenv", "A", "b"]) && has(&["--setenv", "LD_PRELOAD", "/opt/nochown.so"])
+        );
         assert_eq!(a.last().unwrap(), "/usr/bin/true");
         let mut r = r;
         r.net = true;
@@ -169,19 +252,40 @@ mod tests {
 
     #[test]
     fn the_build_gets_no_environment_of_the_user_and_its_own_session() {
-        let r = Run::new(Path::new("/img"), Path::new("/c/nochown.so"), &["/usr/bin/true"]).env("A", "b");
-        let a: Vec<String> = r.args().iter().map(|s| s.to_string_lossy().into_owned()).collect();
+        let r = Run::new(
+            Path::new("/img"),
+            Path::new("/c/nochown.so"),
+            &["/usr/bin/true"],
+        )
+        .env("A", "b");
+        let a: Vec<String> = r
+            .args()
+            .iter()
+            .map(|s| s.to_string_lossy().into_owned())
+            .collect();
         let at = |w: &str| a.iter().position(|x| x == w);
         let (clear, first_set) = (at("--clearenv"), at("--setenv"));
-        assert!(clear.is_some() && clear < first_set, "--clearenv must come before the first --setenv: {a:?}");
-        assert!(a.contains(&"--new-session".to_string()), "a command of the recipe must not reach the terminal of the user: {a:?}");
+        assert!(
+            clear.is_some() && clear < first_set,
+            "--clearenv must come before the first --setenv: {a:?}"
+        );
+        assert!(
+            a.contains(&"--new-session".to_string()),
+            "a command of the recipe must not reach the terminal of the user: {a:?}"
+        );
     }
 
     /// A new, empty folder on disk for one test (never removed: it is small, and nothing here deletes).
     fn fresh(n: &str) -> PathBuf {
         use std::sync::atomic::{AtomicU32, Ordering};
         static N: AtomicU32 = AtomicU32::new(0);
-        let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/sandbox-tests").join(format!("{n}-{}-{}", std::process::id(), N.fetch_add(1, Ordering::SeqCst)));
+        let p = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../target/sandbox-tests")
+            .join(format!(
+                "{n}-{}-{}",
+                std::process::id(),
+                N.fetch_add(1, Ordering::SeqCst)
+            ));
         std::fs::create_dir_all(&p).unwrap();
         p
     }
@@ -195,15 +299,25 @@ mod tests {
         let mut r = Run::new(&root, &shim, &["/usr/bin/true"]);
         r.net = true;
         r.prepare().unwrap();
-        assert!(std::fs::symlink_metadata(root.join("etc/resolv.conf")).unwrap().file_type().is_file());
+        assert!(std::fs::symlink_metadata(root.join("etc/resolv.conf"))
+            .unwrap()
+            .file_type()
+            .is_file());
         // An image whose `etc` is a link to a folder of the host: the file there is not removed and not written.
         let (root2, victim) = (fresh("img2"), fresh("victim"));
         std::fs::write(victim.join("resolv.conf"), "keep").unwrap();
         std::os::unix::fs::symlink(&victim, root2.join("etc")).unwrap();
         let mut r2 = Run::new(&root2, &shim, &["/usr/bin/true"]);
         r2.net = true;
-        assert!(r2.prepare().is_err(), "a link in the way of the file is an error");
-        assert_eq!(std::fs::read_to_string(victim.join("resolv.conf")).unwrap(), "keep", "a file of the host was removed or written through the link of the image");
+        assert!(
+            r2.prepare().is_err(),
+            "a link in the way of the file is an error"
+        );
+        assert_eq!(
+            std::fs::read_to_string(victim.join("resolv.conf")).unwrap(),
+            "keep",
+            "a file of the host was removed or written through the link of the image"
+        );
         // The same for a link at `etc/resolv.conf` that goes out through a folder that is a link.
         let (root3, victim3) = (fresh("img3"), fresh("victim3"));
         std::fs::write(victim3.join("target"), "keep").unwrap();
@@ -212,7 +326,11 @@ mod tests {
         let mut r3 = Run::new(&root3, &shim, &["/usr/bin/true"]);
         r3.net = true;
         r3.prepare().unwrap();
-        assert_eq!(std::fs::read_to_string(victim3.join("target")).unwrap(), "keep", "the link was written through");
+        assert_eq!(
+            std::fs::read_to_string(victim3.join("target")).unwrap(),
+            "keep",
+            "the link was written through"
+        );
     }
 
     #[test]
@@ -221,7 +339,11 @@ mod tests {
         let d = std::env::temp_dir().join(format!("panpak-shim-{}", std::process::id()));
         let p = shim_in(&d).unwrap();
         let info = panpak_core::read_elf_info(&p).unwrap();
-        assert!(info.needs.is_empty(), "the preload library must not need any library: {:?}", info.needs);
+        assert!(
+            info.needs.is_empty(),
+            "the preload library must not need any library: {:?}",
+            info.needs
+        );
         let _ = std::fs::remove_dir_all(&d);
     }
 }

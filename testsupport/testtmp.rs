@@ -29,7 +29,10 @@ extern "C" fn init() {
         remove(&dir);
     }
     if let Err(e) = std::fs::create_dir(&dir) {
-        eprintln!("testtmp: cannot make {}: {e}; the tests use the shared temporary folder", dir.display());
+        eprintln!(
+            "testtmp: cannot make {}: {e}; the tests use the shared temporary folder",
+            dir.display()
+        );
         return;
     }
     std::env::set_var("TMPDIR", &dir);
@@ -53,7 +56,9 @@ extern "C" fn cleanup() {
 }
 
 fn remove(p: &Path) {
-    let Ok(md) = std::fs::symlink_metadata(p) else { return };
+    let Ok(md) = std::fs::symlink_metadata(p) else {
+        return;
+    };
     if md.is_dir() {
         let _ = std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o700));
         if let Ok(rd) = std::fs::read_dir(p) {

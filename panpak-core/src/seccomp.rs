@@ -16,8 +16,8 @@
 //!   `clone3` (glibc and musl go back to `clone` only on `ENOSYS`) and the families that a program may
 //!   not have at all (`io_uring`, the new mount API);
 //! - `EPERM` for the rest.
-use anyhow::Result;
 use crate::{coded, ErrorCode};
+use anyhow::Result;
 
 // The classic BPF instruction set, the part that is used here.
 const BPF_LD_W_ABS: u16 = 0x20;
@@ -48,7 +48,8 @@ const NATIVE_ARCH: u32 = 0;
 const X32_BIT: u32 = 0x4000_0000;
 
 /// `CLONE_NEW*` for `clone` and `unshare`: mount, cgroup, uts, ipc, user, pid, net (and time for `unshare`).
-const NEW_NAMESPACES: u32 = 0x0002_0000 | 0x0200_0000 | 0x0400_0000 | 0x0800_0000 | 0x1000_0000 | 0x2000_0000 | 0x4000_0000;
+const NEW_NAMESPACES: u32 =
+    0x0002_0000 | 0x0200_0000 | 0x0400_0000 | 0x0800_0000 | 0x1000_0000 | 0x2000_0000 | 0x4000_0000;
 const CLONE_NEWTIME: u32 = 0x0000_0080;
 
 const TIOCSTI: u32 = 0x5412;
@@ -61,7 +62,12 @@ const PERSONALITY_OK: &[u32] = &[0x0, 0x8, 0x0002_0000, 0x0002_0008, 0xffff_ffff
 /// The socket families that programs use: local sockets, IPv4, IPv6, and netlink, and of netlink only the protocol NETLINK_ROUTE (the list of interfaces and
 /// routes that `getifaddrs` reads).
 /// Every other family (vsock, alg, bluetooth, packet, key, xdp, nfc, tipc, rds, can ...) is a large kernel surface that no app of the desktop needs.
-const SOCKET_FAMILIES_OK: &[u32] = &[libc::AF_UNIX as u32, libc::AF_INET as u32, libc::AF_INET6 as u32, libc::AF_NETLINK as u32];
+const SOCKET_FAMILIES_OK: &[u32] = &[
+    libc::AF_UNIX as u32,
+    libc::AF_INET as u32,
+    libc::AF_INET6 as u32,
+    libc::AF_NETLINK as u32,
+];
 
 const EPERM: u32 = libc::EPERM as u32;
 const ENOSYS: u32 = libc::ENOSYS as u32;
@@ -91,7 +97,12 @@ struct Rule {
 
 macro_rules! rule {
     ($sys:ident, $check:expr, $why:expr) => {
-        Rule { nr: libc::$sys as i64, name: stringify!($sys), check: $check, why: $why }
+        Rule {
+            nr: libc::$sys as i64,
+            name: stringify!($sys),
+            check: $check,
+            why: $why,
+        }
     };
 }
 
@@ -160,7 +171,11 @@ const RULES: &[Rule] = &[
 const RULES_ARCH: &[Rule] = &[
     rule!(SYS_iopl, DENY, "direct access to the hardware ports"),
     rule!(SYS_ioperm, DENY, "direct access to the hardware ports"),
-    rule!(SYS_uselib, DENY, "obsolete: loads a library by a path, outside the loader"),
+    rule!(
+        SYS_uselib,
+        DENY,
+        "obsolete: loads a library by a path, outside the loader"
+    ),
     rule!(SYS_ustat, DENY, "obsolete"),
     rule!(SYS_sysfs, DENY, "obsolete"),
     rule!(SYS__sysctl, DENY, "obsolete and removed from the kernel"),
@@ -185,7 +200,12 @@ pub struct Insn {
 }
 
 const fn stmt(code: u16, k: u32) -> Insn {
-    Insn { code, jt: 0, jf: 0, k }
+    Insn {
+        code,
+        jt: 0,
+        jf: 0,
+        k,
+    }
 }
 
 const fn jump(code: u16, k: u32, jt: u8, jf: u8) -> Insn {
@@ -216,7 +236,10 @@ pub fn build_with(uevent: bool) -> Result<Vec<Insn>> {
 /// false only for an app in protected mode that has no view of its own with an empty network namespace (see `PANPAK-FORMAT.md` 3.1.10).
 pub fn build_options(uevent: bool, inet: bool) -> Result<Vec<Insn>> {
     if NATIVE_ARCH == 0 {
-        return Err(coded(ErrorCode::E3002, "the seccomp filter does not cover this architecture"));
+        return Err(coded(
+            ErrorCode::E3002,
+            "the seccomp filter does not cover this architecture",
+        ));
     }
     let mut p = vec![
         stmt(BPF_LD_W_ABS, OFF_ARCH),
@@ -231,9 +254,15 @@ pub fn build_options(uevent: bool, inet: bool) -> Result<Vec<Insn>> {
         p.push(ret_errno(EPERM));
     }
     for r in all_rules() {
-        let nr = u32::try_from(r.nr).map_err(|_| coded(ErrorCode::E3002, format!("bad system call number for {}", r.name)))?;
+        let nr = u32::try_from(r.nr).map_err(|_| {
+            coded(
+                ErrorCode::E3002,
+                format!("bad system call number for {}", r.name),
+            )
+        })?;
         let block = block_of(r.check, uevent, inet);
-        let skip = u8::try_from(block.len()).map_err(|_| coded(ErrorCode::E3002, "seccomp block too long"))?;
+        let skip = u8::try_from(block.len())
+            .map_err(|_| coded(ErrorCode::E3002, "seccomp block too long"))?;
         p.push(jump(BPF_JEQ_K, nr, 0, skip));
         p.extend(block);
     }
@@ -270,14 +299,29 @@ fn block_of(c: Check, uevent: bool, inet: bool) -> Vec<Insn> {
         Check::SocketFamily => {
             // Layout: load the family; one compare for each allowed family (equal -> allow; AF_NETLINK -> look at the protocol); refuse with "family not supported";
             // load the protocol (the third argument); NETLINK_ROUTE (and, with `uevent`, NETLINK_KOBJECT_UEVENT) -> allow; refuse with "protocol not supported"; allow.
-            let families: Vec<u32> = SOCKET_FAMILIES_OK.iter().copied().filter(|f| inet || (*f != libc::AF_INET as u32 && *f != libc::AF_INET6 as u32)).collect();
+            let families: Vec<u32> = SOCKET_FAMILIES_OK
+                .iter()
+                .copied()
+                .filter(|f| inet || (*f != libc::AF_INET as u32 && *f != libc::AF_INET6 as u32))
+                .collect();
             let n = families.len();
-            let protocols: Vec<u32> = if uevent { vec![libc::NETLINK_ROUTE as u32, libc::NETLINK_KOBJECT_UEVENT as u32] } else { vec![libc::NETLINK_ROUTE as u32] };
+            let protocols: Vec<u32> = if uevent {
+                vec![
+                    libc::NETLINK_ROUTE as u32,
+                    libc::NETLINK_KOBJECT_UEVENT as u32,
+                ]
+            } else {
+                vec![libc::NETLINK_ROUTE as u32]
+            };
             let allow_at = n + 3 + protocols.len() + 1; // index of the final `ret allow` in the block
             let mut v = vec![stmt(BPF_LD_W_ABS, off_arg(0))];
             for (i, k) in families.iter().enumerate() {
                 let at = 1 + i;
-                let to = if *k == libc::AF_NETLINK as u32 { n + 2 } else { allow_at };
+                let to = if *k == libc::AF_NETLINK as u32 {
+                    n + 2
+                } else {
+                    allow_at
+                };
                 v.push(jump(BPF_JEQ_K, *k, (to - at - 1) as u8, 0));
             }
             v.push(ret_errno(EAFNOSUPPORT));
@@ -324,17 +368,26 @@ pub fn describe() -> Vec<String> {
 /// helper that makes a call it should not is not trusted any more, and ends.
 pub fn build_allowlist(allowed: &[i64]) -> Result<Vec<Insn>> {
     if NATIVE_ARCH == 0 {
-        return Err(coded(ErrorCode::E3002, "the seccomp filter does not cover this architecture"));
+        return Err(coded(
+            ErrorCode::E3002,
+            "the seccomp filter does not cover this architecture",
+        ));
     }
     let kill = stmt(BPF_RET_K, SECCOMP_RET_KILL_PROCESS);
-    let mut p = vec![stmt(BPF_LD_W_ABS, OFF_ARCH), jump(BPF_JEQ_K, NATIVE_ARCH, 1, 0), kill, stmt(BPF_LD_W_ABS, OFF_NR)];
+    let mut p = vec![
+        stmt(BPF_LD_W_ABS, OFF_ARCH),
+        jump(BPF_JEQ_K, NATIVE_ARCH, 1, 0),
+        kill,
+        stmt(BPF_LD_W_ABS, OFF_NR),
+    ];
     #[cfg(target_arch = "x86_64")]
     {
         p.push(jump(BPF_JSET_K, X32_BIT, 0, 1));
         p.push(kill);
     }
     for nr in allowed {
-        let nr = u32::try_from(*nr).map_err(|_| coded(ErrorCode::E3002, "bad system call number in the allow list"))?;
+        let nr = u32::try_from(*nr)
+            .map_err(|_| coded(ErrorCode::E3002, "bad system call number in the allow list"))?;
         p.push(jump(BPF_JEQ_K, nr, 0, 1));
         p.push(stmt(BPF_RET_K, SECCOMP_RET_ALLOW));
     }
@@ -372,16 +425,32 @@ fn install_program(prog: &[Insn]) -> Result<()> {
         len: u16,
         filter: *const Insn,
     }
-    let fprog = Fprog { len: prog.len() as u16, filter: prog.as_ptr() };
+    let fprog = Fprog {
+        len: prog.len() as u16,
+        filter: prog.as_ptr(),
+    };
     // SAFETY: prctl with integer arguments only.
     if unsafe { libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1 as libc::c_ulong, 0, 0, 0) } != 0 {
-        return Err(coded(ErrorCode::E3002, format!("no_new_privs: {}", std::io::Error::last_os_error())));
+        return Err(coded(
+            ErrorCode::E3002,
+            format!("no_new_privs: {}", std::io::Error::last_os_error()),
+        ));
     }
     // SAFETY: `fprog` and the array it points to live to the end of the call; the kernel copies the program.
-    let r = unsafe { libc::syscall(libc::SYS_seccomp, 1 /* SET_MODE_FILTER */, 1 /* FLAG_TSYNC */, &fprog as *const Fprog) };
+    let r = unsafe {
+        libc::syscall(
+            libc::SYS_seccomp,
+            1, /* SET_MODE_FILTER */
+            1, /* FLAG_TSYNC */
+            &fprog as *const Fprog,
+        )
+    };
     if r != 0 {
         let e = std::io::Error::last_os_error();
-        return Err(coded(ErrorCode::E3002, format!("cannot install the seccomp filter: {e}")));
+        return Err(coded(
+            ErrorCode::E3002,
+            format!("cannot install the seccomp filter: {e}"),
+        ));
     }
     Ok(())
 }
@@ -389,7 +458,11 @@ fn install_program(prog: &[Insn]) -> Result<()> {
 /// The mode that `/proc/self/status` reports: `(NoNewPrivs, Seccomp)`. For `doctor` and the tests.
 pub fn self_status() -> Option<(u32, u32)> {
     let s = std::fs::read_to_string("/proc/self/status").ok()?;
-    let get = |key: &str| s.lines().find_map(|l| l.strip_prefix(key)).and_then(|v| v.trim().parse::<u32>().ok());
+    let get = |key: &str| {
+        s.lines()
+            .find_map(|l| l.strip_prefix(key))
+            .and_then(|v| v.trim().parse::<u32>().ok())
+    };
     Some((get("NoNewPrivs:")?, get("Seccomp:")?))
 }
 
@@ -446,20 +519,61 @@ mod tests {
     #[test]
     fn without_inet_no_ip_socket_is_made_and_local_ones_still_are() {
         let p = build_options(false, false).unwrap();
-        let socket = |family: i32, ty: i32, proto: i32| run(&p, NATIVE_ARCH, libc::SYS_socket as u32, [family as u64, ty as u64, proto as u64, 0, 0, 0]);
+        let socket = |family: i32, ty: i32, proto: i32| {
+            run(
+                &p,
+                NATIVE_ARCH,
+                libc::SYS_socket as u32,
+                [family as u64, ty as u64, proto as u64, 0, 0, 0],
+            )
+        };
         for f in [libc::AF_INET, libc::AF_INET6] {
             for ty in [libc::SOCK_STREAM, libc::SOCK_DGRAM] {
-                assert_eq!(socket(f, ty, 0), errno(EAFNOSUPPORT), "family {f} type {ty}");
+                assert_eq!(
+                    socket(f, ty, 0),
+                    errno(EAFNOSUPPORT),
+                    "family {f} type {ty}"
+                );
             }
         }
-        assert_eq!(socket(libc::AF_UNIX, libc::SOCK_STREAM, 0), SECCOMP_RET_ALLOW);
-        assert_eq!(socket(libc::AF_NETLINK, libc::SOCK_RAW, libc::NETLINK_ROUTE), SECCOMP_RET_ALLOW);
-        assert_eq!(socket(libc::AF_NETLINK, libc::SOCK_RAW, libc::NETLINK_KOBJECT_UEVENT), errno(EPROTONOSUPPORT));
+        assert_eq!(
+            socket(libc::AF_UNIX, libc::SOCK_STREAM, 0),
+            SECCOMP_RET_ALLOW
+        );
+        assert_eq!(
+            socket(libc::AF_NETLINK, libc::SOCK_RAW, libc::NETLINK_ROUTE),
+            SECCOMP_RET_ALLOW
+        );
+        assert_eq!(
+            socket(
+                libc::AF_NETLINK,
+                libc::SOCK_RAW,
+                libc::NETLINK_KOBJECT_UEVENT
+            ),
+            errno(EPROTONOSUPPORT)
+        );
         // socketpair is judged by the same list; every other rule is the one of the full program.
-        assert_eq!(run(&p, NATIVE_ARCH, libc::SYS_socketpair as u32, [libc::AF_INET as u64, 1, 0, 0, 0, 0]), errno(EAFNOSUPPORT));
-        assert_eq!(run(&p, NATIVE_ARCH, libc::SYS_ptrace as u32, [0; 6]), errno(EPERM));
+        assert_eq!(
+            run(
+                &p,
+                NATIVE_ARCH,
+                libc::SYS_socketpair as u32,
+                [libc::AF_INET as u64, 1, 0, 0, 0, 0]
+            ),
+            errno(EAFNOSUPPORT)
+        );
+        assert_eq!(
+            run(&p, NATIVE_ARCH, libc::SYS_ptrace as u32, [0; 6]),
+            errno(EPERM)
+        );
         // The default program still makes IP sockets.
-        assert_eq!(judge(libc::SYS_socket, [libc::AF_INET as u64, libc::SOCK_DGRAM as u64, 0, 0, 0, 0]), SECCOMP_RET_ALLOW);
+        assert_eq!(
+            judge(
+                libc::SYS_socket,
+                [libc::AF_INET as u64, libc::SOCK_DGRAM as u64, 0, 0, 0, 0]
+            ),
+            SECCOMP_RET_ALLOW
+        );
         assert!(p.len() < 600);
     }
 
@@ -470,7 +584,10 @@ mod tests {
         // Every jump stays inside the program, and the last instruction is a return.
         for (i, ins) in p.iter().enumerate() {
             if ins.code == BPF_JEQ_K || ins.code == BPF_JSET_K {
-                assert!((ins.jt.max(ins.jf) as usize) < p.len() - i - 1, "jump out of the program at {i}");
+                assert!(
+                    (ins.jt.max(ins.jf) as usize) < p.len() - i - 1,
+                    "jump out of the program at {i}"
+                );
             }
         }
         assert_eq!(p.last().unwrap().code, BPF_RET_K);
@@ -491,12 +608,41 @@ mod tests {
         // removal in `RULES` is a deliberate change of this test.
         let names: Vec<&str> = all_rules().map(|r| r.name).collect();
         for want in [
-            "SYS_io_uring_setup", "SYS_io_uring_enter", "SYS_io_uring_register", "SYS_bpf", "SYS_userfaultfd", "SYS_keyctl",
-            "SYS_add_key", "SYS_request_key", "SYS_perf_event_open", "SYS_ptrace", "SYS_process_vm_readv", "SYS_process_vm_writev",
-            "SYS_kexec_load", "SYS_kexec_file_load", "SYS_init_module", "SYS_finit_module", "SYS_delete_module", "SYS_mount",
-            "SYS_umount2", "SYS_pivot_root", "SYS_fsopen", "SYS_fsmount", "SYS_move_mount", "SYS_open_tree", "SYS_unshare",
-            "SYS_clone", "SYS_clone3", "SYS_setns", "SYS_personality", "SYS_open_by_handle_at", "SYS_ioctl", "SYS_syslog",
-            "SYS_acct", "SYS_swapon", "SYS_reboot",
+            "SYS_io_uring_setup",
+            "SYS_io_uring_enter",
+            "SYS_io_uring_register",
+            "SYS_bpf",
+            "SYS_userfaultfd",
+            "SYS_keyctl",
+            "SYS_add_key",
+            "SYS_request_key",
+            "SYS_perf_event_open",
+            "SYS_ptrace",
+            "SYS_process_vm_readv",
+            "SYS_process_vm_writev",
+            "SYS_kexec_load",
+            "SYS_kexec_file_load",
+            "SYS_init_module",
+            "SYS_finit_module",
+            "SYS_delete_module",
+            "SYS_mount",
+            "SYS_umount2",
+            "SYS_pivot_root",
+            "SYS_fsopen",
+            "SYS_fsmount",
+            "SYS_move_mount",
+            "SYS_open_tree",
+            "SYS_unshare",
+            "SYS_clone",
+            "SYS_clone3",
+            "SYS_setns",
+            "SYS_personality",
+            "SYS_open_by_handle_at",
+            "SYS_ioctl",
+            "SYS_syslog",
+            "SYS_acct",
+            "SYS_swapon",
+            "SYS_reboot",
         ] {
             assert!(names.contains(&want), "{want} is not on the list");
         }
@@ -522,13 +668,30 @@ mod tests {
 
     #[test]
     fn ordinary_calls_pass() {
-        for nr in [libc::SYS_read, libc::SYS_write, libc::SYS_openat, libc::SYS_mmap, libc::SYS_futex, libc::SYS_execve,
-                   libc::SYS_memfd_create, libc::SYS_seccomp, libc::SYS_landlock_create_ruleset, libc::SYS_prctl,
-                   libc::SYS_sendmsg, libc::SYS_epoll_wait, libc::SYS_getrandom, libc::SYS_prlimit64] {
+        for nr in [
+            libc::SYS_read,
+            libc::SYS_write,
+            libc::SYS_openat,
+            libc::SYS_mmap,
+            libc::SYS_futex,
+            libc::SYS_execve,
+            libc::SYS_memfd_create,
+            libc::SYS_seccomp,
+            libc::SYS_landlock_create_ruleset,
+            libc::SYS_prctl,
+            libc::SYS_sendmsg,
+            libc::SYS_epoll_wait,
+            libc::SYS_getrandom,
+            libc::SYS_prlimit64,
+        ] {
             assert_eq!(judge(nr, [0; 6]), SECCOMP_RET_ALLOW, "{nr}");
         }
         #[cfg(target_arch = "x86_64")]
-        assert_eq!(judge(libc::SYS_modify_ldt, [0; 6]), SECCOMP_RET_ALLOW, "modify_ldt is needed by Wine");
+        assert_eq!(
+            judge(libc::SYS_modify_ldt, [0; 6]),
+            SECCOMP_RET_ALLOW,
+            "modify_ldt is needed by Wine"
+        );
     }
 
     #[test]
@@ -537,7 +700,12 @@ mod tests {
         let a = |cmd: u64| [3, cmd, 0, 0, 0, 0];
         assert_eq!(judge(libc::SYS_ioctl, a(TIOCSTI as u64)), errno(EPERM));
         assert_eq!(judge(libc::SYS_ioctl, a(TIOCLINUX as u64)), errno(EPERM));
-        for ok in [libc::TCGETS as u64, libc::TIOCGWINSZ as u64, libc::FIONREAD as u64, libc::TIOCSWINSZ as u64] {
+        for ok in [
+            libc::TCGETS as u64,
+            libc::TIOCGWINSZ as u64,
+            libc::FIONREAD as u64,
+            libc::TIOCSWINSZ as u64,
+        ] {
             assert_eq!(judge(libc::SYS_ioctl, a(ok)), SECCOMP_RET_ALLOW, "{ok:#x}");
         }
     }
@@ -546,29 +714,76 @@ mod tests {
     fn personality_plain_linux_only() {
         let a = |v: u64| [v, 0, 0, 0, 0, 0];
         for ok in PERSONALITY_OK {
-            assert_eq!(judge(libc::SYS_personality, a(*ok as u64)), SECCOMP_RET_ALLOW, "{ok:#x}");
+            assert_eq!(
+                judge(libc::SYS_personality, a(*ok as u64)),
+                SECCOMP_RET_ALLOW,
+                "{ok:#x}"
+            );
         }
-        for bad in [0x0040_0000u64 /* READ_IMPLIES_EXEC */, 0x0004_0000 /* ADDR_NO_RANDOMIZE */, 0x0010_0000 /* MMAP_PAGE_ZERO */,
-                    0x0000_0001 /* PER_SVR4 */, 0x0000_0008 | 0x0040_0000] {
-            assert_eq!(judge(libc::SYS_personality, a(bad)), errno(EPERM), "{bad:#x}");
+        for bad in [
+            0x0040_0000u64, /* READ_IMPLIES_EXEC */
+            0x0004_0000,    /* ADDR_NO_RANDOMIZE */
+            0x0010_0000,    /* MMAP_PAGE_ZERO */
+            0x0000_0001,    /* PER_SVR4 */
+            0x0000_0008 | 0x0040_0000,
+        ] {
+            assert_eq!(
+                judge(libc::SYS_personality, a(bad)),
+                errno(EPERM),
+                "{bad:#x}"
+            );
         }
     }
 
     #[test]
     fn namespaces_refused_through_clone_and_unshare() {
         let a = |v: u64| [v, 0, 0, 0, 0, 0];
-        for flag in [0x1000_0000u64 /* NEWUSER */, 0x0002_0000 /* NEWNS */, 0x4000_0000 /* NEWNET */, 0x2000_0000 /* NEWPID */,
-                     0x0400_0000 /* NEWUTS */, 0x0800_0000 /* NEWIPC */, 0x0200_0000 /* NEWCGROUP */] {
-            assert_eq!(judge(libc::SYS_clone, a(flag | 0x11)), errno(EPERM), "clone {flag:#x}");
-            assert_eq!(judge(libc::SYS_unshare, a(flag)), errno(EPERM), "unshare {flag:#x}");
+        for flag in [
+            0x1000_0000u64, /* NEWUSER */
+            0x0002_0000,    /* NEWNS */
+            0x4000_0000,    /* NEWNET */
+            0x2000_0000,    /* NEWPID */
+            0x0400_0000,    /* NEWUTS */
+            0x0800_0000,    /* NEWIPC */
+            0x0200_0000,    /* NEWCGROUP */
+        ] {
+            assert_eq!(
+                judge(libc::SYS_clone, a(flag | 0x11)),
+                errno(EPERM),
+                "clone {flag:#x}"
+            );
+            assert_eq!(
+                judge(libc::SYS_unshare, a(flag)),
+                errno(EPERM),
+                "unshare {flag:#x}"
+            );
         }
-        assert_eq!(judge(libc::SYS_unshare, a(CLONE_NEWTIME as u64)), errno(EPERM));
+        assert_eq!(
+            judge(libc::SYS_unshare, a(CLONE_NEWTIME as u64)),
+            errno(EPERM)
+        );
         // The flags of an ordinary thread (pthread_create) and of fork pass.
-        let thread = 0x0000_0100 | 0x0000_0200 | 0x0000_0400 | 0x0000_0800 | 0x0001_0000 | 0x0004_0000 | 0x0020_0000 | 0x0040_0000;
+        let thread = 0x0000_0100
+            | 0x0000_0200
+            | 0x0000_0400
+            | 0x0000_0800
+            | 0x0001_0000
+            | 0x0004_0000
+            | 0x0020_0000
+            | 0x0040_0000;
         assert_eq!(judge(libc::SYS_clone, a(thread)), SECCOMP_RET_ALLOW);
-        assert_eq!(judge(libc::SYS_clone, a(0x0120_0011 /* SIGCHLD|CLONE_CHILD_* style fork */)), SECCOMP_RET_ALLOW);
+        assert_eq!(
+            judge(
+                libc::SYS_clone,
+                a(0x0120_0011 /* SIGCHLD|CLONE_CHILD_* style fork */)
+            ),
+            SECCOMP_RET_ALLOW
+        );
         // CLONE_FS|CLONE_FILES: not a namespace.
-        assert_eq!(judge(libc::SYS_unshare, a(0x0000_0200 | 0x0000_0400)), SECCOMP_RET_ALLOW);
+        assert_eq!(
+            judge(libc::SYS_unshare, a(0x0000_0200 | 0x0000_0400)),
+            SECCOMP_RET_ALLOW
+        );
         // Only the low 32 bits count: the kernel takes `unsigned long` flags, but the namespace bits are all in them.
     }
 
@@ -580,15 +795,34 @@ mod tests {
         for ok in [libc::SYS_read, libc::SYS_write, libc::SYS_accept4] {
             assert_eq!(at(ok), SECCOMP_RET_ALLOW);
         }
-        for bad in [libc::SYS_openat, libc::SYS_socket, libc::SYS_connect, libc::SYS_execve, libc::SYS_clone, libc::SYS_ptrace, libc::SYS_getpid] {
+        for bad in [
+            libc::SYS_openat,
+            libc::SYS_socket,
+            libc::SYS_connect,
+            libc::SYS_execve,
+            libc::SYS_clone,
+            libc::SYS_ptrace,
+            libc::SYS_getpid,
+        ] {
             assert_eq!(at(bad), kill, "{bad}");
         }
         for arch in [0x4000_0003u32, 0, 0xc000_00b7 ^ 1] {
-            assert_eq!(run(&p, arch, libc::SYS_read as u32, [0; 6]), kill, "{arch:#x}");
+            assert_eq!(
+                run(&p, arch, libc::SYS_read as u32, [0; 6]),
+                kill,
+                "{arch:#x}"
+            );
         }
         #[cfg(target_arch = "x86_64")]
-        assert_eq!(run(&p, NATIVE_ARCH, libc::SYS_read as u32 | X32_BIT, [0; 6]), kill);
-        assert_eq!(build_allowlist(&[]).unwrap().last().unwrap().k, kill, "an empty list allows nothing");
+        assert_eq!(
+            run(&p, NATIVE_ARCH, libc::SYS_read as u32 | X32_BIT, [0; 6]),
+            kill
+        );
+        assert_eq!(
+            build_allowlist(&[]).unwrap().last().unwrap().k,
+            kill,
+            "an empty list allows nothing"
+        );
     }
 
     #[test]
@@ -596,7 +830,11 @@ mod tests {
         let p = build().unwrap();
         // i386, arm 32-bit, a made-up one: every call, even a harmless one.
         for arch in [0x4000_0003u32, 0x4000_0028, 0x1234_5678, 0] {
-            assert_eq!(run(&p, arch, libc::SYS_getpid as u32, [0; 6]), errno(EPERM), "{arch:#x}");
+            assert_eq!(
+                run(&p, arch, libc::SYS_getpid as u32, [0; 6]),
+                errno(EPERM),
+                "{arch:#x}"
+            );
         }
     }
 
@@ -605,10 +843,19 @@ mod tests {
     fn x32_numbers_are_refused() {
         let p = build().unwrap();
         // A harmless call number with the x32 bit, and the x86_64 architecture (which is how x32 arrives).
-        assert_eq!(run(&p, NATIVE_ARCH, libc::SYS_getpid as u32 | X32_BIT, [0; 6]), errno(EPERM));
+        assert_eq!(
+            run(&p, NATIVE_ARCH, libc::SYS_getpid as u32 | X32_BIT, [0; 6]),
+            errno(EPERM)
+        );
         // The x32 bit also hides a call of the list from the plain compares: the bit test comes first.
-        assert_eq!(run(&p, NATIVE_ARCH, libc::SYS_ptrace as u32 | X32_BIT, [0; 6]), errno(EPERM));
-        assert_eq!(run(&p, NATIVE_ARCH, libc::SYS_getpid as u32, [0; 6]), SECCOMP_RET_ALLOW);
+        assert_eq!(
+            run(&p, NATIVE_ARCH, libc::SYS_ptrace as u32 | X32_BIT, [0; 6]),
+            errno(EPERM)
+        );
+        assert_eq!(
+            run(&p, NATIVE_ARCH, libc::SYS_getpid as u32, [0; 6]),
+            SECCOMP_RET_ALLOW
+        );
     }
 
     /// PP-06: `socket` and `socketpair` take only the families that programs use. The others (AF_VSOCK, AF_ALG, AF_BLUETOOTH, AF_PACKET, AF_KEY, AF_XDP ...) are large
@@ -616,26 +863,89 @@ mod tests {
     #[test]
     fn socket_takes_only_the_families_that_programs_use() {
         let fam = |f: u64| [f, 1, 0, 0, 0, 0];
-        for ok in [libc::AF_UNIX, libc::AF_INET, libc::AF_INET6, libc::AF_NETLINK] {
-            assert_eq!(judge(libc::SYS_socket, fam(ok as u64)), SECCOMP_RET_ALLOW, "family {ok}");
-            assert_eq!(judge(libc::SYS_socketpair, fam(ok as u64)), SECCOMP_RET_ALLOW, "socketpair family {ok}");
+        for ok in [
+            libc::AF_UNIX,
+            libc::AF_INET,
+            libc::AF_INET6,
+            libc::AF_NETLINK,
+        ] {
+            assert_eq!(
+                judge(libc::SYS_socket, fam(ok as u64)),
+                SECCOMP_RET_ALLOW,
+                "family {ok}"
+            );
+            assert_eq!(
+                judge(libc::SYS_socketpair, fam(ok as u64)),
+                SECCOMP_RET_ALLOW,
+                "socketpair family {ok}"
+            );
         }
-        for bad in [libc::AF_VSOCK, libc::AF_ALG, libc::AF_BLUETOOTH, libc::AF_PACKET, libc::AF_KEY, libc::AF_XDP, libc::AF_NFC, libc::AF_TIPC, libc::AF_RDS, libc::AF_CAN, libc::AF_IUCV, libc::AF_UNSPEC, 0x7f] {
-            assert_eq!(judge(libc::SYS_socket, fam(bad as u64)), errno(libc::EAFNOSUPPORT as u32), "family {bad}");
-            assert_eq!(judge(libc::SYS_socketpair, fam(bad as u64)), errno(libc::EAFNOSUPPORT as u32), "socketpair family {bad}");
+        for bad in [
+            libc::AF_VSOCK,
+            libc::AF_ALG,
+            libc::AF_BLUETOOTH,
+            libc::AF_PACKET,
+            libc::AF_KEY,
+            libc::AF_XDP,
+            libc::AF_NFC,
+            libc::AF_TIPC,
+            libc::AF_RDS,
+            libc::AF_CAN,
+            libc::AF_IUCV,
+            libc::AF_UNSPEC,
+            0x7f,
+        ] {
+            assert_eq!(
+                judge(libc::SYS_socket, fam(bad as u64)),
+                errno(libc::EAFNOSUPPORT as u32),
+                "family {bad}"
+            );
+            assert_eq!(
+                judge(libc::SYS_socketpair, fam(bad as u64)),
+                errno(libc::EAFNOSUPPORT as u32),
+                "socketpair family {bad}"
+            );
         }
         // The type argument (SOCK_NONBLOCK, SOCK_CLOEXEC) is not the family: only the first argument counts.
-        assert_eq!(judge(libc::SYS_socket, [libc::AF_UNIX as u64, (libc::SOCK_STREAM | libc::SOCK_NONBLOCK | libc::SOCK_CLOEXEC) as u64, 0, 0, 0, 0]), SECCOMP_RET_ALLOW);
+        assert_eq!(
+            judge(
+                libc::SYS_socket,
+                [
+                    libc::AF_UNIX as u64,
+                    (libc::SOCK_STREAM | libc::SOCK_NONBLOCK | libc::SOCK_CLOEXEC) as u64,
+                    0,
+                    0,
+                    0,
+                    0
+                ]
+            ),
+            SECCOMP_RET_ALLOW
+        );
         // The kernel takes the family as an int: the high half of the register cannot make a refused family look like an allowed one.
-        assert_eq!(judge(libc::SYS_socket, fam((1u64 << 32) | libc::AF_VSOCK as u64)), errno(libc::EAFNOSUPPORT as u32));
+        assert_eq!(
+            judge(libc::SYS_socket, fam((1u64 << 32) | libc::AF_VSOCK as u64)),
+            errno(libc::EAFNOSUPPORT as u32)
+        );
     }
 
     /// AF_NETLINK is open for the protocol NETLINK_ROUTE only (the list of interfaces and routes that `getifaddrs` reads). The others (uevent, generic, audit, netfilter,
     /// sock_diag, xfrm, crypto ...) are kernel surface that a program of the desktop does not need; a program that asks is told that the protocol is not supported.
     #[test]
     fn netlink_is_open_for_the_route_protocol_only() {
-        let netlink = |proto: i32| [libc::AF_NETLINK as u64, (libc::SOCK_RAW | libc::SOCK_CLOEXEC) as u64, proto as u64, 0, 0, 0];
-        assert_eq!(judge(libc::SYS_socket, netlink(libc::NETLINK_ROUTE)), SECCOMP_RET_ALLOW);
+        let netlink = |proto: i32| {
+            [
+                libc::AF_NETLINK as u64,
+                (libc::SOCK_RAW | libc::SOCK_CLOEXEC) as u64,
+                proto as u64,
+                0,
+                0,
+                0,
+            ]
+        };
+        assert_eq!(
+            judge(libc::SYS_socket, netlink(libc::NETLINK_ROUTE)),
+            SECCOMP_RET_ALLOW
+        );
         for (name, proto) in [
             ("KOBJECT_UEVENT", libc::NETLINK_KOBJECT_UEVENT),
             ("GENERIC", libc::NETLINK_GENERIC),
@@ -647,28 +957,87 @@ mod tests {
             ("SCSITRANSPORT", libc::NETLINK_SCSITRANSPORT),
             ("(31, unassigned)", 31),
         ] {
-            assert_eq!(judge(libc::SYS_socket, netlink(proto)), errno(libc::EPROTONOSUPPORT as u32), "NETLINK_{name}");
+            assert_eq!(
+                judge(libc::SYS_socket, netlink(proto)),
+                errno(libc::EPROTONOSUPPORT as u32),
+                "NETLINK_{name}"
+            );
         }
         // The protocol is an int: the high half of the register cannot make another protocol look like route.
-        assert_eq!(judge(libc::SYS_socket, [libc::AF_NETLINK as u64, 3, (1u64 << 32) | libc::NETLINK_KOBJECT_UEVENT as u64, 0, 0, 0]), errno(libc::EPROTONOSUPPORT as u32));
+        assert_eq!(
+            judge(
+                libc::SYS_socket,
+                [
+                    libc::AF_NETLINK as u64,
+                    3,
+                    (1u64 << 32) | libc::NETLINK_KOBJECT_UEVENT as u64,
+                    0,
+                    0,
+                    0
+                ]
+            ),
+            errno(libc::EPROTONOSUPPORT as u32)
+        );
         // The other families do not depend on the protocol.
-        assert_eq!(judge(libc::SYS_socket, [libc::AF_INET as u64, 1, 6, 0, 0, 0]), SECCOMP_RET_ALLOW);
-        assert_eq!(judge(libc::SYS_socket, [libc::AF_UNIX as u64, 1, 0, 0, 0, 0]), SECCOMP_RET_ALLOW);
+        assert_eq!(
+            judge(libc::SYS_socket, [libc::AF_INET as u64, 1, 6, 0, 0, 0]),
+            SECCOMP_RET_ALLOW
+        );
+        assert_eq!(
+            judge(libc::SYS_socket, [libc::AF_UNIX as u64, 1, 0, 0, 0, 0]),
+            SECCOMP_RET_ALLOW
+        );
     }
 
     /// A program of an app that declared `devices` may open the uevent socket (hot-plug notices), and nothing else of netlink that it could not open before.
     #[test]
     fn the_uevent_socket_is_open_only_with_the_devices_permission() {
-        let netlink = |proto: i32| [libc::AF_NETLINK as u64, (libc::SOCK_RAW | libc::SOCK_CLOEXEC) as u64, proto as u64, 0, 0, 0];
+        let netlink = |proto: i32| {
+            [
+                libc::AF_NETLINK as u64,
+                (libc::SOCK_RAW | libc::SOCK_CLOEXEC) as u64,
+                proto as u64,
+                0,
+                0,
+                0,
+            ]
+        };
         let with = build_with(true).unwrap();
         let judge_with = |nr: i64, args: [u64; 6]| run(&with, NATIVE_ARCH, nr as u32, args);
-        assert_eq!(judge(libc::SYS_socket, netlink(libc::NETLINK_KOBJECT_UEVENT)), errno(libc::EPROTONOSUPPORT as u32), "the default refuses it");
-        assert_eq!(judge_with(libc::SYS_socket, netlink(libc::NETLINK_KOBJECT_UEVENT)), SECCOMP_RET_ALLOW);
-        assert_eq!(judge_with(libc::SYS_socket, netlink(libc::NETLINK_ROUTE)), SECCOMP_RET_ALLOW);
-        for proto in [libc::NETLINK_GENERIC, libc::NETLINK_AUDIT, libc::NETLINK_NETFILTER, libc::NETLINK_SOCK_DIAG, libc::NETLINK_XFRM] {
-            assert_eq!(judge_with(libc::SYS_socket, netlink(proto)), errno(libc::EPROTONOSUPPORT as u32), "{proto}");
+        assert_eq!(
+            judge(libc::SYS_socket, netlink(libc::NETLINK_KOBJECT_UEVENT)),
+            errno(libc::EPROTONOSUPPORT as u32),
+            "the default refuses it"
+        );
+        assert_eq!(
+            judge_with(libc::SYS_socket, netlink(libc::NETLINK_KOBJECT_UEVENT)),
+            SECCOMP_RET_ALLOW
+        );
+        assert_eq!(
+            judge_with(libc::SYS_socket, netlink(libc::NETLINK_ROUTE)),
+            SECCOMP_RET_ALLOW
+        );
+        for proto in [
+            libc::NETLINK_GENERIC,
+            libc::NETLINK_AUDIT,
+            libc::NETLINK_NETFILTER,
+            libc::NETLINK_SOCK_DIAG,
+            libc::NETLINK_XFRM,
+        ] {
+            assert_eq!(
+                judge_with(libc::SYS_socket, netlink(proto)),
+                errno(libc::EPROTONOSUPPORT as u32),
+                "{proto}"
+            );
         }
-        assert_eq!(judge_with(libc::SYS_socket, [libc::AF_VSOCK as u64, 1, 0, 0, 0, 0]), errno(libc::EAFNOSUPPORT as u32));
-        assert_eq!(judge_with(libc::SYS_ptrace, [0; 6]), errno(EPERM), "the rest of the filter is the same");
+        assert_eq!(
+            judge_with(libc::SYS_socket, [libc::AF_VSOCK as u64, 1, 0, 0, 0, 0]),
+            errno(libc::EAFNOSUPPORT as u32)
+        );
+        assert_eq!(
+            judge_with(libc::SYS_ptrace, [0; 6]),
+            errno(EPERM),
+            "the rest of the filter is the same"
+        );
     }
 }

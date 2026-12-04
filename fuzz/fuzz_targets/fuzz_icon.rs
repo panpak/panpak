@@ -11,7 +11,9 @@ fuzz_target!(|data: &[u8]| {
         assert!(data.starts_with(b"\x89PNG\r\n\x1a\n"));
         assert!((panpak_icon::MIN_SIDE..=panpak_icon::MAX_SIDE).contains(&icon.side));
         // The text chunks are never accepted.
-        assert!(!data.windows(4).any(|w| w == b"tEXt" || w == b"iCCP" || w == b"zTXt" || w == b"iTXt"));
+        assert!(!data
+            .windows(4)
+            .any(|w| w == b"tEXt" || w == b"iCCP" || w == b"zTXt" || w == b"iTXt"));
         // A file that is acceptable already is its own normalization.
         let n = panpak_icon::normalize(data).expect("an acceptable file normalizes");
         assert!(n.data == data && n.dropped.is_empty());
@@ -24,7 +26,10 @@ fuzz_target!(|data: &[u8]| {
         let mut pos = 8;
         while pos + 12 <= n.data.len() {
             let len = u32::from_be_bytes(n.data[pos..pos + 4].try_into().unwrap()) as usize;
-            assert!(matches!(&n.data[pos + 4..pos + 8], b"IHDR" | b"PLTE" | b"tRNS" | b"IDAT" | b"IEND"));
+            assert!(matches!(
+                &n.data[pos + 4..pos + 8],
+                b"IHDR" | b"PLTE" | b"tRNS" | b"IDAT" | b"IEND"
+            ));
             pos += 12 + len;
         }
         assert_eq!(pos, n.data.len());

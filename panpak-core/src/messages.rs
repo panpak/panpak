@@ -5,7 +5,8 @@
 pub const REMOVE_TITLE: &str = "Remove an app";
 pub const REMOVE_ASK: &str = "Remove {name}?";
 pub const REMOVE_WHAT: &str = "The app and its launcher are removed.";
-pub const REMOVE_KEPT: &str = "Your settings and data are kept ({size}). If you install the app again, they are still there.";
+pub const REMOVE_KEPT: &str =
+    "Your settings and data are kept ({size}). If you install the app again, they are still there.";
 pub const REMOVE_NO_DATA: &str = "It has no settings or data.";
 pub const REMOVE_OK_LABEL: &str = "Remove";
 pub const REMOVE_CANCEL_LABEL: &str = "Cancel";
@@ -22,18 +23,24 @@ pub const CANNOT_TAKE_BACK: &str = "Panpak could not take back the files that {n
 pub const PROTECTED_TITLE: &str = "{name} is running in protected mode";
 pub const PROTECTED_BODY: &str = "The author of {name} reported a serious problem in this version. Until you update, it runs without internet. Your files are safe and stay open.";
 pub const PROTECTED_LINE: &str = "{name} is in protected mode: no internet. Your files are safe.";
-pub const PROTECTED_LINE_NET: &str = "{name} is in protected mode: you turned the internet back on. Your files are safe.";
-pub const PROTECTED_WAITS: &str = "Panpak will download the fixed version as soon as it can, and the mode will end by itself.";
+pub const PROTECTED_LINE_NET: &str =
+    "{name} is in protected mode: you turned the internet back on. Your files are safe.";
+pub const PROTECTED_WAITS: &str =
+    "Panpak will download the fixed version as soon as it can, and the mode will end by itself.";
 pub const LINKS_BLOCKED: &str = "{name} is in protected mode: links do not open until you update.";
 // The record of the environment of the start script was refused for this version (PANPAK-FORMAT.md 7.5): the app starts through its script, as before.
-pub const FAST_START_OFF: &str = "Fast start is not available for this app: it starts the normal way.";
+pub const FAST_START_OFF: &str =
+    "Fast start is not available for this app: it starts the normal way.";
 // The line of `panpak inspect` that says it; {why} is the sentence above.
 pub const INSPECT_START_LINE: &str = "start: {why}";
 // The lines of `panpak doctor --fix` when it forgets that record, or cannot remove its file.
-pub const FAST_START_FORGOTTEN: &str = "{name}: the record of the start script is forgotten; the next start tries again";
-pub const FAST_START_NOT_FORGOTTEN: &str = "{name}: the record of the start script ({path}) could not be removed: {why}";
+pub const FAST_START_FORGOTTEN: &str =
+    "{name}: the record of the start script is forgotten; the next start tries again";
+pub const FAST_START_NOT_FORGOTTEN: &str =
+    "{name}: the record of the start script ({path}) could not be removed: {why}";
 // The line of `panpak doctor --fix` when it takes away the compiled Python files of the installed versions (PANPAK-FORMAT.md §7.6); the next start makes them again.
-pub const PYC_FORGOTTEN: &str = "folders of compiled Python files taken away: {n}; the next start of each app makes them again";
+pub const PYC_FORGOTTEN: &str =
+    "folders of compiled Python files taken away: {n}; the next start of each app makes them again";
 /// `panpak doctor`, without the isolated view: an app whose programs find their loader at the tree's fixed path (PANPAK-FORMAT.md §7.4) does not start.
 /// The plain line, and the detail of `doctor --details`.
 pub const DOCTOR_LOADER_AT_TREE: &str = "{name} cannot start: it needs Panpak's protection (the isolated view), which does not work here. See the isolated view line above.";
@@ -54,8 +61,10 @@ pub const DOCTOR_SCOPE_SPLIT_WHY_OTHER: &str = "the reason is not known";
 // A start refused because the programs of the app need the isolated view (their loader is at /t, PANPAK-FORMAT.md 7.4) and it is not available.
 pub const START_NEEDS_VIEW: &str = "{name} does not start on this system: it needs Panpak's protection, which is not available here. To see why: panpak doctor";
 pub const UPDATE_NOW: &str = "Update now";
-pub const PROTECTED_LIST: &str = "protected mode: no internet and no downloaded programs until updated";
-pub const PROTECTED_LIST_NET: &str = "protected mode: you turned the internet back on; no downloaded programs until updated";
+pub const PROTECTED_LIST: &str =
+    "protected mode: no internet and no downloaded programs until updated";
+pub const PROTECTED_LIST_NET: &str =
+    "protected mode: you turned the internet back on; no downloaded programs until updated";
 pub const PROTECTED_DOCTOR: &str = "{name} ({id}) is in protected mode: the author reported a serious problem in the installed version. It runs without internet and does not run programs that it downloads; your files are safe. The mode ends when the app is updated.";
 pub const ASK_UPDATE: &str = "Update {name} now? [Y/n]";
 pub const ASK_UPDATE_NEW: &str = "Update {name} now and accept these permissions? [y/N]";
@@ -72,7 +81,8 @@ pub const INTERNET_OFF_LABEL: &str = "Turn the internet off";
 pub const INTERNET_ON_DONE: &str = "Close and reopen {name} to use the internet.";
 pub const INTERNET_ON_NOW: &str = "The internet is back on for {name}, until you update.";
 pub const INTERNET_OFF_DONE: &str = "The internet is off again for {name}.";
-pub const INTERNET_NOT_NEEDED: &str = "{name} is not in protected mode: there is nothing to turn back on.";
+pub const INTERNET_NOT_NEEDED: &str =
+    "{name} is not in protected mode: there is nothing to turn back on.";
 pub const ENDED_TITLE: &str = "{name} is updated";
 pub const ENDED_BODY: &str = "The problem is fixed and the internet works again.";
 pub const UPDATE_WAITS: &str = "The update of {name} is ready and applies the next time it starts. Close it and open it again.";
@@ -81,7 +91,8 @@ pub const NO_DIALOG_FOR_PERMISSIONS: &str = "{name} asks for new permissions, bu
 pub const NO_DIALOG_FOR_INTERNET: &str = "To turn the internet back on for {name} you must confirm, but there is no window to ask you. Open a terminal and type: panpak allow-internet {id}";
 pub const NO_DIALOG_FOR_INTERNET_OFF: &str = "There is no window to ask you. To turn the internet off again for {name}, open a terminal and type: panpak allow-internet --undo {id}";
 pub const UPDATES_FROM: &str = "Updates: from {host}, named by the author.";
-pub const UPDATES_NONE: &str = "This app does not update itself: for a new version, download the file again from the author.";
+pub const UPDATES_NONE: &str =
+    "This app does not update itself: for a new version, download the file again from the author.";
 pub const DOCTOR_SWITCH: &str = "{name}: after switching to another channel you received a version with the same number as the one you had, but with different content. It is not dangerous, but it is an error of the author: tell them.";
 pub const KEY_CHANGED: &str = "{name}: the author changed their signing key in the regular way. You do not need to do anything.";
 pub const KEY_RECOVERED: &str = "{name}: the author took control of the app back after losing their key, or after it was stolen. Versions signed with the old key are no longer accepted. You do not need to do anything.";
@@ -103,35 +114,45 @@ pub const HOST_GLIBC_HAVE: &str = "glibc {version}";
 pub const HOST_GLIBC_TODO: &str = "It cannot run here: install it on a newer distribution.";
 pub const HOST_KERNEL_NEED: &str = "Linux {version} or newer";
 pub const HOST_KERNEL_HAVE: &str = "Linux {version}";
-pub const HOST_KERNEL_TODO: &str = "Update the kernel of the system, or run the app on a newer one.";
+pub const HOST_KERNEL_TODO: &str =
+    "Update the kernel of the system, or run the app on a newer one.";
 pub const HOST_LANDLOCK_NEED: &str = "Landlock ABI {version} or newer";
 pub const HOST_LANDLOCK_HAVE: &str = "Landlock ABI {version}";
 pub const HOST_LANDLOCK_NONE: &str = "no Landlock";
-pub const HOST_LANDLOCK_TODO: &str = "Use a kernel with that Landlock ABI (Linux 5.13 has ABI 1, 6.7 has 4, 6.12 has 6).";
+pub const HOST_LANDLOCK_TODO: &str =
+    "Use a kernel with that Landlock ABI (Linux 5.13 has ABI 1, 6.7 has 4, 6.12 has 6).";
 pub const HOST_DISPLAY_NEED: &str = "the display server {names}";
 pub const HOST_DISPLAY_HAVE: &str = "the display server {names}";
 pub const HOST_DISPLAY_NONE: &str = "no display server in this session";
-pub const HOST_DISPLAY_TODO: &str = "Start it from a graphical session, or give a display to the one that you are in.";
+pub const HOST_DISPLAY_TODO: &str =
+    "Start it from a graphical session, or give a display to the one that you are in.";
 pub const HOST_PORTALS_NEED: &str = "the {names} portal";
 pub const HOST_PORTALS_HAVE: &str = "no such portal in this session";
-pub const HOST_PORTALS_TODO: &str = "Install xdg-desktop-portal and the portal of your desktop, then start a new session.";
+pub const HOST_PORTALS_TODO: &str =
+    "Install xdg-desktop-portal and the portal of your desktop, then start a new session.";
 pub const HOST_BUS_NEED: &str = "a session bus and xdg-dbus-proxy (the filtered bus)";
 pub const HOST_BUS_HAVE: &str = "no session bus, or no xdg-dbus-proxy";
 pub const HOST_BUS_START_NOTE: &str = "{app} starts without a connection to your session bus, so what goes through it will not work (portals, notifications): {line}";
-pub const HOST_BUS_TODO: &str = "Install xdg-dbus-proxy and start it from a session that has a user bus.";
+pub const HOST_BUS_TODO: &str =
+    "Install xdg-dbus-proxy and start it from a session that has a user bus.";
 pub const HOST_SESSION_NOTE: &str = "the current session does not give what {app} needs: {line}";
 pub const HOST_FORCED_NOTE: &str = "(installed with --force-host)";
-pub const HOST_FORCED_WARNING: &str = "{app} cannot run on this system (installed anyway because of --force-host):";
+pub const HOST_FORCED_WARNING: &str =
+    "{app} cannot run on this system (installed anyway because of --force-host):";
 
 // The confirmation of the domain of an author (PANPAK-FORMAT.md 3.2.1).
 pub const DOMAIN_PUBLISHER: &str = "Published by:";
-pub const DOMAIN_CONFIRMED: &str = "Confirmed: {domain} lists this key for {app} (https://{domain}/.well-known/panpak.toml).";
+pub const DOMAIN_CONFIRMED: &str =
+    "Confirmed: {domain} lists this key for {app} (https://{domain}/.well-known/panpak.toml).";
 pub const DOMAIN_CONFIRMED_SUCCESSION: &str = "Confirmed: {domain} lists the new key of {app}.";
 pub const DOMAIN_SUCCESSION_NOT_CONFIRMED: &str = "The new key is signed by the one before it, so the update is valid. The author's site does not confirm it, though: if anything looks strange to you, ask the author.";
-pub const DOMAIN_INSTALL_ONLY_IF: &str = "Install it only if you trust the place where you got the file.";
-pub const DOMAIN_NOT_CONFIRMED: &str = "Not confirmed: {why}. The key of the package is the only proof of who made it.";
+pub const DOMAIN_INSTALL_ONLY_IF: &str =
+    "Install it only if you trust the place where you got the file.";
+pub const DOMAIN_NOT_CONFIRMED: &str =
+    "Not confirmed: {why}. The key of the package is the only proof of who made it.";
 pub const DOMAIN_WHY_NO_DOMAIN: &str = "the package names no domain";
-pub const DOMAIN_WHY_OFF: &str = "the check is turned off (panpak config set trust.confirm_domain on)";
+pub const DOMAIN_WHY_OFF: &str =
+    "the check is turned off (panpak config set trust.confirm_domain on)";
 pub const DOMAIN_WHY_OFFLINE: &str = "this command was run with --offline";
 pub const DOMAIN_WHY_NOT_LISTED: &str = "{domain} does not list {app}";
 pub const DOMAIN_WHY_UNREACHABLE: &str = "{domain} could not be asked ({detail})";
@@ -141,10 +162,13 @@ pub const DOMAIN_WHY_TOO_BIG: &str = "the file of {domain} is too large";
 pub const DOMAIN_CONTRADICTED_OTHER: &str = "{domain} says otherwise: it lists other keys for {app}, and this package is signed with none of them. Do not go on unless the author tells you, in another way, that the key changed.";
 pub const DOMAIN_CONTRADICTED_REPLACED: &str = "{domain} says otherwise: it lists the key of this package as replaced. Whoever holds that key is no longer the author of {app}.";
 pub const DOMAIN_CONTRA_REFUSED_INSTALL: &str = "Nothing was installed. If you know better, run the command again with --despite-domain-mismatch and say whom you trust (--trust-first-key or --expect-key).";
-pub const DOMAIN_CONTRA_REFUSED_UPDATE: &str = "The update was not downloaded and the version you have stays.";
-pub const DOMAIN_CONTRA_FORCED: &str = "Going on because of --despite-domain-mismatch: the domain says otherwise.";
+pub const DOMAIN_CONTRA_REFUSED_UPDATE: &str =
+    "The update was not downloaded and the version you have stays.";
+pub const DOMAIN_CONTRA_FORCED: &str =
+    "Going on because of --despite-domain-mismatch: the domain says otherwise.";
 pub const DOMAIN_PRIVACY: &str = "To confirm who stands behind {domain}, Panpak asks https://{domain}/.well-known/panpak.toml. That server sees your internet address and that someone is installing an app of {domain}; nothing else is sent. To never ask: panpak config set trust.confirm_domain off (or --offline for one command).";
-pub const DOMAIN_KEY_HIDDEN: &str = "The key is not shown because {domain} confirms it (--show-key shows it).";
+pub const DOMAIN_KEY_HIDDEN: &str =
+    "The key is not shown because {domain} confirms it (--show-key shows it).";
 
 // Kept versions: the question after two failed starts, and the line of `panpak rollback` (PANPAK-FORMAT.md 6.10).
 pub const NO_START_TITLE: &str = "{name} doesn't start";
@@ -160,11 +184,13 @@ pub const NOT_STARTED_DETAILS: &str = "Show details";
 // An app that the desktop does not know any more (its menu entry is gone or was hidden by a menu editor; a missing launcher alone is not asked): the question, shown once
 // for each app, and what is told after the person chose.
 pub const IDENTITY_TITLE: &str = "{name} is no longer in the menu";
-pub const IDENTITY_BODY: &str = "Do you want to keep it hidden? Answer and {name} will work fully again.";
+pub const IDENTITY_BODY: &str =
+    "Do you want to keep it hidden? Answer and {name} will work fully again.";
 pub const IDENTITY_RESTORE: &str = "No, put it back in the menu";
 pub const IDENTITY_HIDE: &str = "Yes, keep it hidden";
 pub const IDENTITY_DONE_RESTORED: &str = "Done: {name} is back in the menu.";
-pub const IDENTITY_DONE_HIDDEN: &str = "Done: {name} stays hidden. To put it back in the menu: panpak show {id}";
+pub const IDENTITY_DONE_HIDDEN: &str =
+    "Done: {name} stays hidden. To put it back in the menu: panpak show {id}";
 pub const IDENTITY_FAILED: &str = "{name} could not be put right: {reason}";
 pub const MENU_HIDDEN_LIST: &str = "hidden from the menu";
 // The lines of `panpak doctor` and `panpak inspect` for an app without its identity, in the words of the question (the technical detail is in the documentation).

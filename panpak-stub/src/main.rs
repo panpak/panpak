@@ -5,14 +5,18 @@
 #[path = "../../testsupport/testtmp.rs"]
 mod testtmp;
 use anyhow::{bail, ensure, Context, Result};
-use panpak_core::{bail_code, coded, ensure_code, ErrorCode};
-use panpak_core::{hex, ChunkDecoder, parse_index, verify, Chunk, Entry, Kind};
 #[cfg(test)]
 use panpak_core::read_footer;
+use panpak_core::{bail_code, coded, ensure_code, ErrorCode};
+use panpak_core::{hex, parse_index, verify, Chunk, ChunkDecoder, Entry, Kind};
 use std::{
     fs::{self, File, OpenOptions},
     io::Write,
-    os::unix::{fs::{OpenOptionsExt, PermissionsExt}, io::AsRawFd, process::CommandExt},
+    os::unix::{
+        fs::{OpenOptionsExt, PermissionsExt},
+        io::AsRawFd,
+        process::CommandExt,
+    },
     path::{Path, PathBuf},
     process::Command,
 };
@@ -23,12 +27,12 @@ mod chooser;
 mod dbus_layer;
 mod envprobe;
 mod opener;
-mod pyccache;
 mod probe;
+mod pyccache;
 mod receiver;
-mod sharedtmp;
 #[cfg(test)]
 mod seccomp_test;
+mod sharedtmp;
 #[cfg(test)]
 mod testutil;
 mod view;
@@ -58,7 +62,11 @@ fn mkdir_secure(base: &Path, rel: &Path) -> Result<()> {
 }
 
 /// Run `f` on every item, on `threads` threads, stopping at the first error.
-fn par_each<T: Sync>(items: &[T], threads: usize, f: &(dyn Fn(&T) -> Result<()> + Sync)) -> Result<()> {
+fn par_each<T: Sync>(
+    items: &[T],
+    threads: usize,
+    f: &(dyn Fn(&T) -> Result<()> + Sync),
+) -> Result<()> {
     let next = std::sync::atomic::AtomicUsize::new(0);
     let failed: std::sync::Mutex<Option<anyhow::Error>> = std::sync::Mutex::new(None);
     std::thread::scope(|s| {
@@ -89,7 +97,12 @@ fn par_each<T: Sync>(items: &[T], threads: usize, f: &(dyn Fn(&T) -> Result<()> 
 /// state that changes (a package is read with `pread`), and every thread brings its own decoder and buffer.
 trait ChunkSource: Sync {
     /// The raw bytes of chunk `c`, checked against its hash.
-    fn raw<'a>(&self, c: &Chunk, dec: &mut ChunkDecoder, scratch: &'a mut Vec<u8>) -> Result<&'a [u8]>;
+    fn raw<'a>(
+        &self,
+        c: &Chunk,
+        dec: &mut ChunkDecoder,
+        scratch: &'a mut Vec<u8>,
+    ) -> Result<&'a [u8]>;
     /// Is chunk `c` here already (in the files of the installed version or in the download)? A package has all of them.
     fn has(&self, _c: &Chunk) -> bool {
         true
@@ -116,7 +129,12 @@ struct PackageChunks<'f> {
 }
 
 impl ChunkSource for PackageChunks<'_> {
-    fn raw<'a>(&self, c: &Chunk, dec: &mut ChunkDecoder, scratch: &'a mut Vec<u8>) -> Result<&'a [u8]> {
+    fn raw<'a>(
+        &self,
+        c: &Chunk,
+        dec: &mut ChunkDecoder,
+        scratch: &'a mut Vec<u8>,
+    ) -> Result<&'a [u8]> {
         use std::os::unix::fs::FileExt;
         let mut comp = vec![0u8; c.comp as usize];
         self.f.read_exact_at(&mut comp, c.off)?;
@@ -146,47 +164,100 @@ impl StagedChunks {
         let mut map = std::collections::HashMap::new();
         if let Some((tree, chunks, entries)) = old {
             for e in entries {
-                let Kind::File { chunks: ids } = &e.kind else { continue };
+                let Kind::File { chunks: ids } = &e.kind else {
+                    continue;
+                };
                 let mut off = 0u64;
                 for &id in ids {
                     let c = &chunks[id as usize];
-                    map.entry(c.hash).or_insert_with(|| (tree.join(&e.path), off, c.raw));
+                    map.entry(c.hash)
+                        .or_insert_with(|| (tree.join(&e.path), off, c.raw));
                     off += c.raw as u64;
                 }
             }
         }
-        let old_files: std::collections::HashSet<PathBuf> = old.map(|(_, _, es)| es.iter().filter(|e| matches!(e.kind, Kind::File { .. })).map(|e| e.path.clone()).collect()).unwrap_or_default();
-        let old_names = panpak_core::patch::libraries_by_name(old_files.iter().map(|p| p.as_path()));
-        Self { dir, old_tree: old.map(|(t, _, _)| t.to_path_buf()), old_files, old_names, old: map }
+        let old_files: std::collections::HashSet<PathBuf> = old
+            .map(|(_, _, es)| {
+                es.iter()
+                    .filter(|e| matches!(e.kind, Kind::File { .. }))
+                    .map(|e| e.path.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let old_names =
+            panpak_core::patch::libraries_by_name(old_files.iter().map(|p| p.as_path()));
+        Self {
+            dir,
+            old_tree: old.map(|(t, _, _)| t.to_path_buf()),
+            old_files,
+            old_names,
+            old: map,
+        }
     }
 }
 
 impl ChunkSource for StagedChunks {
     fn has(&self, c: &Chunk) -> bool {
-        self.old.get(&c.hash).is_some_and(|(_, _, len)| *len == c.raw) || self.dir.as_ref().is_some_and(|d| fs::metadata(d.join(hex(&c.hash))).is_ok_and(|m| m.len() == c.comp as u64))
+        self.old
+            .get(&c.hash)
+            .is_some_and(|(_, _, len)| *len == c.raw)
+            || self.dir.as_ref().is_some_and(|d| {
+                fs::metadata(d.join(hex(&c.hash))).is_ok_and(|m| m.len() == c.comp as u64)
+            })
     }
 
     fn patches(&self) -> Option<PatchSource<'_>> {
-        Some(PatchSource { dir: self.dir.as_deref()?, old_tree: self.old_tree.as_deref()?, old_files: &self.old_files, old_names: &self.old_names })
+        Some(PatchSource {
+            dir: self.dir.as_deref()?,
+            old_tree: self.old_tree.as_deref()?,
+            old_files: &self.old_files,
+            old_names: &self.old_names,
+        })
     }
 
-    fn raw<'a>(&self, c: &Chunk, dec: &mut ChunkDecoder, scratch: &'a mut Vec<u8>) -> Result<&'a [u8]> {
+    fn raw<'a>(
+        &self,
+        c: &Chunk,
+        dec: &mut ChunkDecoder,
+        scratch: &'a mut Vec<u8>,
+    ) -> Result<&'a [u8]> {
         use std::os::unix::fs::FileExt;
         if let Some((path, off, len)) = self.old.get(&c.hash) {
             if *len == c.raw {
                 // A damaged file of the old tree is not an error here: the chunk is looked for in the download next.
                 let mut bytes = vec![0u8; *len as usize];
-                if File::open(path).and_then(|f| f.read_exact_at(&mut bytes, *off)).is_ok() && panpak_core::verify_chunk(c, &bytes).is_ok() {
+                if File::open(path)
+                    .and_then(|f| f.read_exact_at(&mut bytes, *off))
+                    .is_ok()
+                    && panpak_core::verify_chunk(c, &bytes).is_ok()
+                {
                     scratch.clear();
                     scratch.extend_from_slice(&bytes);
                     return Ok(scratch);
                 }
             }
         }
-        let dir = self.dir.as_ref().with_context(|| format!("chunk {} is not in the files of the installed version and no download was given", hex(&c.hash)))?;
+        let dir = self.dir.as_ref().with_context(|| {
+            format!(
+                "chunk {} is not in the files of the installed version and no download was given",
+                hex(&c.hash)
+            )
+        })?;
         let file = dir.join(hex(&c.hash));
-        let comp = fs::read(&file).with_context(|| format!("chunk {} is neither in the installed files nor in {}", hex(&c.hash), dir.display()))?;
-        ensure!(comp.len() == c.comp as usize, "chunk {}: the downloaded file has {} bytes, the index says {}", hex(&c.hash), comp.len(), c.comp);
+        let comp = fs::read(&file).with_context(|| {
+            format!(
+                "chunk {} is neither in the installed files nor in {}",
+                hex(&c.hash),
+                dir.display()
+            )
+        })?;
+        ensure!(
+            comp.len() == c.comp as usize,
+            "chunk {}: the downloaded file has {} bytes, the index says {}",
+            hex(&c.hash),
+            comp.len(),
+            c.comp
+        );
         dec.decode(&comp, c.raw as u64, scratch)?;
         panpak_core::verify_chunk(c, scratch)?;
         Ok(scratch)
@@ -257,7 +328,10 @@ const FILE_TIME_SPAN: u64 = 1 << 25;
 /// program that keeps what it learned about a file by the time of the file (GIMP: the plug-ins that it has queried) asks again for the files that changed and for no other.
 /// Files that are shared between trees (hard links of the blobs) have one time, since it is the time of the inode.
 pub fn content_mtime(blob: &str) -> i64 {
-    let n = blob.get(..8).and_then(|h| u32::from_str_radix(h, 16).ok()).unwrap_or(0) as u64;
+    let n = blob
+        .get(..8)
+        .and_then(|h| u32::from_str_radix(h, 16).ok())
+        .unwrap_or(0) as u64;
     TREE_MTIME + (n % FILE_TIME_SPAN) as i64
 }
 
@@ -283,9 +357,18 @@ fn tree_times(entries: &[Entry], chunks: &[Chunk]) -> std::collections::HashMap<
         let mut child = e.path.clone();
         while let Some(parent) = child.parent() {
             use std::os::unix::ffi::OsStrExt;
-            let name = child.file_name().map(|n| n.as_bytes().to_vec()).unwrap_or_default();
-            let w = if child == e.path { what.clone() } else { b"d:".to_vec() };
-            list.entry(parent.to_path_buf()).or_default().insert(name, w);
+            let name = child
+                .file_name()
+                .map(|n| n.as_bytes().to_vec())
+                .unwrap_or_default();
+            let w = if child == e.path {
+                what.clone()
+            } else {
+                b"d:".to_vec()
+            };
+            list.entry(parent.to_path_buf())
+                .or_default()
+                .insert(name, w);
             child = parent.to_path_buf();
             if child.as_os_str().is_empty() {
                 break;
@@ -309,14 +392,41 @@ fn tree_times(entries: &[Entry], chunks: &[Chunk]) -> std::collections::HashMap<
     // Folders without entries are the ones that the package lists as folders: the time of an empty list.
     for e in entries {
         if matches!(e.kind, Kind::Dir) {
-            times.entry(e.path.clone()).or_insert_with(|| content_mtime(&hex(blake3::Hasher::new().update(b"panpak-folder-v1").finalize().as_bytes())));
+            times.entry(e.path.clone()).or_insert_with(|| {
+                content_mtime(&hex(blake3::Hasher::new()
+                    .update(b"panpak-folder-v1")
+                    .finalize()
+                    .as_bytes()))
+            });
         }
     }
-    let caches: Vec<PathBuf> = entries.iter().filter(|e| matches!(e.kind, Kind::File { .. }) && e.path.file_name().is_some_and(|n| n == "icon-theme.cache")).map(|e| e.path.clone()).collect();
-    let folders: Vec<&PathBuf> = list.keys().filter(|p| !p.as_os_str().is_empty()).chain(entries.iter().filter(|e| matches!(e.kind, Kind::Dir)).map(|e| &e.path)).collect();
+    let caches: Vec<PathBuf> = entries
+        .iter()
+        .filter(|e| {
+            matches!(e.kind, Kind::File { .. })
+                && e.path.file_name().is_some_and(|n| n == "icon-theme.cache")
+        })
+        .map(|e| e.path.clone())
+        .collect();
+    let folders: Vec<&PathBuf> = list
+        .keys()
+        .filter(|p| !p.as_os_str().is_empty())
+        .chain(
+            entries
+                .iter()
+                .filter(|e| matches!(e.kind, Kind::Dir))
+                .map(|e| &e.path),
+        )
+        .collect();
     for c in caches {
         let dir = c.parent().map(Path::to_path_buf).unwrap_or_default();
-        let latest = folders.iter().filter(|p| p.starts_with(&dir)).filter_map(|p| times.get(*p)).copied().max().unwrap_or(TREE_MTIME);
+        let latest = folders
+            .iter()
+            .filter(|p| p.starts_with(&dir))
+            .filter_map(|p| times.get(*p))
+            .copied()
+            .max()
+            .unwrap_or(TREE_MTIME);
         times.insert(c, latest);
     }
     times
@@ -324,13 +434,27 @@ fn tree_times(entries: &[Entry], chunks: &[Chunk]) -> std::collections::HashMap<
 
 /// Give every entry of a tree the one time (`TREE_MTIME`) and take the write bits from the files and folders (a link has neither). The entries are
 /// the ones that were made (the folders, the files and the links), so nothing is walked, and the work is shared between threads: it is a few thousand system calls on different inodes.
-fn finalize_tree(root: &Path, paths: &[PathBuf], times: &std::collections::HashMap<PathBuf, i64>) -> Result<()> {
+fn finalize_tree(
+    root: &Path,
+    paths: &[PathBuf],
+    times: &std::collections::HashMap<PathBuf, i64>,
+) -> Result<()> {
     use std::os::unix::ffi::OsStrExt;
     fn one(p: &Path, sec: i64) -> Result<()> {
         let c = std::ffi::CString::new(p.as_os_str().as_bytes()).context("path with a NUL")?;
-        let t = libc::timespec { tv_sec: sec, tv_nsec: 0 };
+        let t = libc::timespec {
+            tv_sec: sec,
+            tv_nsec: 0,
+        };
         // SAFETY: utimensat(2) with a NUL-terminated path and two valid timespecs; the link itself is changed, never what it points to.
-        unsafe { libc::utimensat(libc::AT_FDCWD, c.as_ptr(), [t, t].as_ptr(), libc::AT_SYMLINK_NOFOLLOW) };
+        unsafe {
+            libc::utimensat(
+                libc::AT_FDCWD,
+                c.as_ptr(),
+                [t, t].as_ptr(),
+                libc::AT_SYMLINK_NOFOLLOW,
+            )
+        };
         let m = fs::symlink_metadata(p)?;
         if !m.file_type().is_symlink() {
             let mode = m.permissions().mode();
@@ -348,7 +472,10 @@ fn finalize_tree(root: &Path, paths: &[PathBuf], times: &std::collections::HashM
             let failed = &failed;
             s.spawn(move || {
                 for rel in part {
-                    if let Err(err) = one(&root.join(rel), times.get(rel).copied().unwrap_or(TREE_MTIME)) {
+                    if let Err(err) = one(
+                        &root.join(rel),
+                        times.get(rel).copied().unwrap_or(TREE_MTIME),
+                    ) {
                         if let Ok(mut f) = failed.lock() {
                             f.get_or_insert(err);
                         }
@@ -387,7 +514,11 @@ struct Made {
 /// How many threads make the files of a tree and sync them: the cores, at most 8 (the work is decoding, which uses a core each, and system
 /// calls on different files).
 fn sync_threads() -> usize {
-    std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).clamp(2, 8) * 2
+    std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(2)
+        .clamp(2, 8)
+        * 2
 }
 
 use panpak_core::work_threads;
@@ -407,7 +538,9 @@ fn blob_name(chunks: &[Chunk], ids: &[u32], mode: u32) -> String {
 /// Does the blob hold the chunks that the index lists for the file: every chunk, read from the blob, has the hash of the index?
 fn blob_matches(blob: &Path, chunks: &[Chunk], ids: &[u32]) -> bool {
     use std::io::Read;
-    let Ok(mut f) = File::open(blob) else { return false };
+    let Ok(mut f) = File::open(blob) else {
+        return false;
+    };
     let mut buf: Vec<u8> = Vec::new();
     for &id in ids {
         let c = &chunks[id as usize];
@@ -429,13 +562,18 @@ fn remove_stale_work_dirs(blobs: &Path) {
     let Ok(rd) = fs::read_dir(blobs) else { return };
     for e in rd.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
-        let Some(rest) = name.strip_prefix(".work-") else { continue };
-        let Some(pid) = rest.split('-').next().and_then(|p| p.parse::<i32>().ok()) else { continue };
+        let Some(rest) = name.strip_prefix(".work-") else {
+            continue;
+        };
+        let Some(pid) = rest.split('-').next().and_then(|p| p.parse::<i32>().ok()) else {
+            continue;
+        };
         if pid == std::process::id() as i32 {
             continue;
         }
         // SAFETY: kill(2) with signal 0 only asks whether the process exists.
-        let gone = unsafe { libc::kill(pid, 0) } == -1 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH);
+        let gone = unsafe { libc::kill(pid, 0) } == -1
+            && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH);
         if gone {
             let _ = remove_partial_tree(&e.path());
         }
@@ -448,7 +586,12 @@ enum Work {
     Blob(usize),
     /// Chunks `from..to` of a large file, written at `off` (the file was made and sized beforehand): its chunks are decoded and written by
     /// several threads at once.
-    Part { job: usize, from: usize, to: usize, off: u64 },
+    Part {
+        job: usize,
+        from: usize,
+        to: usize,
+        off: u64,
+    },
 }
 
 /// The chunks of a large file that one piece of work takes.
@@ -477,7 +620,9 @@ fn ensure_room(blobs: &Path, need: u64) -> Result<()> {
     if need == 0 {
         return Ok(());
     }
-    let Some(free) = free_bytes(blobs) else { return Ok(()) };
+    let Some(free) = free_bytes(blobs) else {
+        return Ok(());
+    };
     if free < need.saturating_add(SPACE_RESERVE) {
         let mib = |b: u64| b.div_ceil(1 << 20);
         let msg = format!(
@@ -486,27 +631,57 @@ fn ensure_room(blobs: &Path, need: u64) -> Result<()> {
             free >> 20,
             SPACE_RESERVE >> 20
         );
-        return Err(anyhow::Error::new(std::io::Error::new(std::io::ErrorKind::StorageFull, msg)));
+        return Err(anyhow::Error::new(std::io::Error::new(
+            std::io::ErrorKind::StorageFull,
+            msg,
+        )));
     }
     Ok(())
 }
 
 /// Rebuild a file from its patch and the same file of the installed version, writing it to `out`. Only data with a signed hash reaches the decompressor: the patch
 /// is checked against the hash in the index, and so is the file it starts from; the result is then checked chunk by chunk against the index, as any file is.
-fn rebuild_by_patch(ps: &PatchSource, p: &panpak_core::patch::PatchRef, job: &FileJob, chunks: &[Chunk], out: &mut File) -> Result<()> {
+fn rebuild_by_patch(
+    ps: &PatchSource,
+    p: &panpak_core::patch::PatchRef,
+    job: &FileJob,
+    chunks: &[Chunk],
+    out: &mut File,
+) -> Result<()> {
     use panpak_core::patch;
     use std::io::Write;
-    let size: u64 = job.ids.iter().map(|&id| chunks[id as usize].raw as u64).sum();
-    let base_rel = patch::locate_base(job.rel, &|q| ps.old_files.contains(q), ps.old_names).context("no file of the installed version for the patch to start from")?;
+    let size: u64 = job
+        .ids
+        .iter()
+        .map(|&id| chunks[id as usize].raw as u64)
+        .sum();
+    let base_rel = patch::locate_base(job.rel, &|q| ps.old_files.contains(q), ps.old_names)
+        .context("no file of the installed version for the patch to start from")?;
     let base_path = ps.old_tree.join(base_rel);
     let meta = fs::symlink_metadata(&base_path).context("the file of the installed version")?;
-    ensure!(meta.file_type().is_file(), "the file of the installed version is not a file");
-    ensure!(patch::window_log(meta.len(), size).is_some(), "the files are too large for a patch");
-    ensure!(patch::enough_memory(meta.len(), size, patch::available_memory()), "not enough free memory for a patch");
+    ensure!(
+        meta.file_type().is_file(),
+        "the file of the installed version is not a file"
+    );
+    ensure!(
+        patch::window_log(meta.len(), size).is_some(),
+        "the files are too large for a patch"
+    );
+    ensure!(
+        patch::enough_memory(meta.len(), size, patch::available_memory()),
+        "not enough free memory for a patch"
+    );
     let base = fs::read(&base_path).context("read the file of the installed version")?;
-    ensure!(blake3::hash(&base).as_bytes() == &p.base, "the installed file is not the one the patch starts from");
-    let comp = fs::read(ps.dir.join("patches").join(hex(&p.hash))).context("the patch was not downloaded")?;
-    ensure!(comp.len() == p.len as usize && blake3::hash(&comp).as_bytes() == &p.hash, "the patch does not match its hash in the index");
+    ensure!(
+        blake3::hash(&base).as_bytes() == &p.base,
+        "the installed file is not the one the patch starts from"
+    );
+    let comp = fs::read(ps.dir.join("patches").join(hex(&p.hash)))
+        .context("the patch was not downloaded")?;
+    ensure!(
+        comp.len() == p.len as usize && blake3::hash(&comp).as_bytes() == &p.hash,
+        "the patch does not match its hash in the index"
+    );
     let mut at = 0usize;
     let mut pending: Vec<u8> = Vec::new();
     patch::apply(&base, &comp, size, &mut |piece| {
@@ -527,7 +702,10 @@ fn rebuild_by_patch(ps: &PatchSource, p: &panpak_core::patch::PatchRef, job: &Fi
         pending.drain(..used);
         Ok(())
     })?;
-    ensure!(at == job.ids.len() && pending.is_empty(), "the patch does not end at the end of the file");
+    ensure!(
+        at == job.ids.len() && pending.is_empty(),
+        "the patch does not end at the end of the file"
+    );
     Ok(())
 }
 
@@ -535,12 +713,25 @@ fn rebuild_by_patch(ps: &PatchSource, p: &panpak_core::patch::PatchRef, job: &Fi
 /// file of the tree is a link to it. A blob that is in the store is checked against the index (every chunk, read from the blob, has the hash that
 /// the index gives) before it is linked, because the file of the tree is that very file. A blob that is not there is written into a work folder
 /// (a large one by several threads, each a part of it), made durable, and only then named.
-fn make_files(src: &dyn ChunkSource, chunks: &[Chunk], jobs: &[FileJob], blobs: &Path) -> Result<Made> {
+fn make_files(
+    src: &dyn ChunkSource,
+    chunks: &[Chunk],
+    jobs: &[FileJob],
+    blobs: &Path,
+) -> Result<Made> {
     use std::os::unix::fs::FileExt;
     use std::sync::atomic::{AtomicUsize, Ordering};
-    let total_of = |job: &FileJob| -> u64 { job.ids.iter().map(|&id| chunks[id as usize].raw as u64).sum() };
+    let total_of = |job: &FileJob| -> u64 {
+        job.ids
+            .iter()
+            .map(|&id| chunks[id as usize].raw as u64)
+            .sum()
+    };
     // The names, and which blobs have to be made (once each): their size is the space that this start needs.
-    let names: Vec<String> = jobs.iter().map(|job| blob_name(chunks, job.ids, job.mode)).collect();
+    let names: Vec<String> = jobs
+        .iter()
+        .map(|job| blob_name(chunks, job.ids, job.mode))
+        .collect();
     let mut first_of: std::collections::HashSet<&str> = std::collections::HashSet::new();
     let mut unique: Vec<(usize, bool)> = Vec::new();
     let mut need = 0u64;
@@ -556,13 +747,24 @@ fn make_files(src: &dyn ChunkSource, chunks: &[Chunk], jobs: &[FileJob], blobs: 
     }
     ensure_room(blobs, need)?;
     remove_stale_work_dirs(blobs);
-    let work_dir = blobs.join(format!(".work-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)));
+    let work_dir = blobs.join(format!(
+        ".work-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
     fs::create_dir(&work_dir).with_context(|| format!("make {}", work_dir.display()))?;
     // The work: the large files by parts (they are the long pieces, first), then the other blobs, one piece each.
     let mut work: Vec<Work> = Vec::new();
     let mut large: Vec<usize> = Vec::new();
     // A large file that a patch rebuilds is made by one piece of work (the patch is applied from start to end), not by parts.
-    let by_patch = |i: usize| jobs[i].patch.is_some() && src.patches().is_some() && jobs[i].ids.iter().any(|&id| !src.has(&chunks[id as usize]));
+    let by_patch = |i: usize| {
+        jobs[i].patch.is_some()
+            && src.patches().is_some()
+            && jobs[i].ids.iter().any(|&id| !src.has(&chunks[id as usize]))
+    };
     for &(i, missing) in &unique {
         let total = total_of(&jobs[i]);
         if missing && total > MAX_ASSEMBLE && !by_patch(i) {
@@ -570,8 +772,16 @@ fn make_files(src: &dyn ChunkSource, chunks: &[Chunk], jobs: &[FileJob], blobs: 
             f.set_len(total)?;
             let mut off = 0u64;
             for (n, group) in jobs[i].ids.chunks(PART_CHUNKS).enumerate() {
-                work.push(Work::Part { job: i, from: n * PART_CHUNKS, to: n * PART_CHUNKS + group.len(), off });
-                off += group.iter().map(|&id| chunks[id as usize].raw as u64).sum::<u64>();
+                work.push(Work::Part {
+                    job: i,
+                    from: n * PART_CHUNKS,
+                    to: n * PART_CHUNKS + group.len(),
+                    off,
+                });
+                off += group
+                    .iter()
+                    .map(|&id| chunks[id as usize].raw as u64)
+                    .sum::<u64>();
             }
             large.push(i);
         }
@@ -584,21 +794,27 @@ fn make_files(src: &dyn ChunkSource, chunks: &[Chunk], jobs: &[FileJob], blobs: 
 
     let next = AtomicUsize::new(0);
     // The files of the tree that were linked already, while the other threads were still decoding (a blob that is in `blobs/` is linked at once).
-    let linked: Vec<std::sync::atomic::AtomicBool> = (0..jobs.len()).map(|_| std::sync::atomic::AtomicBool::new(false)).collect();
+    let linked: Vec<std::sync::atomic::AtomicBool> = (0..jobs.len())
+        .map(|_| std::sync::atomic::AtomicBool::new(false))
+        .collect();
     let failed: std::sync::Mutex<Option<anyhow::Error>> = std::sync::Mutex::new(None);
     let threads = work_threads().min(work.len().max(1));
-    let results: std::sync::Mutex<Vec<(Vec<String>, std::time::Duration, std::time::Duration)>> = std::sync::Mutex::new(Vec::new());
+    let results: std::sync::Mutex<Vec<(Vec<String>, std::time::Duration, std::time::Duration)>> =
+        std::sync::Mutex::new(Vec::new());
     std::thread::scope(|scope| {
         for _ in 0..threads {
             scope.spawn(|| {
                 let mut written: Vec<String> = Vec::new();
-                let (mut t_decode, mut t_write) = (std::time::Duration::ZERO, std::time::Duration::ZERO);
+                let (mut t_decode, mut t_write) =
+                    (std::time::Duration::ZERO, std::time::Duration::ZERO);
                 let run = (|| -> Result<()> {
                     let mut dec = ChunkDecoder::new()?;
                     let mut scratch = Vec::new();
                     loop {
                         let w = next.fetch_add(1, Ordering::Relaxed);
-                        let Some(item) = work.get(w) else { return Ok(()) };
+                        let Some(item) = work.get(w) else {
+                            return Ok(());
+                        };
                         if failed.lock().map(|f| f.is_some()).unwrap_or(true) {
                             return Ok(());
                         }
@@ -606,11 +822,14 @@ fn make_files(src: &dyn ChunkSource, chunks: &[Chunk], jobs: &[FileJob], blobs: 
                             Work::Part { job, from, to, off } => {
                                 let ji = *job;
                                 let job = &jobs[ji];
-                                let out = OpenOptions::new().write(true).open(work_dir.join(&names[ji]))?;
+                                let out = OpenOptions::new()
+                                    .write(true)
+                                    .open(work_dir.join(&names[ji]))?;
                                 let mut at = *off;
                                 for &id in &job.ids[*from..*to] {
                                     let t = std::time::Instant::now();
-                                    let raw = src.raw(&chunks[id as usize], &mut dec, &mut scratch)?;
+                                    let raw =
+                                        src.raw(&chunks[id as usize], &mut dec, &mut scratch)?;
                                     t_decode += t.elapsed();
                                     let t = std::time::Instant::now();
                                     out.write_all_at(raw, at)?;
@@ -653,13 +872,19 @@ fn make_files(src: &dyn ChunkSource, chunks: &[Chunk], jobs: &[FileJob], blobs: 
                                         let t = std::time::Instant::now();
                                         panpak_core::durable::start_writeback(&out);
                                         drop(out);
-                                        fs::set_permissions(&path, fs::Permissions::from_mode(job.mode & !0o222))?;
+                                        fs::set_permissions(
+                                            &path,
+                                            fs::Permissions::from_mode(job.mode & !0o222),
+                                        )?;
                                         written.push(name.to_string());
                                         t_write += t.elapsed();
                                         continue;
                                     }
                                     Err(e) => {
-                                        eprintln!("panpak: the patch of {} was not used: {e:#}", job.rel.display());
+                                        eprintln!(
+                                            "panpak: the patch of {} was not used: {e:#}",
+                                            job.rel.display()
+                                        );
                                         out = File::create(&path)?;
                                     }
                                 }
@@ -696,7 +921,12 @@ fn make_files(src: &dyn ChunkSource, chunks: &[Chunk], jobs: &[FileJob], blobs: 
     if let Some(e) = failed.into_inner().ok().flatten() {
         return Err(e);
     }
-    let mut made = Made { decode: std::time::Duration::ZERO, write: std::time::Duration::ZERO, threads, blobs_written: 0 };
+    let mut made = Made {
+        decode: std::time::Duration::ZERO,
+        write: std::time::Duration::ZERO,
+        threads,
+        blobs_written: 0,
+    };
     let mut written: Vec<String> = Vec::new();
     for (w, d, t) in results.into_inner().unwrap_or_default() {
         written.extend(w);
@@ -705,7 +935,10 @@ fn make_files(src: &dyn ChunkSource, chunks: &[Chunk], jobs: &[FileJob], blobs: 
     }
     // The large blobs were written by parts: now they are whole, and get their mode like the others.
     for &i in &large {
-        fs::set_permissions(work_dir.join(&names[i]), fs::Permissions::from_mode(jobs[i].mode & !0o222))?;
+        fs::set_permissions(
+            work_dir.join(&names[i]),
+            fs::Permissions::from_mode(jobs[i].mode & !0o222),
+        )?;
         written.push(names[i].clone());
     }
     made.blobs_written = written.len();
@@ -731,15 +964,19 @@ fn make_files(src: &dyn ChunkSource, chunks: &[Chunk], jobs: &[FileJob], blobs: 
     }
     fs::remove_dir(&work_dir).with_context(|| format!("remove {}", work_dir.display()))?;
     // The rest of the files of the tree, linked to their blobs (every one of them is in `blobs/` now).
-    par_each(&(0..jobs.len()).collect::<Vec<_>>(), work_threads(), &|&i: &usize| {
-        if linked[i].load(Ordering::Relaxed) {
-            return Ok(());
-        }
-        let job = &jobs[i];
-        let blob = blobs.join(&names[i]);
-        ensure_blob_readonly(&blob)?;
-        link_or_copy(&blob, &job.dst, None, job.mode)
-    })?;
+    par_each(
+        &(0..jobs.len()).collect::<Vec<_>>(),
+        work_threads(),
+        &|&i: &usize| {
+            if linked[i].load(Ordering::Relaxed) {
+                return Ok(());
+            }
+            let job = &jobs[i];
+            let blob = blobs.join(&names[i]);
+            ensure_blob_readonly(&blob)?;
+            link_or_copy(&blob, &job.dst, None, job.mode)
+        },
+    )?;
     made.write += t.elapsed();
     panpak_core::failpoint!("prepare.files_linked");
     Ok(made)
@@ -753,7 +990,9 @@ fn remove_partial_tree(path: &Path) -> Result<()> {
     }
     let mut stack = vec![path.to_path_buf()];
     while let Some(p) = stack.pop() {
-        let Ok(m) = fs::symlink_metadata(&p) else { continue };
+        let Ok(m) = fs::symlink_metadata(&p) else {
+            continue;
+        };
         if m.is_dir() {
             fs::set_permissions(&p, fs::Permissions::from_mode(0o755))?;
             for e in fs::read_dir(&p)? {
@@ -793,16 +1032,24 @@ fn materialize_from(
         ensure_tree_readonly(&tree)?;
         return Ok(tree);
     } // Fast startup.
-    // Making a tree is work that a collection must not see half done (a start of a package that is not installed does it too): the store lock, shared, for as long as it takes.
+      // Making a tree is work that a collection must not see half done (a start of a package that is not installed does it too): the store lock, shared, for as long as it takes.
     let _store_lock = panpak_core::applock::store_shared(store, panpak_core::applock::WAIT)?;
     // Where the time goes (shown with PANPAK_DEBUG): decoding the chunks, writing files and links, making the tree durable.
     let t_start = std::time::Instant::now();
     // One builder per tree: starts that overlap on a store without the tree wait here, then find it done.
     // The lock goes with the file descriptor, so a builder that dies never leaves the others stuck.
     fs::create_dir_all(store.join("trees"))?;
-    let lock = OpenOptions::new().create(true).truncate(false).write(true).open(tree.with_extension("lock")).context("open the tree lock")?;
+    let lock = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(tree.with_extension("lock"))
+        .context("open the tree lock")?;
     // SAFETY: flock(2) on a descriptor this function owns.
-    ensure!(unsafe { libc::flock(std::os::unix::io::AsRawFd::as_raw_fd(&lock), libc::LOCK_EX) } == 0, "cannot lock the tree");
+    ensure!(
+        unsafe { libc::flock(std::os::unix::io::AsRawFd::as_raw_fd(&lock), libc::LOCK_EX) } == 0,
+        "cannot lock the tree"
+    );
     if tree.join(".complete").exists() {
         ensure_tree_readonly(&tree)?;
         return Ok(tree);
@@ -850,7 +1097,13 @@ fn materialize_from(
                 if let Some(parent) = e.path.parent() {
                     add_with_parents(parent, &mut made_dirs);
                 }
-                jobs.push(FileJob { dst, ids, mode: e.mode, rel: &e.path, patch: e.info.patch });
+                jobs.push(FileJob {
+                    dst,
+                    ids,
+                    mode: e.mode,
+                    rel: &e.path,
+                    patch: e.info.patch,
+                });
             }
         }
     }
@@ -873,7 +1126,10 @@ fn materialize_from(
         })?;
     }
     for job in &jobs {
-        ensure!(fs::symlink_metadata(&job.dst).is_err(), "path already exists");
+        ensure!(
+            fs::symlink_metadata(&job.dst).is_err(),
+            "path already exists"
+        );
     }
     panpak_core::failpoint!("prepare.folders_made");
     // Pass 1b: the files, on every core. A file whose blob is already in the store is only linked: the blob is named by the hashes of its
@@ -896,7 +1152,11 @@ fn materialize_from(
     let mut links: HashMap<PathBuf, String> = HashMap::new();
     for e in entries {
         if let Kind::Link(t) = &e.kind {
-            ensure!(!escaped(&e.path, t), "symlink escapes root: {}", e.path.display());
+            ensure!(
+                !escaped(&e.path, t),
+                "symlink escapes root: {}",
+                e.path.display()
+            );
             let dst = tmp.join(&e.path);
             if let Some(parent) = e.path.parent() {
                 if !parent.as_os_str().is_empty() {
@@ -934,7 +1194,10 @@ fn materialize_from(
                 None => return Ok(()), // Only real files/dirs: inside tmp.
             };
             let t = links[&node].clone();
-            ensure!(!PathBuf::from(&t).is_absolute(), "absolute symlink in chain");
+            ensure!(
+                !PathBuf::from(&t).is_absolute(),
+                "absolute symlink in chain"
+            );
             let rest = cur.strip_prefix(&node).unwrap().to_path_buf();
             let base = node.parent().unwrap_or(Path::new("")).to_path_buf();
             let mut norm = base;
@@ -957,14 +1220,23 @@ fn materialize_from(
     // The link to the farm of this tree: the library path of the app leads through it (`panpak_core::libpath`). It is not part of
     // the package, so it does not change the root hash; it goes in before the tree is made read-only.
     let farm_link = tmp.join(panpak_core::libpath::FARM_LINK);
-    ensure!(fs::symlink_metadata(&farm_link).is_err(), "the package has a path that the runtime keeps for the farm: {}", panpak_core::libpath::FARM_LINK);
+    ensure!(
+        fs::symlink_metadata(&farm_link).is_err(),
+        "the package has a path that the runtime keeps for the farm: {}",
+        panpak_core::libpath::FARM_LINK
+    );
     std::os::unix::fs::symlink(panpak_core::libpath::farm_target(&hex(root)), &farm_link)?;
     let t_links_only = t_after.elapsed();
     let t_links = std::time::Instant::now();
     File::create(tmp.join(".complete"))?;
     // One time for everything, and nothing writable, before the tree is published (defense in depth).
     let mut all: Vec<PathBuf> = made_dirs.iter().cloned().collect();
-    all.extend(entries.iter().filter(|e| !matches!(e.kind, Kind::Dir)).map(|e| e.path.clone()));
+    all.extend(
+        entries
+            .iter()
+            .filter(|e| !matches!(e.kind, Kind::Dir))
+            .map(|e| e.path.clone()),
+    );
     // The time of each file comes from its content and the time of each folder from its list (see `tree_times`); links have `TREE_MTIME`.
     let times = tree_times(entries, chunks);
     finalize_tree(&tmp, &all, &times)?;
@@ -1122,7 +1394,12 @@ struct Access {
 
 /// The writable roots that may be resolved (`canonicalize`) before the app starts: all but the roots of FUSE mounts (the stat of a stuck one cannot be ended).
 fn roots_to_resolve(access: &Access) -> Vec<PathBuf> {
-    access.rw.iter().filter(|p| !access.mount_roots.contains(p)).cloned().collect()
+    access
+        .rw
+        .iter()
+        .filter(|p| !access.mount_roots.contains(p))
+        .cloned()
+        .collect()
 }
 
 /// Refuse a link in `rel` below `home`: every part that exists must be a real
@@ -1148,23 +1425,35 @@ fn reject_links(home: &Path, rel: &str) -> Result<()> {
 /// The home folder of the user as the isolated view shows it: canonical, a folder, not `/`. With it the view mounts the
 /// private home of the app there; without it the view has no home to give.
 fn view_home() -> Option<PathBuf> {
-    dirs::home_dir().and_then(|h| fs::canonicalize(h).ok()).filter(|h| h.is_dir() && h != Path::new("/"))
+    dirs::home_dir()
+        .and_then(|h| fs::canonicalize(h).ok())
+        .filter(|h| h.is_dir() && h != Path::new("/"))
 }
 
 /// Resolve what the sandbox opens: the app roots, the readable user settings and the
 /// `home_paths` of the manifest. An `rw` home path is created if missing and must be a
 /// folder. Runs before Landlock is applied. `layered`: the view gives the app a private home with the environment of
 /// the user as read-only mounts, so that environment is not a read rule.
-fn access_for(man: &panpak_core::Manifest, dirs: &panpak_core::AppDirs, layered: bool) -> Result<Access> {
+fn access_for(
+    man: &panpak_core::Manifest,
+    dirs: &panpak_core::AppDirs,
+    layered: bool,
+) -> Result<Access> {
     let mut access = Access::default();
-    access.rw.extend(dirs.roots().iter().map(|p| p.to_path_buf()));
+    access
+        .rw
+        .extend(dirs.roots().iter().map(|p| p.to_path_buf()));
     if layered {
         access.env = panpak_core::env_layers();
     } else {
         access.ro.extend(panpak_core::readonly_user_paths());
     }
     access.ro.extend(panpak_core::system_cache_paths());
-    let paths = man.permissions.as_ref().and_then(|p| p.home_paths.as_deref()).unwrap_or_default();
+    let paths = man
+        .permissions
+        .as_ref()
+        .and_then(|p| p.home_paths.as_deref())
+        .unwrap_or_default();
     if paths.is_empty() {
         return Ok(access);
     }
@@ -1174,9 +1463,15 @@ fn access_for(man: &panpak_core::Manifest, dirs: &panpak_core::AppDirs, layered:
         let full = home.join(&h.path);
         if h.access == "rw" {
             match fs::symlink_metadata(&full) {
-                Ok(m) => ensure_code!(m.is_dir(), ErrorCode::E3000, "home path {}: rw needs a folder, found a file", h.path),
+                Ok(m) => ensure_code!(
+                    m.is_dir(),
+                    ErrorCode::E3000,
+                    "home path {}: rw needs a folder, found a file",
+                    h.path
+                ),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                    fs::create_dir_all(&full).with_context(|| format!("create {}", full.display()))?;
+                    fs::create_dir_all(&full)
+                        .with_context(|| format!("create {}", full.display()))?;
                 }
                 Err(e) => return Err(e).with_context(|| format!("check {}", full.display())),
             }
@@ -1192,8 +1487,17 @@ fn access_for(man: &panpak_core::Manifest, dirs: &panpak_core::AppDirs, layered:
 /// same way. A folder that changed, or that fails the rules now, is not granted (with a warning).
 /// Granted folders go into `access`: `rw` ones are writable, `ro` ones readable. Returns (name, path
 /// relative to home) of each.
-fn xdg_grants(man: &panpak_core::Manifest, store: &Path, installed_mode: bool, access: &mut Access) -> Result<Vec<(String, String)>> {
-    let wanted = man.permissions.as_ref().and_then(|p| p.xdg_dirs.as_deref()).unwrap_or_default();
+fn xdg_grants(
+    man: &panpak_core::Manifest,
+    store: &Path,
+    installed_mode: bool,
+    access: &mut Access,
+) -> Result<Vec<(String, String)>> {
+    let wanted = man
+        .permissions
+        .as_ref()
+        .and_then(|p| p.xdg_dirs.as_deref())
+        .unwrap_or_default();
     if wanted.is_empty() {
         return Ok(Vec::new());
     }
@@ -1215,7 +1519,10 @@ fn xdg_grants(man: &panpak_core::Manifest, store: &Path, installed_mode: bool, a
         }
     };
     let home = dirs::home_dir().context("no home dir")?;
-    let text = match dirs::config_dir().map(|c| c.join("user-dirs.dirs")).map(fs::read_to_string) {
+    let text = match dirs::config_dir()
+        .map(|c| c.join("user-dirs.dirs"))
+        .map(fs::read_to_string)
+    {
         Some(Ok(t)) => Some(t),
         // No file, or unreadable: the default folder names apply; a folder that then differs from the one
         // pinned at install is refused with a message below.
@@ -1223,21 +1530,30 @@ fn xdg_grants(man: &panpak_core::Manifest, store: &Path, installed_mode: bool, a
     };
     let mut out = Vec::new();
     for d in wanted {
-        let Some(pinned) = pin.get(&d.name) else { continue };
+        let Some(pinned) = pin.get(&d.name) else {
+            continue;
+        };
         let now = panpak_core::resolve_xdg_dir(&d.name, &home, text.as_deref());
         if now.as_deref().ok() != Some(pinned.as_str()) {
             eprintln!("panpak: WARNING: the {} folder changed since install (was ~/{pinned}); not granted, reinstall to accept the new one", d.name);
             continue;
         }
         if let Err(e) = panpak_core::no_links(&home, pinned) {
-            eprintln!("panpak: WARNING: the {} folder is not granted: {}", d.name, panpak_core::err_text(&e));
+            eprintln!(
+                "panpak: WARNING: the {} folder is not granted: {}",
+                d.name,
+                panpak_core::err_text(&e)
+            );
             continue;
         }
         let full = home.join(pinned);
         match fs::symlink_metadata(&full) {
             Ok(m) if m.is_dir() => {}
             _ => {
-                eprintln!("panpak: WARNING: ~/{pinned} ({}) is not a folder; not granted", d.name);
+                eprintln!(
+                    "panpak: WARNING: ~/{pinned} ({}) is not a folder; not granted",
+                    d.name
+                );
                 continue;
             }
         }
@@ -1255,24 +1571,48 @@ fn xdg_grants(man: &panpak_core::Manifest, store: &Path, installed_mode: bool, a
 /// every other one at `$HOME/`. A file without the marker is the user's and stays.
 fn write_user_dirs(dirs: &panpak_core::AppDirs, granted: &[(String, String)]) -> Result<()> {
     let want = panpak_core::generated_user_dirs(granted)?;
-    panpak_core::safefs::write_generated(&dirs.config, &["user-dirs.dirs"], panpak_core::USER_DIRS_MARKER, &want, 0o644)
-        .with_context(|| format!("write {}", dirs.config.join("user-dirs.dirs").display()))?;
+    panpak_core::safefs::write_generated(
+        &dirs.config,
+        &["user-dirs.dirs"],
+        panpak_core::USER_DIRS_MARKER,
+        &want,
+        0o644,
+    )
+    .with_context(|| format!("write {}", dirs.config.join("user-dirs.dirs").display()))?;
     Ok(())
 }
 
 /// Write `$XDG_CONFIG_HOME/fontconfig/fonts.conf` in the private folder, so fontconfig finds the
 /// user's own configuration and font folders. A file without the marker is the user's and stays.
 fn write_fonts_conf(dirs: &panpak_core::AppDirs) -> Result<()> {
-    let (Some(config), Some(data), Some(home)) = (dirs::config_dir(), dirs::data_dir(), dirs::home_dir()) else {
+    let (Some(config), Some(data), Some(home)) =
+        (dirs::config_dir(), dirs::data_dir(), dirs::home_dir())
+    else {
         return Ok(());
     };
     write_fonts_conf_with(dirs, &config, &data, &home)
 }
 
-fn write_fonts_conf_with(dirs: &panpak_core::AppDirs, config: &Path, data: &Path, home: &Path) -> Result<()> {
+fn write_fonts_conf_with(
+    dirs: &panpak_core::AppDirs,
+    config: &Path,
+    data: &Path,
+    home: &Path,
+) -> Result<()> {
     let want = panpak_core::fonts_conf(config, data, home);
-    panpak_core::safefs::write_generated(&dirs.config, &["fontconfig", "fonts.conf"], panpak_core::FONTS_CONF_MARKER, &want, 0o644)
-        .with_context(|| format!("write {}", dirs.config.join("fontconfig/fonts.conf").display()))?;
+    panpak_core::safefs::write_generated(
+        &dirs.config,
+        &["fontconfig", "fonts.conf"],
+        panpak_core::FONTS_CONF_MARKER,
+        &want,
+        0o644,
+    )
+    .with_context(|| {
+        format!(
+            "write {}",
+            dirs.config.join("fontconfig/fonts.conf").display()
+        )
+    })?;
     Ok(())
 }
 
@@ -1289,7 +1629,10 @@ fn apply_landlock(
     let rs = match build_ruleset(tree, access, man, abi, true, allow_unfiltered, open) {
         Ok(rs) => rs,
         Err(e) => {
-            eprintln!("panpak: cannot build per-node /dev rules on this kernel ({}), using whole /dev", panpak_core::err_text(&e));
+            eprintln!(
+                "panpak: cannot build per-node /dev rules on this kernel ({}), using whole /dev",
+                panpak_core::err_text(&e)
+            );
             build_ruleset(tree, access, man, abi, false, allow_unfiltered, open)?
         }
     };
@@ -1323,7 +1666,10 @@ fn rule_fd(path: &Path) -> Option<std::os::fd::OwnedFd> {
         Ok(fd) => Some(fd),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(e) => {
-            eprintln!("panpak: WARNING: Landlock rule for {} left out ({e}); access stays denied", path.display());
+            eprintln!(
+                "panpak: WARNING: Landlock rule for {} left out ({e}); access stays denied",
+                path.display()
+            );
             None
         }
     }
@@ -1347,32 +1693,66 @@ fn build_ruleset(
     let new_abi = abi >= landlock::ABI::V4;
     let new_scope = abi >= landlock::ABI::V6;
     let new_unix = abi >= landlock::ABI::V9;
-    let x11 = man.permissions.as_ref().and_then(|p| p.x11).unwrap_or(false);
+    let x11 = man
+        .permissions
+        .as_ref()
+        .and_then(|p| p.x11)
+        .unwrap_or(false);
     // Nothing the app can write may be executed (W^X): the rights of every writable place lack Execute, unless the package asks
     // for `exec_written`. The tree, `/usr` and the other read-only places keep theirs. `mmap` with PROT_EXEC is not a right of
     // Landlock and stays possible (PANPAK-FORMAT.md 3.1.8).
-    let exec_written = man.permissions.as_ref().and_then(|p| p.exec_written).unwrap_or(false);
-    let no_exec = |a: landlock::BitFlags<AccessFs>| if exec_written { a } else { a & !AccessFs::Execute };
+    let exec_written = man
+        .permissions
+        .as_ref()
+        .and_then(|p| p.exec_written)
+        .unwrap_or(false);
+    let no_exec = |a: landlock::BitFlags<AccessFs>| {
+        if exec_written {
+            a
+        } else {
+            a & !AccessFs::Execute
+        }
+    };
     // TCP network: Enforce / UnfilteredWarn / Refuse (never silent fallback).
     // `network = true` with ports that cannot be filtered is always an error, even with the flag.
     // `network = true` without ports is not filtered and needs no kernel support.
-    let net_wanted = man.permissions.as_ref().and_then(|p| p.network).unwrap_or(false);
-    let allow_tcp = man.permissions.as_ref().and_then(|p| p.network_allow_tcp.clone()).unwrap_or_default();
-    let bind_tcp = man.permissions.as_ref().and_then(|p| p.network_bind_tcp.clone()).unwrap_or_default();
+    let net_wanted = man
+        .permissions
+        .as_ref()
+        .and_then(|p| p.network)
+        .unwrap_or(false);
+    let allow_tcp = man
+        .permissions
+        .as_ref()
+        .and_then(|p| p.network_allow_tcp.clone())
+        .unwrap_or_default();
+    let bind_tcp = man
+        .permissions
+        .as_ref()
+        .and_then(|p| p.network_bind_tcp.clone())
+        .unwrap_or_default();
     let any_net = net_wanted || !allow_tcp.is_empty() || !bind_tcp.is_empty();
-    let handle_net = if loopback_only_view(access.in_view, any_net) || network_unlimited(net_wanted, &allow_tcp, &bind_tcp) {
+    let handle_net = if loopback_only_view(access.in_view, any_net)
+        || network_unlimited(net_wanted, &allow_tcp, &bind_tcp)
+    {
         false
     } else {
         match decide_net(new_abi, any_net, allow_unfiltered) {
-        NetDecision::Enforce => true,
-        NetDecision::UnfilteredWarn => {
-            eprintln!("WARNING panpak: network CANNOT be filtered on this kernel ({abi:?} < V4); explicit execution with --network-unfiltered");
-            false
-        }
-        NetDecision::Refuse(msg) => bail_code!(ErrorCode::E3000, "{msg} (detected ABI: {abi:?})"),
+            NetDecision::Enforce => true,
+            NetDecision::UnfilteredWarn => {
+                eprintln!("WARNING panpak: network CANNOT be filtered on this kernel ({abi:?} < V4); explicit execution with --network-unfiltered");
+                false
+            }
+            NetDecision::Refuse(msg) => {
+                bail_code!(ErrorCode::E3000, "{msg} (detected ABI: {abi:?})")
+            }
         }
     };
-    let socks = man.permissions.as_ref().and_then(|p| p.sockets_allow.clone()).unwrap_or_default();
+    let socks = man
+        .permissions
+        .as_ref()
+        .and_then(|p| p.sockets_allow.clone())
+        .unwrap_or_default();
     if !socks.is_empty() {
         // Without V9 the isolated view is what lets the listed sockets (and only them) through.
         ensure_code!(
@@ -1412,7 +1792,11 @@ fn build_ruleset(
     // Rights on /dev: every right but `Refer`, and the device ioctl right (Landlock V5) only where it is named.
     // Without the ioctl right on a device node, an ioctl on a file opened after the sandbox is refused with EACCES;
     // a descriptor that the app inherited (its terminal) is not affected.
-    let dev_ioctl = if abi >= landlock::ABI::V5 { AccessFs::IoctlDev.into() } else { landlock::BitFlags::<AccessFs>::empty() };
+    let dev_ioctl = if abi >= landlock::ABI::V5 {
+        AccessFs::IoctlDev.into()
+    } else {
+        landlock::BitFlags::<AccessFs>::empty()
+    };
     let dev_rw = no_exec(AccessFs::from_all(abi) & !AccessFs::Refer & !AccessFs::IoctlDev);
     if fine_dev {
         // Minimum legitimate rights for files (no Make*/Remove* from directories).
@@ -1446,7 +1830,10 @@ fn build_ruleset(
         // TIOCSTI and TIOCLINUX stay refused by seccomp.
         for node in ["/dev/ptmx", "/dev/pts"] {
             if let Some(fd) = rule_fd(Path::new(node)) {
-                rs = rs.add_rule(PathBeneath::new(fd, AccessFs::ReadFile | AccessFs::WriteFile | dev_ioctl))?;
+                rs = rs.add_rule(PathBeneath::new(
+                    fd,
+                    AccessFs::ReadFile | AccessFs::WriteFile | dev_ioctl,
+                ))?;
             }
         }
         // The GPU needs its ioctls (DRM); /dev/shm holds plain files, to which the ioctl right does not apply.
@@ -1471,7 +1858,10 @@ fn build_ruleset(
     // Tree: read + execute, NEVER write (blobs are shared
     // across trees and apps: a write would alter them everywhere).
     let rx = AccessFs::from_read(abi) | AccessFs::Execute;
-    rs = rs.add_rule(PathBeneath::new(panpak_core::open_o_path(tree).with_context(|| format!("open {}", tree.display()))?, rx))?;
+    rs = rs.add_rule(PathBeneath::new(
+        panpak_core::open_o_path(tree).with_context(|| format!("open {}", tree.display()))?,
+        rx,
+    ))?;
     // Writable dirs (app roots, rw home paths, tmp, dev): every right except Refer (link and rename between
     // directories, ABI V2). Refer on a writable dir would let the app hard-link a tree file into it (the tree has no
     // Refer, but Landlock only asks for the destination to hold the rights of the source), and a write through that
@@ -1479,9 +1869,16 @@ fn build_ruleset(
     // In the isolated view the tree and the system are read-only mounts of their own, and the kernel refuses a link
     // or a move across mounts (EXDEV, tests/app_dirs.py), so there Refer is granted: a program that creates a file in
     // a private folder and renames it into place, as Qt does for its local sockets, then works.
-    let rw = no_exec(if access.in_view { AccessFs::from_all(abi) } else { AccessFs::from_all(abi) & !AccessFs::Refer });
+    let rw = no_exec(if access.in_view {
+        AccessFs::from_all(abi)
+    } else {
+        AccessFs::from_all(abi) & !AccessFs::Refer
+    });
     for dir in &access.rw {
-        rs = rs.add_rule(PathBeneath::new(panpak_core::open_o_path(dir).with_context(|| format!("open {}", dir.display()))?, rw))?;
+        rs = rs.add_rule(PathBeneath::new(
+            panpak_core::open_o_path(dir).with_context(|| format!("open {}", dir.display()))?,
+            rw,
+        ))?;
     }
     // What stays executable inside a writable folder: it is a read-only mount of the stub, not something the app wrote.
     for p in &access.exec {
@@ -1491,14 +1888,21 @@ fn build_ruleset(
     }
     // The home folder can be listed inside the view, so that the granted user folders show up in it.
     if let (true, Some(home)) = (access.in_view, &access.home_list) {
-        rs = rs.add_rule(PathBeneath::new(panpak_core::open_o_path(home).with_context(|| format!("open {}", home.display()))?, AccessFs::ReadDir))?;
+        rs = rs.add_rule(PathBeneath::new(
+            panpak_core::open_o_path(home).with_context(|| format!("open {}", home.display()))?,
+            AccessFs::ReadDir,
+        ))?;
     }
     // Read only: theme, fonts and icons of the user, ro home paths. A missing or
     // unreadable entry is skipped. Files get file rights only (the kernel refuses
     // directory rights on a file); nothing here can be executed.
     for path in &access.ro {
         if let Some(fd) = rule_fd(Path::new(path)) {
-            let rights = if path.is_dir() { AccessFs::ReadFile | AccessFs::ReadDir } else { AccessFs::ReadFile.into() };
+            let rights = if path.is_dir() {
+                AccessFs::ReadFile | AccessFs::ReadDir
+            } else {
+                AccessFs::ReadFile.into()
+            };
             rs = rs.add_rule(PathBeneath::new(fd, rights))?;
         }
     }
@@ -1517,12 +1921,18 @@ fn build_ruleset(
             if grant.rename {
                 eprintln!("panpak: WARNING: WRITE access to {} + write, create, rename and remove anywhere below {} (neighbors cannot be read or listed, but can be overwritten/deleted)", path.display(), path.parent().map(|p| p.display().to_string()).unwrap_or_default());
             } else {
-                eprintln!("panpak: the app can read and save {} (only this file)", path.display());
+                eprintln!(
+                    "panpak: the app can read and save {} (only this file)",
+                    path.display()
+                );
             }
             // Truncate is part of writing (open O_TRUNC / fs::write).
             AccessFs::ReadFile | AccessFs::WriteFile | AccessFs::Truncate
         } else {
-            eprintln!("panpak: the app can read {} (only this file).", path.display());
+            eprintln!(
+                "panpak: the app can read {} (only this file).",
+                path.display()
+            );
             AccessFs::ReadFile.into()
         };
         rs = rs.add_rule(PathBeneath::new(fd, access))?;
@@ -1538,7 +1948,13 @@ fn build_ruleset(
                 })?;
                 rs = rs.add_rule(PathBeneath::new(
                     fd,
-                    no_exec(AccessFs::Execute | AccessFs::MakeReg | AccessFs::RemoveFile | AccessFs::WriteFile | AccessFs::Truncate),
+                    no_exec(
+                        AccessFs::Execute
+                            | AccessFs::MakeReg
+                            | AccessFs::RemoveFile
+                            | AccessFs::WriteFile
+                            | AccessFs::Truncate,
+                    ),
                 ))?;
             }
         }
@@ -1573,7 +1989,9 @@ fn build_ruleset(
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 eprintln!("panpak: socket {s} absent, rule omitted (access remains denied)")
             }
-            Err(e) => eprintln!("panpak: WARNING: socket {s}: rule omitted ({e}); access remains denied"),
+            Err(e) => {
+                eprintln!("panpak: WARNING: socket {s}: rule omitted ({e}); access remains denied")
+            }
         }
     }
     Ok(rs)
@@ -1588,7 +2006,13 @@ fn build_ruleset(
 ///   (explicit fallback to whole /dev if the kernel refuses per-file rules);
 /// - network: denied by default (V4+), allowlist from the manifest; `network = true` without ports is not filtered;
 ///   on kernels without V4, explicit --network-unfiltered is required (warning at every start), and listed ports are refused.
-fn sandbox(tree: &Path, man: &panpak_core::Manifest, access: &Access, allow_unfiltered: bool, open: Option<(&Path, OpenGrant)>) -> Result<()> {
+fn sandbox(
+    tree: &Path,
+    man: &panpak_core::Manifest,
+    access: &Access,
+    allow_unfiltered: bool,
+    open: Option<(&Path, OpenGrant)>,
+) -> Result<()> {
     let st = apply_landlock(tree, access, man, allow_unfiltered, open)?;
     // No silent fallback: if not applied, explicit consent is required.
     ensure_code!(
@@ -1599,12 +2023,20 @@ fn sandbox(tree: &Path, man: &panpak_core::Manifest, access: &Access, allow_unfi
     // Fail-closed self-test: /dev/null openable, tree writes denied.
     // If the rules had no real effect, fail hard here.
     ensure!(
-        fs::OpenOptions::new().read(true).write(true).open("/dev/null").is_ok(),
+        fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open("/dev/null")
+            .is_ok(),
         "sandbox self-test: cannot open /dev/null"
     );
     // An unnamed temporary file in the tree: if the rules let it be made, nothing stays on disk.
     ensure!(
-        fs::OpenOptions::new().write(true).custom_flags(libc::O_TMPFILE).open(tree).is_err(),
+        fs::OpenOptions::new()
+            .write(true)
+            .custom_flags(libc::O_TMPFILE)
+            .open(tree)
+            .is_err(),
         "sandbox self-test: tree writes allowed"
     );
     Ok(())
@@ -1618,7 +2050,10 @@ const GSETTINGS_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(
 const GSETTINGS_PATHS: &[&str] = &["/usr/bin/gsettings", "/bin/gsettings"];
 
 fn find_gsettings() -> Option<PathBuf> {
-    GSETTINGS_PATHS.iter().map(PathBuf::from).find(|p| p.is_file())
+    GSETTINGS_PATHS
+        .iter()
+        .map(PathBuf::from)
+        .find(|p| p.is_file())
 }
 
 /// Variables that point an app at the user's agents; removed from every app's environment.
@@ -1664,7 +2099,10 @@ impl InterfaceQuery {
                 // Only the dark-theme hint depends on it: a program that cannot start means "no preference".
                 .ok()
         };
-        InterfaceQuery { kids: [spawn("color-scheme"), spawn("gtk-theme")], deadline: std::time::Instant::now() + timeout }
+        InterfaceQuery {
+            kids: [spawn("color-scheme"), spawn("gtk-theme")],
+            deadline: std::time::Instant::now() + timeout,
+        }
     }
 
     /// Wait for the answers. Returns `(color-scheme, gtk-theme)` without the quotes, or None on any failure.
@@ -1697,7 +2135,9 @@ impl InterfaceQuery {
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
         let unquote = |s: &str| s.trim().trim_matches('\'').to_string();
-        let [Some(scheme), Some(theme)] = out else { return None };
+        let [Some(scheme), Some(theme)] = out else {
+            return None;
+        };
         Some((unquote(&scheme), unquote(&theme)))
     }
 }
@@ -1725,8 +2165,14 @@ fn gtk_dark_theme(query: Option<InterfaceQuery>) -> Option<String> {
         return None;
     }
     // A theme name is a folder name: refuse anything odd rather than pass it on.
-    let ok = theme.bytes().all(|b| b.is_ascii_alphanumeric() || b" ._+-".contains(&b));
-    let theme = if theme.is_empty() { "Adwaita" } else { theme.as_str() };
+    let ok = theme
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b" ._+-".contains(&b));
+    let theme = if theme.is_empty() {
+        "Adwaita"
+    } else {
+        theme.as_str()
+    };
     ok.then(|| format!("{theme}:dark"))
 }
 
@@ -1743,9 +2189,34 @@ fn is_elf(path: &Path) -> Result<bool> {
 /// path) or opens a way in. A folder that holds one of them, or lies inside one, does not get the grant of `--write-rename`: a Landlock rule on a folder covers
 /// everything below it.
 const STARTUP_PLACES: &[&str] = &[
-    ".bashrc", ".bash_profile", ".bash_login", ".bash_logout", ".profile", ".zshrc", ".zshenv", ".zprofile", ".zlogin", ".xprofile", ".xinitrc", ".xsession", ".pam_environment",
-    ".config/autostart", ".config/systemd", ".config/environment.d", ".config/fish", ".config/plasma-workspace", ".config/shell", ".config/nushell", ".config/xdg-desktop-portal",
-    ".local/bin", ".local/share/applications", ".local/share/systemd", ".ssh", ".gnupg", ".config/git", ".gitconfig",
+    ".bashrc",
+    ".bash_profile",
+    ".bash_login",
+    ".bash_logout",
+    ".profile",
+    ".zshrc",
+    ".zshenv",
+    ".zprofile",
+    ".zlogin",
+    ".xprofile",
+    ".xinitrc",
+    ".xsession",
+    ".pam_environment",
+    ".config/autostart",
+    ".config/systemd",
+    ".config/environment.d",
+    ".config/fish",
+    ".config/plasma-workspace",
+    ".config/shell",
+    ".config/nushell",
+    ".config/xdg-desktop-portal",
+    ".local/bin",
+    ".local/share/applications",
+    ".local/share/systemd",
+    ".ssh",
+    ".gnupg",
+    ".config/git",
+    ".gitconfig",
 ];
 
 /// Why the folder of `file` cannot be opened for writing, if it cannot: it is the home or a folder that holds the home, it holds one of `STARTUP_PLACES`,
@@ -1795,7 +2266,10 @@ fn split_stub_flags(args: Vec<String>) -> Result<StubFlags> {
         if a == "--network-unfiltered" {
             allow_unfiltered = true;
         } else if a == "--panpak-open" {
-            open_path = Some(it.next().ok_or_else(|| coded(ErrorCode::E5002, "--panpak-open requires a path"))?);
+            open_path = Some(
+                it.next()
+                    .ok_or_else(|| coded(ErrorCode::E5002, "--panpak-open requires a path"))?,
+            );
         } else if a == "--panpak-open-readonly" {
             open_readonly = true;
         } else if a == "--panpak-open-write" {
@@ -1808,22 +2282,36 @@ fn split_stub_flags(args: Vec<String>) -> Result<StubFlags> {
     }
     let open_file = match open_path {
         Some(p) => {
-            let abs = std::fs::canonicalize(&p).context("check the path").with_context(|| format!("open: cannot open file: {p}"))?;
+            let abs = std::fs::canonicalize(&p)
+                .context("check the path")
+                .with_context(|| format!("open: cannot open file: {p}"))?;
             if open_rename {
                 let home = dirs::home_dir().and_then(|h| std::fs::canonicalize(h).ok());
                 if let Some(why) = rename_scope_refusal(&abs, home.as_deref()) {
                     bail_code!(ErrorCode::E5001, "refused: {why}");
                 }
             }
-            Some((abs, OpenGrant { write: !open_readonly, rename: open_rename }))
+            Some((
+                abs,
+                OpenGrant {
+                    write: !open_readonly,
+                    rename: open_rename,
+                },
+            ))
         }
         None => None,
     };
     if (open_readonly || open_rename) && open_file.is_none() {
-        bail_code!(ErrorCode::E5001, "--panpak-open-readonly/--panpak-open-rename without --panpak-open");
+        bail_code!(
+            ErrorCode::E5001,
+            "--panpak-open-readonly/--panpak-open-rename without --panpak-open"
+        );
     }
     if open_readonly && open_rename {
-        bail_code!(ErrorCode::E5001, "--panpak-open-readonly and --panpak-open-rename cannot be used together.");
+        bail_code!(
+            ErrorCode::E5001,
+            "--panpak-open-readonly and --panpak-open-rename cannot be used together."
+        );
     }
     Ok((allow_unfiltered, open_file, app_args))
 }
@@ -1836,19 +2324,36 @@ fn documents_served(runtime_dir: Option<&Path>) -> bool {
 /// Files and folders among the arguments (a double click, "Open with", the command line) are shared with the app through the document portal, and the
 /// document paths take their place (docs/FILE-CHOOSER.md, section 3.9). An argument that cannot be shared is dropped, with a line on standard error and a
 /// notification; the app starts with the others.
-fn share_start_files(args: Vec<String>, app_id: &str, runtime_dir: Option<&Path>, writable_roots: &[PathBuf], want_write: bool) -> Vec<String> {
-    let (Some(rt), Ok(cwd)) = (runtime_dir, std::env::current_dir()) else { return args };
+fn share_start_files(
+    args: Vec<String>,
+    app_id: &str,
+    runtime_dir: Option<&Path>,
+    writable_roots: &[PathBuf],
+    want_write: bool,
+) -> Vec<String> {
+    let (Some(rt), Ok(cwd)) = (runtime_dir, std::env::current_dir()) else {
+        return args;
+    };
     if !rt.join("doc/by-app").is_dir() || !panpak_core::startfiles::any_file(&args, &cwd) {
         return args;
     }
-    let shared = panpak_core::startfiles::share(&args, &cwd, &format!("panpak.{app_id}"), &rt.to_string_lossy(), writable_roots, want_write, || {
-        panpak_core::dbus::Connection::session(std::time::Duration::from_secs(10))
-    });
+    let shared = panpak_core::startfiles::share(
+        &args,
+        &cwd,
+        &format!("panpak.{app_id}"),
+        &rt.to_string_lossy(),
+        writable_roots,
+        want_write,
+        || panpak_core::dbus::Connection::session(std::time::Duration::from_secs(10)),
+    );
     for d in &shared.dropped {
         eprintln!("panpak: {d}");
     }
     if !shared.dropped.is_empty() {
-        panpak_core::chooserhost::notify("Panpak: a file was not opened", &shared.dropped.join("\n"));
+        panpak_core::chooserhost::notify(
+            "Panpak: a file was not opened",
+            &shared.dropped.join("\n"),
+        );
     }
     shared.args
 }
@@ -1859,21 +2364,57 @@ fn share_start_files(args: Vec<String>, app_id: &str, runtime_dir: Option<&Path>
 /// reported with `PANPAK_DEBUG`; it never stops the start.
 fn refresh_menu_entry(store: &Path, tree: &Path, man: &panpak_core::Manifest) {
     use panpak_core::desktop::{refresh_entry, Refresh};
-    let Some(dir) = dirs::data_dir().map(|d| d.join("applications")) else { return };
-    let schemes = man.desktop.as_ref().and_then(|d| d.schemes.clone()).unwrap_or_default();
-    let mimes = man.desktop.as_ref().and_then(|d| d.mime_types.clone()).unwrap_or_default();
+    let Some(dir) = dirs::data_dir().map(|d| d.join("applications")) else {
+        return;
+    };
+    let schemes = man
+        .desktop
+        .as_ref()
+        .and_then(|d| d.schemes.clone())
+        .unwrap_or_default();
+    let mimes = man
+        .desktop
+        .as_ref()
+        .and_then(|d| d.mime_types.clone())
+        .unwrap_or_default();
     let class = man.desktop.as_ref().and_then(|d| d.wm_class.as_deref());
-    let Ok(launcher) = panpak_core::desktop::launcher_path(&man.app.id) else { return };
+    let Ok(launcher) = panpak_core::desktop::launcher_path(&man.app.id) else {
+        return;
+    };
     let twin = panpak_core::desktop::twin_of(&man.app.id, class).is_some();
-    let icon = panpak_core::desktop::point_icon(store, &man.app.id, tree, man).ok().flatten();
+    let icon = panpak_core::desktop::point_icon(store, &man.app.id, tree, man)
+        .ok()
+        .flatten();
     // The tree is not there (yet) or its icon cannot be used: leave the entry as it is rather than write the generic icon over a good one.
-    if icon.is_none() && man.desktop.as_ref().and_then(|d| d.icons.as_ref()).is_some_and(|i| !i.is_empty()) {
+    if icon.is_none()
+        && man
+            .desktop
+            .as_ref()
+            .and_then(|d| d.icons.as_ref())
+            .is_some_and(|i| !i.is_empty())
+    {
         return;
     }
-    match refresh_entry(store, &dir, &launcher, &man.app.id, &man.app.name, &schemes, &mimes, class, icon.as_deref(), twin) {
-        Ok(Refresh::Rewritten) if panpak_core::debug_enabled() => eprintln!("panpak: debug: the menu entry of {} was older and is rewritten", man.app.id),
+    match refresh_entry(
+        store,
+        &dir,
+        &launcher,
+        &man.app.id,
+        &man.app.name,
+        &schemes,
+        &mimes,
+        class,
+        icon.as_deref(),
+        twin,
+    ) {
+        Ok(Refresh::Rewritten) if panpak_core::debug_enabled() => eprintln!(
+            "panpak: debug: the menu entry of {} was older and is rewritten",
+            man.app.id
+        ),
         Ok(_) => {}
-        Err(e) if panpak_core::debug_enabled() => eprintln!("panpak: debug: menu entry not refreshed: {e:#}"),
+        Err(e) if panpak_core::debug_enabled() => {
+            eprintln!("panpak: debug: menu entry not refreshed: {e:#}")
+        }
         Err(_) => {}
     }
 }
@@ -1884,10 +2425,18 @@ fn refresh_menu_entry(store: &Path, tree: &Path, man: &panpak_core::Manifest) {
 fn identity_check(store: &Path, app_id: &str) {
     use panpak_core::desktop as dsk;
     use std::os::unix::fs::OpenOptionsExt;
-    let (Some(dir), Ok(launcher)) = (dirs::data_dir().map(|d| d.join("applications")), dsk::launcher_path(app_id)) else { return };
+    let (Some(dir), Ok(launcher)) = (
+        dirs::data_dir().map(|d| d.join("applications")),
+        dsk::launcher_path(app_id),
+    ) else {
+        return;
+    };
     let mark = store.join("apps").join(app_id).join("identity-told");
     // The question is for a missing entry or one that a menu editor hid; a missing launcher alone is told by `panpak doctor` (and `--fix`), not asked.
-    if !matches!(dsk::identity_problem(&dir.join(format!("panpak.{app_id}.desktop")), &launcher), Some(dsk::IdentityProblem::EntryMissing | dsk::IdentityProblem::EntryHidden)) {
+    if !matches!(
+        dsk::identity_problem(&dir.join(format!("panpak.{app_id}.desktop")), &launcher),
+        Some(dsk::IdentityProblem::EntryMissing | dsk::IdentityProblem::EntryHidden)
+    ) {
         if std::fs::symlink_metadata(&mark).is_ok() {
             let _ = std::fs::remove_file(&mark);
         }
@@ -1898,7 +2447,14 @@ fn identity_check(store: &Path, app_id: &str) {
     if !panpak.is_file() {
         return;
     }
-    if std::fs::OpenOptions::new().write(true).create_new(true).mode(0o644).custom_flags(libc::O_NOFOLLOW).open(&mark).is_ok() {
+    if std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o644)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(&mark)
+        .is_ok()
+    {
         spawn_detached(&panpak, &["identity-lost", app_id]);
     }
 }
@@ -1915,7 +2471,10 @@ pub(crate) fn started() -> Option<std::time::Instant> {
 fn stage(what: &str) {
     if panpak_core::debug_enabled() {
         if let Some(t0) = STARTED.get() {
-            eprintln!("panpak: debug: +{:6.2} ms  {what}", t0.elapsed().as_secs_f64() * 1000.0);
+            eprintln!(
+                "panpak: debug: +{:6.2} ms  {what}",
+                t0.elapsed().as_secs_f64() * 1000.0
+            );
         }
     }
 }
@@ -1942,17 +2501,35 @@ fn tell_blocked_start(text: &str) {
         return;
     }
     let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
-    if args.get(1).and_then(|a| a.to_str()) != Some("run") || args.iter().skip(2).any(|a| matches!(a.to_str(), Some("--version" | "--help" | "-h" | "-V"))) {
+    if args.get(1).and_then(|a| a.to_str()) != Some("run")
+        || args
+            .iter()
+            .skip(2)
+            .any(|a| matches!(a.to_str(), Some("--version" | "--help" | "-h" | "-V")))
+    {
         return;
     }
     // A start with one of the stub's own flags (a file to open, the licenses) is not told this way: the error text of such a start can carry the name of a file that the
     // person chose, and these are not the plain start that the notice is for.
-    if args.iter().skip(2).any(|a| a.to_str().is_some_and(|s| s.starts_with("--panpak-"))) {
+    if args
+        .iter()
+        .skip(2)
+        .any(|a| a.to_str().is_some_and(|s| s.starts_with("--panpak-")))
+    {
         return;
     }
     let Some(pkg) = args.get(2) else { return };
-    let Some((panpak, id)) = installed_panpak(Path::new(pkg)) else { return };
-    let first: String = text.lines().next().unwrap_or("").chars().filter(|c| !c.is_control()).take(1000).collect();
+    let Some((panpak, id)) = installed_panpak(Path::new(pkg)) else {
+        return;
+    };
+    let first: String = text
+        .lines()
+        .next()
+        .unwrap_or("")
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(1000)
+        .collect();
     spawn_detached(&panpak, &["start-failed", &id, "blocked", &first]);
 }
 
@@ -1979,8 +2556,11 @@ fn read_tree_licenses(tree: &Path, raw_index: &[u8]) -> Result<Vec<(String, Vec<
         if !matches!(e.kind, Kind::File { .. }) {
             continue;
         }
-        let Ok(rest) = e.path.strip_prefix(panpak_core::LICENSES_DIR) else { continue };
-        let data = fs::read(tree.join(&e.path)).with_context(|| format!("read {}", e.path.display()))?;
+        let Ok(rest) = e.path.strip_prefix(panpak_core::LICENSES_DIR) else {
+            continue;
+        };
+        let data =
+            fs::read(tree.join(&e.path)).with_context(|| format!("read {}", e.path.display()))?;
         total += data.len();
         ensure!(total <= MAX_TOTAL, "embedded licenses too large");
         out.push((rest.to_string_lossy().into_owned(), data));
@@ -2003,7 +2583,9 @@ fn installed_app_id(pkg: &Path) -> Option<(String, PathBuf)> {
 /// moves `current` when no copy of the app runs and the version asks for nothing new; in any other case it leaves it for later. Costs one `lstat` when nothing
 /// is staged, and nothing when what is staged waits for the user (the state file says so). A failure only means that this start runs the installed version.
 fn apply_staged_update(pkg: &Path) {
-    let Some((id, apps)) = installed_app_id(pkg) else { return };
+    let Some((id, apps)) = installed_app_id(pkg) else {
+        return;
+    };
     let appdir = apps.join(&id);
     if fs::symlink_metadata(panpak_core::pending::link_path(&appdir)).is_err() {
         return;
@@ -2049,10 +2631,21 @@ fn flock_try_exclusive(lock: &File) -> bool {
 /// Any trouble is ignored: this must never change how the app ends.
 fn note_start_end(panpak: &Path, id: &str, root: &str, info: view::EndInfo, tail: &[u8]) {
     use panpak_core::starts;
-    let Some(store) = panpak.parent().and_then(|b| b.parent()) else { return };
+    let Some(store) = panpak.parent().and_then(|b| b.parent()) else {
+        return;
+    };
     let appdir = store.join("apps").join(id);
-    let a_start = !std::env::args_os().skip(1).any(|a| matches!(a.to_str(), Some("--version" | "--help" | "-h" | "-V")));
-    let outcome = starts::classify_after(info.code, info.signal, info.forwarded, info.secs, a_start, starts::quick_secs());
+    let a_start = !std::env::args_os()
+        .skip(1)
+        .any(|a| matches!(a.to_str(), Some("--version" | "--help" | "-h" | "-V")));
+    let outcome = starts::classify_after(
+        info.code,
+        info.signal,
+        info.forwarded,
+        info.secs,
+        a_start,
+        starts::quick_secs(),
+    );
     // A start that cannot be counted (the file of the counters cannot be written) is still told to the person: only the question of the second failure needs the count.
     let ev = starts::record_end(&appdir, root, outcome).ok();
     // An app that did not start: the person is told why, always in Panpak's words (the standard error of the app is kept for the details, never shown as the reason).
@@ -2072,10 +2665,14 @@ fn note_start_end(panpak: &Path, id: &str, root: &str, info: view::EndInfo, tail
         }
     }
     let current = panpak_core::durable::resolve_link(&appdir.join("current")).ok();
-    let can_go_back = matches!((starts::last_good(&appdir), current), (Some(good), Some(cur)) if good != cur);
+    let can_go_back =
+        matches!((starts::last_good(&appdir), current), (Some(good), Some(cur)) if good != cur);
     if ev == Some(starts::Event::Ask) && can_go_back {
         // The second failure in a row with a version that worked: the question of the kept versions, with the reason in front of its sentence.
-        spawn_detached(panpak, &["rollback", "--ask", id, "--reason", &reason.arg()]);
+        spawn_detached(
+            panpak,
+            &["rollback", "--ask", id, "--reason", &reason.arg()],
+        );
     } else if failed && !on_terminal {
         // Every other failed start tells the person on its own (a notification that does not stay in the list).
         spawn_detached_with(panpak, &["start-failed", id, &reason.arg()], log);
@@ -2104,7 +2701,11 @@ fn write_start_log(appdir: &Path, tail: &[u8]) -> Option<File> {
         .custom_flags(libc::O_NOFOLLOW)
         .mode(0o600)
         .open(&tmp)
-        .and_then(|mut f| f.write_all(START_LOG_HEADER.as_bytes()).and_then(|_| f.write_all(tail)).map(|_| f));
+        .and_then(|mut f| {
+            f.write_all(START_LOG_HEADER.as_bytes())
+                .and_then(|_| f.write_all(tail))
+                .map(|_| f)
+        });
     // `start-failed` gets the log read-only: the file is opened again for reading through the descriptor that wrote it (never by its name, which another
     // start may take at once), the same file is checked, and the descriptor that can write is closed here. The log is kept even when that fails (no
     // /proc): then the notice gets none, and has no button.
@@ -2114,10 +2715,18 @@ fn write_start_log(appdir: &Path, tail: &[u8]) -> Option<File> {
     };
     let read_only = (|| {
         use std::os::unix::fs::MetadataExt;
-        let ro = fs::OpenOptions::new().read(true).custom_flags(libc::O_CLOEXEC).open(format!("/proc/self/fd/{}", std::os::fd::AsRawFd::as_raw_fd(&f)))?;
+        let ro = fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_CLOEXEC)
+            .open(format!(
+                "/proc/self/fd/{}",
+                std::os::fd::AsRawFd::as_raw_fd(&f)
+            ))?;
         let (a, b) = (f.metadata()?, ro.metadata()?);
         if (a.dev(), a.ino()) != (b.dev(), b.ino()) {
-            return Err(std::io::Error::other("the log opened again is another file"));
+            return Err(std::io::Error::other(
+                "the log opened again is another file",
+            ));
         }
         Ok::<File, std::io::Error>(ro)
     })()
@@ -2143,7 +2752,10 @@ fn start_exit_work(lock: &File, panpak: &Path, id: &str) {
     // SAFETY: flock on a descriptor that `lock` owns.
     unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_UN) };
     let mut cmd = Command::new(panpak);
-    cmd.args(["background", "--exit", id]).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    cmd.args(["background", "--exit", id])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
     // SAFETY: setsid is async-signal-safe; the job leaves the session of the app and outlives this process.
     unsafe {
         cmd.pre_exec(|| {
@@ -2159,11 +2771,19 @@ fn start_exit_work(lock: &File, panpak: &Path, id: &str) {
 /// interactive terminal, asks its questions (an update that is ready, the internet back on). What it decides is read below, after it ends. A failure of it
 /// never stops the start.
 fn protected_pre(pkg: &Path) {
-    let Some((id, apps)) = installed_app_id(pkg) else { return };
+    let Some((id, apps)) = installed_app_id(pkg) else {
+        return;
+    };
     if !panpak_core::release::is_marked_protected(&apps.join(&id)) {
         return;
     }
-    let Some(panpak) = apps.parent().map(|s| s.join("bin/panpak")).filter(|p| p.exists()) else { return };
+    let Some(panpak) = apps
+        .parent()
+        .map(|s| s.join("bin/panpak"))
+        .filter(|p| p.exists())
+    else {
+        return;
+    };
     let _ = Command::new(panpak).args(["protected-start", &id]).status();
 }
 
@@ -2186,7 +2806,9 @@ fn protected_start(man: &mut panpak_core::Manifest, pkg: &Path) -> Option<bool> 
 /// What the state file of an installed app says at a start. Nothing here reaches the network or waits: files that the job found damaged are named (the app
 /// starts if it can; the repair is done when the last copy ends, or by `panpak repair`), and when the daily job is due it is started detached and the start goes on.
 fn background_work(pkg: &Path) {
-    let Some((id, apps)) = installed_app_id(pkg) else { return };
+    let Some((id, apps)) = installed_app_id(pkg) else {
+        return;
+    };
     let appdir = apps.join(&id);
     let state = panpak_core::bgstate::read(&appdir);
     if state.damaged > 0 {
@@ -2198,18 +2820,25 @@ fn background_work(pkg: &Path) {
         return;
     }
     // A question of kept versions that nobody answered (no window tool, the notification was not pressed): ask again, detached.
-    let current = panpak_core::durable::resolve_link(&appdir.join("current")).ok().and_then(|c| c.file_name().map(|n| n.to_string_lossy().into_owned()));
+    let current = panpak_core::durable::resolve_link(&appdir.join("current"))
+        .ok()
+        .and_then(|c| c.file_name().map(|n| n.to_string_lossy().into_owned()));
     if current.is_some_and(|root| panpak_core::starts::is_pending(&appdir, &root)) {
         eprintln!("panpak: {id}: this version failed to start twice; to go back to the version that worked, run `panpak rollback {id}`");
         spawn_detached(&panpak, &["rollback", "--ask", &id]);
     }
     // `PANPAK_NO_BACKGROUND` (set by the tests, and by whoever packages panpak for a machine without a network) keeps the daily job from starting.
-    if state.next_check > panpak_core::bgstate::now() || std::env::var_os("PANPAK_NO_BACKGROUND").is_some() {
+    if state.next_check > panpak_core::bgstate::now()
+        || std::env::var_os("PANPAK_NO_BACKGROUND").is_some()
+    {
         return;
     }
     use std::os::unix::process::CommandExt;
     let mut cmd = Command::new(&panpak);
-    cmd.args(["background", "--after-start", &id]).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    cmd.args(["background", "--after-start", &id])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
     // SAFETY: setsid is async-signal-safe; the job leaves the process group of the app and survives the exec of the app.
     unsafe {
         cmd.pre_exec(|| {
@@ -2230,7 +2859,10 @@ fn spawn_detached_with(panpak: &Path, args: &[&str], input: Option<File>) {
     use std::os::unix::process::CommandExt;
     let mut cmd = Command::new(panpak);
     let stdin = input.map_or_else(std::process::Stdio::null, std::process::Stdio::from);
-    cmd.args(args).stdin(stdin).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    cmd.args(args)
+        .stdin(stdin)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
     // SAFETY: setsid is async-signal-safe; the process leaves the process group of the app and survives the exec of the app.
     unsafe {
         cmd.pre_exec(|| {
@@ -2244,13 +2876,23 @@ fn spawn_detached_with(panpak: &Path, args: &[&str], input: Option<File>) {
 /// Take the shared lock of the copies of an installed app, then check that the app is still installed.
 /// `None` when the path is not that of an installed app or there is no runtime folder.
 fn start_lock(pkg: &Path) -> Result<Option<File>> {
-    let Some((id, apps)) = installed_app_id(pkg) else { return Ok(None) };
-    let Some(rt) = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).filter(|p| p.is_absolute()) else { return Ok(None) };
+    let Some((id, apps)) = installed_app_id(pkg) else {
+        return Ok(None);
+    };
+    let Some(rt) = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+    else {
+        return Ok(None);
+    };
     let lock = sharedtmp::early_lock(&rt, &id)?;
     // `panpak remove` may have taken the app away while this start waited for the lock.
     match fs::symlink_metadata(apps.join(&id)) {
         Ok(m) if m.is_dir() => {}
-        _ => bail_code!(ErrorCode::E2004, "{id} was removed (or is being removed): nothing to start"),
+        _ => bail_code!(
+            ErrorCode::E2004,
+            "{id} was removed (or is being removed): nothing to start"
+        ),
     }
     Ok(Some(lock))
 }
@@ -2267,9 +2909,24 @@ fn cmd_prepare(args: &[String]) -> Result<()> {
     let mut it = args[1..].iter();
     while let Some(a) = it.next() {
         match a.as_str() {
-            "--chunks" => chunks_dir = Some(PathBuf::from(it.next().ok_or_else(|| coded(ErrorCode::E5002, "--chunks needs a folder"))?)),
-            "--from-record" => from_record = Some(PathBuf::from(it.next().ok_or_else(|| coded(ErrorCode::E5002, "--from-record needs a record"))?)),
-            "--from-tree" => from_tree = Some(PathBuf::from(it.next().ok_or_else(|| coded(ErrorCode::E5002, "--from-tree needs a folder"))?)),
+            "--chunks" => {
+                chunks_dir =
+                    Some(PathBuf::from(it.next().ok_or_else(|| {
+                        coded(ErrorCode::E5002, "--chunks needs a folder")
+                    })?))
+            }
+            "--from-record" => {
+                from_record =
+                    Some(PathBuf::from(it.next().ok_or_else(|| {
+                        coded(ErrorCode::E5002, "--from-record needs a record")
+                    })?))
+            }
+            "--from-tree" => {
+                from_tree =
+                    Some(PathBuf::from(it.next().ok_or_else(|| {
+                        coded(ErrorCode::E5002, "--from-tree needs a folder")
+                    })?))
+            }
             other => bail_code!(ErrorCode::E5001, "unknown option {other}"),
         }
     }
@@ -2290,7 +2947,10 @@ fn cmd_prepare(args: &[String]) -> Result<()> {
                 (None, Some(t)) => {
                     // The same version again: the files that are still right are used, the index is this record's.
                     let trees = fs::canonicalize(store.join("trees"))?;
-                    ensure!(fs::canonicalize(t)?.parent() == Some(trees.as_path()), "--from-tree must be a folder of the store's trees");
+                    ensure!(
+                        fs::canonicalize(t)?.parent() == Some(trees.as_path()),
+                        "--from-tree must be a folder of the store's trees"
+                    );
                     Some((t.clone(), chunks.clone(), entries.clone()))
                 }
                 (Some(r), _) => {
@@ -2304,7 +2964,11 @@ fn cmd_prepare(args: &[String]) -> Result<()> {
                 }
                 (None, None) => None,
             };
-            let src = StagedChunks::new(chunks_dir, old.as_ref().map(|(t, c, e)| (t.as_path(), c.as_slice(), e.as_slice())));
+            let src = StagedChunks::new(
+                chunks_dir,
+                old.as_ref()
+                    .map(|(t, c, e)| (t.as_path(), c.as_slice(), e.as_slice())),
+            );
             materialize_from(&src, &store, &ft.root, &chunks, &entries)?
         }
     } else {
@@ -2332,7 +2996,9 @@ fn real_main() -> Result<()> {
     let args: Vec<String> = std::env::args().collect();
     // In the isolated view this stub is also `xdg-open` (see opener.rs): hand the address to the outer stub.
     if args.first().is_some_and(|a| opener::is_opener_name(a)) {
-        let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).filter(|p| p.is_absolute());
+        let runtime = std::env::var_os("XDG_RUNTIME_DIR")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute());
         std::process::exit(opener::client(&args[1..], runtime.as_deref()));
     }
     // --abi-version: for `panpak install-runtime` (works on a bare stub too).
@@ -2364,7 +3030,10 @@ fn real_main() -> Result<()> {
     // (`stub run <package> [args...]`, used by `panpak install` launchers).
     let installed_mode = args.get(1).map(|s| s.as_str()) == Some("run");
     let (pkg, app_args): (PathBuf, Vec<String>) = if installed_mode {
-        let p = args.get(2).ok_or_else(|| coded(ErrorCode::E5002, "usage: panpak-stub run <package> [args]"))?.into();
+        let p = args
+            .get(2)
+            .ok_or_else(|| coded(ErrorCode::E5002, "usage: panpak-stub run <package> [args]"))?
+            .into();
         (p, args.into_iter().skip(3).collect())
     } else {
         (std::env::current_exe()?, args.into_iter().skip(1).collect())
@@ -2378,7 +3047,11 @@ fn real_main() -> Result<()> {
     if installed_mode {
         background_work(&pkg);
     }
-    let early = if installed_mode { start_lock(&pkg)? } else { None };
+    let early = if installed_mode {
+        start_lock(&pkg)?
+    } else {
+        None
+    };
     // `--panpak-licenses` (a stub flag, like --panpak-open): print the
     // embedded license texts of the verified package and exit.
     if app_args.iter().any(|a| a == "--panpak-licenses") {
@@ -2406,18 +3079,34 @@ fn real_main() -> Result<()> {
     // The desktop's dark preference is asked of `gsettings` now and read at the end of the preparation: the
     // two programs run while this one verifies the package and builds the view. Before Landlock: `gsettings` and
     // dconf are outside the sandbox.
-    let theme_query = if std::env::var_os("GTK_THEME").is_none() { find_gsettings().map(|g| InterfaceQuery::start(&g, GSETTINGS_TIMEOUT)) } else { None };
+    let theme_query = if std::env::var_os("GTK_THEME").is_none() {
+        find_gsettings().map(|g| InterfaceQuery::start(&g, GSETTINGS_TIMEOUT))
+    } else {
+        None
+    };
     stage("started");
     let mut f = File::open(&pkg)?;
     // A package, or the record of an installed version (no stub, no chunks: the tree is the only copy of the files).
     let (ft, is_record) = panpak_core::record::read_any_footer(&mut f)?;
-    ensure_code!(!is_record || installed_mode, ErrorCode::E0010, "{}", panpak_core::record::NOT_A_PACKAGE);
+    ensure_code!(
+        !is_record || installed_mode,
+        ErrorCode::E0010,
+        "{}",
+        panpak_core::record::NOT_A_PACKAGE
+    );
     let (mut man, raw_index) = verify(&mut f, &ft)?;
     panpak_core::check_runtime(&man, panpak_core::RUNTIME_ABI)?;
     // In protected mode: no network, no written programs, no addresses (see `protected_start`).
-    let protected = if installed_mode { protected_start(&mut man, &pkg) } else { None };
+    let protected = if installed_mode {
+        protected_start(&mut man, &pkg)
+    } else {
+        None
+    };
     {
-        use panpak_core::{i18n::{fill, tr}, messages as m};
+        use panpak_core::{
+            i18n::{fill, tr},
+            messages as m,
+        };
         let name: String = man.app.name.chars().filter(|c| !c.is_control()).collect();
         let notice = (protected == Some(false)).then(|| opener::Notice {
             title: fill(&tr(m::PROTECTED_TITLE), &[("name", name.clone())]),
@@ -2434,7 +3123,13 @@ fn real_main() -> Result<()> {
     let dbus_early = std::env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute() && view_usable)
-        .map(|rt| dbus_layer::start(&dbus_layer::Request { man: &man, runtime_dir: &rt, writable_roots: writable_roots.clone() }));
+        .map(|rt| {
+            dbus_layer::start(&dbus_layer::Request {
+                man: &man,
+                runtime_dir: &rt,
+                writable_roots: writable_roots.clone(),
+            })
+        });
 
     // The D-Bus layer is the one that mounts the document folder of the app, so the files given at the start are shared only when it is there.
     let layer_ok = matches!(dbus_early, Some(Ok(_)));
@@ -2446,11 +3141,16 @@ fn real_main() -> Result<()> {
     }
     // TOFU (spec §3.2): if the app is installed (pinned key), the signature
     // must match the pin; on direct run show the fingerprint.
-    let key = man.trust.as_ref().and_then(|t| t.root.first()).context("manifest without [trust].root")?;
+    let key = man
+        .trust
+        .as_ref()
+        .and_then(|t| t.root.first())
+        .context("manifest without [trust].root")?;
     let fp = panpak_core::fingerprint(&panpak_core::parse_pubkey(key)?);
     let app_dir = store.join("apps").join(&man.app.id);
     if installed_mode {
-        let pinned = panpak_core::trust::read(&app_dir).context("app not installed (no trust record): use `panpak install`")?;
+        let pinned = panpak_core::trust::read(&app_dir)
+            .context("app not installed (no trust record): use `panpak install`")?;
         // One key, or two for the moment in which an update replaces the key (`panpak apply`): either is the pin.
         ensure_code!(
             pinned.roots.iter().any(|l| l.trim() == key.trim()),
@@ -2462,7 +3162,10 @@ fn real_main() -> Result<()> {
         start_host_check(&man, pinned.forced_host)?;
     } else {
         start_host_check(&man, false)?;
-        eprintln!("panpak: {} {} — key fingerprint: {fp}", man.app.id, man.app.version);
+        eprintln!(
+            "panpak: {} {} — key fingerprint: {fp}",
+            man.app.id, man.app.version
+        );
     }
     stage("package checked");
     if installed_mode {
@@ -2486,14 +3189,14 @@ fn real_main() -> Result<()> {
     stage("tree ready");
     // Programs that name their interpreter under `/t` find it only in the isolated view, where `/t` is the link to the tree (PANPAK-FORMAT.md §7.4). The files
     // are read only on a start without the view (or under the socket probe, which runs without it): a start in the view does not count them.
-    let in_view = view_usable && !std::env::var_os("PANPAK_SOCKET_PROBE").is_some_and(|v| !v.is_empty());
+    let in_view =
+        view_usable && !std::env::var_os("PANPAK_SOCKET_PROBE").is_some_and(|v| !v.is_empty());
     without_view_refused(&man, &tree, &entries, in_view)?;
 
     // On cache hit, no bundle inventory or transitive parsing when warm.
     // Signature/pin/stub/index verified above; Landlock applied below.
     let plan = resolution::resolve(&store, &pkg, &hex(&ft.root), &tree, &man)?;
-    let ld_path =
-        std::env::join_paths(plan.ld_path.iter()).context("non-UTF-8 LD_LIBRARY_PATH")?;
+    let ld_path = std::env::join_paths(plan.ld_path.iter()).context("non-UTF-8 LD_LIBRARY_PATH")?;
     // The value of `LD_LIBRARY_PATH` of the app: relative to the program that is run, so that a program of the host that
     // the app starts does not use it (PANPAK-FORMAT.md section 7.1). There is no absolute list: a package with a program and
     // without the links is refused, and one with no program has no value to give.
@@ -2508,11 +3211,18 @@ fn real_main() -> Result<()> {
     // environment is read from the real folders, found through the search paths and a generated `fonts.conf`.
     // The socket probe (a measurement) runs the app without the view, so it gets the folders as the host has them.
     let probing = std::env::var_os("PANPAK_SOCKET_PROBE").is_some_and(|v| !v.is_empty());
-    let view_home = if view_usable && !probing { view_home() } else { None };
+    let view_home = if view_usable && !probing {
+        view_home()
+    } else {
+        None
+    };
     let layered = view_home.is_some();
     if !layered {
         if let Err(e) = write_fonts_conf(&host_dirs) {
-            eprintln!("panpak: the fonts.conf of the app was not written: {}", panpak_core::err_text(&e));
+            eprintln!(
+                "panpak: the fonts.conf of the app was not written: {}",
+                panpak_core::err_text(&e)
+            );
         }
     }
     // The folders as the app sees them.
@@ -2523,16 +3233,34 @@ fn real_main() -> Result<()> {
     let mut access = access_for(&man, &host_dirs, layered)?;
     let granted = xdg_grants(&man, &store, installed_mode, &mut access)?;
     let _ = writable_roots.set(access.rw.clone());
-    if !granted.is_empty() || man.permissions.as_ref().and_then(|p| p.xdg_dirs.as_ref()).is_some_and(|d| !d.is_empty()) {
+    if !granted.is_empty()
+        || man
+            .permissions
+            .as_ref()
+            .and_then(|p| p.xdg_dirs.as_ref())
+            .is_some_and(|d| !d.is_empty())
+    {
         if let Err(e) = write_user_dirs(&host_dirs, &granted) {
-            eprintln!("panpak: the user-dirs.dirs of the app was not written: {}", panpak_core::err_text(&e));
+            eprintln!(
+                "panpak: the user-dirs.dirs of the app was not written: {}",
+                panpak_core::err_text(&e)
+            );
         }
     }
-    let runtime_dir = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).filter(|p| p.is_absolute());
+    let runtime_dir = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute());
     // The file services of the system (permission `gvfs`): the sockets that `gvfsd` makes for the mounts are in a folder of the runtime folder, as for an app of Flatpak.
     // The names on the bus are the rule of the proxy (`panpak_core::dbus::rules`); here the folder is opened, and made first when the daemon has not (it starts on request).
-    if man.permissions.as_ref().is_some_and(|p| p.gvfs == Some(true)) {
-        if let Some(d) = runtime_dir.as_deref().and_then(panpak_core::prepare_gvfsd_dir) {
+    if man
+        .permissions
+        .as_ref()
+        .is_some_and(|p| p.gvfs == Some(true))
+    {
+        if let Some(d) = runtime_dir
+            .as_deref()
+            .and_then(panpak_core::prepare_gvfsd_dir)
+        {
             access.rw.push(d);
         }
         // The FUSE tree of GVfs (`$XDG_RUNTIME_DIR/gvfs`), as Flatpak gives it with `--filesystem=xdg-run/gvfs`: only when `gvfsd-fuse` has mounted it for the user and it answers; never made here.
@@ -2555,8 +3283,11 @@ fn real_main() -> Result<()> {
     .into_iter()
     .filter(|p| p.exists())
     .collect();
-    let (config_dirs, data_dirs) =
-        panpak_core::xdg_search_dirs(std::env::var("XDG_CONFIG_DIRS").ok(), std::env::var("XDG_DATA_DIRS").ok(), !layered)?;
+    let (config_dirs, data_dirs) = panpak_core::xdg_search_dirs(
+        std::env::var("XDG_CONFIG_DIRS").ok(),
+        std::env::var("XDG_DATA_DIRS").ok(),
+        !layered,
+    )?;
     // Socket probe (measurement only, off unless asked): the log is opened before Landlock closes the disk.
     let probe_log = match std::env::var_os("PANPAK_SOCKET_PROBE").filter(|v| !v.is_empty()) {
         #[cfg(target_arch = "x86_64")]
@@ -2568,7 +3299,11 @@ fn real_main() -> Result<()> {
     // The answer of `gsettings` is needed only when the environment of the app is complete. With the view that is after the Wayland
     // context, the D-Bus layer and the shared folders, which take about as long as the query: it is collected there (see
     // `enter_view`), so the wait overlaps their work. Without the view it is collected here.
-    let (dark_theme, theme_query) = if view_usable { (None, theme_query) } else { (gtk_dark_theme(theme_query), None) };
+    let (dark_theme, theme_query) = if view_usable {
+        (None, theme_query)
+    } else {
+        (gtk_dark_theme(theme_query), None)
+    };
     if !view_usable {
         stage("theme answered");
     }
@@ -2593,7 +3328,10 @@ fn real_main() -> Result<()> {
     };
     // The data folder of the tree (`usr/share` of an AppImage) first, then the `[env]` list of the manifest in front of it (PANPAK-FORMAT.md §9.1).
     let data_dirs = panpak_core::with_tree_share(&tree, &data_dirs);
-    let data_dirs = match pkg_env.iter().find(|(k, _, before)| *before && k == "XDG_DATA_DIRS") {
+    let data_dirs = match pkg_env
+        .iter()
+        .find(|(k, _, before)| *before && k == "XDG_DATA_DIRS")
+    {
         Some((_, v, _)) => format!("{v}:{data_dirs}"),
         None => data_dirs,
     };
@@ -2628,7 +3366,12 @@ fn real_main() -> Result<()> {
         .env("SQLITE_TMPDIR", &app_dirs.tmp)
         .env("XDG_CONFIG_DIRS", config_dirs)
         .env("XDG_DATA_DIRS", data_dirs)
-        .envs(pkg_env.iter().filter(|(k, _, before)| !*before && k != "XDG_DATA_DIRS").map(|(k, v, _)| (k, v)))
+        .envs(
+            pkg_env
+                .iter()
+                .filter(|(k, _, before)| !*before && k != "XDG_DATA_DIRS")
+                .map(|(k, v, _)| (k, v)),
+        )
         .envs(launch_env);
     hide_local_sockets(
         &mut cmd,
@@ -2638,11 +3381,24 @@ fn real_main() -> Result<()> {
     if let Some(theme) = dark_theme {
         cmd.env("GTK_THEME", theme);
     }
-    let app_args = if layer_ok && installed_mode { share_start_files(app_args, &man.app.id, runtime_dir.as_deref(), roots_to_resolve(&access).as_slice(), open_file.as_ref().is_none_or(|(_, g)| g.write)) } else { app_args };
+    let app_args = if layer_ok && installed_mode {
+        share_start_files(
+            app_args,
+            &man.app.id,
+            runtime_dir.as_deref(),
+            roots_to_resolve(&access).as_slice(),
+            open_file.as_ref().is_none_or(|(_, g)| g.write),
+        )
+    } else {
+        app_args
+    };
     // With the document portal served, the file the launcher names with `--panpak-open` is shared as a document with the other arguments (just above), so the older rule
     // of Landlock on the path of the host is not added: it would be a second, read-only grant to the same file, and a line on standard error that says so.
     let served = layer_ok && installed_mode && documents_served(runtime_dir.as_deref());
-    if let Some(note) = served.then(|| open_flags_note(open_file.as_ref())).flatten() {
+    if let Some(note) = served
+        .then(|| open_flags_note(open_file.as_ref()))
+        .flatten()
+    {
         eprintln!("panpak: {note}");
     }
     let open_file = if served { None } else { open_file };
@@ -2657,8 +3413,23 @@ fn real_main() -> Result<()> {
     // The environment of the start script, recorded once per version and used at the next starts instead of the script (PANPAK-FORMAT.md §7.5). Only for an
     // installed app in the view; a start with an option goes through the script (an option can make the script choose another program).
     // Nothing is read for a start with an option, nor for an entry that the signed index marks as an ELF program (most apps: no system call is added).
-    if view_usable && installed_mode && !probing && panpak_core::envrecord::args_allow_record(&app_args) && entry_is_script(&entries, &man.app.entry, &tree) {
-        let rec = EnvStart { store: &store, root: &hex(&ft.root), tree: &tree, man: &man, host_dirs: &host_dirs, home: view_home.clone(), runtime_dir: runtime_dir.as_deref(), plan: &plan, launch_args: &launch_args };
+    if view_usable
+        && installed_mode
+        && !probing
+        && panpak_core::envrecord::args_allow_record(&app_args)
+        && entry_is_script(&entries, &man.app.entry, &tree)
+    {
+        let rec = EnvStart {
+            store: &store,
+            root: &hex(&ft.root),
+            tree: &tree,
+            man: &man,
+            host_dirs: &host_dirs,
+            home: view_home.clone(),
+            runtime_dir: runtime_dir.as_deref(),
+            plan: &plan,
+            launch_args: &launch_args,
+        };
         if let Some(acc) = recorded_environment(&rec, &cmd) {
             cmd = command_from_record(&tree, &acc, &cmd, &launch_args, &app_args);
             stage("the recorded environment of the start script is used");
@@ -2687,7 +3458,12 @@ fn real_main() -> Result<()> {
         // through PYTHONPYCACHEPREFIX. While it is not complete, one process in a sealed view fills it, in parallel with the app. Whether the tree has a
         // Python comes from the signed index, already in memory: an app without Python reads nothing; a start with a complete folder makes one `stat`.
         if installed_mode && !probing {
-            match pyccache::state(&store, &hex(&ft.root), &tree, pyccache::python_in_index(&entries).as_deref()) {
+            match pyccache::state(
+                &store,
+                &hex(&ft.root),
+                &tree,
+                pyccache::python_in_index(&entries).as_deref(),
+            ) {
                 pyccache::State::Complete(dir) | pyccache::State::Stopped(dir) => {
                     cmd.env(pyccache::VAR, &dir);
                     access.ro.push(dir);
@@ -2699,7 +3475,22 @@ fn real_main() -> Result<()> {
                     // would leave the lock and the mark behind.
                     let stays = exit_job(&pkg).is_some() || installed_panpak(&pkg).is_some();
                     if let Some(parts) = stays.then(|| view::Job::command_of(&cmd).ok()).flatten() {
-                        let compile = pyccache::Compile { store: &store, root: &hex(&ft.root), tree: &tree, man: &man, dir, python, store_paths: store_paths.clone(), py_files: if pyccache::first_list(&store, &hex(&ft.root)).is_file() { Vec::new() } else { pyccache::py_files(&entries) }, env_set: parts.env_set, env_remove: parts.env_remove };
+                        let compile = pyccache::Compile {
+                            store: &store,
+                            root: &hex(&ft.root),
+                            tree: &tree,
+                            man: &man,
+                            dir,
+                            python,
+                            store_paths: store_paths.clone(),
+                            py_files: if pyccache::first_list(&store, &hex(&ft.root)).is_file() {
+                                Vec::new()
+                            } else {
+                                pyccache::py_files(&entries)
+                            },
+                            env_set: parts.env_set,
+                            env_remove: parts.env_remove,
+                        };
                         if pyccache::start(compile) {
                             stage("compiled Python files: the compile was started");
                         }
@@ -2708,7 +3499,20 @@ fn real_main() -> Result<()> {
                 pyccache::State::NoPython => {}
             }
         }
-        let ctx = ViewStart { tree: &tree, man: &man, access: &access, allow_unfiltered, open: open_file.as_ref(), runtime_dir: runtime_dir.as_deref(), early_lock: early.as_ref(), exit_job: exit_job(&pkg), watch: installed_panpak(&pkg), store_paths, dbus: std::cell::Cell::new(dbus_early), theme: std::cell::Cell::new(theme_query) };
+        let ctx = ViewStart {
+            tree: &tree,
+            man: &man,
+            access: &access,
+            allow_unfiltered,
+            open: open_file.as_ref(),
+            runtime_dir: runtime_dir.as_deref(),
+            early_lock: early.as_ref(),
+            exit_job: exit_job(&pkg),
+            watch: installed_panpak(&pkg),
+            store_paths,
+            dbus: std::cell::Cell::new(dbus_early),
+            theme: std::cell::Cell::new(theme_query),
+        };
         stage("entering the view");
         enter_view(&ctx, &mut cmd)?;
     }
@@ -2766,7 +3570,8 @@ fn recorded_environment(r: &EnvStart, cmd: &Command) -> Option<panpak_core::envr
             return None;
         }
         if let Some(acc) = &rec.accepted {
-            return Some(acc.clone()).filter(|a| fs::metadata(r.tree.join(&a.program)).is_ok_and(|m| m.is_file()));
+            return Some(acc.clone())
+                .filter(|a| fs::metadata(r.tree.join(&a.program)).is_ok_and(|m| m.is_file()));
         }
     }
     let failed_before = earlier.and_then(|rec| rec.failed).map_or(0, |f| f.count);
@@ -2776,23 +3581,56 @@ fn recorded_environment(r: &EnvStart, cmd: &Command) -> Option<panpak_core::envr
             _ => String::new(),
         };
         eprintln!("panpak: the environment of the start script was not recorded: {}{detail}; the app starts the normal way", why.reason);
-        let _ = er::write(r.store, &Record { version: er::RECORD_VERSION, key: key.clone(), accepted: None, refused: Some(why), failed: None });
+        let _ = er::write(
+            r.store,
+            &Record {
+                version: er::RECORD_VERSION,
+                key: key.clone(),
+                accepted: None,
+                refused: Some(why),
+                failed: None,
+            },
+        );
         None
     };
     let fault = |what: String| {
         let count = failed_before + 1;
-        let next = if count >= er::MAX_FAILURES { "no new probe is made for this version (`panpak doctor --fix` tries again)".to_string() } else { "the next start tries again".to_string() };
+        let next = if count >= er::MAX_FAILURES {
+            "no new probe is made for this version (`panpak doctor --fix` tries again)".to_string()
+        } else {
+            "the next start tries again".to_string()
+        };
         eprintln!("panpak: the probe of the start script failed ({count} of {} in a row): {what}; the app starts the normal way, and {next}", er::MAX_FAILURES);
-        let _ = er::write(r.store, &Record { version: er::RECORD_VERSION, key: key.clone(), accepted: None, refused: None, failed: Some(Failures { count, last: er::shown(&what) }) });
+        let _ = er::write(
+            r.store,
+            &Record {
+                version: er::RECORD_VERSION,
+                key: key.clone(),
+                accepted: None,
+                refused: None,
+                failed: Some(Failures {
+                    count,
+                    last: er::shown(&what),
+                }),
+            },
+        );
         None
     };
     let programs = match panpak_core::modules::load_from_tree(r.tree, r.man) {
         Ok(Some(rep)) if !rep.programs.is_empty() => rep.programs,
-        _ => return refuse(er::Refusal { reason: "the package lists no program of the tree".into(), var: None, value: None }),
+        _ => {
+            return refuse(er::Refusal {
+                reason: "the package lists no program of the tree".into(),
+                var: None,
+                value: None,
+            })
+        }
     };
     let parts = view::Job::command_of(cmd).ok()?;
     // The environment the script starts with: this process's, with the changes of the command.
-    let mut start: std::collections::BTreeMap<String, String> = std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?))).collect();
+    let mut start: std::collections::BTreeMap<String, String> = std::env::vars_os()
+        .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
+        .collect();
     for k in &parts.env_remove {
         start.remove(k);
     }
@@ -2820,11 +3658,20 @@ fn recorded_environment(r: &EnvStart, cmd: &Command) -> Option<panpak_core::envr
     stage("probe ended");
     let (started, seen) = er::split_start(&out.data);
     if !started {
-        return fault(format!("the isolated view of the probe was not made (bubblewrap ended with {})", out.status));
+        return fault(format!(
+            "the isolated view of the probe was not made (bubblewrap ended with {})",
+            out.status
+        ));
     }
     let frames = match er::decode(seen) {
         Ok(f) => f,
-        Err(e) => return refuse(er::Refusal { reason: e, var: None, value: None }),
+        Err(e) => {
+            return refuse(er::Refusal {
+                reason: e,
+                var: None,
+                value: None,
+            })
+        }
     };
     let set: std::collections::BTreeSet<String> = programs.into_iter().collect();
     // The paths the recorder saw are the real ones (the view mounts the tree at its real path): the tree is compared by its real path too.
@@ -2834,22 +3681,48 @@ fn recorded_environment(r: &EnvStart, cmd: &Command) -> Option<panpak_core::envr
         Err(why) => return refuse(why),
     };
     // A script that set `LD_LIBRARY_PATH`: every library of the program must be the same with the library path of the runtime alone.
-    if let Some(path) = frames.first().and_then(|o| er::script_library_path(o, &start)) {
-        let checked = er::check_libraries(&real_tree.join(&acc.program), &real_tree, &r.plan.ld_path, &path);
+    if let Some(path) = frames
+        .first()
+        .and_then(|o| er::script_library_path(o, &start))
+    {
+        let checked = er::check_libraries(
+            &real_tree.join(&acc.program),
+            &real_tree,
+            &r.plan.ld_path,
+            &path,
+        );
         stage("libraries checked without the library path of the start script");
         if let Err(why) = checked {
             return refuse(why);
         }
     }
-    if let Err(e) = er::write(r.store, &Record { version: er::RECORD_VERSION, key, accepted: Some(acc.clone()), refused: None, failed: None }) {
-        eprintln!("panpak: the environment of the start script was not kept: {}", panpak_core::err_text(&e));
+    if let Err(e) = er::write(
+        r.store,
+        &Record {
+            version: er::RECORD_VERSION,
+            key,
+            accepted: Some(acc.clone()),
+            refused: None,
+            failed: None,
+        },
+    ) {
+        eprintln!(
+            "panpak: the environment of the start script was not kept: {}",
+            panpak_core::err_text(&e)
+        );
     }
     Some(acc)
 }
 
 /// The command of a start that uses the record: the program the script ran, the arguments it put in front, then the fixed ones and the person's; the
 /// environment the stub built (so its library path, never the script's), with the changes of the record on top.
-fn command_from_record(tree: &Path, acc: &panpak_core::envrecord::Accepted, cmd: &Command, launch_args: &[String], app_args: &[String]) -> Command {
+fn command_from_record(
+    tree: &Path,
+    acc: &panpak_core::envrecord::Accepted,
+    cmd: &Command,
+    launch_args: &[String],
+    app_args: &[String],
+) -> Command {
     let mut c = Command::new(tree.join(&acc.program));
     c.args(&acc.args_prefix).args(launch_args).args(app_args);
     for (k, v) in cmd.get_envs() {
@@ -2859,10 +3732,11 @@ fn command_from_record(tree: &Path, acc: &panpak_core::envrecord::Accepted, cmd:
         };
     }
     for name in panpak_core::envrecord::changed_names(acc) {
-        let current: Option<std::ffi::OsString> = match cmd.get_envs().find(|(k, _)| *k == name.as_str()) {
-            Some((_, v)) => v.map(|v| v.to_os_string()),
-            None => std::env::var_os(&name),
-        };
+        let current: Option<std::ffi::OsString> =
+            match cmd.get_envs().find(|(k, _)| *k == name.as_str()) {
+                Some((_, v)) => v.map(|v| v.to_os_string()),
+                None => std::env::var_os(&name),
+            };
         match panpak_core::envrecord::applied_value(acc, &name, current.as_deref()) {
             Some(Some(v)) => {
                 c.env(&name, v);
@@ -2879,7 +3753,12 @@ fn command_from_record(tree: &Path, acc: &panpak_core::envrecord::Accepted, cmd:
 /// A package whose programs name their interpreter under `/t` cannot start without the isolated view: there is no `/t` outside it, and every such
 /// program would end with "No such file or directory". Refused before anything of the app runs, in the words of the person (the details are in
 /// `panpak doctor`). In the view nothing is read; without it the ELF files of the signed index are read (`interp::programs_in_tree`).
-fn without_view_refused(man: &panpak_core::Manifest, tree: &Path, entries: &[Entry], in_view: bool) -> Result<()> {
+fn without_view_refused(
+    man: &panpak_core::Manifest,
+    tree: &Path,
+    entries: &[Entry],
+    in_view: bool,
+) -> Result<()> {
     if in_view {
         return Ok(());
     }
@@ -2888,16 +3767,27 @@ fn without_view_refused(man: &panpak_core::Manifest, tree: &Path, entries: &[Ent
     if n == 0 {
         return Ok(());
     }
-    use panpak_core::{i18n::{fill, tr}, messages as m};
+    use panpak_core::{
+        i18n::{fill, tr},
+        messages as m,
+    };
     let name: String = man.app.name.chars().filter(|c| !c.is_control()).collect();
-    Err(coded(ErrorCode::E2009, fill(&tr(m::START_NEEDS_VIEW), &[("name", name)])))
+    Err(coded(
+        ErrorCode::E2009,
+        fill(&tr(m::START_NEEDS_VIEW), &[("name", name)]),
+    ))
 }
 
 /// The last step before the app: the seccomp filter, then the exec. Nothing may come between the two, and every
 /// path that starts an app goes through here, so the filter (and `no_new_privs`) is in place for the app and
 /// for everything it runs. Does not return on success.
 fn exec_filtered(cmd: &mut Command, man: &panpak_core::Manifest, inet: bool) -> Result<()> {
-    panpak_core::seccomp::install_options(man.permissions.as_ref().is_some_and(|p| p.devices.as_ref().is_some_and(|d| !d.is_empty())), inet)?;
+    panpak_core::seccomp::install_options(
+        man.permissions
+            .as_ref()
+            .is_some_and(|p| p.devices.as_ref().is_some_and(|d| !d.is_empty())),
+        inet,
+    )?;
     stage("seccomp installed, executing the app");
     let err = cmd.exec(); // Replaces the process.
     bail!("exec failed: {err}")
@@ -2931,7 +3821,13 @@ struct ViewStart<'a> {
 /// tree is the mark), or `None` for a package without them (one with no program: `pack` makes the links for every folder with a program). Before it is used the farm link of the tree is checked: with a
 /// farm that cannot be reached the loader would skip the entry and the app would start with other libraries than the ones
 /// chosen, with no message.
-fn library_path_env(store: &Path, tree: &Path, root: &[u8; 32], man: &panpak_core::Manifest, plan: &panpak_core::abi::Plan) -> Result<Option<std::ffi::OsString>> {
+fn library_path_env(
+    store: &Path,
+    tree: &Path,
+    root: &[u8; 32],
+    man: &panpak_core::Manifest,
+    plan: &panpak_core::abi::Plan,
+) -> Result<Option<std::ffi::OsString>> {
     use panpak_core::libpath;
     let mark = tree.join(libpath::link_name(&man.app.id));
     if !fs::symlink_metadata(&mark).is_ok_and(|m| m.file_type().is_symlink()) {
@@ -2939,12 +3835,23 @@ fn library_path_env(store: &Path, tree: &Path, root: &[u8; 32], man: &panpak_cor
     }
     let farm = store.join("farms").join(hex(root));
     check_farm(tree, &farm, &hex(root))?;
-    Ok(Some(libpath::env_value(&man.app.id, tree, &farm, &plan.ld_path)?))
+    Ok(Some(libpath::env_value(
+        &man.app.id,
+        tree,
+        &farm,
+        &plan.ld_path,
+    )?))
 }
 
 /// `library_path_env`, and the refusal of a program without the links: with no mark and an entry that is an ELF program there is no
 /// library path to give (the absolute list of earlier versions is gone), so the package is refused and told to be made again.
-fn library_path_env_or_refuse(store: &Path, tree: &Path, root: &[u8; 32], man: &panpak_core::Manifest, plan: &panpak_core::abi::Plan) -> Result<Option<std::ffi::OsString>> {
+fn library_path_env_or_refuse(
+    store: &Path,
+    tree: &Path,
+    root: &[u8; 32],
+    man: &panpak_core::Manifest,
+    plan: &panpak_core::abi::Plan,
+) -> Result<Option<std::ffi::OsString>> {
     let v = library_path_env(store, tree, root, man, plan)?;
     if v.is_none() && is_elf(&tree.join(&man.app.entry))? {
         return Err(panpak_core::libpath::no_links_error());
@@ -2957,7 +3864,9 @@ fn library_path_env_or_refuse(store: &Path, tree: &Path, root: &[u8; 32], man: &
 fn check_farm(tree: &Path, farm: &Path, root_hex: &str) -> Result<()> {
     let link = tree.join(panpak_core::libpath::FARM_LINK);
     let want = panpak_core::libpath::farm_target(root_hex);
-    let have = fs::read_link(&link).ok().map(|t| t.to_string_lossy().into_owned());
+    let have = fs::read_link(&link)
+        .ok()
+        .map(|t| t.to_string_lossy().into_owned());
     let farm_ok = fs::symlink_metadata(farm).is_ok_and(|m| m.is_dir());
     ensure_code!(
         have.as_deref() == Some(want.as_str()) && farm_ok,
@@ -2979,7 +3888,11 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
     // app (`~/.cache/tmp` in the view): `real_main` set it from the folders as the view shows them.
     // Sockets: the ones the manifest lists and the ones every app gets. Only existing ones.
     let mut sockets = Vec::new();
-    for s in perms.and_then(|p| p.sockets_allow.as_ref()).into_iter().flatten() {
+    for s in perms
+        .and_then(|p| p.sockets_allow.as_ref())
+        .into_iter()
+        .flatten()
+    {
         let path = panpak_core::expand_socket_path(s)?;
         if path.exists() {
             sockets.push(path);
@@ -2988,16 +3901,39 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
     // The Wayland socket of the app: a socket of its own that the compositor knows as sandboxed, when it can.
     let wayland = wayland_context(ctx);
     stage("Wayland context");
-    sockets.extend(ctx.access.sockets.iter().filter(|s| wayland.as_ref().is_none_or(|w| **s != w.display)).cloned());
+    sockets.extend(
+        ctx.access
+            .sockets
+            .iter()
+            .filter(|s| wayland.as_ref().is_none_or(|w| **s != w.display))
+            .cloned(),
+    );
     let mut ro_run_dirs = Vec::new();
-    for d in [Some(PathBuf::from("/run/systemd/resolve")), panpak_core::resolv_conf_run_dir()].into_iter().flatten() {
+    for d in [
+        Some(PathBuf::from("/run/systemd/resolve")),
+        panpak_core::resolv_conf_run_dir(),
+    ]
+    .into_iter()
+    .flatten()
+    {
         if d.is_dir() {
             ro_run_dirs.push(d);
         }
     }
-    let runtime_text = ctx.runtime_dir.and_then(Path::to_str).filter(|t| t.bytes().all(|b| b.is_ascii_alphanumeric() || b"/._-".contains(&b))).map(str::to_string);
+    let runtime_text = ctx
+        .runtime_dir
+        .and_then(Path::to_str)
+        .filter(|t| {
+            t.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"/._-".contains(&b))
+        })
+        .map(str::to_string);
     let display = std::env::var("DISPLAY").ok();
-    let x11_sockets: Vec<PathBuf> = if x11 { view::x11_socket(display.as_deref()).into_iter().collect() } else { Vec::new() };
+    let x11_sockets: Vec<PathBuf> = if x11 {
+        view::x11_socket(display.as_deref()).into_iter().collect()
+    } else {
+        Vec::new()
+    };
     // The home folder is an empty tmpfs in the view. Put back only what the app and the inner stub
     // need: the tree, the library folders and the loader of the store, the stub, the private
     // folders and `rw` home paths, the settings Landlock allows to read, the files of `panpak open`
@@ -3012,9 +3948,18 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
             None
         }
     };
-    let private = home.as_ref().zip(app_dirs.as_ref()).map(|(h, d)| (h.clone(), d.clone()));
+    let private = home
+        .as_ref()
+        .zip(app_dirs.as_ref())
+        .map(|(h, d)| (h.clone(), d.clone()));
     let in_home = |p: &Path| home.as_ref().is_some_and(|h| p.starts_with(h));
-    let real = |p: &Path| if ctx.access.mount_roots.iter().any(|m| m == p) { p.to_path_buf() } else { fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf()) };
+    let real = |p: &Path| {
+        if ctx.access.mount_roots.iter().any(|m| m == p) {
+            p.to_path_buf()
+        } else {
+            fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
+        }
+    };
     let stub = std::env::current_exe().context("path of the stub")?;
     let mut ro_wanted: Vec<PathBuf> = vec![ctx.tree.to_path_buf(), stub.clone()];
     ro_wanted.extend(ctx.store_paths.iter().cloned());
@@ -3029,15 +3974,39 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
     }
     // The two roots of the app are the home and its cache in the view (`PrivateHome`), not binds at their own paths. A
     // folder that holds the home is never mounted: it would show the real home over the private one.
-    let is_root = |p: &Path| private.as_ref().is_some_and(|(_, d)| d.roots().contains(&p));
+    let is_root = |p: &Path| {
+        private
+            .as_ref()
+            .is_some_and(|(_, d)| d.roots().contains(&p))
+    };
     let covers_home = |p: &Path| private.as_ref().is_some_and(|(h, _)| h.starts_with(p));
-    let mut binds: Vec<view::Bind> = ctx.access.rw.iter().filter(|p| !is_root(p)).map(|p| view::Bind { path: real(p), rw: true }).filter(|b| !covers_home(&b.path)).collect();
+    let mut binds: Vec<view::Bind> = ctx
+        .access
+        .rw
+        .iter()
+        .filter(|p| !is_root(p))
+        .map(|p| view::Bind {
+            path: real(p),
+            rw: true,
+        })
+        .filter(|b| !covers_home(&b.path))
+        .collect();
     if let Some((path, grant)) = ctx.open {
         // The file is writable in the view only if the grant lets the app write it.
         if grant.rename {
-            binds.extend(view::existing_parent(path).map(|p| view::Bind { path: real(&p), rw: true }).filter(|b| !covers_home(&b.path)));
+            binds.extend(
+                view::existing_parent(path)
+                    .map(|p| view::Bind {
+                        path: real(&p),
+                        rw: true,
+                    })
+                    .filter(|b| !covers_home(&b.path)),
+            );
         } else if grant.write {
-            binds.push(view::Bind { path: real(path), rw: true });
+            binds.push(view::Bind {
+                path: real(path),
+                rw: true,
+            });
         } else {
             ro_wanted.push(path.clone());
         }
@@ -3045,14 +4014,22 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
     for p in ro_wanted {
         let p = real(&p);
         // Read-only paths in the system folders of the view are visible as they are; any other is mounted.
-        if p.exists() && (in_home(&p) || ctx.runtime_dir.is_some_and(|rt| p.starts_with(rt)) || !view::in_system_view(&p)) {
+        if p.exists()
+            && (in_home(&p)
+                || ctx.runtime_dir.is_some_and(|rt| p.starts_with(rt))
+                || !view::in_system_view(&p))
+        {
             binds.push(view::Bind { path: p, rw: false });
         }
     }
     let binds = view::merge_binds(binds);
     // The folder of the compiled Python files is given read-only, by a bind: when it is not bound (it went away between the start's decision and now),
     // the variable goes too, so that the Python of the app never writes `.pyc` files under that path in its private home (PANPAK-FORMAT.md §7.6).
-    if let Some(dir) = cmd.get_envs().find(|(k, _)| *k == pyccache::VAR).and_then(|(_, v)| v.map(PathBuf::from)) {
+    if let Some(dir) = cmd
+        .get_envs()
+        .find(|(k, _)| *k == pyccache::VAR)
+        .and_then(|(_, v)| v.map(PathBuf::from))
+    {
         if !pyccache::bound_read_only(&real(&dir), &binds) {
             cmd.env_remove(pyccache::VAR);
         }
@@ -3064,7 +4041,10 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         Ok(l) => Some(l),
         Err(e) => {
             if e.downcast_ref::<dbus_layer::Quiet>().is_none() {
-                eprintln!("panpak: WARNING: no D-Bus for the app (portals, notifications): {}", panpak_core::err_text(&e));
+                eprintln!(
+                    "panpak: WARNING: no D-Bus for the app (portals, notifications): {}",
+                    panpak_core::err_text(&e)
+                );
             }
             None
         }
@@ -3072,7 +4052,11 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
     stage("D-Bus layer");
     let mut symlinks = Vec::new();
     if let Some(w) = &wayland {
-        mounts.push(view::Mount { src: w.listener.path.clone(), dest: w.display.clone(), rw: true });
+        mounts.push(view::Mount {
+            src: w.listener.path.clone(),
+            dest: w.display.clone(),
+            rw: true,
+        });
     }
     if let Some(l) = &dbus {
         mounts.extend(l.mounts.iter().cloned());
@@ -3082,19 +4066,36 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         }
     }
     // /tmp and /dev/shm are shared by the copies of this app that run together, and by no other app.
-    let shared = ctx.runtime_dir.zip(app_dirs.as_ref()).and_then(|(rt, dirs)| match sharedtmp::prepare(&rt.join("panpak").join(&ctx.man.app.id), &dirs.tmp, &sharedtmp::system_shm(&ctx.man.app.id).unwrap_or_else(|| rt.join("panpak").join(&ctx.man.app.id).join("shm")), &panpak_core::stalelocks::in_use_marker(dirs), ctx.early_lock.as_ref().and_then(|f| f.try_clone().ok())) {
-        Ok(s) => Some(s),
-        Err(e) => {
-            eprintln!("panpak: shared /tmp off, using a private one: {}", panpak_core::err_text(&e));
-            None
-        }
-    });
+    let shared = ctx
+        .runtime_dir
+        .zip(app_dirs.as_ref())
+        .and_then(|(rt, dirs)| {
+            match sharedtmp::prepare(
+                &rt.join("panpak").join(&ctx.man.app.id),
+                &dirs.tmp,
+                &sharedtmp::system_shm(&ctx.man.app.id)
+                    .unwrap_or_else(|| rt.join("panpak").join(&ctx.man.app.id).join("shm")),
+                &panpak_core::stalelocks::in_use_marker(dirs),
+                ctx.early_lock.as_ref().and_then(|f| f.try_clone().ok()),
+            ) {
+                Ok(s) => Some(s),
+                Err(e) => {
+                    eprintln!(
+                        "panpak: shared /tmp off, using a private one: {}",
+                        panpak_core::err_text(&e)
+                    );
+                    None
+                }
+            }
+        });
     // No other copy is alive and the last run did not end normally (it was killed, or the machine went
     // down): lock files it left hold process ids of a view that no longer exists, and the new view starts
     // counting again. After a normal end there is nothing to look for.
     if let (Some(_), Some(dirs)) = (shared.as_ref().filter(|s| s.stale), app_dirs.as_ref()) {
         let roots = panpak_core::stalelocks::roots_of(dirs);
-        for gone in panpak_core::stalelocks::remove(&roots.iter().map(PathBuf::as_path).collect::<Vec<_>>()) {
+        for gone in
+            panpak_core::stalelocks::remove(&roots.iter().map(PathBuf::as_path).collect::<Vec<_>>())
+        {
             eprintln!("panpak: removed a stale lock file: {}", gone.display());
         }
     }
@@ -3103,14 +4104,25 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
     if let (Some(_), Some(dirs)) = (shared.as_ref().filter(|s| s.alone), app_dirs.as_ref()) {
         if let Some(tree) = ctx.tree.file_name().and_then(|n| n.to_str()) {
             if let Err(e) = panpak_core::cachewipe::at_start(&dirs.cache, tree) {
-                eprintln!("panpak: the cache of the app was not emptied: {}", panpak_core::err_text(&e));
+                eprintln!(
+                    "panpak: the cache of the app was not emptied: {}",
+                    panpak_core::err_text(&e)
+                );
             }
         }
     }
     // The private folders searched for stale locks when the last copy ends.
-    let end_roots: Vec<PathBuf> = app_dirs.as_ref().map(|d| panpak_core::stalelocks::roots_of(d).to_vec()).unwrap_or_default();
+    let end_roots: Vec<PathBuf> = app_dirs
+        .as_ref()
+        .map(|d| panpak_core::stalelocks::roots_of(d).to_vec())
+        .unwrap_or_default();
     // The permission exec_written, and the start: an app that ends with an error after it wrote a program file gets a line in the log.
-    let exec_written = ctx.man.permissions.as_ref().and_then(|p| p.exec_written).unwrap_or(false);
+    let exec_written = ctx
+        .man
+        .permissions
+        .as_ref()
+        .and_then(|p| p.exec_written)
+        .unwrap_or(false);
     let (app_name, started) = (ctx.man.app.name.clone(), std::time::SystemTime::now());
     stage("shared folders");
     let plan = view::ViewPlan {
@@ -3126,7 +4138,10 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         ro_run_dirs: view::unique(ro_run_dirs),
         x11: x11_sockets,
         home,
-        private_home: private.as_ref().map(|(_, d)| view::PrivateHome { data: d.root.clone(), cache: d.cache.clone() }),
+        private_home: private.as_ref().map(|(_, d)| view::PrivateHome {
+            data: d.root.clone(),
+            cache: d.cache.clone(),
+        }),
         layers: layers_of(&ctx.access.env),
         binds,
         x11_access: x11,
@@ -3137,10 +4152,20 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
     };
     // Landlock inside the view also lets the app write in its runtime folder (a tmpfs of its own). The two roots of the
     // app are the home (with the cache in it) there.
-    let mut job_rw: Vec<PathBuf> = ctx.access.rw.iter().filter(|p| !is_root(p)).cloned().collect();
+    let mut job_rw: Vec<PathBuf> = ctx
+        .access
+        .rw
+        .iter()
+        .filter(|p| !is_root(p))
+        .cloned()
+        .collect();
     job_rw.extend(private.as_ref().map(|(h, _)| h.clone()));
     // TMPDIR: the folder on disk is mounted at /var/tmp (not in `access`: a grant there would bind the host's /var/tmp), and a rule is by path.
-    job_rw.extend(private.as_ref().map(|_| PathBuf::from(panpak_core::VIEW_TMP)));
+    job_rw.extend(
+        private
+            .as_ref()
+            .map(|_| PathBuf::from(panpak_core::VIEW_TMP)),
+    );
     job_rw.extend(ctx.runtime_dir.map(Path::to_path_buf));
     // With X11 access the app reads the Xauthority file, which is put back into the view above.
     let mut job_ro = ctx.access.ro.clone();
@@ -3158,11 +4183,24 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         manifest: ctx.man.clone(),
         rw: job_rw,
         ro: job_ro,
-        sockets: ctx.access.sockets.iter().cloned().chain(dbus.iter().flat_map(|l| l.landlock_sockets.iter().cloned())).collect(),
+        sockets: ctx
+            .access
+            .sockets
+            .iter()
+            .cloned()
+            .chain(dbus.iter().flat_map(|l| l.landlock_sockets.iter().cloned()))
+            .collect(),
         allow_unfiltered: ctx.allow_unfiltered,
         home_list: ctx.access.home_list.clone(),
-        exec: ctx.runtime_dir.map(|rt| vec![rt.join(opener::BIN_DIR)]).unwrap_or_default(),
-        open: ctx.open.map(|(p, g)| view::JobOpen { path: p.clone(), write: g.write, rename: g.rename }),
+        exec: ctx
+            .runtime_dir
+            .map(|rt| vec![rt.join(opener::BIN_DIR)])
+            .unwrap_or_default(),
+        open: ctx.open.map(|(p, g)| view::JobOpen {
+            path: p.clone(),
+            write: g.write,
+            rename: g.rename,
+        }),
         program: parts.program,
         args: parts.args,
         env_set: parts.env_set,
@@ -3197,43 +4235,56 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
             let _ = fs::remove_file(store.join("apps").join(id).join(START_LOG_TMP));
         }
     }
-    let root_name = ctx.tree.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let root_name = ctx
+        .tree
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
     let exit_lock = ctx.early_lock.and_then(|f| f.try_clone().ok());
     // The lock of the shared folders must outlive bwrap, so the outer stub stays whenever there is one, and whenever there is work for the end.
     match (opener_server, shared, dbus, wayland) {
-        (None, None, None, None) if exit.is_none() && watch.is_none() => match view::exec_bwrap(&plan)? {},
-        (server, shared, dbus, wayland) => match view::run_bwrap(&plan, (server, shared, dbus, wayland), watch.is_some(), move |(_, shared, _, _), clean, info, tail| {
-            if let Some((panpak, id)) = watch.as_ref() {
-                note_start_end(panpak, id, &root_name, info, tail);
-            }
-            if !clean && !exec_written {
-                let roots: Vec<&Path> = end_roots.iter().map(PathBuf::as_path).collect();
-                if let Some(m) = wxhint::message(&app_name, &wxhint::written_programs(&roots, started)) {
-                    eprintln!("panpak: {m}");
+        (None, None, None, None) if exit.is_none() && watch.is_none() => {
+            match view::exec_bwrap(&plan)? {}
+        }
+        (server, shared, dbus, wayland) => match view::run_bwrap(
+            &plan,
+            (server, shared, dbus, wayland),
+            watch.is_some(),
+            move |(_, shared, _, _), clean, info, tail| {
+                if let Some((panpak, id)) = watch.as_ref() {
+                    note_start_end(panpak, id, &root_name, info, tail);
                 }
-            }
-            // The last copy to end looks for the lock files it left (see `Shared::ended`). The cost is at exit, not at start.
-            let mut last = None;
-            if let Some(s) = shared {
-                let t0 = std::time::Instant::now();
-                let roots: Vec<&Path> = end_roots.iter().map(PathBuf::as_path).collect();
-                let (gone, l) = s.ended(clean, &roots);
-                for g in &gone {
-                    eprintln!("panpak: removed a stale lock file at exit: {}", g.display());
+                if !clean && !exec_written {
+                    let roots: Vec<&Path> = end_roots.iter().map(PathBuf::as_path).collect();
+                    if let Some(m) =
+                        wxhint::message(&app_name, &wxhint::written_programs(&roots, started))
+                    {
+                        eprintln!("panpak: {m}");
+                    }
                 }
-                if panpak_core::debug_enabled() {
-                    eprintln!("panpak: debug: exit: {} the last copy, stale lock search {:.2} ms, {} removed", if l { "is" } else { "is not" }, t0.elapsed().as_secs_f64() * 1000.0, gone.len());
+                // The last copy to end looks for the lock files it left (see `Shared::ended`). The cost is at exit, not at start.
+                let mut last = None;
+                if let Some(s) = shared {
+                    let t0 = std::time::Instant::now();
+                    let roots: Vec<&Path> = end_roots.iter().map(PathBuf::as_path).collect();
+                    let (gone, l) = s.ended(clean, &roots);
+                    for g in &gone {
+                        eprintln!("panpak: removed a stale lock file at exit: {}", g.display());
+                    }
+                    if panpak_core::debug_enabled() {
+                        eprintln!("panpak: debug: exit: {} the last copy, stale lock search {:.2} ms, {} removed", if l { "is" } else { "is not" }, t0.elapsed().as_secs_f64() * 1000.0, gone.len());
+                    }
+                    last = Some(l);
                 }
-                last = Some(l);
-            }
-            // The lock of the copies tells whether any other copy is alive: it is ours alone when the exclusive lock can be taken.
-            if let (Some((panpak, id)), Some(lock)) = (exit.as_ref(), exit_lock.as_ref()) {
-                let alone = last.unwrap_or_else(|| flock_try_exclusive(lock));
-                if alone {
-                    start_exit_work(lock, panpak, id);
+                // The lock of the copies tells whether any other copy is alive: it is ours alone when the exclusive lock can be taken.
+                if let (Some((panpak, id)), Some(lock)) = (exit.as_ref(), exit_lock.as_ref()) {
+                    let alone = last.unwrap_or_else(|| flock_try_exclusive(lock));
+                    if alone {
+                        start_exit_work(lock, panpak, id);
+                    }
                 }
-            }
-        })? {},
+            },
+        )? {},
     }
 }
 
@@ -3242,8 +4293,16 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
 fn layers_of(env: &panpak_core::EnvLayers) -> view::Layers {
     let canon = |p: &Path| fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
     view::Layers {
-        dirs: env.dirs.iter().map(|p| view::Mount::ro(canon(p), p.clone())).collect(),
-        files: env.files.iter().map(|p| view::Mount::ro(canon(p), p.clone())).collect(),
+        dirs: env
+            .dirs
+            .iter()
+            .map(|p| view::Mount::ro(canon(p), p.clone()))
+            .collect(),
+        files: env
+            .files
+            .iter()
+            .map(|p| view::Mount::ro(canon(p), p.clone()))
+            .collect(),
         hidden: env.hidden.clone(),
     }
 }
@@ -3263,26 +4322,53 @@ fn wayland_context(ctx: &ViewStart) -> Option<WaylandContext> {
     use panpak_core::wayland::{register, Listener, Meta, Outcome};
     use std::os::fd::AsFd;
     let rt = ctx.runtime_dir?;
-    let host = panpak_core::implied_sockets(None, Some(rt), std::env::var("WAYLAND_DISPLAY").ok().as_deref()).into_iter().next()?;
+    let host = panpak_core::implied_sockets(
+        None,
+        Some(rt),
+        std::env::var("WAYLAND_DISPLAY").ok().as_deref(),
+    )
+    .into_iter()
+    .next()?;
     // The first implied socket is the compositor's only when WAYLAND_DISPLAY is set.
-    std::env::var("WAYLAND_DISPLAY").ok().filter(|w| !w.is_empty())?;
-    if !fs::symlink_metadata(&host).is_ok_and(|m| std::os::unix::fs::FileTypeExt::is_socket(&m.file_type())) {
+    std::env::var("WAYLAND_DISPLAY")
+        .ok()
+        .filter(|w| !w.is_empty())?;
+    if !fs::symlink_metadata(&host)
+        .is_ok_and(|m| std::os::unix::fs::FileTypeExt::is_socket(&m.file_type()))
+    {
         return None;
     }
     let id = &ctx.man.app.id;
     let dir = rt.join("panpak").join(id);
     let made = (|| -> Result<(Listener, Outcome)> {
         use std::os::unix::fs::DirBuilderExt;
-        fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir).with_context(|| format!("create {}", dir.display()))?;
-        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&dir)
+            .with_context(|| format!("create {}", dir.display()))?;
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
         let instance = format!("{}-{}", std::process::id(), nanos);
         let listener = Listener::create(&dir.join(format!("wayland-{instance}")))?;
         let app_id = format!("panpak.{id}");
-        let out = register(&host, listener.socket.as_fd(), listener.close_read.as_fd(), &Meta { app_id: &app_id, instance_id: &instance })?;
+        let out = register(
+            &host,
+            listener.socket.as_fd(),
+            listener.close_read.as_fd(),
+            &Meta {
+                app_id: &app_id,
+                instance_id: &instance,
+            },
+        )?;
         Ok((listener, out))
     })();
     match made {
-        Ok((listener, panpak_core::wayland::Outcome::Registered)) => Some(WaylandContext { display: host, listener }),
+        Ok((listener, panpak_core::wayland::Outcome::Registered)) => Some(WaylandContext {
+            display: host,
+            listener,
+        }),
         Ok((_, panpak_core::wayland::Outcome::Unsupported)) => {
             if panpak_core::debug_enabled() {
                 eprintln!("panpak: the compositor has no security context protocol; the app gets the normal Wayland socket");
@@ -3290,7 +4376,10 @@ fn wayland_context(ctx: &ViewStart) -> Option<WaylandContext> {
             None
         }
         Err(e) => {
-            eprintln!("panpak: WARNING: no Wayland security context ({}); the app gets the normal socket", panpak_core::err_text(&e));
+            eprintln!(
+                "panpak: WARNING: no Wayland security context ({}); the app gets the normal socket",
+                panpak_core::err_text(&e)
+            );
             None
         }
     }
@@ -3304,7 +4393,9 @@ fn wayland_context(ctx: &ViewStart) -> Option<WaylandContext> {
 /// The part of `[host]` that the start looks at (PANPAK-FORMAT.md §3.1.11): what the session gives (the display server, the portals, the bus) and the Landlock ABI.
 /// Nothing is read when the package names none of them.
 fn start_host_check(man: &panpak_core::Manifest, forced: bool) -> Result<()> {
-    if man.host.as_ref().is_some_and(|h| h.display.is_some() || h.landlock.is_some() || h.portals.is_some() || h.bus.is_some()) {
+    if man.host.as_ref().is_some_and(|h| {
+        h.display.is_some() || h.landlock.is_some() || h.portals.is_some() || h.bus.is_some()
+    }) {
         let facts = panpak_core::host::Facts::detect_for_start(man.host.as_ref());
         panpak_core::host::check_start(man, &facts, forced)?;
         for note in panpak_core::host::start_notes(man, &facts) {
@@ -3314,16 +4405,34 @@ fn start_host_check(man: &panpak_core::Manifest, forced: bool) -> Result<()> {
     Ok(())
 }
 
-fn open_channel(ctx: &ViewStart, cmd: &mut Command, stub: &Path, runtime: Option<&str>) -> (Vec<view::Mount>, Option<opener::Pending<opener::SystemXdgOpen>>) {
+fn open_channel(
+    ctx: &ViewStart,
+    cmd: &mut Command,
+    stub: &Path,
+    runtime: Option<&str>,
+) -> (
+    Vec<view::Mount>,
+    Option<opener::Pending<opener::SystemXdgOpen>>,
+) {
     let none = (Vec::new(), None);
-    let (Some(rt), Some(path)) = (runtime, std::env::var_os("PATH")) else { return none };
+    let (Some(rt), Some(path)) = (runtime, std::env::var_os("PATH")) else {
+        return none;
+    };
     let Some(real) = opener::find_in_path("xdg-open", &path) else {
         eprintln!("panpak: no xdg-open found in PATH; the app cannot open addresses");
         return none;
     };
     let dir = Path::new(rt).join("panpak").join(&ctx.man.app.id);
     // The socket now (the view mounts it); the receiver once the stub is in the final scope of the app (see `start_view`).
-    let server = match std::env::current_exe().context("path of the stub").and_then(|exe| opener::Server::bind(&dir, opener::SystemXdgOpen::new(real), opener::Launch::Exec(exe))) {
+    let server = match std::env::current_exe()
+        .context("path of the stub")
+        .and_then(|exe| {
+            opener::Server::bind(
+                &dir,
+                opener::SystemXdgOpen::new(real),
+                opener::Launch::Exec(exe),
+            )
+        }) {
         Ok(s) => s,
         Err(e) => {
             eprintln!("panpak: opener channel off: {}", panpak_core::err_text(&e));
@@ -3331,25 +4440,41 @@ fn open_channel(ctx: &ViewStart, cmd: &mut Command, stub: &Path, runtime: Option
         }
     };
     let rtp = Path::new(rt);
-    let mut mounts = vec![view::Mount::ro(server.socket().to_path_buf(), rtp.join(opener::SOCKET))];
+    let mut mounts = vec![view::Mount::ro(
+        server.socket().to_path_buf(),
+        rtp.join(opener::SOCKET),
+    )];
     for n in opener::NAMES {
-        mounts.push(view::Mount::ro(stub.to_path_buf(), rtp.join(opener::BIN_DIR).join(n)));
+        mounts.push(view::Mount::ro(
+            stub.to_path_buf(),
+            rtp.join(opener::BIN_DIR).join(n),
+        ));
     }
     // Over every `xdg-open` the system has in its PATH, outside the home folder.
     let home = dirs::home_dir();
-    for d in std::env::split_paths(&path).filter(|d| d.is_absolute() && home.as_ref().is_none_or(|h| !d.starts_with(h))) {
+    for d in std::env::split_paths(&path)
+        .filter(|d| d.is_absolute() && home.as_ref().is_none_or(|h| !d.starts_with(h)))
+    {
         let p = d.join("xdg-open");
         if fs::symlink_metadata(&p).is_ok() {
             mounts.push(view::Mount::ro(stub.to_path_buf(), p));
         }
     }
     let bin = format!("{rt}/{}", opener::BIN_DIR);
-    let old = cmd.get_envs().find(|(k, _)| *k == "PATH").and_then(|(_, v)| v.map(|v| v.to_os_string())).unwrap_or(path);
+    let old = cmd
+        .get_envs()
+        .find(|(k, _)| *k == "PATH")
+        .and_then(|(_, v)| v.map(|v| v.to_os_string()))
+        .unwrap_or(path);
     let mut new = std::ffi::OsString::from(format!("{bin}:"));
     new.push(old);
-    cmd.env("PATH", new).env("BROWSER", format!("{bin}/xdg-open"));
+    cmd.env("PATH", new)
+        .env("BROWSER", format!("{bin}/xdg-open"));
     if let Err(e) = write_opener_config(&ctx.man.app.id, &format!("{bin}/xdg-open")) {
-        eprintln!("panpak: GIO opener setup failed: {}", panpak_core::err_text(&e));
+        eprintln!(
+            "panpak: GIO opener setup failed: {}",
+            panpak_core::err_text(&e)
+        );
     }
     (mounts, Some(server))
 }
@@ -3364,9 +4489,17 @@ fn write_opener_config(app_id: &str, exec: &str) -> Result<()> {
 }
 
 fn write_opener_config_in(dirs: &panpak_core::AppDirs, exec: &str) -> Result<()> {
-    let ids = ["x-scheme-handler/http", "x-scheme-handler/https", "x-scheme-handler/mailto", "text/html"];
+    let ids = [
+        "x-scheme-handler/http",
+        "x-scheme-handler/https",
+        "x-scheme-handler/mailto",
+        "text/html",
+    ];
     let mime: String = ids.iter().map(|m| format!("{m};")).collect();
-    let list: String = ids.iter().map(|m| format!("{m}=panpak-opener.desktop\n")).collect();
+    let list: String = ids
+        .iter()
+        .map(|m| format!("{m}=panpak-opener.desktop\n"))
+        .collect();
     let files: [(&Path, &[&str], String); 2] = [
         (&dirs.config, &["mimeapps.list"], format!("# {OPENER_MARKER}: written at every start.\n[Default Applications]\n{list}")),
         (
@@ -3376,7 +4509,8 @@ fn write_opener_config_in(dirs: &panpak_core::AppDirs, exec: &str) -> Result<()>
         ),
     ];
     for (base, rel, want) in files {
-        panpak_core::safefs::write_generated(base, rel, OPENER_MARKER, &want, 0o644).with_context(|| format!("write {}", base.join(rel.join("/")).display()))?;
+        panpak_core::safefs::write_generated(base, rel, OPENER_MARKER, &want, 0o644)
+            .with_context(|| format!("write {}", base.join(rel.join("/")).display()))?;
     }
     Ok(())
 }
@@ -3391,13 +4525,41 @@ fn run_inner(fd: i32) -> Result<()> {
         w.wait(&mut job.env_set, &mut job.env_remove);
         stage("inner: bus layer ready");
     }
-    let access = Access { rw: job.rw.clone(), ro: job.ro.clone(), sockets: job.sockets.clone(), in_view: true, home_list: job.home_list.clone(), exec: job.exec.clone(), ..Access::default() };
-    let open = job.open.as_ref().map(|o| (o.path.as_path(), OpenGrant { write: o.write, rename: o.rename }));
-    sandbox(&job.tree, &job.manifest, &access, job.allow_unfiltered, open)?;
+    let access = Access {
+        rw: job.rw.clone(),
+        ro: job.ro.clone(),
+        sockets: job.sockets.clone(),
+        in_view: true,
+        home_list: job.home_list.clone(),
+        exec: job.exec.clone(),
+        ..Access::default()
+    };
+    let open = job.open.as_ref().map(|o| {
+        (
+            o.path.as_path(),
+            OpenGrant {
+                write: o.write,
+                rename: o.rename,
+            },
+        )
+    });
+    sandbox(
+        &job.tree,
+        &job.manifest,
+        &access,
+        job.allow_unfiltered,
+        open,
+    )?;
     stage("inner: Landlock applied");
     // In the probe of a start script (PANPAK-FORMAT.md §7.5) the view is made: say it on the descriptor of the record before the script runs, so that the
     // outer stub tells a fault of the machine (no mark) from a script that ran no program. At other starts the job has no such variable: nothing is done.
-    if let Some(fd) = job.env_set.iter().find(|(k, _)| k == panpak_core::envrecord::RECORD_FD_VAR).and_then(|(_, v)| v.parse::<i32>().ok()).filter(|fd| *fd > 2) {
+    if let Some(fd) = job
+        .env_set
+        .iter()
+        .find(|(k, _)| k == panpak_core::envrecord::RECORD_FD_VAR)
+        .and_then(|(_, v)| v.parse::<i32>().ok())
+        .filter(|fd| *fd > 2)
+    {
         let mark = panpak_core::envrecord::START_MARK;
         // SAFETY: a write of a buffer of this length on a descriptor the outer stub gave for it; a failed write only leaves the mark out.
         let _ = unsafe { libc::write(fd, mark.as_ptr().cast(), mark.len()) };
@@ -3413,28 +4575,67 @@ mod tests {
         // record of the start script never takes (PANPAK-FORMAT.md §7.5), or one of the lists the runtime only extends. A name the stub starts to set fails here
         // until it is put in `panpak_core::envrecord::SET_BY_RUNTIME` (or `EXTENDED_BY_RUNTIME`), so a script can never override it at a start with the record.
         use panpak_core::envrecord::{never_recorded, EXTENDED_BY_RUNTIME};
-        let sources = [("main.rs", include_str!("main.rs")), ("dbus_layer.rs", include_str!("dbus_layer.rs")), ("view.rs", include_str!("view.rs")), ("opener.rs", include_str!("opener.rs"))];
+        let sources = [
+            ("main.rs", include_str!("main.rs")),
+            ("dbus_layer.rs", include_str!("dbus_layer.rs")),
+            ("view.rs", include_str!("view.rs")),
+            ("opener.rs", include_str!("opener.rs")),
+        ];
         let mut found = std::collections::BTreeSet::new();
         for (file, src) in sources {
-            let code = src.split("\n#[cfg(test)]\nmod tests {").next().unwrap_or(src);
+            let code = src
+                .split("\n#[cfg(test)]\nmod tests {")
+                .next()
+                .unwrap_or(src);
             // The forms the names take where the stub sets them: a call on the command, a pair of the D-Bus layer's list (at any indent), a name pushed or
             // given to the inner stub's lists. A name in a constant (AGENT_VARS) is added below.
-            for pat in [".env(\"", ".env_remove(\"", "push((\"", ".push(\"", "(\"", "env: \""] {
+            for pat in [
+                ".env(\"",
+                ".env_remove(\"",
+                "push((\"",
+                ".push(\"",
+                "(\"",
+                "env: \"",
+            ] {
                 for (i, _) in code.match_indices(pat) {
                     let rest = &code[i + pat.len()..];
-                    let name: String = rest.chars().take_while(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == '_').collect();
-                    if name.len() >= 3 && name.starts_with(|c: char| c.is_ascii_uppercase()) && rest[name.len()..].starts_with('"') {
+                    let name: String = rest
+                        .chars()
+                        .take_while(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == '_')
+                        .collect();
+                    if name.len() >= 3
+                        && name.starts_with(|c: char| c.is_ascii_uppercase())
+                        && rest[name.len()..].starts_with('"')
+                    {
                         found.insert((file, name));
                     }
                 }
             }
         }
         found.extend(super::AGENT_VARS.iter().map(|n| ("main.rs", n.to_string())));
-        for sure in ["QT_QPA_PLATFORMTHEME", "GIO_USE_VFS", "GTK_USE_PORTAL", "AT_SPI_BUS_ADDRESS", "PATH", "XDG_DATA_DIRS", "TMPDIR", "SSH_AUTH_SOCK"] {
-            assert!(found.iter().any(|(_, n)| n == sure), "the scan of the sources did not find {sure}: {found:?}");
+        for sure in [
+            "QT_QPA_PLATFORMTHEME",
+            "GIO_USE_VFS",
+            "GTK_USE_PORTAL",
+            "AT_SPI_BUS_ADDRESS",
+            "PATH",
+            "XDG_DATA_DIRS",
+            "TMPDIR",
+            "SSH_AUTH_SOCK",
+        ] {
+            assert!(
+                found.iter().any(|(_, n)| n == sure),
+                "the scan of the sources did not find {sure}: {found:?}"
+            );
         }
-        let left: Vec<_> = found.iter().filter(|(_, n)| !never_recorded(n) && !EXTENDED_BY_RUNTIME.contains(&n.as_str())).collect();
-        assert!(left.is_empty(), "set by the stub and recordable from a start script: {left:?}");
+        let left: Vec<_> = found
+            .iter()
+            .filter(|(_, n)| !never_recorded(n) && !EXTENDED_BY_RUNTIME.contains(&n.as_str()))
+            .collect();
+        assert!(
+            left.is_empty(),
+            "set by the stub and recordable from a start script: {left:?}"
+        );
     }
 
     #[test]
@@ -3454,8 +4655,19 @@ mod tests {
         let text = fs::read_to_string(d.join(START_LOG)).unwrap();
         assert!(text.starts_with("# Panpak: "), "{text}");
         assert!(text.ends_with("boom\nsecond\n") && !text.contains("old"));
-        assert_eq!(fs::metadata(d.join(START_LOG)).unwrap().permissions().mode() & 0o777, 0o600);
-        assert_eq!(fs::read(&victim).unwrap(), b"keep", "the file behind the link was not written");
+        assert_eq!(
+            fs::metadata(d.join(START_LOG))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600
+        );
+        assert_eq!(
+            fs::read(&victim).unwrap(),
+            b"keep",
+            "the file behind the link was not written"
+        );
         assert!(!d.join(START_LOG_TMP).exists(), "no temporary file is left");
         let _ = fs::remove_dir_all(&d);
     }
@@ -3470,12 +4682,26 @@ mod tests {
         let mut f = write_start_log(&d, b"boom\n").expect("the log");
         // SAFETY: fcntl only reads the flags of a descriptor owned by `f`.
         let flags = unsafe { libc::fcntl(std::os::fd::AsRawFd::as_raw_fd(&f), libc::F_GETFL) };
-        assert_eq!(flags & libc::O_ACCMODE, libc::O_RDONLY, "the descriptor can write");
-        assert!(f.write_all(b"from the notice").is_err(), "a write through the descriptor went through");
+        assert_eq!(
+            flags & libc::O_ACCMODE,
+            libc::O_RDONLY,
+            "the descriptor can write"
+        );
+        assert!(
+            f.write_all(b"from the notice").is_err(),
+            "a write through the descriptor went through"
+        );
         let mut text = String::new();
         f.read_to_string(&mut text).unwrap();
-        assert!(text.starts_with("# Panpak: ") && text.ends_with("boom\n"), "{text}");
-        assert_eq!(fs::read_to_string(d.join(START_LOG)).unwrap(), text, "the descriptor is not the log of that name");
+        assert!(
+            text.starts_with("# Panpak: ") && text.ends_with("boom\n"),
+            "{text}"
+        );
+        assert_eq!(
+            fs::read_to_string(d.join(START_LOG)).unwrap(),
+            text,
+            "the descriptor is not the log of that name"
+        );
         let _ = fs::remove_dir_all(&d);
     }
 
@@ -3497,7 +4723,11 @@ mod tests {
         let plain = format!(
             "[app]\nid = \"org.example.hello\"\nname = \"Hello\"\nversion = \"0.1.0\"\nentry = \"bin/hello\"\n[release]\nrevision = 1\n{manifest_extra}[runtime]\nstub_hash = \"{stub_hash}\"\n[trust]\nroot = [\"{key}\"]\nthreshold = 1\nrecovery = \"blake3:{rec}\"\n"
         );
-        let critical = panpak_core::critical_paths(&toml::from_str(&plain).unwrap()).iter().map(|c| format!("{c:?}")).collect::<Vec<_>>().join(", ");
+        let critical = panpak_core::critical_paths(&toml::from_str(&plain).unwrap())
+            .iter()
+            .map(|c| format!("{c:?}"))
+            .collect::<Vec<_>>()
+            .join(", ");
         format!(
             "[app]\nid = \"org.example.hello\"\nname = \"Hello\"\nversion = \"0.1.0\"\nentry = \"bin/hello\"\n[release]\nrevision = 1\n{manifest_extra}[format]\nmin_panpak = 1\ncritical = [{critical}]\ncompression = \"zstd\"\nchunking = \"fastcdc:16384:65536:262144\"\npacked_by = \"test\"\n[runtime]\nstub_hash = \"{stub_hash}\"\n[trust]\nroot = [\"{key}\"]\nthreshold = 1\nrecovery = \"blake3:{rec}\"\n"
         )
@@ -3507,7 +4737,8 @@ mod tests {
     #[test]
     fn programs_under_t_are_refused_without_the_view_and_others_are_not() {
         let (_, key) = test_keypair();
-        let man: panpak_core::Manifest = toml::from_str(std::str::from_utf8(&fake_toml(&key, "")).unwrap()).unwrap();
+        let man: panpak_core::Manifest =
+            toml::from_str(std::str::from_utf8(&fake_toml(&key, "")).unwrap()).unwrap();
         // An ELF64 with one PT_INTERP segment right after its program header.
         let elf = |interp: &[u8]| {
             let mut b = vec![0u8; 120];
@@ -3527,17 +4758,41 @@ mod tests {
         fs::create_dir_all(tree.join("bin")).unwrap();
         fs::write(tree.join("bin/t"), elf(b"/t/lib/ld.so\0")).unwrap();
         fs::write(tree.join("bin/abs"), elf(b"/lib64/ld-linux-x86-64.so.2\0")).unwrap();
-        let entry = |p: &str| Entry { path: PathBuf::from(p), mode: 0o755, kind: Kind::File { chunks: vec![] }, info: panpak_core::FileInfo { flags: panpak_core::FILE_ELF, ..Default::default() } };
+        let entry = |p: &str| Entry {
+            path: PathBuf::from(p),
+            mode: 0o755,
+            kind: Kind::File { chunks: vec![] },
+            info: panpak_core::FileInfo {
+                flags: panpak_core::FILE_ELF,
+                ..Default::default()
+            },
+        };
         let under_t = vec![entry("bin/t"), entry("bin/abs")];
         let plain = vec![entry("bin/abs")];
         // In the view nothing is read: a tree that does not exist gives no error.
-        assert!(without_view_refused(&man, Path::new("/nonexistent-tree"), &under_t, true).is_ok(), "in the view /t is there and nothing is read");
+        assert!(
+            without_view_refused(&man, Path::new("/nonexistent-tree"), &under_t, true).is_ok(),
+            "in the view /t is there and nothing is read"
+        );
         let e = without_view_refused(&man, &tree, &under_t, false).unwrap_err();
-        assert_eq!(panpak_core::code_of(&e, ErrorCode::E0000), ErrorCode::E2009, "{e:#}");
+        assert_eq!(
+            panpak_core::code_of(&e, ErrorCode::E0000),
+            ErrorCode::E2009,
+            "{e:#}"
+        );
         let text = format!("{e:#}");
         // In the language of the person (the test may run in another one): the name, the way to the details, and none of the details.
-        assert!(text.starts_with("Hello ") && text.contains("panpak doctor") && !text.contains("/t") && !text.contains("loader"), "the details are for doctor: {text}");
-        assert!(without_view_refused(&man, &tree, &plain, false).is_ok(), "a package with no program under /t starts without the view as before");
+        assert!(
+            text.starts_with("Hello ")
+                && text.contains("panpak doctor")
+                && !text.contains("/t")
+                && !text.contains("loader"),
+            "the details are for doctor: {text}"
+        );
+        assert!(
+            without_view_refused(&man, &tree, &plain, false).is_ok(),
+            "a package with no program under /t starts without the view as before"
+        );
         let _ = fs::remove_dir_all(&tree);
     }
 
@@ -3557,11 +4812,14 @@ mod tests {
         let raw_index = encode_index(p.chunks, p.entries);
         let root = *blake3::hash(&raw_index).as_bytes();
         let toml = fake_toml(p.key, p.manifest_extra);
-        let sig = p.sk.sign(&panpak_core::package_message(1, 0, &root, &toml)).to_bytes();
+        let sig =
+            p.sk.sign(&panpak_core::package_message(1, 0, &root, &toml))
+                .to_bytes();
 
         let comp_index = zstd::encode_all(&raw_index[..], 0).unwrap();
         let stub = b"FAKE-STUB";
-        let index_off = stub.len() as u64 + p.chunk_blobs.iter().map(|b| b.len()).sum::<usize>() as u64;
+        let index_off =
+            stub.len() as u64 + p.chunk_blobs.iter().map(|b| b.len()).sum::<usize>() as u64;
         let man_off = index_off + comp_index.len() as u64;
         let mut out = Vec::new();
         out.extend_from_slice(stub);
@@ -3582,7 +4840,10 @@ mod tests {
         };
         out.extend_from_slice(&encode_footer(&ft));
         assert_eq!(&out[out.len() - 80..out.len() - 72], MAGIC);
-        assert_eq!(out.len() as u64 - 80, man_off + toml.len() as u64 + panpak_core::MIN_SIG_BLOCK);
+        assert_eq!(
+            out.len() as u64 - 80,
+            man_off + toml.len() as u64 + panpak_core::MIN_SIG_BLOCK
+        );
 
         let path = p.dir.join(p.name);
         fs::write(&path, &out).unwrap();
@@ -3590,16 +4851,32 @@ mod tests {
     }
 
     /// Minimal valid .panpak file: empty index, no chunks.
-    fn fake_panpak(dir: &Path, sk: &ed25519_dalek::SigningKey, key: &str) -> (PathBuf, Vec<u8>, [u8; 32]) {
+    fn fake_panpak(
+        dir: &Path,
+        sk: &ed25519_dalek::SigningKey,
+        key: &str,
+    ) -> (PathBuf, Vec<u8>, [u8; 32]) {
         let raw_index = encode_index(&[], &[]);
         let root = *blake3::hash(&raw_index).as_bytes();
-        let path = sign_and_assemble(AssembleIn { dir, name: "fake.panpak", sk, key, chunks: &[], chunk_blobs: &[], entries: &[], manifest_extra: "" });
+        let path = sign_and_assemble(AssembleIn {
+            dir,
+            name: "fake.panpak",
+            sk,
+            key,
+            chunks: &[],
+            chunk_blobs: &[],
+            entries: &[],
+            manifest_extra: "",
+        });
         let toml = fake_toml(key, "");
         (path, toml, root)
     }
 
     /// .panpak file with one real single-chunk file: for materialize tests.
-    fn fake_panpak_with_file(dir: &Path, data: &[u8]) -> (PathBuf, [u8; 32], Vec<Chunk>, Vec<Entry>) {
+    fn fake_panpak_with_file(
+        dir: &Path,
+        data: &[u8],
+    ) -> (PathBuf, [u8; 32], Vec<Chunk>, Vec<Entry>) {
         let (sk, key) = test_keypair();
         let comp = zstd::encode_all(data, 3).unwrap();
         let chunks = vec![Chunk {
@@ -3611,11 +4888,21 @@ mod tests {
         let entries = vec![Entry {
             path: PathBuf::from("bin/hello"),
             mode: 0o755,
-            kind: Kind::File { chunks: vec![0] }, info: Default::default(),
+            kind: Kind::File { chunks: vec![0] },
+            info: Default::default(),
         }];
         let raw_index = encode_index(&chunks, &entries);
         let root = *blake3::hash(&raw_index).as_bytes();
-        let path = sign_and_assemble(AssembleIn { dir, name: "one.panpak", sk: &sk, key: &key, chunks: &chunks, chunk_blobs: &[comp], entries: &entries, manifest_extra: "" });
+        let path = sign_and_assemble(AssembleIn {
+            dir,
+            name: "one.panpak",
+            sk: &sk,
+            key: &key,
+            chunks: &chunks,
+            chunk_blobs: &[comp],
+            entries: &entries,
+            manifest_extra: "",
+        });
         (path, root, chunks, entries)
     }
 
@@ -3659,9 +4946,19 @@ mod tests {
         let entries = vec![Entry {
             path: PathBuf::from("bin/hello"),
             mode: 0o755,
-            kind: Kind::File { chunks: vec![0] }, info: Default::default(),
+            kind: Kind::File { chunks: vec![0] },
+            info: Default::default(),
         }];
-        let panpak = sign_and_assemble(AssembleIn { dir, name: "t.panpak", sk: &sk, key: &key, chunks: &chunks, chunk_blobs: &[comp], entries: &entries, manifest_extra });
+        let panpak = sign_and_assemble(AssembleIn {
+            dir,
+            name: "t.panpak",
+            sk: &sk,
+            key: &key,
+            chunks: &chunks,
+            chunk_blobs: &[comp],
+            entries: &entries,
+            manifest_extra,
+        });
         let store = dir.join("store");
         let mut f = File::open(&panpak).unwrap();
         let ft = read_footer(&mut f).unwrap();
@@ -3714,7 +5011,10 @@ mod tests {
         let mut f = File::open(panpak).map_err(|_| "open panpak")?;
         let ft = read_footer(&mut f).map_err(|_| "footer")?;
         let (man, _) = verify(&mut f, &ft).map_err(|_| "verify")?;
-        let access = Access { rw: vec![appdata.to_path_buf()], ..Access::default() };
+        let access = Access {
+            rw: vec![appdata.to_path_buf()],
+            ..Access::default()
+        };
         let st = apply_landlock(tree, &access, &man, false, open).map_err(|_| "apply")?;
         if st.ruleset == landlock::RulesetStatus::NotEnforced {
             return Err("notenforced");
@@ -3724,7 +5024,10 @@ mod tests {
     }
 
     fn denied(res: &mut Vec<String>, name: &str, failed: bool) {
-        res.push(format!("{name}={}\n", if failed { "deny" } else { "ALLOW" }));
+        res.push(format!(
+            "{name}={}\n",
+            if failed { "deny" } else { "ALLOW" }
+        ));
     }
 
     /// Skip explicitly (with reason) if the kernel ABI is too old.
@@ -3734,7 +5037,11 @@ mod tests {
             other => {
                 let why = format!("{what}: detected ABI {other:?}, requires {min:?}");
                 // A test that needs more than the kernel of the CI runner has cannot run there: that is named, not hidden.
-                if min > crate::testutil::RUNNER_ABI { crate::testutil::skip_known(&why) } else { crate::testutil::skip(&why) }
+                if min > crate::testutil::RUNNER_ABI {
+                    crate::testutil::skip_known(&why)
+                } else {
+                    crate::testutil::skip(&why)
+                }
             }
         }
     }
@@ -3756,10 +5063,15 @@ mod tests {
         let res = fork_lines(&appdata.join("r.txt"), |res| {
             let _man = child_sandboxed(res, &panpak, &tree, &appdata, None)?;
             let p: u16 = std::env::var("PANPAK_TPORT").unwrap().parse().unwrap();
-            denied(res, "tcp_default", std::net::TcpStream::connect_timeout(
-                &std::net::SocketAddr::from(([127, 0, 0, 1], p)),
-                std::time::Duration::from_secs(2),
-            ).is_err());
+            denied(
+                res,
+                "tcp_default",
+                std::net::TcpStream::connect_timeout(
+                    &std::net::SocketAddr::from(([127, 0, 0, 1], p)),
+                    std::time::Duration::from_secs(2),
+                )
+                .is_err(),
+            );
             Ok(())
         });
         assert!(res.contains("tcp_default=deny"), "TCP not filtered:\n{res}");
@@ -3775,39 +5087,66 @@ mod tests {
         let res2 = fork_lines(&appdata2.join("r.txt"), |res| {
             let _man = child_sandboxed(res, &panpak2, &tree2, &appdata2, None)?;
             let p: u16 = std::env::var("PANPAK_TPORT2").unwrap().parse().unwrap();
-            let o: u16 = std::env::var("PANPAK_TPORT_OTHER").unwrap().parse().unwrap();
+            let o: u16 = std::env::var("PANPAK_TPORT_OTHER")
+                .unwrap()
+                .parse()
+                .unwrap();
             let conn_listed = std::net::TcpStream::connect_timeout(
                 &std::net::SocketAddr::from(([127, 0, 0, 1], p)),
                 std::time::Duration::from_secs(2),
             );
             let ok_listed = conn_listed.is_ok();
-            res.push(format!("tcp_allow={}\n", if ok_listed { "ok" } else { "FAIL" }));
+            res.push(format!(
+                "tcp_allow={}\n",
+                if ok_listed { "ok" } else { "FAIL" }
+            ));
             if !ok_listed {
                 res.push(format!("tcp_allow_err={conn_listed:?}\n"));
             }
-            denied(res, "tcp_other", std::net::TcpStream::connect_timeout(
-                &std::net::SocketAddr::from(([127, 0, 0, 1], o)),
-                std::time::Duration::from_secs(2),
-            ).is_err());
+            denied(
+                res,
+                "tcp_other",
+                std::net::TcpStream::connect_timeout(
+                    &std::net::SocketAddr::from(([127, 0, 0, 1], o)),
+                    std::time::Duration::from_secs(2),
+                )
+                .is_err(),
+            );
             Ok(())
         });
-        assert!(res2.contains("tcp_allow=ok"), "allowlist does not grant access:\n{res2}");
-        assert!(res2.contains("tcp_other=deny"), "unlisted port open:\n{res2}");
+        assert!(
+            res2.contains("tcp_allow=ok"),
+            "allowlist does not grant access:\n{res2}"
+        );
+        assert!(
+            res2.contains("tcp_other=deny"),
+            "unlisted port open:\n{res2}"
+        );
 
         // `network = true` without ports: no filter, every port connects.
-        let (dir3, panpak3, tree3, appdata3) = fixture_tree("net-any", "[permissions]\nnetwork = true\n");
+        let (dir3, panpak3, tree3, appdata3) =
+            fixture_tree("net-any", "[permissions]\nnetwork = true\n");
         unsafe { std::env::set_var("PANPAK_TPORT3", port.to_string()) };
         let res3 = fork_lines(&appdata3.join("r.txt"), |res| {
             let _man = child_sandboxed(res, &panpak3, &tree3, &appdata3, None)?;
             let p: u16 = std::env::var("PANPAK_TPORT3").unwrap().parse().unwrap();
-            let o: u16 = std::env::var("PANPAK_TPORT_OTHER").unwrap().parse().unwrap();
+            let o: u16 = std::env::var("PANPAK_TPORT_OTHER")
+                .unwrap()
+                .parse()
+                .unwrap();
             for (tag, port) in [("tcp_any_first", p), ("tcp_any_second", o)] {
-                let c = std::net::TcpStream::connect_timeout(&std::net::SocketAddr::from(([127, 0, 0, 1], port)), std::time::Duration::from_secs(2));
+                let c = std::net::TcpStream::connect_timeout(
+                    &std::net::SocketAddr::from(([127, 0, 0, 1], port)),
+                    std::time::Duration::from_secs(2),
+                );
                 res.push(format!("{tag}={}\n", if c.is_ok() { "ok" } else { "FAIL" }));
             }
             Ok(())
         });
-        assert!(res3.contains("tcp_any_first=ok") && res3.contains("tcp_any_second=ok"), "network = true without ports must not filter:\n{res3}");
+        assert!(
+            res3.contains("tcp_any_first=ok") && res3.contains("tcp_any_second=ok"),
+            "network = true without ports must not filter:\n{res3}"
+        );
         drop(listener);
         drop(listener2);
         let _ = fs::remove_dir_all(&dir);
@@ -3831,36 +5170,66 @@ mod tests {
                     let copied = fs::copy("/usr/bin/true", &target).is_ok();
                     let ran = copied && Command::new(&target).status().is_ok_and(|s| s.success());
                     let _ = fs::remove_file(&target);
-                    res.push(format!("{name}={}\n", if !copied { "nocopy" } else if ran { "run" } else { "refused" }));
+                    res.push(format!(
+                        "{name}={}\n",
+                        if !copied {
+                            "nocopy"
+                        } else if ran {
+                            "run"
+                        } else {
+                            "refused"
+                        }
+                    ));
                 };
                 try_run(res, "exec_data", &appdata);
                 try_run(res, "exec_tmp", Path::new("/tmp"));
-                let system = Command::new("/usr/bin/true").status().is_ok_and(|s| s.success());
-                res.push(format!("exec_system={}\n", if system { "run" } else { "refused" }));
+                let system = Command::new("/usr/bin/true")
+                    .status()
+                    .is_ok_and(|s| s.success());
+                res.push(format!(
+                    "exec_system={}\n",
+                    if system { "run" } else { "refused" }
+                ));
                 Ok(())
             });
             let _ = fs::remove_dir_all(&dir);
             res
         };
         let default = run("", "wx-default");
-        assert!(default.contains("exec_data=refused"), "a program written in the folder of the app was executed:\n{default}");
-        assert!(default.contains("exec_tmp=refused"), "a program written in /tmp was executed:\n{default}");
-        assert!(default.contains("exec_system=run"), "a program of the system no longer runs:\n{default}");
+        assert!(
+            default.contains("exec_data=refused"),
+            "a program written in the folder of the app was executed:\n{default}"
+        );
+        assert!(
+            default.contains("exec_tmp=refused"),
+            "a program written in /tmp was executed:\n{default}"
+        );
+        assert!(
+            default.contains("exec_system=run"),
+            "a program of the system no longer runs:\n{default}"
+        );
         let asked = run("[permissions]\nexec_written = true\n", "wx-asked");
-        assert!(asked.contains("exec_data=run") && asked.contains("exec_tmp=run"), "exec_written does not allow it:\n{asked}");
+        assert!(
+            asked.contains("exec_data=run") && asked.contains("exec_tmp=run"),
+            "exec_written does not allow it:\n{asked}"
+        );
     }
 
     /// Protected mode at a start: the manifest in memory loses the network and the programs the app wrote when the installed revision is below the floor
     /// seen for the app, keeps them when the person turned the internet back on (the programs still go), and is left alone in every other case.
     #[test]
     fn a_version_below_the_floor_starts_without_the_network_and_without_written_programs() {
-        let root = std::env::temp_dir().join(format!("panpak-protected-start-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("panpak-protected-start-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let appdir = root.join("apps/org.example.hello");
         fs::create_dir_all(&appdir).unwrap();
         let current = appdir.join("current");
         let manifest = || -> panpak_core::Manifest {
-            let text = fake_toml("ed25519:AAAA", "[permissions]\nnetwork = true\nnetwork_allow_tcp = [443]\nexec_written = true\n");
+            let text = fake_toml(
+                "ed25519:AAAA",
+                "[permissions]\nnetwork = true\nnetwork_allow_tcp = [443]\nexec_written = true\n",
+            );
             toml::from_str(std::str::from_utf8(&text).unwrap()).unwrap()
         };
         let net = |m: &panpak_core::Manifest| {
@@ -3874,7 +5243,11 @@ mod tests {
         panpak_core::release::note_floor(&appdir, 1).unwrap();
         let mut m = manifest();
         assert_eq!(protected_start(&mut m, &current), None);
-        assert_eq!(net(&m), asked, "the floor is the installed revision: left alone");
+        assert_eq!(
+            net(&m),
+            asked,
+            "the floor is the installed revision: left alone"
+        );
         panpak_core::release::note_floor(&appdir, 2).unwrap();
         let mut m = manifest();
         assert_eq!(protected_start(&mut m, &current), Some(false));
@@ -3885,7 +5258,10 @@ mod tests {
         assert_eq!(net(&m), (Some(true), Some(vec![443]), Some(false)));
         // A path that is not an installed app is not touched, whatever files lie around.
         let mut m = manifest();
-        assert_eq!(protected_start(&mut m, &root.join("somewhere/else.panpak")), None);
+        assert_eq!(
+            protected_start(&mut m, &root.join("somewhere/else.panpak")),
+            None
+        );
         assert_eq!(net(&m), asked);
         let _ = fs::remove_dir_all(&root);
     }
@@ -3923,7 +5299,11 @@ mod tests {
                 addr.sun_path[i] = *b as i8;
             }
             let len = (std::mem::size_of::<libc::sa_family_t>() + bytes.len()) as u32;
-            assert_eq!(libc::bind(fd, &addr as *const _ as *const libc::sockaddr, len), 0, "abstract bind failed");
+            assert_eq!(
+                libc::bind(fd, &addr as *const _ as *const libc::sockaddr, len),
+                0,
+                "abstract bind failed"
+            );
             assert_eq!(libc::listen(fd, 5), 0);
             fd
         };
@@ -3932,7 +5312,10 @@ mod tests {
             let _man = child_sandboxed(res, &panpak, &tree, &appdata, None)?;
             // Signals: to self ok, to the parent (out of scope) denied.
             let self_ok = unsafe { libc::kill(std::process::id() as i32, 0) == 0 };
-            res.push(format!("sig_self={}\n", if self_ok { "ok" } else { "FAIL" }));
+            res.push(format!(
+                "sig_self={}\n",
+                if self_ok { "ok" } else { "FAIL" }
+            ));
             let ppid: i32 = std::env::var("PANPAK_PARENT_PID").unwrap().parse().unwrap();
             denied(res, "sig_parent", unsafe { libc::kill(ppid, 0) } != 0);
             // Abstract: connection denied by the scope.
@@ -3952,8 +5335,14 @@ mod tests {
             Ok(())
         });
         assert!(res.contains("sig_self=ok"), "self-signal failed:\n{res}");
-        assert!(res.contains("sig_parent=deny"), "out-of-scope signal allowed:\n{res}");
-        assert!(res.contains("abstract_conn=deny"), "abstract socket reachable:\n{res}");
+        assert!(
+            res.contains("sig_parent=deny"),
+            "out-of-scope signal allowed:\n{res}"
+        );
+        assert!(
+            res.contains("abstract_conn=deny"),
+            "abstract socket reachable:\n{res}"
+        );
         unsafe { libc::close(afd) };
         let _ = dir;
     }
@@ -3963,7 +5352,9 @@ mod tests {
         if !crate::testutil::alone() {
             return;
         }
-        if !require_abi(landlock::ABI::V6, "X11 signal scope") { return; }
+        if !require_abi(landlock::ABI::V6, "X11 signal scope") {
+            return;
+        }
         let (dir, pkg, tree, appdata) = fixture_tree("x11-signal", "[permissions]\nx11 = true\n");
         let parent = std::process::id() as i32;
         let res = fork_lines(&appdata.join("r.txt"), |res| {
@@ -3996,7 +5387,11 @@ mod tests {
             let _listener = UnixListener::bind(&sock).unwrap();
             let _dgram = std::os::unix::net::UnixDatagram::bind(&dsock).unwrap();
             let extra = if listed {
-                format!("[permissions]\nsockets_allow = [\"{}\", \"{}\"]\n", sock.display(), dsock.display())
+                format!(
+                    "[permissions]\nsockets_allow = [\"{}\", \"{}\"]\n",
+                    sock.display(),
+                    dsock.display()
+                )
             } else {
                 String::new()
             };
@@ -4012,13 +5407,21 @@ mod tests {
                 let ok = std::os::unix::net::UnixStream::connect(p).is_ok();
                 res.push(format!("ux_{tag}={}\n", if ok { "ok" } else { "deny" }));
                 let d = std::env::var(&dvar).unwrap();
-                let ok = std::os::unix::net::UnixDatagram::unbound().and_then(|u| u.connect(d)).is_ok();
+                let ok = std::os::unix::net::UnixDatagram::unbound()
+                    .and_then(|u| u.connect(d))
+                    .is_ok();
                 res.push(format!("uxd_{tag}={}\n", if ok { "ok" } else { "deny" }));
                 Ok(())
             });
-            assert!(res.contains(&format!("uxd_{tag}={expect}")), "unix datagram socket {tag}: {res}");
+            assert!(
+                res.contains(&format!("uxd_{tag}={expect}")),
+                "unix datagram socket {tag}: {res}"
+            );
             let _ = fs::remove_dir_all(&outside);
-            assert!(res.contains(&format!("ux_{tag}={expect}")), "unix socket {tag}: {res}");
+            assert!(
+                res.contains(&format!("ux_{tag}={expect}")),
+                "unix socket {tag}: {res}"
+            );
             let _ = dir;
         }
     }
@@ -4041,18 +5444,29 @@ mod tests {
         let mut entries = vec![Entry {
             path: PathBuf::from("bin/hello"),
             mode: 0o755,
-            kind: Kind::File { chunks: vec![0] }, info: Default::default(),
+            kind: Kind::File { chunks: vec![0] },
+            info: Default::default(),
         }];
         for (p, t) in links {
             entries.push(Entry {
                 path: PathBuf::from(p),
                 mode: 0o777,
-                kind: Kind::Link(t.to_string()), info: Default::default(),
+                kind: Kind::Link(t.to_string()),
+                info: Default::default(),
             });
         }
         let raw_index = encode_index(&chunks, &entries);
         let root = *blake3::hash(&raw_index).as_bytes();
-        let path = sign_and_assemble(AssembleIn { dir, name, sk: &sk, key: &key, chunks: &chunks, chunk_blobs: &[comp], entries: &entries, manifest_extra: "" });
+        let path = sign_and_assemble(AssembleIn {
+            dir,
+            name,
+            sk: &sk,
+            key: &key,
+            chunks: &chunks,
+            chunk_blobs: &[comp],
+            entries: &entries,
+            manifest_extra: "",
+        });
         (path, root, chunks, entries)
     }
 
@@ -4116,7 +5530,9 @@ mod tests {
         let bytes = fs::read(&path).unwrap();
         let mut f = File::open(&path).unwrap();
         let ft = read_footer(&mut f).unwrap();
-        let sig = sk.sign(&panpak_core::package_message(1, 0, &root, &toml)).to_bytes();
+        let sig = sk
+            .sign(&panpak_core::package_message(1, 0, &root, &toml))
+            .to_bytes();
         let mut out = bytes[..(ft.man_off + ft.man_len) as usize].to_vec();
         out.extend_from_slice(&block(&sig, &toml, &root));
         out.extend_from_slice(&bytes[bytes.len() - FOOTER_LEN as usize..]);
@@ -4153,7 +5569,10 @@ mod tests {
             old.extend_from_slice(root);
             panpak_core::encode_sig_block(&sk.sign(&old).to_bytes())
         });
-        assert_eq!(code_of(&verify_file(&p).unwrap_err()), panpak_core::ErrorCode::E1001);
+        assert_eq!(
+            code_of(&verify_file(&p).unwrap_err()),
+            panpak_core::ErrorCode::E1001
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -4168,8 +5587,16 @@ mod tests {
         // A footer that says another version or flags (set by hand: the reader refuses them at the footer today, and the day it does not,
         // the signature still does).
         for (v, fl) in [(1u32, 1u32), (2, 0), (1, 0x8000_0000)] {
-            let altered = Footer { version: v, flags: fl, ..ft.clone() };
-            assert_eq!(code_of(&verify(&mut f, &altered).unwrap_err()), panpak_core::ErrorCode::E1001, "version {v} flags {fl:#x}");
+            let altered = Footer {
+                version: v,
+                flags: fl,
+                ..ft.clone()
+            };
+            assert_eq!(
+                code_of(&verify(&mut f, &altered).unwrap_err()),
+                panpak_core::ErrorCode::E1001,
+                "version {v} flags {fl:#x}"
+            );
         }
         let _ = fs::remove_dir_all(&dir);
     }
@@ -4206,7 +5633,11 @@ mod tests {
                 b.extend_from_slice(&entry(ty, 1, b"x"));
                 b
             });
-            assert_eq!(code_of(&verify_file(&p).unwrap_err()), panpak_core::ErrorCode::E0002, "type {ty}");
+            assert_eq!(
+                code_of(&verify_file(&p).unwrap_err()),
+                panpak_core::ErrorCode::E0002,
+                "type {ty}"
+            );
             let _ = fs::remove_dir_all(&dir);
         }
     }
@@ -4216,24 +5647,66 @@ mod tests {
         type Make = Box<dyn Fn(&[u8; 64]) -> Vec<u8>>;
         type Case = (&'static str, Make);
         let cases: Vec<Case> = vec![
-            ("two package signatures", Box::new(|s| [panpak_core::encode_sig_block(s), panpak_core::encode_sig_block(s)].concat())),
-            ("no package signature", Box::new(|_| entry(9, 0, &[0u8; 80]))),
-            ("package signature not critical", Box::new(|s| entry(1, 0, s))),
-            ("package signature of 63 bytes", Box::new(|s| entry(1, 1, &s[..63]))),
-            ("flags not defined", Box::new(|s| [panpak_core::encode_sig_block(s), entry(9, 2, b"")].concat())),
-            ("an extra byte after the entries", Box::new(|s| [panpak_core::encode_sig_block(s), vec![0u8]].concat())),
-            ("an entry longer than the block", Box::new(|s| {
-                let mut b = panpak_core::encode_sig_block(s);
-                b.extend_from_slice(&entry(9, 0, &[0u8; 4])[..9]);
-                b
-            })),
-            ("a block over 64 KiB", Box::new(|s| [panpak_core::encode_sig_block(s), entry(9, 0, &vec![0u8; 64 * 1024])].concat())),
+            (
+                "two package signatures",
+                Box::new(|s| {
+                    [
+                        panpak_core::encode_sig_block(s),
+                        panpak_core::encode_sig_block(s),
+                    ]
+                    .concat()
+                }),
+            ),
+            (
+                "no package signature",
+                Box::new(|_| entry(9, 0, &[0u8; 80])),
+            ),
+            (
+                "package signature not critical",
+                Box::new(|s| entry(1, 0, s)),
+            ),
+            (
+                "package signature of 63 bytes",
+                Box::new(|s| entry(1, 1, &s[..63])),
+            ),
+            (
+                "flags not defined",
+                Box::new(|s| [panpak_core::encode_sig_block(s), entry(9, 2, b"")].concat()),
+            ),
+            (
+                "an extra byte after the entries",
+                Box::new(|s| [panpak_core::encode_sig_block(s), vec![0u8]].concat()),
+            ),
+            (
+                "an entry longer than the block",
+                Box::new(|s| {
+                    let mut b = panpak_core::encode_sig_block(s);
+                    b.extend_from_slice(&entry(9, 0, &[0u8; 4])[..9]);
+                    b
+                }),
+            ),
+            (
+                "a block over 64 KiB",
+                Box::new(|s| {
+                    [
+                        panpak_core::encode_sig_block(s),
+                        entry(9, 0, &vec![0u8; 64 * 1024]),
+                    ]
+                    .concat()
+                }),
+            ),
             ("the old 64 bytes with no block", Box::new(|s| s.to_vec())),
         ];
         for (name, make) in cases {
             let (dir, p) = with_block("blk-bad", &|sig, _, _| make(sig));
             let e = verify_file(&p).unwrap_err();
-            assert!(matches!(code_of(&e), panpak_core::ErrorCode::E0003 | panpak_core::ErrorCode::E0002), "{name}: {e:#}");
+            assert!(
+                matches!(
+                    code_of(&e),
+                    panpak_core::ErrorCode::E0003 | panpak_core::ErrorCode::E0002
+                ),
+                "{name}: {e:#}"
+            );
             let _ = fs::remove_dir_all(&dir);
         }
     }
@@ -4278,14 +5751,35 @@ mod tests {
         for i in 0..n {
             let data = format!("file number {i} of the regression package").into_bytes();
             let comp = zstd::encode_all(&data[..], 3).unwrap();
-            chunks.push(Chunk { hash: *blake3::hash(&data).as_bytes(), off, comp: comp.len() as u32, raw: data.len() as u32 });
+            chunks.push(Chunk {
+                hash: *blake3::hash(&data).as_bytes(),
+                off,
+                comp: comp.len() as u32,
+                raw: data.len() as u32,
+            });
             off += comp.len() as u64;
             blobs.push(comp);
-            entries.push(Entry { path: PathBuf::from(format!("d{}/f{i}", i % 7)), mode: 0o644, kind: Kind::File { chunks: vec![i as u32] }, info: Default::default() });
+            entries.push(Entry {
+                path: PathBuf::from(format!("d{}/f{i}", i % 7)),
+                mode: 0o644,
+                kind: Kind::File {
+                    chunks: vec![i as u32],
+                },
+                info: Default::default(),
+            });
         }
         let raw_index = encode_index(&chunks, &entries);
         let root = *blake3::hash(&raw_index).as_bytes();
-        let path = sign_and_assemble(AssembleIn { dir, name: "many.panpak", sk: &sk, key: &key, chunks: &chunks, chunk_blobs: &blobs, entries: &entries, manifest_extra: "" });
+        let path = sign_and_assemble(AssembleIn {
+            dir,
+            name: "many.panpak",
+            sk: &sk,
+            key: &key,
+            chunks: &chunks,
+            chunk_blobs: &blobs,
+            entries: &entries,
+            manifest_extra: "",
+        });
         (path, root, chunks, entries)
     }
 
@@ -4302,7 +5796,8 @@ mod tests {
             let results: Vec<Result<PathBuf>> = std::thread::scope(|sc| {
                 let hs: Vec<_> = (0..8)
                     .map(|_| {
-                        let (b, path, chunks, entries, store) = (barrier.clone(), &path, &chunks, &entries, &store);
+                        let (b, path, chunks, entries, store) =
+                            (barrier.clone(), &path, &chunks, &entries, &store);
                         sc.spawn(move || {
                             let mut f = File::open(path).unwrap();
                             b.wait();
@@ -4313,13 +5808,25 @@ mod tests {
                 hs.into_iter().map(|h| h.join().unwrap()).collect()
             });
             for r in &results {
-                assert!(r.is_ok(), "round {round}: {:?}", r.as_ref().err().map(|e| format!("{e:#}")));
+                assert!(
+                    r.is_ok(),
+                    "round {round}: {:?}",
+                    r.as_ref().err().map(|e| format!("{e:#}"))
+                );
             }
             let tree = results[0].as_ref().unwrap().clone();
             assert!(results.iter().all(|r| r.as_ref().unwrap() == &tree));
             assert!(tree.join(".complete").exists());
-            assert_eq!(fs::read(tree.join("d3/f10")).unwrap(), b"file number 10 of the regression package");
-            let left: Vec<_> = fs::read_dir(store.join("trees")).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.contains("partial")).collect();
+            assert_eq!(
+                fs::read(tree.join("d3/f10")).unwrap(),
+                b"file number 10 of the regression package"
+            );
+            let left: Vec<_> = fs::read_dir(store.join("trees"))
+                .unwrap()
+                .flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .filter(|n| n.contains("partial"))
+                .collect();
             assert!(left.is_empty(), "temporary folders left behind: {left:?}");
         }
         make_writable(&dir);
@@ -4339,11 +5846,25 @@ mod tests {
         use std::os::unix::fs::MetadataExt;
         for p in [tree.clone(), tree.join("bin")] {
             let t = fs::symlink_metadata(&p).unwrap().mtime();
-            assert!((TREE_MTIME..TREE_MTIME + FILE_TIME_SPAN as i64).contains(&t), "{}: {t}", p.display());
+            assert!(
+                (TREE_MTIME..TREE_MTIME + FILE_TIME_SPAN as i64).contains(&t),
+                "{}: {t}",
+                p.display()
+            );
         }
-        assert_eq!(fs::symlink_metadata(tree.join(".complete")).unwrap().mtime(), TREE_MTIME);
-        let t = fs::symlink_metadata(tree.join("bin/hello")).unwrap().mtime();
-        assert!((TREE_MTIME..TREE_MTIME + FILE_TIME_SPAN as i64).contains(&t), "{t}");
+        assert_eq!(
+            fs::symlink_metadata(tree.join(".complete"))
+                .unwrap()
+                .mtime(),
+            TREE_MTIME
+        );
+        let t = fs::symlink_metadata(tree.join("bin/hello"))
+            .unwrap()
+            .mtime();
+        assert!(
+            (TREE_MTIME..TREE_MTIME + FILE_TIME_SPAN as i64).contains(&t),
+            "{t}"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -4351,8 +5872,16 @@ mod tests {
     struct MemChunks(std::collections::HashMap<[u8; 32], Vec<u8>>);
 
     impl ChunkSource for MemChunks {
-        fn raw<'a>(&self, c: &Chunk, _dec: &mut ChunkDecoder, scratch: &'a mut Vec<u8>) -> Result<&'a [u8]> {
-            let data = self.0.get(&c.hash).context("no such chunk in the test source")?;
+        fn raw<'a>(
+            &self,
+            c: &Chunk,
+            _dec: &mut ChunkDecoder,
+            scratch: &'a mut Vec<u8>,
+        ) -> Result<&'a [u8]> {
+            let data = self
+                .0
+                .get(&c.hash)
+                .context("no such chunk in the test source")?;
             scratch.clear();
             scratch.extend_from_slice(data);
             panpak_core::verify_chunk(c, scratch)?;
@@ -4362,64 +5891,126 @@ mod tests {
 
     /// An index and a source for files made of the given lists of chunks of `size` bytes each (the content of chunk `n` is `n` repeated with
     /// a changing byte, so that two chunks are never alike): `(name, mode, chunk numbers)`.
-    fn mem_package(files: &[(&str, u32, &[u8])], size: usize) -> (Vec<Chunk>, Vec<Entry>, MemChunks) {
+    fn mem_package(
+        files: &[(&str, u32, &[u8])],
+        size: usize,
+    ) -> (Vec<Chunk>, Vec<Entry>, MemChunks) {
         let mut chunks: Vec<Chunk> = Vec::new();
         let mut data = std::collections::HashMap::new();
         let mut entries = Vec::new();
         for (name, mode, numbers) in files {
             let mut ids = Vec::new();
             for &n in *numbers {
-                let bytes: Vec<u8> = (0..size).map(|i| (i as u8).wrapping_mul(7).wrapping_add(n).wrapping_add((i >> 8) as u8)).collect();
+                let bytes: Vec<u8> = (0..size)
+                    .map(|i| {
+                        (i as u8)
+                            .wrapping_mul(7)
+                            .wrapping_add(n)
+                            .wrapping_add((i >> 8) as u8)
+                    })
+                    .collect();
                 let hash = *blake3::hash(&bytes).as_bytes();
                 let id = match chunks.iter().position(|c| c.hash == hash) {
                     Some(id) => id,
                     None => {
-                        chunks.push(Chunk { hash, off: 0, comp: 1, raw: size as u32 });
+                        chunks.push(Chunk {
+                            hash,
+                            off: 0,
+                            comp: 1,
+                            raw: size as u32,
+                        });
                         data.insert(hash, bytes);
                         chunks.len() - 1
                     }
                 };
                 ids.push(id as u32);
             }
-            entries.push(Entry { path: PathBuf::from(name), mode: *mode, kind: Kind::File { chunks: ids }, info: Default::default() });
+            entries.push(Entry {
+                path: PathBuf::from(name),
+                mode: *mode,
+                kind: Kind::File { chunks: ids },
+                info: Default::default(),
+            });
         }
         (chunks, entries, MemChunks(data))
     }
 
     #[test]
-    fn a_file_is_rebuilt_from_a_patch_only_when_the_patch_and_the_old_file_match_their_signed_hashes() {
+    fn a_file_is_rebuilt_from_a_patch_only_when_the_patch_and_the_old_file_match_their_signed_hashes(
+    ) {
         let dir = tmpdir("patch-rebuild");
         let old_tree = dir.join("old");
         fs::create_dir_all(old_tree.join("bin")).unwrap();
         let mut s = 99u64;
-        let base: Vec<u8> = (0..400_000).map(|_| { s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407); (s >> 33) as u8 }).collect();
+        let base: Vec<u8> = (0..400_000)
+            .map(|_| {
+                s = s
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                (s >> 33) as u8
+            })
+            .collect();
         let mut new = base.clone();
-        for i in (0..new.len()).step_by(7000) { new[i] ^= 0x33; }
+        for i in (0..new.len()).step_by(7000) {
+            new[i] ^= 0x33;
+        }
         fs::write(old_tree.join("bin/app"), &base).unwrap();
         // The chunks of the new file, as the index lists them.
         let mut chunks = Vec::new();
         let mut ids = Vec::new();
         for part in new.chunks(60_000) {
             ids.push(chunks.len() as u32);
-            chunks.push(Chunk { hash: *blake3::hash(part).as_bytes(), off: 0, comp: 1, raw: part.len() as u32 });
+            chunks.push(Chunk {
+                hash: *blake3::hash(part).as_bytes(),
+                off: 0,
+                comp: 1,
+                raw: part.len() as u32,
+            });
         }
         let comp = panpak_core::patch::make(&base, &new, 9).unwrap();
-        let p = panpak_core::patch::PatchRef { base: *blake3::hash(&base).as_bytes(), off: 0, len: comp.len() as u32, hash: *blake3::hash(&comp).as_bytes() };
+        let p = panpak_core::patch::PatchRef {
+            base: *blake3::hash(&base).as_bytes(),
+            off: 0,
+            len: comp.len() as u32,
+            hash: *blake3::hash(&comp).as_bytes(),
+        };
         let dl = dir.join("dl");
         fs::create_dir_all(dl.join("patches")).unwrap();
         fs::write(dl.join("patches").join(hex(&p.hash)), &comp).unwrap();
-        let old_files: std::collections::HashSet<PathBuf> = [PathBuf::from("bin/app"), PathBuf::from("bin/libapp.so.1")].into_iter().collect();
-        let old_names = panpak_core::patch::libraries_by_name(old_files.iter().map(|p| p.as_path()));
-        let ps = PatchSource { dir: &dl, old_tree: &old_tree, old_files: &old_files, old_names: &old_names };
-        let job = FileJob { dst: dir.join("x"), ids: &ids, mode: 0o755, rel: Path::new("bin/app"), patch: Some(p) };
+        let old_files: std::collections::HashSet<PathBuf> =
+            [PathBuf::from("bin/app"), PathBuf::from("bin/libapp.so.1")]
+                .into_iter()
+                .collect();
+        let old_names =
+            panpak_core::patch::libraries_by_name(old_files.iter().map(|p| p.as_path()));
+        let ps = PatchSource {
+            dir: &dl,
+            old_tree: &old_tree,
+            old_files: &old_files,
+            old_names: &old_names,
+        };
+        let job = FileJob {
+            dst: dir.join("x"),
+            ids: &ids,
+            mode: 0o755,
+            rel: Path::new("bin/app"),
+            patch: Some(p),
+        };
         let run = |ps: &PatchSource, p: &panpak_core::patch::PatchRef| {
             let mut out = File::create(dir.join("out")).unwrap();
-            rebuild_by_patch(ps, p, &job, &chunks, &mut out).map(|()| fs::read(dir.join("out")).unwrap())
+            rebuild_by_patch(ps, p, &job, &chunks, &mut out)
+                .map(|()| fs::read(dir.join("out")).unwrap())
         };
         assert_eq!(run(&ps, &p).unwrap(), new);
         // A library that the new version renamed: the patch starts from the old name (the same file, found by its name without the version).
         fs::write(old_tree.join("bin/libapp.so.1"), &base).unwrap();
-        let renamed = FileJob { dst: dir.join("y"), ids: &ids, mode: 0o755, rel: Path::new("bin/libapp.so.2"), patch: Some(p) };
+        let renamed = FileJob {
+            dst: dir.join("y"),
+            ids: &ids,
+            mode: 0o755,
+            rel: Path::new("bin/libapp.so.2"),
+            patch: Some(p),
+        };
         let mut out = File::create(dir.join("out2")).unwrap();
         rebuild_by_patch(&ps, &p, &renamed, &chunks, &mut out).unwrap();
         assert_eq!(fs::read(dir.join("out2")).unwrap(), new);
@@ -4434,7 +6025,8 @@ mod tests {
         other[10] ^= 1;
         fs::remove_file(old_tree.join("bin/app")).unwrap();
         fs::write(old_tree.join("bin/app"), &other).unwrap();
-        assert!(format!("{:#}", run(&ps, &p).unwrap_err()).contains("not the one the patch starts from"));
+        assert!(format!("{:#}", run(&ps, &p).unwrap_err())
+            .contains("not the one the patch starts from"));
         // The index says another content than the patch makes: the chunk check stops it.
         fs::write(old_tree.join("bin/app"), &base).unwrap();
         let mut wrong = chunks.clone();
@@ -4456,14 +6048,29 @@ mod tests {
         let (c2, e2, _s2) = mem_package(&[("other/dir/renamed.so", 0o755, &numbers)], 300_000);
         let empty = MemChunks(std::collections::HashMap::new());
         let t2 = materialize_from(&empty, &store, &[2u8; 32], &c2, &e2).unwrap();
-        let (a, b) = (fs::metadata(t1.join("lib/big.so")).unwrap(), fs::metadata(t2.join("other/dir/renamed.so")).unwrap());
-        assert_eq!(a.ino(), b.ino(), "one copy of the large file for both trees");
+        let (a, b) = (
+            fs::metadata(t1.join("lib/big.so")).unwrap(),
+            fs::metadata(t2.join("other/dir/renamed.so")).unwrap(),
+        );
+        assert_eq!(
+            a.ino(),
+            b.ino(),
+            "one copy of the large file for both trees"
+        );
         assert!(a.nlink() >= 3, "the blob and the two trees");
         assert_eq!(a.permissions().mode() & 0o777, 0o555);
         // No work folder is left in the store.
-        assert!(fs::read_dir(store.join("blobs")).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().starts_with(".work-")));
+        assert!(fs::read_dir(store.join("blobs"))
+            .unwrap()
+            .flatten()
+            .all(|e| !e.file_name().to_string_lossy().starts_with(".work-")));
         // A large blob that is damaged is not inherited: with the chunks it is made again, without them the start fails.
-        let blob = fs::read_dir(store.join("blobs")).unwrap().flatten().find(|e| e.metadata().unwrap().len() > 8 << 20).unwrap().path();
+        let blob = fs::read_dir(store.join("blobs"))
+            .unwrap()
+            .flatten()
+            .find(|e| e.metadata().unwrap().len() > 8 << 20)
+            .unwrap()
+            .path();
         fs::set_permissions(&blob, fs::Permissions::from_mode(0o644)).unwrap();
         let mut bad = fs::read(&blob).unwrap();
         bad[1_000_000] ^= 0x01;
@@ -4473,7 +6080,11 @@ mod tests {
         let good = fs::read(t4.join("other/dir/renamed.so")).unwrap();
         assert_ne!(good, bad);
         assert_eq!(good.len(), 12_000_000);
-        assert_ne!(fs::metadata(t4.join("other/dir/renamed.so")).unwrap().ino(), a.ino(), "a new blob, not the damaged one");
+        assert_ne!(
+            fs::metadata(t4.join("other/dir/renamed.so")).unwrap().ino(),
+            a.ino(),
+            "a new blob, not the damaged one"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -4483,29 +6094,69 @@ mod tests {
         let dir = tmpdir("content-time");
         let store = dir.join("store");
         // Version 1 and version 2 of an app: `keep` is the same, `change` is not, a folder and a link are there.
-        let (c1, e1, s1) = mem_package(&[("lib/keep", 0o644, &[1, 2]), ("lib/change", 0o644, &[3])], 1000);
+        let (c1, e1, s1) = mem_package(
+            &[("lib/keep", 0o644, &[1, 2]), ("lib/change", 0o644, &[3])],
+            1000,
+        );
         let t1 = materialize_from(&s1, &store, &[1u8; 32], &c1, &e1).unwrap();
-        let (c2, e2, s2) = mem_package(&[("lib/keep", 0o644, &[1, 2]), ("lib/change", 0o644, &[4])], 1000);
+        let (c2, e2, s2) = mem_package(
+            &[("lib/keep", 0o644, &[1, 2]), ("lib/change", 0o644, &[4])],
+            1000,
+        );
         let t2 = materialize_from(&s2, &store, &[2u8; 32], &c2, &e2).unwrap();
         let m = |t: &Path, f: &str| fs::symlink_metadata(t.join(f)).unwrap().mtime();
-        assert_eq!(m(&t1, "lib/keep"), m(&t2, "lib/keep"), "the same content, the same time");
-        assert_ne!(m(&t1, "lib/change"), m(&t2, "lib/change"), "another content, another time");
+        assert_eq!(
+            m(&t1, "lib/keep"),
+            m(&t2, "lib/keep"),
+            "the same content, the same time"
+        );
+        assert_ne!(
+            m(&t1, "lib/change"),
+            m(&t2, "lib/change"),
+            "another content, another time"
+        );
         // A folder has the time of its list: another list, another time.
-        assert_ne!(m(&t1, "lib"), m(&t2, "lib"), "a folder whose list changed has another time");
-        for (t, f) in [(&t1, "lib/keep"), (&t1, "lib/change"), (&t2, "lib/change"), (&t1, "lib"), (&t2, "lib")] {
+        assert_ne!(
+            m(&t1, "lib"),
+            m(&t2, "lib"),
+            "a folder whose list changed has another time"
+        );
+        for (t, f) in [
+            (&t1, "lib/keep"),
+            (&t1, "lib/change"),
+            (&t2, "lib/change"),
+            (&t1, "lib"),
+            (&t2, "lib"),
+        ] {
             let v = m(t, f);
-            assert!((TREE_MTIME..TREE_MTIME + FILE_TIME_SPAN as i64).contains(&v), "{f}: {v}");
+            assert!(
+                (TREE_MTIME..TREE_MTIME + FILE_TIME_SPAN as i64).contains(&v),
+                "{f}: {v}"
+            );
         }
         // The same list in another version and another store gives the same time.
-        let (c3, e3, s3) = mem_package(&[("lib/keep", 0o644, &[1, 2]), ("lib/change", 0o644, &[3])], 1000);
+        let (c3, e3, s3) = mem_package(
+            &[("lib/keep", 0o644, &[1, 2]), ("lib/change", 0o644, &[3])],
+            1000,
+        );
         let t3 = materialize_from(&s3, &dir.join("store3"), &[3u8; 32], &c3, &e3).unwrap();
         assert_eq!(m(&t1, "lib"), m(&t3, "lib"), "the same list, the same time");
         // The time is the one of the name of the blob (so the same through the hard link), and it is the same on every run.
-        assert_eq!(fs::metadata(t1.join("lib/keep")).unwrap().ino(), fs::metadata(t2.join("lib/keep")).unwrap().ino());
+        assert_eq!(
+            fs::metadata(t1.join("lib/keep")).unwrap().ino(),
+            fs::metadata(t2.join("lib/keep")).unwrap().ino()
+        );
         assert_eq!(content_mtime("00000000aaaa-644"), TREE_MTIME);
         assert_eq!(content_mtime("00000001aaaa-644"), TREE_MTIME + 1);
-        assert_eq!(content_mtime("ffffffffaaaa-644"), TREE_MTIME + (0xffff_ffffu64 % FILE_TIME_SPAN) as i64);
-        assert_eq!(content_mtime("zz"), TREE_MTIME, "a name that is not a hash gives the earliest time");
+        assert_eq!(
+            content_mtime("ffffffffaaaa-644"),
+            TREE_MTIME + (0xffff_ffffu64 % FILE_TIME_SPAN) as i64
+        );
+        assert_eq!(
+            content_mtime("zz"),
+            TREE_MTIME,
+            "a name that is not a hash gives the earliest time"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -4525,10 +6176,29 @@ mod tests {
         let tree = materialize_from(&s, &dir.join("store"), &[5u8; 32], &c, &e).unwrap();
         let m = |f: &str| fs::symlink_metadata(tree.join(f)).unwrap().mtime();
         let cache = m("icons/hicolor/icon-theme.cache");
-        for d in ["icons/hicolor", "icons/hicolor/16x16", "icons/hicolor/16x16/apps", "icons/hicolor/32x32", "icons/hicolor/32x32/apps"] {
+        for d in [
+            "icons/hicolor",
+            "icons/hicolor/16x16",
+            "icons/hicolor/16x16/apps",
+            "icons/hicolor/32x32",
+            "icons/hicolor/32x32/apps",
+        ] {
             assert!(cache >= m(d), "the cache is older than {d}");
         }
-        assert_eq!(cache, ["icons/hicolor", "icons/hicolor/16x16", "icons/hicolor/16x16/apps", "icons/hicolor/32x32", "icons/hicolor/32x32/apps"].iter().map(|d| m(d)).max().unwrap());
+        assert_eq!(
+            cache,
+            [
+                "icons/hicolor",
+                "icons/hicolor/16x16",
+                "icons/hicolor/16x16/apps",
+                "icons/hicolor/32x32",
+                "icons/hicolor/32x32/apps"
+            ]
+            .iter()
+            .map(|d| m(d))
+            .max()
+            .unwrap()
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -4541,7 +6211,10 @@ mod tests {
         fs::create_dir_all(store.join("blobs")).unwrap();
         let err = ensure_room(&store.join("blobs"), u64::MAX / 2).unwrap_err();
         assert!(panpak_core::is_storage_full(&err), "{err:#}");
-        assert!(format!("{err:#}").contains("nothing was written"), "{err:#}");
+        assert!(
+            format!("{err:#}").contains("nothing was written"),
+            "{err:#}"
+        );
         assert!(ensure_room(&store.join("blobs"), 0).is_ok());
         assert!(ensure_room(&store.join("blobs"), 1000).is_ok());
         // And a start that fits makes its tree.
@@ -4554,26 +6227,63 @@ mod tests {
         let dir = tmpdir("large");
         // 40 chunks of 300,000 bytes: 12 MB, above the size that one thread assembles in memory; and a small file next to it.
         let numbers: Vec<u8> = (0..40).collect();
-        let (chunks, entries, src) = mem_package(&[("big", 0o755, &numbers), ("small", 0o644, &[3, 4])], 300_000);
+        let (chunks, entries, src) = mem_package(
+            &[("big", 0o755, &numbers), ("small", 0o644, &[3, 4])],
+            300_000,
+        );
         let root = [9u8; 32];
         let tree = materialize_from(&src, &dir.join("store"), &root, &chunks, &entries).unwrap();
         let mut want = Vec::new();
-        for &id in match &entries[0].kind { Kind::File { chunks } => chunks, _ => unreachable!() } {
+        for &id in match &entries[0].kind {
+            Kind::File { chunks } => chunks,
+            _ => unreachable!(),
+        } {
             want.extend_from_slice(src.0.get(&chunks[id as usize].hash).unwrap());
         }
-        assert_eq!(fs::read(tree.join("big")).unwrap(), want, "the parts are written at their places");
-        assert_eq!(fs::metadata(tree.join("big")).unwrap().permissions().mode() & 0o777, 0o555, "executable, not writable");
+        assert_eq!(
+            fs::read(tree.join("big")).unwrap(),
+            want,
+            "the parts are written at their places"
+        );
+        assert_eq!(
+            fs::metadata(tree.join("big")).unwrap().permissions().mode() & 0o777,
+            0o555,
+            "executable, not writable"
+        );
         assert_eq!(fs::read(tree.join("small")).unwrap().len(), 600_000);
         let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn blobs_are_named_by_the_chunks_and_a_file_that_is_there_is_only_linked() {
-        let (chunks, entries, _src) = mem_package(&[("a", 0o644, &[1, 2]), ("b", 0o644, &[1, 2]), ("c", 0o755, &[1, 2]), ("d", 0o644, &[2, 1])], 1000);
-        let ids = |i: usize| match &entries[i].kind { Kind::File { chunks } => chunks.clone(), _ => unreachable!() };
-        assert_eq!(blob_name(&chunks, &ids(0), 0o644), blob_name(&chunks, &ids(1), 0o644), "same chunks, same blob");
-        assert_ne!(blob_name(&chunks, &ids(0), 0o644), blob_name(&chunks, &ids(2), 0o755), "the mode is part of the name");
-        assert_ne!(blob_name(&chunks, &ids(0), 0o644), blob_name(&chunks, &ids(3), 0o644), "the order of the chunks is part of the name");
+        let (chunks, entries, _src) = mem_package(
+            &[
+                ("a", 0o644, &[1, 2]),
+                ("b", 0o644, &[1, 2]),
+                ("c", 0o755, &[1, 2]),
+                ("d", 0o644, &[2, 1]),
+            ],
+            1000,
+        );
+        let ids = |i: usize| match &entries[i].kind {
+            Kind::File { chunks } => chunks.clone(),
+            _ => unreachable!(),
+        };
+        assert_eq!(
+            blob_name(&chunks, &ids(0), 0o644),
+            blob_name(&chunks, &ids(1), 0o644),
+            "same chunks, same blob"
+        );
+        assert_ne!(
+            blob_name(&chunks, &ids(0), 0o644),
+            blob_name(&chunks, &ids(2), 0o755),
+            "the mode is part of the name"
+        );
+        assert_ne!(
+            blob_name(&chunks, &ids(0), 0o644),
+            blob_name(&chunks, &ids(3), 0o644),
+            "the order of the chunks is part of the name"
+        );
         let dir = tmpdir("blobs");
         let store = dir.join("store");
         let (c1, e1, s1) = mem_package(&[("lib", 0o644, &[1, 2, 3])], 4000);
@@ -4584,22 +6294,40 @@ mod tests {
         let empty = MemChunks(std::collections::HashMap::new());
         let t2 = materialize_from(&empty, &store, &[2u8; 32], &c2, &e2).unwrap();
         use std::os::unix::fs::MetadataExt;
-        assert_eq!(fs::metadata(t1.join("lib")).unwrap().ino(), fs::metadata(t2.join("lib")).unwrap().ino());
-        assert_eq!(fs::read(t2.join("lib")).unwrap(), fs::read(t1.join("lib")).unwrap());
+        assert_eq!(
+            fs::metadata(t1.join("lib")).unwrap().ino(),
+            fs::metadata(t2.join("lib")).unwrap().ino()
+        );
+        assert_eq!(
+            fs::read(t2.join("lib")).unwrap(),
+            fs::read(t1.join("lib")).unwrap()
+        );
         // A blob that is damaged is never inherited by a tree: it is replaced when the chunks are there, and the start fails when they are not.
-        let blob = fs::read_dir(store.join("blobs")).unwrap().next().unwrap().unwrap().path();
+        let blob = fs::read_dir(store.join("blobs"))
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
         fs::set_permissions(&blob, fs::Permissions::from_mode(0o644)).unwrap();
         let mut bad = fs::read(&blob).unwrap();
         bad[0] ^= 0xff;
         fs::write(&blob, &bad).unwrap();
-        assert!(materialize_from(&empty, &store, &[3u8; 32], &c2, &e2).is_err(), "a damaged blob and no chunks to make it again: nothing is linked");
+        assert!(
+            materialize_from(&empty, &store, &[3u8; 32], &c2, &e2).is_err(),
+            "a damaged blob and no chunks to make it again: nothing is linked"
+        );
         let t4 = materialize_from(&s2, &store, &[4u8; 32], &c2, &e2).unwrap();
         assert_ne!(fs::read(t4.join("lib")).unwrap(), bad);
         assert_eq!(fs::read(t4.join("lib")).unwrap().len(), 12_000);
         assert_eq!(blake3::hash(&fs::read(t4.join("lib")).unwrap()), {
             let mut all = Vec::new();
             for n in [1u8, 2, 3] {
-                all.extend_from_slice(s2.0.values().find(|v| v[0] == (0u8.wrapping_add(n))).unwrap());
+                all.extend_from_slice(
+                    s2.0.values()
+                        .find(|v| v[0] == (0u8.wrapping_add(n)))
+                        .unwrap(),
+                );
             }
             blake3::hash(&all)
         });
@@ -4647,7 +6375,10 @@ mod tests {
         let (c4, e4, _s4) = mem_package(&[("again", 0o644, &[4, 9])], 5000);
         let staged = StagedChunks::new(Some(dl.clone()), Some((old_tree.as_path(), &c1, &e1)));
         let err = materialize_from(&staged, &store, &[3u8; 32], &c4, &e4).unwrap_err();
-        assert!(format!("{err:#}").contains("neither in the installed files nor in"), "{err:#}");
+        assert!(
+            format!("{err:#}").contains("neither in the installed files nor in"),
+            "{err:#}"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -4655,7 +6386,10 @@ mod tests {
     fn a_record_without_its_tree_stops_with_a_code_that_says_how_to_go_on() {
         let dir = tmpdir("no-tree");
         let err = existing_tree(&dir, &[7u8; 32]).unwrap_err();
-        assert_eq!(panpak_core::code_of(&err, ErrorCode::E2000), ErrorCode::E2007);
+        assert_eq!(
+            panpak_core::code_of(&err, ErrorCode::E2000),
+            ErrorCode::E2007
+        );
         assert!(format!("{err}").contains("panpak repair"), "{err}");
         let _ = fs::remove_dir_all(&dir);
     }
@@ -4669,11 +6403,17 @@ mod tests {
         let tree = materialize(&mut f, &store, &root, &chunks, &entries).unwrap();
         let rh = hex(&root);
         let link = tree.join(panpak_core::libpath::FARM_LINK);
-        assert_eq!(fs::read_link(&link).unwrap().to_str().unwrap(), format!("../../farms/{rh}"));
+        assert_eq!(
+            fs::read_link(&link).unwrap().to_str().unwrap(),
+            format!("../../farms/{rh}")
+        );
         let farm = store.join("farms").join(&rh);
         let code = |e: anyhow::Error| panpak_core::code_of(&e, ErrorCode::E2000);
         // The farm folder is made by the resolution; until then the link leads nowhere, and the check says so.
-        assert_eq!(code(check_farm(&tree, &farm, &rh).unwrap_err()), ErrorCode::E2006);
+        assert_eq!(
+            code(check_farm(&tree, &farm, &rh).unwrap_err()),
+            ErrorCode::E2006
+        );
         fs::create_dir_all(&farm).unwrap();
         check_farm(&tree, &farm, &rh).unwrap();
         // The farm is a link to another folder: refused.
@@ -4690,18 +6430,30 @@ mod tests {
         fs::set_permissions(&tree, p).unwrap();
         fs::remove_file(&link).unwrap();
         let err = check_farm(&tree, &farm, &rh).unwrap_err();
-        assert_eq!(panpak_core::code_of(&err, ErrorCode::E2000), ErrorCode::E2006);
+        assert_eq!(
+            panpak_core::code_of(&err, ErrorCode::E2000),
+            ErrorCode::E2006
+        );
         let text = format!("{err}");
-        assert!(text.contains("is missing") && text.contains(&tree.display().to_string()), "{text}");
+        assert!(
+            text.contains("is missing") && text.contains(&tree.display().to_string()),
+            "{text}"
+        );
         std::os::unix::fs::symlink("../../farms/other", &link).unwrap();
-        assert_eq!(code(check_farm(&tree, &farm, &rh).unwrap_err()), ErrorCode::E2006);
+        assert_eq!(
+            code(check_farm(&tree, &farm, &rh).unwrap_err()),
+            ErrorCode::E2006
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn the_library_path_is_relative_and_there_is_no_absolute_list() {
         let dir = tmpdir("ld-env");
-        let man: panpak_core::Manifest = toml::from_str("[app]\nid = \"org.example.app\"\nname = \"A\"\nversion = \"1\"\nentry = \"bin/a\"\n").unwrap();
+        let man: panpak_core::Manifest = toml::from_str(
+            "[app]\nid = \"org.example.app\"\nname = \"A\"\nversion = \"1\"\nentry = \"bin/a\"\n",
+        )
+        .unwrap();
         let (path, root, chunks, entries) = fake_panpak_with_file(&dir, b"x");
         let mut f = File::open(&path).unwrap();
         let store = dir.join("store");
@@ -4709,31 +6461,57 @@ mod tests {
         let rh = hex(&root);
         let farm = store.join("farms").join(&rh);
         fs::create_dir_all(&farm).unwrap();
-        let plan = panpak_core::abi::Plan { loader: None, ld_path: vec![farm.clone(), tree.join("lib")] };
+        let plan = panpak_core::abi::Plan {
+            loader: None,
+            ld_path: vec![farm.clone(), tree.join("lib")],
+        };
         // No mark in the root of the tree: no value at all (there is no absolute list any more).
-        assert!(library_path_env(&store, &tree, &root, &man, &plan).unwrap().is_none());
+        assert!(library_path_env(&store, &tree, &root, &man, &plan)
+            .unwrap()
+            .is_none());
         // With the mark (a link in the root named for the id) the value is relative to the program.
         let mut p = fs::symlink_metadata(&tree).unwrap().permissions();
         p.set_mode(0o755);
         fs::set_permissions(&tree, p).unwrap();
         let name = panpak_core::libpath::link_name("org.example.app");
         std::os::unix::fs::symlink(".", tree.join(&name)).unwrap();
-        let v = library_path_env(&store, &tree, &root, &man, &plan).unwrap().unwrap();
-        assert_eq!(v.to_str().unwrap(), format!("/$ORIGIN/{name}/.farm:/$ORIGIN/{name}/lib"));
+        let v = library_path_env(&store, &tree, &root, &man, &plan)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            v.to_str().unwrap(),
+            format!("/$ORIGIN/{name}/.farm:/$ORIGIN/{name}/lib")
+        );
         // A program (an ELF entry) with no mark is refused: no absolute list to fall back on.
-        let plan0 = panpak_core::abi::Plan { loader: None, ld_path: vec![farm.clone()] };
-        let man_elf: panpak_core::Manifest = toml::from_str("[app]\nid = \"org.example.elf\"\nname = \"A\"\nversion = \"1\"\nentry = \"prog\"\n").unwrap();
+        let plan0 = panpak_core::abi::Plan {
+            loader: None,
+            ld_path: vec![farm.clone()],
+        };
+        let man_elf: panpak_core::Manifest = toml::from_str(
+            "[app]\nid = \"org.example.elf\"\nname = \"A\"\nversion = \"1\"\nentry = \"prog\"\n",
+        )
+        .unwrap();
         fs::write(tree.join("prog"), b"\x7fELF....").unwrap();
         let err = library_path_env_or_refuse(&store, &tree, &root, &man_elf, &plan0).unwrap_err();
-        assert_eq!(panpak_core::code_of(&err, ErrorCode::E2000), ErrorCode::E0009);
+        assert_eq!(
+            panpak_core::code_of(&err, ErrorCode::E2000),
+            ErrorCode::E0009
+        );
         assert!(format!("{err:#}").contains("make it again"), "{err:#}");
         // A script with no mark has no value, and is not refused.
         let man_script: panpak_core::Manifest = toml::from_str("[app]\nid = \"org.example.script\"\nname = \"A\"\nversion = \"1\"\nentry = \"bin/hello\"\n").unwrap();
-        assert!(library_path_env_or_refuse(&store, &tree, &root, &man_script, &plan0).unwrap().is_none());
+        assert!(
+            library_path_env_or_refuse(&store, &tree, &root, &man_script, &plan0)
+                .unwrap()
+                .is_none()
+        );
         // And a damaged farm link stops the start instead of giving a value that leads nowhere.
         fs::remove_file(tree.join(".farm")).unwrap();
         let err = library_path_env(&store, &tree, &root, &man, &plan).unwrap_err();
-        assert_eq!(panpak_core::code_of(&err, ErrorCode::E2000), ErrorCode::E2006);
+        assert_eq!(
+            panpak_core::code_of(&err, ErrorCode::E2000),
+            ErrorCode::E2006
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -4779,8 +6557,16 @@ mod tests {
         let e = panpak_core::verify_stub_range(&mut f, 8, &man).unwrap_err();
         assert_eq!(code(e), ErrorCode::E1002);
         // A chunk that does not match its hash.
-        let c = Chunk { hash: [1u8; 32], off: 0, comp: 1, raw: 3 };
-        assert_eq!(code(panpak_core::verify_chunk(&c, b"abc").unwrap_err()), ErrorCode::E0005);
+        let c = Chunk {
+            hash: [1u8; 32],
+            off: 0,
+            comp: 1,
+            raw: 3,
+        };
+        assert_eq!(
+            code(panpak_core::verify_chunk(&c, b"abc").unwrap_err()),
+            ErrorCode::E0005
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -4802,7 +6588,8 @@ mod tests {
     #[test]
     fn materialize_rejects_absolute_symlink() {
         let dir = tmpdir("link-abs");
-        let (path, root, chunks, entries) = fake_panpak_with_links(&dir, "a.panpak", &[("evil", "/etc/passwd")]);
+        let (path, root, chunks, entries) =
+            fake_panpak_with_links(&dir, "a.panpak", &[("evil", "/etc/passwd")]);
         let mut f = File::open(&path).unwrap();
         assert!(materialize(&mut f, &dir.join("store"), &root, &chunks, &entries).is_err());
         let _ = fs::remove_dir_all(&dir);
@@ -4836,7 +6623,10 @@ mod tests {
             fake_panpak_with_links(&dir, "o.panpak", &[("latest", "bin/hello")]);
         let mut f = File::open(&path).unwrap();
         let tree = materialize(&mut f, &dir.join("store"), &root, &chunks, &entries).unwrap();
-        assert_eq!(fs::read_link(tree.join("latest")).unwrap(), PathBuf::from("bin/hello"));
+        assert_eq!(
+            fs::read_link(tree.join("latest")).unwrap(),
+            PathBuf::from("bin/hello")
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -4848,7 +6638,10 @@ mod tests {
         let (path, root, chunks, entries) = fake_panpak_with_links(
             &dir,
             "i.panpak",
-            &[("usr/translations/karchive6_qt.qm", "../share/locale/ru/LC_MESSAGES/karchive6_qt.qm")],
+            &[(
+                "usr/translations/karchive6_qt.qm",
+                "../share/locale/ru/LC_MESSAGES/karchive6_qt.qm",
+            )],
         );
         let mut f = File::open(&path).unwrap();
         let tree = materialize(&mut f, &dir.join("store"), &root, &chunks, &entries).unwrap();
@@ -4863,7 +6656,10 @@ mod tests {
     fn abi_parse_ldconfig_and_glob() {
         let sample = "ldconfig mock\n\tlibgtk-3.so.0 (libc6,x86-64) => /lib/x86_64-linux-gnu/libgtk-3.so.0\n\tlibc.so.6 (libc6,x86-64) => /lib/x86_64-linux-gnu/libc.so.6\n";
         let m = abi::parse_ldconfig(sample);
-        assert_eq!(m["libgtk-3.so.0"], PathBuf::from("/lib/x86_64-linux-gnu/libgtk-3.so.0"));
+        assert_eq!(
+            m["libgtk-3.so.0"],
+            PathBuf::from("/lib/x86_64-linux-gnu/libgtk-3.so.0")
+        );
         assert!(abi::glob_match("libGL*", "libGL.so.1"));
         assert!(!abi::glob_match("libGL*", "libEGL.so.1"));
         assert!(!abi::glob_match("*vulkan*", "libvulkan.so.1")); // Prefix/suffix only.
@@ -4874,13 +6670,27 @@ mod tests {
     fn abi_decide_host_bundle_prefer() {
         use abi::{decide, Source};
         use std::collections::HashMap;
-        let host: HashMap<String, PathBuf> =
-            [("a.so", "/lib/a.so"), ("gl.so", "/lib/gl.so")].into_iter().map(|(k, v)| (k.into(), v.into())).collect();
-        let bund: HashMap<String, PathBuf> =
-            [("a.so", "lib/a.so"), ("b.so", "lib/b.so"), ("gl.so", "lib/gl.so")]
-                .into_iter().map(|(k, v)| (k.into(), v.into())).collect();
+        let host: HashMap<String, PathBuf> = [("a.so", "/lib/a.so"), ("gl.so", "/lib/gl.so")]
+            .into_iter()
+            .map(|(k, v)| (k.into(), v.into()))
+            .collect();
+        let bund: HashMap<String, PathBuf> = [
+            ("a.so", "lib/a.so"),
+            ("b.so", "lib/b.so"),
+            ("gl.so", "lib/gl.so"),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.into(), v.into()))
+        .collect();
         // The included copy wins when the package has one; the system copy when it does not.
-        let d = decide(&["a.so".into(), "b.so".into(), "c.so".into()], &[], &[], &host_c(&host), &bund).unwrap();
+        let d = decide(
+            &["a.so".into(), "b.so".into(), "c.so".into()],
+            &[],
+            &[],
+            &host_c(&host),
+            &bund,
+        )
+        .unwrap();
         assert!(d.contains(&("a.so".into(), Source::Bundled("lib/a.so".into()))));
         assert!(d.contains(&("b.so".into(), Source::Bundled("lib/b.so".into()))));
         assert!(d.contains(&("c.so".into(), Source::Host("/lib/c.so".into()))));
@@ -4888,7 +6698,14 @@ mod tests {
         let d = decide(&["gl.so".into()], &["gl*".to_string()], &[], &host, &bund).unwrap();
         assert!(d.contains(&("gl.so".into(), Source::Host("/lib/gl.so".into()))));
         // prefer_host missing on the host: error, never substituted.
-        assert!(decide(&["missing.so".into()], &["missing*".to_string()], &[], &host, &bund).is_err());
+        assert!(decide(
+            &["missing.so".into()],
+            &["missing*".to_string()],
+            &[],
+            &host,
+            &bund
+        )
+        .is_err());
         // needs missing everywhere: error.
         assert!(decide(&["nope.so".into()], &[], &[], &host, &bund).is_err());
         // A library that only modules ask for: left out when nothing provides it, not an error.
@@ -4897,7 +6714,9 @@ mod tests {
     }
 
     /// `host` plus a library `c.so` that the bundle does not have.
-    fn host_c(host: &std::collections::HashMap<String, PathBuf>) -> std::collections::HashMap<String, PathBuf> {
+    fn host_c(
+        host: &std::collections::HashMap<String, PathBuf>,
+    ) -> std::collections::HashMap<String, PathBuf> {
         let mut h = host.clone();
         h.insert("c.so".into(), "/lib/c.so".into());
         h
@@ -4910,10 +6729,20 @@ mod tests {
         use abi::{decide, decide_with, Source};
         use std::collections::HashMap;
         let map = |names: &[&str], dir: &str| -> HashMap<String, PathBuf> {
-            names.iter().map(|n| (n.to_string(), PathBuf::from(format!("{dir}/{n}")))).collect()
+            names
+                .iter()
+                .map(|n| (n.to_string(), PathBuf::from(format!("{dir}/{n}"))))
+                .collect()
         };
         let who = |name: &str, host: &[&str], bund: &[&str]| -> char {
-            let d = decide(&[name.to_string()], &[], &[], &map(host, "/usr/lib"), &map(bund, "lib")).unwrap();
+            let d = decide(
+                &[name.to_string()],
+                &[],
+                &[],
+                &map(host, "/usr/lib"),
+                &map(bund, "lib"),
+            )
+            .unwrap();
             match &d.iter().find(|(n, _)| n == name).expect("decided").1 {
                 Source::Host(_) => 'H',
                 Source::Bundled(_) => 'B',
@@ -4921,63 +6750,175 @@ mod tests {
         };
         // (name, in the system, in the bundle, expected)
         let table: &[(&str, &[&str], &[&str], char)] = &[
-            ("libSoundTouch.so.1", &["libSoundTouch.so.1"], &["libSoundTouch.so.1"], 'B'),
+            (
+                "libSoundTouch.so.1",
+                &["libSoundTouch.so.1"],
+                &["libSoundTouch.so.1"],
+                'B',
+            ),
             ("libfoo.so.1", &["libfoo.so.1"], &[], 'H'),
             ("libfoo.so.1", &[], &["libfoo.so.1"], 'B'),
             // glibc: the system wins even when the bundle has the library but no libc.
             ("libm.so.6", &["libm.so.6"], &["libm.so.6"], 'H'),
-            ("libpthread.so.0", &["libpthread.so.0"], &["libpthread.so.0"], 'H'),
-            ("libnss_files.so.2", &["libnss_files.so.2"], &["libnss_files.so.2"], 'H'),
+            (
+                "libpthread.so.0",
+                &["libpthread.so.0"],
+                &["libpthread.so.0"],
+                'H',
+            ),
+            (
+                "libnss_files.so.2",
+                &["libnss_files.so.2"],
+                &["libnss_files.so.2"],
+                'H',
+            ),
             ("libm.so.6", &[], &["libm.so.6"], 'B'),
             // Graphics stack: the system wins, and the bundle is the fallback (libglvnd moves as one family: `abi_glvnd_family_table`).
-            ("libvulkan.so.1", &["libvulkan.so.1"], &["libvulkan.so.1"], 'H'),
+            (
+                "libvulkan.so.1",
+                &["libvulkan.so.1"],
+                &["libvulkan.so.1"],
+                'H',
+            ),
             ("libgbm.so.1", &["libgbm.so.1"], &["libgbm.so.1"], 'H'),
             ("libdrm.so.2", &["libdrm.so.2"], &["libdrm.so.2"], 'H'),
-            ("libdrm_amdgpu.so.1", &["libdrm_amdgpu.so.1"], &["libdrm_amdgpu.so.1"], 'H'),
-            ("libnvidia-glcore.so.550", &["libnvidia-glcore.so.550"], &["libnvidia-glcore.so.550"], 'H'),
-            ("libxcb-dri3.so.0", &["libxcb-dri3.so.0"], &["libxcb-dri3.so.0"], 'H'),
+            (
+                "libdrm_amdgpu.so.1",
+                &["libdrm_amdgpu.so.1"],
+                &["libdrm_amdgpu.so.1"],
+                'H',
+            ),
+            (
+                "libnvidia-glcore.so.550",
+                &["libnvidia-glcore.so.550"],
+                &["libnvidia-glcore.so.550"],
+                'H',
+            ),
+            (
+                "libxcb-dri3.so.0",
+                &["libxcb-dri3.so.0"],
+                &["libxcb-dri3.so.0"],
+                'H',
+            ),
             // The libraries internal to Mesa are on neither list (the build refuses them): a package made by hand that carries one uses its copy.
             ("libglapi.so.0", &["libglapi.so.0"], &["libglapi.so.0"], 'B'),
-            ("libxcb-dri2.so.0", &["libxcb-dri2.so.0"], &["libxcb-dri2.so.0"], 'B'),
+            (
+                "libxcb-dri2.so.0",
+                &["libxcb-dri2.so.0"],
+                &["libxcb-dri2.so.0"],
+                'B',
+            ),
             ("libvulkan.so.1", &[], &["libvulkan.so.1"], 'B'),
             // The Wayland client libraries go with the host's EGL: always the system copy, the bundle only as the fallback.
-            ("libwayland-client.so.0", &["libwayland-client.so.0"], &["libwayland-client.so.0"], 'H'),
-            ("libwayland-egl.so.1", &["libwayland-egl.so.1"], &["libwayland-egl.so.1"], 'H'),
-            ("libwayland-cursor.so.0", &["libwayland-cursor.so.0"], &["libwayland-cursor.so.0"], 'H'),
-            ("libwayland-client.so.0", &[], &["libwayland-client.so.0"], 'B'),
+            (
+                "libwayland-client.so.0",
+                &["libwayland-client.so.0"],
+                &["libwayland-client.so.0"],
+                'H',
+            ),
+            (
+                "libwayland-egl.so.1",
+                &["libwayland-egl.so.1"],
+                &["libwayland-egl.so.1"],
+                'H',
+            ),
+            (
+                "libwayland-cursor.so.0",
+                &["libwayland-cursor.so.0"],
+                &["libwayland-cursor.so.0"],
+                'H',
+            ),
+            (
+                "libwayland-client.so.0",
+                &[],
+                &["libwayland-client.so.0"],
+                'B',
+            ),
             // Not on the list: the included copy wins.
-            ("libasound.so.2", &["libasound.so.2"], &["libasound.so.2"], 'B'),
-            ("libfreetype.so.6", &["libfreetype.so.6"], &["libfreetype.so.6"], 'B'),
+            (
+                "libasound.so.2",
+                &["libasound.so.2"],
+                &["libasound.so.2"],
+                'B',
+            ),
+            (
+                "libfreetype.so.6",
+                &["libfreetype.so.6"],
+                &["libfreetype.so.6"],
+                'B',
+            ),
         ];
         for (name, host, bund, want) in table {
-            assert_eq!(who(name, host, bund), *want, "{name} host={host:?} bundle={bund:?}");
+            assert_eq!(
+                who(name, host, bund),
+                *want,
+                "{name} host={host:?} bundle={bund:?}"
+            );
         }
         // libstdc++ and libgcc_s follow the choice made from the symbol versions; the bundled
         // copy without a choice; the only copy when there is just one.
         let both = |prefs: &HashMap<String, bool>, n: &str| -> char {
-            let d = decide_with(&[n.to_string()], &[], &[], &map(&[n], "/usr/lib"), &map(&[n], "lib"), prefs).unwrap();
-            if matches!(d[0].1, Source::Host(_)) { 'H' } else { 'B' }
+            let d = decide_with(
+                &[n.to_string()],
+                &[],
+                &[],
+                &map(&[n], "/usr/lib"),
+                &map(&[n], "lib"),
+                prefs,
+            )
+            .unwrap();
+            if matches!(d[0].1, Source::Host(_)) {
+                'H'
+            } else {
+                'B'
+            }
         };
         let none = HashMap::new();
-        let host_pref = HashMap::from([("libstdc++.so.6".to_string(), true), ("libgcc_s.so.1".to_string(), false)]);
+        let host_pref = HashMap::from([
+            ("libstdc++.so.6".to_string(), true),
+            ("libgcc_s.so.1".to_string(), false),
+        ]);
         assert_eq!(both(&none, "libstdc++.so.6"), 'B');
         assert_eq!(both(&host_pref, "libstdc++.so.6"), 'H');
         assert_eq!(both(&host_pref, "libgcc_s.so.1"), 'B');
         assert_eq!(who("libstdc++.so.6", &["libstdc++.so.6"], &[]), 'H');
         assert_eq!(who("libstdc++.so.6", &[], &["libstdc++.so.6"]), 'B');
         // prefer_host: always the system.
-        assert!(!decide(&["libSoundTouch.so.1".into()], &[], &["libSoundTouch*".into()], &map(&["libSoundTouch.so.1"], "/usr/lib"), &map(&["libSoundTouch.so.1"], "lib")).unwrap().is_empty(), "present: decided as usual");
-        let d = decide(&["libSoundTouch.so.1".into()], &["libSoundTouch*".into()], &[], &map(&["libSoundTouch.so.1"], "/usr/lib"), &map(&["libSoundTouch.so.1"], "lib")).unwrap();
+        assert!(
+            !decide(
+                &["libSoundTouch.so.1".into()],
+                &[],
+                &["libSoundTouch*".into()],
+                &map(&["libSoundTouch.so.1"], "/usr/lib"),
+                &map(&["libSoundTouch.so.1"], "lib")
+            )
+            .unwrap()
+            .is_empty(),
+            "present: decided as usual"
+        );
+        let d = decide(
+            &["libSoundTouch.so.1".into()],
+            &["libSoundTouch*".into()],
+            &[],
+            &map(&["libSoundTouch.so.1"], "/usr/lib"),
+            &map(&["libSoundTouch.so.1"], "lib"),
+        )
+        .unwrap();
         assert!(matches!(d[0].1, Source::Host(_)));
         // A bundle with its own glibc (B-world) keeps everything in the bundle, graphics included
         // (it is the case of a package for musl or an old system; prefer_host opts out).
         let d = decide(
             &["libc.so.6".into(), "libGL.so.1".into(), "libz.so.1".into()],
-            &[], &[],
+            &[],
+            &[],
             &map(&["libc.so.6", "libGL.so.1", "libz.so.1"], "/usr/lib"),
             &map(&["libc.so.6", "libGL.so.1", "libz.so.1"], "lib"),
-        ).unwrap();
-        assert!(d.iter().all(|(_, s)| matches!(s, Source::Bundled(_))), "{d:?}");
+        )
+        .unwrap();
+        assert!(
+            d.iter().all(|(_, s)| matches!(s, Source::Bundled(_))),
+            "{d:?}"
+        );
     }
 
     /// libglvnd: the members (libGLdispatch and every name that the package carries or asks for) all from the system when it has all of them,
@@ -4987,15 +6928,34 @@ mod tests {
         use abi::{decide, Source, GLVND_FAMILY};
         use std::collections::HashMap;
         let map = |names: &[&str], dir: &str| -> HashMap<String, PathBuf> {
-            names.iter().map(|n| (n.to_string(), PathBuf::from(format!("{dir}/{n}")))).collect()
+            names
+                .iter()
+                .map(|n| (n.to_string(), PathBuf::from(format!("{dir}/{n}"))))
+                .collect()
         };
         let all: Vec<&str> = GLVND_FAMILY.to_vec();
-        let ubuntu: Vec<&str> = all.iter().copied().filter(|n| *n != "libOpenGL.so.0").collect();
-        let no_gles1: Vec<&str> = all.iter().copied().filter(|n| *n != "libGLESv1_CM.so.1").collect();
+        let ubuntu: Vec<&str> = all
+            .iter()
+            .copied()
+            .filter(|n| *n != "libOpenGL.so.0")
+            .collect();
+        let no_gles1: Vec<&str> = all
+            .iter()
+            .copied()
+            .filter(|n| *n != "libGLESv1_CM.so.1")
+            .collect();
         // The five that the AppImage of FreeCAD carries, and a system that has them and libGLESv2 but not libGLESv1_CM (this host).
         let five: Vec<&str> = all[..5].to_vec();
-        let five_and_gles2: Vec<&str> = all.iter().copied().filter(|n| *n != "libGLESv1_CM.so.1").collect();
-        let five_without_opengl: Vec<&str> = five.iter().copied().filter(|n| *n != "libOpenGL.so.0").collect();
+        let five_and_gles2: Vec<&str> = all
+            .iter()
+            .copied()
+            .filter(|n| *n != "libGLESv1_CM.so.1")
+            .collect();
+        let five_without_opengl: Vec<&str> = five
+            .iter()
+            .copied()
+            .filter(|n| *n != "libOpenGL.so.0")
+            .collect();
         // The sources of the seven names, in the order of GLVND_FAMILY ('-' when not decided), or "error".
         let sources = |needs: &[&str], host: &[&str], bund: &[&str]| -> String {
             let needs: Vec<String> = needs.iter().map(|n| n.to_string()).collect();
@@ -5014,7 +6974,13 @@ mod tests {
             }
         };
         // (case, needs, in the system, in the package, expected sources of the seven names)
-        type Case<'a> = (&'a str, &'a [&'a str], &'a [&'a str], &'a [&'a str], &'a str);
+        type Case<'a> = (
+            &'a str,
+            &'a [&'a str],
+            &'a [&'a str],
+            &'a [&'a str],
+            &'a str,
+        );
         let table: &[Case] = &[
             ("complete system: all from the system", &["libOpenGL.so.0"], &all, &all, "HHHHHHH"),
             ("complete system, the app needs EGL only: all from the system", &["libEGL.so.1"], &all, &all, "HHHHHHH"),
@@ -5036,16 +7002,40 @@ mod tests {
             assert_eq!(sources(needs, host, bund), *want, "{case}");
         }
         // (3) says which library is missing, with the message of a missing library.
-        let e = decide(&["libGLESv2.so.2".into()], &[], &[], &map(&five, "/usr/lib"), &map(&five, "lib")).unwrap_err().to_string();
-        assert!(e.contains("libGLESv2.so.2 missing on the host and not included in the tree"), "{e}");
+        let e = decide(
+            &["libGLESv2.so.2".into()],
+            &[],
+            &[],
+            &map(&five, "/usr/lib"),
+            &map(&five, "lib"),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            e.contains("libGLESv2.so.2 missing on the host and not included in the tree"),
+            "{e}"
+        );
         // A package with its own glibc keeps its own dispatchers.
         let mut bund = all.clone();
         bund.push("libc.so.6");
         let needs = vec!["libc.so.6".to_string(), "libGL.so.1".to_string()];
-        let d = decide(&needs, &[], &[], &map(&bund, "/usr/lib"), &map(&bund, "lib")).unwrap();
-        assert!(d.iter().all(|(_, s)| matches!(s, Source::Bundled(_))), "{d:?}");
+        let d = decide(
+            &needs,
+            &[],
+            &[],
+            &map(&bund, "/usr/lib"),
+            &map(&bund, "lib"),
+        )
+        .unwrap();
+        assert!(
+            d.iter().all(|(_, s)| matches!(s, Source::Bundled(_))),
+            "{d:?}"
+        );
         // Each name is decided once (a second decision by the rule of each name would make the farm mix: `apply` keeps the last link).
-        let needs: Vec<String> = ["libOpenGL.so.0", "libEGL.so.1", "libz.so.1"].iter().map(|n| n.to_string()).collect();
+        let needs: Vec<String> = ["libOpenGL.so.0", "libEGL.so.1", "libz.so.1"]
+            .iter()
+            .map(|n| n.to_string())
+            .collect();
         let mut host_z = all.clone();
         host_z.push("libz.so.1");
         let mut ubuntu_z = ubuntu.clone();
@@ -5061,18 +7051,71 @@ mod tests {
         }
         // A choice of the symbol check on a name of the family is ignored: the family stays with the side decided.
         let prefs: HashMap<String, bool> = [("libOpenGL.so.0".to_string(), false)].into();
-        let d = abi::decide_with(&needs, &[], &[], &map(&host_z, "/usr/lib"), &map(&all, "lib"), &prefs).unwrap();
-        assert!(d.iter().filter(|(n, _)| GLVND_FAMILY.contains(&n.as_str())).all(|(_, s)| matches!(s, Source::Host(_))), "{d:?}");
+        let d = abi::decide_with(
+            &needs,
+            &[],
+            &[],
+            &map(&host_z, "/usr/lib"),
+            &map(&all, "lib"),
+            &prefs,
+        )
+        .unwrap();
+        assert!(
+            d.iter()
+                .filter(|(n, _)| GLVND_FAMILY.contains(&n.as_str()))
+                .all(|(_, s)| matches!(s, Source::Host(_))),
+            "{d:?}"
+        );
         // prefer_host on the whole family: all the members from the system, also the ones the package carries and nothing asked for.
         let pref: Vec<String> = vec!["libGL*".into(), "libOpenGL*".into(), "libEGL*".into()];
-        let d = decide(&["libEGL.so.1".into()], &pref, &[], &map(&all, "/usr/lib"), &map(&all, "lib")).unwrap();
-        assert_eq!(d.iter().filter(|(n, s)| GLVND_FAMILY.contains(&n.as_str()) && matches!(s, Source::Host(_))).count(), 7, "{d:?}");
-        assert!(decide(&["libEGL.so.1".into()], &pref, &[], &map(&ubuntu, "/usr/lib"), &map(&all, "lib")).unwrap_err().to_string().contains("prefer_host but missing on the host"));
+        let d = decide(
+            &["libEGL.so.1".into()],
+            &pref,
+            &[],
+            &map(&all, "/usr/lib"),
+            &map(&all, "lib"),
+        )
+        .unwrap();
+        assert_eq!(
+            d.iter()
+                .filter(|(n, s)| GLVND_FAMILY.contains(&n.as_str()) && matches!(s, Source::Host(_)))
+                .count(),
+            7,
+            "{d:?}"
+        );
+        assert!(decide(
+            &["libEGL.so.1".into()],
+            &pref,
+            &[],
+            &map(&ubuntu, "/usr/lib"),
+            &map(&all, "lib")
+        )
+        .unwrap_err()
+        .to_string()
+        .contains("prefer_host but missing on the host"));
         // A member that only a module asks for and that neither side has does not stop the start.
-        let d = decide(&["libGL.so.1".into(), "libGLESv1_CM.so.1".into()], &[], &["libGLESv1_CM.so.1".into()], &map(&five, "/usr/lib"), &map(&five, "lib")).unwrap();
-        assert!(!d.iter().any(|(n, _)| n == "libGLESv1_CM.so.1") && d.iter().any(|(n, _)| n == "libGL.so.1"), "{d:?}");
+        let d = decide(
+            &["libGL.so.1".into(), "libGLESv1_CM.so.1".into()],
+            &[],
+            &["libGLESv1_CM.so.1".into()],
+            &map(&five, "/usr/lib"),
+            &map(&five, "lib"),
+        )
+        .unwrap();
+        assert!(
+            !d.iter().any(|(n, _)| n == "libGLESv1_CM.so.1")
+                && d.iter().any(|(n, _)| n == "libGL.so.1"),
+            "{d:?}"
+        );
         // prefer_host on a part of the family that the package carries: an error.
-        let e = decide(&["libGL.so.1".into()], &["libGL.so.1".into()], &[], &map(&all, "/usr/lib"), &map(&all, "lib")).unwrap_err();
+        let e = decide(
+            &["libGL.so.1".into()],
+            &["libGL.so.1".into()],
+            &[],
+            &map(&all, "/usr/lib"),
+            &map(&all, "lib"),
+        )
+        .unwrap_err();
         assert!(e.to_string().contains("moves whole"), "{e}");
     }
 
@@ -5082,15 +7125,31 @@ mod tests {
         use abi::{decide, family_of, Source};
         use std::collections::HashMap;
         let map = |names: &[&str], dir: &str| -> HashMap<String, PathBuf> {
-            names.iter().map(|n| (n.to_string(), PathBuf::from(format!("{dir}/{n}")))).collect()
-        };
-        let needs = |names: &[&str]| -> Vec<String> { names.iter().map(|n| n.to_string()).collect() };
-        let sources = |names: &[&str], host: &[&str], bund: &[&str]| -> String {
-            decide(&needs(names), &[], &[], &map(host, "/usr/lib"), &map(bund, "lib"))
-                .unwrap()
+            names
                 .iter()
-                .map(|(_, s)| if matches!(s, Source::Host(_)) { 'H' } else { 'B' })
+                .map(|n| (n.to_string(), PathBuf::from(format!("{dir}/{n}"))))
                 .collect()
+        };
+        let needs =
+            |names: &[&str]| -> Vec<String> { names.iter().map(|n| n.to_string()).collect() };
+        let sources = |names: &[&str], host: &[&str], bund: &[&str]| -> String {
+            decide(
+                &needs(names),
+                &[],
+                &[],
+                &map(host, "/usr/lib"),
+                &map(bund, "lib"),
+            )
+            .unwrap()
+            .iter()
+            .map(|(_, s)| {
+                if matches!(s, Source::Host(_)) {
+                    'H'
+                } else {
+                    'B'
+                }
+            })
+            .collect()
         };
         let glib = ["libglib-2.0.so.0", "libgobject-2.0.so.0", "libgio-2.0.so.0"];
         // The bundle has every GLib library the app needs: the bundle.
@@ -5102,27 +7161,59 @@ mod tests {
         // Only the system has them: the system.
         assert_eq!(sources(&glib, &glib, &[]), "HHH");
         // GTK with GDK, GdkPixbuf, ATK, Pango, Cairo.
-        let gtk = ["libgtk-3.so.0", "libgdk-3.so.0", "libgdk_pixbuf-2.0.so.0", "libatk-1.0.so.0", "libpango-1.0.so.0", "libcairo.so.2"];
+        let gtk = [
+            "libgtk-3.so.0",
+            "libgdk-3.so.0",
+            "libgdk_pixbuf-2.0.so.0",
+            "libatk-1.0.so.0",
+            "libpango-1.0.so.0",
+            "libcairo.so.2",
+        ];
         assert_eq!(sources(&gtk, &gtk, &gtk), "BBBBBB");
         assert_eq!(sources(&gtk, &gtk, &gtk[..3]), "HHHHHH");
         let gtk4 = ["libgtk-4.so.1", "libgdk_pixbuf-2.0.so.0"];
         assert_eq!(sources(&gtk4, &gtk4, &gtk4[1..]), "HH");
         // GStreamer: libgst*.
-        let gst = ["libgstreamer-1.0.so.0", "libgstbase-1.0.so.0", "libgstvideo-1.0.so.0"];
+        let gst = [
+            "libgstreamer-1.0.so.0",
+            "libgstbase-1.0.so.0",
+            "libgstvideo-1.0.so.0",
+        ];
         assert_eq!(sources(&gst, &gst, &gst[..2]), "HHH");
         assert_eq!(sources(&gst, &gst, &gst), "BBB");
         // FFmpeg: all or nothing.
-        let ff = ["libavcodec.so.60", "libavformat.so.60", "libavutil.so.58", "libswscale.so.7"];
+        let ff = [
+            "libavcodec.so.60",
+            "libavformat.so.60",
+            "libavutil.so.58",
+            "libswscale.so.7",
+        ];
         assert_eq!(sources(&ff, &ff, &ff[..3]), "HHHH");
         assert_eq!(sources(&ff, &ff, &ff), "BBBB");
         // A library of no family is not tied to them.
-        assert_eq!(sources(&["libz.so.1", "libglib-2.0.so.0"], &["libz.so.1", "libglib-2.0.so.0"], &["libz.so.1"]), "BH");
+        assert_eq!(
+            sources(
+                &["libz.so.1", "libglib-2.0.so.0"],
+                &["libz.so.1", "libglib-2.0.so.0"],
+                &["libz.so.1"]
+            ),
+            "BH"
+        );
         // Membership.
         for (n, fam) in [
-            ("libglib-2.0.so.0", Some("GLib")), ("libgmodule-2.0.so.0", Some("GLib")), ("libgtk-x11-2.0.so.0", Some("GTK")),
-            ("libgdk-3.so.0", Some("GTK")), ("libatspi.so.0", Some("GTK")), ("libpangocairo-1.0.so.0", Some("GTK")),
-            ("libgstapp-1.0.so.0", Some("GStreamer")), ("libavfilter.so.9", Some("FFmpeg")), ("libswresample.so.4", Some("FFmpeg")),
-            ("libQt6Core.so.6", Some("Qt6")), ("libKF5Auth.so.5", Some("Qt5")), ("libz.so.1", None), ("libcairo.so.1", None),
+            ("libglib-2.0.so.0", Some("GLib")),
+            ("libgmodule-2.0.so.0", Some("GLib")),
+            ("libgtk-x11-2.0.so.0", Some("GTK")),
+            ("libgdk-3.so.0", Some("GTK")),
+            ("libatspi.so.0", Some("GTK")),
+            ("libpangocairo-1.0.so.0", Some("GTK")),
+            ("libgstapp-1.0.so.0", Some("GStreamer")),
+            ("libavfilter.so.9", Some("FFmpeg")),
+            ("libswresample.so.4", Some("FFmpeg")),
+            ("libQt6Core.so.6", Some("Qt6")),
+            ("libKF5Auth.so.5", Some("Qt5")),
+            ("libz.so.1", None),
+            ("libcairo.so.1", None),
         ] {
             assert_eq!(family_of(n), fam, "{n}");
         }
@@ -5135,29 +7226,72 @@ mod tests {
         use abi::{decide_with, Source};
         use std::collections::HashMap;
         let map = |names: &[&str], dir: &str| -> HashMap<String, PathBuf> {
-            names.iter().map(|n| (n.to_string(), PathBuf::from(format!("{dir}/{n}")))).collect()
+            names
+                .iter()
+                .map(|n| (n.to_string(), PathBuf::from(format!("{dir}/{n}"))))
+                .collect()
         };
         let both = ["libfoo.so.1", "libvulkan.so.1", "libm.so.6"];
         let needs: Vec<String> = both.iter().map(|n| n.to_string()).collect();
         let prefs: HashMap<String, bool> = both.iter().map(|n| (n.to_string(), true)).collect();
-        let d = decide_with(&needs, &[], &[], &map(&both, "/usr/lib"), &map(&both, "lib"), &prefs).unwrap();
+        let d = decide_with(
+            &needs,
+            &[],
+            &[],
+            &map(&both, "/usr/lib"),
+            &map(&both, "lib"),
+            &prefs,
+        )
+        .unwrap();
         // libfoo follows the choice (system); libvulkan and libm are the system's anyway.
         assert!(d.iter().all(|(_, s)| matches!(s, Source::Host(_))));
         let back: HashMap<String, bool> = both.iter().map(|n| (n.to_string(), false)).collect();
-        let d = decide_with(&needs, &[], &[], &map(&both, "/usr/lib"), &map(&both, "lib"), &back).unwrap();
+        let d = decide_with(
+            &needs,
+            &[],
+            &[],
+            &map(&both, "/usr/lib"),
+            &map(&both, "lib"),
+            &back,
+        )
+        .unwrap();
         // The choice "bundled" is honoured for libfoo only: libvulkan and libm stay with the system.
-        assert!(matches!(d[0].1, Source::Bundled(_)) && matches!(d[1].1, Source::Host(_)) && matches!(d[2].1, Source::Host(_)), "{d:?}");
+        assert!(
+            matches!(d[0].1, Source::Bundled(_))
+                && matches!(d[1].1, Source::Host(_))
+                && matches!(d[2].1, Source::Host(_)),
+            "{d:?}"
+        );
         // prefer_host is stronger than a choice.
-        let d = decide_with(&needs, &["libfoo*".into()], &[], &map(&both, "/usr/lib"), &map(&both, "lib"), &back).unwrap();
+        let d = decide_with(
+            &needs,
+            &["libfoo*".into()],
+            &[],
+            &map(&both, "/usr/lib"),
+            &map(&both, "lib"),
+            &back,
+        )
+        .unwrap();
         assert!(matches!(d[0].1, Source::Host(_)));
         // A library that only modules ask for is decided like any other when something provides it; it is left out only when nothing does.
-        let d = decide_with(&needs, &[], &["libfoo*".into()], &map(&both, "/usr/lib"), &map(&both, "lib"), &prefs).unwrap();
+        let d = decide_with(
+            &needs,
+            &[],
+            &["libfoo*".into()],
+            &map(&both, "/usr/lib"),
+            &map(&both, "lib"),
+            &prefs,
+        )
+        .unwrap();
         assert!(d.iter().any(|(n, _)| n == "libfoo.so.1"));
         // A bundle with its own glibc ignores the choices: everything is the bundle's.
         let w = ["libc.so.6", "libfoo.so.1"];
         let wn: Vec<String> = w.iter().map(|n| n.to_string()).collect();
         let d = decide_with(&wn, &[], &[], &map(&w, "/usr/lib"), &map(&w, "lib"), &prefs).unwrap();
-        assert!(d.iter().all(|(_, s)| matches!(s, Source::Bundled(_))), "{d:?}");
+        assert!(
+            d.iter().all(|(_, s)| matches!(s, Source::Bundled(_))),
+            "{d:?}"
+        );
     }
 
     #[test]
@@ -5166,13 +7300,30 @@ mod tests {
         use std::collections::HashMap;
         // Bundle with complete 2.36 glibc, host with 2.39: the whole family goes
         // from the bundle (loader included), never mixed.
-        let host: HashMap<String, PathBuf> =
-            [("libc.so.6", "/lib/libc.so.6"), ("libm.so.6", "/lib/libm.so.6"), ("gtk.so", "/lib/gtk.so")]
-                .into_iter().map(|(k, v)| (k.to_string(), PathBuf::from(v))).collect();
-        let bund: HashMap<String, PathBuf> =
-            [("libc.so.6", "lib/libc.so.6"), ("libm.so.6", "lib/libm.so.6"), ("gtk.so", "lib/gtk.so")]
-                .into_iter().map(|(k, v)| (k.to_string(), PathBuf::from(v))).collect();
-        let d = decide(&["libc.so.6".into(), "libm.so.6".into(), "gtk.so".into()], &[], &[], &host, &bund).unwrap();
+        let host: HashMap<String, PathBuf> = [
+            ("libc.so.6", "/lib/libc.so.6"),
+            ("libm.so.6", "/lib/libm.so.6"),
+            ("gtk.so", "/lib/gtk.so"),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), PathBuf::from(v)))
+        .collect();
+        let bund: HashMap<String, PathBuf> = [
+            ("libc.so.6", "lib/libc.so.6"),
+            ("libm.so.6", "lib/libm.so.6"),
+            ("gtk.so", "lib/gtk.so"),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), PathBuf::from(v)))
+        .collect();
+        let d = decide(
+            &["libc.so.6".into(), "libm.so.6".into(), "gtk.so".into()],
+            &[],
+            &[],
+            &host,
+            &bund,
+        )
+        .unwrap();
         assert!(d.contains(&("libc.so.6".into(), Source::Bundled("lib/libc.so.6".into()))));
         assert!(d.contains(&("libm.so.6".into(), Source::Bundled("lib/libm.so.6".into()))));
         // B-world: gtk too (in the bundle) comes from the bundle, not the host.
@@ -5196,31 +7347,90 @@ mod tests {
         // Bundle with complete Qt6, host with partial/old Qt6: the whole family goes
         // from the bundle, never mixed (private symbols are not
         // compatible across builds: Qt_PRIVATE_API).
-        let host: HashMap<String, PathBuf> =
-            [("libQt6Core.so.6", "/lib/libQt6Core.so.6"), ("libQt6Xml.so.6", "/lib/libQt6Xml.so.6")]
-                .into_iter().map(|(k, v)| (k.to_string(), PathBuf::from(v))).collect();
-        let bund: HashMap<String, PathBuf> =
-            [("libQt6Core.so.6", "lib/libQt6Core.so.6"), ("libQt6Xml.so.6", "lib/libQt6Xml.so.6")]
-                .into_iter().map(|(k, v)| (k.to_string(), PathBuf::from(v))).collect();
-        let d = decide(&["libQt6Core.so.6".into(), "libQt6Xml.so.6".into()], &[], &[], &host, &bund).unwrap();
-        assert!(d.contains(&("libQt6Core.so.6".into(), Source::Bundled("lib/libQt6Core.so.6".into()))));
-        assert!(d.contains(&("libQt6Xml.so.6".into(), Source::Bundled("lib/libQt6Xml.so.6".into()))));
+        let host: HashMap<String, PathBuf> = [
+            ("libQt6Core.so.6", "/lib/libQt6Core.so.6"),
+            ("libQt6Xml.so.6", "/lib/libQt6Xml.so.6"),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), PathBuf::from(v)))
+        .collect();
+        let bund: HashMap<String, PathBuf> = [
+            ("libQt6Core.so.6", "lib/libQt6Core.so.6"),
+            ("libQt6Xml.so.6", "lib/libQt6Xml.so.6"),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), PathBuf::from(v)))
+        .collect();
+        let d = decide(
+            &["libQt6Core.so.6".into(), "libQt6Xml.so.6".into()],
+            &[],
+            &[],
+            &host,
+            &bund,
+        )
+        .unwrap();
+        assert!(d.contains(&(
+            "libQt6Core.so.6".into(),
+            Source::Bundled("lib/libQt6Core.so.6".into())
+        )));
+        assert!(d.contains(&(
+            "libQt6Xml.so.6".into(),
+            Source::Bundled("lib/libQt6Xml.so.6".into())
+        )));
         // Bundle without QtCore (thin bundle on system Qt): everything from the host.
-        let thin: HashMap<String, PathBuf> =
-            [("libQt6Xml.so.6", "lib/libQt6Xml.so.6")].into_iter().map(|(k, v)| (k.to_string(), PathBuf::from(v))).collect();
-        let d = decide(&["libQt6Core.so.6".into(), "libQt6Xml.so.6".into()], &[], &[], &host, &thin).unwrap();
-        assert!(d.contains(&("libQt6Core.so.6".into(), Source::Host("/lib/libQt6Core.so.6".into()))));
-        assert!(d.contains(&("libQt6Xml.so.6".into(), Source::Host("/lib/libQt6Xml.so.6".into()))));
+        let thin: HashMap<String, PathBuf> = [("libQt6Xml.so.6", "lib/libQt6Xml.so.6")]
+            .into_iter()
+            .map(|(k, v)| (k.to_string(), PathBuf::from(v)))
+            .collect();
+        let d = decide(
+            &["libQt6Core.so.6".into(), "libQt6Xml.so.6".into()],
+            &[],
+            &[],
+            &host,
+            &thin,
+        )
+        .unwrap();
+        assert!(d.contains(&(
+            "libQt6Core.so.6".into(),
+            Source::Host("/lib/libQt6Core.so.6".into())
+        )));
+        assert!(d.contains(&(
+            "libQt6Xml.so.6".into(),
+            Source::Host("/lib/libQt6Xml.so.6".into())
+        )));
         // prefer_host stays supreme even inside the family.
-        let d = decide(&["libQt6Core.so.6".into()], &["libQt6Core*".to_string()], &[], &host, &bund).unwrap();
-        assert!(d.contains(&("libQt6Core.so.6".into(), Source::Host("/lib/libQt6Core.so.6".into()))));
+        let d = decide(
+            &["libQt6Core.so.6".into()],
+            &["libQt6Core*".to_string()],
+            &[],
+            &host,
+            &bund,
+        )
+        .unwrap();
+        assert!(d.contains(&(
+            "libQt6Core.so.6".into(),
+            Source::Host("/lib/libQt6Core.so.6".into())
+        )));
         // Incomplete bundle (a KF member missing) but complete host:
         // the whole family from the host, never mixed.
         let mut partial = bund.clone();
         partial.remove("libQt6Xml.so.6");
-        let d = decide(&["libQt6Core.so.6".into(), "libQt6Xml.so.6".into()], &[], &[], &host, &partial).unwrap();
-        assert!(d.contains(&("libQt6Core.so.6".into(), Source::Host("/lib/libQt6Core.so.6".into()))));
-        assert!(d.contains(&("libQt6Xml.so.6".into(), Source::Host("/lib/libQt6Xml.so.6".into()))));
+        let d = decide(
+            &["libQt6Core.so.6".into(), "libQt6Xml.so.6".into()],
+            &[],
+            &[],
+            &host,
+            &partial,
+        )
+        .unwrap();
+        assert!(d.contains(&(
+            "libQt6Core.so.6".into(),
+            Source::Host("/lib/libQt6Core.so.6".into())
+        )));
+        assert!(d.contains(&(
+            "libQt6Xml.so.6".into(),
+            Source::Host("/lib/libQt6Xml.so.6".into())
+        )));
     }
 
     #[test]
@@ -5238,23 +7448,70 @@ mod tests {
         ];
         let (unfiltered, open, app) = split_stub_flags(args).unwrap();
         assert!(unfiltered);
-        assert_eq!(open, Some((canon.clone(), OpenGrant { write: true, rename: false })));
+        assert_eq!(
+            open,
+            Some((
+                canon.clone(),
+                OpenGrant {
+                    write: true,
+                    rename: false
+                }
+            ))
+        );
         assert_eq!(app, vec!["--".to_string(), "x".to_string()]);
         assert!(split_stub_flags(vec!["--panpak-open".to_string()]).is_err());
         assert!(split_stub_flags(vec!["--panpak-open-readonly".to_string()]).is_err());
         assert!(split_stub_flags(vec!["--panpak-open-rename".to_string()]).is_err());
-        let ro = split_stub_flags(vec!["--panpak-open".to_string(), file.to_string_lossy().into_owned(), "--panpak-open-readonly".to_string()]).unwrap();
-        assert_eq!(ro.1, Some((canon.clone(), OpenGrant { write: false, rename: false })), "read only on request");
-        assert!(split_stub_flags(vec!["--panpak-open".to_string(), file.to_string_lossy().into_owned(), "--panpak-open-readonly".to_string(), "--panpak-open-rename".to_string()]).is_err());
-        let old = split_stub_flags(vec!["--panpak-open".to_string(), file.to_string_lossy().into_owned(), "--panpak-open-write".to_string()]).unwrap_err();
-        assert!(panpak_core::render(&old, ErrorCode::E2000).contains("--panpak-open-write is no longer needed"));
+        let ro = split_stub_flags(vec![
+            "--panpak-open".to_string(),
+            file.to_string_lossy().into_owned(),
+            "--panpak-open-readonly".to_string(),
+        ])
+        .unwrap();
+        assert_eq!(
+            ro.1,
+            Some((
+                canon.clone(),
+                OpenGrant {
+                    write: false,
+                    rename: false
+                }
+            )),
+            "read only on request"
+        );
+        assert!(split_stub_flags(vec![
+            "--panpak-open".to_string(),
+            file.to_string_lossy().into_owned(),
+            "--panpak-open-readonly".to_string(),
+            "--panpak-open-rename".to_string()
+        ])
+        .is_err());
+        let old = split_stub_flags(vec![
+            "--panpak-open".to_string(),
+            file.to_string_lossy().into_owned(),
+            "--panpak-open-write".to_string(),
+        ])
+        .unwrap_err();
+        assert!(panpak_core::render(&old, ErrorCode::E2000)
+            .contains("--panpak-open-write is no longer needed"));
         // Usage messages: say what is missing, no internal traces.
         let e = split_stub_flags(vec!["--panpak-open".to_string()]).unwrap_err();
-        assert_eq!(panpak_core::code_of(&e, ErrorCode::E2000), ErrorCode::E5002, "open");
+        assert_eq!(
+            panpak_core::code_of(&e, ErrorCode::E2000),
+            ErrorCode::E5002,
+            "open"
+        );
         let e = split_stub_flags(vec!["--panpak-open-readonly".to_string()]).unwrap_err();
-        assert_eq!(panpak_core::code_of(&e, ErrorCode::E2000), ErrorCode::E5001, "readonly");
+        assert_eq!(
+            panpak_core::code_of(&e, ErrorCode::E2000),
+            ErrorCode::E5001,
+            "readonly"
+        );
         let m = panpak_core::render(&e, ErrorCode::E2000);
-        assert!(!m.contains("Os {") && !m.contains("panicked"), "internal trace: {m}");
+        assert!(
+            !m.contains("Os {") && !m.contains("panicked"),
+            "internal trace: {m}"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -5280,10 +7537,25 @@ mod tests {
         // stays denied like the target.
         std::fs::hard_link(&sibling, docs.join("secret-copy")).unwrap();
         let res = fork_lines(&appdata.join("r.txt"), |res| {
-            let _man = child_sandboxed(res, &panpak, &tree, &appdata, Some((&note, OpenGrant { write: false, rename: false })))?;
+            let _man = child_sandboxed(
+                res,
+                &panpak,
+                &tree,
+                &appdata,
+                Some((
+                    &note,
+                    OpenGrant {
+                        write: false,
+                        rename: false,
+                    },
+                )),
+            )?;
             let ok = |p: &std::path::Path| std::fs::read(p).is_ok();
             let no = |p: &std::path::Path| std::fs::read(p).is_err();
-            res.push(format!("open_granted={}\n", if ok(&note) { "ok" } else { "FAIL" }));
+            res.push(format!(
+                "open_granted={}\n",
+                if ok(&note) { "ok" } else { "FAIL" }
+            ));
             denied(res, "open_sibling", no(&sibling));
             denied(res, "open_symlink_out", no(&docs.join("link-outside")));
             denied(res, "open_hardlink_alias", no(&docs.join("secret-copy")));
@@ -5294,9 +7566,21 @@ mod tests {
             denied(res, "create_sibling", no_create);
             Ok(())
         });
-        assert!(res.contains("open_granted=ok"), "granted file with spaces/special characters unreadable:\n{res}");
-        for op in ["open_sibling", "open_symlink_out", "open_hardlink_alias", "write_granted_ro", "create_sibling"] {
-            assert!(res.contains(&format!("{op}=deny")), "{op} NOT blocked:\n{res}");
+        assert!(
+            res.contains("open_granted=ok"),
+            "granted file with spaces/special characters unreadable:\n{res}"
+        );
+        for op in [
+            "open_sibling",
+            "open_symlink_out",
+            "open_hardlink_alias",
+            "write_granted_ro",
+            "create_sibling",
+        ] {
+            assert!(
+                res.contains(&format!("{op}=deny")),
+                "{op} NOT blocked:\n{res}"
+            );
         }
         let _ = fs::remove_dir_all(&dir);
         let _ = fs::remove_dir_all(&outside);
@@ -5315,30 +7599,82 @@ mod tests {
         let elsewhere = outside.join("elsewhere.txt");
         fs::write(&elsewhere, b"x\n").unwrap();
         let res = fork_lines(&appdata.join("r.txt"), |res| {
-            let _man = child_sandboxed(res, &panpak, &tree, &appdata, Some((&target, OpenGrant { write: true, rename: false })))?;
-            let ok_w = std::fs::OpenOptions::new().write(true).truncate(true).open(&target)
+            let _man = child_sandboxed(
+                res,
+                &panpak,
+                &tree,
+                &appdata,
+                Some((
+                    &target,
+                    OpenGrant {
+                        write: true,
+                        rename: false,
+                    },
+                )),
+            )?;
+            let ok_w = std::fs::OpenOptions::new()
+                .write(true)
+                .truncate(true)
+                .open(&target)
                 .and_then(|mut o| o.write_all(b"v1\n").map(|_| ()))
                 .is_ok();
-            res.push(format!("write_granted={}\n", if ok_w { "ok" } else { "FAIL" }));
-            let no_elsewhere =
-                std::fs::OpenOptions::new().write(true).truncate(true).open(&elsewhere).is_err();
+            res.push(format!(
+                "write_granted={}\n",
+                if ok_w { "ok" } else { "FAIL" }
+            ));
+            let no_elsewhere = std::fs::OpenOptions::new()
+                .write(true)
+                .truncate(true)
+                .open(&elsewhere)
+                .is_err();
             denied(res, "write_elsewhere", no_elsewhere);
             denied(res, "read_elsewhere", std::fs::read(&elsewhere).is_err());
             // Save in place (what a program does with Ctrl+S): rewrite the file and flush it. The default grant is this file and no more.
-            let saved = std::fs::OpenOptions::new().write(true).truncate(true).open(&target).and_then(|mut o| o.write_all(b"v2\n").and_then(|_| o.sync_all())).is_ok();
-            res.push(format!("save_in_place={}\n", if saved { "ok" } else { "FAIL" }));
+            let saved = std::fs::OpenOptions::new()
+                .write(true)
+                .truncate(true)
+                .open(&target)
+                .and_then(|mut o| o.write_all(b"v2\n").and_then(|_| o.sync_all()))
+                .is_ok();
+            res.push(format!(
+                "save_in_place={}\n",
+                if saved { "ok" } else { "FAIL" }
+            ));
             // A save by a temporary file and a rename needs the folder: not given (only `--write-rename` gives it).
-            denied(res, "temp_file_in_folder", std::fs::File::create(outside.join("written.txt.tmp")).is_err());
-            denied(res, "rename_over_file", std::fs::rename(&elsewhere, &target).is_err());
+            denied(
+                res,
+                "temp_file_in_folder",
+                std::fs::File::create(outside.join("written.txt.tmp")).is_err(),
+            );
+            denied(
+                res,
+                "rename_over_file",
+                std::fs::rename(&elsewhere, &target).is_err(),
+            );
             denied(res, "remove_file", std::fs::remove_file(&target).is_err());
             Ok(())
         });
-        assert!(res.contains("write_granted=ok"), "granted write failed:\n{res}");
-        assert!(res.contains("write_elsewhere=deny"), "write elsewhere allowed:\n{res}");
-        assert!(res.contains("read_elsewhere=deny"), "read elsewhere allowed:\n{res}");
-        assert!(res.contains("save_in_place=ok"), "the file could not be saved in place:\n{res}");
+        assert!(
+            res.contains("write_granted=ok"),
+            "granted write failed:\n{res}"
+        );
+        assert!(
+            res.contains("write_elsewhere=deny"),
+            "write elsewhere allowed:\n{res}"
+        );
+        assert!(
+            res.contains("read_elsewhere=deny"),
+            "read elsewhere allowed:\n{res}"
+        );
+        assert!(
+            res.contains("save_in_place=ok"),
+            "the file could not be saved in place:\n{res}"
+        );
         for op in ["temp_file_in_folder", "rename_over_file", "remove_file"] {
-            assert!(res.contains(&format!("{op}=deny")), "{op} NOT blocked:\n{res}");
+            assert!(
+                res.contains(&format!("{op}=deny")),
+                "{op} NOT blocked:\n{res}"
+            );
         }
         assert_eq!(std::fs::read(&target).unwrap(), b"v2\n");
         let _ = fs::remove_dir_all(&dir);
@@ -5360,23 +7696,43 @@ mod tests {
         let sibling = outside.join("neighbour.txt");
         fs::write(&sibling, b"private\n").unwrap();
         let res = fork_lines(&appdata.join("r.txt"), |res| {
-            let _man = child_sandboxed(res, &panpak, &tree, &appdata, Some((&target, OpenGrant { write: false, rename: true })))?;
+            let _man = child_sandboxed(
+                res,
+                &panpak,
+                &tree,
+                &appdata,
+                Some((
+                    &target,
+                    OpenGrant {
+                        write: false,
+                        rename: true,
+                    },
+                )),
+            )?;
             // Atomic save on the granted file: create tmp, write, rename.
             let tmp = outside.join("doc.txt.tmp");
             let created = std::fs::File::create(&tmp).is_ok();
             let written = created
-                && std::fs::OpenOptions::new().write(true).open(&tmp)
+                && std::fs::OpenOptions::new()
+                    .write(true)
+                    .open(&tmp)
                     .and_then(|mut o| o.write_all(b"v1\n").map(|_| ()))
                     .is_ok();
             let renamed = written && std::fs::rename(&tmp, &target).is_ok();
-            res.push(format!("atomic_save={}\n", if renamed { "ok" } else { "FAIL" }));
+            res.push(format!(
+                "atomic_save={}\n",
+                if renamed { "ok" } else { "FAIL" }
+            ));
             denied(res, "sib_read", std::fs::read(&sibling).is_err());
             denied(res, "sib_list", std::fs::read_dir(&outside).is_err());
             Ok(())
         });
         assert!(res.contains("atomic_save=ok"), "atomic save failed:\n{res}");
         assert!(res.contains("sib_read=deny"), "neighbor readable:\n{res}");
-        assert!(res.contains("sib_list=deny"), "directory can be listed:\n{res}");
+        assert!(
+            res.contains("sib_list=deny"),
+            "directory can be listed:\n{res}"
+        );
         assert_eq!(std::fs::read(&target).unwrap(), b"v1\n");
         let _ = fs::remove_dir_all(&dir);
         let _ = fs::remove_dir_all(&outside);
@@ -5393,12 +7749,27 @@ mod tests {
         let target = outside.join("doc.txt");
         fs::write(&target, b"v0\n").unwrap();
         let res = fork_lines(&appdata.join("r.txt"), |res| {
-            let _man = child_sandboxed(res, &panpak, &tree, &appdata, Some((&target, OpenGrant { write: true, rename: false })))?;
+            let _man = child_sandboxed(
+                res,
+                &panpak,
+                &tree,
+                &appdata,
+                Some((
+                    &target,
+                    OpenGrant {
+                        write: true,
+                        rename: false,
+                    },
+                )),
+            )?;
             let tmp = outside.join("doc.txt.tmp");
             denied(res, "tmp_create", std::fs::File::create(&tmp).is_err());
             Ok(())
         });
-        assert!(res.contains("tmp_create=deny"), "temp can be created without rename:\n{res}");
+        assert!(
+            res.contains("tmp_create=deny"),
+            "temp can be created without rename:\n{res}"
+        );
         let _ = fs::remove_dir_all(&dir);
         let _ = fs::remove_dir_all(&outside);
     }
@@ -5418,16 +7789,32 @@ mod tests {
         let res = fork_lines(&results, |res| {
             let _man = child_sandboxed(res, &panpak, &tree, &appdata, None)?;
             let probe = private_tmp.join("etilqs_probe");
-            let ok_tmp = fs::OpenOptions::new().read(true).write(true).create_new(true)
+            let ok_tmp = fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .create_new(true)
                 .open(&probe)
                 .and_then(|mut o| o.write_all(b"x").map(|_| ()))
                 .is_ok();
-            res.push(format!("privatetmp={}\n", if ok_tmp { "ok" } else { "FAIL" }));
-            denied(res, "vartmp", File::create(format!("/var/tmp/panpak-privatetmp-{}", std::process::id())).is_err());
+            res.push(format!(
+                "privatetmp={}\n",
+                if ok_tmp { "ok" } else { "FAIL" }
+            ));
+            denied(
+                res,
+                "vartmp",
+                File::create(format!("/var/tmp/panpak-privatetmp-{}", std::process::id())).is_err(),
+            );
             Ok(())
         });
-        assert!(res.contains("privatetmp=ok"), "private tmp not writable:\n{res}");
-        assert!(res.contains("vartmp=deny"), "/var/tmp writable in sandbox:\n{res}");
+        assert!(
+            res.contains("privatetmp=ok"),
+            "private tmp not writable:\n{res}"
+        );
+        assert!(
+            res.contains("vartmp=deny"),
+            "/var/tmp writable in sandbox:\n{res}"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -5450,31 +7837,57 @@ mod tests {
                 let mut buf = [0u8; 64];
                 // SAFETY: TCGETS writes at most a `struct termios` (60 bytes) into the buffer.
                 let r = unsafe { libc::ioctl(f.as_raw_fd(), libc::TCGETS as _, buf.as_mut_ptr()) };
-                Some(if r == 0 { 0 } else { std::io::Error::last_os_error().raw_os_error().unwrap_or(-1) })
+                Some(if r == 0 {
+                    0
+                } else {
+                    std::io::Error::last_os_error().raw_os_error().unwrap_or(-1)
+                })
             };
             for node in ["/dev/null", "/dev/zero", "/dev/urandom"] {
                 match ioctl_errno(node) {
-                    Some(e) => res.push(format!("{node}={}\n", if e == libc::EACCES { "deny" } else { "ALLOW" })),
+                    Some(e) => res.push(format!(
+                        "{node}={}\n",
+                        if e == libc::EACCES { "deny" } else { "ALLOW" }
+                    )),
                     None => res.push(format!("{node}=missing\n")),
                 }
             }
             // The terminal: only when the test has one.
             if let Some(e) = ioctl_errno("/dev/tty") {
-                res.push(format!("tty={}\n", if e == libc::EACCES { "DENY" } else { "ok" }));
+                res.push(format!(
+                    "tty={}\n",
+                    if e == libc::EACCES { "DENY" } else { "ok" }
+                ));
             }
             // The GPU: only when there is a render node the user may open.
-            if let Some(node) = fs::read_dir("/dev/dri").ok().and_then(|d| d.flatten().map(|e| e.path()).find(|p| p.to_string_lossy().contains("renderD"))) {
+            if let Some(node) = fs::read_dir("/dev/dri").ok().and_then(|d| {
+                d.flatten()
+                    .map(|e| e.path())
+                    .find(|p| p.to_string_lossy().contains("renderD"))
+            }) {
                 if let Some(e) = ioctl_errno(&node.to_string_lossy()) {
-                    res.push(format!("dri={}\n", if e == libc::EACCES { "DENY" } else { "ok" }));
+                    res.push(format!(
+                        "dri={}\n",
+                        if e == libc::EACCES { "DENY" } else { "ok" }
+                    ));
                 }
             }
             Ok(())
         });
         for node in ["/dev/null", "/dev/zero", "/dev/urandom"] {
-            assert!(res.contains(&format!("{node}=deny")), "ioctl on {node} not refused:\n{res}");
+            assert!(
+                res.contains(&format!("{node}=deny")),
+                "ioctl on {node} not refused:\n{res}"
+            );
         }
-        assert!(!res.contains("tty=DENY"), "ioctl on /dev/tty refused:\n{res}");
-        assert!(!res.contains("dri=DENY"), "ioctl on the render node refused:\n{res}");
+        assert!(
+            !res.contains("tty=DENY"),
+            "ioctl on /dev/tty refused:\n{res}"
+        );
+        assert!(
+            !res.contains("dri=DENY"),
+            "ioctl on the render node refused:\n{res}"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -5487,7 +7900,12 @@ mod tests {
         // Fixture: materialized tree (with write-bit strip) + appdata.
         let (dir, panpak, tree, appdata) = fixture_tree("sandbox-ro", "");
         let blob_before = fs::read(
-            fs::read_dir(dir.join("store/blobs")).unwrap().next().unwrap().unwrap().path(),
+            fs::read_dir(dir.join("store/blobs"))
+                .unwrap()
+                .next()
+                .unwrap()
+                .unwrap()
+                .path(),
         )
         .unwrap();
         let target = tree.join("bin/hello");
@@ -5496,15 +7914,35 @@ mod tests {
         let res = fork_lines(&results, |res| {
             let _man = child_sandboxed(res, &panpak, &tree, &appdata, None)?;
             // 1-2: writing and truncating the tree file.
-            denied(res, "write", fs::OpenOptions::new().write(true).open(&target).is_err());
-            denied(res, "truncate", fs::OpenOptions::new().write(true).truncate(true).open(&target).is_err());
+            denied(
+                res,
+                "write",
+                fs::OpenOptions::new().write(true).open(&target).is_err(),
+            );
+            denied(
+                res,
+                "truncate",
+                fs::OpenOptions::new()
+                    .write(true)
+                    .truncate(true)
+                    .open(&target)
+                    .is_err(),
+            );
             // 3: creating a new file in the tree.
             denied(res, "create", File::create(tree.join("new")).is_err());
             // 4-5: renaming and deleting.
-            denied(res, "rename", fs::rename(&target, tree.join("moved")).is_err());
+            denied(
+                res,
+                "rename",
+                fs::rename(&target, tree.join("moved")).is_err(),
+            );
             denied(res, "unlink", fs::remove_file(&target).is_err());
             // 6: hardlink to a tree file (REFER denied).
-            denied(res, "hardlink", fs::hard_link(&target, appdata.join("hl")).is_err());
+            denied(
+                res,
+                "hardlink",
+                fs::hard_link(&target, appdata.join("hl")).is_err(),
+            );
             // 6b: $HOME (outside appdata) unlistable: default-deny.
             let home_deny = std::env::var("HOME")
                 .map(|h| fs::read_dir(h).is_err())
@@ -5516,32 +7954,61 @@ mod tests {
                 .and_then(|mut o| o.write_all(b"x").map(|_| ()))
                 .is_ok();
             res.push(format!("appdata={}\n", if ok_data { "ok" } else { "FAIL" }));
-            let ok_rename_same = fs::rename(appdata.join("out.txt"), appdata.join("out2.txt")).is_ok();
-            res.push(format!("rename_same={}\n", if ok_rename_same { "ok" } else { "FAIL" }));
-            let ok_null = fs::OpenOptions::new().read(true).write(true).open("/dev/null").is_ok();
+            let ok_rename_same =
+                fs::rename(appdata.join("out.txt"), appdata.join("out2.txt")).is_ok();
+            res.push(format!(
+                "rename_same={}\n",
+                if ok_rename_same { "ok" } else { "FAIL" }
+            ));
+            let ok_null = fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open("/dev/null")
+                .is_ok();
             res.push(format!("devnull={}\n", if ok_null { "ok" } else { "FAIL" }));
             let tmpf = std::env::temp_dir().join(format!("panpak-ob1-{}", std::process::id()));
-            let ok_tmp = File::create(&tmpf).and_then(|mut o| o.write_all(b"x").map(|_| ())).is_ok();
+            let ok_tmp = File::create(&tmpf)
+                .and_then(|mut o| o.write_all(b"x").map(|_| ()))
+                .is_ok();
             let _ = fs::remove_file(&tmpf);
             res.push(format!("tmp={}\n", if ok_tmp { "ok" } else { "FAIL" }));
             Ok(())
         });
-        for op in ["write", "truncate", "create", "rename", "unlink", "hardlink", "homedir"] {
-            assert!(res.contains(&format!("{op}=deny")), "operation {op} NOT blocked:\n{res}");
+        for op in [
+            "write", "truncate", "create", "rename", "unlink", "hardlink", "homedir",
+        ] {
+            assert!(
+                res.contains(&format!("{op}=deny")),
+                "operation {op} NOT blocked:\n{res}"
+            );
         }
         assert!(res.contains("appdata=ok"), "app data not writable:\n{res}");
         assert!(res.contains("tmp=ok"), "/tmp not writable:\n{res}");
-        assert!(res.contains("rename_same=ok"), "same-directory rename failed:\n{res}");
+        assert!(
+            res.contains("rename_same=ok"),
+            "same-directory rename failed:\n{res}"
+        );
         assert!(res.contains("devnull=ok"), "cannot open /dev/null:\n{res}");
         // Defense in depth: blobs unchanged and write-bit-less, marker present.
         let blob_after = fs::read(
-            fs::read_dir(dir.join("store/blobs")).unwrap().next().unwrap().unwrap().path(),
+            fs::read_dir(dir.join("store/blobs"))
+                .unwrap()
+                .next()
+                .unwrap()
+                .unwrap()
+                .path(),
         )
         .unwrap();
         assert_eq!(blob_before, blob_after, "shared blob modified");
         use std::os::unix::fs::PermissionsExt;
-        assert_eq!(fs::symlink_metadata(&target).unwrap().permissions().mode() & 0o222, 0);
-        assert!(tree.with_extension("readonly").exists(), "missing readonly marker");
+        assert_eq!(
+            fs::symlink_metadata(&target).unwrap().permissions().mode() & 0o222,
+            0
+        );
+        assert!(
+            tree.with_extension("readonly").exists(),
+            "missing readonly marker"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -5570,11 +8037,21 @@ mod tests {
     #[test]
     fn the_roots_to_resolve_leave_out_the_roots_of_fuse_mounts() {
         let access = Access {
-            rw: vec![PathBuf::from("/home/u/Docs"), PathBuf::from("/run/user/1000/gvfs"), PathBuf::from("/run/user/1000/gvfsd")],
+            rw: vec![
+                PathBuf::from("/home/u/Docs"),
+                PathBuf::from("/run/user/1000/gvfs"),
+                PathBuf::from("/run/user/1000/gvfsd"),
+            ],
             mount_roots: vec![PathBuf::from("/run/user/1000/gvfs")],
             ..Access::default()
         };
-        assert_eq!(roots_to_resolve(&access), vec![PathBuf::from("/home/u/Docs"), PathBuf::from("/run/user/1000/gvfsd")]);
+        assert_eq!(
+            roots_to_resolve(&access),
+            vec![
+                PathBuf::from("/home/u/Docs"),
+                PathBuf::from("/run/user/1000/gvfsd")
+            ]
+        );
     }
 
     #[test]
@@ -5642,11 +8119,18 @@ mod tests {
         let g = fake_gsettings("gs-light", "'default'", "'Yaru'", "0", 0);
         assert_eq!(dark_from(Some(&g), t), None);
         let g = fake_gsettings("gs-odd", "'prefer-dark'", "'a;b'", "0", 0);
-        assert_eq!(dark_from(Some(&g), t), None, "theme names with odd characters are not passed on");
+        assert_eq!(
+            dark_from(Some(&g), t),
+            None,
+            "theme names with odd characters are not passed on"
+        );
         let g = fake_gsettings("gs-fail", "'prefer-dark'", "'Yaru'", "0", 1);
         assert_eq!(dark_from(Some(&g), t), None);
         assert_eq!(dark_from(None, t), None);
-        assert_eq!(dark_from(Some(Path::new("/nonexistent/gsettings")), t), None);
+        assert_eq!(
+            dark_from(Some(Path::new("/nonexistent/gsettings")), t),
+            None
+        );
     }
 
     /// The query as the start makes it: started with the program and the time limit, read at the end.
@@ -5667,13 +8151,20 @@ mod tests {
         let t0 = std::time::Instant::now();
         assert_eq!(dark_from(Some(&g), GSETTINGS_TIMEOUT), None);
         let took = t0.elapsed();
-        assert!(took < std::time::Duration::from_millis(900), "waited {took:?}");
+        assert!(
+            took < std::time::Duration::from_millis(900),
+            "waited {took:?}"
+        );
     }
 
     #[test]
     fn local_sockets_are_hidden_from_the_environment() {
         use std::ffi::OsStr;
-        let state = |cmd: &Command, name: &str| cmd.get_envs().find(|(k, _)| *k == OsStr::new(name)).map(|(_, v)| v.map(|v| v.to_owned()));
+        let state = |cmd: &Command, name: &str| {
+            cmd.get_envs()
+                .find(|(k, _)| *k == OsStr::new(name))
+                .map(|(_, v)| v.map(|v| v.to_owned()))
+        };
         let hidden = Some(Some("disabled:".into()));
         let mut cmd = Command::new("true");
         hide_local_sockets(&mut cmd, false, false);
@@ -5697,7 +8188,10 @@ mod tests {
     #[test]
     fn gsettings_is_only_looked_for_in_system_paths() {
         // The lookup reads no environment variable: the candidates are the whole input.
-        assert!(GSETTINGS_PATHS.iter().all(|p| Path::new(p).is_absolute() && (p.starts_with("/usr/") || p.starts_with("/bin/"))));
+        assert!(GSETTINGS_PATHS
+            .iter()
+            .all(|p| Path::new(p).is_absolute()
+                && (p.starts_with("/usr/") || p.starts_with("/bin/"))));
         assert!(find_gsettings().is_none_or(|p| GSETTINGS_PATHS.iter().any(|g| Path::new(g) == p)));
         // The end-to-end check, with a program planted in PATH, is in tests/app_dirs.py.
     }
@@ -5740,9 +8234,15 @@ mod tests {
             gvfs: None,
             exec_written: None,
         });
-        let access = Access { rw: vec![appdata.clone()], ..Access::default() };
+        let access = Access {
+            rw: vec![appdata.clone()],
+            ..Access::default()
+        };
         let err = build_ruleset(&tree, &access, &man, abi, true, false, None).unwrap_err();
-        assert!(format!("{err:?}").contains("V9"), "missing V9 guard: {err:?}");
+        assert!(
+            format!("{err:?}").contains("V9"),
+            "missing V9 guard: {err:?}"
+        );
         let _ = (_dir, panpak, tree, appdata);
     }
 
@@ -5751,7 +8251,14 @@ mod tests {
         let t = std::env::temp_dir().join(format!("panpak-gen-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&t);
         let root = t.join("root");
-        let d = panpak_core::AppDirs { root: root.clone(), config: root.join("config"), data: root.join("data"), state: root.join("state"), tmp: root.join("tmp"), cache: root.join("cache") };
+        let d = panpak_core::AppDirs {
+            root: root.clone(),
+            config: root.join("config"),
+            data: root.join("data"),
+            state: root.join("state"),
+            tmp: root.join("tmp"),
+            cache: root.join("cache"),
+        };
         for p in [&d.config, &d.data, &d.state, &d.tmp, &d.cache] {
             fs::create_dir_all(p).unwrap();
         }
@@ -5761,7 +8268,12 @@ mod tests {
     }
 
     fn call_fonts(d: &panpak_core::AppDirs) -> Result<()> {
-        write_fonts_conf_with(d, Path::new("/home/u/.config"), Path::new("/home/u/.local/share"), Path::new("/home/u"))
+        write_fonts_conf_with(
+            d,
+            Path::new("/home/u/.config"),
+            Path::new("/home/u/.local/share"),
+            Path::new("/home/u"),
+        )
     }
 
     /// PP-02: the files that the outer stub writes in the folders of the app, which the app can write too, never go through a link that the app planted.
@@ -5772,15 +8284,24 @@ mod tests {
         let (t, d, outside) = generated_lab("dir");
         symlink(&outside, d.config.join("fontconfig")).unwrap();
         let _ = call_fonts(&d);
-        assert_eq!(fs::read_dir(&outside).unwrap().count(), 0, "fonts.conf was written through a link to a folder");
+        assert_eq!(
+            fs::read_dir(&outside).unwrap().count(),
+            0,
+            "fonts.conf was written through a link to a folder"
+        );
         symlink(&outside, d.data.join("applications")).unwrap();
         let _ = write_opener_config_in(&d, "/x/xdg-open");
-        assert_eq!(fs::read_dir(&outside).unwrap().count(), 0, "the opener entry was written through a link to a folder");
+        assert_eq!(
+            fs::read_dir(&outside).unwrap().count(),
+            0,
+            "the opener entry was written through a link to a folder"
+        );
         let _ = fs::remove_dir_all(&t);
     }
 
     #[test]
-    fn generated_files_do_not_overwrite_what_a_planted_link_names_in_the_place_of_the_temporary_file() {
+    fn generated_files_do_not_overwrite_what_a_planted_link_names_in_the_place_of_the_temporary_file(
+    ) {
         use std::os::unix::fs::symlink;
         let pid = std::process::id();
         // A link where the temporary file will be made: the file it points to would be overwritten.
@@ -5788,15 +8309,31 @@ mod tests {
         let victim = outside.join("victim");
         fs::write(&victim, "keep").unwrap();
         fs::create_dir_all(d.config.join("fontconfig")).unwrap();
-        symlink(&victim, d.config.join("fontconfig").join(format!(".fonts.conf.{pid}"))).unwrap();
+        symlink(
+            &victim,
+            d.config
+                .join("fontconfig")
+                .join(format!(".fonts.conf.{pid}")),
+        )
+        .unwrap();
         symlink(&victim, d.config.join(format!(".user-dirs.dirs.{pid}"))).unwrap();
         fs::create_dir_all(d.data.join("applications")).unwrap();
         symlink(&victim, d.config.join(format!("mimeapps.tmp{pid}"))).unwrap();
-        symlink(&victim, d.data.join("applications").join(format!("panpak-opener.tmp{pid}"))).unwrap();
+        symlink(
+            &victim,
+            d.data
+                .join("applications")
+                .join(format!("panpak-opener.tmp{pid}")),
+        )
+        .unwrap();
         let _ = call_fonts(&d);
         let _ = write_user_dirs(&d, &[]);
         let _ = write_opener_config_in(&d, "/x/xdg-open");
-        assert_eq!(fs::read_to_string(&victim).unwrap(), "keep", "a file that a link in the folder of the app names was overwritten");
+        assert_eq!(
+            fs::read_to_string(&victim).unwrap(),
+            "keep",
+            "a file that a link in the folder of the app names was overwritten"
+        );
         let _ = fs::remove_dir_all(&t);
     }
 
@@ -5806,12 +8343,19 @@ mod tests {
         call_fonts(&d2).unwrap();
         write_user_dirs(&d2, &[]).unwrap();
         write_opener_config_in(&d2, "/x/xdg-open").unwrap();
-        assert!(d2.config.join("fontconfig/fonts.conf").is_file() && d2.config.join("user-dirs.dirs").is_file() && d2.config.join("mimeapps.list").is_file());
+        assert!(
+            d2.config.join("fontconfig/fonts.conf").is_file()
+                && d2.config.join("user-dirs.dirs").is_file()
+                && d2.config.join("mimeapps.list").is_file()
+        );
         assert!(d2.data.join("applications/panpak-opener.desktop").is_file());
         // A file of the user's (no marker) stays.
         fs::write(d2.config.join("user-dirs.dirs"), "mine\n").unwrap();
         write_user_dirs(&d2, &[]).unwrap();
-        assert_eq!(fs::read_to_string(d2.config.join("user-dirs.dirs")).unwrap(), "mine\n");
+        assert_eq!(
+            fs::read_to_string(d2.config.join("user-dirs.dirs")).unwrap(),
+            "mine\n"
+        );
         let _ = fs::remove_dir_all(&t2);
     }
 
@@ -5822,25 +8366,69 @@ mod tests {
         assert!(refused("/home/u/doc.txt"), "the home itself");
         assert!(refused("/home/doc.txt"), "a folder that holds the home");
         assert!(refused("/doc.txt"));
-        assert!(refused("/home/u/.config/app.conf"), "holds .config/autostart");
+        assert!(
+            refused("/home/u/.config/app.conf"),
+            "holds .config/autostart"
+        );
         assert!(refused("/home/u/.local/x"), "holds .local/bin");
         assert!(refused("/home/u/.ssh/config"), "inside .ssh");
-        assert!(refused("/home/u/.config/autostart/a.desktop"), "inside autostart");
+        assert!(
+            refused("/home/u/.config/autostart/a.desktop"),
+            "inside autostart"
+        );
         assert!(!refused("/home/u/Documents/note.txt"));
         assert!(!refused("/home/u/projects/x/y/z.txt"));
-        assert!(!refused("/home/u/.config/myapp/x.conf"), "a folder of its own below .config");
+        assert!(
+            !refused("/home/u/.config/myapp/x.conf"),
+            "a folder of its own below .config"
+        );
         assert!(!refused("/mnt/data/note.txt"), "outside the home");
         let why = rename_scope_refusal(Path::new("/home/u/doc.txt"), Some(home)).unwrap();
-        assert!(why.contains("the default") && why.contains("folder of its own"), "{why}");
+        assert!(
+            why.contains("the default") && why.contains("folder of its own"),
+            "{why}"
+        );
     }
 
     #[test]
     fn the_open_flags_say_that_the_portal_made_them_unnecessary() {
         let p = PathBuf::from("/home/u/doc.txt");
-        let rename = open_flags_note(Some(&(p.clone(), OpenGrant { write: true, rename: true }))).unwrap();
-        assert!(rename.contains("--write-rename is not used") && rename.contains("/home/u/doc.txt") && rename.contains("folder is not opened"), "{rename}");
-        assert_eq!(open_flags_note(Some(&(p.clone(), OpenGrant { write: true, rename: false }))), None, "writing the file is the default: nothing to say");
-        assert_eq!(open_flags_note(Some(&(p, OpenGrant { write: false, rename: false }))), None, "read only: nothing to say");
+        let rename = open_flags_note(Some(&(
+            p.clone(),
+            OpenGrant {
+                write: true,
+                rename: true,
+            },
+        )))
+        .unwrap();
+        assert!(
+            rename.contains("--write-rename is not used")
+                && rename.contains("/home/u/doc.txt")
+                && rename.contains("folder is not opened"),
+            "{rename}"
+        );
+        assert_eq!(
+            open_flags_note(Some(&(
+                p.clone(),
+                OpenGrant {
+                    write: true,
+                    rename: false
+                }
+            ))),
+            None,
+            "writing the file is the default: nothing to say"
+        );
+        assert_eq!(
+            open_flags_note(Some(&(
+                p,
+                OpenGrant {
+                    write: false,
+                    rename: false
+                }
+            ))),
+            None,
+            "read only: nothing to say"
+        );
         assert_eq!(open_flags_note(None), None);
     }
 }

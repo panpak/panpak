@@ -10,7 +10,10 @@
 use anyhow::{Context, Result};
 use std::{
     fs::{self, File, OpenOptions},
-    os::unix::{fs::{DirBuilderExt, MetadataExt, OpenOptionsExt}, io::AsRawFd},
+    os::unix::{
+        fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
+        io::AsRawFd,
+    },
     path::{Path, PathBuf},
 };
 
@@ -34,7 +37,11 @@ fn flock(f: &File, op: libc::c_int) -> bool {
 }
 
 fn private_dir(p: &Path) -> Result<()> {
-    fs::DirBuilder::new().recursive(true).mode(0o700).create(p).with_context(|| format!("create {}", p.display()))
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(p)
+        .with_context(|| format!("create {}", p.display()))
 }
 
 /// The folder of this app in the system's `/dev/shm` (`/dev/shm/panpak-<uid>/<app id>`), so that the app sees the
@@ -45,7 +52,11 @@ pub fn system_shm(app_id: &str) -> Option<PathBuf> {
     let top = Path::new("/dev/shm").join(format!("panpak-{uid}"));
     let dir = top.join(app_id);
     private_dir(&dir).ok()?;
-    let ours = |p: &Path| fs::symlink_metadata(p).map(|m| m.is_dir() && m.uid() == uid && m.mode() & 0o077 == 0).unwrap_or(false);
+    let ours = |p: &Path| {
+        fs::symlink_metadata(p)
+            .map(|m| m.is_dir() && m.uid() == uid && m.mode() & 0o077 == 0)
+            .unwrap_or(false)
+    };
     (ours(&top) && ours(&dir)).then_some(dir)
 }
 
@@ -55,7 +66,11 @@ fn reset(p: &Path) -> Result<()> {
         Ok(m) if m.is_dir() => {
             for e in fs::read_dir(p)?.flatten() {
                 let path = e.path();
-                let r = if e.file_type().is_ok_and(|t| t.is_dir()) { fs::remove_dir_all(&path) } else { fs::remove_file(&path) };
+                let r = if e.file_type().is_ok_and(|t| t.is_dir()) {
+                    fs::remove_dir_all(&path)
+                } else {
+                    fs::remove_file(&path)
+                };
                 if let Err(err) = r {
                     eprintln!("panpak: cannot remove {}: {err}", path.display());
                 }
@@ -77,7 +92,13 @@ fn reset(p: &Path) -> Result<()> {
 pub fn early_lock(runtime_dir: &Path, app_id: &str) -> Result<File> {
     let base = runtime_dir.join("panpak").join(app_id);
     private_dir(&base)?;
-    let lock = OpenOptions::new().create(true).truncate(false).write(true).mode(0o600).open(base.join("lock")).context("open the lock file")?;
+    let lock = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .mode(0o600)
+        .open(base.join("lock"))
+        .context("open the lock file")?;
     loop {
         if flock(&lock, libc::LOCK_SH) {
             return Ok(lock);
@@ -91,11 +112,23 @@ pub fn early_lock(runtime_dir: &Path, app_id: &str) -> Result<File> {
 
 /// Prepare `disk_tmp` and `shm`, take the lock and, when no other copy holds it, empty them. `early` is the
 /// lock from `early_lock` if there is one.
-pub fn prepare(base: &Path, disk_tmp: &Path, shm: &Path, marker: &Path, early: Option<File>) -> Result<Shared> {
+pub fn prepare(
+    base: &Path,
+    disk_tmp: &Path,
+    shm: &Path,
+    marker: &Path,
+    early: Option<File>,
+) -> Result<Shared> {
     private_dir(base)?;
     let lock = match early {
         Some(f) => f,
-        None => OpenOptions::new().create(true).truncate(false).write(true).mode(0o600).open(base.join("lock")).context("open the lock file")?,
+        None => OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .mode(0o600)
+            .open(base.join("lock"))
+            .context("open the lock file")?,
     };
     let (tmp, shm) = (disk_tmp.to_path_buf(), shm.to_path_buf());
     // Alone: the exclusive lock is ours, nobody else is in the folders, so empty them. The others
@@ -111,8 +144,21 @@ pub fn prepare(base: &Path, disk_tmp: &Path, shm: &Path, marker: &Path, early: O
     }
     anyhow::ensure!(flock(&lock, libc::LOCK_SH), "cannot take the shared lock");
     // The mark is made after the shared lock, so that a copy that is leaving cannot remove it afterwards.
-    OpenOptions::new().create(true).truncate(false).write(true).mode(0o600).open(marker).with_context(|| format!("create {}", marker.display()))?;
-    Ok(Shared { disk_tmp: tmp, shm, stale, alone, marker: marker.to_path_buf(), lock })
+    OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .mode(0o600)
+        .open(marker)
+        .with_context(|| format!("create {}", marker.display()))?;
+    Ok(Shared {
+        disk_tmp: tmp,
+        shm,
+        stale,
+        alone,
+        marker: marker.to_path_buf(),
+        lock,
+    })
 }
 
 impl Shared {
@@ -129,7 +175,11 @@ impl Shared {
         let gone = panpak_core::stalelocks::remove(roots);
         // Nobody is alive: what the copies left in the folder for large temporary files goes now, not at the next start.
         if let Err(e) = reset(&self.disk_tmp) {
-            eprintln!("panpak: cannot empty {}: {}", self.disk_tmp.display(), panpak_core::err_text(&e));
+            eprintln!(
+                "panpak: cannot empty {}: {}",
+                self.disk_tmp.display(),
+                panpak_core::err_text(&e)
+            );
         }
         if clean {
             let _ = fs::remove_file(&self.marker);
@@ -151,11 +201,20 @@ mod tests {
             return scenario();
         }
         let out = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "sharedtmp::tests::the_first_copy_empties_the_folders_and_later_ones_leave_them", "--test-threads=1"])
+            .args([
+                "--exact",
+                "sharedtmp::tests::the_first_copy_empties_the_folders_and_later_ones_leave_them",
+                "--test-threads=1",
+            ])
             .env("PANPAK_SHAREDTMP_ALONE", "1")
             .output()
             .unwrap();
-        assert!(out.status.success(), "{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        assert!(
+            out.status.success(),
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
     }
 
     fn scenario() {
@@ -173,8 +232,15 @@ mod tests {
         let mark = base.with_extension("in-use");
         let a = prepare(&base, &disk, &base.join("shm"), &mark, None).unwrap();
         assert!(!a.stale, "no mark: the last run ended normally");
-        assert!(!a.disk_tmp.join("qipc_stale").exists() && !a.disk_tmp.join("sub").exists() && !a.shm.join("old").exists());
-        assert!(Path::new("/etc/passwd").exists(), "a link in the folder is removed, not followed");
+        assert!(
+            !a.disk_tmp.join("qipc_stale").exists()
+                && !a.disk_tmp.join("sub").exists()
+                && !a.shm.join("old").exists()
+        );
+        assert!(
+            Path::new("/etc/passwd").exists(),
+            "a link in the folder is removed, not followed"
+        );
         fs::write(a.disk_tmp.join("qipc_live"), b"x").unwrap();
         // A second copy (another open file description, so a real second holder) keeps the files.
         let b = prepare(&base, &disk, &base.join("shm"), &mark, None).unwrap();
@@ -190,8 +256,14 @@ mod tests {
         let d = prepare(&base, &disk, &base.join("shm"), &mark, None).unwrap();
         assert!(!d.disk_tmp.join("qipc_live").exists());
         use std::os::unix::fs::PermissionsExt;
-        assert_eq!(fs::metadata(&d.disk_tmp).unwrap().permissions().mode() & 0o777, 0o700);
-        assert_eq!(fs::metadata(&base).unwrap().permissions().mode() & 0o777, 0o700);
+        assert_eq!(
+            fs::metadata(&d.disk_tmp).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+        assert_eq!(
+            fs::metadata(&base).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
         drop(d);
         fs::remove_dir_all(&base).unwrap();
         // The mark: made at every start; a normal end removes it only for the last copy; a start with none alive
@@ -206,26 +278,51 @@ mod tests {
         let lockfile = locks.join("lockfile");
         // A Qt QLockFile that the app left behind: a process id (which a new view reuses), the name and the host.
         fs::write(&lockfile, b"2\nqbittorrent\nhost\n\n0123-4567\n").unwrap();
-        assert_eq!(x.ended(true, &[locks.as_path()]), (vec![], false), "another copy is alive: nothing is touched");
-        assert!(mark.exists() && lockfile.exists(), "another copy is alive: the mark and its lock files stay");
+        assert_eq!(
+            x.ended(true, &[locks.as_path()]),
+            (vec![], false),
+            "another copy is alive: nothing is touched"
+        );
+        assert!(
+            mark.exists() && lockfile.exists(),
+            "another copy is alive: the mark and its lock files stay"
+        );
         // The large temporary files of the copies are on disk: they stay while a copy is alive and go when the last one ends.
         fs::write(x.disk_tmp.join("big.tmp"), b"x").unwrap();
         assert!(!x.ended(true, &[locks.as_path()]).1);
-        assert!(y.disk_tmp.join("big.tmp").exists(), "another copy is alive: its temporary files stay");
+        assert!(
+            y.disk_tmp.join("big.tmp").exists(),
+            "another copy is alive: its temporary files stay"
+        );
         let (gone, last) = y.ended(true, &[locks.as_path()]);
-        assert!(!y.disk_tmp.join("big.tmp").exists() && y.disk_tmp.is_dir(), "the last copy ends: the folder is empty and still there");
-        assert!(last && gone == [lockfile.clone()], "the last copy removes the lock file it left: {gone:?}");
-        assert!(!lockfile.exists() && !mark.exists(), "the last copy ended normally: no lock file, no mark");
+        assert!(
+            !y.disk_tmp.join("big.tmp").exists() && y.disk_tmp.is_dir(),
+            "the last copy ends: the folder is empty and still there"
+        );
+        assert!(
+            last && gone == [lockfile.clone()],
+            "the last copy removes the lock file it left: {gone:?}"
+        );
+        assert!(
+            !lockfile.exists() && !mark.exists(),
+            "the last copy ended normally: no lock file, no mark"
+        );
         drop((x, y));
         // An end that is not normal (the app crashed, the runtime saw no clean status) still clears the lock files, and keeps the mark.
-        let (p, q) = (prepare(&base, &disk, &base.join("shm"), &mark, None).unwrap(), prepare(&base, &disk, &base.join("shm"), &mark, None).unwrap());
+        let (p, q) = (
+            prepare(&base, &disk, &base.join("shm"), &mark, None).unwrap(),
+            prepare(&base, &disk, &base.join("shm"), &mark, None).unwrap(),
+        );
         fs::write(&lockfile, b"2\nqbittorrent\nhost\n\n0123-4567\n").unwrap();
         fs::write(locks.join("notes.txt"), b"2\nmy notes\nabout locks\n").unwrap();
         drop(p);
         let (gone, last) = q.ended(false, &[locks.as_path()]);
         assert!(last && gone == [lockfile.clone()], "{gone:?}");
         assert!(mark.exists(), "not a normal end: the mark stays");
-        assert!(locks.join("notes.txt").exists(), "a file that does not look like a lock is not touched");
+        assert!(
+            locks.join("notes.txt").exists(),
+            "a file that does not look like a lock is not touched"
+        );
         drop(q);
         let _ = fs::remove_file(&mark);
         let _ = fs::remove_dir_all(&locks);

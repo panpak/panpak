@@ -35,12 +35,20 @@ pub fn interleave(addrs: &[SocketAddr]) -> Vec<SocketAddr> {
 
 /// Start an attempt per address (in the order given), `stagger` apart, and return the first address that connects. `connect` is the
 /// attempt itself. If none connects, the error of the last attempt that failed.
-pub fn race<F>(addrs: &[SocketAddr], stagger: Duration, patience: Duration, connect: F) -> io::Result<SocketAddr>
+pub fn race<F>(
+    addrs: &[SocketAddr],
+    stagger: Duration,
+    patience: Duration,
+    connect: F,
+) -> io::Result<SocketAddr>
 where
     F: Fn(SocketAddr) -> io::Result<()> + Send + Sync + 'static,
 {
     if addrs.is_empty() {
-        return Err(io::Error::new(io::ErrorKind::NotFound, "the host has no address"));
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "the host has no address",
+        ));
     }
     let connect = Arc::new(connect);
     let (tx, rx) = mpsc::channel::<(SocketAddr, io::Result<()>)>();
@@ -56,7 +64,11 @@ where
             });
         }
         // Wait for an answer; with more addresses to try, only until the stagger has passed.
-        let wait = if started < addrs.len() { stagger } else { give_up.saturating_duration_since(Instant::now()) };
+        let wait = if started < addrs.len() {
+            stagger
+        } else {
+            give_up.saturating_duration_since(Instant::now())
+        };
         loop {
             match rx.recv_timeout(wait) {
                 Ok((addr, Ok(()))) => return Ok(addr),
@@ -88,13 +100,21 @@ where
 pub struct HappyEyeballs;
 
 impl Resolver for HappyEyeballs {
-    fn resolve(&self, uri: &Uri, config: &Config, timeout: NextTimeout) -> Result<ResolvedSocketAddrs, ureq::Error> {
+    fn resolve(
+        &self,
+        uri: &Uri,
+        config: &Config,
+        timeout: NextTimeout,
+    ) -> Result<ResolvedSocketAddrs, ureq::Error> {
         let all = DefaultResolver::default().resolve(uri, config, timeout)?;
         let addrs = interleave(&all.iter().copied().collect::<Vec<_>>());
         let winner = match addrs.len() {
             // A single address: nothing to choose, no extra connection.
             1 => addrs[0],
-            _ => race(&addrs, STAGGER, CONNECT_TIMEOUT, |a| TcpStream::connect_timeout(&a, CONNECT_TIMEOUT).map(drop)).map_err(ureq::Error::Io)?,
+            _ => race(&addrs, STAGGER, CONNECT_TIMEOUT, |a| {
+                TcpStream::connect_timeout(&a, CONNECT_TIMEOUT).map(drop)
+            })
+            .map_err(ureq::Error::Io)?,
         };
         let mut one: ResolvedSocketAddrs = self.empty();
         one.push(winner);
@@ -104,7 +124,11 @@ impl Resolver for HappyEyeballs {
 
 /// An agent for the downloads of builds: HTTPS only, a few redirects, the resolver above.
 pub fn agent(timeout_secs: u64) -> ureq::Agent {
-    let config = Config::builder().https_only(true).max_redirects(5).timeout_global(Some(Duration::from_secs(timeout_secs))).build();
+    let config = Config::builder()
+        .https_only(true)
+        .max_redirects(5)
+        .timeout_global(Some(Duration::from_secs(timeout_secs)))
+        .build();
     ureq::Agent::with_parts(config, DefaultConnector::default(), HappyEyeballs)
 }
 
@@ -119,8 +143,23 @@ mod tests {
 
     #[test]
     fn families_alternate_starting_with_ipv6() {
-        let all = [a("192.0.2.1:443"), a("192.0.2.2:443"), a("[2001:db8::1]:443"), a("[2001:db8::2]:443"), a("[2001:db8::3]:443")];
-        assert_eq!(interleave(&all), [a("[2001:db8::1]:443"), a("192.0.2.1:443"), a("[2001:db8::2]:443"), a("192.0.2.2:443"), a("[2001:db8::3]:443")]);
+        let all = [
+            a("192.0.2.1:443"),
+            a("192.0.2.2:443"),
+            a("[2001:db8::1]:443"),
+            a("[2001:db8::2]:443"),
+            a("[2001:db8::3]:443"),
+        ];
+        assert_eq!(
+            interleave(&all),
+            [
+                a("[2001:db8::1]:443"),
+                a("192.0.2.1:443"),
+                a("[2001:db8::2]:443"),
+                a("192.0.2.2:443"),
+                a("[2001:db8::3]:443")
+            ]
+        );
         assert_eq!(interleave(&[a("192.0.2.1:443")]), [a("192.0.2.1:443")]);
         assert!(interleave(&[]).is_empty());
     }
@@ -133,7 +172,8 @@ mod tests {
         std::thread::spawn(move || {
             let _ = tx.send(f());
         });
-        rx.recv_timeout(Duration::from_secs(60)).unwrap_or_else(|_| panic!("{what}: no answer in 60 s"))
+        rx.recv_timeout(Duration::from_secs(60))
+            .unwrap_or_else(|_| panic!("{what}: no answer in 60 s"))
     }
 
     #[test]
@@ -146,46 +186,85 @@ mod tests {
         let v4_saw_v6_waiting = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let (d, saw) = (v6_done.clone(), v4_saw_v6_waiting.clone());
         let got = with_deadline("a hung IPv6 address", move || {
-            race(&[a("[2001:db8::1]:443"), a("192.0.2.1:443")], Duration::from_millis(100), Duration::from_secs(120), move |addr| {
-                if addr.is_ipv6() {
-                    let _ = wait.lock().unwrap().recv_timeout(Duration::from_secs(60));
-                    d.store(true, std::sync::atomic::Ordering::SeqCst);
-                    Err(io::Error::new(io::ErrorKind::TimedOut, "no route"))
-                } else {
-                    saw.store(!d.load(std::sync::atomic::Ordering::SeqCst), std::sync::atomic::Ordering::SeqCst);
-                    let _ = release.send(());
-                    Ok(())
-                }
-            })
+            race(
+                &[a("[2001:db8::1]:443"), a("192.0.2.1:443")],
+                Duration::from_millis(100),
+                Duration::from_secs(120),
+                move |addr| {
+                    if addr.is_ipv6() {
+                        let _ = wait.lock().unwrap().recv_timeout(Duration::from_secs(60));
+                        d.store(true, std::sync::atomic::Ordering::SeqCst);
+                        Err(io::Error::new(io::ErrorKind::TimedOut, "no route"))
+                    } else {
+                        saw.store(
+                            !d.load(std::sync::atomic::Ordering::SeqCst),
+                            std::sync::atomic::Ordering::SeqCst,
+                        );
+                        let _ = release.send(());
+                        Ok(())
+                    }
+                },
+            )
         })
         .unwrap();
         assert_eq!(got, a("192.0.2.1:443"));
-        assert!(v4_saw_v6_waiting.load(std::sync::atomic::Ordering::SeqCst), "the IPv4 attempt was made only after the IPv6 one had ended");
+        assert!(
+            v4_saw_v6_waiting.load(std::sync::atomic::Ordering::SeqCst),
+            "the IPv4 attempt was made only after the IPv6 one had ended"
+        );
     }
 
     #[test]
     fn a_failed_attempt_starts_the_next_at_once_and_a_host_with_one_family_works() {
         // A stagger of an hour: when the next attempt does not start at the failure of the first, but at the end of the stagger, the deadline ends the test.
         let got = with_deadline("a failed attempt", || {
-            race(&[a("[2001:db8::1]:443"), a("192.0.2.1:443")], Duration::from_secs(3600), Duration::from_secs(5), |addr| {
-                if addr.is_ipv6() { Err(io::Error::from(io::ErrorKind::ConnectionRefused)) } else { Ok(()) }
-            })
+            race(
+                &[a("[2001:db8::1]:443"), a("192.0.2.1:443")],
+                Duration::from_secs(3600),
+                Duration::from_secs(5),
+                |addr| {
+                    if addr.is_ipv6() {
+                        Err(io::Error::from(io::ErrorKind::ConnectionRefused))
+                    } else {
+                        Ok(())
+                    }
+                },
+            )
         })
         .unwrap();
         assert_eq!(got, a("192.0.2.1:443"));
         // Only IPv4 (a host with no AAAA record).
-        assert_eq!(race(&[a("192.0.2.1:443")], STAGGER, CONNECT_TIMEOUT, |_| Ok(())).unwrap(), a("192.0.2.1:443"));
+        assert_eq!(
+            race(&[a("192.0.2.1:443")], STAGGER, CONNECT_TIMEOUT, |_| Ok(())).unwrap(),
+            a("192.0.2.1:443")
+        );
         // The first answer wins even if it comes late and the others fail.
-        let late = race(&[a("[2001:db8::1]:443"), a("192.0.2.1:443")], Duration::from_millis(50), Duration::from_secs(5), |addr| {
-            if addr.is_ipv6() { std::thread::sleep(Duration::from_millis(300)); Ok(()) } else { Err(io::Error::from(io::ErrorKind::ConnectionRefused)) }
-        });
+        let late = race(
+            &[a("[2001:db8::1]:443"), a("192.0.2.1:443")],
+            Duration::from_millis(50),
+            Duration::from_secs(5),
+            |addr| {
+                if addr.is_ipv6() {
+                    std::thread::sleep(Duration::from_millis(300));
+                    Ok(())
+                } else {
+                    Err(io::Error::from(io::ErrorKind::ConnectionRefused))
+                }
+            },
+        );
         assert_eq!(late.unwrap(), a("[2001:db8::1]:443"));
     }
 
     #[test]
     fn nothing_answers_is_an_error_not_a_hang() {
         let e = with_deadline("no answer at all", || {
-            race(&[a("[2001:db8::1]:443"), a("192.0.2.1:443")], Duration::from_millis(50), Duration::from_secs(5), |_| Err(io::Error::from(io::ErrorKind::ConnectionRefused))).unwrap_err()
+            race(
+                &[a("[2001:db8::1]:443"), a("192.0.2.1:443")],
+                Duration::from_millis(50),
+                Duration::from_secs(5),
+                |_| Err(io::Error::from(io::ErrorKind::ConnectionRefused)),
+            )
+            .unwrap_err()
         });
         assert_eq!(e.kind(), io::ErrorKind::ConnectionRefused);
         assert!(race(&[], STAGGER, CONNECT_TIMEOUT, |_| Ok(())).is_err());
@@ -198,9 +277,21 @@ mod tests {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = l.local_addr().unwrap().port();
         let got = with_deadline("an unreachable IPv6 address", move || {
-            race(&[a(&format!("[2001:db8::1]:{port}")), a(&format!("127.0.0.1:{port}"))], Duration::from_millis(250), Duration::from_secs(400), |addr| {
-                TcpStream::connect_timeout(&addr, Duration::from_secs(if addr.is_ipv6() { 300 } else { 4 })).map(drop)
-            })
+            race(
+                &[
+                    a(&format!("[2001:db8::1]:{port}")),
+                    a(&format!("127.0.0.1:{port}")),
+                ],
+                Duration::from_millis(250),
+                Duration::from_secs(400),
+                |addr| {
+                    TcpStream::connect_timeout(
+                        &addr,
+                        Duration::from_secs(if addr.is_ipv6() { 300 } else { 4 }),
+                    )
+                    .map(drop)
+                },
+            )
         })
         .unwrap();
         assert_eq!(got, a(&format!("127.0.0.1:{port}")));

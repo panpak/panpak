@@ -81,7 +81,11 @@ const DBUS_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 impl DbusWait {
     /// Wait until the socket exists (and answers `connect`), or the outer stub says it failed, or the time is over.
     /// Returns whether the bus can be used. Without it the job's environment is changed to give the app no bus.
-    pub fn wait(&self, job_env_set: &mut Vec<(String, String)>, job_env_remove: &mut Vec<String>) -> bool {
+    pub fn wait(
+        &self,
+        job_env_set: &mut Vec<(String, String)>,
+        job_env_remove: &mut Vec<String>,
+    ) -> bool {
         let end = std::time::Instant::now() + DBUS_WAIT;
         let ok = loop {
             if std::os::unix::net::UnixStream::connect(&self.socket).is_ok() {
@@ -95,7 +99,10 @@ impl DbusWait {
         if !ok {
             eprintln!("panpak: the session bus layer is not ready; the app starts without a bus");
             let _ = std::fs::remove_file(&self.link);
-            job_env_set.retain(|(k, _)| !self.on_failure_set.iter().any(|(s, _)| s == k) && !self.on_failure_remove.contains(k));
+            job_env_set.retain(|(k, _)| {
+                !self.on_failure_set.iter().any(|(s, _)| s == k)
+                    && !self.on_failure_remove.contains(k)
+            });
             job_env_set.extend(self.on_failure_set.iter().cloned());
             job_env_remove.extend(self.on_failure_remove.iter().cloned());
         }
@@ -139,7 +146,11 @@ pub struct CommandParts {
 impl Job {
     /// The command of the app, as the outer stub built it.
     pub fn command_of(cmd: &Command) -> Result<CommandParts> {
-        let text = |s: &std::ffi::OsStr| s.to_str().map(str::to_string).context("non-UTF-8 text in the command of the app");
+        let text = |s: &std::ffi::OsStr| {
+            s.to_str()
+                .map(str::to_string)
+                .context("non-UTF-8 text in the command of the app")
+        };
         let args = cmd.get_args().map(text).collect::<Result<Vec<_>>>()?;
         let (mut env_set, mut env_remove) = (Vec::new(), Vec::new());
         for (k, v) in cmd.get_envs() {
@@ -148,7 +159,12 @@ impl Job {
                 None => env_remove.push(text(k)?),
             }
         }
-        Ok(CommandParts { program: PathBuf::from(cmd.get_program()), args, env_set, env_remove })
+        Ok(CommandParts {
+            program: PathBuf::from(cmd.get_program()),
+            args,
+            env_set,
+            env_remove,
+        })
     }
 
     pub fn to_command(&self) -> Command {
@@ -171,8 +187,13 @@ pub fn job_memfd(job: &Job) -> Result<i32> {
         ensure!(fd >= 0, "memfd_create: {}", std::io::Error::last_os_error());
         let mut f = std::fs::File::from_raw_fd(fd);
         f.write_all(text.as_bytes())?;
-        let seals = libc::F_SEAL_SEAL | libc::F_SEAL_SHRINK | libc::F_SEAL_GROW | libc::F_SEAL_WRITE;
-        ensure!(libc::fcntl(fd, libc::F_ADD_SEALS, seals) == 0, "seal the job: {}", std::io::Error::last_os_error());
+        let seals =
+            libc::F_SEAL_SEAL | libc::F_SEAL_SHRINK | libc::F_SEAL_GROW | libc::F_SEAL_WRITE;
+        ensure!(
+            libc::fcntl(fd, libc::F_ADD_SEALS, seals) == 0,
+            "seal the job: {}",
+            std::io::Error::last_os_error()
+        );
         Ok(std::os::unix::io::IntoRawFd::into_raw_fd(f))
     }
 }
@@ -184,13 +205,20 @@ pub fn read_job(fd: i32) -> Result<Job> {
     unsafe {
         let seals = libc::fcntl(fd, libc::F_GET_SEALS);
         let need = libc::F_SEAL_SHRINK | libc::F_SEAL_GROW | libc::F_SEAL_WRITE | libc::F_SEAL_SEAL;
-        ensure!(seals >= 0 && seals & need == need, "the job descriptor is not a sealed memfd");
+        ensure!(
+            seals >= 0 && seals & need == need,
+            "the job descriptor is not a sealed memfd"
+        );
         let mut f = std::fs::File::from_raw_fd(fd);
         let mut text = String::new();
         f.seek(SeekFrom::Start(0)).context("rewind the job")?;
         f.read_to_string(&mut text).context("read the job")?;
         let job: Job = toml::from_str(&text).context("decode the job")?;
-        ensure!(job.version == JOB_VERSION, "job version {} not supported", job.version);
+        ensure!(
+            job.version == JOB_VERSION,
+            "job version {} not supported",
+            job.version
+        );
         Ok(job)
     }
 }
@@ -212,7 +240,11 @@ pub struct Mount {
 
 impl Mount {
     pub fn ro(src: PathBuf, dest: PathBuf) -> Mount {
-        Mount { src, dest, rw: false }
+        Mount {
+            src,
+            dest,
+            rw: false,
+        }
     }
 }
 
@@ -225,7 +257,9 @@ pub fn merge_binds(binds: Vec<Bind>) -> Vec<Bind> {
     sorted.sort_by_key(|b| b.path.components().count());
     let mut out: Vec<Bind> = Vec::new();
     for b in sorted {
-        let covered = out.iter().any(|o| b.path.starts_with(&o.path) && (o.rw || !b.rw));
+        let covered = out
+            .iter()
+            .any(|o| b.path.starts_with(&o.path) && (o.rw || !b.rw));
         if !covered {
             out.push(b);
         }
@@ -242,7 +276,10 @@ const SYSTEM_DIRS: &[&str] = &["usr", "etc", "sys", "nix/store", "gnu/store"];
 
 /// Names at the top of `/` that are never put into the view, even as symbolic links.
 /// `t` is the link to the tree of the app (`panpak_core::interp::TREE_LINK`), made by the view itself.
-const HIDDEN_TOP: &[&str] = &["var", "opt", "srv", "mnt", "media", "root", "boot", "snap", "tmp", "run", "dev", "proc", "nix", "gnu", "t"];
+const HIDDEN_TOP: &[&str] = &[
+    "var", "opt", "srv", "mnt", "media", "root", "boot", "snap", "tmp", "run", "dev", "proc",
+    "nix", "gnu", "t",
+];
 
 /// The part of the host that is put into the view: what the app needs of the system, and nothing
 /// that is not needed. Everything else of `/` is a new empty tmpfs.
@@ -266,11 +303,16 @@ pub fn root_layout(host: &Path) -> RootLayout {
     }
     let mut links = Vec::new();
     match std::fs::read_dir(host) {
-        Err(e) => eprintln!("panpak: WARNING: cannot list {}: {e}; the view has no top-level links", host.display()),
+        Err(e) => eprintln!(
+            "panpak: WARNING: cannot list {}: {e}; the view has no top-level links",
+            host.display()
+        ),
         Ok(rd) => {
             for e in rd.flatten() {
                 let name = e.file_name();
-                let hidden = name.to_str().is_none_or(|n| HIDDEN_TOP.contains(&n) || SYSTEM_DIRS.contains(&n));
+                let hidden = name
+                    .to_str()
+                    .is_none_or(|n| HIDDEN_TOP.contains(&n) || SYSTEM_DIRS.contains(&n));
                 if hidden || !e.file_type().is_ok_and(|t| t.is_symlink()) {
                     continue;
                 }
@@ -289,7 +331,19 @@ pub fn root_layout(host: &Path) -> RootLayout {
 /// Whether a host path is visible in the view as the host has it (a read-only mount of a system
 /// folder, or `/dev`, `/proc`, `/tmp`): a path elsewhere must be mounted to be seen.
 pub fn in_system_view(p: &Path) -> bool {
-    ["/usr", "/etc", "/sys", "/dev", "/proc", "/tmp", "/run", "/nix/store", "/gnu/store"].iter().any(|d| p.starts_with(d))
+    [
+        "/usr",
+        "/etc",
+        "/sys",
+        "/dev",
+        "/proc",
+        "/tmp",
+        "/run",
+        "/nix/store",
+        "/gnu/store",
+    ]
+    .iter()
+    .any(|d| p.starts_with(d))
 }
 
 /// The folders of the app that are the home in the view: its data (`.config`, `.local/share`, `.local/state`) is the home
@@ -380,7 +434,15 @@ pub fn bwrap_args(plan: &ViewPlan) -> Vec<OsString> {
 fn view_args(plan: &ViewPlan) -> Vec<OsString> {
     let mut a: Vec<OsString> = Vec::new();
     // The process group of the app ends with the stub, and the app has no terminal to inject keys into.
-    a.extend(["--die-with-parent", "--new-session", "--unshare-user", "--unshare-pid"].map(os));
+    a.extend(
+        [
+            "--die-with-parent",
+            "--new-session",
+            "--unshare-user",
+            "--unshare-pid",
+        ]
+        .map(os),
+    );
     // SysV and POSIX IPC objects are separate, except with X11 (MIT-SHM needs the shared ones).
     if !plan.x11_access {
         a.push(os("--unshare-ipc"));
@@ -393,28 +455,68 @@ fn view_args(plan: &ViewPlan) -> Vec<OsString> {
     // The root is a new tmpfs: only the system folders come in. `/var` is an empty tmpfs with the
     // two links that name the runtime folder, so that old paths like /var/run/... still lead there.
     for (src, dest) in &plan.root.binds {
-        a.extend([os("--ro-bind"), src.as_os_str().into(), dest.as_os_str().into()]);
+        a.extend([
+            os("--ro-bind"),
+            src.as_os_str().into(),
+            dest.as_os_str().into(),
+        ]);
     }
     for (target, dest) in &plan.root.links {
-        a.extend([os("--symlink"), target.as_os_str().into(), dest.as_os_str().into()]);
+        a.extend([
+            os("--symlink"),
+            target.as_os_str().into(),
+            dest.as_os_str().into(),
+        ]);
     }
     // The tree at a fixed path, the same for every version and every start (PANPAK-FORMAT.md §7.4): a link in the new root, so the tree is still
     // read through its real path, and its own relative links (the farm) lead where they do there. `root_layout` never copies a host link of that name.
     if let Some(t) = &plan.tree_link {
-        a.extend([os("--symlink"), t.as_os_str().into(), os(panpak_core::interp::TREE_LINK)]);
+        a.extend([
+            os("--symlink"),
+            t.as_os_str().into(),
+            os(panpak_core::interp::TREE_LINK),
+        ]);
     }
-    a.extend(["--tmpfs", "/var", "--symlink", "../run", "/var/run", "--symlink", "../run/lock", "/var/lock"].map(os));
+    a.extend(
+        [
+            "--tmpfs",
+            "/var",
+            "--symlink",
+            "../run",
+            "/var/run",
+            "--symlink",
+            "../run/lock",
+            "/var/lock",
+        ]
+        .map(os),
+    );
     if let Some(t) = &plan.var_tmp {
         a.extend([os("--bind"), t.as_os_str().into(), os("/var/tmp")]);
     }
     // `/dev` is bubblewrap's own minimal one (null, zero, full, random, urandom, tty, shm, and a devpts of its own with
     // `ptmx`), not the host's: a terminal emulator or an IDE opens a pty, and it must get one that belongs to the view, never
     // the host's devpts, where it would see the terminals of the user. The GPU nodes are put back by name.
-    a.extend(["--dev", "/dev", "--dev-bind-try", "/dev/dri", "/dev/dri", "--proc", "/proc"].map(os));
+    a.extend(
+        [
+            "--dev",
+            "/dev",
+            "--dev-bind-try",
+            "/dev/dri",
+            "/dev/dri",
+            "--proc",
+            "/proc",
+        ]
+        .map(os),
+    );
     // `/proc/sys` is read-only by mount, for every app: a process that is the administrator of a network namespace of its own
     // cannot write the sysctl files of that namespace (an unprivileged bubblewrap does not cover it by itself), and it cannot remount.
     a.extend(["--ro-bind", "/proc/sys", "/proc/sys"].map(os));
-    a.extend([os("--size"), plan.tmp_size.to_string().into(), os("--tmpfs"), os("/tmp")]);
+    a.extend([
+        os("--size"),
+        plan.tmp_size.to_string().into(),
+        os("--tmpfs"),
+        os("/tmp"),
+    ]);
     a.extend(["--tmpfs", "/run"].map(os));
     if let Some(shm) = &plan.shared_shm {
         a.extend([os("--bind"), shm.as_os_str().into(), os("/dev/shm")]);
@@ -425,38 +527,76 @@ fn view_args(plan: &ViewPlan) -> Vec<OsString> {
         // The home is the private folder of the app, the cache is `~/.cache`, and the environment of the user comes in as
         // read-only mounts. Every mount below creates its mount point in the private folder (an empty folder or file).
         (Some(h), Some(p)) => {
-            a.extend([os("--bind"), p.data.as_os_str().into(), h.as_os_str().into()]);
-            a.extend([os("--bind"), p.cache.as_os_str().into(), h.join(".cache").into_os_string()]);
+            a.extend([
+                os("--bind"),
+                p.data.as_os_str().into(),
+                h.as_os_str().into(),
+            ]);
+            a.extend([
+                os("--bind"),
+                p.cache.as_os_str().into(),
+                h.join(".cache").into_os_string(),
+            ]);
             for m in &plan.layers.dirs {
-                a.extend([os("--ro-bind"), m.src.as_os_str().into(), m.dest.as_os_str().into()]);
+                a.extend([
+                    os("--ro-bind"),
+                    m.src.as_os_str().into(),
+                    m.dest.as_os_str().into(),
+                ]);
             }
             for f in &plan.layers.files {
-                a.extend([os("--ro-bind"), f.src.as_os_str().into(), f.dest.as_os_str().into()]);
+                a.extend([
+                    os("--ro-bind"),
+                    f.src.as_os_str().into(),
+                    f.dest.as_os_str().into(),
+                ]);
             }
             for f in &plan.layers.hidden {
                 a.extend([os("--ro-bind"), os("/dev/null"), f.as_os_str().into()]);
             }
         }
-        (Some(h), None) => a.extend([os("--perms"), os("0700"), os("--tmpfs"), h.as_os_str().into()]),
+        (Some(h), None) => a.extend([
+            os("--perms"),
+            os("0700"),
+            os("--tmpfs"),
+            h.as_os_str().into(),
+        ]),
         _ => {}
     }
     for d in &plan.ro_run_dirs {
         a.extend([os("--ro-bind"), d.as_os_str().into(), d.as_os_str().into()]);
     }
     if let Some(rt) = &plan.runtime_dir {
-        a.extend([os("--perms"), os("0700"), os("--tmpfs"), rt.as_os_str().into()]);
+        a.extend([
+            os("--perms"),
+            os("0700"),
+            os("--tmpfs"),
+            rt.as_os_str().into(),
+        ]);
     }
     for s in plan.sockets.iter().chain(&plan.x11) {
         a.extend([os("--bind"), s.as_os_str().into(), s.as_os_str().into()]);
     }
     for b in &plan.binds {
-        a.extend([os(if b.rw { "--bind" } else { "--ro-bind" }), b.path.as_os_str().into(), b.path.as_os_str().into()]);
+        a.extend([
+            os(if b.rw { "--bind" } else { "--ro-bind" }),
+            b.path.as_os_str().into(),
+            b.path.as_os_str().into(),
+        ]);
     }
     for m in &plan.mounts {
-        a.extend([os(if m.rw { "--bind" } else { "--ro-bind" }), m.src.as_os_str().into(), m.dest.as_os_str().into()]);
+        a.extend([
+            os(if m.rw { "--bind" } else { "--ro-bind" }),
+            m.src.as_os_str().into(),
+            m.dest.as_os_str().into(),
+        ]);
     }
     for (target, link) in &plan.symlinks {
-        a.extend([os("--symlink"), target.as_os_str().into(), link.as_os_str().into()]);
+        a.extend([
+            os("--symlink"),
+            target.as_os_str().into(),
+            link.as_os_str().into(),
+        ]);
     }
     // Nothing can be created in an empty home folder any more, outside the binds. The private home stays writable.
     if let (Some(h), None) = (&plan.home, &plan.private_home) {
@@ -480,7 +620,10 @@ pub fn x11_socket(display: Option<&str>) -> Option<PathBuf> {
 /// Replace this process with `bwrap`, which runs the inner stub. Returns only on error.
 pub fn exec_bwrap(plan: &ViewPlan) -> Result<std::convert::Infallible> {
     let args = bwrap_args(plan);
-    ensure!(args.iter().all(|a| !a.as_bytes().contains(&0)), "NUL in a bubblewrap argument");
+    ensure!(
+        args.iter().all(|a| !a.as_bytes().contains(&0)),
+        "NUL in a bubblewrap argument"
+    );
     let err = Command::new(panpak_core::BWRAP).args(&args).exec();
     bail!("cannot run {}: {err}", panpak_core::BWRAP)
 }
@@ -511,10 +654,18 @@ pub struct EndInfo {
 /// as the app. Termination signals go on to `bwrap`; its exit status becomes ours. `ended` is called with
 /// `keep`, whether the end was normal (exit status 0, or a signal that this process passed on) and how it ended, before
 /// `keep` is dropped. Returns only on error.
-pub fn run_bwrap<K>(plan: &ViewPlan, keep: K, capture: bool, ended: impl FnOnce(&K, bool, EndInfo, &[u8])) -> Result<std::convert::Infallible> {
+pub fn run_bwrap<K>(
+    plan: &ViewPlan,
+    keep: K,
+    capture: bool,
+    ended: impl FnOnce(&K, bool, EndInfo, &[u8]),
+) -> Result<std::convert::Infallible> {
     use std::os::unix::process::ExitStatusExt;
     let args = bwrap_args(plan);
-    ensure!(args.iter().all(|a| !a.as_bytes().contains(&0)), "NUL in a bubblewrap argument");
+    ensure!(
+        args.iter().all(|a| !a.as_bytes().contains(&0)),
+        "NUL in a bubblewrap argument"
+    );
     let began = std::time::Instant::now();
     // The standard error of the app goes through a pipe to this process only when `capture` is asked and it is not a terminal (an app that writes to a terminal keeps its
     // real terminal: isatty, colours): every byte is copied to our own standard error at once (the journal gets what it got) and the last `TAIL_MAX` are kept.
@@ -524,7 +675,9 @@ pub fn run_bwrap<K>(plan: &ViewPlan, keep: K, capture: bool, ended: impl FnOnce(
     if capturing {
         cmd.stderr(std::process::Stdio::piped());
     }
-    let mut child = cmd.spawn().with_context(|| format!("cannot run {}", panpak_core::BWRAP))?;
+    let mut child = cmd
+        .spawn()
+        .with_context(|| format!("cannot run {}", panpak_core::BWRAP))?;
     let tail = std::sync::Arc::new(std::sync::Mutex::new(Vec::<u8>::new()));
     let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
     if let Some(pipe) = child.stderr.take() {
@@ -540,19 +693,38 @@ pub fn run_bwrap<K>(plan: &ViewPlan, keep: K, capture: bool, ended: impl FnOnce(
     }
     for sig in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP, libc::SIGQUIT] {
         // SAFETY: the handler only calls kill.
-        unsafe { libc::signal(sig, forward_signal as extern "C" fn(libc::c_int) as libc::sighandler_t) };
+        unsafe {
+            libc::signal(
+                sig,
+                forward_signal as extern "C" fn(libc::c_int) as libc::sighandler_t,
+            )
+        };
     }
     let status = child.wait()?;
     let forwarded = FORWARDED.load(std::sync::atomic::Ordering::Relaxed);
-    let info = EndInfo { code: status.code(), signal: status.signal(), forwarded, secs: began.elapsed().as_secs_f64() };
+    let info = EndInfo {
+        code: status.code(),
+        signal: status.signal(),
+        forwarded,
+        secs: began.elapsed().as_secs_f64(),
+    };
     // The view ends with its first process (`--unshare-pid`), so the pipe is closed soon; a bound all the same, so that nothing can hold the end of the app.
     if capturing {
         let _ = done_rx.recv_timeout(std::time::Duration::from_secs(2));
     }
     let kept = tail.lock().map(|t| t.clone()).unwrap_or_default();
-    ended(&keep, status.code() == Some(0) || (forwarded && status.signal().is_some()), info, &kept);
+    ended(
+        &keep,
+        status.code() == Some(0) || (forwarded && status.signal().is_some()),
+        info,
+        &kept,
+    );
     drop(keep);
-    std::process::exit(status.code().unwrap_or_else(|| 128 + status.signal().unwrap_or(0)))
+    std::process::exit(
+        status
+            .code()
+            .unwrap_or_else(|| 128 + status.signal().unwrap_or(0)),
+    )
 }
 
 /// The most bytes of the standard error of an app that are kept (the last ones).
@@ -564,7 +736,11 @@ fn stderr_is_terminal() -> bool {
 }
 
 /// Copy `from` to `to` until the end, at once (a write that fails is ignored: the app must never be held back), and keep the last `TAIL_MAX` bytes in `tail`.
-pub fn copy_and_keep(mut from: impl std::io::Read, mut to: impl std::io::Write, tail: &std::sync::Mutex<Vec<u8>>) {
+pub fn copy_and_keep(
+    mut from: impl std::io::Read,
+    mut to: impl std::io::Write,
+    tail: &std::sync::Mutex<Vec<u8>>,
+) {
     let mut buf = [0u8; 8192];
     loop {
         let n = match from.read(&mut buf) {
@@ -601,14 +777,19 @@ fn process_in_view(child: i32) -> Option<i32> {
     let host = fs::metadata("/").ok()?;
     let mut todo = vec![child];
     while let Some(pid) = todo.pop() {
-        let Ok(root) = fs::metadata(format!("/proc/{pid}/root/")) else { continue };
+        let Ok(root) = fs::metadata(format!("/proc/{pid}/root/")) else {
+            continue;
+        };
         if (root.dev(), root.ino()) != (host.dev(), host.ino()) {
             return Some(pid);
         }
         if let Ok(tasks) = fs::read_dir(format!("/proc/{pid}/task")) {
             for t in tasks.flatten() {
                 if let Ok(kids) = fs::read_to_string(t.path().join("children")) {
-                    todo.extend(kids.split_whitespace().filter_map(|k| k.parse::<i32>().ok()));
+                    todo.extend(
+                        kids.split_whitespace()
+                            .filter_map(|k| k.parse::<i32>().ok()),
+                    );
                 }
             }
         }
@@ -634,7 +815,9 @@ fn watch_tmp(child: i32, app: String, size: u64) {
                     None => continue,
                 },
             };
-            let Ok(path) = std::ffi::CString::new(format!("/proc/{pid}/root/tmp")) else { return };
+            let Ok(path) = std::ffi::CString::new(format!("/proc/{pid}/root/tmp")) else {
+                return;
+            };
             let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
             if unsafe { libc::statvfs(path.as_ptr(), &mut st) } != 0 {
                 watched = None;
@@ -654,7 +837,10 @@ fn watch_tmp(child: i32, app: String, size: u64) {
 /// Drop duplicates, keep the order.
 pub fn unique(paths: Vec<PathBuf>) -> Vec<PathBuf> {
     let mut seen = std::collections::HashSet::new();
-    paths.into_iter().filter(|p| seen.insert(p.clone())).collect()
+    paths
+        .into_iter()
+        .filter(|p| seen.insert(p.clone()))
+        .collect()
 }
 
 /// The parent of `p` that exists, for a rename grant.
@@ -669,7 +855,10 @@ mod tests {
         struct Bad;
         impl std::io::Write for Bad {
             fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
-                Err(std::io::Error::new(std::io::ErrorKind::BrokenPipe, "closed"))
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::BrokenPipe,
+                    "closed",
+                ))
             }
             fn flush(&mut self) -> std::io::Result<()> {
                 Ok(())
@@ -700,19 +889,43 @@ mod tests {
         ViewPlan {
             root: root_layout(Path::new("/")),
             runtime_dir: Some("/run/user/1000".into()),
-            sockets: vec!["/run/user/1000/wayland-0".into(), "/run/systemd/journal/socket".into()],
+            sockets: vec![
+                "/run/user/1000/wayland-0".into(),
+                "/run/systemd/journal/socket".into(),
+            ],
             ro_run_dirs: vec!["/run/systemd/resolve".into()],
             x11: vec![],
             home: Some("/home/u".into()),
-            private_home: Some(PrivateHome { data: "/home/u/.local/share/panpak/userdata/org.example.app".into(), cache: "/home/u/.cache/panpak/org.example.app".into() }),
+            private_home: Some(PrivateHome {
+                data: "/home/u/.local/share/panpak/userdata/org.example.app".into(),
+                cache: "/home/u/.cache/panpak/org.example.app".into(),
+            }),
             layers: Layers {
-                dirs: vec![Mount::ro("/home/u/.config/gtk-3.0".into(), "/home/u/.config/gtk-3.0".into()), Mount::ro("/home/u/.local/share/icons/Adwaita".into(), "/home/u/.local/share/icons/Adwaita".into())],
-                files: vec![Mount::ro("/home/u/.config/kdeglobals".into(), "/home/u/.config/kdeglobals".into())],
+                dirs: vec![
+                    Mount::ro(
+                        "/home/u/.config/gtk-3.0".into(),
+                        "/home/u/.config/gtk-3.0".into(),
+                    ),
+                    Mount::ro(
+                        "/home/u/.local/share/icons/Adwaita".into(),
+                        "/home/u/.local/share/icons/Adwaita".into(),
+                    ),
+                ],
+                files: vec![Mount::ro(
+                    "/home/u/.config/kdeglobals".into(),
+                    "/home/u/.config/kdeglobals".into(),
+                )],
                 hidden: vec!["/home/u/.config/gtk-3.0/bookmarks".into()],
             },
             binds: merge_binds(vec![
-                Bind { path: "/home/u/.local/share/panpak/trees/abc".into(), rw: false },
-                Bind { path: "/home/u/Documents".into(), rw: true },
+                Bind {
+                    path: "/home/u/.local/share/panpak/trees/abc".into(),
+                    rw: false,
+                },
+                Bind {
+                    path: "/home/u/Documents".into(),
+                    rw: true,
+                },
             ]),
             mounts: vec![],
             symlinks: vec![],
@@ -729,11 +942,15 @@ mod tests {
     }
 
     fn strings(plan: &ViewPlan) -> Vec<String> {
-        bwrap_args(plan).iter().map(|a| a.to_string_lossy().into_owned()).collect()
+        bwrap_args(plan)
+            .iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect()
     }
 
     fn pos(a: &[String], seq: &[&str]) -> Option<usize> {
-        a.windows(seq.len()).position(|w| w.iter().zip(seq).all(|(x, y)| x == y))
+        a.windows(seq.len())
+            .position(|w| w.iter().zip(seq).all(|(x, y)| x == y))
     }
 
     #[test]
@@ -744,7 +961,10 @@ mod tests {
         assert!(tmp_is_full(65536, 0));
         assert!(!tmp_is_full(0, 0), "no size known: nothing to say");
         let m = tmp_full_message("Audacity", TMP_SIZE);
-        assert!(m.contains("Audacity") && m.contains("256 MiB") && m.contains("TMPDIR"), "{m}");
+        assert!(
+            m.contains("Audacity") && m.contains("256 MiB") && m.contains("TMPDIR"),
+            "{m}"
+        );
         assert!(!m.contains("ENOSPC"), "plain words: {m}");
     }
 
@@ -754,62 +974,232 @@ mod tests {
         p.var_tmp = Some("/home/u/.cache/panpak/org.example.app/tmp".into());
         let a = strings(&p);
         let var = pos(&a, &["--tmpfs", "/var"]).unwrap();
-        let t = pos(&a, &["--bind", "/home/u/.cache/panpak/org.example.app/tmp", "/var/tmp"]).unwrap();
-        assert!(var < t, "the mount comes after the tmpfs of /var that it is in");
-        assert!(pos(&strings(&plan()), &["--bind", "/home/u/.cache/panpak/org.example.app/tmp", "/var/tmp"]).is_none());
+        let t = pos(
+            &a,
+            &[
+                "--bind",
+                "/home/u/.cache/panpak/org.example.app/tmp",
+                "/var/tmp",
+            ],
+        )
+        .unwrap();
+        assert!(
+            var < t,
+            "the mount comes after the tmpfs of /var that it is in"
+        );
+        assert!(pos(
+            &strings(&plan()),
+            &[
+                "--bind",
+                "/home/u/.cache/panpak/org.example.app/tmp",
+                "/var/tmp"
+            ]
+        )
+        .is_none());
     }
 
     #[test]
     fn arguments_for_a_typical_app() {
         let a = strings(&plan());
-        assert_eq!(&a[..5], ["--die-with-parent", "--new-session", "--unshare-user", "--unshare-pid", "--unshare-ipc"]);
-        assert!(pos(&a, &["--ro-bind", "/usr", "/usr"]).unwrap() < pos(&a, &["--tmpfs", "/tmp"]).unwrap());
-        assert!(pos(&a, &["--dev", "/dev", "--dev-bind-try", "/dev/dri", "/dev/dri", "--proc", "/proc"]).is_some());
+        assert_eq!(
+            &a[..5],
+            [
+                "--die-with-parent",
+                "--new-session",
+                "--unshare-user",
+                "--unshare-pid",
+                "--unshare-ipc"
+            ]
+        );
         assert!(
-            pos(&a, &["--proc", "/proc", "--ro-bind", "/proc/sys", "/proc/sys"]).is_some(),
+            pos(&a, &["--ro-bind", "/usr", "/usr"]).unwrap()
+                < pos(&a, &["--tmpfs", "/tmp"]).unwrap()
+        );
+        assert!(pos(
+            &a,
+            &[
+                "--dev",
+                "/dev",
+                "--dev-bind-try",
+                "/dev/dri",
+                "/dev/dri",
+                "--proc",
+                "/proc"
+            ]
+        )
+        .is_some());
+        assert!(
+            pos(
+                &a,
+                &["--proc", "/proc", "--ro-bind", "/proc/sys", "/proc/sys"]
+            )
+            .is_some(),
             "/proc/sys is read-only by mount, right after /proc is mounted"
         );
-        assert!(pos(&a, &["--dev-bind", "/dev", "/dev"]).is_none(), "the host /dev is never mounted whole");
+        assert!(
+            pos(&a, &["--dev-bind", "/dev", "/dev"]).is_none(),
+            "the host /dev is never mounted whole"
+        );
         // The host root is never mounted whole, and /var is a new tmpfs with the two links.
-        assert!(pos(&a, &["--ro-bind", "/", "/"]).is_none() && pos(&a, &["--bind", "/", "/"]).is_none());
-        let var = pos(&a, &["--tmpfs", "/var", "--symlink", "../run", "/var/run", "--symlink", "../run/lock", "/var/lock"]).unwrap();
+        assert!(
+            pos(&a, &["--ro-bind", "/", "/"]).is_none() && pos(&a, &["--bind", "/", "/"]).is_none()
+        );
+        let var = pos(
+            &a,
+            &[
+                "--tmpfs",
+                "/var",
+                "--symlink",
+                "../run",
+                "/var/run",
+                "--symlink",
+                "../run/lock",
+                "/var/lock",
+            ],
+        )
+        .unwrap();
         assert!(var < pos(&a, &["--tmpfs", "/run"]).unwrap());
-        assert_eq!(&a[a.len() - 8..a.len() - 4], ["--remount-ro", "/var", "--remount-ro", "/"]);
+        assert_eq!(
+            &a[a.len() - 8..a.len() - 4],
+            ["--remount-ro", "/var", "--remount-ro", "/"]
+        );
         // /run is replaced first, then the runtime folder and the allowed sockets are put back.
         let run = pos(&a, &["--tmpfs", "/run"]).unwrap();
-        assert!(run < pos(&a, &["--ro-bind", "/run/systemd/resolve", "/run/systemd/resolve"]).unwrap());
+        assert!(
+            run < pos(
+                &a,
+                &["--ro-bind", "/run/systemd/resolve", "/run/systemd/resolve"]
+            )
+            .unwrap()
+        );
         let rt = pos(&a, &["--perms", "0700", "--tmpfs", "/run/user/1000"]).unwrap();
         assert!(run < rt);
-        assert!(rt < pos(&a, &["--bind", "/run/user/1000/wayland-0", "/run/user/1000/wayland-0"]).unwrap());
-        assert!(pos(&a, &["--bind", "/run/systemd/journal/socket", "/run/systemd/journal/socket"]).is_some());
+        assert!(
+            rt < pos(
+                &a,
+                &[
+                    "--bind",
+                    "/run/user/1000/wayland-0",
+                    "/run/user/1000/wayland-0"
+                ]
+            )
+            .unwrap()
+        );
+        assert!(pos(
+            &a,
+            &[
+                "--bind",
+                "/run/systemd/journal/socket",
+                "/run/systemd/journal/socket"
+            ]
+        )
+        .is_some());
         // The private home of the app is mounted at the path of the real home, after /tmp and /run, and the cache is its
         // `.cache`. The home is not emptied and not sealed: the app writes there.
-        let home = pos(&a, &["--bind", "/home/u/.local/share/panpak/userdata/org.example.app", "/home/u"]).unwrap();
+        let home = pos(
+            &a,
+            &[
+                "--bind",
+                "/home/u/.local/share/panpak/userdata/org.example.app",
+                "/home/u",
+            ],
+        )
+        .unwrap();
         assert!(pos(&a, &["--tmpfs", "/run"]).unwrap() < home);
-        assert!(pos(&a, &["--tmpfs", "/home/u"]).is_none() && pos(&a, &["--remount-ro", "/home/u"]).is_none());
-        let cache = pos(&a, &["--bind", "/home/u/.cache/panpak/org.example.app", "/home/u/.cache"]).unwrap();
+        assert!(
+            pos(&a, &["--tmpfs", "/home/u"]).is_none()
+                && pos(&a, &["--remount-ro", "/home/u"]).is_none()
+        );
+        let cache = pos(
+            &a,
+            &[
+                "--bind",
+                "/home/u/.cache/panpak/org.example.app",
+                "/home/u/.cache",
+            ],
+        )
+        .unwrap();
         assert!(home < cache);
         // The environment of the user: each folder read-only at its own path, then the private files hidden, all inside the
         // private home, with whatever bubblewrap there is (no overlay option is ever used).
-        let gtk = pos(&a, &["--ro-bind", "/home/u/.config/gtk-3.0", "/home/u/.config/gtk-3.0"]).unwrap();
-        let icons = pos(&a, &["--ro-bind", "/home/u/.local/share/icons/Adwaita", "/home/u/.local/share/icons/Adwaita"]).unwrap();
+        let gtk = pos(
+            &a,
+            &[
+                "--ro-bind",
+                "/home/u/.config/gtk-3.0",
+                "/home/u/.config/gtk-3.0",
+            ],
+        )
+        .unwrap();
+        let icons = pos(
+            &a,
+            &[
+                "--ro-bind",
+                "/home/u/.local/share/icons/Adwaita",
+                "/home/u/.local/share/icons/Adwaita",
+            ],
+        )
+        .unwrap();
         assert!(cache < gtk && gtk < icons);
-        let hidden = pos(&a, &["--ro-bind", "/dev/null", "/home/u/.config/gtk-3.0/bookmarks"]).unwrap();
+        let hidden = pos(
+            &a,
+            &[
+                "--ro-bind",
+                "/dev/null",
+                "/home/u/.config/gtk-3.0/bookmarks",
+            ],
+        )
+        .unwrap();
         assert!(gtk < hidden);
-        assert!(pos(&a, &["--ro-bind", "/home/u/.config/kdeglobals", "/home/u/.config/kdeglobals"]).unwrap() > cache);
-        assert!(!a.iter().any(|s| s.contains("overlay")), "no overlay option reaches a bubblewrap that does not know it");
+        assert!(
+            pos(
+                &a,
+                &[
+                    "--ro-bind",
+                    "/home/u/.config/kdeglobals",
+                    "/home/u/.config/kdeglobals"
+                ]
+            )
+            .unwrap()
+                > cache
+        );
+        assert!(
+            !a.iter().any(|s| s.contains("overlay")),
+            "no overlay option reaches a bubblewrap that does not know it"
+        );
         // The tree comes back read-only and a granted folder writable, both after the private home.
-        let tree = pos(&a, &["--ro-bind", "/home/u/.local/share/panpak/trees/abc", "/home/u/.local/share/panpak/trees/abc"]).unwrap();
+        let tree = pos(
+            &a,
+            &[
+                "--ro-bind",
+                "/home/u/.local/share/panpak/trees/abc",
+                "/home/u/.local/share/panpak/trees/abc",
+            ],
+        )
+        .unwrap();
         let docs = pos(&a, &["--bind", "/home/u/Documents", "/home/u/Documents"]).unwrap();
         assert!(home < tree && home < docs);
-        assert_eq!(&a[a.len() - 4..], ["--", "/home/u/.local/share/panpak/runtimes/1/panpak-stub", "--panpak-inner", "7"]);
+        assert_eq!(
+            &a[a.len() - 4..],
+            [
+                "--",
+                "/home/u/.local/share/panpak/runtimes/1/panpak-stub",
+                "--panpak-inner",
+                "7"
+            ]
+        );
         // Nothing of the session is in the plan.
-        assert!(!a.iter().any(|s| s.ends_with("/bus") || s.contains("gnupg") || s.contains("systemd/private") || s.contains("pulse") || s.contains("pipewire")));
+        assert!(!a.iter().any(|s| s.ends_with("/bus")
+            || s.contains("gnupg")
+            || s.contains("systemd/private")
+            || s.contains("pulse")
+            || s.contains("pipewire")));
     }
 
     /// Whether the tests that run a real view can run (no bubblewrap, no user namespaces or no python3: they are skipped, and fail in the CI).
     fn view_usable_or_skip() -> bool {
-        panpak_core::view_status().usable() && Path::new("/usr/bin/python3").exists() || crate::testutil::skip("bubblewrap or python3 is not usable here")
+        panpak_core::view_status().usable() && Path::new("/usr/bin/python3").exists()
+            || crate::testutil::skip("bubblewrap or python3 is not usable here")
     }
 
     /// A fake host root with the folders of a typical system, a Silverblue-like `/home` link and
@@ -817,11 +1207,34 @@ mod tests {
     fn fake_host(tag: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("panpak-root-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
-        for sub in ["usr/bin", "etc", "sys", "var/lib/lxd", "opt/x", "srv", "mnt", "media", "root", "boot", "snap", "nix/store", "nix/var/nix/daemon-socket", "home"] {
+        for sub in [
+            "usr/bin",
+            "etc",
+            "sys",
+            "var/lib/lxd",
+            "opt/x",
+            "srv",
+            "mnt",
+            "media",
+            "root",
+            "boot",
+            "snap",
+            "nix/store",
+            "nix/var/nix/daemon-socket",
+            "home",
+        ] {
             std::fs::create_dir_all(d.join(sub)).unwrap();
         }
         std::fs::remove_dir(d.join("home")).unwrap();
-        for (target, name) in [("usr/bin", "bin"), ("usr/lib", "lib"), ("usr/lib64", "lib64"), ("var/home", "home"), ("var/opt", "opt2"), ("run/media", "media2"), ("srv", "t")] {
+        for (target, name) in [
+            ("usr/bin", "bin"),
+            ("usr/lib", "lib"),
+            ("usr/lib64", "lib64"),
+            ("var/home", "home"),
+            ("var/opt", "opt2"),
+            ("run/media", "media2"),
+            ("srv", "t"),
+        ] {
             std::os::unix::fs::symlink(target, d.join(name)).unwrap();
         }
         d
@@ -833,43 +1246,91 @@ mod tests {
         let l = root_layout(&host);
         let dests: Vec<&str> = l.binds.iter().map(|(_, d)| d.to_str().unwrap()).collect();
         assert_eq!(dests, ["/usr", "/etc", "/sys", "/nix/store"]);
-        assert!(l.binds.iter().all(|(s, d)| *s == host.join(d.strip_prefix("/").unwrap())));
-        let links: Vec<(&str, &str)> = l.links.iter().map(|(t, d)| (t.to_str().unwrap(), d.to_str().unwrap())).collect();
-        assert_eq!(links, [("usr/bin", "/bin"), ("var/home", "/home"), ("usr/lib", "/lib"), ("usr/lib64", "/lib64"), ("run/media", "/media2"), ("var/opt", "/opt2")]);
+        assert!(l
+            .binds
+            .iter()
+            .all(|(s, d)| *s == host.join(d.strip_prefix("/").unwrap())));
+        let links: Vec<(&str, &str)> = l
+            .links
+            .iter()
+            .map(|(t, d)| (t.to_str().unwrap(), d.to_str().unwrap()))
+            .collect();
+        assert_eq!(
+            links,
+            [
+                ("usr/bin", "/bin"),
+                ("var/home", "/home"),
+                ("usr/lib", "/lib"),
+                ("usr/lib64", "/lib64"),
+                ("run/media", "/media2"),
+                ("var/opt", "/opt2")
+            ]
+        );
         // The hidden names are not mounted whatever they are on the host.
         let mut p = plan();
         p.root = l;
         let a = strings(&p);
-        for hidden in ["/opt", "/srv", "/mnt", "/media", "/root", "/boot", "/snap", "/nix", "/gnu"] {
+        for hidden in [
+            "/opt", "/srv", "/mnt", "/media", "/root", "/boot", "/snap", "/nix", "/gnu",
+        ] {
             assert!(!a.iter().any(|s| s == hidden), "{hidden} is in the view");
         }
-        assert!(!a.iter().any(|s| s.contains("daemon-socket") || s.contains("lxd")));
+        assert!(!a
+            .iter()
+            .any(|s| s.contains("daemon-socket") || s.contains("lxd")));
         let _ = std::fs::remove_dir_all(&host);
     }
 
     #[test]
     fn the_tree_is_at_t_in_every_view_and_a_host_link_of_that_name_is_not_copied() {
         let a = strings(&plan());
-        let t = pos(&a, &["--symlink", "/home/u/.local/share/panpak/trees/abc", "/t"]).expect("the link to the tree");
+        let t = pos(
+            &a,
+            &["--symlink", "/home/u/.local/share/panpak/trees/abc", "/t"],
+        )
+        .expect("the link to the tree");
         assert_eq!(a.iter().filter(|s| *s == "/t").count(), 1, "one /t only");
         // After the root binds (in the new tmpfs root), before the root is made read-only.
-        assert!(pos(&a, &["--ro-bind", "/usr", "/usr"]).unwrap() < t && t < pos(&a, &["--remount-ro", "/"]).unwrap());
+        assert!(
+            pos(&a, &["--ro-bind", "/usr", "/usr"]).unwrap() < t
+                && t < pos(&a, &["--remount-ro", "/"]).unwrap()
+        );
         let mut p = plan();
         p.tree_link = None;
         assert!(!strings(&p).iter().any(|s| s == "/t"));
         // A host with its own `/t` link: the view keeps the one to the tree only.
         let host = fake_host("tlink");
         let l = root_layout(&host);
-        assert!(!l.links.iter().any(|(_, d)| d == Path::new("/t")), "{:?}", l.links);
+        assert!(
+            !l.links.iter().any(|(_, d)| d == Path::new("/t")),
+            "{:?}",
+            l.links
+        );
         let _ = std::fs::remove_dir_all(&host);
     }
 
     #[test]
     fn a_path_is_in_the_system_view_only_below_the_system_folders() {
-        for p in ["/usr/lib/x", "/etc/passwd", "/sys/class", "/dev/null", "/tmp/a", "/nix/store/abc"] {
+        for p in [
+            "/usr/lib/x",
+            "/etc/passwd",
+            "/sys/class",
+            "/dev/null",
+            "/tmp/a",
+            "/nix/store/abc",
+        ] {
             assert!(in_system_view(Path::new(p)), "{p}");
         }
-        for p in ["/var/lib/x", "/opt/app", "/srv/data", "/mnt/disk", "/media/u/usb", "/nix/var/nix/daemon-socket", "/home/u", "/usrx"] {
+        for p in [
+            "/var/lib/x",
+            "/opt/app",
+            "/srv/data",
+            "/mnt/disk",
+            "/media/u/usb",
+            "/nix/var/nix/daemon-socket",
+            "/home/u",
+            "/usrx",
+        ] {
             assert!(!in_system_view(Path::new(p)), "{p}");
         }
     }
@@ -907,8 +1368,16 @@ mod tests {
         FOUND.get_or_init(|| {
             let mut v = Vec::new();
             for d in SCANNED_ON_THE_HOST {
-                let out = Command::new("/usr/bin/find").args([d, "-xdev", "-maxdepth", "3", "-type", "s"]).output().unwrap();
-                v.extend(String::from_utf8(out.stdout).unwrap().lines().map(str::to_string));
+                let out = Command::new("/usr/bin/find")
+                    .args([d, "-xdev", "-maxdepth", "3", "-type", "s"])
+                    .output()
+                    .unwrap();
+                v.extend(
+                    String::from_utf8(out.stdout)
+                        .unwrap()
+                        .lines()
+                        .map(str::to_string),
+                );
             }
             v
         })
@@ -924,9 +1393,30 @@ mod tests {
     }
 
     fn sockets_in(bwrap_args: Vec<OsString>, roots: &[&str]) -> Vec<String> {
-        let out = Command::new(panpak_core::BWRAP).args(bwrap_args).args(["--", "/usr/bin/python3", "-I", "-c", SCAN, &host_devices(), &SCANNED_ON_THE_HOST.join(",")]).args(roots).output().unwrap();
-        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-        let mut v: Vec<String> = String::from_utf8(out.stdout).unwrap().lines().map(str::to_string).collect();
+        let out = Command::new(panpak_core::BWRAP)
+            .args(bwrap_args)
+            .args([
+                "--",
+                "/usr/bin/python3",
+                "-I",
+                "-c",
+                SCAN,
+                &host_devices(),
+                &SCANNED_ON_THE_HOST.join(","),
+            ])
+            .args(roots)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let mut v: Vec<String> = String::from_utf8(out.stdout)
+            .unwrap()
+            .lines()
+            .map(str::to_string)
+            .collect();
         // The folders looked at on the host are the ones the view binds from there; a scan of the whole view adds what was found in them.
         if roots.is_empty() {
             v.extend(host_sockets().iter().cloned());
@@ -957,9 +1447,15 @@ mod tests {
         p.runtime_dir = None;
         p.sockets = vec![];
         p.ro_run_dirs = vec![];
-        p.binds = vec![Bind { path: shared.clone(), rw: false }];
+        p.binds = vec![Bind {
+            path: shared.clone(),
+            rw: false,
+        }];
         let after = sockets_in(view_args(&p), &[]);
-        assert!(after.iter().any(|s| s.ends_with("daemon.sock")), "the scan does not see a socket in a folder of the host: {after:?}");
+        assert!(
+            after.iter().any(|s| s.ends_with("daemon.sock")),
+            "the scan does not see a socket in a folder of the host: {after:?}"
+        );
         // The same view without that bind shows nothing, and a socket in a new tmpfs of the view is not looked for either.
         p.binds = vec![];
         assert!(sockets_in(view_args(&p), &[]).is_empty());
@@ -980,10 +1476,20 @@ mod tests {
             let _ = std::fs::remove_dir_all(host.join(d));
             std::os::unix::fs::symlink(Path::new("/").join(d), host.join(d)).unwrap();
         }
-        let planted: Vec<PathBuf> = ["var/lib/lxd/unix.socket", "opt/x/daemon.sock", "srv/service.sock", "mnt/disk.sock", "media/usb.sock", "nix/var/nix/daemon-socket/socket", "root/agent.sock", "boot/b.sock", "snap/s.sock"]
-            .iter()
-            .map(|r| host.join(r))
-            .collect();
+        let planted: Vec<PathBuf> = [
+            "var/lib/lxd/unix.socket",
+            "opt/x/daemon.sock",
+            "srv/service.sock",
+            "mnt/disk.sock",
+            "media/usb.sock",
+            "nix/var/nix/daemon-socket/socket",
+            "root/agent.sock",
+            "boot/b.sock",
+            "snap/s.sock",
+        ]
+        .iter()
+        .map(|r| host.join(r))
+        .collect();
         let _listeners: Vec<std::os::unix::net::UnixListener> = planted
             .iter()
             .map(|p| {
@@ -993,15 +1499,57 @@ mod tests {
             .collect();
         // Control: the old shape (the real root, read-only) with those folders of the fake host on top. A folder
         // that is a link on this system (/opt on Bluefin) cannot be covered, so it is left out.
-        let mut old: Vec<OsString> = ["--unshare-user", "--ro-bind", "/", "/", "--dev-bind", "/dev", "/dev", "--proc", "/proc"].map(os).into();
-        let on_top: Vec<&str> = ["var", "opt", "srv", "mnt", "media", "root", "boot", "snap"].into_iter().filter(|d| Path::new("/").join(d).symlink_metadata().is_ok_and(|m| m.is_dir())).collect();
+        let mut old: Vec<OsString> = [
+            "--unshare-user",
+            "--ro-bind",
+            "/",
+            "/",
+            "--dev-bind",
+            "/dev",
+            "/dev",
+            "--proc",
+            "/proc",
+        ]
+        .map(os)
+        .into();
+        let on_top: Vec<&str> = ["var", "opt", "srv", "mnt", "media", "root", "boot", "snap"]
+            .into_iter()
+            .filter(|d| {
+                Path::new("/")
+                    .join(d)
+                    .symlink_metadata()
+                    .is_ok_and(|m| m.is_dir())
+            })
+            .collect();
         for d in &on_top {
-            old.extend([os("--ro-bind"), host.join(d).into(), Path::new("/").join(d).into()]);
+            old.extend([
+                os("--ro-bind"),
+                host.join(d).into(),
+                Path::new("/").join(d).into(),
+            ]);
         }
-        let before = sockets_in(old, &on_top.iter().map(|d| format!("/{d}")).collect::<Vec<_>>().iter().map(String::as_str).collect::<Vec<_>>());
-        for p in planted.iter().filter(|p| on_top.iter().any(|d| p.starts_with(host.join(d)))) {
+        let before = sockets_in(
+            old,
+            &on_top
+                .iter()
+                .map(|d| format!("/{d}"))
+                .collect::<Vec<_>>()
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+        );
+        for p in planted
+            .iter()
+            .filter(|p| on_top.iter().any(|d| p.starts_with(host.join(d))))
+        {
             let want = p.strip_prefix(&host).unwrap();
-            assert!(before.iter().any(|s| Path::new(s) == Path::new("/").join(want)), "the scan does not find {} in the old view: {before:?}", want.display());
+            assert!(
+                before
+                    .iter()
+                    .any(|s| Path::new(s) == Path::new("/").join(want)),
+                "the scan does not find {} in the old view: {before:?}",
+                want.display()
+            );
         }
         // The new view, built from the fake host. Landlock is not applied here: the scan lists folders.
         let mut p = plan();
@@ -1012,7 +1560,10 @@ mod tests {
         p.ro_run_dirs = vec![];
         p.binds = vec![];
         let after = sockets_in(view_args(&p), &[]);
-        assert!(after.is_empty(), "sockets reachable in the new view: {after:?}");
+        assert!(
+            after.is_empty(),
+            "sockets reachable in the new view: {after:?}"
+        );
         let _ = std::fs::remove_dir_all(&host);
     }
 
@@ -1027,7 +1578,13 @@ mod tests {
         let base = std::env::temp_dir().join(format!("panpak-layered-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let (data, cache, env) = (base.join("data"), base.join("cache"), base.join("env"));
-        for d in [data.clone(), cache.clone(), env.join("gtk-3.0"), env.join("icons/hicolor"), env.join("icons/Adwaita")] {
+        for d in [
+            data.clone(),
+            cache.clone(),
+            env.join("gtk-3.0"),
+            env.join("icons/hicolor"),
+            env.join("icons/Adwaita"),
+        ] {
             std::fs::create_dir_all(d).unwrap();
         }
         std::fs::write(env.join("gtk-3.0/settings.ini"), "[Settings]\n").unwrap();
@@ -1042,10 +1599,22 @@ mod tests {
         p.ro_run_dirs = vec![];
         p.binds = vec![];
         p.home = Some("/home/lh".into());
-        p.private_home = Some(PrivateHome { data: data.clone(), cache: cache.clone() });
+        p.private_home = Some(PrivateHome {
+            data: data.clone(),
+            cache: cache.clone(),
+        });
         p.layers = Layers {
-            dirs: vec![Mount::ro(env.join("gtk-3.0"), "/home/lh/.config/gtk-3.0".into()), Mount::ro(env.join("icons/Adwaita"), "/home/lh/.local/share/icons/Adwaita".into())],
-            files: vec![Mount::ro(env.join("kdeglobals"), "/home/lh/.config/kdeglobals".into())],
+            dirs: vec![
+                Mount::ro(env.join("gtk-3.0"), "/home/lh/.config/gtk-3.0".into()),
+                Mount::ro(
+                    env.join("icons/Adwaita"),
+                    "/home/lh/.local/share/icons/Adwaita".into(),
+                ),
+            ],
+            files: vec![Mount::ro(
+                env.join("kdeglobals"),
+                "/home/lh/.config/kdeglobals".into(),
+            )],
             hidden: vec!["/home/lh/.config/gtk-3.0/bookmarks".into()],
         };
         // The last check waits for the user to change a theme setting on the host: the running app must see it.
@@ -1078,8 +1647,16 @@ mod tests {
             assert!(n > 0, "the app ended before it was ready: {seen}");
             seen.push_str(&String::from_utf8_lossy(&buf[..n]));
         }
-        std::fs::write(env.join("gtk-3.0/settings.ini.new"), "[Settings]\ngtk-theme-name=Dark\n").unwrap();
-        std::fs::rename(env.join("gtk-3.0/settings.ini.new"), env.join("gtk-3.0/settings.ini")).unwrap();
+        std::fs::write(
+            env.join("gtk-3.0/settings.ini.new"),
+            "[Settings]\ngtk-theme-name=Dark\n",
+        )
+        .unwrap();
+        std::fs::rename(
+            env.join("gtk-3.0/settings.ini.new"),
+            env.join("gtk-3.0/settings.ini"),
+        )
+        .unwrap();
         std::fs::write(env.join("gtk-3.0/new.ini"), "x").unwrap();
         // A single file that is replaced by a rename stays the old one in the view (the documented limit): the check is in the script.
         std::fs::write(env.join("kdeglobals.new"), "new\n").unwrap();
@@ -1089,13 +1666,28 @@ mod tests {
         std::io::Read::read_to_string(&mut child.stderr.take().unwrap(), &mut err).unwrap();
         assert!(status.success(), "{seen}\n{err}");
         // The app's own files are in the private folders of the host.
-        assert_eq!(std::fs::read_to_string(data.join(".config/app.conf")).unwrap(), "conf\n");
-        assert_eq!(std::fs::read_to_string(data.join("newdir/f")).unwrap(), "n\n");
+        assert_eq!(
+            std::fs::read_to_string(data.join(".config/app.conf")).unwrap(),
+            "conf\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(data.join("newdir/f")).unwrap(),
+            "n\n"
+        );
         assert_eq!(std::fs::read_to_string(cache.join("c")).unwrap(), "c\n");
         // The folders of the user are as the user left them, and nothing of them was copied into the private home.
-        assert_eq!(std::fs::read_to_string(env.join("gtk-3.0/bookmarks")).unwrap(), "file:///private\n");
-        assert_eq!(std::fs::read_to_string(env.join("icons/hicolor/menu")).unwrap(), "menu");
-        assert!(std::fs::read_dir(data.join(".config/gtk-3.0")).unwrap().next().is_none());
+        assert_eq!(
+            std::fs::read_to_string(env.join("gtk-3.0/bookmarks")).unwrap(),
+            "file:///private\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(env.join("icons/hicolor/menu")).unwrap(),
+            "menu"
+        );
+        assert!(std::fs::read_dir(data.join(".config/gtk-3.0"))
+            .unwrap()
+            .next()
+            .is_none());
         assert!(!data.join(".config/gtk-3.0/settings.ini").exists());
         let _ = std::fs::remove_dir_all(&base);
     }
@@ -1129,8 +1721,19 @@ mod tests {
         let a = strings(&p);
         let dev = pos(&a, &["--dev", "/dev"]).unwrap();
         let tmp = pos(&a, &["--size", "104857600", "--tmpfs", "/tmp"]).unwrap();
-        let shm = pos(&a, &["--bind", "/run/user/1000/panpak/org.example.app/shm", "/dev/shm"]).unwrap();
-        assert!(dev < tmp && dev < shm, "the mounts come after the device tree they cover");
+        let shm = pos(
+            &a,
+            &[
+                "--bind",
+                "/run/user/1000/panpak/org.example.app/shm",
+                "/dev/shm",
+            ],
+        )
+        .unwrap();
+        assert!(
+            dev < tmp && dev < shm,
+            "the mounts come after the device tree they cover"
+        );
         // No folder of the host is /tmp any more: a copy never sees the /tmp of another one.
         assert!(!a.windows(3).any(|w| w[0] == "--bind" && w[2] == "/tmp"));
     }
@@ -1139,12 +1742,23 @@ mod tests {
     fn mounts_come_after_the_runtime_folder_and_before_the_root_is_sealed() {
         let mut p = plan();
         p.mounts = vec![
-            Mount::ro("/h/open.5.sock".into(), "/run/user/1000/panpak/open.sock".into()),
+            Mount::ro(
+                "/h/open.5.sock".into(),
+                "/run/user/1000/panpak/open.sock".into(),
+            ),
             Mount::ro("/h/panpak-stub".into(), "/usr/bin/xdg-open".into()),
         ];
         let a = strings(&p);
         let rt = pos(&a, &["--tmpfs", "/run/user/1000"]).unwrap();
-        let sock = pos(&a, &["--ro-bind", "/h/open.5.sock", "/run/user/1000/panpak/open.sock"]).unwrap();
+        let sock = pos(
+            &a,
+            &[
+                "--ro-bind",
+                "/h/open.5.sock",
+                "/run/user/1000/panpak/open.sock",
+            ],
+        )
+        .unwrap();
         let exe = pos(&a, &["--ro-bind", "/h/panpak-stub", "/usr/bin/xdg-open"]).unwrap();
         assert!(rt < sock && sock < exe);
         assert!(exe < pos(&a, &["--remount-ro", "/var"]).unwrap());
@@ -1166,7 +1780,9 @@ mod tests {
         )
         .unwrap();
         let mut cmd = Command::new("/t/bin/app");
-        cmd.args(["--a", "b c"]).env("TMPDIR", "/tmp").env_remove("SSH_AUTH_SOCK");
+        cmd.args(["--a", "b c"])
+            .env("TMPDIR", "/tmp")
+            .env_remove("SSH_AUTH_SOCK");
         let parts = Job::command_of(&cmd).unwrap();
         let job = Job {
             version: JOB_VERSION,
@@ -1178,7 +1794,11 @@ mod tests {
             allow_unfiltered: true,
             home_list: None,
             exec: vec![],
-            open: Some(JobOpen { path: "/f".into(), write: true, rename: false }),
+            open: Some(JobOpen {
+                path: "/f".into(),
+                write: true,
+                rename: false,
+            }),
             program: parts.program,
             args: parts.args,
             env_set: parts.env_set,
@@ -1187,18 +1807,35 @@ mod tests {
         };
         let fd = job_memfd(&job).unwrap();
         // Inherited by a child, so it must not be close-on-exec.
-        assert_eq!(unsafe { libc::fcntl(fd, libc::F_GETFD) } & libc::FD_CLOEXEC, 0);
+        assert_eq!(
+            unsafe { libc::fcntl(fd, libc::F_GETFD) } & libc::FD_CLOEXEC,
+            0
+        );
         let back = read_job(fd).unwrap();
         assert_eq!(back.tree, PathBuf::from("/t"));
-        assert_eq!(back.manifest.permissions.as_ref().and_then(|p| p.audio), Some(true));
+        assert_eq!(
+            back.manifest.permissions.as_ref().and_then(|p| p.audio),
+            Some(true)
+        );
         assert!(back.open.as_ref().is_some_and(|o| o.write && !o.rename));
         let c = back.to_command();
         assert_eq!(c.get_program(), "/t/bin/app");
         assert_eq!(c.get_args().collect::<Vec<_>>(), ["--a", "b c"]);
-        let envs: Vec<_> = c.get_envs().map(|(k, v)| (k.to_str().unwrap().to_string(), v.map(|v| v.to_str().unwrap().to_string()))).collect();
+        let envs: Vec<_> = c
+            .get_envs()
+            .map(|(k, v)| {
+                (
+                    k.to_str().unwrap().to_string(),
+                    v.map(|v| v.to_str().unwrap().to_string()),
+                )
+            })
+            .collect();
         assert!(envs.contains(&("TMPDIR".to_string(), Some("/tmp".to_string()))));
         assert!(envs.contains(&("SSH_AUTH_SOCK".to_string(), None)));
-        assert_eq!(back.env_set, vec![("TMPDIR".to_string(), "/tmp".to_string())]);
+        assert_eq!(
+            back.env_set,
+            vec![("TMPDIR".to_string(), "/tmp".to_string())]
+        );
         assert_eq!(back.env_remove, vec!["SSH_AUTH_SOCK".to_string()]);
         // An ordinary file is refused: it carries no seals.
         let path = std::env::temp_dir().join(format!("panpak-job-{}", std::process::id()));
@@ -1225,7 +1862,10 @@ mod tests {
         let got: Vec<(&str, bool)> = m.iter().map(|b| (b.path.to_str().unwrap(), b.rw)).collect();
         // /h read-only covers the read-only children; /h/app (rw) covers /h/app/data and /h/app/x;
         // the rw child of a read-only parent stays and comes after it.
-        assert_eq!(got, vec![("/h", false), ("/h/app", true), ("/h/ro/sub", true)]);
+        assert_eq!(
+            got,
+            vec![("/h", false), ("/h/app", true), ("/h/ro/sub", true)]
+        );
         assert!(merge_binds(vec![]).is_empty());
     }
 
@@ -1256,7 +1896,16 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(400));
             drop(l);
         });
-        let (mut set, mut rm) = (vec![("DBUS_SESSION_BUS_ADDRESS".to_string(), "unix:path=/x".to_string()), ("A".to_string(), "b".to_string())], vec![]);
+        let (mut set, mut rm) = (
+            vec![
+                (
+                    "DBUS_SESSION_BUS_ADDRESS".to_string(),
+                    "unix:path=/x".to_string(),
+                ),
+                ("A".to_string(), "b".to_string()),
+            ],
+            vec![],
+        );
         let t0 = std::time::Instant::now();
         assert!(w.wait(&mut set, &mut rm));
         assert!(t0.elapsed() < std::time::Duration::from_secs(2));
@@ -1265,9 +1914,23 @@ mod tests {
         // The outer stub reports a failure: no bus, and the variables the layer set are taken away.
         let _ = std::fs::remove_file(dir.join("bus"));
         std::fs::write(dir.join("failed"), "no systemd").unwrap();
-        let (mut set, mut rm) = (vec![("DBUS_SESSION_BUS_ADDRESS".to_string(), "unix:path=/x".to_string()), ("A".to_string(), "b".to_string())], vec![]);
+        let (mut set, mut rm) = (
+            vec![
+                (
+                    "DBUS_SESSION_BUS_ADDRESS".to_string(),
+                    "unix:path=/x".to_string(),
+                ),
+                ("A".to_string(), "b".to_string()),
+            ],
+            vec![],
+        );
         assert!(!w.wait(&mut set, &mut rm));
-        assert!(set.contains(&("DBUS_SESSION_BUS_ADDRESS".to_string(), "disabled:".to_string())) && set.contains(&("A".to_string(), "b".to_string())));
+        assert!(
+            set.contains(&(
+                "DBUS_SESSION_BUS_ADDRESS".to_string(),
+                "disabled:".to_string()
+            )) && set.contains(&("A".to_string(), "b".to_string()))
+        );
         assert!(!set.iter().any(|(_, v)| v == "unix:path=/x"));
         assert_eq!(rm, ["GTK_USE_PORTAL"]);
         let _ = std::fs::remove_dir_all(&dir);

@@ -27,8 +27,17 @@ pub const LINK_MESSAGE: &str = "the file you chose is a link: choose the origina
 /// The same, with the place the link points to, for a link that is the file itself.
 pub fn link_message(link: &Path) -> String {
     match std::fs::read_link(link) {
-        Ok(t) if t.as_os_str().len() <= 200 && t.as_os_str().as_bytes().iter().all(|b| (0x20..=0x7e).contains(b)) => {
-            format!("the file you chose is a link to {}: choose the original file", t.display())
+        Ok(t)
+            if t.as_os_str().len() <= 200
+                && t.as_os_str()
+                    .as_bytes()
+                    .iter()
+                    .all(|b| (0x20..=0x7e).contains(b)) =>
+        {
+            format!(
+                "the file you chose is a link to {}: choose the original file",
+                t.display()
+            )
         }
         _ => LINK_MESSAGE.to_string(),
     }
@@ -37,13 +46,19 @@ pub fn link_message(link: &Path) -> String {
 /// Why a file that a link points to is not shared in its place, or `None`. The target of a link is a place the user did not see in the dialog, so it must be
 /// an ordinary one: not a system place and not a hidden place of the home folder (settings, keys, startup files).
 fn target_problem(real: &Path, home: Option<&Path>) -> Option<&'static str> {
-    if ["/proc", "/sys", "/dev"].iter().any(|p| real.starts_with(p)) {
+    if ["/proc", "/sys", "/dev"]
+        .iter()
+        .any(|p| real.starts_with(p))
+    {
         return Some("it is a place of the system");
     }
     let home = home.and_then(|h| std::fs::canonicalize(h).ok())?;
     let rel = real.strip_prefix(&home).ok()?;
     let first = rel.components().next()?.as_os_str().as_bytes();
-    first.first().is_some_and(|b| *b == b'.').then_some("it is in a hidden place of your home folder")
+    first
+        .first()
+        .is_some_and(|b| *b == b'.')
+        .then_some("it is in a hidden place of your home folder")
 }
 
 /// A link that the user chose, in a folder the app cannot write (so the app did not make it): the file it points to, when that is an ordinary file in an
@@ -51,7 +66,11 @@ fn target_problem(real: &Path, home: Option<&Path>) -> Option<&'static str> {
 fn open_link_target(link: &Path, writable_roots: &[PathBuf]) -> Result<Opened> {
     let refuse = |why: &str| Refused(format!("{} ({why})", link_message(link)));
     let holder = link.parent().and_then(|p| std::fs::canonicalize(p).ok());
-    if holder.is_some_and(|p| writable_roots.iter().any(|r| p.starts_with(std::fs::canonicalize(r).unwrap_or_else(|_| r.clone())))) {
+    if holder.is_some_and(|p| {
+        writable_roots
+            .iter()
+            .any(|r| p.starts_with(std::fs::canonicalize(r).unwrap_or_else(|_| r.clone())))
+    }) {
         return Err(refuse("this app can write in that folder").into());
     }
     let real = std::fs::canonicalize(link).map_err(|_| refuse("it points to nothing"))?;
@@ -63,8 +82,13 @@ fn open_link_target(link: &Path, writable_roots: &[PathBuf]) -> Result<Opened> {
     }
     // `real` has no link in it. If one appears now, the open below does not follow it and the check of the kind fails: nothing is shared.
     let (dir, name) = open_parent(&real, writable_roots)?;
-    let fd = open_path_at(dir.as_raw_fd(), &name, libc::O_NOFOLLOW).with_context(|| format!("cannot open {}", real.display()))?;
-    ensure!(fstat(fd.as_raw_fd())?.st_mode & libc::S_IFMT == libc::S_IFREG, "{} is not a file", real.display());
+    let fd = open_path_at(dir.as_raw_fd(), &name, libc::O_NOFOLLOW)
+        .with_context(|| format!("cannot open {}", real.display()))?;
+    ensure!(
+        fstat(fd.as_raw_fd())?.st_mode & libc::S_IFMT == libc::S_IFREG,
+        "{} is not a file",
+        real.display()
+    );
     reopen(fd, name, false)
 }
 
@@ -121,13 +145,21 @@ pub fn under_roots(path: &Path, writable_roots: &[PathBuf]) -> Option<PathBuf> {
     if !path.is_absolute() || path.components().any(|c| matches!(c, Component::ParentDir)) {
         return None;
     }
-    let full = std::fs::canonicalize(path.parent()?).ok()?.join(path.file_name()?);
-    writable_roots.iter().any(|r| full.starts_with(std::fs::canonicalize(r).unwrap_or_else(|_| r.clone()))).then_some(full)
+    let full = std::fs::canonicalize(path.parent()?)
+        .ok()?
+        .join(path.file_name()?);
+    writable_roots
+        .iter()
+        .any(|r| full.starts_with(std::fs::canonicalize(r).unwrap_or_else(|_| r.clone())))
+        .then_some(full)
 }
 
 /// The `file:` address of a real path, as the dialog returns it.
 pub fn real_uri(path: &Path) -> String {
-    format!("file://{}", crate::filechooser::percent_encode(path.as_os_str().as_bytes()))
+    format!(
+        "file://{}",
+        crate::filechooser::percent_encode(path.as_os_str().as_bytes())
+    )
 }
 
 // A seam for the tests: what a program that writes in the folder does between the look at the path and the open.
@@ -153,7 +185,10 @@ fn hook() {}
 /// system, `/home -> /var/home`) is followed. The link is read from the descriptor that was opened, and the folder that holds it is the descriptor it was found in, so
 /// swapping a folder for a link between a look and an open changes nothing: there is no second look (PP-05).
 fn walk_folder(parent: &Path, writable_roots: &[PathBuf]) -> Result<OwnedFd> {
-    let roots: Vec<PathBuf> = writable_roots.iter().map(|r| std::fs::canonicalize(r).unwrap_or_else(|_| r.clone())).collect();
+    let roots: Vec<PathBuf> = writable_roots
+        .iter()
+        .map(|r| std::fs::canonicalize(r).unwrap_or_else(|_| r.clone()))
+        .collect();
     let open_root = || -> Result<OwnedFd> {
         let fd = open_path_at(libc::AT_FDCWD, b"/", libc::O_DIRECTORY).context("cannot open /")?;
         Ok(fd)
@@ -161,25 +196,27 @@ fn walk_folder(parent: &Path, writable_roots: &[PathBuf]) -> Result<OwnedFd> {
     let mut cur = open_root()?;
     let mut cur_path = PathBuf::from("/");
     let mut pending: std::collections::VecDeque<Vec<u8>> = std::collections::VecDeque::new();
-    let push_components = |pending: &mut std::collections::VecDeque<Vec<u8>>, p: &Path| -> Result<()> {
-        let mut front = Vec::new();
-        for c in p.components() {
-            match c {
-                Component::Normal(n) => front.push(n.as_bytes().to_vec()),
-                Component::CurDir | Component::RootDir | Component::Prefix(_) => {}
-                Component::ParentDir => bail!("the path has a `..`"),
+    let push_components =
+        |pending: &mut std::collections::VecDeque<Vec<u8>>, p: &Path| -> Result<()> {
+            let mut front = Vec::new();
+            for c in p.components() {
+                match c {
+                    Component::Normal(n) => front.push(n.as_bytes().to_vec()),
+                    Component::CurDir | Component::RootDir | Component::Prefix(_) => {}
+                    Component::ParentDir => bail!("the path has a `..`"),
+                }
             }
-        }
-        for n in front.into_iter().rev() {
-            pending.push_front(n);
-        }
-        Ok(())
-    };
+            for n in front.into_iter().rev() {
+                pending.push_front(n);
+            }
+            Ok(())
+        };
     push_components(&mut pending, parent)?;
     let mut links = 0;
     while let Some(name) = pending.pop_front() {
         hook();
-        let fd = open_path_at(cur.as_raw_fd(), &name, libc::O_NOFOLLOW).with_context(|| format!("cannot open the folder {}", parent.display()))?;
+        let fd = open_path_at(cur.as_raw_fd(), &name, libc::O_NOFOLLOW)
+            .with_context(|| format!("cannot open the folder {}", parent.display()))?;
         let kind = fstat(fd.as_raw_fd())?.st_mode & libc::S_IFMT;
         if kind == libc::S_IFDIR {
             cur_path.push(std::ffi::OsStr::from_bytes(&name));
@@ -192,8 +229,18 @@ fn walk_folder(parent: &Path, writable_roots: &[PathBuf]) -> Result<OwnedFd> {
             ensure!(links <= 40, "too many links in the path");
             let mut buf = vec![0u8; 4097];
             // SAFETY: readlinkat(2) on an O_PATH descriptor of a link with an empty path; the buffer is valid for its length.
-            let n = unsafe { libc::readlinkat(fd.as_raw_fd(), c"".as_ptr(), buf.as_mut_ptr().cast(), buf.len()) };
-            ensure!(n > 0 && (n as usize) < buf.len(), "cannot read a link of the path");
+            let n = unsafe {
+                libc::readlinkat(
+                    fd.as_raw_fd(),
+                    c"".as_ptr(),
+                    buf.as_mut_ptr().cast(),
+                    buf.len(),
+                )
+            };
+            ensure!(
+                n > 0 && (n as usize) < buf.len(),
+                "cannot read a link of the path"
+            );
             buf.truncate(n as usize);
             let target = PathBuf::from(std::ffi::OsString::from(std::ffi::OsStr::from_bytes(&buf)));
             if target.is_absolute() {
@@ -202,7 +249,10 @@ fn walk_folder(parent: &Path, writable_roots: &[PathBuf]) -> Result<OwnedFd> {
             }
             push_components(&mut pending, &target)?;
         } else {
-            bail!("{} is not a folder", cur_path.join(std::ffi::OsStr::from_bytes(&name)).display());
+            bail!(
+                "{} is not a folder",
+                cur_path.join(std::ffi::OsStr::from_bytes(&name)).display()
+            );
         }
     }
     Ok(cur)
@@ -211,16 +261,26 @@ fn walk_folder(parent: &Path, writable_roots: &[PathBuf]) -> Result<OwnedFd> {
 /// Open the parent folder of `path` and return it with the final name.
 pub fn open_parent(path: &Path, writable_roots: &[PathBuf]) -> Result<(OwnedFd, Vec<u8>)> {
     ensure!(path.is_absolute(), "the path is not absolute");
-    let name = path.file_name().context("the path has no file name")?.as_bytes().to_vec();
+    let name = path
+        .file_name()
+        .context("the path has no file name")?
+        .as_bytes()
+        .to_vec();
     let parent = path.parent().context("the path has no folder")?;
     let walked = walk_folder(parent, writable_roots)?;
     // The document portal refuses a descriptor that was opened with `O_NOFOLLOW` ("Invalid fd passed", found with the real portal): the one that is given to it is a
     // second descriptor of the same folder, made from the first (no name is looked up again, so there is no race).
     let proc_path = cstr(format!("/proc/self/fd/{}", walked.as_raw_fd()).as_bytes())?;
     // SAFETY: a valid C string; the descriptor is taken over below.
-    let again = unsafe { libc::open(proc_path.as_ptr(), libc::O_PATH | libc::O_DIRECTORY | libc::O_CLOEXEC) };
+    let again = unsafe {
+        libc::open(
+            proc_path.as_ptr(),
+            libc::O_PATH | libc::O_DIRECTORY | libc::O_CLOEXEC,
+        )
+    };
     if again < 0 {
-        return Err(std::io::Error::last_os_error()).with_context(|| format!("cannot reopen the folder {}", parent.display()));
+        return Err(std::io::Error::last_os_error())
+            .with_context(|| format!("cannot reopen the folder {}", parent.display()));
     }
     // SAFETY: again is a fresh descriptor.
     Ok((unsafe { OwnedFd::from_raw_fd(again) }, name))
@@ -239,7 +299,11 @@ pub fn open_existing(path: &Path, writable_roots: &[PathBuf]) -> Result<Opened> 
         drop(fd);
         return open_link_target(path, writable_roots);
     }
-    ensure!(kind == libc::S_IFREG || kind == libc::S_IFDIR, "{} is not a file or a folder", path.display());
+    ensure!(
+        kind == libc::S_IFREG || kind == libc::S_IFDIR,
+        "{} is not a file or a folder",
+        path.display()
+    );
     reopen(fd, name, kind == libc::S_IFDIR)
 }
 
@@ -257,7 +321,12 @@ fn reopen(fd: OwnedFd, name: Vec<u8>, is_dir: bool) -> Result<Opened> {
     }
     // SAFETY: again is a fresh descriptor.
     let fd = unsafe { OwnedFd::from_raw_fd(again) };
-    Ok(Opened { fd, name, is_dir, writable })
+    Ok(Opened {
+        fd,
+        name,
+        is_dir,
+        writable,
+    })
 }
 
 fn permissions(write: bool) -> Value {
@@ -272,14 +341,29 @@ fn permissions(write: bool) -> Value {
 /// folder name under `doc/`, so nothing else is accepted.
 fn doc_id(v: Option<&Value>) -> Result<String> {
     match v {
-        Some(Value::Str(id)) if !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') => Ok(id.clone()),
+        Some(Value::Str(id))
+            if !id.is_empty()
+                && id.len() <= 64
+                && id
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') =>
+        {
+            Ok(id.clone())
+        }
         _ => bail!("the document portal gave an id that is not one"),
     }
 }
 
 /// The version of the document portal, or an error when it is not there.
 pub fn documents_version(conn: &mut Connection) -> Result<u32> {
-    let r = conn.call(DOCUMENTS, DOCS_PATH, "org.freedesktop.DBus.Properties", "Get", vec![Value::str(DOCUMENTS), Value::str("version")], vec![])?;
+    let r = conn.call(
+        DOCUMENTS,
+        DOCS_PATH,
+        "org.freedesktop.DBus.Properties",
+        "Get",
+        vec![Value::str(DOCUMENTS), Value::str("version")],
+        vec![],
+    )?;
     match r.body.first() {
         Some(Value::Variant(v)) => match **v {
             Value::U32(n) => Ok(n),
@@ -301,15 +385,27 @@ impl Docs<'_> {
     /// Share files and folders that exist. `want_write`: also give `write` where the user can write (the app may lower this, never raise it).
     /// Returns the document id of each, in the order given.
     pub fn share_existing(&mut self, items: &[Opened], want_write: bool) -> Result<Vec<String>> {
-        ensure!(self.version >= 2, "the document portal is too old (version {}): AddFull needs 2", self.version);
+        ensure!(
+            self.version >= 2,
+            "the document portal is too old (version {}): AddFull needs 2",
+            self.version
+        );
         if items.iter().any(|i| i.is_dir) {
-            ensure!(self.version >= 4, "the document portal is too old (version {}) to share a folder: it needs 4", self.version);
+            ensure!(
+                self.version >= 4,
+                "the document portal is too old (version {}) to share a folder: it needs 4",
+                self.version
+            );
         }
         let mut ids = vec![String::new(); items.len()];
         // One call for each kind of grant: the permissions and the flags are the same for all the descriptors of a call.
         for dir in [false, true] {
             for write in [false, true] {
-                let group: Vec<usize> = (0..items.len()).filter(|&i| items[i].is_dir == dir && (want_write && items[i].writable) == write).collect();
+                let group: Vec<usize> = (0..items.len())
+                    .filter(|&i| {
+                        items[i].is_dir == dir && (want_write && items[i].writable) == write
+                    })
+                    .collect();
                 if group.is_empty() {
                     continue;
                 }
@@ -321,9 +417,19 @@ impl Docs<'_> {
                     Value::str(self.app_id),
                     permissions(write),
                 ];
-                let r = self.conn.call(DOCUMENTS, DOCS_PATH, DOCUMENTS, "AddFull", args, fds).context("AddFull")?;
-                let Some(Value::Array(_, got)) = r.body.first() else { bail!("AddFull: unexpected reply") };
-                ensure!(got.len() == group.len(), "AddFull gave {} ids for {} files", got.len(), group.len());
+                let r = self
+                    .conn
+                    .call(DOCUMENTS, DOCS_PATH, DOCUMENTS, "AddFull", args, fds)
+                    .context("AddFull")?;
+                let Some(Value::Array(_, got)) = r.body.first() else {
+                    bail!("AddFull: unexpected reply")
+                };
+                ensure!(
+                    got.len() == group.len(),
+                    "AddFull gave {} ids for {} files",
+                    got.len(),
+                    group.len()
+                );
                 for (k, &i) in group.iter().enumerate() {
                     ids[i] = doc_id(got.get(k))?;
                 }
@@ -334,20 +440,52 @@ impl Docs<'_> {
 
     /// Share a name in a folder that may not have the file yet (a file to save): the app creates it with its first write.
     pub fn share_new(&mut self, parent: &OwnedFd, name: &[u8]) -> Result<String> {
-        ensure!(self.version >= 3, "the document portal is too old (version {}): AddNamedFull needs 3", self.version);
-        ensure!(!name.is_empty() && name.len() <= 255 && !name.contains(&b'/') && !name.contains(&0), "the name is not a file name");
+        ensure!(
+            self.version >= 3,
+            "the document portal is too old (version {}): AddNamedFull needs 3",
+            self.version
+        );
+        ensure!(
+            !name.is_empty() && name.len() <= 255 && !name.contains(&b'/') && !name.contains(&0),
+            "the name is not a file name"
+        );
         let mut bytes: Vec<Value> = name.iter().map(|b| Value::Byte(*b)).collect();
         bytes.push(Value::Byte(0));
-        let args = vec![Value::Fd(0), Value::Array("y".into(), bytes), Value::U32(REUSE | PERSISTENT), Value::str(self.app_id), permissions(true)];
-        let r = self.conn.call(DOCUMENTS, DOCS_PATH, DOCUMENTS, "AddNamedFull", args, vec![parent.as_raw_fd()]).context("AddNamedFull")?;
+        let args = vec![
+            Value::Fd(0),
+            Value::Array("y".into(), bytes),
+            Value::U32(REUSE | PERSISTENT),
+            Value::str(self.app_id),
+            permissions(true),
+        ];
+        let r = self
+            .conn
+            .call(
+                DOCUMENTS,
+                DOCS_PATH,
+                DOCUMENTS,
+                "AddNamedFull",
+                args,
+                vec![parent.as_raw_fd()],
+            )
+            .context("AddNamedFull")?;
         doc_id(r.body.first())
     }
 }
 
 /// The documents the portal holds for an app: their ids.
 pub fn list_documents(conn: &mut Connection, app_id: &str) -> Result<Vec<String>> {
-    let r = conn.call(DOCUMENTS, DOCS_PATH, DOCUMENTS, "List", vec![Value::str(app_id)], vec![])?;
-    let Some(Value::Array(_, entries)) = r.body.first() else { bail!("List: unexpected reply") };
+    let r = conn.call(
+        DOCUMENTS,
+        DOCS_PATH,
+        DOCUMENTS,
+        "List",
+        vec![Value::str(app_id)],
+        vec![],
+    )?;
+    let Some(Value::Array(_, entries)) = r.body.first() else {
+        bail!("List: unexpected reply")
+    };
     let mut ids = Vec::new();
     for e in entries {
         if let Value::Entry(k, _) = e {
@@ -361,13 +499,34 @@ pub fn list_documents(conn: &mut Connection, app_id: &str) -> Result<Vec<String>
 /// them may be its doing, as in the folders of its own sandbox. Read from the portal each time (`List` for the paths, the permission store for the rights), because
 /// a grant outlives the session and a new one can come at any time. An error is an error: with no answer, the caller must not follow links.
 pub fn granted_dirs(conn: &mut Connection, app_id: &str) -> Result<Vec<PathBuf>> {
-    let r = conn.call(DOCUMENTS, DOCS_PATH, DOCUMENTS, "List", vec![Value::str(app_id)], vec![])?;
-    let Some(Value::Array(_, entries)) = r.body.first() else { bail!("List: unexpected reply") };
+    let r = conn.call(
+        DOCUMENTS,
+        DOCS_PATH,
+        DOCUMENTS,
+        "List",
+        vec![Value::str(app_id)],
+        vec![],
+    )?;
+    let Some(Value::Array(_, entries)) = r.body.first() else {
+        bail!("List: unexpected reply")
+    };
     let mut out = Vec::new();
     for e in entries {
         let Value::Entry(k, v) = e else { continue };
-        let (Value::Str(id), Value::Array(_, bytes)) = (&**k, &**v) else { continue };
-        let raw: Vec<u8> = bytes.iter().filter_map(|b| if let Value::Byte(b) = b { Some(*b) } else { None }).take_while(|b| *b != 0).collect();
+        let (Value::Str(id), Value::Array(_, bytes)) = (&**k, &**v) else {
+            continue;
+        };
+        let raw: Vec<u8> = bytes
+            .iter()
+            .filter_map(|b| {
+                if let Value::Byte(b) = b {
+                    Some(*b)
+                } else {
+                    None
+                }
+            })
+            .take_while(|b| *b != 0)
+            .collect();
         let path = PathBuf::from(std::ffi::OsStr::from_bytes(&raw));
         if !path.is_absolute() || !std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_dir()) {
             continue;
@@ -380,7 +539,9 @@ pub fn granted_dirs(conn: &mut Connection, app_id: &str) -> Result<Vec<PathBuf>>
             vec![Value::str("documents"), Value::str(id)],
             vec![],
         )?;
-        let Some(Value::Array(_, apps)) = perms.body.first() else { bail!("Lookup: unexpected reply") };
+        let Some(Value::Array(_, apps)) = perms.body.first() else {
+            bail!("Lookup: unexpected reply")
+        };
         let writes = apps.iter().any(|a| {
             matches!(a, Value::Entry(k, v) if matches!(&**k, Value::Str(x) if x == app_id)
                 && matches!(&**v, Value::Array(_, p) if p.iter().any(|x| matches!(x, Value::Str(s) if s == "write"))))
@@ -394,8 +555,21 @@ pub fn granted_dirs(conn: &mut Connection, app_id: &str) -> Result<Vec<PathBuf>>
 
 /// Take every permission of `app_id` away from a document.
 pub fn revoke(conn: &mut Connection, id: &str, app_id: &str) -> Result<()> {
-    let all = Value::Array("s".into(), ["read", "write", "grant-permissions", "delete"].iter().map(|p| Value::str(p)).collect());
-    conn.call(DOCUMENTS, DOCS_PATH, DOCUMENTS, "RevokePermissions", vec![Value::str(id), Value::str(app_id), all], vec![])?;
+    let all = Value::Array(
+        "s".into(),
+        ["read", "write", "grant-permissions", "delete"]
+            .iter()
+            .map(|p| Value::str(p))
+            .collect(),
+    );
+    conn.call(
+        DOCUMENTS,
+        DOCS_PATH,
+        DOCUMENTS,
+        "RevokePermissions",
+        vec![Value::str(id), Value::str(app_id), all],
+        vec![],
+    )?;
     Ok(())
 }
 
@@ -409,13 +583,22 @@ pub fn held_by_others(conn: &mut Connection, id: &str, app_id: &str) -> Result<b
         vec![Value::str("documents"), Value::str(id)],
         vec![],
     )?;
-    let Some(Value::Array(_, entries)) = r.body.first() else { bail!("Lookup: unexpected reply") };
+    let Some(Value::Array(_, entries)) = r.body.first() else {
+        bail!("Lookup: unexpected reply")
+    };
     Ok(entries.iter().any(|e| matches!(e, Value::Entry(k, v) if matches!(&**k, Value::Str(a) if a != app_id) && matches!(&**v, Value::Array(_, p) if !p.is_empty()))))
 }
 
 /// Delete a document from the store (host callers have the right).
 pub fn delete(conn: &mut Connection, id: &str) -> Result<()> {
-    conn.call(DOCUMENTS, DOCS_PATH, DOCUMENTS, "Delete", vec![Value::str(id)], vec![])?;
+    conn.call(
+        DOCUMENTS,
+        DOCS_PATH,
+        DOCUMENTS,
+        "Delete",
+        vec![Value::str(id)],
+        vec![],
+    )?;
     Ok(())
 }
 
@@ -433,7 +616,10 @@ pub fn revoke_app(conn: &mut Connection, app_id: &str, purge: bool) -> Result<us
 
 /// A name for the log: lossy, no control characters.
 pub fn shown(name: &[u8]) -> String {
-    String::from_utf8_lossy(name).chars().map(|c| if c.is_control() { '?' } else { c }).collect()
+    String::from_utf8_lossy(name)
+        .chars()
+        .map(|c| if c.is_control() { '?' } else { c })
+        .collect()
 }
 
 #[cfg(test)]
@@ -491,12 +677,25 @@ mod tests {
         // In a folder it cannot write: the file it points to, as a plain file under its own name (also with a relative link).
         for l in ["notes.txt", "relative.txt"] {
             let o = open_existing(&d.join(l), &[]).unwrap_or_else(|e| panic!("{l}: {e:#}"));
-            assert_eq!((o.name.as_slice(), o.is_dir), (&b"real.txt"[..], false), "{l}");
+            assert_eq!(
+                (o.name.as_slice(), o.is_dir),
+                (&b"real.txt"[..], false),
+                "{l}"
+            );
         }
         // A link to a folder, to nothing, or to a place of the system is refused with the reason.
-        for (l, why) in [("loop", "it does not point to a file"), ("dangling", "it points to nothing"), ("system", "it is a place of the system")] {
+        for (l, why) in [
+            ("loop", "it does not point to a file"),
+            ("dangling", "it points to nothing"),
+            ("system", "it is a place of the system"),
+        ] {
             let e = open_existing(&d.join(l), &[]).unwrap_err();
-            assert!(e.to_string().starts_with("the file you chose is a link to ") && e.to_string().ends_with(&format!("({why})")), "{l}: {e}");
+            assert!(
+                e.to_string()
+                    .starts_with("the file you chose is a link to ")
+                    && e.to_string().ends_with(&format!("({why})")),
+                "{l}: {e}"
+            );
         }
         std::fs::remove_dir_all(&d).unwrap();
     }
@@ -511,17 +710,34 @@ mod tests {
         symlink(d.join("rw"), d.join("via")).unwrap();
         let roots = vec![d.join("rw")];
         let real = std::fs::canonicalize(d.join("rw")).unwrap();
-        assert_eq!(under_roots(&d.join("rw/sub/a.txt"), &roots), Some(real.join("sub/a.txt")));
-        assert_eq!(under_roots(&d.join("via/sub/a.txt"), &roots), Some(real.join("sub/a.txt")));
-        assert_eq!(under_roots(&d.join("rw/sub/not-yet.txt"), &roots), Some(real.join("sub/not-yet.txt")), "a name to create");
-        assert_eq!(under_roots(&d.join("rw/sub"), &roots), Some(real.join("sub")), "a folder");
+        assert_eq!(
+            under_roots(&d.join("rw/sub/a.txt"), &roots),
+            Some(real.join("sub/a.txt"))
+        );
+        assert_eq!(
+            under_roots(&d.join("via/sub/a.txt"), &roots),
+            Some(real.join("sub/a.txt"))
+        );
+        assert_eq!(
+            under_roots(&d.join("rw/sub/not-yet.txt"), &roots),
+            Some(real.join("sub/not-yet.txt")),
+            "a name to create"
+        );
+        assert_eq!(
+            under_roots(&d.join("rw/sub"), &roots),
+            Some(real.join("sub")),
+            "a folder"
+        );
         // Elsewhere, under a folder the app cannot write, a missing folder, a path with `..`, a relative path: a document is made.
         assert_eq!(under_roots(&d.join("ro/x.txt"), &roots), None);
         assert_eq!(under_roots(&d.join("rw/missing/x.txt"), &roots), None);
         assert_eq!(under_roots(&d.join("rw/../ro/x.txt"), &roots), None);
         assert_eq!(under_roots(Path::new("rw/sub/a.txt"), &roots), None);
         assert_eq!(under_roots(&d.join("rw/sub/a.txt"), &[]), None);
-        assert_eq!(real_uri(Path::new("/a b/\u{e9}.txt")), "file:///a%20b/%C3%A9.txt");
+        assert_eq!(
+            real_uri(Path::new("/a b/\u{e9}.txt")),
+            "file:///a%20b/%C3%A9.txt"
+        );
         std::fs::remove_dir_all(&d).unwrap();
     }
 
@@ -533,9 +749,15 @@ mod tests {
         std::fs::create_dir_all(home.join("docs")).unwrap();
         std::fs::write(home.join("docs/a.txt"), "x").unwrap();
         let real = |p: &str| std::fs::canonicalize(home.join(p)).unwrap();
-        assert_eq!(target_problem(&real(".ssh/id_ed25519"), Some(&home)), Some("it is in a hidden place of your home folder"));
+        assert_eq!(
+            target_problem(&real(".ssh/id_ed25519"), Some(&home)),
+            Some("it is in a hidden place of your home folder")
+        );
         assert_eq!(target_problem(&real("docs/a.txt"), Some(&home)), None);
-        assert_eq!(target_problem(Path::new("/proc/1/mem"), Some(&home)), Some("it is a place of the system"));
+        assert_eq!(
+            target_problem(Path::new("/proc/1/mem"), Some(&home)),
+            Some("it is a place of the system")
+        );
         assert_eq!(target_problem(Path::new("/srv/x.txt"), Some(&home)), None);
         assert_eq!(target_problem(&real("docs/a.txt"), None), None);
         std::fs::remove_dir_all(&home).unwrap();
@@ -591,7 +813,11 @@ mod tests {
         HOOK.with(|h| *h.borrow_mut() = None);
         if let Ok(o) = r {
             let real = std::fs::read_link(format!("/proc/self/fd/{}", o.fd.as_raw_fd())).unwrap();
-            assert!(!real.starts_with(&secret), "the file of the other folder was opened: {}", real.display());
+            assert!(
+                !real.starts_with(&secret),
+                "the file of the other folder was opened: {}",
+                real.display()
+            );
         }
         std::fs::remove_dir_all(&d).unwrap();
     }

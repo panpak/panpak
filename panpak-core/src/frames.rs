@@ -119,7 +119,11 @@ pub fn encode_request(kind: u8, payload: &[u8]) -> Result<Vec<u8>, FrameError> {
 
 pub fn encode_response(status: Status, text: &str) -> Vec<u8> {
     // The text is cut to the limit and reduced to printable ASCII: it ends up on the screen of the app.
-    let t: String = text.chars().map(|c| if (' '..='~').contains(&c) { c } else { '?' }).take(MAX_TEXT).collect();
+    let t: String = text
+        .chars()
+        .map(|c| if (' '..='~').contains(&c) { c } else { '?' })
+        .take(MAX_TEXT)
+        .collect();
     let mut v = Vec::with_capacity(HEADER_LEN + t.len());
     v.extend_from_slice(&RESPONSE_MAGIC);
     v.extend_from_slice(&[VERSION, status as u8]);
@@ -164,19 +168,29 @@ fn header(buf: &[u8], magic: &[u8; 4], max: usize) -> Result<Option<(u8, usize)>
 /// Take the first request off `buf`: `Ok(None)` while it is not complete, otherwise the request and the number
 /// of bytes it took.
 pub fn parse_request(buf: &[u8]) -> Result<Option<(Request, usize)>, FrameError> {
-    let Some((kind, len)) = header(buf, &REQUEST_MAGIC, MAX_CHOOSER_PAYLOAD)? else { return Ok(None) };
+    let Some((kind, len)) = header(buf, &REQUEST_MAGIC, MAX_CHOOSER_PAYLOAD)? else {
+        return Ok(None);
+    };
     if len > max_payload(kind) {
         return Err(FrameError::Length(len));
     }
     if buf.len() < HEADER_LEN + len {
         return Ok(None);
     }
-    Ok(Some((Request { kind, payload: buf[HEADER_LEN..HEADER_LEN + len].to_vec() }, HEADER_LEN + len)))
+    Ok(Some((
+        Request {
+            kind,
+            payload: buf[HEADER_LEN..HEADER_LEN + len].to_vec(),
+        },
+        HEADER_LEN + len,
+    )))
 }
 
 /// Take the first response off `buf`, as `parse_request` does for a request.
 pub fn parse_response(buf: &[u8]) -> Result<Option<(Response, usize)>, FrameError> {
-    let Some((status, len)) = header(buf, &RESPONSE_MAGIC, MAX_CHOOSER_TEXT)? else { return Ok(None) };
+    let Some((status, len)) = header(buf, &RESPONSE_MAGIC, MAX_CHOOSER_TEXT)? else {
+        return Ok(None);
+    };
     let status = Status::from_byte(status).ok_or(FrameError::Status(status))?;
     if status != Status::Chooser && len > MAX_TEXT {
         return Err(FrameError::Length(len));
@@ -188,7 +202,13 @@ pub fn parse_response(buf: &[u8]) -> Result<Option<(Response, usize)>, FrameErro
     if !text.iter().all(|b| (b' '..=b'~').contains(b)) {
         return Err(FrameError::Text);
     }
-    Ok(Some((Response { status, text: String::from_utf8_lossy(text).into_owned() }, HEADER_LEN + len)))
+    Ok(Some((
+        Response {
+            status,
+            text: String::from_utf8_lossy(text).into_owned(),
+        },
+        HEADER_LEN + len,
+    )))
 }
 
 /// What the actor does with a request. The actor does not trust the receiver: the address is checked again, and
@@ -205,23 +225,57 @@ fn bounded(mut text: String) -> String {
     text
 }
 
-pub fn act(req: &Request, limit: &mut RateLimit, now: Instant, target: &mut dyn Target) -> Response {
+pub fn act(
+    req: &Request,
+    limit: &mut RateLimit,
+    now: Instant,
+    target: &mut dyn Target,
+) -> Response {
     match req.kind {
         KIND_OPEN_URI => {
             if !limit.allow(now) {
-                return Response { status: Status::Refused, text: "too many requests".into() };
+                return Response {
+                    status: Status::Refused,
+                    text: "too many requests".into(),
+                };
             }
-            let Ok(url) = std::str::from_utf8(&req.payload) else { return Response { status: Status::Refused, text: "the address is not UTF-8".into() } };
+            let Ok(url) = std::str::from_utf8(&req.payload) else {
+                return Response {
+                    status: Status::Refused,
+                    text: "the address is not UTF-8".into(),
+                };
+            };
             if let Err(e) = check_url(url) {
-                return Response { status: Status::Refused, text: bounded(e.to_string().replace(['\n', '\r'], " ")) };
+                return Response {
+                    status: Status::Refused,
+                    text: bounded(e.to_string().replace(['\n', '\r'], " ")),
+                };
             }
             match target.open(url) {
-                Ok(()) => Response { status: Status::Done, text: String::new() },
-                Err(e) => Response { status: Status::Failed, text: format!("cannot open: {}", e.replace(['\n', '\r'], " ").chars().take(160).collect::<String>()) },
+                Ok(()) => Response {
+                    status: Status::Done,
+                    text: String::new(),
+                },
+                Err(e) => Response {
+                    status: Status::Failed,
+                    text: format!(
+                        "cannot open: {}",
+                        e.replace(['\n', '\r'], " ")
+                            .chars()
+                            .take(160)
+                            .collect::<String>()
+                    ),
+                },
             }
         }
-        KIND_FILE_CHOOSER | KIND_BROWSER => Response { status: Status::Unsupported, text: "not done by this version".into() },
-        _ => Response { status: Status::Unsupported, text: "unknown kind".into() },
+        KIND_FILE_CHOOSER | KIND_BROWSER => Response {
+            status: Status::Unsupported,
+            text: "not done by this version".into(),
+        },
+        _ => Response {
+            status: Status::Unsupported,
+            text: "unknown kind".into(),
+        },
     }
 }
 
@@ -241,9 +295,21 @@ mod tests {
     fn an_error_text_is_bounded_even_when_it_repeats_a_long_scheme() {
         let url = format!("{}:x", "a".repeat(2000));
         let mut limit = RateLimit::new(Instant::now());
-        let r = act(&Request { kind: KIND_OPEN_URI, payload: url.into_bytes() }, &mut limit, Instant::now(), &mut Rec(Vec::new()));
+        let r = act(
+            &Request {
+                kind: KIND_OPEN_URI,
+                payload: url.into_bytes(),
+            },
+            &mut limit,
+            Instant::now(),
+            &mut Rec(Vec::new()),
+        );
         assert_eq!(r.status, Status::Refused);
-        assert!(r.text.len() <= MAX_TEXT && r.text.starts_with("scheme aaaa"), "{} bytes", r.text.len());
+        assert!(
+            r.text.len() <= MAX_TEXT && r.text.starts_with("scheme aaaa"),
+            "{} bytes",
+            r.text.len()
+        );
         assert!(bounded("é".repeat(300)).len() <= MAX_TEXT);
         // And it encodes: a text above the limit would not.
         assert!(!encode_response(r.status, &r.text).is_empty());
@@ -254,7 +320,10 @@ mod tests {
         let b = encode_request(KIND_OPEN_URI, b"https://example.org/").unwrap();
         assert_eq!(&b[..8], b"PKRQ\x01\x01\x00\x14");
         let (r, used) = parse_request(&b).unwrap().unwrap();
-        assert_eq!((r.kind, r.payload.as_slice(), used), (1, b"https://example.org/".as_slice(), b.len()));
+        assert_eq!(
+            (r.kind, r.payload.as_slice(), used),
+            (1, b"https://example.org/".as_slice(), b.len())
+        );
         for cut in 0..b.len() {
             assert_eq!(parse_request(&b[..cut]).unwrap(), None, "cut {cut}");
         }
@@ -269,9 +338,18 @@ mod tests {
         let b = encode_response(Status::Refused, "bad\naddress\u{e9}");
         let (r, used) = parse_response(&b).unwrap().unwrap();
         assert_eq!(used, b.len());
-        assert_eq!(r, Response { status: Status::Refused, text: "bad?address?".into() });
+        assert_eq!(
+            r,
+            Response {
+                status: Status::Refused,
+                text: "bad?address?".into()
+            }
+        );
         let long = encode_response(Status::Failed, &"a".repeat(1000));
-        assert_eq!(parse_response(&long).unwrap().unwrap().0.text.len(), MAX_TEXT);
+        assert_eq!(
+            parse_response(&long).unwrap().unwrap().0.text.len(),
+            MAX_TEXT
+        );
         for cut in 0..b.len() {
             assert_eq!(parse_response(&b[..cut]).unwrap(), None);
         }
@@ -280,13 +358,35 @@ mod tests {
     #[test]
     fn bad_frames_are_errors() {
         assert_eq!(parse_request(b"XKRQ"), Err(FrameError::Magic));
-        assert_eq!(parse_request(b"PKRS\x01\x01\x00\x00"), Err(FrameError::Magic), "a response is not a request");
-        assert_eq!(parse_request(b"PKRQ\x02\x01\x00\x00"), Err(FrameError::Version(2)));
-        assert_eq!(parse_request(b"PKRQ\x01\x01\x10\x01"), Err(FrameError::Length(0x1001)));
-        assert_eq!(encode_request(1, &vec![0; MAX_PAYLOAD + 1]), Err(FrameError::Length(MAX_PAYLOAD + 1)));
-        assert_eq!(parse_response(b"PKRS\x01\x09\x00\x00"), Err(FrameError::Status(9)));
-        assert_eq!(parse_response(b"PKRS\x01\x00\x01\x01"), Err(FrameError::Length(0x101)));
-        assert_eq!(parse_response(b"PKRS\x01\x00\x00\x01\x07"), Err(FrameError::Text));
+        assert_eq!(
+            parse_request(b"PKRS\x01\x01\x00\x00"),
+            Err(FrameError::Magic),
+            "a response is not a request"
+        );
+        assert_eq!(
+            parse_request(b"PKRQ\x02\x01\x00\x00"),
+            Err(FrameError::Version(2))
+        );
+        assert_eq!(
+            parse_request(b"PKRQ\x01\x01\x10\x01"),
+            Err(FrameError::Length(0x1001))
+        );
+        assert_eq!(
+            encode_request(1, &vec![0; MAX_PAYLOAD + 1]),
+            Err(FrameError::Length(MAX_PAYLOAD + 1))
+        );
+        assert_eq!(
+            parse_response(b"PKRS\x01\x09\x00\x00"),
+            Err(FrameError::Status(9))
+        );
+        assert_eq!(
+            parse_response(b"PKRS\x01\x00\x01\x01"),
+            Err(FrameError::Length(0x101))
+        );
+        assert_eq!(
+            parse_response(b"PKRS\x01\x00\x00\x01\x07"),
+            Err(FrameError::Text)
+        );
     }
 
     #[test]
@@ -294,20 +394,69 @@ mod tests {
         let t0 = Instant::now();
         let mut rec = Rec(Vec::new());
         let mut lim = RateLimit::new(t0);
-        let ok = act(&Request { kind: KIND_OPEN_URI, payload: b"https://example.org/".to_vec() }, &mut lim, t0, &mut rec);
+        let ok = act(
+            &Request {
+                kind: KIND_OPEN_URI,
+                payload: b"https://example.org/".to_vec(),
+            },
+            &mut lim,
+            t0,
+            &mut rec,
+        );
         assert_eq!(ok.status, Status::Done);
-        for bad in [&b"file:///etc/passwd"[..], b"-x", b"https://example.org/ x", b"\xff\xfe", b"", b"mailto:a@b.org?attach=/etc/passwd"] {
-            let r = act(&Request { kind: KIND_OPEN_URI, payload: bad.to_vec() }, &mut RateLimit::new(t0), t0, &mut rec);
+        for bad in [
+            &b"file:///etc/passwd"[..],
+            b"-x",
+            b"https://example.org/ x",
+            b"\xff\xfe",
+            b"",
+            b"mailto:a@b.org?attach=/etc/passwd",
+        ] {
+            let r = act(
+                &Request {
+                    kind: KIND_OPEN_URI,
+                    payload: bad.to_vec(),
+                },
+                &mut RateLimit::new(t0),
+                t0,
+                &mut rec,
+            );
             assert_eq!(r.status, Status::Refused, "{bad:?}");
         }
-        assert_eq!(rec.0, vec!["https://example.org/".to_string()], "only the good address reached the target");
+        assert_eq!(
+            rec.0,
+            vec!["https://example.org/".to_string()],
+            "only the good address reached the target"
+        );
         for k in [KIND_FILE_CHOOSER, KIND_BROWSER, 0, 4, 255] {
-            let r = act(&Request { kind: k, payload: vec![] }, &mut RateLimit::new(t0), t0, &mut rec);
+            let r = act(
+                &Request {
+                    kind: k,
+                    payload: vec![],
+                },
+                &mut RateLimit::new(t0),
+                t0,
+                &mut rec,
+            );
             assert_eq!(r.status, Status::Unsupported, "kind {k}");
         }
         // A flood: the burst passes, the rest is refused.
         let mut lim = RateLimit::new(t0);
-        let done = (0..30).filter(|_| act(&Request { kind: KIND_OPEN_URI, payload: b"https://example.org/".to_vec() }, &mut lim, t0, &mut rec).status == Status::Done).count();
+        let done = (0..30)
+            .filter(|_| {
+                act(
+                    &Request {
+                        kind: KIND_OPEN_URI,
+                        payload: b"https://example.org/".to_vec(),
+                    },
+                    &mut lim,
+                    t0,
+                    &mut rec,
+                )
+                .status
+                    == Status::Done
+            })
+            .count();
         assert!(done <= 3, "{done}");
     }
 }

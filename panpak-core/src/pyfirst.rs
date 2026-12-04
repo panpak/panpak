@@ -20,7 +20,15 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 /// What the interpreter loads by itself at its start; their imports are followed.
-const FIXED: &[&str] = &["site", "encodings", "encodings.aliases", "encodings.utf_8", "encodings.utf_8_sig", "encodings.latin_1", "encodings.ascii"];
+const FIXED: &[&str] = &[
+    "site",
+    "encodings",
+    "encodings.aliases",
+    "encodings.utf_8",
+    "encodings.utf_8_sig",
+    "encodings.latin_1",
+    "encodings.ascii",
+];
 /// A file read for its imports is read up to this size; the rest of a larger file is not looked at.
 const MAX_READ: u64 = 4 << 20;
 /// All the files read for their imports, together, up to this size; the files after it are listed but not read.
@@ -50,7 +58,11 @@ const READERS: usize = 8;
 /// The folders of `sys.path` of the tree, from its layout alone: each `usr/lib*/python3.N` that holds `os.py`, its `lib-dynload`, and the
 /// `site-packages` and `dist-packages` folders of the usual places, at most `MAX_PATHS`. `files` are the paths of the `.py` files of the tree.
 pub fn sys_path(files: &HashSet<&str>) -> Vec<String> {
-    let mut libs: Vec<&str> = files.iter().filter_map(|f| f.strip_suffix("/os.py")).filter(|d| is_stdlib(d)).collect();
+    let mut libs: Vec<&str> = files
+        .iter()
+        .filter_map(|f| f.strip_suffix("/os.py"))
+        .filter(|d| is_stdlib(d))
+        .collect();
     libs.sort();
     // A folder of packages has 4 or 5 components: only those prefixes of each file are looked at (the work is linear in the size of the index).
     let mut extra: HashSet<&str> = HashSet::new();
@@ -70,7 +82,10 @@ pub fn sys_path(files: &HashSet<&str>) -> Vec<String> {
     extra.sort();
     let mut seen: HashSet<String> = HashSet::new();
     let mut dirs: Vec<String> = Vec::new();
-    let candidates = libs.iter().flat_map(|l| [l.to_string(), format!("{l}/lib-dynload")]).chain(extra.into_iter().map(String::from));
+    let candidates = libs
+        .iter()
+        .flat_map(|l| [l.to_string(), format!("{l}/lib-dynload")])
+        .chain(extra.into_iter().map(String::from));
     for d in candidates {
         if dirs.len() == MAX_PATHS {
             break;
@@ -90,7 +105,8 @@ fn is_stdlib(d: &str) -> bool {
         ["usr", "local", lib, py] if lib.starts_with("lib") => py,
         _ => return false,
     };
-    base.strip_prefix("python3.").is_some_and(|v| !v.is_empty() && v.len() <= 3 && v.bytes().all(|b| b.is_ascii_digit()))
+    base.strip_prefix("python3.")
+        .is_some_and(|v| !v.is_empty() && v.len() <= 3 && v.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// `usr/lib*/python3/dist-packages`, `usr/lib*/python3.N/{site,dist}-packages`, and the same under `usr/local`.
@@ -101,20 +117,30 @@ fn is_packages(d: &str) -> bool {
         ["usr", "local", lib, py, last] if lib.starts_with("lib") => (py, last),
         _ => return false,
     };
-    let py_ok = *py == "python3" || py.strip_prefix("python3.").is_some_and(|v| !v.is_empty() && v.len() <= 3 && v.bytes().all(|b| b.is_ascii_digit()));
+    let py_ok = *py == "python3"
+        || py.strip_prefix("python3.").is_some_and(|v| {
+            !v.is_empty() && v.len() <= 3 && v.bytes().all(|b| b.is_ascii_digit())
+        });
     py_ok && (*last == "site-packages" || *last == "dist-packages")
 }
 
 fn under(f: &str, dirs: &[String]) -> bool {
-    dirs.iter().any(|d| f.len() > d.len() && f.starts_with(d.as_str()) && f.as_bytes()[d.len()] == b'/')
+    dirs.iter()
+        .any(|d| f.len() > d.len() && f.starts_with(d.as_str()) && f.as_bytes()[d.len()] == b'/')
 }
 
 /// Open a regular file of the tree for reading: its type is checked before it is opened (a device is never opened) and again on the descriptor; never
 /// through a link at its last component, never waiting on a pipe.
 fn open(tree: &Path, rel: &str) -> Option<File> {
     let path = tree.join(rel);
-    std::fs::symlink_metadata(&path).ok().filter(|m| m.is_file())?;
-    let f = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK).open(&path).ok()?;
+    std::fs::symlink_metadata(&path)
+        .ok()
+        .filter(|m| m.is_file())?;
+    let f = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
+        .open(&path)
+        .ok()?;
     f.metadata().ok().filter(|m| m.is_file()).map(|_| f)
 }
 
@@ -152,7 +178,11 @@ fn imports_until(text: &str, deadline: Instant) -> Vec<(String, usize)> {
     let mut found: Vec<(String, usize)> = Vec::new();
     let mut seen: HashSet<(String, usize)> = HashSet::new();
     let mut add = |name: String, level: usize, found: &mut Vec<(String, usize)>| {
-        if found.len() < MAX_NAMES && name.len() <= MAX_NAME && name.split('.').count() <= MAX_PARTS && seen.insert((name.clone(), level)) {
+        if found.len() < MAX_NAMES
+            && name.len() <= MAX_NAME
+            && name.split('.').count() <= MAX_PARTS
+            && seen.insert((name.clone(), level))
+        {
             found.push((name, level));
         }
     };
@@ -164,8 +194,12 @@ fn imports_until(text: &str, deadline: Instant) -> Vec<(String, usize)> {
             break;
         }
         let t = line.trim_start_matches([' ', '\t']);
-        let is_import = t.strip_prefix("import").is_some_and(|r| r.starts_with([' ', '\t']));
-        let is_from = t.strip_prefix("from").is_some_and(|r| r.starts_with([' ', '\t']));
+        let is_import = t
+            .strip_prefix("import")
+            .is_some_and(|r| r.starts_with([' ', '\t']));
+        let is_from = t
+            .strip_prefix("from")
+            .is_some_and(|r| r.starts_with([' ', '\t']));
         if !is_import && !is_from {
             continue;
         }
@@ -177,12 +211,18 @@ fn imports_until(text: &str, deadline: Instant) -> Vec<(String, usize)> {
         let depth = |s: &str| s.matches('(').count() as isize - s.matches(')').count() as isize;
         let mut open = depth(&buf);
         let mut joined = 0;
-        while (buf.ends_with('\\') || open > 0) && joined < MAX_CONT_LINES && buf.len() < MAX_STATEMENT {
+        while (buf.ends_with('\\') || open > 0)
+            && joined < MAX_CONT_LINES
+            && buf.len() < MAX_STATEMENT
+        {
             let Some(next) = lines.next() else { break };
             if buf.ends_with('\\') {
                 buf.pop();
             }
-            let next = cut(strip_comment(next).trim(), MAX_STATEMENT - buf.len().min(MAX_STATEMENT));
+            let next = cut(
+                strip_comment(next).trim(),
+                MAX_STATEMENT - buf.len().min(MAX_STATEMENT),
+            );
             open += depth(next);
             buf.push(' ');
             buf.push_str(next);
@@ -196,14 +236,20 @@ fn imports_until(text: &str, deadline: Instant) -> Vec<(String, usize)> {
             continue;
         }
         let rest = buf["from".len()..].trim_start();
-        let Some((module, what)) = split_from(rest) else { continue };
+        let Some((module, what)) = split_from(rest) else {
+            continue;
+        };
         let dots = module.bytes().take_while(|b| *b == b'.').count();
         if dots > MAX_PARTS {
             continue;
         }
         let module = &module[dots..];
         // a module longer than a name can be is skipped before any name is built from it
-        if module.len() > MAX_NAME || !module.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'.') {
+        if module.len() > MAX_NAME
+            || !module
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'.')
+        {
             continue;
         }
         if !module.is_empty() {
@@ -213,7 +259,11 @@ fn imports_until(text: &str, deadline: Instant) -> Vec<(String, usize)> {
             continue;
         }
         for s in names(what, room).into_iter().filter(|n| n != "*") {
-            let n = if module.is_empty() { s } else { format!("{module}.{s}") };
+            let n = if module.is_empty() {
+                s
+            } else {
+                format!("{module}.{s}")
+            };
             add(n, dots, &mut found);
         }
     }
@@ -253,8 +303,12 @@ fn split_from(rest: &str) -> Option<(&str, &str)> {
 fn names(part: &str, max: usize) -> Vec<String> {
     part.split(',')
         .filter_map(|n| {
-            let n = n.split(|c: char| c.is_whitespace() || c == '(' || c == ')').find(|w| !w.is_empty())?;
-            n.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'.').then(|| n.to_string())
+            let n = n
+                .split(|c: char| c.is_whitespace() || c == '(' || c == ')')
+                .find(|w| !w.is_empty())?;
+            n.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'.')
+                .then(|| n.to_string())
         })
         .take(max)
         .collect()
@@ -275,7 +329,11 @@ fn resolve(name: &str, bases: &[&str], files: &HashSet<&str>, lookups: &AtomicU6
             if lookups.fetch_add(1, Ordering::Relaxed) >= MAX_LOOKUPS {
                 return Vec::new();
             }
-            let pkg = if cur.is_empty() { part.to_string() } else { format!("{cur}/{part}") };
+            let pkg = if cur.is_empty() {
+                part.to_string()
+            } else {
+                format!("{cur}/{part}")
+            };
             let init = format!("{pkg}/__init__.py");
             let module = format!("{pkg}.py");
             if files.contains(init.as_str()) {
@@ -311,9 +369,19 @@ impl Scan<'_> {
         if Instant::now() >= self.deadline {
             return Vec::new();
         }
-        let Some(h) = open(self.tree, f) else { return Vec::new() };
-        let size = h.metadata().map(|m| m.len().min(MAX_READ)).unwrap_or(MAX_READ);
-        if self.bytes.fetch_add(size, Ordering::Relaxed).saturating_add(size) > MAX_TOTAL {
+        let Some(h) = open(self.tree, f) else {
+            return Vec::new();
+        };
+        let size = h
+            .metadata()
+            .map(|m| m.len().min(MAX_READ))
+            .unwrap_or(MAX_READ);
+        if self
+            .bytes
+            .fetch_add(size, Ordering::Relaxed)
+            .saturating_add(size)
+            > MAX_TOTAL
+        {
             return Vec::new();
         }
         let mut text = Vec::new();
@@ -393,17 +461,34 @@ fn first_files_until(tree: &Path, files: &[&str], deadline: Instant) -> Vec<Stri
         }
         let prefix = format!("{d}/gi/");
         if set.contains(format!("{prefix}__init__.py").as_str()) {
-            let mut private: Vec<&str> = files.iter().copied().filter(|f| f.strip_prefix(prefix.as_str()).is_some_and(|r| r.starts_with('_') && !r.contains('/'))).collect();
+            let mut private: Vec<&str> = files
+                .iter()
+                .copied()
+                .filter(|f| {
+                    f.strip_prefix(prefix.as_str())
+                        .is_some_and(|r| r.starts_with('_') && !r.contains('/'))
+                })
+                .collect();
             private.sort();
             todo.extend(private.into_iter().map(String::from));
             todo.extend(resolve("cairo", &path_refs, &set, &lookups));
         }
     }
-    let scan = Scan { tree, set, paths: path_refs, bytes: AtomicU64::new(0), lookups, deadline };
+    let scan = Scan {
+        tree,
+        set,
+        paths: path_refs,
+        bytes: AtomicU64::new(0),
+        lookups,
+        deadline,
+    };
     // Breadth first, by waves: the programs and the fixed list, then what they import, and so on (the same order as one queue). A wave is worked in
     // batches; the results of a batch are merged in order, so the list does not depend on the threads.
     let mut seen: HashSet<String> = HashSet::new();
-    let mut wave: Vec<String> = todo.into_iter().filter(|f| seen.insert(f.clone())).collect();
+    let mut wave: Vec<String> = todo
+        .into_iter()
+        .filter(|f| seen.insert(f.clone()))
+        .collect();
     let mut first = Vec::new();
     while !wave.is_empty() && Instant::now() < deadline {
         let mut next = Vec::new();
@@ -433,7 +518,9 @@ mod tests {
         let has = |n: &str, l: usize| got.iter().any(|(x, y)| x == n && *y == l);
         assert!(has("os", 0) && has("sys", 0));
         assert!(has("_a", 1) && has("_b", 1));
-        assert!(has("gi.repository", 0) && has("gi.repository.Gimp", 0) && has("gi.repository.Gio", 0));
+        assert!(
+            has("gi.repository", 0) && has("gi.repository.Gimp", 0) && has("gi.repository.Gio", 0)
+        );
         assert!(has("x", 0) && !got.iter().any(|(n, _)| n == "x.*"));
         assert!(has("a.b", 0) && has("c", 0));
         // each name once
@@ -453,23 +540,38 @@ mod tests {
             ("usr/lib/python3.13/os.py", "import abc\n"),
             ("usr/lib/python3.13/abc.py", ""),
             ("usr/lib/python3.13/site.py", "import os\n"),
-            ("usr/lib/python3.13/encodings/__init__.py", "from . import aliases\n"),
+            (
+                "usr/lib/python3.13/encodings/__init__.py",
+                "from . import aliases\n",
+            ),
             ("usr/lib/python3.13/encodings/aliases.py", ""),
             ("usr/lib/python3.13/encodings/utf_8.py", ""),
-            ("usr/lib/python3.13/tabnanny.py", "#!/usr/bin/env python3\nimport tokenize\n"),
+            (
+                "usr/lib/python3.13/tabnanny.py",
+                "#!/usr/bin/env python3\nimport tokenize\n",
+            ),
             ("usr/lib/python3.13/tokenize.py", ""),
-            ("usr/lib/python3/dist-packages/gi/__init__.py", "from ._gi import x\n"),
+            (
+                "usr/lib/python3/dist-packages/gi/__init__.py",
+                "from ._gi import x\n",
+            ),
             ("usr/lib/python3/dist-packages/gi/_gi.py", ""),
             ("usr/lib/python3/dist-packages/gi/_option.py", ""),
             ("usr/lib/python3/dist-packages/gi/overrides/Gtk.py", ""),
             ("usr/lib/python3/dist-packages/cairo/__init__.py", ""),
-            ("usr/share/app/main.py", "#!/usr/bin/python3\nimport os, helper\nfrom pkg.sub import thing\nimport gi\n"),
+            (
+                "usr/share/app/main.py",
+                "#!/usr/bin/python3\nimport os, helper\nfrom pkg.sub import thing\nimport gi\n",
+            ),
             ("usr/share/app/helper.py", "from . import sibling\n"),
             ("usr/share/app/sibling.py", ""),
             ("usr/share/app/pkg/__init__.py", ""),
             ("usr/share/app/pkg/sub.py", ""),
             ("usr/share/app/unused.py", "import abc\n"),
-            ("usr/share/app/notes.py", "# not a program\nimport tokenize\n"),
+            (
+                "usr/share/app/notes.py",
+                "# not a program\nimport tokenize\n",
+            ),
         ];
         for (f, text) in files {
             let path = t.join(f);
@@ -479,7 +581,11 @@ mod tests {
         let names: Vec<&str> = files.iter().map(|(f, _)| *f).collect();
         let got = first_files(&t, &names);
         let _ = std::fs::remove_dir_all(&t);
-        assert_eq!(got.first().map(String::as_str), Some("usr/share/app/main.py"), "{got:?}");
+        assert_eq!(
+            got.first().map(String::as_str),
+            Some("usr/share/app/main.py"),
+            "{got:?}"
+        );
         for want in [
             "usr/share/app/helper.py",
             "usr/share/app/sibling.py",
@@ -496,10 +602,22 @@ mod tests {
             "usr/lib/python3/dist-packages/gi/_option.py",
             "usr/lib/python3/dist-packages/cairo/__init__.py",
         ] {
-            assert!(got.iter().any(|g| g == want), "{want} is missing from {got:?}");
+            assert!(
+                got.iter().any(|g| g == want),
+                "{want} is missing from {got:?}"
+            );
         }
-        for not in ["usr/lib/python3.13/tabnanny.py", "usr/lib/python3.13/tokenize.py", "usr/share/app/unused.py", "usr/share/app/notes.py", "usr/lib/python3/dist-packages/gi/overrides/Gtk.py"] {
-            assert!(!got.iter().any(|g| g == not), "{not} should not be in {got:?}");
+        for not in [
+            "usr/lib/python3.13/tabnanny.py",
+            "usr/lib/python3.13/tokenize.py",
+            "usr/share/app/unused.py",
+            "usr/share/app/notes.py",
+            "usr/lib/python3/dist-packages/gi/overrides/Gtk.py",
+        ] {
+            assert!(
+                !got.iter().any(|g| g == not),
+                "{not} should not be in {got:?}"
+            );
         }
     }
 
@@ -515,7 +633,11 @@ mod tests {
         let t = std::time::Instant::now();
         let got = imports(&src);
         assert!(t.elapsed().as_secs_f64() < 5.0, "{:?}", t.elapsed());
-        assert!(got.iter().any(|(n, _)| n == "x.a"), "{:?}", &got[..3.min(got.len())]);
+        assert!(
+            got.iter().any(|(n, _)| n == "x.a"),
+            "{:?}",
+            &got[..3.min(got.len())]
+        );
         assert!(got.iter().any(|(n, _)| n == "after"));
         assert!(got.len() < 400, "{}", got.len());
     }
@@ -546,10 +668,22 @@ mod tests {
         }
         std::fs::write(t.join("m.py"), &src).unwrap();
         let set: HashSet<&str> = names.iter().map(String::as_str).collect();
-        let scan = Scan { tree: &t, set, paths: Vec::new(), bytes: AtomicU64::new(0), lookups: AtomicU64::new(0), deadline: Instant::now() + MAX_TIME };
+        let scan = Scan {
+            tree: &t,
+            set,
+            paths: Vec::new(),
+            bytes: AtomicU64::new(0),
+            lookups: AtomicU64::new(0),
+            deadline: Instant::now() + MAX_TIME,
+        };
         let got = scan.one("m.py");
         let _ = std::fs::remove_dir_all(&t);
-        assert_eq!(got.len(), MAX_FOUND, "300 chains of 21 files: {}", got.len());
+        assert_eq!(
+            got.len(),
+            MAX_FOUND,
+            "300 chains of 21 files: {}",
+            got.len()
+        );
     }
 
     /// One line of 4 MiB is cut at `MAX_STATEMENT`; a relative import of more than `MAX_PARTS` levels is not followed.
@@ -561,10 +695,20 @@ mod tests {
         src.push_str(&" ".repeat(MAX_STATEMENT));
         src.push_str("zz\nimport after\n");
         let got = imports(&src);
-        assert!(got.iter().any(|(n, _)| n == "a") && got.iter().any(|(n, _)| n == "after"), "{got:?}");
-        assert!(!got.iter().any(|(n, _)| n == "zz"), "a name after the cut was read");
+        assert!(
+            got.iter().any(|(n, _)| n == "a") && got.iter().any(|(n, _)| n == "after"),
+            "{got:?}"
+        );
+        assert!(
+            !got.iter().any(|(n, _)| n == "zz"),
+            "a name after the cut was read"
+        );
         // a level of MAX_PARTS is followed, one more is not
-        let deep = format!("from {}x import n\nfrom {}y import m\n", ".".repeat(MAX_PARTS), ".".repeat(MAX_PARTS + 1));
+        let deep = format!(
+            "from {}x import n\nfrom {}y import m\n",
+            ".".repeat(MAX_PARTS),
+            ".".repeat(MAX_PARTS + 1)
+        );
         let got = imports(&deep);
         assert!(got.contains(&("x".to_string(), MAX_PARTS)), "{got:?}");
         assert!(!got.iter().any(|(n, _)| n == "y" || n == "y.m"), "{got:?}");
@@ -575,7 +719,12 @@ mod tests {
     #[test]
     fn a_long_module_builds_no_names() {
         // 64 statements of 64 KiB (a file of 4 MiB): building the names would copy about 15 GB
-        let src = format!("from {} import {}\n", "m".repeat(MAX_STATEMENT - 8 * 1024), "a,".repeat(4000)).repeat(64);
+        let src = format!(
+            "from {} import {}\n",
+            "m".repeat(MAX_STATEMENT - 8 * 1024),
+            "a,".repeat(4000)
+        )
+        .repeat(64);
         let t = Instant::now();
         let got = imports(&src);
         assert!(got.is_empty(), "{:?}", &got[..2.min(got.len())]);
@@ -602,17 +751,30 @@ mod tests {
         }
         std::fs::write(t.join(format!("{own}/main.py")), &src).unwrap();
         let set: HashSet<&str> = names.iter().map(String::as_str).collect();
-        let scan = Scan { tree: &t, set, paths: Vec::new(), bytes: AtomicU64::new(0), lookups: AtomicU64::new(0), deadline: Instant::now() + MAX_TIME };
+        let scan = Scan {
+            tree: &t,
+            set,
+            paths: Vec::new(),
+            bytes: AtomicU64::new(0),
+            lookups: AtomicU64::new(0),
+            deadline: Instant::now() + MAX_TIME,
+        };
         let got = scan.one(&format!("{own}/main.py"));
         let _ = std::fs::remove_dir_all(&t);
         let total: usize = got.iter().map(String::len).sum();
-        assert!(total <= MAX_FOUND_BYTES && got.len() < 2000 && !got.is_empty(), "{} paths, {total} bytes", got.len());
+        assert!(
+            total <= MAX_FOUND_BYTES && got.len() < 2000 && !got.is_empty(),
+            "{} paths, {total} bytes",
+            got.len()
+        );
     }
 
     /// Deep paths in the index: the walk of the layout looks only at prefixes of 4 and 5 parts, so it stays linear.
     #[test]
     fn deep_paths_do_not_slow_the_layout() {
-        let deep: Vec<String> = (0..2000).map(|i| format!("{}/x{i}.py", vec!["a"; 2000].join("/"))).collect();
+        let deep: Vec<String> = (0..2000)
+            .map(|i| format!("{}/x{i}.py", vec!["a"; 2000].join("/")))
+            .collect();
         let mut names: Vec<&str> = deep.iter().map(String::as_str).collect();
         names.push("usr/lib/python3/dist-packages/x.py");
         let set: HashSet<&str> = names.into_iter().collect();
@@ -625,7 +787,9 @@ mod tests {
     /// Each part tried is one lookup; the time of the scan is bounded by its deadline.
     #[test]
     fn lookups_count_parts_and_the_scan_has_a_deadline() {
-        let set: HashSet<&str> = ["a/__init__.py", "a/b/__init__.py", "a/b/c.py"].into_iter().collect();
+        let set: HashSet<&str> = ["a/__init__.py", "a/b/__init__.py", "a/b/c.py"]
+            .into_iter()
+            .collect();
         let lookups = AtomicU64::new(0);
         assert_eq!(resolve("a.b.c", &[""], &set, &lookups).len(), 3);
         assert_eq!(lookups.load(Ordering::Relaxed), 3);
@@ -640,7 +804,14 @@ mod tests {
         // the deadline inside a file: the reading of its lines, and the resolving of its names
         assert!(imports_until("import a\nimport b\n", Instant::now()).is_empty());
         let set: HashSet<&str> = names.into_iter().collect();
-        let scan = Scan { tree: &t, set, paths: Vec::new(), bytes: AtomicU64::new(0), lookups: AtomicU64::new(0), deadline: Instant::now() };
+        let scan = Scan {
+            tree: &t,
+            set,
+            paths: Vec::new(),
+            bytes: AtomicU64::new(0),
+            lookups: AtomicU64::new(0),
+            deadline: Instant::now(),
+        };
         let late = scan.one("main.py");
         let _ = std::fs::remove_dir_all(&t);
         assert!(spent.is_empty(), "{spent:?}");
@@ -654,13 +825,19 @@ mod tests {
         let t = std::env::temp_dir().join(format!("panpak-pyfirst-rel-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&t);
         let files: &[(&str, &str)] = &[
-            ("usr/share/app/main.py", "#!/usr/bin/python3\nimport top.a.b\n"),
+            (
+                "usr/share/app/main.py",
+                "#!/usr/bin/python3\nimport top.a.b\n",
+            ),
             ("usr/share/app/top/__init__.py", ""),
             ("usr/share/app/top/x.py", ""),
             ("usr/share/app/top/pkg/__init__.py", ""),
             ("usr/share/app/top/pkg/y.py", ""),
             ("usr/share/app/top/a/__init__.py", ""),
-            ("usr/share/app/top/a/b.py", "from .. import x\nfrom ..pkg import y\nfrom . import c\n"),
+            (
+                "usr/share/app/top/a/b.py",
+                "from .. import x\nfrom ..pkg import y\nfrom . import c\n",
+            ),
             ("usr/share/app/top/a/c.py", ""),
         ];
         for (f, text) in files {
@@ -671,8 +848,16 @@ mod tests {
         let names: Vec<&str> = files.iter().map(|(f, _)| *f).collect();
         let got = first_files(&t, &names);
         let _ = std::fs::remove_dir_all(&t);
-        for want in ["usr/share/app/top/x.py", "usr/share/app/top/pkg/__init__.py", "usr/share/app/top/pkg/y.py", "usr/share/app/top/a/c.py"] {
-            assert!(got.iter().any(|g| g == want), "{want} is missing from {got:?}");
+        for want in [
+            "usr/share/app/top/x.py",
+            "usr/share/app/top/pkg/__init__.py",
+            "usr/share/app/top/pkg/y.py",
+            "usr/share/app/top/a/c.py",
+        ] {
+            assert!(
+                got.iter().any(|g| g == want),
+                "{want} is missing from {got:?}"
+            );
         }
     }
 
@@ -686,7 +871,11 @@ mod tests {
         let got = imports(&src);
         assert_eq!(got.len(), MAX_NAMES);
         assert!(got.iter().all(|(n, l)| n.len() <= MAX_NAME && *l <= 1));
-        let long = format!("import {}\nimport {}\nimport ok\n", "a".repeat(MAX_NAME + 1), vec!["p"; MAX_PARTS + 1].join("."));
+        let long = format!(
+            "import {}\nimport {}\nimport ok\n",
+            "a".repeat(MAX_NAME + 1),
+            vec!["p"; MAX_PARTS + 1].join(".")
+        );
         assert_eq!(imports(&long), vec![("ok".to_string(), 0)]);
     }
 
@@ -701,12 +890,21 @@ mod tests {
         let set: HashSet<&str> = refs.iter().copied().collect();
         let paths = sys_path(&set);
         assert_eq!(paths.len(), MAX_PATHS);
-        assert_eq!(&paths[..2], ["usr/lib/python3.13", "usr/lib/python3.13/lib-dynload"]);
+        assert_eq!(
+            &paths[..2],
+            ["usr/lib/python3.13", "usr/lib/python3.13/lib-dynload"]
+        );
         let lookups = AtomicU64::new(MAX_LOOKUPS);
         let bases: Vec<&str> = paths.iter().map(String::as_str).collect();
-        assert!(resolve("os", &bases, &set, &lookups).is_empty(), "a lookup was made after the budget");
+        assert!(
+            resolve("os", &bases, &set, &lookups).is_empty(),
+            "a lookup was made after the budget"
+        );
         let lookups = AtomicU64::new(0);
-        assert_eq!(resolve("os", &bases, &set, &lookups), vec!["usr/lib/python3.13/os.py".to_string()]);
+        assert_eq!(
+            resolve("os", &bases, &set, &lookups),
+            vec!["usr/lib/python3.13/os.py".to_string()]
+        );
     }
 
     /// The bytes read together are bounded by `MAX_TOTAL`: a file after the budget is listed but not read.
@@ -718,19 +916,46 @@ mod tests {
         std::fs::write(t.join("a/m.py"), "import n\n").unwrap();
         std::fs::write(t.join("a/n.py"), "").unwrap();
         let set: HashSet<&str> = ["a/m.py", "a/n.py"].into_iter().collect();
-        let scan = Scan { tree: &t, set, paths: Vec::new(), bytes: AtomicU64::new(MAX_TOTAL), lookups: AtomicU64::new(0), deadline: Instant::now() + MAX_TIME };
+        let scan = Scan {
+            tree: &t,
+            set,
+            paths: Vec::new(),
+            bytes: AtomicU64::new(MAX_TOTAL),
+            lookups: AtomicU64::new(0),
+            deadline: Instant::now() + MAX_TIME,
+        };
         let spent = scan.one("a/m.py");
-        let scan = Scan { bytes: AtomicU64::new(0), ..scan };
+        let scan = Scan {
+            bytes: AtomicU64::new(0),
+            ..scan
+        };
         let read = scan.one("a/m.py");
         let _ = std::fs::remove_dir_all(&t);
-        assert!(spent.is_empty(), "a file was read after the budget: {spent:?}");
+        assert!(
+            spent.is_empty(),
+            "a file was read after the budget: {spent:?}"
+        );
         assert_eq!(read, vec!["a/n.py".to_string()]);
     }
 
     #[test]
     fn layout_gives_sys_path() {
-        let files = ["usr/lib/python3.13/os.py", "usr/lib/python3/dist-packages/gi/__init__.py", "usr/lib/python3.13/site-packages/x.py", "usr/share/app/main.py", "opt/python3.13/os.py"];
+        let files = [
+            "usr/lib/python3.13/os.py",
+            "usr/lib/python3/dist-packages/gi/__init__.py",
+            "usr/lib/python3.13/site-packages/x.py",
+            "usr/share/app/main.py",
+            "opt/python3.13/os.py",
+        ];
         let set: HashSet<&str> = files.into_iter().collect();
-        assert_eq!(sys_path(&set), ["usr/lib/python3.13", "usr/lib/python3.13/lib-dynload", "usr/lib/python3.13/site-packages", "usr/lib/python3/dist-packages"]);
+        assert_eq!(
+            sys_path(&set),
+            [
+                "usr/lib/python3.13",
+                "usr/lib/python3.13/lib-dynload",
+                "usr/lib/python3.13/site-packages",
+                "usr/lib/python3/dist-packages"
+            ]
+        );
     }
 }

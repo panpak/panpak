@@ -4,7 +4,10 @@
 //! Everything below the store, the user data, the cache and the runtime folder is reached through
 //! descriptors of folders (`panpak_core::safefs`): no path is built from strings after a folder
 //! was opened, and a link is never followed.
-use super::{confirm, desktop_is_ours, desktop_path, launcher_is_ours, legacy_desktop_path, refresh_desktop_database, store_dir};
+use super::{
+    confirm, desktop_is_ours, desktop_path, launcher_is_ours, legacy_desktop_path,
+    refresh_desktop_database, store_dir,
+};
 use anyhow::{Context, Result};
 use panpak_core::{
     coded, ensure_code,
@@ -36,7 +39,13 @@ impl Store {
         match Dir::open_path(&path) {
             Ok(root) => Ok(Some(Store { root })),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(coded(ErrorCode::E2003, format!("cannot open the store {}: {e} (a link in its place is not followed)", path.display()))),
+            Err(e) => Err(coded(
+                ErrorCode::E2003,
+                format!(
+                    "cannot open the store {}: {e} (a link in its place is not followed)",
+                    path.display()
+                ),
+            )),
         }
     }
 
@@ -57,7 +66,9 @@ fn cache_panpak() -> Option<Dir> {
 }
 
 pub(crate) fn clean(s: &str) -> String {
-    s.chars().map(|c| if c.is_control() { '?' } else { c }).collect()
+    s.chars()
+        .map(|c| if c.is_control() { '?' } else { c })
+        .collect()
 }
 
 fn human(b: u64) -> String {
@@ -84,7 +95,9 @@ pub(crate) fn json_str(s: &str) -> String {
             '\n' => o.push_str("\\n"),
             '\r' => o.push_str("\\r"),
             '\t' => o.push_str("\\t"),
-            c if (c as u32) < 0x20 || c as u32 == 0x7f => o.push_str(&format!("\\u{:04x}", c as u32)),
+            c if (c as u32) < 0x20 || c as u32 == 0x7f => {
+                o.push_str(&format!("\\u{:04x}", c as u32))
+            }
             c => o.push(c),
         }
     }
@@ -108,12 +121,25 @@ fn read_pkg(packages: &Dir, name: &OsStr) -> Option<PkgInfo> {
     let (m, _) = panpak_core::verify(&mut f, &ft).ok()?;
     let perms = panpak_core::permissions::items(&m);
     let revision = m.release.as_ref().map_or(0, |r| r.revision);
-    Some(PkgInfo { id: m.app.id, name: m.app.name, version: m.app.version, root: panpak_core::hex(&ft.root), revision, perms })
+    Some(PkgInfo {
+        id: m.app.id,
+        name: m.app.name,
+        version: m.app.version,
+        root: panpak_core::hex(&ft.root),
+        revision,
+        perms,
+    })
 }
 
 fn package_names(packages: &Option<Dir>) -> Vec<String> {
     let Some(p) = packages else { return Vec::new() };
-    let mut v: Vec<String> = p.list().unwrap_or_default().into_iter().filter_map(|n| n.into_string().ok()).filter(|n| valid_package_name(n)).collect();
+    let mut v: Vec<String> = p
+        .list()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|n| n.into_string().ok())
+        .filter(|n| valid_package_name(n))
+        .collect();
     v.sort();
     v
 }
@@ -160,7 +186,13 @@ impl Facts {
         }
     }
     fn found_anything(&self) -> bool {
-        self.in_apps || !self.packages.is_empty() || self.data_bytes.is_some() || self.cache_bytes.is_some() || self.has_launcher || self.has_desktop || self.has_icon
+        self.in_apps
+            || !self.packages.is_empty()
+            || self.data_bytes.is_some()
+            || self.cache_bytes.is_some()
+            || self.has_launcher
+            || self.has_desktop
+            || self.has_icon
     }
 }
 
@@ -178,10 +210,24 @@ impl Ctx {
     fn open() -> Result<Ctx> {
         let store = Store::open()?;
         let (apps, packages, trees, farms, userdata) = match &store {
-            Some(s) => (s.sub("apps")?, s.sub("packages")?, s.sub("trees")?, s.sub("farms")?, s.sub("userdata")?),
+            Some(s) => (
+                s.sub("apps")?,
+                s.sub("packages")?,
+                s.sub("trees")?,
+                s.sub("farms")?,
+                s.sub("userdata")?,
+            ),
             None => (None, None, None, None, None),
         };
-        Ok(Ctx { store, apps, packages, trees, farms, userdata, cache: cache_panpak() })
+        Ok(Ctx {
+            store,
+            apps,
+            packages,
+            trees,
+            farms,
+            userdata,
+            cache: cache_panpak(),
+        })
     }
 
     fn app_ids(&self) -> Vec<String> {
@@ -225,35 +271,51 @@ impl Ctx {
             updates_host: None,
             updates_source: panpak_core::trust::SOURCE_AUTHOR.to_string(),
         };
-        let appdir = self.apps.as_ref().and_then(|a| match a.lstat(OsStr::new(id)) {
-            Ok(Some(st)) => Some((a, st)),
-            _ => None,
-        });
+        let appdir = self
+            .apps
+            .as_ref()
+            .and_then(|a| match a.lstat(OsStr::new(id)) {
+                Ok(Some(st)) => Some((a, st)),
+                _ => None,
+            });
         let mut current_pkg: Option<String> = None;
         // What the folder of the app says about protected mode: the highest floor seen, and the person's choice.
         let (mut floor_seen, mut internet_back_on) = (0u64, false);
         if let Some((apps, st)) = appdir {
             f.in_apps = true;
             if st.kind != Kind::Dir {
-                f.problems.push("its store folder is a link or a file".into());
+                f.problems
+                    .push("its store folder is a link or a file".into());
             } else if let Ok(d) = apps.open_dir(OsStr::new(id)) {
-                let state = read_text(&d, OsStr::new(panpak_core::trust::FILE)).map(|t| panpak_core::trust::State::parse(&t));
+                let state = read_text(&d, OsStr::new(panpak_core::trust::FILE))
+                    .map(|t| panpak_core::trust::State::parse(&t));
                 floor_seen = state.as_ref().map_or(0, |s| s.floor);
                 if let Some(s) = &state {
                     f.updates_source = s.source.clone();
                 }
-                f.updates_host = read_text(&d, OsStr::new("update.url")).and_then(|u| crate::update_host(u.trim()));
+                f.updates_host = read_text(&d, OsStr::new("update.url"))
+                    .and_then(|u| crate::update_host(u.trim()));
                 internet_back_on = matches!(d.lstat(OsStr::new(panpak_core::release::INTERNET_BACK_ON)), Ok(Some(st)) if st.kind == Kind::File);
                 f.menu_hidden = matches!(d.lstat(OsStr::new(panpak_core::desktop::MENU_HIDDEN)), Ok(Some(st)) if st.kind == Kind::File);
-                let bg = read_text(&d, OsStr::new(panpak_core::bgstate::FILE)).map(|t| panpak_core::bgstate::parse(&t)).unwrap_or_default();
+                let bg = read_text(&d, OsStr::new(panpak_core::bgstate::FILE))
+                    .map(|t| panpak_core::bgstate::parse(&t))
+                    .unwrap_or_default();
                 if bg.damaged > 0 {
                     f.problems.push(format!("{} file(s) do not match the signed index (for example {}): run `panpak repair {id}`", bg.damaged, bg.damaged_first));
                 }
                 f.last_round = (bg.last_round > 0).then_some(bg.last_round);
                 if let Ok(Some(l)) = d.lstat(OsStr::new(panpak_core::pending::LINK)) {
                     if l.kind == Kind::Link {
-                        let target = d.read_link(OsStr::new(panpak_core::pending::LINK)).ok().and_then(|t| std::path::Path::new(&t).file_name().map(|n| n.to_string_lossy().into_owned()));
-                        let waits = read_text(&d, OsStr::new(panpak_core::pending::STATE)).is_some_and(|t| t.lines().any(|l| l.trim() == "needs_accept=1"));
+                        let target = d
+                            .read_link(OsStr::new(panpak_core::pending::LINK))
+                            .ok()
+                            .and_then(|t| {
+                                std::path::Path::new(&t)
+                                    .file_name()
+                                    .map(|n| n.to_string_lossy().into_owned())
+                            });
+                        let waits = read_text(&d, OsStr::new(panpak_core::pending::STATE))
+                            .is_some_and(|t| t.lines().any(|l| l.trim() == "needs_accept=1"));
                         if let (Some(t), Some(p)) = (target, self.packages.as_ref()) {
                             if let Some(i) = read_pkg(p, OsStr::new(&t)) {
                                 f.pending = Some((i.version, waits));
@@ -263,7 +325,11 @@ impl Ctx {
                 }
                 match d.lstat(OsStr::new("current")) {
                     Ok(Some(c)) if c.kind == Kind::Link => {
-                        current_pkg = d.read_link(OsStr::new("current")).ok().and_then(|t| std::path::Path::new(&t).file_name().map(|n| n.to_string_lossy().into_owned()));
+                        current_pkg = d.read_link(OsStr::new("current")).ok().and_then(|t| {
+                            std::path::Path::new(&t)
+                                .file_name()
+                                .map(|n| n.to_string_lossy().into_owned())
+                        });
                     }
                     Ok(Some(_)) => f.problems.push("`current` is not a link".into()),
                     _ => f.problems.push("no `current` link".into()),
@@ -279,7 +345,10 @@ impl Ctx {
         if let Some(p) = &self.packages {
             // `<id>@<version>@<root>.rec`: `@` is in no app id, so the name says whose the record is (an id that is the start of another one takes nothing of it).
             let prefix = format!("{id}@");
-            for n in package_names(&self.packages).into_iter().filter(|n| n.starts_with(&prefix)) {
+            for n in package_names(&self.packages)
+                .into_iter()
+                .filter(|n| n.starts_with(&prefix))
+            {
                 let info = read_pkg(p, OsStr::new(&n));
                 let ours = info.as_ref().is_none_or(|i| i.id == id);
                 if !ours {
@@ -319,13 +388,32 @@ impl Ctx {
                 }
             }
         }
-        f.data_bytes = self.userdata.as_ref().and_then(|d| d.lstat(OsStr::new(id)).ok().flatten().map(|_| d.disk_usage(OsStr::new(id)).unwrap_or(0)));
-        f.cache_bytes = self.cache.as_ref().and_then(|d| d.lstat(OsStr::new(id)).ok().flatten().map(|_| d.disk_usage(OsStr::new(id)).unwrap_or(0)));
-        if let Some(bin) = dirs::home_dir().map(|h| h.join(".local/bin")).and_then(|p| Dir::open_path(&p).ok()) {
+        f.data_bytes = self.userdata.as_ref().and_then(|d| {
+            d.lstat(OsStr::new(id))
+                .ok()
+                .flatten()
+                .map(|_| d.disk_usage(OsStr::new(id)).unwrap_or(0))
+        });
+        f.cache_bytes = self.cache.as_ref().and_then(|d| {
+            d.lstat(OsStr::new(id))
+                .ok()
+                .flatten()
+                .map(|_| d.disk_usage(OsStr::new(id)).unwrap_or(0))
+        });
+        if let Some(bin) = dirs::home_dir()
+            .map(|h| h.join(".local/bin"))
+            .and_then(|p| Dir::open_path(&p).ok())
+        {
             f.has_launcher = matches!(bin.lstat(OsStr::new(id)), Ok(Some(_)));
         }
-        if let Some(apps_dir) = dirs::data_dir().map(|d| d.join("applications")).and_then(|p| Dir::open_path(&p).ok()) {
-            f.has_desktop = matches!(apps_dir.lstat(&os(&format!("panpak.{id}.desktop"))), Ok(Some(_)));
+        if let Some(apps_dir) = dirs::data_dir()
+            .map(|d| d.join("applications"))
+            .and_then(|p| Dir::open_path(&p).ok())
+        {
+            f.has_desktop = matches!(
+                apps_dir.lstat(&os(&format!("panpak.{id}.desktop"))),
+                Ok(Some(_))
+            );
         }
         f.has_icon = !crate::icons::present(id).is_empty();
         if f.in_apps || !f.packages.is_empty() {
@@ -343,7 +431,11 @@ impl Ctx {
 /// `panpak list [--json]`.
 /// `{"source":"author","host":"example.org"}`: where the updates of an app come from.
 fn updates_json(source: &str, host: Option<&str>) -> String {
-    format!("{{\"source\":{},\"host\":{}}}", json_str(source), host.map_or("null".into(), json_str))
+    format!(
+        "{{\"source\":{},\"host\":{}}}",
+        json_str(source),
+        host.map_or("null".into(), json_str)
+    )
 }
 
 pub fn cmd_list(json: bool) -> Result<()> {
@@ -358,7 +450,12 @@ pub fn cmd_list(json: bool) -> Result<()> {
                 out.push(',');
             }
             let opt = |v: Option<u64>| v.map_or("null".to_string(), |n| n.to_string());
-            let strs = |v: &[String]| format!("[{}]", v.iter().map(|s| json_str(s)).collect::<Vec<_>>().join(","));
+            let strs = |v: &[String]| {
+                format!(
+                    "[{}]",
+                    v.iter().map(|s| json_str(s)).collect::<Vec<_>>().join(",")
+                )
+            };
             out.push_str(&format!(
                 "\n  {{\"id\":{},\"name\":{},\"version\":{},\"status\":{},\"problems\":{},\"package_bytes\":{},\"tree_bytes\":{},\"data_bytes\":{},\"cache_bytes\":{},\"permissions\":{},\"protected\":{},\"menu_hidden\":{},\"updates\":{},\"pending\":{},\"verified_round\":{},\"packages\":{}}}",
                 json_str(&f.id),
@@ -390,18 +487,34 @@ pub fn cmd_list(json: bool) -> Result<()> {
     let rows: Vec<[String; 8]> = facts
         .iter()
         .map(|f| {
-            let mut status = if f.problems.is_empty() { f.status().to_string() } else { format!("{}: {}", f.status(), f.problems.join(", ")) };
+            let mut status = if f.problems.is_empty() {
+                f.status().to_string()
+            } else {
+                format!("{}: {}", f.status(), f.problems.join(", "))
+            };
             if let Some(back_on) = f.protected {
-                status.push_str(&format!(" ({})", tr(if back_on { m::PROTECTED_LIST_NET } else { m::PROTECTED_LIST })));
+                status.push_str(&format!(
+                    " ({})",
+                    tr(if back_on {
+                        m::PROTECTED_LIST_NET
+                    } else {
+                        m::PROTECTED_LIST
+                    })
+                ));
             }
             if f.menu_hidden {
                 status.push_str(&format!(" ({})", tr(m::MENU_HIDDEN_LIST)));
             }
             if let Some((v, waits)) = &f.pending {
                 if *waits {
-                    status.push_str(&format!(" (update {v} waits for you: `panpak update --accept-new-permissions {}`)", f.id));
+                    status.push_str(&format!(
+                        " (update {v} waits for you: `panpak update --accept-new-permissions {}`)",
+                        f.id
+                    ));
                 } else {
-                    status.push_str(&format!(" (update {v} is ready: applied at the next start)"));
+                    status.push_str(&format!(
+                        " (update {v} is ready: applied at the next start)"
+                    ));
                 }
             }
             let data = f.data_bytes.unwrap_or(0) + f.cache_bytes.unwrap_or(0);
@@ -409,15 +522,36 @@ pub fn cmd_list(json: bool) -> Result<()> {
                 clean(&f.id),
                 clean(f.name.as_deref().unwrap_or("-")),
                 clean(f.version.as_deref().unwrap_or("-")),
-                if f.in_apps || !f.packages.is_empty() { human(f.package_bytes + f.tree_bytes) } else { "-".into() },
-                if f.data_bytes.is_some() || f.cache_bytes.is_some() { human(data) } else { "-".into() },
-                f.perms.as_deref().map_or("-".to_string(), |p| panpak_core::permissions::short_summary(panpak_core::i18n::current(), p)),
-                f.updates_host.as_deref().map_or("none".to_string(), |h| format!("{} ({})", clean(h), clean(&f.updates_source))),
+                if f.in_apps || !f.packages.is_empty() {
+                    human(f.package_bytes + f.tree_bytes)
+                } else {
+                    "-".into()
+                },
+                if f.data_bytes.is_some() || f.cache_bytes.is_some() {
+                    human(data)
+                } else {
+                    "-".into()
+                },
+                f.perms.as_deref().map_or("-".to_string(), |p| {
+                    panpak_core::permissions::short_summary(panpak_core::i18n::current(), p)
+                }),
+                f.updates_host.as_deref().map_or("none".to_string(), |h| {
+                    format!("{} ({})", clean(h), clean(&f.updates_source))
+                }),
                 clean(&status),
             ]
         })
         .collect();
-    let head = ["ID", "NAME", "VERSION", "APP", "DATA", "PERMISSIONS", "UPDATES", "STATUS"];
+    let head = [
+        "ID",
+        "NAME",
+        "VERSION",
+        "APP",
+        "DATA",
+        "PERMISSIONS",
+        "UPDATES",
+        "STATUS",
+    ];
     let mut w = head.map(str::len);
     for r in &rows {
         for (i, c) in r.iter().enumerate() {
@@ -425,7 +559,17 @@ pub fn cmd_list(json: bool) -> Result<()> {
         }
     }
     let line = |r: &[String]| {
-        let cells: Vec<String> = r.iter().enumerate().map(|(i, c)| if i == 7 { c.clone() } else { format!("{c:<width$}", width = w[i]) }).collect();
+        let cells: Vec<String> = r
+            .iter()
+            .enumerate()
+            .map(|(i, c)| {
+                if i == 7 {
+                    c.clone()
+                } else {
+                    format!("{c:<width$}", width = w[i])
+                }
+            })
+            .collect();
         println!("{}", cells.join("  "));
     };
     line(&head.map(String::from));
@@ -446,15 +590,23 @@ fn read_text(d: &Dir, name: &OsStr) -> Option<String> {
 
 /// Remove the launcher and the desktop entries panpak wrote for the app. Returns what was removed and what stayed.
 fn remove_integration(id: &str, removed: &mut Vec<String>, kept: &mut Vec<String>) -> Result<()> {
-    let launcher_path = dirs::home_dir().context("no home dir")?.join(".local/bin").join(id);
+    let launcher_path = dirs::home_dir()
+        .context("no home dir")?
+        .join(".local/bin")
+        .join(id);
     if let Ok(bin) = Dir::open_path(launcher_path.parent().context("no parent")?) {
         if let Ok(Some(st)) = bin.lstat(OsStr::new(id)) {
-            let ours = st.kind == Kind::File && read_text(&bin, OsStr::new(id)).is_some_and(|t| launcher_is_ours(&t, id));
+            let ours = st.kind == Kind::File
+                && read_text(&bin, OsStr::new(id)).is_some_and(|t| launcher_is_ours(&t, id));
             if ours {
-                bin.unlink(OsStr::new(id)).with_context(|| format!("remove {}", launcher_path.display()))?;
+                bin.unlink(OsStr::new(id))
+                    .with_context(|| format!("remove {}", launcher_path.display()))?;
                 removed.push(format!("launcher {}", launcher_path.display()));
             } else {
-                kept.push(format!("{} (not a launcher written by panpak, or a link: not touched)", launcher_path.display()));
+                kept.push(format!(
+                    "{} (not a launcher written by panpak, or a link: not touched)",
+                    launcher_path.display()
+                ));
             }
         }
     }
@@ -466,25 +618,39 @@ fn remove_integration(id: &str, removed: &mut Vec<String>, kept: &mut Vec<String
             if let [p] = gone.as_slice() {
                 removed.push(format!("icon {}", p.display()));
             } else {
-                removed.push(format!("icons: {} files, for example {}", gone.len(), gone[0].display()));
+                removed.push(format!(
+                    "icons: {} files, for example {}",
+                    gone.len(),
+                    gone[0].display()
+                ));
             }
         }
         for p in left {
-            kept.push(format!("{} (not an icon that panpak made: not touched)", p.display()));
+            kept.push(format!(
+                "{} (not an icon that panpak made: not touched)",
+                p.display()
+            ));
         }
     }
     let mut touched = false;
     for path in [desktop_path(id)?, legacy_desktop_path(id)?] {
-        let Some(dir) = path.parent().and_then(|p| Dir::open_path(p).ok()) else { continue };
+        let Some(dir) = path.parent().and_then(|p| Dir::open_path(p).ok()) else {
+            continue;
+        };
         let name = path.file_name().context("no file name")?.to_os_string();
         if let Ok(Some(st)) = dir.lstat(&name) {
-            let ours = st.kind == Kind::File && read_text(&dir, &name).is_some_and(|t| desktop_is_ours(&t, id, &launcher_path));
+            let ours = st.kind == Kind::File
+                && read_text(&dir, &name).is_some_and(|t| desktop_is_ours(&t, id, &launcher_path));
             if ours {
-                dir.unlink(&name).with_context(|| format!("remove {}", path.display()))?;
+                dir.unlink(&name)
+                    .with_context(|| format!("remove {}", path.display()))?;
                 removed.push(format!("desktop entry {}", path.display()));
                 touched = true;
             } else {
-                kept.push(format!("{} (not written by panpak, or a link: not touched)", path.display()));
+                kept.push(format!(
+                    "{} (not written by panpak, or a link: not touched)",
+                    path.display()
+                ));
             }
         }
     }
@@ -504,17 +670,33 @@ fn forget_in_mimeapps(id: &str, removed: &mut Vec<String>, kept: &mut Vec<String
     let Some(home) = dirs::home_dir() else { return };
     let config = dirs::config_dir().unwrap_or_else(|| home.join(".config"));
     let desktop_id = format!("panpak.{id}.desktop");
-    for path in [config.join("mimeapps.list"), home.join(".local/share/applications/mimeapps.list")] {
-        let Ok(meta) = std::fs::symlink_metadata(&path) else { continue };
+    for path in [
+        config.join("mimeapps.list"),
+        home.join(".local/share/applications/mimeapps.list"),
+    ] {
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
         if !meta.file_type().is_file() || meta.len() > 1 << 20 {
             continue;
         }
-        let Ok(text) = std::fs::read_to_string(&path) else { continue };
-        let Some(new) = panpak_core::desktop::mimeapps_without(&text, &desktop_id) else { continue };
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let Some(new) = panpak_core::desktop::mimeapps_without(&text, &desktop_id) else {
+            continue;
+        };
         use std::os::unix::fs::PermissionsExt;
-        match panpak_core::desktop::write_file_atomic(&path, new.as_bytes(), meta.permissions().mode() & 0o777) {
+        match panpak_core::desktop::write_file_atomic(
+            &path,
+            new.as_bytes(),
+            meta.permissions().mode() & 0o777,
+        ) {
             Ok(()) => removed.push(format!("{desktop_id} in {}", path.display())),
-            Err(e) => kept.push(format!("{} (could not take {desktop_id} out: {e})", path.display())),
+            Err(e) => kept.push(format!(
+                "{} (could not take {desktop_id} out: {e})",
+                path.display()
+            )),
         }
     }
 }
@@ -538,7 +720,10 @@ fn roots_in_use(packages: &Option<Dir>) -> HashSet<String> {
 fn roots_of_other_packages(packages: &Option<Dir>, ours: &[String]) -> HashSet<String> {
     let mut set = HashSet::new();
     if let Some(p) = packages {
-        for n in package_names(packages).into_iter().filter(|n| !ours.contains(n)) {
+        for n in package_names(packages)
+            .into_iter()
+            .filter(|n| !ours.contains(n))
+        {
             if let Ok(mut f) = p.open_file(OsStr::new(&n)) {
                 if let Ok((ft, _)) = panpak_core::record::read_any_footer(&mut f) {
                     set.insert(panpak_core::hex(&ft.root));
@@ -570,7 +755,13 @@ fn finish_journal(ctx: &Ctx, j: &Journal, out: &mut Vec<String>) -> Result<()> {
             continue;
         }
         let mut gone = false;
-        for (dir, name) in [(&ctx.trees, r.clone()), (&ctx.trees, format!("{r}.readonly")), (&ctx.trees, format!("{r}.lock")), (&ctx.trees, format!("{r}.partial")), (&ctx.farms, r.clone())] {
+        for (dir, name) in [
+            (&ctx.trees, r.clone()),
+            (&ctx.trees, format!("{r}.readonly")),
+            (&ctx.trees, format!("{r}.lock")),
+            (&ctx.trees, format!("{r}.partial")),
+            (&ctx.farms, r.clone()),
+        ] {
             if let Some(d) = dir {
                 match d.remove_all(OsStr::new(&name)) {
                     Ok(rm) => {
@@ -585,7 +776,13 @@ fn finish_journal(ctx: &Ctx, j: &Journal, out: &mut Vec<String>) -> Result<()> {
             out.push(format!("tree {}", &r[..12]));
         }
     }
-    ensure_code!(failures.is_empty(), ErrorCode::E2003, "part of the removal of {} could not be finished: {}", j.app_id, failures.join("; "));
+    ensure_code!(
+        failures.is_empty(),
+        ErrorCode::E2003,
+        "part of the removal of {} could not be finished: {}",
+        j.app_id,
+        failures.join("; ")
+    );
     Ok(())
 }
 
@@ -593,7 +790,9 @@ fn finish_journal(ctx: &Ctx, j: &Journal, out: &mut Vec<String>) -> Result<()> {
 /// Problems are reported on stderr and never stop the command that called this.
 fn recover_removals(ctx: &Ctx) {
     let Some(store) = &ctx.store else { return };
-    let Ok(Some(removing)) = store.sub("removing") else { return };
+    let Ok(Some(removing)) = store.sub("removing") else {
+        return;
+    };
     for entry in removing.list().unwrap_or_default() {
         let dir = match removing.open_dir(&entry) {
             Ok(d) => d,
@@ -608,7 +807,13 @@ fn recover_removals(ctx: &Ctx) {
             continue;
         }
         let has_app = dir.lstat(OsStr::new("app")).ok().flatten().is_some();
-        let journal = read_text_bytes(&dir, JOURNAL_FILE).or_else(|| if has_app { read_text_bytes(&dir, "journal.new") } else { None });
+        let journal = read_text_bytes(&dir, JOURNAL_FILE).or_else(|| {
+            if has_app {
+                read_text_bytes(&dir, "journal.new")
+            } else {
+                None
+            }
+        });
         let mut done = Vec::new();
         let result = match journal.as_deref().map(Journal::parse) {
             Some(Ok(j)) => finish_journal(ctx, &j, &mut done).map(|()| Some(j.app_id)),
@@ -624,11 +829,18 @@ fn recover_removals(ctx: &Ctx) {
                             eprintln!("panpak: finished an interrupted removal of {id}");
                         }
                     }
-                    Ok(r) => eprintln!("panpak: could not delete {:?} in removing/: {}", entry, r.failures.join("; ")),
+                    Ok(r) => eprintln!(
+                        "panpak: could not delete {:?} in removing/: {}",
+                        entry,
+                        r.failures.join("; ")
+                    ),
                     Err(e) => eprintln!("panpak: could not delete {:?} in removing/: {e}", entry),
                 }
             }
-            Err(e) => eprintln!("panpak: could not finish an interrupted removal ({}): {e:#}", clean(&entry.to_string_lossy())),
+            Err(e) => eprintln!(
+                "panpak: could not finish an interrupted removal ({}): {e:#}",
+                clean(&entry.to_string_lossy())
+            ),
         }
     }
 }
@@ -636,7 +848,10 @@ fn recover_removals(ctx: &Ctx) {
 fn read_text_bytes(d: &Dir, name: &str) -> Option<Vec<u8>> {
     let mut f = d.open_file(OsStr::new(name)).ok()?;
     let mut buf = Vec::new();
-    (&mut f).take(MAX_JOURNAL_BYTES as u64 + 1).read_to_end(&mut buf).ok()?;
+    (&mut f)
+        .take(MAX_JOURNAL_BYTES as u64 + 1)
+        .read_to_end(&mut buf)
+        .ok()?;
     Some(buf)
 }
 
@@ -648,14 +863,19 @@ pub fn recover() {
 }
 
 fn unique_entry(removing: &Dir, id: &str) -> Result<OsString> {
-    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.subsec_nanos());
     for n in 0..100u32 {
         let name = os(&format!("{id}.{:x}{:x}{n:x}", std::process::id(), nanos));
         if removing.lstat(&name)?.is_none() {
             return Ok(name);
         }
     }
-    Err(coded(ErrorCode::E2003, "cannot find a free name in removing/"))
+    Err(coded(
+        ErrorCode::E2003,
+        "cannot find a free name in removing/",
+    ))
 }
 
 /// Test builds only: kill this process at a named point, to test that an interrupted removal is finished later.
@@ -672,7 +892,10 @@ fn test_kill(_point: &str) {}
 /// Test builds only: make the removal slow by waiting `PANPAK_TEST_PAUSE_MS` milliseconds once the lock is held.
 #[cfg(debug_assertions)]
 fn test_pause() {
-    if let Some(ms) = std::env::var("PANPAK_TEST_PAUSE_MS").ok().and_then(|v| v.parse::<u64>().ok()) {
+    if let Some(ms) = std::env::var("PANPAK_TEST_PAUSE_MS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+    {
         std::thread::sleep(std::time::Duration::from_millis(ms));
     }
 }
@@ -690,21 +913,43 @@ fn app_name(ctx: &Ctx, id: &str) -> String {
 /// the name of its unit (for `panpak.<id>` when the menu entry `panpak.<id>.desktop` exists), and the document portal refuses "the app" to revoke its own documents
 /// (`Not enough permissions`; seen with the action "Uninstall" on GNOME and on KDE).
 pub fn needs_own_scope(cgroup: &str) -> bool {
-    let Some(path) = cgroup.lines().find_map(|l| l.strip_prefix("0::")) else { return false };
-    !path.rsplit('/').next().unwrap_or("").starts_with("panpak-remove-")
+    let Some(path) = cgroup.lines().find_map(|l| l.strip_prefix("0::")) else {
+        return false;
+    };
+    !path
+        .rsplit('/')
+        .next()
+        .unwrap_or("")
+        .starts_with("panpak-remove-")
 }
 
 /// Moves this process into a scope of its own (see `needs_own_scope`), asking the user's systemd on `$XDG_RUNTIME_DIR/bus` as the runtime does for an app
 /// (`dbus::start_scope`). The name `panpak-remove-<id>-<pid>.scope` gives no identity to the portals. Without a user manager, or when it refuses, nothing changes and the
 /// removal goes on (the portal may then refuse the revoke, and the error says what to do).
 fn leave_app_scope(id: &str) {
-    let Ok(cgroup) = std::fs::read_to_string("/proc/self/cgroup") else { return };
+    let Ok(cgroup) = std::fs::read_to_string("/proc/self/cgroup") else {
+        return;
+    };
     if !needs_own_scope(&cgroup) {
         return;
     }
-    let Some(bus) = std::env::var_os("XDG_RUNTIME_DIR").map(|r| PathBuf::from(r).join("bus")).filter(|b| b.exists()) else { return };
+    let Some(bus) = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(|r| PathBuf::from(r).join("bus"))
+        .filter(|b| b.exists())
+    else {
+        return;
+    };
     let moved = panpak_core::dbus::Connection::open(&bus, std::time::Duration::from_secs(10))
-        .and_then(|mut c| panpak_core::dbus::start_scope(&mut c, &format!("panpak-remove-{id}-{}.scope", std::process::id()), &format!("Panpak: removing {id}"), std::process::id(), Some("app.slice"), false));
+        .and_then(|mut c| {
+            panpak_core::dbus::start_scope(
+                &mut c,
+                &format!("panpak-remove-{id}-{}.scope", std::process::id()),
+                &format!("Panpak: removing {id}"),
+                std::process::id(),
+                Some("app.slice"),
+                false,
+            )
+        });
     if let Err(e) = moved {
         eprintln!("panpak: could not leave the scope of {id}: {e:#}");
     }
@@ -717,8 +962,20 @@ pub fn lock_no_copies(id: &str, what: &str) -> Result<std::fs::File> {
     let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from) else {
         return Err(coded(ErrorCode::E2002, format!("XDG_RUNTIME_DIR is not set: cannot tell whether a copy of {id} is running, so {what} was not done")));
     };
-    let rt_panpak = Dir::open_path(&runtime).and_then(|d| d.create_dir(OsStr::new("panpak"))).map_err(|e| coded(ErrorCode::E2002, format!("cannot use {}: {e}", runtime.display())))?;
-    let rt_app = rt_panpak.create_dir(OsStr::new(id)).map_err(|e| coded(ErrorCode::E2002, format!("cannot use the runtime folder of {id}: {e}")))?;
+    let rt_panpak = Dir::open_path(&runtime)
+        .and_then(|d| d.create_dir(OsStr::new("panpak")))
+        .map_err(|e| {
+            coded(
+                ErrorCode::E2002,
+                format!("cannot use {}: {e}", runtime.display()),
+            )
+        })?;
+    let rt_app = rt_panpak.create_dir(OsStr::new(id)).map_err(|e| {
+        coded(
+            ErrorCode::E2002,
+            format!("cannot use the runtime folder of {id}: {e}"),
+        )
+    })?;
     match rt_app.lock_file(OsStr::new("lock")) {
         Ok(Some(f)) => Ok(f),
         Ok(None) => Err(coded(ErrorCode::E2002, format!("a copy of {id} is running: close it (all its windows and background processes) and run the command again; {what} was not done"))),
@@ -730,14 +987,23 @@ pub fn lock_no_copies(id: &str, what: &str) -> Result<std::fs::File> {
 pub fn cmd_remove(id: &str, purge: bool, yes: bool) -> Result<()> {
     {
         // The store lock, shared, while the app is taken away (the collection that follows needs it free).
-        let _store_lock = match dirs::data_dir().map(|d| d.join("panpak")).filter(|s| s.is_dir()) {
-            Some(store) => Some(panpak_core::applock::store_shared(&store, panpak_core::applock::WAIT)?),
+        let _store_lock = match dirs::data_dir()
+            .map(|d| d.join("panpak"))
+            .filter(|s| s.is_dir())
+        {
+            Some(store) => Some(panpak_core::applock::store_shared(
+                &store,
+                panpak_core::applock::WAIT,
+            )?),
             None => None,
         };
         cmd_remove_inner(id, purge, yes)?;
     }
     // The blobs that only this app linked are garbage now (the grace time keeps what was made a moment ago).
-    if let Ok(store) = dirs::data_dir().context("no data dir").map(|d| d.join("panpak")) {
+    if let Ok(store) = dirs::data_dir()
+        .context("no data dir")
+        .map(|d| d.join("panpak"))
+    {
         if store.is_dir() {
             crate::gc::after(&store, &[]);
         }
@@ -756,16 +1022,41 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
     let Some(runtime) = runtime else {
         return Err(coded(ErrorCode::E2002, format!("XDG_RUNTIME_DIR is not set: cannot tell whether a copy of {id} is running, so nothing was removed")));
     };
-    let rt_panpak = Dir::open_path(&runtime).and_then(|d| d.create_dir(OsStr::new("panpak"))).map_err(|e| coded(ErrorCode::E2002, format!("cannot use {}: {e}", runtime.display())))?;
-    let rt_app = rt_panpak.create_dir(OsStr::new(id)).map_err(|e| coded(ErrorCode::E2002, format!("cannot use the runtime folder of {id}: {e}")))?;
+    let rt_panpak = Dir::open_path(&runtime)
+        .and_then(|d| d.create_dir(OsStr::new("panpak")))
+        .map_err(|e| {
+            coded(
+                ErrorCode::E2002,
+                format!("cannot use {}: {e}", runtime.display()),
+            )
+        })?;
+    let rt_app = rt_panpak.create_dir(OsStr::new(id)).map_err(|e| {
+        coded(
+            ErrorCode::E2002,
+            format!("cannot use the runtime folder of {id}: {e}"),
+        )
+    })?;
     let _lock = match rt_app.lock_file(OsStr::new("lock")) {
         Ok(Some(f)) => f,
-        Ok(None) => return Err(coded(ErrorCode::E2002, i18n::fill(&tr(m::IS_OPEN), &[("name", app_name(&ctx, id))]))),
-        Err(e) => return Err(coded(ErrorCode::E2002, format!("cannot take the lock of {id}: {e}"))),
+        Ok(None) => {
+            return Err(coded(
+                ErrorCode::E2002,
+                i18n::fill(&tr(m::IS_OPEN), &[("name", app_name(&ctx, id))]),
+            ))
+        }
+        Err(e) => {
+            return Err(coded(
+                ErrorCode::E2002,
+                format!("cannot take the lock of {id}: {e}"),
+            ))
+        }
     };
 
     // And no other command of panpak is changing this app (the store may not exist: then there is nothing to change and nothing to lock).
-    let _app_lock = match dirs::data_dir().map(|d| d.join("panpak")).filter(|d| d.is_dir()) {
+    let _app_lock = match dirs::data_dir()
+        .map(|d| d.join("panpak"))
+        .filter(|d| d.is_dir())
+    {
         Some(store) => Some(panpak_core::applock::lock(&store, id)?),
         None => None,
     };
@@ -776,12 +1067,19 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
         ErrorCode::E2004,
         "{id} is not installed: nothing to remove (it was removed already, or never installed). `panpak list` shows the installed apps"
     );
-    let app_part = facts.in_apps || !facts.packages.is_empty() || facts.has_launcher || facts.has_desktop || facts.has_icon;
+    let app_part = facts.in_apps
+        || !facts.packages.is_empty()
+        || facts.has_launcher
+        || facts.has_desktop
+        || facts.has_icon;
     if !app_part && !purge {
-        let left: Vec<String> = [(&facts.data_bytes, "settings and data"), (&facts.cache_bytes, "cache")]
-            .into_iter()
-            .filter_map(|(b, what)| b.map(|b| format!("{what} ({})", human(b))))
-            .collect();
+        let left: Vec<String> = [
+            (&facts.data_bytes, "settings and data"),
+            (&facts.cache_bytes, "cache"),
+        ]
+        .into_iter()
+        .filter_map(|(b, what)| b.map(|b| format!("{what} ({})", human(b))))
+        .collect();
         return Err(coded(
             ErrorCode::E2004,
             format!("{id} is not installed: no app to remove, but its {} {} left; `panpak remove --purge-data {id}` deletes {}", left.join(" and "), if left.len() > 1 { "are" } else { "is" }, if left.len() > 1 { "them" } else { "it" }),
@@ -803,7 +1101,10 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
     let dirs = panpak_core::app_dirs(id)?;
     if purge {
         println!("This deletes the settings, data and cache of {id}:");
-        for (p, b) in [(&dirs.root, facts.data_bytes), (&dirs.cache, facts.cache_bytes)] {
+        for (p, b) in [
+            (&dirs.root, facts.data_bytes),
+            (&dirs.cache, facts.cache_bytes),
+        ] {
             if let Some(b) = b {
                 println!("  {} ({})", p.display(), human(b));
             }
@@ -811,7 +1112,12 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
         if facts.data_bytes.is_none() && facts.cache_bytes.is_none() {
             println!("  (there are none)");
         }
-        confirm("Delete them together with the app?", yes, ErrorCode::E1003, "deletion")?;
+        confirm(
+            "Delete them together with the app?",
+            yes,
+            ErrorCode::E1003,
+            "deletion",
+        )?;
     }
 
     let mut removed: Vec<String> = Vec::new();
@@ -821,12 +1127,25 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
     // 0. The files the app was given through the file dialog: the first step, before anything is deleted, so that a failure stops the removal with
     // nothing changed and the command can be run again. The user's own files are never touched.
     match revoke_documents(id, purge) {
-        Ok(DocOutcome::Revoked(n)) if n > 0 => removed.push(format!("{n} file grants of the document portal (your files are untouched)")),
+        Ok(DocOutcome::Revoked(n)) if n > 0 => removed.push(format!(
+            "{n} file grants of the document portal (your files are untouched)"
+        )),
         Ok(DocOutcome::Revoked(_)) => {}
-        Ok(DocOutcome::NoPortal(why)) => kept.push(format!("file grants of the document portal: not checked ({why})")),
+        Ok(DocOutcome::NoPortal(why)) => kept.push(format!(
+            "file grants of the document portal: not checked ({why})"
+        )),
         Err(e) => {
-            let why = e.chain().last().map_or_else(|| e.to_string(), ToString::to_string);
-            return Err(coded(ErrorCode::E2002, i18n::fill(&tr(m::CANNOT_TAKE_BACK), &[("name", app_name(&ctx, id)), ("why", why)])));
+            let why = e
+                .chain()
+                .last()
+                .map_or_else(|| e.to_string(), ToString::to_string);
+            return Err(coded(
+                ErrorCode::E2002,
+                i18n::fill(
+                    &tr(m::CANNOT_TAKE_BACK),
+                    &[("name", app_name(&ctx, id)), ("why", why)],
+                ),
+            ));
         }
     }
 
@@ -835,11 +1154,18 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
 
     // 2. The folder of the app in the store, moved aside by one rename; the journal says what is left to do.
     if let (Some(store), true) = (&ctx.store, facts.in_apps || !facts.packages.is_empty()) {
-        let removing = store.root.create_dir(OsStr::new("removing")).map_err(|e| coded(ErrorCode::E2003, format!("cannot make removing/: {e}")))?;
+        let removing = store
+            .root
+            .create_dir(OsStr::new("removing"))
+            .map_err(|e| coded(ErrorCode::E2003, format!("cannot make removing/: {e}")))?;
         let name = unique_entry(&removing, id)?;
         let entry = removing.create_dir(&name)?;
         entry.try_lock().ok();
-        let journal = Journal { app_id: id.to_string(), packages: facts.packages.clone(), roots: facts.roots.clone() };
+        let journal = Journal {
+            app_id: id.to_string(),
+            packages: facts.packages.clone(),
+            roots: facts.roots.clone(),
+        };
         {
             let mut f = entry.create_file(OsStr::new("journal.new"))?;
             f.write_all(journal.render().as_bytes())?;
@@ -848,7 +1174,13 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
         test_kill("journal");
         if let Some(apps) = &ctx.apps {
             if apps.lstat(OsStr::new(id))?.is_some() {
-                apps.rename_to(OsStr::new(id), &entry, OsStr::new("app")).map_err(|e| coded(ErrorCode::E2003, format!("cannot move the store folder of {id} aside: {e}")))?;
+                apps.rename_to(OsStr::new(id), &entry, OsStr::new("app"))
+                    .map_err(|e| {
+                        coded(
+                            ErrorCode::E2003,
+                            format!("cannot move the store folder of {id} aside: {e}"),
+                        )
+                    })?;
                 removed.push(format!("store folder apps/{id}"));
             }
         }
@@ -874,16 +1206,30 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
     let marker = panpak_core::stalelocks::in_use_marker(&dirs);
     let marker_name = marker.file_name().map(|n| n.to_os_string());
     let mut data_kept: Vec<String> = Vec::new();
-    for (label, base, expected) in [("data", &ctx.userdata, facts.data_bytes), ("cache", &ctx.cache, facts.cache_bytes)] {
+    for (label, base, expected) in [
+        ("data", &ctx.userdata, facts.data_bytes),
+        ("cache", &ctx.cache, facts.cache_bytes),
+    ] {
         let Some(base) = base else { continue };
         let Some(bytes) = expected else { continue };
-        let path = if label == "data" { dirs.root.clone() } else { dirs.cache.clone() };
+        let path = if label == "data" {
+            dirs.root.clone()
+        } else {
+            dirs.cache.clone()
+        };
         if purge {
             match base.lstat(OsStr::new(id)) {
-                Ok(Some(st)) if st.kind != Kind::Dir => problems.push(format!("{} is a link or a file: not followed and not removed (remove it yourself)", path.display())),
+                Ok(Some(st)) if st.kind != Kind::Dir => problems.push(format!(
+                    "{} is a link or a file: not followed and not removed (remove it yourself)",
+                    path.display()
+                )),
                 Ok(Some(_)) => match base.remove_all(OsStr::new(id)) {
-                    Ok(r) if r.failed == 0 => removed.push(format!("{label} {} ({})", path.display(), human(bytes))),
-                    Ok(r) => problems.push(format!("{}: {}", path.display(), r.failures.join("; "))),
+                    Ok(r) if r.failed == 0 => {
+                        removed.push(format!("{label} {} ({})", path.display(), human(bytes)))
+                    }
+                    Ok(r) => {
+                        problems.push(format!("{}: {}", path.display(), r.failures.join("; ")))
+                    }
                     Err(e) => problems.push(format!("{}: {e}", path.display())),
                 },
                 _ => {}
@@ -898,7 +1244,8 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
                 // The last run did not end normally: its stale lock files are cleaned now, because the mark that
                 // told the next start to search for them goes away with the app.
                 if !purge {
-                    let roots: Vec<&std::path::Path> = stale_roots.iter().map(PathBuf::as_path).collect();
+                    let roots: Vec<&std::path::Path> =
+                        stale_roots.iter().map(PathBuf::as_path).collect();
                     for g in panpak_core::stalelocks::remove(&roots) {
                         removed.push(format!("stale lock file {}", g.display()));
                     }
@@ -919,7 +1266,11 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
         Err(e) => problems.push(e.to_string()),
     }
 
-    let ver = facts.version.as_deref().map(|v| format!(" {}", clean(v))).unwrap_or_default();
+    let ver = facts
+        .version
+        .as_deref()
+        .map(|v| format!(" {}", clean(v)))
+        .unwrap_or_default();
     println!("removed {id}{ver}: freed {}", human(freed));
     if removed.is_empty() {
         println!("  (nothing was left of the app itself)");
@@ -931,13 +1282,20 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
         println!("kept: {k}");
     }
     if !data_kept.is_empty() {
-        println!("kept (use `panpak remove --purge-data {id}` or `panpak data clear {id}` to delete):");
+        println!(
+            "kept (use `panpak remove --purge-data {id}` or `panpak data clear {id}` to delete):"
+        );
         for d in &data_kept {
             println!("  {d}");
         }
     }
     println!("the runtime and the shared blobs stay.");
-    ensure_code!(problems.is_empty(), ErrorCode::E2003, "the removal of {id} is not complete: {}", problems.join("; "));
+    ensure_code!(
+        problems.is_empty(),
+        ErrorCode::E2003,
+        "the removal of {id} is not complete: {}",
+        problems.join("; ")
+    );
     Ok(())
 }
 
@@ -947,16 +1305,25 @@ fn tool_dirs() -> Vec<PathBuf> {
     if let Some(d) = std::env::var_os("PANPAK_TEST_TOOLS_DIR") {
         return vec![PathBuf::from(d)];
     }
-    ["/usr/bin", "/bin", "/run/current-system/sw/bin"].iter().map(PathBuf::from).collect()
+    ["/usr/bin", "/bin", "/run/current-system/sw/bin"]
+        .iter()
+        .map(PathBuf::from)
+        .collect()
 }
 
 pub(crate) fn find_tool(name: &str) -> Option<PathBuf> {
-    tool_dirs().into_iter().map(|d| d.join(name)).find(|p| std::fs::metadata(p).is_ok_and(|m| m.is_file()))
+    tool_dirs()
+        .into_iter()
+        .map(|d| d.join(name))
+        .find(|p| std::fs::metadata(p).is_ok_and(|m| m.is_file()))
 }
 
 /// Text for a dialog that reads markup: the characters that start markup are written as entities.
 pub(crate) fn markup_safe(s: &str) -> String {
-    clean(s).replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+    clean(s)
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 /// A string in the text form of GVariant (what `gdbus call` reads): single quotes, with `\` and `'` escaped.
@@ -967,9 +1334,20 @@ fn gvariant_str(s: &str) -> String {
 /// Show a desktop notification with `notify-send` or `gdbus`, if there is one. Returns whether one was sent.
 pub(crate) fn notify(summary: &str, body: &str) -> bool {
     use std::process::{Command, Stdio};
-    let quiet = |c: &mut Command| c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
+    let quiet = |c: &mut Command| {
+        c.stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    };
     if let Some(t) = find_tool("notify-send") {
-        return quiet(Command::new(t).args(["--app-name=Panpak", "--", &clean(summary), &clean(body)]));
+        return quiet(Command::new(t).args([
+            "--app-name=Panpak",
+            "--",
+            &clean(summary),
+            &clean(body),
+        ]));
     }
     if let Some(t) = find_tool("gdbus") {
         return quiet(Command::new(t).args([
@@ -1007,13 +1385,19 @@ enum DocOutcome {
 /// Take away every permission the app holds in the document portal (with `purge`, delete the documents nobody else holds).
 fn revoke_documents(id: &str, purge: bool) -> Result<DocOutcome> {
     let app = format!("panpak.{id}");
-    let Ok(mut conn) = panpak_core::dbus::Connection::session(std::time::Duration::from_secs(10)) else {
+    let Ok(mut conn) = panpak_core::dbus::Connection::session(std::time::Duration::from_secs(10))
+    else {
         return Ok(DocOutcome::NoPortal("no session bus".into()));
     };
     match panpak_core::docshare::revoke_app(&mut conn, &app, purge) {
         Ok(n) => Ok(DocOutcome::Revoked(n)),
         Err(e) => {
-            let missing = e.chain().any(|c| c.downcast_ref::<panpak_core::dbus::DbusError>().is_some_and(|d| d.name.ends_with("ServiceUnknown") || d.name.ends_with("NameHasNoOwner")));
+            let missing = e.chain().any(|c| {
+                c.downcast_ref::<panpak_core::dbus::DbusError>()
+                    .is_some_and(|d| {
+                        d.name.ends_with("ServiceUnknown") || d.name.ends_with("NameHasNoOwner")
+                    })
+            });
             if missing {
                 Ok(DocOutcome::NoPortal("no document portal".into()))
             } else {
@@ -1026,7 +1410,10 @@ fn revoke_documents(id: &str, purge: bool) -> Result<DocOutcome> {
 pub fn cmd_remove_ask(id: &str) -> Result<()> {
     panpak_core::validate_app_id(id)?;
     leave_app_scope(id);
-    let exe = std::env::current_exe().ok().map(|p| p.display().to_string()).unwrap_or_else(|| "panpak".into());
+    let exe = std::env::current_exe()
+        .ok()
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|| "panpak".into());
     let ctx = Ctx::open()?;
     let facts = ctx.facts(id);
     let name = facts.name.clone().unwrap_or_else(|| id.to_string());
@@ -1035,15 +1422,36 @@ pub fn cmd_remove_ask(id: &str) -> Result<()> {
     let has_kept = facts.data_bytes.is_some() || facts.cache_bytes.is_some();
     let how = format!("{exe} remove {id}");
     let tell_terminal = || {
-        let body = i18n::fill(&tr(m::NO_DIALOG_TOOL), &[("name", name.clone()), ("command", how.clone())]);
+        let body = i18n::fill(
+            &tr(m::NO_DIALOG_TOOL),
+            &[("name", name.clone()), ("command", how.clone())],
+        );
         if !notify(&tr(m::NOTHING_REMOVED_TITLE), &body) {
             eprintln!("panpak: {body}");
         }
     };
-    ensure_code!(facts.in_apps || !facts.packages.is_empty(), ErrorCode::E2004, "{id} is not installed");
-    let kept_text = if has_kept { i18n::fill(&tr(m::REMOVE_KEPT), &[("size", human(kept_bytes))]) } else { tr(m::REMOVE_NO_DATA).into_owned() };
-    let text = format!("{}\n\n{}\n\n{}", i18n::fill(&tr(m::REMOVE_ASK), &[("name", name.clone())]), tr(m::REMOVE_WHAT), kept_text);
-    match crate::dialog::ask(&tr(m::REMOVE_TITLE), &text, &tr(m::REMOVE_OK_LABEL), &tr(m::REMOVE_CANCEL_LABEL)) {
+    ensure_code!(
+        facts.in_apps || !facts.packages.is_empty(),
+        ErrorCode::E2004,
+        "{id} is not installed"
+    );
+    let kept_text = if has_kept {
+        i18n::fill(&tr(m::REMOVE_KEPT), &[("size", human(kept_bytes))])
+    } else {
+        tr(m::REMOVE_NO_DATA).into_owned()
+    };
+    let text = format!(
+        "{}\n\n{}\n\n{}",
+        i18n::fill(&tr(m::REMOVE_ASK), &[("name", name.clone())]),
+        tr(m::REMOVE_WHAT),
+        kept_text
+    );
+    match crate::dialog::ask(
+        &tr(m::REMOVE_TITLE),
+        &text,
+        &tr(m::REMOVE_OK_LABEL),
+        &tr(m::REMOVE_CANCEL_LABEL),
+    ) {
         crate::dialog::Answer::NoTool => {
             tell_terminal();
             return Err(coded(ErrorCode::E5004, format!("no dialog tool to ask for a confirmation: nothing was removed; run `{how}` in a terminal")));
@@ -1062,7 +1470,14 @@ pub fn cmd_remove_ask(id: &str) -> Result<()> {
     }
     match cmd_remove(id, false, true) {
         Ok(()) => {
-            let body = i18n::fill(&tr(if has_kept { m::REMOVED_KEPT } else { m::REMOVED }), &[("name", name.clone())]);
+            let body = i18n::fill(
+                &tr(if has_kept {
+                    m::REMOVED_KEPT
+                } else {
+                    m::REMOVED
+                }),
+                &[("name", name.clone())],
+            );
             notify(&tr(m::REMOVED_TITLE), &body);
             Ok(())
         }
@@ -1085,13 +1500,18 @@ mod tests {
 
     #[test]
     fn dialog_and_notification_text_is_made_safe() {
-        assert_eq!(markup_safe("A <b>&x</b>\u{1b}"), "A &lt;b&gt;&amp;x&lt;/b&gt;?");
+        assert_eq!(
+            markup_safe("A <b>&x</b>\u{1b}"),
+            "A &lt;b&gt;&amp;x&lt;/b&gt;?"
+        );
         assert_eq!(gvariant_str("it's \\ ok"), "'it\\'s \\\\ ok'");
     }
 
     #[test]
     fn remove_goes_into_a_scope_of_its_own_unless_it_is_in_one() {
-        let cg = |leaf: &str| format!("0::/user.slice/user-1000.slice/user@1000.service/app.slice/{leaf}\n");
+        let cg = |leaf: &str| {
+            format!("0::/user.slice/user-1000.slice/user@1000.service/app.slice/{leaf}\n")
+        };
         // The units seen on real desktops: the menu action on GNOME (a scope) and on KDE (a service), a copy of the app that Panpak started, a terminal, a session.
         for leaf in [
             "app-gnome-panpak.org.gnome.TextEditor-8341.scope",
@@ -1106,7 +1526,9 @@ mod tests {
             assert!(needs_own_scope(&cg(leaf)), "{leaf}");
         }
         // Already in one of ours.
-        assert!(!needs_own_scope(&cg("panpak-remove-org.gnome.TextEditor-77.scope")));
+        assert!(!needs_own_scope(&cg(
+            "panpak-remove-org.gnome.TextEditor-77.scope"
+        )));
         // No control group of version 2: nothing to decide.
         assert!(!needs_own_scope("1:name=systemd:/x\n") && !needs_own_scope(""));
     }

@@ -10,7 +10,11 @@ use std::{
 };
 
 fn cli(home: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_panpak")).env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/panpak-test-no-bus")
+    Command::new(env!("CARGO_BIN_EXE_panpak"))
+        .env(
+            "DBUS_SESSION_BUS_ADDRESS",
+            "unix:path=/nonexistent/panpak-test-no-bus",
+        )
         .args(args)
         .current_dir(home)
         .env("HOME", home)
@@ -27,7 +31,11 @@ fn cli(home: &Path, args: &[&str]) -> Output {
 }
 
 fn text(o: &Output) -> String {
-    format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr))
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&o.stdout),
+        String::from_utf8_lossy(&o.stderr)
+    )
 }
 
 struct Lab {
@@ -41,27 +49,46 @@ struct Lab {
 impl Drop for Lab {
     fn drop(&mut self) {
         if !std::thread::panicking() {
-            let _ = Command::new("chmod").args(["-R", "u+w"]).arg(&self.home).output();
+            let _ = Command::new("chmod")
+                .args(["-R", "u+w"])
+                .arg(&self.home)
+                .output();
             let _ = fs::remove_dir_all(&self.home);
         }
     }
 }
 
 fn lab(name: &str) -> Lab {
-    let home = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("pack-checks-{name}-{}", std::process::id()));
+    let home = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("pack-checks-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&home);
     fs::create_dir_all(home.join("run")).unwrap();
     fs::set_permissions(home.join("run"), fs::Permissions::from_mode(0o700)).unwrap();
     let keyfile = home.join("secret.key");
     let o = cli(&home, &["keygen", "-o", keyfile.to_str().unwrap()]);
     assert!(o.status.success());
-    let key = text(&o).lines().find_map(|l| l.strip_prefix("key:").map(|k| k.trim().to_string())).unwrap();
+    let key = text(&o)
+        .lines()
+        .find_map(|l| l.strip_prefix("key:").map(|k| k.trim().to_string()))
+        .unwrap();
     let stub = home.join("stub");
     fs::write(&stub, "#!/bin/sh\necho 1\n").unwrap();
     fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
-    let o = cli(&home, &["install-runtime", stub.to_str().unwrap(), "--allow-unsigned"]);
+    let o = cli(
+        &home,
+        &[
+            "install-runtime",
+            stub.to_str().unwrap(),
+            "--allow-unsigned",
+        ],
+    );
     assert!(o.status.success(), "{}", text(&o));
-    Lab { home, key, keyfile, stub }
+    Lab {
+        home,
+        key,
+        keyfile,
+        stub,
+    }
 }
 
 impl Lab {
@@ -71,7 +98,13 @@ impl Lab {
     }
 
     /// The same, with or without the links that `build` and `convert` make next to the programs (`links`).
-    fn pack_with(&self, name: &str, files: &[(&str, Vec<u8>)], extra: &str, links: bool) -> (Output, PathBuf) {
+    fn pack_with(
+        &self,
+        name: &str,
+        files: &[(&str, Vec<u8>)],
+        extra: &str,
+        links: bool,
+    ) -> (Output, PathBuf) {
         let tree = self.home.join(format!("tree-{name}"));
         for (p, d) in files {
             let f = tree.join(p);
@@ -85,30 +118,56 @@ impl Lab {
         )
         .unwrap();
         if links {
-            panpak_core::libpath::make_links(&tree, &format!("org.example.{name}"), &mut |p, t| Ok(std::os::unix::fs::symlink(t, tree.join(p))?)).unwrap();
+            panpak_core::libpath::make_links(&tree, &format!("org.example.{name}"), &mut |p, t| {
+                Ok(std::os::unix::fs::symlink(t, tree.join(p))?)
+            })
+            .unwrap();
         }
         let pkg = self.home.join(format!("{name}.panpak"));
-        let o = cli(&self.home, &["pack", tree.to_str().unwrap(), "--stub", self.stub.to_str().unwrap(), "--secret-file", self.keyfile.to_str().unwrap(), "-o", pkg.to_str().unwrap()]);
+        let o = cli(
+            &self.home,
+            &[
+                "pack",
+                tree.to_str().unwrap(),
+                "--stub",
+                self.stub.to_str().unwrap(),
+                "--secret-file",
+                self.keyfile.to_str().unwrap(),
+                "-o",
+                pkg.to_str().unwrap(),
+            ],
+        );
         (o, pkg)
     }
 
     fn manifest(&self, pkg: &Path) -> String {
         let out = self.home.join("m.toml");
-        let o = cli(&self.home, &["dump-manifest", pkg.to_str().unwrap(), out.to_str().unwrap()]);
+        let o = cli(
+            &self.home,
+            &[
+                "dump-manifest",
+                pkg.to_str().unwrap(),
+                out.to_str().unwrap(),
+            ],
+        );
         assert!(o.status.success(), "{}", text(&o));
         fs::read_to_string(out).unwrap()
     }
 }
 
 fn host_glibc_of(manifest: &str) -> Option<String> {
-    manifest.lines().find_map(|l| l.strip_prefix("glibc = ").map(|v| v.trim_matches('"').to_string()))
+    manifest.lines().find_map(|l| {
+        l.strip_prefix("glibc = ")
+            .map(|v| v.trim_matches('"').to_string())
+    })
 }
 
 /// A small real glibc program of this system, as the bytes of a tree file.
 fn host_elf() -> Vec<u8> {
     for p in ["/usr/bin/true", "/bin/true", "/usr/bin/env", "/bin/ls"] {
         if let Ok(b) = fs::read(p) {
-            let tmp = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("pack-checks-probe-{}", std::process::id()));
+            let tmp = Path::new(env!("CARGO_TARGET_TMPDIR"))
+                .join(format!("pack-checks-probe-{}", std::process::id()));
             fs::write(&tmp, &b).unwrap();
             let uses = panpak_core::glibc_needed(&tmp).ok().flatten().is_some();
             let _ = fs::remove_file(&tmp);
@@ -126,37 +185,86 @@ fn pack_writes_the_glibc_the_files_need_and_install_checks_it() {
     let elf = host_elf();
     let tmp = l.home.join("probe-elf");
     fs::write(&tmp, &elf).unwrap();
-    let expect = panpak_core::glibc_needed(&tmp).unwrap().expect("a program of this system uses glibc symbol versions");
-    let want = expect.iter().map(u32::to_string).collect::<Vec<_>>().join(".");
+    let expect = panpak_core::glibc_needed(&tmp)
+        .unwrap()
+        .expect("a program of this system uses glibc symbol versions");
+    let want = expect
+        .iter()
+        .map(u32::to_string)
+        .collect::<Vec<_>>()
+        .join(".");
     let (o, pkg) = l.pack("withelf", &[("bin/app", elf.clone())], "");
     assert!(o.status.success(), "{}", text(&o));
-    assert_eq!(host_glibc_of(&l.manifest(&pkg)).as_deref(), Some(want.as_str()));
+    assert_eq!(
+        host_glibc_of(&l.manifest(&pkg)).as_deref(),
+        Some(want.as_str())
+    );
     // This system has at least that glibc (the program runs here), so the install is not refused for it.
-    let o = cli(&l.home, &["install", "--yes", "--trust-first-key", pkg.to_str().unwrap()]);
+    let o = cli(
+        &l.home,
+        &[
+            "install",
+            "--yes",
+            "--trust-first-key",
+            pkg.to_str().unwrap(),
+        ],
+    );
     assert!(!text(&o).contains("PANPAK-E2005"), "{}", text(&o));
 
     // A script needs no glibc: no field.
-    let (o, pkg) = l.pack("script", &[("bin/app", b"#!/bin/sh\necho hi\n".to_vec())], "");
+    let (o, pkg) = l.pack(
+        "script",
+        &[("bin/app", b"#!/bin/sh\necho hi\n".to_vec())],
+        "",
+    );
     assert!(o.status.success(), "{}", text(&o));
     assert_eq!(host_glibc_of(&l.manifest(&pkg)), None);
 
     // An author can raise the floor, and install refuses on this system, naming both versions.
-    let (o, pkg) = l.pack("raised", &[("bin/app", b"#!/bin/sh\necho hi\n".to_vec())], "[host]\nglibc = \"99.1\"\n");
+    let (o, pkg) = l.pack(
+        "raised",
+        &[("bin/app", b"#!/bin/sh\necho hi\n".to_vec())],
+        "[host]\nglibc = \"99.1\"\n",
+    );
     assert!(o.status.success(), "{}", text(&o));
     assert_eq!(host_glibc_of(&l.manifest(&pkg)).as_deref(), Some("99.1"));
-    let o = cli(&l.home, &["install", "--yes", "--trust-first-key", pkg.to_str().unwrap()]);
+    let o = cli(
+        &l.home,
+        &[
+            "install",
+            "--yes",
+            "--trust-first-key",
+            pkg.to_str().unwrap(),
+        ],
+    );
     let t = text(&o);
-    assert!(!o.status.success() && t.contains("PANPAK-E2005") && t.contains("needs glibc 99.1 or newer") && t.contains("found glibc"), "{t}");
+    assert!(
+        !o.status.success()
+            && t.contains("PANPAK-E2005")
+            && t.contains("needs glibc 99.1 or newer")
+            && t.contains("found glibc"),
+        "{t}"
+    );
     // Nothing was installed.
-    assert!(!l.home.join(".local/share/panpak/apps/org.example.raised").exists());
+    assert!(!l
+        .home
+        .join(".local/share/panpak/apps/org.example.raised")
+        .exists());
 
     // A floor lower than what the files need is not kept: the file wins.
     let (o, pkg) = l.pack("lowered", &[("bin/app", elf)], "[host]\nglibc = \"2.1\"\n");
     assert!(o.status.success(), "{}", text(&o));
-    assert_eq!(host_glibc_of(&l.manifest(&pkg)).as_deref(), Some(want.as_str()));
+    assert_eq!(
+        host_glibc_of(&l.manifest(&pkg)).as_deref(),
+        Some(want.as_str())
+    );
 
     // A badly written floor is refused by pack.
-    let (o, _) = l.pack("bad", &[("bin/app", b"#!/bin/sh\n".to_vec())], "[host]\nglibc = \"two\"\n");
+    let (o, _) = l.pack(
+        "bad",
+        &[("bin/app", b"#!/bin/sh\n".to_vec())],
+        "[host]\nglibc = \"two\"\n",
+    );
     assert!(!o.status.success());
 }
 
@@ -167,26 +275,52 @@ fn pack_says_what_a_qt_tree_lacks() {
     let app = ("bin/app", b"\x7fELF-not-really".to_vec());
     // No Qt: silence.
     let (o, _) = l.pack("noqt", std::slice::from_ref(&app), "");
-    assert!(o.status.success() && !text(&o).contains("Qt"), "{}", text(&o));
+    assert!(
+        o.status.success() && !text(&o).contains("Qt"),
+        "{}",
+        text(&o)
+    );
     // Qt without the portal theme: the note.
     let qt = [app.clone(), ("lib/libQt6Core.so.6", fake("core"))];
     let (o, _) = l.pack("qt1", &qt, "");
     let t = text(&o);
-    assert!(o.status.success() && t.contains("WARNING") && t.contains("platformthemes/libqxdgdesktopportal.so"), "{t}");
-    assert!(!t.contains("libqsvg"), "no Svg library in the tree: no note about SVG plugins\n{t}");
+    assert!(
+        o.status.success()
+            && t.contains("WARNING")
+            && t.contains("platformthemes/libqxdgdesktopportal.so"),
+        "{t}"
+    );
+    assert!(
+        !t.contains("libqsvg"),
+        "no Svg library in the tree: no note about SVG plugins\n{t}"
+    );
     // With the plugin: silence. With libQt6Svg and no SVG plugins: the SVG note.
     let mut with = qt.to_vec();
-    with.push(("plugins/platformthemes/libqxdgdesktopportal.so", fake("theme")));
+    with.push((
+        "plugins/platformthemes/libqxdgdesktopportal.so",
+        fake("theme"),
+    ));
     let (o, _) = l.pack("qt2", &with, "");
-    assert!(o.status.success() && !text(&o).contains("WARNING"), "{}", text(&o));
+    assert!(
+        o.status.success() && !text(&o).contains("WARNING"),
+        "{}",
+        text(&o)
+    );
     with.push(("lib/libQt6Svg.so.6", fake("svg")));
     let (o, _) = l.pack("qt3", &with, "");
     let t = text(&o);
-    assert!(t.contains("imageformats/libqsvg.so") && !t.contains("platformthemes"), "{t}");
+    assert!(
+        t.contains("imageformats/libqsvg.so") && !t.contains("platformthemes"),
+        "{t}"
+    );
     with.push(("plugins/imageformats/libqsvg.so", fake("fmt")));
     with.push(("plugins/iconengines/libqsvgicon.so", fake("eng")));
     let (o, _) = l.pack("qt4", &with, "");
-    assert!(o.status.success() && !text(&o).contains("WARNING"), "{}", text(&o));
+    assert!(
+        o.status.success() && !text(&o).contains("WARNING"),
+        "{}",
+        text(&o)
+    );
 }
 
 #[test]
@@ -199,11 +333,24 @@ fn pack_checks_the_env_table_and_the_entry() {
     let (o, pkg) = l.pack("envok", &[app.clone(), schemas.clone()], good);
     assert!(o.status.success(), "{}", text(&o));
     let m = l.manifest(&pkg);
-    assert!(m.contains("[env]") && m.contains("GSETTINGS_BACKEND = \"keyfile\""), "{m}");
+    assert!(
+        m.contains("[env]") && m.contains("GSETTINGS_BACKEND = \"keyfile\""),
+        "{m}"
+    );
     // A path that is not in the tree.
-    let (o, _) = l.pack("envmissing", std::slice::from_ref(&app), "[env]\nGSETTINGS_SCHEMA_DIR = \"${PANPAK_ROOT}/share/schemas\"\n");
+    let (o, _) = l.pack(
+        "envmissing",
+        std::slice::from_ref(&app),
+        "[env]\nGSETTINGS_SCHEMA_DIR = \"${PANPAK_ROOT}/share/schemas\"\n",
+    );
     let t = text(&o);
-    assert!(!o.status.success() && t.contains("PANPAK-E0007") && t.contains("env.GSETTINGS_SCHEMA_DIR") && t.contains("not in the tree"), "{t}");
+    assert!(
+        !o.status.success()
+            && t.contains("PANPAK-E0007")
+            && t.contains("env.GSETTINGS_SCHEMA_DIR")
+            && t.contains("not in the tree"),
+        "{t}"
+    );
     // Names that are not on the list, absolute paths, paths that leave the tree, a word that is not allowed.
     for bad in [
         "LD_PRELOAD = \"${PANPAK_ROOT}/lib/x.so\"",
@@ -212,12 +359,28 @@ fn pack_checks_the_env_table_and_the_entry() {
         "GSETTINGS_SCHEMA_DIR = \"${PANPAK_ROOT}/../etc\"",
         "GSETTINGS_BACKEND = \"dconf\"",
     ] {
-        let (o, _) = l.pack("envbad", &[app.clone(), schemas.clone()], &format!("[env]\n{bad}\n"));
-        assert!(!o.status.success() && text(&o).contains("PANPAK-E0007"), "{bad}\n{}", text(&o));
+        let (o, _) = l.pack(
+            "envbad",
+            &[app.clone(), schemas.clone()],
+            &format!("[env]\n{bad}\n"),
+        );
+        assert!(
+            !o.status.success() && text(&o).contains("PANPAK-E0007"),
+            "{bad}\n{}",
+            text(&o)
+        );
     }
     // A shell script as the entry: a warning for a package made here.
-    let (o, _) = l.pack("script", &[("bin/app", b"#!/bin/sh\nexec x\n".to_vec())], "");
-    assert!(o.status.success() && text(&o).contains("is a shell script: use the [env] table"), "{}", text(&o));
+    let (o, _) = l.pack(
+        "script",
+        &[("bin/app", b"#!/bin/sh\nexec x\n".to_vec())],
+        "",
+    );
+    assert!(
+        o.status.success() && text(&o).contains("is a shell script: use the [env] table"),
+        "{}",
+        text(&o)
+    );
     let (o, _) = l.pack("notscript", &[app], "");
     assert!(!text(&o).contains("shell script"), "{}", text(&o));
 }
@@ -229,17 +392,40 @@ fn pack_refuses_a_link_that_points_outside_the_tree_and_says_which_and_how_to_fi
     assert!(o.status.success(), "{}", text(&o));
     let tree = l.home.join("tree-outsidelink");
     let out = l.home.join("again.panpak");
-    let pack = || cli(&l.home, &["pack", tree.to_str().unwrap(), "--stub", l.stub.to_str().unwrap(), "--secret-file", l.keyfile.to_str().unwrap(), "-o", out.to_str().unwrap()]);
+    let pack = || {
+        cli(
+            &l.home,
+            &[
+                "pack",
+                tree.to_str().unwrap(),
+                "--stub",
+                l.stub.to_str().unwrap(),
+                "--secret-file",
+                l.keyfile.to_str().unwrap(),
+                "-o",
+                out.to_str().unwrap(),
+            ],
+        )
+    };
     // Links that stay inside, in the folder of the link, are fine.
     std::os::unix::fs::symlink("app", tree.join("bin/app2")).unwrap();
     std::os::unix::fs::symlink("../bin/app", tree.join("bin/app3")).unwrap();
     assert!(pack().status.success());
-    for (name, target) in [("etc-link", "/etc/passwd"), ("up-link", "../../../elsewhere")] {
+    for (name, target) in [
+        ("etc-link", "/etc/passwd"),
+        ("up-link", "../../../elsewhere"),
+    ] {
         std::os::unix::fs::symlink(target, tree.join("bin").join(name)).unwrap();
         let o = pack();
         let t = text(&o);
         assert!(!o.status.success(), "{target}: {t}");
-        assert!(t.contains(&format!("bin/{name}")) && t.contains(target) && t.contains("outside the package") && t.contains("ln -sfn"), "{t}");
+        assert!(
+            t.contains(&format!("bin/{name}"))
+                && t.contains(target)
+                && t.contains("outside the package")
+                && t.contains("ln -sfn"),
+            "{t}"
+        );
         fs::remove_file(tree.join("bin").join(name)).unwrap();
     }
 }
@@ -249,17 +435,46 @@ fn doctor_on_a_package_counts_the_libraries_it_carries_before_the_first_start() 
     let l = lab("doctorlibs");
     let app = ("bin/app", elf_needing("libcarried.so.1"));
     // The library is in the package: nothing is missing, although the tree is not on the disk yet (the app was never started).
-    let (o, pkg) = l.pack("withlib", &[app.clone(), ("lib/libcarried.so.1", b"\x7fELF-not-read".to_vec())], "");
+    let (o, pkg) = l.pack(
+        "withlib",
+        &[
+            app.clone(),
+            ("lib/libcarried.so.1", b"\x7fELF-not-read".to_vec()),
+        ],
+        "",
+    );
     assert!(o.status.success(), "{}", text(&o));
     let t = text(&cli(&l.home, &["doctor", pkg.to_str().unwrap()]));
-    assert!(t.contains("verified package") && !t.contains("unresolved libraries"), "{t}");
+    assert!(
+        t.contains("verified package") && !t.contains("unresolved libraries"),
+        "{t}"
+    );
     // Through a link, as sonames usually are.
-    let (o, pkg) = l.pack("withlink", &[app.clone(), ("lib/libcarried.so.1.2", b"\x7fELF-not-read".to_vec())], "");
+    let (o, pkg) = l.pack(
+        "withlink",
+        &[
+            app.clone(),
+            ("lib/libcarried.so.1.2", b"\x7fELF-not-read".to_vec()),
+        ],
+        "",
+    );
     assert!(o.status.success());
     let tree = l.home.join("tree-withlink");
     std::os::unix::fs::symlink("libcarried.so.1.2", tree.join("lib/libcarried.so.1")).unwrap();
     let again = l.home.join("again.panpak");
-    let o = cli(&l.home, &["pack", tree.to_str().unwrap(), "--stub", l.stub.to_str().unwrap(), "--secret-file", l.keyfile.to_str().unwrap(), "-o", again.to_str().unwrap()]);
+    let o = cli(
+        &l.home,
+        &[
+            "pack",
+            tree.to_str().unwrap(),
+            "--stub",
+            l.stub.to_str().unwrap(),
+            "--secret-file",
+            l.keyfile.to_str().unwrap(),
+            "-o",
+            again.to_str().unwrap(),
+        ],
+    );
     assert!(o.status.success(), "{}", text(&o));
     let t = text(&cli(&l.home, &["doctor", again.to_str().unwrap()]));
     assert!(!t.contains("unresolved libraries"), "{t}");
@@ -276,26 +491,53 @@ fn doctor_finds_a_module_that_has_no_lib_prefix() {
     // FreeCAD: `usr/lib/Mesh.so` is asked for as `Mesh.so`; the inventory used to take only `lib*.so*`.
     let l = lab("doctormodule");
     let app = ("bin/app", elf_needing("Mesh.so"));
-    let (o, pkg) = l.pack("withmodule", &[app.clone(), ("usr/lib/Mesh.so", elf_needing("libc.so.6"))], "");
+    let (o, pkg) = l.pack(
+        "withmodule",
+        &[app.clone(), ("usr/lib/Mesh.so", elf_needing("libc.so.6"))],
+        "",
+    );
     assert!(o.status.success(), "{}", text(&o));
     let t = text(&cli(&l.home, &["doctor", pkg.to_str().unwrap()]));
-    assert!(t.contains("verified package") && !t.contains("unresolved libraries"), "{t}");
+    assert!(
+        t.contains("verified package") && !t.contains("unresolved libraries"),
+        "{t}"
+    );
     // The module is nowhere: said, with its name.
     let (o, pkg) = l.pack("withoutmodule", &[app], "");
     assert!(o.status.success(), "{}", text(&o));
     let t = text(&cli(&l.home, &["doctor", pkg.to_str().unwrap()]));
-    assert!(t.contains("unresolved libraries: Mesh.so missing on the host and not included in the tree"), "{t}");
+    assert!(
+        t.contains(
+            "unresolved libraries: Mesh.so missing on the host and not included in the tree"
+        ),
+        "{t}"
+    );
 }
 
 #[test]
 fn doctor_names_every_unresolved_library_in_one_line() {
     // Two programs of the package ask for a library each, and nothing provides either: one run says both (a packager used to need one run for each).
     let l = lab("doctorall");
-    let (o, pkg) = l.pack("two", &[("bin/app", elf_needing("libfirst.so.1")), ("bin/tool", elf_needing("Second.so"))], "");
+    let (o, pkg) = l.pack(
+        "two",
+        &[
+            ("bin/app", elf_needing("libfirst.so.1")),
+            ("bin/tool", elf_needing("Second.so")),
+        ],
+        "",
+    );
     assert!(o.status.success(), "{}", text(&o));
     let t = text(&cli(&l.home, &["doctor", pkg.to_str().unwrap()]));
-    let line = t.lines().find(|ln| ln.contains("unresolved libraries")).unwrap_or_else(|| panic!("{t}"));
-    assert!(line.contains("libfirst.so.1") && line.contains("Second.so") && line.contains("missing on the host and not included in the tree"), "{line}");
+    let line = t
+        .lines()
+        .find(|ln| ln.contains("unresolved libraries"))
+        .unwrap_or_else(|| panic!("{t}"));
+    assert!(
+        line.contains("libfirst.so.1")
+            && line.contains("Second.so")
+            && line.contains("missing on the host and not included in the tree"),
+        "{line}"
+    );
 }
 
 #[test]
@@ -303,22 +545,43 @@ fn a_library_that_only_a_module_asks_for_is_not_an_error_and_inspect_says_it_is_
     // The program is fine; a plugin asks for a library that nothing provides. Nobody declared anything: the signed report of the modules says that no program
     // needs it, so the package installs, doctor has no error, and inspect lists the library.
     let l = lab("moduleonly");
-    let (o, pkg) = l.pack("plug", &[("bin/app", elf_needing("libc.so.6")), ("lib/plugin.so", elf_needing("libplugin-only.so.5"))], "");
+    let (o, pkg) = l.pack(
+        "plug",
+        &[
+            ("bin/app", elf_needing("libc.so.6")),
+            ("lib/plugin.so", elf_needing("libplugin-only.so.5")),
+        ],
+        "",
+    );
     assert!(o.status.success(), "{}", text(&o));
     let t = text(&cli(&l.home, &["doctor", pkg.to_str().unwrap()]));
     assert!(!t.contains("unresolved libraries"), "{t}");
     let t = text(&cli(&l.home, &["inspect", pkg.to_str().unwrap()]));
-    assert!(t.contains("not available on this system") && t.contains("libplugin-only.so.5: asked by lib/plugin.so"), "{t}");
+    assert!(
+        t.contains("not available on this system")
+            && t.contains("libplugin-only.so.5: asked by lib/plugin.so"),
+        "{t}"
+    );
     // The manifest signs the hash of the report, and the report is in the package.
     let man = l.manifest(&pkg);
     assert!(man.contains("modules = \""), "{man}");
     let json = text(&cli(&l.home, &["inspect", "--json", pkg.to_str().unwrap()]));
-    assert!(json.contains("\"modules_not_available\":[\"libplugin-only.so.5\"]"), "{json}");
+    assert!(
+        json.contains("\"modules_not_available\":[\"libplugin-only.so.5\"]"),
+        "{json}"
+    );
     // A program that asks for it makes it required: an error again.
-    let (o, pkg) = l.pack("prog", &[("bin/app", elf_needing("libplugin-only.so.5"))], "");
+    let (o, pkg) = l.pack(
+        "prog",
+        &[("bin/app", elf_needing("libplugin-only.so.5"))],
+        "",
+    );
     assert!(o.status.success(), "{}", text(&o));
     let t = text(&cli(&l.home, &["doctor", pkg.to_str().unwrap()]));
-    assert!(t.contains("unresolved libraries: libplugin-only.so.5 missing"), "{t}");
+    assert!(
+        t.contains("unresolved libraries: libplugin-only.so.5 missing"),
+        "{t}"
+    );
 }
 
 #[test]
@@ -330,14 +593,29 @@ fn inspect_says_in_one_line_when_a_script_of_a_converted_app_sets_the_library_pa
     let app = ("bin/app", b"#!/bin/sh\nexec true\n".to_vec());
     let inspect = |pkg: &Path| text(&cli(&l.home, &["inspect", pkg.to_str().unwrap()]));
     // Converted, with a script that sets it: one line, with the path of the script.
-    let (o, pkg) = l.pack("withscript", &[app.clone(), ("usr/bin/launcher", script.clone())], origin);
+    let (o, pkg) = l.pack(
+        "withscript",
+        &[app.clone(), ("usr/bin/launcher", script.clone())],
+        origin,
+    );
     assert!(o.status.success(), "{}", text(&o));
     let t = inspect(&pkg);
-    let lines: Vec<&str> = t.lines().filter(|ln| ln.contains("LD_LIBRARY_PATH")).collect();
+    let lines: Vec<&str> = t
+        .lines()
+        .filter(|ln| ln.contains("LD_LIBRARY_PATH"))
+        .collect();
     assert_eq!(lines.len(), 1, "{t}");
-    assert!(lines[0].contains("usr/bin/launcher") && lines[0].contains("sets LD_LIBRARY_PATH"), "{}", lines[0]);
+    assert!(
+        lines[0].contains("usr/bin/launcher") && lines[0].contains("sets LD_LIBRARY_PATH"),
+        "{}",
+        lines[0]
+    );
     // Converted, with a script that only mentions it in a comment: nothing.
-    let (o, pkg) = l.pack("quietscript", &[app.clone(), ("usr/bin/launcher", quiet)], origin);
+    let (o, pkg) = l.pack(
+        "quietscript",
+        &[app.clone(), ("usr/bin/launcher", quiet)],
+        origin,
+    );
     assert!(o.status.success(), "{}", text(&o));
     assert!(!inspect(&pkg).contains("LD_LIBRARY_PATH"));
     // Not converted (a package made here): the line is for converted apps only.
@@ -403,7 +681,11 @@ fn pack_refuses_a_program_without_the_links_of_the_library_path() {
     assert!(!o.status.success() && t.contains("PANPAK-E0009"), "{t}");
     let n = panpak_core::libpath::link_name("org.example.nolinks");
     // It names the three links, with the commands that make them.
-    for want in [format!("ln -s . {n}"), format!("ln -s .. bin/{n}"), format!("ln -s .. libexec/{n}")] {
+    for want in [
+        format!("ln -s . {n}"),
+        format!("ln -s .. bin/{n}"),
+        format!("ln -s .. libexec/{n}"),
+    ] {
         assert!(t.contains(&want), "missing `{want}` in: {t}");
     }
     // With the links it is packed. Only the folder of the second program lacks its link: refused, and it is the only one named.
@@ -418,18 +700,72 @@ fn pack_refuses_a_program_without_the_links_of_the_library_path() {
         format!("[app]\nid = \"org.example.onelink\"\nname = \"x\"\nversion = \"1\"\nentry = \"bin/app\"\n[update]\nkey = \"{}\"\n", l.key),
     )
     .unwrap();
-    let o = cli(&l.home, &["pack", tree.to_str().unwrap(), "--stub", l.stub.to_str().unwrap(), "--secret-file", l.keyfile.to_str().unwrap(), "-o", l.home.join("x.panpak").to_str().unwrap()]);
+    let o = cli(
+        &l.home,
+        &[
+            "pack",
+            tree.to_str().unwrap(),
+            "--stub",
+            l.stub.to_str().unwrap(),
+            "--secret-file",
+            l.keyfile.to_str().unwrap(),
+            "-o",
+            l.home.join("x.panpak").to_str().unwrap(),
+        ],
+    );
     let t = text(&o);
-    assert!(!o.status.success() && t.contains("PANPAK-E0009") && t.contains(&format!("ln -s .. libexec/{n1}")) && !t.contains(&format!("bin/{n1}")), "{t}");
+    assert!(
+        !o.status.success()
+            && t.contains("PANPAK-E0009")
+            && t.contains(&format!("ln -s .. libexec/{n1}"))
+            && !t.contains(&format!("bin/{n1}")),
+        "{t}"
+    );
     // A link with another target is as good as none.
     fs::remove_file(tree.join("bin").join(&n1)).unwrap();
     std::os::unix::fs::symlink("../lib", tree.join("bin").join(&n1)).unwrap();
-    let o = cli(&l.home, &["pack", tree.to_str().unwrap(), "--stub", l.stub.to_str().unwrap(), "--secret-file", l.keyfile.to_str().unwrap(), "-o", l.home.join("x.panpak").to_str().unwrap()]);
-    assert!(!o.status.success() && text(&o).contains(&format!("ln -s .. bin/{n1}")), "{}", text(&o));
+    let o = cli(
+        &l.home,
+        &[
+            "pack",
+            tree.to_str().unwrap(),
+            "--stub",
+            l.stub.to_str().unwrap(),
+            "--secret-file",
+            l.keyfile.to_str().unwrap(),
+            "-o",
+            l.home.join("x.panpak").to_str().unwrap(),
+        ],
+    );
+    assert!(
+        !o.status.success() && text(&o).contains(&format!("ln -s .. bin/{n1}")),
+        "{}",
+        text(&o)
+    );
     // A script needs none, and a library (the same bytes, a `.so` name) neither.
-    let (o, _) = l.pack_with("scripts", &[("bin/app", b"#!/bin/sh\n".to_vec()), ("lib/libx.so.1", elf.clone())], "", false);
+    let (o, _) = l.pack_with(
+        "scripts",
+        &[
+            ("bin/app", b"#!/bin/sh\n".to_vec()),
+            ("lib/libx.so.1", elf.clone()),
+        ],
+        "",
+        false,
+    );
     assert!(o.status.success(), "{}", text(&o));
     // The name `.farm` in the root belongs to the runtime.
-    let (o, _) = l.pack_with("farm", &[("bin/app", b"#!/bin/sh\n".to_vec()), (".farm/x", b"x".to_vec())], "", false);
-    assert!(!o.status.success() && text(&o).contains(".farm"), "{}", text(&o));
+    let (o, _) = l.pack_with(
+        "farm",
+        &[
+            ("bin/app", b"#!/bin/sh\n".to_vec()),
+            (".farm/x", b"x".to_vec()),
+        ],
+        "",
+        false,
+    );
+    assert!(
+        !o.status.success() && text(&o).contains(".farm"),
+        "{}",
+        text(&o)
+    );
 }

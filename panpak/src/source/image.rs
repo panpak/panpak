@@ -35,42 +35,77 @@ pub struct Patch {
 impl Patch {
     /// How the lock names it: the package, the file name and the hash of the text.
     pub fn entry(&self) -> String {
-        format!("{} {} sha256:{}", self.package, self.name, hex(&Sha256::digest(self.text.as_bytes())))
+        format!(
+            "{} {} sha256:{}",
+            self.package,
+            self.name,
+            hex(&Sha256::digest(self.text.as_bytes()))
+        )
     }
 }
 
-pub const KNOWN: &[Known] = &[Known {
-    name: "debian-13",
-    repo: "library/debian",
-    suite: "trixie",
-    // debian:trixie-slim for linux/amd64, 2026-11-05.
-    manifest_digest: "sha256:7378260c0a098d27ac206225db5e7d92b8c7c84ea7afccc86eeb513756bbd392",
-    snapshot: "20261107T000000Z",
-    // GTK 4.18 crashes at the start on a compositor that offers zwp_linux_dmabuf_v1 version 6 (KWin 6.8): defect 54, docs/PRIVATE-BUS.md.
-    patches: &[Patch { package: "gtk4", name: "gtk4-dmabuf-v5.patch", text: include_str!("../../data/patches/gtk4-dmabuf-v5.patch") }],
-},
-Known {
-    name: "debian-14",
-    repo: "library/debian",
-    suite: "forky",
-    // debian:forky-slim for linux/amd64, 2026-11-20 (debian:forky-slim is the testing suite of Debian: this image is for apps that need what trixie does not have yet,
-    // GTK 4.19.4 or later and libadwaita 1.8 or later: GNOME Text Editor 51; the snapshot has GTK 4.24.1, libadwaita 1.10, glibc 2.43 and Qt 6.11).
-    manifest_digest: "sha256:27b88700aef98dd3dd0b32538f8e5d662a88237ec8fbf969254c8d3c93dfdab1",
-    snapshot: "20261119T000000Z",
-    // No patch: the one of debian-13 is for GTK 4.18.6 (defect 54). Whether GTK 4.24 still needs something for a compositor with zwp_linux_dmabuf_v1 version 6 is not tested.
-    patches: &[],
-}];
+pub const KNOWN: &[Known] = &[
+    Known {
+        name: "debian-13",
+        repo: "library/debian",
+        suite: "trixie",
+        // debian:trixie-slim for linux/amd64, 2026-11-05.
+        manifest_digest: "sha256:7378260c0a098d27ac206225db5e7d92b8c7c84ea7afccc86eeb513756bbd392",
+        snapshot: "20261107T000000Z",
+        // GTK 4.18 crashes at the start on a compositor that offers zwp_linux_dmabuf_v1 version 6 (KWin 6.8): defect 54, docs/PRIVATE-BUS.md.
+        patches: &[Patch {
+            package: "gtk4",
+            name: "gtk4-dmabuf-v5.patch",
+            text: include_str!("../../data/patches/gtk4-dmabuf-v5.patch"),
+        }],
+    },
+    Known {
+        name: "debian-14",
+        repo: "library/debian",
+        suite: "forky",
+        // debian:forky-slim for linux/amd64, 2026-11-20 (debian:forky-slim is the testing suite of Debian: this image is for apps that need what trixie does not have yet,
+        // GTK 4.19.4 or later and libadwaita 1.8 or later: GNOME Text Editor 51; the snapshot has GTK 4.24.1, libadwaita 1.10, glibc 2.43 and Qt 6.11).
+        manifest_digest: "sha256:27b88700aef98dd3dd0b32538f8e5d662a88237ec8fbf969254c8d3c93dfdab1",
+        snapshot: "20261119T000000Z",
+        // No patch: the one of debian-13 is for GTK 4.18.6 (defect 54). Whether GTK 4.24 still needs something for a compositor with zwp_linux_dmabuf_v1 version 6 is not tested.
+        patches: &[],
+    },
+];
 
 /// The tools every build image has (the compilers and the things a source package asks for first).
 /// The seven libraries of libglvnd are among them: a package that asks for one carries all seven (PANPAK-FORMAT.md §7, addition 1b), and without
 /// `libgles1` and `libgles2` an image of Debian 13 has neither `libGLESv1_CM` nor `libGLESv2`.
 pub const BASE_PACKAGES: &[&str] = &[
-    "ca-certificates", "curl", "git", "build-essential", "pkg-config", "xz-utils", "python3", "gettext", "desktop-file-utils", "file", "binutils", "librsvg2-bin",
-    "libglib2.0-dev-bin", "gtk-update-icon-cache", "libglvnd0", "libgl1", "libglx0", "libopengl0", "libegl1", "libgles1", "libgles2",
+    "ca-certificates",
+    "curl",
+    "git",
+    "build-essential",
+    "pkg-config",
+    "xz-utils",
+    "python3",
+    "gettext",
+    "desktop-file-utils",
+    "file",
+    "binutils",
+    "librsvg2-bin",
+    "libglib2.0-dev-bin",
+    "gtk-update-icon-cache",
+    "libglvnd0",
+    "libgl1",
+    "libglx0",
+    "libopengl0",
+    "libegl1",
+    "libgles1",
+    "libgles2",
 ];
 
 pub fn known(name: &str) -> Result<&'static Known> {
-    KNOWN.iter().find(|k| k.name == name).with_context(|| format!("unknown build image {name:?}; this panpak knows: {}", KNOWN.iter().map(|k| k.name).collect::<Vec<_>>().join(", ")))
+    KNOWN.iter().find(|k| k.name == name).with_context(|| {
+        format!(
+            "unknown build image {name:?}; this panpak knows: {}",
+            KNOWN.iter().map(|k| k.name).collect::<Vec<_>>().join(", ")
+        )
+    })
 }
 
 fn http() -> ureq::Agent {
@@ -79,12 +114,20 @@ fn http() -> ureq::Agent {
 }
 
 /// Download `url` into `dest`, checking the SHA-256 on the way. `headers` are added to the request.
-pub fn download(url: &str, headers: &[(&str, String)], sha256: Option<&str>, dest: &Path, max: u64) -> Result<String> {
+pub fn download(
+    url: &str,
+    headers: &[(&str, String)],
+    sha256: Option<&str>,
+    dest: &Path,
+    max: u64,
+) -> Result<String> {
     let mut req = http().get(url);
     for (k, v) in headers {
         req = req.header(*k, v);
     }
-    let resp = req.call().map_err(|e| anyhow::anyhow!("GET {url} failed ({e}): check the connection, then retry"))?;
+    let resp = req
+        .call()
+        .map_err(|e| anyhow::anyhow!("GET {url} failed ({e}): check the connection, then retry"))?;
     let mut body = resp.into_body().into_reader().take(max + 1);
     let tmp = dest.with_extension("part");
     let mut f = std::fs::File::create(&tmp).with_context(|| format!("create {}", tmp.display()))?;
@@ -142,8 +185,20 @@ pub fn hex(b: &[u8]) -> String {
 fn pull_base(lock: &Lock, k: &Known, root: &Path, scratch: &Path) -> Result<()> {
     let repo = k.repo;
     let mut tok = Vec::new();
-    http().get(&format!("https://auth.docker.io/token?service=registry.docker.io&scope=repository:{repo}:pull")).call().map_err(|e| anyhow::anyhow!("registry token: {e}"))?.into_body().into_reader().take(1 << 20).read_to_end(&mut tok)?;
-    let token = json_strings(&String::from_utf8_lossy(&tok), "token").into_iter().next().context("registry token")?;
+    http()
+        .get(&format!(
+            "https://auth.docker.io/token?service=registry.docker.io&scope=repository:{repo}:pull"
+        ))
+        .call()
+        .map_err(|e| anyhow::anyhow!("registry token: {e}"))?
+        .into_body()
+        .into_reader()
+        .take(1 << 20)
+        .read_to_end(&mut tok)?;
+    let token = json_strings(&String::from_utf8_lossy(&tok), "token")
+        .into_iter()
+        .next()
+        .context("registry token")?;
     let auth = format!("Bearer {token}");
     let mpath = scratch.join("manifest.json");
     let digest = &lock.image.manifest_digest;
@@ -151,14 +206,31 @@ fn pull_base(lock: &Lock, k: &Known, root: &Path, scratch: &Path) -> Result<()> 
     download(&format!("https://registry-1.docker.io/v2/{repo}/manifests/{digest}"), &[("Authorization", auth.clone()), ("Accept", "application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json".into())], Some(want), &mpath, 1 << 20)?;
     // The manifest bytes are checked against the digest above; the layers are the digests after `"layers"`.
     let text = String::from_utf8(std::fs::read(&mpath)?).context("image manifest")?;
-    let from = text.find("\"layers\"").context("the image manifest has no layers")?;
+    let from = text
+        .find("\"layers\"")
+        .context("the image manifest has no layers")?;
     let layers = json_strings(&text[from..], "digest");
-    ensure!(!layers.is_empty() && layers.len() <= 16, "unexpected number of layers: {}", layers.len());
+    ensure!(
+        !layers.is_empty() && layers.len() <= 16,
+        "unexpected number of layers: {}",
+        layers.len()
+    );
     std::fs::create_dir_all(root)?;
     for d in &layers {
-        ensure!(d.len() == 71 && d.starts_with("sha256:") && d[7..].bytes().all(|b| b.is_ascii_hexdigit()), "layer digest {d:?} is not sha256:<hex>");
+        ensure!(
+            d.len() == 71
+                && d.starts_with("sha256:")
+                && d[7..].bytes().all(|b| b.is_ascii_hexdigit()),
+            "layer digest {d:?} is not sha256:<hex>"
+        );
         let lp = scratch.join("layer.tar.gz");
-        download(&format!("https://registry-1.docker.io/v2/{repo}/blobs/{d}"), &[("Authorization", auth.clone())], d.strip_prefix("sha256:"), &lp, 1 << 30)?;
+        download(
+            &format!("https://registry-1.docker.io/v2/{repo}/blobs/{d}"),
+            &[("Authorization", auth.clone())],
+            d.strip_prefix("sha256:"),
+            &lp,
+            1 << 30,
+        )?;
         unpack_layer(&lp, root)?;
         let _ = std::fs::remove_file(&lp);
     }
@@ -180,9 +252,17 @@ fn unpack_layer(layer: &Path, root: &Path) -> Result<()> {
             continue; // device nodes, fifos
         }
         let path = e.path()?.into_owned();
-        ensure!(!path.is_absolute() && !path.components().any(|c| matches!(c, std::path::Component::ParentDir)), "a layer entry leaves the image: {}", path.display());
+        ensure!(
+            !path.is_absolute()
+                && !path
+                    .components()
+                    .any(|c| matches!(c, std::path::Component::ParentDir)),
+            "a layer entry leaves the image: {}",
+            path.display()
+        );
         // `unpack_in` refuses what would land outside `root`, links included.
-        e.unpack_in(root).with_context(|| format!("unpack {}", path.display()))?;
+        e.unpack_in(root)
+            .with_context(|| format!("unpack {}", path.display()))?;
     }
     make_owner_writable(root);
     Ok(())
@@ -193,17 +273,27 @@ fn make_owner_writable(root: &Path) {
     use std::os::unix::fs::PermissionsExt;
     let mut stack = vec![root.to_path_buf()];
     while let Some(d) = stack.pop() {
-        let Ok(rd) = std::fs::read_dir(&d) else { continue };
+        let Ok(rd) = std::fs::read_dir(&d) else {
+            continue;
+        };
         for e in rd.flatten() {
-            let Ok(m) = e.path().symlink_metadata() else { continue };
+            let Ok(m) = e.path().symlink_metadata() else {
+                continue;
+            };
             if m.is_dir() {
                 let mode = m.permissions().mode();
                 if mode & 0o700 != 0o700 {
-                    let _ = std::fs::set_permissions(e.path(), std::fs::Permissions::from_mode(mode | 0o700));
+                    let _ = std::fs::set_permissions(
+                        e.path(),
+                        std::fs::Permissions::from_mode(mode | 0o700),
+                    );
                 }
                 stack.push(e.path());
             } else if m.is_file() && m.permissions().mode() & 0o200 == 0 {
-                let _ = std::fs::set_permissions(e.path(), std::fs::Permissions::from_mode(m.permissions().mode() | 0o200));
+                let _ = std::fs::set_permissions(
+                    e.path(),
+                    std::fs::Permissions::from_mode(m.permissions().mode() | 0o200),
+                );
             }
         }
     }
@@ -211,11 +301,21 @@ fn make_owner_writable(root: &Path) {
 
 /// The key of an image in the cache: the lock and the packages (the base tools and the recipe's).
 pub fn image_key(lock: &Lock, packages: &[String]) -> String {
-    let mut p: Vec<&str> = BASE_PACKAGES.iter().copied().chain(packages.iter().map(String::as_str)).collect();
+    let mut p: Vec<&str> = BASE_PACKAGES
+        .iter()
+        .copied()
+        .chain(packages.iter().map(String::as_str))
+        .collect();
     p.sort();
     p.dedup();
     let mut h = Sha256::new();
-    h.update(format!("panpak-image-v1\n{}\n{}\n{}\n{}\n", lock.image.name, lock.image.manifest_digest, lock.image.snapshot, p.join(" ")));
+    h.update(format!(
+        "panpak-image-v1\n{}\n{}\n{}\n{}\n",
+        lock.image.name,
+        lock.image.manifest_digest,
+        lock.image.snapshot,
+        p.join(" ")
+    ));
     // Only an image with patches has this line, so that the key of an image without them does not change.
     if !lock.image.patches.is_empty() {
         h.update(format!("patches {}\n", lock.image.patches.join(";")));
@@ -238,9 +338,19 @@ pub fn ensure(cache: &Path, lock: &Lock, packages: &[String]) -> Result<Ensured>
     let dir = cache.join("images").join(&key);
     let root = dir.join("rootfs");
     if dir.join(".complete").exists() {
-        return Ok(Ensured { root, kept: true, patch: std::time::Duration::ZERO, patch_kept: true });
+        return Ok(Ensured {
+            root,
+            kept: true,
+            patch: std::time::Duration::ZERO,
+            patch_kept: true,
+        });
     }
-    super::say(&format!("making the build image {} (digest {}…, snapshot {}): the first time takes a few minutes", lock.image.name, &lock.image.manifest_digest[7..19], lock.image.snapshot));
+    super::say(&format!(
+        "making the build image {} (digest {}…, snapshot {}): the first time takes a few minutes",
+        lock.image.name,
+        &lock.image.manifest_digest[7..19],
+        lock.image.snapshot
+    ));
     let _ = chmod_all(&dir);
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir)?;
@@ -278,7 +388,11 @@ pub fn ensure(cache: &Path, lock: &Lock, packages: &[String]) -> Result<Ensured>
     let (mut patch, mut patch_kept) = (std::time::Duration::ZERO, true);
     if !lock.image.patches.is_empty() {
         let t = std::time::Instant::now();
-        patch_kept = cache.join("patched").join(patched_id(lock)).join(".complete").exists();
+        patch_kept = cache
+            .join("patched")
+            .join(patched_id(lock))
+            .join(".complete")
+            .exists();
         let debs = patched_debs(cache, lock, k)?;
         let have: Vec<&str> = tsv.lines().filter_map(|l| l.split('\t').next()).collect();
         let mut names: Vec<String> = Vec::new();
@@ -290,11 +404,15 @@ pub fn ensure(cache: &Path, lock: &Lock, packages: &[String]) -> Result<Ensured>
         }
         names.sort();
         if !names.is_empty() {
-            super::say(&format!("installing the patched packages: {}", names.join(" ")));
+            super::say(&format!(
+                "installing the patched packages: {}",
+                names.join(" ")
+            ));
             let paths: Vec<String> = names.iter().map(|n| format!("/opt/patched/{n}")).collect();
             let mut argv: Vec<&str> = vec!["apt-get", "install", "-y", "-q", "--allow-downgrades"];
             argv.extend(paths.iter().map(String::as_str));
-            let mut inst = sandbox::Run::new(&root, &shim, &argv).bind(&debs, "/opt/patched", false);
+            let mut inst =
+                sandbox::Run::new(&root, &shim, &argv).bind(&debs, "/opt/patched", false);
             inst.net = true;
             inst.run_logged(&log, "apt-get install (patched packages)")?;
             tsv = installed(&root, &shim)?;
@@ -303,13 +421,25 @@ pub fn ensure(cache: &Path, lock: &Lock, packages: &[String]) -> Result<Ensured>
     }
     std::fs::write(dir.join("packages.tsv"), &tsv)?;
     let _ = std::fs::remove_dir_all(&scratch);
-    std::fs::write(dir.join(".complete"), format!("{}\n", lock.image.manifest_digest))?;
-    Ok(Ensured { root, kept: false, patch, patch_kept })
+    std::fs::write(
+        dir.join(".complete"),
+        format!("{}\n", lock.image.manifest_digest),
+    )?;
+    Ok(Ensured {
+        root,
+        kept: false,
+        patch,
+        patch_kept,
+    })
 }
 
 /// `name<TAB>version` for every installed package of the image.
 fn installed(root: &Path, shim: &Path) -> Result<String> {
-    let mut dpkg = sandbox::Run::new(root, shim, &["dpkg-query", "-W", "-f", "${Package}\\t${Version}\\n"]);
+    let mut dpkg = sandbox::Run::new(
+        root,
+        shim,
+        &["dpkg-query", "-W", "-f", "${Package}\\t${Version}\\n"],
+    );
     dpkg.net = false;
     let out = dpkg.output()?;
     ensure!(out.status.success(), "dpkg-query failed in the image");
@@ -329,7 +459,12 @@ fn write_sources(etc: &Path, lock: &Lock, k: &Known, with_src: bool) -> Result<(
 
 /// Seconds since 1970 of a snapshot date `YYYYMMDDTHHMMSSZ` (for SOURCE_DATE_EPOCH).
 pub fn snapshot_epoch(snapshot: &str) -> Result<i64> {
-    let n = |a: usize, b: usize| -> Result<i64> { snapshot.get(a..b).and_then(|t| t.parse::<i64>().ok()).context("snapshot date") };
+    let n = |a: usize, b: usize| -> Result<i64> {
+        snapshot
+            .get(a..b)
+            .and_then(|t| t.parse::<i64>().ok())
+            .context("snapshot date")
+    };
     let (y, m, d) = (n(0, 4)?, n(4, 6)?, n(6, 8)?);
     let (hh, mm, ss) = (n(9, 11)?, n(11, 13)?, n(13, 15)?);
     // days from civil
@@ -345,7 +480,13 @@ pub fn snapshot_epoch(snapshot: &str) -> Result<i64> {
 /// The name of the folder of the rebuilt packages: the base image, the snapshot and the patches give it.
 fn patched_id(lock: &Lock) -> String {
     let mut h = Sha256::new();
-    h.update(format!("panpak-patched-v1\n{}\n{}\n{}\n{}\n", lock.image.name, lock.image.manifest_digest, lock.image.snapshot, lock.image.patches.join(";")));
+    h.update(format!(
+        "panpak-patched-v1\n{}\n{}\n{}\n{}\n",
+        lock.image.name,
+        lock.image.manifest_digest,
+        lock.image.snapshot,
+        lock.image.patches.join(";")
+    ));
     hex(&h.finalize())[..20].to_string()
 }
 
@@ -362,7 +503,12 @@ pub fn patched_debs(cache: &Path, lock: &Lock, k: &Known) -> Result<PathBuf> {
     super::say("building the patched packages of the image once (the build dependencies and the compilation take a while, about half an hour for GTK)");
     let _ = chmod_all(&dir);
     let _ = std::fs::remove_dir_all(&dir);
-    let (root, work, out, scratch) = (dir.join("builder"), dir.join("work"), dir.join("out"), dir.join("scratch"));
+    let (root, work, out, scratch) = (
+        dir.join("builder"),
+        dir.join("work"),
+        dir.join("out"),
+        dir.join("scratch"),
+    );
     for d in [&work, &out, &scratch] {
         std::fs::create_dir_all(d)?;
     }
@@ -385,13 +531,40 @@ pub fn patched_debs(cache: &Path, lock: &Lock, k: &Known) -> Result<PathBuf> {
         r.run_logged(&log, what)
     };
     step(&["apt-get", "update", "-q"], "apt-get update", false)?;
-    step(&["apt-get", "install", "-y", "-q", "ca-certificates", "build-essential", "dpkg-dev", "fakeroot", "patch"], "apt-get install (build tools)", false)?;
-    let jobs = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).min(8);
+    step(
+        &[
+            "apt-get",
+            "install",
+            "-y",
+            "-q",
+            "ca-certificates",
+            "build-essential",
+            "dpkg-dev",
+            "fakeroot",
+            "patch",
+        ],
+        "apt-get install (build tools)",
+        false,
+    )?;
+    let jobs = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(2)
+        .min(8);
     let epoch = snapshot_epoch(&lock.image.snapshot)?.to_string();
     for entry in &lock.image.patches {
-        let p = k.patches.iter().find(|p| p.entry() == *entry).with_context(|| format!("panpak.lock names a patch this panpak does not have: {entry}"))?;
+        let p = k
+            .patches
+            .iter()
+            .find(|p| p.entry() == *entry)
+            .with_context(|| {
+                format!("panpak.lock names a patch this panpak does not have: {entry}")
+            })?;
         std::fs::write(work.join(p.name), p.text)?;
-        step(&["apt-get", "build-dep", "-y", "-q", p.package], "apt-get build-dep", false)?;
+        step(
+            &["apt-get", "build-dep", "-y", "-q", p.package],
+            "apt-get build-dep",
+            false,
+        )?;
         let script = format!(
             "set -e\ncd /work\napt-get source -q {pkg}\ncd {pkg}-*/\npatch -p1 < /work/{name}\nV=$(dpkg-parsechangelog -S Version)\n\
              {{ printf '{pkg} (%s+panpak1) {suite}; urgency=medium\\n\\n  * Patch {name}.\\n\\n -- Panpak <noreply@invalid>  %s\\n\\n' \"$V\" \"$(date -u -d @{epoch} -R)\"; cat debian/changelog; }} > /work/changelog.new\n\
@@ -401,16 +574,28 @@ pub fn patched_debs(cache: &Path, lock: &Lock, k: &Known) -> Result<PathBuf> {
             pkg = p.package, name = p.name, suite = k.suite, epoch = epoch, jobs = jobs
         );
         std::fs::write(work.join("build.sh"), script)?;
-        step(&["sh", "/work/build.sh"], &format!("build of {} with {}", p.package, p.name), true)?;
+        step(
+            &["sh", "/work/build.sh"],
+            &format!("build of {} with {}", p.package, p.name),
+            true,
+        )?;
     }
     std::fs::create_dir_all(&debs)?;
     let mut sums = String::new();
-    let mut files: Vec<_> = std::fs::read_dir(&out)?.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned()).filter(|f| f.ends_with(".deb")).collect();
+    let mut files: Vec<_> = std::fs::read_dir(&out)?
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|f| f.ends_with(".deb"))
+        .collect();
     files.sort();
     ensure!(!files.is_empty(), "the patched build produced no package");
     for f in &files {
         std::fs::copy(out.join(f), debs.join(f))?;
-        sums.push_str(&format!("{}  {}\n", hex(&Sha256::digest(std::fs::read(debs.join(f))?)), f));
+        sums.push_str(&format!(
+            "{}  {}\n",
+            hex(&Sha256::digest(std::fs::read(debs.join(f))?)),
+            f
+        ));
     }
     std::fs::write(dir.join("SHA256SUMS"), &sums)?;
     super::say(&format!("patched packages built:\n{sums}"));
@@ -421,20 +606,30 @@ pub fn patched_debs(cache: &Path, lock: &Lock, k: &Known) -> Result<PathBuf> {
     let _ = std::fs::remove_dir_all(&scratch);
     // `out` holds the same files as `debs`: it would double the size of what is kept (and of the CI cache).
     let _ = std::fs::remove_dir_all(&out);
-    std::fs::write(dir.join(".complete"), format!("{}\n", lock.image.patches.join("\n")))?;
+    std::fs::write(
+        dir.join(".complete"),
+        format!("{}\n", lock.image.patches.join("\n")),
+    )?;
     Ok(debs)
 }
 
 /// The version of an image package, from the list written when the image was made.
 pub fn package_version(root: &Path, package: &str) -> Option<String> {
     let t = std::fs::read_to_string(root.parent()?.join("packages.tsv")).ok()?;
-    t.lines().find_map(|l| l.split_once('\t').filter(|(n, _)| *n == package).map(|(_, v)| v.to_string()))
+    t.lines().find_map(|l| {
+        l.split_once('\t')
+            .filter(|(n, _)| *n == package)
+            .map(|(_, v)| v.to_string())
+    })
 }
 
 /// `chmod -R u+rwX`: the cache must be removable.
 pub fn chmod_all(dir: &Path) -> Result<()> {
     if dir.exists() {
-        let _ = std::process::Command::new("chmod").args(["-R", "u+rwX"]).arg(dir).status();
+        let _ = std::process::Command::new("chmod")
+            .args(["-R", "u+rwX"])
+            .arg(dir)
+            .status();
     }
     Ok(())
 }
@@ -477,13 +672,22 @@ mod tests {
     fn known_images_and_keys() {
         assert!(known("debian-13").is_ok());
         assert!(known("debian-14").is_ok());
-        assert!(known("arch").unwrap_err().to_string().contains("debian-13, debian-14"));
+        assert!(known("arch")
+            .unwrap_err()
+            .to_string()
+            .contains("debian-13, debian-14"));
         let l = Lock::current_for("debian-13").unwrap();
         l.check().unwrap();
         let a = image_key(&l, &["libgtk-4-dev".to_string()]);
         // The order of the packages and the base tools do not change the key; a package, the snapshot or the digest do.
-        assert_eq!(a, image_key(&l, &["libgtk-4-dev".to_string(), "git".to_string()]));
-        assert_ne!(a, image_key(&l, &["libgtk-4-dev".to_string(), "meson".to_string()]));
+        assert_eq!(
+            a,
+            image_key(&l, &["libgtk-4-dev".to_string(), "git".to_string()])
+        );
+        assert_ne!(
+            a,
+            image_key(&l, &["libgtk-4-dev".to_string(), "meson".to_string()])
+        );
         let mut l2 = l.clone();
         l2.image.snapshot = "20250101T000000Z".into();
         assert_ne!(a, image_key(&l2, &["libgtk-4-dev".to_string()]));
@@ -507,8 +711,14 @@ mod tests {
     #[test]
     fn json_values_by_key() {
         let t = r#"{"schemaVersion":2,"config":{"digest":"sha256:aa","size":1},"layers":[{"digest": "sha256:bb","size":2},{"digest":"sha256:cc"}]}"#;
-        assert_eq!(json_strings(&t[t.find("\"layers\"").unwrap()..], "digest"), ["sha256:bb", "sha256:cc"]);
-        assert_eq!(json_strings(r#"{"token":"abc.def","expires_in":300}"#, "token"), ["abc.def"]);
+        assert_eq!(
+            json_strings(&t[t.find("\"layers\"").unwrap()..], "digest"),
+            ["sha256:bb", "sha256:cc"]
+        );
+        assert_eq!(
+            json_strings(r#"{"token":"abc.def","expires_in":300}"#, "token"),
+            ["abc.def"]
+        );
         assert!(json_strings("{}", "token").is_empty());
     }
 

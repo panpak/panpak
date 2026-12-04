@@ -34,22 +34,43 @@ pub enum Outcome {
 
 /// How a start ended: the status of the process, whether a stop signal was passed on by the stub, how long it ran, and whether the arguments were of a kind
 /// that is not a start (`--version`, `--help`).
-pub fn classify(code: Option<i32>, signal: Option<i32>, forwarded: bool, secs: f64, a_start: bool) -> Outcome {
+pub fn classify(
+    code: Option<i32>,
+    signal: Option<i32>,
+    forwarded: bool,
+    secs: f64,
+    a_start: bool,
+) -> Outcome {
     classify_after(code, signal, forwarded, secs, a_start, QUICK_SECS)
 }
 
 /// The seconds that a start must last to be a good one: `QUICK_SECS`, or the value of `PANPAK_QUICK_SECS` (for the tests, which cannot wait 20 s).
 pub fn quick_secs() -> f64 {
-    std::env::var("PANPAK_QUICK_SECS").ok().and_then(|v| v.parse::<f64>().ok()).filter(|v| (0.0..=3600.0).contains(v)).unwrap_or(QUICK_SECS)
+    std::env::var("PANPAK_QUICK_SECS")
+        .ok()
+        .and_then(|v| v.parse::<f64>().ok())
+        .filter(|v| (0.0..=3600.0).contains(v))
+        .unwrap_or(QUICK_SECS)
 }
 
-pub fn classify_after(code: Option<i32>, signal: Option<i32>, forwarded: bool, secs: f64, a_start: bool, quick: f64) -> Outcome {
+pub fn classify_after(
+    code: Option<i32>,
+    signal: Option<i32>,
+    forwarded: bool,
+    secs: f64,
+    a_start: bool,
+    quick: f64,
+) -> Outcome {
     if !a_start {
         return Outcome::Neither;
     }
     if secs >= quick {
         // It ran: whatever came at its end is not a failure to start. A stop that the system or the person asked for is not a good start either.
-        return if signal.is_some() && (forwarded || signal == Some(libc_sigkill())) { Outcome::Neither } else { Outcome::Good };
+        return if signal.is_some() && (forwarded || signal == Some(libc_sigkill())) {
+            Outcome::Neither
+        } else {
+            Outcome::Good
+        };
     }
     match (code, signal) {
         (Some(0), _) => Outcome::Neither,
@@ -91,7 +112,10 @@ pub fn reason(code: Option<i32>, signal: Option<i32>) -> Reason {
 pub fn reason_text_in(cat: Option<&crate::i18n::Catalog>, r: Reason) -> String {
     use crate::{i18n, messages as m};
     match r {
-        Reason::Exit(c) => i18n::fill(&i18n::tr_in(cat, m::NOT_STARTED_EXIT), &[("code", c.to_string())]),
+        Reason::Exit(c) => i18n::fill(
+            &i18n::tr_in(cat, m::NOT_STARTED_EXIT),
+            &[("code", c.to_string())],
+        ),
         Reason::Crash => i18n::tr_in(cat, m::NOT_STARTED_CRASH).into_owned(),
         Reason::Stopped => i18n::tr_in(cat, m::NOT_STARTED_STOPPED).into_owned(),
     }
@@ -117,7 +141,11 @@ impl Reason {
         match s {
             "crash" => Some(Reason::Crash),
             "stopped" => Some(Reason::Stopped),
-            _ => s.strip_prefix("exit:").and_then(|n| n.parse::<i32>().ok()).filter(|c| (1..=255).contains(c)).map(Reason::Exit),
+            _ => s
+                .strip_prefix("exit:")
+                .and_then(|n| n.parse::<i32>().ok())
+                .filter(|c| (1..=255).contains(c))
+                .map(Reason::Exit),
         }
     }
 }
@@ -147,9 +175,13 @@ impl State {
     pub fn parse(text: &str) -> State {
         let mut s = State::default();
         for line in text.lines() {
-            let Some((k, v)) = line.split_once('=') else { continue };
+            let Some((k, v)) = line.split_once('=') else {
+                continue;
+            };
             match k {
-                "root" if v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()) => s.root = v.to_string(),
+                "root" if v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()) => {
+                    s.root = v.to_string()
+                }
                 "good" => s.good = v.parse().unwrap_or(0),
                 "failed" => s.failed = v.parse().unwrap_or(0),
                 _ => {}
@@ -159,13 +191,20 @@ impl State {
     }
 
     pub fn text(&self) -> String {
-        format!("root={}\ngood={}\nfailed={}\n", self.root, self.good, self.failed)
+        format!(
+            "root={}\ngood={}\nfailed={}\n",
+            self.root, self.good, self.failed
+        )
     }
 
     /// Count one start of the version `root`. Returns the event.
     pub fn count(&mut self, root: &str, outcome: Outcome) -> Event {
         if self.root != root {
-            *self = State { root: root.to_string(), good: 0, failed: 0 };
+            *self = State {
+                root: root.to_string(),
+                good: 0,
+                failed: 0,
+            };
         }
         match outcome {
             Outcome::Neither => Event::Nothing,
@@ -193,7 +232,9 @@ impl State {
 }
 
 pub fn read(appdir: &Path) -> State {
-    std::fs::read_to_string(appdir.join(FILE)).map(|t| State::parse(&t)).unwrap_or_default()
+    std::fs::read_to_string(appdir.join(FILE))
+        .map(|t| State::parse(&t))
+        .unwrap_or_default()
 }
 
 pub fn write(appdir: &Path, s: &State) -> Result<()> {
@@ -202,7 +243,10 @@ pub fn write(appdir: &Path, s: &State) -> Result<()> {
 
 /// The floor that was in force when a previous version below it was taken out, if one was.
 pub fn withdrawn_floor(appdir: &Path) -> Option<u64> {
-    std::fs::read_to_string(appdir.join(WITHDRAWN)).ok()?.lines().find_map(|l| l.strip_prefix("floor=")?.trim().parse().ok())
+    std::fs::read_to_string(appdir.join(WITHDRAWN))
+        .ok()?
+        .lines()
+        .find_map(|l| l.strip_prefix("floor=")?.trim().parse().ok())
 }
 
 /// Is the previous version always kept? (`panpak keep-previous`.)
@@ -276,7 +320,12 @@ pub const PENDING: &str = "pending-question";
 pub fn hold_pending(appdir: &Path, root: &str) -> Option<std::fs::File> {
     use std::os::unix::io::AsRawFd;
     let path = appdir.join(PENDING);
-    let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&path).ok()?;
+    let f = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&path)
+        .ok()?;
     // SAFETY: flock on a descriptor that `f` owns.
     if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
         return None;
@@ -293,7 +342,9 @@ pub fn clear_pending(appdir: &Path) {
 /// A question that was asked and not answered, about the version `root` (the one that `current` names): a question about another version is not the case any
 /// more and is dropped.
 pub fn is_pending(appdir: &Path, root: &str) -> bool {
-    let Ok(text) = std::fs::read_to_string(appdir.join(PENDING)) else { return false };
+    let Ok(text) = std::fs::read_to_string(appdir.join(PENDING)) else {
+        return false;
+    };
     if text.lines().any(|l| l.strip_prefix("root=") == Some(root)) {
         return true;
     }
@@ -326,10 +377,25 @@ mod tests {
         assert_eq!(reason(Some(193), None), Reason::Exit(193));
         assert_eq!(reason(None, None), Reason::Exit(1));
         // the argument of the detached process: round trip, and nothing else is read
-        for r in [Reason::Exit(3), Reason::Exit(255), Reason::Crash, Reason::Stopped] {
+        for r in [
+            Reason::Exit(3),
+            Reason::Exit(255),
+            Reason::Crash,
+            Reason::Stopped,
+        ] {
             assert_eq!(Reason::parse(&r.arg()), Some(r));
         }
-        for bad in ["", "exit:", "exit:0", "exit:256", "exit:-1", "exit:3 ", "Crash", "crash:1", "exit:3\nx"] {
+        for bad in [
+            "",
+            "exit:",
+            "exit:0",
+            "exit:256",
+            "exit:-1",
+            "exit:3 ",
+            "Crash",
+            "crash:1",
+            "exit:3\nx",
+        ] {
             assert_eq!(Reason::parse(bad), None, "{bad:?}");
         }
     }
@@ -340,13 +406,37 @@ mod tests {
         assert_eq!(c(Some(1), None, false, 2.0, true), Outcome::Failed);
         assert_eq!(c(None, Some(11), false, 2.0, true), Outcome::Failed, "SEGV");
         assert_eq!(c(None, Some(6), false, 0.5, true), Outcome::Failed, "ABRT");
-        assert_eq!(c(Some(0), None, false, 1.0, true), Outcome::Neither, "a quick end with status 0");
-        assert_eq!(c(None, Some(9), false, 1.0, true), Outcome::Neither, "SIGKILL");
-        assert_eq!(c(None, Some(15), true, 1.0, true), Outcome::Neither, "a stop that was passed on");
-        assert_eq!(c(Some(1), None, false, 2.0, false), Outcome::Neither, "--version, --help");
+        assert_eq!(
+            c(Some(0), None, false, 1.0, true),
+            Outcome::Neither,
+            "a quick end with status 0"
+        );
+        assert_eq!(
+            c(None, Some(9), false, 1.0, true),
+            Outcome::Neither,
+            "SIGKILL"
+        );
+        assert_eq!(
+            c(None, Some(15), true, 1.0, true),
+            Outcome::Neither,
+            "a stop that was passed on"
+        );
+        assert_eq!(
+            c(Some(1), None, false, 2.0, false),
+            Outcome::Neither,
+            "--version, --help"
+        );
         assert_eq!(c(Some(0), None, false, 300.0, true), Outcome::Good);
-        assert_eq!(c(Some(1), None, false, 300.0, true), Outcome::Good, "it ran: a later failure is not a failure to start");
-        assert_eq!(c(None, Some(15), true, 300.0, true), Outcome::Neither, "the end of the session");
+        assert_eq!(
+            c(Some(1), None, false, 300.0, true),
+            Outcome::Good,
+            "it ran: a later failure is not a failure to start"
+        );
+        assert_eq!(
+            c(None, Some(15), true, 300.0, true),
+            Outcome::Neither,
+            "the end of the session"
+        );
     }
 
     #[test]
@@ -361,7 +451,11 @@ mod tests {
         assert_eq!(s.count(R, Outcome::Failed), Event::Nothing);
         assert_eq!(s.count(R, Outcome::Good), Event::Nothing);
         assert_eq!(s.count(R, Outcome::Failed), Event::Nothing);
-        assert_eq!(s.count(R, Outcome::Neither), Event::Nothing, "a quick end with 0 counts neither way");
+        assert_eq!(
+            s.count(R, Outcome::Neither),
+            Event::Nothing,
+            "a quick end with 0 counts neither way"
+        );
         assert_eq!(s.count(R, Outcome::Failed), Event::Ask);
         assert_eq!(s.failed, 0, "after the question the count starts again");
         // A new version starts again.
@@ -371,7 +465,11 @@ mod tests {
 
     #[test]
     fn the_file_is_read_with_care() {
-        let s = State { root: R.into(), good: 2, failed: 1 };
+        let s = State {
+            root: R.into(),
+            good: 2,
+            failed: 1,
+        };
         assert_eq!(State::parse(&s.text()), s);
         let bad = State::parse("root=zz\ngood=x\nfailed=-1\nnoise\n");
         assert_eq!(bad, State::default());
@@ -379,7 +477,8 @@ mod tests {
 
     #[test]
     fn the_end_of_a_start_of_a_version_that_is_not_installed_does_not_count() {
-        let d = std::env::temp_dir().join(format!("panpak-starts-notcurrent-{}", std::process::id()));
+        let d =
+            std::env::temp_dir().join(format!("panpak-starts-notcurrent-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         let rec = d.join(format!("org.x@1.0@{R2}.rec"));
@@ -400,9 +499,24 @@ mod tests {
         let d = std::env::temp_dir().join(format!("panpak-starts-reset-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
-        write(&d, &State { root: R.into(), good: 2, failed: 1 }).unwrap();
+        write(
+            &d,
+            &State {
+                root: R.into(),
+                good: 2,
+                failed: 1,
+            },
+        )
+        .unwrap();
         reset_failed(&d);
-        assert_eq!(read(&d), State { root: R.into(), good: 2, failed: 0 });
+        assert_eq!(
+            read(&d),
+            State {
+                root: R.into(),
+                good: 2,
+                failed: 0
+            }
+        );
         // Nothing to forget: the file is not rewritten (and not made).
         let e = d.join("empty");
         std::fs::create_dir_all(&e).unwrap();

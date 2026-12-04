@@ -108,13 +108,19 @@ impl Source for FileSource {
 }
 
 fn u16_at(b: &[u8], o: usize) -> Option<u16> {
-    Some(u16::from_le_bytes(b.get(o..o.checked_add(2)?)?.try_into().ok()?))
+    Some(u16::from_le_bytes(
+        b.get(o..o.checked_add(2)?)?.try_into().ok()?,
+    ))
 }
 fn u32_at(b: &[u8], o: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(b.get(o..o.checked_add(4)?)?.try_into().ok()?))
+    Some(u32::from_le_bytes(
+        b.get(o..o.checked_add(4)?)?.try_into().ok()?,
+    ))
 }
 fn u64_at(b: &[u8], o: usize) -> Option<u64> {
-    Some(u64::from_le_bytes(b.get(o..o.checked_add(8)?)?.try_into().ok()?))
+    Some(u64::from_le_bytes(
+        b.get(o..o.checked_add(8)?)?.try_into().ok()?,
+    ))
 }
 
 /// A NUL-terminated string at `off` in the string table `tab`.
@@ -146,28 +152,41 @@ const SHT_VERSYM: u32 = 0x6fff_ffff;
 
 /// Whether the file is a little-endian ELF64.
 fn is_elf64(src: &(impl Source + ?Sized)) -> bool {
-    src.read(0, 6).is_some_and(|h| &h[..4] == b"\x7fELF" && h[4] == 2 && h[5] == 1)
+    src.read(0, 6)
+        .is_some_and(|h| &h[..4] == b"\x7fELF" && h[4] == 2 && h[5] == 1)
 }
 
 fn sections(src: &(impl Source + ?Sized)) -> Result<Vec<Section>> {
     if !is_elf64(src) {
         return Ok(Vec::new());
     }
-    let Some(head) = src.read(0, 64) else { return Ok(Vec::new()) };
-    let shoff = u64_at(&head, 0x28).and_then(|v| usize::try_from(v).ok()).unwrap_or(0);
+    let Some(head) = src.read(0, 64) else {
+        return Ok(Vec::new());
+    };
+    let shoff = u64_at(&head, 0x28)
+        .and_then(|v| usize::try_from(v).ok())
+        .unwrap_or(0);
     let shentsize = u16_at(&head, 0x3A).unwrap_or(0) as usize;
     let shnum = u16_at(&head, 0x3C).unwrap_or(0) as usize;
     if shoff == 0 || shnum == 0 {
         return Ok(Vec::new());
     }
-    ensure!(shentsize >= 64 && shnum <= MAX_SECTIONS, "unusable section headers");
-    let table = src.read(shoff, shnum * shentsize).context("section header beyond the file")?;
+    ensure!(
+        shentsize >= 64 && shnum <= MAX_SECTIONS,
+        "unusable section headers"
+    );
+    let table = src
+        .read(shoff, shnum * shentsize)
+        .context("section header beyond the file")?;
     let mut out = Vec::with_capacity(shnum);
     for i in 0..shnum {
         let o = i * shentsize;
         let field = |v: Option<u64>| v.context("truncated section header");
         let kind = u32_at(&table, o + 4).context("truncated section header")?;
-        let (off, size) = (field(u64_at(&table, o + 0x18))?, field(u64_at(&table, o + 0x20))?);
+        let (off, size) = (
+            field(u64_at(&table, o + 0x18))?,
+            field(u64_at(&table, o + 0x20))?,
+        );
         let link = u32_at(&table, o + 0x28).context("truncated section header")?;
         let info = u32_at(&table, o + 0x2C).context("truncated section header")?;
         let entsize = field(u64_at(&table, o + 0x38))?;
@@ -190,22 +209,34 @@ fn body<'a>(src: &'a (impl Source + ?Sized), s: &Section) -> Option<Cow<'a, [u8]
 /// Version index -> (file, name) for the versions a file needs.
 type NeedTable = HashMap<u16, (String, String)>;
 
-fn read_verneed(src: &(impl Source + ?Sized), s: &Section, secs: &[Section]) -> (NeedTable, Vec<(String, String)>) {
+fn read_verneed(
+    src: &(impl Source + ?Sized),
+    s: &Section,
+    secs: &[Section],
+) -> (NeedTable, Vec<(String, String)>) {
     let (mut table, mut all) = (HashMap::new(), Vec::new());
-    let (Some(data), Some(strs)) = (body(src, s), secs.get(s.link).and_then(|t| body(src, t))) else {
+    let (Some(data), Some(strs)) = (body(src, s), secs.get(s.link).and_then(|t| body(src, t)))
+    else {
         return (table, all);
     };
     let mut pos = 0usize;
     for _ in 0..(s.info as usize).min(MAX_SECTIONS) {
-        let (Some(cnt), Some(file), Some(aux), Some(next)) =
-            (u16_at(&data, pos + 2), u32_at(&data, pos + 4), u32_at(&data, pos + 8), u32_at(&data, pos + 12))
-        else {
+        let (Some(cnt), Some(file), Some(aux), Some(next)) = (
+            u16_at(&data, pos + 2),
+            u32_at(&data, pos + 4),
+            u32_at(&data, pos + 8),
+            u32_at(&data, pos + 12),
+        ) else {
             break;
         };
         let file = cstr(&strs, file as usize).unwrap_or_default();
         let mut a = pos.saturating_add(aux as usize);
         for _ in 0..cnt {
-            let (Some(other), Some(name), Some(anext)) = (u16_at(&data, a + 6), u32_at(&data, a + 8), u32_at(&data, a + 12)) else {
+            let (Some(other), Some(name), Some(anext)) = (
+                u16_at(&data, a + 6),
+                u32_at(&data, a + 8),
+                u32_at(&data, a + 12),
+            ) else {
                 break;
             };
             if let Some(name) = cstr(&strs, name as usize) {
@@ -225,21 +256,31 @@ fn read_verneed(src: &(impl Source + ?Sized), s: &Section, secs: &[Section]) -> 
     (table, all)
 }
 
-fn read_verdef(src: &(impl Source + ?Sized), s: &Section, secs: &[Section]) -> HashMap<u16, String> {
+fn read_verdef(
+    src: &(impl Source + ?Sized),
+    s: &Section,
+    secs: &[Section],
+) -> HashMap<u16, String> {
     let mut table = HashMap::new();
-    let (Some(data), Some(strs)) = (body(src, s), secs.get(s.link).and_then(|t| body(src, t))) else {
+    let (Some(data), Some(strs)) = (body(src, s), secs.get(s.link).and_then(|t| body(src, t)))
+    else {
         return table;
     };
     let mut pos = 0usize;
     for _ in 0..(s.info as usize).min(MAX_SECTIONS) {
-        let (Some(flags), Some(ndx), Some(aux), Some(next)) =
-            (u16_at(&data, pos + 2), u16_at(&data, pos + 4), u32_at(&data, pos + 12), u32_at(&data, pos + 16))
-        else {
+        let (Some(flags), Some(ndx), Some(aux), Some(next)) = (
+            u16_at(&data, pos + 2),
+            u16_at(&data, pos + 4),
+            u32_at(&data, pos + 12),
+            u32_at(&data, pos + 16),
+        ) else {
             break;
         };
         // The base entry (flag 1) names the file itself, not a version.
         if flags & 1 == 0 {
-            if let Some(name) = u32_at(&data, pos.saturating_add(aux as usize)).and_then(|n| cstr(&strs, n as usize)) {
+            if let Some(name) = u32_at(&data, pos.saturating_add(aux as usize))
+                .and_then(|n| cstr(&strs, n as usize))
+            {
                 table.insert(ndx & 0x7fff, name);
             }
         }
@@ -264,25 +305,51 @@ fn syms_of(src: &(impl Source + ?Sized), secs: &[Section]) -> Result<ElfSyms> {
     }
     out.verdef = defs.values().cloned().collect();
     out.verdef.sort();
-    let Some(dynsym) = secs.iter().find(|s| s.kind == SHT_DYNSYM) else { return Ok(out) };
-    let versym = secs.iter().find(|s| s.kind == SHT_VERSYM).and_then(|s| body(src, s));
-    let (Some(syms), Some(strs)) = (body(src, dynsym), secs.get(dynsym.link).and_then(|t| body(src, t))) else {
+    let Some(dynsym) = secs.iter().find(|s| s.kind == SHT_DYNSYM) else {
         return Ok(out);
     };
-    ensure!(dynsym.entsize == 24 || dynsym.entsize == 0, "unexpected symbol size");
+    let versym = secs
+        .iter()
+        .find(|s| s.kind == SHT_VERSYM)
+        .and_then(|s| body(src, s));
+    let (Some(syms), Some(strs)) = (
+        body(src, dynsym),
+        secs.get(dynsym.link).and_then(|t| body(src, t)),
+    ) else {
+        return Ok(out);
+    };
+    ensure!(
+        dynsym.entsize == 24 || dynsym.entsize == 0,
+        "unexpected symbol size"
+    );
     let count = (syms.len() / 24).min(MAX_SYMS);
     for i in 1..count {
         let o = i * 24;
-        let (Some(name), Some(info), Some(shndx)) = (u32_at(&syms, o), syms.get(o + 4), u16_at(&syms, o + 6)) else { break };
-        let Some(raw) = cstr_bytes(&strs, name as usize).filter(|n| !n.is_empty()) else { continue };
-        let ver = versym.as_ref().and_then(|v| u16_at(v, i * 2)).map(|v| v & 0x7fff).filter(|&v| v > 1);
+        let (Some(name), Some(info), Some(shndx)) =
+            (u32_at(&syms, o), syms.get(o + 4), u16_at(&syms, o + 6))
+        else {
+            break;
+        };
+        let Some(raw) = cstr_bytes(&strs, name as usize).filter(|n| !n.is_empty()) else {
+            continue;
+        };
+        let ver = versym
+            .as_ref()
+            .and_then(|v| u16_at(v, i * 2))
+            .map(|v| v & 0x7fff)
+            .filter(|&v| v > 1);
         if shndx == 0 {
             // Undefined; a weak one may stay unresolved.
             if info >> 4 == 2 {
                 continue;
             }
-            let version = ver.and_then(|v| needs.get(&v).cloned()).map(|(file, name)| (name, file));
-            out.undefined.push(Needed { name: String::from_utf8_lossy(raw).into_owned(), version });
+            let version = ver
+                .and_then(|v| needs.get(&v).cloned())
+                .map(|(file, name)| (name, file));
+            out.undefined.push(Needed {
+                name: String::from_utf8_lossy(raw).into_owned(),
+                version,
+            });
         } else {
             out.defined.push(sym_hash(raw, None));
             if let Some(v) = ver.and_then(|v| defs.get(&v)) {
@@ -294,13 +361,20 @@ fn syms_of(src: &(impl Source + ?Sized), secs: &[Section]) -> Result<ElfSyms> {
 }
 
 fn needs_of(src: &(impl Source + ?Sized), secs: &[Section]) -> Vec<String> {
-    let Some(dynamic) = secs.iter().find(|s| s.kind == SHT_DYNAMIC) else { return Vec::new() };
-    let (Some(entries), Some(strs)) = (body(src, dynamic), secs.get(dynamic.link).and_then(|t| body(src, t))) else {
+    let Some(dynamic) = secs.iter().find(|s| s.kind == SHT_DYNAMIC) else {
+        return Vec::new();
+    };
+    let (Some(entries), Some(strs)) = (
+        body(src, dynamic),
+        secs.get(dynamic.link).and_then(|t| body(src, t)),
+    ) else {
         return Vec::new();
     };
     let mut out = Vec::new();
     for e in entries.as_chunks::<16>().0.iter().take(4096) {
-        let (Some(tag), Some(val)) = (u64_at(e, 0), u64_at(e, 8)) else { break };
+        let (Some(tag), Some(val)) = (u64_at(e, 0), u64_at(e, 8)) else {
+            break;
+        };
         match tag {
             0 => break,
             1 => {
@@ -331,13 +405,20 @@ pub fn parse_syms(b: &[u8]) -> Result<ElfSyms> {
 /// whole for its `DT_NEEDED` names (it has no symbols to report).
 /// The folders of `DT_RUNPATH` (or `DT_RPATH` when there is no `RUNPATH`) of the `.dynamic` section.
 fn runpath_of(src: &(impl Source + ?Sized), secs: &[Section]) -> Vec<String> {
-    let Some(dynamic) = secs.iter().find(|s| s.kind == SHT_DYNAMIC) else { return Vec::new() };
-    let (Some(entries), Some(strs)) = (body(src, dynamic), secs.get(dynamic.link).and_then(|t| body(src, t))) else {
+    let Some(dynamic) = secs.iter().find(|s| s.kind == SHT_DYNAMIC) else {
+        return Vec::new();
+    };
+    let (Some(entries), Some(strs)) = (
+        body(src, dynamic),
+        secs.get(dynamic.link).and_then(|t| body(src, t)),
+    ) else {
         return Vec::new();
     };
     let (mut rpath, mut runpath) = (None, None);
     for e in entries.as_chunks::<16>().0.iter().take(4096) {
-        let (Some(tag), Some(val)) = (u64_at(e, 0), u64_at(e, 8)) else { break };
+        let (Some(tag), Some(val)) = (u64_at(e, 0), u64_at(e, 8)) else {
+            break;
+        };
         let get = || usize::try_from(val).ok().and_then(|o| cstr(&strs, o));
         match tag {
             0 => break,
@@ -346,7 +427,15 @@ fn runpath_of(src: &(impl Source + ?Sized), secs: &[Section]) -> Vec<String> {
             _ => {}
         }
     }
-    runpath.or(rpath).map(|p| p.split(':').filter(|d| !d.is_empty()).map(str::to_string).collect()).unwrap_or_default()
+    runpath
+        .or(rpath)
+        .map(|p| {
+            p.split(':')
+                .filter(|d| !d.is_empty())
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// What the loader reads to find the libraries of a file: its `DT_NEEDED` names (as `needs_of` gives them), its `DT_RPATH` and its `DT_RUNPATH`
@@ -366,10 +455,15 @@ pub fn read_dynamic_links(path: &Path) -> Option<DynamicLinks> {
     }
     let secs = sections(&src).ok()?;
     let dynamic = secs.iter().find(|s| s.kind == SHT_DYNAMIC)?;
-    let (entries, strs) = (body(&src, dynamic)?, secs.get(dynamic.link).and_then(|t| body(&src, t))?);
+    let (entries, strs) = (
+        body(&src, dynamic)?,
+        secs.get(dynamic.link).and_then(|t| body(&src, t))?,
+    );
     let (mut rpath, mut runpath) = (None, None);
     for e in entries.as_chunks::<16>().0.iter().take(4096) {
-        let (Some(tag), Some(val)) = (u64_at(e, 0), u64_at(e, 8)) else { break };
+        let (Some(tag), Some(val)) = (u64_at(e, 0), u64_at(e, 8)) else {
+            break;
+        };
         let get = || usize::try_from(val).ok().and_then(|o| cstr(&strs, o));
         match tag {
             0 => break,
@@ -378,8 +472,20 @@ pub fn read_dynamic_links(path: &Path) -> Option<DynamicLinks> {
             _ => {}
         }
     }
-    let split = |p: Option<String>| p.map(|p| p.split(':').filter(|d| !d.is_empty()).map(str::to_string).collect()).unwrap_or_default();
-    Some(DynamicLinks { needs: needs_of(&src, &secs), rpath: split(rpath), runpath: split(runpath) })
+    let split = |p: Option<String>| {
+        p.map(|p| {
+            p.split(':')
+                .filter(|d| !d.is_empty())
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+    };
+    Some(DynamicLinks {
+        needs: needs_of(&src, &secs),
+        rpath: split(rpath),
+        runpath: split(runpath),
+    })
 }
 
 pub fn read_elf_info(path: &Path) -> Result<ElfInfo> {
@@ -390,9 +496,17 @@ pub fn read_elf_info(path: &Path) -> Result<ElfInfo> {
     let secs = sections(&src)?;
     if secs.is_empty() {
         let bytes = std::fs::read(path).with_context(|| format!("read {}", path.display()))?;
-        return Ok(ElfInfo { needs: crate::elf_needs_bytes(&bytes).unwrap_or_default(), runpath: Vec::new(), syms: ElfSyms::default() });
+        return Ok(ElfInfo {
+            needs: crate::elf_needs_bytes(&bytes).unwrap_or_default(),
+            runpath: Vec::new(),
+            syms: ElfSyms::default(),
+        });
     }
-    Ok(ElfInfo { needs: needs_of(&src, &secs), runpath: runpath_of(&src, &secs), syms: syms_of(&src, &secs)? })
+    Ok(ElfInfo {
+        needs: needs_of(&src, &secs),
+        runpath: runpath_of(&src, &secs),
+        syms: syms_of(&src, &secs)?,
+    })
 }
 
 /// Is this file a little-endian ELF64 shared object or program, and what is its `DT_SONAME`? `None`: not such a file (or unreadable). `Some(None)`: an ELF file with no
@@ -403,11 +517,22 @@ pub fn elf_soname(path: &Path) -> Option<Option<String>> {
     if !is_elf64(&src) {
         return None;
     }
-    let Ok(secs) = sections(&src) else { return Some(None) };
-    let Some(dynamic) = secs.iter().find(|s| s.kind == SHT_DYNAMIC) else { return Some(None) };
-    let (Some(entries), Some(strs)) = (body(&src, dynamic), secs.get(dynamic.link).and_then(|t| body(&src, t))) else { return Some(None) };
+    let Ok(secs) = sections(&src) else {
+        return Some(None);
+    };
+    let Some(dynamic) = secs.iter().find(|s| s.kind == SHT_DYNAMIC) else {
+        return Some(None);
+    };
+    let (Some(entries), Some(strs)) = (
+        body(&src, dynamic),
+        secs.get(dynamic.link).and_then(|t| body(&src, t)),
+    ) else {
+        return Some(None);
+    };
     for e in entries.as_chunks::<16>().0.iter().take(4096) {
-        let (Some(tag), Some(val)) = (u64_at(e, 0), u64_at(e, 8)) else { break };
+        let (Some(tag), Some(val)) = (u64_at(e, 0), u64_at(e, 8)) else {
+            break;
+        };
         match tag {
             0 => break,
             14 => return Some(usize::try_from(val).ok().and_then(|o| cstr(&strs, o))),
@@ -419,8 +544,17 @@ pub fn elf_soname(path: &Path) -> Option<Option<String>> {
 
 /// The libraries of glibc, whose version names (`GLIBC_2.39`) the host must provide.
 const GLIBC_FILES: &[&str] = &[
-    "libc.so.6", "libm.so.6", "libpthread.so.0", "libdl.so.2", "librt.so.1", "libresolv.so.2", "libutil.so.1", "libanl.so.1",
-    "ld-linux-x86-64.so.2", "libmvec.so.1", "libthread_db.so.1",
+    "libc.so.6",
+    "libm.so.6",
+    "libpthread.so.0",
+    "libdl.so.2",
+    "librt.so.1",
+    "libresolv.so.2",
+    "libutil.so.1",
+    "libanl.so.1",
+    "ld-linux-x86-64.so.2",
+    "libmvec.so.1",
+    "libthread_db.so.1",
 ];
 
 /// The numbers of a `GLIBC_2.39` version name (`[2, 39]`); `GLIBC_PRIVATE` and the others give `None`.
@@ -469,7 +603,10 @@ mod tests {
     #[test]
     fn garbage_and_non_elf_give_empty_results() {
         assert_eq!(parse_syms(b"").unwrap(), ElfSyms::default());
-        assert_eq!(parse_syms(b"#!/bin/sh\necho\n").unwrap(), ElfSyms::default());
+        assert_eq!(
+            parse_syms(b"#!/bin/sh\necho\n").unwrap(),
+            ElfSyms::default()
+        );
         let mut elf = vec![0u8; 64];
         elf[..4].copy_from_slice(b"\x7fELF");
         elf[4] = 2;
@@ -485,7 +622,16 @@ mod tests {
     #[test]
     fn truncations_of_a_real_file_never_panic() {
         let real = std::fs::read("/proc/self/exe").unwrap();
-        for cut in [0usize, 10, 63, 64, 200, 4096, real.len() / 2, real.len() - 1] {
+        for cut in [
+            0usize,
+            10,
+            63,
+            64,
+            200,
+            4096,
+            real.len() / 2,
+            real.len() - 1,
+        ] {
             let _ = parse_syms(&real[..cut.min(real.len())]);
         }
         let mut bent = real.clone();
@@ -532,7 +678,11 @@ pub(crate) mod glibc_tests {
 
     /// A minimal ELF64 with section headers: a null section, `.dynamic` (linked to `.dynstr`) and `.dynstr`.
     pub(crate) fn elf_with_dynamic(entries: &[(u64, u64)], strtab: &[u8]) -> Vec<u8> {
-        let dynamic: Vec<u8> = entries.iter().chain(&[(0u64, 0u64)]).flat_map(|(t, v)| t.to_le_bytes().into_iter().chain(v.to_le_bytes())).collect();
+        let dynamic: Vec<u8> = entries
+            .iter()
+            .chain(&[(0u64, 0u64)])
+            .flat_map(|(t, v)| t.to_le_bytes().into_iter().chain(v.to_le_bytes()))
+            .collect();
         let mut f = vec![0u8; 64];
         f[..4].copy_from_slice(b"\x7fELF");
         f[4] = 2;
@@ -552,7 +702,12 @@ pub(crate) mod glibc_tests {
             h[0x28..0x2C].copy_from_slice(&link.to_le_bytes());
             h
         };
-        let table: Vec<u8> = [sh(0, 0, 0, 0), sh(SHT_DYNAMIC, dyn_off, dynamic.len(), 2), sh(3, str_off, strtab.len(), 0)].concat();
+        let table: Vec<u8> = [
+            sh(0, 0, 0, 0),
+            sh(SHT_DYNAMIC, dyn_off, dynamic.len(), 2),
+            sh(3, str_off, strtab.len(), 0),
+        ]
+        .concat();
         f.extend(table);
         f[0x28..0x30].copy_from_slice(&(shoff as u64).to_le_bytes());
         f[0x3A..0x3C].copy_from_slice(&64u16.to_le_bytes());
@@ -575,7 +730,10 @@ pub(crate) mod glibc_tests {
         std::fs::write(&p, elf_with_dynamic(&[(15, 39)], strtab)).unwrap();
         assert_eq!(read_elf_info(&p).unwrap().runpath, ["old"]);
         std::fs::write(&p, elf_with_dynamic(&[(15, 39), (29, 13)], strtab)).unwrap();
-        assert_eq!(read_elf_info(&p).unwrap().runpath, ["$ORIGIN/libproxy", "/opt/lib"]);
+        assert_eq!(
+            read_elf_info(&p).unwrap().runpath,
+            ["$ORIGIN/libproxy", "/opt/lib"]
+        );
         // None: an empty list. A value outside the string table: no panic.
         std::fs::write(&p, elf_with_dynamic(&[(1, 1)], strtab)).unwrap();
         assert!(read_elf_info(&p).unwrap().runpath.is_empty());

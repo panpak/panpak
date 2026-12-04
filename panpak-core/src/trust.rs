@@ -60,13 +60,23 @@ pub const STEP_KEYS: &[&str] = &["by", "from", "to", "recovery", "sig"];
 
 /// `blake3:<hash of the public key>`.
 pub fn commitment_of(vk: &VerifyingKey) -> String {
-    format!("blake3:{}", crate::hex(blake3::hash(vk.as_bytes()).as_bytes()))
+    format!(
+        "blake3:{}",
+        crate::hex(blake3::hash(vk.as_bytes()).as_bytes())
+    )
 }
 
 /// The 32 bytes of a commitment text, which must be `blake3:` and 64 lowercase hex characters.
 pub fn parse_commitment(s: &str) -> Result<[u8; 32]> {
-    let h = s.strip_prefix("blake3:").context("a recovery commitment starts with `blake3:`")?;
-    ensure!(h.len() == 64 && h.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)), "a recovery commitment is `blake3:` and 64 lowercase hex characters");
+    let h = s
+        .strip_prefix("blake3:")
+        .context("a recovery commitment starts with `blake3:`")?;
+    ensure!(
+        h.len() == 64
+            && h.bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
+        "a recovery commitment is `blake3:` and 64 lowercase hex characters"
+    );
     let mut out = [0u8; 32];
     for (i, d) in out.iter_mut().enumerate() {
         *d = u8::from_str_radix(&h[2 * i..2 * i + 2], 16)?;
@@ -76,7 +86,13 @@ pub fn parse_commitment(s: &str) -> Result<[u8; 32]> {
 
 /// The bytes a succession signature covers: the label, the app id (length first), who signs (0 the root, 1 the recovery key), the key that signs, the new
 /// root and the recovery commitment afterwards. A signature belongs to one app and one step.
-pub fn succession_message(app_id: &str, by_recovery: bool, from: &VerifyingKey, to: &VerifyingKey, new_recovery: &[u8; 32]) -> Vec<u8> {
+pub fn succession_message(
+    app_id: &str,
+    by_recovery: bool,
+    from: &VerifyingKey,
+    to: &VerifyingKey,
+    new_recovery: &[u8; 32],
+) -> Vec<u8> {
     let mut m = Vec::with_capacity(LABEL_SUCCESSION.len() + 3 + app_id.len() + 97);
     m.extend_from_slice(LABEL_SUCCESSION);
     m.extend_from_slice(&(app_id.len() as u16).to_le_bytes());
@@ -92,16 +108,31 @@ pub fn succession_message(app_id: &str, by_recovery: bool, from: &VerifyingKey, 
 /// (`example.org` and `org.example.app`).
 pub fn domain_fits_id(domain: &str, app_id: &str) -> bool {
     let labels: Vec<&str> = domain.split('.').collect();
-    let ok_label = |l: &str| !l.is_empty() && l.len() <= 63 && l.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') && !l.starts_with('-') && !l.ends_with('-');
+    let ok_label = |l: &str| {
+        !l.is_empty()
+            && l.len() <= 63
+            && l.bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+            && !l.starts_with('-')
+            && !l.ends_with('-')
+    };
     if domain.len() > 253 || labels.len() < 2 || !labels.iter().all(|l| ok_label(l)) {
         return false;
     }
     let id: Vec<&str> = app_id.split('.').collect();
-    id.len() >= labels.len() && labels.iter().rev().zip(id.iter()).all(|(d, i)| d.eq_ignore_ascii_case(i))
+    id.len() >= labels.len()
+        && labels
+            .iter()
+            .rev()
+            .zip(id.iter())
+            .all(|(d, i)| d.eq_ignore_ascii_case(i))
 }
 
 fn bad(what: &str) -> anyhow::Error {
-    coded(ErrorCode::E0003, format!("[trust] {what} (corrupt or tampered file: redownload it from a trusted source)"))
+    coded(
+        ErrorCode::E0003,
+        format!("[trust] {what} (corrupt or tampered file: redownload it from a trusted source)"),
+    )
 }
 
 /// The message for a package that has no `[trust]` table: it was made before the table existed.
@@ -112,18 +143,27 @@ pub fn require(man: &crate::Manifest) -> Result<&Trust> {
 /// The `[trust]` table of a manifest whose signature is verified: a reader that does not know what it asks refuses with "update panpak", and the forms are checked.
 pub fn check(man: &crate::Manifest) -> Result<()> {
     let t = require(man)?;
-    let newer = |what: &str| coded(ErrorCode::E0002, format!("{what}: update panpak to the latest version"));
+    let newer = |what: &str| {
+        coded(
+            ErrorCode::E0002,
+            format!("{what}: update panpak to the latest version"),
+        )
+    };
     if t.root.is_empty() {
         return Err(bad("has no root key"));
     }
     if t.root.len() != 1 {
-        return Err(newer("this package names more than one root key, which this panpak does not understand"));
+        return Err(newer(
+            "this package names more than one root key, which this panpak does not understand",
+        ));
     }
     if t.threshold != 1 {
         return Err(newer(&format!("this package asks for {} signatures of the root, which this panpak does not understand", t.threshold)));
     }
-    crate::parse_pubkey(&t.root[0]).map_err(|_| bad("root is not a key of the form ed25519:<64 hex>"))?;
-    parse_commitment(&t.recovery).map_err(|_| bad("recovery is not a commitment of the form blake3:<64 hex>"))?;
+    crate::parse_pubkey(&t.root[0])
+        .map_err(|_| bad("root is not a key of the form ed25519:<64 hex>"))?;
+    parse_commitment(&t.recovery)
+        .map_err(|_| bad("recovery is not a commitment of the form blake3:<64 hex>"))?;
     if let Some(d) = &t.domain {
         crate::ensure_code!(domain_fits_id(d, &man.app.id), ErrorCode::E0003, "[trust] domain {d:?} does not fit the app id {}: the domain, read backwards, must be the beginning of the id (example.org for org.example.app)", man.app.id);
     }
@@ -132,13 +172,24 @@ pub fn check(man: &crate::Manifest) -> Result<()> {
     }
     for s in &t.chain {
         if s.by != "root" && s.by != "recovery" {
-            return Err(newer(&format!("a succession of this package is signed by {:?}, which this panpak does not know", s.by)));
+            return Err(newer(&format!(
+                "a succession of this package is signed by {:?}, which this panpak does not know",
+                s.by
+            )));
         }
         crate::parse_pubkey(&s.from).map_err(|_| bad("a succession has a bad `from` key"))?;
         crate::parse_pubkey(&s.to).map_err(|_| bad("a succession has a bad `to` key"))?;
-        parse_commitment(&s.recovery).map_err(|_| bad("a succession has a bad recovery commitment"))?;
-        if s.sig.len() != 128 || !s.sig.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
-            return Err(bad("a succession signature is not 128 lowercase hex characters"));
+        parse_commitment(&s.recovery)
+            .map_err(|_| bad("a succession has a bad recovery commitment"))?;
+        if s.sig.len() != 128
+            || !s
+                .sig
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        {
+            return Err(bad(
+                "a succession signature is not 128 lowercase hex characters",
+            ));
         }
     }
     Ok(())
@@ -154,7 +205,8 @@ pub struct Pin {
 fn sig_of(hex: &str) -> Result<ed25519_dalek::Signature> {
     let mut raw = [0u8; 64];
     for (i, d) in raw.iter_mut().enumerate() {
-        *d = u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).map_err(|_| coded(ErrorCode::E1005, "succession signature is not hex"))?;
+        *d = u8::from_str_radix(&hex[2 * i..2 * i + 2], 16)
+            .map_err(|_| coded(ErrorCode::E1005, "succession signature is not hex"))?;
     }
     Ok(ed25519_dalek::Signature::from_bytes(&raw))
 }
@@ -178,7 +230,11 @@ pub fn follow(app_id: &str, pin: &Pin, new: &Trust) -> Result<usize> {
         let to = crate::parse_pubkey(&s.to)?;
         let new_rec = parse_commitment(&s.recovery)?;
         let by_recovery = s.by == "recovery";
-        let starts_here = if by_recovery { commitment_of(&from) == recovery } else { s.from == root };
+        let starts_here = if by_recovery {
+            commitment_of(&from) == recovery
+        } else {
+            s.from == root
+        };
         if followed == 0 && !starts_here {
             continue; // history before the pin
         }
@@ -187,17 +243,28 @@ pub fn follow(app_id: &str, pin: &Pin, new: &Trust) -> Result<usize> {
         }
         if by_recovery {
             // The recovery key is revealed; its hash is the commitment that was pinned.
-            ensure!(commitment_of(&from) == recovery, "the recovery key of the succession is not the one that the app committed to");
+            ensure!(
+                commitment_of(&from) == recovery,
+                "the recovery key of the succession is not the one that the app committed to"
+            );
         } else if s.recovery != recovery {
-            return Err(err("a succession signed by the root cannot change the recovery commitment: refused"));
+            return Err(err(
+                "a succession signed by the root cannot change the recovery commitment: refused",
+            ));
         }
-        from.verify_strict(&succession_message(app_id, by_recovery, &from, &to, &new_rec), &sig_of(&s.sig)?).map_err(|_| err("invalid succession: bad signature"))?;
+        from.verify_strict(
+            &succession_message(app_id, by_recovery, &from, &to, &new_rec),
+            &sig_of(&s.sig)?,
+        )
+        .map_err(|_| err("invalid succession: bad signature"))?;
         root = s.to.clone();
         recovery = s.recovery.clone();
         followed += 1;
     }
     if followed == 0 {
-        return Err(err("the succession of the package does not start from the key that this app pins: refused"));
+        return Err(err(
+            "the succession of the package does not start from the key that this app pins: refused",
+        ));
     }
     if root != *new_root || recovery != new.recovery {
         return Err(err("the succession does not end at the key and the recovery commitment that the package names: refused"));
@@ -241,7 +308,10 @@ pub const SOURCE_AUTHOR: &str = "author";
 
 impl State {
     pub fn parse(text: &str) -> State {
-        let mut s = State { source: SOURCE_AUTHOR.to_string(), ..State::default() };
+        let mut s = State {
+            source: SOURCE_AUTHOR.to_string(),
+            ..State::default()
+        };
         for line in text.lines() {
             let line = line.trim();
             if line.is_empty() || line.starts_with('#') {
@@ -278,11 +348,18 @@ impl State {
             out.push_str(&format!("recovery={r}\n"));
         }
         out.push_str(&format!("source={}\n", self.source));
-        out.push_str(&format!("floor={}\nseen_revision={}\n", self.floor, self.seen_revision));
+        out.push_str(&format!(
+            "floor={}\nseen_revision={}\n",
+            self.floor, self.seen_revision
+        ));
         if self.forced_host {
             out.push_str("forced_host=1\n");
         }
-        for (k, v) in [("switch_note", &self.switch_note), ("hold", &self.hold), ("confirmed", &self.confirmed)] {
+        for (k, v) in [
+            ("switch_note", &self.switch_note),
+            ("hold", &self.hold),
+            ("confirmed", &self.confirmed),
+        ] {
             if let Some(v) = v {
                 out.push_str(&format!("{k}={v}\n"));
             }
@@ -296,13 +373,18 @@ impl State {
 
     /// The pin: the first root and the commitment, when both are there.
     pub fn pin(&self) -> Option<Pin> {
-        Some(Pin { root: self.roots.first()?.clone(), recovery: self.recovery.clone()? })
+        Some(Pin {
+            root: self.roots.first()?.clone(),
+            recovery: self.recovery.clone()?,
+        })
     }
 }
 
 /// The state of an app, if it has a file. A file that cannot be read is no state (the app then has no pin and is not started).
 pub fn read(appdir: &Path) -> Option<State> {
-    std::fs::read_to_string(appdir.join(FILE)).ok().map(|t| State::parse(&t))
+    std::fs::read_to_string(appdir.join(FILE))
+        .ok()
+        .map(|t| State::parse(&t))
 }
 
 pub fn write(appdir: &Path, state: &State) -> Result<()> {
@@ -311,7 +393,10 @@ pub fn write(appdir: &Path, state: &State) -> Result<()> {
 
 /// Read the state (an empty one when there is none), let `f` change it, write it back.
 pub fn modify(appdir: &Path, f: impl FnOnce(&mut State)) -> Result<()> {
-    let mut s = read(appdir).unwrap_or_else(|| State { source: SOURCE_AUTHOR.to_string(), ..State::default() });
+    let mut s = read(appdir).unwrap_or_else(|| State {
+        source: SOURCE_AUTHOR.to_string(),
+        ..State::default()
+    });
     f(&mut s);
     write(appdir, &s)
 }
@@ -341,25 +426,43 @@ pub fn phrase_of(secret: &[u8; 32]) -> Vec<String> {
             bits.push(b >> i & 1 == 1);
         }
     }
-    bits.chunks(11).map(|c| word(c.iter().fold(0usize, |a, &b| a << 1 | b as usize)).to_string()).collect()
+    bits.chunks(11)
+        .map(|c| word(c.iter().fold(0usize, |a, &b| a << 1 | b as usize)).to_string())
+        .collect()
 }
 
 /// The key of a phrase; the check catches a word that was written wrong.
 pub fn secret_of(phrase: &str) -> Result<[u8; 32]> {
-    let words: Vec<String> = phrase.split_whitespace().map(|w| w.to_ascii_lowercase()).collect();
-    ensure!(words.len() == 24, "a recovery phrase has 24 words, this one has {}", words.len());
-    let index: std::collections::HashMap<&str, usize> = WORDS.lines().enumerate().map(|(i, w)| (w, i)).collect();
+    let words: Vec<String> = phrase
+        .split_whitespace()
+        .map(|w| w.to_ascii_lowercase())
+        .collect();
+    ensure!(
+        words.len() == 24,
+        "a recovery phrase has 24 words, this one has {}",
+        words.len()
+    );
+    let index: std::collections::HashMap<&str, usize> =
+        WORDS.lines().enumerate().map(|(i, w)| (w, i)).collect();
     let mut bits: Vec<bool> = Vec::with_capacity(264);
     for w in &words {
-        let i = *index.get(w.as_str()).with_context(|| format!("{w:?} is not a word of the recovery phrase"))?;
+        let i = *index
+            .get(w.as_str())
+            .with_context(|| format!("{w:?} is not a word of the recovery phrase"))?;
         for k in (0..11).rev() {
             bits.push(i >> k & 1 == 1);
         }
     }
-    let bytes: Vec<u8> = bits.chunks(8).map(|c| c.iter().fold(0u8, |a, &b| a << 1 | b as u8)).collect();
+    let bytes: Vec<u8> = bits
+        .chunks(8)
+        .map(|c| c.iter().fold(0u8, |a, &b| a << 1 | b as u8))
+        .collect();
     let mut secret = [0u8; 32];
     secret.copy_from_slice(&bytes[..32]);
-    ensure!(bytes[32] == check_byte(&secret), "the recovery phrase does not check: a word is wrong or out of place");
+    ensure!(
+        bytes[32] == check_byte(&secret),
+        "the recovery phrase does not check: a word is wrong or out of place"
+    );
     Ok(secret)
 }
 
@@ -385,27 +488,60 @@ struct ChainFile {
 }
 
 fn read_chain_file(path: &Path) -> ChainFile {
-    std::fs::read_to_string(path).ok().and_then(|t| toml::from_str::<ChainFile>(&t).ok()).unwrap_or_default()
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|t| toml::from_str::<ChainFile>(&t).ok())
+        .unwrap_or_default()
 }
 
 /// The steps kept for `app`, oldest first.
 pub fn read_chain(path: &Path, app: &str) -> Vec<Step> {
-    read_chain_file(path).chain.into_iter().filter(|e| e.app == app).map(|e| Step { by: e.by, from: e.from, to: e.to, recovery: e.recovery, sig: e.sig }).collect()
+    read_chain_file(path)
+        .chain
+        .into_iter()
+        .filter(|e| e.app == app)
+        .map(|e| Step {
+            by: e.by,
+            from: e.from,
+            to: e.to,
+            recovery: e.recovery,
+            sig: e.sig,
+        })
+        .collect()
 }
 
 /// Keep `chain` for `app`; the steps of the other apps in the file stay as they are.
 pub fn write_chain(path: &Path, app: &str, chain: &[Step]) -> Result<()> {
     let mut file = read_chain_file(path);
     file.chain.retain(|e| e.app != app);
-    file.chain.extend(chain.iter().map(|s| ChainEntry { app: app.to_string(), by: s.by.clone(), from: s.from.clone(), to: s.to.clone(), recovery: s.recovery.clone(), sig: s.sig.clone() }));
+    file.chain.extend(chain.iter().map(|s| ChainEntry {
+        app: app.to_string(),
+        by: s.by.clone(),
+        from: s.from.clone(),
+        to: s.to.clone(),
+        recovery: s.recovery.clone(),
+        sig: s.sig.clone(),
+    }));
     let text = format!("# The successions of this signing key, by app; panpak puts them in every package. A public file.\n{}", toml::to_string(&file)?);
     crate::durable::write_file(path, text.as_bytes(), 0o644)
 }
 
 /// A step, signed.
-pub fn sign_step(signer: &ed25519_dalek::SigningKey, app_id: &str, by_recovery: bool, to: &VerifyingKey, new_recovery: &[u8; 32]) -> ed25519_dalek::Signature {
+pub fn sign_step(
+    signer: &ed25519_dalek::SigningKey,
+    app_id: &str,
+    by_recovery: bool,
+    to: &VerifyingKey,
+    new_recovery: &[u8; 32],
+) -> ed25519_dalek::Signature {
     use ed25519_dalek::Signer;
-    signer.sign(&succession_message(app_id, by_recovery, &signer.verifying_key(), to, new_recovery))
+    signer.sign(&succession_message(
+        app_id,
+        by_recovery,
+        &signer.verifying_key(),
+        to,
+        new_recovery,
+    ))
 }
 
 #[cfg(test)]
@@ -419,12 +555,36 @@ mod tests {
     fn pubkey(sk: &SigningKey) -> String {
         format!("ed25519:{}", crate::hex(sk.verifying_key().as_bytes()))
     }
-    fn step(app: &str, by_recovery: bool, signer: &SigningKey, to: &SigningKey, new_rec: &str) -> Step {
-        let msg = succession_message(app, by_recovery, &signer.verifying_key(), &to.verifying_key(), &parse_commitment(new_rec).unwrap());
-        Step { by: if by_recovery { "recovery" } else { "root" }.into(), from: pubkey(signer), to: pubkey(to), recovery: new_rec.into(), sig: crate::hex(&signer.sign(&msg).to_bytes()) }
+    fn step(
+        app: &str,
+        by_recovery: bool,
+        signer: &SigningKey,
+        to: &SigningKey,
+        new_rec: &str,
+    ) -> Step {
+        let msg = succession_message(
+            app,
+            by_recovery,
+            &signer.verifying_key(),
+            &to.verifying_key(),
+            &parse_commitment(new_rec).unwrap(),
+        );
+        Step {
+            by: if by_recovery { "recovery" } else { "root" }.into(),
+            from: pubkey(signer),
+            to: pubkey(to),
+            recovery: new_rec.into(),
+            sig: crate::hex(&signer.sign(&msg).to_bytes()),
+        }
     }
     fn trust(root: &SigningKey, rec: &str, chain: Vec<Step>) -> Trust {
-        Trust { root: vec![pubkey(root)], threshold: 1, recovery: rec.into(), domain: None, chain }
+        Trust {
+            root: vec![pubkey(root)],
+            threshold: 1,
+            recovery: rec.into(),
+            domain: None,
+            chain,
+        }
     }
 
     #[test]
@@ -451,17 +611,46 @@ mod tests {
         let (a, b, c) = (key(1), key(2), key(3));
         let rec_sk = key(9);
         let rec = commitment_of(&rec_sk.verifying_key());
-        let pin = Pin { root: pubkey(&a), recovery: rec.clone() };
-        assert_eq!(follow("org.x.app", &pin, &trust(&a, &rec, vec![])).unwrap(), 0);
+        let pin = Pin {
+            root: pubkey(&a),
+            recovery: rec.clone(),
+        };
+        assert_eq!(
+            follow("org.x.app", &pin, &trust(&a, &rec, vec![])).unwrap(),
+            0
+        );
         // Another root with no chain: refused.
         assert!(follow("org.x.app", &pin, &trust(&b, &rec, vec![])).is_err());
         // a to b by the root: followed, one step. A second step b to c is followed from a pin at b, and skipped as history from a pin at a... no: from a it is two steps.
         let s1 = step("org.x.app", false, &a, &b, &rec);
         let s2 = step("org.x.app", false, &b, &c, &rec);
-        assert_eq!(follow("org.x.app", &pin, &trust(&b, &rec, vec![s1.clone()])).unwrap(), 1);
-        assert_eq!(follow("org.x.app", &pin, &trust(&c, &rec, vec![s1.clone(), s2.clone()])).unwrap(), 2);
-        let at_b = Pin { root: pubkey(&b), recovery: rec.clone() };
-        assert_eq!(follow("org.x.app", &at_b, &trust(&c, &rec, vec![s1.clone(), s2.clone()])).unwrap(), 1, "the step before the pin is history");
+        assert_eq!(
+            follow("org.x.app", &pin, &trust(&b, &rec, vec![s1.clone()])).unwrap(),
+            1
+        );
+        assert_eq!(
+            follow(
+                "org.x.app",
+                &pin,
+                &trust(&c, &rec, vec![s1.clone(), s2.clone()])
+            )
+            .unwrap(),
+            2
+        );
+        let at_b = Pin {
+            root: pubkey(&b),
+            recovery: rec.clone(),
+        };
+        assert_eq!(
+            follow(
+                "org.x.app",
+                &at_b,
+                &trust(&c, &rec, vec![s1.clone(), s2.clone()])
+            )
+            .unwrap(),
+            1,
+            "the step before the pin is history"
+        );
         // A chain that does not end at the key of the package, a step of another app, a chain that starts elsewhere.
         assert!(follow("org.x.app", &pin, &trust(&c, &rec, vec![s1.clone()])).is_err());
         assert!(follow("org.y.app", &pin, &trust(&b, &rec, vec![s1.clone()])).is_err());
@@ -474,15 +663,28 @@ mod tests {
         let (rec_sk, new_rec_sk) = (key(9), key(10));
         let rec = commitment_of(&rec_sk.verifying_key());
         let new_rec = commitment_of(&new_rec_sk.verifying_key());
-        let pin = Pin { root: pubkey(&a), recovery: rec.clone() };
+        let pin = Pin {
+            root: pubkey(&a),
+            recovery: rec.clone(),
+        };
         // A thief with the root makes a succession to his own key and a commitment of his own: refused.
         let theft = step("org.x.app", false, &a, &b, &new_rec);
         assert!(follow("org.x.app", &pin, &trust(&b, &new_rec, vec![theft])).is_err());
         // The person reveals the recovery key: a new root and a new commitment. Valid from the pin, and also from a pin that the thief moved to b.
         let fix = step("org.x.app", true, &rec_sk, &c, &new_rec);
-        assert_eq!(follow("org.x.app", &pin, &trust(&c, &new_rec, vec![fix.clone()])).unwrap(), 1);
-        let moved = Pin { root: pubkey(&b), recovery: rec.clone() };
-        assert_eq!(follow("org.x.app", &moved, &trust(&c, &new_rec, vec![fix])).unwrap(), 1, "the recovery succession wins over the root that was stolen");
+        assert_eq!(
+            follow("org.x.app", &pin, &trust(&c, &new_rec, vec![fix.clone()])).unwrap(),
+            1
+        );
+        let moved = Pin {
+            root: pubkey(&b),
+            recovery: rec.clone(),
+        };
+        assert_eq!(
+            follow("org.x.app", &moved, &trust(&c, &new_rec, vec![fix])).unwrap(),
+            1,
+            "the recovery succession wins over the root that was stolen"
+        );
         // A recovery step signed by a key that is not the committed one.
         let wrong = step("org.x.app", true, &key(11), &c, &new_rec);
         assert!(follow("org.x.app", &pin, &trust(&c, &new_rec, vec![wrong])).is_err());
@@ -492,7 +694,10 @@ mod tests {
     fn a_tampered_signature_and_the_old_bare_form_are_not_a_succession() {
         let (a, b) = (key(1), key(2));
         let rec = commitment_of(&key(9).verifying_key());
-        let pin = Pin { root: pubkey(&a), recovery: rec.clone() };
+        let pin = Pin {
+            root: pubkey(&a),
+            recovery: rec.clone(),
+        };
         let mut s = step("org.x.app", false, &a, &b, &rec);
         let first = if &s.sig[0..2] == "00" { "ff" } else { "00" };
         s.sig.replace_range(0..2, first);
@@ -517,7 +722,10 @@ mod tests {
         assert_eq!(secret_of(&zeros).unwrap(), [0u8; 32]);
         assert_eq!(WORDS.lines().count(), 2048);
         use sha2::Digest;
-        assert_eq!(crate::hex(&sha2::Sha256::digest(WORDS.as_bytes())), "2f5eed53a4727b4bf8880d8f3f199efc90e58503646d9ff8eff3a2ed3b24dbda");
+        assert_eq!(
+            crate::hex(&sha2::Sha256::digest(WORDS.as_bytes())),
+            "2f5eed53a4727b4bf8880d8f3f199efc90e58503646d9ff8eff3a2ed3b24dbda"
+        );
     }
 
     #[test]
@@ -527,7 +735,13 @@ mod tests {
         let f = d.join("k.chain");
         let _ = std::fs::remove_file(&f);
         assert!(read_chain(&f, "org.a.app").is_empty());
-        let st = Step { by: "root".into(), from: "ed25519:aa".into(), to: "ed25519:bb".into(), recovery: "blake3:cc".into(), sig: "dd".into() };
+        let st = Step {
+            by: "root".into(),
+            from: "ed25519:aa".into(),
+            to: "ed25519:bb".into(),
+            recovery: "blake3:cc".into(),
+            sig: "dd".into(),
+        };
         write_chain(&f, "org.a.app", &[st.clone(), st.clone()]).unwrap();
         write_chain(&f, "org.b.app", &[st]).unwrap();
         assert_eq!(read_chain(&f, "org.a.app").len(), 2);
@@ -564,7 +778,10 @@ mod tests {
         let text = "# x\nroot=ed25519:aa\nroot=ed25519:bb\nrecovery=blake3:cc\nfloor=4\nseen_revision=9\nfuture=1\nswitch_note=rev 3\n";
         let s = State::parse(text);
         assert_eq!(s.roots.len(), 2);
-        assert_eq!((s.floor, s.seen_revision, s.source.as_str()), (4, 9, "author"));
+        assert_eq!(
+            (s.floor, s.seen_revision, s.source.as_str()),
+            (4, 9, "author")
+        );
         let again = State::parse(&s.render());
         assert_eq!(again, s);
         assert!(s.render().contains("future=1") && s.render().contains("switch_note=rev 3"));

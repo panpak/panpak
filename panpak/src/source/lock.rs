@@ -33,9 +33,23 @@ pub fn path_in(dir: &Path) -> PathBuf {
 impl Lock {
     pub fn check(&self) -> Result<()> {
         let d = &self.image.manifest_digest;
-        ensure!(d.len() == 71 && d.starts_with("sha256:") && d[7..].bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()), "panpak.lock: image.manifest_digest must be sha256:<64 lowercase hex>");
+        ensure!(
+            d.len() == 71
+                && d.starts_with("sha256:")
+                && d[7..]
+                    .bytes()
+                    .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()),
+            "panpak.lock: image.manifest_digest must be sha256:<64 lowercase hex>"
+        );
         let s = &self.image.snapshot;
-        ensure!(s.len() == 16 && s.as_bytes()[8] == b'T' && s.as_bytes()[15] == b'Z' && s[..8].bytes().all(|b| b.is_ascii_digit()) && s[9..15].bytes().all(|b| b.is_ascii_digit()), "panpak.lock: image.snapshot must look like 20261107T000000Z");
+        ensure!(
+            s.len() == 16
+                && s.as_bytes()[8] == b'T'
+                && s.as_bytes()[15] == b'Z'
+                && s[..8].bytes().all(|b| b.is_ascii_digit())
+                && s[9..15].bytes().all(|b| b.is_ascii_digit()),
+            "panpak.lock: image.snapshot must look like 20261107T000000Z"
+        );
         let k = image::known(&self.image.name)?;
         for e in &self.image.patches {
             ensure!(k.patches.iter().any(|p| p.entry() == *e), "panpak.lock: the patch {e:?} is not one this panpak has for {}; run `panpak build --update-lock`", k.name);
@@ -46,7 +60,14 @@ impl Lock {
     /// The lock that the tool would write today for an image name.
     pub fn current_for(name: &str) -> Result<Lock> {
         let k = image::known(name)?;
-        Ok(Lock { image: LockImage { name: k.name.to_string(), manifest_digest: k.manifest_digest.to_string(), snapshot: k.snapshot.to_string(), patches: k.patches.iter().map(|p| p.entry()).collect() } })
+        Ok(Lock {
+            image: LockImage {
+                name: k.name.to_string(),
+                manifest_digest: k.manifest_digest.to_string(),
+                snapshot: k.snapshot.to_string(),
+                patches: k.patches.iter().map(|p| p.entry()).collect(),
+            },
+        })
     }
 
     pub fn read(dir: &Path) -> Result<Option<Lock>> {
@@ -56,7 +77,8 @@ impl Lock {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(e).with_context(|| format!("read {}", p.display())),
         };
-        let l: Lock = toml::from_str(&text).with_context(|| format!("{} is not a valid lock file", p.display()))?;
+        let l: Lock = toml::from_str(&text)
+            .with_context(|| format!("{} is not a valid lock file", p.display()))?;
         l.check()?;
         Ok(Some(l))
     }

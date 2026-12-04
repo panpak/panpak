@@ -32,7 +32,8 @@ const MAX_LINKS: usize = 40;
 /// The cache of the icon theme folder `theme_dir`. Folders and files are found as the tool finds them: links are followed,
 /// only regular files count, files in the top folder are ignored.
 pub fn build(theme_dir: &Path) -> Result<Vec<u8>> {
-    std::fs::read_dir(theme_dir).with_context(|| format!("cannot read the icon theme folder {}", theme_dir.display()))?;
+    std::fs::read_dir(theme_dir)
+        .with_context(|| format!("cannot read the icon theme folder {}", theme_dir.display()))?;
     let mut files = Vec::new();
     walk(theme_dir, &mut Vec::new(), 0, &mut files)?;
     let base = base_path(theme_dir);
@@ -65,7 +66,10 @@ pub fn build_from_files(files: &[String]) -> Result<Vec<u8>> {
 
 /// As [`build_from_files`]; `read_icon_file` gives the content of a `.icon` file from its relative path, or `None` when it
 /// cannot be read (the tool then keeps no data for it).
-pub fn build_from_files_with(files: &[String], read_icon_file: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Result<Vec<u8>> {
+pub fn build_from_files_with(
+    files: &[String],
+    read_icon_file: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+) -> Result<Vec<u8>> {
     let mut rels = Vec::with_capacity(files.len());
     for f in files {
         check_rel(f)?;
@@ -73,7 +77,10 @@ pub fn build_from_files_with(files: &[String], read_icon_file: &mut dyn FnMut(&s
     }
     let mut loader = |rel: &[u8]| -> Result<IconLoad> {
         let s = std::str::from_utf8(rel).map_err(|_| anyhow!("a path is not UTF-8"))?;
-        Ok(IconLoad { identity: rel.to_vec(), data: read_icon_file(s) })
+        Ok(IconLoad {
+            identity: rel.to_vec(),
+            data: read_icon_file(s),
+        })
     };
     build_core(&rels, &mut loader)
 }
@@ -83,8 +90,12 @@ fn needs_icon_content(files: &[String]) -> bool {
     let mut images = std::collections::HashSet::new();
     let mut icons = Vec::new();
     for f in files {
-        let Some((dir, name)) = f.rsplit_once('/') else { continue };
-        let Some((stem, _)) = name.rsplit_once('.') else { continue };
+        let Some((dir, name)) = f.rsplit_once('/') else {
+            continue;
+        };
+        let Some((stem, _)) = name.rsplit_once('.') else {
+            continue;
+        };
         if name.ends_with(".png") || name.ends_with(".svg") || name.ends_with(".xpm") {
             images.insert((dir, stem));
         } else if name.ends_with(".icon") {
@@ -95,7 +106,10 @@ fn needs_icon_content(files: &[String]) -> bool {
 }
 
 fn check_rel(f: &str) -> Result<()> {
-    if f.is_empty() || f.split('/').any(|c| c.is_empty() || c == "." || c == "..") || f.as_bytes().contains(&0) {
+    if f.is_empty()
+        || f.split('/').any(|c| c.is_empty() || c == "." || c == "..")
+        || f.as_bytes().contains(&0)
+    {
         bail!("invalid path in an icon theme: {f:?}");
     }
     Ok(())
@@ -112,11 +126,23 @@ fn base_path(dir: &Path) -> Vec<u8> {
 
 fn walk(base: &Path, rel: &mut Vec<u8>, depth: usize, out: &mut Vec<Vec<u8>>) -> Result<()> {
     if depth > MAX_DEPTH {
-        bail!("icon theme folders nested deeper than {MAX_DEPTH} (a link loop?) at {}", String::from_utf8_lossy(rel));
+        bail!(
+            "icon theme folders nested deeper than {MAX_DEPTH} (a link loop?) at {}",
+            String::from_utf8_lossy(rel)
+        );
     }
-    let dir = if rel.is_empty() { base.to_path_buf() } else { base.join(std::ffi::OsStr::from_bytes(rel)) };
-    let Ok(rd) = std::fs::read_dir(&dir) else { return Ok(()) };
-    let mut names: Vec<Vec<u8>> = rd.filter_map(|e| e.ok()).map(|e| e.file_name().as_bytes().to_vec()).collect();
+    let dir = if rel.is_empty() {
+        base.to_path_buf()
+    } else {
+        base.join(std::ffi::OsStr::from_bytes(rel))
+    };
+    let Ok(rd) = std::fs::read_dir(&dir) else {
+        return Ok(());
+    };
+    let mut names: Vec<Vec<u8>> = rd
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name().as_bytes().to_vec())
+        .collect();
     names.sort();
     for name in names {
         let path = dir.join(std::ffi::OsStr::from_bytes(&name));
@@ -142,11 +168,15 @@ fn follow_links(path: &[u8]) -> Result<Option<Vec<u8>>> {
     let mut n = 0;
     loop {
         let os = std::ffi::OsStr::from_bytes(&p);
-        let is_link = std::fs::symlink_metadata(os).map(|m| m.file_type().is_symlink()).unwrap_or(false);
+        let is_link = std::fs::symlink_metadata(os)
+            .map(|m| m.file_type().is_symlink())
+            .unwrap_or(false);
         if !is_link {
             break;
         }
-        let Ok(target) = std::fs::read_link(os) else { break };
+        let Ok(target) = std::fs::read_link(os) else {
+            break;
+        };
         n += 1;
         if n > MAX_LINKS {
             bail!("too many links for {}", String::from_utf8_lossy(path));
@@ -174,7 +204,9 @@ fn trim_leading_slashes(t: &[u8]) -> &[u8] {
 
 /// `g_path_get_dirname`.
 fn dirname(p: &[u8]) -> Vec<u8> {
-    let Some(mut base) = p.iter().rposition(|&c| c == b'/') else { return b".".to_vec() };
+    let Some(mut base) = p.iter().rposition(|&c| c == b'/') else {
+        return b".".to_vec();
+    };
     while base > 0 && p[base] == b'/' {
         base -= 1;
     }
@@ -241,13 +273,16 @@ struct IconLoad {
 
 const HASH_TABLE_MIN_SHIFT: u32 = 3;
 const PRIME_MOD: [u32; 32] = [
-    1, 2, 3, 7, 13, 31, 61, 127, 251, 509, 1021, 2039, 4093, 8191, 16381, 32749, 65521, 131071, 262139, 524287, 1048573, 2097143, 4194301, 8388593,
-    16777213, 33554393, 67108859, 134217689, 268435399, 536870909, 1073741789, 2147483647,
+    1, 2, 3, 7, 13, 31, 61, 127, 251, 509, 1021, 2039, 4093, 8191, 16381, 32749, 65521, 131071,
+    262139, 524287, 1048573, 2097143, 4194301, 8388593, 16777213, 33554393, 67108859, 134217689,
+    268435399, 536870909, 1073741789, 2147483647,
 ];
 
 /// `g_str_hash`: djb2 over signed chars.
 fn g_str_hash(s: &[u8]) -> u32 {
-    s.iter().fold(5381u32, |h, &c| h.wrapping_mul(33).wrapping_add(c as i8 as i32 as u32))
+    s.iter().fold(5381u32, |h, &c| {
+        h.wrapping_mul(33).wrapping_add(c as i8 as i32 as u32)
+    })
 }
 
 /// A table with string keys that are only added, never removed (no tombstones). Each slot holds an index into the
@@ -264,7 +299,15 @@ struct GHash {
 
 impl GHash {
     fn new() -> GHash {
-        let mut t = GHash { size: 0, modulo: 0, mask: 0, nnodes: 0, noccupied: 0, hashes: Vec::new(), slots: Vec::new() };
+        let mut t = GHash {
+            size: 0,
+            modulo: 0,
+            mask: 0,
+            nnodes: 0,
+            noccupied: 0,
+            hashes: Vec::new(),
+            slots: Vec::new(),
+        };
         t.set_shift(HASH_TABLE_MIN_SHIFT);
         t.hashes = vec![0; t.size as usize];
         t.slots = vec![0; t.size as usize];
@@ -323,7 +366,9 @@ impl GHash {
     fn maybe_resize(&mut self) {
         let size = self.size;
         let noccupied = self.noccupied;
-        if (size > 1 << HASH_TABLE_MIN_SHIFT && (size - 1) / 4 >= self.nnodes) || size <= noccupied + noccupied / 16 {
+        if (size > 1 << HASH_TABLE_MIN_SHIFT && (size - 1) / 4 >= self.nnodes)
+            || size <= noccupied + noccupied / 16
+        {
             self.resize();
         }
     }
@@ -379,22 +424,32 @@ impl GHash {
 
     /// Entries in the order `g_hash_table_foreach_remove` visits them.
     fn order(&self) -> Vec<usize> {
-        (0..self.size as usize).filter(|&i| self.hashes[i] >= 2).map(|i| self.slots[i]).collect()
+        (0..self.size as usize)
+            .filter(|&i| self.hashes[i] >= 2)
+            .map(|i| self.slots[i])
+            .collect()
     }
 }
 
 /// `g_spaced_primes_closest`.
 fn spaced_primes_closest(n: u32) -> u32 {
     const PRIMES: [u32; 34] = [
-        11, 19, 37, 73, 109, 163, 251, 367, 557, 823, 1237, 1861, 2777, 4177, 6247, 9371, 14057, 21089, 31627, 47431, 71143, 106721, 160073,
-        240101, 360163, 540217, 810343, 1215497, 1823231, 2734867, 4102283, 6153409, 9230113, 13845163,
+        11, 19, 37, 73, 109, 163, 251, 367, 557, 823, 1237, 1861, 2777, 4177, 6247, 9371, 14057,
+        21089, 31627, 47431, 71143, 106721, 160073, 240101, 360163, 540217, 810343, 1215497,
+        1823231, 2734867, 4102283, 6153409, 9230113, 13845163,
     ];
-    PRIMES.iter().copied().find(|&p| p > n).unwrap_or(PRIMES[PRIMES.len() - 1])
+    PRIMES
+        .iter()
+        .copied()
+        .find(|&p| p > n)
+        .unwrap_or(PRIMES[PRIMES.len() - 1])
 }
 
 /// `icon_name_hash` of the tool: `h * 31 + c` over signed chars, starting from the first char.
 fn icon_name_hash(s: &[u8]) -> u32 {
-    let Some((&first, rest)) = s.split_first() else { return 0 };
+    let Some((&first, rest)) = s.split_first() else {
+        return 0;
+    };
     let mut h = first as i8 as i32 as u32;
     if h != 0 {
         for &c in rest {
@@ -440,22 +495,40 @@ struct State {
     files: GHash,
 }
 
-fn build_core(files: &[Vec<u8>], loader: &mut dyn FnMut(&[u8]) -> Result<IconLoad>) -> Result<Vec<u8>> {
+fn build_core(
+    files: &[Vec<u8>],
+    loader: &mut dyn FnMut(&[u8]) -> Result<IconLoad>,
+) -> Result<Vec<u8>> {
     let mut root = Tree::default();
     for f in files {
         let mut node = &mut root;
         let parts: Vec<&[u8]> = f.split(|&c| c == b'/').collect();
         for (i, part) in parts.iter().enumerate() {
             let last = i + 1 == parts.len();
-            let entry = node.children.entry(part.to_vec()).or_insert_with(|| if last { None } else { Some(Tree::default()) });
+            let entry = node.children.entry(part.to_vec()).or_insert_with(|| {
+                if last {
+                    None
+                } else {
+                    Some(Tree::default())
+                }
+            });
             match (entry, last) {
                 (None, true) => break,
                 (Some(t), false) => node = t,
-                _ => bail!("{} is both a file and a folder in the icon theme", String::from_utf8_lossy(f)),
+                _ => bail!(
+                    "{} is both a file and a folder in the icon theme",
+                    String::from_utf8_lossy(f)
+                ),
             }
         }
     }
-    let mut st = State { directories: Vec::new(), images: Vec::new(), names: Vec::new(), lists: Vec::new(), files: GHash::new() };
+    let mut st = State {
+        directories: Vec::new(),
+        images: Vec::new(),
+        names: Vec::new(),
+        lists: Vec::new(),
+        files: GHash::new(),
+    };
     scan_directory(&root, None, &mut st);
     if st.files.nnodes == 0 {
         return Ok(Vec::new());
@@ -465,7 +538,9 @@ fn build_core(files: &[Vec<u8>], loader: &mut dyn FnMut(&[u8]) -> Result<IconLoa
     let mut icons: Vec<IconData> = Vec::new();
     let mut by_identity: HashMap<Vec<u8>, Option<usize>> = HashMap::new();
     for img in 0..st.images.len() {
-        let Some(path) = st.images[img].icon_path.clone() else { continue };
+        let Some(path) = st.images[img].icon_path.clone() else {
+            continue;
+        };
         if st.images[img].flags == HAS_ICON_FILE {
             continue;
         }
@@ -474,7 +549,9 @@ fn build_core(files: &[Vec<u8>], loader: &mut dyn FnMut(&[u8]) -> Result<IconLoa
             Some(i) => *i,
             None => {
                 let parsed = match &load.data {
-                    Some(d) => load_icon_data(d).with_context(|| format!("unsupported .icon file {}", String::from_utf8_lossy(&path)))?,
+                    Some(d) => load_icon_data(d).with_context(|| {
+                        format!("unsupported .icon file {}", String::from_utf8_lossy(&path))
+                    })?,
                     None => None,
                 };
                 let i = parsed.map(|d| {
@@ -489,7 +566,9 @@ fn build_core(files: &[Vec<u8>], loader: &mut dyn FnMut(&[u8]) -> Result<IconLoa
     }
 
     let out = write_file(&mut st, &mut icons)?;
-    validate(&out).map_err(|what| anyhow!("the icon cache would be invalid ({what}); gtk-update-icon-cache writes none"))?;
+    validate(&out).map_err(|what| {
+        anyhow!("the icon cache would be invalid ({what}); gtk-update-icon-cache writes none")
+    })?;
     Ok(out)
 }
 
@@ -530,7 +609,13 @@ fn scan_directory(node: &Tree, subdir: Option<&[u8]>, st: &mut State) {
                     dir_index = st.directories.len() as u32;
                     st.directories.push(subdir.to_vec());
                 }
-                st.images.push(Image { flags: 0, dir_index, icon_path: None, icon: None, icon_data_size: 0 });
+                st.images.push(Image {
+                    flags: 0,
+                    dir_index,
+                    icon_path: None,
+                    icon: None,
+                    icon_data_size: 0,
+                });
                 dir_keys.push(basename.to_vec());
                 dir_images.push(st.images.len() - 1);
                 dir_hash.insert_new(dir_keys.len() - 1, &dir_keys);
@@ -620,7 +705,11 @@ fn parse_line(kf: &mut KeyFile, current: &mut Option<usize>, line: &[u8]) -> Res
     if line_is_group(l) {
         let end = l.iter().rposition(|&c| c == b']').unwrap_or(0);
         let name = &l[1..end];
-        if name.is_empty() || name.iter().any(|&c| c == b']' || c == b'[' || c < 32 || c == 127) {
+        if name.is_empty()
+            || name
+                .iter()
+                .any(|&c| c == b']' || c == b'[' || c < 32 || c == 127)
+        {
             return Ok(false);
         }
         match kf.groups.iter().position(|(n, _)| n == name) {
@@ -632,16 +721,22 @@ fn parse_line(kf: &mut KeyFile, current: &mut Option<usize>, line: &[u8]) -> Res
         }
         return Ok(true);
     }
-    let Some(eq) = l.iter().position(|&c| c == b'=') else { return Ok(false) };
+    let Some(eq) = l.iter().position(|&c| c == b'=') else {
+        return Ok(false);
+    };
     if eq == 0 {
         return Ok(false);
     }
-    let Some(cur) = *current else { return Ok(false) };
+    let Some(cur) = *current else {
+        return Ok(false);
+    };
     let mut key_end = eq;
     while key_end > 0 && is_space(l[key_end - 1]) {
         key_end -= 1;
     }
-    let Some(valid) = is_key_name(l, key_end) else { bail!("a key with a locale outside ASCII") };
+    let Some(valid) = is_key_name(l, key_end) else {
+        bail!("a key with a locale outside ASCII")
+    };
     if !valid {
         return Ok(false);
     }
@@ -652,7 +747,8 @@ fn parse_line(kf: &mut KeyFile, current: &mut Option<usize>, line: &[u8]) -> Res
     }
     let value = l[vs..].to_vec();
     // The start group is the first one.
-    if cur == 0 && key == b"Encoding" && !(value.len() == 5 && value.eq_ignore_ascii_case(b"UTF-8")) {
+    if cur == 0 && key == b"Encoding" && !(value.len() == 5 && value.eq_ignore_ascii_case(b"UTF-8"))
+    {
         return Ok(false);
     }
     let g = &mut kf.groups[cur].1;
@@ -665,7 +761,9 @@ fn line_is_group(l: &[u8]) -> bool {
     if l.first() != Some(&b'[') {
         return false;
     }
-    let Some(close) = l.iter().position(|&c| c == b']') else { return false };
+    let Some(close) = l.iter().position(|&c| c == b']') else {
+        return false;
+    };
     let next = |mut i: usize| {
         i += 1;
         while i < l.len() && is_continuation(l[i]) {
@@ -816,7 +914,10 @@ fn strtol(s: &[u8]) -> (i64, usize) {
         return (0, 0);
     }
     let v = if neg { -v } else { v };
-    (v.clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64, i)
+    (
+        v.clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64,
+        i,
+    )
 }
 
 /// `g_key_file_parse_value_as_integer`.
@@ -835,7 +936,12 @@ fn atoi(s: &[u8]) -> i32 {
 
 /// `g_get_locale_variants`.
 fn locale_variants(locale: &[u8]) -> Vec<Vec<u8>> {
-    let find = |from: usize, c: u8| locale[from..].iter().position(|&x| x == c).map(|i| i + from);
+    let find = |from: usize, c: u8| {
+        locale[from..]
+            .iter()
+            .position(|&x| x == c)
+            .map(|i| i + from)
+    };
     let uscore = find(0, b'_');
     let dot = find(uscore.unwrap_or(0), b'.');
     let at = find(dot.or(uscore).unwrap_or(0), b'@');
@@ -885,9 +991,20 @@ fn locale_variants(locale: &[u8]) -> Vec<Vec<u8>> {
 /// `load_icon_data` of the tool. `Ok(None)` when GLib does not load the file; an error where the tool has undefined
 /// behavior.
 fn load_icon_data(data: &[u8]) -> Result<Option<IconData>> {
-    let Some(kf) = parse_key_file(data)? else { return Ok(None) };
-    let Some(g) = kf.group(b"Icon Data") else { bail!("no [Icon Data] group") };
-    let mut d = IconData { has_embedded_rect: false, rect: [0; 4], attach_points: Vec::new(), display_names: Vec::new(), offset: 0, size: -1 };
+    let Some(kf) = parse_key_file(data)? else {
+        return Ok(None);
+    };
+    let Some(g) = kf.group(b"Icon Data") else {
+        bail!("no [Icon Data] group")
+    };
+    let mut d = IconData {
+        has_embedded_rect: false,
+        rect: [0; 4],
+        attach_points: Vec::new(),
+        display_names: Vec::new(),
+        offset: 0,
+        size: -1,
+    };
     if let Some(v) = g.integer_list(b"EmbeddedTextRectangle") {
         if v.len() == 4 {
             d.has_embedded_rect = true;
@@ -897,7 +1014,9 @@ fn load_icon_data(data: &[u8]) -> Result<Option<IconData>> {
     if let Some(s) = g.string(b"AttachPoints") {
         if !s.is_empty() {
             for piece in s.split(|&c| c == b'|') {
-                let Some(comma) = piece.iter().position(|&c| c == b',') else { bail!("an attach point without a comma") };
+                let Some(comma) = piece.iter().position(|&c| c == b',') else {
+                    bail!("an attach point without a comma")
+                };
                 d.attach_points.push(atoi(&piece[..comma]));
                 d.attach_points.push(atoi(&piece[comma + 1..]));
             }
@@ -917,7 +1036,9 @@ fn load_icon_data(data: &[u8]) -> Result<Option<IconData>> {
             }
             _ => (b"C".to_vec(), g.string(b"DisplayName")),
         };
-        let Some(name) = name else { bail!("a display name that cannot be read") };
+        let Some(name) = name else {
+            bail!("a display name that cannot be read")
+        };
         if name.contains(&0) {
             bail!("a display name with a NUL character");
         }
@@ -973,7 +1094,10 @@ fn meta_data_size(w: &mut Writer, img: &mut Image, icons: &mut [IconData]) -> i6
             let data = &mut icons[i];
             if data.size < 0 {
                 let mut size = 0;
-                if data.has_embedded_rect || !data.attach_points.is_empty() || !data.display_names.is_empty() {
+                if data.has_embedded_rect
+                    || !data.attach_points.is_empty()
+                    || !data.display_names.is_empty()
+                {
                     size += 12;
                 }
                 if data.has_embedded_rect {
@@ -1078,7 +1202,10 @@ fn write_file(st: &mut State, icons: &mut [IconData]) -> Result<Vec<u8>> {
         b.reverse();
     }
 
-    let mut w = Writer { out: Vec::new(), pool: HashMap::new() };
+    let mut w = Writer {
+        out: Vec::new(),
+        pool: HashMap::new(),
+    };
     w.card16(MAJOR_VERSION);
     w.card16(MINOR_VERSION);
     w.offset32(HASH_OFFSET)?;
@@ -1278,14 +1405,21 @@ impl Validator<'_> {
         }
         if attach != 0 {
             let n = self.get32("offset, attach point list", attach)?;
-            check("attach points", u64::from(attach.wrapping_add(4).wrapping_add(n.wrapping_mul(4))) < size)?;
+            check(
+                "attach points",
+                u64::from(attach.wrapping_add(4).wrapping_add(n.wrapping_mul(4))) < size,
+            )?;
         }
         if names != 0 {
             let n = self.get32("offset, display name list", names)?;
             for i in 0..n {
-                let o = self.u32(names.wrapping_add(4).wrapping_add(8 * i)).unwrap_or(0);
+                let o = self
+                    .u32(names.wrapping_add(4).wrapping_add(8 * i))
+                    .unwrap_or(0);
                 self.string(o, false)?;
-                let o = self.u32(names.wrapping_add(4).wrapping_add(8 * i + 4)).unwrap_or(0);
+                let o = self
+                    .u32(names.wrapping_add(4).wrapping_add(8 * i + 4))
+                    .unwrap_or(0);
                 self.string(o, true)?;
             }
         }
@@ -1315,19 +1449,28 @@ impl Validator<'_> {
 }
 
 fn validate(cache: &[u8]) -> Check {
-    let mut v = Validator { cache, n_directories: 0 };
+    let mut v = Validator {
+        cache,
+        n_directories: 0,
+    };
     check("major version", v.u16(0) == Some(MAJOR_VERSION))?;
     check("minor version", v.u16(2) == Some(MINOR_VERSION))?;
     let hash_offset = v.get32("header, hash offset", 4)?;
     let dir_offset = v.get32("header, directory list offset", 8)?;
     v.n_directories = v.get32("offset, directory list", dir_offset)?;
     for i in 0..v.n_directories {
-        let o = v.get32("offset, directory", dir_offset.wrapping_add(4).wrapping_add(4 * i))?;
+        let o = v.get32(
+            "offset, directory",
+            dir_offset.wrapping_add(4).wrapping_add(4 * i),
+        )?;
         v.string(o, false)?;
     }
     let n_buckets = v.get32("offset, hash size", hash_offset)?;
     for i in 0..n_buckets {
-        let mut icon = v.get32("offset, hash chain", hash_offset.wrapping_add(4).wrapping_add(4 * i))?;
+        let mut icon = v.get32(
+            "offset, hash chain",
+            hash_offset.wrapping_add(4).wrapping_add(4 * i),
+        )?;
         let mut seen = 0usize;
         while icon != 0xffff_ffff {
             seen += 1;
@@ -1360,8 +1503,14 @@ mod tests {
     }
 
     fn root() -> Root {
-        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-        let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("target").join(format!("iconcache-test-{}-{nanos}", std::process::id()));
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let p = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("target")
+            .join(format!("iconcache-test-{}-{nanos}", std::process::id()));
         std::fs::create_dir_all(&p).unwrap();
         Root(p)
     }
@@ -1383,26 +1532,59 @@ mod tests {
 
     /// Is the tool of this machine of the version that the port follows? (The version of the package that has it; unknown counts as no.)
     fn reference_tool() -> bool {
-        let q = |cmd: &str, args: &[&str]| Command::new(cmd).args(args).output().ok().filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
-        let v = q("pkg-config", &["--modversion", "gtk+-3.0"]).or_else(|| q("dpkg-query", &["-W", "-f=${Version}", "libgtk-3-bin"])).unwrap_or_default();
+        let q = |cmd: &str, args: &[&str]| {
+            Command::new(cmd)
+                .args(args)
+                .output()
+                .ok()
+                .filter(|o| o.status.success())
+                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        };
+        let v = q("pkg-config", &["--modversion", "gtk+-3.0"])
+            .or_else(|| q("dpkg-query", &["-W", "-f=${Version}", "libgtk-3-bin"]))
+            .unwrap_or_default();
         v.starts_with(REFERENCE)
     }
 
     fn has_icon_file(theme: &Path) -> bool {
         let mut rels = Vec::new();
-        walk(theme, &mut Vec::new(), 0, &mut rels).is_ok() && rels.iter().any(|r| r.ends_with(b".icon"))
+        walk(theme, &mut Vec::new(), 0, &mut rels).is_ok()
+            && rels.iter().any(|r| r.ends_with(b".icon"))
     }
 
     /// Whether the real tool succeeded, and the cache it wrote (`None` when it wrote none).
     fn run_tool(theme: &Path) -> (bool, Option<Vec<u8>>) {
-        let out = Command::new(TOOL).args(["-f", "-t", "-i", "-q"]).arg(theme).output().unwrap();
-        (out.status.success(), std::fs::read(theme.join("icon-theme.cache")).ok())
+        let out = Command::new(TOOL)
+            .args(["-f", "-t", "-i", "-q"])
+            .arg(theme)
+            .output()
+            .unwrap();
+        (
+            out.status.success(),
+            std::fs::read(theme.join("icon-theme.cache")).ok(),
+        )
     }
 
     fn first_difference(a: &[u8], b: &[u8]) -> String {
-        let i = a.iter().zip(b).position(|(x, y)| x != y).unwrap_or(a.len().min(b.len()));
-        let hex = |s: &[u8]| s[i.min(s.len())..(i + 32).min(s.len())].iter().map(|c| format!("{c:02x}")).collect::<Vec<_>>().join(" ");
-        format!("lengths {} and {}, first difference at 0x{i:x}\n  ours: {}\n  tool: {}", a.len(), b.len(), hex(a), hex(b))
+        let i = a
+            .iter()
+            .zip(b)
+            .position(|(x, y)| x != y)
+            .unwrap_or(a.len().min(b.len()));
+        let hex = |s: &[u8]| {
+            s[i.min(s.len())..(i + 32).min(s.len())]
+                .iter()
+                .map(|c| format!("{c:02x}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        format!(
+            "lengths {} and {}, first difference at 0x{i:x}\n  ours: {}\n  tool: {}",
+            a.len(),
+            b.len(),
+            hex(a),
+            hex(b)
+        )
     }
 
     /// Compares `build` with the tool on the theme folder; with `from_files`, also `build_from_files_with` and
@@ -1412,18 +1594,36 @@ mod tests {
         if from_files {
             let mut rels = Vec::new();
             walk(theme, &mut Vec::new(), 0, &mut rels).unwrap();
-            let rels: Vec<String> = rels.into_iter().map(|r| String::from_utf8(r).unwrap()).collect();
+            let rels: Vec<String> = rels
+                .into_iter()
+                .map(|r| String::from_utf8(r).unwrap())
+                .collect();
             let mut read = |p: &str| std::fs::read(theme.join(p)).ok();
             let listed = build_from_files_with(&rels, &mut read);
             match (&ours, &listed) {
-                (Ok(a), Ok(b)) => assert!(a == b, "{label}: build and build_from_files_with differ: {}", first_difference(a, b)),
+                (Ok(a), Ok(b)) => assert!(
+                    a == b,
+                    "{label}: build and build_from_files_with differ: {}",
+                    first_difference(a, b)
+                ),
                 (Err(_), Err(_)) => {}
-                _ => panic!("{label}: build {:?}, build_from_files_with {:?}", ours.as_ref().map(Vec::len), listed.as_ref().map(Vec::len)),
+                _ => panic!(
+                    "{label}: build {:?}, build_from_files_with {:?}",
+                    ours.as_ref().map(Vec::len),
+                    listed.as_ref().map(Vec::len)
+                ),
             }
             if needs_icon_content(&rels) {
-                assert!(build_from_files(&rels).is_err(), "{label}: build_from_files must ask for the .icon content");
+                assert!(
+                    build_from_files(&rels).is_err(),
+                    "{label}: build_from_files must ask for the .icon content"
+                );
             } else {
-                assert_eq!(build_from_files(&rels).ok(), listed.ok(), "{label}: build_from_files");
+                assert_eq!(
+                    build_from_files(&rels).ok(),
+                    listed.ok(),
+                    "{label}: build_from_files"
+                );
             }
         }
         // What the tool writes for a `.icon` file changed between versions of GTK 3 (the sizes of the strings differ in 3.24.41, which the CI has): those themes are compared only with the
@@ -1439,14 +1639,22 @@ mod tests {
                 a.len()
             }
             (Ok(a), true, None) => {
-                assert!(a.is_empty(), "{label}: the tool wrote no cache, ours has {} bytes", a.len());
+                assert!(
+                    a.is_empty(),
+                    "{label}: the tool wrote no cache, ours has {} bytes",
+                    a.len()
+                );
                 0
             }
             (Err(e), false, _) => {
                 eprintln!("{label}: refused, as the tool refuses it: {e:#}");
                 0
             }
-            (ours, ok, tool) => panic!("{label}: ours {:?}, tool success {ok}, tool cache {:?}", ours.map(|v| v.len()), tool.map(|v| v.len())),
+            (ours, ok, tool) => panic!(
+                "{label}: ours {:?}, tool success {ok}, tool cache {:?}",
+                ours.map(|v| v.len()),
+                tool.map(|v| v.len())
+            ),
         }
     }
 
@@ -1454,7 +1662,10 @@ mod tests {
 
     impl Rng {
         fn below(&mut self, n: u64) -> u64 {
-            self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            self.0 = self
+                .0
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
             (self.0 >> 33) % n
         }
     }
@@ -1505,15 +1716,41 @@ mod tests {
         put(&t, "top.png", b"x");
         put(&t, "top.svg", b"x");
         put(&t, "48x48/apps/readme.txt", b"x");
-        put(&t, "48x48/apps/lonely.icon", b"[Icon Data]\nDisplayName=x\n");
+        put(
+            &t,
+            "48x48/apps/lonely.icon",
+            b"[Icon Data]\nDisplayName=x\n",
+        );
         assert_eq!(compare(&t, "top-only", true), 0);
 
         // Tiny themes. The files are not images: the tool reads none in index-only mode.
         let t = theme("tiny");
         for f in [
-            "16x16/apps/a.png", "16x16/apps/a.svg", "16x16/apps/b.svg", "16x16/apps/c.xpm", "16x16/apps/c.txt", "48x48/apps/a.png", "48x48/apps/d.png",
-            "48x48/apps/sub/z.png", "48x48/apps/sub/deeper/a.xpm", "scalable/apps/a.svg", "scalable/apps/e.svg", "top.png", "a/0.png", "a/b/x.png",
-            "a/c.png", "b/b/b.png", "b/a.png", "x/.png", "x/a.b.png", "x/a.b.svg", "x/a.png", "x/A.png", "x/foo.PNG", "x/foo.png.txt", "x/-+_.svg",
+            "16x16/apps/a.png",
+            "16x16/apps/a.svg",
+            "16x16/apps/b.svg",
+            "16x16/apps/c.xpm",
+            "16x16/apps/c.txt",
+            "48x48/apps/a.png",
+            "48x48/apps/d.png",
+            "48x48/apps/sub/z.png",
+            "48x48/apps/sub/deeper/a.xpm",
+            "scalable/apps/a.svg",
+            "scalable/apps/e.svg",
+            "top.png",
+            "a/0.png",
+            "a/b/x.png",
+            "a/c.png",
+            "b/b/b.png",
+            "b/a.png",
+            "x/.png",
+            "x/a.b.png",
+            "x/a.b.svg",
+            "x/a.png",
+            "x/A.png",
+            "x/foo.PNG",
+            "x/foo.png.txt",
+            "x/-+_.svg",
         ] {
             put(&t, f, b"not an image");
         }
@@ -1573,13 +1810,20 @@ mod tests {
         compare(&t, "bad-name", true);
         let t = theme("bad-locale");
         put(&t, "48x48/apps/a.png", b"x");
-        put(&t, "48x48/apps/a.icon", b"[Icon Data]\nDisplayName[x.y@]=z\nDisplayName[\xc3\xa9]=z\n");
+        put(
+            &t,
+            "48x48/apps/a.icon",
+            b"[Icon Data]\nDisplayName[x.y@]=z\nDisplayName[\xc3\xa9]=z\n",
+        );
         compare(&t, "bad-locale", true);
 
         // A generated theme: 3000 names in 20 folders, many in several folders and with several extensions.
         let t = theme("generated");
         let mut rng = Rng(42);
-        let words = ["go", "edit", "view", "media", "app", "folder", "x", "list", "net", "mail", "zoom", "a", "b", "doc", "user", "sys"];
+        let words = [
+            "go", "edit", "view", "media", "app", "folder", "x", "list", "net", "mail", "zoom",
+            "a", "b", "doc", "user", "sys",
+        ];
         let mut names: Vec<String> = Vec::new();
         let mut known = std::collections::HashSet::new();
         while names.len() < 3000 {
@@ -1601,8 +1845,16 @@ mod tests {
         let contexts = ["apps", "actions", "places", "status"];
         let mut folders: Vec<String> = Vec::new();
         while folders.len() < 20 {
-            let f = format!("{}/{}", sizes[rng.below(6) as usize], contexts[rng.below(4) as usize]);
-            let f = if rng.below(5) == 0 { format!("{f}/extra") } else { f };
+            let f = format!(
+                "{}/{}",
+                sizes[rng.below(6) as usize],
+                contexts[rng.below(4) as usize]
+            );
+            let f = if rng.below(5) == 0 {
+                format!("{f}/extra")
+            } else {
+                f
+            };
             if !folders.contains(&f) {
                 folders.push(f);
             }
@@ -1618,7 +1870,11 @@ mod tests {
                     }
                     5 if rng.below(8) == 0 => {
                         put(&t, &format!("{f}/{name}.xpm"), b"x");
-                        put(&t, &format!("{f}/{name}.icon"), ICON_FILES[rng.below(4) as usize]);
+                        put(
+                            &t,
+                            &format!("{f}/{name}.icon"),
+                            ICON_FILES[rng.below(4) as usize],
+                        );
                     }
                     6 if rng.below(8) == 0 => put(&t, &format!("{f}/{name}.icon"), ICON_FILES[0]),
                     _ => {}
@@ -1635,7 +1891,12 @@ mod tests {
                 continue;
             }
             let t = theme(Path::new(sys).file_name().unwrap().to_str().unwrap());
-            let st = Command::new("cp").arg("-r").arg(format!("{sys}/.")).arg(&t).status().unwrap();
+            let st = Command::new("cp")
+                .arg("-r")
+                .arg(format!("{sys}/."))
+                .arg(&t)
+                .status()
+                .unwrap();
             assert!(st.success(), "cp {sys}");
             let _ = std::fs::remove_file(t.join("icon-theme.cache"));
             let bytes = compare(&t, sys, true);
@@ -1659,16 +1920,29 @@ mod tests {
             assert_eq!(t.lookup(k, &keys), Some(i));
         }
         // The order of GLib 2.88 (`GLib.get_locale_variants` from Python).
-        let want = ["en_GB.UTF-8@euro", "en_GB@euro", "en.UTF-8@euro", "en@euro", "en_GB.UTF-8", "en_GB", "en.UTF-8", "en"];
-        assert_eq!(locale_variants(b"en_GB.UTF-8@euro"), want.map(|s| s.as_bytes().to_vec()));
+        let want = [
+            "en_GB.UTF-8@euro",
+            "en_GB@euro",
+            "en.UTF-8@euro",
+            "en@euro",
+            "en_GB.UTF-8",
+            "en_GB",
+            "en.UTF-8",
+            "en",
+        ];
+        assert_eq!(
+            locale_variants(b"en_GB.UTF-8@euro"),
+            want.map(|s| s.as_bytes().to_vec())
+        );
         assert_eq!(icon_name_hash(b""), 0);
         assert_eq!(g_str_hash(b""), 5381);
         let mut p = b"/a//b/./c/../d/".to_vec();
         canonicalize_filename(&mut p);
         assert_eq!(p, b"/a/b/d");
         assert!(build_from_files(&["a/../b.png".to_string()]).is_err());
-        assert!(build_from_files(&["48x48/a.png".to_string(), "48x48/a.icon".to_string()]).is_err());
+        assert!(
+            build_from_files(&["48x48/a.png".to_string(), "48x48/a.icon".to_string()]).is_err()
+        );
         assert!(build_from_files(&[]).unwrap().is_empty());
     }
 }
-

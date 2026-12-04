@@ -25,7 +25,10 @@ pub struct RateLimit {
 
 impl RateLimit {
     pub fn new(now: Instant) -> Self {
-        Self { tokens: BURST, last: now }
+        Self {
+            tokens: BURST,
+            last: now,
+        }
     }
     pub fn allow(&mut self, now: Instant) -> bool {
         let dt = now.saturating_duration_since(self.last).as_secs_f64();
@@ -43,18 +46,39 @@ impl RateLimit {
 /// Answer one request, as bytes read from the socket: exactly `OPEN <address>` and one line break, at
 /// most `MAX_REQUEST` bytes, UTF-8. The reply is `OK` or `ERR <reason>`. A request counts against the
 /// rate limit before anything else is looked at. The target gets an address only if `check_url` accepts it.
-pub fn handle(request: &[u8], limit: &mut RateLimit, now: Instant, target: &mut dyn Target) -> String {
+pub fn handle(
+    request: &[u8],
+    limit: &mut RateLimit,
+    now: Instant,
+    target: &mut dyn Target,
+) -> String {
     if !limit.allow(now) {
         return "ERR too many requests".into();
     }
-    let Some(line) = request.strip_suffix(b"\n").filter(|_| request.len() <= MAX_REQUEST) else { return "ERR bad request".into() };
-    let Some(url) = std::str::from_utf8(line).ok().and_then(|l| l.strip_prefix("OPEN ")) else { return "ERR bad request".into() };
+    let Some(line) = request
+        .strip_suffix(b"\n")
+        .filter(|_| request.len() <= MAX_REQUEST)
+    else {
+        return "ERR bad request".into();
+    };
+    let Some(url) = std::str::from_utf8(line)
+        .ok()
+        .and_then(|l| l.strip_prefix("OPEN "))
+    else {
+        return "ERR bad request".into();
+    };
     if let Err(e) = check_url(url) {
         return format!("ERR {}", e.to_string().replace(['\n', '\r'], " "));
     }
     match target.open(url) {
         Ok(()) => "OK".into(),
-        Err(e) => format!("ERR cannot open: {}", e.replace(['\n', '\r'], " ").chars().take(160).collect::<String>()),
+        Err(e) => format!(
+            "ERR cannot open: {}",
+            e.replace(['\n', '\r'], " ")
+                .chars()
+                .take(160)
+                .collect::<String>()
+        ),
     }
 }
 
@@ -97,7 +121,12 @@ mod tests {
         ] {
             assert!(run(bad).starts_with("ERR"), "{bad:?}");
         }
-        let long = [b"OPEN https://e.org/".as_slice(), &vec![b'a'; MAX_REQUEST], b"\n"].concat();
+        let long = [
+            b"OPEN https://e.org/".as_slice(),
+            &vec![b'a'; MAX_REQUEST],
+            b"\n",
+        ]
+        .concat();
         assert!(run(&long).starts_with("ERR"));
         assert_eq!(f.0, ["https://example.org/"]);
     }
@@ -115,7 +144,9 @@ mod tests {
         let n = (0..10).filter(|_| l.allow(t2)).count();
         assert_eq!(n, 3);
         let mut l = RateLimit::new(t0);
-        let passed = (0..1000).filter(|i| l.allow(t0 + Duration::from_millis(*i))).count();
+        let passed = (0..1000)
+            .filter(|i| l.allow(t0 + Duration::from_millis(*i)))
+            .count();
         assert!(passed <= 8, "{passed}");
     }
 
@@ -127,7 +158,10 @@ mod tests {
         for _ in 0..3 {
             assert!(handle(b"junk\n", &mut l, t0, &mut f).starts_with("ERR bad"));
         }
-        assert_eq!(handle(b"OPEN https://example.org/\n", &mut l, t0, &mut f), "ERR too many requests");
+        assert_eq!(
+            handle(b"OPEN https://example.org/\n", &mut l, t0, &mut f),
+            "ERR too many requests"
+        );
         assert!(f.0.is_empty());
     }
 }

@@ -9,7 +9,10 @@ type Entry = (String, String, String);
 
 fn unquote(s: &str) -> String {
     let s = s.trim();
-    let inner = s.strip_prefix('"').and_then(|s| s.strip_suffix('"')).unwrap_or(s);
+    let inner = s
+        .strip_prefix('"')
+        .and_then(|s| s.strip_suffix('"'))
+        .unwrap_or(s);
     let mut out = String::new();
     let mut it = inner.chars();
     while let Some(c) = it.next() {
@@ -34,10 +37,14 @@ fn unquote(s: &str) -> String {
 
 fn parse(text: &str) -> Vec<Entry> {
     let mut entries: Vec<Entry> = Vec::new();
-    let (mut id, mut plural, mut strs): (Option<String>, Option<String>, Vec<String>) = (None, None, Vec::new());
+    let (mut id, mut plural, mut strs): (Option<String>, Option<String>, Vec<String>) =
+        (None, None, Vec::new());
     let mut fuzzy = false;
     let mut field = 0u8; // 1 msgid, 2 msgid_plural, 3 msgstr[n]
-    let mut flush = |id: &mut Option<String>, plural: &mut Option<String>, strs: &mut Vec<String>, fuzzy: &mut bool| {
+    let mut flush = |id: &mut Option<String>,
+                     plural: &mut Option<String>,
+                     strs: &mut Vec<String>,
+                     fuzzy: &mut bool| {
         if let Some(i) = id.take() {
             // The header (empty msgid) is kept: it carries Plural-Forms.
             let one = strs.first().cloned().unwrap_or_default();
@@ -89,7 +96,9 @@ fn parse(text: &str) -> Vec<Entry> {
 }
 
 fn main() {
-    let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("..").join("po");
+    let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap())
+        .join("..")
+        .join("po");
     println!("cargo:rerun-if-changed={}", root.display());
     let mut names: Vec<(String, PathBuf)> = Vec::new();
     if let Ok(rd) = fs::read_dir(&root) {
@@ -107,19 +116,30 @@ fn main() {
     for (name, path) in &names {
         let mut entries = parse(&fs::read_to_string(path).unwrap());
         // Only a plural rule of two forms where the first is for n == 1 is understood.
-        let header = entries.iter().find(|e| e.0.is_empty()).map(|e| e.1.clone()).unwrap_or_default();
+        let header = entries
+            .iter()
+            .find(|e| e.0.is_empty())
+            .map(|e| e.1.clone())
+            .unwrap_or_default();
         let simple_plural = {
             let h = header.replace(' ', "");
             h.contains("nplurals=2;plural=(n!=1)") || h.contains("nplurals=2;plural=n!=1")
         };
         entries.retain(|e| !e.0.is_empty());
         entries.sort();
-        let _ = writeln!(out, "    Catalog {{ name: {name:?}, simple_plural: {simple_plural}, entries: &[");
+        let _ = writeln!(
+            out,
+            "    Catalog {{ name: {name:?}, simple_plural: {simple_plural}, entries: &["
+        );
         for (id, one, two) in &entries {
             let _ = writeln!(out, "        ({id:?}, {one:?}, {two:?}),");
         }
         out.push_str("    ] },\n");
     }
     out.push_str("];\n");
-    fs::write(PathBuf::from(env::var("OUT_DIR").unwrap()).join("catalogs.rs"), out).unwrap();
+    fs::write(
+        PathBuf::from(env::var("OUT_DIR").unwrap()).join("catalogs.rs"),
+        out,
+    )
+    .unwrap();
 }

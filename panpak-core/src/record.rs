@@ -29,7 +29,15 @@ pub fn make_record(f: &mut File, ft: &Footer) -> Result<Vec<u8>> {
 
 /// The record from its parts, as `update` has them after it read the footer, manifest, signature block and index of a remote package.
 pub fn record_bytes(index_comp: &[u8], manifest: &[u8], sig: &[u8], root: [u8; 32]) -> Vec<u8> {
-    let footer = Footer { version: crate::FORMAT_VERSION, flags: crate::FORMAT_FLAGS, index_off: 0, index_len: index_comp.len() as u64, man_off: index_comp.len() as u64, man_len: manifest.len() as u64, root };
+    let footer = Footer {
+        version: crate::FORMAT_VERSION,
+        flags: crate::FORMAT_FLAGS,
+        index_off: 0,
+        index_len: index_comp.len() as u64,
+        man_off: index_comp.len() as u64,
+        man_len: manifest.len() as u64,
+        root,
+    };
     let mut b = encode_footer(&footer);
     b[0..8].copy_from_slice(RECORD_MAGIC);
     let mut out = Vec::with_capacity(index_comp.len() + manifest.len() + sig.len() + b.len());
@@ -54,14 +62,24 @@ pub fn open_verified(path: &Path) -> Result<Opened> {
     let mut file = File::open(path).map_err(|e| anyhow::anyhow!("open {}: {e}", path.display()))?;
     let (footer, is_record) = read_any_footer(&mut file)?;
     let (manifest, raw_index) = crate::verify(&mut file, &footer)?;
-    Ok(Opened { file, footer, is_record, manifest, raw_index })
+    Ok(Opened {
+        file,
+        footer,
+        is_record,
+        manifest,
+        raw_index,
+    })
 }
 
 /// Does this version carry the mark of a security update for the one that is installed? `[release].security` is the number of the latest revision
 /// that fixed a vulnerability, so a version that has a `security` above the installed revision fixes something that the installed one still has.
 /// A number and not a yes or no: a user who skipped a version does not lose the mark.
 pub fn security_mark(version: &Opened, installed_revision: u64) -> bool {
-    version.manifest.release.as_ref().is_some_and(|r| r.security > installed_revision)
+    version
+        .manifest
+        .release
+        .as_ref()
+        .is_some_and(|r| r.security > installed_revision)
 }
 
 /// The BLAKE3 hash of the message that the signature of the package (or record) at `path` covers: what a history names a release by.
@@ -69,7 +87,9 @@ pub fn signed_hash_of(path: &Path) -> Result<[u8; 32]> {
     let mut f = File::open(path).map_err(|e| anyhow::anyhow!("open {}: {e}", path.display()))?;
     let (ft, _) = read_any_footer(&mut f)?;
     let manifest = read_at(&mut f, ft.man_off, ft.man_len)?;
-    Ok(crate::release::signed_hash(ft.version, ft.flags, &ft.root, &manifest))
+    Ok(crate::release::signed_hash(
+        ft.version, ft.flags, &ft.root, &manifest,
+    ))
 }
 
 /// Is the footer in `b` (the last 80 bytes of a file) that of a record?
@@ -79,20 +99,29 @@ pub fn is_record_footer(b: &[u8]) -> bool {
 
 /// The footer of a record, from the last 80 bytes of the file. Same fields as the footer of a package.
 pub fn parse_record_footer(size: u64, b: &[u8]) -> Result<Footer> {
-    ensure!(size > FOOTER_LEN && b.len() == FOOTER_LEN as usize, "truncated record: damaged file, reinstall the app");
+    ensure!(
+        size > FOOTER_LEN && b.len() == FOOTER_LEN as usize,
+        "truncated record: damaged file, reinstall the app"
+    );
     ensure!(is_record_footer(b), "not a record");
     // The package parser reads the rest; give it the package magic so that it does its checks on version, flags and offsets.
     let mut p = b.to_vec();
     p[0..8].copy_from_slice(MAGIC);
     let ft = crate::parse_footer(size, &p)?;
-    ensure!(ft.index_off == 0, "damaged record: the index must start the file");
+    ensure!(
+        ft.index_off == 0,
+        "damaged record: the index must start the file"
+    );
     Ok(ft)
 }
 
 /// Open a file that is a package or a record: the footer, and whether it is a record.
 pub fn read_any_footer(f: &mut File) -> Result<(Footer, bool)> {
     let size = f.metadata()?.len();
-    ensure!(size > FOOTER_LEN, "file too short to be a .panpak or a record: incomplete or corrupt file");
+    ensure!(
+        size > FOOTER_LEN,
+        "file too short to be a .panpak or a record: incomplete or corrupt file"
+    );
     let b = read_at(f, size - FOOTER_LEN, FOOTER_LEN)?;
     if is_record_footer(&b) {
         Ok((parse_record_footer(size, &b)?, true))
@@ -125,7 +154,10 @@ pub fn record_name(app_id: &str, version: &str, root_hex: &str) -> String {
 /// that another app's link names, is refused (PP-01): the pin and the permissions are those of the app that was started.
 pub fn check_identity(given: &Path, man_id: &str, man_version: &str, root_hex: &str) -> Result<()> {
     let real = std::fs::canonicalize(given)?;
-    let name = real.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let name = real
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
     if name != record_name(man_id, man_version, root_hex) {
         return Err(coded(
             ErrorCode::E0010,
@@ -133,7 +165,10 @@ pub fn check_identity(given: &Path, man_id: &str, man_version: &str, root_hex: &
         ));
     }
     let app_dir = given.parent();
-    let in_apps = app_dir.and_then(|d| d.parent()).and_then(|a| a.file_name()).is_some_and(|n| n == "apps");
+    let in_apps = app_dir
+        .and_then(|d| d.parent())
+        .and_then(|a| a.file_name())
+        .is_some_and(|n| n == "apps");
     if let (true, Some(id)) = (in_apps, app_dir.and_then(|d| d.file_name())) {
         if id != std::ffi::OsStr::new(man_id) {
             return Err(coded(
@@ -171,7 +206,15 @@ mod tests {
         let man_off = body.len() as u64;
         body.extend_from_slice(&manifest);
         body.extend_from_slice(&crate::encode_sig_block(&[9u8; 64]));
-        let ft = Footer { version: 1, flags: 0, index_off, index_len: index.len() as u64, man_off, man_len: manifest.len() as u64, root: [5u8; 32] };
+        let ft = Footer {
+            version: 1,
+            flags: 0,
+            index_off,
+            index_len: index.len() as u64,
+            man_off,
+            man_len: manifest.len() as u64,
+            root: [5u8; 32],
+        };
         body.extend_from_slice(&encode_footer(&ft));
         let p = dir.join("p.panpak");
         fs::File::create(&p).unwrap().write_all(&body).unwrap();
@@ -196,11 +239,26 @@ mod tests {
         let mut r = File::open(&rp).unwrap();
         let (rft, is_rec) = read_any_footer(&mut r).unwrap();
         assert!(is_rec);
-        assert_eq!((rft.index_off, rft.index_len, rft.man_off, rft.man_len, rft.root), (0, ft.index_len, ft.index_len, ft.man_len, ft.root));
+        assert_eq!(
+            (
+                rft.index_off,
+                rft.index_len,
+                rft.man_off,
+                rft.man_len,
+                rft.root
+            ),
+            (0, ft.index_len, ft.index_len, ft.man_len, ft.root)
+        );
         // What the footer names is what the package held, byte for byte: the same layout check that `verify` runs passes.
         crate::check_layout(rec.len() as u64, &rft).unwrap();
-        assert_eq!(read_at(&mut r, rft.index_off, rft.index_len).unwrap(), vec![7u8; 100]);
-        assert_eq!(read_at(&mut r, rft.man_off, rft.man_len).unwrap(), b"[app]\nid=\"a.b\"\n");
+        assert_eq!(
+            read_at(&mut r, rft.index_off, rft.index_len).unwrap(),
+            vec![7u8; 100]
+        );
+        assert_eq!(
+            read_at(&mut r, rft.man_off, rft.man_len).unwrap(),
+            b"[app]\nid=\"a.b\"\n"
+        );
         // A package is read as a package.
         let mut f = File::open(&p).unwrap();
         assert!(!read_any_footer(&mut f).unwrap().1);
@@ -215,7 +273,11 @@ mod tests {
         let rp = d.join("r.rec");
         fs::write(&rp, &rec).unwrap();
         let err = crate::read_footer(&mut File::open(&rp).unwrap()).unwrap_err();
-        assert_eq!(crate::code_of(&err, ErrorCode::E0000), ErrorCode::E0010, "{err:#}");
+        assert_eq!(
+            crate::code_of(&err, ErrorCode::E0000),
+            ErrorCode::E0010,
+            "{err:#}"
+        );
         assert!(format!("{err:#}").contains("install the .panpak package"));
         // Not a record by accident: a package footer with the record magic changed in one byte is an ordinary bad magic.
         let mut bad = fs::read(&p).unwrap();
@@ -238,14 +300,22 @@ mod tests {
         ensure_in_store(&store.join("packages/a.b-1.rec"), &store).unwrap();
         // Through the `current` link, as the launcher does.
         fs::create_dir_all(store.join("apps/a.b")).unwrap();
-        std::os::unix::fs::symlink(store.join("packages/a.b-1.rec"), store.join("apps/a.b/current")).unwrap();
+        std::os::unix::fs::symlink(
+            store.join("packages/a.b-1.rec"),
+            store.join("apps/a.b/current"),
+        )
+        .unwrap();
         ensure_in_store(&store.join("apps/a.b/current"), &store).unwrap();
         // A copy somewhere else, and a link in the store to a file outside it, are refused.
         let e = ensure_in_store(&d.join("elsewhere/a.b-1.rec"), &store).unwrap_err();
         assert_eq!(crate::code_of(&e, ErrorCode::E0000), ErrorCode::E0010);
-        std::os::unix::fs::symlink(d.join("elsewhere/a.b-1.rec"), store.join("apps/a.b/out")).unwrap();
+        std::os::unix::fs::symlink(d.join("elsewhere/a.b-1.rec"), store.join("apps/a.b/out"))
+            .unwrap();
         assert!(ensure_in_store(&store.join("apps/a.b/out"), &store).is_err());
-        assert_eq!(record_name("a.b", "1.2+x y", "0123456789abcdef"), "a.b@1.2%2Bx%20y@0123456789abcdef.rec");
+        assert_eq!(
+            record_name("a.b", "1.2+x y", "0123456789abcdef"),
+            "a.b@1.2%2Bx%20y@0123456789abcdef.rec"
+        );
         let _ = fs::remove_dir_all(&d);
     }
 
@@ -253,11 +323,20 @@ mod tests {
     fn no_two_records_get_the_same_name() {
         let root = "ab".repeat(32);
         // The id and the version may both hold `-`: these two used to be the same file name, so one install replaced the record of the other app.
-        assert_ne!(record_name("org.a-1", "2", &root), record_name("org.a", "1-2", &root));
+        assert_ne!(
+            record_name("org.a-1", "2", &root),
+            record_name("org.a", "1-2", &root)
+        );
         // Versions that differ only in a character that is not safe in a file name.
-        assert_ne!(record_name("org.a", "1+x", &root), record_name("org.a", "1~x", &root));
+        assert_ne!(
+            record_name("org.a", "1+x", &root),
+            record_name("org.a", "1~x", &root)
+        );
         // Two roots never share a name: the whole root is in it, not its first 12 characters.
-        assert_ne!(record_name("org.a", "1", &root), record_name("org.a", "1", &format!("{}{}", &root[..12], "cd".repeat(26))));
+        assert_ne!(
+            record_name("org.a", "1", &root),
+            record_name("org.a", "1", &format!("{}{}", &root[..12], "cd".repeat(26)))
+        );
         assert!(record_name("org.a", "1", &root).contains(&root));
         // The longest id and a version of unsafe characters still make a name that a file system takes.
         let id = format!("org.{}", "a".repeat(120));

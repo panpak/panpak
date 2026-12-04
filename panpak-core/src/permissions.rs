@@ -58,8 +58,24 @@ pub struct Row {
     pub reason: &'static str,
 }
 
-const fn row(id: &'static str, level: Level, icon: &'static str, glyph: &'static str, text: &'static str, detail: &'static str, reason: &'static str) -> Row {
-    Row { id, level, icon, glyph, text, detail, reason }
+const fn row(
+    id: &'static str,
+    level: Level,
+    icon: &'static str,
+    glyph: &'static str,
+    text: &'static str,
+    detail: &'static str,
+    reason: &'static str,
+) -> Row {
+    Row {
+        id,
+        level,
+        icon,
+        glyph,
+        text,
+        detail,
+        reason,
+    }
 }
 
 /// The table. Rows that make a promise the sandbox does not keep yet are not here.
@@ -145,7 +161,11 @@ fn item(lang: Option<&Catalog>, id: &'static str, subjects: Vec<String>) -> Item
         glyph: r.glyph,
         text: fill(&tr_in(lang, r.text), &[("subject", subject.clone())]),
         // A row may have no detail line (the empty string is the header of a catalog, never a message).
-        detail: if r.detail.is_empty() { String::new() } else { fill(&tr_in(lang, r.detail), &[("subject", subject)]) },
+        detail: if r.detail.is_empty() {
+            String::new()
+        } else {
+            fill(&tr_in(lang, r.detail), &[("subject", subject)])
+        },
         subjects,
     }
 }
@@ -174,7 +194,8 @@ fn ports(v: &Option<Vec<u16>>) -> Vec<String> {
 
 /// True if this system has the document portal's folder, which the file dialog and the files given at the start need (the same test the runtime makes).
 pub fn documents_available() -> bool {
-    std::env::var_os("XDG_RUNTIME_DIR").is_some_and(|r| std::path::Path::new(&r).join("doc/by-app").is_dir())
+    std::env::var_os("XDG_RUNTIME_DIR")
+        .is_some_and(|r| std::path::Path::new(&r).join("doc/by-app").is_dir())
 }
 
 /// What a manifest asks for, in the language of the environment, the most serious first, with the permissions that every app has where this system keeps
@@ -198,7 +219,13 @@ pub fn items_with(lang: Option<&Catalog>, man: &Manifest, documents: bool) -> Ve
 /// What a manifest asks for. Within a level the order of the table is kept.
 pub fn items_in(lang: Option<&Catalog>, man: &Manifest) -> Vec<Item> {
     let mut out: Vec<Item> = Vec::new();
-    for sc in man.desktop.as_ref().and_then(|d| d.schemes.as_ref()).into_iter().flatten() {
+    for sc in man
+        .desktop
+        .as_ref()
+        .and_then(|d| d.schemes.as_ref())
+        .into_iter()
+        .flatten()
+    {
         out.push(item(lang, "url-scheme", vec![sc.clone()]));
     }
     if let Some(p) = &man.permissions {
@@ -234,7 +261,20 @@ fn from_permissions(lang: Option<&Catalog>, p: &Permissions) -> Vec<Item> {
     }
     if let Some(d) = p.devices.as_ref().filter(|d| !d.is_empty()) {
         // What the app says it is for, in words: the notices are those of every device of the machine, so the row says so too.
-        let words: Vec<String> = d.iter().map(|c| tr_in(lang, if c == "camera" { crate::messages::DEVICE_CAMERA } else { crate::messages::DEVICE_GAMEPAD }).into_owned()).collect();
+        let words: Vec<String> = d
+            .iter()
+            .map(|c| {
+                tr_in(
+                    lang,
+                    if c == "camera" {
+                        crate::messages::DEVICE_CAMERA
+                    } else {
+                        crate::messages::DEVICE_GAMEPAD
+                    },
+                )
+                .into_owned()
+            })
+            .collect();
         out.push(item(lang, "devices", words));
     }
     if p.gvfs == Some(true) {
@@ -255,23 +295,61 @@ fn from_permissions(lang: Option<&Catalog>, p: &Permissions) -> Vec<Item> {
     // `dbus_own` is not a permission: since the private bus it has no effect.
     let socks: Vec<&String> = p.sockets_allow.iter().flatten().collect();
     for s in &socks {
-        out.push(item(lang, if crate::is_bus_socket(s) { "desktop-bus" } else { "socket" }, if crate::is_bus_socket(s) { vec![] } else { vec![(*s).clone()] }));
+        out.push(item(
+            lang,
+            if crate::is_bus_socket(s) {
+                "desktop-bus"
+            } else {
+                "socket"
+            },
+            if crate::is_bus_socket(s) {
+                vec![]
+            } else {
+                vec![(*s).clone()]
+            },
+        ));
     }
     // One line for the bus, however many bus sockets are listed.
     let mut seen_bus = false;
     out.retain(|i| i.id != "desktop-bus" || !std::mem::replace(&mut seen_bus, true));
     for d in p.xdg_dirs.iter().flatten() {
-        let id = if d.access == "rw" { "folder-write" } else { "folder-read" };
+        let id = if d.access == "rw" {
+            "folder-write"
+        } else {
+            "folder-read"
+        };
         out.push(item(lang, id, vec![d.name.clone()]));
     }
     for h in p.home_paths.iter().flatten() {
         let rw = h.access == "rw";
         let id = match home_class(&h.path) {
-            HomeClass::Whole => if rw { "home-all-write" } else { "home-all-read" },
-            HomeClass::Secret => if rw { "home-secret-write" } else { "home-secret-read" },
-            HomeClass::Plain => if rw { "home-path-write" } else { "home-path-read" },
+            HomeClass::Whole => {
+                if rw {
+                    "home-all-write"
+                } else {
+                    "home-all-read"
+                }
+            }
+            HomeClass::Secret => {
+                if rw {
+                    "home-secret-write"
+                } else {
+                    "home-secret-read"
+                }
+            }
+            HomeClass::Plain => {
+                if rw {
+                    "home-path-write"
+                } else {
+                    "home-path-read"
+                }
+            }
         };
-        let subjects = if id.starts_with("home-all") { vec![] } else { vec![h.path.clone()] };
+        let subjects = if id.starts_with("home-all") {
+            vec![]
+        } else {
+            vec![h.path.clone()]
+        };
         out.push(item(lang, id, subjects));
     }
     out
@@ -296,10 +374,18 @@ pub fn added(old: &Manifest, new: &Manifest) -> Vec<Item> {
     // The whole network covers any list of ports, and the note about the other traffic: going from it to ports takes nothing away.
     let had_whole_network = o.iter().any(|x| x.id == "network-any");
     for mut it in n {
-        if had_whole_network && matches!(it.id, "network-connect" | "network-listen" | "network-other") {
+        if had_whole_network
+            && matches!(
+                it.id,
+                "network-connect" | "network-listen" | "network-other"
+            )
+        {
             continue;
         }
-        let has = |id: &str, s: &str| o.iter().any(|x| x.id == id && (s.is_empty() || x.subjects.iter().any(|y| y == s)));
+        let has = |id: &str, s: &str| {
+            o.iter()
+                .any(|x| x.id == id && (s.is_empty() || x.subjects.iter().any(|y| y == s)))
+        };
         if it.subjects.is_empty() {
             if !has(it.id, "") {
                 out.push(it);
@@ -332,7 +418,11 @@ pub fn top_level(items: &[Item]) -> Option<Level> {
 /// The folders that the items give the app, by the ids of the rows: the subjects of every item with one of these ids, each once.
 fn folders_of(items: &[Item], ids: &[&str]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    for s in items.iter().filter(|i| ids.contains(&i.id)).flat_map(|i| i.subjects.iter()) {
+    for s in items
+        .iter()
+        .filter(|i| ids.contains(&i.id))
+        .flat_map(|i| i.subjects.iter())
+    {
         if !out.contains(s) {
             out.push(s.clone());
         }
@@ -366,13 +456,22 @@ pub fn summary(lang: Option<&Catalog>, items: &[Item], enf: Enforced) -> String 
         }
     }
     let writes = folders_of(items, &["folder-write", "home-path-write"]);
-    let reads: Vec<String> = folders_of(items, &["folder-read", "home-path-read"]).into_iter().filter(|r| !writes.contains(r)).collect();
+    let reads: Vec<String> = folders_of(items, &["folder-read", "home-path-read"])
+        .into_iter()
+        .filter(|r| !writes.contains(r))
+        .collect();
     let mut folders = Vec::new();
     if !writes.is_empty() {
-        folders.push(fill(&tr_in(lang, "The app can read and change the files in {folders}."), &[("folders", writes.join(", "))]));
+        folders.push(fill(
+            &tr_in(lang, "The app can read and change the files in {folders}."),
+            &[("folders", writes.join(", "))],
+        ));
     }
     if !reads.is_empty() {
-        folders.push(fill(&tr_in(lang, "The app can read the files in {folders}."), &[("folders", reads.join(", "))]));
+        folders.push(fill(
+            &tr_in(lang, "The app can read the files in {folders}."),
+            &[("folders", reads.join(", "))],
+        ));
     }
     if why.is_empty() {
         if folders.is_empty() {
@@ -380,7 +479,11 @@ pub fn summary(lang: Option<&Catalog>, items: &[Item], enf: Enforced) -> String 
         }
         return folders.join(" ");
     }
-    let label = if system.is_some() { "Reduced isolation:" } else { "Partial isolation:" };
+    let label = if system.is_some() {
+        "Reduced isolation:"
+    } else {
+        "Partial isolation:"
+    };
     let mut line = format!("{} {}", tr_in(lang, label), why.join("; "));
     if !folders.is_empty() {
         line.push_str(". ");
@@ -390,8 +493,10 @@ pub fn summary(lang: Option<&Catalog>, items: &[Item], enf: Enforced) -> String 
 }
 
 /// Why the summary of a system that keeps less than the permissions describe is "Reduced isolation".
-const NO_VIEW_REASON: &str = "on this system Panpak cannot keep its apps in a space separate from the rest of the computer";
-const FEWER_PROTECTIONS_REASON: &str = "this system does not offer some of the protections that Panpak uses";
+const NO_VIEW_REASON: &str =
+    "on this system Panpak cannot keep its apps in a space separate from the rest of the computer";
+const FEWER_PROTECTIONS_REASON: &str =
+    "this system does not offer some of the protections that Panpak uses";
 /// The summary of a system where apps do not start (no Landlock, or no seccomp filter).
 const NOT_AVAILABLE: &str = "Not available on this system: a protection that Panpak needs is missing, so apps do not start here. To learn why: panpak doctor";
 
@@ -422,7 +527,11 @@ pub enum SystemLimit {
 impl Enforced {
     /// The layers of this system.
     pub fn detect() -> Enforced {
-        Enforced { view: crate::view_status().usable(), abi: crate::detect_abi().ok(), seccomp: crate::seccomp::kernel_supports() }
+        Enforced {
+            view: crate::view_status().usable(),
+            abi: crate::detect_abi().ok(),
+            seccomp: crate::seccomp::kernel_supports(),
+        }
     }
     /// What this system takes away; the order is the order of the summary.
     pub fn limit(self) -> SystemLimit {
@@ -454,12 +563,22 @@ pub fn cannot(lang: Option<&Catalog>, man: &Manifest, enf: Enforced) -> Vec<Stri
     let p = man.permissions.clone();
     let has = |f: &dyn Fn(&Permissions) -> bool| p.as_ref().is_some_and(f);
     let list = |v: &Option<Vec<String>>| v.as_ref().is_some_and(|l| !l.is_empty());
-    let net = has(&|p| p.network == Some(true) || !ports(&p.network_allow_tcp).is_empty() || !ports(&p.network_bind_tcp).is_empty());
+    let net = has(&|p| {
+        p.network == Some(true)
+            || !ports(&p.network_allow_tcp).is_empty()
+            || !ports(&p.network_bind_tcp).is_empty()
+    });
     // The file services of the system open any file of the user, so the app that has them is not told that it cannot see the personal files.
-    let homes = has(&|p| p.home_paths.as_ref().is_some_and(|h| !h.is_empty()) || p.gvfs == Some(true));
+    let homes =
+        has(&|p| p.home_paths.as_ref().is_some_and(|h| !h.is_empty()) || p.gvfs == Some(true));
     let dirs = has(&|p| p.xdg_dirs.as_ref().is_some_and(|d| !d.is_empty()));
     let socks = has(&|p| list(&p.sockets_allow));
-    let bus = has(&|p| p.sockets_allow.iter().flatten().any(|s| crate::is_bus_socket(s)));
+    let bus = has(&|p| {
+        p.sockets_allow
+            .iter()
+            .flatten()
+            .any(|s| crate::is_bus_socket(s))
+    });
     let x11 = has(&|p| p.x11 == Some(true));
     let audio = has(&|p| p.audio == Some(true));
     // Path sockets and abstract sockets both closed: the session bus, the X server and the agents are out of reach.
@@ -475,7 +594,11 @@ pub fn cannot(lang: Option<&Catalog>, man: &Manifest, enf: Enforced) -> Vec<Stri
     }
     if !homes {
         // The file rules of Landlock are always on: the runtime does not start an app without them.
-        out.push(if dirs { "It cannot see your files outside the folders above." } else { "It cannot see your documents, photos or other personal files." });
+        out.push(if dirs {
+            "It cannot see your files outside the folders above."
+        } else {
+            "It cannot see your documents, photos or other personal files."
+        });
     }
     if !x11 && sockets_closed {
         out.push("It cannot watch other apps or read what you type in them.");
@@ -489,7 +612,9 @@ pub fn cannot(lang: Option<&Catalog>, man: &Manifest, enf: Enforced) -> Vec<Stri
     if !homes && !socks && sockets_closed {
         out.push("It cannot read your passwords, keys or the saved logins of other programs.");
     }
-    out.into_iter().map(|s| tr_in(lang, s).into_owned()).collect()
+    out.into_iter()
+        .map(|s| tr_in(lang, s).into_owned())
+        .collect()
 }
 
 /// How a terminal is written to.
@@ -500,15 +625,25 @@ pub struct Style {
 }
 
 impl Style {
-    pub const PLAIN: Style = Style { unicode: false, color: false };
+    pub const PLAIN: Style = Style {
+        unicode: false,
+        color: false,
+    };
 
     /// From the environment: Unicode when the locale is UTF-8 and `TERM` is not `dumb`; color on a terminal when `NO_COLOR` is not set.
     pub fn detect(stdout_is_terminal: bool) -> Style {
         let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
         let dumb = var("TERM").is_none_or(|t| t == "dumb");
-        let loc = var("LC_ALL").or_else(|| var("LC_CTYPE")).or_else(|| var("LANG")).unwrap_or_default().to_ascii_lowercase();
+        let loc = var("LC_ALL")
+            .or_else(|| var("LC_CTYPE"))
+            .or_else(|| var("LANG"))
+            .unwrap_or_default()
+            .to_ascii_lowercase();
         let utf8 = loc.contains("utf-8") || loc.contains("utf8");
-        Style { unicode: utf8 && !dumb, color: stdout_is_terminal && !dumb && std::env::var_os("NO_COLOR").is_none() }
+        Style {
+            unicode: utf8 && !dumb,
+            color: stdout_is_terminal && !dumb && std::env::var_os("NO_COLOR").is_none(),
+        }
     }
 }
 
@@ -526,23 +661,40 @@ fn paint(style: Style, level: Level, s: &str) -> String {
 
 /// One line for an item: the mark and the word of the level (never the color alone), the glyph, the sentence.
 pub fn render_item(lang: Option<&Catalog>, style: Style, it: &Item) -> String {
-    let width = [Level::Normal, Level::Attention, Level::High].iter().map(|l| l.word(lang).chars().count()).max().unwrap_or(0);
+    let width = [Level::Normal, Level::Attention, Level::High]
+        .iter()
+        .map(|l| l.word(lang).chars().count())
+        .max()
+        .unwrap_or(0);
     let word = it.level.word(lang);
     let pad = " ".repeat(width.saturating_sub(word.chars().count()));
     let tag = paint(style, it.level, &format!("{} {word}", it.level.mark()));
-    let glyph = if style.unicode { format!("{} ", it.glyph) } else { String::new() };
+    let glyph = if style.unicode {
+        format!("{} ", it.glyph)
+    } else {
+        String::new()
+    };
     format!("{tag}{pad}  {glyph}{}", it.text)
 }
 
 /// The whole block for a manifest: the summary, what the app can do, and what it cannot. Lines are not indented.
-pub fn render_block(lang: Option<&Catalog>, style: Style, man: &Manifest, enf: Enforced, documents: bool) -> Vec<String> {
+pub fn render_block(
+    lang: Option<&Catalog>,
+    style: Style,
+    man: &Manifest,
+    enf: Enforced,
+    documents: bool,
+) -> Vec<String> {
     let its = items_with(lang, man, documents);
     let mut out = vec![summary(lang, &its, enf)];
     if its.is_empty() {
         out.push(tr_in(lang, "It asks for nothing beyond its own private folders.").into_owned());
     } else {
         out.push(tr_in(lang, "What it can do:").into_owned());
-        out.extend(its.iter().map(|i| format!("  {}", render_item(lang, style, i))));
+        out.extend(
+            its.iter()
+                .map(|i| format!("  {}", render_item(lang, style, i))),
+        );
     }
     let no = cannot(lang, man, enf);
     if !no.is_empty() {
@@ -571,7 +723,10 @@ pub fn short_summary(lang: Option<&Catalog>, items: &[Item]) -> String {
         Some(l) => {
             // The note on the other traffic is a row under the ports, not a permission of its own.
             let n = items.iter().filter(|i| i.id != "network-other").count() as u64;
-            let count = fill(&trn_in(lang, "{n} permission", "{n} permissions", n), &[("n", n.to_string())]);
+            let count = fill(
+                &trn_in(lang, "{n} permission", "{n} permissions", n),
+                &[("n", n.to_string())],
+            );
             format!("{}, {count}", l.word(lang))
         }
     }
@@ -594,7 +749,18 @@ pub fn items_json(items: &[Item]) -> String {
     };
     let parts: Vec<String> = items
         .iter()
-        .map(|i| format!("{{\"id\":{},\"level\":{},\"subjects\":[{}]}}", q(i.id), q(i.level.key()), i.subjects.iter().map(|s| q(s)).collect::<Vec<_>>().join(",")))
+        .map(|i| {
+            format!(
+                "{{\"id\":{},\"level\":{},\"subjects\":[{}]}}",
+                q(i.id),
+                q(i.level.key()),
+                i.subjects
+                    .iter()
+                    .map(|s| q(s))
+                    .collect::<Vec<_>>()
+                    .join(",")
+            )
+        })
         .collect();
     format!("[{}]", parts.join(","))
 }
@@ -603,7 +769,13 @@ pub fn items_json(items: &[Item]) -> String {
 pub fn markdown() -> String {
     let mut s = String::from("| Level | What the app may do | What it means |\n|---|---|---|\n");
     for r in ROWS {
-        s.push_str(&format!("| {} {} | {} | {} |\n", r.level.mark().replace('[', "\\[").replace(']', "\\]"), r.level.word(None), r.text.replace("{subject}", "*x*"), r.detail));
+        s.push_str(&format!(
+            "| {} {} | {} | {} |\n",
+            r.level.mark().replace('[', "\\[").replace(']', "\\]"),
+            r.level.word(None),
+            r.text.replace("{subject}", "*x*"),
+            r.detail
+        ));
     }
     s
 }
@@ -663,7 +835,11 @@ mod tests {
     use super::*;
 
     /// A system with every layer: the summary says what the permissions say.
-    const ALL: Enforced = Enforced { view: true, abi: Some(landlock::ABI::V9), seccomp: true };
+    const ALL: Enforced = Enforced {
+        view: true,
+        abi: Some(landlock::ABI::V9),
+        seccomp: true,
+    };
 
     fn man(extra: &str) -> Manifest {
         toml::from_str(&format!(
@@ -680,22 +856,48 @@ mod tests {
         let ids: Vec<_> = its.iter().map(|i| (i.id, i.level)).collect();
         assert_eq!(
             ids,
-            [("x11", Level::High), ("folder-write", Level::Attention), ("home-path-read", Level::Attention), ("notifications", Level::Normal)]
+            [
+                ("x11", Level::High),
+                ("folder-write", Level::Attention),
+                ("home-path-read", Level::Attention),
+                ("notifications", Level::Normal)
+            ]
         );
     }
 
     #[test]
-    fn gvfs_is_a_high_row_with_the_agreed_sentence_and_the_app_is_not_told_that_it_cannot_see_files() {
+    fn gvfs_is_a_high_row_with_the_agreed_sentence_and_the_app_is_not_told_that_it_cannot_see_files(
+    ) {
         let m = man("[permissions]\ngvfs=true\n");
         let its = items_in(None, &m);
-        assert_eq!(its.iter().map(|i| (i.id, i.level)).collect::<Vec<_>>(), [("gvfs", Level::High)], "the same weight as the home folder");
+        assert_eq!(
+            its.iter().map(|i| (i.id, i.level)).collect::<Vec<_>>(),
+            [("gvfs", Level::High)],
+            "the same weight as the home folder"
+        );
         assert_eq!(its[0].text, "Can access network locations, shared folders and connected drives through your system's file services. This lets it read and modify any of your files.");
         assert!(items_in(None, &man("[permissions]\ngvfs=false\n")).is_empty());
         let none = man("");
         let new = added(&none, &m);
-        assert_eq!(new.iter().map(|i| i.id).collect::<Vec<_>>(), ["gvfs"], "an update that adds it asks again");
-        let no = cannot(None, &m, Enforced { view: true, abi: None, seccomp: true });
-        assert!(no.iter().all(|s| !s.contains("personal files") && !s.contains("passwords")), "{no:?}");
+        assert_eq!(
+            new.iter().map(|i| i.id).collect::<Vec<_>>(),
+            ["gvfs"],
+            "an update that adds it asks again"
+        );
+        let no = cannot(
+            None,
+            &m,
+            Enforced {
+                view: true,
+                abi: None,
+                seccomp: true,
+            },
+        );
+        assert!(
+            no.iter()
+                .all(|s| !s.contains("personal files") && !s.contains("passwords")),
+            "{no:?}"
+        );
         let s = summary(None, &its, ALL);
         assert!(s.contains("file services"), "{s}");
     }
@@ -704,37 +906,89 @@ mod tests {
     fn devices_is_a_row_with_its_own_sentence() {
         let m = man("[permissions]\ndevices=[\"gamepad\", \"camera\"]\n");
         let its = items_in(None, &m);
-        assert_eq!(its.iter().map(|i| (i.id, i.level)).collect::<Vec<_>>(), [("devices", Level::Attention)]);
-        assert!(its[0].text.contains("plugged in") && its[0].text.contains("game pads, cameras"), "{}", its[0].text);
-        assert!(items_in(None, &man("[permissions]\ndevices=[]\n")).is_empty(), "an empty list asks for nothing");
+        assert_eq!(
+            its.iter().map(|i| (i.id, i.level)).collect::<Vec<_>>(),
+            [("devices", Level::Attention)]
+        );
+        assert!(
+            its[0].text.contains("plugged in") && its[0].text.contains("game pads, cameras"),
+            "{}",
+            its[0].text
+        );
+        assert!(
+            items_in(None, &man("[permissions]\ndevices=[]\n")).is_empty(),
+            "an empty list asks for nothing"
+        );
         assert!(items_in(None, &man("[permissions]\nnetwork=false\n")).is_empty());
     }
 
     #[test]
     fn home_levels_follow_the_place() {
         let level_of = |path: &str, access: &str| {
-            let m = man(&format!("[permissions]\n[[permissions.home_paths]]\npath=\"{path}\"\naccess=\"{access}\"\n"));
+            let m = man(&format!(
+                "[permissions]\n[[permissions.home_paths]]\npath=\"{path}\"\naccess=\"{access}\"\n"
+            ));
             let it = items_in(None, &m).remove(0);
             (it.id, it.level)
         };
         // A plain sub-folder: Attention, and only the sentence changes between read and write.
-        assert_eq!(level_of("Notes", "ro"), ("home-path-read", Level::Attention));
-        assert_eq!(level_of("Notes", "rw"), ("home-path-write", Level::Attention));
-        assert_eq!(level_of("Documents/work", "ro"), ("home-path-read", Level::Attention));
+        assert_eq!(
+            level_of("Notes", "ro"),
+            ("home-path-read", Level::Attention)
+        );
+        assert_eq!(
+            level_of("Notes", "rw"),
+            ("home-path-write", Level::Attention)
+        );
+        assert_eq!(
+            level_of("Documents/work", "ro"),
+            ("home-path-read", Level::Attention)
+        );
         // The whole home, also read-only: High risk.
         assert_eq!(level_of(".", "ro"), ("home-all-read", Level::High));
         assert_eq!(level_of(".", "rw"), ("home-all-write", Level::High));
         // Places with passwords, keys, startup files, browser and keyring data: High risk.
-        for secret in [".ssh", ".gnupg", ".bashrc", ".zshrc", ".profile", ".mozilla", ".config/google-chrome", ".local/share/keyrings", ".password-store", ".config/autostart/x"] {
-            assert_eq!(level_of(secret, "ro"), ("home-secret-read", Level::High), "{secret}");
-            assert_eq!(level_of(secret, "rw"), ("home-secret-write", Level::High), "{secret}");
+        for secret in [
+            ".ssh",
+            ".gnupg",
+            ".bashrc",
+            ".zshrc",
+            ".profile",
+            ".mozilla",
+            ".config/google-chrome",
+            ".local/share/keyrings",
+            ".password-store",
+            ".config/autostart/x",
+        ] {
+            assert_eq!(
+                level_of(secret, "ro"),
+                ("home-secret-read", Level::High),
+                "{secret}"
+            );
+            assert_eq!(
+                level_of(secret, "rw"),
+                ("home-secret-write", Level::High),
+                "{secret}"
+            );
         }
         // A secret place is a reason for partial isolation; a plain folder is not.
-        let plain = items_in(None, &man("[permissions]\n[[permissions.home_paths]]\npath=\"Notes\"\naccess=\"rw\"\n"));
+        let plain = items_in(
+            None,
+            &man("[permissions]\n[[permissions.home_paths]]\npath=\"Notes\"\naccess=\"rw\"\n"),
+        );
         // A folder of the person that the app can change is never "Full isolation": the folder is named in the first line.
-        assert_eq!(summary(None, &plain, ALL), "The app can read and change the files in Notes.");
-        let secret = items_in(None, &man("[permissions]\n[[permissions.home_paths]]\npath=\".ssh\"\naccess=\"ro\"\n"));
-        assert_eq!(summary(None, &secret, ALL), "Partial isolation: it reaches passwords, keys or startup files");
+        assert_eq!(
+            summary(None, &plain, ALL),
+            "The app can read and change the files in Notes."
+        );
+        let secret = items_in(
+            None,
+            &man("[permissions]\n[[permissions.home_paths]]\npath=\".ssh\"\naccess=\"ro\"\n"),
+        );
+        assert_eq!(
+            summary(None, &secret, ALL),
+            "Partial isolation: it reaches passwords, keys or startup files"
+        );
     }
 
     #[test]
@@ -742,16 +996,34 @@ mod tests {
         let m = man("[permissions]\nnotifications=true\n");
         let with = items_with(None, &m, true);
         let ids: Vec<_> = with.iter().map(|i| (i.id, i.level)).collect();
-        assert_eq!(ids, [("files-chosen", Level::Normal), ("launch-files", Level::Normal), ("notifications", Level::Normal)]);
-        assert_eq!(items_with(None, &m, false).iter().map(|i| i.id).collect::<Vec<_>>(), ["notifications"]);
+        assert_eq!(
+            ids,
+            [
+                ("files-chosen", Level::Normal),
+                ("launch-files", Level::Normal),
+                ("notifications", Level::Normal)
+            ]
+        );
+        assert_eq!(
+            items_with(None, &m, false)
+                .iter()
+                .map(|i| i.id)
+                .collect::<Vec<_>>(),
+            ["notifications"]
+        );
         // They never make the isolation partial, and an update never "adds" them.
         assert_eq!(summary(None, &with, ALL), "Full isolation");
-        assert!(added(&man(""), &m).iter().all(|i| !i.id.ends_with("-files") && i.id != "files-chosen" && i.id != "launch-files"));
+        assert!(added(&man(""), &m).iter().all(|i| !i.id.ends_with("-files")
+            && i.id != "files-chosen"
+            && i.id != "launch-files"));
     }
 
     #[test]
     fn summary_is_full_or_partial_with_the_reason() {
-        let ok = items_in(None, &man("[permissions]\nnetwork=true\nnetwork_allow_tcp=[443]\n"));
+        let ok = items_in(
+            None,
+            &man("[permissions]\nnetwork=true\nnetwork_allow_tcp=[443]\n"),
+        );
         assert_eq!(summary(None, &ok, ALL), "Full isolation");
         let bad = items_in(None, &man("[permissions]\nx11=true\n[[permissions.home_paths]]\npath=\".\"\naccess=\"rw\"\n[[permissions.home_paths]]\npath=\".ssh\"\naccess=\"ro\"\n"));
         assert_eq!(summary(None, &bad, ALL), "Partial isolation: it can watch other apps (X11); it reaches your whole home folder; it reaches passwords, keys or startup files");
@@ -759,13 +1031,20 @@ mod tests {
 
     #[test]
     fn the_first_line_says_what_the_system_keeps_with_the_view_without_it_and_without_landlock() {
-        let v = |view: bool, abi: Option<landlock::ABI>, seccomp: bool| Enforced { view, abi, seccomp };
-        let plain = items_in(None, &man("[permissions]\nnetwork=true\nnetwork_allow_tcp=[443]\n"));
+        let v =
+            |view: bool, abi: Option<landlock::ABI>, seccomp: bool| Enforced { view, abi, seccomp };
+        let plain = items_in(
+            None,
+            &man("[permissions]\nnetwork=true\nnetwork_allow_tcp=[443]\n"),
+        );
         let notes = items_in(None, &man("[permissions]\nx11=true\n[[permissions.home_paths]]\npath=\"Notes\"\naccess=\"ro\"\n"));
         // With the view and every layer: what the permissions say, as before.
         assert_eq!(summary(None, &plain, ALL), "Full isolation");
         assert_eq!(summary(None, &notes, ALL), "Partial isolation: it can watch other apps (X11). The app can read the files in Notes.");
-        assert_eq!((isolation_word(&plain, ALL), isolation_word(&notes, ALL)), ("full", "partial"));
+        assert_eq!(
+            (isolation_word(&plain, ALL), isolation_word(&notes, ALL)),
+            ("full", "partial")
+        );
         // Without the view: never "Full isolation"; the reason of the system comes first, then the ones of the app and the folders.
         let no_view = v(false, Some(landlock::ABI::V9), true);
         assert_eq!(summary(None, &plain, no_view), "Reduced isolation: on this system Panpak cannot keep its apps in a space separate from the rest of the computer");
@@ -773,15 +1052,29 @@ mod tests {
             summary(None, &notes, no_view),
             "Reduced isolation: on this system Panpak cannot keep its apps in a space separate from the rest of the computer; it can watch other apps (X11). The app can read the files in Notes."
         );
-        assert_eq!((isolation_word(&plain, no_view), isolation_word(&notes, no_view)), ("reduced", "reduced"));
+        assert_eq!(
+            (
+                isolation_word(&plain, no_view),
+                isolation_word(&notes, no_view)
+            ),
+            ("reduced", "reduced")
+        );
         // The view with a kernel below Landlock V6.
         let old = v(true, Some(landlock::ABI::V5), true);
         assert_eq!(summary(None, &plain, old), "Reduced isolation: this system does not offer some of the protections that Panpak uses");
         assert_eq!(isolation_word(&plain, old), "reduced");
-        assert_eq!(summary(None, &plain, v(true, Some(landlock::ABI::V6), true)), "Full isolation", "V6 scopes abstract sockets and signals");
+        assert_eq!(
+            summary(None, &plain, v(true, Some(landlock::ABI::V6), true)),
+            "Full isolation",
+            "V6 scopes abstract sockets and signals"
+        );
         // Without Landlock, or without the seccomp filter, apps do not start: the first line says it, whatever the view and the permissions.
         let not = "Not available on this system: a protection that Panpak needs is missing, so apps do not start here. To learn why: panpak doctor";
-        for e in [v(true, None, true), v(false, None, true), v(true, Some(landlock::ABI::V9), false)] {
+        for e in [
+            v(true, None, true),
+            v(false, None, true),
+            v(true, Some(landlock::ABI::V9), false),
+        ] {
             assert_eq!(e.limit(), SystemLimit::AppsDoNotStart, "{e:?}");
             assert_eq!(summary(None, &plain, e), not, "{e:?}");
             assert_eq!(summary(None, &notes, e), not, "{e:?}");
@@ -789,42 +1082,101 @@ mod tests {
         }
         // The block shows the same first line, and in Italian the words of the catalog.
         let m = man("");
-        assert_eq!(render_block(None, Style::PLAIN, &m, no_view, false)[0], summary(None, &[], no_view));
+        assert_eq!(
+            render_block(None, Style::PLAIN, &m, no_view, false)[0],
+            summary(None, &[], no_view)
+        );
         let it = i18n::catalogs().iter().find(|c| c.name == "it");
         let line = &render_block(it, Style::PLAIN, &m, no_view, false)[0];
         let (label, why) = (tr_in(it, "Reduced isolation:"), tr_in(it, NO_VIEW_REASON));
-        assert!(label != "Reduced isolation:" && why != NO_VIEW_REASON && *line == format!("{label} {why}"), "{line}");
+        assert!(
+            label != "Reduced isolation:"
+                && why != NO_VIEW_REASON
+                && *line == format!("{label} {why}"),
+            "{line}"
+        );
         assert_ne!(tr_in(it, NOT_AVAILABLE), NOT_AVAILABLE);
     }
 
     #[test]
-    fn a_personal_folder_is_never_full_isolation_and_every_one_that_can_be_changed_is_in_the_first_line() {
-        let folder = |access: &str, name: &str| format!("[[permissions.home_paths]]\npath=\"{name}\"\naccess=\"{access}\"\n");
-        let xdg = |access: &str, name: &str| format!("[[permissions.xdg_dirs]]\nname=\"{name}\"\naccess=\"{access}\"\n");
-        let line = |extra: String| summary(None, &items_in(None, &man(&format!("[permissions]\n{extra}"))), ALL);
+    fn a_personal_folder_is_never_full_isolation_and_every_one_that_can_be_changed_is_in_the_first_line(
+    ) {
+        let folder = |access: &str, name: &str| {
+            format!("[[permissions.home_paths]]\npath=\"{name}\"\naccess=\"{access}\"\n")
+        };
+        let xdg = |access: &str, name: &str| {
+            format!("[[permissions.xdg_dirs]]\nname=\"{name}\"\naccess=\"{access}\"\n")
+        };
+        let line = |extra: String| {
+            summary(
+                None,
+                &items_in(None, &man(&format!("[permissions]\n{extra}"))),
+                ALL,
+            )
+        };
         // A folder of the home that it can change, a folder of the user-dirs that it can change, and both.
-        assert_eq!(line(folder("rw", "Notes")), "The app can read and change the files in Notes.");
-        assert_eq!(line(xdg("rw", "documents")), "The app can read and change the files in documents.");
-        assert_eq!(line(folder("rw", "Notes") + &xdg("rw", "music")), "The app can read and change the files in music, Notes.");
+        assert_eq!(
+            line(folder("rw", "Notes")),
+            "The app can read and change the files in Notes."
+        );
+        assert_eq!(
+            line(xdg("rw", "documents")),
+            "The app can read and change the files in documents."
+        );
+        assert_eq!(
+            line(folder("rw", "Notes") + &xdg("rw", "music")),
+            "The app can read and change the files in music, Notes."
+        );
         // One it can only read is not "Full isolation" either, and says so; a folder that is both is named once.
-        assert_eq!(line(folder("ro", "Notes")), "The app can read the files in Notes.");
-        assert_eq!(line(folder("rw", "Notes") + &folder("ro", "Papers")), "The app can read and change the files in Notes. The app can read the files in Papers.");
+        assert_eq!(
+            line(folder("ro", "Notes")),
+            "The app can read the files in Notes."
+        );
+        assert_eq!(
+            line(folder("rw", "Notes") + &folder("ro", "Papers")),
+            "The app can read and change the files in Notes. The app can read the files in Papers."
+        );
         // With a reason of the High level the folders follow it.
         assert_eq!(
             line(folder("rw", "Notes") + &folder("ro", ".ssh")),
             "Partial isolation: it reaches passwords, keys or startup files. The app can read and change the files in Notes."
         );
         // Nothing of the person: still full isolation (the dialog and the files given at the start are not a folder).
-        assert_eq!(line("network=true\nnetwork_allow_tcp=[443]\n".into()), "Full isolation");
+        assert_eq!(
+            line("network=true\nnetwork_allow_tcp=[443]\n".into()),
+            "Full isolation"
+        );
         // Every change of a personal folder is in the block that comes before the question, in the first line and in the list.
-        let block = render_block(None, Style { color: false, unicode: false }, &man(&format!("[permissions]\n{}", folder("rw", "Notes"))), Enforced { view: true, abi: Some(ABI::V9), seccomp: true }, true);
+        let block = render_block(
+            None,
+            Style {
+                color: false,
+                unicode: false,
+            },
+            &man(&format!("[permissions]\n{}", folder("rw", "Notes"))),
+            Enforced {
+                view: true,
+                abi: Some(ABI::V9),
+                seccomp: true,
+            },
+            true,
+        );
         assert_eq!(block[0], "The app can read and change the files in Notes.");
-        assert!(block.iter().any(|l| l.contains("Read, change and delete Notes in your home folder")), "{block:?}");
+        assert!(
+            block
+                .iter()
+                .any(|l| l.contains("Read, change and delete Notes in your home folder")),
+            "{block:?}"
+        );
     }
 
     #[test]
     fn dbus_own_is_not_a_permission_and_bus_sockets_are_one_line() {
-        assert!(items_in(None, &man("[permissions]\ndbus_own=[\"com.example.app.Second\"]\n")).is_empty());
+        assert!(items_in(
+            None,
+            &man("[permissions]\ndbus_own=[\"com.example.app.Second\"]\n")
+        )
+        .is_empty());
         let m = man("[permissions]\nsockets_allow=[\"$XDG_RUNTIME_DIR/bus\", \"/run/dbus/system_bus_socket\", \"/run/x/y.sock\"]\n");
         let ids: Vec<_> = items_in(None, &m).iter().map(|i| i.id).collect();
         assert_eq!(ids, ["desktop-bus", "socket"]);
@@ -839,10 +1191,19 @@ mod tests {
     const APPS: &str = "It cannot watch other apps or read what you type in them.";
     const DESKTOP: &str = "It cannot control your other apps or the services of your desktop.";
     const MIC: &str = "It cannot record sound.";
-    const SECRETS: &str = "It cannot read your passwords, keys or the saved logins of other programs.";
+    const SECRETS: &str =
+        "It cannot read your passwords, keys or the saved logins of other programs.";
 
     fn said(extra: &str, view: bool, abi: Option<ABI>) -> Vec<String> {
-        cannot(None, &man(extra), Enforced { view, abi, seccomp: true })
+        cannot(
+            None,
+            &man(extra),
+            Enforced {
+                view,
+                abi,
+                seccomp: true,
+            },
+        )
     }
 
     /// An app with no permission, on every system: the table is written out by hand from THREAT-MODEL.md, not computed.
@@ -850,7 +1211,13 @@ mod tests {
     fn what_an_app_without_permissions_cannot_do_on_each_system() {
         let all = [NET, FILES, APPS, DESKTOP, MIC, SECRETS];
         // With the isolated view: no network namespace traffic, and the path sockets are not there. Abstract sockets need Landlock V6.
-        for abi in [None, Some(ABI::V1), Some(ABI::V3), Some(ABI::V4), Some(ABI::V5)] {
+        for abi in [
+            None,
+            Some(ABI::V1),
+            Some(ABI::V3),
+            Some(ABI::V4),
+            Some(ABI::V5),
+        ] {
             assert_eq!(said("", true, abi), [NET, FILES, MIC], "view, {abi:?}");
         }
         for abi in [ABI::V6, ABI::V7, ABI::V8, ABI::V9] {
@@ -863,7 +1230,10 @@ mod tests {
         for abi in [ABI::V4, ABI::V5, ABI::V6, ABI::V7, ABI::V8] {
             assert_eq!(said("", false, Some(abi)), [TCP, FILES], "no view, {abi:?}");
         }
-        assert_eq!(said("", false, Some(ABI::V9)), [TCP, FILES, APPS, DESKTOP, MIC, SECRETS]);
+        assert_eq!(
+            said("", false, Some(ABI::V9)),
+            [TCP, FILES, APPS, DESKTOP, MIC, SECRETS]
+        );
     }
 
     /// Each permission takes away exactly the sentences it contradicts, on a system that enforces everything (view and Landlock V9), and on one that does not.
@@ -871,48 +1241,109 @@ mod tests {
     fn each_permission_removes_its_own_sentences() {
         let full = |extra: &str| said(extra, true, Some(ABI::V9));
         let without = |sentences: &[&str]| -> Vec<String> {
-            [NET, FILES, APPS, DESKTOP, MIC, SECRETS].iter().filter(|s| !sentences.contains(s)).map(|s| s.to_string()).collect()
+            [NET, FILES, APPS, DESKTOP, MIC, SECRETS]
+                .iter()
+                .filter(|s| !sentences.contains(s))
+                .map(|s| s.to_string())
+                .collect()
         };
-        assert_eq!(full("[permissions]\nnetwork=true\nnetwork_allow_tcp=[443]\n"), without(&[NET]));
-        assert_eq!(full("[permissions]\nnetwork_bind_tcp=[8080]\n"), without(&[NET]));
+        assert_eq!(
+            full("[permissions]\nnetwork=true\nnetwork_allow_tcp=[443]\n"),
+            without(&[NET])
+        );
+        assert_eq!(
+            full("[permissions]\nnetwork_bind_tcp=[8080]\n"),
+            without(&[NET])
+        );
         assert_eq!(full("[permissions]\naudio=true\n"), without(&[MIC]));
         // X11 turns the abstract-socket scope off: no claim about other apps, the desktop or the secrets any more.
-        assert_eq!(full("[permissions]\nx11=true\n"), without(&[APPS, DESKTOP, SECRETS]));
-        assert_eq!(full("[permissions]\nsockets_allow=[\"$XDG_RUNTIME_DIR/bus\"]\n"), without(&[DESKTOP, SECRETS]));
-        assert_eq!(full("[permissions]\nsockets_allow=[\"/run/x/y.sock\"]\n"), without(&[SECRETS]));
-        assert_eq!(full("[permissions]\n[[permissions.home_paths]]\npath=\"Notes\"\naccess=\"ro\"\n"), without(&[FILES, SECRETS]));
+        assert_eq!(
+            full("[permissions]\nx11=true\n"),
+            without(&[APPS, DESKTOP, SECRETS])
+        );
+        assert_eq!(
+            full("[permissions]\nsockets_allow=[\"$XDG_RUNTIME_DIR/bus\"]\n"),
+            without(&[DESKTOP, SECRETS])
+        );
+        assert_eq!(
+            full("[permissions]\nsockets_allow=[\"/run/x/y.sock\"]\n"),
+            without(&[SECRETS])
+        );
+        assert_eq!(
+            full("[permissions]\n[[permissions.home_paths]]\npath=\"Notes\"\naccess=\"ro\"\n"),
+            without(&[FILES, SECRETS])
+        );
         let dirs = full("[permissions]\n[[permissions.xdg_dirs]]\nname=\"music\"\naccess=\"ro\"\n");
         assert_eq!(dirs, [NET, FILES_OUTSIDE, APPS, DESKTOP, MIC, SECRETS]);
         // Everything asked for: nothing left to say.
         let rich = "[permissions]\nx11=true\naudio=true\nnetwork=true\nsockets_allow=[\"$XDG_RUNTIME_DIR/bus\"]\n[[permissions.home_paths]]\npath=\"a\"\naccess=\"ro\"\n";
         assert!(full(rich).is_empty());
         // The same permissions on a system with Landlock V6 and no view: the claims that need the view are not made.
-        assert_eq!(said("[permissions]\naudio=true\n", false, Some(ABI::V6)), [TCP, FILES]);
-        assert_eq!(said("[permissions]\nnetwork=true\n", false, Some(ABI::V6)), [FILES]);
-        assert_eq!(said("[permissions]\nnetwork=true\n", true, Some(ABI::V1)), [FILES, MIC]);
-        assert_eq!(said("[permissions]\nx11=true\n", true, Some(ABI::V6)), [NET, FILES, MIC]);
+        assert_eq!(
+            said("[permissions]\naudio=true\n", false, Some(ABI::V6)),
+            [TCP, FILES]
+        );
+        assert_eq!(
+            said("[permissions]\nnetwork=true\n", false, Some(ABI::V6)),
+            [FILES]
+        );
+        assert_eq!(
+            said("[permissions]\nnetwork=true\n", true, Some(ABI::V1)),
+            [FILES, MIC]
+        );
+        assert_eq!(
+            said("[permissions]\nx11=true\n", true, Some(ABI::V6)),
+            [NET, FILES, MIC]
+        );
     }
 
     #[test]
     fn the_note_on_other_traffic_is_one_row_under_the_ports_and_never_with_the_whole_network() {
-        let ids = |extra: &str| items_in(None, &man(extra)).iter().map(|i| i.id).collect::<Vec<_>>();
+        let ids = |extra: &str| {
+            items_in(None, &man(extra))
+                .iter()
+                .map(|i| i.id)
+                .collect::<Vec<_>>()
+        };
         let n = |v: &[&str]| v.iter().filter(|i| **i == "network-other").count();
         // Ports to connect and to bind: the note once.
         assert_eq!(n(&ids("[permissions]\nnetwork=true\nnetwork_allow_tcp=[80,443]\nnetwork_bind_tcp=[6881]\n")), 1);
-        assert_eq!(n(&ids("[permissions]\nnetwork=true\nnetwork_bind_tcp=[6881]\n")), 1);
+        assert_eq!(
+            n(&ids(
+                "[permissions]\nnetwork=true\nnetwork_bind_tcp=[6881]\n"
+            )),
+            1
+        );
         // The whole network, or none: no note.
         assert_eq!(n(&ids("[permissions]\nnetwork=true\n")), 0);
         assert_eq!(n(&ids("[permissions]\n")), 0);
         // The note has no detail line, and an Italian sentence.
         let it = i18n::catalogs().iter().find(|c| c.name == "it");
-        let note = items_in(it, &man("[permissions]\nnetwork=true\nnetwork_allow_tcp=[443]\n")).into_iter().find(|i| i.id == "network-other").unwrap();
+        let note = items_in(
+            it,
+            &man("[permissions]\nnetwork=true\nnetwork_allow_tcp=[443]\n"),
+        )
+        .into_iter()
+        .find(|i| i.id == "network-other")
+        .unwrap();
         assert_eq!(note.detail, "");
         // The note is not a permission: the count of `list` does not include it.
-        let with_ports = items_in(None, &man("[permissions]\nnetwork=true\nnetwork_allow_tcp=[443]\n"));
+        let with_ports = items_in(
+            None,
+            &man("[permissions]\nnetwork=true\nnetwork_allow_tcp=[443]\n"),
+        );
         assert_eq!(with_ports.len(), 2);
         assert_eq!(short_summary(None, &with_ports), "Attention, 1 permission");
-        assert!(!note.text.is_empty() && note.text != "Other network traffic, such as UDP, is not limited.", "{}", note.text);
-        let any = items_in(None, &man("[permissions]\nnetwork=true\n")).into_iter().find(|i| i.id == "network-any").unwrap();
+        assert!(
+            !note.text.is_empty()
+                && note.text != "Other network traffic, such as UDP, is not limited.",
+            "{}",
+            note.text
+        );
+        let any = items_in(None, &man("[permissions]\nnetwork=true\n"))
+            .into_iter()
+            .find(|i| i.id == "network-any")
+            .unwrap();
         assert_eq!(any.detail, "Can use the network without limits.");
     }
 
@@ -923,14 +1354,28 @@ mod tests {
         assert!(added(&old, &same).is_empty());
         let more = man("[permissions]\nnetwork=true\nnetwork_allow_tcp=[443, 8080]\n[[permissions.home_paths]]\npath=\"a\"\naccess=\"rw\"\n[[permissions.home_paths]]\npath=\"b\"\naccess=\"ro\"\n");
         let a = added(&old, &more);
-        assert_eq!(a.iter().map(|i| (i.id, i.subjects.clone())).collect::<Vec<_>>(), [("network-connect", vec!["8080".to_string()]), ("home-path-read", vec!["b".to_string()])]);
+        assert_eq!(
+            a.iter()
+                .map(|i| (i.id, i.subjects.clone()))
+                .collect::<Vec<_>>(),
+            [
+                ("network-connect", vec!["8080".to_string()]),
+                ("home-path-read", vec!["b".to_string()])
+            ]
+        );
         let from_ro = man("[permissions]\n[[permissions.home_paths]]\npath=\"a\"\naccess=\"ro\"\n");
         let to_rw = man("[permissions]\n[[permissions.home_paths]]\npath=\"a\"\naccess=\"rw\"\n");
         assert_eq!(added(&from_ro, &to_rw).len(), 1);
         // An update from listed ports to the whole network is a widening and is asked about; the other way is shown as new rows too, never silently.
         let ports = man("[permissions]\nnetwork=true\nnetwork_allow_tcp=[443]\n");
         let whole = man("[permissions]\nnetwork=true\n");
-        assert_eq!(added(&ports, &whole).iter().map(|i| i.id).collect::<Vec<_>>(), ["network-any"]);
+        assert_eq!(
+            added(&ports, &whole)
+                .iter()
+                .map(|i| i.id)
+                .collect::<Vec<_>>(),
+            ["network-any"]
+        );
         assert!(added(&whole, &whole).is_empty());
         // From the whole network to ports nothing is added (it is a narrowing).
         assert!(added(&whole, &ports).is_empty());
@@ -942,9 +1387,24 @@ mod tests {
     fn lines_always_carry_the_word_and_the_mark() {
         let it = items_in(None, &man("[permissions]\nx11=true\n")).remove(0);
         let plain = render_item(None, Style::PLAIN, &it);
-        assert!(plain.starts_with("[!!] High risk") && plain.contains("(X11)") && !plain.contains('\x1b'), "{plain}");
-        let rich = render_item(None, Style { unicode: true, color: true }, &it);
-        assert!(rich.contains("[!!] High risk") && rich.contains('\x1b') && rich.contains('\u{26a0}'), "{rich}");
+        assert!(
+            plain.starts_with("[!!] High risk")
+                && plain.contains("(X11)")
+                && !plain.contains('\x1b'),
+            "{plain}"
+        );
+        let rich = render_item(
+            None,
+            Style {
+                unicode: true,
+                color: true,
+            },
+            &it,
+        );
+        assert!(
+            rich.contains("[!!] High risk") && rich.contains('\x1b') && rich.contains('\u{26a0}'),
+            "{rich}"
+        );
     }
 
     #[test]
@@ -956,12 +1416,21 @@ mod tests {
     }
 
     fn po_dir() -> std::path::PathBuf {
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("po")
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("po")
     }
 
     /// The template, as `xgettext` would write it for these messages.
     fn pot_text() -> String {
-        let q = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n"));
+        let q = |s: &str| {
+            format!(
+                "\"{}\"",
+                s.replace('\\', "\\\\")
+                    .replace('"', "\\\"")
+                    .replace('\n', "\\n")
+            )
+        };
         let mut out = String::from(
             "# Template of the translations of Panpak. Written by the test `template_matches_the_messages` (PANPAK_UPDATE_POT=1).\n\
              msgid \"\"\nmsgstr \"\"\n\"Content-Type: text/plain; charset=UTF-8\\n\"\n\"Plural-Forms: nplurals=2; plural=(n != 1);\\n\"\n",
@@ -969,7 +1438,10 @@ mod tests {
         for id in msgids() {
             out.push_str(&format!("\nmsgid {}\n", q(id)));
             match PLURALS.iter().find(|p| p.0 == id) {
-                Some(p) => out.push_str(&format!("msgid_plural {}\nmsgstr[0] \"\"\nmsgstr[1] \"\"\n", q(p.1))),
+                Some(p) => out.push_str(&format!(
+                    "msgid_plural {}\nmsgstr[0] \"\"\nmsgstr[1] \"\"\n",
+                    q(p.1)
+                )),
                 None => out.push_str("msgstr \"\"\n"),
             }
         }
@@ -984,7 +1456,10 @@ mod tests {
             std::fs::write(&path, &want).unwrap();
         }
         let have = std::fs::read_to_string(&path).expect("po/panpak.pot");
-        assert_eq!(have, want, "po/panpak.pot is out of date: run the tests with PANPAK_UPDATE_POT=1");
+        assert_eq!(
+            have, want,
+            "po/panpak.pot is out of date: run the tests with PANPAK_UPDATE_POT=1"
+        );
     }
 
     #[test]
@@ -994,19 +1469,39 @@ mod tests {
         assert!(cats.iter().any(|c| c.name == "it"), "po/it.po is missing");
         for c in cats {
             for (id, one, two) in c.entries {
-                assert!(ids.contains(id), "{}: the message {id:?} is not in the program", c.name);
-                assert_eq!(i18n::placeholders(id), i18n::placeholders(one), "{}: placeholders of {id:?}", c.name);
+                assert!(
+                    ids.contains(id),
+                    "{}: the message {id:?} is not in the program",
+                    c.name
+                );
+                assert_eq!(
+                    i18n::placeholders(id),
+                    i18n::placeholders(one),
+                    "{}: placeholders of {id:?}",
+                    c.name
+                );
                 if !two.is_empty() {
-                    assert_eq!(i18n::placeholders(id), i18n::placeholders(two), "{}: plural placeholders of {id:?}", c.name);
+                    assert_eq!(
+                        i18n::placeholders(id),
+                        i18n::placeholders(two),
+                        "{}: plural placeholders of {id:?}",
+                        c.name
+                    );
                 }
             }
         }
         let it = cats.iter().find(|c| c.name == "it").unwrap();
         for id in &ids {
-            assert!(it.entries.iter().any(|e| e.0 == *id), "po/it.po has no translation of {id:?}");
+            assert!(
+                it.entries.iter().any(|e| e.0 == *id),
+                "po/it.po has no translation of {id:?}"
+            );
         }
         for (one, _) in PLURALS {
-            assert!(it.simple_plural && it.entries.iter().any(|e| e.0 == *one && !e.2.is_empty()), "plural of {one:?}");
+            assert!(
+                it.simple_plural && it.entries.iter().any(|e| e.0 == *one && !e.2.is_empty()),
+                "plural of {one:?}"
+            );
         }
     }
 
@@ -1015,10 +1510,23 @@ mod tests {
         let it = i18n::catalogs().iter().find(|c| c.name == "it");
         let m = man("[permissions]\nx11=true\nnotifications=true\n");
         let lines = render_block(it, Style::PLAIN, &m, ALL, false);
-        let (partial, high, normal) = (tr_in(it, "Partial isolation:"), tr_in(it, "High risk"), tr_in(it, "Normal"));
-        assert!(partial != "Partial isolation:" && lines[0].starts_with(&*partial), "{lines:?}");
-        assert!(lines.iter().any(|l| l.contains(&format!("[!!] {high}"))), "{lines:?}");
-        assert!(lines.iter().any(|l| l.contains(&format!("[ ] {normal}"))), "{lines:?}");
+        let (partial, high, normal) = (
+            tr_in(it, "Partial isolation:"),
+            tr_in(it, "High risk"),
+            tr_in(it, "Normal"),
+        );
+        assert!(
+            partial != "Partial isolation:" && lines[0].starts_with(&*partial),
+            "{lines:?}"
+        );
+        assert!(
+            lines.iter().any(|l| l.contains(&format!("[!!] {high}"))),
+            "{lines:?}"
+        );
+        assert!(
+            lines.iter().any(|l| l.contains(&format!("[ ] {normal}"))),
+            "{lines:?}"
+        );
         assert!(!lines.iter().any(|l| l.contains("High risk")), "{lines:?}");
     }
 
@@ -1030,7 +1538,12 @@ mod tests {
         ids.dedup();
         assert_eq!(ids.len(), n);
         for r in ROWS {
-            assert_eq!(r.level == Level::High, !r.reason.is_empty(), "{}: a High row has a reason and only a High row", r.id);
+            assert_eq!(
+                r.level == Level::High,
+                !r.reason.is_empty(),
+                "{}: a High row has a reason and only a High row",
+                r.id
+            );
         }
     }
 
@@ -1044,9 +1557,21 @@ mod tests {
 
     #[test]
     fn readme_has_the_table() {
-        let readme = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("README.md")).unwrap();
-        let a = readme.find("<!-- permissions:start -->\n").expect("start marker") + "<!-- permissions:start -->\n".len();
+        let readme = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("..")
+                .join("README.md"),
+        )
+        .unwrap();
+        let a = readme
+            .find("<!-- permissions:start -->\n")
+            .expect("start marker")
+            + "<!-- permissions:start -->\n".len();
         let b = readme.find("<!-- permissions:end -->").expect("end marker");
-        assert_eq!(&readme[a..b], markdown(), "README.md is out of date: paste the output of `panpak permissions --markdown`");
+        assert_eq!(
+            &readme[a..b],
+            markdown(),
+            "README.md is out of date: paste the output of `panpak permissions --markdown`"
+        );
     }
 }

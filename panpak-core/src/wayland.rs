@@ -49,14 +49,25 @@ const SYNC2: u32 = 6;
 /// An event of the compositor that the client understands. Other events are `Other` and skipped.
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub enum Event {
-    Global { name: u32, interface: String, version: u32 },
+    Global {
+        name: u32,
+        interface: String,
+        version: u32,
+    },
     GlobalRemove(u32),
     /// A `wl_callback` of ours is done.
     Done(u32),
     /// A fatal error on an object (the compositor closes the connection after it).
-    Error { object: u32, code: u32, message: String },
+    Error {
+        object: u32,
+        code: u32,
+        message: String,
+    },
     DeleteId(u32),
-    Other { object: u32, opcode: u16 },
+    Other {
+        object: u32,
+        opcode: u16,
+    },
 }
 
 /// Why bytes from the compositor cannot be taken as a message.
@@ -80,7 +91,8 @@ impl std::fmt::Display for ParseError {
 impl std::error::Error for ParseError {}
 
 fn word(b: &[u8], at: usize) -> Option<u32> {
-    b.get(at..at + 4).map(|w| u32::from_ne_bytes([w[0], w[1], w[2], w[3]]))
+    b.get(at..at + 4)
+        .map(|w| u32::from_ne_bytes([w[0], w[1], w[2], w[3]]))
 }
 
 /// A Wayland string at `at` in `body`: returns the text and the offset after its padding. A length of 0 is a
@@ -91,19 +103,24 @@ fn read_string(body: &[u8], at: usize) -> Result<(String, usize), ParseError> {
         return Err(ParseError::BadArgument("string length"));
     }
     let start = at + 4;
-    let bytes = body.get(start..start + len).ok_or(ParseError::BadArgument("string longer than the message"))?;
+    let bytes = body
+        .get(start..start + len)
+        .ok_or(ParseError::BadArgument("string longer than the message"))?;
     let (text, nul) = bytes.split_at(len - 1);
     if nul != [0] || text.contains(&0) {
         return Err(ParseError::BadArgument("string is not NUL-terminated"));
     }
-    let text = std::str::from_utf8(text).map_err(|_| ParseError::BadArgument("string is not UTF-8"))?;
+    let text =
+        std::str::from_utf8(text).map_err(|_| ParseError::BadArgument("string is not UTF-8"))?;
     Ok((text.to_string(), start + len.div_ceil(4) * 4))
 }
 
 /// Take the first message off `buf`. `Ok(None)`: not complete yet. `Ok(Some((event, used)))`: the event and the
 /// number of bytes it took. An error means the stream cannot be followed any more.
 pub fn parse_event(buf: &[u8]) -> Result<Option<(Event, usize)>, ParseError> {
-    let (Some(object), Some(so)) = (word(buf, 0), word(buf, 4)) else { return Ok(None) };
+    let (Some(object), Some(so)) = (word(buf, 0), word(buf, 4)) else {
+        return Ok(None);
+    };
     let size = (so >> 16) as usize;
     let opcode = (so & 0xffff) as u16;
     if size < 8 || !size.is_multiple_of(4) || size > MAX_MESSAGE {
@@ -113,14 +130,24 @@ pub fn parse_event(buf: &[u8]) -> Result<Option<(Event, usize)>, ParseError> {
         return Ok(None);
     }
     let body = &buf[8..size];
-    let exact = |used: usize| if used == body.len() { Ok(()) } else { Err(ParseError::BadArgument("trailing bytes")) };
+    let exact = |used: usize| {
+        if used == body.len() {
+            Ok(())
+        } else {
+            Err(ParseError::BadArgument("trailing bytes"))
+        }
+    };
     let ev = match (object, opcode) {
         (DISPLAY, 0) => {
             let object = word(body, 0).ok_or(ParseError::BadArgument("error: object"))?;
             let code = word(body, 4).ok_or(ParseError::BadArgument("error: code"))?;
             let (message, end) = read_string(body, 8)?;
             exact(end)?;
-            Event::Error { object, code, message }
+            Event::Error {
+                object,
+                code,
+                message,
+            }
         }
         (DISPLAY, 1) => {
             let id = word(body, 0).ok_or(ParseError::BadArgument("delete_id"))?;
@@ -132,7 +159,11 @@ pub fn parse_event(buf: &[u8]) -> Result<Option<(Event, usize)>, ParseError> {
             let (interface, end) = read_string(body, 4)?;
             let version = word(body, end).ok_or(ParseError::BadArgument("global: version"))?;
             exact(end + 4)?;
-            Event::Global { name, interface, version }
+            Event::Global {
+                name,
+                interface,
+                version,
+            }
         }
         (REGISTRY, 1) => {
             let name = word(body, 0).ok_or(ParseError::BadArgument("global_remove"))?;
@@ -188,7 +219,8 @@ impl Msg {
     }
     fn done(mut self) -> Vec<u8> {
         let size = self.buf.len() as u32;
-        let opcode = u32::from_ne_bytes([self.buf[4], self.buf[5], self.buf[6], self.buf[7]]) & 0xffff;
+        let opcode =
+            u32::from_ne_bytes([self.buf[4], self.buf[5], self.buf[6], self.buf[7]]) & 0xffff;
         self.buf[4..8].copy_from_slice(&((size << 16) | opcode).to_ne_bytes());
         self.buf
     }
@@ -210,13 +242,19 @@ pub enum Outcome {
 }
 
 fn check_string(what: &str, s: &str) -> Result<()> {
-    ensure!(!s.is_empty() && s.len() <= MAX_STRING && !s.contains('\0'), "{what} is empty, too long or has a NUL");
+    ensure!(
+        !s.is_empty() && s.len() <= MAX_STRING && !s.contains('\0'),
+        "{what} is empty, too long or has a NUL"
+    );
     Ok(())
 }
 
 /// Send `data` with `fds` as ancillary data (SCM_RIGHTS).
 fn send_with_fds(sock: RawFd, data: &[u8], fds: &[RawFd]) -> std::io::Result<()> {
-    let mut iov = libc::iovec { iov_base: data.as_ptr() as *mut libc::c_void, iov_len: data.len() };
+    let mut iov = libc::iovec {
+        iov_base: data.as_ptr() as *mut libc::c_void,
+        iov_len: data.len(),
+    };
     let space = unsafe { libc::CMSG_SPACE(std::mem::size_of_val(fds) as u32) } as usize;
     let mut control = vec![0u8; space];
     // SAFETY: `msg` points at `iov` and `control`, which live to the end of the call; the control buffer is
@@ -232,14 +270,21 @@ fn send_with_fds(sock: RawFd, data: &[u8], fds: &[RawFd]) -> std::io::Result<()>
             (*c).cmsg_level = libc::SOL_SOCKET;
             (*c).cmsg_type = libc::SCM_RIGHTS;
             (*c).cmsg_len = libc::CMSG_LEN(std::mem::size_of_val(fds) as u32) as _;
-            std::ptr::copy_nonoverlapping(fds.as_ptr().cast::<u8>(), libc::CMSG_DATA(c), std::mem::size_of_val(fds));
+            std::ptr::copy_nonoverlapping(
+                fds.as_ptr().cast::<u8>(),
+                libc::CMSG_DATA(c),
+                std::mem::size_of_val(fds),
+            );
         }
         let sent = libc::sendmsg(sock, &msg, libc::MSG_NOSIGNAL);
         if sent < 0 {
             return Err(std::io::Error::last_os_error());
         }
         if sent as usize != data.len() {
-            return Err(std::io::Error::new(std::io::ErrorKind::WriteZero, "short write to the compositor"));
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::WriteZero,
+                "short write to the compositor",
+            ));
         }
     }
     Ok(())
@@ -255,8 +300,14 @@ struct Conn {
 
 impl Conn {
     fn open(path: &Path) -> Result<Conn> {
-        let sock = UnixStream::connect(path).with_context(|| format!("connect to {}", path.display()))?;
-        Ok(Conn { sock, pending: Vec::new(), total: 0, deadline: Instant::now() + TIMEOUT })
+        let sock =
+            UnixStream::connect(path).with_context(|| format!("connect to {}", path.display()))?;
+        Ok(Conn {
+            sock,
+            pending: Vec::new(),
+            total: 0,
+            deadline: Instant::now() + TIMEOUT,
+        })
     }
 
     fn send(&mut self, data: &[u8], fds: &[RawFd]) -> Result<()> {
@@ -272,13 +323,25 @@ impl Conn {
             }
             let left = self.deadline.saturating_duration_since(Instant::now());
             ensure!(!left.is_zero(), "the compositor did not answer in time");
-            ensure!(self.total < MAX_TOTAL, "the compositor sent more than {MAX_TOTAL} bytes");
-            self.sock.set_read_timeout(Some(left)).context("set the read time limit")?;
+            ensure!(
+                self.total < MAX_TOTAL,
+                "the compositor sent more than {MAX_TOTAL} bytes"
+            );
+            self.sock
+                .set_read_timeout(Some(left))
+                .context("set the read time limit")?;
             let mut chunk = [0u8; 4096];
             let n = match self.sock.read(&mut chunk) {
                 Ok(0) => bail!("the compositor closed the connection"),
                 Ok(n) => n,
-                Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => bail!("the compositor did not answer in time"),
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                    ) =>
+                {
+                    bail!("the compositor did not answer in time")
+                }
                 Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
                 Err(e) => return Err(e).context("read from the compositor"),
             };
@@ -294,8 +357,16 @@ impl Conn {
         loop {
             match self.next_event()? {
                 Event::Done(id) if id == callback => return Ok(globals),
-                Event::Global { name, interface, version } => globals.push((name, interface, version)),
-                Event::Error { object, code, message } => {
+                Event::Global {
+                    name,
+                    interface,
+                    version,
+                } => globals.push((name, interface, version)),
+                Event::Error {
+                    object,
+                    code,
+                    message,
+                } => {
                     return Err(coded(ErrorCode::E3000, format!("the compositor refused the security context (object {object}, code {code}): {}", printable(&message))));
                 }
                 _ => {}
@@ -327,7 +398,12 @@ pub fn supported(display: &Path) -> Result<bool> {
 /// `wl_registry.bind`, `create_listener`, `set_sandbox_engine`, `set_app_id`, `set_instance_id`, `commit`,
 /// `destroy` (the context; the listener lives on), `destroy` (the manager) and a last `wl_display.sync` to
 /// learn of an error before the app starts.
-pub fn register(display: &Path, listen: BorrowedFd, close_read: BorrowedFd, meta: &Meta) -> Result<Outcome> {
+pub fn register(
+    display: &Path,
+    listen: BorrowedFd,
+    close_read: BorrowedFd,
+    meta: &Meta,
+) -> Result<Outcome> {
     check_string("the app id", meta.app_id)?;
     check_string("the instance id", meta.instance_id)?;
     let mut c = Conn::open(display)?;
@@ -335,12 +411,20 @@ pub fn register(display: &Path, listen: BorrowedFd, close_read: BorrowedFd, meta
     req.extend(Msg::new(DISPLAY, 0).uint(SYNC1).done());
     c.send(&req, &[])?;
     let globals = c.until_done(SYNC1)?;
-    let Some((name, _, version)) = globals.into_iter().find(|(_, i, v)| i == MANAGER && *v >= 1) else {
+    let Some((name, _, version)) = globals
+        .into_iter()
+        .find(|(_, i, v)| i == MANAGER && *v >= 1)
+    else {
         return Ok(Outcome::Unsupported);
     };
     let _ = version;
     // wl_registry.bind(name, interface, version, new id): an untyped new id carries the interface and version.
-    let mut req = Msg::new(REGISTRY, 0).uint(name).string(MANAGER).uint(1).uint(MANAGER_ID).done();
+    let mut req = Msg::new(REGISTRY, 0)
+        .uint(name)
+        .string(MANAGER)
+        .uint(1)
+        .uint(MANAGER_ID)
+        .done();
     c.send(&req, &[])?;
     // create_listener carries the two descriptors out of band.
     req = Msg::new(MANAGER_ID, 1).uint(CONTEXT).done();
@@ -376,7 +460,10 @@ impl Listener {
         // SAFETY: plain socket calls; every descriptor is wrapped at once.
         unsafe {
             let mut addr: libc::sockaddr_un = std::mem::zeroed();
-            ensure!(bytes.len() < addr.sun_path.len() && !bytes.contains(&0), "the path of the Wayland socket is too long or has a NUL");
+            ensure!(
+                bytes.len() < addr.sun_path.len() && !bytes.contains(&0),
+                "the path of the Wayland socket is too long or has a NUL"
+            );
             addr.sun_family = libc::AF_UNIX as _;
             for (d, s) in addr.sun_path.iter_mut().zip(bytes) {
                 *d = *s as _;
@@ -384,14 +471,37 @@ impl Listener {
             let fd = libc::socket(libc::AF_UNIX, libc::SOCK_STREAM | libc::SOCK_CLOEXEC, 0);
             ensure!(fd >= 0, "socket: {}", std::io::Error::last_os_error());
             let socket = OwnedFd::from_raw_fd(fd);
-            let r = libc::bind(fd, (&addr as *const libc::sockaddr_un).cast(), std::mem::size_of::<libc::sockaddr_un>() as _);
-            ensure!(r == 0, "bind {}: {}", path.display(), std::io::Error::last_os_error());
+            let r = libc::bind(
+                fd,
+                (&addr as *const libc::sockaddr_un).cast(),
+                std::mem::size_of::<libc::sockaddr_un>() as _,
+            );
+            ensure!(
+                r == 0,
+                "bind {}: {}",
+                path.display(),
+                std::io::Error::last_os_error()
+            );
             // The folder is private to the user; the socket is too.
-            std::fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(0o600)).with_context(|| format!("chmod {}", path.display()))?;
-            ensure!(libc::listen(fd, 128) == 0, "listen: {}", std::io::Error::last_os_error());
+            std::fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(0o600))
+                .with_context(|| format!("chmod {}", path.display()))?;
+            ensure!(
+                libc::listen(fd, 128) == 0,
+                "listen: {}",
+                std::io::Error::last_os_error()
+            );
             let mut p = [0 as RawFd; 2];
-            ensure!(libc::pipe2(p.as_mut_ptr(), libc::O_CLOEXEC) == 0, "pipe: {}", std::io::Error::last_os_error());
-            Ok(Listener { path: path.to_path_buf(), socket, close_read: OwnedFd::from_raw_fd(p[0]), close_write: OwnedFd::from_raw_fd(p[1]) })
+            ensure!(
+                libc::pipe2(p.as_mut_ptr(), libc::O_CLOEXEC) == 0,
+                "pipe: {}",
+                std::io::Error::last_os_error()
+            );
+            Ok(Listener {
+                path: path.to_path_buf(),
+                socket,
+                close_read: OwnedFd::from_raw_fd(p[0]),
+                close_write: OwnedFd::from_raw_fd(p[1]),
+            })
         }
     }
 }
@@ -440,8 +550,22 @@ mod tests {
         s.extend(global(9, MANAGER, 1));
         s.extend(event_bytes(SYNC1, 0, &1u32.to_ne_bytes()));
         let ev = parse_stream(&s).unwrap();
-        assert_eq!(ev[0], Event::Global { name: 7, interface: "wl_compositor".into(), version: 6 });
-        assert_eq!(ev[1], Event::Global { name: 9, interface: MANAGER.into(), version: 1 });
+        assert_eq!(
+            ev[0],
+            Event::Global {
+                name: 7,
+                interface: "wl_compositor".into(),
+                version: 6
+            }
+        );
+        assert_eq!(
+            ev[1],
+            Event::Global {
+                name: 9,
+                interface: MANAGER.into(),
+                version: 1
+            }
+        );
         assert_eq!(ev[2], Event::Done(SYNC1));
     }
 
@@ -451,7 +575,14 @@ mod tests {
         b.extend(3u32.to_ne_bytes());
         b.extend(string_arg("bad metadata"));
         let ev = parse_stream(&event_bytes(DISPLAY, 0, &b)).unwrap();
-        assert_eq!(ev[0], Event::Error { object: 5, code: 3, message: "bad metadata".into() });
+        assert_eq!(
+            ev[0],
+            Event::Error {
+                object: 5,
+                code: 3,
+                message: "bad metadata".into()
+            }
+        );
     }
 
     #[test]
@@ -469,19 +600,29 @@ mod tests {
             let mut s = 2u32.to_ne_bytes().to_vec();
             s.extend((size << 16).to_ne_bytes());
             s.extend([0; 16]);
-            assert!(matches!(parse_stream(&s), Err(ParseError::BadSize(_))), "{size}");
+            assert!(
+                matches!(parse_stream(&s), Err(ParseError::BadSize(_))),
+                "{size}"
+            );
         }
         // a string whose length runs past the message, without NUL, with an inner NUL, not UTF-8, null string
         let mut long = 1u32.to_ne_bytes().to_vec();
         long.extend(100u32.to_ne_bytes());
         long.extend(*b"abcd");
         assert!(parse_stream(&event_bytes(REGISTRY, 0, &long)).is_err());
-        for bad in [b"abc\x01".to_vec(), b"a\0c\0".to_vec(), b"\xff\xfe\xfd\0".to_vec()] {
+        for bad in [
+            b"abc\x01".to_vec(),
+            b"a\0c\0".to_vec(),
+            b"\xff\xfe\xfd\0".to_vec(),
+        ] {
             let mut b = 1u32.to_ne_bytes().to_vec();
             b.extend(4u32.to_ne_bytes());
             b.extend(&bad);
             b.extend(1u32.to_ne_bytes());
-            assert!(parse_stream(&event_bytes(REGISTRY, 0, &b)).is_err(), "{bad:?}");
+            assert!(
+                parse_stream(&event_bytes(REGISTRY, 0, &b)).is_err(),
+                "{bad:?}"
+            );
         }
         let mut nul = 1u32.to_ne_bytes().to_vec();
         nul.extend(0u32.to_ne_bytes());
@@ -498,7 +639,13 @@ mod tests {
     #[test]
     fn unknown_events_are_skipped() {
         let ev = parse_stream(&event_bytes(77, 3, &[1, 2, 3, 4])).unwrap();
-        assert_eq!(ev, vec![Event::Other { object: 77, opcode: 3 }]);
+        assert_eq!(
+            ev,
+            vec![Event::Other {
+                object: 77,
+                opcode: 3
+            }]
+        );
     }
 
     /// What the fake compositor saw.
@@ -528,7 +675,10 @@ mod tests {
             }
             let mut chunk = [0u8; 4096];
             let mut control = [0u8; 256];
-            let mut iov = libc::iovec { iov_base: chunk.as_mut_ptr().cast(), iov_len: chunk.len() };
+            let mut iov = libc::iovec {
+                iov_base: chunk.as_mut_ptr().cast(),
+                iov_len: chunk.len(),
+            };
             // SAFETY: the buffers outlive the call.
             let n = unsafe {
                 let mut msg: libc::msghdr = std::mem::zeroed();
@@ -582,7 +732,8 @@ mod tests {
                             b.extend(string_arg("invalid metadata"));
                             s.write_all(&event_bytes(DISPLAY, 0, &b)).unwrap();
                         } else {
-                            s.write_all(&event_bytes(cb, 0, &0u32.to_ne_bytes())).unwrap();
+                            s.write_all(&event_bytes(cb, 0, &0u32.to_ne_bytes()))
+                                .unwrap();
                         }
                     }
                     (CONTEXT, 1) => seen.engine = Some(read_string(&body, 0).unwrap().0),
@@ -611,8 +762,17 @@ mod tests {
         let d = dir("ok");
         let h = fake_compositor(d.join("wayland-0"), true, false);
         let l = Listener::create(&d.join("app")).unwrap();
-        let meta = Meta { app_id: "panpak.org.example.app", instance_id: "42-1" };
-        let out = register(&d.join("wayland-0"), l.socket.as_fd(), l.close_read.as_fd(), &meta).unwrap();
+        let meta = Meta {
+            app_id: "panpak.org.example.app",
+            instance_id: "42-1",
+        };
+        let out = register(
+            &d.join("wayland-0"),
+            l.socket.as_fd(),
+            l.close_read.as_fd(),
+            &meta,
+        )
+        .unwrap();
         assert_eq!(out, Outcome::Registered);
         let seen = h.join().unwrap();
         assert_eq!(seen.engine.as_deref(), Some("io.github.panpak"));
@@ -621,12 +781,20 @@ mod tests {
         assert!(seen.committed);
         assert_eq!(seen.fds, 2, "listen and close descriptors");
         // The order of the requests of the security context: engine, app id, instance id, commit.
-        let ctx: Vec<u16> = seen.order.iter().filter(|(o, _)| *o == CONTEXT).map(|(_, op)| *op).collect();
+        let ctx: Vec<u16> = seen
+            .order
+            .iter()
+            .filter(|(o, _)| *o == CONTEXT)
+            .map(|(_, op)| *op)
+            .collect();
         assert_eq!(ctx, vec![1, 2, 3, 4, 0]);
         // The listener is a real listening socket at its path.
         assert!(UnixStream::connect(d.join("app")).is_ok());
         drop(l);
-        assert!(!d.join("app").exists(), "the socket file is removed with the listener");
+        assert!(
+            !d.join("app").exists(),
+            "the socket file is removed with the listener"
+        );
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -635,8 +803,20 @@ mod tests {
         let d = dir("no");
         let h = fake_compositor(d.join("wayland-0"), false, false);
         let l = Listener::create(&d.join("app")).unwrap();
-        let meta = Meta { app_id: "panpak.x", instance_id: "1" };
-        assert_eq!(register(&d.join("wayland-0"), l.socket.as_fd(), l.close_read.as_fd(), &meta).unwrap(), Outcome::Unsupported);
+        let meta = Meta {
+            app_id: "panpak.x",
+            instance_id: "1",
+        };
+        assert_eq!(
+            register(
+                &d.join("wayland-0"),
+                l.socket.as_fd(),
+                l.close_read.as_fd(),
+                &meta
+            )
+            .unwrap(),
+            Outcome::Unsupported
+        );
         drop(l);
         drop(h); // the thread ends when the client closes the connection
         let _ = std::fs::remove_dir_all(&d);
@@ -659,8 +839,17 @@ mod tests {
         let d = dir("err");
         let h = fake_compositor(d.join("wayland-0"), true, true);
         let l = Listener::create(&d.join("app")).unwrap();
-        let meta = Meta { app_id: "panpak.x", instance_id: "1" };
-        let e = register(&d.join("wayland-0"), l.socket.as_fd(), l.close_read.as_fd(), &meta).unwrap_err();
+        let meta = Meta {
+            app_id: "panpak.x",
+            instance_id: "1",
+        };
+        let e = register(
+            &d.join("wayland-0"),
+            l.socket.as_fd(),
+            l.close_read.as_fd(),
+            &meta,
+        )
+        .unwrap_err();
         assert!(crate::err_text(&e).contains("invalid metadata"), "{e:#}");
         drop(h);
         let _ = std::fs::remove_dir_all(&d);
@@ -708,7 +897,15 @@ mod tests {
     fn requests_have_the_wire_format() {
         // wl_display.get_registry(2): object 1, opcode 1, size 12.
         let m = Msg::new(DISPLAY, 1).uint(REGISTRY).done();
-        assert_eq!(m, [1u32.to_ne_bytes(), ((12u32 << 16) | 1).to_ne_bytes(), 2u32.to_ne_bytes()].concat());
+        assert_eq!(
+            m,
+            [
+                1u32.to_ne_bytes(),
+                ((12u32 << 16) | 1).to_ne_bytes(),
+                2u32.to_ne_bytes()
+            ]
+            .concat()
+        );
         // A string is padded to 4 bytes: "panpak" + NUL = 7 -> 8.
         let m = Msg::new(CONTEXT, 1).string("panpak").done();
         assert_eq!(m.len(), 8 + 4 + 8);

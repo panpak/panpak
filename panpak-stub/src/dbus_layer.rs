@@ -144,33 +144,76 @@ fn enter_scope(runtime_dir: &Path, app_id: &str, name: &str) -> Result<(String, 
     if !bus.exists() {
         return Err(Quiet("no user bus: this system has no systemd user manager".into()).into());
     }
-    let mut c = Connection::open(&bus, Duration::from_secs(10)).context("cannot reach the user's systemd bus")?;
+    let mut c = Connection::open(&bus, Duration::from_secs(10))
+        .context("cannot reach the user's systemd bus")?;
     // A manager that refuses the delegation still gets the scope without it, as before this change (the stub then cannot come back
     // when the desktop moves it, and says so).
-    let made = dbus::start_scope(&mut c, &unit, &format!("Panpak: {app_id}"), std::process::id(), Some("app.slice"), true).or_else(|e| match e.downcast_ref::<dbus::DbusError>() {
-        Some(d) if !matches!(d.name.as_str(), "org.freedesktop.DBus.Error.ServiceUnknown" | "org.freedesktop.DBus.Error.NameHasNoOwner") => {
-            dbus::start_scope(&mut c, &unit, &format!("Panpak: {app_id}"), std::process::id(), Some("app.slice"), false)
+    let made = dbus::start_scope(
+        &mut c,
+        &unit,
+        &format!("Panpak: {app_id}"),
+        std::process::id(),
+        Some("app.slice"),
+        true,
+    )
+    .or_else(|e| match e.downcast_ref::<dbus::DbusError>() {
+        Some(d)
+            if !matches!(
+                d.name.as_str(),
+                "org.freedesktop.DBus.Error.ServiceUnknown"
+                    | "org.freedesktop.DBus.Error.NameHasNoOwner"
+            ) =>
+        {
+            dbus::start_scope(
+                &mut c,
+                &unit,
+                &format!("Panpak: {app_id}"),
+                std::process::id(),
+                Some("app.slice"),
+                false,
+            )
         }
         _ => Err(e),
     });
     if let Err(e) = made {
-        let no_systemd = e.downcast_ref::<dbus::DbusError>().is_some_and(|d| matches!(d.name.as_str(), "org.freedesktop.DBus.Error.ServiceUnknown" | "org.freedesktop.DBus.Error.NameHasNoOwner"));
-        return Err(if no_systemd { Quiet("the bus has no systemd: this system has no systemd user manager".into()).into() } else { e.context("the user's systemd refused the scope") });
+        let no_systemd = e.downcast_ref::<dbus::DbusError>().is_some_and(|d| {
+            matches!(
+                d.name.as_str(),
+                "org.freedesktop.DBus.Error.ServiceUnknown"
+                    | "org.freedesktop.DBus.Error.NameHasNoOwner"
+            )
+        });
+        return Err(if no_systemd {
+            Quiet("the bus has no systemd: this system has no systemd user manager".into()).into()
+        } else {
+            e.context("the user's systemd refused the scope")
+        });
     }
     // The desktop may have moved the stub already (GNOME moves the process it started, once, 30-50 ms after the start): any
     // scope that the portal reads as the app is good; the watch below takes care of the rest.
     let cg = current_cgroup().context("the cgroup of the stub")?;
     let now = panpak_core::unitname::user_unit_of_cgroup(&cg).map(str::to_string);
-    ensure!(now.as_deref().is_some_and(|u| u == unit || unit_gives_id(u, app_id)), "the process is not in {unit} after the scope was made (it is in {})", now.as_deref().unwrap_or("no unit"));
+    ensure!(
+        now.as_deref()
+            .is_some_and(|u| u == unit || unit_gives_id(u, app_id)),
+        "the process is not in {unit} after the scope was made (it is in {})",
+        now.as_deref().unwrap_or("no unit")
+    );
     // The cgroup of the scope that was made: where the stub is, or, if the desktop moved it already, the same folder beside it.
-    let made_cg = if now.as_deref() == Some(unit.as_str()) { cg } else { sibling_cgroup(&cg, &unit) };
+    let made_cg = if now.as_deref() == Some(unit.as_str()) {
+        cg
+    } else {
+        sibling_cgroup(&cg, &unit)
+    };
     Ok((unit, made_cg))
 }
 
 /// The cgroup line of this process (`0::<path>`), without the prefix.
 fn current_cgroup() -> Option<String> {
     let s = std::fs::read_to_string("/proc/self/cgroup").ok()?;
-    s.lines().find_map(|l| l.strip_prefix("0::")).map(str::to_string)
+    s.lines()
+        .find_map(|l| l.strip_prefix("0::"))
+        .map(str::to_string)
 }
 
 /// The path of the cgroup named `unit` in the same folder as `cg` (both scopes are in `app.slice`).
@@ -184,7 +227,11 @@ fn sibling_cgroup(cg: &str, unit: &str) -> String {
 /// The processes of a cgroup (its `cgroup.procs`), or None when it cannot be read (gone).
 fn cgroup_procs(cg: &str) -> Option<Vec<u32>> {
     let s = std::fs::read_to_string(format!("/sys/fs/cgroup{cg}/cgroup.procs")).ok()?;
-    Some(s.split_whitespace().filter_map(|p| p.parse().ok()).collect())
+    Some(
+        s.split_whitespace()
+            .filter_map(|p| p.parse().ok())
+            .collect(),
+    )
 }
 
 /// The file in the folder of the app that says that its last start ended in two units (read by `panpak doctor`).
@@ -224,13 +271,18 @@ fn watch_scope(runtime_dir: PathBuf, app_id: String, made: String, made_cg: Stri
     let until = crate::started().unwrap_or_else(std::time::Instant::now) + WATCH_FOR;
     loop {
         let cg = current_cgroup();
-        let now = cg.as_deref().and_then(panpak_core::unitname::user_unit_of_cgroup).map(str::to_string);
+        let now = cg
+            .as_deref()
+            .and_then(panpak_core::unitname::user_unit_of_cgroup)
+            .map(str::to_string);
         if now.as_deref() != Some(made.as_str()) {
             let has = cgroup_procs(&made_cg).is_some_and(|p| !p.is_empty());
             let outcome = match after_move(&made, now.as_deref(), &app_id, has) {
                 Moved::Stays => Ok(()),
                 Moved::Back => bring_back(&runtime_dir, &made, cg.as_deref().unwrap_or_default()),
-                Moved::Foreign => Err(anyhow::anyhow!("moved into a unit that does not give the app its identity")),
+                Moved::Foreign => Err(anyhow::anyhow!(
+                    "moved into a unit that does not give the app its identity"
+                )),
             };
             match outcome {
                 Ok(()) => {
@@ -240,13 +292,26 @@ fn watch_scope(runtime_dir: PathBuf, app_id: String, made: String, made_cg: Stri
                 Err(e) => {
                     // `<scope made>\t<unit now>\t<error>\t<reason>`: <error> is the D-Bus name of systemd's answer when there is one (doctor chooses
                     // its advice by it), `foreign` for a unit that is not the app's, `other` otherwise. Written only here, when the move failed.
-                    let kind = if matches!(after_move(&made, now.as_deref(), &app_id, has), Moved::Foreign) {
+                    let kind = if matches!(
+                        after_move(&made, now.as_deref(), &app_id, has),
+                        Moved::Foreign
+                    ) {
                         "foreign".to_string()
                     } else {
-                        e.chain().find_map(|c| c.downcast_ref::<dbus::DbusError>()).map_or_else(|| "other".to_string(), |d| d.name.clone())
+                        e.chain()
+                            .find_map(|c| c.downcast_ref::<dbus::DbusError>())
+                            .map_or_else(|| "other".to_string(), |d| d.name.clone())
                     };
-                    let text = format!("{made}\t{}\t{kind}\t{}", now.as_deref().unwrap_or("-"), panpak_core::err_text(&e));
-                    eprintln!("panpak: WARNING: the app is in two systemd units ({made} and {}): {}", now.as_deref().unwrap_or("-"), panpak_core::err_text(&e));
+                    let text = format!(
+                        "{made}\t{}\t{kind}\t{}",
+                        now.as_deref().unwrap_or("-"),
+                        panpak_core::err_text(&e)
+                    );
+                    eprintln!(
+                        "panpak: WARNING: the app is in two systemd units ({made} and {}): {}",
+                        now.as_deref().unwrap_or("-"),
+                        panpak_core::err_text(&e)
+                    );
                     let _ = write_note(&state, &(text + "\n"));
                 }
             }
@@ -264,18 +329,29 @@ fn watch_scope(runtime_dir: PathBuf, app_id: String, made: String, made_cg: Stri
 fn write_note(path: &Path, text: &str) -> std::io::Result<()> {
     use std::io::Write;
     let _ = std::fs::remove_file(path);
-    std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).custom_flags(libc::O_NOFOLLOW).open(path)?.write_all(text.as_bytes())
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(path)?
+        .write_all(text.as_bytes())
 }
 
 /// Move every process of the cgroup `from` (the stub and what was born there) into `made`, a scope with `Delegate=yes`. A process
 /// that ends or is born meanwhile is taken at the next round; at most 10.
 fn bring_back(runtime_dir: &Path, made: &str, from: &str) -> Result<()> {
-    let mut c = Connection::open(&runtime_dir.join("bus"), Duration::from_secs(5)).context("cannot reach the user's systemd bus")?;
+    let mut c = Connection::open(&runtime_dir.join("bus"), Duration::from_secs(5))
+        .context("cannot reach the user's systemd bus")?;
     let mut last: Option<(Vec<u32>, anyhow::Error)> = None;
     for _ in 0..10 {
         let pids = cgroup_procs(from).unwrap_or_default();
         if pids.is_empty() {
-            return if current_unit().as_deref() == Some(made) { Ok(()) } else { bail!("the stub is not in {made}") };
+            return if current_unit().as_deref() == Some(made) {
+                Ok(())
+            } else {
+                bail!("the stub is not in {made}")
+            };
         }
         // The same processes refused twice: a refusal that another round cannot change (no delegation, no such method).
         if last.as_ref().is_some_and(|(before, _)| *before == pids) {
@@ -293,14 +369,22 @@ fn bring_back(runtime_dir: &Path, made: &str, from: &str) -> Result<()> {
 fn pipe() -> Result<(OwnedFd, OwnedFd)> {
     let mut p = [0; 2];
     // SAFETY: pipe2 fills two descriptors.
-    ensure!(unsafe { libc::pipe2(p.as_mut_ptr(), libc::O_CLOEXEC) } == 0, "pipe: {}", std::io::Error::last_os_error());
+    ensure!(
+        unsafe { libc::pipe2(p.as_mut_ptr(), libc::O_CLOEXEC) } == 0,
+        "pipe: {}",
+        std::io::Error::last_os_error()
+    );
     // SAFETY: both are new descriptors that nothing else owns.
     Ok(unsafe { (OwnedFd::from_raw_fd(p[0]), OwnedFd::from_raw_fd(p[1])) })
 }
 
 /// Wait up to `ms` for one byte on `fd`.
 fn wait_ready(fd: RawFd, ms: i32) -> bool {
-    let mut p = libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
+    let mut p = libc::pollfd {
+        fd,
+        events: libc::POLLIN,
+        revents: 0,
+    };
     // SAFETY: one valid pollfd.
     let n = unsafe { libc::poll(&mut p, 1, ms) };
     if n <= 0 {
@@ -312,17 +396,36 @@ fn wait_ready(fd: RawFd, ms: i32) -> bool {
 }
 
 /// Start the proxy; it is not waited for (see `await_proxy`).
-fn spawn_proxy(proxy: &Path, address: &str, dir: &Path, socket: &str, args: &[String]) -> Result<Guard> {
+fn spawn_proxy(
+    proxy: &Path,
+    address: &str,
+    dir: &Path,
+    socket: &str,
+    args: &[String],
+) -> Result<Guard> {
     let (r, w) = pipe()?;
     let wfd = w.as_raw_fd();
     let mut cmd = Command::new(proxy);
-    cmd.arg(format!("--fd={wfd}")).arg(address).arg(dir.join(socket)).args(args);
+    cmd.arg(format!("--fd={wfd}"))
+        .arg(address)
+        .arg(dir.join(socket))
+        .args(args);
     cmd.env_clear().stdin(Stdio::null());
     // For diagnosis: `PANPAK_DBUS_LOG=/absolute/file` makes the proxy log what it forwards and what it filters.
-    if let Some(log) = std::env::var_os("PANPAK_DBUS_LOG").map(PathBuf::from).filter(|p| p.is_absolute()) {
-        if let Ok(f) = std::fs::OpenOptions::new().create(true).append(true).mode(0o600).open(&log) {
+    if let Some(log) = std::env::var_os("PANPAK_DBUS_LOG")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+    {
+        if let Ok(f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .mode(0o600)
+            .open(&log)
+        {
             if let Ok(g) = f.try_clone() {
-                cmd.arg("--log").stdout(Stdio::from(g)).stderr(Stdio::from(f));
+                cmd.arg("--log")
+                    .stdout(Stdio::from(g))
+                    .stderr(Stdio::from(f));
             }
         }
     }
@@ -336,16 +439,29 @@ fn spawn_proxy(proxy: &Path, address: &str, dir: &Path, socket: &str, args: &[St
             Ok(())
         });
     }
-    let child = cmd.spawn().with_context(|| format!("cannot run {}", proxy.display()))?;
+    let child = cmd
+        .spawn()
+        .with_context(|| format!("cannot run {}", proxy.display()))?;
     drop(w);
-    Ok(Guard { child, dir: dir.to_path_buf(), _sync: r, attachment: None, a11y: None, also: Vec::new(), remove_dir: true })
+    Ok(Guard {
+        child,
+        dir: dir.to_path_buf(),
+        _sync: r,
+        attachment: None,
+        a11y: None,
+        also: Vec::new(),
+        remove_dir: true,
+    })
 }
 
 /// Wait until the proxy says it listens.
 fn await_proxy(g: &mut Guard, socket: &str) -> Result<()> {
     if !wait_ready(g._sync.as_raw_fd(), 5000) {
         let st = g.child.try_wait().ok().flatten();
-        bail!("the proxy did not become ready ({})", st.map_or("still running".to_string(), |s| format!("exited with {s}")));
+        bail!(
+            "the proxy did not become ready ({})",
+            st.map_or("still running".to_string(), |s| format!("exited with {s}"))
+        );
     }
     ensure!(g.dir.join(socket).exists(), "the proxy made no socket");
     Ok(())
@@ -354,9 +470,22 @@ fn await_proxy(g: &mut Guard, socket: &str) -> Result<()> {
 /// The address of the accessibility bus, from the session bus. `None` when there is no such bus (no assistive technology is installed).
 fn a11y_address(bus: &Path) -> Option<String> {
     let mut c = Connection::open(bus, Duration::from_secs(2)).ok()?;
-    let r = c.call("org.a11y.Bus", "/org/a11y/bus", "org.a11y.Bus", "GetAddress", Vec::new(), Vec::new()).ok()?;
+    let r = c
+        .call(
+            "org.a11y.Bus",
+            "/org/a11y/bus",
+            "org.a11y.Bus",
+            "GetAddress",
+            Vec::new(),
+            Vec::new(),
+        )
+        .ok()?;
     match r.body.first() {
-        Some(dbus::Value::Str(a)) if a.starts_with("unix:") && a.len() < 512 && !a.contains(['\n', '\0']) => Some(a.clone()),
+        Some(dbus::Value::Str(a))
+            if a.starts_with("unix:") && a.len() < 512 && !a.contains(['\n', '\0']) =>
+        {
+            Some(a.clone())
+        }
         _ => None,
     }
 }
@@ -370,15 +499,34 @@ fn a11y_address(bus: &Path) -> Option<String> {
 pub fn start(req: &Request<'_>) -> Result<Layer> {
     let man = req.man;
     // The note of a split is about the last start: removed first, whatever path this start takes (no bus, the desktop's scope, a failure).
-    let _ = std::fs::remove_file(req.runtime_dir.join("panpak").join(&man.app.id).join(SPLIT_FILE));
+    let _ = std::fs::remove_file(
+        req.runtime_dir
+            .join("panpak")
+            .join(&man.app.id)
+            .join(SPLIT_FILE),
+    );
     if panpak_core::allows_session_bus(man.permissions.as_ref()) {
-        return Err(Quiet("the manifest lists the session bus socket: the app has the whole bus".into()).into());
+        return Err(Quiet(
+            "the manifest lists the session bus socket: the app has the whole bus".into(),
+        )
+        .into());
     }
     // The cheap questions first: with no session bus there is nothing to ask the proxy.
-    let Some(bus) = dbus::session_bus_path() else { return Err(Quiet("no session bus socket".into()).into()) };
+    let Some(bus) = dbus::session_bus_path() else {
+        return Err(Quiet("no session bus socket".into()).into());
+    };
     let status = dbus::proxy_status_cached(req.runtime_dir);
     let dbus::ProxyStatus::Usable { path: proxy, .. } = status else {
-        return Err(if matches!(status, dbus::ProxyStatus::NotFound | dbus::ProxyStatus::TooOld { .. }) { Quiet(describe_status(&status)).into() } else { anyhow::anyhow!("{}", describe_status(&status)) });
+        return Err(
+            if matches!(
+                status,
+                dbus::ProxyStatus::NotFound | dbus::ProxyStatus::TooOld { .. }
+            ) {
+                Quiet(describe_status(&status)).into()
+            } else {
+                anyhow::anyhow!("{}", describe_status(&status))
+            },
+        );
     };
     // No systemd user manager: no scope, so no layer.
     if !req.runtime_dir.join("bus").exists() {
@@ -390,9 +538,18 @@ pub fn start(req: &Request<'_>) -> Result<Layer> {
     let dir = app_dir.join(format!("dbus-{n}"));
     let proxy_dir = app_dir.join(format!("proxy-{n}"));
     for d in [&dir, &proxy_dir] {
-        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(d).with_context(|| format!("cannot create {}", d.display()))?;
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(d)
+            .with_context(|| format!("cannot create {}", d.display()))?;
     }
-    let args = dbus::proxy_args(&BusNeeds { app_id: &man.app.id, app_name: &man.app.name, entry: &man.app.entry, perms: man.permissions.as_ref() });
+    let args = dbus::proxy_args(&BusNeeds {
+        app_id: &man.app.id,
+        app_name: &man.app.name,
+        entry: &man.app.entry,
+        perms: man.permissions.as_ref(),
+    });
     let rc = dbus::router_config(&man.app.id, man.permissions.as_ref());
     // The file dialog needs the document portal: its FUSE folder of this app is mounted in the view only when it exists (see `by_app` below).
     let file_chooser = req.runtime_dir.join("doc/by-app").is_dir().then_some(4);
@@ -401,92 +558,143 @@ pub fn start(req: &Request<'_>) -> Result<Layer> {
         runtime_dir: req.runtime_dir.to_string_lossy().into_owned(),
         writable_roots: req.writable_roots.clone(),
     });
-    let spec = crate::busrouter::Spec { app_dir: app_dir.clone(), portal_id: rc.portal_id, mpris_alias: rc.mpris_alias, open_uri: rc.open_uri, file_chooser, debug: panpak_core::debug_enabled(), end_pause_ms: std::env::var("PANPAK_ROUTER_END_PAUSE_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(0) };
+    let spec = crate::busrouter::Spec {
+        app_dir: app_dir.clone(),
+        portal_id: rc.portal_id,
+        mpris_alias: rc.mpris_alias,
+        open_uri: rc.open_uri,
+        file_chooser,
+        debug: panpak_core::debug_enabled(),
+        end_pause_ms: std::env::var("PANPAK_ROUTER_END_PAUSE_MS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0),
+    };
     crate::stage("dbus: checks done");
     let (stop, stopped) = std::sync::mpsc::channel::<()>();
     let (scope_tx, scope_rx) = std::sync::mpsc::channel::<bool>();
-    let (runtime_dir, app_id, work_dir, pdir) = (req.runtime_dir.to_path_buf(), man.app.id.clone(), dir.clone(), proxy_dir.clone());
+    let (runtime_dir, app_id, work_dir, pdir) = (
+        req.runtime_dir.to_path_buf(),
+        man.app.id.clone(),
+        dir.clone(),
+        proxy_dir.clone(),
+    );
     // When the desktop started the app in a scope that already gives it its identity, the stub stays in that scope: no
     // scope is made, the proxy and the app are in it.
     let own_scope = current_unit().is_some_and(|u| unit_gives_id(&u, &app_id));
-    let worker = std::thread::Builder::new().name("dbus".into()).spawn(move || {
-        let scope = if own_scope {
-            Ok(())
-        } else {
-            enter_scope(&runtime_dir, &app_id, &n).map(|(made, made_cg)| {
-                // The watch has a thread of its own: it must not delay the proxy, nor the app.
-                let (rt, id) = (runtime_dir.clone(), app_id.clone());
-                let _ = std::thread::Builder::new().name("scope-watch".into()).spawn(move || watch_scope(rt, id, made, made_cg));
-            })
-        };
-        let _ = scope_tx.send(scope.is_ok());
-        crate::stage(if own_scope { "dbus: already in the scope of the app" } else { "dbus: scope made" });
-        let made = scope.and_then(|()| {
-            // Both proxies start at once (neither is waited for yet), then the router: its start overlaps with theirs.
-            let mut guard = spawn_proxy(&proxy, &format!("unix:path={}", bus.display()), &pdir, "real", &args)?;
-            guard.also.push(work_dir.clone());
-            let mut a11y_ok = false;
-            if let Some(addr) = a11y_address(&bus) {
-                match spawn_proxy(&proxy, &addr, &work_dir, "a11y", &dbus::a11y_proxy_args()) {
-                    Ok(mut g2) => {
-                        g2.remove_dir = false;
-                        guard.a11y = Some(Box::new(g2));
-                        a11y_ok = true;
-                    }
-                    Err(e) => eprintln!("panpak: WARNING: no accessibility bus for the app: {}", panpak_core::err_text(&e)),
-                }
-            }
-            if !a11y_ok {
-                let _ = std::fs::write(work_dir.join(A11Y_FAILED), "");
-            }
-            // The socket the app will connect to: made under another name, and put in place when everything behind it is ready.
-            let pending = work_dir.join(".bus");
-            let _ = std::fs::remove_file(&pending);
-            let listener = UnixListener::bind(&pending).with_context(|| format!("cannot make {}", pending.display()))?;
-            std::fs::set_permissions(&pending, std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
-            // The opener of this copy for OpenURI: the actor (this process) is on one end of a socket pair, the router on the other.
-            let opener = {
-                let target = crate::opener::system_target();
-                let chooser = chooser_ctx.map(crate::chooser::Actor::new);
-                if target.is_none() && chooser.is_none() {
-                    None
-                } else {
-                    std::os::unix::net::UnixStream::pair().ok().and_then(|(mine, theirs)| {
-                        crate::opener::serve_actor_with(mine, target, chooser).ok()?;
-                        Some(theirs)
-                    })
-                }
+    let worker = std::thread::Builder::new()
+        .name("dbus".into())
+        .spawn(move || {
+            let scope = if own_scope {
+                Ok(())
+            } else {
+                enter_scope(&runtime_dir, &app_id, &n).map(|(made, made_cg)| {
+                    // The watch has a thread of its own: it must not delay the proxy, nor the app.
+                    let (rt, id) = (runtime_dir.clone(), app_id.clone());
+                    let _ = std::thread::Builder::new()
+                        .name("scope-watch".into())
+                        .spawn(move || watch_scope(rt, id, made, made_cg));
+                })
             };
-            guard.attachment = Some(crate::busrouter::attach(&spec, listener, pdir.join("real"), opener)?);
-            await_proxy(&mut guard, "real")?;
-            if let Some(g2) = guard.a11y.as_mut() {
-                if let Err(e) = await_proxy(g2, "a11y") {
-                    eprintln!("panpak: WARNING: no accessibility bus for the app: {}", panpak_core::err_text(&e));
-                    guard.a11y = None;
+            let _ = scope_tx.send(scope.is_ok());
+            crate::stage(if own_scope {
+                "dbus: already in the scope of the app"
+            } else {
+                "dbus: scope made"
+            });
+            let made = scope.and_then(|()| {
+                // Both proxies start at once (neither is waited for yet), then the router: its start overlaps with theirs.
+                let mut guard = spawn_proxy(
+                    &proxy,
+                    &format!("unix:path={}", bus.display()),
+                    &pdir,
+                    "real",
+                    &args,
+                )?;
+                guard.also.push(work_dir.clone());
+                let mut a11y_ok = false;
+                if let Some(addr) = a11y_address(&bus) {
+                    match spawn_proxy(&proxy, &addr, &work_dir, "a11y", &dbus::a11y_proxy_args()) {
+                        Ok(mut g2) => {
+                            g2.remove_dir = false;
+                            guard.a11y = Some(Box::new(g2));
+                            a11y_ok = true;
+                        }
+                        Err(e) => eprintln!(
+                            "panpak: WARNING: no accessibility bus for the app: {}",
+                            panpak_core::err_text(&e)
+                        ),
+                    }
+                }
+                if !a11y_ok {
                     let _ = std::fs::write(work_dir.join(A11Y_FAILED), "");
                 }
-            }
-            std::fs::rename(&pending, work_dir.join("bus")).context("cannot put the bus socket in place")?;
-            crate::stage("dbus: router attached, proxy ready");
-            Ok(guard)
-        });
-        match made {
-            // Held until the app is over (the sender is dropped), then the router lets go, the proxies end and the folders go.
-            Ok(guard) => {
-                let _ = stopped.recv();
-                drop(guard);
-            }
-            Err(e) => {
-                if e.downcast_ref::<Quiet>().is_none() {
-                    eprintln!("panpak: WARNING: no D-Bus for the app (portals, notifications): {}", panpak_core::err_text(&e));
+                // The socket the app will connect to: made under another name, and put in place when everything behind it is ready.
+                let pending = work_dir.join(".bus");
+                let _ = std::fs::remove_file(&pending);
+                let listener = UnixListener::bind(&pending)
+                    .with_context(|| format!("cannot make {}", pending.display()))?;
+                std::fs::set_permissions(
+                    &pending,
+                    std::os::unix::fs::PermissionsExt::from_mode(0o600),
+                )?;
+                // The opener of this copy for OpenURI: the actor (this process) is on one end of a socket pair, the router on the other.
+                let opener = {
+                    let target = crate::opener::system_target();
+                    let chooser = chooser_ctx.map(crate::chooser::Actor::new);
+                    if target.is_none() && chooser.is_none() {
+                        None
+                    } else {
+                        std::os::unix::net::UnixStream::pair()
+                            .ok()
+                            .and_then(|(mine, theirs)| {
+                                crate::opener::serve_actor_with(mine, target, chooser).ok()?;
+                                Some(theirs)
+                            })
+                    }
+                };
+                guard.attachment = Some(crate::busrouter::attach(
+                    &spec,
+                    listener,
+                    pdir.join("real"),
+                    opener,
+                )?);
+                await_proxy(&mut guard, "real")?;
+                if let Some(g2) = guard.a11y.as_mut() {
+                    if let Err(e) = await_proxy(g2, "a11y") {
+                        eprintln!(
+                            "panpak: WARNING: no accessibility bus for the app: {}",
+                            panpak_core::err_text(&e)
+                        );
+                        guard.a11y = None;
+                        let _ = std::fs::write(work_dir.join(A11Y_FAILED), "");
+                    }
                 }
-                let _ = std::fs::write(work_dir.join(FAILED), panpak_core::err_text(&e));
-                let _ = stopped.recv();
-                let _ = std::fs::remove_dir_all(&work_dir);
-                let _ = std::fs::remove_dir_all(&pdir);
+                std::fs::rename(&pending, work_dir.join("bus"))
+                    .context("cannot put the bus socket in place")?;
+                crate::stage("dbus: router attached, proxy ready");
+                Ok(guard)
+            });
+            match made {
+                // Held until the app is over (the sender is dropped), then the router lets go, the proxies end and the folders go.
+                Ok(guard) => {
+                    let _ = stopped.recv();
+                    drop(guard);
+                }
+                Err(e) => {
+                    if e.downcast_ref::<Quiet>().is_none() {
+                        eprintln!(
+                            "panpak: WARNING: no D-Bus for the app (portals, notifications): {}",
+                            panpak_core::err_text(&e)
+                        );
+                    }
+                    let _ = std::fs::write(work_dir.join(FAILED), panpak_core::err_text(&e));
+                    let _ = stopped.recv();
+                    let _ = std::fs::remove_dir_all(&work_dir);
+                    let _ = std::fs::remove_dir_all(&pdir);
+                }
             }
-        }
-    })?;
+        })?;
     let in_view = req.runtime_dir.join("panpak/dbus");
     let view_bus = req.runtime_dir.join("bus");
     let mut mounts = vec![Mount::ro(dir.clone(), in_view.clone())];
@@ -494,17 +702,35 @@ pub fn start(req: &Request<'_>) -> Result<Layer> {
     // The app's folder of the document portal (empty until the stub grants a document).
     let by_app = req.runtime_dir.join("doc/by-app");
     if by_app.is_dir() {
-        mounts.push(Mount { src: by_app.join(format!("panpak.{}", man.app.id)), dest: req.runtime_dir.join("doc"), rw: true });
+        mounts.push(Mount {
+            src: by_app.join(format!("panpak.{}", man.app.id)),
+            dest: req.runtime_dir.join("doc"),
+            rw: true,
+        });
     }
-    let launch_env = |k: &str| man.launch.as_ref().and_then(|l| l.env.as_ref()).is_some_and(|e| e.contains_key(k));
+    let launch_env = |k: &str| {
+        man.launch
+            .as_ref()
+            .and_then(|l| l.env.as_ref())
+            .is_some_and(|e| e.contains_key(k))
+    };
     // AT_SPI_BUS_ADDRESS points the toolkits at the filtered accessibility bus (as Flatpak does), so that they do not ask the session bus; the inner stub takes it away
     // again if that bus could not be made.
     let mut env = vec![
-        ("DBUS_SESSION_BUS_ADDRESS", format!("unix:path={}", view_bus.display())),
+        (
+            "DBUS_SESSION_BUS_ADDRESS",
+            format!("unix:path={}", view_bus.display()),
+        ),
         ("GTK_USE_PORTAL", "1".to_string()),
-        ("AT_SPI_BUS_ADDRESS", format!("unix:path={}", in_view.join("a11y").display())),
+        (
+            "AT_SPI_BUS_ADDRESS",
+            format!("unix:path={}", in_view.join("a11y").display()),
+        ),
     ];
-    let set_back = vec![("DBUS_SESSION_BUS_ADDRESS".to_string(), "disabled:".to_string())];
+    let set_back = vec![(
+        "DBUS_SESSION_BUS_ADDRESS".to_string(),
+        "disabled:".to_string(),
+    )];
     let mut remove_back = vec!["GTK_USE_PORTAL".to_string()];
     if !launch_env("QT_QPA_PLATFORMTHEME") {
         env.push(("QT_QPA_PLATFORMTHEME", "xdgdesktopportal".to_string()));
@@ -521,7 +747,11 @@ pub fn start(req: &Request<'_>) -> Result<Layer> {
             link: view_bus.clone(),
             on_failure_set: set_back,
             on_failure_remove: remove_back,
-            a11y: Some(crate::view::A11yWait { socket: in_view.join("a11y"), failed: in_view.join(A11Y_FAILED), env: "AT_SPI_BUS_ADDRESS".into() }),
+            a11y: Some(crate::view::A11yWait {
+                socket: in_view.join("a11y"),
+                failed: in_view.join(A11Y_FAILED),
+                env: "AT_SPI_BUS_ADDRESS".into(),
+            }),
         },
         scope: Some(scope_rx),
         stop: Some(stop),
@@ -537,9 +767,27 @@ const A11Y_FAILED: &str = "a11y-failed";
 pub fn describe_status(s: &dbus::ProxyStatus) -> String {
     use dbus::ProxyStatus::*;
     match s {
-        Usable { path, version } => format!("xdg-dbus-proxy {}.{}.{} at {}", version.0, version.1, version.2, path.display()),
-        NotFound => format!("xdg-dbus-proxy not found (looked in {})", dbus::PROXY_PATHS.join(", ")),
-        TooOld { path, version } => format!("{} is version {}.{}.{}, {}.{}.{} or newer is needed", path.display(), version.0, version.1, version.2, dbus::MIN_PROXY.0, dbus::MIN_PROXY.1, dbus::MIN_PROXY.2),
+        Usable { path, version } => format!(
+            "xdg-dbus-proxy {}.{}.{} at {}",
+            version.0,
+            version.1,
+            version.2,
+            path.display()
+        ),
+        NotFound => format!(
+            "xdg-dbus-proxy not found (looked in {})",
+            dbus::PROXY_PATHS.join(", ")
+        ),
+        TooOld { path, version } => format!(
+            "{} is version {}.{}.{}, {}.{}.{} or newer is needed",
+            path.display(),
+            version.0,
+            version.1,
+            version.2,
+            dbus::MIN_PROXY.0,
+            dbus::MIN_PROXY.1,
+            dbus::MIN_PROXY.2
+        ),
         Broken { path, why } => format!("{} does not work: {why}", path.display()),
     }
 }
@@ -561,9 +809,23 @@ mod tests {
         // GNOME moved the stub before anything else was born: the whole app is in GNOME's scope, one unit.
         assert_eq!(after_move(made, Some(gnome), id, false), Moved::Stays);
         // A unit of another app, or one that is not a scope of an app: not fought, said.
-        assert_eq!(after_move(made, Some("app-gnome-org.gnome.Ptyxis-3.scope"), id, true), Moved::Foreign);
-        assert_eq!(after_move(made, Some("org.gnome.Shell@user.service"), id, true), Moved::Foreign);
-        assert_eq!(after_move(made, Some("app-gnome-panpak.org.example.app2-9.scope"), id, true), Moved::Foreign);
+        assert_eq!(
+            after_move(made, Some("app-gnome-org.gnome.Ptyxis-3.scope"), id, true),
+            Moved::Foreign
+        );
+        assert_eq!(
+            after_move(made, Some("org.gnome.Shell@user.service"), id, true),
+            Moved::Foreign
+        );
+        assert_eq!(
+            after_move(
+                made,
+                Some("app-gnome-panpak.org.example.app2-9.scope"),
+                id,
+                true
+            ),
+            Moved::Foreign
+        );
     }
 
     #[test]
@@ -580,7 +842,10 @@ mod tests {
         std::os::unix::fs::symlink(d.join("target"), &note).unwrap();
         write_note(&note, "x\n").unwrap();
         assert_eq!(std::fs::read_to_string(d.join("target")).unwrap(), "keep");
-        assert!(!std::fs::symlink_metadata(&note).unwrap().file_type().is_symlink());
+        assert!(!std::fs::symlink_metadata(&note)
+            .unwrap()
+            .file_type()
+            .is_symlink());
         std::fs::remove_dir_all(&d).unwrap();
     }
 
@@ -600,7 +865,13 @@ mod tests {
     #[test]
     fn a_manifest_that_lists_the_session_bus_gets_no_layer_and_no_warning() {
         let m = man("[permissions]\nsockets_allow = [\"$XDG_RUNTIME_DIR/bus\"]\n");
-        let e = start(&Request { man: &m, runtime_dir: Path::new("/nonexistent"), writable_roots: Default::default() }).err().expect("no layer");
+        let e = start(&Request {
+            man: &m,
+            runtime_dir: Path::new("/nonexistent"),
+            writable_roots: Default::default(),
+        })
+        .err()
+        .expect("no layer");
         assert!(e.downcast_ref::<Quiet>().is_some(), "{e:#}");
     }
 
@@ -623,6 +894,10 @@ mod tests {
     fn status_texts_name_what_is_missing() {
         use dbus::ProxyStatus::*;
         assert!(describe_status(&NotFound).contains("/usr/bin/xdg-dbus-proxy"));
-        assert!(describe_status(&TooOld { path: "/x".into(), version: (0, 1, 4) }).contains("0.1.4"));
+        assert!(describe_status(&TooOld {
+            path: "/x".into(),
+            version: (0, 1, 4)
+        })
+        .contains("0.1.4"));
     }
 }

@@ -94,7 +94,10 @@ impl fmt::Display for PanpakError {
 impl std::error::Error for PanpakError {}
 
 pub fn coded(code: ErrorCode, msg: impl Into<String>) -> anyhow::Error {
-    anyhow::Error::new(PanpakError { code, msg: msg.into() })
+    anyhow::Error::new(PanpakError {
+        code,
+        msg: msg.into(),
+    })
 }
 
 /// `bail!` with a code: `bail_code!(ErrorCode::E1001, "...", args)`.
@@ -117,7 +120,9 @@ macro_rules! ensure_code {
 
 /// The code of the first typed error in the chain, else `generic`.
 pub fn code_of(e: &anyhow::Error, generic: ErrorCode) -> ErrorCode {
-    e.chain().find_map(|c| c.downcast_ref::<PanpakError>()).map_or(generic, |p| p.code)
+    e.chain()
+        .find_map(|c| c.downcast_ref::<PanpakError>())
+        .map_or(generic, |p| p.code)
 }
 
 /// "PANPAK-Exxxx: message chain", as printed by every binary.

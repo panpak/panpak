@@ -30,7 +30,11 @@ pub fn empty(cache: &Path) -> Result<usize> {
             continue;
         }
         let path = e.path();
-        let r = if e.file_type().is_ok_and(|t| t.is_dir()) { fs::remove_dir_all(&path) } else { fs::remove_file(&path) };
+        let r = if e.file_type().is_ok_and(|t| t.is_dir()) {
+            fs::remove_dir_all(&path)
+        } else {
+            fs::remove_file(&path)
+        };
         r.with_context(|| format!("remove {}", path.display()))?;
         n += 1;
     }
@@ -53,7 +57,9 @@ pub fn at_start(cache: &Path, tree: &str) -> Result<usize> {
 /// After an update, a repair or a rollback of `app_id`: empty its cache, unless a copy runs (`None`; the first copy that starts afterwards does it by the stamp).
 pub fn after_change(app_id: &str) -> Result<Option<usize>> {
     let dirs = crate::app_dirs(app_id)?;
-    let Some(rt) = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from) else { return Ok(None) };
+    let Some(rt) = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from) else {
+        return Ok(None);
+    };
     if crate::stalelocks::copy_alive(&crate::stalelocks::copies_lock_path(&rt, app_id))? {
         return Ok(None);
     }
@@ -87,7 +93,11 @@ mod tests {
         fs::write(cache.join(STAMP), b"old\n").unwrap();
         assert_eq!(empty(&cache).unwrap(), 3);
         assert!(cache.join("tmp/big").exists() && cache.join(STAMP).exists());
-        assert!(!cache.join("ksycoca6_en_abc").exists() && !cache.join("fontconfig").exists() && fs::symlink_metadata(cache.join("link")).is_err());
+        assert!(
+            !cache.join("ksycoca6_en_abc").exists()
+                && !cache.join("fontconfig").exists()
+                && fs::symlink_metadata(cache.join("link")).is_err()
+        );
         assert!(outside.join("keep").exists(), "a link is removed itself");
         assert_eq!(empty(&d.join("none")).unwrap(), 0);
         let _ = fs::remove_dir_all(&d);
@@ -99,13 +109,32 @@ mod tests {
         let cache = d.join("cache");
         fs::create_dir_all(&cache).unwrap();
         fs::write(cache.join("ksycoca6"), b"x").unwrap();
-        assert_eq!(at_start(&cache, "aaaa").unwrap(), 1, "no stamp: the first start empties");
+        assert_eq!(
+            at_start(&cache, "aaaa").unwrap(),
+            1,
+            "no stamp: the first start empties"
+        );
         fs::write(cache.join("ksycoca6"), b"y").unwrap();
-        assert_eq!(at_start(&cache, "aaaa").unwrap(), 0, "the same tree: nothing");
+        assert_eq!(
+            at_start(&cache, "aaaa").unwrap(),
+            0,
+            "the same tree: nothing"
+        );
         assert!(cache.join("ksycoca6").exists());
-        assert_eq!(at_start(&cache, "bbbb").unwrap(), 1, "another tree (an update or a rollback): empties");
-        assert_eq!(fs::read_to_string(cache.join(STAMP)).unwrap().trim(), "bbbb");
-        assert_eq!(at_start(&d.join("new"), "cccc").unwrap(), 0, "a cache folder that is not there is made");
+        assert_eq!(
+            at_start(&cache, "bbbb").unwrap(),
+            1,
+            "another tree (an update or a rollback): empties"
+        );
+        assert_eq!(
+            fs::read_to_string(cache.join(STAMP)).unwrap().trim(),
+            "bbbb"
+        );
+        assert_eq!(
+            at_start(&d.join("new"), "cccc").unwrap(),
+            0,
+            "a cache folder that is not there is made"
+        );
         let _ = fs::remove_dir_all(&d);
     }
 }

@@ -10,26 +10,56 @@ use std::path::Path;
 fuzz_target!(|data: &[u8]| {
     if let Ok(call) = filechooser::parse_call(data, "/run/user/1000/doc/") {
         assert!(call.title.len() <= 512 && call.parent.len() <= 128 + 8);
-        assert!(call.names.len() <= 64 && call.names.iter().all(|n| !n.is_empty() && !n.contains(&b'/') && !n.contains(&0)));
+        assert!(
+            call.names.len() <= 64
+                && call
+                    .names
+                    .iter()
+                    .all(|n| !n.is_empty() && !n.contains(&b'/') && !n.contains(&0))
+        );
         // What goes to the portal reads back as a message.
         let args = filechooser::portal_args(&call, "panpaktoken");
         assert_eq!(args.len(), 3);
         for (k, _) in &call.opts {
-            assert!(["accept_label", "modal", "multiple", "directory", "writable", "filters", "current_filter", "choices", "current_name", "current_folder", "current_file", "files"].contains(&k.as_str()), "an option that is not on the list: {k}");
+            assert!(
+                [
+                    "accept_label",
+                    "modal",
+                    "multiple",
+                    "directory",
+                    "writable",
+                    "filters",
+                    "current_filter",
+                    "choices",
+                    "current_name",
+                    "current_folder",
+                    "current_file",
+                    "files"
+                ]
+                .contains(&k.as_str()),
+                "an option that is not on the list: {k}"
+            );
         }
     }
     let text = String::from_utf8_lossy(data);
     if let Some((_, code, dict)) = filechooser::parse_response_text(&text) {
         assert_eq!(code == 0, dict.is_some());
         if let Some(d) = &dict {
-            assert!(filechooser::check_result_dict(d).is_some(), "an accepted dictionary is accepted again");
+            assert!(
+                filechooser::check_result_dict(d).is_some(),
+                "an accepted dictionary is accepted again"
+            );
         }
     }
     if let Ok(p) = filechooser::file_uri_to_path(&text) {
         assert!(p.is_absolute() && !p.to_string_lossy().contains('\0'));
         // An address made from a path reads back as the same path.
         use std::os::unix::ffi::OsStrExt;
-        let back = filechooser::file_uri_to_path(&format!("file://{}", filechooser::percent_encode(p.as_os_str().as_bytes()))).expect("a made address reads back");
+        let back = filechooser::file_uri_to_path(&format!(
+            "file://{}",
+            filechooser::percent_encode(p.as_os_str().as_bytes())
+        ))
+        .expect("a made address reads back");
         assert_eq!(back, p);
     }
     // The frames: a request and a response, byte by byte as they come.

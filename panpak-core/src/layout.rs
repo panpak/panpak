@@ -38,8 +38,15 @@ pub struct AppDirs {
 /// Nothing is created.
 pub fn app_dirs(id: &str) -> Result<AppDirs> {
     validate_app_id(id)?;
-    let root = dirs::data_dir().context("no data dir")?.join("panpak").join("userdata").join(id);
-    let cache = dirs::cache_dir().context("no cache dir")?.join("panpak").join(id);
+    let root = dirs::data_dir()
+        .context("no data dir")?
+        .join("panpak")
+        .join("userdata")
+        .join(id);
+    let cache = dirs::cache_dir()
+        .context("no cache dir")?
+        .join("panpak")
+        .join(id);
     Ok(AppDirs::below(root, cache))
 }
 
@@ -55,11 +62,15 @@ fn private_dir(path: &Path) -> Result<()> {
         }
         Ok(_) => Err(coded(
             ErrorCode::E3000,
-            format!("{} is a link or a file, not a folder: refused (remove or move it)", path.display()),
+            format!(
+                "{} is a link or a file, not a folder: refused (remove or move it)",
+                path.display()
+            ),
         )),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            fs::DirBuilder::new().mode(0o700).create(path).with_context(|| format!("create {}", path.display()))
-        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => fs::DirBuilder::new()
+            .mode(0o700)
+            .create(path)
+            .with_context(|| format!("create {}", path.display())),
         Err(e) => Err(e).with_context(|| format!("check {}", path.display())),
     }
 }
@@ -80,16 +91,30 @@ impl AppDirs {
     /// The same folders as the isolated view shows them (`TMPDIR` is `/var/tmp` there: a short path, whatever the home): the private home is mounted at `home` and the cache at
     /// `home/.cache`. The variables of the app and the paths in its launch values use these.
     pub fn seen_at(&self, home: &Path) -> AppDirs {
-        AppDirs { tmp: PathBuf::from(VIEW_TMP), ..AppDirs::below(home.to_path_buf(), home.join(".cache")) }
+        AppDirs {
+            tmp: PathBuf::from(VIEW_TMP),
+            ..AppDirs::below(home.to_path_buf(), home.join(".cache"))
+        }
     }
 
     /// Create the folders with mode 0700. Run before the sandbox is applied.
     pub fn create(&self) -> Result<()> {
-        for parent in [self.root.parent(), self.cache.parent()].into_iter().flatten() {
+        for parent in [self.root.parent(), self.cache.parent()]
+            .into_iter()
+            .flatten()
+        {
             fs::create_dir_all(parent).with_context(|| format!("create {}", parent.display()))?;
         }
         let local = self.root.join(".local");
-        for d in [&self.root, &self.config, &local, &self.data, &self.state, &self.cache, &self.tmp] {
+        for d in [
+            &self.root,
+            &self.config,
+            &local,
+            &self.data,
+            &self.state,
+            &self.cache,
+            &self.tmp,
+        ] {
             private_dir(d)?;
         }
         Ok(())
@@ -119,10 +144,15 @@ impl AppDirs {
         while let Some(i) = rest.find("${") {
             out.push_str(&rest[..i]);
             let after = &rest[i + 2..];
-            let end = after.find('}').context("unterminated '${' in launch value")?;
-            let dir = self
-                .placeholder(&after[..end])
-                .with_context(|| format!("unknown placeholder in launch value (allowed: {})", PLACEHOLDERS.join(", ")))?;
+            let end = after
+                .find('}')
+                .context("unterminated '${' in launch value")?;
+            let dir = self.placeholder(&after[..end]).with_context(|| {
+                format!(
+                    "unknown placeholder in launch value (allowed: {})",
+                    PLACEHOLDERS.join(", ")
+                )
+            })?;
             out.push_str(dir.to_str().context("app folder path is not UTF-8")?);
             rest = &after[end + 1..];
         }
@@ -137,13 +167,17 @@ impl AppDirs {
         for root in self.roots() {
             match fs::symlink_metadata(root) {
                 Ok(m) if m.is_dir() => {
-                    fs::remove_dir_all(root).with_context(|| format!("delete {}", root.display()))?;
+                    fs::remove_dir_all(root)
+                        .with_context(|| format!("delete {}", root.display()))?;
                     removed.push(root.to_path_buf());
                 }
                 Ok(_) => {
                     return Err(coded(
                         ErrorCode::E3000,
-                        format!("{} is a link or a file, not a folder: refused", root.display()),
+                        format!(
+                            "{} is a link or a file, not a folder: refused",
+                            root.display()
+                        ),
                     ))
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -157,7 +191,11 @@ impl AppDirs {
 /// What the app may read of the user's own settings, for theme, fonts and icons. Only
 /// entries that exist: a missing one is skipped. Never a whole config or data folder.
 pub fn readonly_user_paths() -> Vec<PathBuf> {
-    readonly_user_paths_in(dirs::config_dir().as_deref(), dirs::data_dir().as_deref(), dirs::home_dir().as_deref())
+    readonly_user_paths_in(
+        dirs::config_dir().as_deref(),
+        dirs::data_dir().as_deref(),
+        dirs::home_dir().as_deref(),
+    )
 }
 
 /// The user's icon folders hold themes, one folder each. The app may read every theme but `hicolor`.
@@ -170,7 +208,9 @@ pub fn readonly_user_paths() -> Vec<PathBuf> {
 const HIDDEN_ICON_THEME: &str = "hicolor";
 
 fn icon_themes(dir: &Path) -> Vec<PathBuf> {
-    let Ok(rd) = std::fs::read_dir(dir) else { return Vec::new() };
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
     let mut v: Vec<PathBuf> = rd
         .flatten()
         .filter(|e| e.file_name() != HIDDEN_ICON_THEME)
@@ -182,9 +222,22 @@ fn icon_themes(dir: &Path) -> Vec<PathBuf> {
     v
 }
 
-pub fn readonly_user_paths_in(config: Option<&Path>, data: Option<&Path>, home: Option<&Path>) -> Vec<PathBuf> {
-    const CONFIG: &[&str] =
-        &["fontconfig", "gtk-3.0", "gtk-4.0", "kdeglobals", "user-dirs.dirs", "mimeapps.list", "qt5ct", "qt6ct", "Trolltech.conf"];
+pub fn readonly_user_paths_in(
+    config: Option<&Path>,
+    data: Option<&Path>,
+    home: Option<&Path>,
+) -> Vec<PathBuf> {
+    const CONFIG: &[&str] = &[
+        "fontconfig",
+        "gtk-3.0",
+        "gtk-4.0",
+        "kdeglobals",
+        "user-dirs.dirs",
+        "mimeapps.list",
+        "qt5ct",
+        "qt6ct",
+        "Trolltech.conf",
+    ];
     const DATA: &[&str] = &["fonts", "themes", "mime"];
     let mut all = Vec::new();
     if let Some(c) = config {
@@ -197,7 +250,11 @@ pub fn readonly_user_paths_in(config: Option<&Path>, data: Option<&Path>, home: 
         all.push(h.join(".fonts"));
     }
     all.retain(|p| p.exists());
-    for icons in data.map(|d| d.join("icons")).into_iter().chain(home.map(|h| h.join(".icons"))) {
+    for icons in data
+        .map(|d| d.join("icons"))
+        .into_iter()
+        .chain(home.map(|h| h.join(".icons")))
+    {
         all.extend(icon_themes(&icons));
     }
     all
@@ -259,13 +316,18 @@ pub fn env_layers_in(config: Option<&Path>, data: Option<&Path>, home: Option<&P
     out.dirs.retain(|p| p.is_dir());
     out.files.retain(|p| p.is_file());
     let dirs = out.dirs.clone();
-    out.hidden.retain(|p| p.is_file() && dirs.iter().any(|o| p.starts_with(o)));
+    out.hidden
+        .retain(|p| p.is_file() && dirs.iter().any(|o| p.starts_with(o)));
     out
 }
 
 /// `env_layers_in` for the user of this process.
 pub fn env_layers() -> EnvLayers {
-    env_layers_in(dirs::config_dir().as_deref(), dirs::data_dir().as_deref(), dirs::home_dir().as_deref())
+    env_layers_in(
+        dirs::config_dir().as_deref(),
+        dirs::data_dir().as_deref(),
+        dirs::home_dir().as_deref(),
+    )
 }
 
 /// System caches outside `/usr` that the app reads at start, read-only. The view has an empty `/var`, and
@@ -274,7 +336,11 @@ pub fn env_layers() -> EnvLayers {
 /// every app (the private cache folder is empty) scans every font file again. Only entries that exist.
 pub fn system_cache_paths() -> Vec<PathBuf> {
     const CACHES: &[&str] = &["/var/cache/fontconfig"];
-    CACHES.iter().map(PathBuf::from).filter(|p| p.is_dir()).collect()
+    CACHES
+        .iter()
+        .map(PathBuf::from)
+        .filter(|p| p.is_dir())
+        .collect()
 }
 
 /// `XDG_DATA_DIRS` with the data folder of the tree first, when the tree has one at `usr/share` (the layout of an AppImage): its translations,
@@ -286,8 +352,13 @@ pub fn with_tree_share(tree: &Path, data_dirs: &str) -> String {
     if !real_dir(&tree.join("usr")) || !real_dir(&share) {
         return data_dirs.to_string();
     }
-    let Some(first) = share.to_str() else { return data_dirs.to_string() };
-    let rest: Vec<&str> = data_dirs.split(':').filter(|e| !e.is_empty() && e.trim_end_matches('/') != first).collect();
+    let Some(first) = share.to_str() else {
+        return data_dirs.to_string();
+    };
+    let rest: Vec<&str> = data_dirs
+        .split(':')
+        .filter(|e| !e.is_empty() && e.trim_end_matches('/') != first)
+        .collect();
     if rest.is_empty() {
         first.to_string()
     } else {
@@ -298,23 +369,37 @@ pub fn with_tree_share(tree: &Path, data_dirs: &str) -> String {
 /// `XDG_CONFIG_DIRS` and `XDG_DATA_DIRS` for the app: the existing value, or the default of the
 /// XDG Base Directory Specification, then (`with_real`) the user's real config and data folder at the end.
 /// Landlock lets the app read only part of those two (`readonly_user_paths`).
-pub fn xdg_search_dirs(config_dirs: Option<String>, data_dirs: Option<String>, with_real: bool) -> Result<(String, String)> {
+pub fn xdg_search_dirs(
+    config_dirs: Option<String>,
+    data_dirs: Option<String>,
+    with_real: bool,
+) -> Result<(String, String)> {
     let real_config = dirs::config_dir().context("no config dir")?;
     let real_data = dirs::data_dir().context("no data dir")?;
     // With the private home of the view the real folders of the user are the folders of the app (`XDG_CONFIG_HOME` and
     // `XDG_DATA_HOME`, with the environment mounted in them), so they are not added a second time.
     let join = |current: Option<String>, default: &str, real: &Path| -> Result<String> {
-        let base = current.filter(|v| !v.is_empty()).unwrap_or_else(|| default.to_string());
+        let base = current
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| default.to_string());
         if !with_real {
             return Ok(base);
         }
-        Ok(format!("{base}:{}", real.to_str().context("XDG folder is not UTF-8")?))
+        Ok(format!(
+            "{base}:{}",
+            real.to_str().context("XDG folder is not UTF-8")?
+        ))
     };
-    Ok((join(config_dirs, "/etc/xdg", &real_config)?, join(data_dirs, "/usr/local/share:/usr/share", &real_data)?))
+    Ok((
+        join(config_dirs, "/etc/xdg", &real_config)?,
+        join(data_dirs, "/usr/local/share:/usr/share", &real_data)?,
+    ))
 }
 
 fn xml(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 /// `fonts.conf` for the private config folder. It includes the user's own fontconfig files and
@@ -415,13 +500,23 @@ pub fn is_system_bus_socket(path: &str) -> bool {
 /// True if the manifest lists a session D-Bus socket in `sockets_allow` (a bus socket that is not
 /// the system bus). The stub then keeps `DBUS_SESSION_BUS_ADDRESS` as it is.
 pub fn allows_session_bus(perms: Option<&crate::Permissions>) -> bool {
-    perms.is_some_and(|p| p.sockets_allow.iter().flatten().any(|s| is_bus_socket(s) && !is_system_bus_socket(s)))
+    perms.is_some_and(|p| {
+        p.sockets_allow
+            .iter()
+            .flatten()
+            .any(|s| is_bus_socket(s) && !is_system_bus_socket(s))
+    })
 }
 
 /// True if the manifest lists the system bus in `sockets_allow`. The stub then keeps
 /// `DBUS_SYSTEM_BUS_ADDRESS` as it is.
 pub fn allows_system_bus(perms: Option<&crate::Permissions>) -> bool {
-    perms.is_some_and(|p| p.sockets_allow.iter().flatten().any(|s| is_system_bus_socket(s)))
+    perms.is_some_and(|p| {
+        p.sockets_allow
+            .iter()
+            .flatten()
+            .any(|s| is_system_bus_socket(s))
+    })
 }
 
 /// True if the manifest lists any D-Bus socket.
@@ -432,7 +527,11 @@ pub fn allows_desktop_bus(perms: Option<&crate::Permissions>) -> bool {
 /// The isolation of an app from local sockets: `abi` is the Landlock ABI of the kernel (None if
 /// Landlock is missing), `perms` the manifest permissions (None for the kernel alone) and `view`
 /// whether the isolated view can be built here (`view_status().usable()`).
-pub fn socket_isolation(abi: Option<landlock::ABI>, perms: Option<&crate::Permissions>, view: bool) -> IsolationReport {
+pub fn socket_isolation(
+    abi: Option<landlock::ABI>,
+    perms: Option<&crate::Permissions>,
+    view: bool,
+) -> IsolationReport {
     let landlock_paths = abi.is_some_and(|a| a >= landlock::ABI::V9);
     let x11 = perms.is_some_and(|p| p.x11 == Some(true));
     let landlock_abstract = abi.is_some_and(|a| a >= landlock::ABI::V6) && !x11;
@@ -445,14 +544,20 @@ pub fn socket_isolation(abi: Option<landlock::ABI>, perms: Option<&crate::Permis
     } else {
         SocketIsolation::Isolated
     };
-    IsolationReport { level, view, landlock_paths, landlock_abstract }
+    IsolationReport {
+        level,
+        view,
+        landlock_paths,
+        landlock_abstract,
+    }
 }
 
 /// True if a `sockets_allow` entry names a D-Bus socket (`$XDG_RUNTIME_DIR/bus`,
 /// `/run/dbus/system_bus_socket`, and the like). The list is a heuristic: a message bus is
 /// recognised by a path part `bus`, `dbus` or `system_bus_socket`.
 pub fn is_bus_socket(path: &str) -> bool {
-    path.split('/').any(|p| matches!(p, "bus" | "dbus" | "dbus-1" | "system_bus_socket"))
+    path.split('/')
+        .any(|p| matches!(p, "bus" | "dbus" | "dbus-1" | "system_bus_socket"))
 }
 
 #[cfg(test)]
@@ -462,7 +567,14 @@ mod tests {
         let t = std::env::temp_dir().join(format!("panpak-layout-icons-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&t);
         let (data, home) = (t.join("data"), t.join("home"));
-        for d in ["icons/hicolor/48x48/apps", "icons/MyTheme", "icons/Other", "fonts", ".fonts-not", "x"] {
+        for d in [
+            "icons/hicolor/48x48/apps",
+            "icons/MyTheme",
+            "icons/Other",
+            "fonts",
+            ".fonts-not",
+            "x",
+        ] {
             std::fs::create_dir_all(data.join(d)).unwrap();
         }
         for d in [".icons/hicolor/16x16/apps", ".icons/Old", ".fonts"] {
@@ -474,12 +586,27 @@ mod tests {
         let rel = |p: &PathBuf| p.strip_prefix(&t).unwrap().display().to_string();
         let got: Vec<String> = got.iter().map(rel).collect();
         // `icons` and `.icons` themselves are never granted; their themes are, except hicolor; loose files are not.
-        assert_eq!(got, ["data/fonts", "home/.fonts", "data/icons/Linked", "data/icons/MyTheme", "data/icons/Other", "home/.icons/Old"]);
-        assert!(!got.iter().any(|p| p.contains("hicolor") || p.ends_with("/icons") || p.ends_with("/.icons") || p.contains("loose")));
+        assert_eq!(
+            got,
+            [
+                "data/fonts",
+                "home/.fonts",
+                "data/icons/Linked",
+                "data/icons/MyTheme",
+                "data/icons/Other",
+                "home/.icons/Old"
+            ]
+        );
+        assert!(!got.iter().any(|p| p.contains("hicolor")
+            || p.ends_with("/icons")
+            || p.ends_with("/.icons")
+            || p.contains("loose")));
         // Without any user icon folder nothing is added, and a folder with only hicolor adds nothing.
         std::fs::remove_dir_all(data.join("icons")).unwrap();
         std::fs::create_dir_all(data.join("icons/hicolor")).unwrap();
-        assert!(readonly_user_paths_in(None, Some(&data), None).iter().all(|p| !p.starts_with(data.join("icons"))));
+        assert!(readonly_user_paths_in(None, Some(&data), None)
+            .iter()
+            .all(|p| !p.starts_with(data.join("icons"))));
         let _ = std::fs::remove_dir_all(&t);
     }
 
@@ -495,14 +622,23 @@ mod tests {
     }
 
     fn dirs_at(base: &str) -> AppDirs {
-        AppDirs::below(PathBuf::from(base).join("userdata/org.example.app"), PathBuf::from(base).join("cache/org.example.app"))
+        AppDirs::below(
+            PathBuf::from(base).join("userdata/org.example.app"),
+            PathBuf::from(base).join("cache/org.example.app"),
+        )
     }
 
     #[test]
     fn expand_replaces_only_known_placeholders() {
         let d = dirs_at("/x");
-        assert_eq!(d.expand("--profile=${XDG_CONFIG_HOME}/p").unwrap(), "--profile=/x/userdata/org.example.app/.config/p");
-        assert_eq!(d.expand("${TMPDIR}:${XDG_CACHE_HOME}").unwrap(), "/x/cache/org.example.app/tmp:/x/cache/org.example.app");
+        assert_eq!(
+            d.expand("--profile=${XDG_CONFIG_HOME}/p").unwrap(),
+            "--profile=/x/userdata/org.example.app/.config/p"
+        );
+        assert_eq!(
+            d.expand("${TMPDIR}:${XDG_CACHE_HOME}").unwrap(),
+            "/x/cache/org.example.app/tmp:/x/cache/org.example.app"
+        );
         assert_eq!(d.expand("a$b").unwrap(), "a$b");
         assert!(d.expand("${HOME}").is_err());
         assert!(d.expand("${XDG_CONFIG_HOME").is_err());
@@ -510,9 +646,15 @@ mod tests {
 
     #[test]
     fn fonts_conf_has_marker_includes_and_escapes() {
-        let c = fonts_conf(Path::new("/h/.config"), Path::new("/h/.local/share"), Path::new("/h&x"));
+        let c = fonts_conf(
+            Path::new("/h/.config"),
+            Path::new("/h/.local/share"),
+            Path::new("/h&x"),
+        );
         assert!(c.contains(FONTS_CONF_MARKER));
-        assert!(c.contains("<include ignore_missing=\"yes\">/h/.config/fontconfig/fonts.conf</include>"));
+        assert!(c.contains(
+            "<include ignore_missing=\"yes\">/h/.config/fontconfig/fonts.conf</include>"
+        ));
         assert!(c.contains("<dir>/h/.local/share/fonts</dir>"));
         assert!(c.contains("<dir>/h&amp;x/.fonts</dir>"));
     }
@@ -530,7 +672,12 @@ mod tests {
     fn the_data_folder_of_the_tree_goes_first_only_when_it_is_a_real_folder() {
         let d = std::env::temp_dir().join(format!("panpak-treeshare-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
-        let (with, without, linked, linked_usr) = (d.join("with"), d.join("without"), d.join("linked"), d.join("linked-usr"));
+        let (with, without, linked, linked_usr) = (
+            d.join("with"),
+            d.join("without"),
+            d.join("linked"),
+            d.join("linked-usr"),
+        );
         fs::create_dir_all(with.join("usr/share")).unwrap();
         fs::create_dir_all(without.join("share")).unwrap();
         fs::create_dir_all(linked.join("usr")).unwrap();
@@ -538,23 +685,46 @@ mod tests {
         fs::create_dir_all(linked_usr.join("real/share")).unwrap();
         std::os::unix::fs::symlink("real", linked_usr.join("usr")).unwrap();
         let share = with.join("usr/share").display().to_string();
-        assert_eq!(with_tree_share(&with, "/usr/local/share:/usr/share"), format!("{share}:/usr/local/share:/usr/share"));
+        assert_eq!(
+            with_tree_share(&with, "/usr/local/share:/usr/share"),
+            format!("{share}:/usr/local/share:/usr/share")
+        );
         // Already in the list (an AppRun or a record put it there, with or without the last /): once, first.
-        assert_eq!(with_tree_share(&with, &format!("/usr/share:{share}/:/x")), format!("{share}:/usr/share:/x"));
+        assert_eq!(
+            with_tree_share(&with, &format!("/usr/share:{share}/:/x")),
+            format!("{share}:/usr/share:/x")
+        );
         assert_eq!(with_tree_share(&with, ""), share);
         // No usr/share, or a link in its place: the list is not changed.
-        assert_eq!(with_tree_share(&without, "/usr/local/share:/usr/share"), "/usr/local/share:/usr/share");
+        assert_eq!(
+            with_tree_share(&without, "/usr/local/share:/usr/share"),
+            "/usr/local/share:/usr/share"
+        );
         assert_eq!(with_tree_share(&linked, "/usr/share"), "/usr/share");
-        assert_eq!(with_tree_share(&linked_usr, "/usr/share"), "/usr/share", "a link at usr is not followed");
+        assert_eq!(
+            with_tree_share(&linked_usr, "/usr/share"),
+            "/usr/share",
+            "a link at usr is not followed"
+        );
         fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
     fn bus_sockets_are_recognised() {
-        for p in ["$XDG_RUNTIME_DIR/bus", "${XDG_RUNTIME_DIR}/bus", "/run/user/1000/bus", "/run/dbus/system_bus_socket", "/var/run/dbus/system_bus_socket"] {
+        for p in [
+            "$XDG_RUNTIME_DIR/bus",
+            "${XDG_RUNTIME_DIR}/bus",
+            "/run/user/1000/bus",
+            "/run/dbus/system_bus_socket",
+            "/var/run/dbus/system_bus_socket",
+        ] {
             assert!(is_bus_socket(p), "{p}");
         }
-        for p in ["$XDG_RUNTIME_DIR/pulse/native", "/run/user/1000/wayland-0", "$HOME/.cache/business"] {
+        for p in [
+            "$XDG_RUNTIME_DIR/pulse/native",
+            "/run/user/1000/wayland-0",
+            "$HOME/.cache/business",
+        ] {
             assert!(!is_bus_socket(p), "{p}");
         }
     }
@@ -579,27 +749,63 @@ mod tests {
         // Landlock V9 alone.
         let v9 = Some(ABI::V9);
         let r = socket_isolation(v9, None, false);
-        assert_eq!((r.level, r.view, r.landlock_paths, r.landlock_abstract), (SocketIsolation::Isolated, false, true, true));
-        assert_eq!(socket_isolation(v9, plain.permissions.as_ref(), false).level, SocketIsolation::Isolated);
-        assert_eq!(socket_isolation(v9, wl.permissions.as_ref(), false).level, SocketIsolation::Isolated);
-        assert_eq!(socket_isolation(v9, bus.permissions.as_ref(), false).level, SocketIsolation::ManifestAllowsBus);
-        assert_eq!(socket_isolation(v9, x11.permissions.as_ref(), false).level, SocketIsolation::AbstractSocketsOpen);
+        assert_eq!(
+            (r.level, r.view, r.landlock_paths, r.landlock_abstract),
+            (SocketIsolation::Isolated, false, true, true)
+        );
+        assert_eq!(
+            socket_isolation(v9, plain.permissions.as_ref(), false).level,
+            SocketIsolation::Isolated
+        );
+        assert_eq!(
+            socket_isolation(v9, wl.permissions.as_ref(), false).level,
+            SocketIsolation::Isolated
+        );
+        assert_eq!(
+            socket_isolation(v9, bus.permissions.as_ref(), false).level,
+            SocketIsolation::ManifestAllowsBus
+        );
+        assert_eq!(
+            socket_isolation(v9, x11.permissions.as_ref(), false).level,
+            SocketIsolation::AbstractSocketsOpen
+        );
         // The view alone, with the Landlock of this kernel (V8) or a bare kernel.
         let r = socket_isolation(Some(ABI::V8), plain.permissions.as_ref(), true);
-        assert_eq!((r.level, r.view, r.landlock_paths, r.landlock_abstract), (SocketIsolation::Isolated, true, false, true));
-        assert_eq!(r.layers(), "isolated view (bubblewrap) + Landlock abstract-socket scope (V6)");
-        assert_eq!(socket_isolation(Some(ABI::V8), x11.permissions.as_ref(), true).level, SocketIsolation::AbstractSocketsOpen);
-        assert_eq!(socket_isolation(Some(ABI::V8), bus.permissions.as_ref(), true).level, SocketIsolation::ManifestAllowsBus);
+        assert_eq!(
+            (r.level, r.view, r.landlock_paths, r.landlock_abstract),
+            (SocketIsolation::Isolated, true, false, true)
+        );
+        assert_eq!(
+            r.layers(),
+            "isolated view (bubblewrap) + Landlock abstract-socket scope (V6)"
+        );
+        assert_eq!(
+            socket_isolation(Some(ABI::V8), x11.permissions.as_ref(), true).level,
+            SocketIsolation::AbstractSocketsOpen
+        );
+        assert_eq!(
+            socket_isolation(Some(ABI::V8), bus.permissions.as_ref(), true).level,
+            SocketIsolation::ManifestAllowsBus
+        );
         // Without the V6 scope the abstract sockets are open even with the view.
-        assert_eq!(socket_isolation(Some(ABI::V5), None, true).level, SocketIsolation::AbstractSocketsOpen);
-        assert_eq!(socket_isolation(None, None, true).level, SocketIsolation::AbstractSocketsOpen);
+        assert_eq!(
+            socket_isolation(Some(ABI::V5), None, true).level,
+            SocketIsolation::AbstractSocketsOpen
+        );
+        assert_eq!(
+            socket_isolation(None, None, true).level,
+            SocketIsolation::AbstractSocketsOpen
+        );
         // Both layers.
         let r = socket_isolation(v9, None, true);
         assert_eq!(r.layers(), "isolated view (bubblewrap) + Landlock path sockets (V9) + Landlock abstract-socket scope (V6)");
         assert_eq!(socket_isolation(None, None, false).layers(), "none");
         assert_eq!(SocketIsolation::Isolated.warning(), None);
         assert_eq!(SocketIsolation::ManifestAllowsBus.warning(), None);
-        assert!(allows_desktop_bus(bus.permissions.as_ref()) && !allows_desktop_bus(plain.permissions.as_ref()));
+        assert!(
+            allows_desktop_bus(bus.permissions.as_ref())
+                && !allows_desktop_bus(plain.permissions.as_ref())
+        );
     }
 
     #[test]
@@ -608,38 +814,88 @@ mod tests {
         let sys = man("[permissions]\nsockets_allow=[\"/run/dbus/system_bus_socket\"]\n");
         let both = man("[permissions]\nsockets_allow=[\"$XDG_RUNTIME_DIR/bus\", \"/var/run/dbus/system_bus_socket\"]\n");
         let none = man("[permissions]\nsockets_allow=[\"$XDG_RUNTIME_DIR/wayland-0\"]\n");
-        let f = |m: &Manifest| (allows_session_bus(m.permissions.as_ref()), allows_system_bus(m.permissions.as_ref()));
+        let f = |m: &Manifest| {
+            (
+                allows_session_bus(m.permissions.as_ref()),
+                allows_system_bus(m.permissions.as_ref()),
+            )
+        };
         assert_eq!(f(&sess), (true, false));
         assert_eq!(f(&sys), (false, true));
         assert_eq!(f(&both), (true, true));
         assert_eq!(f(&none), (false, false));
         assert_eq!(f(&man("")), (false, false));
-        assert!(is_system_bus_socket("/run/dbus/system_bus_socket") && !is_system_bus_socket("/run/user/1000/bus"));
+        assert!(
+            is_system_bus_socket("/run/dbus/system_bus_socket")
+                && !is_system_bus_socket("/run/user/1000/bus")
+        );
         // Either bus listed makes the isolation level "manifest allows the bus" on a V9 kernel.
         let v9 = Some(landlock::ABI::V9);
-        assert_eq!(socket_isolation(v9, sys.permissions.as_ref(), false).level, SocketIsolation::ManifestAllowsBus);
-        assert_eq!(socket_isolation(v9, sess.permissions.as_ref(), false).level, SocketIsolation::ManifestAllowsBus);
+        assert_eq!(
+            socket_isolation(v9, sys.permissions.as_ref(), false).level,
+            SocketIsolation::ManifestAllowsBus
+        );
+        assert_eq!(
+            socket_isolation(v9, sess.permissions.as_ref(), false).level,
+            SocketIsolation::ManifestAllowsBus
+        );
     }
 
     #[test]
     fn the_private_home_is_one_folder_with_the_standard_folders_in_it() {
         let d = dirs_at("/x");
         let root = Path::new("/x/userdata/org.example.app");
-        assert_eq!((d.config.as_path(), d.data.as_path(), d.state.as_path()), (root.join(".config").as_path(), root.join(".local/share").as_path(), root.join(".local/state").as_path()));
+        assert_eq!(
+            (d.config.as_path(), d.data.as_path(), d.state.as_path()),
+            (
+                root.join(".config").as_path(),
+                root.join(".local/share").as_path(),
+                root.join(".local/state").as_path()
+            )
+        );
         // The cache is its own folder, and the large temporary files go below it.
-        assert_eq!((d.cache.as_path(), d.tmp.as_path()), (Path::new("/x/cache/org.example.app"), Path::new("/x/cache/org.example.app/tmp")));
+        assert_eq!(
+            (d.cache.as_path(), d.tmp.as_path()),
+            (
+                Path::new("/x/cache/org.example.app"),
+                Path::new("/x/cache/org.example.app/tmp")
+            )
+        );
         // As the view shows them: the home is the private home, `~/.cache` the cache.
         let s = d.seen_at(Path::new("/home/u"));
-        assert_eq!((s.root.as_path(), s.config.as_path(), s.data.as_path(), s.state.as_path()), (Path::new("/home/u"), Path::new("/home/u/.config"), Path::new("/home/u/.local/share"), Path::new("/home/u/.local/state")));
-        assert_eq!((s.cache.as_path(), s.tmp.as_path()), (Path::new("/home/u/.cache"), Path::new("/var/tmp")));
-        assert_eq!(s.expand("${XDG_STATE_HOME}/a").unwrap(), "/home/u/.local/state/a");
+        assert_eq!(
+            (
+                s.root.as_path(),
+                s.config.as_path(),
+                s.data.as_path(),
+                s.state.as_path()
+            ),
+            (
+                Path::new("/home/u"),
+                Path::new("/home/u/.config"),
+                Path::new("/home/u/.local/share"),
+                Path::new("/home/u/.local/state")
+            )
+        );
+        assert_eq!(
+            (s.cache.as_path(), s.tmp.as_path()),
+            (Path::new("/home/u/.cache"), Path::new("/var/tmp"))
+        );
+        assert_eq!(
+            s.expand("${XDG_STATE_HOME}/a").unwrap(),
+            "/home/u/.local/state/a"
+        );
     }
 
     #[test]
     fn the_layers_name_whole_folders_and_hide_the_private_files() {
         let base = std::env::temp_dir().join(format!("panpak-envlayers-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
-        let (cfg, data, home) = (base.join(".config"), base.join(".local/share"), base.clone());
+        let (cfg, data, home) = (
+            base.join(".config"),
+            base.join(".local/share"),
+            base.clone(),
+        );
         for d in ["gtk-3.0", "fontconfig", "qt5ct"] {
             fs::create_dir_all(cfg.join(d)).unwrap();
         }
@@ -650,15 +906,34 @@ mod tests {
             fs::create_dir_all(data.join(d)).unwrap();
         }
         fs::create_dir_all(home.join(".icons/hicolor")).unwrap();
-        assert!(!env_layers_in(Some(&cfg), Some(&data), Some(&home)).dirs.iter().any(|p| p.ends_with("hicolor")), "hicolor is never mounted");
+        assert!(
+            !env_layers_in(Some(&cfg), Some(&data), Some(&home))
+                .dirs
+                .iter()
+                .any(|p| p.ends_with("hicolor")),
+            "hicolor is never mounted"
+        );
         let l = env_layers_in(Some(&cfg), Some(&data), Some(&home));
-        assert_eq!(l.dirs, [cfg.join("fontconfig"), cfg.join("gtk-3.0"), cfg.join("qt5ct"), data.join("fonts"), data.join("themes"), data.join("icons/Adwaita")]);
+        assert_eq!(
+            l.dirs,
+            [
+                cfg.join("fontconfig"),
+                cfg.join("gtk-3.0"),
+                cfg.join("qt5ct"),
+                data.join("fonts"),
+                data.join("themes"),
+                data.join("icons/Adwaita")
+            ]
+        );
         assert_eq!(l.files, [cfg.join("kdeglobals")]);
         assert_eq!(l.hidden, [cfg.join("gtk-3.0/bookmarks")]);
         // About ten mounts for a full environment, not one per file or theme.
         assert!(l.mounts() <= 12, "{}", l.mounts());
         // Nothing exists: nothing is mounted.
-        assert_eq!(env_layers_in(Some(&base.join("none")), Some(&base.join("none")), None), EnvLayers::default());
+        assert_eq!(
+            env_layers_in(Some(&base.join("none")), Some(&base.join("none")), None),
+            EnvLayers::default()
+        );
         let _ = fs::remove_dir_all(&base);
     }
 
@@ -668,8 +943,20 @@ mod tests {
         let _ = fs::remove_dir_all(&base);
         let d = dirs_at(base.to_str().unwrap());
         d.create().unwrap();
-        for p in [&d.root, &d.config, &d.root.join(".local"), &d.data, &d.state, &d.tmp, &d.cache] {
-            assert_eq!(fs::metadata(p).unwrap().permissions().mode() & 0o777, 0o700, "{p:?}");
+        for p in [
+            &d.root,
+            &d.config,
+            &d.root.join(".local"),
+            &d.data,
+            &d.state,
+            &d.tmp,
+            &d.cache,
+        ] {
+            assert_eq!(
+                fs::metadata(p).unwrap().permissions().mode() & 0o777,
+                0o700,
+                "{p:?}"
+            );
         }
         // clear removes the content, never follows a link inside.
         let outside = base.join("outside");

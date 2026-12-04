@@ -48,7 +48,11 @@ pub struct Report {
 
 /// The report of `files`. `bundled` maps a library name (a file name or a SONAME) to the path of the file of the tree that provides it.
 pub fn make(files: &[ElfFile], bundled: &HashMap<String, PathBuf>) -> Report {
-    let by_path: HashMap<&str, usize> = files.iter().enumerate().map(|(i, f)| (f.path.as_str(), i)).collect();
+    let by_path: HashMap<&str, usize> = files
+        .iter()
+        .enumerate()
+        .map(|(i, f)| (f.path.as_str(), i))
+        .collect();
     let mut seen = vec![false; files.len()];
     let mut queue: Vec<usize> = Vec::new();
     let mut report = Report::default();
@@ -62,7 +66,10 @@ pub fn make(files: &[ElfFile], bundled: &HashMap<String, PathBuf>) -> Report {
     while let Some(i) = queue.pop() {
         for n in &files[i].needs {
             report.required.insert(n.clone());
-            let next = bundled.get(n).and_then(|p| p.to_str()).and_then(|p| by_path.get(p));
+            let next = bundled
+                .get(n)
+                .and_then(|p| p.to_str())
+                .and_then(|p| by_path.get(p));
             if let Some(&j) = next {
                 if !seen[j] {
                     seen[j] = true;
@@ -78,7 +85,11 @@ pub fn make(files: &[ElfFile], bundled: &HashMap<String, PathBuf>) -> Report {
             continue;
         }
         for n in &f.needs {
-            if !bundled.contains_key(n) && !report.required.contains(n) && !n.starts_with("ld-linux") && n != "ld.so" {
+            if !bundled.contains_key(n)
+                && !report.required.contains(n)
+                && !n.starts_with("ld-linux")
+                && n != "ld.so"
+            {
                 asked.entry(n).or_default().push(&f.path);
             }
         }
@@ -86,7 +97,11 @@ pub fn make(files: &[ElfFile], bundled: &HashMap<String, PathBuf>) -> Report {
     for (lib, mut by) in asked {
         by.sort_unstable();
         by.dedup();
-        report.unbundled.push(Unbundled { lib: lib.to_string(), count: by.len(), by: by.iter().take(NAMED).map(|s| s.to_string()).collect() });
+        report.unbundled.push(Unbundled {
+            lib: lib.to_string(),
+            count: by.len(),
+            by: by.iter().take(NAMED).map(|s| s.to_string()).collect(),
+        });
     }
     report
 }
@@ -102,7 +117,12 @@ impl Report {
             out.push_str(&format!("needs\t{n}\n"));
         }
         for u in &self.unbundled {
-            out.push_str(&format!("module\t{}\t{}\t{}\n", u.lib, u.count, u.by.join("\t")));
+            out.push_str(&format!(
+                "module\t{}\t{}\t{}\n",
+                u.lib,
+                u.count,
+                u.by.join("\t")
+            ));
         }
         out
     }
@@ -114,18 +134,28 @@ impl Report {
         ensure!(text.len() <= MAX_REPORT, "the modules report is too large");
         let mut lines = text.split('\n');
         let first = lines.next().unwrap_or("");
-        let version = first.strip_prefix(HEADER_PREFIX).filter(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()) && !v.starts_with('0'));
-        let Some(version) = version else { anyhow::bail!("the first line of the modules report is not `{HEADER_PREFIX}<version>`") };
+        let version = first.strip_prefix(HEADER_PREFIX).filter(|v| {
+            !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()) && !v.starts_with('0')
+        });
+        let Some(version) = version else {
+            anyhow::bail!("the first line of the modules report is not `{HEADER_PREFIX}<version>`")
+        };
         if version != VERSION {
             return Err(crate::coded(crate::ErrorCode::E0002, format!("the modules report has the form {version}, which this panpak does not know: update panpak")));
         }
         let mut r = Report::default();
         let clean = |s: &str| -> Result<String> {
-            ensure!(!s.is_empty() && !s.chars().any(char::is_control), "a field of the modules report is empty or has a control character");
+            ensure!(
+                !s.is_empty() && !s.chars().any(char::is_control),
+                "a field of the modules report is empty or has a control character"
+            );
             Ok(s.to_string())
         };
         let mut rest: Vec<&str> = lines.collect();
-        ensure!(rest.pop() == Some(""), "the modules report does not end with a newline");
+        ensure!(
+            rest.pop() == Some(""),
+            "the modules report does not end with a newline"
+        );
         // The groups come in this order; `phase` is the lowest group that may still come.
         let mut phase = 0;
         let mut last: Option<String> = None;
@@ -137,12 +167,18 @@ impl Report {
                 ["module", lib, ..] => (2, clean(lib)?),
                 _ => anyhow::bail!("a line of the modules report is not understood: {line:?}"),
             };
-            ensure!(group >= phase, "the modules report has its groups out of order: {line:?}");
+            ensure!(
+                group >= phase,
+                "the modules report has its groups out of order: {line:?}"
+            );
             if group > phase {
                 phase = group;
                 last = None;
             }
-            ensure!(last.as_ref().is_none_or(|l| *l < key), "the modules report is not in ascending order without repeats: {line:?}");
+            ensure!(
+                last.as_ref().is_none_or(|l| *l < key),
+                "the modules report is not in ascending order without repeats: {line:?}"
+            );
             last = Some(key.clone());
             match f.as_slice() {
                 ["program", _] => r.programs.push(key),
@@ -150,12 +186,22 @@ impl Report {
                     r.required.insert(key);
                 }
                 ["module", _, count, by @ ..] if !by.is_empty() && by.len() <= NAMED => {
-                    ensure!(!count.starts_with('0') && count.bytes().all(|b| b.is_ascii_digit()), "a count of the modules report is not a number");
+                    ensure!(
+                        !count.starts_with('0') && count.bytes().all(|b| b.is_ascii_digit()),
+                        "a count of the modules report is not a number"
+                    );
                     let count: usize = count.parse().context("count in the modules report")?;
-                    ensure!(count >= by.len(), "a count of the modules report is smaller than the modules it names");
+                    ensure!(
+                        count >= by.len(),
+                        "a count of the modules report is smaller than the modules it names"
+                    );
                     let by: Vec<String> = by.iter().map(|s| clean(s)).collect::<Result<_>>()?;
                     ensure!(by.windows(2).all(|w| w[0] < w[1]), "the modules of a line of the report are not in ascending order without repeats");
-                    r.unbundled.push(Unbundled { lib: key, count, by });
+                    r.unbundled.push(Unbundled {
+                        lib: key,
+                        count,
+                        by,
+                    });
                 }
                 _ => anyhow::bail!("a line of the modules report is not understood: {line:?}"),
             }
@@ -165,7 +211,11 @@ impl Report {
 
     /// Of these library names, the ones that no program needs: an unresolved one is not an error.
     pub fn optional_of(&self, needs: &[String]) -> Vec<String> {
-        needs.iter().filter(|n| !self.required.contains(n.as_str())).cloned().collect()
+        needs
+            .iter()
+            .filter(|n| !self.required.contains(n.as_str()))
+            .cloned()
+            .collect()
     }
 }
 
@@ -176,21 +226,36 @@ pub fn hash(text: &[u8]) -> String {
 
 /// The report of a tree on disk, checked against the hash in the manifest. `None`: the manifest has no `abi.modules` (the package has no ELF file). A report that
 /// is missing or does not match its hash is an error: the tree is not the one that was signed.
-pub fn load_from_tree(tree: &std::path::Path, manifest: &crate::Manifest) -> Result<Option<Report>> {
-    let Some(want) = manifest.abi.as_ref().and_then(|a| a.modules.as_deref()) else { return Ok(None) };
-    let bytes = std::fs::read(tree.join(PATH)).with_context(|| format!("read {}", tree.join(PATH).display()))?;
+pub fn load_from_tree(
+    tree: &std::path::Path,
+    manifest: &crate::Manifest,
+) -> Result<Option<Report>> {
+    let Some(want) = manifest.abi.as_ref().and_then(|a| a.modules.as_deref()) else {
+        return Ok(None);
+    };
+    let bytes = std::fs::read(tree.join(PATH))
+        .with_context(|| format!("read {}", tree.join(PATH).display()))?;
     check(&bytes, want).map(Some)
 }
 
 /// The report of a package file (its chunks), checked against the hash in the manifest.
-pub fn load_from_package(f: &mut std::fs::File, raw_index: &[u8], manifest: &crate::Manifest) -> Result<Option<Report>> {
-    let Some(want) = manifest.abi.as_ref().and_then(|a| a.modules.as_deref()) else { return Ok(None) };
+pub fn load_from_package(
+    f: &mut std::fs::File,
+    raw_index: &[u8],
+    manifest: &crate::Manifest,
+) -> Result<Option<Report>> {
+    let Some(want) = manifest.abi.as_ref().and_then(|a| a.modules.as_deref()) else {
+        return Ok(None);
+    };
     let bytes = crate::read_package_file(f, raw_index, PATH, MAX_REPORT)?;
     check(&bytes, want).map(Some)
 }
 
 fn check(bytes: &[u8], want: &str) -> Result<Report> {
-    ensure!(hash(bytes) == want, "the modules report does not match the hash that the manifest signs");
+    ensure!(
+        hash(bytes) == want,
+        "the modules report does not match the hash that the manifest signs"
+    );
     Report::parse(std::str::from_utf8(bytes).context("the modules report is not UTF-8")?)
 }
 
@@ -199,21 +264,38 @@ mod tests {
     use super::*;
 
     fn file(path: &str, program: bool, needs: &[&str]) -> ElfFile {
-        ElfFile { path: path.into(), is_program: program, needs: needs.iter().map(|s| s.to_string()).collect() }
+        ElfFile {
+            path: path.into(),
+            is_program: program,
+            needs: needs.iter().map(|s| s.to_string()).collect(),
+        }
     }
 
     fn tree() -> (Vec<ElfFile>, HashMap<String, PathBuf>) {
         let files = vec![
-            file("bin/app", true, &["libcore.so.1", "libc.so.6", "libgl.so.1"]),
+            file(
+                "bin/app",
+                true,
+                &["libcore.so.1", "libc.so.6", "libgl.so.1"],
+            ),
             file("lib/libcore.so.1", false, &["libutil.so.2", "libc.so.6"]),
             file("lib/libutil.so.2", false, &["libc.so.6"]),
-            file("plugins/a.so", false, &["libcore.so.1", "libplug.so.5", "libgl.so.1"]),
+            file(
+                "plugins/a.so",
+                false,
+                &["libcore.so.1", "libplug.so.5", "libgl.so.1"],
+            ),
             file("plugins/b.so", false, &["libplug.so.5", "libother.so.1"]),
         ];
-        let bundled = [("libcore.so.1", "lib/libcore.so.1"), ("libutil.so.2", "lib/libutil.so.2"), ("a.so", "plugins/a.so"), ("b.so", "plugins/b.so")]
-            .into_iter()
-            .map(|(k, v)| (k.to_string(), PathBuf::from(v)))
-            .collect();
+        let bundled = [
+            ("libcore.so.1", "lib/libcore.so.1"),
+            ("libutil.so.2", "lib/libutil.so.2"),
+            ("a.so", "plugins/a.so"),
+            ("b.so", "plugins/b.so"),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), PathBuf::from(v)))
+        .collect();
         (files, bundled)
     }
 
@@ -223,7 +305,9 @@ mod tests {
         let r = make(&files, &bundled);
         assert_eq!(r.programs, ["bin/app"]);
         // The programs need these, directly or through libraries of the tree.
-        assert!(["libcore.so.1", "libc.so.6", "libgl.so.1", "libutil.so.2"].iter().all(|n| r.required.contains(*n)));
+        assert!(["libcore.so.1", "libc.so.6", "libgl.so.1", "libutil.so.2"]
+            .iter()
+            .all(|n| r.required.contains(*n)));
         assert!(!r.required.contains("libplug.so.5") && !r.required.contains("libother.so.1"));
         // Only the modules ask for these, and the tree does not have them; the library that a program also needs is not among them.
         let names: Vec<&str> = r.unbundled.iter().map(|u| u.lib.as_str()).collect();
@@ -231,7 +315,11 @@ mod tests {
         assert_eq!(r.unbundled[1].count, 2);
         assert_eq!(r.unbundled[1].by, ["plugins/a.so", "plugins/b.so"]);
         let optional = r.optional_of(&["libplug.so.5".into(), "libgl.so.1".into()]);
-        assert_eq!(optional, ["libplug.so.5"], "a library that a program needs is never optional");
+        assert_eq!(
+            optional,
+            ["libplug.so.5"],
+            "a library that a program needs is never optional"
+        );
     }
 
     #[test]
@@ -245,17 +333,42 @@ mod tests {
         // Not exactly the form: refused.
         let newer = Report::parse("panpak modules 2\n").unwrap_err().to_string();
         assert!(newer.contains("update panpak"), "{newer}");
-        assert!(Report::parse("panpak modules\n").is_err() && Report::parse("panpak modules 01\n").is_err() && Report::parse("panpak modules 1.0\n").is_err());
+        assert!(
+            Report::parse("panpak modules\n").is_err()
+                && Report::parse("panpak modules 01\n").is_err()
+                && Report::parse("panpak modules 1.0\n").is_err()
+        );
         // The groups in their order, each in ascending order without a repeat.
-        assert!(Report::parse("panpak modules 1\nneeds\tb\nneeds\ta\n").is_err(), "not ascending");
-        assert!(Report::parse("panpak modules 1\nneeds\ta\nneeds\ta\n").is_err(), "a repeat");
-        assert!(Report::parse("panpak modules 1\nneeds\ta\nprogram\tp\n").is_err(), "groups out of order");
-        assert!(Report::parse("panpak modules 1\nmodule\tl\t1\tb\ta\n").is_err(), "paths not ascending");
-        assert!(Report::parse("panpak modules 1\nmodule\tl\t1\ta\tb\n").is_err(), "a count below the paths");
-        assert!(Report::parse("panpak modules 1\nmodule\tl\t2\ta\tb\tc\td\te\n").is_err(), "more than three paths");
+        assert!(
+            Report::parse("panpak modules 1\nneeds\tb\nneeds\ta\n").is_err(),
+            "not ascending"
+        );
+        assert!(
+            Report::parse("panpak modules 1\nneeds\ta\nneeds\ta\n").is_err(),
+            "a repeat"
+        );
+        assert!(
+            Report::parse("panpak modules 1\nneeds\ta\nprogram\tp\n").is_err(),
+            "groups out of order"
+        );
+        assert!(
+            Report::parse("panpak modules 1\nmodule\tl\t1\tb\ta\n").is_err(),
+            "paths not ascending"
+        );
+        assert!(
+            Report::parse("panpak modules 1\nmodule\tl\t1\ta\tb\n").is_err(),
+            "a count below the paths"
+        );
+        assert!(
+            Report::parse("panpak modules 1\nmodule\tl\t2\ta\tb\tc\td\te\n").is_err(),
+            "more than three paths"
+        );
         assert!(Report::parse("panpak modules 1\nmodule\tl\t2\ta\tb\n").is_ok());
         assert!(Report::parse(&text.replace("program\t", "prog\t")).is_err());
-        assert!(Report::parse(text.trim_end()).is_err(), "a missing final newline");
+        assert!(
+            Report::parse(text.trim_end()).is_err(),
+            "a missing final newline"
+        );
         assert!(Report::parse("panpak modules 1\nneeds\ta\u{7}b\n").is_err());
     }
 
