@@ -396,6 +396,9 @@ jobs:
       - name: The background job (check, backoff, rotating verification, settings)
         timeout-minutes: 3
         run: python3 tests/with_timeout.py 120 tests/background.py
+      - name: The daily verification leaves the page cache as it found it (a store on the disk)
+        timeout-minutes: 3
+        run: python3 tests/with_timeout.py 120 tests/verify_gently.py
       - name: Work at the end of the last copy, and downloads over HTTPS with a test authority
         timeout-minutes: 3
         run: python3 tests/with_timeout.py 120 tests/exit_work.py

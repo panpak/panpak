@@ -53,7 +53,7 @@ pub fn verify_slice(
                 .map(|&c| chunks[c as usize].raw as u64)
                 .sum::<u64>();
         }
-        bad.extend(verify_tree(tree, chunks, std::slice::from_ref(e)).0);
+        bad.extend(verify_tree_with(tree, chunks, std::slice::from_ref(e), true).0);
         i += 1;
         if i > start && (bytes >= budget || std::time::Instant::now() >= until) {
             break;
