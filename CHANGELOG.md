@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **The Rust code is formatted with `cargo fmt`, and the formatting is checked.** One commit formatted the workspace and `fuzz/` with the defaults of rustfmt
+  (no other change; `.git-blame-ignore-revs` lists it for `git blame`). The CI (job `clippy`) and `scripts/ci-local.sh`, at every level, `--round` included,
+  now run `cargo fmt --all --check`; ci-local fails when rustfmt is not installed, where it used to skip the check. CONTRIBUTING.md says how to format.
 - **The tree's `usr/share` is first in `XDG_DATA_DIRS`.** A converted AppImage whose entry is its program (not its `AppRun`) did not find the data
   that its `AppRun` points at: Kdenlive 26.08.3 was in English with the system in Italian, because KI18n looks for `locale/<lang>/LC_MESSAGES/kdenlive.mo`
   only in `XDG_DATA_HOME` and `XDG_DATA_DIRS`, and the catalog is in the tree's `usr/share`. The runtime now puts the tree's `usr/share`, when it is a real
