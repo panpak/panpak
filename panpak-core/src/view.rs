@@ -185,6 +185,11 @@ const SIGNALS: &[&str] = &[
     // The revision of the AppArmor policy in the kernel: it grows whenever a profile is loaded, replaced or
     // removed, whatever the file it came from. Only what is loaded acts on bubblewrap.
     "sys/kernel/security/apparmor/revision",
+    // The security label of the process that runs the test: bubblewrap starts with it. A profile can give user
+    // namespaces to one program (a stub at a system path) and not to another (the copy in the store), and both
+    // use the same cache. The second file is the AppArmor label when several security modules are stacked.
+    "proc/self/attr/current",
+    "proc/self/attr/apparmor/current",
 ];
 
 /// The folder of the AppArmor profiles: its inode and times change when a profile file is added, removed or renamed.
@@ -220,12 +225,13 @@ fn signal(path: &Path) -> String {
 }
 
 /// What identifies the test result: the program (path, inode, times, size: a new version of bubblewrap is a new
-/// file), the kernel, the settings of user namespaces and of AppArmor, and the AppArmor profiles (the revision of
-/// the loaded policy and the folder of the profile files). `root` is `/`, or a folder in the tests.
+/// file), the kernel, the settings of user namespaces and of AppArmor, the AppArmor profiles (the revision of
+/// the loaded policy and the folder of the profile files) and the security label of this process. `root` is `/`,
+/// or a folder in the tests.
 fn cache_line(bwrap: &Path, root: &Path) -> Option<String> {
     let m = fs::metadata(bwrap).ok()?;
     let mut line = format!(
-        "2 {} {} {}.{} {}.{} {}",
+        "3 {} {} {}.{} {}.{} {}",
         bwrap.display(),
         m.ino(),
         m.mtime(),
@@ -682,7 +688,7 @@ mod tests {
         let ok = fake_bwrap(&d, "exit 0");
         assert_eq!(view_status_at(&ok, Some(&cache)), ViewStatus::Usable);
         let entry = fs::read_to_string(cache.join("view-probe")).unwrap();
-        assert!(entry.starts_with("2 "), "{entry}");
+        assert!(entry.starts_with("3 "), "{entry}");
         assert_eq!(
             fs::metadata(&cache).unwrap().permissions().mode() & 0o777,
             0o700
@@ -729,6 +735,40 @@ mod tests {
     }
 
     #[test]
+    fn a_success_kept_by_a_program_with_a_profile_does_not_answer_for_one_without_it() {
+        // Seen on Ubuntu 24.04: a profile gives user namespaces to a stub at a system path; the stub copied in the
+        // store has no profile and shares the cache. bubblewrap works only under the first label.
+        let d = temp("label");
+        let (root, cache) = (d.join("root"), d.join("cache"));
+        fake_host(&root);
+        let label = root.join("proc/self/attr/current");
+        let bwrap = fake_bwrap(
+            &d,
+            &format!(
+                "grep -q panpak-stub '{}' || exit 1; exit 0",
+                label.display()
+            ),
+        );
+        fs::create_dir_all(label.parent().unwrap()).unwrap();
+        fs::write(&label, "panpak-stub (unconfined)\n").unwrap();
+        assert_eq!(
+            view_status_in(&bwrap, Some(&cache), &root, true),
+            ViewStatus::Usable
+        );
+        assert!(cache.join("view-probe").exists());
+        fs::write(&label, "unconfined\n").unwrap();
+        assert!(
+            !view_status_in(&bwrap, Some(&cache), &root, true).usable(),
+            "the kept success answered for another label"
+        );
+        assert!(
+            !cache.join("view-probe").exists(),
+            "the failed test must remove the kept success"
+        );
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
     fn the_kept_success_answers_until_a_signal_of_the_host_changes() {
         let d = temp("signals");
         let (root, cache) = (d.join("root"), d.join("cache"));
@@ -743,7 +783,7 @@ mod tests {
         assert_eq!(runs(&d), 1);
         assert!(fs::read_to_string(cache.join("view-probe"))
             .unwrap()
-            .starts_with("2 "));
+            .starts_with("3 "));
         // Nothing changed: the entry answers.
         assert_eq!(status(true), ViewStatus::Usable);
         assert_eq!(runs(&d), 1);
@@ -758,6 +798,8 @@ mod tests {
             "proc/sys/kernel/apparmor_restrict_unprivileged_userns",
             "proc/sys/kernel/apparmor_restrict_unprivileged_unconfined",
             "sys/kernel/security/apparmor/revision",
+            "proc/self/attr/current",
+            "proc/self/attr/apparmor/current",
         ];
         assert_eq!(SIGNALS, expected_signals);
         // Each signal, changed alone, runs the test once; the new entry then answers.

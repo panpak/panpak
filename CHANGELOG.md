@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **The kept result of the view test is bound to the security label of the program that ran it.** On Ubuntu 24.04 with an AppArmor profile that gives user
+  namespaces to `panpak-stub` at a system path, the launcher (the stub in the store, without the profile) found the success kept by the other stub, tried the
+  view and failed (`bwrap: loopback: Failed RTM_NEWADDR`). The cache line now includes `/proc/self/attr/current` and `/proc/self/attr/apparmor/current`,
+  and its first field is 3, so entries written before do not answer. THREAT-MODEL.md (the isolated view).
 - **The daily verification leaves the page cache as it found it.** The background job read up to 64 MB of installed files a day and left them in the
   page cache, where they could push out pages that apps use. It now notes which pages of a file are cached before it reads it (`mincore`) and drops the
   others chunk by chunk and once more at the end of the file (`posix_fadvise(DONTNEED)`); the pages that were cached stay. `install`, `update` and `repair` are unchanged. New test:
