@@ -240,6 +240,25 @@ def main():
             assert st['needs_version'] == '' and st['failures'] == '0', st
             print('an update that needs a newer panpak: not a failure, a week or a new panpak before the next check, told once, said by doctor PASS')
 
+            # 4c. a newer panpak brings itself into the store at its first command (the job runs that copy); an older one touches nothing
+            copy = store / 'bin/panpak'
+            stamp = store / 'bin/panpak.version'
+            assert copy.read_bytes() == panpak.read_bytes() and stamp.read_text().split()[0] == run([panpak, '--version'], env).stdout.split()[1], stamp.read_text()
+            copy.unlink()
+            copy.write_text('#!/bin/sh\ncase "$1" in --version) echo "panpak 0.0.1";; --build-epoch) echo 1;; esac\n')
+            copy.chmod(0o755)
+            stamp.unlink()
+            p = run([panpak, 'config'], env)
+            assert copy.read_bytes() == panpak.read_bytes(), 'an older copy is replaced'
+            assert 'updated panpak in' in p.stderr and 'updated panpak in' not in p.stdout, p
+            assert stamp.read_text().split()[0] != '0.0.1', stamp.read_text()
+            mine = stamp.read_text()
+            stamp.write_text('99.0.0 1\n')
+            p = run([panpak, 'config'], env)
+            assert copy.read_bytes() == panpak.read_bytes() and stamp.read_text() == '99.0.0 1\n' and 'updated' not in p.stderr, 'a newer copy is not touched'
+            stamp.write_text(mine)
+            print('a newer panpak replaces the copy in the store at its first command; an older one does not PASS')
+
             # 5. the settings off: no check, no reading
             run([panpak, 'config', 'set', 'background.updates', 'off'], env)
             run([panpak, 'config', 'set', 'background.verify_mb', '0'], env)

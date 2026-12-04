@@ -5668,26 +5668,133 @@ fn ensure_stable_panpak(store: &Path) -> Result<()> {
     fs::create_dir_all(dir)?;
     let _lock = lock_folder(dir)?;
     let mine = env!("CARGO_PKG_VERSION");
+    // What the stored copy is now, written beside it (`panpak.version`), so that a command compares itself with it without starting it.
+    let note = |v: &str, date: Option<u64>| write_store_copy_version(store, v, date);
     match fs::symlink_metadata(&dest) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             install_file_atomically(&me, &dest, 0o755)?;
-            println!("note: copied panpak to {} (the menu action \"Uninstall\" runs it)", dest.display());
+            note(mine, build_epoch());
+            eprintln!("note: copied panpak to {} (the menu action \"Uninstall\" runs it)", dest.display());
         }
         Err(e) => return Err(e).with_context(|| format!("inspect {}", dest.display())),
         Ok(m) if !m.file_type().is_file() => {
             eprintln!("NOTE: {} is not a plain file (a link of yours?): it is not touched", dest.display());
         }
-        Ok(_) if fs::canonicalize(&me).ok() == fs::canonicalize(&dest).ok() => {}
+        Ok(_) if fs::canonicalize(&me).ok() == fs::canonicalize(&dest).ok() => note(mine, build_epoch()),
         Ok(_) => match reported_version(&dest) {
-            Some(have) if replaces(mine, build_epoch(), &have, reported_build_epoch(&dest)) => {
-                install_file_atomically(&me, &dest, 0o755)?;
-                println!("note: updated panpak in {} from version {have} to {mine} (the menu action \"Uninstall\" runs it)", dest.display());
+            Some(have) => {
+                let have_date = reported_build_epoch(&dest);
+                if replaces(mine, build_epoch(), &have, have_date) {
+                    install_file_atomically(&me, &dest, 0o755)?;
+                    note(mine, build_epoch());
+                    eprintln!("note: updated panpak in {} from version {have} to {mine} (the menu action \"Uninstall\" runs it)", dest.display());
+                } else {
+                    note(&have, have_date);
+                }
             }
-            Some(_) => {}
             None => eprintln!("NOTE: {} does not say its version: it is not replaced; `panpak install-runtime <release.tar.gz> --release-key <key>` updates it", dest.display()),
         },
     }
     Ok(())
+}
+
+/// The file beside the stored copy of panpak that says its version and the date of its code: `<version> <date>` (the date is empty when unknown).
+fn store_copy_version_path(store: &Path) -> PathBuf {
+    dsk::stable_panpak(store).with_file_name("panpak.version")
+}
+
+fn write_store_copy_version(store: &Path, version: &str, date: Option<u64>) {
+    let text = format!(
+        "{} {}\n",
+        version.trim(),
+        date.map(|d| d.to_string()).unwrap_or_default()
+    );
+    let _ =
+        panpak_core::durable::write_file(&store_copy_version_path(store), text.as_bytes(), 0o644);
+}
+
+/// The version and the date of the stored copy of panpak, as the file beside it says: `None` when there is no such file or it cannot be read.
+fn read_store_copy_version(store: &Path) -> Option<(String, Option<u64>)> {
+    let t = fs::read_to_string(store_copy_version_path(store)).ok()?;
+    let mut w = t.split_whitespace();
+    let v = w.next().filter(|v| {
+        v.len() <= 64
+            && v.chars()
+                .all(|c| c.is_ascii_alphanumeric() || ".-+~".contains(c))
+    })?;
+    Some((v.to_string(), w.next().and_then(|d| d.parse().ok())))
+}
+
+/// How this panpak stands against the copy in the store, which the background jobs and the menu action "Uninstall" run.
+#[derive(Debug, PartialEq, Eq)]
+enum StoreCopy {
+    /// No copy, or this is the copy, or the same build.
+    Same,
+    /// This panpak is newer: it replaces the copy.
+    Older,
+    /// The copy is newer than this panpak (`version`): nothing is touched.
+    Newer(String),
+}
+
+/// One read of a small file: whether this panpak is newer or older than the copy in the store. Without the file (a store of an older panpak), the
+/// copy is asked once and the file is written.
+fn store_copy_state(store: &Path) -> StoreCopy {
+    let dest = dsk::stable_panpak(store);
+    let Ok(me) = std::env::current_exe().and_then(|p| p.canonicalize()) else {
+        return StoreCopy::Same;
+    };
+    // A plain file only: a link is the user's own and `install` does not touch it either.
+    if !fs::symlink_metadata(&dest).is_ok_and(|m| m.file_type().is_file())
+        || fs::canonicalize(&dest).is_ok_and(|d| d == me)
+    {
+        return StoreCopy::Same;
+    }
+    let (have, have_date) = match read_store_copy_version(store) {
+        Some(v) => v,
+        None if fs::read_to_string(store_copy_version_path(store))
+            .is_ok_and(|t| t.starts_with('?')) =>
+        {
+            return StoreCopy::Same;
+        }
+        None => {
+            let Some(v) = reported_version(&dest) else {
+                // A copy that does not say its version is not replaced; it is not asked again at every command.
+                let _ = panpak_core::durable::write_file(
+                    &store_copy_version_path(store),
+                    b"?\n",
+                    0o644,
+                );
+                return StoreCopy::Same;
+            };
+            let d = reported_build_epoch(&dest);
+            write_store_copy_version(store, &v, d);
+            (v, d)
+        }
+    };
+    let mine = env!("CARGO_PKG_VERSION");
+    if replaces(mine, build_epoch(), &have, have_date) {
+        StoreCopy::Older
+    } else if replaces(&have, have_date, mine, build_epoch()) {
+        StoreCopy::Newer(have)
+    } else {
+        StoreCopy::Same
+    }
+}
+
+/// A newer panpak (a new build from the sources, or a package of the system) brings itself and its runtime into the store at its first command,
+/// with the code and the lock of `install`: the background jobs and the updates that needed it run with it from then on. An older one touches nothing
+/// (`panpak doctor` says it). A failure here is said and does not stop the command.
+fn refresh_store_copy() {
+    let Ok(store) = store_dir() else { return };
+    if store_copy_state(&store) != StoreCopy::Older {
+        return;
+    }
+    if let Err(e) = ensure_stable_panpak(&store).and_then(|()| ensure_own_runtime()) {
+        eprintln!(
+            "panpak: the copy of panpak in the store was not updated: {}",
+            panpak_core::err_text(&e)
+        );
+    }
 }
 
 /// A lock of a folder for the length of a change in it: a hidden file in it, `flock(2)`, waited for (the holders are short).
@@ -8184,6 +8291,13 @@ fn real_main() -> Result<()> {
         )
     ) || (args.get(1).map(String::as_str) == Some("apply")
         && !args.iter().any(|a| a == "--at-start"));
+    // Every command but `--version` and `--build-epoch` (which the copy in the store is asked) brings a newer panpak into the store.
+    if !matches!(
+        args.get(1).map(String::as_str),
+        Some("--version" | "--build-epoch")
+    ) {
+        refresh_store_copy();
+    }
     if opens_store {
         reconcile_integration();
     }
