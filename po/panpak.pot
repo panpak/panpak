@@ -358,6 +358,9 @@ msgstr ""
 msgid "There is no dialog tool (zenity or kdialog) to ask you. To remove {name}, run in a terminal: {command}"
 msgstr ""
 
+msgid "There is no earlier version of {name} to go back to. To keep the previous version from the next update on: panpak keep-previous {id}"
+msgstr ""
+
 msgid "There is no window to ask you. To turn the internet off again for {name}, open a terminal and type: panpak allow-internet --undo {id}"
 msgstr ""
 

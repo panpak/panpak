@@ -200,6 +200,8 @@ pub const DOCTOR_LAUNCHER_MISSING: &str = "The launcher of {name} is missing, so
 pub const ROLLBACK_DONE: &str = "{name} is back to version {old}. Your documents stay as they are.";
 pub const ROLLBACK_FAILED: &str = "{name} could not go back to version {old}: {reason}";
 pub const ROLLED_BACK: &str = "Back to {name} {old}. Your documents are not touched; settings changed by the newer version may not work in this one.";
+// `panpak rollback` with no version to go back to: the app was never updated, or the collection took the previous version out (PANPAK-FORMAT.md section 6.10).
+pub const ROLLBACK_NOTHING: &str = "There is no earlier version of {name} to go back to. To keep the previous version from the next update on: panpak keep-previous {id}";
 
 /// Every message above, for the template of the translations and its test.
 pub const ALL: &[&str] = &[
@@ -351,4 +353,5 @@ pub const ALL: &[&str] = &[
     ROLLBACK_DONE,
     ROLLBACK_FAILED,
     ROLLED_BACK,
+    ROLLBACK_NOTHING,
 ];

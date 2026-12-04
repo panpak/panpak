@@ -120,6 +120,11 @@ def main():
             assert 'would remove 1 link(s)' in p.stdout and (appdir / 'previous').is_symlink(), p.stdout
             p = run([BIN / 'panpak', 'gc'], env)
             assert 'removed 1 link(s)' in p.stdout and not (appdir / 'previous').is_symlink(), p.stdout
+        # Nothing to go back to (the installed version is the one that worked, and no previous version is kept): the answer says how to keep one, in the catalog.
+        r = run([BIN / 'panpak', 'rollback', ID], env, ok=False)
+        assert r.returncode != 0 and 'There is no earlier version of Kept App to go back to. To keep the previous version from the next update on: panpak keep-previous ' + ID in r.stderr, r.stderr
+        r = run([BIN / 'panpak', 'rollback', ID], dict(env, LC_ALL='it_IT.UTF-8', LANGUAGE='it'), ok=False)
+        assert "Non c'è una versione precedente di Kept App a cui tornare." in r.stderr, r.stderr
         print('after gc:', 'proven' if proven else 'not proven', '| previous:', os.readlink(appdir / 'previous') if (appdir / 'previous').is_symlink() else 'none', '|', p.stdout.strip().replace('\n', '; '))
         run([BIN / 'panpak', 'keep-previous', ID], env)
         assert (appdir / 'keep_previous').exists()

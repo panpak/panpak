@@ -6,7 +6,8 @@
   (little free space, or below the floor of its author), it took out the record but left the link `previous` or `last_good`, against PANPAK-FORMAT.md §6.8;
   a link left by an earlier collection could make the stub offer a version that is gone. The link now goes before the record, and `gc` says
   `removed N link(s)`. The note that a version was withdrawn by its author stays after the link is gone, so `panpak rollback` keeps saying why
-  (`PANPAK-E4003`).
+  (`PANPAK-E4003`). With no version to go back to, `panpak rollback` now says "There is no earlier version of {name} to go back to. To keep the previous
+  version from the next update on: panpak keep-previous {id}" (translated), in place of "missing previous: no update to roll back".
 
 - **The Rust code is formatted with `cargo fmt`, and the formatting is checked.** One commit formatted the workspace and `fuzz/` with the defaults of rustfmt
   (no other change; `.git-blame-ignore-revs` lists it for `git blame`). The CI (job `clippy`) and `scripts/ci-local.sh`, at every level, `--round` included,

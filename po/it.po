@@ -379,6 +379,9 @@ msgstr "{name} chiede nuovi permessi, ma non c'è una finestra per mostrarteli. 
 msgid "To turn the internet back on for {name} you must confirm, but there is no window to ask you. Open a terminal and type: panpak allow-internet {id}"
 msgstr "Per riattivare internet per {name} serve una tua conferma, ma non c'è una finestra per chiederla. Apri un terminale e scrivi: panpak allow-internet {id}"
 
+msgid "There is no earlier version of {name} to go back to. To keep the previous version from the next update on: panpak keep-previous {id}"
+msgstr "Non c'è una versione precedente di {name} a cui tornare. Per tenerla dal prossimo aggiornamento in poi: panpak keep-previous {id}"
+
 msgid "There is no window to ask you. To turn the internet off again for {name}, open a terminal and type: panpak allow-internet --undo {id}"
 msgstr "Non c'è una finestra per chiedertelo. Per disattivare di nuovo internet per {name}, apri un terminale e scrivi: panpak allow-internet --undo {id}"
 

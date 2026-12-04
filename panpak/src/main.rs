@@ -1582,7 +1582,20 @@ fn cmd_rollback(app_id: &str) -> Result<PathBuf> {
                 if let Some(floor) = panpak_core::starts::withdrawn_floor(&appdir) {
                     bail_code!(ErrorCode::E4003, "the previous version was withdrawn by the author (its revision is below the floor {floor} that the author set for this app) and is not kept: a rollback to it is refused");
                 }
-                anyhow::bail!("missing previous: no update to roll back");
+                // Never updated, or the previous version was taken out by the collection: the same answer, true in both cases.
+                let name: String = panpak_core::record::open_verified(&cur_t)
+                    .map(|o| o.manifest.app.name)
+                    .unwrap_or_else(|_| app_id.to_string())
+                    .chars()
+                    .filter(|c| !c.is_control())
+                    .collect();
+                anyhow::bail!(
+                    "{}",
+                    panpak_core::i18n::fill(
+                        &panpak_core::i18n::tr(panpak_core::messages::ROLLBACK_NOTHING),
+                        &[("name", name), ("id", app_id.to_string())]
+                    )
+                );
             }
             Err(e) => return Err(e).context("missing previous: no update to roll back"),
         },
