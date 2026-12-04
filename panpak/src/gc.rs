@@ -77,6 +77,11 @@ pub fn is_blob_name(name: &str) -> bool {
 /// Is the free space of the store low: under 2 GiB or under 5 percent?
 fn low_on_space(store: &Path) -> bool {
     use std::ffi::CString;
+    // Only in a test build: a store that is short of space, without filling a disk.
+    #[cfg(debug_assertions)]
+    if std::env::var_os("PANPAK_TEST_LOW_SPACE").is_some() {
+        return true;
+    }
     let Ok(c) = CString::new(store.as_os_str().as_encoded_bytes()) else {
         return false;
     };
@@ -337,31 +342,43 @@ pub fn run(store: &Path, opts: &Options, held: &[&str]) -> Result<Report> {
             format!("apps/{} is not the folder of an app", strange[0]),
         ));
     }
-    let roots: HashSet<String> = recs
-        .iter()
-        .zip(&keep)
-        .filter(|(_, k)| **k)
-        .map(|(r, _)| r.root.clone())
-        .collect();
-
-    // 0. the links that are not kept, of the apps that are not busy (an app that is busy, or a store with a strange folder in `apps/`, keeps everything)
+    // 0. the links that are not kept, of the apps that are not busy (an app that is busy, or a store with a strange folder in `apps/`, keeps everything). A link goes
+    // only with what it names: a record that another link keeps (a last good version that is also the previous one) keeps its link too, since the question of
+    // PANPAK-FORMAT.md section 6.10 reads it, and nothing would be freed. A link that cannot be taken out keeps its record, so that no link names nothing.
     let mut synced: HashSet<PathBuf> = HashSet::new();
     for (id, path) in &unlink {
         if busy.contains(id) || !strange.is_empty() {
             continue;
         }
+        let named = panpak_core::durable::resolve_link(path)
+            .ok()
+            .and_then(|t| t.file_name().map(|n| packages.join(n)))
+            .and_then(|r| by_path.get(&r).copied());
+        if named.is_some_and(|i| keep[i]) {
+            continue;
+        }
         let name = path.file_name().unwrap_or_default().to_string_lossy();
-        rep.add("link", format!("{id}/{name}"), 0);
-        if !opts.dry_run && fs::remove_file(path).is_ok() {
+        if opts.dry_run {
+            rep.add("link", format!("{id}/{name}"), 0);
+        } else if fs::remove_file(path).is_ok() {
+            rep.add("link", format!("{id}/{name}"), 0);
             if let Some(dir) = path.parent() {
                 synced.insert(dir.to_path_buf());
             }
+        } else if let Some(i) = named {
+            keep[i] = true;
         }
     }
     for dir in &synced {
         let _ = panpak_core::durable::fsync_dir(dir);
     }
     panpak_core::failpoint!("gc.links_removed");
+    let roots: HashSet<String> = recs
+        .iter()
+        .zip(&keep)
+        .filter(|(_, k)| **k)
+        .map(|(r, _)| r.root.clone())
+        .collect();
 
     // 1. records
     for (r, k) in recs.iter().zip(&keep) {

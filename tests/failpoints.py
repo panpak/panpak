@@ -245,13 +245,16 @@ def main():
                         (orphan / 'x').write_text('x')
                         blob = store / 'blobs' / (('cd' * 32) + '-5')
                         blob.write_text('hello')
+                        # A link left by an earlier collection: a last good version whose record is gone.
+                        gone = store / 'apps' / ID / 'last_good'
+                        os.symlink(os.path.join(os.path.dirname(os.readlink(store / 'apps' / ID / 'current')), 'gone.rec'), gone)
                         args = [BIN / 'panpak', 'gc']
                         p = run(args, dict(e, **fp), ok=False)
                         fired = f'failpoint {name}' in p.stderr
                         if fired:
                             whole(store, e, {'version 2'})   # whatever was done, the app and its previous version are whole
                         run(args, e)
-                        assert not stray.exists() and not orphan.exists() and not blob.exists(), f'{name}: the second run finishes the collection'
+                        assert not stray.exists() and not orphan.exists() and not blob.exists() and not gone.is_symlink(), f'{name}: the second run finishes the collection'
                         assert whole(store, e, {'version 2'}) == 'version 2'
                     elif cmd == 'rotate':
                         (serve / 'remote.panpak').write_bytes(vr)

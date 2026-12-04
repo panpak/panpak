@@ -87,6 +87,11 @@ def main():
         # The new version fails to start twice in a row: the person is asked, and the answer (yes) goes back.
         run([BIN / 'panpak', 'install', '--yes', '--trust-first-key', '--accept-new-permissions', '--runtime', BIN / 'panpak-stub', v2], env)
         assert os.readlink(appdir / 'current') != good
+        # Short of space, the collection drops the last good version, but not while `previous` keeps its record: the link stays, and the question below needs it.
+        # (`install` over an app does not write `previous`; an update does, and names the version it replaced: made here as an update makes it.)
+        os.symlink(good, appdir / 'previous')
+        run([BIN / 'panpak', 'gc'], dict(env, PANPAK_TEST_LOW_SPACE='1'))
+        assert (appdir / 'last_good').is_symlink() and (appdir / 'last_good').exists(), 'the link of a last good version that is kept stays'
         starts(2)
         for _ in range(100):
             if os.readlink(appdir / 'current') == good:
@@ -106,6 +111,15 @@ def main():
         for name in ('current', 'previous', 'pending', 'last_good'):
             assert not (appdir / name).is_symlink() or (appdir / name).exists(), f'{name} names nothing after gc: {p.stdout}'
         proven = os.readlink(appdir / 'current') == os.readlink(appdir / 'last_good')
+        assert not proven or (appdir / 'keep_previous').exists() or not (appdir / 'previous').is_symlink(), 'a previous version that is not kept goes with its link'
+        assert not proven or 'removed 1 link(s)' in p.stdout, p.stdout
+        # A link left by an earlier collection, that names a record that is gone: listed by --dry-run and left, then taken out.
+        if not (appdir / 'previous').is_symlink():
+            os.symlink(os.path.join(os.path.dirname(os.readlink(appdir / 'current')), 'gone.rec'), appdir / 'previous')
+            p = run([BIN / 'panpak', 'gc', '--dry-run'], env)
+            assert 'would remove 1 link(s)' in p.stdout and (appdir / 'previous').is_symlink(), p.stdout
+            p = run([BIN / 'panpak', 'gc'], env)
+            assert 'removed 1 link(s)' in p.stdout and not (appdir / 'previous').is_symlink(), p.stdout
         print('after gc:', 'proven' if proven else 'not proven', '| previous:', os.readlink(appdir / 'previous') if (appdir / 'previous').is_symlink() else 'none', '|', p.stdout.strip().replace('\n', '; '))
         run([BIN / 'panpak', 'keep-previous', ID], env)
         assert (appdir / 'keep_previous').exists()
