@@ -397,6 +397,9 @@ msgstr "{name}: passando a un altro canale hai ricevuto una versione con lo stes
 msgid "Updates: from {host}, named by the author."
 msgstr "Aggiornamenti: da {host}, indicato dall'autore."
 
+msgid "This Panpak ({mine}) is older than the one the background updates use ({have}). Update it: {how}."
+msgstr "Questo Panpak ({mine}) è più vecchio di quello che usano gli aggiornamenti in background ({have}). Aggiornalo: {how}."
+
 msgid "This app does not update itself: for a new version, download the file again from the author."
 msgstr "Questa app non si aggiorna da sola: per una versione nuova scarica di nuovo il file dall'autore."
 

@@ -208,6 +208,8 @@ pub const NEEDS_NEWER_BODY: &str =
 pub const DOCTOR_NEEDS_NEWER: &str =
     "{name}: version {version} is available but needs a newer Panpak. Update Panpak: {how}.";
 pub const DOCTOR_NEEDS_LEVELS: &str = "(format level {need}, this Panpak reads {have})";
+/// `panpak doctor`, when the copy of panpak in the store (run by the background jobs) is newer than the panpak that runs: nothing is touched.
+pub const DOCTOR_STORE_COPY_NEWER: &str = "This Panpak ({mine}) is older than the one the background updates use ({have}). Update it: {how}.";
 pub const HOW_SOURCE: &str = "in its source folder, run git pull and then ./build.sh";
 pub const HOW_SYSTEM: &str = "with your system's software updates";
 
@@ -378,6 +380,7 @@ pub const ALL: &[&str] = &[
     NEEDS_NEWER_BODY,
     DOCTOR_NEEDS_NEWER,
     DOCTOR_NEEDS_LEVELS,
+    DOCTOR_STORE_COPY_NEWER,
     HOW_SOURCE,
     HOW_SYSTEM,
 ];

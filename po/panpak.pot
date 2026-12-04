@@ -370,6 +370,9 @@ msgstr ""
 msgid "There's nothing you need to do: this is a Panpak limit on this system. If it happens often, please report it."
 msgstr ""
 
+msgid "This Panpak ({mine}) is older than the one the background updates use ({have}). Update it: {how}."
+msgstr ""
+
 msgid "This app does not update itself: for a new version, download the file again from the author."
 msgstr ""
 

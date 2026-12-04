@@ -9,6 +9,11 @@
   comes back in a week, or at once when Panpak changes. `PANPAK_UPDATED_BY=system` at build time makes the text say "with your system's software updates"
   (by default: "in its source folder, run git pull and then ./build.sh"). `[runtime].min_runtime` now gives `PANPAK-E0002` (it was `PANPAK-E2000`), also when an app
   starts, and `panpak update` by hand says "{name} {version} needs a newer Panpak" before the reason. PANPAK-FORMAT.md §6.7.
+- **A newer Panpak brings itself into the store at its first command.** The background jobs run the copy in the store (`bin/panpak`), which only
+  `install` and `apply` replaced, so after `git pull` and `./build.sh` the jobs kept the old Panpak. Every command now reads one small file beside the
+  copy (`bin/panpak.version`) and, when it is newer, replaces the copy and installs its runtime with the code and the lock of `install`. An older
+  Panpak touches nothing, and `panpak doctor` says "This Panpak ({mine}) is older than the one the background updates use ({have}). Update it: {how}."
+  PANPAK-FORMAT.md §6.
 
 - **The collection no longer leaves a link that names nothing.** When `panpak gc` dropped the previous version (the installed one has worked) or the last good one
   (little free space, or below the floor of its author), it took out the record but left the link `previous` or `last_good`, against PANPAK-FORMAT.md §6.8;

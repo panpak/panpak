@@ -256,6 +256,8 @@ def main():
             stamp.write_text('99.0.0 1\n')
             p = run([panpak, 'config'], env)
             assert copy.read_bytes() == panpak.read_bytes() and stamp.read_text() == '99.0.0 1\n' and 'updated' not in p.stderr, 'a newer copy is not touched'
+            d = run([panpak, 'doctor'], env, ok=None).stdout
+            assert 'NOTE This Panpak (' in d and ') is older than the one the background updates use (99.0.0). Update it: in its source folder, run git pull and then ./build.sh.' in d, d
             stamp.write_text(mine)
             print('a newer panpak replaces the copy in the store at its first command; an older one does not PASS')
 

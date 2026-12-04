@@ -1069,8 +1069,12 @@ Outside the store: launcher `~/.local/bin/<id>` (`exec <store>/bin/panpak-stub r
 `install-runtime` installs the stub of the runtime, switches `bin/panpak-stub` to the best ABI with one `rename` of a new link, and,
 from a release tarball, replaces `bin/panpak` with the `panpak` of the release; every file is written through a temporary file and
 `rename`, so an app that is running keeps its old file and the next start uses the new one. From a single stub it only moves the
-link. `install` and `update` copy the running `panpak` to `bin/panpak` when there is none; they never replace one that is there, and
-print a warning when it is older than the running one. Nothing in a launcher or an entry names the folder from which `panpak` was
+link. `install`, `apply` and the commands that open the store copy the running `panpak` to `bin/panpak` when there is none, and replace
+one that is older (a higher version, or the same version with a later date of its code); a newer one, a link and a copy that does not say
+its version stay. `bin/panpak.version` says the version and the date of the copy (`<version> <date>`), so that every command except
+`--version` and `--build-epoch` compares itself with the copy by reading one small file: a newer `panpak` (a new build from the sources,
+a package of the system) replaces the copy and installs its own runtime at its first command, with the code and the lock of `install`,
+and the background jobs (§6.7) run it from then on; an older one touches nothing, and `panpak doctor` says so. Nothing in a launcher or an entry names the folder from which `panpak` was
 run. The folders `runtimes/<abi>` stay: launchers written before the link existed point into them.
 
 ### 6.1 Launcher/runtime contract [NORMATIVE]

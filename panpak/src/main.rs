@@ -7410,6 +7410,17 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
             }
         }
     }
+    // A copy of panpak in the store newer than this one: the background jobs run that copy, and this one does not touch it.
+    if let StoreCopy::Newer(have) = store_copy_state(&store) {
+        use panpak_core::i18n::{fill, tr};
+        use panpak_core::messages as m;
+        let vals = vec![
+            ("mine", env!("CARGO_PKG_VERSION").to_string()),
+            ("have", have),
+            ("how", tr(m::how_to_update()).into_owned()),
+        ];
+        println!("NOTE {}", fill(&tr(m::DOCTOR_STORE_COPY_NEWER), &vals));
+    }
     // An update that needs a newer panpak (PANPAK-FORMAT.md §6.7), seen by this panpak: the line says how to update panpak; `--details` adds the levels of the
     // format. A note: the app keeps working at its version.
     for id in protected::installed_ids() {

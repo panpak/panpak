@@ -144,7 +144,8 @@ start). Cost at install: the validation of a file of at most 256 KiB, below 5 ms
 Three fixed paths in the per-user store, written by `install-runtime`:
 
 ```
-<store>/bin/panpak            the CLI (copy), used by the menu action
+<store>/bin/panpak            the CLI (copy), used by the menu action and the background jobs; a newer panpak replaces it at its first command
+<store>/bin/panpak.version    the version and the date of the code of that copy
 <store>/bin/panpak-stub       a symbolic link to runtimes/<abi>/panpak-stub, the best ABI installed
 <store>/runtimes/<abi>/       as today, one folder per ABI
 ```
