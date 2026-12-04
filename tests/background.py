@@ -258,8 +258,42 @@ def main():
             assert copy.read_bytes() == panpak.read_bytes() and stamp.read_text() == '99.0.0 1\n' and 'updated' not in p.stderr, 'a newer copy is not touched'
             d = run([panpak, 'doctor'], env, ok=None).stdout
             assert 'NOTE This Panpak (' in d and ') is older than the one the background updates use (99.0.0). Update it: in its source folder, run git pull and then ./build.sh.' in d, d
+            # A file that says less than the copy is: the copy is asked again under the lock and stays, the runtime is not touched, the file is put right.
+            stub_link = (store / 'bin/panpak-stub').resolve()
+            stub_before = stub_link.read_bytes()
+            stamp.write_text('0.0.1 1\n')
+            p = run([panpak, 'config'], env)
+            assert copy.read_bytes() == panpak.read_bytes() and stamp.read_text() == mine and 'updated' not in p.stderr and 'runtime' not in p.stderr, (p.stderr, stamp.read_text())
+            assert stub_link.read_bytes() == stub_before
+            # --version and --build-epoch do not look at the store (the copy is asked with them).
+            old = '#!/bin/sh\ncase "$1" in --version) echo "panpak 0.0.1";; --build-epoch) echo 1;; esac\n'
+            copy.unlink()
+            copy.write_text(old)
+            copy.chmod(0o755)
+            stamp.unlink()
+            run([panpak, '--version'], env)
+            run([panpak, '--build-epoch'], env)
+            assert copy.read_text() == old and not stamp.exists(), 'nothing done by --version or --build-epoch'
+            # A copy that does not say its version is asked once, then not again, and not replaced.
+            calls = tmp / 'calls'
+            copy.write_text(f'#!/bin/sh\necho x >> {calls}\nexit 1\n')
+            run([panpak, 'config'], env)
+            run([panpak, 'config'], env)
+            assert calls.read_text().count('x') == 1 and stamp.read_text() == '?\n' and 'exit 1' in copy.read_text(), (calls.read_text(), stamp.read_text())
+            # A link is the user's own: not replaced, not asked.
+            copy.unlink()
+            stamp.unlink()
+            mine_link = tmp / 'my-old-panpak'
+            mine_link.write_text(old)
+            mine_link.chmod(0o755)
+            copy.symlink_to(mine_link)
+            run([panpak, 'config'], env)
+            assert copy.is_symlink() and mine_link.read_text() == old and not stamp.exists()
+            copy.unlink()
+            copy.write_bytes(panpak.read_bytes())
+            copy.chmod(0o755)
             stamp.write_text(mine)
-            print('a newer panpak replaces the copy in the store at its first command; an older one does not PASS')
+            print('a newer panpak replaces the copy in the store at its first command; an older one, a link, a copy without a version, and a file that says too little do not PASS')
 
             # 5. the settings off: no check, no reading
             run([panpak, 'config', 'set', 'background.updates', 'off'], env)

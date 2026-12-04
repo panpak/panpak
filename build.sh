@@ -60,4 +60,4 @@ bin="$PWD/target/$TARGET/release"
 echo
 echo "built: $bin/panpak and $bin/panpak-stub"
 echo "put them on the PATH to use them:  export PATH=\"$bin:\$PATH\""
-echo "(the runtime that comes with panpak is installed by its first 'build' or 'install')"
+echo "(the runtime that comes with panpak, and the copy that the background jobs run, are updated by its first command)"

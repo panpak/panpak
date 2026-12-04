@@ -3983,6 +3983,8 @@ fn cmd_install_runtime(src: &Path, release_key: Option<&str>, allow_unsigned: bo
         Ok(cli) => {
             fs::create_dir_all(dsk::stable_panpak(&store).parent().unwrap())?;
             install_file_atomically(&cli, &dsk::stable_panpak(&store), 0o755)?;
+            // The next command asks the new copy what it is.
+            let _ = fs::remove_file(store_copy_version_path(&store));
         }
         Err(_) => eprintln!(
             "NOTE: the release has no panpak binary; {} stays as it is",
@@ -5658,44 +5660,59 @@ fn reported_version(bin: &Path) -> Option<String> {
 ///   replaced by an older one). A newer running `panpak` than the one stored is the only thing that moves it.
 ///
 /// The check and the rename are done under a lock of the folder, so that two installs at once cannot end with the older one.
-fn ensure_stable_panpak(store: &Path) -> Result<()> {
+/// Returns whether it wrote the copy (none was there, or it was older).
+fn ensure_stable_panpak(store: &Path) -> Result<bool> {
     let dest = dsk::stable_panpak(store);
     let me = std::env::current_exe()
         .ok()
         .filter(|p| p.is_absolute() && fs::metadata(p).is_ok_and(|m| m.is_file()));
-    let Some(me) = me else { return Ok(()) };
+    let Some(me) = me else { return Ok(false) };
     let dir = dest.parent().context("no folder for the stable panpak")?;
     fs::create_dir_all(dir)?;
     let _lock = lock_folder(dir)?;
     let mine = env!("CARGO_PKG_VERSION");
     // What the stored copy is now, written beside it (`panpak.version`), so that a command compares itself with it without starting it.
     let note = |v: &str, date: Option<u64>| write_store_copy_version(store, v, date);
+    let mut wrote = false;
     match fs::symlink_metadata(&dest) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             install_file_atomically(&me, &dest, 0o755)?;
+            wrote = true;
             note(mine, build_epoch());
-            eprintln!("note: copied panpak to {} (the menu action \"Uninstall\" runs it)", dest.display());
+            eprintln!(
+                "note: copied panpak to {} (the menu action \"Uninstall\" runs it)",
+                dest.display()
+            );
         }
         Err(e) => return Err(e).with_context(|| format!("inspect {}", dest.display())),
         Ok(m) if !m.file_type().is_file() => {
-            eprintln!("NOTE: {} is not a plain file (a link of yours?): it is not touched", dest.display());
+            eprintln!(
+                "NOTE: {} is not a plain file (a link of yours?): it is not touched",
+                dest.display()
+            );
         }
-        Ok(_) if fs::canonicalize(&me).ok() == fs::canonicalize(&dest).ok() => note(mine, build_epoch()),
+        Ok(_) if fs::canonicalize(&me).ok() == fs::canonicalize(&dest).ok() => {
+            note(mine, build_epoch())
+        }
         Ok(_) => match reported_version(&dest) {
             Some(have) => {
                 let have_date = reported_build_epoch(&dest);
                 if replaces(mine, build_epoch(), &have, have_date) {
                     install_file_atomically(&me, &dest, 0o755)?;
+                    wrote = true;
                     note(mine, build_epoch());
                     eprintln!("note: updated panpak in {} from version {have} to {mine} (the menu action \"Uninstall\" runs it)", dest.display());
                 } else {
                     note(&have, have_date);
                 }
             }
-            None => eprintln!("NOTE: {} does not say its version: it is not replaced; `panpak install-runtime <release.tar.gz> --release-key <key>` updates it", dest.display()),
+            None => {
+                note("?", None);
+                eprintln!("NOTE: {} does not say its version: it is not replaced; `panpak install-runtime <release.tar.gz> --release-key <key>` updates it", dest.display())
+            }
         },
     }
-    Ok(())
+    Ok(wrote)
 }
 
 /// The file beside the stored copy of panpak that says its version and the date of its code: `<version> <date>` (the date is empty when unknown).
@@ -5703,25 +5720,34 @@ fn store_copy_version_path(store: &Path) -> PathBuf {
     dsk::stable_panpak(store).with_file_name("panpak.version")
 }
 
+/// Written only when it says something else, so that an install or an apply of the same panpak writes nothing. A version that the reader would not take
+/// is written as `?` (not asked again).
 fn write_store_copy_version(store: &Path, version: &str, date: Option<u64>) {
-    let text = format!(
-        "{} {}\n",
-        version.trim(),
-        date.map(|d| d.to_string()).unwrap_or_default()
-    );
-    let _ =
-        panpak_core::durable::write_file(&store_copy_version_path(store), text.as_bytes(), 0o644);
+    let v = version.trim();
+    let text = if valid_copy_version(v) {
+        format!("{v} {}\n", date.map(|d| d.to_string()).unwrap_or_default())
+    } else {
+        "?\n".to_string()
+    };
+    let path = store_copy_version_path(store);
+    if fs::read_to_string(&path).is_ok_and(|t| t == text) {
+        return;
+    }
+    let _ = panpak_core::durable::write_file(&path, text.as_bytes(), 0o644);
+}
+
+fn valid_copy_version(v: &str) -> bool {
+    !v.is_empty()
+        && v.len() <= 64
+        && v.chars()
+            .all(|c| c.is_ascii_alphanumeric() || ".-+~".contains(c))
 }
 
 /// The version and the date of the stored copy of panpak, as the file beside it says: `None` when there is no such file or it cannot be read.
 fn read_store_copy_version(store: &Path) -> Option<(String, Option<u64>)> {
     let t = fs::read_to_string(store_copy_version_path(store)).ok()?;
     let mut w = t.split_whitespace();
-    let v = w.next().filter(|v| {
-        v.len() <= 64
-            && v.chars()
-                .all(|c| c.is_ascii_alphanumeric() || ".-+~".contains(c))
-    })?;
+    let v = w.next().filter(|v| valid_copy_version(v))?;
     Some((v.to_string(), w.next().and_then(|d| d.parse().ok())))
 }
 
@@ -5789,7 +5815,11 @@ fn refresh_store_copy() {
     if store_copy_state(&store) != StoreCopy::Older {
         return;
     }
-    if let Err(e) = ensure_stable_panpak(&store).and_then(|()| ensure_own_runtime()) {
+    // The runtime only when the copy was replaced: a file that says less than the copy is must not bring an older stub in.
+    if let Err(e) =
+        ensure_stable_panpak(&store)
+            .and_then(|wrote| if wrote { ensure_own_runtime() } else { Ok(()) })
+    {
         eprintln!(
             "panpak: the copy of panpak in the store was not updated: {}",
             panpak_core::err_text(&e)

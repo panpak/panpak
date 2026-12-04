@@ -152,8 +152,9 @@ Three fixed paths in the per-user store, written by `install-runtime`:
 
 - `install-runtime` from a release tarball already has both binaries; it installs them with
   `install_file_atomically`. From a bare stub (`install-runtime <stub> --allow-unsigned`) there is no `panpak`
-  to copy, so it installs the stub only and `<store>/bin/panpak` stays as it was. `install` and `update` then
-  copy the running `panpak` into `<store>/bin/panpak` when that file is missing, and replace it when it says
+  to copy, so it installs the stub only and `<store>/bin/panpak` stays as it was. `install`, `apply` and the rewrite of a launcher then
+  copy the running `panpak` into `<store>/bin/panpak` when that file is missing; they, and any other command of a newer `panpak` (through
+  `<store>/bin/panpak.version`, below), replace it when it says
   an older version than the running one (`--version`; one rename, under a lock of the folder, so that two
   installs at once cannot end with the older one). At the same version the date of the build decides: `panpak --build-epoch`
   prints it (`SOURCE_DATE_EPOCH` when it is set at build time, else the date of the last commit that touched the code, so a commit
@@ -162,6 +163,11 @@ Three fixed paths in the per-user store, written by `install-runtime`:
   the same version. It is never replaced by an older version or by an older or the same build (a dev build run from a test folder
   must not overwrite a newer installed CLI), and never when it is a link or does not say its version: the user is told. A build from a
   tree with uncommitted changes has the date of the last commit, so it is not told apart from the committed one. `install-runtime` replaces it too, from a release.
+- `<store>/bin/panpak.version` says the version and the date of that copy (`<version> <date>`, or `?` for a copy that does not say
+  its version); it is written when it changes. Every command except `--help`, `--version` and `--build-epoch` reads it: a `panpak` that
+  is newer replaces the copy as above and then installs its own runtime; an older one touches nothing and `panpak doctor` says so. The
+  background jobs run the copy, so a new build from the sources is used by them from its first command. Without the file (a store of an
+  older panpak) the copy is asked once. `install-runtime` removes the file when it replaces the copy.
 - The launcher and the entry use only these paths: `Exec=... <store>/bin/panpak-stub run <store>/apps/<id>/current`
   in the launcher and `<store>/bin/panpak remove --ask <id>` in the action. Nothing refers to the folder
   where the user happened to run `panpak`.
@@ -493,8 +499,8 @@ Costs at start, together: one 128-byte read of the entry (target below 0.1 ms) a
 Decisions on the three open questions (taken before the implementation):
 
 1. The launcher follows the `bin/panpak-stub` link (best ABI). A runtime update switches the link with one rename.
-2. `install` copies `panpak` into the store when there is none and never replaces one that is there; if the stored one is
-   older than the running one it prints a warning that suggests `panpak install-runtime`.
+2. `install` copies `panpak` into the store when there is none and replaces one that is older than the running one (see
+   `<store>/bin/panpak.version` above); a newer one, a link or a copy that does not say its version stays.
 3. An app with only an SVG gets the generic icon (`convert` warns). For step 13 (build from source) there is a constraint:
    **the build converts an SVG icon to PNG, in the usual `hicolor` sizes, inside the build image, so that only checked PNG files
    reach the user's host.** The rasteriser then runs where the source is already built and trusted to the same degree as
