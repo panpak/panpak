@@ -106,6 +106,65 @@ fn notify(app_id: &str, name: &str, version: &str) {
     );
 }
 
+/// The arguments of `AddNotification` for an update that needs a newer panpak: its own id (it does not replace the notice of a security update), the title
+/// and the body in the person's language.
+pub fn needs_newer_args(
+    app_id: &str,
+    name: &str,
+    version: &str,
+    installed: &str,
+) -> Vec<panpak_core::dbus::Value> {
+    use panpak_core::dbus::Value;
+    use panpak_core::i18n::{fill, tr};
+    use panpak_core::messages as m;
+    let clean = |s: &str| s.chars().filter(|c| !c.is_control()).collect::<String>();
+    let vals = vec![
+        ("name", clean(name)),
+        ("version", clean(version)),
+        ("installed", clean(installed)),
+        ("how", tr(m::how_to_update()).into_owned()),
+    ];
+    let entry = |k: &str, v: String| {
+        Value::Entry(
+            Box::new(Value::str(k)),
+            Box::new(Value::variant(Value::Str(v))),
+        )
+    };
+    vec![
+        Value::Str(format!("panpak-needs-newer-{app_id}")),
+        Value::Array(
+            "{sv}".into(),
+            vec![
+                entry("title", fill(&tr(m::NEEDS_NEWER_TITLE), &vals)),
+                entry("body", fill(&tr(m::NEEDS_NEWER_BODY), &vals)),
+            ],
+        ),
+    ]
+}
+
+fn notify_needs_newer(app_id: &str, name: &str, version: &str, installed: &str) {
+    let Ok(mut conn) = panpak_core::dbus::Connection::session(std::time::Duration::from_secs(3))
+    else {
+        return;
+    };
+    let _ = conn.call(
+        "org.freedesktop.portal.Desktop",
+        "/org/freedesktop/portal/desktop",
+        "org.freedesktop.portal.Notification",
+        "AddNotification",
+        needs_newer_args(app_id, name, version, installed),
+        vec![],
+    );
+}
+
+/// The name and the version of the installed version of an app (`current`), without control characters.
+pub fn installed_name_version(appdir: &Path) -> Option<(String, String)> {
+    let rec = panpak_core::durable::resolve_link(&appdir.join("current")).ok()?;
+    let o = panpak_core::record::open_verified(&rec).ok()?;
+    let clean = |s: &str| s.chars().filter(|c| !c.is_control()).collect::<String>();
+    Some((clean(&o.manifest.app.name), clean(&o.manifest.app.version)))
+}
+
 fn copy_runs(app_id: &str) -> bool {
     remove::lock_no_copies(app_id, "the check").is_err()
 }
@@ -177,6 +236,26 @@ pub fn cmd_background(
                 st.failures = 0;
                 st.last_check = now;
                 st.next_check = now + bgstate::DAY;
+                st.clear_needs();
+            }
+            // An update that this panpak cannot read is not a failure: nothing is tried again until the panpak changes, or for a week (only the end, the
+            // manifest and the signature are read). The person is told once per version.
+            Err(e) if panpak_core::needs_newer(&e).is_some() => {
+                let n = panpak_core::needs_newer(&e).expect("checked");
+                st.failures = 0;
+                st.last_check = now;
+                st.next_check = now + bgstate::WEEK;
+                st.set_needs(n);
+                if st.needs_notified != st.needs_version {
+                    if let Some((name, installed)) = installed_name_version(&appdir) {
+                        notify_needs_newer(app_id, &name, &st.needs_version, &installed);
+                    }
+                    st.needs_notified = st.needs_version.clone();
+                }
+                eprintln!(
+                    "panpak: the update of {app_id} needs a newer panpak: {}",
+                    panpak_core::err_text(&e)
+                );
             }
             Err(e) => {
                 st.failures += 1;
@@ -353,5 +432,33 @@ mod tests {
                 && !text.contains('\n'),
             "{text}"
         );
+    }
+
+    #[test]
+    fn the_notice_of_an_update_that_needs_a_newer_panpak_says_what_to_do() {
+        use panpak_core::dbus::Value;
+        let a = needs_newer_args("org.example.app", "A\nname", "2.0", "1.9");
+        let sig: String = a.iter().map(Value::signature).collect();
+        assert_eq!(sig, "sa{sv}");
+        assert_eq!(
+            a[0],
+            Value::str("panpak-needs-newer-org.example.app"),
+            "its own id: it does not replace the notice of a security update"
+        );
+        let Value::Array(_, entries) = &a[1] else {
+            panic!()
+        };
+        let text = format!("{entries:?}");
+        // The language of the test environment may be any: the English text is checked when the catalog is the English one.
+        if panpak_core::i18n::tr(panpak_core::messages::NEEDS_NEWER_TITLE)
+            == panpak_core::messages::NEEDS_NEWER_TITLE
+        {
+            assert!(
+                text.contains("Aname 2.0 needs a newer Panpak")
+                    && text.contains("Aname keeps working at version 1.9. To get the new version, update Panpak: in its source folder, run git pull and then ./build.sh.")
+                    && !text.contains('\n'),
+                "{text}"
+            );
+        }
     }
 }

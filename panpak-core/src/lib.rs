@@ -633,11 +633,122 @@ pub fn check_runtime(man: &Manifest, noi: u32) -> Result<()> {
         .as_ref()
         .and_then(|r| r.min_runtime)
         .unwrap_or(1);
-    ensure!(
+    crate::ensure_code!(
         min <= noi,
+        ErrorCode::E0002,
         "package requires runtime >= {min}, this runtime is {noi}: update the runtime"
     );
     Ok(())
+}
+
+/// What a package asks of a newer panpak, when this one cannot read it (`check_format` or `check_runtime` said `PANPAK-E0002`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NeedKind {
+    /// A higher `[format].min_panpak` (`need`) than this panpak's `FORMAT_LEVEL` (`have`).
+    Format,
+    /// A higher `[runtime].min_runtime` (`need`) than this runtime's `RUNTIME_ABI` (`have`).
+    Runtime,
+    /// A compression or a critical field that this panpak does not know (no level).
+    Feature,
+}
+
+impl NeedKind {
+    pub fn word(self) -> &'static str {
+        match self {
+            NeedKind::Format => "format",
+            NeedKind::Runtime => "runtime",
+            NeedKind::Feature => "feature",
+        }
+    }
+    pub fn from_word(w: &str) -> Option<Self> {
+        match w {
+            "format" => Some(NeedKind::Format),
+            "runtime" => Some(NeedKind::Runtime),
+            "feature" => Some(NeedKind::Feature),
+            _ => None,
+        }
+    }
+}
+
+/// An update that this panpak cannot read: it travels in the chain of the error (`PANPAK-E0002` stays its code), so that the background job can
+/// tell it from a failure of the network and say it to the person once.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NeedsNewer {
+    pub version: String,
+    pub kind: NeedKind,
+    pub need: u64,
+    pub have: u64,
+}
+
+impl std::fmt::Display for NeedsNewer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let v: String = self
+            .version
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(64)
+            .collect();
+        write!(f, "version {v} needs a newer panpak")
+    }
+}
+
+impl std::error::Error for NeedsNewer {}
+
+/// The checks of what a reader must know (`check_format`, then `check_runtime`), with the error of a package that needs a newer panpak marked by
+/// `NeedsNewer`. Any other error is returned as it is.
+pub fn check_reader(man: &Manifest) -> Result<()> {
+    let r = check_format(man).and_then(|()| check_runtime(man, RUNTIME_ABI));
+    match r {
+        Err(e) if code_of(&e, ErrorCode::E2000) == ErrorCode::E0002 => {
+            let level = man.format.as_ref().map_or(0, |f| f.min_panpak);
+            let runtime = man
+                .runtime
+                .as_ref()
+                .and_then(|r| r.min_runtime)
+                .unwrap_or(1);
+            let (kind, need, have) = if level == 0 || level > FORMAT_LEVEL {
+                (NeedKind::Format, level as u64, FORMAT_LEVEL as u64)
+            } else if runtime > RUNTIME_ABI {
+                (NeedKind::Runtime, runtime as u64, RUNTIME_ABI as u64)
+            } else {
+                (NeedKind::Feature, 0, 0)
+            };
+            Err(e.context(NeedsNewer {
+                version: man.app.version.clone(),
+                kind,
+                need,
+                have,
+            }))
+        }
+        r => r,
+    }
+}
+
+/// The `NeedsNewer` of an error, if it is one.
+pub fn needs_newer(e: &anyhow::Error) -> Option<&NeedsNewer> {
+    // A context is reached through the error itself (anyhow looks through every context added), not through `chain()`.
+    e.downcast_ref::<NeedsNewer>()
+}
+
+/// What this panpak can read, as 12 hex digits: the format level, the runtime ABI, the compression and every critical field it knows. The background
+/// job keeps it next to an update that needs a newer panpak, and checks again only when it changes (or once a week).
+pub fn reader_stamp() -> String {
+    let mut h = blake3::Hasher::new();
+    h.update(format!("format={FORMAT_LEVEL};runtime={RUNTIME_ABI};compression=zstd;").as_bytes());
+    for (section, keys) in [
+        ("permissions", PERM_KEYS),
+        ("launch", LAUNCH_KEYS),
+        ("abi", ABI_KEYS),
+        ("release", RELEASE_KEYS),
+        ("trust", TRUST_PATHS),
+        ("host", host::KEYS),
+        ("runtime", RUNTIME_KEYS),
+    ] {
+        for k in keys {
+            h.update(format!("{section}.{k};").as_bytes());
+        }
+    }
+    hex(&h.finalize().as_bytes()[..6])
 }
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Update {
@@ -2250,6 +2361,40 @@ mod tests {
         let mut m = with_format("");
         m.format.as_mut().unwrap().min_panpak = 0;
         assert!(check_format(&m).is_err());
+    }
+
+    #[test]
+    fn an_update_that_needs_a_newer_panpak_is_marked_with_what_it_needs() {
+        let kind = |m: &Manifest| {
+            let e = check_reader(m).unwrap_err();
+            assert_eq!(code_in(&e), ErrorCode::E0002, "the code stays");
+            let n = needs_newer(&e).expect("marked").clone();
+            (n.kind, n.need, n.have)
+        };
+        let mut m = with_format("");
+        m.format.as_mut().unwrap().min_panpak = FORMAT_LEVEL + 1;
+        assert_eq!(
+            kind(&m),
+            (
+                NeedKind::Format,
+                (FORMAT_LEVEL + 1) as u64,
+                FORMAT_LEVEL as u64
+            )
+        );
+        let mut m = with_format("");
+        m.format.as_mut().unwrap().compression = "brotli".into();
+        assert_eq!(kind(&m), (NeedKind::Feature, 0, 0));
+        let mut m = with_format("");
+        m.format.as_mut().unwrap().critical = vec!["permissions.deny_udp".into()];
+        assert_eq!(kind(&m), (NeedKind::Feature, 0, 0));
+        let mut m = with_format("[runtime]\nmin_runtime = 99\n");
+        m.format.as_mut().unwrap().critical = vec!["runtime.min_runtime".into()];
+        assert_eq!(kind(&m), (NeedKind::Runtime, 99, RUNTIME_ABI as u64));
+        assert!(check_reader(&with_format("")).is_ok());
+        // Another refusal is not marked: it is not something a newer panpak would read.
+        let mut m = with_format("");
+        m.format.as_mut().unwrap().critical = vec!["Bad Path".into()];
+        assert!(needs_newer(&check_reader(&m).unwrap_err()).is_none());
     }
 
     #[test]

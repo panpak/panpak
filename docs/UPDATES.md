@@ -9,6 +9,8 @@ This page is for the person who uses Panpak. The rules for implementers are in P
 - The new version is **applied when the app is closed** and no copy of it is running. The next start is the new version.
 - A version that asks for **new permissions** is not applied by itself. It waits until you accept it (`panpak update <id>` or the "Update now" window).
 - A start never waits for the network.
+- A version that **needs a newer Panpak** is not installed: the app keeps working at its version. You get one notification for that version, with how to update
+  Panpak, and `panpak doctor` says it. The check comes back in a week, or as soon as Panpak is updated.
 
 ## What this means in practice
 

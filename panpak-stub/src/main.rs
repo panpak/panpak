@@ -2828,7 +2828,7 @@ fn background_work(pkg: &Path) {
         spawn_detached(&panpak, &["rollback", "--ask", &id]);
     }
     // `PANPAK_NO_BACKGROUND` (set by the tests, and by whoever packages panpak for a machine without a network) keeps the daily job from starting.
-    if state.next_check > panpak_core::bgstate::now()
+    if !state.due_at(panpak_core::bgstate::now())
         || std::env::var_os("PANPAK_NO_BACKGROUND").is_some()
     {
         return;

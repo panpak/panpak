@@ -599,9 +599,9 @@ fn cmd_update(
     panpak_core::parse_pubkey(&new_key)?
         .verify_strict(&signed, &sig)
         .map_err(|_| coded(ErrorCode::E1001, "invalid remote signature: update refused"))?;
-    panpak_core::check_format(&man)?;
+    // What a reader must know; an update that needs a newer panpak is marked as such (`NeedsNewer`), for the background job.
+    panpak_core::check_reader(&man)?;
     panpak_core::trust::check(&man)?;
-    panpak_core::check_runtime(&man, panpak_core::RUNTIME_ABI)?;
     // A new key (a succession) is asked of the domain of the author before any of the body is downloaded: a domain that says otherwise stops the update.
     if followed > 0 {
         use panpak_core::i18n::{fill, tr};
@@ -7301,6 +7301,31 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
                     println!("     {more}");
                 }
             }
+        }
+    }
+    // An update that needs a newer panpak (PANPAK-FORMAT.md §6.7), seen by this panpak: the line says how to update panpak; `--details` adds the levels of the
+    // format. A note: the app keeps working at its version.
+    for id in protected::installed_ids() {
+        let appdir = store.join("apps").join(&id);
+        let st = panpak_core::bgstate::read(&appdir);
+        if !st.needs_newer_now() {
+            continue;
+        }
+        let Some((name, _)) = background::installed_name_version(&appdir) else {
+            continue;
+        };
+        use panpak_core::i18n::{fill, tr};
+        use panpak_core::messages as m;
+        let vals = vec![
+            ("name", name),
+            ("version", st.needs_version.clone()),
+            ("how", tr(m::how_to_update()).into_owned()),
+            ("need", st.needs_level.to_string()),
+            ("have", st.needs_have.to_string()),
+        ];
+        println!("NOTE {}", fill(&tr(m::DOCTOR_NEEDS_NEWER), &vals));
+        if details && st.needs_kind == "format" {
+            println!("     {}", fill(&tr(m::DOCTOR_NEEDS_LEVELS), &vals));
         }
     }
     // The environment of the start script (PANPAK-FORMAT.md §7.5): an app whose record of its current version was refused, or whose probes failed for a fault

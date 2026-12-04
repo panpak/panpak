@@ -28,7 +28,7 @@ after the code always describes the actual problem.
 | Code | Message (start) | Probable cause | How to fix |
 |---|---|---|---|
 | PANPAK-E0001 | wrong magic: not a panpak file | The file is not a `.panpak`, or uses the pre-rename magic | Check you are opening the right file; repack it with the current `panpak` |
-| PANPAK-E0002 | unsupported format version / unknown flags | The package was made by a newer format version | Update `panpak` / the runtime |
+| PANPAK-E0002 | unsupported format version / unknown flags | The package was made by a newer format version, needs a newer runtime (`[runtime].min_runtime`), or uses a compression or a critical field that this panpak does not know. In the background job it is not a failure: the installed version stays, the person is told once per version, `panpak doctor` says it, and the check comes back in a week or when panpak changes | Update `panpak` / the runtime |
 | PANPAK-E0003 | incoherent layout / manifest too large / compressed index too large | Truncated, extended or tampered file | Redownload from a trusted source |
 | PANPAK-E0004 | root hash mismatch / remote root hash mismatch | Index does not match the signed root hash: corrupt or tampered file | Redownload from a trusted source; do not trust the file if it persists |
 | PANPAK-E0005 | corrupt chunk | A chunk does not match its BLAKE3 hash or declared length | Redownload the package |

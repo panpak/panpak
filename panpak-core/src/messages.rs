@@ -200,6 +200,26 @@ pub const DOCTOR_LAUNCHER_MISSING: &str = "The launcher of {name} is missing, so
 pub const ROLLBACK_DONE: &str = "{name} is back to version {old}. Your documents stay as they are.";
 pub const ROLLBACK_FAILED: &str = "{name} could not go back to version {old}: {reason}";
 pub const ROLLED_BACK: &str = "Back to {name} {old}. Your documents are not touched; settings changed by the newer version may not work in this one.";
+// An update of an app that needs a newer panpak (`[format].min_panpak`, an unknown compression or critical field, `[runtime].min_runtime`): the notice, given
+// once per version of the app, and the line of `panpak doctor` (`--details` adds the levels, for the format level). `{how}` is `HOW_SOURCE` or `HOW_SYSTEM`.
+pub const NEEDS_NEWER_TITLE: &str = "{name} {version} needs a newer Panpak";
+pub const NEEDS_NEWER_BODY: &str =
+    "{name} keeps working at version {installed}. To get the new version, update Panpak: {how}.";
+pub const DOCTOR_NEEDS_NEWER: &str =
+    "{name}: version {version} is available but needs a newer Panpak. Update Panpak: {how}.";
+pub const DOCTOR_NEEDS_LEVELS: &str = "(format level {need}, this Panpak reads {have})";
+pub const HOW_SOURCE: &str = "in its source folder, run git pull and then ./build.sh";
+pub const HOW_SYSTEM: &str = "with your system's software updates";
+
+/// How this panpak is updated, fixed when it is built: `PANPAK_UPDATED_BY=system` (for a package of a distribution) says "with your system's software
+/// updates"; without it, the way of a build from the sources.
+pub fn how_to_update() -> &'static str {
+    match option_env!("PANPAK_UPDATED_BY") {
+        Some("system") => HOW_SYSTEM,
+        _ => HOW_SOURCE,
+    }
+}
+
 // `panpak rollback` with no version to go back to: the app was never updated, or the collection took the previous version out (PANPAK-FORMAT.md section 6.10).
 pub const ROLLBACK_NOTHING: &str = "There is no earlier version of {name} to go back to. To keep the previous version from the next update on: panpak keep-previous {id}";
 
@@ -354,4 +374,10 @@ pub const ALL: &[&str] = &[
     ROLLBACK_FAILED,
     ROLLED_BACK,
     ROLLBACK_NOTHING,
+    NEEDS_NEWER_TITLE,
+    NEEDS_NEWER_BODY,
+    DOCTOR_NEEDS_NEWER,
+    DOCTOR_NEEDS_LEVELS,
+    HOW_SOURCE,
+    HOW_SYSTEM,
 ];

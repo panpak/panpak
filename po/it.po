@@ -260,6 +260,9 @@ msgstr "X11 non ha muri tra le app: questa app può leggere le finestre e la tas
 msgid "Your settings and data are kept ({size}). If you install the app again, they are still there."
 msgstr "Le tue impostazioni e i tuoi dati restano ({size}). Se installi di nuovo l'app, li ritrovi."
 
+msgid "in its source folder, run git pull and then ./build.sh"
+msgstr "nella cartella dei sorgenti, git pull e poi ./build.sh"
+
 msgid "it can talk to every service of your desktop"
 msgstr "può parlare con ogni servizio del tuo desktop"
 
@@ -385,6 +388,9 @@ msgstr "Non c'è una versione precedente di {name} a cui tornare. Per tenerla da
 msgid "There is no window to ask you. To turn the internet off again for {name}, open a terminal and type: panpak allow-internet --undo {id}"
 msgstr "Non c'è una finestra per chiedertelo. Per disattivare di nuovo internet per {name}, apri un terminale e scrivi: panpak allow-internet --undo {id}"
 
+msgid "{name} {version} needs a newer Panpak"
+msgstr "{name} {version} richiede un Panpak più recente"
+
 msgid "{name}: after switching to another channel you received a version with the same number as the one you had, but with different content. It is not dangerous, but it is an error of the author: tell them."
 msgstr "{name}: passando a un altro canale hai ricevuto una versione con lo stesso numero di quella che avevi, ma con un contenuto diverso. Non è pericoloso, ma è un errore dell'autore: segnalaglielo."
 
@@ -435,6 +441,9 @@ msgstr "{name} non si avvia su questo sistema: serve la protezione di Panpak, ch
 
 msgid "{app} cannot run on this system:"
 msgstr "{app} non può funzionare su questo sistema:"
+
+msgid "with your system's software updates"
+msgstr "con gli aggiornamenti del sistema"
 
 msgid "{app} cannot run in this session:"
 msgstr "{app} non può funzionare in questa sessione:"
@@ -516,6 +525,9 @@ msgstr "Installa xdg-dbus-proxy e avviala da una sessione che ha un bus utente."
 
 msgid "the current session does not give what {app} needs: {line}"
 msgstr "la sessione corrente non dà ciò che serve a {app}: {line}"
+
+msgid "(format level {need}, this Panpak reads {have})"
+msgstr "(livello di formato {need}, questo Panpak legge {have})"
 
 msgid "(installed with --force-host)"
 msgstr "(installata con --force-host)"
@@ -667,6 +679,9 @@ msgstr "nascosta dal menu"
 msgid "{name} is no longer in the menu, so its notifications are off. To put it back in the menu: panpak doctor --fix. To keep it hidden with all its functions: panpak hide {id}"
 msgstr "{name} non è più nel menu, e per questo le notifiche sono spente. Per rimetterla nel menu: panpak doctor --fix. Per tenerla nascosta con tutte le funzioni: panpak hide {id}"
 
+msgid "{name} keeps working at version {installed}. To get the new version, update Panpak: {how}."
+msgstr "{name} continua a funzionare alla versione {installed}. Per avere la versione nuova, aggiorna Panpak: {how}."
+
 msgid "{name} was hidden by a menu editor, so its notifications are off. To put it back in the menu: panpak doctor --fix. To keep it hidden with all its functions: panpak hide {id}"
 msgstr "{name} è stata nascosta da un editor dei menu, e per questo le notifiche sono spente. Per rimetterla nel menu: panpak doctor --fix. Per tenerla nascosta con tutte le funzioni: panpak hide {id}"
 
@@ -675,6 +690,9 @@ msgstr "Manca il lanciatore di {name}, e per questo le notifiche sono spente. Pe
 
 msgid "{name} cannot start: it needs Panpak's protection (the isolated view), which does not work here. See the isolated view line above."
 msgstr "{name} non può partire: le serve la protezione di Panpak (la vista isolata), che qui non funziona. Vedi la riga della vista isolata qui sopra."
+
+msgid "{name}: version {version} is available but needs a newer Panpak. Update Panpak: {how}."
+msgstr "{name}: è disponibile la versione {version}, ma richiede un Panpak più recente. Aggiorna Panpak: {how}."
 
 msgid "{n} of its programs look for their loader in {path}/..., which exists only in the isolated view."
 msgstr "{n} dei suoi programmi cercano il caricatore in {path}/..., che esiste solo nella vista isolata."

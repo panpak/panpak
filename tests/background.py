@@ -41,12 +41,12 @@ def run(args, env, ok=True, timeout=60):
     return p
 
 
-def pack(tmp, env, version):
+def pack(tmp, env, version, extra=''):
     tree = tmp / f'tree{version}'
     tree.mkdir()
     (tree / 'hello').write_text(f'#!/bin/sh\necho "version {version}"\n')
     (tree / 'hello').chmod(0o755)
-    (tree / 'panpak.toml').write_text(f'[app]\nid="{ID}"\nname="Test"\nversion="{version}"\nentry="hello"\n[update]\nkey="ed25519:{PUBLIC}"\n')
+    (tree / 'panpak.toml').write_text(f'[app]\nid="{ID}"\nname="Test"\nversion="{version}"\nentry="hello"\n[update]\nkey="ed25519:{PUBLIC}"\n{extra}')
     rng = random.Random(3)
     for i in range(FILES):
         d = bytearray(rng.randbytes(200_000))
@@ -84,6 +84,8 @@ def main():
         sock.close()
         v1 = resign(pack(tmp, env, '1'), '1.0', port)
         v2 = resign(pack(tmp, env, '2'), '1.1', port)
+        # A version that needs a runtime this panpak does not have (PANPAK-E0002, like a higher format level).
+        v3 = resign(pack(tmp, env, '3', '[runtime]\nmin_runtime = 99\n'), '1.2', port)
         serve = tmp / 'serve'
         serve.mkdir()
         (serve / 'remote.panpak').write_bytes(v1)
@@ -206,6 +208,37 @@ def main():
             r = subprocess.run(['ps', '-eo', 'pid,args'], capture_output=True, text=True).stdout
             assert f'background --after-start {ID}' not in r or str(store) not in r.split(f'background --after-start {ID}')[0].splitlines()[-1], 'PANPAK_NO_BACKGROUND keeps the job away'
             print('a start with a due job starts it detached at nice 19 and does not wait; PANPAK_NO_BACKGROUND keeps it away PASS')
+
+            # 4b. an update that needs a newer panpak: not a failure, a week before the next check unless the panpak changes, told once, said by doctor
+            (serve / 'remote.panpak').write_bytes(v3)
+            installed = (appdir / 'current').readlink()
+            before = time.time()
+            p = run([panpak, 'background', '--force', '--allow-insecure-http', ID], env)
+            st = state(appdir)
+            assert st['failures'] == '0' and st['needs_version'] == '1.2' and st['needs_kind'] == 'runtime' and st['needs_level'] == '99', st
+            assert st['needs_notified'] == '1.2' and len(st['needs_stamp']) == 12, st
+            assert int(st['next_check']) > before + 6 * 86400, 'a week, not an hour'
+            assert 'needs a newer panpak' in p.stderr, p.stderr
+            assert (appdir / 'current').readlink() == installed, 'the installed version stays'
+            d = run([panpak, 'doctor'], env, ok=None).stdout
+            assert 'NOTE Test: version 1.2 is available but needs a newer Panpak. Update Panpak: in its source folder, run git pull and then ./build.sh.' in d, d
+            assert '(format level' not in run([panpak, 'doctor', '--details'], env, ok=None).stdout, 'the levels are said for the format level only'
+            kept = (appdir / 'update-state').read_text()
+            run([panpak, 'background', '--allow-insecure-http', ID], env)
+            assert (appdir / 'update-state').read_text() == kept, 'the same panpak does not check again before the week'
+            # Another panpak (what it reads changed): due at once.
+            (appdir / 'update-state').write_text(kept.replace('needs_stamp=' + st['needs_stamp'], 'needs_stamp=000000000000'))
+            assert '000000000000' not in run([panpak, 'doctor'], env, ok=None).stdout
+            assert 'version 1.2 is available' not in run([panpak, 'doctor'], env, ok=None).stdout, 'a note of another panpak is not said'
+            run([panpak, 'background', '--allow-insecure-http', ID], env)
+            st = state(appdir)
+            assert st['needs_stamp'] != '000000000000' and st['needs_notified'] == '1.2', st
+            # The author serves a version this panpak reads: the note goes.
+            (serve / 'remote.panpak').write_bytes(v2)
+            run([panpak, 'background', '--force', '--allow-insecure-http', ID], env)
+            st = state(appdir)
+            assert st['needs_version'] == '' and st['failures'] == '0', st
+            print('an update that needs a newer panpak: not a failure, a week or a new panpak before the next check, told once, said by doctor PASS')
 
             # 5. the settings off: no check, no reading
             run([panpak, 'config', 'set', 'background.updates', 'off'], env)

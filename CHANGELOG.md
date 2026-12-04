@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **An update that needs a newer Panpak is said to the person.** When the new version of an app asks for a higher format level (`[format].min_panpak`), a
+  newer runtime (`[runtime].min_runtime`), or a compression or critical field this Panpak does not know (`PANPAK-E0002`), the background job no longer counts
+  a failure and tries again within the hour (the error went to a standard error nobody reads): the app stays at its version, the person gets one notification per
+  version ("{name} {version} needs a newer Panpak", with how to update Panpak), `panpak doctor` says it (`--details` adds the format levels), and the check
+  comes back in a week, or at once when Panpak changes. `PANPAK_UPDATED_BY=system` at build time makes the text say "with your system's software updates"
+  (by default: "in its source folder, run git pull and then ./build.sh"). `[runtime].min_runtime` of an update now gives `PANPAK-E0002`. PANPAK-FORMAT.md §6.7.
+
 - **The collection no longer leaves a link that names nothing.** When `panpak gc` dropped the previous version (the installed one has worked) or the last good one
   (little free space, or below the floor of its author), it took out the record but left the link `previous` or `last_good`, against PANPAK-FORMAT.md §6.8;
   a link left by an earlier collection could make the stub offer a version that is gone. The link now goes before the record, and `gc` says

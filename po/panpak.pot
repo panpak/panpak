@@ -4,6 +4,9 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
+msgid "(format level {need}, this Panpak reads {have})"
+msgstr ""
+
 msgid "(installed with --force-host)"
 msgstr ""
 
@@ -493,6 +496,9 @@ msgstr ""
 msgid "hidden from the menu"
 msgstr ""
 
+msgid "in its source folder, run git pull and then ./build.sh"
+msgstr ""
+
 msgid "it can talk to every service of your desktop"
 msgstr ""
 
@@ -572,6 +578,9 @@ msgid "this command was run with --offline"
 msgstr ""
 
 msgid "this system does not offer some of the protections that Panpak uses"
+msgstr ""
+
+msgid "with your system's software updates"
 msgstr ""
 
 msgid "{app} cannot run in this session:"
@@ -655,6 +664,9 @@ msgstr ""
 msgid "{name} is updated"
 msgstr ""
 
+msgid "{name} keeps working at version {installed}. To get the new version, update Panpak: {how}."
+msgstr ""
+
 msgid "{name} was hidden by a menu editor, so its notifications are off. To put it back in the menu: panpak doctor --fix. To keep it hidden with all its functions: panpak hide {id}"
 msgstr ""
 
@@ -670,6 +682,9 @@ msgstr ""
 msgid "{name} works, but at its last start the system registered it as two apps: it may appear twice in the system monitor, and if memory runs low it could be closed abruptly."
 msgstr ""
 
+msgid "{name} {version} needs a newer Panpak"
+msgstr ""
+
 msgid "{name}: after switching to another channel you received a version with the same number as the one you had, but with different content. It is not dangerous, but it is an error of the author: tell them."
 msgstr ""
 
@@ -683,6 +698,9 @@ msgid "{name}: the record of the start script ({path}) could not be removed: {wh
 msgstr ""
 
 msgid "{name}: the record of the start script is forgotten; the next start tries again"
+msgstr ""
+
+msgid "{name}: version {version} is available but needs a newer Panpak. Update Panpak: {how}."
 msgstr ""
 
 msgid "{n} of its programs look for their loader in {path}/..., which exists only in the isolated view."

@@ -31,6 +31,55 @@ pub struct BgState {
     pub damaged_first: String,
     /// The root (12 hex digits) of the staged version that the user was told about, so that the notice is given once.
     pub notified: String,
+    /// An update that needs a newer panpak (`NeedsNewer`): its version, what it needs (`format`, `runtime` or `feature`), the level it asks and the one of
+    /// this panpak, and the `reader_stamp` of the panpak that saw it. Empty when the last check found no such update.
+    pub needs_version: String,
+    pub needs_kind: String,
+    pub needs_level: u64,
+    pub needs_have: u64,
+    pub needs_stamp: String,
+    /// The version of such an update that the user was told about, so that the notice is given once per version.
+    pub needs_notified: String,
+}
+
+/// A week: how often an update that needs a newer panpak is checked again while this panpak does not change.
+pub const WEEK: u64 = 7 * DAY;
+
+impl BgState {
+    /// Note an update that needs a newer panpak.
+    pub fn set_needs(&mut self, n: &crate::NeedsNewer) {
+        self.needs_version = clean_word(&n.version, 64);
+        self.needs_kind = n.kind.word().to_string();
+        self.needs_level = n.need;
+        self.needs_have = n.have;
+        self.needs_stamp = crate::reader_stamp();
+    }
+    /// The last check found an update it can read, or none.
+    pub fn clear_needs(&mut self) {
+        self.needs_version.clear();
+        self.needs_kind.clear();
+        self.needs_level = 0;
+        self.needs_have = 0;
+        self.needs_stamp.clear();
+    }
+    /// Is the job due at `now`? The hash of what this panpak reads is made only when an update needs a newer panpak (a few constants, no file).
+    pub fn due_at(&self, now: u64) -> bool {
+        self.next_check <= now
+            || (!self.needs_version.is_empty() && self.needs_stamp != crate::reader_stamp())
+    }
+    /// An update needs a newer panpak, and this is still the panpak that saw it.
+    pub fn needs_newer_now(&self) -> bool {
+        !self.needs_version.is_empty() && self.needs_stamp == crate::reader_stamp()
+    }
+}
+
+/// A value of one line: no control characters, no `=`, at most `max` characters.
+fn clean_word(v: &str, max: usize) -> String {
+    v.trim()
+        .chars()
+        .filter(|c| !c.is_control() && *c != '=')
+        .take(max)
+        .collect()
 }
 
 pub fn path(appdir: &Path) -> PathBuf {
@@ -68,6 +117,23 @@ pub fn parse(text: &str) -> BgState {
                     .take(200)
                     .collect()
             }
+            "needs_version" => s.needs_version = clean_word(v, 64),
+            "needs_kind" => {
+                s.needs_kind = crate::NeedKind::from_word(v.trim())
+                    .map(|k| k.word().to_string())
+                    .unwrap_or_default()
+            }
+            "needs_level" => s.needs_level = n(),
+            "needs_have" => s.needs_have = n(),
+            "needs_stamp" => {
+                s.needs_stamp = v
+                    .trim()
+                    .chars()
+                    .filter(char::is_ascii_hexdigit)
+                    .take(12)
+                    .collect()
+            }
+            "needs_notified" => s.needs_notified = clean_word(v, 64),
             "notified" => {
                 s.notified = v
                     .trim()
@@ -89,8 +155,9 @@ pub fn render(s: &BgState) -> String {
         .filter(|c| !c.is_control())
         .collect();
     format!(
-        "last_check={}\nnext_check={}\nfailures={}\ncursor={}\nverify_day={}\nverified_bytes={}\nlast_round={}\ndamaged={}\ndamaged_first={}\nnotified={}\n",
-        s.last_check, s.next_check, s.failures, s.cursor, s.verify_day, s.verified_bytes, s.last_round, s.damaged, first, s.notified
+        "last_check={}\nnext_check={}\nfailures={}\ncursor={}\nverify_day={}\nverified_bytes={}\nlast_round={}\ndamaged={}\ndamaged_first={}\nnotified={}\nneeds_version={}\nneeds_kind={}\nneeds_level={}\nneeds_have={}\nneeds_stamp={}\nneeds_notified={}\n",
+        s.last_check, s.next_check, s.failures, s.cursor, s.verify_day, s.verified_bytes, s.last_round, s.damaged, first, s.notified,
+        clean_word(&s.needs_version, 64), s.needs_kind, s.needs_level, s.needs_have, s.needs_stamp, clean_word(&s.needs_notified, 64)
     )
 }
 
@@ -105,10 +172,11 @@ pub fn write(appdir: &Path, s: &BgState) -> Result<()> {
     crate::durable::write_file(&path(appdir), render(s).as_bytes(), 0o644)
 }
 
-/// Is the job due for this app at `now`? The stub asks this before it starts one, so it reads one small file and nothing else.
+/// Is the job due for this app at `now`? The stub asks this before it starts one, so it reads one small file and nothing else. An update that needs a
+/// newer panpak waits a week, unless the panpak changed since (a short hash of a few constants, only when that line is there).
 pub fn due(appdir: &Path, now: u64) -> bool {
     match std::fs::read_to_string(path(appdir)) {
-        Ok(t) => parse(&t).next_check <= now,
+        Ok(t) => parse(&t).due_at(now),
         Err(_) => true,
     }
 }
@@ -135,6 +203,12 @@ mod tests {
             damaged: 1,
             damaged_first: "lib/a.so".into(),
             notified: "0123456789ab".into(),
+            needs_version: "2.0 beta".into(),
+            needs_kind: "format".into(),
+            needs_level: 2,
+            needs_have: 1,
+            needs_stamp: "a1b2c3d4e5f6".into(),
+            needs_notified: "2.0 beta".into(),
         };
         assert_eq!(parse(&render(&s)), s);
         let junk = parse("next_check=banana\n\0\nfailures=99999999999\ndamaged_first=a\x1b[31mb\nnotified=zz12\n=\nx");
@@ -142,6 +216,47 @@ mod tests {
         assert_eq!(junk.failures, 1000, "a huge number is capped");
         assert_eq!(junk.damaged_first, "a[31mb");
         assert_eq!(junk.notified, "12");
+    }
+
+    #[test]
+    fn an_update_that_needs_a_newer_panpak_waits_until_the_panpak_changes() {
+        let n = crate::NeedsNewer {
+            version: "3=x\u{1b}".into(),
+            kind: crate::NeedKind::Runtime,
+            need: 99,
+            have: 1,
+        };
+        let mut s = BgState {
+            next_check: 1000 + WEEK,
+            ..Default::default()
+        };
+        s.set_needs(&n);
+        assert_eq!(
+            (s.needs_version.as_str(), s.needs_kind.as_str()),
+            ("3x", "runtime"),
+            "no '=' and no control character in a line"
+        );
+        assert!(
+            s.needs_newer_now() && !s.due_at(1000),
+            "the same panpak waits the week"
+        );
+        assert!(s.due_at(1000 + WEEK), "a week later it checks again");
+        let back = parse(&render(&s));
+        assert_eq!(back, s);
+        s.needs_stamp = "000000000000".into();
+        assert!(
+            s.due_at(1000) && !s.needs_newer_now(),
+            "another panpak checks at once, and says nothing of it"
+        );
+        s.clear_needs();
+        assert!(!s.needs_newer_now() && s.needs_version.is_empty() && !s.due_at(1000));
+        assert_eq!(
+            parse("needs_kind=banana\n").needs_kind,
+            "",
+            "an unknown kind is no kind"
+        );
+        assert_eq!(crate::reader_stamp().len(), 12);
+        assert_eq!(crate::reader_stamp(), crate::reader_stamp());
     }
 
     #[test]

@@ -332,6 +332,9 @@ Build Panpak (it prepares Zig and the Rust target by itself, and says what is mi
 export PATH="$PWD/target/x86_64-unknown-linux-musl/release:$PATH"
 ```
 
+When an update of an app needs a newer Panpak, Panpak says how to update itself: by default "in its source folder, run git pull and then ./build.sh". A
+distribution that packages Panpak builds it with `PANPAK_UPDATED_BY=system`, and the text becomes "with your system's software updates".
+
 Build an app from its recipe (the folder that holds `panpak.toml`, the one above), install it, run it:
 
 ```sh
