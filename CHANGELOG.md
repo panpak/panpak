@@ -11,7 +11,8 @@
   starts, and `panpak update` by hand says "{name} {version} needs a newer Panpak" before the reason. PANPAK-FORMAT.md §6.7.
 - **A newer Panpak brings itself into the store at its first command.** The background jobs run the copy in the store (`bin/panpak`), which only
   `install` and `apply` replaced, so after `git pull` and `./build.sh` the jobs kept the old Panpak. Every command now reads one small file beside the
-  copy (`bin/panpak.version`) and, when it is newer, replaces the copy and installs its runtime with the code and the lock of `install`. An older
+  copy (`bin/panpak.version`) and, when it is newer, replaces the copy and installs its runtime with the code and the lock of `install`;
+  `build.sh` runs one command at its end, so `git pull` and `./build.sh` are enough. An older
   Panpak touches nothing, and `panpak doctor` says "This Panpak ({mine}) is older than the one the background updates use ({have}). Update it: {how}."
   PANPAK-FORMAT.md §6.
 

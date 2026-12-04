@@ -166,7 +166,8 @@ Three fixed paths in the per-user store, written by `install-runtime`:
 - `<store>/bin/panpak.version` says the version and the date of that copy (`<version> <date>`, or `?` for a copy that does not say
   its version); it is written when it changes. Every command except `--help`, `--version` and `--build-epoch` reads it: a `panpak` that
   is newer replaces the copy as above and then installs its own runtime; an older one touches nothing and `panpak doctor` says so. The
-  background jobs run the copy, so a new build from the sources is used by them from its first command. Without the file (a store of an
+  background jobs run the copy, so a new build from the sources is used by them from its first command; `build.sh` runs one
+  (`panpak config`) at its end. Without the file (a store of an
   older panpak) the copy is asked once. `install-runtime` removes the file when it replaces the copy.
 - The launcher and the entry use only these paths: `Exec=... <store>/bin/panpak-stub run <store>/apps/<id>/current`
   in the launcher and `<store>/bin/panpak remove --ask <id>` in the action. Nothing refers to the folder
