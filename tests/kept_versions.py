@@ -5,6 +5,7 @@ version ask the person (a stand-in `zenity` answers yes), and `rollback` goes ba
 
 Usage: python3 tests/kept_versions.py   (debug musl binaries built first; an isolated HOME and store; PANPAK_QUICK_SECS makes a good start 0.3 s, not 20 s)
 """
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -22,6 +23,13 @@ from incremental import PUBLIC  # noqa: E402
 BIN = ROOT / 'target/x86_64-unknown-linux-musl/debug'
 
 ID = 'org.example.kept'
+
+
+def po_text(msgid):
+    """The translation of `msgid` in po/it.po (one-line entries)."""
+    lines = (ROOT / 'po' / 'it.po').read_text().splitlines()
+    i = lines.index('msgid ' + json.dumps(msgid, ensure_ascii=False))
+    return json.loads(lines[i + 1].removeprefix('msgstr '))
 
 
 def run(args, env, ok=True, timeout=60):
@@ -124,7 +132,8 @@ def main():
         r = run([BIN / 'panpak', 'rollback', ID], env, ok=False)
         assert r.returncode != 0 and 'There is no earlier version of Kept App to go back to. To keep the previous version from the next update on: panpak keep-previous ' + ID in r.stderr, r.stderr
         r = run([BIN / 'panpak', 'rollback', ID], dict(env, LC_ALL='it_IT.UTF-8', LANGUAGE='it'), ok=False)
-        assert "Non c'è una versione precedente di Kept App a cui tornare." in r.stderr, r.stderr
+        want = po_text('There is no earlier version of {name} to go back to. To keep the previous version from the next update on: panpak keep-previous {id}')
+        assert want.replace('{name}', 'Kept App').replace('{id}', ID) in r.stderr, r.stderr
         print('after gc:', 'proven' if proven else 'not proven', '| previous:', os.readlink(appdir / 'previous') if (appdir / 'previous').is_symlink() else 'none', '|', p.stdout.strip().replace('\n', '; '))
         run([BIN / 'panpak', 'keep-previous', ID], env)
         assert (appdir / 'keep_previous').exists()
