@@ -259,12 +259,17 @@ def main():
             d = run([panpak, 'doctor'], env, ok=None).stdout
             assert 'NOTE This Panpak (' in d and ') is older than the one the background updates use (99.0.0). Update it: in its source folder, run git pull and then ./build.sh.' in d, d
             # A file that says less than the copy is: the copy is asked again under the lock and stays, the runtime is not touched, the file is put right.
+            # The installed stub differs from the one beside this panpak and is not of a release: without the guard the refresh would replace it.
             stub_link = (store / 'bin/panpak-stub').resolve()
+            assert not (stub_link.parent / 'origin').exists() or (stub_link.parent / 'origin').read_text().strip() != 'release'
+            real_stub = stub_link.read_bytes()
+            stub_link.write_bytes(real_stub + b'\0')
             stub_before = stub_link.read_bytes()
             stamp.write_text('0.0.1 1\n')
             p = run([panpak, 'config'], env)
             assert copy.read_bytes() == panpak.read_bytes() and stamp.read_text() == mine and 'updated' not in p.stderr and 'runtime' not in p.stderr, (p.stderr, stamp.read_text())
-            assert stub_link.read_bytes() == stub_before
+            assert stub_link.read_bytes() == stub_before, 'the runtime is not touched when the copy was not replaced'
+            stub_link.write_bytes(real_stub)
             # --version and --build-epoch do not look at the store (the copy is asked with them).
             old = '#!/bin/sh\ncase "$1" in --version) echo "panpak 0.0.1";; --build-epoch) echo 1;; esac\n'
             copy.unlink()
