@@ -266,6 +266,22 @@ fn an_older_stable_panpak_is_updated_and_a_newer_or_other_one_is_never_replaced(
         fs::set_permissions(&mine, fs::Permissions::from_mode(0o755)).unwrap();
     };
     let say = |v: &str| say_at(v, None);
+    // Every command of a newer panpak replaces an older copy (`pack` too): the package is made first, then the copy is put in place, then `install` runs.
+    let install = |version: &str, set: &dyn Fn()| {
+        let t = e.tree(version, "", &[]);
+        let (o, pkg) = e.pack(&t, &format!("{version}.panpak"));
+        assert!(o.status.success(), "{}", text(&o));
+        set();
+        cli(
+            &e.home,
+            &[
+                "install",
+                "--yes",
+                "--trust-first-key",
+                pkg.to_str().unwrap(),
+            ],
+        )
+    };
     // The date of the running panpak (none when this build did not know it: then a build is never told apart from another of the same version).
     let mine_date: Option<u64> = {
         let o = std::process::Command::new(env!("CARGO_BIN_EXE_panpak"))
@@ -290,8 +306,7 @@ fn an_older_stable_panpak_is_updated_and_a_newer_or_other_one_is_never_replaced(
     };
     // An older one (an old store) is replaced by the running panpak, in one rename: no temporary file is left, the mode is kept.
     for old in ["0.0.1", "0.1.0-rc1"] {
-        say(old);
-        let o = e.install("1", "", &[]);
+        let o = install("1", &|| say(old));
         assert!(o.status.success(), "{old}: {}", text(&o));
         let t = text(&o);
         assert!(
@@ -324,13 +339,11 @@ fn an_older_stable_panpak_is_updated_and_a_newer_or_other_one_is_never_replaced(
         keep.push((same, None));
     }
     for (v, d) in keep {
-        say_at(v, d);
-        let before = fs::read(&mine).unwrap();
-        let o = e.install("2", "", &[]);
+        let o = install("2", &|| say_at(v, d));
         assert!(o.status.success(), "{v}: {}", text(&o));
-        assert_eq!(
-            fs::read(&mine).unwrap(),
-            before,
+        let after = String::from_utf8_lossy(&fs::read(&mine).unwrap()).into_owned();
+        assert!(
+            after.starts_with("#!/bin/sh") && after.contains(&format!("echo 'panpak {v}'")),
             "{v} {d:?}: the stable panpak was replaced"
         );
         assert!(
@@ -345,8 +358,7 @@ fn an_older_stable_panpak_is_updated_and_a_newer_or_other_one_is_never_replaced(
             .into_iter()
             .filter(|s| s.is_none_or(|x| x < d))
         {
-            say_at(same, stored);
-            let o = e.install("3", "", &[]);
+            let o = install("3", &|| say_at(same, stored));
             assert!(o.status.success(), "{stored:?}: {}", text(&o));
             assert!(
                 text(&o).contains("updated panpak in"),
