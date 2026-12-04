@@ -399,6 +399,9 @@ jobs:
       - name: A release and its install (the .sha256 is SHA-256, sha256sum -c accepts it)
         timeout-minutes: 3
         run: python3 tests/with_timeout.py 120 tests/release_tarball.py
+      - name: The daily verification leaves the page cache as it found it (a store on the disk)
+        timeout-minutes: 3
+        run: python3 tests/with_timeout.py 120 tests/verify_gently.py
       - name: Work at the end of the last copy, and downloads over HTTPS with a test authority
         timeout-minutes: 3
         run: python3 tests/with_timeout.py 120 tests/exit_work.py

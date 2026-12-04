@@ -2,10 +2,13 @@
 
 ## Unreleased
 
+- **The daily verification leaves the page cache as it found it.** The background job read up to 64 MB of installed files a day and left them in the
+  page cache, where they could push out pages that apps use. It now notes which pages of a file are cached before it reads it (`mincore`) and drops the
+  others chunk by chunk and once more at the end of the file (`posix_fadvise(DONTNEED)`); the pages that were cached stay. `install`, `update` and `repair` are unchanged. New test:
+  `tests/verify_gently.py` (a store on the disk). PANPAK-FORMAT.md §6.7.
 - **The `.sha256` beside a release tarball is SHA-256.** `panpak release` wrote a BLAKE3 hash in it and `install-runtime` checked BLAKE3, while RELEASE.md
   said SHA-256 in the format of `sha256sum`. Both now use SHA-256, so `sha256sum -c` checks a download; BLAKE3 stays for the checks inside the store. There
   are no releases yet, so no published file changes. New test: `tests/release_tarball.py` (release, `sha256sum -c`, a sidecar that does not match, install).
-
 - **An update that needs a newer Panpak is said to the person.** When the new version of an app asks for a higher format level (`[format].min_panpak`), a
   newer runtime (`[runtime].min_runtime`), or a compression or critical field this Panpak does not know (`PANPAK-E0002`), the background job no longer counts
   a failure and tries again within the hour (the error went to a standard error nobody reads): the app stays at its version, the person gets one notification per

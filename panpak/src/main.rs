@@ -1213,6 +1213,17 @@ fn verify_tree(
     chunks: &[panpak_core::Chunk],
     entries: &[panpak_core::Entry],
 ) -> (Vec<PathBuf>, std::collections::HashSet<[u8; 32]>) {
+    verify_tree_with(tree, chunks, entries, false)
+}
+
+/// `verify_tree`; `gently` leaves the page cache as it found it (the daily verification of the background job, PANPAK-FORMAT.md §6.7): the pages of a
+/// file that were not in the cache before the read are dropped after it, and those that were (an app may use them) stay.
+fn verify_tree_with(
+    tree: &Path,
+    chunks: &[panpak_core::Chunk],
+    entries: &[panpak_core::Entry],
+    gently: bool,
+) -> (Vec<PathBuf>, std::collections::HashSet<[u8; 32]>) {
     use panpak_core::Kind;
     use std::io::Read;
     let mut bad = Vec::new();
@@ -1232,11 +1243,27 @@ fn verify_tree(
                     return Ok(false);
                 }
                 let mut f = File::open(&path)?;
+                let cached = if gently {
+                    pages_in_cache(&f, meta.len())
+                } else {
+                    None
+                };
+                let mut drop = cached.map(|c| DropAfterRead {
+                    fd: std::os::unix::io::AsRawFd::as_raw_fd(&f),
+                    cached: c,
+                    done: 0,
+                });
                 let mut buf = Vec::new();
+                let mut at = 0u64;
                 for &id in ids {
                     let c = &chunks[id as usize];
                     buf.clear();
                     let n = (&mut f).take(c.raw as u64).read_to_end(&mut buf)?;
+                    at += n as u64;
+                    // Chunk by chunk: a big file never comes into the cache whole.
+                    if let Some(d) = drop.as_mut() {
+                        d.upto(at);
+                    }
                     if n == c.raw as usize && panpak_core::verify_chunk(c, &buf).is_ok() {
                         good.insert(c.hash);
                     } else {
@@ -1252,6 +1279,97 @@ fn verify_tree(
         }
     }
     (bad, good)
+}
+
+/// Which pages of a file are in the page cache now (`mincore` on a mapping that is never touched, so nothing is read in), one byte per page. `None` when
+/// it cannot be known: then nothing is dropped. Only for a file of this user: for another one the kernel says only what this process mapped.
+fn pages_in_cache(f: &File, len: u64) -> Option<Vec<u8>> {
+    use std::os::unix::fs::MetadataExt;
+    use std::os::unix::io::AsRawFd;
+    if f.metadata().ok()?.uid() != unsafe { libc::geteuid() } {
+        return None;
+    }
+    if len == 0 {
+        return Some(Vec::new());
+    }
+    let page = u64::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) })
+        .ok()?
+        .max(1);
+    let size = usize::try_from(len).ok()?;
+    let mut v = vec![0u8; usize::try_from(len.div_ceil(page)).ok()?];
+    // SAFETY: a read-only shared mapping of a file that this function owns for its length; it is never read through, and unmapped before returning.
+    let p = unsafe {
+        libc::mmap(
+            std::ptr::null_mut(),
+            size,
+            libc::PROT_READ,
+            libc::MAP_SHARED,
+            f.as_raw_fd(),
+            0,
+        )
+    };
+    if p == libc::MAP_FAILED {
+        return None;
+    }
+    let r = unsafe { libc::mincore(p, size, v.as_mut_ptr()) };
+    unsafe { libc::munmap(p, size) };
+    (r == 0).then_some(v)
+}
+
+/// `posix_fadvise(DONTNEED)` on each run of pages that were not in the cache before the read (`pages_in_cache`): for the whole pages read so far
+/// (`upto`, after each chunk), and for the rest when it is dropped. Advice only: a failure changes nothing that was verified. It holds the descriptor of a
+/// file that is declared before it, so it is dropped while the file is open.
+struct DropAfterRead {
+    fd: std::os::unix::io::RawFd,
+    cached: Vec<u8>,
+    /// The pages before this one are done.
+    done: usize,
+}
+
+impl DropAfterRead {
+    fn page() -> u64 {
+        u64::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) })
+            .unwrap_or(4096)
+            .max(1)
+    }
+    /// Drop the pages that are whole below `bytes` and were not cached.
+    fn upto(&mut self, bytes: u64) {
+        let end = usize::try_from(bytes / Self::page())
+            .unwrap_or(usize::MAX)
+            .min(self.cached.len());
+        self.drop_pages(end);
+    }
+    fn drop_pages(&mut self, end: usize) {
+        let page = Self::page() as libc::off_t;
+        let mut i = self.done;
+        while i < end {
+            if self.cached[i] & 1 != 0 {
+                i += 1;
+                continue;
+            }
+            let start = i;
+            while i < end && self.cached[i] & 1 == 0 {
+                i += 1;
+            }
+            unsafe {
+                libc::posix_fadvise(
+                    self.fd,
+                    start as libc::off_t * page,
+                    (i - start) as libc::off_t * page,
+                    libc::POSIX_FADV_DONTNEED,
+                );
+            }
+        }
+        self.done = self.done.max(end);
+    }
+}
+
+impl Drop for DropAfterRead {
+    fn drop(&mut self) {
+        // Once more over the whole file: a page that read-ahead was still bringing in when its chunk was done is locked then, and the kernel keeps it.
+        self.done = 0;
+        self.drop_pages(self.cached.len());
+    }
 }
 
 /// What is in a tree and not in the signed index: a file or a folder that nobody signed. The marks of the store at the top (`.complete`, the `.farm` link, `.panpak-*`) are the
