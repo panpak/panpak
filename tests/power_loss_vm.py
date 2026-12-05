@@ -97,6 +97,13 @@ def wait_ssh(host, seconds=240):
     return False
 
 
+def write_test_key(folder):
+    """The fixed test key, and beside it the recovery commitment that `panpak pack` asks for (a fixed one, as in tests/isolation.py)."""
+    (folder / 'secret.key').write_text((bytes([41]) * 32).hex() + '\n')
+    (folder / 'secret.key').chmod(0o600)
+    (folder / 'secret.key.recovery').write_text('blake3:' + '5a' * 32 + '\n')
+
+
 def pack(tmp, version, change, port):
     tree = tmp / f'tree{version}'
     tree.mkdir()
@@ -110,7 +117,9 @@ def pack(tmp, version, change, port):
             data[5:15] = b'version two'
         (tree / f'payload{i}').write_bytes(bytes(data))
     out = tmp / f'packed{version}.panpak'
-    subprocess.run([str(BIN / 'panpak'), 'pack', str(tree), '--stub', str(BIN / 'panpak-stub'), '--secret-file', str(tmp / 'secret.key'), '-o', str(out)], check=True, capture_output=True)
+    p = subprocess.run([str(BIN / 'panpak'), 'pack', str(tree), '--stub', str(BIN / 'panpak-stub'), '--secret-file', str(tmp / 'secret.key'), '-o', str(out)], capture_output=True, text=True)
+    if p.returncode != 0:
+        sys.exit(f'panpak pack failed ({p.returncode}): {p.stderr.strip()}')
     return resign(out.read_bytes(), f'1.{int(version) - 1}', port)
 
 
@@ -142,8 +151,7 @@ def main():
     sock.bind(('127.0.0.1', 0))
     port = sock.getsockname()[1]
     sock.close()
-    (work / 'secret.key').write_text((bytes([41]) * 32).hex() + '\n')
-    (work / 'secret.key').chmod(0o600)
+    write_test_key(work)
     for v in ('1', '2'):
         (work / f'v{v}.panpak').write_bytes(pack(work, v, v == '2', port))
     (work / 'workload.sh').write_text(WORKLOAD)

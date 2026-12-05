@@ -64,4 +64,4 @@ python3 tests/power_loss_dmlog.py replay --user USER --bin BIN --work WORK --rep
 ```
 
 For test 2, on the host with the VM running: `tests/power_loss_vm.py --domain NAME --ssh ALIAS --yes-destroy NAME --cycles 30`. The test kills and
-starts the VM by itself; run it only on a VM that can be killed.
+starts the VM by itself; run it only on a VM that can be killed. It is not in the CI: run it before every pull request that touches durability (docs/CI.md).
