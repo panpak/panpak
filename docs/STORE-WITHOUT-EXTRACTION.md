@@ -16,7 +16,7 @@ Measured on one machine (Ubuntu, kernel 7.0, ext4 on LVM, 16 cores, release bina
 | a start (`--version` of the app, warm) | 23 ms |
 
 Of the 0.3 to 0.5 s of an install, the decoding and writing of the files are the smaller part: the rest is making 938 folders, the links, and
-the syncs that keep a power loss from leaving a link to something that is not on disk (PANPAK-FORMAT.md 6.2; thousands of `fsync`s when this was written, two `syncfs` since 2026-12). A mounted image has none of that: one file is written
+the syncs that keep a power loss from leaving a link to something that is not on disk (PANPAK-FORMAT.md 6.2; thousands of `fsync`s when this was written; since 2026-12 two `syncfs` on ext4, btrfs, xfs and f2fs). A mounted image has none of that: one file is written
 and synced. That is the whole attraction.
 
 ## 2. The four ways to mount an image

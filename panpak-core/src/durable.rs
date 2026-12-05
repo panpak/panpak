@@ -8,6 +8,7 @@
 //! `sync_file_range`). `syncfs` also writes the data of the other programs on that file system, and waits for it: accepted
 //! (PANPAK-FORMAT.md 6.2 gives the reason and the numbers). The few other links (records, `current`, `previous`) are synced one by one.
 use anyhow::{Context, Result};
+use std::os::unix::fs::MetadataExt;
 use std::{
     fs::{self, File, OpenOptions},
     io::Write,
@@ -66,7 +67,16 @@ impl DurableBatch {
             None
         };
         let release = fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default();
-        let whole_fs = f_type.is_some_and(|t| syncfs_is_enough(t, &release));
+        // 0xEF53 is also the number of the old ext2 driver, whose `syncfs` does not flush the cache of the disk: there the driver must be ext4
+        // (the mount says `ext4` or `ext3`; only ext4 registers `ext3`). Anything not found falls back to `fsync`.
+        let driver = match f.metadata() {
+            Ok(m) => fs::read_to_string("/proc/self/mountinfo")
+                .ok()
+                .and_then(|mi| mount_type(&mi, m.dev()))
+                .unwrap_or_default(),
+            Err(_) => String::new(),
+        };
+        let whole_fs = f_type.is_some_and(|t| syncfs_is_enough(t, &driver, &release));
         Ok(Self { dir: f, whole_fs })
     }
 
@@ -87,17 +97,39 @@ impl DurableBatch {
     }
 }
 
-/// The file systems whose `syncfs` writes back the data and commits the metadata and reports an error of either (their magic numbers,
-/// statfs(2)), and a kernel that returns the error of the commit (5.17 and later).
-fn syncfs_is_enough(f_type: u64, release: &str) -> bool {
-    const EXT4: u64 = 0xEF53; // ext2, ext3 and ext4 share it; ext4 is what mounts them today
+/// The file systems whose `syncfs` writes back the data, commits the metadata and flushes the cache of the disk, and reports an error of
+/// any of these (their magic numbers, statfs(2); for 0xEF53 also the type of the mount, `driver`), and a kernel that returns the error of
+/// the commit: 5.17 (the change is in 5.17-rc3, so the first two release candidates fall back).
+fn syncfs_is_enough(f_type: u64, driver: &str, release: &str) -> bool {
+    const EXT4: u64 = 0xEF53; // ext2, ext3 and ext4 share it
     const BTRFS: u64 = 0x9123_683E;
     const XFS: u64 = 0x5846_5342;
     const F2FS: u64 = 0xF2F5_2010;
-    let mut parts = release.trim().split(['.', '-']);
+    let release = release.trim();
+    let mut parts = release.split(['.', '-']);
     let major: u32 = parts.next().and_then(|p| p.parse().ok()).unwrap_or(0);
     let minor: u32 = parts.next().and_then(|p| p.parse().ok()).unwrap_or(0);
-    matches!(f_type, EXT4 | BTRFS | XFS | F2FS) && (major, minor) >= (5, 17)
+    let early_rc =
+        (major, minor) == (5, 17) && (release.contains("-rc1") || release.contains("-rc2"));
+    let fs_ok = match f_type {
+        EXT4 => matches!(driver, "ext4" | "ext3"),
+        BTRFS | XFS | F2FS => true,
+        _ => false,
+    };
+    fs_ok && (major, minor) >= (5, 17) && !early_rc
+}
+
+/// The type of the file system mounted from the device `dev` (`st_dev`), from /proc/self/mountinfo: field 3 is `major:minor`, and the type
+/// is the first field after ` - `. None when the device is not found.
+fn mount_type(mountinfo: &str, dev: u64) -> Option<String> {
+    let want = format!("{}:{}", libc::major(dev), libc::minor(dev));
+    mountinfo.lines().find_map(|l| {
+        if l.split(' ').nth(2)? != want {
+            return None;
+        }
+        let (_, rest) = l.split_once(" - ")?;
+        rest.split(' ').next().map(str::to_string)
+    })
 }
 
 /// `fsync` of many files, `threads` at a time (the same reason as for folders: the syncs wait for the disk together).
@@ -361,19 +393,53 @@ mod tests {
 
     #[test]
     fn syncfs_only_on_the_known_file_systems_and_kernels() {
-        for t in [0xEF53, 0x9123_683E, 0x5846_5342, 0xF2F5_2010] {
-            assert!(syncfs_is_enough(t, "6.8.0-41-generic\n"));
-            assert!(syncfs_is_enough(t, "5.17.0"));
+        for (t, d) in [
+            (0xEF53, "ext4"),
+            (0xEF53, "ext3"),
+            (0x9123_683E, "btrfs"),
+            (0x5846_5342, "xfs"),
+            (0xF2F5_2010, "f2fs"),
+        ] {
+            assert!(syncfs_is_enough(t, d, "6.8.0-41-generic\n"));
+            assert!(syncfs_is_enough(t, d, "5.17.0"));
+            assert!(syncfs_is_enough(t, d, "5.17.0-rc3"));
             assert!(
-                !syncfs_is_enough(t, "5.16.20"),
+                !syncfs_is_enough(t, d, "5.17.0-rc2"),
+                "the change came in 5.17-rc3"
+            );
+            assert!(
+                !syncfs_is_enough(t, d, "5.16.20"),
                 "before 5.17 the error of the commit is dropped"
             );
-            assert!(!syncfs_is_enough(t, ""));
+            assert!(!syncfs_is_enough(t, d, ""));
         }
+        // 0xEF53 from the old ext2 driver, or a mount not found: an fsync of each file.
+        assert!(!syncfs_is_enough(0xEF53, "ext2", "7.0.0"));
+        assert!(!syncfs_is_enough(0xEF53, "", "7.0.0"));
         // FUSE, NFS, eCryptfs, overlay, tmpfs: an fsync of each file.
         for t in [0x6573_5546, 0x6969, 0xF15F, 0x794C_7630, 0x0102_1994] {
-            assert!(!syncfs_is_enough(t, "7.0.0"), "{t:#x}");
+            assert!(!syncfs_is_enough(t, "ext4", "7.0.0"), "{t:#x}");
         }
+    }
+
+    #[test]
+    fn the_type_of_a_mount_is_read_by_its_device() {
+        let mi = "22 1 259:2 / / rw,relatime shared:1 - ext4 /dev/nvme0n1p2 rw\n\
+                  40 22 0:45 / /home rw shared:2 - btrfs /dev/sda1 rw,subvol=/home\n\
+                  41 22 8:17 / /mnt rw shared:3 master:1 - ext2 /dev/sdb1 rw\n";
+        assert_eq!(
+            mount_type(mi, libc::makedev(259, 2)).as_deref(),
+            Some("ext4")
+        );
+        assert_eq!(
+            mount_type(mi, libc::makedev(8, 17)).as_deref(),
+            Some("ext2")
+        );
+        assert_eq!(
+            mount_type(mi, libc::makedev(0, 45)).as_deref(),
+            Some("btrfs")
+        );
+        assert_eq!(mount_type(mi, libc::makedev(8, 1)), None);
     }
 
     trait FromModeForTest {

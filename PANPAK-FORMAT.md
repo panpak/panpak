@@ -1103,7 +1103,7 @@ One rule: **a link is made only after everything it leads to is written back to 
    (the index gives it) and stops when the free space of the store (what a user that is not root can use) is below that and a reserve of 16 MiB, with a message that says
    so and that nothing was written; a file system that does not say how much is free is trusted;
 2. the tree: its folders (their entries are the hard links and links of the tree), the mark `.complete`, and the copies of files that could not be
-   linked (one `syncfs` of its file system, or an `fsync` of the mark and of each folder); then `blobs/` is synced on its own, in case it is on another
+   linked (one `syncfs` of its file system, or an `fsync` of the mark and of each folder; a copy is synced by an `fsync` as soon as it is written); then `blobs/` is synced on its own, in case it is on another
    file system;
 3. the rename of `<root>.partial` to `<root>`, then `fsync` of `trees/`;
 4. the record: written to a temporary file, `fsync`, rename, `fsync` of `packages/`;
@@ -1111,7 +1111,8 @@ One rule: **a link is made only after everything it leads to is written back to 
 
 The many files and folders of a new version are synced together, twice (before the blobs are named, before the tree is named): by one `syncfs` of
 their file system where that is known to write back and commit everything and to report an error of either (ext4, btrfs, xfs and f2fs, on Linux
-5.17 or later; before 5.17 `syncfs` drops the error of the commit), else by an `fsync` of each file and folder (FUSE, NFS, SMB, eCryptfs, overlay,
+5.17 or later; before 5.17 `syncfs` drops the error of the commit; a file system of type 0xEF53 counts only when the ext4 driver mounts it, as the
+old ext2 driver does not flush the cache of the disk on `syncfs`), else by an `fsync` of each file and folder (FUSE, NFS, SMB, eCryptfs, overlay,
 tmpfs, any other file system, an older kernel). The folder is opened before anything is written in it, so the `syncfs` reports every write error
 since then, even one that another program was told of first. The few other names (`trees/`, the record, `current`, `previous`) keep their `fsync`.
 `syncfs` also writes, and waits for, what other programs have not written back yet on that file system: if one has gigabytes to write at that moment,
@@ -1122,7 +1123,7 @@ its own part of the log. The update of Kdenlive 26.08.2 to 26.08.3 (2,354 new bl
 |---|---|---|---|---|
 | btrfs (a VM, caches dropped), an `fsync` per file and folder | 3,297 | 6.4 s | 4.95 s | 670 MB |
 | btrfs, `syncfs` | 23 (and 2 `syncfs`) | 4.7 s | 3.98 s | 619 MB |
-| ext4 (a desktop, warm caches), an `fsync` per file and folder | 3,297 | 5.6 s | 4.74 s | 586 MB |
+| ext4 (the host, warm caches), an `fsync` per file and folder | 3,297 | 5.6 s | 4.74 s | 586 MB |
 | ext4, `syncfs` | 23 (and 2 `syncfs`) | 5.8 s | 4.67 s | 586 MB |
 
 On ext4 the `fsync`s cost little once the writeback of each file has been started; there the update was 0.2 s slower (the cause was not measured). The writeback of each file is still started as

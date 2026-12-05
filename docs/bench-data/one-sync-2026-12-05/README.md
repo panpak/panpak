@@ -6,7 +6,7 @@ Each build had its own isolated home and store, so the update ran with that buil
 Linux 7.0 and 7.3).
 
 **What:** Kdenlive 26.08.2 to 26.08.3, packages converted on 2026-12-01 (the same as `../updates-2026-12-02/`), served over HTTPS from the host. The update
-writes 2,354 new blobs and a new tree. Five rounds for each build, alternated, then one round of each under `strace -f -c`.
+writes 2,354 new blobs (counted in `bench/silverblue/RESULTS.md`, the update profile) and a new tree. Five rounds for each build, alternated, then one round of each under `strace -f -c`.
 
 | Machine | File system | Caches before each update |
 |---|---|---|
@@ -29,7 +29,7 @@ Every round ended with exit code 0. The rounds under strace are slower (10.2 to 
 
 | File | What |
 |---|---|
-| `host.jsonl`, `vm.jsonl` | one row per round: `variant` (`main-N`, `pr2-N`, `strace-main`, `strace-pr2`), `wall_s`, `cpu_user_s`, `cpu_sys_s`, `written_bytes` (block output of the update and its children), `rx_bytes`, `reported_bytes`, `store_grew_bytes`, `load_before`, `caches_dropped`, `fs` |
+| `host.jsonl`, `vm.jsonl` | one row per round: `variant` (`main-N`, `pr2-N`, `strace-main`, `strace-pr2`), `wall_s`, `cpu_user_s`, `cpu_sys_s`, `written_bytes` (block output of the update and its children), `rx_bytes`, `reported_bytes`, `store_grew_bytes`, `load_before`, `caches_dropped`, `fs`; also `app`, `date`, `round`, `setup_rc`, `update_rc` (0 in every row), `idle_60s_bytes` (bytes received in the idle time before the update, 10 s on the host), `debug`, `patch_lines`, `one_sync` (null: the prototype option was not used) |
 | `strace-*.txt` | `strace -f -c` of the update, one per machine and build (`-pr` is pr2) (the machines ran in another language: the numbers in these files use a decimal comma) |
 | `psync.py` | the script that ran each round (a copy of `bench/silverblue/pclean.py` with `--no-drop` and `--idle`; its `--one-sync` option was for a prototype and was not used here) |
 

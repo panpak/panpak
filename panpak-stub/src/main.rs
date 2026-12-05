@@ -265,7 +265,8 @@ impl ChunkSource for StagedChunks {
 }
 
 /// Write the shared blob (atomic) and link it with a hardlink;
-/// fallback to copy if the fs does not support hardlinks.
+/// fallback to copy if the fs does not support hardlinks. A copy is synced at once (`fsync`), whichever way the tree is made durable
+/// afterwards: copies are rare, and so the rule of PANPAK-FORMAT.md 6.2 holds for them on every file system.
 fn link_or_copy(blob: &Path, dst: &Path, buf: Option<&[u8]>, mode: u32) -> Result<()> {
     if fs::hard_link(blob, dst).is_ok() {
         return Ok(());
@@ -274,8 +275,12 @@ fn link_or_copy(blob: &Path, dst: &Path, buf: Option<&[u8]>, mode: u32) -> Resul
         Some(b) => b.to_vec(),
         None => fs::read(blob)?,
     };
-    fs::write(dst, &data)?;
-    fs::set_permissions(dst, fs::Permissions::from_mode(mode))?;
+    let mut f = File::create(dst).with_context(|| format!("make {}", dst.display()))?;
+    f.write_all(&data)
+        .with_context(|| format!("write {}", dst.display()))?;
+    f.set_permissions(fs::Permissions::from_mode(mode))?;
+    f.sync_all()
+        .with_context(|| format!("sync {}", dst.display()))?;
     Ok(())
 }
 

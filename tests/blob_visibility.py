@@ -35,9 +35,17 @@ KNOWN_FS = (0xEF53, 0x9123_683E, 0x5846_5342, 0xF2F5_2010)  # ext4, btrfs, xfs, 
 
 
 def syncfs_expected(path):
-    t = subprocess.run(['stat', '-f', '-c', '%t', str(path)], capture_output=True, text=True, env=dict(os.environ, LC_ALL='C')).stdout.strip()
-    major, minor = (int(x) for x in re.match(r'(\d+)\.(\d+)', Path('/proc/sys/kernel/osrelease').read_text()).groups())
-    return int(t, 16) in KNOWN_FS and (major, minor) >= (5, 17)
+    t = int(subprocess.run(['stat', '-f', '-c', '%t', str(path)], capture_output=True, text=True, env=dict(os.environ, LC_ALL='C')).stdout.strip(), 16)
+    release = Path('/proc/sys/kernel/osrelease').read_text().strip()
+    major, minor = (int(x) for x in re.match(r'(\d+)\.(\d+)', release).groups())
+    if t == 0xEF53:  # only when the ext4 driver mounts it (the old ext2 driver has the same number)
+        dev = os.stat(path).st_dev
+        want = f'{os.major(dev)}:{os.minor(dev)}'
+        types = [l.split(' - ', 1)[1].split()[0] for l in Path('/proc/self/mountinfo').read_text().splitlines() if l.split()[2] == want]
+        if not types or types[0] not in ('ext4', 'ext3'):
+            return False
+    early_rc = (major, minor) == (5, 17) and re.search(r'-rc[12]\b', release) is not None
+    return t in KNOWN_FS and (major, minor) >= (5, 17) and not early_rc
 
 
 def run(args, env, ok=True, timeout=120):
@@ -65,7 +73,7 @@ def pack(tmp, env, name, changed):
 
 
 def trace(env, store, package, log, kill_at_first_rename):
-    args = ['strace', '-f', '-qq', '-y', '-o', log, '-e', 'trace=fsync,fdatasync,syncfs,rename,renameat,renameat2']
+    args = ['strace', '-f', '-qq', '-y', '-o', log, '-e', 'trace=fsync,fdatasync,syncfs,rename,renameat,renameat2,open,openat,mkdir,mkdirat']
     if kill_at_first_rename:
         args += ['-e', 'inject=rename,renameat,renameat2:signal=KILL:when=1']
     return subprocess.run(args + [str(BIN / 'panpak-stub'), 'prepare', str(package)], env=env, capture_output=True, text=True, timeout=120)
@@ -136,6 +144,16 @@ def case(base):
         fsync = [i for i, l in enumerate(lines) if re.search(r'\bfsync\(', l)]
         tree_named = next(i for i, l in enumerate(lines) if TREE_NAMED.search(l))
         assert any(last_name < i < tree_named for i in fsync), 'blobs/ is synced after the last blob is named'
+        # The folders are opened before anything is written in them (the error state of the file system is sampled at that open).
+        work = re.search(r'"([^"]*/blobs/\.work-[0-9]+-[0-9]+)/', lines[first_name]).group(1)
+        partial = re.search(r'"([^"]*/trees/[0-9a-f]{64}\.partial)"', lines[tree_named]).group(1)
+        for label, folder in (('work folder', work), ('tree', partial)):
+            q = re.escape(folder)
+            opened = next((i for i, l in enumerate(lines) if re.search(r'\bopen(at)?\(.*"' + q + r'", [^)]*O_DIRECTORY', l)), None)
+            made = next((i for i, l in enumerate(lines)
+                         if re.search(r'\b(open(at)?\(.*"' + q + r'/[^"]*", [^)]*O_CREAT|mkdir(at)?\(.*"' + q + r'/)', l)), None)
+            assert opened is not None and made is not None, f'{label}: open of the folder at line {opened}, first thing made in it at line {made}'
+            assert opened < made, f'{label}: the folder is opened before anything is made in it'
         if whole_fs:
             print(f'  syncfs calls: {[lines[i][:160] for i in syncfs]}; fsync calls: {len(fsync)}')
             assert len(syncfs) == 2, f'{len(syncfs)} syncfs calls in a whole run, 2 expected (the blobs, the tree)'
