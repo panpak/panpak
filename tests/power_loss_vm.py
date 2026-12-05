@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 """A real loss of power, on a virtual machine: install, update and rollback run in the guest while the host stops it dead (`virsh destroy`) at a random moment,
 at least 30 times; after each restart the store must be whole, or the error must be clear and its command must repair it. A MANUAL test (it needs a VM that the
-user starts and agrees to have killed; it is not in the CI). Written for the end of step 8 (after the garbage collection of 8e), not run yet.
+user starts and agrees to have killed; it is not in the CI: docs/CI.md says when to run it). Results: docs/POWER-LOSS.md.
 
 What it does, per cycle:
   1. the guest starts a workload in the background (install of version 1, update to version 2, rollback, update again, remove, again and again), in a store

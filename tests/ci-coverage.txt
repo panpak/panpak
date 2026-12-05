@@ -23,8 +23,8 @@ tests/joplin_fts_probe.py | manual | needs the real Joplin app; a probe of one d
 tests/kdenlive_clip.py | manual | needs the real Kdenlive app and its output. Run before every release and before the beta; moves to the weekly run when the apps are built from source (step 13b)
 tests/menu_refresh.py | manual | needs a GNOME session with a Shell extension, run as the logged-in user. Run at every round on the VMs
 tests/power_loss_vm.py | manual | needs a virtual machine that is killed (virsh destroy); docs/POWER-LOSS.md. Run by hand before every pull request that touches durability, and before the beta (docs/CI.md)
-tests/power_loss_dmlog.py | manual | needs a virtual machine, root and dm-log-writes; docs/POWER-LOSS.md. Run by hand before every pull request that touches durability, and before the beta (docs/CI.md)
-tests/power_loss_packs.py | manual | makes the packages for the two power-loss tests; run with them (before every pull request that touches durability, and before the beta)
+tests/power_loss_dmlog.py | manual | needs a virtual machine, root and dm-log-writes; docs/POWER-LOSS.md. Run by hand before the beta (docs/CI.md)
+tests/power_loss_packs.py | manual | makes the packages for the two power-loss tests; run with them (docs/CI.md)
 tests/tmp_use.py | manual | a measurement, not a test: the peak of /tmp, /dev/shm and TMPDIR of an app while it works. Run at the next round on the VMs during an export in OpenShot and in Audacity, and with an Electron app in use; the cap of /tmp is 256 MiB
 tests/exec_scan.py | manual | a measurement, not a test: which programs an app runs from the folders it writes (the rule behind exec_written). Run before every release and when an app of the harness is added or updated, with the app in use (Joplin writes a 7za in its cache); limit: Chromium makes its processes non-dumpable, so their maps cannot be read
 tests/sigfmt.py | helper | the signed message and the signature block of a package, for the tests that make packages by hand

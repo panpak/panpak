@@ -32,9 +32,10 @@ exists, or after a `remove`). No point needed `panpak repair`.
 The guest runs `install`, `update`, `rollback`, `update --stage`, `apply`, `remove` in a loop on its own disk. The host runs `virsh destroy` after a random 0.3 to
 7 s, starts the VM, waits for ssh, and the same check runs.
 
-| Cycles | OK at once | OK after a repair | Failed |
-|---|---|---|---|
-| 30 | 30 | 0 | 0 |
+| Run | Cycles | OK at once | OK after a repair | Failed |
+|---|---|---|---|---|
+| first run (step 8, date and commit not recorded) | 30 | 30 | 0 | 0 |
+| 2026-12-05, main f8a1c17 with the fix of the test key; Fedora Silverblue 45 guest, btrfs, 4 CPUs; seed 1796459100, kills after 0.3 to 6.8 s | 30 | 30 | 0 | 0 |
 
 ## Limits
 

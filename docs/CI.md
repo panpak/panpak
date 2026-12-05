@@ -68,7 +68,7 @@ Every file of `tests/` runs in at least one level of the CI, or is listed in `te
 
 **The power-loss tests are not in the CI.** `tests/power_loss_vm.py` needs a virtual machine that it kills again and again (`virsh destroy`), and `tests/power_loss_dmlog.py`
 needs root and `dm-log-writes` in a VM; `tests/power_loss_packs.py` makes their packages. Nothing runs them by itself, so they are run by hand: `tests/power_loss_vm.py`
-with 30 cycles before every pull request that touches durability (the store, `panpak-core/src/durable.rs`, and the steps of `install`, `update`, `rollback`, `apply`,
-`remove`, `gc` and `repair` that write to the store), and both tests before the beta. How to run them, and their last results: docs/POWER-LOSS.md. A manual test can
+with 30 cycles before every pull request that touches durability (the store, `panpak-core/src/durable.rs`, and the writes of the steps that the test runs: `install`,
+`update`, `update --stage`, `apply`, `rollback` and `remove`; `gc` and `repair` are not in its loop), and both tests before the beta. How to run them, and their last results: docs/POWER-LOSS.md. A manual test can
 break without anyone seeing it: from step 9 PR 4 (keys that can be recovered) to 2026-12-05 `panpak pack` refused the test key of these scripts (it had no recovery commitment), so they stopped
 before the first cycle.
