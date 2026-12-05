@@ -16,7 +16,7 @@ Measured on one machine (Ubuntu, kernel 7.0, ext4 on LVM, 16 cores, release bina
 | a start (`--version` of the app, warm) | 23 ms |
 
 Of the 0.3 to 0.5 s of an install, the decoding and writing of the files are the smaller part: the rest is making 938 folders, the links, and
-the `fsync`s that keep a power loss from leaving a link to something that is not on disk (PANPAK-FORMAT.md 6.2). A mounted image has none of that: one file is written
+the syncs that keep a power loss from leaving a link to something that is not on disk (PANPAK-FORMAT.md 6.2; thousands of `fsync`s when this was written, two `syncfs` since 2026-12). A mounted image has none of that: one file is written
 and synced. That is the whole attraction.
 
 ## 2. The four ways to mount an image
@@ -53,7 +53,7 @@ path, the memory of the FUSE process (one per mounted app, resident while it run
 ## 4. What would be gained
 
 - **Install**: from 0.3 to 0.5 s down to the time of one write and one `fsync` of an image of 41 MB (about 0.1 s, not measured as an install). The folders, the links and the
-  thousands of `fsync`s go away.
+  syncs of the tree go away.
 - **Disk**: the compressed image is a third of the tree (41 MB against 133 MB for Text Editor). Shared files between apps would be shared only by an object store under it (composefs), not by squashfs;
   the hard links of identical files that the tree already has are worth more than the compression for the GTK apps that share libraries (measured in 8a: 219 MB stored for three apps whose trees sum to 380 MB).
 - **Integrity**: with composefs and fs-verity, the kernel checks every file as it is read, and a tree cannot be changed under a running app. Today the tree is checked at install and by

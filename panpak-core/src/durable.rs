@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Writing the store so that a link is never on disk before what it leads to. PANPAK-FORMAT.md section 6.2.
 //!
-//! The rule: a link (`current`, a tree published by a rename, a record) is made only after the data and the directory entries
-//! it leads to are written back. That takes `fsync` on exactly the files and folders of Panpak, in that order, and nothing
-//! else: `syncfs` would also write the data of every other program on the file system. Many files are made durable by asking
-//! the kernel to start the writeback of each as it is written (`start_writeback`, `sync_file_range`) and calling `fsync` on
-//! each at the end: measured on ext4, 3240 files of 123 MB cost 0.7 s that way and about 8 s with an `fsync` after each file.
+//! The rule: a link (`current`, a tree published by a rename, a blob named in `blobs/`, a record) is made only after the data and the
+//! directory entries it leads to are written back. The many files and folders of a new tree are made durable together (`DurableBatch`): one
+//! `syncfs` of their file system before the name that makes them visible, on the file systems where that is known to be enough, else an
+//! `fsync` of each. Either way the kernel is asked to start the writeback of each file as it is written (`start_writeback`,
+//! `sync_file_range`). `syncfs` also writes the data of the other programs on that file system, and waits for it: accepted
+//! (PANPAK-FORMAT.md 6.2 gives the reason and the numbers). The few other links (records, `current`, `previous`) are synced one by one.
 use anyhow::{Context, Result};
 use std::{
     fs::{self, File, OpenOptions},
@@ -15,7 +16,7 @@ use std::{
 };
 
 /// Ask the kernel to start writing the data of this file now, without waiting. Best effort: a file system that does not
-/// support it just does nothing here, and the `fsync` at the end still makes the file durable.
+/// support it just does nothing here, and the sync at the end still makes the file durable.
 pub fn start_writeback(f: &File) {
     // SAFETY: sync_file_range(2) on a descriptor this function does not own beyond the call; the result is ignored on purpose.
     unsafe {
@@ -35,6 +36,68 @@ pub fn fsync_dir(path: &Path) -> Result<()> {
     File::open(path)
         .and_then(|f| f.sync_all())
         .with_context(|| format!("sync folder {}", path.display()))
+}
+
+/// The many new files of one folder (the blobs of a work folder, or a whole tree), made durable together. Opened right after the folder is
+/// made and before anything is written in it: the descriptor then holds the error state of the file system from that moment, so `syncfs`
+/// reports every write error since then even when another program has already been told of it (the kernel keeps one error counter per file
+/// system and samples it at open).
+///
+/// `syncfs` is used only where it is known to write back and commit everything, errors included: ext4, btrfs, xfs and f2fs, on Linux 5.17
+/// or later (before 5.17 `syncfs` drops the error of the commit of the file system). Anywhere else (FUSE, NFS, SMB, eCryptfs, overlay,
+/// tmpfs, an older kernel) the caller syncs each file and folder with `fsync`, as before.
+pub struct DurableBatch {
+    dir: File,
+    whole_fs: bool,
+}
+
+impl DurableBatch {
+    pub fn open(dir: &Path) -> Result<Self> {
+        let f = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
+            .open(dir)
+            .with_context(|| format!("open {}", dir.display()))?;
+        // SAFETY: fstatfs(2) on a descriptor owned by `f`, into a zeroed struct of the right type.
+        let mut st: libc::statfs = unsafe { std::mem::zeroed() };
+        let f_type = if unsafe { libc::fstatfs(f.as_raw_fd(), &mut st) } == 0 {
+            Some(st.f_type as u64 & 0xffff_ffff)
+        } else {
+            None
+        };
+        let release = fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default();
+        let whole_fs = f_type.is_some_and(|t| syncfs_is_enough(t, &release));
+        Ok(Self { dir: f, whole_fs })
+    }
+
+    /// True when one `sync_fs` makes the files of this folder durable; false when the caller must `fsync` each file and folder.
+    pub fn uses_syncfs(&self) -> bool {
+        self.whole_fs
+    }
+
+    /// `syncfs` of the file system of the folder: every file and folder written on it is on disk when it returns (the data of other programs
+    /// too, which it waits for).
+    pub fn sync_fs(&self) -> Result<()> {
+        // SAFETY: syncfs(2) on a descriptor owned by `self.dir`.
+        if unsafe { libc::syncfs(self.dir.as_raw_fd()) } != 0 {
+            return Err(std::io::Error::last_os_error())
+                .context("sync the file system of the store");
+        }
+        Ok(())
+    }
+}
+
+/// The file systems whose `syncfs` writes back the data and commits the metadata and reports an error of either (their magic numbers,
+/// statfs(2)), and a kernel that returns the error of the commit (5.17 and later).
+fn syncfs_is_enough(f_type: u64, release: &str) -> bool {
+    const EXT4: u64 = 0xEF53; // ext2, ext3 and ext4 share it; ext4 is what mounts them today
+    const BTRFS: u64 = 0x9123_683E;
+    const XFS: u64 = 0x5846_5342;
+    const F2FS: u64 = 0xF2F5_2010;
+    let mut parts = release.trim().split(['.', '-']);
+    let major: u32 = parts.next().and_then(|p| p.parse().ok()).unwrap_or(0);
+    let minor: u32 = parts.next().and_then(|p| p.parse().ok()).unwrap_or(0);
+    matches!(f_type, EXT4 | BTRFS | XFS | F2FS) && (major, minor) >= (5, 17)
 }
 
 /// `fsync` of many files, `threads` at a time (the same reason as for folders: the syncs wait for the disk together).
@@ -275,6 +338,42 @@ mod tests {
         let f = File::open(d.join("ro")).unwrap();
         start_writeback(&f);
         let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_batch_opens_a_folder_only_and_syncs_its_file_system() {
+        let d = dir("batch");
+        fs::write(d.join("f"), b"x").unwrap();
+        let b = DurableBatch::open(&d).unwrap();
+        b.sync_fs().unwrap();
+        assert!(
+            DurableBatch::open(&d.join("f")).is_err(),
+            "a file is not a folder"
+        );
+        assert!(DurableBatch::open(&d.join("no/such")).is_err());
+        std::os::unix::fs::symlink(&d, d.join("link")).unwrap();
+        assert!(
+            DurableBatch::open(&d.join("link")).is_err(),
+            "a link is not followed"
+        );
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn syncfs_only_on_the_known_file_systems_and_kernels() {
+        for t in [0xEF53, 0x9123_683E, 0x5846_5342, 0xF2F5_2010] {
+            assert!(syncfs_is_enough(t, "6.8.0-41-generic\n"));
+            assert!(syncfs_is_enough(t, "5.17.0"));
+            assert!(
+                !syncfs_is_enough(t, "5.16.20"),
+                "before 5.17 the error of the commit is dropped"
+            );
+            assert!(!syncfs_is_enough(t, ""));
+        }
+        // FUSE, NFS, eCryptfs, overlay, tmpfs: an fsync of each file.
+        for t in [0x6573_5546, 0x6969, 0xF15F, 0x794C_7630, 0x0102_1994] {
+            assert!(!syncfs_is_enough(t, "7.0.0"), "{t:#x}");
+        }
     }
 
     trait FromModeForTest {

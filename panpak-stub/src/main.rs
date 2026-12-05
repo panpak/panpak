@@ -756,6 +756,8 @@ fn make_files(
             .unwrap_or(0)
     ));
     fs::create_dir(&work_dir).with_context(|| format!("make {}", work_dir.display()))?;
+    // Opened now, before anything is written in it, so that the sync below reports any write error from here on (see `DurableBatch`).
+    let batch = panpak_core::durable::DurableBatch::open(&work_dir)?;
     // The work: the large files by parts (they are the long pieces, first), then the other blobs, one piece each.
     let mut work: Vec<Work> = Vec::new();
     let mut large: Vec<usize> = Vec::new();
@@ -942,12 +944,18 @@ fn make_files(
         written.push(names[i].clone());
     }
     made.blobs_written = written.len();
-    // Publish the blobs: on disk first, then named.
+    // Publish the blobs: on disk first, then named. One `syncfs` of the file system of the work folder waits for all of them (each was asked
+    // to start its writeback as it was written); a sync per file costs much more on btrfs (PANPAK-FORMAT.md 6.2). Where `syncfs` is not
+    // known to be enough, each blob is synced.
     let t = std::time::Instant::now();
     panpak_core::failpoint!("prepare.blobs_written");
     if !written.is_empty() {
-        let in_work: Vec<PathBuf> = written.iter().map(|n| work_dir.join(n)).collect();
-        panpak_core::durable::fsync_files(&in_work, sync_threads())?;
+        if batch.uses_syncfs() {
+            batch.sync_fs()?;
+        } else {
+            let in_work: Vec<PathBuf> = written.iter().map(|n| work_dir.join(n)).collect();
+            panpak_core::durable::fsync_files(&in_work, sync_threads())?;
+        }
         panpak_core::failpoint!("prepare.blobs_synced");
         par_each(&written, work_threads(), &|n: &String| {
             let dst = blobs.join(n);
@@ -1059,6 +1067,8 @@ fn materialize_from(
     let tmp = tree.with_extension("partial");
     remove_partial_tree(&tmp)?;
     fs::create_dir_all(&tmp)?;
+    // Opened before anything is written in the tree (see `DurableBatch`).
+    let batch = panpak_core::durable::DurableBatch::open(&tmp)?;
     let blobs = store.join("blobs");
     fs::create_dir_all(&blobs)?;
 
@@ -1243,21 +1253,25 @@ fn materialize_from(
     panpak_core::failpoint!("prepare.tree_complete");
     let t_meta = t_links.elapsed();
     let t_sync = std::time::Instant::now();
-    // Everything is made; now it is made durable, files first (each was asked to start its writeback as it was written, so the
-    // `fsync`s here mostly wait for writes that are already under way), then the blobs folder, then every folder of the tree and the mark.
-    let t_files = t_sync.elapsed();
-    panpak_core::durable::fsync_file(&tmp.join(".complete"))?;
+    // Everything is made; now it is made durable before it is named: one `syncfs` of the file system of the tree (its folders, its
+    // links, the mark, and the copies of files that could not be linked), then `blobs/` on its own, in case it is on another file system.
+    // Where `syncfs` is not known to be enough: the mark and every folder of the tree, each with `fsync`.
+    if batch.uses_syncfs() {
+        batch.sync_fs()?;
+    } else {
+        panpak_core::durable::fsync_file(&tmp.join(".complete"))?;
+        fsync_tree_dirs(&tmp)?;
+    }
+    let t_tree = t_sync.elapsed();
     panpak_core::durable::fsync_dir(&blobs)?;
     let t_blobs = t_sync.elapsed();
-    fsync_tree_dirs(&tmp)?;
-    let t_dirs = t_sync.elapsed();
     panpak_core::failpoint!("prepare.tree_synced");
     fs::rename(&tmp, &tree)?;
     panpak_core::failpoint!("prepare.tree_renamed");
     panpak_core::durable::fsync_dir(&store.join("trees"))?;
     if panpak_core::debug_enabled() {
         eprintln!(
-            "panpak: debug: folders {:.0} ms, files {:.0} ms (wall), links {:.0} ms; tree made in {:.0} ms ({} threads, {} blobs written for {} files): decode {:.0} ms, write {:.0} ms (cpu time of all threads), links and times {:.0} ms, fsync {:.0} ms (files {:.0}, blobs folder {:.0}, tree folders {:.0})",
+            "panpak: debug: folders {:.0} ms, files {:.0} ms (wall), links {:.0} ms; tree made in {:.0} ms ({} threads, {} blobs written for {} files): decode {:.0} ms, write {:.0} ms (cpu time of all threads), links and times {:.0} ms, sync {:.0} ms (the tree {:.0}, blobs folder {:.0}; syncfs: {})",
             t_folders.as_secs_f64() * 1000.0,
             t_files_wall.as_secs_f64() * 1000.0,
             t_links_only.as_secs_f64() * 1000.0,
@@ -1269,9 +1283,9 @@ fn materialize_from(
             t_write.as_secs_f64() * 1000.0,
             t_meta.as_secs_f64() * 1000.0,
             t_sync.elapsed().as_secs_f64() * 1000.0,
-            t_files.as_secs_f64() * 1000.0,
-            (t_blobs - t_files).as_secs_f64() * 1000.0,
-            (t_dirs - t_blobs).as_secs_f64() * 1000.0
+            t_tree.as_secs_f64() * 1000.0,
+            (t_blobs - t_tree).as_secs_f64() * 1000.0,
+            batch.uses_syncfs()
         );
     }
     File::create(tree.with_extension("readonly"))?;
