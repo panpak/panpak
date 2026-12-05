@@ -19,6 +19,7 @@ mod errors;
 pub mod failpoint;
 pub mod filechooser;
 pub mod frames;
+pub mod glibcfam;
 pub mod host;
 pub mod i18n;
 pub mod iconcache;
@@ -3937,6 +3938,9 @@ pub mod abi {
                     continue;
                 }
                 if m.is_dir() {
+                    if p.strip_prefix(tree).is_ok_and(crate::glibcfam::in_family) {
+                        continue;
+                    }
                     // Descends everywhere (symlinks are not followed: no cycles).
                     // Filtering by dir name ("only lib*") misses libs
                     // bundled in non-standard paths (e.g. PyQt5's Qt under
@@ -4022,7 +4026,11 @@ pub mod abi {
             None
         };
         let mut map = HashMap::new();
-        let mut sorted: Vec<&crate::Entry> = entries.iter().collect();
+        // The glibc family of `.panpak/glibc/` is not a library of the tree: the start puts it in place of the system's (glibcfam).
+        let mut sorted: Vec<&crate::Entry> = entries
+            .iter()
+            .filter(|e| !crate::glibcfam::in_family(&e.path))
+            .collect();
         sorted.sort_by(|a, b| a.path.cmp(&b.path));
         // The same order of precedence as the folder: libraries and the loader by name, then ELF files by name, then other links to a `.so`, then the SONAMEs.
         let mut elfs: Vec<&crate::Entry> = Vec::new();

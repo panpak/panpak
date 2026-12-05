@@ -416,6 +416,63 @@ pub fn find_lib(root: &Path, dirs: &[PathBuf], soname: &str) -> Option<PathBuf> 
     None
 }
 
+/// Prototype (glibcfam): copy the glibc family of the image into `.panpak/glibc/` (the loader, the libraries of `glibcfam::NAMES` that the image has, the
+/// gconv folder compiled in its `libc.so.6`) and the Wayland family into `.panpak/wayland/`, then rewrite the interpreter of every program of the tree
+/// to the loader of the farm. `None` for an image without a glibc.
+fn copy_families(root: &Path, dirs: &[PathBuf], tree: &Path) -> Result<Option<(usize, usize)>> {
+    use panpak_core::glibcfam;
+    let Some(libc) = find_lib(root, dirs, "libc.so.6") else {
+        return Ok(None);
+    };
+    let mut n = 0;
+    for (dir, names) in [
+        (glibcfam::DIR, glibcfam::NAMES),
+        (glibcfam::WAYLAND_DIR, glibcfam::WAYLAND),
+        (glibcfam::DIR, &[glibcfam::LOADER][..]),
+    ] {
+        ensure_dirs(tree, &tree.join(dir))?;
+        for name in names {
+            if let Some(real) = find_lib(root, dirs, name) {
+                copy_file(&real, &tree.join(dir).join(name))?;
+                std::fs::set_permissions(
+                    tree.join(dir).join(name),
+                    std::fs::Permissions::from_mode(0o755),
+                )?;
+                n += 1;
+            }
+        }
+    }
+    let fam = tree.join(glibcfam::DIR);
+    ensure!(
+        fam.join(glibcfam::LOADER).is_file(),
+        "the image has a libc.so.6 and no {}",
+        glibcfam::LOADER
+    );
+    let bytes = std::fs::read(&libc).with_context(|| format!("read {}", libc.display()))?;
+    let gconv = glibcfam::gconv_dir(&bytes)
+        .context("no gconv folder is compiled in the libc.so.6 of the image")?;
+    let src = root.join(gconv.trim_start_matches('/'));
+    ensure!(
+        src.join("gconv-modules").is_file(),
+        "the image has no {gconv}/gconv-modules"
+    );
+    copy_tree(&src, &fam.join("gconv"))?;
+    let mut files = Vec::new();
+    walk_files(tree, &mut files);
+    let mut rewritten = 0;
+    for f in files.iter().filter(|f| {
+        is_elf(f) && !f.strip_prefix(tree).is_ok_and(glibcfam::in_family) && !f.is_symlink()
+    }) {
+        let file = std::fs::OpenOptions::new().read(true).write(true).open(f)?;
+        if panpak_core::interp::rewrite_to(&file, glibcfam::SYSTEM_LOADER, glibcfam::FARM_LOADER)
+            .with_context(|| format!("rewrite the interpreter of {}", f.display()))?
+        {
+            rewritten += 1;
+        }
+    }
+    Ok(Some((n, rewritten)))
+}
+
 fn sandbox_run(i: &Inputs, argv: &[&str], what: &str) -> Result<()> {
     sandbox::Run::new(i.root, i.shim, argv)
         .bind(i.tree, "/tree", true)
@@ -812,6 +869,13 @@ pub fn collect(i: &Inputs) -> Result<Collected> {
             keep
         }
     };
+    // 11. The carried families and the loader of the farm (prototype, glibcfam): the start uses a family only where the system's is older.
+    if let Some((n, progs)) = copy_families(i.root, &dirs, i.tree)? {
+        notes.push(format!(
+            "glibc and Wayland families copied to .panpak: {n} libraries; {progs} programs start from {}",
+            panpak_core::glibcfam::FARM_LOADER
+        ));
+    }
     Ok(Collected {
         env,
         needs,

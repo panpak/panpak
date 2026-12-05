@@ -279,7 +279,21 @@ fn resolve_in(
     trace(&format!("host inventory: {} us", t_i.elapsed().as_micros()));
     // Without a reliable host inventory nothing is cached.
     let cacheable = inv.is_some();
-    let host = inv.unwrap_or_else(abi::host_libs);
+    let mut host = inv.unwrap_or_else(abi::host_libs);
+    // The carried families (prototype, glibcfam): a family that wins stands for the system's in the inventory, so the rules and the symbol check see
+    // what the app will run with; its members and the loader become links of the farm.
+    let carried = tree.join(panpak_core::glibcfam::DIR).is_dir();
+    let choice = panpak_core::glibcfam::choose(tree, &host);
+    let members = if carried {
+        panpak_core::glibcfam::apply(tree, &choice, &mut host)
+    } else {
+        Vec::new()
+    };
+    trace(&format!(
+        "glibc of the {}, Wayland of the {}",
+        if choice.glibc { "package" } else { "system" },
+        if choice.wayland { "package" } else { "system" }
+    ));
     let key = key.filter(|_| cacheable);
     let cache_path = cache_path.filter(|_| cacheable);
     let started = std::time::Instant::now();
@@ -332,7 +346,19 @@ fn resolve_in(
         resolution.steps,
         resolution.changed.len()
     ));
-    let decisions = &resolution.decisions;
+    let mut decisions = resolution.decisions.clone();
+    if carried {
+        for n in &members {
+            if !decisions.iter().any(|(d, _)| d == n) {
+                decisions.push((n.clone(), abi::Source::Host(host[n].clone())));
+            }
+        }
+        decisions.push((
+            panpak_core::glibcfam::LOADER_LINK.to_string(),
+            abi::Source::Host(choice.loader.clone()),
+        ));
+    }
+    let decisions = &decisions;
     if panpak_core::debug_enabled() && !resolution.changed.is_empty() {
         eprintln!(
             "panpak: libraries taken from their other copy so that every symbol is defined: {}",

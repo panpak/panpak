@@ -200,10 +200,46 @@ pub fn rewrite(f: &File) -> io::Result<Rewrite> {
     Ok(Rewrite::Rewritten)
 }
 
+/// Prototype (glibcfam): rewrite in place an interpreter that is exactly `from` to `to`, a path no longer than it, the rest of the segment filled with
+/// NUL bytes (the kernel reads the path up to the first NUL; the segment keeps its size). True when the file was changed.
+pub fn rewrite_to(f: &File, from: &str, to: &str) -> io::Result<bool> {
+    let Some(i) = read(f)? else {
+        return Ok(false);
+    };
+    if i.path != from.as_bytes() || !i.ends_with_nul || (to.len() as u64) >= i.size {
+        return Ok(false);
+    }
+    let mut seg = vec![0u8; i.size as usize];
+    seg[..to.len()].copy_from_slice(to.as_bytes());
+    f.write_all_at(&seg, i.offset)?;
+    if read(f)?.map(|a| a.path) != Some(to.as_bytes().to_vec()) {
+        return Err(io::Error::other(
+            "the interpreter did not read back as written",
+        ));
+    }
+    Ok(true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::{fs, io::Write, path::PathBuf};
+
+    #[test]
+    fn the_loader_is_rewritten_to_a_shorter_path_padded_with_nul() {
+        let p = std::env::temp_dir().join(format!("panpak-interp-farm-{}", std::process::id()));
+        fs::write(&p, elf64(b"/lib64/ld-linux-x86-64.so.2\0", 200)).unwrap();
+        let f = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&p)
+            .unwrap();
+        assert!(rewrite_to(&f, "/lib64/ld-linux-x86-64.so.2", "/t/.farm/loader").unwrap());
+        let i = read(&f).unwrap().unwrap();
+        assert_eq!((i.path.as_slice(), i.size), (&b"/t/.farm/loader"[..], 28));
+        assert!(!rewrite_to(&f, "/lib64/ld-linux-x86-64.so.2", "/t/.farm/loader").unwrap());
+        fs::remove_file(&p).unwrap();
+    }
 
     /// An ELF64 with one program header of type PT_INTERP whose segment (the bytes `interp`) starts at `at`.
     fn elf64(interp: &[u8], at: usize) -> Vec<u8> {

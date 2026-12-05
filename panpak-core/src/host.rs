@@ -9,7 +9,14 @@ use anyhow::Result;
 
 /// The keys of `[host]`, for the schema and for the list of critical paths.
 pub const KEYS: &[&str] = &[
-    "arch", "glibc", "kernel", "landlock", "display", "portals", "bus",
+    "arch",
+    "glibc",
+    "glibc_carried",
+    "kernel",
+    "landlock",
+    "display",
+    "portals",
+    "bus",
 ];
 /// The architectures this panpak knows.
 pub const ARCHS: &[&str] = &["x86_64", "aarch64"];
@@ -29,6 +36,9 @@ pub struct Host {
     /// The oldest glibc of the system that the files of the tree can use, `2.39`: written by `pack` from the symbol versions of the files; an author may raise it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub glibc: Option<String>,
+    /// The glibc that the tree carries in `.panpak/glibc/` (the highest version its `libc.so.6` defines): written by `pack`. Prototype.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub glibc_carried: Option<String>,
     /// The oldest Linux kernel the app needs, `5.15`. Given by the author.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kernel: Option<String>,
@@ -64,7 +74,11 @@ pub fn numbers(v: &str) -> Option<Vec<u32>> {
 /// does not know (a display, a portal, a bus, an architecture) is a requirement that it cannot check: "update panpak".
 pub fn validate(h: &Host) -> Result<()> {
     let bad = |field: &str, why: &str| crate::validate::bad_field(&format!("host.{field}"), why);
-    for (field, v) in [("glibc", &h.glibc), ("kernel", &h.kernel)] {
+    for (field, v) in [
+        ("glibc", &h.glibc),
+        ("glibc_carried", &h.glibc_carried),
+        ("kernel", &h.kernel),
+    ] {
         if let Some(v) = v {
             if numbers(v).is_none() {
                 return Err(bad(field, "must be a version like 2.39"));
@@ -313,7 +327,12 @@ pub fn unmet(h: &Host, f: &Facts, scope: Scope) -> Vec<Unmet> {
         }
     }
     if let (true, Some(g), Some(have)) = (at("glibc"), &h.glibc, &f.glibc) {
-        if numbers(have).zip(numbers(g)).is_some_and(|(h, n)| h < n) {
+        // A package that carries a glibc at least as new as the one it needs is served by it where the system's is older (glibcfam).
+        let carried = h.glibc_carried.as_deref().and_then(numbers);
+        if numbers(have)
+            .zip(numbers(g))
+            .is_some_and(|(h, n)| h < n && carried.is_none_or(|c| c < n))
+        {
             out.push(Unmet {
                 key: "glibc",
                 code: ErrorCode::E2005,
@@ -481,6 +500,7 @@ mod tests {
             display: Some(vec!["x11".into(), "wayland".into()]),
             portals: Some(vec!["document".into()]),
             bus: Some("private".into()),
+            glibc_carried: None,
         };
         assert!(unmet(&h, &facts(), Scope::All).is_empty());
         assert!(unmet(&Host::default(), &Facts::default(), Scope::All).is_empty());
@@ -496,6 +516,7 @@ mod tests {
             display: Some(vec!["x11".into()]),
             portals: Some(vec!["document".into()]),
             bus: Some("private".into()),
+            glibc_carried: None,
         };
         let f = Facts {
             portals: vec![],

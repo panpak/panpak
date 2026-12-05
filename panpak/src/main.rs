@@ -2478,11 +2478,19 @@ fn add_license_entries(payload: &mut Vec<PayloadEntry>) -> Result<()> {
     ensure!(
         !payload
             .iter()
-            .any(|p| p.entry.path.starts_with(panpak_core::RESERVED_TOP)),
+            .any(|p| p.entry.path.starts_with(panpak_core::RESERVED_TOP)
+                && p.entry.path != Path::new(panpak_core::RESERVED_TOP)
+                && !panpak_core::glibcfam::in_family(&p.entry.path)),
         "the top-level path {} is reserved for embedded licenses: rename it in the tree",
         panpak_core::RESERVED_TOP
     );
+    let has_top = payload
+        .iter()
+        .any(|p| p.entry.path == Path::new(panpak_core::RESERVED_TOP));
     for dir in [panpak_core::RESERVED_TOP, panpak_core::LICENSES_DIR] {
+        if has_top && dir == panpak_core::RESERVED_TOP {
+            continue;
+        }
         payload.push(PayloadEntry {
             entry: Entry {
                 path: PathBuf::from(dir),
@@ -3237,12 +3245,16 @@ fn cmd_pack(
         for p in payload.iter_mut() {
             if let (Some(src), None, Kind::File { .. }) = (&p.source, &p.data, &p.entry.kind) {
                 p.entry.info = file_info_of(src, p.entry.mode)?;
-                if p.entry.info.is_elf() {
+                // The carried families are not libraries of the app: their needs and modules are their own (glibcfam).
+                if p.entry.info.is_elf() && !panpak_core::glibcfam::in_family(&p.entry.path) {
                     let interp = panpak_core::interp::read(
                         &File::open(src).with_context(|| format!("read {}", src.display()))?,
                     )
                     .with_context(|| format!("read {}", src.display()))?;
-                    if let Some(i) = interp.filter(|i| panpak_core::interp::in_tree(&i.path)) {
+                    if let Some(i) = interp.filter(|i| {
+                        panpak_core::interp::in_tree(&i.path)
+                            && i.path != panpak_core::glibcfam::FARM_LOADER.as_bytes()
+                    }) {
                         under_t.push((p.entry.path.clone(), i.path));
                     }
                     let needs =
@@ -3408,12 +3420,39 @@ fn cmd_pack(
             host.arch.is_none(),
             "[host].arch is written by `panpak pack`: remove it from panpak.toml"
         );
-        let bundles_libc = payload
+        let bundles_libc = payload.iter().any(|p| {
+            p.entry.path.file_name().is_some_and(|n| n == "libc.so.6")
+                && !panpak_core::glibcfam::in_family(&p.entry.path)
+        });
+        // The glibc that the tree carries in `.panpak/glibc/` (glibcfam): the highest version its libc defines. It serves the files of the tree, so it must
+        // be at least the one they need (checked below).
+        let family_libc = payload
             .iter()
-            .any(|p| p.entry.path.file_name().is_some_and(|n| n == "libc.so.6"));
+            .find(|p| p.entry.path == Path::new(panpak_core::glibcfam::DIR).join("libc.so.6"))
+            .and_then(|p| p.source.clone());
+        let carried = match &family_libc {
+            Some(src) => Some(
+                panpak_core::glibcfam::defined_version(src)
+                    .with_context(|| format!("{}: no GLIBC_x.y version defined", src.display()))?,
+            ),
+            None => None,
+        };
+        if carried.is_some() {
+            let fam = Path::new(panpak_core::glibcfam::DIR);
+            for n in [panpak_core::glibcfam::LOADER, "gconv/gconv-modules"] {
+                ensure!(
+                    payload.iter().any(|p| p.entry.path == fam.join(n)),
+                    "the glibc family in {} has no {n}",
+                    fam.display()
+                );
+            }
+        }
         let mut best: Option<Vec<u32>> = None;
         if !bundles_libc {
-            for p in payload.iter() {
+            for p in payload
+                .iter()
+                .filter(|p| !panpak_core::glibcfam::in_family(&p.entry.path))
+            {
                 if let Some(src) = &p.source {
                     if let Some(v) = panpak_core::glibc_needed(src)
                         .with_context(|| format!("scan {}", src.display()))?
@@ -3438,7 +3477,17 @@ fn cmd_pack(
             (Some(a), Some(b)) => Some(a.max(b)),
             (a, b) => a.or(b),
         };
-        host.glibc = floor.map(|v| v.iter().map(u32::to_string).collect::<Vec<_>>().join("."));
+        let dotted = |v: &Vec<u32>| v.iter().map(u32::to_string).collect::<Vec<_>>().join(".");
+        if let (Some(c), Some(f)) = (&carried, &floor) {
+            ensure!(
+                c >= f,
+                "the glibc family in .panpak/glibc is {} and the files of the tree need {}",
+                dotted(c),
+                dotted(f)
+            );
+        }
+        host.glibc = floor.as_ref().map(dotted);
+        host.glibc_carried = carried.as_ref().map(dotted);
         host.arch = Some(std::env::consts::ARCH.to_string());
         man.host = Some(host);
     }
