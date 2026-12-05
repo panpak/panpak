@@ -152,7 +152,7 @@ def main():
                 def gone(timeout=15):
                     t0 = time.perf_counter()
                     while time.perf_counter() - t0 < timeout:
-                        left = subprocess.run(['pgrep', '-x', 'joplin'], capture_output=True, text=True)
+                        left = subprocess.run(['pgrep', '-x', 'joplin'], capture_output=True, text=True, env=dict(os.environ, LC_ALL='C'))
                         if left.stdout.strip() == '':
                             return True
                         time.sleep(0.5)
@@ -170,7 +170,7 @@ def main():
                         try:
                             while time.perf_counter() - t0 < 90:
                                 w = subprocess.run(['xwininfo', '-root', '-tree'],
-                                                   env={'DISPLAY': display}, capture_output=True,
+                                                   env={'DISPLAY': display, 'LC_ALL': 'C'}, capture_output=True,
                                                    text=True).stdout
                                 if '"Joplin"' in w or 'appimagekit-joplin' in w:
                                     dt = time.perf_counter() - t0
@@ -185,7 +185,7 @@ def main():
                             return dt, fails
                         fails += 1
                         w = subprocess.run(['xwininfo', '-root', '-tree'],
-                                           env={'DISPLAY': display}, capture_output=True,
+                                           env={'DISPLAY': display, 'LC_ALL': 'C'}, capture_output=True,
                                            text=True).stdout
                         (WORK / 'joplin-nowindow.txt').write_text(
                             f'fails={fails}\nargv={argv[0]}\n' + w)
@@ -244,7 +244,7 @@ def main():
                         out[label]['retries'] = retries
                         print('joplin', cname, label, round(out[label]['median'], 3),
                               f'(retry {retries})', flush=True)
-                        left = subprocess.run(['pgrep', '-x', 'joplin'], capture_output=True, text=True)
+                        left = subprocess.run(['pgrep', '-x', 'joplin'], capture_output=True, text=True, env=dict(os.environ, LC_ALL='C'))
                         assert left.stdout.strip() == '', f'leftovers: {left.stdout}'
                     cols[cname] = out
                     res['joplin'] = cols

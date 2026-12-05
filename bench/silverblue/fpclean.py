@@ -25,7 +25,7 @@ FLATHUB = 'https://dl.flathub.org/repo/flathub.flatpakrepo'
 
 
 def iface():
-    return re.search(r'dev (\S+)', subprocess.run(['ip', '-o', 'route', 'get', '1.1.1.1'], capture_output=True, text=True).stdout).group(1)
+    return re.search(r'dev (\S+)', subprocess.run(['ip', '-o', 'route', 'get', '1.1.1.1'], capture_output=True, text=True, env=dict(os.environ, LC_ALL='C')).stdout).group(1)
 
 
 def rx(dev):
@@ -33,7 +33,7 @@ def rx(dev):
 
 
 def du(p):
-    return int(subprocess.run(['du', '-sb', str(p)], capture_output=True, text=True).stdout.split()[0]) if Path(p).exists() else 0
+    return int(subprocess.run(['du', '-sb', str(p)], capture_output=True, text=True, env=dict(os.environ, LC_ALL='C')).stdout.split()[0]) if Path(p).exists() else 0
 
 
 def sh(args, env, log=None, timeout=3600):

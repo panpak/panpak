@@ -34,7 +34,7 @@ def rx(dev):
 
 
 def du(p):
-    return int(sh(['du', '-sb', p]).stdout.split()[0]) if Path(p).exists() else 0
+    return int(subprocess.run(['du', '-sb', str(p)], capture_output=True, text=True, env=dict(os.environ, LC_ALL='C')).stdout.split()[0]) if Path(p).exists() else 0
 
 
 def load():
