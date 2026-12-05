@@ -9,7 +9,7 @@ from pathlib import Path
 out = sys.argv[1]
 cmd = sys.argv[sys.argv.index('--') + 1:]
 TICK = os.sysconf('SC_CLK_TCK')
-dev = re.search(r'dev (\S+)', subprocess.run(['ip', '-o', 'route', 'get', '1.1.1.1'], capture_output=True, text=True).stdout).group(1)
+dev = re.search(r'dev (\S+)', subprocess.run(['ip', '-o', 'route', 'get', '1.1.1.1'], capture_output=True, text=True, env=dict(os.environ, LC_ALL='C')).stdout).group(1)
 
 
 def rx():

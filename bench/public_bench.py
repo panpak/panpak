@@ -117,7 +117,8 @@ def evict(paths):
 
 
 def sh(*argv, **kw):
-    return subprocess.run(argv, capture_output=True, text=True, **kw).stdout.strip()
+    # Only for the record of the machine: the output is read, so untranslated.
+    return subprocess.run(argv, capture_output=True, text=True, env=dict(kw.pop('env', None) or os.environ, LC_ALL='C'), **kw).stdout.strip()
 
 
 def metadata():

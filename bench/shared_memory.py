@@ -144,7 +144,7 @@ class Sway:
         self.ipc = sorted(self.runtime.glob('sway-ipc.*'))[0]
 
     def windows(self):
-        p = subprocess.run(['swaymsg', '-s', str(self.ipc), '-t', 'get_tree', '-r'], capture_output=True, text=True, env={'PATH': os.environ['PATH']})
+        p = subprocess.run(['swaymsg', '-s', str(self.ipc), '-t', 'get_tree', '-r'], capture_output=True, text=True, env={'PATH': os.environ['PATH'], 'LC_ALL': 'C'})
         if p.returncode:
             return 0
 

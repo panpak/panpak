@@ -65,7 +65,9 @@ def say(*a):
     print(*a, flush=True)
 
 
-def sh(cmd, check=True, timeout=1800, **kw):
+def sh(cmd, check=True, timeout=1800, c_locale=False, **kw):
+    if c_locale:  # the output is read: untranslated words and numbers (not for installs and updates: the locale picks the language data they fetch)
+        kw['env'] = dict(kw.get('env') or os.environ, LC_ALL='C')
     try:
         p = subprocess.run([str(c) for c in cmd], capture_output=True, text=True, timeout=timeout, **kw)
     except FileNotFoundError:
@@ -107,7 +109,7 @@ def du(path):
     """Bytes of disk that a folder uses (blocks, as `du` counts them; a file that is linked twice in the folder counts once)."""
     if not Path(path).exists():
         return 0
-    p = sh(['du', '-sx', '--block-size=1', path], check=False)
+    p = sh(['du', '-sx', '--block-size=1', path], check=False, c_locale=True)
     return int(p.stdout.split()[0]) if p.stdout.strip() else 0
 
 
@@ -160,7 +162,7 @@ def record(system, **fields):
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the systems
 
 def ensure_flathub():
-    p = sh(['flatpak', 'remotes', '--user', '--columns=name'], check=False)
+    p = sh(['flatpak', 'remotes', '--user', '--columns=name'], check=False, c_locale=True)
     if 'flathub' not in p.stdout.split():
         sh(['flatpak', 'remote-add', '--user', '--if-not-exists', 'flathub', 'https://dl.flathub.org/repo/flathub.flatpakrepo'])
 
@@ -345,7 +347,7 @@ def scopes_of(system, app, unit):
     # Both launchers move the app out of the scope that this script made, into one of their own (Flatpak: `app-flatpak-<id>-<n>.scope`; Panpak: `app-panpak.<id>-<hash>.scope`): the signal must reach that one,
     # because the scope of this script holds only the wrapper, and when the wrapper goes the app is killed by force (`--die-with-parent`), which is not the signal of a person closing the app.
     prefix = f'app-flatpak-{APPS[app]["flatpak"]}-' if system == 'flatpak' else f'app-panpak.{APPS[app]["panpak_id"]}-'
-    p = sh(['systemctl', '--user', 'list-units', '--type=scope', '--no-legend', '--plain'], check=False)
+    p = sh(['systemctl', '--user', 'list-units', '--type=scope', '--no-legend', '--plain'], check=False, c_locale=True)
     for line in (p.stdout or '').splitlines():
         name = line.split()[0] if line.split() else ''
         if name.startswith(prefix):
@@ -362,7 +364,7 @@ def exit_diag(scopes):
     Taken 5 s after the signal, when an app that was going to leave has left. It is how the long exit of an app (Kdenlive: about 45 s) is looked at while a series runs."""
     out = []
     for sc in scopes:
-        cg = sh(['systemctl', '--user', 'show', '-p', 'ControlGroup', '--value', sc], check=False).stdout.strip()
+        cg = sh(['systemctl', '--user', 'show', '-p', 'ControlGroup', '--value', sc], check=False, c_locale=True).stdout.strip()
         procs = Path('/sys/fs/cgroup' + cg + '/cgroup.procs')
         try:
             pids = [int(x) for x in procs.read_text().split()]
@@ -421,7 +423,7 @@ def diagnose(system, app):
     """What is on the machine for an app that did not show its window: its processes and scopes, and the files that an app leaves when it is ended badly (lock, socket)."""
     a = APPS[app]
     keys = {a['flatpak'], a['panpak_id'], a['name'].split()[0].lower()}
-    p = sh(['ps', '-eo', 'pid,etimes,stat,args'], check=False)
+    p = sh(['ps', '-eo', 'pid,etimes,stat,args'], check=False, c_locale=True)
     procs = [l[:170] for l in (p.stdout or '').splitlines() if any(k.lower() in l.lower() for k in keys) and 'silverblue_bench' not in l and 'ps -eo' not in l][:8]
     base = HOME / '.var/app' / a['flatpak'] if system == 'flatpak' else HOME / '.local/share/panpak/userdata' / a['panpak_id']
     leftovers = sorted(str(f.relative_to(base)) for pat in ('lockfile', 'ipc-socket', '*.lock', 'SingletonLock', '.lock') for f in base.rglob(pat))[:8] if base.exists() else []
@@ -493,19 +495,19 @@ def cmd_check(args):
         say(('ok    ' if cond else 'FAIL  ') + what)
         ok &= bool(cond)
     say('session type: ' + os.environ.get('XDG_SESSION_TYPE', '?') + ', desktop: ' + os.environ.get('XDG_CURRENT_DESKTOP', '?'))
-    say('gnome-shell: ' + sh(['gnome-shell', '--version'], check=False).stdout.strip())
+    say('gnome-shell: ' + sh(['gnome-shell', '--version'], check=False, c_locale=True).stdout.strip())
     sys.exit(0 if ok else 1)
 
 
 def cmd_base(args):
     """What the system already has before anything is installed: the apps and runtimes of Fedora that Silverblue brings (Flatpaks of the system installation), their space, the system
     and the versions. It is part of what a person receives, so it is written down and not hidden: it is the same on both machines (clones of one image) and the series start from it."""
-    fl = sh(['flatpak', 'list', '--system', '--columns=application,branch,size,origin'], check=False).stdout
+    fl = sh(['flatpak', 'list', '--system', '--columns=application,branch,size,origin'], check=False, c_locale=True).stdout
     sysdir = Path('/var/lib/flatpak')
     row = record(args.system, kind='base', app='-', flatpak_system_bytes=du(sysdir), flatpak_system_apps_bytes=du(sysdir / 'app'), flatpak_system_runtimes_bytes=du(sysdir / 'runtime'),
                  fs_used_bytes=fs_used(), flatpak_system_list=fl.strip().splitlines(),
-                 versions={'uname': os.uname().release, 'ldd': sh(['ldd', '--version'], check=False).stdout.splitlines()[:1], 'gnome_shell': sh(['gnome-shell', '--version'], check=False).stdout.strip(),
-                           'flatpak': sh(['flatpak', '--version'], check=False).stdout.strip(), 'rpm_ostree': sh(['rpm-ostree', 'status'], check=False).stdout.splitlines()[:8]})
+                 versions={'uname': os.uname().release, 'ldd': sh(['ldd', '--version'], check=False, c_locale=True).stdout.splitlines()[:1], 'gnome_shell': sh(['gnome-shell', '--version'], check=False, c_locale=True).stdout.strip(),
+                           'flatpak': sh(['flatpak', '--version'], check=False, c_locale=True).stdout.strip(), 'rpm_ostree': sh(['rpm-ostree', 'status'], check=False, c_locale=True).stdout.splitlines()[:8]})
     RESULTS.mkdir(parents=True, exist_ok=True)
     (RESULTS / f'base-{args.system}.txt').write_text(fl)
     return row
@@ -533,7 +535,7 @@ def cmd_permissions(args):
 def import_session_env():
     """The display of the graphical session, for a script that is not started by it (ssh, a service): the apps that have only an X11 plugin (ONLYOFFICE) need DISPLAY and XAUTHORITY, and every app WAYLAND_DISPLAY.
     GNOME puts them in the environment of the user manager; the ones already set are kept."""
-    p = sh(['systemctl', '--user', 'show-environment'], check=False)
+    p = sh(['systemctl', '--user', 'show-environment'], check=False, c_locale=True)
     for line in (p.stdout or '').splitlines():
         k, _, v = line.partition('=')
         if k in ('DISPLAY', 'XAUTHORITY', 'WAYLAND_DISPLAY', 'XDG_SESSION_TYPE', 'XDG_CURRENT_DESKTOP') and v and k not in os.environ:
@@ -569,7 +571,7 @@ def cmd_update(args):
             ensure_flathub()
             sh(['flatpak', 'install', '--user', '-y', '--noninteractive', 'flathub', a['flatpak']])
             sh(['flatpak', 'update', '--user', '-y', '--noninteractive', f'--commit={u["commit"]}', a['flatpak']])
-            info = sh(['flatpak', 'info', '--user', a['flatpak']]).stdout
+            info = sh(['flatpak', 'info', '--user', a['flatpak']], c_locale=True).stdout
             m = re.search(r'Version:\s*(\S+)', info)
             if not m or not m.group(1).startswith(u['from']):
                 raise SystemExit(f'the Flathub commit {u["commit"][:12]} is version {m.group(1) if m else "?"}, not {u["from"]}: the pair is not the one of the procedure')

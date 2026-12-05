@@ -45,7 +45,7 @@ RES = {"startup": {}, "disk": {}, "update": {}, "install": {}}
 
 
 def du(path):
-    out = subprocess.run(["du", "-sb", path], capture_output=True, text=True).stdout
+    out = subprocess.run(["du", "-sb", path], capture_output=True, text=True, env=dict(os.environ, LC_ALL="C")).stdout
     return int(out.split()[0])
 
 

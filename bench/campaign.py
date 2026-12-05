@@ -68,7 +68,7 @@ def main():
     RES = {"startup": {}, "disk": {}, "update": {}, "install": {},
            "env": {"kernel": os.uname().release,
                    "cpu": open("/proc/cpuinfo").read().split("model name")[1].split(":")[1].split("\n")[0].strip(),
-                   "fs_home": subprocess.run(["stat", "-f", "-c", "%T", os.path.expanduser("~")], capture_output=True, text=True).stdout.strip(),
+                   "fs_home": subprocess.run(["stat", "-f", "-c", "%T", os.path.expanduser("~")], capture_output=True, text=True, env=dict(os.environ, LC_ALL="C")).stdout.strip(),
                    "rustc": "1.99.1", "abi": "Landlock V8"}}
 
     wipe_store(store)
