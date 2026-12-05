@@ -5,7 +5,7 @@
 - **`panpak update --all` updates every installed app.** One line per app (updated, ready at the next start, up to date, not updated and why, does not
   update itself, error), then a summary: `Updated: 2. Up to date: 1. Need your OK: 1. Errors: 0.` A version that asks for new permissions is downloaded
   and waits: `--all` never accepts permissions (nor takes `--allow-downgrade`, `--switch-channel`, `--force-host` or
-  `--despite-domain-mismatch`), and the summary lists the `panpak update <id>` to run for each. An error on one app does not stop the
+  `--despite-domain-mismatch`, each with its own message), and the summary lists the `panpak update <id>` to run for each. An error on one app does not stop the
   others; the exit status is 1 when one failed. `--stage` downloads and applies nothing. The lines of detail of `update` (chunks, bytes, the isolation of
   the new version) are not printed. Translated in Italian. New test: `tests/update_all.py`. docs/UPDATES.md, PANPAK-FORMAT.md §6.6.
 - **A new version is made durable by one `syncfs` per name where that is known to be enough.** The blobs of a new tree are synced together before they

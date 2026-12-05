@@ -759,3 +759,21 @@ msgstr "Queste app richiedono un Panpak più recente: {names}. Aggiorna Panpak: 
 
 msgid "Try these again later: panpak update {id}"
 msgstr "Riprova più tardi: panpak update {id}"
+
+msgid "update --all takes no app id: to update one app, run panpak update <app-id>"
+msgstr "update --all non accetta l'id di un'app: per aggiornare una sola app, usa panpak update <app-id>"
+
+msgid "update --all does not accept new permissions: check them one app at a time with panpak update <app-id>"
+msgstr "update --all non accetta permessi nuovi: controllali un'app alla volta con panpak update <app-id>"
+
+msgid "update --all does not go back to older versions: to do it for one app, run panpak update --allow-downgrade <app-id>"
+msgstr "update --all non torna a versioni più vecchie: per farlo per una sola app, usa panpak update --allow-downgrade <app-id>"
+
+msgid "update --all does not change the channel of an app: to do it for one app, run panpak update --switch-channel <app-id>"
+msgstr "update --all non cambia il canale di un'app: per farlo per una sola app, usa panpak update --switch-channel <app-id>"
+
+msgid "update --all does not install versions that this system may not be able to run: to do it for one app, run panpak update --force-host <app-id>"
+msgstr "update --all non installa versioni che questo sistema potrebbe non riuscire a far partire: per farlo per una sola app, usa panpak update --force-host <app-id>"
+
+msgid "update --all does not go on when an author's new key does not match their domain: to do it for one app, run panpak update --despite-domain-mismatch <app-id>"
+msgstr "update --all non va avanti quando la chiave nuova di un autore non corrisponde al suo dominio: per farlo per una sola app, usa panpak update --despite-domain-mismatch <app-id>"

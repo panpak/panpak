@@ -601,6 +601,24 @@ msgstr ""
 msgid "this system does not offer some of the protections that Panpak uses"
 msgstr ""
 
+msgid "update --all does not accept new permissions: check them one app at a time with panpak update <app-id>"
+msgstr ""
+
+msgid "update --all does not change the channel of an app: to do it for one app, run panpak update --switch-channel <app-id>"
+msgstr ""
+
+msgid "update --all does not go back to older versions: to do it for one app, run panpak update --allow-downgrade <app-id>"
+msgstr ""
+
+msgid "update --all does not go on when an author's new key does not match their domain: to do it for one app, run panpak update --despite-domain-mismatch <app-id>"
+msgstr ""
+
+msgid "update --all does not install versions that this system may not be able to run: to do it for one app, run panpak update --force-host <app-id>"
+msgstr ""
+
+msgid "update --all takes no app id: to update one app, run panpak update <app-id>"
+msgstr ""
+
 msgid "with your system's software updates"
 msgstr ""
 

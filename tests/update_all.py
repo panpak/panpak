@@ -109,14 +109,25 @@ def main():
         current = {s: (store / 'apps' / f'org.example.{s}' / 'current').readlink() for s in APPS}
 
         # The refusals come before anything is checked.
-        p = run([panpak, 'update', '--all', '--accept-new-permissions'], env, ok=False)
-        assert 'one app at a time' in p.stderr and 'Checking' not in p.stdout, p.stdout + p.stderr
-        p = run([panpak, 'update', '--all', 'org.example.alpha'], env, ok=False)
-        assert 'takes no app id' in p.stderr, p.stderr
-        for flag in ('--allow-downgrade', '--switch-channel', '--force-host', '--despite-domain-mismatch'):
-            p = run([panpak, 'update', '--all', flag], env, ok=False)
-            assert 'choices for one app' in p.stderr and 'Checking' not in p.stdout, (flag, p.stdout + p.stderr)
-        print('--all refuses --accept-new-permissions, an app id and the four choices of trust PASS')
+        refusals = [
+            (['org.example.alpha'], 'update --all takes no app id: to update one app, run panpak update <app-id>'),
+            (['--accept-new-permissions'], 'update --all does not accept new permissions: check them one app at a time with panpak update <app-id>'),
+            (['--allow-downgrade'], 'update --all does not go back to older versions: to do it for one app, run panpak update --allow-downgrade <app-id>'),
+            (['--switch-channel'], 'update --all does not change the channel of an app: to do it for one app, run panpak update --switch-channel <app-id>'),
+            (['--force-host'], 'update --all does not install versions that this system may not be able to run: to do it for one app, '
+                               'run panpak update --force-host <app-id>'),
+            (['--despite-domain-mismatch'], "update --all does not go on when an author's new key does not match their domain: to do it for one app, "
+                                            'run panpak update --despite-domain-mismatch <app-id>'),
+        ]
+        for args, text in refusals:
+            p = run([panpak, 'update', '--all', *args], env, ok=False)
+            assert f'PANPAK-E5001: {text}' in p.stderr and 'Checking' not in p.stdout, (args, p.stdout + p.stderr)
+            p = run([panpak, 'update', '--all', *args], dict(env, LC_ALL='it_IT.UTF-8'), ok=False)
+            assert f'PANPAK-E5001: {po_text(text)}' in p.stderr, (args, p.stderr)
+        # Several at once: the first of the list is said.
+        p = run([panpak, 'update', '--all', '--force-host', '--allow-downgrade'], env, ok=False)
+        assert refusals[2][1] in p.stderr, p.stderr
+        print('--all refuses an app id and each choice of trust, with its own text in both languages PASS')
 
         srv = subprocess.Popen([sys.executable, str(ROOT / 'tests/range_server.py'), str(serve), str(port), 'normal'],
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

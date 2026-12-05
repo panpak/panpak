@@ -229,6 +229,14 @@ pub const UPDATE_ALL_PERMISSIONS: &str =
 pub const UPDATE_ALL_PERMISSIONS_LINE: &str = "  {name} {old} → {new}: panpak update {id}";
 pub const UPDATE_ALL_NEWER: &str = "These apps need a newer Panpak: {names}. Update Panpak: {how}.";
 pub const UPDATE_ALL_RETRY: &str = "Try these again later: panpak update {id}";
+// The refusals of `update --all`: the choices of trust are made one app at a time.
+pub const UPDATE_ALL_NO_ID: &str =
+    "update --all takes no app id: to update one app, run panpak update <app-id>";
+pub const UPDATE_ALL_NO_ACCEPT: &str = "update --all does not accept new permissions: check them one app at a time with panpak update <app-id>";
+pub const UPDATE_ALL_NO_DOWNGRADE: &str = "update --all does not go back to older versions: to do it for one app, run panpak update --allow-downgrade <app-id>";
+pub const UPDATE_ALL_NO_SWITCH: &str = "update --all does not change the channel of an app: to do it for one app, run panpak update --switch-channel <app-id>";
+pub const UPDATE_ALL_NO_FORCE_HOST: &str = "update --all does not install versions that this system may not be able to run: to do it for one app, run panpak update --force-host <app-id>";
+pub const UPDATE_ALL_NO_DESPITE: &str = "update --all does not go on when an author's new key does not match their domain: to do it for one app, run panpak update --despite-domain-mismatch <app-id>";
 
 /// How this panpak is updated, fixed when it is built: `PANPAK_UPDATED_BY=system` (for a package of a distribution) says "with your system's software
 /// updates"; without it, the way of a build from the sources.
@@ -413,4 +421,10 @@ pub const ALL: &[&str] = &[
     UPDATE_ALL_PERMISSIONS_LINE,
     UPDATE_ALL_NEWER,
     UPDATE_ALL_RETRY,
+    UPDATE_ALL_NO_ID,
+    UPDATE_ALL_NO_ACCEPT,
+    UPDATE_ALL_NO_DOWNGRADE,
+    UPDATE_ALL_NO_SWITCH,
+    UPDATE_ALL_NO_FORCE_HOST,
+    UPDATE_ALL_NO_DESPITE,
 ];
