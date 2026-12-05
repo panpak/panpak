@@ -1091,7 +1091,8 @@ One rule: **a link is made only after everything it leads to is written back to 
 `trees/<root>.partial`), `apps/<id>/current` and `previous`, and the record in `packages/`. The runtime makes a version durable in this order:
 
 1. the blobs that the tree needs and `blobs/` does not have are written into a work folder of this start (`blobs/.work-<pid>-<time>/`), the kernel is asked
-   to write each back as it is written, and when all are written each is synced (several at a time), then renamed into `blobs/`, then `blobs/` is synced.
+   to write each back as it is written, and when all are written they are synced (one `syncfs` of their file system, or an `fsync` of each: see below),
+   then renamed into `blobs/`, then `blobs/` is synced.
    **A blob is visible in `blobs/` only when it is on disk**: whoever finds a blob there, at any time, may link it without syncing it again. A start
    that is killed leaves its work folder, which the next start removes when its process is gone. Every file goes this way, whatever its size: a large file
    is written into the work folder by several threads, each a part of it, and the memory of a start is a chunk for each thread, never a file;
@@ -1101,14 +1102,33 @@ One rule: **a link is made only after everything it leads to is written back to 
    BLAKE3 over it (see `docs/BENCHMARKS.md`). Before it writes anything, the runtime adds up the size of the blobs that the tree needs and `blobs/` does not have
    (the index gives it) and stops when the free space of the store (what a user that is not root can use) is below that and a reserve of 16 MiB, with a message that says
    so and that nothing was written; a file system that does not say how much is free is trusted;
-2. every folder of the tree (their entries are the hard links and links of the tree) and the mark `.complete`;
+2. the tree: its folders (their entries are the hard links and links of the tree), the mark `.complete`, and the copies of files that could not be
+   linked (one `syncfs` of its file system, or an `fsync` of the mark and of each folder); then `blobs/` is synced on its own, in case it is on another
+   file system;
 3. the rename of `<root>.partial` to `<root>`, then `fsync` of `trees/`;
 4. the record: written to a temporary file, `fsync`, rename, `fsync` of `packages/`;
 5. only then the link `current` (written as a temporary link and renamed, then `fsync` of the folder).
 
-It never uses `syncfs`, which writes the data of every program on the file system. The `fsync`s are on the files and folders of Panpak only,
-and run on several threads, since syncs that wait for the disk together share the wait: on ext4, 938 folders took 4.4 s one after the other and
-15 to 78 ms on 16 threads; 2,233 files took 0.25 s (on this machine, one thread). Blobs that are already in `blobs/` are not synced again, and no rule depends on the clock. A tree that a crash left half made is `<root>.partial`, never `<root>`, and the
+The many files and folders of a new version are synced together, twice (before the blobs are named, before the tree is named): by one `syncfs` of
+their file system where that is known to write back and commit everything and to report an error of either (ext4, btrfs, xfs and f2fs, on Linux
+5.17 or later; before 5.17 `syncfs` drops the error of the commit), else by an `fsync` of each file and folder (FUSE, NFS, SMB, eCryptfs, overlay,
+tmpfs, any other file system, an older kernel). The folder is opened before anything is written in it, so the `syncfs` reports every write error
+since then, even one that another program was told of first. The few other names (`trees/`, the record, `current`, `previous`) keep their `fsync`.
+`syncfs` also writes, and waits for, what other programs have not written back yet on that file system: if one has gigabytes to write at that moment,
+the install, the update, or a start that has to make the tree waits for them. That is accepted for what it saves on btrfs, where each `fsync` writes
+its own part of the log. The update of Kdenlive 26.08.2 to 26.08.3 (2,354 new blobs), five rounds each, medians (`docs/bench-data/one-sync-2026-12-05/`):
+
+| | `fsync` calls | time | system CPU | bytes written |
+|---|---|---|---|---|
+| btrfs (a VM, caches dropped), an `fsync` per file and folder | 3,297 | 6.4 s | 4.95 s | 670 MB |
+| btrfs, `syncfs` | 23 (and 2 `syncfs`) | 4.7 s | 3.98 s | 619 MB |
+| ext4 (a desktop, warm caches), an `fsync` per file and folder | 3,297 | 5.6 s | 4.74 s | 586 MB |
+| ext4, `syncfs` | 23 (and 2 `syncfs`) | 5.8 s | 4.67 s | 586 MB |
+
+On ext4 the `fsync`s cost little once the writeback of each file has been started; there the update was 0.2 s slower (the cause was not measured). The writeback of each file is still started as
+it is written (`sync_file_range`): a prototype without it was slower on ext4 (its data is not published). A tree written this way survived 30 kills of
+a virtual machine in the middle of installs, updates and rollbacks (`tests/power_loss_vm.py`, docs/POWER-LOSS.md).
+Blobs that are already in `blobs/` are not synced again, and no rule depends on the clock. A tree that a crash left half made is `<root>.partial`, never `<root>`, and the
 next start that needs it removes it (also when it was already read-only) and makes it again.
 
 ### 6.3 The record of an installed version [NORMATIVE]

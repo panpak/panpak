@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **A new version is made durable by one `syncfs` per name where that is known to be enough.** The blobs of a new tree are synced together before they
+  are named in `blobs/`, and the tree before it is named; the order of PANPAK-FORMAT.md 6.2 is unchanged. On ext4, btrfs, xfs and f2fs with Linux 5.17
+  or later that is one `syncfs` each; on other file systems and older kernels an `fsync` of each file and folder, as before. The update of Kdenlive
+  26.08.2 to 26.08.3 went from 3,297 `fsync` calls to 23 and 2 `syncfs`: on btrfs from 6.4 s to 4.7 s (median of 5), on ext4 from 5.6 s to
+  5.8 s. `syncfs` also waits for the data that other programs have not written back on that file system. Files that a tree had to copy (when a hard
+  link failed) were not synced before; the `syncfs` of the tree covers them. Data: `docs/bench-data/one-sync-2026-12-05/`.
 - **The power-loss tests run again.** Since keys can be recovered (step 9), `panpak pack` refused the test key of `tests/power_loss_vm.py` and `tests/power_loss_packs.py`
   (PANPAK-E1000, no recovery commitment), so both stopped before the first cycle; the error was hidden. They now write a fixed commitment beside the key, as
   `tests/isolation.py` does, and a failed `pack` prints its error. They are manual tests: docs/CI.md now says to run `tests/power_loss_vm.py` (30 cycles) before every
