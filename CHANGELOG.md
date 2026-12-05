@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **The bench scripts read the output of other programs in the C locale.** `du`, `ps`, `systemctl`, `flatpak list` and `info`, `ip`, `stat`, `pgrep`, `xwininfo`, `swaymsg`,
+  `panpak list` and the tool versions run with `LC_ALL=C` in `bench/`, so a translated state or a decimal comma is never misread; the measured installs, updates and
+  starts keep the language of the machine. `bench/silverblue/PROCEDURE.md` (section 3).
 - **The kept result of the view test is bound to the security label of the program that ran it.** On Ubuntu 24.04 with an AppArmor profile that gives user
   namespaces to `panpak-stub` at a system path, the launcher (the stub in the store, without the profile) found the success kept by the other stub, tried the
   view and failed (`bwrap: loopback: Failed RTM_NEWADDR`). The cache line now includes `/proc/self/attr/current` and `/proc/self/attr/apparmor/current`,

@@ -21,12 +21,13 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 
 
-def sh(args, timeout=1800):
-    return subprocess.run([str(a) for a in args], capture_output=True, text=True, timeout=timeout)
+def sh(args, timeout=1800, c_locale=False):
+    # c_locale: the output is read, so untranslated (not for the install and the update: they keep the language of the machine)
+    return subprocess.run([str(a) for a in args], capture_output=True, text=True, timeout=timeout, env=dict(os.environ, LC_ALL='C') if c_locale else None)
 
 
 def iface(host):
-    return re.search(r'dev (\S+)', sh(['ip', '-o', 'route', 'get', host]).stdout).group(1)
+    return re.search(r'dev (\S+)', sh(['ip', '-o', 'route', 'get', host], c_locale=True).stdout).group(1)
 
 
 def rx(dev):
@@ -61,7 +62,7 @@ def main():
     host = re.match(r'https?://([^:/]+)', a.base_url).group(1)
     dev = iface(host)
     store = Path.home() / '.local/share/panpak'
-    if a.app in sh([a.panpak, 'list']).stdout.split():
+    if a.app in sh([a.panpak, 'list'], c_locale=True).stdout.split():
         sys.exit(f'{a.app} is already installed: this script removes it with its data between rounds; remove it first or use an isolated HOME')
     sh([a.panpak, 'config', 'set', 'network.ca_file', a.ca])
     for r in range(1, a.rounds + 1):
@@ -70,7 +71,7 @@ def main():
         prev = d / f'{a.app}.prev.panpak'
         p0 = sh(['curl', '-fsS', '--cacert', a.ca, '-o', prev, f'{a.base_url.rstrip("/")}/{a.app}.prev.panpak'])
         p1 = sh([a.panpak, 'install', '--yes', '--expect-key', a.key, prev])
-        before = sh([a.panpak, 'list']).stdout
+        before = sh([a.panpak, 'list'], c_locale=True).stdout
         sh(['sync'])
         if sh(['sudo', '-n', '/usr/sbin/sysctl', '-q', 'vm.drop_caches=3']).returncode != 0:
             sys.exit('cannot drop the caches: the sudoers rule of PROCEDURE.md (section 1) is missing; a warm run would not be the measure')
@@ -93,7 +94,7 @@ def main():
         m = re.search(r'downloaded bytes: (\d+)', text)
         row = {'app': a.app, 'variant': a.variant, 'round': r, 'date': time.strftime('%Y-%m-%d %H:%M:%S %Z'), 'load_before': l0, 'setup_rc': [p0.returncode, p1.returncode],
                'list_before': before.strip(), 'update_rc': p.returncode, 'rx_bytes': r1 - r0, 'idle_60s_bytes': q1 - q0, 'wall_s': round(wall, 1),
-               'reported_bytes': int(m.group(1)) if m else None, 'store_grew_bytes': du(store) - size0, 'list_after': sh([a.panpak, 'list']).stdout.strip(),
+               'reported_bytes': int(m.group(1)) if m else None, 'store_grew_bytes': du(store) - size0, 'list_after': sh([a.panpak, 'list'], c_locale=True).stdout.strip(),
                'debug': os.environ.get('PANPAK_DEBUG') == '1', 'patch_lines': [l for l in text.splitlines() if 'debug: patches' in l or 'patches replace' in l],
                'said': text.strip().splitlines()[-6:]}
         (d / 'log.txt').write_text(f'{p0.stderr}{p1.stdout}{p1.stderr}\n--- update\n{text}')
