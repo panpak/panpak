@@ -18,6 +18,29 @@ An app that is started twice in a day can be a new version at the second start w
 
 The same job also reads a part of the installed files each day (64 MB by default, in the order of the signed index) to find damaged files, and repairs them when the app is not running. It leaves the memory cache as it found it: what it reads leaves the cache chunk by chunk, so it does not push out what your apps use.
 
+## Updating every app now
+
+`panpak update --all` checks every installed app, one after the other, and says one line for each:
+
+```text
+Checking 4 apps for updates…
+Notes: updated 1.2 → 1.3
+Paint: version 5.1 is ready; it starts the next time you open Paint
+Mail: not updated: version 3.0 asks for new permissions
+Maps: up to date (2.4)
+Updated: 2. Up to date: 1. Need your OK: 1. Errors: 0.
+These apps ask for new permissions. Check them one at a time with:
+  Mail 2.9 → 3.0: panpak update org.example.Mail
+```
+
+- An app that is running is not changed: its new version is downloaded and starts the next time you open it.
+- A version that asks for **new permissions** is downloaded and waits. `--all` never accepts permissions: you check them one app at a time with
+  `panpak update <id>`, which shows what the new version asks for. `--all --accept-new-permissions` is refused.
+- A version that needs a newer Panpak, an app without an update address, or an error on one app does not stop the others. The summary says which apps to
+  try again.
+- `--stage` downloads and checks every new version but applies none: each one starts the next time its app starts.
+- The exit status is 1 when the update of an app failed, and 0 otherwise. An app that waits for your OK is not a failure.
+
 ## Turning it off
 
 - `panpak config set background.updates false` turns the check off for every app. Updates then come only from `panpak update <id>`.

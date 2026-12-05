@@ -130,7 +130,8 @@ cleaned by hand, or half installed, is finished without errors. A launcher or an
 ### Updates
 
 An app checks for a new version once a day in the background and applies it when the app is closed; a version that asks for new
-permissions waits for you. `panpak update <id>` does it by hand, and `panpak config set background.updates false` turns the
+permissions waits for you. `panpak update <id>` does it by hand, `panpak update --all` does it for every app (and stops only on
+the ones with new permissions), and `panpak config set background.updates false` turns the
 check off. The details, and what runs when, are in `docs/UPDATES.md`.
 
 ### Trust on first use (TOFU) prompt
@@ -152,6 +153,7 @@ goes on, and you still say whom you trust). `--offline` (one command) and `panpa
 
 ```sh
 panpak update org.example.app      # downloads only the chunks that the installed version does not have, and moves `current` when all is on disk
+panpak update --all                # every installed app; a version with new permissions waits for `panpak update <id>`
 panpak rollback org.example.app    # back to the previous version (the one that was installed before the last update)
 panpak repair org.example.app      # the files right again, from the update URL or from `--from <package>`
 panpak verify org.example.app      # reads every file against the signed index now; changes nothing

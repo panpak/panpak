@@ -396,6 +396,9 @@ jobs:
       - name: The background job (check, backoff, rotating verification, settings)
         timeout-minutes: 3
         run: python3 tests/with_timeout.py 120 tests/background.py
+      - name: update --all (every kind of app, the summary, new permissions wait, exit status)
+        timeout-minutes: 3
+        run: python3 tests/with_timeout.py 150 tests/update_all.py
       - name: A release and its install (the .sha256 is SHA-256, sha256sum -c accepts it)
         timeout-minutes: 3
         run: python3 tests/with_timeout.py 120 tests/release_tarball.py

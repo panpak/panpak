@@ -720,3 +720,42 @@ msgstr "systemd non l'ha permesso ({error})"
 
 msgid "the reason is not known"
 msgstr "il motivo non è noto"
+
+msgid "Checking {n} apps for updates…"
+msgstr "Controllo gli aggiornamenti di {n} app…"
+
+msgid "{name}: updated {old} → {new}"
+msgstr "{name}: aggiornata {old} → {new}"
+
+msgid "{name}: version {new} is ready; it starts the next time you open {name}"
+msgstr "{name}: la versione {new} è pronta; parte la prossima volta che apri {name}"
+
+msgid "{name}: up to date ({version})"
+msgstr "{name}: già all'ultima versione ({version})"
+
+msgid "{name}: not updated: version {new} asks for new permissions"
+msgstr "{name}: non aggiornata: la versione {new} chiede permessi nuovi"
+
+msgid "{name}: not updated: version {new} needs a newer Panpak"
+msgstr "{name}: non aggiornata: la versione {new} richiede un Panpak più recente"
+
+msgid "{name}: does not update itself"
+msgstr "{name}: non si aggiorna da sola"
+
+msgid "{name}: error: {reason}"
+msgstr "{name}: errore: {reason}"
+
+msgid "Updated: {u}. Up to date: {c}. Need your OK: {w}. Errors: {e}."
+msgstr "Aggiornate: {u}. Già aggiornate: {c}. Da confermare: {w}. Errori: {e}."
+
+msgid "These apps ask for new permissions. Check them one at a time with:"
+msgstr "Queste app chiedono permessi nuovi. Controllale una per una con:"
+
+msgid "  {name} {old} → {new}: panpak update {id}"
+msgstr "  {name} {old} → {new}: panpak update {id}"
+
+msgid "These apps need a newer Panpak: {names}. Update Panpak: {how}."
+msgstr "Queste app richiedono un Panpak più recente: {names}. Aggiorna Panpak: {how}."
+
+msgid "Try these again later: panpak update {id}"
+msgstr "Riprova più tardi: panpak update {id}"

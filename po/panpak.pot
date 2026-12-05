@@ -4,6 +4,9 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
+msgid "  {name} {old} → {new}: panpak update {id}"
+msgstr ""
+
 msgid "(format level {need}, this Panpak reads {have})"
 msgstr ""
 
@@ -50,6 +53,9 @@ msgid "Can use the network without limits."
 msgstr ""
 
 msgid "Cancel"
+msgstr ""
+
+msgid "Checking {n} apps for updates…"
 msgstr ""
 
 msgid "Close and reopen {name} to use the internet."
@@ -370,6 +376,12 @@ msgstr ""
 msgid "There's nothing you need to do: this is a Panpak limit on this system. If it happens often, please report it."
 msgstr ""
 
+msgid "These apps ask for new permissions. Check them one at a time with:"
+msgstr ""
+
+msgid "These apps need a newer Panpak: {names}. Update Panpak: {how}."
+msgstr ""
+
 msgid "This Panpak ({mine}) is older than the one the background updates use ({have}). Update it: {how}."
 msgstr ""
 
@@ -401,6 +413,9 @@ msgid "To turn the internet back on for {name} you must confirm, but there is no
 msgstr ""
 
 msgid "Try again"
+msgstr ""
+
+msgid "Try these again later: panpak update {id}"
 msgstr ""
 
 msgid "Turn the internet back on for {name}?"
@@ -443,6 +458,9 @@ msgid "Update {name} now and accept these permissions? [y/N]"
 msgstr ""
 
 msgid "Update {name} now? [Y/n]"
+msgstr ""
+
+msgid "Updated: {u}. Up to date: {c}. Need your OK: {w}. Errors: {e}."
 msgstr ""
 
 msgid "Updates: from {host}, named by the author."
@@ -691,6 +709,18 @@ msgstr ""
 msgid "{name}: after switching to another channel you received a version with the same number as the one you had, but with different content. It is not dangerous, but it is an error of the author: tell them."
 msgstr ""
 
+msgid "{name}: does not update itself"
+msgstr ""
+
+msgid "{name}: error: {reason}"
+msgstr ""
+
+msgid "{name}: not updated: version {new} asks for new permissions"
+msgstr ""
+
+msgid "{name}: not updated: version {new} needs a newer Panpak"
+msgstr ""
+
 msgid "{name}: the author changed their signing key in the regular way. You do not need to do anything."
 msgstr ""
 
@@ -701,6 +731,15 @@ msgid "{name}: the record of the start script ({path}) could not be removed: {wh
 msgstr ""
 
 msgid "{name}: the record of the start script is forgotten; the next start tries again"
+msgstr ""
+
+msgid "{name}: up to date ({version})"
+msgstr ""
+
+msgid "{name}: updated {old} → {new}"
+msgstr ""
+
+msgid "{name}: version {new} is ready; it starts the next time you open {name}"
 msgstr ""
 
 msgid "{name}: version {version} is available but needs a newer Panpak. Update Panpak: {how}."

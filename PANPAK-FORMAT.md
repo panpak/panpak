@@ -1192,6 +1192,11 @@ pin or a succession that the pin signed, the id, the runtime, the glibc, a versi
 `apps/<id>/pending` (after `pending-state`, which holds `needs_accept=1` when the version asks for permissions that the installed one does not have). `current` is
 not changed, so a running copy and a start see the installed version until the staged one is applied. A version that is already staged is not downloaded again.
 
+`panpak update --all [--stage]` runs the update (or with `--stage`, the staging) of every installed app in turn, and an error on one app MUST NOT stop the
+others. It MUST NOT accept new permissions: a version that asks for permissions that the installed one does not have is staged (with `needs_accept=1`) and
+not applied, and `--all` with `--accept-new-permissions` is refused. The exit status is 1 when the update of any app failed and 0 otherwise; an app that
+needs a newer Panpak (`PANPAK-E0002`) or waits for the user is not a failure. The texts are in `docs/UPDATES.md`.
+
 `panpak apply <app id>` (and the update that `panpak update` makes when the user is there) moves `current` to the staged version, in this order, under the lock of the app (6.4):
 
 1. the staged record is opened and verified again (signature, root of the index); its tree must be complete; if it is the installed version, or its files are gone, the link is taken away and nothing else is done;

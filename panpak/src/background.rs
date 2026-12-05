@@ -231,6 +231,7 @@ pub fn cmd_background(
             allow_insecure,
             30,
             true,
+            false,
         ) {
             Ok(_) => {
                 st.failures = 0;

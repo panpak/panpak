@@ -212,6 +212,23 @@ pub const DOCTOR_NEEDS_LEVELS: &str = "(format level {need}, this Panpak reads {
 pub const DOCTOR_STORE_COPY_NEWER: &str = "This Panpak ({mine}) is older than the one the background updates use ({have}). Update it: {how}.";
 pub const HOW_SOURCE: &str = "in its source folder, run git pull and then ./build.sh";
 pub const HOW_SYSTEM: &str = "with your system's software updates";
+// `panpak update --all`: a line for each app as it is checked, then the summary and what the person has to do.
+pub const UPDATE_ALL_START: &str = "Checking {n} apps for updates…";
+pub const UPDATE_ALL_UPDATED: &str = "{name}: updated {old} → {new}";
+pub const UPDATE_ALL_READY: &str =
+    "{name}: version {new} is ready; it starts the next time you open {name}";
+pub const UPDATE_ALL_UP_TO_DATE: &str = "{name}: up to date ({version})";
+pub const UPDATE_ALL_NEEDS_OK: &str = "{name}: not updated: version {new} asks for new permissions";
+pub const UPDATE_ALL_NEEDS_NEWER: &str = "{name}: not updated: version {new} needs a newer Panpak";
+pub const UPDATE_ALL_NO_UPDATES: &str = "{name}: does not update itself";
+pub const UPDATE_ALL_ERROR: &str = "{name}: error: {reason}";
+pub const UPDATE_ALL_SUMMARY: &str =
+    "Updated: {u}. Up to date: {c}. Need your OK: {w}. Errors: {e}.";
+pub const UPDATE_ALL_PERMISSIONS: &str =
+    "These apps ask for new permissions. Check them one at a time with:";
+pub const UPDATE_ALL_PERMISSIONS_LINE: &str = "  {name} {old} → {new}: panpak update {id}";
+pub const UPDATE_ALL_NEWER: &str = "These apps need a newer Panpak: {names}. Update Panpak: {how}.";
+pub const UPDATE_ALL_RETRY: &str = "Try these again later: panpak update {id}";
 
 /// How this panpak is updated, fixed when it is built: `PANPAK_UPDATED_BY=system` (for a package of a distribution) says "with your system's software
 /// updates"; without it, the way of a build from the sources.
@@ -383,4 +400,17 @@ pub const ALL: &[&str] = &[
     DOCTOR_STORE_COPY_NEWER,
     HOW_SOURCE,
     HOW_SYSTEM,
+    UPDATE_ALL_START,
+    UPDATE_ALL_UPDATED,
+    UPDATE_ALL_READY,
+    UPDATE_ALL_UP_TO_DATE,
+    UPDATE_ALL_NEEDS_OK,
+    UPDATE_ALL_NEEDS_NEWER,
+    UPDATE_ALL_NO_UPDATES,
+    UPDATE_ALL_ERROR,
+    UPDATE_ALL_SUMMARY,
+    UPDATE_ALL_PERMISSIONS,
+    UPDATE_ALL_PERMISSIONS_LINE,
+    UPDATE_ALL_NEWER,
+    UPDATE_ALL_RETRY,
 ];
