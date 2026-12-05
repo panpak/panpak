@@ -142,26 +142,6 @@ pub fn apply(tree: &Path, c: &Choice, host: &mut HashMap<String, PathBuf>) -> Ve
     added
 }
 
-/// Did the family win at the last resolution? The target of the farm's `loader` link is in the tree.
-pub fn family_won(farm: &Path) -> bool {
-    std::fs::read_link(farm.join(LOADER_LINK))
-        .is_ok_and(|t| t.is_relative() && t.ends_with(Path::new(DIR).join(LOADER)))
-}
-
-/// The gconv folder compiled in a `libc.so.6` (the strings of the file that start with `/usr/` and end with `/gconv`; the first one).
-pub fn gconv_dir(libc_bytes: &[u8]) -> Option<String> {
-    libc_bytes
-        .split(|b| *b == 0)
-        .filter_map(|s| std::str::from_utf8(s).ok())
-        .find(|s| {
-            s.starts_with("/usr/")
-                && s.ends_with("/gconv")
-                && s.len() < 256
-                && !s.contains("/gconv/")
-        })
-        .map(str::to_string)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -175,15 +155,5 @@ mod tests {
             ".panpak/wayland/libwayland-client.so.0"
         )));
         assert!(!in_family(Path::new("lib/libc.so.6")));
-    }
-
-    #[test]
-    fn the_gconv_folder_is_read_from_the_strings_of_the_library() {
-        let b =
-            b"x\0/usr/lib/x86_64-linux-gnu/gconv/gconv-modules\0/usr/lib/x86_64-linux-gnu/gconv\0";
-        assert_eq!(
-            gconv_dir(b).as_deref(),
-            Some("/usr/lib/x86_64-linux-gnu/gconv")
-        );
     }
 }

@@ -3439,13 +3439,14 @@ fn cmd_pack(
         };
         if carried.is_some() {
             let fam = Path::new(panpak_core::glibcfam::DIR);
-            for n in [panpak_core::glibcfam::LOADER, "gconv/gconv-modules"] {
-                ensure!(
-                    payload.iter().any(|p| p.entry.path == fam.join(n)),
-                    "the glibc family in {} has no {n}",
-                    fam.display()
-                );
-            }
+            ensure!(
+                payload
+                    .iter()
+                    .any(|p| p.entry.path == fam.join(panpak_core::glibcfam::LOADER)),
+                "the glibc family in {} has no {}",
+                fam.display(),
+                panpak_core::glibcfam::LOADER
+            );
         }
         let mut best: Option<Vec<u32>> = None;
         if !bundles_libc {

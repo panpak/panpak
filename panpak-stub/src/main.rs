@@ -3518,17 +3518,6 @@ fn real_main() -> Result<()> {
                 pyccache::State::NoPython => {}
             }
         }
-        // The glibc family of the package won (prototype, glibcfam): its libc finds the gconv modules of its own release, not the system's.
-        if panpak_core::glibcfam::family_won(&store.join("farms").join(hex(&ft.root))) {
-            cmd.env(
-                "GCONV_PATH",
-                format!(
-                    "{}/{}/gconv",
-                    panpak_core::interp::TREE_LINK,
-                    panpak_core::glibcfam::DIR
-                ),
-            );
-        }
         let ctx = ViewStart {
             tree: &tree,
             man: &man,

@@ -416,14 +416,14 @@ pub fn find_lib(root: &Path, dirs: &[PathBuf], soname: &str) -> Option<PathBuf> 
     None
 }
 
-/// Prototype (glibcfam): copy the glibc family of the image into `.panpak/glibc/` (the loader, the libraries of `glibcfam::NAMES` that the image has, the
-/// gconv folder compiled in its `libc.so.6`) and the Wayland family into `.panpak/wayland/`, then rewrite the interpreter of every program of the tree
+/// Prototype (glibcfam): copy the glibc family of the image into `.panpak/glibc/` (the loader and the libraries of `glibcfam::NAMES` that the image has;
+/// not the gconv modules: the family's libc reads the system's, see the results of 5/12) and the Wayland family into `.panpak/wayland/`, then rewrite the interpreter of every program of the tree
 /// to the loader of the farm. `None` for an image without a glibc.
 fn copy_families(root: &Path, dirs: &[PathBuf], tree: &Path) -> Result<Option<(usize, usize)>> {
     use panpak_core::glibcfam;
-    let Some(libc) = find_lib(root, dirs, "libc.so.6") else {
+    if find_lib(root, dirs, "libc.so.6").is_none() {
         return Ok(None);
-    };
+    }
     let mut n = 0;
     for (dir, names) in [
         (glibcfam::DIR, glibcfam::NAMES),
@@ -448,15 +448,6 @@ fn copy_families(root: &Path, dirs: &[PathBuf], tree: &Path) -> Result<Option<(u
         "the image has a libc.so.6 and no {}",
         glibcfam::LOADER
     );
-    let bytes = std::fs::read(&libc).with_context(|| format!("read {}", libc.display()))?;
-    let gconv = glibcfam::gconv_dir(&bytes)
-        .context("no gconv folder is compiled in the libc.so.6 of the image")?;
-    let src = root.join(gconv.trim_start_matches('/'));
-    ensure!(
-        src.join("gconv-modules").is_file(),
-        "the image has no {gconv}/gconv-modules"
-    );
-    copy_tree(&src, &fam.join("gconv"))?;
     let mut files = Vec::new();
     walk_files(tree, &mut files);
     let mut rewritten = 0;
