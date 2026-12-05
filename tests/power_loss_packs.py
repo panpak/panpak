@@ -24,8 +24,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='.work-', dir=out) as t:
         work = Path(t)
-        (work / 'secret.key').write_text((bytes([41]) * 32).hex() + '\n')
-        (work / 'secret.key').chmod(0o600)
+        power_loss_vm.write_test_key(work)
         for v in ('1', '2'):
             (out / f'v{v}.panpak').write_bytes(power_loss_vm.pack(work, v, v == '2', a.port))
             print(out / f'v{v}.panpak')

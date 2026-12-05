@@ -5,6 +5,10 @@
 - **The bench scripts read the output of other programs in the C locale.** `du`, `ps`, `systemctl`, `flatpak list` and `info`, `ip`, `stat`, `pgrep`, `xwininfo`, `swaymsg`,
   `panpak list` and the tool versions run with `LC_ALL=C` in `bench/`, so a translated state or a decimal comma is never misread; the measured installs, updates and
   starts keep the language of the machine. `bench/silverblue/PROCEDURE.md` (section 3).
+- **The power-loss tests run again.** Since keys can be recovered (step 9), `panpak pack` refused the test key of `tests/power_loss_vm.py` and `tests/power_loss_packs.py`
+  (PANPAK-E1000, no recovery commitment), so both stopped before the first cycle; the error was hidden. They now write a fixed commitment beside the key, as
+  `tests/isolation.py` does, and a failed `pack` prints its error. They are manual tests: docs/CI.md now says to run `tests/power_loss_vm.py` (30 cycles) before every
+  pull request that touches durability.
 - **The kept result of the view test is bound to the security label of the program that ran it.** On Ubuntu 24.04 with an AppArmor profile that gives user
   namespaces to `panpak-stub` at a system path, the launcher (the stub in the store, without the profile) found the success kept by the other stub, tried the
   view and failed (`bwrap: loopback: Failed RTM_NEWADDR`). The cache line now includes `/proc/self/attr/current` and `/proc/self/attr/apparmor/current`,
