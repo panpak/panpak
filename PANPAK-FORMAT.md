@@ -1128,7 +1128,7 @@ its own part of the log. The update of Kdenlive 26.08.2 to 26.08.3 (2,354 new bl
 
 On ext4 the `fsync`s cost little once the writeback of each file has been started; there the update was 0.2 s slower (the cause was not measured). The writeback of each file is still started as
 it is written (`sync_file_range`): a prototype without it was slower on ext4 (its data is not published). A tree written this way survived 30 kills of
-a virtual machine in the middle of installs, updates and rollbacks (`tests/power_loss_vm.py`, docs/POWER-LOSS.md).
+a virtual machine on btrfs and 30 on ext4, in the middle of installs, updates and rollbacks (`tests/power_loss_vm.py`, docs/POWER-LOSS.md).
 Blobs that are already in `blobs/` are not synced again, and no rule depends on the clock. A tree that a crash left half made is `<root>.partial`, never `<root>`, and the
 next start that needs it removes it (also when it was already read-only) and makes it again.
 

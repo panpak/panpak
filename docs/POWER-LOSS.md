@@ -37,6 +37,8 @@ The guest runs `install`, `update`, `rollback`, `update --stage`, `apply`, `remo
 | first run (step 8, date and commit not recorded) | 30 | 30 | 0 | 0 |
 | 2026-12-05, main f8a1c17 with the fix of the test key; Fedora Silverblue 45 guest, btrfs, 4 CPUs; seed 1796459100, kills after 0.3 to 6.8 s | 30 | 30 | 0 | 0 |
 | 2026-12-05, a new tree made durable by `syncfs` (PANPAK-FORMAT.md 6.2), commit 74a7023, the same guest; seed 1796468279, kills after 0.7 to 6.9 s | 30 | 30 | 0 | 0 |
+| 2026-12-05, the same with the ext4 driver check and the synced copies, commit 95b1d99, the same guest (btrfs, Linux 7.3.4, `syncfs`); seed 1796478916, kills after 0.6 to 6.8 s | 30 | 30 | 0 | 0 |
+| 2026-12-05, commit 95b1d99, Ubuntu 24.04.5 guest, ext4 (the ext4 driver, Linux 7.0.0, `syncfs`), 4 CPUs; seed 1796479610, kills after 0.7 to 6.9 s | 30 | 30 | 0 | 0 |
 
 ## Limits
 
