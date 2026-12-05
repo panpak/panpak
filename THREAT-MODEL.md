@@ -532,8 +532,8 @@ Ubuntu 24.04 (closed list and direct checks; the stub itself was run only with t
   bubblewrap starts with it, and a profile can give user namespaces to a stub at a system path but
   not to the copy in the store, which shares the cache). A change in one of them
   runs the test again at the next start; two programs with different labels replace each other's
-  entry, so each of their starts runs the test; reading them costs about 35 microseconds per start
-  (measured). Not read: SELinux policy and booleans, BPF LSM programs, the AppArmor policy of a
+  entry, so each of their starts runs the test; reading them costs about 50 microseconds per start
+  (measured on a desktop, release build: about 55 microseconds against 5 for the key before them). Not read: SELinux policy and booleans, BPF LSM programs, the AppArmor policy of a
   parent namespace (the revision is the one of the namespace Panpak runs in), and, where
   securityfs is not mounted, the AppArmor policy at all. A change there that stops bubblewrap
   leaves the kept success in place: the start then fails (it does not run the app with less), and
