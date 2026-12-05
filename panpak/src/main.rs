@@ -9055,6 +9055,12 @@ fn real_main() -> Result<()> {
             if all {
                 ensure_code!(id.is_none(), ErrorCode::E5001, "update --all takes no app id");
                 ensure_code!(!accept_new, ErrorCode::E5001, "update --all does not accept new permissions: they are accepted one app at a time, with `panpak update <app-id>`");
+                // The choices of trust are made one app at a time too: an older version, another channel, a glibc older than the package asks, a domain that contradicts a new key.
+                ensure_code!(
+                    !allow.downgrade && !allow.switch_channel && !allow.force_host && !DOMAIN_DESPITE.load(std::sync::atomic::Ordering::Relaxed),
+                    ErrorCode::E5001,
+                    "update --all does not take --allow-downgrade, --switch-channel, --force-host or --despite-domain-mismatch: they are choices for one app, with `panpak update <app-id>`"
+                );
                 if !update_all::cmd_update_all(yes, allow, insecure, timeout, stage)? {
                     std::process::exit(1);
                 }

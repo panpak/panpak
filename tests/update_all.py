@@ -113,7 +113,10 @@ def main():
         assert 'one app at a time' in p.stderr and 'Checking' not in p.stdout, p.stdout + p.stderr
         p = run([panpak, 'update', '--all', 'org.example.alpha'], env, ok=False)
         assert 'takes no app id' in p.stderr, p.stderr
-        print('--all refuses --accept-new-permissions and an app id PASS')
+        for flag in ('--allow-downgrade', '--switch-channel', '--force-host', '--despite-domain-mismatch'):
+            p = run([panpak, 'update', '--all', flag], env, ok=False)
+            assert 'choices for one app' in p.stderr and 'Checking' not in p.stdout, (flag, p.stdout + p.stderr)
+        print('--all refuses --accept-new-permissions, an app id and the four choices of trust PASS')
 
         srv = subprocess.Popen([sys.executable, str(ROOT / 'tests/range_server.py'), str(serve), str(port), 'normal'],
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
