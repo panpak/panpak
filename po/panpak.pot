@@ -571,6 +571,9 @@ msgstr ""
 msgid "that unit does not belong to the app (its name does not carry panpak.{id}, or it is not a scope), and Panpak does not move parts out of units that are not the app's"
 msgstr ""
 
+msgid "the C library of the system was not found"
+msgstr ""
+
 msgid "the check is turned off (panpak config set trust.confirm_domain on)"
 msgstr ""
 

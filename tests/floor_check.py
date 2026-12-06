@@ -172,12 +172,12 @@ def main():
                 'start there. Asked by: bin/app') in lines, p.stdout
         assert ('the package needs the symbol floor_s_new@FLOORS_1.0 of libfloors.so.1, and the floor system (floor-old) has libfloors.so.1 1.0.9 '
                 'without it: it will not start there. Asked by: bin/app') in lines, p.stdout
-        assert ('the package needs the symbol floor_u_new, and no library that the floor system (floor-old) gives it defines it: it will not '
+        assert ('the package needs the symbol floor_u_new, and no library of the floor system (floor-old) defines it: it will not '
                 'start there. Asked by: bin/app') in lines, p.stdout
         assert 'libglvnd: the package\'s' in lines, p.stdout
         assert any(x.startswith('glibc: the system\'s (') and '; the package asks ' in x for x in lines), p.stdout
         # The symbols of the missing library are missing too: `gone` has no version, so it is a line of its own.
-        assert ('the package needs the symbol gone, and no library that the floor system (floor-old) gives it defines it: it will not '
+        assert ('the package needs the symbol gone, and no library of the floor system (floor-old) defines it: it will not '
                 'start there. Asked by: bin/app') in lines, p.stdout
         assert any(x.startswith('floor-old: 5 problems in 4 libraries (') and x.endswith(' of the system): the package will not start there')
                    for x in lines), p.stdout

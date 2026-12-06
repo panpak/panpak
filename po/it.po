@@ -760,6 +760,9 @@ msgstr "Queste app richiedono un Panpak più recente: {names}. Aggiorna Panpak: 
 msgid "Try these again later: panpak update {id}"
 msgstr "Riprova più tardi: panpak update {id}"
 
+msgid "the C library of the system was not found"
+msgstr "la libreria C del sistema non è stata trovata"
+
 msgid "update --all takes no app id: to update one app, run panpak update <app-id>"
 msgstr "update --all non accetta l'id di un'app: per aggiornare una sola app, usa panpak update <app-id>"
 

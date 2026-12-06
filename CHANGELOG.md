@@ -8,9 +8,9 @@
   every library, version or symbol that system lacks ("Asked by:" the files that ask). It also checks that the `libc.so.6` of debian-14 defines
   every `GLIBC_PRIVATE` symbol that the gconv modules of each system ask for. The command only reads the package: nothing of it runs
   (THREAT-MODEL.md §2.1). The floor systems are container images fixed by digest, with packages from snapshots, checked against the lists in
-  `tools/floor/`. The weekly app harness runs the same check on Text Editor as a report. The glibc of the system is now read from the symbols
+  `tools/floor/`. The weekly app harness runs the same check on Text Editor. The glibc of the system is now read from the symbols
   of its `libc.so.6` (the highest `GLIBC_x.y`) instead of `ldd --version`; the CI compares the two on every system it has. `ldconfig -p` is read
-  in the C locale.
+  in the C locale; `panpak doctor` says "the C library of the system was not found" when it has none.
 
 - **A proposed decision record for packages built on a newer image: `docs/decisions/0011-glibc-family-in-the-farm.md`, with its text in
   PANPAK-FORMAT.md.** A built package carries the glibc family of its image in `.panpak/glibc/` and the Wayland client libraries in

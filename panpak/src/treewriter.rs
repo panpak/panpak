@@ -21,17 +21,17 @@ pub struct TempTree {
     path: PathBuf,
 }
 
-/// The folder where `convert` unpacks: `panpak/convert` in the cache folder of the user (`$XDG_CACHE_HOME`, or `~/.cache`), made private (0700). Never the temporary
+/// The folder where `convert` (and `floor-check`, named by `command` in the messages) unpacks: `panpak/convert` in the cache folder of the user (`$XDG_CACHE_HOME`, or `~/.cache`), made private (0700). Never the temporary
 /// folder, which is often in memory, and a cache folder that is in memory (tmpfs, ramfs) is refused: an AppImage that is large, or made to be, would fill the memory of the machine.
-pub fn work_dir(cache: Option<&Path>) -> Result<PathBuf> {
+pub fn work_dir(cache: Option<&Path>, command: &str) -> Result<PathBuf> {
     use std::os::unix::fs::DirBuilderExt;
-    let dir = cache.context("no cache folder (set XDG_CACHE_HOME or HOME): `convert` does not unpack in the temporary folder, which may be in memory")?.join("panpak").join("convert");
+    let dir = cache.with_context(|| format!("no cache folder (set XDG_CACHE_HOME or HOME): `{command}` does not unpack in the temporary folder, which may be in memory"))?.join("panpak").join("convert");
     // Nothing is made in memory: the file system is looked at on the nearest folder that exists.
     let existing = dir
         .ancestors()
         .find(|a| a.is_dir())
         .context("no folder of the cache path exists")?;
-    ensure!(!in_memory(existing)?, "{} is in memory (tmpfs): `convert` unpacks on disk, and a large AppImage would fill the memory; set XDG_CACHE_HOME to a folder on disk", existing.display());
+    ensure!(!in_memory(existing)?, "{} is in memory (tmpfs): `{command}` unpacks on disk, and a large AppImage would fill the memory; set XDG_CACHE_HOME to a folder on disk", existing.display());
     std::fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
@@ -887,7 +887,7 @@ mod tests {
             .join("../target/treewriter-work")
             .join(std::process::id().to_string());
         let cache = base.join("cache");
-        let w = work_dir(Some(&cache)).unwrap();
+        let w = work_dir(Some(&cache), "convert").unwrap();
         assert_eq!(w, cache.join("panpak/convert"));
         assert_eq!(
             fs::metadata(&w).unwrap().permissions().mode() & 0o777,
@@ -897,12 +897,15 @@ mod tests {
         let shm = Path::new("/dev/shm");
         if shm.is_dir() && in_memory(shm).unwrap_or(false) {
             let mem = shm.join(format!("panpak-treewriter-{}", std::process::id()));
-            let e = work_dir(Some(&mem)).unwrap_err().to_string();
-            assert!(e.contains("memory"), "{e}");
+            let e = work_dir(Some(&mem), "floor-check").unwrap_err().to_string();
+            assert!(
+                e.contains("memory") && e.contains("`floor-check` unpacks"),
+                "{e}"
+            );
             assert!(!mem.exists(), "nothing was made in memory");
         }
         assert!(
-            work_dir(None).is_err(),
+            work_dir(None, "convert").is_err(),
             "no cache folder: no work folder, never the temporary folder"
         );
     }

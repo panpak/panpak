@@ -42,8 +42,7 @@ check reads (the resolution and the ELF reader in `panpak-core/src`, `panpak/src
 The `distro` job also compares the glibc that panpak reads with `ldd --version` in its four containers. The failing cases (a symbol, a version
 and a library missing, a private gconv symbol, libglvnd on both sides) are tested on small trees in `tests/floor_check.py` (the `scripts` shard).
 `scripts/ci-local.sh` does not run the `floor` job (it needs containers and the network): run `tools/floor/prepare.py` and `panpak floor-check`
-by hand. The weekly app harness runs `panpak floor-check` on Text Editor 48.3 against the same systems as a report (`continue-on-error`) until
-the package carries Wayland (PR 3 of the series).
+by hand. The weekly app harness runs `panpak floor-check` on Text Editor 48.3 against the same systems, and fails when a system lacks something.
 
 ## Times, before and after
 

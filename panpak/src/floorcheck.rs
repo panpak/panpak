@@ -70,7 +70,7 @@ fn run(args: &[String]) -> Result<bool> {
     for r in &roots {
         ensure!(r.is_dir(), "{}: not a folder", r.display());
     }
-    let work = treewriter::work_dir(dirs::cache_dir().as_deref())?;
+    let work = treewriter::work_dir(dirs::cache_dir().as_deref(), "floor-check")?;
     let tmp = treewriter::TempTree::new_in(&work, "floor-check")?;
     let tree = tmp.path().join("tree");
     let man = unpack(&package, &tree)?;
@@ -241,7 +241,7 @@ fn check_root(
                 }
             }
             None => (
-                format!("the package needs the symbol {sym}, and no library that the floor system ({floor}) gives it defines it: it will not start there."),
+                format!("the package needs the symbol {sym}, and no library of the floor system ({floor}) defines it: it will not start there."),
                 "?".to_string(),
             ),
         };

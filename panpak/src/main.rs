@@ -4546,7 +4546,7 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
         }
     }
     treewriter::Limits::default().check_index(n_entries, n_bytes, n_largest)?;
-    let work = treewriter::work_dir(dirs::cache_dir().as_deref())?;
+    let work = treewriter::work_dir(dirs::cache_dir().as_deref(), "convert")?;
     let tmp = treewriter::TempTree::new_in(&work, "unpack")?;
     let tree = tmp.path().to_path_buf();
     let mut tw = treewriter::TreeWriter::new(&tree)?;
@@ -7531,7 +7531,7 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
         Some(ver) => line(true, &format!("libc host: glibc {ver}")),
         None => line(
             false,
-            "host libc not detected (missing ldd?); host resolution may fail",
+            &panpak_core::i18n::tr(panpak_core::messages::DOCTOR_NO_LIBC),
         ),
     }
     // What each installed app needs of the system (`[host]`): what the machine lacks, whether the person installed the app anyway, and what this session lacks.

@@ -133,10 +133,9 @@ jobs:
         with:
           path: ${{ runner.temp }}/floor
           key: floor-systems-${{ hashFiles('tools/floor/prepare.py', 'tools/floor/*.packages', 'tests/floor/probe.c') }}
-      - name: The floor check of Text Editor (a report until the package carries Wayland, decision 0011; then an error)
-        # GTK 4.18 of debian-13 asks Wayland 1.23 in its meson.build and Ubuntu 24.04 has 1.22: until the package carries the Wayland family (PR 3 of
-        # the series) a missing symbol there is expected, so this step reports and does not fail.
-        continue-on-error: true
+      - name: The floor check of Text Editor (decision 0011, D3)
+        # GTK 4.18 of debian-13 asks Wayland 1.23 in its meson.build and Ubuntu 24.04 has 1.22, but Text Editor 48.3 uses no symbol that 1.22 lacks
+        # (the run of pull request 168): the check is an error from the start.
         run: |
           if [ "${{ steps.floor-cache.outputs.cache-hit }}" != true ]; then
             python3 tools/floor/prepare.py systems "$RUNNER_TEMP/floor/systems"
@@ -146,7 +145,7 @@ jobs:
           target/x86_64-unknown-linux-musl/release/panpak floor-check target/apps-harness/pkg/text-editor-*.panpak \
             --root "$f/ubuntu-24.04" --root "$f/debian-13" --root "$f/almalinux-10" > "$RUNNER_TEMP/floor.txt" || rc=$?
           cat "$RUNNER_TEMP/floor.txt"
-          printf '### Floor check of Text Editor (report only, exit %s)\n```\n%s\n```\n' "$rc" "$(cat "$RUNNER_TEMP/floor.txt")" >> "$GITHUB_STEP_SUMMARY"
+          printf '### Floor check of Text Editor (exit %s)\n```\n%s\n```\n' "$rc" "$(cat "$RUNNER_TEMP/floor.txt")" >> "$GITHUB_STEP_SUMMARY"
           exit "$rc"
       - name: Check the patched packages that were built, and compare the cold build with the cache
         env:
