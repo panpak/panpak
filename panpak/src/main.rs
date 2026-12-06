@@ -2877,7 +2877,9 @@ fn normalized_domain(d: &str) -> String {
 /// and the loader and `libc.so.6`, among them,
 /// and nothing else (`PANPAK-E0013`).
 fn check_reserved_folders(payload: &[PayloadEntry]) -> Result<()> {
-    use panpak_core::abi::{is_glibc_name, loader_name, GLIBC_DIR, WAYLAND_DIR, WAYLAND_FAMILY};
+    use panpak_core::abi::{
+        is_carried_glibc_name, loader_name, GLIBC_DIR, WAYLAND_DIR, WAYLAND_FAMILY,
+    };
     let wayland = |n: &str| WAYLAND_FAMILY.contains(&n);
     type Family<'a> = (&'a str, &'a str, &'a dyn Fn(&str) -> bool, Vec<&'a str>);
     let families: [Family; 2] = [
@@ -2885,7 +2887,7 @@ fn check_reserved_folders(payload: &[PayloadEntry]) -> Result<()> {
         (
             GLIBC_DIR,
             "glibc",
-            &is_glibc_name,
+            &is_carried_glibc_name,
             vec![loader_name(), "libc.so.6"],
         ),
     ];

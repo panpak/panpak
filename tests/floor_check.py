@@ -274,6 +274,7 @@ def glibc(env, tmp, key, real_libc, real_loader, fc):
         args = [BIN / 'panpak', 'pack', tree, '--stub', BIN / 'panpak-stub', '--secret-file', key, '-o', tmp / out]
         return run(args, env, code=1).stderr
     for name, bad in (('extra', lambda gl: (gl / 'libextra.so.1').write_text('x')),
+                      ('nss', lambda gl: (gl / 'libnss_madeup.so.2').write_text('x')),
                       ('noloader', lambda gl: (gl / 'ld-linux-x86-64.so.2').unlink())):
         _, tree = gl_package(env, tmp, key, f'gl-bad-{name}', 'gl_base', real_loader)
         bad(tree / '.panpak/glibc')

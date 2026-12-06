@@ -4011,6 +4011,7 @@ pub mod abi {
                 "libc.so.6",
                 "ld-linux-x86-64.so.2",
                 "libnss_files.so.2",
+                "libnss_madeup.so.2",
                 "libother.so.1",
             ] {
                 fs::write(g.join(GLIBC_DIR).join(n), b"x").unwrap();
@@ -4373,6 +4374,36 @@ pub mod abi {
         "libnss_*",
     ];
 
+    /// The names that a carried glibc family may have in `.panpak/glibc/` (PANPAK-FORMAT.md §7.7): those of `GLIBC_NAMES`, with the modules of the
+    /// name service that glibc itself builds named one by one, so that the folder holds at most this many files.
+    pub const GLIBC_CARRIED_NAMES: &[&str] = &[
+        "ld-linux.so.2",
+        "ld-linux-x86-64.so.2",
+        "ld-linux-aarch64.so.1",
+        "libc.so.6",
+        "libm.so.6",
+        "libdl.so.2",
+        "librt.so.1",
+        "libpthread.so.0",
+        "libresolv.so.2",
+        "libutil.so.1",
+        "libanl.so.1",
+        "libBrokenLocale.so.1",
+        "libmvec.so.1",
+        "libthread_db.so.1",
+        "libcidn.so.1",
+        "libnss_files.so.2",
+        "libnss_dns.so.2",
+        "libnss_compat.so.2",
+        "libnss_hesiod.so.2",
+        "libnss_db.so.2",
+    ];
+
+    /// True for a name that a carried glibc family may have (`GLIBC_CARRIED_NAMES`).
+    pub fn is_carried_glibc_name(n: &str) -> bool {
+        GLIBC_CARRIED_NAMES.contains(&n)
+    }
+
     /// True for a name of the glibc family of list 1a (`GLIBC_NAMES`).
     pub fn is_glibc_name(n: &str) -> bool {
         GLIBC_NAMES.iter().any(|g| glob_match(g, n))
@@ -4534,7 +4565,8 @@ pub mod abi {
         SYSTEM_LOADER.rsplit('/').next().unwrap_or(SYSTEM_LOADER)
     }
 
-    /// The members of the glibc family that the tree carries: name -> path relative to the tree. Only regular files with a name of `GLIBC_NAMES`.
+    /// The members of the glibc family that the tree carries: name -> path relative to the tree. Only regular files with a name of
+    /// `GLIBC_CARRIED_NAMES` (at most that many).
     pub fn glibc_carried(tree: &Path) -> HashMap<String, PathBuf> {
         if !real_folders(tree, GLIBC_DIR) {
             return HashMap::new();
@@ -4545,7 +4577,7 @@ pub mod abi {
         rd.flatten()
             .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
             .filter_map(|e| e.file_name().into_string().ok())
-            .filter(|n| is_glibc_name(n))
+            .filter(|n| is_carried_glibc_name(n))
             .map(|n| {
                 let r = Path::new(GLIBC_DIR).join(&n);
                 (n, r)
