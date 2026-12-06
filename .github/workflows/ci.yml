@@ -934,6 +934,33 @@ jobs:
           cat "$work/floor.txt"
           printf '### Floor check\n```\n%s\n```\n' "$(cat "$work/floor.txt")" >> "$GITHUB_STEP_SUMMARY"
           exit "$rc"
+      - name: Bubblewrap and user namespaces (for the sandbox of panpak build)
+        timeout-minutes: 24
+        # As in rust-tests: Ubuntu 24.04 lets an unprivileged program make a user namespace only under an AppArmor profile.
+        run: |
+          ./scripts/apt-install.sh bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Build the test package on debian-14 with panpak build (the glibc family, the loader of the farm) and check it against the three floor systems
+        timeout-minutes: 15
+        run: |
+          bin=target/x86_64-unknown-linux-musl/release
+          work="$RUNNER_TEMP/floor-build"
+          mkdir -p "$work"
+          export HOME="$work" XDG_CACHE_HOME="$work/cache" XDG_DATA_HOME="$work/data" XDG_CONFIG_HOME="$work/config" LC_ALL=C
+          python3 tools/floor/prepare.py recipe "$work"
+          "$bin/panpak" keygen -o "$work/key"
+          "$bin/panpak" build "$work/recipe" --source-file "$work/probe.tar.gz" --stub "$bin/panpak-stub" --secret-file "$work/key" \
+            -o "$work/probe14.panpak"
+          # The manifest is plain TOML inside the package: the family is carried and the program names the loader of the farm.
+          grep -aq '^glibc_carried = "2.43"$' "$work/probe14.panpak"
+          grep -aq '^min_runtime = 2$' "$work/probe14.panpak"
+          f="$RUNNER_TEMP/floor/systems"
+          rc=0
+          "$bin/panpak" floor-check "$work/probe14.panpak" --root "$f/ubuntu-24.04" --root "$f/debian-13" --root "$f/almalinux-10" \
+            > "$work/floor14.txt" || rc=$?
+          cat "$work/floor14.txt"
+          printf '### Floor check of the package built on debian-14\n```\n%s\n```\n' "$(cat "$work/floor14.txt")" >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
 
   distro:
     needs: [build-test, changes]

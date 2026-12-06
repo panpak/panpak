@@ -38,12 +38,15 @@ check reads (the resolution and the ELF reader in `panpak-core/src`, `panpak/src
    The three are kept in a cache whose key follows `prepare.py`, the lists and the program.
 3. For each system, the glibc that `panpak floor-check --system-glibc` reads from the copy must be the one that its `ldd --version` printed.
 4. The package is packed and `panpak floor-check` checks it against the three systems, with the gconv check; the output goes to the summary.
+5. `prepare.py recipe` writes a recipe that builds the same program in the debian-14 build image, and its source as a tarball; `panpak build
+   --source-file` builds it (bubblewrap and user namespaces, as in `rust-tests`; the build image is not cached), so the package carries the glibc
+   family and its program starts from `/t/.farm/loader`; `panpak floor-check` checks it against the three systems; the output goes to the summary.
 
 The `distro` job also compares the glibc that panpak reads with `ldd --version` in its four containers. The failing cases (a symbol, a version
 and a library missing, a private gconv symbol, libglvnd on both sides), the rules of the Wayland family that a built package carries in
 `.panpak/wayland/` (each rule of PANPAK-FORMAT.md §7.7 and the refusals of `pack`) and those of the glibc family in `.panpak/glibc/` (its side,
-the floor of the runtime, what `pack` writes and refuses) are tested on small trees in `tests/floor_check.py` (the `scripts` shard). The test package of the job is packed from a tree made with gcc, so it carries no Wayland family; Text Editor in the weekly
-harness, built with `panpak build`, does, and its output has the line of the side.
+the floor of the runtime, what `pack` writes and refuses) are tested on small trees in `tests/floor_check.py` (the `scripts` shard). The test package of step 4 is packed from a tree made with gcc, so it carries no family; the package of step 5 and Text Editor in the weekly
+harness, built with `panpak build`, carry both, and the output has the lines of the sides.
 `scripts/ci-local.sh` does not run the `floor` job (it needs containers and the network): run `tools/floor/prepare.py` and `panpak floor-check`
 by hand. The weekly app harness runs `panpak floor-check` on Text Editor 48.3 against the same systems, and fails when a system lacks something.
 

@@ -9,6 +9,9 @@ the glibc family. Only preparation: the check itself is `panpak floor-check`, wh
                                    the same, and write the lists of installed packages next to this script (to change a snapshot or a package)
   prepare.py package <out>         the tree of the test package (tests/floor/probe.c built in the debian-13 build image), to pack
   prepare.py family-libc <out>     <out>/libc.so.6 of debian-14, from the libc6 package checked against its SHA-256
+  prepare.py recipe <out>          <out>/recipe/panpak.toml, a recipe that builds tests/floor/probe.c in the debian-14 build image, and
+                                   <out>/probe.tar.gz, its source, for `panpak build --source-file` (the family and the interpreters are made
+                                   by panpak build, PANPAK-FORMAT.md §7.4 and §7.7)
 
 Every floor system is a container image fixed by its digest; its packages come from a snapshot of the archive at a fixed date (Ubuntu and Debian)
 or from the repository of a fixed AlmaLinux release, and the packages installed must be exactly the ones of the list kept here. A snapshot that
@@ -16,6 +19,7 @@ does not answer is said as such ("snapshot not reachable: <url>", exit 3), not a
 read run with LC_ALL=C.
 """
 import argparse
+import gzip
 import hashlib
 import io
 import os
@@ -193,13 +197,49 @@ def family_libc(out):
     print(f'family libc.so.6: {out / "libc.so.6"}')
 
 
+def recipe(out):
+    """A recipe for `panpak build`: tests/floor/probe.c built in the debian-14 build image. The source is a tarball made here, the same bytes
+    every time (fixed dates and names), whose SHA-256 the recipe names; `source.url` is never fetched (`--source-file`)."""
+    data = (ROOT / 'tests/floor/probe.c').read_bytes()
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode='w', format=tarfile.USTAR_FORMAT) as t:
+        info = tarfile.TarInfo('floor-probe/probe.c')
+        info.size, info.mtime, info.mode = len(data), 1764547200, 0o644
+        t.addfile(info, io.BytesIO(data))
+    tarball = gzip.compress(buf.getvalue(), mtime=0)
+    (out / 'recipe').mkdir(parents=True, exist_ok=True)
+    (out / 'probe.tar.gz').write_bytes(tarball)
+    packages = ', '.join(f'"{p}"' for p in BUILD_PACKAGES)
+    (out / 'recipe/panpak.toml').write_text(f'''[app]
+id = "org.panpak.FloorProbe"
+name = "Floor probe"
+version = "1"
+entry = "bin/floor-probe"
+
+[source]
+url = "https://example.invalid/floor-probe.tar.gz"
+sha256 = "{hashlib.sha256(tarball).hexdigest()}"
+
+[build]
+image = "debian-14"
+system = "custom"
+packages = [{packages}]
+jobs = 2
+steps = [
+  ["mkdir", "-p", "/out/usr/bin"],
+  ["gcc", "-O2", "-o", "/out/usr/bin/floor-probe", "/src/probe.c", "-lwayland-client", "-lEGL", "-lm"],
+]
+''')
+    print(f'recipe: {out / "recipe"}, source: {out / "probe.tar.gz"}')
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    ap.add_argument('what', choices=['systems', 'package', 'family-libc'])
+    ap.add_argument('what', choices=['systems', 'package', 'family-libc', 'recipe'])
     ap.add_argument('out', type=Path)
     ap.add_argument('--write-lists', action='store_true')
     a = ap.parse_args()
-    {'systems': lambda: systems(a.out, a.write_lists), 'package': lambda: package(a.out), 'family-libc': lambda: family_libc(a.out)}[a.what]()
+    {'systems': lambda: systems(a.out, a.write_lists), 'package': lambda: package(a.out), 'family-libc': lambda: family_libc(a.out), 'recipe': lambda: recipe(a.out)}[a.what]()
 
 
 if __name__ == '__main__':
