@@ -41,7 +41,7 @@ and linked statically into the `ghostty` executable (FreeType, HarfBuzz 11.0.0, 
 the others of `build.zig.zon.txt`). The `-fsys=glslang -fsys=spirv-cross` route was tried only on 1.4.0 (F16) and did not take effect there; it is not used in the packages.
 What stays shared is the GTK stack and one more library: the executable needs `libgtk-4`, `libgio`, `libgobject`, `libglib`, `libadwaita-1`, `libX11`,
 `libwayland-client` and `libgtk4-layer-shell`. All are collected from the build image (Debian) into the package (`libwayland-client` comes from the host since the
-correction of F19). `libgtk4-layer-shell` is Debian's **1.0.4**; Ghostty pins 1.1.0 in its Zig packages but this build did not produce or install that copy (the
+correction of F19, and from decision 0011 the family of the image goes into `.panpak/wayland/`, used where it exports more than the system's). `libgtk4-layer-shell` is Debian's **1.0.4**; Ghostty pins 1.1.0 in its Zig packages but this build did not produce or install that copy (the
 executable links the system one by `pkg-config`, with `RUNPATH` to the system folder), so the one in the package is the Debian one. It worked in every test; the quick-terminal
 (the layer-shell feature) was not tried. When 1.4.0 comes back in 13b, this version question comes with it.
 
@@ -278,8 +278,8 @@ Each is configured with `-DCMAKE_INSTALL_PREFIX=/deps -DCMAKE_BUILD_TYPE=Release
 **`[env]` instead of a script.** The entry is the program. What the toolkits need (`GSETTINGS_SCHEMA_DIR`, `QT_PLUGIN_PATH`, `GDK_PIXBUF_MODULE_FILE`, `XDG_DATA_DIRS`, `GSETTINGS_BACKEND`, `QT_QPA_PLATFORM`) is data in the manifest, set by the stub;
 the allowed names, their kinds and why are in PANPAK-FORMAT.md section 3.1.6. Values are `${PANPAK_ROOT}/relative/path` (checked by `pack`: no absolute path, nothing outside the tree, the path must exist) or a word from a short list.
 
-**Warnings and refusals.** `pack` and `build` say, besides the above: broad permissions (`network = true` without ports, `x11 = true`, any `home_paths`); a Qt tree without its theme or SVG plugins (a stop in `build`); `libwayland-*` is never collected (the host's copy
-is used); a terminal-like app needs nothing (the pty is always there). Open until F22 is decided: a `dbus_own` equal to the id of an app that is single-instance gives the copy a way to the native instance; the recipe of Ghostty
+**Warnings and refusals.** `pack` and `build` say, besides the above: broad permissions (`network = true` without ports, `x11 = true`, any `home_paths`); a Qt tree without its theme or SVG plugins (a stop in `build`); `libwayland-*` is never collected into `lib/` (when the tree asks for a member,
+the Wayland family of the image goes into `.panpak/wayland/` and the start takes the whole family from one side, PANPAK-FORMAT.md §7.7); a terminal-like app needs nothing (the pty is always there). Open until F22 is decided: a `dbus_own` equal to the id of an app that is single-instance gives the copy a way to the native instance; the recipe of Ghostty
 turns the single instance off and gives the window a class of its own.
 
 ### 3.2.1 The three recipes in the final format

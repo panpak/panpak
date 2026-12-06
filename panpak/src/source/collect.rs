@@ -416,6 +416,36 @@ pub fn find_lib(root: &Path, dirs: &[PathBuf], soname: &str) -> Option<PathBuf> 
     None
 }
 
+/// Copy `libwayland-client.so.0` and the other members of the Wayland family that the image has into `.panpak/wayland/`, as regular files with
+/// their names (`pack` refuses anything else there). Returns how many. An image without `libwayland-client.so.0` gives none: the package then
+/// takes the system's, as before the family.
+fn copy_wayland(
+    root: &Path,
+    dirs: &[PathBuf],
+    tree: &Path,
+    origin: &mut BTreeMap<String, PathBuf>,
+) -> Result<usize> {
+    use panpak_core::abi::{WAYLAND_DIR, WAYLAND_FAMILY};
+    if find_lib(root, dirs, WAYLAND_FAMILY[0]).is_none() {
+        return Ok(0);
+    }
+    let dir = tree.join(WAYLAND_DIR);
+    ensure_dirs(tree, &dir)?;
+    let mut n = 0;
+    for name in WAYLAND_FAMILY {
+        let Some(real) = find_lib(root, dirs, name) else {
+            continue;
+        };
+        let dst = dir.join(name);
+        copy_file(&real, &dst)?;
+        std::fs::set_permissions(&dst, std::fs::Permissions::from_mode(0o644))?;
+        // Its copyright file goes with the others (step 8).
+        origin.insert(name.to_string(), real);
+        n += 1;
+    }
+    Ok(n)
+}
+
 fn sandbox_run(i: &Inputs, argv: &[&str], what: &str) -> Result<()> {
     sandbox::Run::new(i.root, i.shim, argv)
         .bind(i.tree, "/tree", true)
@@ -551,6 +581,7 @@ pub fn collect(i: &Inputs) -> Result<Collected> {
     let mut todo: Vec<PathBuf> = files.into_iter().filter(|p| is_elf(p)).collect();
     let (mut libs, mut bytes) = (0usize, 0u64);
     let mut unfound: Vec<(String, PathBuf)> = Vec::new();
+    let mut wayland_asked = false;
     while let Some(f) = todo.pop() {
         let info =
             panpak_core::read_elf_info(&f).with_context(|| format!("read {}", f.display()))?;
@@ -583,6 +614,7 @@ pub fn collect(i: &Inputs) -> Result<Collected> {
             find_lib(i.root, &dirs, g).is_some()
         })?;
         for n in wanted {
+            wayland_asked |= panpak_core::abi::WAYLAND_FAMILY.contains(&n.as_str());
             if have.contains(&n) || host_wins(&n) {
                 continue;
             }
@@ -601,6 +633,12 @@ pub fn collect(i: &Inputs) -> Result<Collected> {
             origin.insert(n, real);
             todo.push(dst);
         }
+    }
+    // The Wayland family of the image, when a file of the tree asks for a member: the start takes it from one side, the package's or the system's
+    // (PANPAK-FORMAT.md §7.7).
+    if wayland_asked {
+        let n = copy_wayland(i.root, &dirs, i.tree, &mut origin)?;
+        libs += n;
     }
     if !unfound.is_empty() {
         let mut files = Vec::new();
