@@ -450,6 +450,10 @@ fn copy_wayland(
 /// the farm.
 const FARM_GCONV: &str = "/t/.farm/gconv";
 
+/// The largest `libc.so.6` of an image that `build` reads to rewrite (the one of debian-14 has 2 MB). The image is written by the build steps of the
+/// recipe, so the file is read only within this bound.
+const MAX_LIBC: u64 = 16 << 20;
+
 /// Rewrite in `libc`, the bytes of the family's `libc.so.6`, the gconv folder compiled into it (`folder`) and the path of its cache to the entry
 /// `gconv` of the farm, in place, filled with NUL bytes (PANPAK-FORMAT.md §7.7). Each path, as a string that ends with a NUL byte, must be found
 /// exactly once; otherwise the error names the file, the path and the number of times.
@@ -500,6 +504,14 @@ fn copy_glibc(
     let Some(libc) = find_lib(root, dirs, "libc.so.6") else {
         return Ok((0, 0));
     };
+    let size = libc
+        .metadata()
+        .with_context(|| format!("read {}", libc.display()))?
+        .len();
+    ensure!(
+        size <= MAX_LIBC,
+        "the libc.so.6 of the build image has {size} bytes, more than {MAX_LIBC}: refused"
+    );
     ensure!(
         find_lib(root, dirs, loader_name()).is_some(),
         "the build image has libc.so.6 and no {}",
@@ -1043,6 +1055,99 @@ mod tests {
                 "{e}"
             );
         }
+    }
+
+    /// An ELF64 whose interpreter is `interp`, as in panpak-core's tests of `interp`.
+    fn elf_with_interp(interp: &[u8]) -> Vec<u8> {
+        let at = 200usize;
+        let mut b = vec![0u8; at];
+        b[0..4].copy_from_slice(b"\x7fELF");
+        (b[4], b[5], b[6]) = (2, 1, 1);
+        b[0x20..0x28].copy_from_slice(&64u64.to_le_bytes());
+        b[0x36..0x38].copy_from_slice(&56u16.to_le_bytes());
+        b[0x38..0x3a].copy_from_slice(&1u16.to_le_bytes());
+        b[64..68].copy_from_slice(&3u32.to_le_bytes());
+        b[64 + 8..64 + 16].copy_from_slice(&(at as u64).to_le_bytes());
+        b[64 + 32..64 + 40].copy_from_slice(&(interp.len() as u64).to_le_bytes());
+        b.extend_from_slice(interp);
+        b
+    }
+
+    #[test]
+    fn the_glibc_family_is_copied_and_programs_rewritten_and_links_fifos_and_a_large_libc_are_not_followed(
+    ) {
+        use panpak_core::abi::{loader_name, FARM_LOADER, GLIBC_DIR, SYSTEM_LOADER};
+        let base = d("glibc-family");
+        let (root, tree) = (base.join("image"), base.join("tree"));
+        let lib = root.join("usr/lib/x86_64-linux-gnu");
+        std::fs::create_dir_all(&lib).unwrap();
+        std::fs::create_dir_all(tree.join("bin")).unwrap();
+        let folder = "/usr/lib/x86_64-linux-gnu/gconv";
+        std::fs::write(
+            lib.join("libc.so.6"),
+            format!("\0{folder}\0{folder}/gconv-modules.cache\0"),
+        )
+        .unwrap();
+        std::fs::write(lib.join(loader_name()), b"loader").unwrap();
+        std::fs::write(lib.join("libthread_db.so.1"), b"debugger only").unwrap();
+        let interp = [SYSTEM_LOADER.as_bytes(), b"\0"].concat();
+        std::fs::write(tree.join("bin/app"), elf_with_interp(&interp)).unwrap();
+        // A link to a file outside the tree, with an interpreter that would stop the build, and a FIFO that would block a read: neither is opened.
+        let outside = base.join("outside");
+        std::fs::write(&outside, elf_with_interp(b"/other/loader\0")).unwrap();
+        std::os::unix::fs::symlink(&outside, tree.join("bin/link")).unwrap();
+        assert!(std::process::Command::new("mkfifo")
+            .arg(tree.join("bin/fifo"))
+            .status()
+            .unwrap()
+            .success());
+        let dirs = vec![PathBuf::from("/usr/lib/x86_64-linux-gnu")];
+        let mut origin = BTreeMap::new();
+        assert_eq!(
+            copy_glibc(&root, &dirs, &tree, &mut origin).unwrap(),
+            (2, 1)
+        );
+        let fam = tree.join(GLIBC_DIR);
+        let mut names: Vec<String> = std::fs::read_dir(&fam)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        assert_eq!(names, [loader_name(), "libc.so.6"]);
+        let libc = std::fs::read(fam.join("libc.so.6")).unwrap();
+        assert!(libc.windows(15).any(|w| w == b"/t/.farm/gconv\0"));
+        let f = std::fs::File::open(tree.join("bin/app")).unwrap();
+        assert_eq!(
+            panpak_core::interp::read(&f).unwrap().unwrap().path,
+            FARM_LOADER.as_bytes()
+        );
+        assert_eq!(
+            std::fs::read(&outside).unwrap(),
+            elf_with_interp(b"/other/loader\0")
+        );
+        // A program with another interpreter stops the build, with its name.
+        std::fs::write(
+            tree.join("bin/other"),
+            elf_with_interp(b"/lib/ld-linux.so.2\0"),
+        )
+        .unwrap();
+        let e = copy_glibc(&root, &dirs, &tree, &mut origin)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            e.starts_with("bin/other: its interpreter is /lib/ld-linux.so.2"),
+            "{e}"
+        );
+        // A libc.so.6 larger than the bound is not read.
+        std::fs::File::create(lib.join("libc.so.6"))
+            .unwrap()
+            .set_len(MAX_LIBC + 1)
+            .unwrap();
+        let e = copy_glibc(&root, &dirs, &tree, &mut origin)
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("more than 16777216: refused"), "{e}");
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     fn d(n: &str) -> PathBuf {

@@ -92,6 +92,15 @@ pub fn fetch(cache: &Path, s: &Source, local: Option<&Path>) -> Result<Fetched> 
                 match local {
                     Some(l) => {
                         super::say(&format!("the source of {url} taken from {}", l.display()));
+                        let len = std::fs::metadata(l)
+                            .with_context(|| format!("read {}", l.display()))?
+                            .len();
+                        ensure!(
+                            len <= 1 << 30,
+                            "{} is larger than {} bytes: refused",
+                            l.display(),
+                            1u64 << 30
+                        );
                         let bytes =
                             std::fs::read(l).with_context(|| format!("read {}", l.display()))?;
                         let got = image::hex(&Sha256::digest(&bytes));

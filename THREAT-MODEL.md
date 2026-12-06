@@ -316,6 +316,9 @@ then call `PermissionStore.DeletePermission` for the app and revoke its document
   The steps that fetch (`apt-get`, and the first Zig build with `network = "fetch"`) run with the network of the host, so a recipe must be trusted for those steps; a package name that starts with `-` is refused.
   What the build leaves in its output and what a source tarball unpacks is never followed: a link that would take a write out of the tree or of the source folder stops the build.
   It is a build sandbox, not a security boundary against a malicious build script: a recipe is code, and the commit or hash it pins is what the author vouches for.
+  The build steps can write to the build image, which is kept in the cache and shared by the recipes that name the same image and packages: a
+  recipe can change what a later build of another recipe takes from that image (its compiler, its libraries, and the glibc family that every built
+  package carries, KL-35). Only recipes that the person trusts should be built with one cache.
   The package records where the source and the image came from (`[provenance]`), and the libraries taken from the image instead of the pinned source are declared one by one.
 - **Pseudo-terminals.** Every app may open a pty (terminals, IDEs and editors with a terminal need one), so it is not a permission. What makes it safe is
   that the view has a devpts of its own: a pty of the app is not a terminal of the user, and the app cannot read the keys the user types in another terminal
