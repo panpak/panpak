@@ -96,6 +96,7 @@ impl Lab {
             "root",
             &self.dir.join("tree"),
             decisions,
+            &[],
             &self.bundled(),
         )
         .unwrap();
@@ -428,6 +429,7 @@ impl Glib {
             "root",
             &self.dir.join("tree"),
             decisions,
+            &[],
             &self.bundled(),
         )
         .unwrap();

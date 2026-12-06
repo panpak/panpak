@@ -104,6 +104,8 @@ pub const DEVICE_GAMEPAD: &str = "game pads";
 pub const DEVICE_CAMERA: &str = "cameras";
 pub const HOST_CANNOT_RUN: &str = "{app} cannot run on this system:";
 pub const HOST_CANNOT_RUN_SESSION: &str = "{app} cannot run in this session:";
+pub const HOST_GLIBC_FLOOR: &str = "{app} cannot be installed on this system: the system is too old for it. Panpak supports it on Ubuntu 24.04, Linux Mint 22, Debian 13 and equivalent systems, or newer.";
+pub const BUILT_NEEDS_VIEW: &str = "{app} is installed, but it cannot start on this computer yet: it needs a permission from the system. You can give it whenever you want: panpak doctor tells you how.";
 pub const HOST_FORCE_HINT: &str = "To install it anyway, give --force-host (it may not start).";
 pub const HOST_LINE: &str = "needs {need}; found {have}. {todo}";
 pub const HOST_ARCH_NEED: &str = "a {arch} machine";
@@ -329,6 +331,8 @@ pub const ALL: &[&str] = &[
     DEVICE_CAMERA,
     HOST_CANNOT_RUN,
     HOST_CANNOT_RUN_SESSION,
+    HOST_GLIBC_FLOOR,
+    BUILT_NEEDS_VIEW,
     HOST_FORCE_HINT,
     HOST_LINE,
     HOST_ARCH_NEED,

@@ -445,6 +445,12 @@ msgstr "{name} non si avvia su questo sistema: serve la protezione di Panpak, ch
 msgid "{app} cannot run on this system:"
 msgstr "{app} non può funzionare su questo sistema:"
 
+msgid "{app} cannot be installed on this system: the system is too old for it. Panpak supports it on Ubuntu 24.04, Linux Mint 22, Debian 13 and equivalent systems, or newer."
+msgstr "{app} non può essere installata su questo sistema: è troppo vecchio per lei. Panpak la supporta da Ubuntu 24.04, Linux Mint 22, Debian 13 e sistemi equivalenti in poi."
+
+msgid "{app} is installed, but it cannot start on this computer yet: it needs a permission from the system. You can give it whenever you want: panpak doctor tells you how."
+msgstr "{app} è installata, ma su questo computer non può ancora partire: le manca un permesso del sistema. Puoi darlo quando vuoi: panpak doctor ti dice come."
+
 msgid "with your system's software updates"
 msgstr "con gli aggiornamenti del sistema"
 

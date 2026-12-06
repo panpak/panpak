@@ -26,7 +26,7 @@ import app_dirs  # noqa: E402
 import isolation  # noqa: E402
 
 PROBE = r'''#!/usr/bin/python3
-import os, socket, sys
+import glob, os, socket, sys
 out = {}
 rt = os.environ.get('XDG_RUNTIME_DIR', '')
 
@@ -87,7 +87,7 @@ for name in ('packages', 'blobs', 'apps', 'abi-cache', 'userdata/org.other.app')
     out['store_' + name.replace('/', '_').replace('-', '_').replace('.', '_')] = 'present' if os.path.exists(store + '/' + name) else 'absent'
 out['store_trees'] = 'present' if os.path.isdir(store + '/trees') else 'absent'
 out['store_farms'] = 'present' if os.path.isdir(store + '/farms') else 'absent'
-out['store_runtime'] = 'present' if os.path.exists(store + '/runtimes/1/panpak-stub') else 'absent'
+out['store_runtime'] = 'present' if glob.glob(store + '/runtimes/*/panpak-stub') else 'absent'
 out['home_secret'] = 'present' if os.path.exists(home + '/.config/gh/hosts.yml') else 'absent'
 out['home_xauthority'] = 'present' if os.path.exists(home + '/.Xauthority') else 'absent'
 for name, path in {'gtk': home + '/.config/gtk-3.0/settings.ini', 'font': home + '/.local/share/fonts/f.txt',

@@ -263,7 +263,36 @@ fn check_root(
         panpak_core::host::glibc_of(root),
         man.host.as_ref().and_then(|h| h.glibc.clone()),
     ) {
-        println!("glibc: the system's ({have}); the package asks {needed}");
+        // The side of the glibc family is the resolution's (PANPAK-FORMAT.md §7.7); the floor of the runtime is the one of `install` (`host::unmet`).
+        let carried = man.host.as_ref().and_then(|h| h.glibc_carried.clone());
+        match (resolution.glibc_family, &carried) {
+            (Some(true), Some(c)) => println!(
+                "glibc: the package's family ({c}); the system's ({have}) is lower than the package asks ({needed})"
+            ),
+            _ => println!("glibc: the system's ({have}); the package asks {needed}"),
+        }
+        let h = panpak_core::host::Host {
+            glibc: Some(needed),
+            glibc_carried: carried,
+            ..Default::default()
+        };
+        let facts = panpak_core::host::Facts {
+            glibc: Some(have),
+            ..Default::default()
+        };
+        if panpak_core::host::unmet(&h, &facts, panpak_core::host::Scope::Machine)
+            .iter()
+            .any(|u| u.floor)
+        {
+            problems.push(Problem {
+                line: panpak_core::i18n::fill(
+                    panpak_core::messages::HOST_GLIBC_FLOOR,
+                    &[("app", man.app.name.clone())],
+                ),
+                library: "libc.so.6".into(),
+                askers: tree_files_needing(tree, "libc.so.6"),
+            });
+        }
     }
     if let Some((_, s)) = resolution
         .decisions
@@ -377,6 +406,7 @@ fn tree_files_needing(tree: &Path, library: &str) -> BTreeSet<String> {
             if t.is_dir() {
                 stack.push(p);
             } else if t.is_file()
+                && !panpak_core::abi::in_reserved(p.strip_prefix(tree).unwrap_or(&p))
                 && panpak_core::elf_needs(&p).is_ok_and(|n| n.iter().any(|x| x == library))
             {
                 out.insert(p.strip_prefix(tree).unwrap_or(&p).display().to_string());

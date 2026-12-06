@@ -2873,35 +2873,47 @@ fn normalized_domain(d: &str) -> String {
     panpak_core::domain::ascii_form(&nfc)
 }
 
-/// The folder of the Wayland family (PANPAK-FORMAT.md §7.7): its members as regular files with their names, `libwayland-client.so.0` among them,
+/// The folders of the Wayland and glibc families (PANPAK-FORMAT.md §7.7): their members as regular files with their names, `libwayland-client.so.0`,
+/// and the loader and `libc.so.6`, among them,
 /// and nothing else (`PANPAK-E0013`).
 fn check_reserved_folders(payload: &[PayloadEntry]) -> Result<()> {
-    use panpak_core::abi::{WAYLAND_DIR, WAYLAND_FAMILY};
-    let dir = Path::new(WAYLAND_DIR);
-    let mut client = None;
-    for p in payload.iter().filter(|p| p.entry.path.starts_with(dir)) {
-        let path = &p.entry.path;
-        if path == dir {
-            continue;
+    use panpak_core::abi::{is_glibc_name, loader_name, GLIBC_DIR, WAYLAND_DIR, WAYLAND_FAMILY};
+    let wayland = |n: &str| WAYLAND_FAMILY.contains(&n);
+    type Family<'a> = (&'a str, &'a str, &'a dyn Fn(&str) -> bool, Vec<&'a str>);
+    let families: [Family; 2] = [
+        (WAYLAND_DIR, "Wayland", &wayland, vec![WAYLAND_FAMILY[0]]),
+        (
+            GLIBC_DIR,
+            "glibc",
+            &is_glibc_name,
+            vec![loader_name(), "libc.so.6"],
+        ),
+    ];
+    for (folder, family, is_member, required) in families {
+        let dir = Path::new(folder);
+        let mut found: Vec<&str> = Vec::new();
+        for p in payload.iter().filter(|p| p.entry.path.starts_with(dir)) {
+            let path = &p.entry.path;
+            if path == dir {
+                continue;
+            }
+            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            let member = path.parent() == Some(dir) && is_member(name);
+            if !member || !matches!(p.entry.kind, Kind::File { .. }) {
+                return Err(panpak_core::coded(
+                    panpak_core::ErrorCode::E0013,
+                    format!("{}: {folder}/ holds only the {family} libraries, as files with their names", path.display()),
+                ));
+            }
+            found.push(name);
         }
-        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-        let member = path.parent() == Some(dir) && WAYLAND_FAMILY.contains(&name);
-        if !member || !matches!(p.entry.kind, Kind::File { .. }) {
+        let has_dir = payload.iter().any(|p| p.entry.path.starts_with(dir));
+        if let Some(missing) = required.iter().find(|n| has_dir && !found.contains(n)) {
             return Err(panpak_core::coded(
                 panpak_core::ErrorCode::E0013,
-                format!("{}: {WAYLAND_DIR}/ holds only the Wayland libraries, as files with their names", path.display()),
+                format!("{folder}/ has no {missing}"),
             ));
         }
-        if name == WAYLAND_FAMILY[0] {
-            client = Some(path);
-        }
-    }
-    let has_dir = payload.iter().any(|p| p.entry.path.starts_with(dir));
-    if has_dir && client.is_none() {
-        return Err(panpak_core::coded(
-            panpak_core::ErrorCode::E0013,
-            format!("{WAYLAND_DIR}/ has no {}", WAYLAND_FAMILY[0]),
-        ));
     }
     Ok(())
 }
@@ -3275,6 +3287,27 @@ fn cmd_pack(
         );
     }
 
+    // A program whose interpreter is `/t/.farm/loader` needs a runtime of level 2 (§6.1).
+    let farm_loader;
+    // The glibc family of the tree (§7.7): `prefer_host` cannot name one of its members, which come from one side together.
+    let carries_glibc = payload
+        .iter()
+        .any(|p| p.entry.path.starts_with(panpak_core::abi::GLIBC_DIR));
+    if carries_glibc {
+        let prefer = man
+            .abi
+            .as_ref()
+            .and_then(|a| a.prefer_host.clone())
+            .unwrap_or_default();
+        if let Some(n) = prefer.iter().find(|g| {
+            panpak_core::abi::GLIBC_NAMES
+                .iter()
+                .any(|f| panpak_core::abi::glob_match(g, f) || panpak_core::abi::glob_match(f, g))
+        }) {
+            bail!("prefer_host {n} + carried glibc family: combination refused (spec §7.7)");
+        }
+    }
+
     // needs: union of scanned DT_NEEDED + declared ones (spec §7).
     {
         let mut set: std::collections::BTreeSet<String> = man
@@ -3322,7 +3355,10 @@ fn cmd_pack(
                         i[panpak_core::interp::TREE_LINK.len() + 1..].to_vec(),
                     ))
                 };
-                if !paths.contains(target.as_path()) {
+                // `/t/.farm/loader` is the entry `loader` of the farm, which the runtime makes (§7).
+                if i.as_slice() != panpak_core::abi::FARM_LOADER.as_bytes()
+                    && !paths.contains(target.as_path())
+                {
                     let shown: String = String::from_utf8_lossy(i)
                         .chars()
                         .map(|c| if c.is_control() { '?' } else { c })
@@ -3332,6 +3368,9 @@ fn cmd_pack(
                 }
             }
         }
+        farm_loader = under_t
+            .iter()
+            .any(|(_, i)| i.as_slice() == panpak_core::abi::FARM_LOADER.as_bytes());
         // The report of the modules: what the programs need, and what only modules need (PANPAK-FORMAT.md §7.2).
         let report_hash = if elfs.is_empty() {
             None
@@ -3463,9 +3502,14 @@ fn cmd_pack(
             host.arch.is_none(),
             "[host].arch is written by `panpak pack`: remove it from panpak.toml"
         );
-        let bundles_libc = payload
-            .iter()
-            .any(|p| p.entry.path.file_name().is_some_and(|n| n == "libc.so.6"));
+        ensure!(
+            host.glibc_carried.is_none(),
+            "[host].glibc_carried is written by `panpak pack`: remove it from panpak.toml"
+        );
+        let bundles_libc = payload.iter().any(|p| {
+            p.entry.path.file_name().is_some_and(|n| n == "libc.so.6")
+                && !panpak_core::abi::in_reserved(&p.entry.path)
+        });
         let mut best: Option<Vec<u32>> = None;
         if !bundles_libc {
             for p in payload
@@ -3496,7 +3540,26 @@ fn cmd_pack(
             (Some(a), Some(b)) => Some(a.max(b)),
             (a, b) => a.or(b),
         };
-        host.glibc = floor.map(|v| v.iter().map(u32::to_string).collect::<Vec<_>>().join("."));
+        host.glibc = floor
+            .as_ref()
+            .map(|v| v.iter().map(u32::to_string).collect::<Vec<_>>().join("."));
+        // The glibc that the tree carries (§7.7): never lower than what its files ask.
+        if let Some(src) = payload
+            .iter()
+            .find(|p| p.entry.path == Path::new(panpak_core::abi::GLIBC_DIR).join("libc.so.6"))
+            .and_then(|p| p.source.as_ref())
+        {
+            let carried = panpak_core::host::glibc_of_file(src)
+                .with_context(|| format!("{}: not a glibc libc.so.6", src.display()))?;
+            if let (Some(c), Some(f)) = (panpak_core::host::numbers(&carried), &floor) {
+                ensure!(
+                    *f <= c,
+                    "[host].glibc {} is higher than the glibc that the package carries ({carried}): combination refused (spec §7.7)",
+                    host.glibc.as_deref().unwrap_or("")
+                );
+            }
+            host.glibc_carried = Some(carried);
+        }
         host.arch = Some(std::env::consts::ARCH.to_string());
         man.host = Some(host);
     }
@@ -3517,11 +3580,16 @@ fn cmd_pack(
     // The stub is part of the signed data ([runtime].stub_hash): anyone
     // replacing the stub invalidates the signature (verified at every use).
     let stub_hash = panpak_core::hex(blake3::hash(&stub_bytes).as_bytes());
+    // A program whose interpreter is the entry `loader` of the farm needs a runtime of level 2 (§6.1); a higher level given stays.
+    let level2 = farm_loader.then_some(2);
     match &mut man.runtime {
-        Some(r) => r.stub_hash = Some(stub_hash),
+        Some(r) => {
+            r.stub_hash = Some(stub_hash);
+            r.min_runtime = r.min_runtime.max(level2);
+        }
         None => {
             man.runtime = Some(panpak_core::Runtime {
-                min_runtime: None,
+                min_runtime: level2,
                 stub_hash: Some(stub_hash),
             })
         }
@@ -8440,21 +8508,31 @@ fn check_host(man: &panpak_core::Manifest, force: bool) -> Result<bool> {
     // Only what is a property of the machine: the display and the portals belong to the session, and an install over ssh, from a script or in the build of an image
     // has none (the start looks at them).
     let list = host::unmet(h, &host::Facts::detect(), host::Scope::Machine);
+    let app = format!("{} {}", man.app.name, man.app.version);
+    if !list.is_empty() && !force {
+        return Err(host::refusal(&app, &list, false));
+    }
+    // A built package (it carries the glibc family) starts only in the isolated view (PANPAK-FORMAT.md §7.4): without it, a warning and not a refusal.
+    if h.glibc_carried.is_some() && !panpak_core::view_status().usable() {
+        eprintln!(
+            "panpak: WARNING: {}",
+            i18n::fill(
+                &i18n::tr(m::BUILT_NEEDS_VIEW),
+                &[("app", man.app.name.clone())]
+            )
+        );
+    }
     if list.is_empty() {
         return Ok(false);
     }
-    let app = format!("{} {}", man.app.name, man.app.version);
-    if force {
-        eprintln!(
-            "panpak: WARNING: {}",
-            i18n::fill(&i18n::tr(m::HOST_FORCED_WARNING), &[("app", app)])
-        );
-        for u in &list {
-            eprintln!("  - {}", u.line());
-        }
-        return Ok(true);
+    eprintln!(
+        "panpak: WARNING: {}",
+        i18n::fill(&i18n::tr(m::HOST_FORCED_WARNING), &[("app", app)])
+    );
+    for u in &list {
+        eprintln!("  - {}", u.line());
     }
-    Err(host::refusal(&app, &list, false))
+    Ok(true)
 }
 
 /// The lines of `doctor` for a manifest: what the machine lacks is a failure; what the current session lacks is a note (the app needs it when it starts, and the

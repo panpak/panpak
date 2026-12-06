@@ -118,6 +118,7 @@ fn the_list_is_the_farm_alone_and_the_farm_has_every_library_of_the_tree() {
         "root",
         &lab.dir.join("tree"),
         &lab.decisions(),
+        &[],
         &lab.bundled(),
     )
     .unwrap();
@@ -169,6 +170,7 @@ fn the_same_call_gives_the_same_farm_and_a_stale_link_goes() {
         "root",
         &tree,
         &lab.decisions(),
+        &[],
         &lab.bundled(),
     )
     .unwrap();
@@ -178,6 +180,7 @@ fn the_same_call_gives_the_same_farm_and_a_stale_link_goes() {
         "root",
         &tree,
         &lab.decisions(),
+        &[],
         &lab.bundled(),
     )
     .unwrap();
@@ -195,6 +198,7 @@ fn the_same_call_gives_the_same_farm_and_a_stale_link_goes() {
         "root",
         &tree,
         &lab.decisions(),
+        &[],
         &smaller,
     )
     .unwrap();
@@ -231,6 +235,7 @@ fn a_name_that_is_not_a_file_name_is_never_a_link_and_the_loader_is_not_in_the_f
         "root",
         &tree,
         &lab.decisions(),
+        &[],
         &bundled,
     )
     .unwrap();
@@ -271,6 +276,7 @@ fn a_name_that_is_not_a_file_name_is_never_a_link_and_the_loader_is_not_in_the_f
         "root",
         &tree,
         &decisions,
+        &[],
         &lab.bundled(),
     )
     .err()
@@ -280,4 +286,31 @@ fn a_name_that_is_not_a_file_name_is_never_a_link_and_the_loader_is_not_in_the_f
         "{err:#}"
     );
     assert_eq!(fs::read(&victim).unwrap(), b"mine");
+}
+
+#[test]
+fn the_entries_that_are_not_libraries_are_linked_and_keep_their_names() {
+    let lab = Lab::new("entries");
+    // A library of the tree named like an entry is not linked under that name: the entry is.
+    let mut bundled = lab.bundled();
+    bundled.insert("loader".into(), PathBuf::from("lib/libcore.so.1"));
+    let loader = lab.dir.join("sys/libhost.so.1");
+    apply(
+        &lab.dir.join("store"),
+        "root",
+        &lab.dir.join("tree"),
+        &lab.decisions(),
+        &[("loader".into(), loader.clone())],
+        &bundled,
+    )
+    .unwrap();
+    let farm = listing(&farm_of(&lab));
+    assert_eq!(
+        farm.iter()
+            .find(|(n, _)| n == "loader")
+            .map(|(_, t)| t.clone()),
+        Some(loader),
+        "{farm:?}"
+    );
+    assert_eq!(farm.iter().filter(|(n, _)| n == "loader").count(), 1);
 }

@@ -302,7 +302,7 @@ fn resolve_in(
         }
     }
     let t_a = std::time::Instant::now();
-    let plan = abi::apply(store, root, tree, decisions, &bundled)?;
+    let plan = abi::apply(store, root, tree, decisions, &resolution.farm, &bundled)?;
     trace(&format!("farm made: {} us", t_a.elapsed().as_micros()));
     if let (Some(key), Some(path)) = (key, cache_path) {
         // Every file the decision depends on, plus the farm links and the folders of the plan:

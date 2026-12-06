@@ -18,12 +18,16 @@ Checked:
 - the Wayland family of `.panpak/wayland/` (PANPAK-FORMAT.md §7.7): the package's copy with more symbols, the system's with all of them, two copies
   that do not contain each other (with the symbols the files ask defined by one side, and by both), `prefer_host`, a system without
   `libwayland-client.so.0`; and `pack` refuses anything but the members in that folder (`PANPAK-E0013`);
+- the glibc family of `.panpak/glibc/` (PANPAK-FORMAT.md §7.7): it wins only where the system's glibc is lower than `[host].glibc`, the floor of
+  the runtime below which it is not used, and what `pack` writes (`[host].glibc_carried`, `min_runtime = 2`) and refuses (`PANPAK-E0013`, a
+  `prefer_host` that names a member, `glibc_carried` given by the author, a `[host].glibc` above the family);
 - nothing of the package runs: a package whose entry and whose script would leave a mark, checked with `readelf`, `ldd`, `objdump`, `file` and
   `ldconfig` replaced by programs that leave a mark: no mark is left.
 """
 import os
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -55,6 +59,12 @@ WL_SMALL = 'int wl_a(void) { return 1; }\nint wl_b(void) { return 2; }\n'
 WL_BIG = WL_SMALL + 'int wl_c(void) { return 3; }\n'
 WL_X = WL_SMALL + 'int wl_x(void) { return 4; }\n'
 WL_Y = WL_SMALL + 'int wl_y(void) { return 5; }\n'
+# A made-up glibc: the family of a package (2.99) and an old system (2.36), with one symbol per version.
+GL_SRC = 'int gl_base(void) { return 1; }\nint gl_36(void) { return 2; }\nint gl_new(void) { return 3; }\n'
+GL_FAMILY = ('GLIBC_2.2.5 { global: gl_base; local: *; };\nGLIBC_2.36 { global: gl_36; } GLIBC_2.2.5;\n'
+             'GLIBC_2.99 { global: gl_new; } GLIBC_2.36;\n')
+GL_OLD_SRC = 'int gl_base(void) { return 1; }\nint gl_36(void) { return 2; }\n'
+GL_OLD = 'GLIBC_2.2.5 { global: gl_base; local: *; };\nGLIBC_2.36 { global: gl_36; } GLIBC_2.2.5;\n'
 TOOLS = ('readelf', 'ldd', 'objdump', 'file', 'ldconfig', 'nm', 'strings')
 
 
@@ -191,6 +201,94 @@ def wayland(env, tmp, key, real_libc, real_loader, fc):
         assert 'is reserved for embedded licenses' in p.stderr, (name, p.stderr)
 
 
+def manifest(pkg):
+    """The signed manifest of a package, as text (its place is in the footer, the last 80 bytes)."""
+    b = Path(pkg).read_bytes()
+    _, _, _, _, _, off, length, _ = struct.unpack('<8sIIQQQQ32s', b[-80:])
+    return b[off:off + length].decode()
+
+
+def gl_package(env, tmp, key, name, call, real_loader, toml_extra='', interp=None):
+    """A package with a library that calls `call` of `libc.so.6`, built against the made-up family that it carries in `.panpak/glibc/` with the
+    loader; with `interp`, also a program whose interpreter is that path."""
+    tree = tmp / name
+    gl = tree / '.panpak/glibc'
+    gl.mkdir(parents=True)
+    (tree / 'bin').mkdir()
+    (tree / 'lib').mkdir()
+    lib(env, gl, 'libc.so.6', GL_SRC, GL_FAMILY, tmp, link=['-nostdlib'])
+    shutil.copy(real_loader, gl / 'ld-linux-x86-64.so.2')
+    lib(env, tree / 'lib', 'libglapp.so.1', f'int {call}(void);\nint glapp(void) {{ return {call}(); }}\n', None, tmp,
+        link=['-nostdlib', f'-L{gl}', '-l:libc.so.6'])
+    if interp:
+        src = tmp / 'src' / f'{name}-main.c'
+        src.write_text('int main(void) { return 0; }\n')
+        run(['gcc', '-o', tree / 'bin/app', src, f'-Wl,--dynamic-linker={interp}'], env)
+    else:
+        (tree / 'bin/app').write_text('#!/bin/sh\n')
+        (tree / 'bin/app').chmod(0o755)
+    (tree / 'panpak.toml').write_text(f'[app]\nid="org.example.{name.replace("-", "")}"\nname="G"\nversion="1"\nentry="bin/app"\n' + toml_extra)
+    out = tmp / f'{name}.panpak'
+    pack(tree, out, key, env)
+    return out, tree
+
+
+def glibc(env, tmp, key, real_libc, real_loader, fc):
+    """The glibc family through floor-check, and what `pack` writes and refuses for it."""
+    host = system(tmp / 'gl-host', real_libc, real_loader)
+    have = run([*fc, '--system-glibc', '--root', tmp / 'gl-host'], env).stdout.strip().split()[-1]
+    old = tmp / 'gl-old'
+    d = old / 'usr/lib/x86_64-linux-gnu'
+    d.mkdir(parents=True)
+    lib(env, d, 'libc.so.6', GL_OLD_SRC, GL_OLD, tmp, link=['-nostdlib'])
+    shutil.copy(real_loader, d / 'ld-linux-x86-64.so.2')
+    (old / 'lib').symlink_to('usr/lib')
+    assert host.is_dir()
+    new, _ = gl_package(env, tmp, key, 'gl-new', 'gl_new', real_loader)
+    base, _ = gl_package(env, tmp, key, 'gl-base', 'gl_base', real_loader)
+    m = manifest(new)
+    assert 'glibc = "2.99"' in m and 'glibc_carried = "2.99"' in m and 'min_runtime' not in m, m
+    assert 'glibc = "2.2.5"' in manifest(base), manifest(base)
+    cases = [
+        # The system cannot run the files: the family.
+        (new, 'gl-host', 0, f"glibc: the package's family (2.99); the system's ({have}) is lower than the package asks (2.99)"),
+        # The system is enough: its glibc, also below the floor of the runtime (never worse than without the family).
+        (base, 'gl-host', 0, f"glibc: the system's ({have}); the package asks 2.2.5"),
+        (base, 'gl-old', 0, "glibc: the system's (2.36); the package asks 2.2.5"),
+        # Below the floor the family is not used: the line of the refusal of install.
+        (new, 'gl-old', 1, 'G cannot be installed on this system: the system is too old for it. Panpak supports it on Ubuntu 24.04, Linux Mint 22, '
+                           'Debian 13 and equivalent systems, or newer. Asked by: lib/libglapp.so.1'),
+    ]
+    for pkg, floor, code, want in cases:
+        p = run([*fc, pkg, '--root', tmp / floor], env, code=code)
+        assert want in p.stdout.splitlines(), (pkg.name, floor, p.stdout)
+        if code == 0:
+            assert any(x.startswith(f'{floor}: nothing missing (') for x in p.stdout.splitlines()), (pkg.name, floor, p.stdout)
+    # A program whose interpreter is the entry `loader` of the farm: runtime level 2, and no warning for that path.
+    lvl2, tree = gl_package(env, tmp, key, 'gl-interp', 'gl_base', real_loader, interp='/t/.farm/loader')
+    assert 'min_runtime = 2' in manifest(lvl2), manifest(lvl2)
+
+    # pack refuses: a file that is not a member, a family without its loader, prefer_host on a member, glibc_carried given by the author,
+    # and a [host].glibc above the family.
+    def again(tree, out):
+        args = [BIN / 'panpak', 'pack', tree, '--stub', BIN / 'panpak-stub', '--secret-file', key, '-o', tmp / out]
+        return run(args, env, code=1).stderr
+    for name, bad in (('extra', lambda gl: (gl / 'libextra.so.1').write_text('x')),
+                      ('noloader', lambda gl: (gl / 'ld-linux-x86-64.so.2').unlink())):
+        _, tree = gl_package(env, tmp, key, f'gl-bad-{name}', 'gl_base', real_loader)
+        bad(tree / '.panpak/glibc')
+        err = again(tree, f'gl-bad-{name}-2.panpak')
+        assert 'PANPAK-E0013' in err, (name, err)
+    for name, extra, want in (('prefer', '[abi]\nprefer_host = ["libm.so.6"]\n', 'prefer_host libm.so.6 + carried glibc family'),
+                              ('carried', '[host]\nglibc_carried = "2.99"\n', '[host].glibc_carried is written by `panpak pack`'),
+                              ('above', '[host]\nglibc = "3.0"\n', '[host].glibc 3.0 is higher than the glibc that the package carries (2.99)')):
+        _, tree = gl_package(env, tmp, key, 'gl-ok-' + name, 'gl_base', real_loader)
+        toml = tree / 'panpak.toml'
+        toml.write_text(toml.read_text() + extra)
+        err = again(tree, f'gl-{name}.panpak')
+        assert want in err, (name, err)
+
+
 def main():
     if not shutil.which('gcc'):
         print('floor_check: SKIP, no gcc')
@@ -301,6 +399,7 @@ def main():
 
         # 6. The Wayland family.
         wayland(env, tmp, key, real_libc, real_loader, fc)
+        glibc(env, tmp, key, real_libc, real_loader, fc)
 
         # 7. Nothing of the package runs, and no tool is run on its files.
         marks = tmp / 'marks'

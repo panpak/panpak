@@ -9,8 +9,18 @@ use anyhow::Result;
 
 /// The keys of `[host]`, for the schema and for the list of critical paths.
 pub const KEYS: &[&str] = &[
-    "arch", "glibc", "kernel", "landlock", "display", "portals", "bus",
+    "arch",
+    "glibc",
+    "glibc_carried",
+    "kernel",
+    "landlock",
+    "display",
+    "portals",
+    "bus",
 ];
+/// The floor of the runtime (PANPAK-FORMAT.md §7.7): the oldest glibc of a system on which the glibc family of a package may replace the system's.
+/// A constant of the runtime, not of the format; it goes up with an update of the runtime.
+pub const FLOOR_GLIBC: &[u32] = &[2, 39];
 /// The architectures this panpak knows.
 pub const ARCHS: &[&str] = &["x86_64", "aarch64"];
 /// The display servers an app may name. One of them is enough.
@@ -29,6 +39,9 @@ pub struct Host {
     /// The oldest glibc of the system that the files of the tree can use, `2.39`: written by `pack` from the symbol versions of the files; an author may raise it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub glibc: Option<String>,
+    /// The glibc that the tree carries in `.panpak/glibc/` (the highest `GLIBC_x.y` its `libc.so.6` defines): written by `pack`, only for such a tree.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub glibc_carried: Option<String>,
     /// The oldest Linux kernel the app needs, `5.15`. Given by the author.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kernel: Option<String>,
@@ -64,7 +77,11 @@ pub fn numbers(v: &str) -> Option<Vec<u32>> {
 /// does not know (a display, a portal, a bus, an architecture) is a requirement that it cannot check: "update panpak".
 pub fn validate(h: &Host) -> Result<()> {
     let bad = |field: &str, why: &str| crate::validate::bad_field(&format!("host.{field}"), why);
-    for (field, v) in [("glibc", &h.glibc), ("kernel", &h.kernel)] {
+    for (field, v) in [
+        ("glibc", &h.glibc),
+        ("glibc_carried", &h.glibc_carried),
+        ("kernel", &h.kernel),
+    ] {
         if let Some(v) = v {
             if numbers(v).is_none() {
                 return Err(bad(field, "must be a version like 2.39"));
@@ -268,6 +285,8 @@ pub struct Unmet {
     pub need: Msg,
     pub have: Msg,
     pub todo: Msg,
+    /// For `glibc`: the package carries a glibc family that would serve, but the system is below the floor of the runtime (PANPAK-FORMAT.md §7.7).
+    pub floor: bool,
 }
 
 /// The keys of `[host]` that are properties of the machine (checked at install and update, and again by `doctor`) and those that are properties of the session
@@ -317,18 +336,28 @@ pub fn unmet(h: &Host, f: &Facts, scope: Scope) -> Vec<Unmet> {
                 need: msg(M::HOST_ARCH_NEED, &[("arch", a)]),
                 have: msg(M::HOST_ARCH_HAVE, &[("arch", &f.arch)]),
                 todo: msg(M::HOST_ARCH_TODO, &[]),
+                floor: false,
             });
         }
     }
     if let (true, Some(g), Some(have)) = (at("glibc"), &h.glibc, &f.glibc) {
-        if numbers(have).zip(numbers(g)).is_some_and(|(h, n)| h < n) {
-            out.push(Unmet {
-                key: "glibc",
-                code: ErrorCode::E2005,
-                need: msg(M::HOST_GLIBC_NEED, &[("version", g)]),
-                have: msg(M::HOST_GLIBC_HAVE, &[("version", have)]),
-                todo: msg(M::HOST_GLIBC_TODO, &[]),
-            });
+        if let Some((sys, need)) = numbers(have).zip(numbers(g)).filter(|(s, n)| s < n) {
+            // A carried glibc family that is not lower serves where the system is at least the floor (§7.7).
+            let carried = h
+                .glibc_carried
+                .as_deref()
+                .and_then(numbers)
+                .is_some_and(|c| c >= need);
+            if !carried || sys.as_slice() < FLOOR_GLIBC {
+                out.push(Unmet {
+                    key: "glibc",
+                    code: ErrorCode::E2005,
+                    need: msg(M::HOST_GLIBC_NEED, &[("version", g)]),
+                    have: msg(M::HOST_GLIBC_HAVE, &[("version", have)]),
+                    todo: msg(M::HOST_GLIBC_TODO, &[]),
+                    floor: carried,
+                });
+            }
         }
     }
     if let (true, Some(k), Some(have)) = (at("kernel"), &h.kernel, &f.kernel) {
@@ -339,6 +368,7 @@ pub fn unmet(h: &Host, f: &Facts, scope: Scope) -> Vec<Unmet> {
                 need: msg(M::HOST_KERNEL_NEED, &[("version", k)]),
                 have: msg(M::HOST_KERNEL_HAVE, &[("version", have)]),
                 todo: msg(M::HOST_KERNEL_TODO, &[]),
+                floor: false,
             });
         }
     }
@@ -354,6 +384,7 @@ pub fn unmet(h: &Host, f: &Facts, scope: Scope) -> Vec<Unmet> {
                 need: msg(M::HOST_LANDLOCK_NEED, &[("version", &l.to_string())]),
                 have,
                 todo: msg(M::HOST_LANDLOCK_TODO, &[]),
+                floor: false,
             });
         }
     }
@@ -370,6 +401,7 @@ pub fn unmet(h: &Host, f: &Facts, scope: Scope) -> Vec<Unmet> {
                 need: msg(M::HOST_DISPLAY_NEED, &[("names", &d.join(" / "))]),
                 have,
                 todo: msg(M::HOST_DISPLAY_TODO, &[]),
+                floor: false,
             });
         }
     }
@@ -386,6 +418,7 @@ pub fn unmet(h: &Host, f: &Facts, scope: Scope) -> Vec<Unmet> {
                 need: msg(M::HOST_PORTALS_NEED, &[("names", &missing.join(" / "))]),
                 have: msg(M::HOST_PORTALS_HAVE, &[]),
                 todo: msg(M::HOST_PORTALS_TODO, &[]),
+                floor: false,
             });
         }
     }
@@ -397,6 +430,7 @@ pub fn unmet(h: &Host, f: &Facts, scope: Scope) -> Vec<Unmet> {
                 need: msg(M::HOST_BUS_NEED, &[]),
                 have: msg(M::HOST_BUS_HAVE, &[]),
                 todo: msg(M::HOST_BUS_TODO, &[]),
+                floor: false,
             });
         }
     }
@@ -415,8 +449,11 @@ pub fn refusal(app: &str, list: &[Unmet], session: bool) -> anyhow::Error {
     } else {
         M::HOST_CANNOT_RUN
     };
+    // Below the floor of the runtime the package is refused in the words of the floor (PANPAK-FORMAT.md §7.7); the other requirements follow.
+    let floor = list.iter().any(|u| u.floor);
+    let head = if floor { M::HOST_GLIBC_FLOOR } else { head };
     let mut text = fill(&tr(head), &[("app", app.to_string())]);
-    for u in list {
+    for u in list.iter().filter(|u| !u.floor) {
         text.push_str(&format!("\n  - {}", u.line()));
     }
     if !session {
@@ -502,10 +539,52 @@ mod tests {
     }
 
     #[test]
+    fn the_carried_glibc_serves_only_at_or_above_the_floor_of_the_runtime() {
+        let h = |need: &str, carried: Option<&str>| Host {
+            glibc: Some(need.into()),
+            glibc_carried: carried.map(Into::into),
+            ..Default::default()
+        };
+        let on = |g: &str| Facts {
+            glibc: Some(g.into()),
+            ..facts()
+        };
+        let unmet_glibc = |h: &Host, f: &Facts| {
+            unmet(h, f, Scope::Machine)
+                .into_iter()
+                .filter(|u| u.key == "glibc")
+                .map(|u| u.floor)
+                .collect::<Vec<_>>()
+        };
+        // The system is enough: nothing, with or without the family, also below the floor.
+        assert!(unmet_glibc(&h("2.36", Some("2.41")), &on("2.36")).is_empty());
+        // The family serves at the floor and above.
+        assert!(unmet_glibc(&h("2.41", Some("2.41")), &on("2.39")).is_empty());
+        // Below the floor it does not: the refusal of the floor.
+        assert_eq!(unmet_glibc(&h("2.41", Some("2.41")), &on("2.36")), [true]);
+        // A family lower than what the files ask, or none: the refusal of before.
+        assert_eq!(unmet_glibc(&h("2.41", Some("2.40")), &on("2.39")), [false]);
+        assert_eq!(unmet_glibc(&h("2.41", None), &on("2.39")), [false]);
+        // The refusal of the floor says it in its own words, and not the line of the glibc.
+        let list = unmet(&h("2.41", Some("2.41")), &on("2.36"), Scope::Machine);
+        let e = refusal("App 1", &list, false);
+        assert_eq!(crate::code_of(&e, ErrorCode::E5001), ErrorCode::E2005);
+        let text = crate::err_text(&e);
+        assert!(
+            text.contains(
+                "App 1 cannot be installed on this system: the system is too old for it."
+            ),
+            "{text}"
+        );
+        assert!(!text.contains("glibc 2.41 or newer"), "{text}");
+    }
+
+    #[test]
     fn a_package_that_the_system_can_run_has_nothing_unmet() {
         let h = Host {
             arch: Some("x86_64".into()),
             glibc: Some("2.31".into()),
+            glibc_carried: None,
             kernel: Some("5.15".into()),
             landlock: Some(3),
             display: Some(vec!["x11".into(), "wayland".into()]),
@@ -521,6 +600,7 @@ mod tests {
         let h = Host {
             arch: Some("aarch64".into()),
             glibc: Some("2.40".into()),
+            glibc_carried: None,
             kernel: Some("6.9".into()),
             landlock: Some(6),
             display: Some(vec!["x11".into()]),

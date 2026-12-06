@@ -319,7 +319,10 @@ fn remove_takes_the_app_away_and_keeps_the_data_and_a_reinstall_works() {
         "{t}"
     );
     // The runtime stays.
-    assert!(e.store().join("runtimes/1/panpak-stub").exists());
+    assert!(e
+        .store()
+        .join(format!("runtimes/{}/panpak-stub", panpak_core::RUNTIME_ABI))
+        .exists());
     // The same id installs again and finds its data.
     let again = e.install(A, "1", "a");
     assert_eq!(again, root);

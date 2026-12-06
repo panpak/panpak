@@ -559,15 +559,10 @@ pub fn collect(i: &Inputs) -> Result<Collected> {
         .map(|c| c.prefer_host.clone())
         .unwrap_or_default();
     let preferred = |n: &str| prefer.iter().any(|g| panpak_core::abi::glob_match(g, n));
-    // Only the libraries that every supported system has by default are left to it (`SYSTEM_ONLY`). The libglvnd dispatchers are not: the launch takes
+    // Only the libraries that every supported system has by default are left to it (list 1a, `system_only`). The libglvnd dispatchers are not: the launch takes
     // them all from the system when it has all of them, otherwise all from the package, so the package carries the whole family when the tree asks
     // for one of them (PANPAK-FORMAT.md §7, addition 1b).
-    let host_wins = |n: &str| {
-        panpak_core::abi::SYSTEM_ONLY
-            .iter()
-            .any(|g| panpak_core::abi::glob_match(g, n))
-            || preferred(n)
-    };
+    let host_wins = |n: &str| panpak_core::abi::system_only(n) || preferred(n);
     let mut glvnd_added = false;
     let libdir = i.tree.join("lib");
     ensure_dirs(i.tree, &libdir)?;

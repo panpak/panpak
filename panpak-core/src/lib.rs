@@ -147,9 +147,10 @@ pub fn work_threads() -> usize {
         .clamp(1, 8)
 }
 
-/// Stub (runtime) ABI v1. Packages declare `[runtime] min_runtime`:
-/// the stub refuses packages requiring a newer runtime.
-pub const RUNTIME_ABI: u32 = 1;
+/// The level of the runtime (PANPAK-FORMAT.md §6.1). Packages declare `[runtime] min_runtime`: the stub refuses packages requiring a newer
+/// runtime. Level 2 adds the families of a built package (§7.7): the entry `loader` of the farm, the side of the glibc and Wayland families and
+/// `[host].glibc_carried`.
+pub const RUNTIME_ABI: u32 = 2;
 
 /// True if the error chain contains ENOSPC (space exhausted).
 /// Used to print an actionable hint instead of just
@@ -3755,7 +3756,7 @@ mod tests {
 
 /// ABI resolution (spec §7, SONAME-granular v1).
 /// At equal SONAME the library included in the package wins, except for the
-/// libraries in `SYSTEM_ONLY` (glibc and the graphics stack) and the libglvnd family, and for `libstdc++` and
+/// libraries of list 1a (`system_only`: glibc and the graphics stack) and the libglvnd family, and for `libstdc++` and
 /// `libgcc_s`, where the copy that offers every symbol version the app needs wins.
 /// Symbol versions are otherwise not compared: if the chosen library is incompatible the
 /// loader fails explicitly (fail-closed), never a silently wrong lib; `panpak doctor` reports it.
@@ -4003,6 +4004,30 @@ pub mod abi {
             fs::create_dir_all(l.join(".panpak")).unwrap();
             std::os::unix::fs::symlink("../other", l.join(WAYLAND_DIR)).unwrap();
             assert!(wayland_carried(&l).is_empty());
+            // The glibc family: only regular files with a name of the family, and not through a link.
+            let g = scratch("glibc-family");
+            fs::create_dir_all(g.join(GLIBC_DIR)).unwrap();
+            for n in [
+                "libc.so.6",
+                "ld-linux-x86-64.so.2",
+                "libnss_files.so.2",
+                "libother.so.1",
+            ] {
+                fs::write(g.join(GLIBC_DIR).join(n), b"x").unwrap();
+            }
+            let mut names: Vec<String> = glibc_carried(&g).into_keys().collect();
+            names.sort();
+            assert_eq!(
+                names,
+                ["ld-linux-x86-64.so.2", "libc.so.6", "libnss_files.so.2"]
+            );
+            assert!(bundled_libs(&g).is_empty(), "{:?}", bundled_libs(&g));
+            assert!(in_reserved(Path::new(".panpak/glibc/libc.so.6")));
+            fs::create_dir_all(l.join("libs")).unwrap();
+            fs::write(l.join("libs/libc.so.6"), b"x").unwrap();
+            std::os::unix::fs::symlink("../libs", l.join(GLIBC_DIR)).unwrap();
+            assert!(glibc_carried(&l).is_empty());
+            let _ = fs::remove_dir_all(&g);
             let _ = fs::remove_dir_all(&l);
             let _ = fs::remove_dir_all(&t);
         }
@@ -4302,7 +4327,7 @@ pub mod abi {
     /// The rule, in order: `prefer_host` takes the system
     /// copy or is an error; with glibc in the bundle ("B-world") everything in the bundle comes
     /// from the bundle; the Qt/KF families are atomic; then, for a library that is in the bundle,
-    /// the bundled copy is used, except for `SYSTEM_ONLY` (the system copy when there is one) and the libglvnd family (one side for all seven),
+    /// the bundled copy is used, except for list 1a (`system_only`; the system copy when there is one) and the libglvnd family (one side for all seven),
     /// and for `libstdc++.so.6` and `libgcc_s.so.1`, which follow `runtime_prefs` (the copy that
     /// has every symbol version the app needs, see `cxx_runtime_prefs`; the bundled one when
     /// there is no preference). A library that is not in the bundle comes from the system.
@@ -4327,18 +4352,12 @@ pub mod abi {
         "libresolv.so.2",
         "libutil.so.1",
     ];
-    /// Libraries for which the system copy wins even when the package includes one (without glibc
-    /// in the bundle). Taken from the AppImage excludelist
-    /// (<https://github.com/AppImageCommunity/pkg2appimage/blob/master/excludelist>), only the
-    /// entries that MUST come from the system: glibc, whose parts must match each other, and the
-    /// graphics stack, which must match the driver. Globs as in `glob_match`.
-    /// The libraries that come only from the system (PANPAK-FORMAT.md §7, addition 1a): the build does not copy them, and the system copy wins when a
-    /// package has one. Each is on every supported desktop by default (glibc, which the runtime needs; the graphics libraries found on Fedora 45 and
-    /// Ubuntu 26.04 by default, `docs/COMPATIBILITY.md`) or is the driver itself (`libnvidia-*`).
-    pub const SYSTEM_ONLY: &[&str] = &[
-        // glibc: the loader, libc and the libraries built with it.
+    /// The glibc family of list 1a (PANPAK-FORMAT.md §7): the loader, libc and the libraries built with it. Globs as in `glob_match`. They come only
+    /// from the system, except from the glibc family that a built package carries in `.panpak/glibc/` (§7.7), and they are the only names allowed there.
+    pub const GLIBC_NAMES: &[&str] = &[
         "ld-linux.so.2",
         "ld-linux-x86-64.so.2",
+        "ld-linux-aarch64.so.1",
         "libc.so.6",
         "libm.so.6",
         "libdl.so.2",
@@ -4352,8 +4371,40 @@ pub mod abi {
         "libthread_db.so.1",
         "libcidn.so.1",
         "libnss_*",
+    ];
+
+    /// True for a name of the glibc family of list 1a (`GLIBC_NAMES`).
+    pub fn is_glibc_name(n: &str) -> bool {
+        GLIBC_NAMES.iter().any(|g| glob_match(g, n))
+    }
+
+    /// True for a library that comes only from the system (list 1a: `GLIBC_NAMES` and `SYSTEM_ONLY`).
+    pub fn system_only(n: &str) -> bool {
+        is_glibc_name(n) || SYSTEM_ONLY.iter().any(|g| glob_match(g, n))
+    }
+
+    /// Libraries for which the system copy wins even when the package includes one (without glibc
+    /// in the bundle). Taken from the AppImage excludelist
+    /// (<https://github.com/AppImageCommunity/pkg2appimage/blob/master/excludelist>), only the
+    /// entries that MUST come from the system: glibc (`GLIBC_NAMES`), whose parts must match each other, and the
+    /// graphics stack (this list), which must match the driver. Globs as in `glob_match`.
+    /// The libraries that come only from the system (PANPAK-FORMAT.md §7, addition 1a, with `GLIBC_NAMES`): the build does not copy them, and the
+    /// system copy wins when a package has one. Each is on every supported desktop by default (glibc, which the runtime needs; the graphics libraries found on Fedora 45 and
+    /// Ubuntu 26.04 by default, `docs/COMPATIBILITY.md`) or is the driver itself (`libnvidia-*`).
+    pub const SYSTEM_ONLY: &[&str] = &[
         // Graphics stack that must match the driver: Vulkan, GBM, DRM and the drivers.
         "libvulkan.so.1",
+        "libm.so.6",
+        "libdl.so.2",
+        "librt.so.1",
+        "libpthread.so.0",
+        "libresolv.so.2",
+        "libutil.so.1",
+        "libanl.so.1",
+        "libBrokenLocale.so.1",
+        "libmvec.so.1",
+        "libthread_db.so.1",
+        "libcidn.so.1",
         "libgbm.so.1",
         "libdrm.so.2",
         "libdrm_*",
@@ -4370,10 +4421,10 @@ pub mod abi {
     /// do not use it) and `libxcb-dri2` (absent on Ubuntu 26.04). They are on neither list: the build stops when a file of the tree asks for one.
     pub const MESA_INTERNAL: &[&str] = &["libglapi.so.0", "libxcb-dri2.so.0"];
 
-    /// True for a library that the system wins over the package: the ones of `SYSTEM_ONLY` and the libglvnd family (which has its own rule: the
+    /// True for a library that the system wins over the package: the ones of list 1a (`system_only`) and the libglvnd family (which has its own rule: the
     /// whole family from one side). The symbol check never moves them.
     pub fn system_first(n: &str) -> bool {
-        is_glvnd(n) || SYSTEM_ONLY.iter().any(|g| glob_match(g, n))
+        is_glvnd(n) || system_only(n)
     }
 
     /// The C++ and compiler runtime libraries whose copy is chosen by symbol versions.
@@ -4440,15 +4491,19 @@ pub mod abi {
                 _ => {}
             }
         }
-        p.starts_with(WAYLAND_DIR)
+        p.starts_with(WAYLAND_DIR) || p.starts_with(GLIBC_DIR)
+    }
+
+    /// True when `.panpak` and the folder `dir` of `tree` are folders, not links (a package made by hand).
+    fn real_folders(tree: &Path, dir: &str) -> bool {
+        let real_dir = |p: &Path| fs::symlink_metadata(tree.join(p)).is_ok_and(|m| m.is_dir());
+        real_dir(Path::new(crate::RESERVED_TOP)) && real_dir(Path::new(dir))
     }
 
     /// The members of the Wayland family that the tree carries: name -> path relative to the tree. Only regular files count (`pack` refuses
     /// anything else there).
     pub fn wayland_carried(tree: &Path) -> HashMap<String, PathBuf> {
-        // `.panpak` and `.panpak/wayland` must be folders, not links (a package made by hand).
-        let real_dir = |p: &Path| fs::symlink_metadata(tree.join(p)).is_ok_and(|m| m.is_dir());
-        if !real_dir(Path::new(crate::RESERVED_TOP)) || !real_dir(Path::new(WAYLAND_DIR)) {
+        if !real_folders(tree, WAYLAND_DIR) {
             return HashMap::new();
         }
         WAYLAND_FAMILY
@@ -4457,6 +4512,68 @@ pub mod abi {
             .filter(|r| fs::symlink_metadata(tree.join(r)).is_ok_and(|m| m.file_type().is_file()))
             .map(|r| (r.file_name().unwrap().to_string_lossy().into_owned(), r))
             .collect()
+    }
+
+    /// The folder of a built package with its glibc family (PANPAK-FORMAT.md §7.7): the loader and the libraries of `GLIBC_NAMES`, as regular files.
+    /// Like `WAYLAND_DIR`, its files are not libraries of the app.
+    pub const GLIBC_DIR: &str = ".panpak/glibc";
+    /// The loader that the programs of the system name, by architecture.
+    #[cfg(target_arch = "x86_64")]
+    pub const SYSTEM_LOADER: &str = "/lib64/ld-linux-x86-64.so.2";
+    #[cfg(target_arch = "aarch64")]
+    pub const SYSTEM_LOADER: &str = "/lib/ld-linux-aarch64.so.1";
+    /// The interpreter of the programs of a built package (PANPAK-FORMAT.md §7.4): the entry `loader` of the farm, through `/t`.
+    pub const FARM_LOADER: &str = "/t/.farm/loader";
+    /// The entries of the farm that are not libraries: the loader of the side of the glibc family, and the conversion modules of the system when the
+    /// family wins (§7, §7.7).
+    pub const LOADER_ENTRY: &str = "loader";
+    pub const GCONV_ENTRY: &str = "gconv";
+
+    /// The file name of the loader of this architecture (`ld-linux-x86-64.so.2`).
+    pub fn loader_name() -> &'static str {
+        SYSTEM_LOADER.rsplit('/').next().unwrap_or(SYSTEM_LOADER)
+    }
+
+    /// The members of the glibc family that the tree carries: name -> path relative to the tree. Only regular files with a name of `GLIBC_NAMES`.
+    pub fn glibc_carried(tree: &Path) -> HashMap<String, PathBuf> {
+        if !real_folders(tree, GLIBC_DIR) {
+            return HashMap::new();
+        }
+        let Ok(rd) = fs::read_dir(tree.join(GLIBC_DIR)) else {
+            return HashMap::new();
+        };
+        rd.flatten()
+            .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+            .filter_map(|e| e.file_name().into_string().ok())
+            .filter(|n| is_glibc_name(n))
+            .map(|n| {
+                let r = Path::new(GLIBC_DIR).join(&n);
+                (n, r)
+            })
+            .collect()
+    }
+
+    /// Does the glibc family that the tree carries win (PANPAK-FORMAT.md §7.7)? Only when the system cannot run the files of the package: the
+    /// highest `GLIBC_x.y` that the system's `libc.so.6` defines is lower than `[host].glibc`. A family without its loader or its `libc.so.6`, a
+    /// package without `[host].glibc` and a system whose glibc cannot be read keep the system's, as a package without the family.
+    pub fn glibc_family_wins(
+        man: &crate::Manifest,
+        host: &HashMap<String, PathBuf>,
+        carried: &HashMap<String, PathBuf>,
+    ) -> bool {
+        if !carried.contains_key("libc.so.6") || !carried.contains_key(loader_name()) {
+            return false;
+        }
+        let need = man
+            .host
+            .as_ref()
+            .and_then(|h| h.glibc.as_deref())
+            .and_then(crate::host::numbers);
+        let have = host
+            .get("libc.so.6")
+            .and_then(|p| crate::host::glibc_of_file(p))
+            .and_then(|v| crate::host::numbers(&v));
+        matches!((have, need), (Some(h), Some(n)) if h < n)
     }
 
     /// Why the Wayland family comes from its side (the rules of PANPAK-FORMAT.md §7.7, in order).
@@ -4869,7 +4986,7 @@ pub mod abi {
                 // B-world (glibc in the bundle): bundle-first for build coherence.
                 (_, Some(bp)) if bundle_libc => out.push((n.clone(), Source::Bundled(bp.clone()))),
                 // glibc and the graphics stack: the system copy, even if the package has one.
-                (Some(hp), Some(_)) if SYSTEM_ONLY.iter().any(|g| glob_match(g, n)) => {
+                (Some(hp), Some(_)) if system_only(n) => {
                     out.push((n.clone(), Source::Host(hp.clone())))
                 }
                 // Included in the package: the included copy.
@@ -5247,6 +5364,10 @@ pub mod abi {
         pub inputs: Vec<PathBuf>,
         /// The side of the Wayland family, for a package that carries it (`.panpak/wayland/`).
         pub wayland: Option<WaylandSide>,
+        /// For a package that carries the glibc family (`.panpak/glibc/`): true when the family wins.
+        pub glibc_family: Option<bool>,
+        /// The entries of the farm that are not libraries (`LOADER_ENTRY`, `GCONV_ENTRY`): name -> path.
+        pub farm: Vec<(String, PathBuf)>,
     }
 
     /// The dynamic loader in use: the bundled one (glibc in the bundle) or the system's.
@@ -5290,7 +5411,7 @@ pub mod abi {
     /// app or the chosen libraries need is defined by none of them, change the source of the library
     /// (and its whole atomic family) whose other copy defines it, and check again, until nothing is
     /// missing, nothing can be changed, or `MAX_CONSISTENCY_STEPS` steps. A step is kept only if it
-    /// lowers the number of missing symbols. It never touches the libraries in `SYSTEM_ONLY` or the libglvnd family, the
+    /// lowers the number of missing symbols. It never touches the libraries of list 1a (`system_only`) or the libglvnd family, the
     /// C++ runtime, `prefer_host` and `optional` libraries, nor a bundle with its own glibc.
     /// The symbols that remain are reported in `diagnosis`; the app still installs and starts.
     #[allow(clippy::too_many_arguments)]
@@ -5370,6 +5491,8 @@ pub mod abi {
             steps,
             inputs,
             wayland: None,
+            glibc_family: None,
+            farm: Vec::new(),
         })
     }
 
@@ -5380,9 +5503,10 @@ pub mod abi {
     /// (`panpak floor-check` gives the ones it already reported missing). A library that nothing provides fails with `Unresolved`, which says
     /// which chosen library asked for it.
     ///
-    /// A package that carries the Wayland family (`.panpak/wayland/`) gets one side for all of it first (`wayland_side`, PANPAK-FORMAT.md §7.7):
-    /// the members of the side that loses are taken out of its inventory, and every member of the side that wins is a library of the start, so the
-    /// farm links it. A package without the family is resolved as before.
+    /// A package that carries the Wayland family (`.panpak/wayland/`) or the glibc family (`.panpak/glibc/`) gets one side for each first
+    /// (`resolve_families`, PANPAK-FORMAT.md §7.7): the members of the side that loses are taken out of the inventories, and every member of the side
+    /// that wins is a library of the start, so the farm links it. A package without them is resolved as before. Every resolution has the entry
+    /// `loader` of the farm (`farm`), and the entry `gconv` when the glibc family wins.
     #[allow(clippy::too_many_arguments)]
     pub fn resolve_tree(
         files: &mut InfoCache,
@@ -5394,41 +5518,130 @@ pub mod abi {
         also_optional: &[String],
     ) -> Result<Resolution> {
         let carried = wayland_carried(tree);
-        if !carried.contains_key(WAYLAND_FAMILY[0]) {
-            return resolve_tree_with(files, root, tree, man, host, bundled, also_optional, &[]);
+        let glibc = glibc_carried(tree);
+        let mut res = if !carried.contains_key(WAYLAND_FAMILY[0]) && glibc.is_empty() {
+            resolve_tree_with(files, root, tree, man, host, bundled, also_optional, &[])?
+        } else {
+            resolve_families(
+                files,
+                root,
+                tree,
+                man,
+                host,
+                bundled,
+                also_optional,
+                &carried,
+                &glibc,
+            )?
+        };
+        // The entry `loader` of the farm (PANPAK-FORMAT.md §7): the family's loader when it wins, the system's otherwise.
+        let family = res.glibc_family == Some(true);
+        let loader = match glibc.get(loader_name()) {
+            Some(r) if family => tree.join(r),
+            _ => root.join(SYSTEM_LOADER.trim_start_matches('/')),
+        };
+        res.inputs.push(loader.clone());
+        res.farm.push((LOADER_ENTRY.to_string(), loader));
+        // The conversion modules of the system, next to its `libc.so.6`, for the family's `libc.so.6` (§7.7, remedy B).
+        if family {
+            if let Some(dir) = host
+                .get("libc.so.6")
+                .and_then(|p| p.parent())
+                .map(|d| d.join("gconv"))
+                .filter(|d| d.is_dir())
+            {
+                res.inputs.push(dir.clone());
+                res.farm.push((GCONV_ENTRY.to_string(), dir));
+            }
         }
+        res.inputs.sort();
+        res.inputs.dedup();
+        Ok(res)
+    }
+
+    /// `resolve_tree` for a package that carries a family: one side for each family first, then the resolution with the members of the side
+    /// chosen as libraries of the start (so that the farm links them all) and the other side's taken out of the inventories.
+    #[allow(clippy::too_many_arguments)]
+    fn resolve_families(
+        files: &mut InfoCache,
+        root: &Path,
+        tree: &Path,
+        man: &crate::Manifest,
+        host: &HashMap<String, PathBuf>,
+        bundled: &HashMap<String, PathBuf>,
+        also_optional: &[String],
+        carried: &HashMap<String, PathBuf>,
+        glibc: &HashMap<String, PathBuf>,
+    ) -> Result<Resolution> {
         let prefer = man
             .abi
             .as_ref()
             .and_then(|v| v.prefer_host.clone())
             .unwrap_or_default();
-        let side = match wayland_by_exports(files, &prefer, host, tree, &carried)? {
-            Some(side) => side,
-            // Neither copy contains the other: the symbols that the files of the process ask, with the system's copy as today.
-            None => {
-                let modules =
-                    match resolve_closure(files, tree, man, host, bundled, also_optional, &[]) {
-                        Ok(c) => elf_modules(tree, &man.app.entry, &c.decisions),
-                        Err(_) => elf_modules(tree, &man.app.entry, &[]),
-                    };
-                wayland_by_asked(files, &modules, host, tree, &carried)
-            }
-        };
         let (mut host2, mut bundled2) = (host.clone(), bundled.clone());
         let mut members = Vec::new();
-        for n in WAYLAND_FAMILY {
-            host2.remove(*n);
-            bundled2.remove(*n);
-            if side.package {
-                if let Some(r) = carried.get(*n) {
-                    bundled2.insert(n.to_string(), r.clone());
+        let side = if carried.contains_key(WAYLAND_FAMILY[0]) {
+            Some(
+                match wayland_by_exports(files, &prefer, host, tree, carried)? {
+                    Some(side) => side,
+                    // Neither copy contains the other: the symbols that the files of the process ask, with the system's copy as today.
+                    None => {
+                        let modules = match resolve_closure(
+                            files,
+                            tree,
+                            man,
+                            host,
+                            bundled,
+                            also_optional,
+                            &[],
+                        ) {
+                            Ok(c) => elf_modules(tree, &man.app.entry, &c.decisions),
+                            Err(_) => elf_modules(tree, &man.app.entry, &[]),
+                        };
+                        wayland_by_asked(files, &modules, host, tree, carried)
+                    }
+                },
+            )
+        } else {
+            None
+        };
+        if let Some(side) = side {
+            for n in WAYLAND_FAMILY {
+                host2.remove(*n);
+                bundled2.remove(*n);
+                if side.package {
+                    if let Some(r) = carried.get(*n) {
+                        bundled2.insert(n.to_string(), r.clone());
+                        members.push(n.to_string());
+                    }
+                } else if let Some(p) = host.get(*n) {
+                    host2.insert(n.to_string(), p.clone());
                     members.push(n.to_string());
                 }
-            } else if let Some(p) = host.get(*n) {
-                host2.insert(n.to_string(), p.clone());
-                members.push(n.to_string());
             }
         }
+        // The glibc family: its members stand for the system's in the inventory of the system when it wins (in the package's inventory they would
+        // make the tree one with an included glibc, §7); every name that it carries comes from the side chosen. The loader is the entry `loader`.
+        let family = !glibc.is_empty() && glibc_family_wins(man, host, glibc);
+        if family {
+            host2.retain(|n, _| !is_glibc_name(n));
+        }
+        bundled2.retain(|n, _| !is_glibc_name(n));
+        for (n, r) in glibc {
+            if n == loader_name() {
+                if family {
+                    host2.insert(n.clone(), tree.join(r));
+                }
+                continue;
+            }
+            if family {
+                host2.insert(n.clone(), tree.join(r));
+                members.push(n.clone());
+            } else if host.contains_key(n) {
+                members.push(n.clone());
+            }
+        }
+        members.sort();
         let mut res = resolve_tree_with(
             files,
             root,
@@ -5439,11 +5652,15 @@ pub mod abi {
             also_optional,
             &members,
         )?;
-        // The system's copy decides the side: a change of it makes the decision again.
-        res.inputs.extend(host.get(WAYLAND_FAMILY[0]).cloned());
-        res.inputs.sort();
-        res.inputs.dedup();
-        res.wayland = Some(side);
+        // The system's copies decide the sides: a change of one makes the decision again.
+        if side.is_some() {
+            res.inputs.extend(host.get(WAYLAND_FAMILY[0]).cloned());
+        }
+        if !glibc.is_empty() {
+            res.inputs.extend(host.get("libc.so.6").cloned());
+            res.glibc_family = Some(family);
+        }
+        res.wayland = side;
         Ok(res)
     }
 
@@ -5664,6 +5881,7 @@ pub mod abi {
         root_hex: &str,
         tree: &Path,
         decisions: &[(String, Source)],
+        entries: &[(String, PathBuf)],
         bundled: &HashMap<String, PathBuf>,
     ) -> Result<Plan> {
         let farm = store.join("farms").join(root_hex);
@@ -5672,7 +5890,13 @@ pub mod abi {
         // loader gets is the farm alone, so a library that is only in a folder of the tree must be in the farm to be found by name. The names that are not
         // decided are linked in name order, to the copy the inventory keeps. Programs and plug-in executables are not libraries and are not linked.
         let mut links: Vec<(&str, PathBuf)> = Vec::new();
-        let decided: HashSet<&str> = decisions.iter().map(|(name, _)| name.as_str()).collect();
+        // The entries that are not libraries (`loader`, `gconv`, `Resolution::farm`) keep their names: a library of the tree with one of them is not linked.
+        let decided: HashSet<&str> = decisions
+            .iter()
+            .map(|(name, _)| name.as_str())
+            .chain(entries.iter().map(|(name, _)| name.as_str()))
+            .collect();
+        let entry_names: HashSet<&str> = entries.iter().map(|(n, _)| n.as_str()).collect();
         // A name becomes a file name in the farm, and the runtime (outside the view, with the rights of the user) removes what is at that path before it
         // makes the link. The names of the inventory are read from the files of the tree (a `DT_SONAME` is any bytes), so a name that is not one file name is
         // never used: a decided one stops the start, one that nothing asked for is left out.
@@ -5682,14 +5906,17 @@ pub mod abi {
                 "the library name {name:?} cannot be a file name of the farm of the app"
             );
         }
-        for (soname, src) in decisions {
+        for (soname, src) in decisions
+            .iter()
+            .filter(|(n, _)| !entry_names.contains(n.as_str()))
+        {
             let target = match src {
                 Source::Host(p) => p.clone(),
                 Source::Bundled(rel) => tree.join(rel),
             };
             links.push((soname.as_str(), target));
         }
-        // The loader is not part of the farm: it is the `loader` of the plan (a name of the loader family is left out).
+        // A name of the loader family is not linked: the loader is the entry `loader` (or, with an included glibc, the `loader` of the plan).
         let is_loader = |n: &str| n.starts_with("ld-linux") || n == "ld.so";
         let mut others: Vec<(&String, &PathBuf)> = bundled
             .iter()
@@ -5703,6 +5930,9 @@ pub mod abi {
         others.sort();
         for (name, rel) in others {
             links.push((name.as_str(), tree.join(rel)));
+        }
+        for (name, target) in entries {
+            links.push((name.as_str(), target.clone()));
         }
         let wanted: HashSet<&str> = links.iter().map(|(n, _)| *n).collect();
         for entry in fs::read_dir(&farm)? {
