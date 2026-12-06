@@ -10,7 +10,8 @@
   the system's Mesa and the system's conversion modules, and on a newer system with the system's glibc; every built package needs the isolated
   view. `libthread_db.so.1` leaves the closed list of the family: only a debugger loads it, and as a member it made `floor-check` fail every
   built package. The `floor` job of the CI builds its test package on `debian-14` with `panpak build`; `panpak build --source-file` (for the
-  tests, not in the help) takes the tarball of `source.url` from a local file, its SHA-256 checked.
+  tests, not in the help) takes the tarball of `source.url` from a local file, its SHA-256 checked. For authors: a program of the tree that names
+  another interpreter than the loader of the image (a 32-bit program, for example) now stops the build, with its name (§7.4).
 
 - **Runtime level 2: the glibc family of a built package (decision 0011, D1, D4, D5, D7; PANPAK-FORMAT.md §6.1, §7, §7.7).** Every farm has the
   entry `loader`, a link to the loader of the side chosen for the glibc family: the system's for every package of today. For a package that

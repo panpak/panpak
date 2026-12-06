@@ -851,7 +851,8 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.floor == 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # A cold run builds panpak (11 minutes at most), the three systems (15) and the debian-14 image of panpak build (several minutes).
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         timeout-minutes: 5

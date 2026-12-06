@@ -1613,7 +1613,7 @@ moves the program headers. A relative interpreter of any other form (`./X`, `X`)
 programs. With the rewrite such a program starts from any working folder, as a native one does.
 
 **The programs of a built package.** `panpak build` rewrites, in the same way (in place, before the package is signed), the interpreter of every
-program of the tree that names the loader of the build image (`/lib64/ld-linux-x86-64.so.2` on x86_64, `/lib/ld-linux-aarch64.so.1` on aarch64) to
+program of the tree (outside the reserved folders: the family of §7.7 keeps its own) that names the loader of the build image (`/lib64/ld-linux-x86-64.so.2` on x86_64, `/lib/ld-linux-aarch64.so.1` on aarch64) to
 `/t/.farm/loader`, the entry `loader` of the farm (§7). The new path is shorter: the rest of the segment is filled with NUL bytes, so the length, the
 layout and the rest of the file are the same, and the same input gives the same bytes. A program that names another interpreter stops the build,
 with its name. The interpreter of a built program is therefore always `/t/.farm/loader`, on every system: what changes from one system to another
@@ -1834,7 +1834,8 @@ The farm has an entry for every member that the chosen side has. The symbol chec
 `docs/bench-data/0011/`): Text Editor 51 is 51 162 561 bytes without the families and 53 329 828 with them (+4.2 %; glibc 4 741 176 bytes in 17 files,
 Wayland 229 168 bytes in 4); the start on Fedora 45, where the system wins both, is the same within the noise (median 447.8 ms against 450.1 ms,
 n = 10); in an Ubuntu 24.04 toolbox the family and the package's Wayland 1.26 run with the system's Mesa, with one copy of each; seccomp and Landlock
-are the same with the family (51 checks of 51). Not measured: NVIDIA's own driver, aarch64.
+are the same with the family (51 checks of 51). Not measured: NVIDIA's own driver, aarch64. The family that `panpak build` carries is smaller than
+the prototype's: 15 files, 4 641 032 bytes on `debian-14`, without `libthread_db.so.1` and `libc_malloc_debug.so.0`, which are not in the list.
 
 **Known limits** [INFORMATIVE].
 - When the family wins, a program of the tree started with an empty `LD_LIBRARY_PATH` gets the family's loader and the system's `libc.so.6`, and

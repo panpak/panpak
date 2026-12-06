@@ -4545,6 +4545,8 @@ pub mod abi {
     pub const SYSTEM_LOADER: &str = "/lib/ld-linux-aarch64.so.1";
     /// The interpreter of the programs of a built package (PANPAK-FORMAT.md §7.4): the entry `loader` of the farm, through `/t`.
     pub const FARM_LOADER: &str = "/t/.farm/loader";
+    /// The folder of conversion modules that the family's `libc.so.6` of a built package names: the entry `gconv` of the farm (§7.7).
+    pub const FARM_GCONV: &str = "/t/.farm/gconv";
     /// The entries of the farm that are not libraries: the loader of the side of the glibc family, and the conversion modules of the system when the
     /// family wins (§7, §7.7).
     pub const LOADER_ENTRY: &str = "loader";

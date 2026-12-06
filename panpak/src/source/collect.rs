@@ -446,10 +446,6 @@ fn copy_wayland(
     Ok(n)
 }
 
-/// Where the family's `libc.so.6` looks for the gconv modules once `panpak build` has rewritten it (PANPAK-FORMAT.md §7.7): the entry `gconv` of
-/// the farm.
-const FARM_GCONV: &str = "/t/.farm/gconv";
-
 /// The largest `libc.so.6` of an image that `build` reads to rewrite (the one of debian-14 has 2 MB). The image is written by the build steps of the
 /// recipe, so the file is read only within this bound.
 const MAX_LIBC: u64 = 16 << 20;
@@ -458,6 +454,7 @@ const MAX_LIBC: u64 = 16 << 20;
 /// `gconv` of the farm, in place, filled with NUL bytes (PANPAK-FORMAT.md §7.7). Each path, as a string that ends with a NUL byte, must be found
 /// exactly once; otherwise the error names the file, the path and the number of times.
 fn gconv_to_farm(libc: &mut [u8], file: &str, folder: &str) -> Result<()> {
+    use panpak_core::abi::FARM_GCONV;
     for (from, to) in [
         (folder.to_string(), FARM_GCONV.to_string()),
         (
@@ -521,6 +518,10 @@ fn copy_glibc(
     ensure_dirs(tree, &dir)?;
     let mut n = 0;
     for name in GLIBC_CARRIED_NAMES {
+        // The loader of another architecture (the 32-bit one of a multiarch image) is not part of the family of this one.
+        if name.starts_with("ld-") && *name != loader_name() {
+            continue;
+        }
         let Some(real) = find_lib(root, dirs, name) else {
             continue;
         };
@@ -1090,6 +1091,7 @@ mod tests {
         .unwrap();
         std::fs::write(lib.join(loader_name()), b"loader").unwrap();
         std::fs::write(lib.join("libthread_db.so.1"), b"debugger only").unwrap();
+        std::fs::write(lib.join("ld-linux.so.2"), b"the 32-bit loader").unwrap();
         let interp = [SYSTEM_LOADER.as_bytes(), b"\0"].concat();
         std::fs::write(tree.join("bin/app"), elf_with_interp(&interp)).unwrap();
         // A link to a file outside the tree, with an interpreter that would stop the build, and a FIFO that would block a read: neither is opened.
