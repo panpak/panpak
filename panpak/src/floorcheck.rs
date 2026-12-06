@@ -280,7 +280,7 @@ fn check_root(
         );
     }
     if let Some(side) = resolution.wayland {
-        println!("{}", wayland_line(side, tree, &host));
+        println!("{}", wayland_line(side, &host));
     }
     for p in &problems {
         let list: Vec<&String> = p.askers.iter().take(MAX_ASKERS).collect();
@@ -315,7 +315,7 @@ fn check_root(
 }
 
 /// The line of the Wayland family: the side and the rule that chose it (PANPAK-FORMAT.md §7.7).
-fn wayland_line(side: abi::WaylandSide, tree: &Path, host: &HashMap<String, PathBuf>) -> String {
+fn wayland_line(side: abi::WaylandSide, host: &HashMap<String, PathBuf>) -> String {
     use abi::WaylandWhy as W;
     let client = abi::WAYLAND_FAMILY[0];
     let who = if side.package {
@@ -338,8 +338,7 @@ fn wayland_line(side: abi::WaylandSide, tree: &Path, host: &HashMap<String, Path
         W::NoSystemCopy => format!("the system has no {client}"),
     };
     if side.package {
-        let carried = have(&tree.join(abi::WAYLAND_DIR).join(client), client);
-        format!("Wayland: the package's ({carried}); {reason}")
+        format!("Wayland: the package's copy; {reason}")
     } else {
         let have = host
             .get(client)

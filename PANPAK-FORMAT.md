@@ -1778,7 +1778,8 @@ on each system and for each family, one side: the package's copy or the system's
 - `.panpak/glibc/`: the loader and the libraries of the glibc family of the image (the names of the glibc family in §7, list 1a), as regular files with
   their file names. It MUST hold the loader and `libc.so.6`. Its modules (gconv) and its locales are not carried.
 - `.panpak/wayland/`: `libwayland-client.so.0`, and those of `libwayland-egl.so.1`, `libwayland-cursor.so.0`, `libwayland-server.so.0` that the image
-  has. It MUST hold `libwayland-client.so.0`.
+  has. It MUST hold `libwayland-client.so.0`. `panpak build` copies the Wayland family only when a file of the tree asks for one of its members (an
+  app without Wayland carries none).
 - `pack` refuses another file, a link or a folder in them (`PANPAK-E0013`, with the path). Their files are not libraries of the app: they add nothing to
   `[abi].needs` or to the report of the modules (§7.2), they are not in the inventory of the tree for the rules of §7, and they do not count for
   `[host].glibc`. `pack` writes `[host].glibc_carried` (§3.1.11) from `.panpak/glibc/libc.so.6`, refuses a tree whose `[host].glibc` is higher

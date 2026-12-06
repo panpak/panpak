@@ -142,7 +142,7 @@ def wayland(env, tmp, key, real_libc, real_loader, fc):
     only_pkg, _ = wl_package(env, tmp, key, 'wl-x', WL_X, ['wl_x'])
     both, _ = wl_package(env, tmp, key, 'wl-xa', WL_X, ['wl_a'])
     prefer, _ = wl_package(env, tmp, key, 'wl-prefer', WL_BIG, ['wl_a'], prefer=True)
-    carried = "Wayland: the package's (libwayland-client.so.0); "
+    carried = "Wayland: the package's copy; "
     cases = [
         (more, 'wl-small', carried + "the package's copy exports every symbol of the system's and more"),
         (more, 'wl-big', "Wayland: the system's (0.23.0); the system's copy exports every symbol of the package's"),
