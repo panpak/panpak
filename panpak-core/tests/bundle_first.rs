@@ -271,7 +271,7 @@ fn doctor_diagnosis_reports_a_symbol_that_no_chosen_library_defines() {
     assert!(d.modules >= 3, "{d:?}");
     assert_eq!(
         d.missing,
-        vec![("bin/app".to_string(), "foo_new".to_string())]
+        vec![("bin/app".to_string(), "foo_new".to_string(), None)]
     );
     let included = vec![(
         "libfoo.so.1".to_string(),
@@ -410,6 +410,7 @@ impl Glib {
     fn resolve(&self) -> panpak_core::abi::Resolution {
         panpak_core::abi::resolve_consistent(
             &mut panpak_core::abi::InfoCache::default(),
+            std::path::Path::new("/"),
             &self.dir.join("tree"),
             "bin/app",
             &Self::needs(),
@@ -521,7 +522,7 @@ fn a_symbol_that_nothing_defines_stays_reported_and_nothing_changes() {
     assert!(r.changed.is_empty(), "{:?}", r.changed);
     assert!(r.steps <= panpak_core::abi::MAX_CONSISTENCY_STEPS);
     assert!(
-        r.diagnosis.missing.iter().any(|(_, s)| s == "g_new"),
+        r.diagnosis.missing.iter().any(|(_, s, _)| s == "g_new"),
         "{:?}",
         r.diagnosis
     );
@@ -614,7 +615,7 @@ fn symbols_defined_by_the_loader_are_not_reported_missing() {
         without_loader
             .missing
             .iter()
-            .any(|(_, s)| s.starts_with("__tls_get_addr@")),
+            .any(|(_, s, _)| s.starts_with("__tls_get_addr@")),
         "the control does not see the symbol: {without_loader:?}"
     );
     // With the loader of the system the check is clean.
@@ -628,6 +629,7 @@ fn symbols_defined_by_the_loader_are_not_reported_missing() {
     let bundled = HashMap::from([("libtls.so.1".to_string(), PathBuf::from("lib/libtls.so.1"))]);
     let r = resolve_consistent(
         &mut InfoCache::default(),
+        std::path::Path::new("/"),
         &tree,
         "bin/app",
         &["libtls.so.1".to_string()],

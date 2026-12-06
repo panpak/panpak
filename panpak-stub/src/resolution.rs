@@ -8,7 +8,7 @@
 //! the system copies of the libraries the package needs, also those not chosen, and the loader.
 //! A hit costs the key and one `stat` per file, and no other process: the hit path never runs
 //! `ldconfig` and never reads a library.
-use anyhow::{Context, Result};
+use anyhow::Result;
 use panpak_core::{abi, Manifest};
 use std::{
     collections::HashSet,
@@ -257,17 +257,6 @@ fn resolve_in(
         }
     }
     trace("miss");
-    let a = man.abi.as_ref();
-    let mut needs = a.and_then(|v| v.needs.clone()).unwrap_or_default();
-    let prefer = a.and_then(|v| v.prefer_host.clone()).unwrap_or_default();
-    // The libraries that only modules ask for are left out when nothing provides them; a library that a program asks for is an error (the signed report of the modules).
-    let report =
-        panpak_core::modules::load_from_tree(tree, man).context("the report of the modules")?;
-    let optional_of = |needs: &[String]| -> Vec<String> {
-        report
-            .as_ref()
-            .map_or_else(|| needs.to_vec(), |r| r.optional_of(needs))
-    };
     let t_b = std::time::Instant::now();
     let bundled = abi::bundled_libs(tree);
     trace(&format!(
@@ -284,50 +273,13 @@ fn resolve_in(
     let cache_path = cache_path.filter(|_| cacheable);
     let started = std::time::Instant::now();
     let mut files = abi::InfoCache::default();
-    // The needs grow to the closure of DT_NEEDED of what is decided.
-    let mut seen: HashSet<String> = needs.iter().cloned().collect();
-    loop {
-        let decisions = abi::decide(&needs, &prefer, &optional_of(&needs), &host, &bundled)?;
-        let paths: Vec<PathBuf> = decisions
-            .iter()
-            .map(|(_, s)| abi::source_path(tree, s))
-            .collect();
-        files.prefetch(&paths);
-        let mut extra = Vec::new();
-        for path in &paths {
-            let info = files
-                .get(path)
-                .with_context(|| format!("DT_NEEDED of {}", path.display()))?;
-            for name in &info.needs {
-                if seen.insert(name.clone()) {
-                    extra.push(name.clone());
-                }
-            }
-        }
-        if extra.is_empty() {
-            break;
-        }
-        needs.extend(extra);
-    }
-    // The rules again with the C++ runtime choice, then the symbol check: a library whose other copy
-    // defines a symbol that nothing defines changes source, with its family, until a fixed point.
-    // The result is cached below, so this runs once per package, kernel and library inventory.
-    let rules = std::time::Instant::now();
-    let allowed = optional_of(&needs);
-    let _ = abi::decide(&needs, &prefer, &allowed, &host, &bundled)?;
-    let rules_ms = rules.elapsed().as_millis();
-    let resolution = abi::resolve_consistent(
-        &mut files,
-        tree,
-        &man.app.entry,
-        &needs,
-        &prefer,
-        &allowed,
-        &host,
-        &bundled,
-    )?;
+    // The libraries the manifest names and those the chosen ones need, the rules with the C++ runtime choice, then the symbol check: a
+    // library whose other copy defines a symbol that nothing defines changes source, with its family, until a fixed point. The result is
+    // cached below, so this runs once per package, kernel and library inventory.
+    let resolution =
+        abi::resolve_tree(&mut files, Path::new("/"), tree, man, &host, &bundled, &[])?;
     trace(&format!(
-        "resolved in {} ms (the rules alone: {rules_ms} ms), {} steps, {} libraries changed",
+        "resolved in {} ms, {} steps, {} libraries changed",
         started.elapsed().as_millis(),
         resolution.steps,
         resolution.changed.len()
@@ -345,7 +297,7 @@ fn resolve_in(
             "panpak: WARNING: {} symbols that the app or its libraries need are defined by none of the chosen libraries; the app will fail if it uses them. `panpak doctor <package>` lists them",
             d.missing.len()
         );
-        for (file, sym) in d.missing.iter().take(5) {
+        for (file, sym, _) in d.missing.iter().take(5) {
             eprintln!("panpak:   {file}: {sym}");
         }
     }

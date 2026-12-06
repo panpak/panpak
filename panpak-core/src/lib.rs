@@ -3794,16 +3794,27 @@ pub mod abi {
         map
     }
 
-    fn scan_dirs(dirs: &[&str], depth: usize) -> HashMap<String, PathBuf> {
+    /// The library folders of a system, scanned to `depth` folders below them. `root` is where the system is (`/` for this one): the folders
+    /// and the paths found are followed with `in_root`.
+    fn scan_dirs(root: &Path, dirs: &[&str], depth: usize) -> HashMap<String, PathBuf> {
         let mut map = HashMap::new();
-        let mut stack: Vec<(PathBuf, usize)> = dirs.iter().map(|d| (PathBuf::from(d), 0)).collect();
-        while let Some((dir, d)) = stack.pop() {
+        // (the path as the system sees it, the path on this machine, depth)
+        let mut stack: Vec<(PathBuf, PathBuf, usize)> = dirs
+            .iter()
+            .map(|d| (PathBuf::from(d), in_root(root, Path::new(d)), 0))
+            .collect();
+        while let Some((seen, dir, d)) = stack.pop() {
             let Ok(rd) = fs::read_dir(&dir) else { continue };
             for e in rd.flatten() {
-                let p = e.path();
                 let name = e.file_name().to_string_lossy().into_owned();
+                let view = seen.join(e.file_name());
+                let p = if root == Path::new("/") {
+                    e.path()
+                } else {
+                    in_root(root, &view)
+                };
                 if p.is_dir() && d < depth {
-                    stack.push((p, d + 1));
+                    stack.push((view, p, d + 1));
                 } else if (name.starts_with("lib") && name.contains(".so")) || is_loader_name(&name)
                 {
                     map.entry(name).or_insert(p);
@@ -3811,6 +3822,59 @@ pub mod abi {
             }
         }
         map
+    }
+
+    /// The path `path` of the system that is at `root`, as a path of this machine: every link on the way is followed inside `root` (an absolute
+    /// target starts again at `root`, and `..` never goes above it), so nothing outside `root` is read. For `root` = `/` it is `path` itself. A loop
+    /// (more than 40 links) stops where it is; a part that is not there is kept as it is.
+    pub fn in_root(root: &Path, path: &Path) -> PathBuf {
+        use std::path::Component;
+        if root == Path::new("/") {
+            return path.to_path_buf();
+        }
+        let mut todo: Vec<std::ffi::OsString> = path
+            .components()
+            .filter_map(|c| match c {
+                Component::Normal(n) => Some(n.to_os_string()),
+                Component::ParentDir => Some("..".into()),
+                _ => None,
+            })
+            .collect();
+        todo.reverse();
+        let mut at = PathBuf::new();
+        let mut links = 0;
+        while let Some(n) = todo.pop() {
+            if n == ".." {
+                at.pop();
+                continue;
+            }
+            let next = at.join(&n);
+            let here = root.join(&next);
+            match fs::symlink_metadata(&here) {
+                Ok(m) if m.file_type().is_symlink() && links < 40 => {
+                    links += 1;
+                    let Ok(target) = fs::read_link(&here) else {
+                        at = next;
+                        continue;
+                    };
+                    if target.is_absolute() {
+                        at = PathBuf::new();
+                    }
+                    let mut parts: Vec<std::ffi::OsString> = target
+                        .components()
+                        .filter_map(|c| match c {
+                            Component::Normal(n) => Some(n.to_os_string()),
+                            Component::ParentDir => Some("..".into()),
+                            _ => None,
+                        })
+                        .collect();
+                    parts.reverse();
+                    todo.extend(parts);
+                }
+                _ => at = next,
+            }
+        }
+        root.join(at)
     }
 
     /// The name of a dynamic loader (`ld-linux-x86-64.so.2`, `ld.so`). It defines symbols that the
@@ -3822,11 +3886,20 @@ pub mod abi {
     /// The output of `ldconfig -p`: from `PATH` first, then from the folders of the system tools,
     /// which an ordinary user's `PATH` often lacks. In the C locale, as every output of another program that is read.
     pub fn ldconfig_output() -> Option<String> {
+        ldconfig_output_of(None)
+    }
+
+    /// `ldconfig_output` of the library cache `cache` (`ldconfig -p -C`), or of the system's when `None`. Only the cache file is read.
+    fn ldconfig_output_of(cache: Option<&Path>) -> Option<String> {
         ["ldconfig", "/sbin/ldconfig", "/usr/sbin/ldconfig"]
             .iter()
             .find_map(|c| {
-                let out = std::process::Command::new(c)
-                    .arg("-p")
+                let mut cmd = std::process::Command::new(c);
+                cmd.arg("-p");
+                if let Some(cache) = cache {
+                    cmd.arg("-C").arg(cache);
+                }
+                let out = cmd
                     .env("LC_ALL", "C")
                     .output()
                     .ok()
@@ -3837,13 +3910,26 @@ pub mod abi {
 
     /// Host map SONAME -> path: `ldconfig -p`, fallback to dir scan.
     pub fn host_libs() -> HashMap<String, PathBuf> {
-        if let Some(text) = ldconfig_output() {
-            let map = parse_ldconfig(&text);
-            if !map.is_empty() {
-                return map;
+        host_libs_in(Path::new("/"))
+    }
+
+    /// `host_libs` of the system at `root` (`/` for this one; `panpak floor-check` gives the copy of another system): its library cache
+    /// (`etc/ld.so.cache`), else the scan of its library folders. The paths are paths of this machine (`in_root`).
+    pub fn host_libs_in(root: &Path) -> HashMap<String, PathBuf> {
+        let cache = (root != Path::new("/")).then(|| in_root(root, Path::new("/etc/ld.so.cache")));
+        if cache.as_ref().is_none_or(|c| c.is_file()) {
+            if let Some(text) = ldconfig_output_of(cache.as_deref()) {
+                let map: HashMap<String, PathBuf> = parse_ldconfig(&text)
+                    .into_iter()
+                    .map(|(n, p)| (n, in_root(root, &p)))
+                    .collect();
+                if !map.is_empty() {
+                    return map;
+                }
             }
         }
         scan_dirs(
+            root,
             &[
                 "/lib",
                 "/lib64",
@@ -3858,6 +3944,66 @@ pub mod abi {
     #[cfg(test)]
     mod inventory_tests {
         use super::*;
+
+        /// A folder for one test, empty.
+        fn scratch(name: &str) -> PathBuf {
+            let d = std::env::temp_dir().join(format!("panpak-{name}-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&d);
+            fs::create_dir_all(&d).unwrap();
+            d
+        }
+
+        #[test]
+        fn a_path_of_another_system_never_leads_out_of_its_folder() {
+            use std::os::unix::fs::symlink;
+            let r = scratch("in-root");
+            fs::create_dir_all(r.join("usr/lib/x86_64-linux-gnu")).unwrap();
+            fs::write(r.join("usr/lib/x86_64-linux-gnu/libz.so.1.3"), b"z").unwrap();
+            // Absolute and relative links, a folder link, a way up past the top, a loop.
+            symlink(
+                "/usr/lib/x86_64-linux-gnu/libz.so.1.3",
+                r.join("usr/lib/x86_64-linux-gnu/libz.so.1"),
+            )
+            .unwrap();
+            symlink("usr/lib", r.join("lib")).unwrap();
+            symlink("../../../../../etc", r.join("usr/lib/up")).unwrap();
+            symlink("loop", r.join("usr/lib/loop")).unwrap();
+            assert_eq!(
+                in_root(&r, Path::new("/lib/x86_64-linux-gnu/libz.so.1")),
+                r.join("usr/lib/x86_64-linux-gnu/libz.so.1.3")
+            );
+            assert_eq!(
+                in_root(&r, Path::new("/usr/lib/up/passwd")),
+                r.join("etc/passwd")
+            );
+            assert!(in_root(&r, Path::new("/usr/lib/loop")).starts_with(&r));
+            // This system: the path itself.
+            assert_eq!(
+                in_root(Path::new("/"), Path::new("/lib/x")),
+                Path::new("/lib/x")
+            );
+            let _ = fs::remove_dir_all(&r);
+        }
+
+        #[test]
+        fn the_libraries_of_another_system_are_read_inside_its_folder() {
+            use std::os::unix::fs::symlink;
+            let r = scratch("host-in-root");
+            fs::create_dir_all(r.join("usr/lib64")).unwrap();
+            fs::create_dir_all(r.join("elsewhere")).unwrap();
+            fs::write(r.join("elsewhere/libfoo.so.1.0"), b"foo").unwrap();
+            // A link to an absolute path, which on this machine would be another file (or none).
+            symlink("/elsewhere/libfoo.so.1.0", r.join("usr/lib64/libfoo.so.1")).unwrap();
+            symlink("usr/lib64", r.join("lib64")).unwrap();
+            // No etc/ld.so.cache: the folders are scanned.
+            let m = host_libs_in(&r);
+            assert_eq!(
+                m.get("libfoo.so.1"),
+                Some(&r.join("elsewhere/libfoo.so.1.0"))
+            );
+            assert!(m.values().all(|p| p.starts_with(&r)), "{m:?}");
+            let _ = fs::remove_dir_all(&r);
+        }
 
         #[test]
         fn the_scan_of_the_library_folders_lists_the_loader() {
@@ -3874,7 +4020,7 @@ pub mod abi {
             ] {
                 fs::write(d.join(f), b"x").unwrap();
             }
-            let m = scan_dirs(&[d.to_str().unwrap()], 2);
+            let m = scan_dirs(Path::new("/"), &[d.to_str().unwrap()], 2);
             let mut names: Vec<&str> = m.keys().map(String::as_str).collect();
             names.sort();
             assert_eq!(
@@ -4504,10 +4650,30 @@ pub mod abi {
             }
         }
         if !unresolved.is_empty() {
-            bail!("{} missing on the host and not included in the tree: the app cannot start here (try another distro or report it to the package author)", unresolved.join(", "));
+            return Err(Unresolved {
+                names: unresolved.iter().map(|n| n.to_string()).collect(),
+                asked_by: Vec::new(),
+            }
+            .into());
         }
         Ok(out)
     }
+
+    /// The libraries that neither the system nor the tree has, and that a program needs: `decide` fails with it.
+    #[derive(Debug)]
+    pub struct Unresolved {
+        pub names: Vec<String>,
+        /// For a name that a chosen library asks for (not the manifest), the first library that asked for it (`resolve_tree` fills it).
+        pub asked_by: Vec<(String, PathBuf)>,
+    }
+
+    impl std::fmt::Display for Unresolved {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            write!(f, "{} missing on the host and not included in the tree: the app cannot start here (try another distro or report it to the package author)", self.names.join(", "))
+        }
+    }
+
+    impl std::error::Error for Unresolved {}
 
     /// The path of a decided library: the system file, or the one in the tree.
     pub fn source_path(tree: &Path, src: &Source) -> PathBuf {
@@ -4684,8 +4850,11 @@ pub mod abi {
     pub struct Diagnosis {
         /// Modules read.
         pub modules: usize,
-        /// `(module, symbol)` pairs that no chosen library defines (with the version, if any).
-        pub missing: Vec<(String, String)>,
+        /// Of them, the files of the system (not in the tree).
+        pub system_modules: usize,
+        /// `(module, symbol, library)` that no chosen library defines: the symbol with the version, if any, and the library it is asked of, known
+        /// only for a versioned symbol.
+        pub missing: Vec<(String, String, Option<String>)>,
     }
 
     /// A set of hashes that are already hashes: no second hashing.
@@ -4789,6 +4958,7 @@ pub mod abi {
         }
         let mut d = Diagnosis {
             modules: parsed.len(),
+            system_modules: parsed.iter().filter(|(p, _)| !p.starts_with(tree)).count(),
             missing: Vec::new(),
         };
         for (path, info) in &parsed {
@@ -4811,7 +4981,8 @@ pub mod abi {
                         Some((v, _)) => format!("{}@{v}", u.name),
                         None => u.name.clone(),
                     };
-                    d.missing.push((shown.clone(), key));
+                    let library = u.version.as_ref().map(|(_, file)| file.clone());
+                    d.missing.push((shown.clone(), key, library));
                 }
             }
         }
@@ -4841,6 +5012,7 @@ pub mod abi {
 
     /// The dynamic loader in use: the bundled one (glibc in the bundle) or the system's.
     fn loader_path(
+        root: &Path,
         tree: &Path,
         host: &HashMap<String, PathBuf>,
         bundled: &HashMap<String, PathBuf>,
@@ -4866,7 +5038,11 @@ pub mod abi {
                     "/usr/lib/aarch64-linux-gnu",
                 ];
                 dirs.iter()
-                    .flat_map(|d| NAMES.iter().map(move |n| Path::new(d).join(n)))
+                    .flat_map(|d| {
+                        NAMES
+                            .iter()
+                            .map(move |n| in_root(root, &Path::new(d).join(n)))
+                    })
                     .find(|p| p.is_file())
             })
     }
@@ -4881,6 +5057,7 @@ pub mod abi {
     #[allow(clippy::too_many_arguments)]
     pub fn resolve_consistent(
         cache: &mut InfoCache,
+        root: &Path,
         tree: &Path,
         entry: &str,
         needs: &[String],
@@ -4889,7 +5066,7 @@ pub mod abi {
         host: &HashMap<String, PathBuf>,
         bundled: &HashMap<String, PathBuf>,
     ) -> Result<Resolution> {
-        let loader = loader_path(tree, host, bundled);
+        let loader = loader_path(root, tree, host, bundled);
         let first = decide(needs, prefer_host, optional, host, bundled)?;
         let modules = elf_modules(tree, entry, &first);
         let mut prefs = cxx_runtime_prefs(cache, &modules, host, bundled, tree);
@@ -4956,6 +5133,90 @@ pub mod abi {
         })
     }
 
+    /// The resolution of an app from its tree and its manifest, as a start makes it: the libraries that the manifest names and, level by level,
+    /// those that the chosen ones need (`DT_NEEDED`); then the rules with the choice of the C++ runtime and the symbol check
+    /// (`resolve_consistent`). `root` and `host` are the system (`/` and `host_libs()` at a start), `bundled` the inventory of the tree. The
+    /// libraries that only modules ask for are left out when nothing provides them, and so are the names of `also_optional`
+    /// (`panpak floor-check` gives the ones it already reported missing). A library that nothing provides fails with `Unresolved`, which says
+    /// which chosen library asked for it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn resolve_tree(
+        files: &mut InfoCache,
+        root: &Path,
+        tree: &Path,
+        man: &crate::Manifest,
+        host: &HashMap<String, PathBuf>,
+        bundled: &HashMap<String, PathBuf>,
+        also_optional: &[String],
+    ) -> Result<Resolution> {
+        let a = man.abi.as_ref();
+        let mut needs = a.and_then(|v| v.needs.clone()).unwrap_or_default();
+        let prefer = a.and_then(|v| v.prefer_host.clone()).unwrap_or_default();
+        // The libraries that only modules ask for are left out when nothing provides them; a library that a program asks for is an error (the signed report of the modules).
+        let report =
+            crate::modules::load_from_tree(tree, man).context("the report of the modules")?;
+        let optional_of = |needs: &[String]| -> Vec<String> {
+            let mut out = report
+                .as_ref()
+                .map_or_else(|| needs.to_vec(), |r| r.optional_of(needs));
+            out.extend(also_optional.iter().cloned());
+            out
+        };
+        // The needs grow to the closure of DT_NEEDED of what is decided.
+        let mut seen: HashSet<String> = needs.iter().cloned().collect();
+        let mut asked_by: Vec<(String, PathBuf)> = Vec::new();
+        let with_askers =
+            |e: anyhow::Error, asked_by: &[(String, PathBuf)]| match e.downcast::<Unresolved>() {
+                Ok(u) => anyhow::Error::new(Unresolved {
+                    asked_by: asked_by
+                        .iter()
+                        .filter(|(n, _)| u.names.contains(n))
+                        .cloned()
+                        .collect(),
+                    names: u.names,
+                }),
+                Err(e) => e,
+            };
+        loop {
+            let decisions = decide(&needs, &prefer, &optional_of(&needs), host, bundled)
+                .map_err(|e| with_askers(e, &asked_by))?;
+            let paths: Vec<PathBuf> = decisions
+                .iter()
+                .map(|(_, s)| source_path(tree, s))
+                .collect();
+            files.prefetch(&paths);
+            let mut extra = Vec::new();
+            for path in &paths {
+                let info = files
+                    .get(path)
+                    .with_context(|| format!("DT_NEEDED of {}", path.display()))?;
+                for name in &info.needs {
+                    if seen.insert(name.clone()) {
+                        extra.push(name.clone());
+                        asked_by.push((name.clone(), path.clone()));
+                    }
+                }
+            }
+            if extra.is_empty() {
+                break;
+            }
+            needs.extend(extra);
+        }
+        let allowed = optional_of(&needs);
+        resolve_consistent(
+            files,
+            root,
+            tree,
+            &man.app.entry,
+            &needs,
+            &prefer,
+            &allowed,
+            host,
+            bundled,
+        )
+        .map_err(|e| with_askers(e, &asked_by))
+    }
+
     /// Libraries to take from their other copy so that a missing symbol gets defined: name -> true for
     /// the system copy. A family moves whole, and only if every member has the copy it moves to.
     #[allow(clippy::too_many_arguments)]
@@ -4998,7 +5259,7 @@ pub mod abi {
             })
             .collect();
         let mut wanted = std::collections::BTreeMap::new();
-        for (_, key) in &diag.missing {
+        for (_, key, _) in &diag.missing {
             let (name, version) = match key.split_once('@') {
                 Some((n, v)) => (n, Some(v.as_bytes())),
                 None => (key.as_str(), None),

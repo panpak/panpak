@@ -7843,6 +7843,7 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
                 let resolved = if installed {
                     panpak_core::abi::resolve_consistent(
                         &mut panpak_core::abi::InfoCache::default(),
+                        Path::new("/"),
                         &tree,
                         &man.app.entry,
                         &need,
@@ -7894,7 +7895,7 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
                                 line(false, &format!("symbols: {} needed by the app or the chosen libraries are defined by none of them ({} files read); the loader will fail if they are used", d.missing.len(), d.modules));
                                 // Grouped by file: the first few files, with a few of their symbols.
                                 let mut by_file: Vec<(&str, Vec<&str>)> = Vec::new();
-                                for (module, sym) in &d.missing {
+                                for (module, sym, _) in &d.missing {
                                     match by_file.last_mut() {
                                         Some((m, v)) if *m == module.as_str() => {
                                             v.push(sym.as_str())
