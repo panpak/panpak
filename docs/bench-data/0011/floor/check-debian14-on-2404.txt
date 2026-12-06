@@ -1,0 +1,18 @@
+tree: <work>/pavimento/home/data/panpak/trees/518ca3ac1adc85512d6fe938a3847fab8ee25167973c0a7d06eef036d15caa2d/
+system: <work>/pavimento/sys-ubuntu-2404/x86_64-linux-gnu
+reference: <work>/source/cache/panpak/build/images/6d9b0c47bd123bd28f3c/rootfs/usr/lib/x86_64-linux-gnu
+files checked: 132 (14 of the system)
+
+== libc.so.6  (system: libc.so.6; reference: libc.so.6)
+  version GLIBC_2.43: asked by lib/libglib-2.0.so.0
+
+== libm.so.6  (system: libm.so.6; reference: libm.so.6)
+  version GLIBC_2.43: asked by lib/libgtk-4.so.1, lib/liborc-0.4.so.0
+
+== libwayland-client.so.0  (system: libwayland-client.so.0.22.0; reference: libwayland-client.so.0.26.0)
+  symbol wl_fixes_interface: asked by lib/libgtk-4.so.1
+
+== summary, one line per library
+libc.so.6: 1 version missing; asked by 1 files (system libc.so.6, reference libc.so.6)
+libm.so.6: 1 version missing; asked by 2 files (system libm.so.6, reference libm.so.6)
+libwayland-client.so.0: 1 symbol missing; asked by 1 files (system libwayland-client.so.0.22.0, reference libwayland-client.so.0.26.0)

@@ -227,9 +227,10 @@ needs = ["libgtk-3.so.0"]
 prefer_host = ["libGL*", "libOpenGL*", "libEGL*", "libvulkan*"]
 modules = "<64 hex>"           # BLAKE3 of .panpak/modules (§7.2)
 
-[host]                         # what the package needs of the system (§3.1.11); `arch` and `glibc` are written by `panpak pack`
+[host]                         # what the package needs of the system (§3.1.11); `arch`, `glibc` and `glibc_carried` are written by `panpak pack`
 arch = "x86_64"
 glibc = "2.28"
+glibc_carried = "2.43"         # only when the tree carries the glibc family (§7.7)
 kernel = "5.15"                # the rest is given by the author: optional
 landlock = 3
 display = ["x11", "wayland"]   # one of them is enough
@@ -294,7 +295,7 @@ recovery = "blake3:<...>"                         # the commitment after this st
 sig = "<128 hex>"                                 # signature of `from` over the succession message (§3.0)
 
 [runtime]                          # minimum runtime version (stub)
-min_runtime = 1                    # optional, default 1
+min_runtime = 1                    # optional, default 1; `pack` writes 2 for a tree whose programs name `/t/.farm/loader` (§6.1)
 stub_hash = "<64 hex>"            # REQUIRED: BLAKE3 of the stub bytes
                                    # ([0..first chunk]); binds the stub to the signature.
                                    # Packages without it (previous format)
@@ -730,13 +731,14 @@ link); only the name is reserved here.
 ### 3.1.11 The `[host]` table [NORMATIVE]
 
 `[host]` says what the package needs of the system. It is a critical section (§3.1.9): its keys are in `[format].critical`, and a Reader that does not know one
-refuses the package. Every key is optional. `panpak pack` writes `arch` and `glibc`; the author gives the rest in `panpak.toml`, and `pack` refuses an `arch` that the
-author gives and checks the forms.
+refuses the package. Every key is optional. `panpak pack` writes `arch`, `glibc` and `glibc_carried`; the author gives the rest in `panpak.toml`, and `pack` refuses an
+`arch` or a `glibc_carried` that the author gives and checks the forms.
 
 | Key | Value | Written by | Met when |
 |---|---|---|---|
 | `arch` | `x86_64` or `aarch64`: the machine that packed (the runtime in the package is built for it) | `pack` | the machine has this architecture |
-| `glibc` | a version of two to four numbers of at most four digits (`2.39`): the highest symbol version of the files, which an author may raise (§7) | `pack` | the glibc of the system is this or newer; a system whose glibc cannot be read (musl, no `ldd`) is not refused |
+| `glibc` | a version of two to four numbers of at most four digits (`2.39`): the highest symbol version of the files, which an author may raise (§7) | `pack` | the glibc of the system is this or newer; or `glibc_carried` is this or newer and the glibc of the system is at least the floor of the runtime (§7.7); a system whose glibc cannot be read (musl, no `ldd`) is not refused |
+| `glibc_carried` | a version like `glibc`: the highest `GLIBC_x.y` version that the `libc.so.6` of the glibc family of the tree defines (§7.7). Present exactly when the tree has `.panpak/glibc/`; never lower than `glibc` | `pack` | always: it is what the package brings, and it meets `glibc` on a system whose glibc is at least the floor of the runtime (§7.7). The side is chosen by `glibc` (§7.7) |
 | `kernel` | a version like `glibc` (`5.15`) | the author | the Linux kernel is this or newer (the digits of `uname -r` before the first other character) |
 | `landlock` | a number from 1 to 9 | the author | the Landlock ABI of the kernel is this or higher |
 | `display` | a list of one to eight different names of `x11` and `wayland`; one is enough | the author | (at the start) the session has one of them (`DISPLAY` is set for `x11`; `WAYLAND_DISPLAY` leads to a socket for `wayland`) |
@@ -747,7 +749,8 @@ A Reader MUST refuse a value that is not of the form (a malformed field), and MU
 know: it cannot check it. An unknown key in the table is refused too. The name `host_contract` is reserved for a numbered promise by Panpak about what the view gives
 (the layout, the environment, the portals relayed); it has no meaning yet and a Reader that finds it refuses the package like any unknown key.
 
-The keys are of two kinds. `arch`, `glibc`, `kernel` and `landlock` are properties of the **machine**; `display`, `portals` and `bus` are properties of the **session** that
+The keys are of two kinds. `arch`, `glibc`, `kernel` and `landlock` are properties of the **machine** (`glibc_carried` is a property of the package, which
+the check of `glibc` reads); `display`, `portals` and `bus` are properties of the **session** that
 runs the command. An install over ssh, from a script or in the build of an image has no display, no portal and often no bus, and must work.
 
 - `install` and `update` (before anything is downloaded or written, also for a version that is only staged) and `doctor <package>` compare the keys of the machine with the
@@ -1080,7 +1083,11 @@ run. The folders `runtimes/<abi>` stay: launchers written before the link existe
 ### 6.1 Launcher/runtime contract [NORMATIVE]
 
 The stub MUST refuse packages with `min_runtime` above its own
-(`RUNTIME_ABI`, v1 = 1; `panpak-stub --abi-version` prints it). The
+(`RUNTIME_ABI`; `panpak-stub --abi-version` prints it). Level 1 is the runtime of v1. Level 2 adds the families of a built package (§7.7):
+the entry `loader` of the farm, the interpreter `/t/.farm/loader` (§7.4), the choice of the side of the glibc and Wayland families and
+`[host].glibc_carried`. `panpak pack` MUST write `min_runtime = 2` (or the higher value given) for a tree with at least one program whose
+interpreter is `/t/.farm/loader`: a runtime of level 1 does not make the entry `loader`. Today these are the trees that have `.panpak/glibc/`,
+because `panpak build` always copies the family. The
 launcher MUST run the package only through the installed runtime;
 direct execution of the `.panpak` file is allowed but MUST be limited
 to showing the key fingerprint (no trust assumed).
@@ -1326,9 +1333,13 @@ files in the tree (union with any declared `needs`; names containing
 `panpak pack` also writes `[host].glibc` (§3.1.11): the highest `GLIBC_x.y` version name that the ELF files of the tree ask of the
 glibc libraries (`libc.so.6`, `libm.so.6`, `libpthread.so.0`, `libdl.so.2`, `librt.so.1`, `libresolv.so.2`, `libutil.so.1`, the loader
 and the like; read from `.gnu.version_r`; `GLIBC_PRIVATE` does not count). A declared value can only raise it, never lower it.
-A tree that carries its own glibc (world B) gets none from the files. The value is a version of two to four numbers (`2.39`).
-`install` and `update` MUST refuse a package whose `[host].glibc` is higher than the glibc of the system (`PANPAK-E2005`), with both
-versions in the message, before anything is written; a system whose glibc cannot be read (musl, no `ldd`) is not refused by this check.
+A tree that carries its own glibc (world B) gets none from the files. A tree that carries the glibc family of §7.7 is not in world B: it gets
+`[host].glibc` from its files like any tree (the files of `.panpak/glibc/` and `.panpak/wayland/` do not count), and `pack` also writes
+`[host].glibc_carried`. The value is a version of two to four numbers (`2.39`).
+`install` and `update` MUST refuse a package whose `[host].glibc` is higher than the glibc of the system, unless the package has a
+`[host].glibc_carried` that is not lower and the glibc of the system is at least the floor of the runtime (§7.7) (`PANPAK-E2005`), with the
+versions in the message, before anything is downloaded or written; a system whose glibc cannot be read (musl, no `ldd`) is not refused by this
+check.
 The stub resolves at SONAME granularity (names, not symbol versions
 yet). **What the bundle carries** is the inventory of its tree: the names that a `DT_NEEDED` can ask for, in this order of precedence: (1) files and
 links named `lib*.so*`, and the loader; (2) any other regular ELF file, by its file name (FreeCAD calls its modules `Mesh.so`, `Part.so`), and a link with
@@ -1347,7 +1358,9 @@ only: it takes `lib*.so*`, the loader and any file with `.so` in its name. The r
      `libthread_db`, `libcidn`, `libnss_*`), the graphics libraries that must match the driver (`libvulkan`, `libgbm`, `libdrm`, `libdrm_*`,
      `libxcb-dri3`, `libnvidia-*`), and the Wayland client libraries (`libwayland-client`, `libwayland-egl`, `libwayland-cursor`), which the
      host's EGL calls into and which must be the same copy in the process (measured: a bundled 1.23 next to a newer host Mesa made
-     `eglGetDisplay` fail). An entry MUST be on every supported desktop by default, with a check: glibc is what the runtime needs; `libvulkan.so.1`,
+     `eglGetDisplay` fail). Two exceptions, for a package that carries them in its reserved folders: the glibc family of `.panpak/glibc/` and the
+     Wayland family of `.panpak/wayland/` follow §7.7, which chooses one side for the whole family, so that the process still has one copy.
+     A copy of these libraries anywhere else in the tree keeps the rule of this list. An entry MUST be on every supported desktop by default, with a check: glibc is what the runtime needs; `libvulkan.so.1`,
      `libgbm.so.1`, `libdrm.so.2`, `libdrm_amdgpu.so.1`, `libdrm_intel.so.1`, `libxcb-dri3.so.0` and the three Wayland libraries were found by
      `ldconfig -p` on a default install of Fedora 45 Silverblue and of Ubuntu 26.04.1 (2026-12-01; the raw files in `docs/bench-data/glvnd/`,
      test 6); `libnvidia-*` is the NVIDIA driver itself, present when that driver is. An entry without such a check does not go on the list.
@@ -1424,15 +1437,18 @@ only: it takes `lib*.so*`, the loader and any file with `.so` in its name. The r
   release, `/etc/ld.so.cache` (which `ldconfig` rewrites when a package manager
   updates a library), and every system file the decision looked at, also the
   libraries it did not choose and the loader (path, device, inode, size,
-  modification and change time). A hit costs the key and one `stat` per system
+  modification and change time). For a package with a family of §7.7 these
+  files include the system's `libc.so.6` and `libwayland-client.so.0`, whose
+  versions and symbols choose the side, also when the family wins and the
+  system copy is not linked. A hit costs the key and one `stat` per system
   file, and runs no other process.
   The decision is made when the resolution is computed, at the first start of
   an installed package and again when the package, the kernel or the library
   inventory changes (it is cached in the store); it is not part of the package,
   so the format does not change. Before this rule the host won in world H.
-- **world B** (glibc in the bundle): everything in the bundle comes
+- **world B** (glibc in the bundle, outside `.panpak/glibc/`: a converted or hand-made tree): everything in the bundle comes
   from the bundle, loader included (`ld-linux` run with
-  `--library-path`). The glibc family (loader+libc+libm+...) is
+  `--library-path`). A package made by `panpak build` is never in world B: its glibc is the family of §7.7. The glibc family (loader+libc+libm+...) is
   atomic: mixing builds dies with `GLIBC_PRIVATE` or
   `version GLIBC_X.YY not found` (both observed in tests). Only
   `prefer_host` (e.g. libGL) and SONAMEs missing from the bundle come
@@ -1442,13 +1458,19 @@ For each decided SONAME the stub creates a symlink in `farms/<root>/`
 (to host or bundle); when the package or its needs have a library of the libglvnd family, all its members are decided (`libGLdispatch` and every
 name that the package carries or asks for), also the ones that nothing asked for, and their links go to the side chosen for the family, so that a program that opens one with `dlopen` (SDL, GLFW, libepoxy, Qt) gets the
 same side as the others. One link is made for every other library of the tree (a name that has `.so` in it and that the inventory of the tree holds: a library of a
-plug-in or a module; the link goes to the copy the inventory keeps, in name order; programs, plug-in executables and the loader are not linked). A library name is one plain file name: an
+plug-in or a module; the link goes to the copy the inventory keeps, in name order; programs and plug-in executables are not linked, and the loader is linked only
+as the entry `loader` below). A library name is one plain file name: an
 empty name, `.`, `..`, and a name with `/` or a control character are never used (a name that the resolution decided stops the start; one that nothing asked for is left out), because the runtime removes what is at the path of a link
 before it makes it. The runtime launches with that
 `LD_LIBRARY_PATH`, which is the farm alone (written relative to the program, section 7.1): per-lib control, one folder to search, and the same list at every
-start (earlier the value also named a folder of the tree for each folder that held a library, in an order that changed from one resolution to the next). The loader (`ld-*`,
-libc's own `DT_NEEDED`) is not part of the farm: it is the plan's
-`loader`.
+start (earlier the value also named a folder of the tree for each folder that held a library, in an order that changed from one resolution to the next).
+
+**The loader is an entry of the farm.** For a package with a program, the farm has the entry `loader`, a link to the loader of the side chosen for
+the glibc family: the family's loader in `.panpak/glibc/` when the package carries the family and it wins (§7.7), the system's loader otherwise (the
+path that the system's own programs name, `/lib64/ld-linux-x86-64.so.2` on x86_64 and `/lib/ld-linux-aarch64.so.1` on aarch64). The programs
+of a built package name it as their interpreter, `/t/.farm/loader` (§7.4), so the loader is chosen at every resolution, like a library, and never
+fixed in a file. The name `loader` is kept: a library of the tree with that name is not linked. A program whose interpreter is another path
+(a converted or hand-made package) keeps it; world B keeps its `--library-path`.
 
 The decision closes over the transitive closure at a fixed point: the
 `DT_NEEDED` of already-decided libs (read from the real files, host
@@ -1590,13 +1612,26 @@ two bytes `./` become `/t`, so the length, the layout and the rest of the file a
 moves the program headers. A relative interpreter of any other form (`./X`, `X`) would need a longer path: it is left as it is, and `convert` names the
 programs. With the rewrite such a program starts from any working folder, as a native one does.
 
+**The programs of a built package.** `panpak build` rewrites, in the same way (in place, before the package is signed), the interpreter of every
+program of the tree that names the loader of the build image (`/lib64/ld-linux-x86-64.so.2` on x86_64, `/lib/ld-linux-aarch64.so.1` on aarch64) to
+`/t/.farm/loader`, the entry `loader` of the farm (§7). The new path is shorter: the rest of the segment is filled with NUL bytes, so the length, the
+layout and the rest of the file are the same, and the same input gives the same bytes. A program that names another interpreter stops the build,
+with its name. The interpreter of a built program is therefore always `/t/.farm/loader`, on every system: what changes from one system to another
+is only where the link `loader` leads (§7.7).
+
 **No field of the manifest.** `/t` is part of the isolated view of every runtime, so a package that uses it declares nothing: the rule is the
 view's ("in the view the tree of the app is at `/t`"). A runtime MUST NOT start without the isolated view a package with a program whose interpreter
 is under `/t/`, and MUST say so (`PANPAK-E2009`, in the words of the person: the app needs the protection of Panpak, which is not available here;
 `panpak doctor` says it for each such app and why the view is missing, and `panpak doctor --details` adds the number of such programs): every such program would end with "No such file or
 directory". The runtime finds those programs only on a start without the view: it reads the interpreter of the files that the signed index marks as ELF;
-a start in the view reads nothing. `pack` names, in a warning, an interpreter under `/t/` that is no file of the tree. `convert` says how many
-interpreters it rewrote.
+a start in the view reads nothing. `pack` names, in a warning, an interpreter under `/t/` that is no file of the tree, except `/t/.farm/loader`,
+which the runtime makes. `convert` says how many interpreters it rewrote.
+
+**The isolated view is required for every built package.** Every program of a package made by `panpak build` has its interpreter under `/t/`, so the
+rule above applies to all of them: such a package does not start on layer 3 of §9.2, on any system, also where the system's glibc would be
+enough. When the view does not work on the machine, `install` and `update` MUST say so for such a package before they write anything, in a
+warning and not a refusal: the package is installed, and the warning MUST say that the app cannot start yet because it needs a permission from the
+system, and that `panpak doctor` tells how to give it. `doctor` says it for each such app, with why the view is missing and what makes it work; the start refuses with `PANPAK-E2009`.
 
 ### 7.5 The environment of a start script, recorded at the first start [NORMATIVE for the runtime; no field of the format]
 
@@ -1731,6 +1766,80 @@ lock, the list and the count of a root that is gone. `PYTHONPYCACHEPREFIX` is a 
 
 Measured with GIMP 3.2.8 (`docs/COMPATIBILITY.md`): the list is 429 files; making it takes 59-69 ms of an install of 10-11 s (0.52-0.69 %), and
 0.13-0.30 s on a cold disk; the first start of GIMP is 8.86-8.92 s, under Flatpak's 9.54-9.73 s.
+
+### 7.7 The glibc and Wayland families of a built package [NORMATIVE]
+
+**Why.** A package built on a new image asks of the system more than an older system has: on 2026-12-05, Text Editor 51 built on `debian-14` asked
+of Ubuntu 24.04 the version `GLIBC_2.43` of `libc.so.6` and `libm.so.6` and the symbol `wl_fixes_interface` of `libwayland-client.so.0` (Wayland 1.24
+or newer), and nothing else that the dynamic linker sees (decision 0011). The package therefore carries these two families, and the runtime chooses,
+on each system and for each family, one side: the package's copy or the system's. A process never has two copies of a family.
+
+**The folders.** Both are reserved; `panpak build` fills them from the build image, and `pack` checks them.
+- `.panpak/glibc/`: the loader and the libraries of the glibc family of the image (the names of the glibc family in §7, list 1a), as regular files with
+  their file names. It MUST hold the loader and `libc.so.6`. Its modules (gconv) and its locales are not carried.
+- `.panpak/wayland/`: `libwayland-client.so.0`, and those of `libwayland-egl.so.1`, `libwayland-cursor.so.0`, `libwayland-server.so.0` that the image
+  has. It MUST hold `libwayland-client.so.0`.
+- `pack` refuses another file, a link or a folder in them (`PANPAK-E0013`, with the path). Their files are not libraries of the app: they add nothing to
+  `[abi].needs` or to the report of the modules (§7.2), they are not in the inventory of the tree for the rules of §7, and they do not count for
+  `[host].glibc`. `pack` writes `[host].glibc_carried` (§3.1.11) from `.panpak/glibc/libc.so.6`, refuses a tree whose `[host].glibc` is higher
+  than it, and writes `[runtime].min_runtime = 2` for a tree whose programs name `/t/.farm/loader` (§6.1). `prefer_host` stays allowed with
+  `.panpak/glibc/` (unlike an included glibc, §7): a library of the system that it names (`libGL`, Mesa) is built for the system's glibc and runs
+  with the family's, which is newer whenever it wins. `pack` refuses a `prefer_host` that names a member of the glibc family, which is atomic.
+
+**The glibc family.** The family of the package wins only when the system cannot run the files of the package: when the highest `GLIBC_x.y`
+version that the system's `libc.so.6` defines is lower than `[host].glibc` (the version that the files ask, §7; an author may raise it). Otherwise the system wins, also when the family is newer: wherever the system is enough, the
+process is the one of a package without the family. `[host].glibc_carried` does not choose the side; `install` uses it to accept the package
+on an older system (§3.1.11). The family is atomic: the farm entry `loader` (§7) and one entry for every name of the family that the package carries or asks for lead to the side
+that wins. The symbol check (§7, rule 4) never moves a member. When the family wins, the programs of the system that run in the view keep the
+system's glibc (they do not read the farm); each process has one glibc.
+- *Conversion modules.* The family's `libc.so.6` looks for the gconv modules in the folder compiled into it (`/usr/lib/x86_64-linux-gnu/gconv`
+  on Debian), which another system may not have (`/usr/lib64/gconv` on AlmaLinux 10: there every conversion but the built-in ones failed, measured
+  2026-12-06). `panpak build` therefore rewrites, in the family's `libc.so.6`, that folder and the path of its cache (`<folder>/gconv-modules.cache`)
+  to `/t/.farm/gconv` and `/t/.farm/gconv/gconv-modules.cache`, in place, filled with NUL bytes, before signing. Each of the two paths, as a string
+  that ends with a NUL byte, MUST be found exactly once in the file; otherwise the build MUST stop with an error that names the file, the path and
+  the number of times it was found. The farm has the entry `gconv`, a link to the gconv folder of the system next to its `libc.so.6`, when the
+  family wins and that folder exists. The family then uses the system's modules,
+  as a program of the system does. The runtime MUST NOT set `GCONV_PATH`: the modules of one glibc with the `GCONV_PATH` of another break the
+  conversions of the system's programs (measured 2026-12-05).
+
+**The floor of the runtime.** The runtime has a floor, a constant of the runtime and no key of the format: today glibc 2.39 (Ubuntu 24.04, Linux
+Mint 22). It is the system against which the check of the floor runs in the CI on a test package (decision 0011, D3). The floor counts only where the
+family would be needed, that is where the glibc of the system is lower than `[host].glibc`: there `install` and `update` accept the package only
+when the glibc of the system is at least the floor, and below it they refuse it with `PANPAK-E2005`, before anything is downloaded or written (§7).
+A system whose glibc is at least `[host].glibc` runs the package with its own glibc, as a package without the family, also below the floor. The
+reason: the static check promises only the floor; below it, what the package asks of the other libraries of the system (`libdrm`, Mesa, the X11
+and Wayland libraries) is not checked by anyone, so the family goes only where it is checked, and the result is never worse than without it. The
+floor goes up with an update of the runtime. A package without `[host].glibc_carried` (converted, or made by hand) is not affected: its
+`[host].glibc` alone decides, as before. The glibc is a sign of the age of the system, not a proof of its other libraries; the matrix of the check
+in the CI narrows that gap.
+
+**The Wayland family.** The members are decided together, from the exported symbols of `libwayland-client.so.0` on both sides (the defined, global or
+weak, dynamic symbols, with their version names):
+1. The package wins when its copy exports every symbol of the system's copy and at least one more.
+2. The system wins when its copy exports every symbol of the package's copy (the two are equal, or the system's is newer).
+3. Otherwise (neither contains the other), the side whose copy defines every symbol that the files of the process ask of `libwayland-client.so.0`
+   (the ELF files of the tree and the system libraries that the resolution chose); if both do, or neither, the system.
+4. `prefer_host` that names a member names the whole family: all the members come from the system, and one that the system lacks stops the start.
+5. A system without `libwayland-client.so.0` uses the package's family.
+The farm has an entry for every member that the chosen side has. The symbol check (§7, rule 4) never moves a member.
+
+**Cache.** The decision is part of the resolution of §7 and is cached with it; its key holds the system's `libc.so.6` and
+`libwayland-client.so.0` (§7).
+
+**What the families cost and do not change** [INFORMATIVE]. Measured on 2026-12-05 and 2026-12-06 with a prototype (decision 0011,
+`docs/bench-data/0011/`): Text Editor 51 is 51 162 561 bytes without the families and 53 329 828 with them (+4.2 %; glibc 4 741 176 bytes in 17 files,
+Wayland 229 168 bytes in 4); the start on Fedora 45, where the system wins both, is the same within the noise (median 447.8 ms against 450.1 ms,
+n = 10); in an Ubuntu 24.04 toolbox the family and the package's Wayland 1.26 run with the system's Mesa, with one copy of each; seccomp and Landlock
+are the same with the family (51 checks of 51). Not measured: NVIDIA's own driver, aarch64.
+
+**Known limits** [INFORMATIVE].
+- When the family wins, a program of the tree started with an empty `LD_LIBRARY_PATH` gets the family's loader and the system's `libc.so.6`, and
+  stops at once (without the farm it would already lose the libraries of the package).
+- A program of the system cannot load a native module of the tree when the family wins (two glibc).
+- The family is the glibc of the image, updated when the author builds the app again; on a system where it wins, the system's security updates of
+  glibc do not reach the app (THREAT-MODEL.md).
+- The same holds for the Wayland family: where the package's copy wins, the system's security updates of `libwayland` do not reach the app until
+  the author builds it again; `libwayland` talks to the compositor, which is trusted (THREAT-MODEL.md).
 
 ## 8. Out of scope of v1 [INFORMATIVE]
 
@@ -1901,7 +2010,8 @@ ssh-agent, audio servers) with independent layers, and uses every layer the mach
 2. *Landlock*, as in §9, applied inside the view when there is one. With Landlock V9 (path
    sockets) the sockets of the policy get a `ResolveUnix` rule and every other path socket is denied.
 3. *None*: the runtime starts the app with Landlock alone, as before the view existed, and `install`,
-   `update` and `doctor` MUST say that path sockets are not blocked.
+   `update` and `doctor` MUST say that path sockets are not blocked. A package made by `panpak build` does not start on this layer
+   (its programs name `/t/.farm/loader`, §7.4).
 
 On top of the view there is an optional fourth layer, the filtered session bus (§9.5). Without it the app
 has no session bus, as before.

@@ -1,0 +1,8 @@
+/dev/dri/renderD128
+/usr/lib64/ld-linux-x86-64.so.2
+/usr/lib64/libEGL_mesa.so.0.0.0
+/usr/lib64/libc.so.6
+/usr/lib64/libm.so.6
+/usr/lib64/libwayland-client.so.0.26.0
+/usr/lib64/libwayland-cursor.so.0.26.0
+/usr/lib64/libwayland-egl.so.1.26.0

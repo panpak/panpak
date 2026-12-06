@@ -1,0 +1,11 @@
+libc.so.6 -> ../../trees/38d35f7ce832fda17eba53718e10cd7ade2d95fd6c2c181d88979ae5eadf514a/.panpak/glibc/libc.so.6
+libm.so.6 -> ../../trees/38d35f7ce832fda17eba53718e10cd7ade2d95fd6c2c181d88979ae5eadf514a/.panpak/glibc/libm.so.6
+libnss_compat.so.2 -> ../../trees/38d35f7ce832fda17eba53718e10cd7ade2d95fd6c2c181d88979ae5eadf514a/.panpak/glibc/libnss_compat.so.2
+libnss_dns.so.2 -> ../../trees/38d35f7ce832fda17eba53718e10cd7ade2d95fd6c2c181d88979ae5eadf514a/.panpak/glibc/libnss_dns.so.2
+libnss_files.so.2 -> ../../trees/38d35f7ce832fda17eba53718e10cd7ade2d95fd6c2c181d88979ae5eadf514a/.panpak/glibc/libnss_files.so.2
+libnss_hesiod.so.2 -> ../../trees/38d35f7ce832fda17eba53718e10cd7ade2d95fd6c2c181d88979ae5eadf514a/.panpak/glibc/libnss_hesiod.so.2
+libwayland-client.so.0 -> ../../trees/38d35f7ce832fda17eba53718e10cd7ade2d95fd6c2c181d88979ae5eadf514a/.panpak/wayland/libwayland-client.so.0
+libwayland-cursor.so.0 -> ../../trees/38d35f7ce832fda17eba53718e10cd7ade2d95fd6c2c181d88979ae5eadf514a/.panpak/wayland/libwayland-cursor.so.0
+libwayland-egl.so.1 -> ../../trees/38d35f7ce832fda17eba53718e10cd7ade2d95fd6c2c181d88979ae5eadf514a/.panpak/wayland/libwayland-egl.so.1
+libwayland-server.so.0 -> ../../trees/38d35f7ce832fda17eba53718e10cd7ade2d95fd6c2c181d88979ae5eadf514a/.panpak/wayland/libwayland-server.so.0
+loader -> ../../trees/38d35f7ce832fda17eba53718e10cd7ade2d95fd6c2c181d88979ae5eadf514a/.panpak/glibc/ld-linux-x86-64.so.2

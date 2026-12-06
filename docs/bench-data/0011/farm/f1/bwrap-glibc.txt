@@ -1,0 +1,4 @@
+12:/etc/ld.so.cache
+13:/etc/ld.so.cache
+35:/usr/lib64
+36:/lib64

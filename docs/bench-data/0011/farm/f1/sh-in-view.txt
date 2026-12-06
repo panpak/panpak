@@ -1,0 +1,11 @@
+libc of a system program (grep): /usr/lib/x86_64-linux-gnu/libc.so.6
+loader of a system program (grep): /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
+LANG=it_IT.UTF-8
+LD_LIBRARY_PATH=/$ORIGIN/.panpak-lib-50615686/.farm
+ldd (Ubuntu GLIBC 2.39-0ubuntu8.12) 2.39
+GCONV_PATH=
+iconv in sh, UTF-8 to ISO-8859-1:  63 61 66 66 e8
+iconv in sh, SHIFT_JIS to UTF-8:  e3 81 82
+iconv in sh, EUC-KR to UTF-8:  ea b0 80
+loader of the app in the view: /var/home/user/panpak-bench/farm/home-2404/.local/share/panpak/trees/38d35f7ce832fda17eba53718e10cd7ade2d95fd6c2c181d88979ae5eadf514a/.panpak/glibc/ld-linux-x86-64.so.2
+rc=0

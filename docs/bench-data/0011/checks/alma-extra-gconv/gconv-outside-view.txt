@@ -1,0 +1,16 @@
+system libc 2.39, no GCONV_PATH | UTF-8 to ISO-8859-1:  c a f f 350
+system libc 2.39, no GCONV_PATH | SHIFT_JIS to UTF-8:  343 201 202
+system libc 2.39, no GCONV_PATH | EUC-KR to UTF-8:  352 260 200
+family libc 2.43, no GCONV_PATH | UTF-8 to ISO-8859-1:  / u s r / b i n / i c o n v : 
+family libc 2.43, no GCONV_PATH | SHIFT_JIS to UTF-8:  / u s r / b i n / i c o n v : 
+family libc 2.43, no GCONV_PATH | EUC-KR to UTF-8:  / u s r / b i n / i c o n v : 
+remedy A: family libc 2.43, GCONV_PATH=/usr/lib64/gconv | UTF-8 to ISO-8859-1:  c a f f 350
+remedy A: family libc 2.43, GCONV_PATH=/usr/lib64/gconv | SHIFT_JIS to UTF-8:  343 201 202
+remedy A: family libc 2.43, GCONV_PATH=/usr/lib64/gconv | EUC-KR to UTF-8:  352 260 200
+remedy A: system libc, GCONV_PATH=/usr/lib64/gconv | UTF-8 to ISO-8859-1:  c a f f 350
+remedy A: system libc, GCONV_PATH=/usr/lib64/gconv | SHIFT_JIS to UTF-8:  343 201 202
+remedy A: system libc, GCONV_PATH=/usr/lib64/gconv | EUC-KR to UTF-8:  352 260 200
+remedy B: family libc 2.43 with the folder rewritten, no GCONV_PATH | UTF-8 to ISO-8859-1:  c a f f 350
+remedy B: family libc 2.43 with the folder rewritten, no GCONV_PATH | SHIFT_JIS to UTF-8:  343 201 202
+remedy B: family libc 2.43 with the folder rewritten, no GCONV_PATH | EUC-KR to UTF-8:  352 260 200
+libc of each case: calling init: /var/home/user/panpak-bench/farm2/fam/libc.so.6 calling init: /var/home/user/panpak-bench/farm2/fam-remedyB/libc.so.6 

@@ -1,0 +1,9 @@
+100c100
+< /run/user/1000/panpak/org.gnome.TextEditor/open.2827.sock
+---
+> /run/user/1000/panpak/org.gnome.TextEditor/open.3022.sock
+136c136
+< 8
+---
+> 14
+diff rc=1 (136 and 136 arguments)

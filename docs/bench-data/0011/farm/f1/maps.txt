@@ -1,0 +1,10 @@
+/dev/dri/renderD128
+/usr/lib/x86_64-linux-gnu/gconv/gconv-modules.cache
+/usr/lib/x86_64-linux-gnu/libEGL_mesa.so.0.0.0
+/usr/lib/x86_64-linux-gnu/libxcb-dri3.so.0.1.0
+/var/home/user/panpak-bench/farm/home-2404/.local/share/panpak/trees/38d35f7ce832fda17eba53718e10cd7ade2d95fd6c2c181d88979ae5eadf514a/.panpak/glibc/ld-linux-x86-64.so.2
+/var/home/user/panpak-bench/farm/home-2404/.local/share/panpak/trees/38d35f7ce832fda17eba53718e10cd7ade2d95fd6c2c181d88979ae5eadf514a/.panpak/glibc/libc.so.6
+/var/home/user/panpak-bench/farm/home-2404/.local/share/panpak/trees/38d35f7ce832fda17eba53718e10cd7ade2d95fd6c2c181d88979ae5eadf514a/.panpak/glibc/libm.so.6
+/var/home/user/panpak-bench/farm/home-2404/.local/share/panpak/trees/38d35f7ce832fda17eba53718e10cd7ade2d95fd6c2c181d88979ae5eadf514a/.panpak/wayland/libwayland-client.so.0
+/var/home/user/panpak-bench/farm/home-2404/.local/share/panpak/trees/38d35f7ce832fda17eba53718e10cd7ade2d95fd6c2c181d88979ae5eadf514a/.panpak/wayland/libwayland-cursor.so.0
+/var/home/user/panpak-bench/farm/home-2404/.local/share/panpak/trees/38d35f7ce832fda17eba53718e10cd7ade2d95fd6c2c181d88979ae5eadf514a/.panpak/wayland/libwayland-egl.so.1

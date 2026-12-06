@@ -1,0 +1,5 @@
+modules: 253 in ../../home/data/panpak/trees/c5adb839e97f81c4a8a221c716624d2a0721a9710a8ede533095bce62c883fa3/.panpak/glibc/gconv
+libc: ../../../pavimento/sys-ubuntu-2404/x86_64-linux-gnu/libc.so.6
+versions asked: GLIBC_2.2.5, GLIBC_2.4, GLIBC_PRIVATE
+  __gconv_transliterate@GLIBC_PRIVATE: asked by 240 modules; defined in the other libc
+symbols asked: 11; missing in the other libc: 0

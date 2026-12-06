@@ -16,3 +16,4 @@ Short records of decisions that shape the project: what was decided, why, what w
 | 0008 | The last version that worked is counted in starts, not in days | accepted | 2026-11-23 |
 | 0009 | Questions without a window tool: a notification of the portal | accepted | 2026-11-24 |
 | 0010 | Apps with Chromium keep their own sandbox inside the view (`inner_sandbox = "chromium"`) | proposed | 2026-11-30 |
+| 0011 | The glibc family is a farm entry, the package carries Wayland, and the floor is a check | proposed | 2026-12-06 |

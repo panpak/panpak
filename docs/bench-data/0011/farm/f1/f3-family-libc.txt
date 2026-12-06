@@ -1,0 +1,7 @@
+libc of the family: /usr/bin/ldd: error while loading shared libraries: /usr/bin/ldd: invalid ELF header / libc.so.6 => /t/.panpak/glibc/libc.so.6
+libc 2.43, GCONV_PATH=unset, UTF-8 to ISO-8859-1:  c a f f 350
+libc 2.43, GCONV_PATH=unset, SHIFT_JIS to UTF-8:  343 201 202
+libc 2.43, GCONV_PATH=unset, EUC-KR to UTF-8:  352 260 200
+libc 2.43, GCONV_PATH=/t/.panpak/glibc/gconv, UTF-8 to ISO-8859-1:  c a f f 350
+libc 2.43, GCONV_PATH=/t/.panpak/glibc/gconv, SHIFT_JIS to UTF-8:  343 201 202
+libc 2.43, GCONV_PATH=/t/.panpak/glibc/gconv, EUC-KR to UTF-8:  352 260 200

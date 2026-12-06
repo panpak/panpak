@@ -1,0 +1,5 @@
+EGL 1.5 vendor=Mesa Project
+context created, renderer=virgl (AMD Radeon Graphics (radeonsi, rembrandt, ACO, DRM 3...)
+pixel=0,255,0,255 swap=1 roundtrip=4 glGetError=0x0
+maps: /var/home/user/panpak-bench/farm/w-out/three/libwayland-egl.so.1
+maps: /var/home/user/panpak-bench/farm/w-out/three/libwayland-client.so.0

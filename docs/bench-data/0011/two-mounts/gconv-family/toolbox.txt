@@ -1,0 +1,146 @@
+== facts 2026-12-05T19:06:46+01:00
+NAME="Ubuntu" VERSION_ID="24.04" 
+ldd (Ubuntu GLIBC 2.39-0ubuntu8.9) 2.39
+7.3.4-300.fc45.x86_64
+bubblewrap 0.9.0
+0.43 0.58 0.27 2/701 4292
+system libc: /usr/lib64/libc.so.6 (folder /usr/lib64); gconv path compiled in the family libc: /usr/lib/x86_64-linux-gnu/gconv; on this system: exists
+system gconv folder: /usr/lib/x86_64-linux-gnu/gconv 
+
+== prep: tree with the family; the cache made in the sandbox by the ldconfig of the family
+/t/glibc
+include /etc/ld.so.conf.d/*.conf
+/usr/lib64
+$ bwrap --unshare-user --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib64 /lib64 --symlink usr/bin /bin --symlink usr/sbin /sbin --ro-bind /etc /etc --proc /proc --dev /dev --tmpfs /tmp --ro-bind /var/home/user/panpak-bench/glibc /var/home/user/panpak-bench/glibc --ro-bind /var/home/user/panpak-bench/glibc/apptree /t --unshare-pid --unshare-net --unshare-ipc --unshare-uts --cap-drop ALL --new-session --die-with-parent --bind /var/home/user/panpak-bench/glibc/gbout /out -- /t/glibc/sbin/ldconfig -X -C /out/ld.so.cache -f /out/ld.so.conf
+[rc=0]
+cache 14134 bytes; 229 libs found in cache `/etc/ld.so.cache'
+	libc.so.6 (libc6,x86-64) => /t/glibc/libc.so.6
+	libc.so.6 (libc6,x86-64) => /lib/x86_64-linux-gnu/libc.so.6
+
+== check, way: bind
+-- GCONV_PATH=unset
+$ env -u GCONV_PATH bwrap --unshare-user --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib64 /lib64 --symlink usr/bin /bin --symlink usr/sbin /sbin --ro-bind /etc /etc --proc /proc --dev /dev --tmpfs /tmp --ro-bind /var/home/user/panpak-bench/glibc /var/home/user/panpak-bench/glibc --ro-bind /var/home/user/panpak-bench/glibc/apptree /t --ro-bind /var/home/user/panpak-bench/glibc/apptree/glibc/ld-linux-x86-64.so.2 /lib64/ld-linux-x86-64.so.2 --ro-bind /var/home/user/panpak-bench/glibc/gbout/ld.so.cache /etc/ld.so.cache --ro-bind /var/home/user/panpak-bench/glibc/apptree/glibc/gconv /usr/lib/x86_64-linux-gnu/gconv -- /t/t
+glibc 2.43
+setlocale: C codeset ANSI_X3.4-1968
+iconv ISO-8859-1: ok
+iconv UTF-16: ok
+iconv CP1252: ok
+iconv SHIFT_JIS: ok
+iconv EUC-KR: ok
+iconv GB18030: ok
+getpwuid: user
+getaddrinfo localhost: ok
+pthread_create: ok
+[rc=0]
+   modules loaded (LD_DEBUG=files):
+     file=/usr/lib/x86_64-linux-gnu/gconv/CP1252.so
+     file=/usr/lib/x86_64-linux-gnu/gconv/EUC-KR.so
+     file=/usr/lib/x86_64-linux-gnu/gconv/GB18030.so
+     file=/usr/lib/x86_64-linux-gnu/gconv/ISO8859-1.so
+     file=/usr/lib/x86_64-linux-gnu/gconv/SJIS.so
+     file=/usr/lib/x86_64-linux-gnu/gconv/UTF-16.so
+   gconv lists and modules opened (strace, without ENOENT):
+     /usr/lib/x86_64-linux-gnu/gconv/CP1252.so
+     /usr/lib/x86_64-linux-gnu/gconv/EUC-KR.so
+     /usr/lib/x86_64-linux-gnu/gconv/GB18030.so
+     /usr/lib/x86_64-linux-gnu/gconv/ISO8859-1.so
+     /usr/lib/x86_64-linux-gnu/gconv/SJIS.so
+     /usr/lib/x86_64-linux-gnu/gconv/UTF-16.so
+     /usr/lib/x86_64-linux-gnu/gconv/gconv-modules.cache
+     /usr/lib/x86_64-linux-gnu/gconv/libKSC.so
+-- GCONV_PATH=/t/glibc/gconv
+$ env GCONV_PATH=/t/glibc/gconv bwrap --unshare-user --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib64 /lib64 --symlink usr/bin /bin --symlink usr/sbin /sbin --ro-bind /etc /etc --proc /proc --dev /dev --tmpfs /tmp --ro-bind /var/home/user/panpak-bench/glibc /var/home/user/panpak-bench/glibc --ro-bind /var/home/user/panpak-bench/glibc/apptree /t --ro-bind /var/home/user/panpak-bench/glibc/apptree/glibc/ld-linux-x86-64.so.2 /lib64/ld-linux-x86-64.so.2 --ro-bind /var/home/user/panpak-bench/glibc/gbout/ld.so.cache /etc/ld.so.cache --ro-bind /var/home/user/panpak-bench/glibc/apptree/glibc/gconv /usr/lib/x86_64-linux-gnu/gconv -- /t/t
+glibc 2.43
+setlocale: C codeset ANSI_X3.4-1968
+iconv ISO-8859-1: ok
+iconv UTF-16: ok
+iconv CP1252: ok
+iconv SHIFT_JIS: ok
+iconv EUC-KR: ok
+iconv GB18030: ok
+getpwuid: user
+getaddrinfo localhost: ok
+pthread_create: ok
+[rc=0]
+   modules loaded (LD_DEBUG=files):
+     file=/t/glibc/gconv/CP1252.so
+     file=/t/glibc/gconv/EUC-KR.so
+     file=/t/glibc/gconv/GB18030.so
+     file=/t/glibc/gconv/ISO8859-1.so
+     file=/t/glibc/gconv/SJIS.so
+     file=/t/glibc/gconv/UTF-16.so
+   gconv lists and modules opened (strace, without ENOENT):
+     /t/glibc/gconv/CP1252.so
+     /t/glibc/gconv/EUC-KR.so
+     /t/glibc/gconv/GB18030.so
+     /t/glibc/gconv/ISO8859-1.so
+     /t/glibc/gconv/SJIS.so
+     /t/glibc/gconv/UTF-16.so
+     /t/glibc/gconv/gconv-modules
+     /t/glibc/gconv/gconv-modules.d
+     /t/glibc/gconv/gconv-modules.d/gconv-modules-extra.conf
+     /t/glibc/gconv/libKSC.so
+     /usr/lib/x86_64-linux-gnu/gconv/gconv-modules
+     /usr/lib/x86_64-linux-gnu/gconv/gconv-modules.d
+     /usr/lib/x86_64-linux-gnu/gconv/gconv-modules.d/gconv-modules-extra.conf
+-- GCONV_PATH=/usr/lib/x86_64-linux-gnu/gconv
+$ env GCONV_PATH=/usr/lib/x86_64-linux-gnu/gconv bwrap --unshare-user --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib64 /lib64 --symlink usr/bin /bin --symlink usr/sbin /sbin --ro-bind /etc /etc --proc /proc --dev /dev --tmpfs /tmp --ro-bind /var/home/user/panpak-bench/glibc /var/home/user/panpak-bench/glibc --ro-bind /var/home/user/panpak-bench/glibc/apptree /t --ro-bind /var/home/user/panpak-bench/glibc/apptree/glibc/ld-linux-x86-64.so.2 /lib64/ld-linux-x86-64.so.2 --ro-bind /var/home/user/panpak-bench/glibc/gbout/ld.so.cache /etc/ld.so.cache --ro-bind /var/home/user/panpak-bench/glibc/apptree/glibc/gconv /usr/lib/x86_64-linux-gnu/gconv -- /t/t
+glibc 2.43
+setlocale: C codeset ANSI_X3.4-1968
+iconv ISO-8859-1: ok
+iconv UTF-16: ok
+iconv CP1252: ok
+iconv SHIFT_JIS: ok
+iconv EUC-KR: ok
+iconv GB18030: ok
+getpwuid: user
+getaddrinfo localhost: ok
+pthread_create: ok
+[rc=0]
+   modules loaded (LD_DEBUG=files):
+     file=/usr/lib/x86_64-linux-gnu/gconv/CP1252.so
+     file=/usr/lib/x86_64-linux-gnu/gconv/EUC-KR.so
+     file=/usr/lib/x86_64-linux-gnu/gconv/GB18030.so
+     file=/usr/lib/x86_64-linux-gnu/gconv/ISO8859-1.so
+     file=/usr/lib/x86_64-linux-gnu/gconv/SJIS.so
+     file=/usr/lib/x86_64-linux-gnu/gconv/UTF-16.so
+   gconv lists and modules opened (strace, without ENOENT):
+     /usr/lib/x86_64-linux-gnu/gconv/CP1252.so
+     /usr/lib/x86_64-linux-gnu/gconv/EUC-KR.so
+     /usr/lib/x86_64-linux-gnu/gconv/GB18030.so
+     /usr/lib/x86_64-linux-gnu/gconv/ISO8859-1.so
+     /usr/lib/x86_64-linux-gnu/gconv/SJIS.so
+     /usr/lib/x86_64-linux-gnu/gconv/UTF-16.so
+     /usr/lib/x86_64-linux-gnu/gconv/gconv-modules
+     /usr/lib/x86_64-linux-gnu/gconv/gconv-modules.d
+     /usr/lib/x86_64-linux-gnu/gconv/gconv-modules.d/gconv-modules-extra.conf
+     /usr/lib/x86_64-linux-gnu/gconv/libKSC.so
+-- what is at /usr/lib/x86_64-linux-gnu/gconv in the view: 256 entries; ISO8859-1.so
+   view   d99bb8443965312e  family d99bb8443965312e  system 
+-- a program of the system that the view still sees under /usr/lib/x86_64-linux-gnu/gconv: 256 entries (host 256)
+$ env -u GCONV_PATH bwrap --unshare-user --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib64 /lib64 --symlink usr/bin /bin --symlink usr/sbin /sbin --ro-bind /etc /etc --proc /proc --dev /dev --tmpfs /tmp --ro-bind /var/home/user/panpak-bench/glibc /var/home/user/panpak-bench/glibc --ro-bind /var/home/user/panpak-bench/glibc/apptree /t --ro-bind /var/home/user/panpak-bench/glibc/apptree/glibc/ld-linux-x86-64.so.2 /lib64/ld-linux-x86-64.so.2 --ro-bind /var/home/user/panpak-bench/glibc/gbout/ld.so.cache /etc/ld.so.cache --ro-bind /var/home/user/panpak-bench/glibc/apptree/glibc/gconv /usr/lib/x86_64-linux-gnu/gconv -- python3 -c 
+from gi.repository import GLib
+for enc, b in (("ISO-8859-1", b"\xe8"), ("SHIFT_JIS", b"\x82\xa0"), ("EUC-KR", b"\xb0\xa1"), ("GB18030", b"\xb0\xa1")):
+    print("g_convert", enc, GLib.convert(b, "UTF-8", enc)[0].decode())
+g_convert ISO-8859-1 è
+g_convert SHIFT_JIS あ
+g_convert EUC-KR 가
+g_convert GB18030 啊
+[rc=0]
+
+== cost: /t/t is not used; the program is /bin/true of the view, 30 starts per case after 5 warm-ups, alternated, 3 rounds. Load: 0.43 0.58 0.27 1/703 4404
+-- round 1
+0 mounts                    : median  10.72 ms stdev  1.59 (n=30) vs 0: +0.00 ms, vs 2 mounts: -1.08 ms
+2 mounts                    : median  11.80 ms stdev  1.74 (n=30) vs 0: +1.08 ms, vs 2 mounts: +0.00 ms
+3 mounts, bind              : median  12.70 ms stdev  1.52 (n=30) vs 0: +1.98 ms, vs 2 mounts: +0.90 ms
+-- round 2
+0 mounts                    : median  10.66 ms stdev  1.96 (n=30) vs 0: +0.00 ms, vs 2 mounts: -1.09 ms
+2 mounts                    : median  11.75 ms stdev  2.27 (n=30) vs 0: +1.09 ms, vs 2 mounts: +0.00 ms
+3 mounts, bind              : median  12.64 ms stdev  2.24 (n=30) vs 0: +1.99 ms, vs 2 mounts: +0.89 ms
+-- round 3
+0 mounts                    : median  10.63 ms stdev  0.90 (n=30) vs 0: +0.00 ms, vs 2 mounts: -1.52 ms
+2 mounts                    : median  12.15 ms stdev  2.26 (n=30) vs 0: +1.52 ms, vs 2 mounts: +0.00 ms
+3 mounts, bind              : median  13.00 ms stdev  2.00 (n=30) vs 0: +2.36 ms, vs 2 mounts: +0.84 ms
+load after: 0.55 0.60 0.28 1/703 5040
+
+== end 2026-12-05T19:06:50+01:00

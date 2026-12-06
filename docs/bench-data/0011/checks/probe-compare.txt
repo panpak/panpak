@@ -1,0 +1,10 @@
+reference: fedora-main (main 8df0a0d on Fedora); sandbox keys compared: 51
+keys: CapEff, CapBnd, NoNewPrivs, Seccomp, Seccomp_filters, io_uring_setup, clone3, fsopen, open_tree, bpf, unshare_newuser, ptrace_seize_pid0, tiocsti, personality_rix, userfaultfd, perf_event_open, keyctl, mount, setns, x32_getpid, socket_vsock, socket_alg, socket_bluetooth, socket_packet, socket_key, netlink_uevent, netlink_generic, thread, fork_exec, pipe, memfd, af_unix_pair, af_inet_dgram, tcp_connect_127_9, landlock_abi, abstract_connect_X0, kill_pid1_0, kill_ppid_0, write_xdg_data, write_home, write_tmp, write_var_tmp, write_dev_shm, write_etc, write_tree, write_farm, read_etc_passwd, read_proc_1_environ, open_dev_ptmx, read_root_dir, read_ssh
+fedora-main: libc 2.44; sandbox differences: none; iconv: euckr_to_utf8=eab080, sjis_to_utf8=e38182, utf8_to_iso8859_1=63616666e8; GCONV_PATH (unset)
+fedora-proto: libc 2.44; sandbox differences: none; iconv: euckr_to_utf8=eab080, sjis_to_utf8=e38182, utf8_to_iso8859_1=63616666e8; GCONV_PATH (unset)
+ubuntu-main: libc 2.39; sandbox differences: none; iconv: euckr_to_utf8=eab080, sjis_to_utf8=e38182, utf8_to_iso8859_1=63616666e8; GCONV_PATH (unset)
+ubuntu-proto: libc 2.43; sandbox differences: none; iconv: euckr_to_utf8=eab080, sjis_to_utf8=e38182, utf8_to_iso8859_1=63616666e8; GCONV_PATH (unset)
+alma-base-main: libc 2.39; sandbox differences: none; iconv: euckr_to_utf8=open EINVAL, sjis_to_utf8=open EINVAL, utf8_to_iso8859_1=63616666e8; GCONV_PATH (unset)
+alma-base-proto: libc 2.43; sandbox differences: none; iconv: euckr_to_utf8=open EINVAL, sjis_to_utf8=open EINVAL, utf8_to_iso8859_1=open EINVAL; GCONV_PATH (unset)
+alma-extra-main: libc 2.39; sandbox differences: none; iconv: euckr_to_utf8=eab080, sjis_to_utf8=e38182, utf8_to_iso8859_1=63616666e8; GCONV_PATH (unset)
+alma-extra-proto: libc 2.43; sandbox differences: none; iconv: euckr_to_utf8=open EINVAL, sjis_to_utf8=open EINVAL, utf8_to_iso8859_1=open EINVAL; GCONV_PATH (unset)

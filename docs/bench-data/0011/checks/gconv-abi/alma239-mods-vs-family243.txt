@@ -1,0 +1,5 @@
+modules: 253 in alma-mods/gconv
+libc: <work>/proto-farm/a/tree-proto/.panpak/glibc/libc.so.6
+versions asked: GLIBC_2.2.5, GLIBC_2.4, GLIBC_PRIVATE
+  __gconv_transliterate@GLIBC_PRIVATE: asked by 240 modules; defined in the other libc
+symbols asked: 11; missing in the other libc: 0

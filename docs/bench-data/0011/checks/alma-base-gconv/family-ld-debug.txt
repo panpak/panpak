@@ -1,0 +1,33 @@
+      7964:	file=/usr/bin/iconv [0];  generating link map
+      7964:	  dynamic: 0x00007f3317b4aa88  base: 0x00007f3317b3a000   size: 0x0000000000011148
+      7964:	    entry: 0x00007f3317b3e6c0  phdr: 0x00007f3317b3a040  phnum:                 13
+      7964:	
+      7964:	
+      7964:	file=libc.so.6 [0];  needed by /usr/bin/iconv [0]
+      7964:	file=libc.so.6 [0];  generating link map
+      7964:	  dynamic: 0x00007f3317b28940  base: 0x00007f3317942000   size: 0x00000000001f5d90
+      7964:	    entry: 0x00007f331796c1e0  phdr: 0x00007f3317942040  phnum:                 15
+      7964:	
+      7964:	
+      7964:	calling init: /var/home/user/panpak-bench/farm2/fam/ld-linux-x86-64.so.2
+      7964:	
+      7964:	
+      7964:	calling init: /var/home/user/panpak-bench/farm2/fam/libc.so.6
+      7964:	
+      7964:	
+      7964:	initialize program: /usr/bin/iconv
+      7964:	
+      7964:	
+      7964:	transferring control: /usr/bin/iconv
+      7964:	
+/usr/bin/iconv: conversion to `ISO-8859-1' is not supported
+Try `iconv --help' or `iconv --usage' for more information.
+      7964:	
+      7964:	calling fini:  [0]
+      7964:	
+      7964:	
+      7964:	calling fini: /var/home/user/panpak-bench/farm2/fam/libc.so.6 [0]
+      7964:	
+      7964:	
+      7964:	calling fini: /var/home/user/panpak-bench/farm2/fam/ld-linux-x86-64.so.2 [0]
+      7964:	

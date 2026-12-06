@@ -1,0 +1,25 @@
+panpak: runtime 1 installed from /var/home/user/panpak-bench/farm2/bin-proto/panpak-stub (it comes with this program)
+app: org.example.probe Probe (1)
+Not confirmed: the package names no domain. The key of the package is the only proof of who made it. Install it only if you trust the place where you got the file.
+
+Full isolation
+What it can do:
+  [ ] Normal     Open and save the files you choose in the file window of your desktop
+  [ ] Normal     Open the files you start it with
+What it cannot do:
+  - It cannot use the internet or the network.
+  - It cannot see your documents, photos or other personal files.
+  - It cannot watch other apps or read what you type in them.
+  - It cannot control your other apps or the services of your desktop.
+  - It cannot record sound.
+  - It cannot read your passwords, keys or the saved logins of other programs.
+isolation layers: isolated view (bubblewrap) + Landlock path sockets (V9) + Landlock abstract-socket scope (V6)
+session bus: filtered (xdg-dbus-proxy): appearance and inhibit portals, and what the permissions above ask for
+key: ed25519:15337a6c89784e0eb88a5cf19092024efccaff39b7d1f580587625c681ba89dc
+key fingerprint (TOFU, first 16 hex): 15337a6c89784e0e
+This app does not update itself: for a new version, download the file again from the author.
+pin: /var/home/user/panpak-bench/farm2/home-ubuntu-proto/.local/share/panpak/apps/org.example.probe/trust
+note: copied panpak to /var/home/user/panpak-bench/farm2/home-ubuntu-proto/.local/share/panpak/bin/panpak (the menu action "Uninstall" runs it)
+installed: org.example.probe (runtime 1)
+launcher: /var/home/user/panpak-bench/farm2/home-ubuntu-proto/.local/bin/org.example.probe
+install rc=0

@@ -1,0 +1,7 @@
+panpak: no xdg-open found in PATH; the app cannot open addresses
+
+(gnome-text-editor:2): Gdk-WARNING **: 23:42:54.045: Cannot get portal org.freedesktop.host.portal.Registry version: GDBus.Error:org.freedesktop.DBus.Error.AccessDenied: org.freedesktop.DBus.Error.AccessDenied
+
+(gnome-text-editor:2): Gdk-WARNING **: 23:42:54.046: Cannot get portal org.freedesktop.portal.Settings version: GDBus.Error:org.freedesktop.DBus.Error.AccessDenied: org.freedesktop.DBus.Error.AccessDenied
+
+(gnome-text-editor:2): Gdk-WARNING **: 23:42:54.059: Cannot get portal org.freedesktop.portal.Inhibit version: GDBus.Error:org.freedesktop.DBus.Error.AccessDenied: org.freedesktop.DBus.Error.AccessDenied

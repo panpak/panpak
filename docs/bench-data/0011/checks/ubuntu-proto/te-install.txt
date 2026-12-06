@@ -1,0 +1,26 @@
+panpak: runtime 1 installed from /var/home/user/panpak-bench/farm2/bin-proto/panpak-stub (it comes with this program)
+app: org.gnome.TextEditor Text Editor (51.0)
+Not confirmed: the package names no domain. The key of the package is the only proof of who made it. Install it only if you trust the place where you got the file.
+
+Full isolation
+What it can do:
+  [ ] Normal     Open and save the files you choose in the file window of your desktop
+  [ ] Normal     Open the files you start it with
+What it cannot do:
+  - It cannot use the internet or the network.
+  - It cannot see your documents, photos or other personal files.
+  - It cannot watch other apps or read what you type in them.
+  - It cannot control your other apps or the services of your desktop.
+  - It cannot record sound.
+  - It cannot read your passwords, keys or the saved logins of other programs.
+isolation layers: isolated view (bubblewrap) + Landlock path sockets (V9) + Landlock abstract-socket scope (V6)
+session bus: filtered (xdg-dbus-proxy): appearance and inhibit portals, and what the permissions above ask for
+key: ed25519:67831de2dead3ac1a2ebd611db3e70d06a97d34c1e405aaa4d039c5d9d011f6c
+key fingerprint (TOFU, first 16 hex): 67831de2dead3ac1
+This app does not update itself: for a new version, download the file again from the author.
+pin: /var/home/user/panpak-bench/farm2/home-te-ubuntu-proto/.local/share/panpak/apps/org.gnome.TextEditor/trust
+note: copied panpak to /var/home/user/panpak-bench/farm2/home-te-ubuntu-proto/.local/share/panpak/bin/panpak (the menu action "Uninstall" runs it)
+NOTE: /var/lib/flatpak/exports/share/applications/org.gnome.TextEditor.desktop is another app with the same id. To tell the two apart, the menu shows this one as "Text Editor (Panpak)"
+installed: org.gnome.TextEditor (runtime 1)
+launcher: /var/home/user/panpak-bench/farm2/home-te-ubuntu-proto/.local/bin/org.gnome.TextEditor
+install rc=0

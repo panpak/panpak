@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **A proposed decision record for packages built on a newer image: `docs/decisions/0011-glibc-family-in-the-farm.md`, with its text in
+  PANPAK-FORMAT.md.** A built package carries the glibc family of its image in `.panpak/glibc/` and the Wayland client libraries in
+  `.panpak/wayland/`; its programs name `/t/.farm/loader`, and the farm entry `loader` leads to the family's loader only where the system's glibc is
+  older than what the files ask (`[host].glibc`), otherwise to the system's. Wayland goes to the side whose `libwayland-client` exports more, the
+  system on a tie. The floor is a check of the CI against the libraries of Ubuntu 24.04, and a constant of the runtime (glibc 2.39): where the family
+  would be needed below it, `install` refuses with `PANPAK-E2005`. New in the format: `[host].glibc_carried`, runtime level 2 (`min_runtime = 2`),
+  `PANPAK-E0013` for a file that `pack` does not allow in the reserved folders; the isolated view is required for built packages. The files the record
+  cites are in `docs/bench-data/0011/`. Nothing changes in the code yet: PRs 2 to 5 of the series bring the floor check, the Wayland rule, the glibc
+  family and the texts of `doctor` and `inspect`.
 - **`panpak update --all` updates every installed app.** One line per app (updated, ready at the next start, up to date, not updated and why, does not
   update itself, error), then a summary: `Updated: 2. Up to date: 1. Need your OK: 1. Errors: 0.` A version that asks for new permissions is downloaded
   and waits: `--all` never accepts permissions (nor takes `--allow-downgrade`, `--switch-channel`, `--force-host` or

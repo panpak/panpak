@@ -1,0 +1,6 @@
+glibc-2.44-2.fc45.x86_64
+libwayland-client-1.26.0-3.fc45.x86_64
+libwayland-server-1.26.0-3.fc45.x86_64
+mesa-dri-drivers-26.2.7-1.fc45.x86_64
+bubblewrap-0.13.1-1.fc45.x86_64
+ldd (GNU libc) 2.44

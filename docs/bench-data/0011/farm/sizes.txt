@@ -1,0 +1,36 @@
+Sizes of Text Editor 51.0 (recipe bench/silverblue/recipes/text-editor, image debian-14), read on 2026-12-06 from the files of 2026-12-05.
+Package with main 8df0a0d (no families) and with the prototype 2a47b5f (branch proto-glibc-farm): size in bytes, sha256 prefix.
+
+$ stat -c '%s %n' <work>/pavimento/pkg/text-editor.panpak <work>/proto-farm/pkg2/text-editor.panpak
+51162561 <work>/pavimento/pkg/text-editor.panpak
+53329828 <work>/proto-farm/pkg2/text-editor.panpak
+$ sha256sum (first 16 hex digits)
+1c2e72cb81de12c7  <work>/pavimento/pkg/text-editor.panpak
+6a982f07f2cf97b7  <work>/proto-farm/pkg2/text-editor.panpak
+
+The families in the tree of that build (the build folder, written 5 s before the package): size in bytes, path.
+$ find .panpak/glibc .panpak/wayland -type f -printf '%s %p\n' | LC_ALL=C sort -k2
+230200 .panpak/glibc/ld-linux-x86-64.so.2
+14552 .panpak/glibc/libBrokenLocale.so.1
+14408 .panpak/glibc/libanl.so.1
+2014248 .panpak/glibc/libc.so.6
+52304 .panpak/glibc/libc_malloc_debug.so.0
+14408 .panpak/glibc/libdl.so.2
+1132760 .panpak/glibc/libm.so.6
+1018072 .panpak/glibc/libmvec.so.1
+43664 .panpak/glibc/libnss_compat.so.2
+14336 .panpak/glibc/libnss_dns.so.2
+14336 .panpak/glibc/libnss_files.so.2
+26840 .panpak/glibc/libnss_hesiod.so.2
+14408 .panpak/glibc/libpthread.so.0
+59840 .panpak/glibc/libresolv.so.2
+14552 .panpak/glibc/librt.so.1
+47840 .panpak/glibc/libthread_db.so.1
+14408 .panpak/glibc/libutil.so.1
+81360 .panpak/wayland/libwayland-client.so.0
+35648 .panpak/wayland/libwayland-cursor.so.0
+14192 .panpak/wayland/libwayland-egl.so.1
+97968 .panpak/wayland/libwayland-server.so.0
+
+.panpak/glibc: 17 files, 4741176 bytes
+.panpak/wayland: 4 files, 229168 bytes

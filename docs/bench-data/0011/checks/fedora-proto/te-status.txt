@@ -1,0 +1,12 @@
+launcher=3376 app=3416 after 2s
+CapInh:	0000000000000000
+CapPrm:	0000000000000000
+CapEff:	0000000000000000
+CapBnd:	0000000000000000
+CapAmb:	0000000000000000
+NoNewPrivs:	1
+Seccomp:	2
+Seccomp_filters:	1
+/usr/lib64/ld-linux-x86-64.so.2
+/usr/lib64/libc.so.6
+launcher rc=143

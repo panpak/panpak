@@ -1,0 +1,33 @@
+system run 1: rc=0 errors=0 pixel=0,255,0,255 swap=1 roundtrip=4 glGetError=0x0
+system run 2: rc=0 errors=0 pixel=0,255,0,255 swap=1 roundtrip=4 glGetError=0x0
+system run 3: rc=0 errors=0 pixel=0,255,0,255 swap=1 roundtrip=4 glGetError=0x0
+system run 4: rc=0 errors=0 pixel=0,255,0,255 swap=1 roundtrip=4 glGetError=0x0
+system run 5: rc=0 errors=0 pixel=0,255,0,255 swap=1 roundtrip=4 glGetError=0x0
+four run 1: rc=0 errors=0 pixel=0,255,0,255 swap=1 roundtrip=4 glGetError=0x0
+four run 2: rc=0 errors=0 pixel=0,255,0,255 swap=1 roundtrip=4 glGetError=0x0
+four run 3: rc=0 errors=0 pixel=0,255,0,255 swap=1 roundtrip=4 glGetError=0x0
+four run 4: rc=0 errors=0 pixel=0,255,0,255 swap=1 roundtrip=4 glGetError=0x0
+four run 5: rc=0 errors=0 pixel=0,255,0,255 swap=1 roundtrip=4 glGetError=0x0
+three run 1: rc=0 errors=0 pixel=0,255,0,255 swap=1 roundtrip=4 glGetError=0x0
+three run 2: rc=0 errors=0 pixel=0,255,0,255 swap=1 roundtrip=4 glGetError=0x0
+three run 3: rc=0 errors=0 pixel=0,255,0,255 swap=1 roundtrip=4 glGetError=0x0
+three run 4: rc=0 errors=0 pixel=0,255,0,255 swap=1 roundtrip=4 glGetError=0x0
+three run 5: rc=0 errors=0 pixel=0,255,0,255 swap=1 roundtrip=4 glGetError=0x0
+== system
+EGL 1.5 vendor=Mesa Project
+context created, renderer=virgl (AMD Radeon Graphics (radeonsi, rembrandt, ACO, DRM 3...)
+pixel=0,255,0,255 swap=1 roundtrip=4 glGetError=0x0
+maps: /usr/lib/x86_64-linux-gnu/libwayland-egl.so.1.22.0
+maps: /usr/lib/x86_64-linux-gnu/libwayland-client.so.0.22.0
+== four
+EGL 1.5 vendor=Mesa Project
+context created, renderer=virgl (AMD Radeon Graphics (radeonsi, rembrandt, ACO, DRM 3...)
+pixel=0,255,0,255 swap=1 roundtrip=4 glGetError=0x0
+maps: /var/home/user/panpak-bench/farm/w-out/four/libwayland-egl.so.1
+maps: /var/home/user/panpak-bench/farm/w-out/four/libwayland-client.so.0
+== three
+EGL 1.5 vendor=Mesa Project
+context created, renderer=virgl (AMD Radeon Graphics (radeonsi, rembrandt, ACO, DRM 3...)
+pixel=0,255,0,255 swap=1 roundtrip=4 glGetError=0x0
+maps: /var/home/user/panpak-bench/farm/w-out/three/libwayland-egl.so.1
+maps: /var/home/user/panpak-bench/farm/w-out/three/libwayland-client.so.0

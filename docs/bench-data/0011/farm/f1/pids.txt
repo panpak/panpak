@@ -1,0 +1,2 @@
+launcher=5799 app=5825 after 2s
+launcher rc=143

@@ -1,0 +1,7 @@
+{"t":1795730672.049287,"event":"first-frame","wm_class":"org.gnome.TextEditor","app_id":"org.gnome.TextEditor","title":"last-start.log (~/.local/share/panpak/apps/org.panpaktest.Brave) - Text Editor","pid":12295,"via":"map"}
+{"t":1795730696.547509,"event":"closed","wm_class":"org.gnome.TextEditor","app_id":"org.gnome.TextEditor","title":"last-start.log (~/.local/share/panpak/apps/org.panpaktest.Brave) - Text Editor","pid":12295}
+{"t":1796498559.681707,"event":"first-frame","wm_class":"org.gnome.TextEditor","app_id":"org.gnome.TextEditor","title":"New Document (Draft) - Text Editor","pid":2863,"via":"map"}
+{"t":1796498563.448576,"event":"closed","wm_class":"org.gnome.TextEditor","app_id":"org.gnome.TextEditor","title":"New Document (Draft) - Text Editor","pid":2863}
+{"t":1796498565.724088,"event":"first-frame","wm_class":"org.gnome.TextEditor","app_id":"org.gnome.TextEditor","title":"New Document (Draft) - Text Editor","pid":3058,"via":"map"}
+{"t":1796498570.225841,"event":"closed","wm_class":"org.gnome.TextEditor","app_id":"org.gnome.TextEditor","title":"New Document (Draft) - Text Editor","pid":3058}
+{"t":1796498638.698506,"event":"first-frame","wm_class":"org.gnome.TextEditor","app_id":"org.gnome.TextEditor","title":"testo.txt (/var/home/user/panpak-bench/farm/w) - Text Editor","pid":5825,"via":"map"}

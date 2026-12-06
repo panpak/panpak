@@ -1,0 +1,3 @@
+libc.so.6 -> ../../trees/c9f1a651080b5292359b31a1ac0da27d38cce1a53473a77c158d2ce50cb6af7b/.panpak/glibc/libc.so.6
+libm.so.6 -> ../../trees/c9f1a651080b5292359b31a1ac0da27d38cce1a53473a77c158d2ce50cb6af7b/.panpak/glibc/libm.so.6
+loader -> ../../trees/c9f1a651080b5292359b31a1ac0da27d38cce1a53473a77c158d2ce50cb6af7b/.panpak/glibc/ld-linux-x86-64.so.2

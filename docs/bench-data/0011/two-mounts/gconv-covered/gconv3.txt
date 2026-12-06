@@ -1,0 +1,161 @@
+0.03 0.26 0.18 1/651 3514
+== facts 2026-12-05T18:56:33+01:00
+ldd (Ubuntu GLIBC 2.39-0ubuntu8.9) 2.39
+7.3.4-300.fc45.x86_64
+bubblewrap 0.9.0
+0.03 0.26 0.18 2/671 3578
+loader of the system: /lib64/ld-linux-x86-64.so.2 -> /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
+
+== prep: the tree of the app with the family in glibc/ (lib, gconv, the ldconfig of the family)
+tree/glibc: 277 files, 13947262 bytes; ldconfig sha256 a89f1d901d171439...
+-- ld.so.conf:
+/t/glibc
+include /etc/ld.so.conf.d/*.conf
+-- the cache made INSIDE the sandbox (own user, pid, net, ipc, uts namespaces, no capabilities, new session), by the ldconfig of the family;
+   the only writable place is the folder of the output (in Panpak: a folder of the app's data). Timed.
+$ bwrap --unshare-user --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib64 /lib64 --symlink usr/bin /bin --symlink usr/sbin /sbin --ro-bind /etc /etc --proc /proc --dev /dev --tmpfs /tmp --ro-bind /var/home/user/panpak-bench/glibc /var/home/user/panpak-bench/glibc --ro-bind /var/home/user/panpak-bench/glibc/apptree /t --unshare-pid --unshare-net --unshare-ipc --unshare-uts --cap-drop ALL --new-session --die-with-parent --bind /var/home/user/panpak-bench/glibc/simpleout /out -- /t/glibc/sbin/ldconfig -X -C /out/ld.so.cache -f /out/ld.so.conf
+[rc=0]
+time of the ldconfig run in the sandbox (with bwrap): 41 ms
+-rw-r--r--. 1 user user 14078 Dec  5 18:56 /var/home/user/panpak-bench/glibc/simpleout/ld.so.cache
+c87e2bf454a364355cc3e6eb567ae002617a24a0bbc45a14acc671e031763d44  /var/home/user/panpak-bench/glibc/simpleout/ld.so.cache
+-- the header and the size of the cache (format glibc-ld.so.cache1.1):
+magic b'glibc-ld.so.cache1.1' nlibs 228 len_strings 8473 flags 2 extension_offset 13996 file 14078 bytes
+header 48 + entries 228x24 = 5520; string table at 5520; extensions from 13996
+entries of the family: 20; first entries for libc.so.6: ['/t/glibc/libc.so.6', '/lib/x86_64-linux-gnu/libc.so.6']
+entries with a hwcap value: 0; flags seen: [771]
+extension header magic 0xeaa42174 count 1
+-- the entries for the family names, in the order of the cache (= the order of the lookup):
+	libresolv.so.2 (libc6,x86-64) => /t/glibc/libresolv.so.2
+	libresolv.so.2 (libc6,x86-64) => /lib/x86_64-linux-gnu/libresolv.so.2
+	libpthread.so.0 (libc6,x86-64) => /t/glibc/libpthread.so.0
+	libpthread.so.0 (libc6,x86-64) => /lib/x86_64-linux-gnu/libpthread.so.0
+	libnss_files.so.2 (libc6,x86-64) => /t/glibc/libnss_files.so.2
+	libnss_files.so.2 (libc6,x86-64) => /lib/x86_64-linux-gnu/libnss_files.so.2
+	libnss_dns.so.2 (libc6,x86-64) => /t/glibc/libnss_dns.so.2
+	libnss_dns.so.2 (libc6,x86-64) => /lib/x86_64-linux-gnu/libnss_dns.so.2
+	libnss_compat.so.2 (libc6,x86-64) => /t/glibc/libnss_compat.so.2
+	libnss_compat.so.2 (libc6,x86-64) => /lib/x86_64-linux-gnu/libnss_compat.so.2
+	libm.so.6 (libc6,x86-64) => /t/glibc/libm.so.6
+	libm.so.6 (libc6,x86-64) => /lib/x86_64-linux-gnu/libm.so.6
+	libdl.so.2 (libc6,x86-64) => /t/glibc/libdl.so.2
+	libdl.so.2 (libc6,x86-64) => /lib/x86_64-linux-gnu/libdl.so.2
+	libc.so.6 (libc6,x86-64) => /t/glibc/libc.so.6
+	libc.so.6 (libc6,x86-64) => /lib/x86_64-linux-gnu/libc.so.6
+entries: in the view 228 libs found in cache `/etc/ld.so.cache'; of the system 208 libs found in cache `/etc/ld.so.cache'
+-- for the comparison: the folder and the cache of the 3 mounts of today (made as today: ldconfig of the system, folder at /run/panpak/glibc)
+432b51a1556581a6242ba2b4d3154ad07661e1d1a42edad78a7cd50ea244f0af  /var/home/user/panpak-bench/glibc/cacheout/ld.so.cache
+
+== gconv, third mount: an empty folder over the gconv folder that the libc of the family has compiled in (/usr/lib/x86_64-linux-gnu/gconv), only when the
+   family wins; with GCONV_PATH=/t/glibc/gconv. Which gconv files are opened, and does it work
+-- the path compiled in the libc of the family: /usr/lib/x86_64-linux-gnu/gconv /usr/lib/x86_64-linux-gnu/gconv/gconv 
+-- third mount as bind
+$ env GCONV_PATH=/t/glibc/gconv bwrap --unshare-user --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib64 /lib64 --symlink usr/bin /bin --symlink usr/sbin /sbin --ro-bind /etc /etc --proc /proc --dev /dev --tmpfs /tmp --ro-bind /var/home/user/panpak-bench/glibc /var/home/user/panpak-bench/glibc --ro-bind /var/home/user/panpak-bench/glibc/apptree /t --ro-bind /var/home/user/panpak-bench/glibc/apptree/glibc/ld-linux-x86-64.so.2 /lib64/ld-linux-x86-64.so.2 --ro-bind /var/home/user/panpak-bench/glibc/simpleout/ld.so.cache /etc/ld.so.cache --ro-bind /var/home/user/panpak-bench/glibc/empty /usr/lib/x86_64-linux-gnu/gconv -- /var/home/user/panpak-bench/glibc/t
+glibc 2.43
+setlocale: C codeset ANSI_X3.4-1968
+iconv ISO-8859-1: ok
+iconv UTF-16: ok
+iconv CP1252: ok
+iconv SHIFT_JIS: ok
+iconv EUC-KR: ok
+iconv GB18030: ok
+getpwuid: user
+getaddrinfo localhost: ok
+pthread_create: ok
+[rc=0]
+$ env GCONV_PATH=/t/glibc/gconv bwrap --unshare-user --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib64 /lib64 --symlink usr/bin /bin --symlink usr/sbin /sbin --ro-bind /etc /etc --proc /proc --dev /dev --tmpfs /tmp --ro-bind /var/home/user/panpak-bench/glibc /var/home/user/panpak-bench/glibc --ro-bind /var/home/user/panpak-bench/glibc/apptree /t --ro-bind /var/home/user/panpak-bench/glibc/apptree/glibc/ld-linux-x86-64.so.2 /lib64/ld-linux-x86-64.so.2 --ro-bind /var/home/user/panpak-bench/glibc/simpleout/ld.so.cache /etc/ld.so.cache --ro-bind /var/home/user/panpak-bench/glibc/empty /usr/lib/x86_64-linux-gnu/gconv -- python3 -c 
+from gi.repository import GLib
+for enc, b in (("ISO-8859-1", b"\xe8"), ("SHIFT_JIS", b"\x82\xa0"), ("EUC-KR", b"\xb0\xa1"), ("GB18030", b"\xb0\xa1")):
+    try: print("g_convert", enc, GLib.convert(b, "UTF-8", enc)[0].decode())
+    except Exception as x: print("g_convert", enc, "FAIL", x)
+g_convert ISO-8859-1 è
+g_convert SHIFT_JIS あ
+g_convert EUC-KR 가
+g_convert GB18030 啊
+[rc=0]
+   gconv files opened by t (strace -f -e openat,stat-like, without ENOENT), and the ENOENT ones under /usr/lib/x86_64-linux-gnu/gconv:
+   openat(AT_FDCWD, "/newroot/usr/lib/x86_64-linux-gnu/gconv" = ok
+   openat(AT_FDCWD, "/t/glibc/gconv/CP1252.so" = ok
+   openat(AT_FDCWD, "/t/glibc/gconv/EUC-KR.so" = ok
+   openat(AT_FDCWD, "/t/glibc/gconv/GB18030.so" = ok
+   openat(AT_FDCWD, "/t/glibc/gconv/ISO8859-1.so" = ok
+   openat(AT_FDCWD, "/t/glibc/gconv/SJIS.so" = ok
+   openat(AT_FDCWD, "/t/glibc/gconv/UTF-16.so" = ok
+   openat(AT_FDCWD, "/t/glibc/gconv/gconv-modules" = ok
+   openat(AT_FDCWD, "/t/glibc/gconv/gconv-modules.d" = ok
+   openat(AT_FDCWD, "/t/glibc/gconv/gconv-modules.d/gconv-modules-extra.conf" = ok
+   openat(AT_FDCWD, "/t/glibc/gconv/libKSC.so" = ok
+   ENOENT openat(AT_FDCWD, "/usr/lib/x86_64-linux-gnu/gconv/gconv-modules"
+   ENOENT openat(AT_FDCWD, "/usr/lib/x86_64-linux-gnu/gconv/gconv-modules.d"
+   ls of /usr/lib/x86_64-linux-gnu/gconv in the view: 0 entries
+-- third mount as tmpfs
+$ env GCONV_PATH=/t/glibc/gconv bwrap --unshare-user --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib64 /lib64 --symlink usr/bin /bin --symlink usr/sbin /sbin --ro-bind /etc /etc --proc /proc --dev /dev --tmpfs /tmp --ro-bind /var/home/user/panpak-bench/glibc /var/home/user/panpak-bench/glibc --ro-bind /var/home/user/panpak-bench/glibc/apptree /t --ro-bind /var/home/user/panpak-bench/glibc/apptree/glibc/ld-linux-x86-64.so.2 /lib64/ld-linux-x86-64.so.2 --ro-bind /var/home/user/panpak-bench/glibc/simpleout/ld.so.cache /etc/ld.so.cache --tmpfs /usr/lib/x86_64-linux-gnu/gconv -- /var/home/user/panpak-bench/glibc/t
+glibc 2.43
+setlocale: C codeset ANSI_X3.4-1968
+iconv ISO-8859-1: ok
+iconv UTF-16: ok
+iconv CP1252: ok
+iconv SHIFT_JIS: ok
+iconv EUC-KR: ok
+iconv GB18030: ok
+getpwuid: user
+getaddrinfo localhost: ok
+pthread_create: ok
+[rc=0]
+$ env GCONV_PATH=/t/glibc/gconv bwrap --unshare-user --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib64 /lib64 --symlink usr/bin /bin --symlink usr/sbin /sbin --ro-bind /etc /etc --proc /proc --dev /dev --tmpfs /tmp --ro-bind /var/home/user/panpak-bench/glibc /var/home/user/panpak-bench/glibc --ro-bind /var/home/user/panpak-bench/glibc/apptree /t --ro-bind /var/home/user/panpak-bench/glibc/apptree/glibc/ld-linux-x86-64.so.2 /lib64/ld-linux-x86-64.so.2 --ro-bind /var/home/user/panpak-bench/glibc/simpleout/ld.so.cache /etc/ld.so.cache --tmpfs /usr/lib/x86_64-linux-gnu/gconv -- python3 -c 
+from gi.repository import GLib
+for enc, b in (("ISO-8859-1", b"\xe8"), ("SHIFT_JIS", b"\x82\xa0"), ("EUC-KR", b"\xb0\xa1"), ("GB18030", b"\xb0\xa1")):
+    try: print("g_convert", enc, GLib.convert(b, "UTF-8", enc)[0].decode())
+    except Exception as x: print("g_convert", enc, "FAIL", x)
+g_convert ISO-8859-1 è
+g_convert SHIFT_JIS あ
+g_convert EUC-KR 가
+g_convert GB18030 啊
+[rc=0]
+   gconv files opened by t (strace -f -e openat,stat-like, without ENOENT), and the ENOENT ones under /usr/lib/x86_64-linux-gnu/gconv:
+   openat(AT_FDCWD, "/t/glibc/gconv/CP1252.so" = ok
+   openat(AT_FDCWD, "/t/glibc/gconv/EUC-KR.so" = ok
+   openat(AT_FDCWD, "/t/glibc/gconv/GB18030.so" = ok
+   openat(AT_FDCWD, "/t/glibc/gconv/ISO8859-1.so" = ok
+   openat(AT_FDCWD, "/t/glibc/gconv/SJIS.so" = ok
+   openat(AT_FDCWD, "/t/glibc/gconv/UTF-16.so" = ok
+   openat(AT_FDCWD, "/t/glibc/gconv/gconv-modules" = ok
+   openat(AT_FDCWD, "/t/glibc/gconv/gconv-modules.d" = ok
+   openat(AT_FDCWD, "/t/glibc/gconv/gconv-modules.d/gconv-modules-extra.conf" = ok
+   openat(AT_FDCWD, "/t/glibc/gconv/libKSC.so" = ok
+   ENOENT openat(AT_FDCWD, "/usr/lib/x86_64-linux-gnu/gconv/gconv-modules"
+   ENOENT openat(AT_FDCWD, "/usr/lib/x86_64-linux-gnu/gconv/gconv-modules.d"
+   ls of /usr/lib/x86_64-linux-gnu/gconv in the view: 0 entries
+-- without GCONV_PATH and with the empty folder (what a program sees if GCONV_PATH is dropped, for example by a script that clears the environment):
+$ env -u GCONV_PATH bwrap --unshare-user --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib64 /lib64 --symlink usr/bin /bin --symlink usr/sbin /sbin --ro-bind /etc /etc --proc /proc --dev /dev --tmpfs /tmp --ro-bind /var/home/user/panpak-bench/glibc /var/home/user/panpak-bench/glibc --ro-bind /var/home/user/panpak-bench/glibc/apptree /t --ro-bind /var/home/user/panpak-bench/glibc/apptree/glibc/ld-linux-x86-64.so.2 /lib64/ld-linux-x86-64.so.2 --ro-bind /var/home/user/panpak-bench/glibc/simpleout/ld.so.cache /etc/ld.so.cache --ro-bind /var/home/user/panpak-bench/glibc/empty /usr/lib/x86_64-linux-gnu/gconv -- /var/home/user/panpak-bench/glibc/t
+glibc 2.43
+setlocale: C codeset ANSI_X3.4-1968
+iconv ISO-8859-1: FAIL Invalid argument
+iconv UTF-16: FAIL Invalid argument
+iconv CP1252: FAIL Invalid argument
+iconv SHIFT_JIS: FAIL Invalid argument
+iconv EUC-KR: FAIL Invalid argument
+iconv GB18030: FAIL Invalid argument
+getpwuid: user
+getaddrinfo localhost: ok
+pthread_create: ok
+[rc=0]
+
+== cost of the third mount: /bin/true, tree at /t in every case, 30 starts per case after 5 warm-ups, alternated, 3 rounds. Load: 0.19 0.29 0.19 1/679 3686
+-- round 1
+0 mounts                      : median  10.96 ms stdev  2.01 (n=30) vs 0: +0.00 ms, vs 2 mounts: -1.30 ms
+2 mounts                      : median  12.26 ms stdev  1.61 (n=30) vs 0: +1.30 ms, vs 2 mounts: +0.00 ms
+3 mounts (empty folder bound) : median  12.37 ms stdev  3.02 (n=30) vs 0: +1.42 ms, vs 2 mounts: +0.11 ms
+3 mounts (tmpfs)              : median  12.03 ms stdev  1.91 (n=30) vs 0: +1.07 ms, vs 2 mounts: -0.23 ms
+-- round 2
+0 mounts                      : median  10.26 ms stdev  2.21 (n=30) vs 0: +0.00 ms, vs 2 mounts: -1.58 ms
+2 mounts                      : median  11.83 ms stdev  2.21 (n=30) vs 0: +1.58 ms, vs 2 mounts: +0.00 ms
+3 mounts (empty folder bound) : median  12.70 ms stdev  1.92 (n=30) vs 0: +2.44 ms, vs 2 mounts: +0.87 ms
+3 mounts (tmpfs)              : median  11.59 ms stdev  1.33 (n=30) vs 0: +1.33 ms, vs 2 mounts: -0.25 ms
+-- round 3
+0 mounts                      : median  10.51 ms stdev  1.44 (n=30) vs 0: +0.00 ms, vs 2 mounts: -1.41 ms
+2 mounts                      : median  11.93 ms stdev  1.26 (n=30) vs 0: +1.41 ms, vs 2 mounts: +0.00 ms
+3 mounts (empty folder bound) : median  13.07 ms stdev  1.19 (n=30) vs 0: +2.56 ms, vs 2 mounts: +1.14 ms
+3 mounts (tmpfs)              : median  11.99 ms stdev  1.23 (n=30) vs 0: +1.48 ms, vs 2 mounts: +0.07 ms
+load after: 0.25 0.30 0.19 1/679 4533
+
+== end 2026-12-05T18:56:39+01:00

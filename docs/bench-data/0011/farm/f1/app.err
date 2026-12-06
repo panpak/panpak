@@ -1,0 +1,8 @@
+panpak: ABI cache hit (key and files checked in 434 us)
+panpak: no xdg-open found in PATH; the app cannot open addresses
+
+(gnome-text-editor:2): Gdk-WARNING **: 19:23:57.420: Cannot get portal org.freedesktop.host.portal.Registry version: GDBus.Error:org.freedesktop.DBus.Error.AccessDenied: org.freedesktop.DBus.Error.AccessDenied
+
+(gnome-text-editor:2): Gdk-WARNING **: 19:23:57.422: Cannot get portal org.freedesktop.portal.Settings version: GDBus.Error:org.freedesktop.DBus.Error.AccessDenied: org.freedesktop.DBus.Error.AccessDenied
+
+(gnome-text-editor:2): Gdk-WARNING **: 19:23:57.432: Cannot get portal org.freedesktop.portal.Inhibit version: GDBus.Error:org.freedesktop.DBus.Error.AccessDenied: org.freedesktop.DBus.Error.AccessDenied

@@ -1,0 +1,22 @@
+0.24 0.43 0.23 1/684 4420
+== facts 2026-12-05T18:41:24+01:00
+ldd (Ubuntu GLIBC 2.39-0ubuntu8.9) 2.39
+7.3.4-300.fc45.x86_64
+bubblewrap 0.9.0
+0.24 0.43 0.23 1/702 4481
+loader of the system: /lib64/ld-linux-x86-64.so.2 -> /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
+
+== cost: /bin/true in the view (tree at /t in every case), 30 starts per case after 5 warm-ups, alternated, 2 rounds (ms). Load before: 0.24 0.43 0.23 1/702 4482
+-- round 1
+0 mounts                      : median  10.13 ms stdev  1.35 min   9.28 max  13.65 (n=30) difference +0.00 ms
+2 neutral mounts (control)    : median  11.53 ms stdev  1.94 min  10.52 max  19.35 (n=30) difference +1.40 ms
+2 mounts (simplified)         : median  11.65 ms stdev  1.02 min  10.65 max  14.97 (n=30) difference +1.53 ms
+3 mounts (variant of today)   : median  12.80 ms stdev  1.23 min  11.34 max  16.15 (n=30) difference +2.68 ms
+-- round 2
+0 mounts                      : median  10.17 ms stdev  0.96 min   9.17 max  13.27 (n=30) difference +0.00 ms
+2 neutral mounts (control)    : median  12.00 ms stdev  2.04 min  10.56 max  18.10 (n=30) difference +1.82 ms
+2 mounts (simplified)         : median  11.86 ms stdev  1.47 min  10.59 max  17.62 (n=30) difference +1.68 ms
+3 mounts (variant of today)   : median  12.55 ms stdev  2.52 min  11.29 max  22.80 (n=30) difference +2.37 ms
+load after: 0.24 0.43 0.23 1/702 5048
+
+== end 2026-12-05T18:41:28+01:00

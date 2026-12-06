@@ -1,0 +1,33 @@
+      7966:	file=/usr/bin/iconv [0];  generating link map
+      7966:	  dynamic: 0x00007efda90b9a88  base: 0x00007efda90a9000   size: 0x0000000000011148
+      7966:	    entry: 0x00007efda90ad6c0  phdr: 0x00007efda90a9040  phnum:                 13
+      7966:	
+      7966:	
+      7966:	file=libc.so.6 [0];  needed by /usr/bin/iconv [0]
+      7966:	file=libc.so.6 [0];  generating link map
+      7966:	  dynamic: 0x00007efda9097940  base: 0x00007efda8eb1000   size: 0x00000000001f5d90
+      7966:	    entry: 0x00007efda8edb1e0  phdr: 0x00007efda8eb1040  phnum:                 15
+      7966:	
+      7966:	
+      7966:	calling init: /var/home/user/panpak-bench/farm2/fam-remedyB/ld-linux-x86-64.so.2
+      7966:	
+      7966:	
+      7966:	calling init: /var/home/user/panpak-bench/farm2/fam-remedyB/libc.so.6
+      7966:	
+      7966:	
+      7966:	initialize program: /usr/bin/iconv
+      7966:	
+      7966:	
+      7966:	transferring control: /usr/bin/iconv
+      7966:	
+/usr/bin/iconv: conversion from `SHIFT_JIS' is not supported
+Try `iconv --help' or `iconv --usage' for more information.
+      7966:	
+      7966:	calling fini:  [0]
+      7966:	
+      7966:	
+      7966:	calling fini: /var/home/user/panpak-bench/farm2/fam-remedyB/libc.so.6 [0]
+      7966:	
+      7966:	
+      7966:	calling fini: /var/home/user/panpak-bench/farm2/fam-remedyB/ld-linux-x86-64.so.2 [0]
+      7966:	

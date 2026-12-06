@@ -1,0 +1,12 @@
+launcher=6291 app=6313 after 2s
+CapInh:	0000000000000000
+CapPrm:	0000000000000000
+CapEff:	0000000000000000
+CapBnd:	0000000000000000
+CapAmb:	0000000000000000
+NoNewPrivs:	1
+Seccomp:	2
+Seccomp_filters:	1
+/var/home/user/panpak-bench/farm2/home-te-ubuntu-proto/.local/share/panpak/trees/38d35f7ce832fda17eba53718e10cd7ade2d95fd6c2c181d88979ae5eadf514a/.panpak/glibc/ld-linux-x86-64.so.2
+/var/home/user/panpak-bench/farm2/home-te-ubuntu-proto/.local/share/panpak/trees/38d35f7ce832fda17eba53718e10cd7ade2d95fd6c2c181d88979ae5eadf514a/.panpak/glibc/libc.so.6
+launcher rc=143

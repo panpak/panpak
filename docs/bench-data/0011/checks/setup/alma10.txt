@@ -1,0 +1,29 @@
+Created container: farm-alma10
+Enter with: toolbox enter farm-alma10
+sha256:c887497b1619d2c1a3b899bdf8825330d71fe1f55b64cac7b3f75a67170cb095 2026-12-01 20:40:21.492291219 +0000 UTC
+glibc-2.39-147.el10_3.alma.1.x86_64
+glibc-common-2.39-147.el10_3.alma.1.x86_64
+package glibc-gconv-extra is not installed
+package bubblewrap is not installed
+package xdg-dbus-proxy is not installed
+10
+dnf rc=0
+bubblewrap-0.10.0-5.el10_2.x86_64
+xdg-dbus-proxy-0.1.5-4.el10_3.1.x86_64
+CP1252.so
+ISO8859-1.so
+ISO8859-15.so
+UNICODE.so
+UTF-16.so
+UTF-32.so
+UTF-7.so
+gconv-modules
+gconv-modules.cache
+gconv-modules.d
+/etc/yum.repos.d/almalinux-appstream.repo:mirrorlist=https://mirrors.almalinux.org/mirrorlist/$releasever/appstream
+/etc/yum.repos.d/almalinux-appstream.repo:mirrorlist=https://mirrors.almalinux.org/mirrorlist/$releasever/appstream-debug
+/etc/yum.repos.d/almalinux-appstream.repo:mirrorlist=https://mirrors.almalinux.org/mirrorlist/$releasever/appstream-source
+/etc/yum.repos.d/almalinux-baseos.repo:mirrorlist=https://mirrors.almalinux.org/mirrorlist/$releasever/baseos
+dnf rc=0
+glibc-gconv-extra-2.39-147.el10_3.alma.1.x86_64
+256

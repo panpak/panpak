@@ -1,0 +1,46 @@
+      8452:	file=/usr/bin/iconv [0];  generating link map
+      8452:	  dynamic: 0x00007fea8bb70a88  base: 0x00007fea8bb60000   size: 0x0000000000011148
+      8452:	    entry: 0x00007fea8bb646c0  phdr: 0x00007fea8bb60040  phnum:                 13
+      8452:	
+      8452:	
+      8452:	file=libc.so.6 [0];  needed by /usr/bin/iconv [0]
+      8452:	file=libc.so.6 [0];  generating link map
+      8452:	  dynamic: 0x00007fea8bb4e940  base: 0x00007fea8b968000   size: 0x00000000001f5d90
+      8452:	    entry: 0x00007fea8b9921e0  phdr: 0x00007fea8b968040  phnum:                 15
+      8452:	
+      8452:	
+      8452:	calling init: /var/home/user/panpak-bench/farm2/fam-remedyB/ld-linux-x86-64.so.2
+      8452:	
+      8452:	
+      8452:	calling init: /var/home/user/panpak-bench/farm2/fam-remedyB/libc.so.6
+      8452:	
+      8452:	
+      8452:	initialize program: /usr/bin/iconv
+      8452:	
+      8452:	
+      8452:	transferring control: /usr/bin/iconv
+      8452:	
+      8452:	
+      8452:	file=/usr/lib64/gconv/SJIS.so [0];  dynamically loaded by /var/home/user/panpak-bench/farm2/fam-remedyB/libc.so.6 [0]
+      8452:	file=/usr/lib64/gconv/SJIS.so [0];  generating link map
+      8452:	  dynamic: 0x00007fea8b95cd78  base: 0x00007fea8b944000   size: 0x0000000000019008
+      8452:	    entry: 0x00007fea8b944000  phdr: 0x00007fea8b944040  phnum:                 11
+      8452:	
+      8452:	
+      8452:	calling init: /usr/lib64/gconv/SJIS.so
+      8452:	
+      8452:	opening file=/usr/lib64/gconv/SJIS.so [0]; direct_opencount=1
+      8452:	
+      8452:	/usr/lib64/gconv/SJIS.so: error: symbol lookup error: undefined symbol: gconv_end (fatal)
+      8452:	
+      8452:	calling fini:  [0]
+      8452:	
+      8452:	
+      8452:	calling fini: /usr/lib64/gconv/SJIS.so [0]
+      8452:	
+      8452:	
+      8452:	calling fini: /var/home/user/panpak-bench/farm2/fam-remedyB/libc.so.6 [0]
+      8452:	
+      8452:	
+      8452:	calling fini: /var/home/user/panpak-bench/farm2/fam-remedyB/ld-linux-x86-64.so.2 [0]
+      8452:	

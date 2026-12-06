@@ -1,0 +1,8 @@
+ldd (GNU libc) 2.39
+PRETTY_NAME="AlmaLinux 10.3 (Mauve Lion)"
+glibc-2.39-147.el10_3.alma.1.x86_64
+glibc-common-2.39-147.el10_3.alma.1.x86_64
+package glibc-gconv-extra is not installed
+modules in /usr/lib64/gconv: 10
+ls: cannot access '/usr/lib/x86_64-linux-gnu/gconv': No such file or directory
+lrwxrwxrwx. 1 user user 16 Dec  6 00:44 /home/user/panpak-bench/g -> /usr/lib64/gconv
