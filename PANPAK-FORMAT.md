@@ -1433,7 +1433,7 @@ only: it takes `lib*.so*`, the loader and any file with `.so` in its name. The r
      files and symbols at the first start after the resolution is computed, and
      `panpak doctor` shows the same detail.
   The cached decision is valid while these are unchanged: the verified root and
-  the `[abi]` fields and entry of the package, the stub that runs, the kernel
+  the `[abi]` fields, `[host].glibc` (which chooses the side of a glibc family, §7.7) and entry of the package, the stub that runs, the kernel
   release, `/etc/ld.so.cache` (which `ldconfig` rewrites when a package manager
   updates a library), and every system file the decision looked at, also the
   libraries it did not choose and the loader (path, device, inode, size,

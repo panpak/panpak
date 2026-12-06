@@ -8514,8 +8514,14 @@ fn check_host(man: &panpak_core::Manifest, force: bool) -> Result<bool> {
     if !list.is_empty() && !force {
         return Err(host::refusal(&app, &list, false));
     }
-    // A built package (it carries the glibc family) starts only in the isolated view (PANPAK-FORMAT.md §7.4): without it, a warning and not a refusal.
-    if h.glibc_carried.is_some() && !panpak_core::view_status().usable() {
+    // A built package (its programs name `/t/.farm/loader`, so `pack` gave it runtime level 2) starts only in the isolated view (PANPAK-FORMAT.md
+    // §7.4): without it, a warning and not a refusal.
+    let built = man
+        .runtime
+        .as_ref()
+        .and_then(|r| r.min_runtime)
+        .is_some_and(|l| l >= 2);
+    if built && !panpak_core::view_status().usable() {
         eprintln!(
             "panpak: WARNING: {}",
             i18n::fill(

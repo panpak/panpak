@@ -264,7 +264,7 @@ def glibc(env, tmp, key, real_libc, real_loader, fc):
         assert want in p.stdout.splitlines(), (pkg.name, floor, p.stdout)
         if code == 0:
             assert any(x.startswith(f'{floor}: nothing missing (') for x in p.stdout.splitlines()), (pkg.name, floor, p.stdout)
-    # A program whose interpreter is the entry `loader` of the farm: runtime level 2, and no warning for that path.
+    # A program whose interpreter is the entry `loader` of the farm: runtime level 2.
     lvl2, tree = gl_package(env, tmp, key, 'gl-interp', 'gl_base', real_loader, interp='/t/.farm/loader')
     assert 'min_runtime = 2' in manifest(lvl2), manifest(lvl2)
 

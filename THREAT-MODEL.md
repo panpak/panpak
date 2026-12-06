@@ -914,7 +914,8 @@ Status of the project: pre-beta.
 - **KL-35 The glibc of a built package is updated by its author where it is used.** A package built with `panpak build` carries the glibc
   family of its image in `.panpak/glibc/` (the loader and the libraries of list 1a). The start uses it only where the system cannot run the
   files of the package: where the highest `GLIBC_x.y` of the system's `libc.so.6` is lower than `[host].glibc`, and the system is at least the
-  floor of the runtime (glibc 2.39; below it `install` refuses). There, the system's security updates of glibc do not reach the app until its
+  floor of the runtime (glibc 2.39; below it `install` and `update` refuse, unless the person gives `--force-host`, and then the family is used
+  there too). There, the system's security updates of glibc do not reach the app until its
   author builds it again, and the app uses the system's conversion modules (gconv) with the family's `libc.so.6`. Everywhere else the system's
   glibc is used, as for a package without the family. The author decides what the folder holds, as for any library of the package: `pack`
   accepts only the names of the family as files (`PANPAK-E0013`), the start takes only those names as regular files and not through a link, and

@@ -4425,17 +4425,6 @@ pub mod abi {
     pub const SYSTEM_ONLY: &[&str] = &[
         // Graphics stack that must match the driver: Vulkan, GBM, DRM and the drivers.
         "libvulkan.so.1",
-        "libm.so.6",
-        "libdl.so.2",
-        "librt.so.1",
-        "libpthread.so.0",
-        "libresolv.so.2",
-        "libutil.so.1",
-        "libanl.so.1",
-        "libBrokenLocale.so.1",
-        "libmvec.so.1",
-        "libthread_db.so.1",
-        "libcidn.so.1",
         "libgbm.so.1",
         "libdrm.so.2",
         "libdrm_*",

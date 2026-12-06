@@ -227,11 +227,15 @@ fn resolve_in(
     ld_cache: &str,
     inventory: impl Fn() -> Option<std::collections::HashMap<String, PathBuf>>,
 ) -> Result<abi::Plan> {
-    let abi_toml = man
+    // `[host].glibc` decides the side of a carried glibc family (PANPAK-FORMAT.md §7.7): it is part of the key with `[abi]`.
+    let mut abi_toml = man
         .abi
         .as_ref()
         .map(|a| toml::to_string(a).unwrap_or_default())
         .unwrap_or_default();
+    if let Some(g) = man.host.as_ref().and_then(|h| h.glibc.as_deref()) {
+        abi_toml.push_str(&format!("\n[host] glibc={g}"));
+    }
     let key = std::env::var_os("PANPAK_NO_ABI_CACHE").is_none().then(|| {
         cache_key(&KeyParts {
             root,
