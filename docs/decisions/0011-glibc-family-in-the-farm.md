@@ -59,8 +59,9 @@ but Wayland cannot stay on the system.
 - `prefer_host` on a member keeps the whole family on the system.
 - The whole family follows one side, so the process has one copy, which the system's Mesa uses too.
 
-**D3. The floor is a check, not an image.** A new tool, `floor-check.py` in the tools folder (PR 2), resolves the undefined symbols and versions of a package against the real
-libraries of a target system, the way the start resolves them. It runs in the CI on a test package against Ubuntu 24.04 (PR 2), and against Debian 13 and AlmaLinux 10 as well, so that the floor of D7 is
+**D3. The floor is a check, not an image.** A command for the CI, `panpak floor-check` (PR 2; not in the help), resolves the undefined symbols and versions of a package against the
+real libraries of a target system with the code of the start (`abi::resolve_tree` on a folder with that system's libraries), so the check and the start cannot
+differ; `tools/floor/prepare.py` only prepares the target systems. It runs in the CI on a test package against Ubuntu 24.04 (PR 2), and against Debian 13 and AlmaLinux 10 as well, so that the floor of D7 is
 checked on more than one system of its age. It also checks that the `GLIBC_PRIVATE` symbols that the system's gconv
 modules ask of `libc.so.6` are all defined by the family's `libc.so.6` (`checks/gconv-abi/`), so that a change of that interface between versions
 is seen before a package is published. The build image stays

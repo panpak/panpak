@@ -19,7 +19,8 @@ tree with 8 jobs:
 
 The build of each folder:
 - `floor/`: main `8df0a0d` (the package of Text Editor, sha256 `1c2e72cb81de12c7…`). The check itself is a local script of the maintainer,
-  `floor-check.py` (221 lines, sha256 `49c7cb6d…`), not in this repository: PR 2 of the series adds the tool to the tools folder.
+  `floor-check.py` (221 lines, sha256 `49c7cb6d…`), not in this repository: PR 2 of the series made the check the command `panpak floor-check`,
+  which runs the code of the start instead of rules of its own.
 - `two-mounts/`: no binary of Panpak; the views of bwrap are made by hand by the scripts next to the outputs, on main `8df0a0d`. The size of that
   prototype (680 lines added, 22 removed) is of the local branch `proto-glibc-family` (commits `aaed799` and `1bea055`, from `8df0a0d`), which is
   not published.

@@ -737,7 +737,7 @@ refuses the package. Every key is optional. `panpak pack` writes `arch`, `glibc`
 | Key | Value | Written by | Met when |
 |---|---|---|---|
 | `arch` | `x86_64` or `aarch64`: the machine that packed (the runtime in the package is built for it) | `pack` | the machine has this architecture |
-| `glibc` | a version of two to four numbers of at most four digits (`2.39`): the highest symbol version of the files, which an author may raise (§7) | `pack` | the glibc of the system is this or newer; or `glibc_carried` is this or newer and the glibc of the system is at least the floor of the runtime (§7.7); a system whose glibc cannot be read (musl, no `ldd`) is not refused |
+| `glibc` | a version of two to four numbers of at most four digits (`2.39`): the highest symbol version of the files, which an author may raise (§7) | `pack` | the glibc of the system is this or newer; or `glibc_carried` is this or newer and the glibc of the system is at least the floor of the runtime (§7.7); a system whose glibc cannot be read (musl, a `libc.so.6` that cannot be read) is not refused |
 | `glibc_carried` | a version like `glibc`: the highest `GLIBC_x.y` version that the `libc.so.6` of the glibc family of the tree defines (§7.7). Present exactly when the tree has `.panpak/glibc/`; never lower than `glibc` | `pack` | always: it is what the package brings, and it meets `glibc` on a system whose glibc is at least the floor of the runtime (§7.7). The side is chosen by `glibc` (§7.7) |
 | `kernel` | a version like `glibc` (`5.15`) | the author | the Linux kernel is this or newer (the digits of `uname -r` before the first other character) |
 | `landlock` | a number from 1 to 9 | the author | the Landlock ABI of the kernel is this or higher |
@@ -1338,8 +1338,8 @@ A tree that carries its own glibc (world B) gets none from the files. A tree tha
 `[host].glibc_carried`. The value is a version of two to four numbers (`2.39`).
 `install` and `update` MUST refuse a package whose `[host].glibc` is higher than the glibc of the system, unless the package has a
 `[host].glibc_carried` that is not lower and the glibc of the system is at least the floor of the runtime (§7.7) (`PANPAK-E2005`), with the
-versions in the message, before anything is downloaded or written; a system whose glibc cannot be read (musl, no `ldd`) is not refused by this
-check.
+versions in the message, before anything is downloaded or written; a system whose glibc cannot be read (musl, a `libc.so.6` that cannot be read)
+is not refused by this check. The glibc of the system is the highest `GLIBC_x.y` that its `libc.so.6` defines: what a file can ask of it.
 The stub resolves at SONAME granularity (names, not symbol versions
 yet). **What the bundle carries** is the inventory of its tree: the names that a `DT_NEEDED` can ask for, in this order of precedence: (1) files and
 links named `lib*.so*`, and the loader; (2) any other regular ELF file, by its file name (FreeCAD calls its modules `Mesh.so`, `Part.so`), and a link with

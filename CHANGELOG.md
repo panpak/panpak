@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **The floor check of the CI (decision 0011, D3).** A new job, `floor`, resolves a test package built on debian-13 against the libraries of
+  Ubuntu 24.04, Debian 13 and AlmaLinux 10 with `panpak floor-check`, a command for the CI that is not in the help: it opens a package file and runs
+  the resolution of the start (`abi::resolve_tree`, moved from the stub to `panpak-core`) on a folder with another system's libraries, then says
+  every library, version or symbol that system lacks ("Asked by:" the files that ask). It also checks that the `libc.so.6` of debian-14 defines
+  every `GLIBC_PRIVATE` symbol that the gconv modules of each system ask for. The command only reads the package: nothing of it runs
+  (THREAT-MODEL.md §2.1). The floor systems are container images fixed by digest, with packages from snapshots, checked against the lists in
+  `tools/floor/`. The weekly app harness runs the same check on Text Editor as a report. The glibc of the system is now read from the symbols
+  of its `libc.so.6` (the highest `GLIBC_x.y`) instead of `ldd --version`; the CI compares the two on every system it has. `ldconfig -p` is read
+  in the C locale.
+
 - **A proposed decision record for packages built on a newer image: `docs/decisions/0011-glibc-family-in-the-farm.md`, with its text in
   PANPAK-FORMAT.md.** A built package carries the glibc family of its image in `.panpak/glibc/` and the Wayland client libraries in
   `.panpak/wayland/`; its programs name `/t/.farm/loader`, and the farm entry `loader` leads to the family's loader only where the system's glibc is
