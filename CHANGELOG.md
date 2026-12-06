@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **A built package carries the Wayland family (decision 0011, D2; PANPAK-FORMAT.md §7.7).** When a file of the tree asks for a Wayland library,
+  `panpak build` copies `libwayland-client`, `-egl`, `-cursor` and `-server` of the image into `.panpak/wayland/`. `pack` accepts only those
+  files there (`PANPAK-E0013`) and does not count them as libraries of the app. At the start, the resolution chooses one side for the whole family
+  from the symbols that the two copies of `libwayland-client.so.0` export: the package's when it has all of the system's and more, the system's
+  when it has all of the package's; otherwise the side that has what the files ask, the system when both or neither do; the system when
+  `prefer_host` names a member; the package's when the system has none. The farm links every member of the side chosen. A package without the
+  folder is resolved as before. `panpak floor-check` uses the same code and says the side and why.
 - **The floor check of the CI (decision 0011, D3).** A new job, `floor`, resolves a test package built on debian-13 against the libraries of
   Ubuntu 24.04, Debian 13 and AlmaLinux 10 with `panpak floor-check`, a command for the CI that is not in the help: it opens a package file and runs
   the resolution of the start (`abi::resolve_tree`, moved from the stub to `panpak-core`) on a folder with another system's libraries, then says
