@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Runtime level 2: the glibc family of a built package (decision 0011, D1, D4, D5, D7; PANPAK-FORMAT.md §6.1, §7, §7.7).** Every farm has the
+  entry `loader`, a link to the loader of the side chosen for the glibc family: the system's for every package of today. For a package that
+  carries the family in `.panpak/glibc/`, the family wins only where the glibc of the system is lower than `[host].glibc`; its members then stand
+  for the system's, and the farm has the entry `gconv`, a link to the conversion modules of the system next to its `libc.so.6`. The system's
+  `libc.so.6` is part of the cached decision. `pack` writes `[host].glibc_carried` from the family's `libc.so.6`, refuses anything but the loader
+  and the libraries of the family in the folder (`PANPAK-E0013`), a `prefer_host` that names a member, a `glibc_carried` given by the author
+  and a `[host].glibc` above the family, and writes `min_runtime = 2` for a tree whose programs name `/t/.farm/loader`. `install` and `update`
+  accept such a package where the family serves and the system is at least the floor of the runtime (glibc 2.39), refuse it below with
+  `PANPAK-E2005` ("the system is too old for it"), and warn, without refusing, when the isolated view does not work here. `panpak floor-check`
+  says the side of the glibc and the floor through the same code. `panpak build` does not make such packages yet.
 - **A built package carries the Wayland family (decision 0011, D2; PANPAK-FORMAT.md §7.7).** When a file of the tree asks for a Wayland library,
   `panpak build` copies `libwayland-client`, `-egl`, `-cursor` and `-server` of the image into `.panpak/wayland/`. `pack` accepts only those
   files there (`PANPAK-E0013`) and does not count them as libraries of the app. At the start, the resolution chooses one side for the whole family
