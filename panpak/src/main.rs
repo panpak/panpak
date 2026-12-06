@@ -14,6 +14,7 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 mod background;
 mod dialog;
 mod domaincheck;
+mod floorcheck;
 mod gc;
 mod happy;
 mod icons;
@@ -8471,6 +8472,11 @@ fn generic_code(sub: Option<&str>) -> ErrorCode {
 
 fn main() {
     let sub = std::env::args().nth(1);
+    // A check for developers, not in the help: it reads a package file and the copy of another system, and neither the store nor the configuration.
+    if sub.as_deref() == Some("floor-check") {
+        let args: Vec<String> = std::env::args().skip(2).collect();
+        std::process::exit(floorcheck::main(&args));
+    }
     if let Err(e) = real_main() {
         if panpak_core::is_storage_full(&e) {
             eprintln!("out of space: free disk space and retry");
