@@ -884,6 +884,7 @@ fn cmd_update(
             }
         }
         panpak_core::pending::staged_record(&appdir).context("the staged version is gone")?;
+        warn_if_built_without_view(&man);
         return Ok(if added.is_empty() {
             UpdateOutcome::Ready {
                 old: old_v,
@@ -914,6 +915,7 @@ fn cmd_update(
                 println!("downloaded bytes: {downloaded}");
             }
             let _ = dest;
+            warn_if_built_without_view(&man);
             Ok(UpdateOutcome::Updated {
                 old: old_v,
                 new: new_v,
@@ -927,6 +929,7 @@ fn cmd_update(
                 );
             }
             panpak_core::pending::staged_record(&appdir).context("the staged version is gone")?;
+            warn_if_built_without_view(&man);
             Ok(UpdateOutcome::Ready {
                 old: old_v,
                 new: new_v,
@@ -3306,7 +3309,7 @@ fn cmd_pack(
                 .iter()
                 .any(|f| panpak_core::abi::glob_match(g, f) || panpak_core::abi::glob_match(f, g))
         }) {
-            bail!("prefer_host {n} + carried glibc family: combination refused (spec §7.7)");
+            bail!("prefer_host names {n}, which is part of the glibc family that the package carries: the family is used whole, from the package or from the system. Remove {n} from prefer_host.");
         }
     }
 
@@ -3506,7 +3509,7 @@ fn cmd_pack(
         );
         ensure!(
             host.glibc_carried.is_none(),
-            "[host].glibc_carried is written by `panpak pack`: remove it from panpak.toml"
+            "glibc_carried is written by panpak pack from .panpak/glibc/: remove it from panpak.toml."
         );
         let bundles_libc = payload.iter().any(|p| {
             p.entry.path.file_name().is_some_and(|n| n == "libc.so.6")
@@ -3556,7 +3559,7 @@ fn cmd_pack(
             if let (Some(c), Some(f)) = (panpak_core::host::numbers(&carried), &floor) {
                 ensure!(
                     *f <= c,
-                    "[host].glibc {} is higher than the glibc that the package carries ({carried}): combination refused (spec §7.7)",
+                    "the files of the package ask glibc {}, more than the family it carries ({carried}): build it again on its image, or lower the value given in panpak.toml.",
                     host.glibc.as_deref().unwrap_or("")
                 );
             }
@@ -7456,6 +7459,7 @@ fn cmd_install(
     mark("links, launcher, entry and icons written");
     println!("installed: {} (runtime {best_abi})", man.app.id);
     println!("launcher: {}", launcher.display());
+    warn_if_built_without_view(&man);
     Ok(launcher)
 }
 
@@ -8504,18 +8508,10 @@ fn glibc_numbers(text: &str) -> Option<Vec<u32>> {
 
 /// What `[host]` of the package needs and this system lacks. Refuses (with every missing item, what is there and what to do) unless `force` (`--force-host`, or an
 /// app that was installed that way): then it only says so. Returns whether the system lacks something (so that `install` records the forced install).
-fn check_host(man: &panpak_core::Manifest, force: bool) -> Result<bool> {
-    use panpak_core::{host, i18n, messages as m};
-    let Some(h) = &man.host else { return Ok(false) };
-    // Only what is a property of the machine: the display and the portals belong to the session, and an install over ssh, from a script or in the build of an image
-    // has none (the start looks at them).
-    let list = host::unmet(h, &host::Facts::detect(), host::Scope::Machine);
-    let app = format!("{} {}", man.app.name, man.app.version);
-    if !list.is_empty() && !force {
-        return Err(host::refusal(&app, &list, false));
-    }
-    // A built package (its programs name `/t/.farm/loader`, so `pack` gave it runtime level 2) starts only in the isolated view (PANPAK-FORMAT.md
-    // §7.4): without it, a warning and not a refusal.
+/// A built package (its programs name `/t/.farm/loader`, so `pack` gave it runtime level 2) starts only in the isolated view (PANPAK-FORMAT.md
+/// §7.4): when the view does not work, `install` and `update` say so after they succeeded, in a warning and not a refusal.
+fn warn_if_built_without_view(man: &panpak_core::Manifest) {
+    use panpak_core::{i18n, messages as m};
     let built = man
         .runtime
         .as_ref()
@@ -8529,6 +8525,18 @@ fn check_host(man: &panpak_core::Manifest, force: bool) -> Result<bool> {
                 &[("app", man.app.name.clone())]
             )
         );
+    }
+}
+
+fn check_host(man: &panpak_core::Manifest, force: bool) -> Result<bool> {
+    use panpak_core::{host, i18n, messages as m};
+    let Some(h) = &man.host else { return Ok(false) };
+    // Only what is a property of the machine: the display and the portals belong to the session, and an install over ssh, from a script or in the build of an image
+    // has none (the start looks at them).
+    let list = host::unmet(h, &host::Facts::detect(), host::Scope::Machine);
+    let app = format!("{} {}", man.app.name, man.app.version);
+    if !list.is_empty() && !force {
+        return Err(host::refusal(&app, &list, false));
     }
     if list.is_empty() {
         return Ok(false);

@@ -1629,7 +1629,7 @@ which the runtime makes. `convert` says how many interpreters it rewrote.
 
 **The isolated view is required for every built package.** Every program of a package made by `panpak build` has its interpreter under `/t/`, so the
 rule above applies to all of them: such a package does not start on layer 3 of §9.2, on any system, also where the system's glibc would be
-enough. When the view does not work on the machine, `install` and `update` MUST say so for such a package before they write anything, in a
+enough. When the view does not work on the machine, `install` and `update` MUST say so for such a package at the end, only when they succeeded, in a
 warning and not a refusal: the package is installed, and the warning MUST say that the app cannot start yet because it needs a permission from the
 system, and that `panpak doctor` tells how to give it. `doctor` says it for each such app, with why the view is missing and what makes it work; the start refuses with `PANPAK-E2009`.
 
@@ -1775,8 +1775,10 @@ or newer), and nothing else that the dynamic linker sees (decision 0011). The pa
 on each system and for each family, one side: the package's copy or the system's. A process never has two copies of a family.
 
 **The folders.** Both are reserved; `panpak build` fills them from the build image, and `pack` checks them.
-- `.panpak/glibc/`: the loader and the libraries of the glibc family of the image (the names of the glibc family in §7, list 1a), as regular files with
-  their file names. It MUST hold the loader and `libc.so.6`. Its modules (gconv) and its locales are not carried.
+- `.panpak/glibc/`: the loader and the libraries of the glibc family of the image, as regular files with their file names. The names are a closed
+  list: those of the glibc family in §7, list 1a, with the modules of the name service that glibc builds named one by one (`libnss_files.so.2`,
+  `libnss_dns.so.2`, `libnss_compat.so.2`, `libnss_hesiod.so.2`, `libnss_db.so.2`) and not by a pattern; `pack` refuses any other name
+  (`PANPAK-E0013`) and the runtime does not take it. It MUST hold the loader and `libc.so.6`. Its modules (gconv) and its locales are not carried.
 - `.panpak/wayland/`: `libwayland-client.so.0`, and those of `libwayland-egl.so.1`, `libwayland-cursor.so.0`, `libwayland-server.so.0` that the image
   has. It MUST hold `libwayland-client.so.0`. `panpak build` copies the Wayland family only when a file of the tree asks for one of its members (an
   app without Wayland carries none).

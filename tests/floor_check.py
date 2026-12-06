@@ -268,6 +268,29 @@ def glibc(env, tmp, key, real_libc, real_loader, fc):
     lvl2, tree = gl_package(env, tmp, key, 'gl-interp', 'gl_base', real_loader, interp='/t/.farm/loader')
     assert 'min_runtime = 2' in manifest(lvl2), manifest(lvl2)
 
+    # Without the isolated view, `install` of that package succeeds and then warns (PANPAK-FORMAT.md §7.4); an install that fails does not warn,
+    # and with the view there is no warning.
+    warning = 'G is installed, but it cannot start on this computer yet: it needs a permission from the system.'
+    def install(home, pkg, mask, code):
+        e = dict(env, HOME=str(home), XDG_DATA_HOME=str(home / 'data'), XDG_CACHE_HOME=str(home / 'cache'), XDG_CONFIG_HOME=str(home / 'config'))
+        cmd = [BIN / 'panpak', 'install', '--yes', '--trust-first-key', '--runtime', BIN / 'panpak-stub', pkg]
+        if mask:
+            # A copy of the machine where /usr/bin/bwrap cannot be used (as tests/view.py does).
+            cmd = ['/usr/bin/bwrap', '--unshare-user', '--bind', '/', '/', '--dev-bind', '/dev', '/dev', '--proc', '/proc',
+                   '--ro-bind', '/dev/null', '/usr/bin/bwrap', '--', *cmd]
+        return run(cmd, e, code=code)
+    p = install(tmp / 'home-noview', lvl2, True, 0)
+    assert warning in p.stderr and 'installed: org.example.glinterp' in p.stdout, p.stdout + p.stderr
+    assert p.stderr.rstrip().splitlines()[-1].startswith('panpak: WARNING: ' + warning), p.stderr
+    key2 = tmp / 'other.key'
+    run([BIN / 'panpak', 'keygen', '-o', key2], env)
+    other = tmp / 'gl-interp-other.panpak'
+    pack(tree, other, key2, env)
+    p = install(tmp / 'home-noview', other, True, 1)
+    assert 'PANPAK-E1004' in p.stderr and warning not in p.stderr, p.stderr
+    p = install(tmp / 'home-view', lvl2, False, 0)
+    assert warning not in p.stderr, p.stderr
+
     # pack refuses: a file that is not a member, a family without its loader, prefer_host on a member, glibc_carried given by the author,
     # and a [host].glibc above the family.
     def again(tree, out):
@@ -280,9 +303,9 @@ def glibc(env, tmp, key, real_libc, real_loader, fc):
         bad(tree / '.panpak/glibc')
         err = again(tree, f'gl-bad-{name}-2.panpak')
         assert 'PANPAK-E0013' in err, (name, err)
-    for name, extra, want in (('prefer', '[abi]\nprefer_host = ["libm.so.6"]\n', 'prefer_host libm.so.6 + carried glibc family'),
-                              ('carried', '[host]\nglibc_carried = "2.99"\n', '[host].glibc_carried is written by `panpak pack`'),
-                              ('above', '[host]\nglibc = "3.0"\n', '[host].glibc 3.0 is higher than the glibc that the package carries (2.99)')):
+    for name, extra, want in (('prefer', '[abi]\nprefer_host = ["libm.so.6"]\n', 'prefer_host names libm.so.6, which is part of the glibc family that the package carries: the family is used whole, from the package or from the system. Remove libm.so.6 from prefer_host.'),
+                              ('carried', '[host]\nglibc_carried = "2.99"\n', 'glibc_carried is written by panpak pack from .panpak/glibc/: remove it from panpak.toml.'),
+                              ('above', '[host]\nglibc = "3.0"\n', 'the files of the package ask glibc 3.0, more than the family it carries (2.99): build it again on its image, or lower the value given in panpak.toml.')):
         _, tree = gl_package(env, tmp, key, 'gl-ok-' + name, 'gl_base', real_loader)
         toml = tree / 'panpak.toml'
         toml.write_text(toml.read_text() + extra)
