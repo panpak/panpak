@@ -904,6 +904,12 @@ Status of the project: pre-beta.
   without the view, so a package with programs that find their loader at `/t` (PANPAK-FORMAT.md §7.4) is
   refused under it (`PANPAK-E2009`) and cannot be probed.
 
+- **KL-34 The Wayland libraries of a built package are updated by its author.** A package built with `panpak build` carries the Wayland
+  family of its image in `.panpak/wayland/`, and the start uses it where its `libwayland-client.so.0` exports more than the system's
+  (PANPAK-FORMAT.md §7.7). There, a security update of `libwayland` from the system does not reach the app until the author builds it
+  again. `libwayland` talks to the compositor, which is trusted; where the system's copy has every symbol of the package's, the system's is
+  used, as before. `panpak floor-check` says which side each floor system gets.
+
 **Platform**
 
 - **KL-21 Kernel and distribution.** Landlock needs Linux 5.13 or later; network rules need
