@@ -3996,6 +3996,14 @@ pub mod abi {
                 ".panpak/wayland/libwayland-egl.so.1"
             )));
             assert!(!in_reserved(Path::new(".panpak/icons/x.png")));
+            // A folder reached through a link is not the family.
+            let l = scratch("wayland-link");
+            fs::create_dir_all(l.join("other")).unwrap();
+            fs::write(l.join("other/libwayland-client.so.0"), b"x").unwrap();
+            fs::create_dir_all(l.join(".panpak")).unwrap();
+            std::os::unix::fs::symlink("../other", l.join(WAYLAND_DIR)).unwrap();
+            assert!(wayland_carried(&l).is_empty());
+            let _ = fs::remove_dir_all(&l);
             let _ = fs::remove_dir_all(&t);
         }
 
@@ -4438,6 +4446,11 @@ pub mod abi {
     /// The members of the Wayland family that the tree carries: name -> path relative to the tree. Only regular files count (`pack` refuses
     /// anything else there).
     pub fn wayland_carried(tree: &Path) -> HashMap<String, PathBuf> {
+        // `.panpak` and `.panpak/wayland` must be folders, not links (a package made by hand).
+        let real_dir = |p: &Path| fs::symlink_metadata(tree.join(p)).is_ok_and(|m| m.is_dir());
+        if !real_dir(Path::new(crate::RESERVED_TOP)) || !real_dir(Path::new(WAYLAND_DIR)) {
+            return HashMap::new();
+        }
         WAYLAND_FAMILY
             .iter()
             .map(|n| Path::new(WAYLAND_DIR).join(n))
