@@ -40,7 +40,10 @@ check reads (the resolution and the ELF reader in `panpak-core/src`, `panpak/src
 4. The package is packed and `panpak floor-check` checks it against the three systems, with the gconv check; the output goes to the summary.
 
 The `distro` job also compares the glibc that panpak reads with `ldd --version` in its four containers. The failing cases (a symbol, a version
-and a library missing, a private gconv symbol, libglvnd on both sides) are tested on small trees in `tests/floor_check.py` (the `scripts` shard).
+and a library missing, a private gconv symbol, libglvnd on both sides) and the rules of the Wayland family that a built package carries in
+`.panpak/wayland/` (each rule of PANPAK-FORMAT.md §7.7 and the refusals of `pack`) are tested on small trees in `tests/floor_check.py` (the
+`scripts` shard). The test package of the job is packed from a tree made with gcc, so it carries no Wayland family; Text Editor in the weekly
+harness, built with `panpak build`, does, and its output has the line of the side.
 `scripts/ci-local.sh` does not run the `floor` job (it needs containers and the network): run `tools/floor/prepare.py` and `panpak floor-check`
 by hand. The weekly app harness runs `panpak floor-check` on Text Editor 48.3 against the same systems, and fails when a system lacks something.
 

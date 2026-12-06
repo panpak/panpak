@@ -636,7 +636,12 @@ pub fn collect(i: &Inputs) -> Result<Collected> {
     }
     // The Wayland family of the image, when a file of the tree asks for a member: the start takes it from one side, the package's or the system's
     // (PANPAK-FORMAT.md §7.7).
-    if wayland_asked {
+    // Not when `collect.prefer_host` names a member: the whole family then comes from the system.
+    if wayland_asked
+        && !panpak_core::abi::WAYLAND_FAMILY
+            .iter()
+            .any(|n| preferred(n))
+    {
         let n = copy_wayland(i.root, &dirs, i.tree, &mut origin)?;
         libs += n;
     }

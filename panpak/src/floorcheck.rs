@@ -314,8 +314,6 @@ fn check_root(
     Ok(false)
 }
 
-/// What the floor system has of `library` at `path`: the version in the name of the real file (`0.22.0` of `libwayland-client.so.0.22.0`), else
-/// the glibc version it defines, else the name of the file.
 /// The line of the Wayland family: the side and the rule that chose it (PANPAK-FORMAT.md §7.7).
 fn wayland_line(side: abi::WaylandSide, tree: &Path, host: &HashMap<String, PathBuf>) -> String {
     use abi::WaylandWhy as W;
@@ -350,6 +348,8 @@ fn wayland_line(side: abi::WaylandSide, tree: &Path, host: &HashMap<String, Path
     }
 }
 
+/// What the floor system has of `library` at `path`: the version in the name of the real file (`0.22.0` of `libwayland-client.so.0.22.0`), else
+/// the glibc version it defines, else the name of the file.
 fn have(path: &Path, library: &str) -> String {
     let real = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let name = real

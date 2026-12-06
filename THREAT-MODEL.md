@@ -905,10 +905,12 @@ Status of the project: pre-beta.
   refused under it (`PANPAK-E2009`) and cannot be probed.
 
 - **KL-34 The Wayland libraries of a built package are updated by its author.** A package built with `panpak build` carries the Wayland
-  family of its image in `.panpak/wayland/`, and the start uses it where its `libwayland-client.so.0` exports more than the system's
-  (PANPAK-FORMAT.md §7.7). There, a security update of `libwayland` from the system does not reach the app until the author builds it
+  family of its image in `.panpak/wayland/`, and the start uses it by the rules of PANPAK-FORMAT.md §7.7: where its
+  `libwayland-client.so.0` exports more than the system's, where only it has what the files ask, or where the system has none. The package
+  decides those cases, and an author can always make its copy the richer one. There, a security update of `libwayland` from the system does not reach the app until the author builds it
   again. `libwayland` talks to the compositor, which is trusted; where the system's copy has every symbol of the package's, the system's is
-  used, as before. `panpak floor-check` says which side each floor system gets.
+  used, as before. The folder holds only the four members as files: `pack` refuses anything else (`PANPAK-E0013`), and the start takes only
+  those names as regular files from it, also from a package made by hand. `panpak floor-check` says which side each floor system gets.
 
 **Platform**
 
