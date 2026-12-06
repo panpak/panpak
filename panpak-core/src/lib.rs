@@ -4012,6 +4012,7 @@ pub mod abi {
                 "ld-linux-x86-64.so.2",
                 "libnss_files.so.2",
                 "libnss_madeup.so.2",
+                "libthread_db.so.1",
                 "libother.so.1",
             ] {
                 fs::write(g.join(GLIBC_DIR).join(n), b"x").unwrap();
@@ -4375,7 +4376,8 @@ pub mod abi {
     ];
 
     /// The names that a carried glibc family may have in `.panpak/glibc/` (PANPAK-FORMAT.md §7.7): those of `GLIBC_NAMES`, with the modules of the
-    /// name service that glibc itself builds named one by one, so that the folder holds at most this many files.
+    /// name service that glibc itself builds named one by one, so that the folder holds at most this many files. Not `libthread_db.so.1`: only a
+    /// debugger loads it, and it asks the debugger for its symbols (`ps_*`), so as a library of the start it would fail the check of the symbols.
     pub const GLIBC_CARRIED_NAMES: &[&str] = &[
         "ld-linux.so.2",
         "ld-linux-x86-64.so.2",
@@ -4390,7 +4392,6 @@ pub mod abi {
         "libanl.so.1",
         "libBrokenLocale.so.1",
         "libmvec.so.1",
-        "libthread_db.so.1",
         "libcidn.so.1",
         "libnss_files.so.2",
         "libnss_dns.so.2",

@@ -1777,7 +1777,8 @@ on each system and for each family, one side: the package's copy or the system's
 **The folders.** Both are reserved; `panpak build` fills them from the build image, and `pack` checks them.
 - `.panpak/glibc/`: the loader and the libraries of the glibc family of the image, as regular files with their file names. The names are a closed
   list: those of the glibc family in §7, list 1a, with the modules of the name service that glibc builds named one by one (`libnss_files.so.2`,
-  `libnss_dns.so.2`, `libnss_compat.so.2`, `libnss_hesiod.so.2`, `libnss_db.so.2`) and not by a pattern; `pack` refuses any other name
+  `libnss_dns.so.2`, `libnss_compat.so.2`, `libnss_hesiod.so.2`, `libnss_db.so.2`) and not by a pattern, and without `libthread_db.so.1`, which only a
+  debugger loads and which asks the debugger for its symbols; `pack` refuses any other name
   (`PANPAK-E0013`) and the runtime does not take it. It MUST hold the loader and `libc.so.6`. Its modules (gconv) and its locales are not carried.
 - `.panpak/wayland/`: `libwayland-client.so.0`, and those of `libwayland-egl.so.1`, `libwayland-cursor.so.0`, `libwayland-server.so.0` that the image
   has. It MUST hold `libwayland-client.so.0`. `panpak build` copies the Wayland family only when a file of the tree asks for one of its members (an
