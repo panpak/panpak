@@ -142,7 +142,15 @@ from the system, and the Mesa drivers. The packages installed are in `tools/floo
 | AlmaLinux 10 | `almalinux:10` (10.3), fixed by digest | repo.almalinux.org, release 10.3 | 168 (`tools/floor/almalinux-10.packages`) | 2.39 |
 
 The release 10.3 of AlmaLinux is not in vault.almalinux.org yet (it goes there when 10.4 comes out): until then its repository may drop a version
-of the list, and the job then stops on the list. The check of the gconv modules uses the `libc.so.6` of the `libc6` 2.43-7 of debian-14.
+of the list, and the job then stops on the list. The check of the gconv modules uses the `libc.so.6` of the `libc6` 2.43-7 of debian-14. The job also
+builds the same program on debian-14 with `panpak build` and checks it: it carries the glibc family.
+
+**Conversion modules (gconv) on RHEL and its clones.** The glibc family of a package built on Debian looks for its conversion modules in the
+folder of Debian, which AlmaLinux 10 and the other systems of the RHEL family do not have (`/usr/lib64/gconv`). `panpak build` points that path of
+the family's `libc.so.6` at the farm entry `gconv`, which leads to the system's folder next to its `libc.so.6`. Measured on 2026-12-06 in toolboxes on
+Fedora 45, with a probe built on debian-14: on AlmaLinux 10 (glibc 2.39) the family ran and converted ISO-8859-1, SHIFT_JIS and EUC-KR as the
+system's `iconv` does; the same on Ubuntu 24.04. On Arch and openSUSE Tumbleweed (glibc 2.44) the system's glibc is used, so the entry is not; the
+folder it would name exists on both (`/usr/lib/gconv`, `/usr/lib64/gconv`).
 
 ## Libraries of the host that sandbox their own helpers (read in their sources 2026-11-27, not run)
 

@@ -105,7 +105,7 @@ files = ["COPYING"]
 ```
 
 `panpak build` checks the memory the build needs before it starts, collects the libraries, plugins and
-icons the app uses, writes the minimum glibc version into the manifest, and signs the package. This recipe is
+icons the app uses, carries the glibc of its build image for older systems, writes the minimum glibc version into the manifest, and signs the package. This recipe is
 the one in the [Quick start](#quick-start), and it builds in about 10 s once the build image exists (the
 first build makes the image: several minutes). See [docs/SOURCE-BUILD.md](docs/SOURCE-BUILD.md).
 
@@ -250,8 +250,8 @@ delta updates that are downloaded in the background and applied when the app is 
   is in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 
 Requirements: x86-64 Linux with Landlock enabled (Linux 5.13 or later; newer kernels add more rules),
-bubblewrap and xdg-dbus-proxy for the isolated view and the bus (with a systemd user manager), glibc 2.39
-or later for packages built with the current image. `panpak doctor` checks a system, and also that every installed app has its menu entry and its
+bubblewrap and xdg-dbus-proxy for the isolated view and the bus (with a systemd user manager; a package built from source starts only in the
+isolated view), glibc 2.39 or later for packages built from source (they carry a newer glibc and use it only where the system's is older). `panpak doctor` checks a system, and also that every installed app has its menu entry and its
 launcher, and says what to do when one is missing (`panpak doctor --fix` puts back what is missing, only when you run it, and lets an app whose start script could not be recorded try again; `panpak doctor --details` adds the reasons behind a plain line, for example why the start script of an app could not be recorded). Details in
 [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md).
 

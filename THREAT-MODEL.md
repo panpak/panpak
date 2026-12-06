@@ -912,7 +912,7 @@ Status of the project: pre-beta.
   used, as before. The folder holds only the four members as files: `pack` refuses anything else (`PANPAK-E0013`), and the start takes only
   those names as regular files from it, also from a package made by hand. `panpak floor-check` says which side each floor system gets.
 - **KL-35 The glibc of a built package is updated by its author where it is used.** A package built with `panpak build` carries the glibc
-  family of its image in `.panpak/glibc/` (the loader and the libraries of list 1a). The start uses it only where the system cannot run the
+  family of its image in `.panpak/glibc/` (the loader and the libraries of the closed list of §7.7 of the specification). The start uses it only where the system cannot run the
   files of the package: where the highest `GLIBC_x.y` of the system's `libc.so.6` is lower than `[host].glibc`, and the system is at least the
   floor of the runtime (glibc 2.39; below it `install` and `update` refuse, unless the person gives `--force-host`, and then the family is used
   there too). There, the system's security updates of glibc do not reach the app until its

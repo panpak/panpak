@@ -23,12 +23,14 @@ The tests and the distributions behind these statements are in [COMPATIBILITY.md
   - Linux 7.1 (Landlock 9): rules for Unix sockets by path.
 
   The table with the effect of each version is in [../THREAT-MODEL.md](../THREAT-MODEL.md).
-- **glibc:** an app uses the glibc of the system unless its package carries its own. A package built from source with the current build
-  image (`debian-13`) needs glibc 2.39 or later: `pack` writes the highest `GLIBC_x.y` the files ask for into the manifest as `[host].glibc`, and
-  `install` and `update` refuse a package that needs a newer glibc than the system has, with both versions. An AppImage converted
+- **glibc:** an app uses the glibc of the system unless its package carries its own. A package built from source carries the glibc family of
+  its build image (`debian-13`: 2.41, `debian-14`: 2.43) and uses it only where the system's glibc is lower than what its files ask
+  (`[host].glibc`); it needs glibc 2.39 or later (the floor of the runtime: Ubuntu 24.04, Linux Mint 22, Debian 13), and `install` and `update`
+  refuse it below with `PANPAK-E2005` when the family would be needed. A package without the family (made by hand) needs what its files ask, with
+  the same refusal. An AppImage converted
   with `panpak convert` needs what the AppImage was built against (Cura needs 2.38 in the compatibility tests). Hosts with another libc
   (Alpine) run only packages that carry glibc and its loader, or static programs.
-- **bubblewrap** (`/usr/bin/bwrap`, optional) with unprivileged user namespaces. It provides the isolated view (needed by a package whose programs find their loader at `/t`, such as a conversion of GIMP 3.2: PANPAK-FORMAT.md §7.4), and any version will do: the view uses only options that bubblewrap 0.8 (Debian 12) already has, so Ubuntu 24.04 (0.9) and Debian 13 and Fedora (0.11) work the same; no overlay is used. Without it the app runs with
+- **bubblewrap** (`/usr/bin/bwrap`, optional) with unprivileged user namespaces. It provides the isolated view (needed by a package whose programs find their loader at `/t`: every package built from source, whose programs start from `/t/.farm/loader`, and a conversion of GIMP 3.2: PANPAK-FORMAT.md §7.4; `install` warns when it is missing), and any version will do: the view uses only options that bubblewrap 0.8 (Debian 12) already has, so Ubuntu 24.04 (0.9) and Debian 13 and Fedora (0.11) work the same; no overlay is used. Without it the app runs with
   Landlock alone: below Landlock 9 it can reach the session bus and the agents through their sockets, it sees the real `/proc`, `/sys`, `/run` and
   `/tmp`, it has no process and IPC namespaces of its own, links it opens go to the system `xdg-open` from inside the sandbox, and an app with no
   network permission can still send UDP. On Ubuntu 24.04 and later an AppArmor profile for `bwrap` is needed (the distribution ships one).

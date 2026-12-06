@@ -239,15 +239,29 @@ manifest_digest = "sha256:7378260c0a098d27ac206225db5e7d92b8c7c84ea7afccc86eeb51
 snapshot = "20261107T000000Z"
 ```
 
+**The glibc family and the interpreters (decision 0011; PANPAK-FORMAT.md §7.4, §7.7).** At the end of the collection, after the strip, `build`:
+- copies the glibc family of the image into `.panpak/glibc/`: the loader and the libraries of the closed list of §7.7 that the image has (15 files,
+  4.6 MB on `debian-14`), as they are in the image, without the conversion modules and the locales;
+- rewrites, in that `libc.so.6`, the gconv folder of the image (the folder `gconv` next to its `libc.so.6`) and the path of its cache to
+  `/t/.farm/gconv`, in place, filled with NUL bytes; each path must be found exactly once, or the build stops with the file, the path and the count;
+- rewrites the interpreter of every program of the tree from the loader of the image (`/lib64/ld-linux-x86-64.so.2`) to `/t/.farm/loader`, in
+  place, filled with NUL bytes; a program with another interpreter stops the build.
+
+`pack` then writes `[host].glibc_carried` and `min_runtime = 2`. At each start the runtime uses the family only where the system's glibc is lower than
+`[host].glibc`, and the system's everywhere else; `install` accepts the package on a system with glibc 2.39 or later (the floor of the runtime).
+A package of `debian-14` (glibc 2.43) therefore runs on Ubuntu 24.04 and AlmaLinux 10 (measured 2026-12-06 with Text Editor 51.0 and a probe:
+the family's glibc, the system's Mesa and conversion modules). Every built package needs the isolated view (`PANPAK-E2009` without it), on every
+system: on Ubuntu 24.04 that means the AppArmor profile of bubblewrap (docs/REQUIREMENTS.md).
+
 **Commands.**
 
 | Command | What it does |
 |---|---|
 | `panpak init [folder]` | Looks at the folder (`meson.build`, `CMakeLists.txt`, `build.zig`, a desktop entry, a D-Bus service file, an SVG icon, the git remote and the commit that is checked out) and writes a recipe with the holes marked `TODO`, and `panpak.lock`. Runs nothing of the project; does not overwrite |
-| `panpak build [folder] [--secret-file <f>] [--stub <stub>] [-o <out>] [--update-lock]` (without `--secret-file` the personal key of `~/.config/panpak/secret.key`, made the first time; without `--stub` the runtime that comes with `panpak`, installed if missing) | The lock; the memory plan; the image (made once, kept in the cache); the source (git commit or hashed tarball); the build in the image; the collection; the manifest; `pack`. Prints the peak memory and, if the recipe does not say or says too little, the `build.memory` to write |
+| `panpak build [folder] [--secret-file <f>] [--stub <stub>] [-o <out>] [--update-lock]` (without `--secret-file` the personal key of `~/.config/panpak/secret.key`, made the first time; without `--stub` the runtime that comes with `panpak`, installed if missing) | The lock; the memory plan; the image (made once, kept in the cache); the source (git commit or hashed tarball); the build in the image; the collection, which ends with the glibc family of the image and the interpreters (below); the manifest; `pack`. Prints the peak memory and, if the recipe does not say or says too little, the `build.memory` to write. For the tests only, `--source-file <tarball>` (not in the help) takes the tarball of `source.url` from a local file, its SHA-256 checked as a download's |
 | `panpak pack` | As before, plus: refuses an `[env]` path that is not in the tree, writes `[host].glibc`, warns about a shell script as the entry and about a Qt tree without its plugins |
 
-**Images.** `debian-13` (trixie, the default: a stable base, GTK 4.18 and Qt 6.8) and `debian-14` (forky, the testing suite of Debian, for an app that needs what trixie does not have yet: GNOME Text Editor 51.0 needs GTK 4.19.4 and libadwaita 1.8; the snapshot of the image has GTK 4.24, libadwaita 1.10, Qt 6.11 and glibc 2.43, so a package made in it needs a system with that glibc or a later one, and `pack` writes it in `[host].glibc`). The patch of GTK 4.18 that `debian-13` carries (defect 54) is not applied to `debian-14`, and whether GTK 4.24 needs one is not tested. The lock of a recipe names the image (`name = "debian-14"`).
+**Images.** `debian-13` (trixie, the default: a stable base, GTK 4.18 and Qt 6.8) and `debian-14` (forky, the testing suite of Debian, for an app that needs what trixie does not have yet: GNOME Text Editor 51.0 needs GTK 4.19.4 and libadwaita 1.8; the snapshot of the image has GTK 4.24, libadwaita 1.10, Qt 6.11 and glibc 2.43, and `pack` writes the version that the files ask in `[host].glibc`; the package carries the glibc family of the image, below). The patch of GTK 4.18 that `debian-13` carries (defect 54) is not applied to `debian-14`, and whether GTK 4.24 needs one is not tested. The lock of a recipe names the image (`name = "debian-14"`).
 
 **Defaults.** `build.image` is `debian-13`; `desktop.sizes` is `[256, 128, 64, 48, 32]`; `build.jobs` is the number of processors (lowered by the memory); `build.network` is `none`.
 

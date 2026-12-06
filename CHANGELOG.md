@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **`panpak build` carries the glibc family of its image (decision 0011, D1; PANPAK-FORMAT.md §7.4, §7.7).** At the end of the collection, after
+  the strip, `build` copies the loader and the libraries of the glibc family of the image into `.panpak/glibc/` (15 files, 4.6 MB on `debian-14`),
+  points the gconv folder and the path of its cache in that `libc.so.6` at `/t/.farm/gconv` (each path found exactly once, or the build stops
+  with the file, the path and the count), and rewrites the interpreter of every program from the loader of the image to `/t/.farm/loader` (another
+  interpreter stops the build). A package built on `debian-14` (glibc 2.43) therefore runs on Ubuntu 24.04 and AlmaLinux 10 with its own glibc,
+  the system's Mesa and the system's conversion modules, and on a newer system with the system's glibc; every built package needs the isolated
+  view. `libthread_db.so.1` leaves the closed list of the family: only a debugger loads it, and as a member it made `floor-check` fail every
+  built package. The `floor` job of the CI builds its test package on `debian-14` with `panpak build`; `panpak build --source-file` (for the
+  tests, not in the help) takes the tarball of `source.url` from a local file, its SHA-256 checked.
+
 - **Runtime level 2: the glibc family of a built package (decision 0011, D1, D4, D5, D7; PANPAK-FORMAT.md §6.1, §7, §7.7).** Every farm has the
   entry `loader`, a link to the loader of the side chosen for the glibc family: the system's for every package of today. For a package that
   carries the family in `.panpak/glibc/`, the family wins only where the glibc of the system is lower than `[host].glibc`; its members then stand
