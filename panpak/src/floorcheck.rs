@@ -279,6 +279,9 @@ fn check_root(
             }
         );
     }
+    if let Some(side) = resolution.wayland {
+        println!("{}", wayland_line(side, tree, &host));
+    }
     for p in &problems {
         let list: Vec<&String> = p.askers.iter().take(MAX_ASKERS).collect();
         let more = p.askers.len().saturating_sub(MAX_ASKERS);
@@ -313,6 +316,40 @@ fn check_root(
 
 /// What the floor system has of `library` at `path`: the version in the name of the real file (`0.22.0` of `libwayland-client.so.0.22.0`), else
 /// the glibc version it defines, else the name of the file.
+/// The line of the Wayland family: the side and the rule that chose it (PANPAK-FORMAT.md §7.7).
+fn wayland_line(side: abi::WaylandSide, tree: &Path, host: &HashMap<String, PathBuf>) -> String {
+    use abi::WaylandWhy as W;
+    let client = abi::WAYLAND_FAMILY[0];
+    let who = if side.package {
+        "the package's"
+    } else {
+        "the system's"
+    };
+    let reason = match side.why {
+        W::PackageHasMore => {
+            "the package's copy exports every symbol of the system's and more".to_string()
+        }
+        W::SystemHasAll => "the system's copy exports every symbol of the package's".to_string(),
+        W::OnlyThisSideHasAsked => {
+            format!("neither contains the other; only {who} defines what the files ask")
+        }
+        W::BothOrNeitherHaveAsked => {
+            "neither contains the other; both or neither define what the files ask".to_string()
+        }
+        W::PreferHost => "prefer_host names a member".to_string(),
+        W::NoSystemCopy => format!("the system has no {client}"),
+    };
+    if side.package {
+        let carried = have(&tree.join(abi::WAYLAND_DIR).join(client), client);
+        format!("Wayland: the package's ({carried}); {reason}")
+    } else {
+        let have = host
+            .get(client)
+            .map_or_else(|| "-".to_string(), |p| have(p, client));
+        format!("Wayland: the system's ({have}); {reason}")
+    }
+}
+
 fn have(path: &Path, library: &str) -> String {
     let real = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let name = real

@@ -15,6 +15,9 @@ Checked:
 - libglvnd: from the system where it is whole, from the package where it is not;
 - gconv: the private symbol that the family's `libc.so.6` (given with `--family-libc`) does not define, and only that one;
 - the glibc read from the copy of a system is the one of the system it was copied from (`--system-glibc`);
+- the Wayland family of `.panpak/wayland/` (PANPAK-FORMAT.md §7.7): the package's copy with more symbols, the system's with all of them, two copies
+  that do not contain each other (with the symbols the files ask defined by one side, and by both), `prefer_host`, a system without
+  `libwayland-client.so.0`; and `pack` refuses anything but the members in that folder (`PANPAK-E0013`);
 - nothing of the package runs: a package whose entry and whose script would leave a mark, checked with `readelf`, `ldd`, `objdump`, `file` and
   `ldconfig` replaced by programs that leave a mark: no mark is left.
 """
@@ -48,6 +51,10 @@ APP_C = '''int floor_a(void); int floor_b(void); int floor_s_new(void); int floo
 int main(void) { return floor_a() + floor_b() + floor_s_new() + floor_u_new() + gone() + egl_get(); }
 '''
 MARK_C = '#include <stdio.h>\nint main(void) { FILE *f = fopen("%s", "w"); if (f) fclose(f); return 0; }\n'
+WL_SMALL = 'int wl_a(void) { return 1; }\nint wl_b(void) { return 2; }\n'
+WL_BIG = WL_SMALL + 'int wl_c(void) { return 3; }\n'
+WL_X = WL_SMALL + 'int wl_x(void) { return 4; }\n'
+WL_Y = WL_SMALL + 'int wl_y(void) { return 5; }\n'
 TOOLS = ('readelf', 'ldd', 'objdump', 'file', 'ldconfig', 'nm', 'strings')
 
 
@@ -99,6 +106,74 @@ def system(root, real_libc, real_loader):
     shutil.copy(real_loader, d / 'ld-linux-x86-64.so.2')
     (root / 'lib').symlink_to('usr/lib')
     return d
+
+
+def wl_package(env, tmp, key, name, carried, calls, prefer=False):
+    """A package whose program calls `calls` of `libwayland-client.so.0`, which it carries (made from `carried`) in `.panpak/wayland/`, with
+    `libwayland-egl.so.1`."""
+    tree = tmp / name
+    wl = tree / '.panpak/wayland'
+    wl.mkdir(parents=True)
+    (tree / 'bin').mkdir()
+    lib(env, wl, 'libwayland-client.so.0', carried, None, tmp)
+    lib(env, wl, 'libwayland-egl.so.1', 'int wl_egl(void) { return 1; }\n', None, tmp)
+    src = tmp / 'src' / f'{name}.c'
+    src.write_text(''.join(f'int {c}(void);\n' for c in calls) + 'int main(void) { return ' + ' + '.join(f'{c}()' for c in calls) + '; }\n')
+    run(['gcc', '-o', tree / 'bin/app', src, f'-L{wl}', '-l:libwayland-client.so.0'], env)
+    toml = f'[app]\nid="org.example.{name.replace("-", "")}"\nname="W"\nversion="1"\nentry="bin/app"\n'
+    if prefer:
+        toml += '[abi]\nprefer_host = ["libwayland-client.so.0"]\n'
+    (tree / 'panpak.toml').write_text(toml)
+    out = tmp / f'{name}.panpak'
+    pack(tree, out, key, env)
+    return out, tree
+
+
+def wayland(env, tmp, key, real_libc, real_loader, fc):
+    """The rules of the Wayland family, through floor-check, and the folder that `pack` accepts."""
+    systems = {}
+    for name, source, version in (('wl-small', WL_SMALL, '0.21.0'), ('wl-big', WL_BIG, '0.23.0'), ('wl-y', WL_Y, '0.22.0'), ('wl-none', None, '')):
+        d = system(tmp / name, real_libc, real_loader)
+        if source:
+            lib(env, d, 'libwayland-client.so.0', source, None, tmp, real=f'libwayland-client.so.{version}')
+            lib(env, d, 'libwayland-egl.so.1', 'int wl_egl(void) { return 1; }\n', None, tmp)
+        systems[name] = tmp / name
+    more, _ = wl_package(env, tmp, key, 'wl-more', WL_BIG, ['wl_a', 'wl_c'])
+    only_pkg, _ = wl_package(env, tmp, key, 'wl-x', WL_X, ['wl_x'])
+    both, _ = wl_package(env, tmp, key, 'wl-xa', WL_X, ['wl_a'])
+    prefer, _ = wl_package(env, tmp, key, 'wl-prefer', WL_BIG, ['wl_a'], prefer=True)
+    carried = "Wayland: the package's (libwayland-client.so.0); "
+    cases = [
+        (more, 'wl-small', carried + "the package's copy exports every symbol of the system's and more"),
+        (more, 'wl-big', "Wayland: the system's (0.23.0); the system's copy exports every symbol of the package's"),
+        (more, 'wl-none', carried + 'the system has no libwayland-client.so.0'),
+        (only_pkg, 'wl-y', carried + "neither contains the other; only the package's defines what the files ask"),
+        (both, 'wl-y', "Wayland: the system's (0.22.0); neither contains the other; both or neither define what the files ask"),
+        (prefer, 'wl-small', "Wayland: the system's (0.21.0); prefer_host names a member"),
+    ]
+    for pkg, floor, want in cases:
+        p = run([*fc, pkg, '--root', systems[floor]], env)
+        lines = p.stdout.splitlines()
+        assert want in lines, (pkg.name, floor, p.stdout)
+        assert any(x.startswith(f'{floor}: nothing missing (') for x in lines), (pkg.name, floor, p.stdout)
+    # The side that loses is not used: the package's copy has wl_x, the system's does not, and with prefer_host the system's is taken.
+    x_prefer, _ = wl_package(env, tmp, key, 'wl-xprefer', WL_X, ['wl_x'], prefer=True)
+    p = run([*fc, x_prefer, '--root', systems['wl-y']], env, code=1)
+    assert ('the package needs the symbol wl_x, and no library of the floor system (wl-y) defines it: it will not start there. '
+            'Asked by: bin/app') in p.stdout.splitlines(), p.stdout
+    # prefer_host with a system that lacks the family stops the resolution.
+    run([*fc, prefer, '--root', systems['wl-none']], env, code=2)
+
+    # pack: only the members, as files, and libwayland-client.so.0 among them.
+    for name, bad in (('extra', lambda wl: (wl / 'libextra.so.1').write_text('x')),
+                      ('link', lambda wl: (wl / 'libwayland-cursor.so.0').symlink_to('libwayland-egl.so.1')),
+                      ('folder', lambda wl: (wl / 'sub').mkdir()),
+                      ('noclient', lambda wl: (wl / 'libwayland-client.so.0').unlink())):
+        _, tree = wl_package(env, tmp, key, f'wl-bad-{name}', WL_SMALL, ['wl_a'])
+        bad(tree / '.panpak/wayland')
+        args = [BIN / 'panpak', 'pack', tree, '--stub', BIN / 'panpak-stub', '--secret-file', key, '-o', tmp / f'bad-{name}.panpak']
+        p = run(args, env, code=1)
+        assert 'PANPAK-E0013' in p.stderr, (name, p.stderr)
 
 
 def main():
@@ -209,7 +284,10 @@ def main():
         run([*fc, pkg, '--root', tmp / 'nothing'], env, code=2)
         run([*fc, '--bogus'], env, code=2)
 
-        # 6. Nothing of the package runs, and no tool is run on its files.
+        # 6. The Wayland family.
+        wayland(env, tmp, key, real_libc, real_loader, fc)
+
+        # 7. Nothing of the package runs, and no tool is run on its files.
         marks = tmp / 'marks'
         marks.mkdir()
         probe = tmp / 'probe'

@@ -3954,6 +3954,52 @@ pub mod abi {
         }
 
         #[test]
+        fn the_folder_of_the_wayland_family_is_not_in_the_inventory_of_the_tree() {
+            let t = scratch("wayland-inventory");
+            fs::create_dir_all(t.join("lib")).unwrap();
+            fs::create_dir_all(t.join(WAYLAND_DIR)).unwrap();
+            fs::write(t.join("lib/libfoo.so.1"), b"x").unwrap();
+            fs::write(t.join(WAYLAND_DIR).join("libwayland-client.so.0"), b"x").unwrap();
+            std::os::unix::fs::symlink(
+                Path::new("..")
+                    .join(WAYLAND_DIR)
+                    .join("libwayland-client.so.0"),
+                t.join("lib/libwayland-client.so.0"),
+            )
+            .unwrap();
+            let map = bundled_libs(&t);
+            assert!(map.contains_key("libfoo.so.1"));
+            assert!(!map.contains_key("libwayland-client.so.0"), "{map:?}");
+            assert_eq!(
+                wayland_carried(&t).get("libwayland-client.so.0"),
+                Some(&Path::new(WAYLAND_DIR).join("libwayland-client.so.0"))
+            );
+            let entry = |p: &str, kind: crate::Kind| crate::Entry {
+                path: PathBuf::from(p),
+                mode: 0o644,
+                kind,
+                info: Default::default(),
+            };
+            let file = || crate::Kind::File { chunks: Vec::new() };
+            let entries = vec![
+                entry("lib/libfoo.so.1", file()),
+                entry(".panpak/wayland/libwayland-client.so.0", file()),
+                entry(
+                    "lib/libwayland-client.so.0",
+                    crate::Kind::Link("../.panpak/wayland/libwayland-client.so.0".into()),
+                ),
+            ];
+            let map = bundled_libs_from_entries(&entries);
+            assert!(map.contains_key("libfoo.so.1"));
+            assert!(!map.contains_key("libwayland-client.so.0"), "{map:?}");
+            assert!(in_reserved(Path::new(
+                ".panpak/wayland/libwayland-egl.so.1"
+            )));
+            assert!(!in_reserved(Path::new(".panpak/icons/x.png")));
+            let _ = fs::remove_dir_all(&t);
+        }
+
+        #[test]
         fn a_path_of_another_system_never_leads_out_of_its_folder() {
             use std::os::unix::fs::symlink;
             let r = scratch("in-root");
@@ -4084,7 +4130,7 @@ pub mod abi {
                                 p.parent().unwrap_or(tree).join(tgt)
                             };
                             if let Ok(rel) = abs.strip_prefix(tree) {
-                                if tree.join(rel).exists() {
+                                if tree.join(rel).exists() && !in_reserved(rel) {
                                     if is_lib || is_loader {
                                         map.entry(name).or_insert_with(|| rel.to_path_buf());
                                     } else {
@@ -4097,6 +4143,10 @@ pub mod abi {
                     continue;
                 }
                 if m.is_dir() {
+                    // The folder of a family: not libraries of the app (PANPAK-FORMAT.md §7.7).
+                    if p.strip_prefix(tree).is_ok_and(in_reserved) {
+                        continue;
+                    }
                     // Descends everywhere (symlinks are not followed: no cycles).
                     // Filtering by dir name ("only lib*") misses libs
                     // bundled in non-standard paths (e.g. PyQt5's Qt under
@@ -4182,7 +4232,10 @@ pub mod abi {
             None
         };
         let mut map = HashMap::new();
-        let mut sorted: Vec<&crate::Entry> = entries.iter().collect();
+        // The files of a family's folder are not libraries of the app, also through a link.
+        let resolve = |start: &Path| resolve(start).filter(|r| !in_reserved(r));
+        let mut sorted: Vec<&crate::Entry> =
+            entries.iter().filter(|e| !in_reserved(&e.path)).collect();
         sorted.sort_by(|a, b| a.path.cmp(&b.path));
         // The same order of precedence as the folder: libraries and the loader by name, then ELF files by name, then other links to a `.so`, then the SONAMEs.
         let mut elfs: Vec<&crate::Entry> = Vec::new();
@@ -4354,6 +4407,164 @@ pub mod abi {
     /// True for a library of the libglvnd family.
     pub fn is_glvnd(n: &str) -> bool {
         GLVND_FAMILY.contains(&n)
+    }
+
+    /// The folder of a built package with its Wayland family (PANPAK-FORMAT.md §7.7). Its files are not libraries of the app: they are not in the
+    /// inventory of the tree, in `[abi].needs` or in the report of the modules, and the start takes them only when the family's side is the package's.
+    pub const WAYLAND_DIR: &str = ".panpak/wayland";
+    /// The members of the Wayland family, which come from one side together. The first one decides the side.
+    pub const WAYLAND_FAMILY: &[&str] = &[
+        "libwayland-client.so.0",
+        "libwayland-egl.so.1",
+        "libwayland-cursor.so.0",
+        "libwayland-server.so.0",
+    ];
+
+    /// True for a path of the tree (relative, `..` read as written) in a folder reserved for a family.
+    pub fn in_reserved(rel: &Path) -> bool {
+        let mut p = PathBuf::new();
+        for c in rel.components() {
+            match c {
+                std::path::Component::ParentDir => {
+                    p.pop();
+                }
+                std::path::Component::Normal(n) => p.push(n),
+                _ => {}
+            }
+        }
+        p.starts_with(WAYLAND_DIR)
+    }
+
+    /// The members of the Wayland family that the tree carries: name -> path relative to the tree. Only regular files count (`pack` refuses
+    /// anything else there).
+    pub fn wayland_carried(tree: &Path) -> HashMap<String, PathBuf> {
+        WAYLAND_FAMILY
+            .iter()
+            .map(|n| Path::new(WAYLAND_DIR).join(n))
+            .filter(|r| fs::symlink_metadata(tree.join(r)).is_ok_and(|m| m.file_type().is_file()))
+            .map(|r| (r.file_name().unwrap().to_string_lossy().into_owned(), r))
+            .collect()
+    }
+
+    /// Why the Wayland family comes from its side (the rules of PANPAK-FORMAT.md §7.7, in order).
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum WaylandWhy {
+        /// `prefer_host` names a member (rule 4).
+        PreferHost,
+        /// The system has no `libwayland-client.so.0` (rule 5).
+        NoSystemCopy,
+        /// The package's copy exports every symbol of the system's and at least one more (rule 1).
+        PackageHasMore,
+        /// The system's copy exports every symbol of the package's (rule 2).
+        SystemHasAll,
+        /// Neither contains the other, and only the side chosen defines what the files ask (rule 3).
+        OnlyThisSideHasAsked,
+        /// Neither contains the other, and both sides or neither define what the files ask: the system (rule 3).
+        BothOrNeitherHaveAsked,
+    }
+
+    /// The side of the Wayland family of a package that carries it.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub struct WaylandSide {
+        /// True for the package's copy.
+        pub package: bool,
+        pub why: WaylandWhy,
+    }
+
+    /// The symbols that a library defines (their hashes), empty when it cannot be read.
+    fn exported(files: &mut InfoCache, p: &Path) -> HashSet<u64> {
+        files
+            .get(p)
+            .map(|i| i.syms.defined.iter().copied().collect())
+            .unwrap_or_default()
+    }
+
+    /// The rules of the Wayland family that need only the two copies of `libwayland-client.so.0` (1, 2, 4, 5); `None` when neither copy contains
+    /// the other (rule 3 needs the files of the process: `wayland_by_asked`). `carried` has `libwayland-client.so.0`.
+    pub fn wayland_by_exports(
+        files: &mut InfoCache,
+        prefer_host: &[String],
+        host: &HashMap<String, PathBuf>,
+        tree: &Path,
+        carried: &HashMap<String, PathBuf>,
+    ) -> Result<Option<WaylandSide>> {
+        let side = |package, why| Ok(Some(WaylandSide { package, why }));
+        if WAYLAND_FAMILY
+            .iter()
+            .any(|n| prefer_host.iter().any(|g| glob_match(g, n)))
+        {
+            // The whole family from the system: a member that the package carries and the system lacks stops the start.
+            for n in WAYLAND_FAMILY.iter().filter(|n| carried.contains_key(**n)) {
+                ensure!(
+                    host.contains_key(*n),
+                    "{n} is prefer_host but missing on the host: no substitution"
+                );
+            }
+            return side(false, WaylandWhy::PreferHost);
+        }
+        let Some(sys) = host.get(WAYLAND_FAMILY[0]) else {
+            return side(true, WaylandWhy::NoSystemCopy);
+        };
+        let pkg = exported(files, &tree.join(&carried[WAYLAND_FAMILY[0]]));
+        let sys = exported(files, sys);
+        if pkg.len() > sys.len() && pkg.is_superset(&sys) {
+            return side(true, WaylandWhy::PackageHasMore);
+        }
+        if sys.is_superset(&pkg) {
+            return side(false, WaylandWhy::SystemHasAll);
+        }
+        Ok(None)
+    }
+
+    /// Rule 3 of the Wayland family: neither copy of `libwayland-client.so.0` contains the other. The side whose copy defines every symbol that
+    /// `modules` (the ELF files of the process) ask of it; the system when both do or neither does.
+    pub fn wayland_by_asked(
+        files: &mut InfoCache,
+        modules: &[PathBuf],
+        host: &HashMap<String, PathBuf>,
+        tree: &Path,
+        carried: &HashMap<String, PathBuf>,
+    ) -> WaylandSide {
+        let client = WAYLAND_FAMILY[0];
+        let pkg = exported(files, &tree.join(&carried[client]));
+        let sys = host
+            .get(client)
+            .map(|p| exported(files, p))
+            .unwrap_or_default();
+        // A symbol is asked of `libwayland-client.so.0` by a file that needs it, when one of the two copies defines it (the others are asked of
+        // other libraries).
+        let mut asked = HashSet::new();
+        for m in modules {
+            let Some(info) = files.get(m) else { continue };
+            if !info.needs.iter().any(|n| n == client) {
+                continue;
+            }
+            for u in &info.syms.undefined {
+                if u.version.as_ref().is_some_and(|(_, file)| file != client) {
+                    continue;
+                }
+                let h = crate::elfsym::sym_hash(u.name.as_bytes(), None);
+                if pkg.contains(&h) || sys.contains(&h) {
+                    asked.insert(h);
+                }
+            }
+        }
+        let pkg_ok = asked.iter().all(|h| pkg.contains(h));
+        let sys_ok = asked.iter().all(|h| sys.contains(h));
+        match (pkg_ok, sys_ok) {
+            (true, false) => WaylandSide {
+                package: true,
+                why: WaylandWhy::OnlyThisSideHasAsked,
+            },
+            (false, true) => WaylandSide {
+                package: false,
+                why: WaylandWhy::OnlyThisSideHasAsked,
+            },
+            _ => WaylandSide {
+                package: false,
+                why: WaylandWhy::BothOrNeitherHaveAsked,
+            },
+        }
     }
 
     /// True when the family is used: the app asks for one of its names, or the package carries one.
@@ -5021,6 +5232,8 @@ pub mod abi {
         /// named in `needs` (also the ones not chosen) and the loader. If one of them changes, the
         /// decision has to be made again.
         pub inputs: Vec<PathBuf>,
+        /// The side of the Wayland family, for a package that carries it (`.panpak/wayland/`).
+        pub wayland: Option<WaylandSide>,
     }
 
     /// The dynamic loader in use: the bundled one (glibc in the bundle) or the system's.
@@ -5143,6 +5356,7 @@ pub mod abi {
             changed,
             steps,
             inputs,
+            wayland: None,
         })
     }
 
@@ -5152,6 +5366,10 @@ pub mod abi {
     /// libraries that only modules ask for are left out when nothing provides them, and so are the names of `also_optional`
     /// (`panpak floor-check` gives the ones it already reported missing). A library that nothing provides fails with `Unresolved`, which says
     /// which chosen library asked for it.
+    ///
+    /// A package that carries the Wayland family (`.panpak/wayland/`) gets one side for all of it first (`wayland_side`, PANPAK-FORMAT.md §7.7):
+    /// the members of the side that loses are taken out of its inventory, and every member of the side that wins is a library of the start, so the
+    /// farm links it. A package without the family is resolved as before.
     #[allow(clippy::too_many_arguments)]
     pub fn resolve_tree(
         files: &mut InfoCache,
@@ -5162,8 +5380,135 @@ pub mod abi {
         bundled: &HashMap<String, PathBuf>,
         also_optional: &[String],
     ) -> Result<Resolution> {
+        let carried = wayland_carried(tree);
+        if !carried.contains_key(WAYLAND_FAMILY[0]) {
+            return resolve_tree_with(files, root, tree, man, host, bundled, also_optional, &[]);
+        }
+        let prefer = man
+            .abi
+            .as_ref()
+            .and_then(|v| v.prefer_host.clone())
+            .unwrap_or_default();
+        let side = match wayland_by_exports(files, &prefer, host, tree, &carried)? {
+            Some(side) => side,
+            // Neither copy contains the other: the symbols that the files of the process ask, with the system's copy as today.
+            None => {
+                let modules =
+                    match resolve_closure(files, tree, man, host, bundled, also_optional, &[]) {
+                        Ok(c) => elf_modules(tree, &man.app.entry, &c.decisions),
+                        Err(_) => elf_modules(tree, &man.app.entry, &[]),
+                    };
+                wayland_by_asked(files, &modules, host, tree, &carried)
+            }
+        };
+        let (mut host2, mut bundled2) = (host.clone(), bundled.clone());
+        let mut members = Vec::new();
+        for n in WAYLAND_FAMILY {
+            host2.remove(*n);
+            bundled2.remove(*n);
+            if side.package {
+                if let Some(r) = carried.get(*n) {
+                    bundled2.insert(n.to_string(), r.clone());
+                    members.push(n.to_string());
+                }
+            } else if let Some(p) = host.get(*n) {
+                host2.insert(n.to_string(), p.clone());
+                members.push(n.to_string());
+            }
+        }
+        let mut res = resolve_tree_with(
+            files,
+            root,
+            tree,
+            man,
+            &host2,
+            &bundled2,
+            also_optional,
+            &members,
+        )?;
+        // The system's copy decides the side: a change of it makes the decision again.
+        res.inputs.extend(host.get(WAYLAND_FAMILY[0]).cloned());
+        res.inputs.sort();
+        res.inputs.dedup();
+        res.wayland = Some(side);
+        Ok(res)
+    }
+
+    /// `resolve_tree` with the inventories as they are, and `extra` libraries added to what the manifest names.
+    #[allow(clippy::too_many_arguments)]
+    fn resolve_tree_with(
+        files: &mut InfoCache,
+        root: &Path,
+        tree: &Path,
+        man: &crate::Manifest,
+        host: &HashMap<String, PathBuf>,
+        bundled: &HashMap<String, PathBuf>,
+        also_optional: &[String],
+        extra: &[String],
+    ) -> Result<Resolution> {
+        let c = resolve_closure(files, tree, man, host, bundled, also_optional, extra)?;
+        let prefer = man
+            .abi
+            .as_ref()
+            .and_then(|v| v.prefer_host.clone())
+            .unwrap_or_default();
+        resolve_consistent(
+            files,
+            root,
+            tree,
+            &man.app.entry,
+            &c.needs,
+            &prefer,
+            &c.allowed,
+            host,
+            bundled,
+        )
+        .map_err(|e| with_askers(e, &c.asked_by))
+    }
+
+    /// An `Unresolved` with the libraries that asked for its names.
+    fn with_askers(e: anyhow::Error, asked_by: &[(String, PathBuf)]) -> anyhow::Error {
+        match e.downcast::<Unresolved>() {
+            Ok(u) => anyhow::Error::new(Unresolved {
+                asked_by: asked_by
+                    .iter()
+                    .filter(|(n, _)| u.names.contains(n))
+                    .cloned()
+                    .collect(),
+                names: u.names,
+            }),
+            Err(e) => e,
+        }
+    }
+
+    /// The libraries of a start, before the symbol check.
+    struct Closure {
+        needs: Vec<String>,
+        /// The names that may be missing: the ones only modules ask for, and `also_optional`.
+        allowed: Vec<String>,
+        decisions: Vec<(String, Source)>,
+        /// Each name and the library that asked for it first.
+        asked_by: Vec<(String, PathBuf)>,
+    }
+
+    /// The libraries of a start: what the manifest names (and `extra`) and, level by level, what the chosen ones need (`DT_NEEDED`).
+    #[allow(clippy::too_many_arguments)]
+    fn resolve_closure(
+        files: &mut InfoCache,
+        tree: &Path,
+        man: &crate::Manifest,
+        host: &HashMap<String, PathBuf>,
+        bundled: &HashMap<String, PathBuf>,
+        also_optional: &[String],
+        extra: &[String],
+    ) -> Result<Closure> {
         let a = man.abi.as_ref();
         let mut needs = a.and_then(|v| v.needs.clone()).unwrap_or_default();
+        for n in extra {
+            if !needs.contains(n) {
+                needs.push(n.clone());
+            }
+        }
         let prefer = a.and_then(|v| v.prefer_host.clone()).unwrap_or_default();
         // The libraries that only modules ask for are left out when nothing provides them; a library that a program asks for is an error (the signed report of the modules).
         let report =
@@ -5178,19 +5523,7 @@ pub mod abi {
         // The needs grow to the closure of DT_NEEDED of what is decided.
         let mut seen: HashSet<String> = needs.iter().cloned().collect();
         let mut asked_by: Vec<(String, PathBuf)> = Vec::new();
-        let with_askers =
-            |e: anyhow::Error, asked_by: &[(String, PathBuf)]| match e.downcast::<Unresolved>() {
-                Ok(u) => anyhow::Error::new(Unresolved {
-                    asked_by: asked_by
-                        .iter()
-                        .filter(|(n, _)| u.names.contains(n))
-                        .cloned()
-                        .collect(),
-                    names: u.names,
-                }),
-                Err(e) => e,
-            };
-        loop {
+        let decisions = loop {
             let decisions = decide(&needs, &prefer, &optional_of(&needs), host, bundled)
                 .map_err(|e| with_askers(e, &asked_by))?;
             let paths: Vec<PathBuf> = decisions
@@ -5211,23 +5544,17 @@ pub mod abi {
                 }
             }
             if extra.is_empty() {
-                break;
+                break decisions;
             }
             needs.extend(extra);
-        }
+        };
         let allowed = optional_of(&needs);
-        resolve_consistent(
-            files,
-            root,
-            tree,
-            &man.app.entry,
-            &needs,
-            &prefer,
-            &allowed,
-            host,
-            bundled,
-        )
-        .map_err(|e| with_askers(e, &asked_by))
+        Ok(Closure {
+            needs,
+            allowed,
+            decisions,
+            asked_by,
+        })
     }
 
     /// Libraries to take from their other copy so that a missing symbol gets defined: name -> true for

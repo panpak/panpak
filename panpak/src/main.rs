@@ -2474,16 +2474,22 @@ const LICENSE_FILES: [(&str, &str); 4] = [
 ];
 
 /// Add `.panpak/licenses/*` to the payload. The `.panpak` top level is
-/// reserved: a tree that already uses it is refused.
+/// reserved: a tree that already uses it is refused, except for the folder of the Wayland family that `panpak build` fills (PANPAK-FORMAT.md
+/// §7.7, checked by `check_reserved_folders`).
 fn add_license_entries(payload: &mut Vec<PayloadEntry>) -> Result<()> {
+    let top = Path::new(panpak_core::RESERVED_TOP);
     ensure!(
-        !payload
-            .iter()
-            .any(|p| p.entry.path.starts_with(panpak_core::RESERVED_TOP)),
+        !payload.iter().any(|p| p.entry.path.starts_with(top)
+            && p.entry.path != top
+            && !panpak_core::abi::in_reserved(&p.entry.path)),
         "the top-level path {} is reserved for embedded licenses: rename it in the tree",
         panpak_core::RESERVED_TOP
     );
+    let has_top = payload.iter().any(|p| p.entry.path == top);
     for dir in [panpak_core::RESERVED_TOP, panpak_core::LICENSES_DIR] {
+        if dir == panpak_core::RESERVED_TOP && has_top {
+            continue;
+        }
         payload.push(PayloadEntry {
             entry: Entry {
                 path: PathBuf::from(dir),
@@ -2854,6 +2860,39 @@ fn normalized_domain(d: &str) -> String {
     panpak_core::domain::ascii_form(&nfc)
 }
 
+/// The folder of the Wayland family (PANPAK-FORMAT.md §7.7): its members as regular files with their names, `libwayland-client.so.0` among them,
+/// and nothing else (`PANPAK-E0013`).
+fn check_reserved_folders(payload: &[PayloadEntry]) -> Result<()> {
+    use panpak_core::abi::{WAYLAND_DIR, WAYLAND_FAMILY};
+    let dir = Path::new(WAYLAND_DIR);
+    let mut client = None;
+    for p in payload.iter().filter(|p| p.entry.path.starts_with(dir)) {
+        let path = &p.entry.path;
+        if path == dir {
+            continue;
+        }
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        let member = path.parent() == Some(dir) && WAYLAND_FAMILY.contains(&name);
+        if !member || !matches!(p.entry.kind, Kind::File { .. }) {
+            return Err(panpak_core::coded(
+                panpak_core::ErrorCode::E0013,
+                format!("{}: {WAYLAND_DIR}/ holds only the Wayland libraries, as files with their names", path.display()),
+            ));
+        }
+        if name == WAYLAND_FAMILY[0] {
+            client = Some(path);
+        }
+    }
+    let has_dir = payload.iter().any(|p| p.entry.path.starts_with(dir));
+    if has_dir && client.is_none() {
+        return Err(panpak_core::coded(
+            panpak_core::ErrorCode::E0013,
+            format!("{WAYLAND_DIR}/ has no {}", WAYLAND_FAMILY[0]),
+        ));
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 fn cmd_pack(
     dir: &Path,
@@ -3008,6 +3047,7 @@ fn cmd_pack(
     panpak_core::trust::check(&man).context("[trust] of the package")?;
 
     let mut payload = walk_tree(dir)?;
+    check_reserved_folders(&payload)?;
     check_library_path_links(&man.app.id, &payload)?;
     add_license_entries(&mut payload)?;
     // The release: the numbers come from the input (or from the earlier package) and the history of the channel from the earlier package.
@@ -3238,7 +3278,8 @@ fn cmd_pack(
         for p in payload.iter_mut() {
             if let (Some(src), None, Kind::File { .. }) = (&p.source, &p.data, &p.entry.kind) {
                 p.entry.info = file_info_of(src, p.entry.mode)?;
-                if p.entry.info.is_elf() {
+                // The files of a family's folder are not libraries of the app (PANPAK-FORMAT.md §7.7).
+                if p.entry.info.is_elf() && !panpak_core::abi::in_reserved(&p.entry.path) {
                     let interp = panpak_core::interp::read(
                         &File::open(src).with_context(|| format!("read {}", src.display()))?,
                     )
@@ -3414,7 +3455,10 @@ fn cmd_pack(
             .any(|p| p.entry.path.file_name().is_some_and(|n| n == "libc.so.6"));
         let mut best: Option<Vec<u32>> = None;
         if !bundles_libc {
-            for p in payload.iter() {
+            for p in payload
+                .iter()
+                .filter(|p| !panpak_core::abi::in_reserved(&p.entry.path))
+            {
                 if let Some(src) = &p.source {
                     if let Some(v) = panpak_core::glibc_needed(src)
                         .with_context(|| format!("scan {}", src.display()))?
