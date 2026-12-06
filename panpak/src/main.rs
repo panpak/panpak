@@ -2485,7 +2485,20 @@ fn add_license_entries(payload: &mut Vec<PayloadEntry>) -> Result<()> {
         "the top-level path {} is reserved for embedded licenses: rename it in the tree",
         panpak_core::RESERVED_TOP
     );
-    let has_top = payload.iter().any(|p| p.entry.path == top);
+    // The folder itself, when the input has it (for `.panpak/wayland/`), must be a folder; it gets the mode pack gives it.
+    ensure!(
+        payload
+            .iter()
+            .filter(|p| p.entry.path == top)
+            .all(|p| matches!(p.entry.kind, Kind::Dir)),
+        "the top-level path {} is reserved for embedded licenses: rename it in the tree",
+        panpak_core::RESERVED_TOP
+    );
+    let mut has_top = false;
+    for p in payload.iter_mut().filter(|p| p.entry.path == top) {
+        p.entry.mode = 0o755;
+        has_top = true;
+    }
     for dir in [panpak_core::RESERVED_TOP, panpak_core::LICENSES_DIR] {
         if dir == panpak_core::RESERVED_TOP && has_top {
             continue;

@@ -174,6 +174,21 @@ def wayland(env, tmp, key, real_libc, real_loader, fc):
         args = [BIN / 'panpak', 'pack', tree, '--stub', BIN / 'panpak-stub', '--secret-file', key, '-o', tmp / f'bad-{name}.panpak']
         p = run(args, env, code=1)
         assert 'PANPAK-E0013' in p.stderr, (name, p.stderr)
+    # The reserved top itself must be a folder: a file or a link there is refused, as before the Wayland folder.
+    for name in ('file', 'link'):
+        tree = tmp / f'top-{name}'
+        (tree / 'bin').mkdir(parents=True)
+        (tree / 'bin/app').write_text('#!/bin/sh\n')
+        (tree / 'bin/app').chmod(0o755)
+        (tree / 'panpak.toml').write_text('[app]\nid="org.example.top"\nname="T"\nversion="1"\nentry="bin/app"\n')
+        (tree / 'other').mkdir()
+        if name == 'file':
+            (tree / '.panpak').write_text('x')
+        else:
+            (tree / '.panpak').symlink_to('other')
+        args = [BIN / 'panpak', 'pack', tree, '--stub', BIN / 'panpak-stub', '--secret-file', key, '-o', tmp / f'top-{name}.panpak']
+        p = run(args, env, code=1)
+        assert 'is reserved for embedded licenses' in p.stderr, (name, p.stderr)
 
 
 def main():
