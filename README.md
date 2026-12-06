@@ -105,7 +105,7 @@ files = ["COPYING"]
 ```
 
 `panpak build` checks the memory the build needs before it starts, collects the libraries, plugins and
-icons the app uses, carries the glibc of its build image for older systems, writes the minimum glibc version into the manifest, and signs the package. This recipe is
+icons the app uses, carries the C library and the Wayland libraries of its build image, for older systems, writes the minimum glibc version into the manifest, and signs the package. This recipe is
 the one in the [Quick start](#quick-start), and it builds in about 10 s once the build image exists (the
 first build makes the image: several minutes). See [docs/SOURCE-BUILD.md](docs/SOURCE-BUILD.md).
 
@@ -157,9 +157,10 @@ When an installed app starts:
 1. The launcher runs the installed runtime, never code from the package.
 2. The runtime checks the signature, the pinned key and the index. The app's tree was made when you installed it, from chunks that are each
    checked, so the app is ready when `install` ends and the tree is read-only.
-3. It resolves the libraries: those in the package first, the C library and the graphics stack from the
-   system; the OpenGL dispatchers (libglvnd) all from the system when it has `libGLdispatch` and every one that the package carries or asks for, otherwise all
-   from the package. A missing or incoherent set is an error, never a guess.
+3. It resolves the libraries: those in the package first, and the graphics drivers from the system. A package built from source also carries a C
+   library and Wayland libraries, used only where the system's are too old (the exact rules are in
+   [PANPAK-FORMAT.md §7.7](PANPAK-FORMAT.md#77-the-glibc-and-wayland-families-of-a-built-package-normative)). The OpenGL dispatchers (libglvnd) come
+   all from the system when it has the complete set, otherwise all from the package. A missing or incoherent set is an error, never a guess.
 4. It starts the app in its isolated view, applies Landlock and seccomp, and connects it to its private
    bus.
 
@@ -251,7 +252,7 @@ delta updates that are downloaded in the background and applied when the app is 
 
 Requirements: x86-64 Linux with Landlock enabled (Linux 5.13 or later; newer kernels add more rules),
 bubblewrap and xdg-dbus-proxy for the isolated view and the bus (with a systemd user manager; a package built from source starts only in the
-isolated view), glibc 2.39 or later for packages built from source (they carry a newer glibc and use it only where the system's is older). `panpak doctor` checks a system, and also that every installed app has its menu entry and its
+isolated view), glibc 2.39 or later for packages built from source (they carry a newer glibc and use it only where the system's is too old for them). `panpak doctor` checks a system, and also that every installed app has its menu entry and its
 launcher, and says what to do when one is missing (`panpak doctor --fix` puts back what is missing, only when you run it, and lets an app whose start script could not be recorded try again; `panpak doctor --details` adds the reasons behind a plain line, for example why the start script of an app could not be recorded). Details in
 [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md).
 
