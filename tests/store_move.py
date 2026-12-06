@@ -60,6 +60,12 @@ def env_for(home):
     return env
 
 
+def system_entry(p, tmp):
+    """PANPAK-FORMAT.md §6: a link of a farm to a file of the system is absolute. The store test package has no system library, so these
+    are only the entries `loader` and `gconv` of §7, which name a path outside the test folder."""
+    return p.parent.parent.name == 'farms' and p.name in ('loader', 'gconv') and not os.readlink(p).startswith(str(tmp))
+
+
 def links_of(store):
     """Every link that the store writes itself (not the links inside the trees, which belong to the apps)."""
     out = []
@@ -117,10 +123,11 @@ def main():
             # 1. no link of the store names the path that it was made in
             links = links_of(store_a)
             assert any(p.name == 'current' for p in links) and any(p.name == 'pending' for p in links) and any(p.name == '.farm' for p in links), links
-            bad = [f'{p.relative_to(store_a)} -> {os.readlink(p)}' for p in links if os.readlink(p).startswith('/')]
+            assert any(system_entry(p, tmp) for p in links), 'every farm has the entry loader'
+            bad = [f'{p.relative_to(store_a)} -> {os.readlink(p)}' for p in links if os.readlink(p).startswith('/') and not system_entry(p, tmp)]
             assert not bad, f'links with an absolute path: {bad}'
             assert not [p for p in links if str(home_a) in os.readlink(p)]
-            print(f'{len(links)} links of the store (current, previous, pending, .farm, the runtime link, ...), none with an absolute path PASS')
+            print(f'{len(links)} links of the store (current, previous, pending, .farm, the runtime link, ...), none with an absolute path but the loader of the system PASS')
 
             # 2. the home is copied to another path
             shutil.copytree(home_a, home_b, symlinks=True)
@@ -143,7 +150,7 @@ def main():
             # 3. rolled back there
             run([panpak, 'rollback', ID], env_b)
             assert run([store_b / 'bin/panpak-stub', 'run', store_b / 'apps' / ID / 'current'], env_b).stdout.strip() == 'version 2'
-            assert not [p for p in links_of(store_b) if os.readlink(p).startswith('/')], 'the links that the commands write are relative too'
+            assert not [p for p in links_of(store_b) if os.readlink(p).startswith('/') and not system_entry(p, tmp)], 'the links that the commands write are relative too'
             assert listing(store_a) == before, 'apply and rollback in the copy did not change the original store'
             assert run([store_a / 'bin/panpak-stub', 'run', store_a / 'apps' / ID / 'current'], env_a).stdout.strip().endswith('version 3'), 'the original still starts, from its own place'
             print('rollback in the copy works and writes relative links; the original still starts PASS')
