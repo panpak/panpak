@@ -217,25 +217,33 @@ fn landlock_number(a: landlock::ABI) -> u32 {
     .map_or(1, |i| i as u32 + 1)
 }
 
-/// The glibc of the system as `ldd --version` prints it (`2.39`); `None` for musl and for a system with no `ldd`.
+/// The glibc of the system (`2.39`): the highest `GLIBC_x.y` that its `libc.so.6` defines, which is what a file can ask of it. `None` for musl
+/// and for a system whose `libc.so.6` cannot be read.
 pub fn glibc_of_system() -> Option<String> {
-    let out = std::process::Command::new("ldd")
-        .arg("--version")
-        .output()
-        .ok()?;
-    let first = String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .next()?
-        .to_string();
-    if first.contains("musl") || !first.contains("libc") && !first.contains("GLIBC") {
-        return None;
-    }
-    let ver = first.split_whitespace().last()?.to_string();
-    let head: String = ver
-        .chars()
-        .take_while(|c| c.is_ascii_digit() || *c == '.')
-        .collect();
-    numbers(head.trim_matches('.')).map(|_| head.trim_matches('.').to_string())
+    glibc_of(std::path::Path::new("/"))
+}
+
+/// `glibc_of_system` of the system at `root` (`panpak floor-check` gives the copy of another system).
+pub fn glibc_of(root: &std::path::Path) -> Option<String> {
+    let libc = crate::abi::host_libs_in(root).remove("libc.so.6")?;
+    glibc_of_file(&libc)
+}
+
+/// The highest `GLIBC_x.y` that the `libc.so.6` at `path` defines.
+pub fn glibc_of_file(path: &std::path::Path) -> Option<String> {
+    let info = crate::read_elf_info(path).ok()?;
+    let best = info
+        .syms
+        .verdef
+        .iter()
+        .filter_map(|v| crate::glibc_version_number(v))
+        .max()?;
+    Some(
+        best.iter()
+            .map(u32::to_string)
+            .collect::<Vec<_>>()
+            .join("."),
+    )
 }
 
 /// A message of the catalog and what fills it.
@@ -458,6 +466,28 @@ pub fn start_notes(man: &crate::Manifest, f: &Facts) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The glibc read from the symbols of `libc.so.6` is the one `ldd --version` prints (the way it was read before), on this machine. The CI runs the
+    /// same comparison in the containers of the `distro` job.
+    #[test]
+    fn the_glibc_read_from_the_libc_is_the_one_ldd_prints() {
+        let Ok(out) = std::process::Command::new("ldd")
+            .arg("--version")
+            .env("LC_ALL", "C")
+            .output()
+        else {
+            return; // No ldd: nothing to compare with.
+        };
+        let text = String::from_utf8_lossy(&out.stdout).into_owned()
+            + &String::from_utf8_lossy(&out.stderr);
+        let first = text.lines().next().unwrap_or("");
+        if first.contains("musl") {
+            assert_eq!(glibc_of_system(), None);
+            return;
+        }
+        let ldd = first.split_whitespace().last().unwrap_or("");
+        assert_eq!(glibc_of_system().as_deref(), Some(ldd), "{first}");
+    }
 
     fn facts() -> Facts {
         Facts {

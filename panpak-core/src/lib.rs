@@ -4006,6 +4006,19 @@ pub mod abi {
         }
 
         #[test]
+        fn the_glibc_of_another_system_is_read_from_its_libc() {
+            let Some(libc) = host_libs().remove("libc.so.6") else {
+                return; // musl: no glibc to copy.
+            };
+            let r = scratch("glibc-in-root");
+            fs::create_dir_all(r.join("usr/lib")).unwrap();
+            fs::copy(&libc, r.join("usr/lib/libc.so.6")).unwrap();
+            assert_eq!(crate::host::glibc_of(&r), crate::host::glibc_of_system());
+            assert!(crate::host::glibc_of_system().is_some());
+            let _ = fs::remove_dir_all(&r);
+        }
+
+        #[test]
         fn the_scan_of_the_library_folders_lists_the_loader() {
             let d = std::env::temp_dir().join(format!("panpak-scan-{}", std::process::id()));
             let _ = fs::remove_dir_all(&d);
