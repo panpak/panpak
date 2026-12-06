@@ -3820,13 +3820,14 @@ pub mod abi {
     }
 
     /// The output of `ldconfig -p`: from `PATH` first, then from the folders of the system tools,
-    /// which an ordinary user's `PATH` often lacks.
+    /// which an ordinary user's `PATH` often lacks. In the C locale, as every output of another program that is read.
     pub fn ldconfig_output() -> Option<String> {
         ["ldconfig", "/sbin/ldconfig", "/usr/sbin/ldconfig"]
             .iter()
             .find_map(|c| {
                 let out = std::process::Command::new(c)
                     .arg("-p")
+                    .env("LC_ALL", "C")
                     .output()
                     .ok()
                     .filter(|o| o.status.success())?;
