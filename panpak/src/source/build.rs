@@ -13,6 +13,8 @@ pub struct BuildArgs<'a> {
     pub stub: &'a Path,
     pub out: Option<&'a Path>,
     pub update_lock: bool,
+    /// For the tests: the tarball of `source.url` from this file, not from the network (its SHA-256 is checked).
+    pub source_file: Option<&'a Path>,
 }
 
 /// The steps of a build system, as lists of arguments. `jobs` is the number of parallel jobs.
@@ -153,7 +155,7 @@ pub fn cmd_build(a: BuildArgs) -> Result<PathBuf> {
     super::said_phase("patch", ens.patch, ens.patch_kept);
     let shim = sandbox::shim_in(&cache)?;
     let t = std::time::Instant::now();
-    let src = fetch::fetch(&cache, &r.source)?;
+    let src = fetch::fetch(&cache, &r.source, a.source_file)?;
     super::said_phase("source", t.elapsed(), false);
     let epoch = src.epoch.to_string();
     // 4. The workspace.
@@ -232,6 +234,7 @@ pub fn cmd_build(a: BuildArgs) -> Result<PathBuf> {
                     sha256: Some(d.sha256.clone()),
                     epoch: None,
                 },
+                None,
             )?;
             super::said_phase(&format!("source {}", d.name), td.elapsed(), false);
             mounts.push((fetched.dir, format!("/deps-src/{}", d.name), false));

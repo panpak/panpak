@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The interpreter of an ELF program (its `PT_INTERP`), and the one rewrite of it that `panpak convert` makes. PANPAK-FORMAT.md §7.4.
+//! The interpreter of an ELF program (its `PT_INTERP`), the rewrite of it that `panpak convert` makes, and the one that `panpak build` makes
+//! (`to_farm`). PANPAK-FORMAT.md §7.4.
 //!
 //! Some AppImages name the loader of the C library they carry by a path relative to the working folder
 //! (`.//usr/lib64/ld-linux-x86-64.so.2`, GIMP 3.2): the kernel then finds the loader only when the program is started from the
@@ -200,9 +201,81 @@ pub fn rewrite(f: &File) -> io::Result<Rewrite> {
     Ok(Rewrite::Rewritten)
 }
 
+/// What `to_farm` did to a program.
+#[derive(Debug, PartialEq, Eq)]
+pub enum ToFarm {
+    /// No interpreter (a library, a static program): nothing to do.
+    Untouched,
+    /// The interpreter was `from` and is now `to`.
+    Rewritten,
+    /// The interpreter was already `to`.
+    Already,
+    /// Another interpreter: the text, for the error of `panpak build`.
+    Other(String),
+}
+
+/// Rewrite in place the interpreter of `f` (opened for reading and writing) from `from`, the loader of the build image, to `to`, the entry `loader`
+/// of the farm (PANPAK-FORMAT.md §7.4, "The programs of a built package"). `to` is shorter: the rest of the segment is filled with NUL bytes, so
+/// the length, the layout and the rest of the file stay as they are, and the same input gives the same bytes.
+pub fn to_farm(f: &File, from: &str, to: &str) -> io::Result<ToFarm> {
+    let Some(i) = read(f)? else {
+        return Ok(ToFarm::Untouched);
+    };
+    if i.path == to.as_bytes() {
+        return Ok(ToFarm::Already);
+    }
+    if i.path != from.as_bytes() || !i.ends_with_nul || to.len() as u64 >= i.size {
+        let shown = String::from_utf8_lossy(&i.path)
+            .chars()
+            .map(|c| if c.is_control() { '?' } else { c })
+            .take(200)
+            .collect();
+        return Ok(ToFarm::Other(shown));
+    }
+    let mut seg = vec![0u8; i.size as usize];
+    seg[..to.len()].copy_from_slice(to.as_bytes());
+    f.write_all_at(&seg, i.offset)?;
+    if read(f)?.map(|a| a.path) != Some(to.as_bytes().to_vec()) {
+        return Err(io::Error::other(
+            "the interpreter did not read back as written",
+        ));
+    }
+    Ok(ToFarm::Rewritten)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_loader_of_the_image_becomes_the_loader_of_the_farm_padded_with_nul() {
+        let p = std::env::temp_dir().join(format!("panpak-interp-farm-{}", std::process::id()));
+        let mut want = elf64(b"/lib64/ld-linux-x86-64.so.2\0", 200);
+        fs::write(&p, &want).unwrap();
+        let rw = |p: &PathBuf| {
+            fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(p)
+                .unwrap()
+        };
+        let (from, to) = ("/lib64/ld-linux-x86-64.so.2", "/t/.farm/loader");
+        assert_eq!(to_farm(&rw(&p), from, to).unwrap(), ToFarm::Rewritten);
+        let i = read(&rw(&p)).unwrap().unwrap();
+        assert_eq!((i.path.as_slice(), i.size), (&b"/t/.farm/loader"[..], 28));
+        // Only the segment changed: the path, then NUL bytes to its end.
+        want[200..228].copy_from_slice(b"/t/.farm/loader\0\0\0\0\0\0\0\0\0\0\0\0\0");
+        assert_eq!(fs::read(&p).unwrap(), want);
+        assert_eq!(to_farm(&rw(&p), from, to).unwrap(), ToFarm::Already);
+        fs::write(&p, elf64(b"/lib/ld-linux.so.2\0", 200)).unwrap();
+        assert_eq!(
+            to_farm(&rw(&p), from, to).unwrap(),
+            ToFarm::Other("/lib/ld-linux.so.2".into())
+        );
+        fs::write(&p, b"not an elf").unwrap();
+        assert_eq!(to_farm(&rw(&p), from, to).unwrap(), ToFarm::Untouched);
+        fs::remove_file(&p).unwrap();
+    }
     use std::{fs, io::Write, path::PathBuf};
 
     /// An ELF64 with one program header of type PT_INTERP whose segment (the bytes `interp`) starts at `at`.

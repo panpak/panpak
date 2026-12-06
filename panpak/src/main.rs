@@ -8925,7 +8925,7 @@ fn real_main() -> Result<()> {
             source::init::cmd_init(Path::new(args.get(2).map(String::as_str).unwrap_or(".")))
         }
         Some("build") => {
-            let (mut dir, mut secret_file, mut stub, mut out, mut update_lock) = (None, None, None, None, false);
+            let (mut dir, mut secret_file, mut stub, mut out, mut update_lock, mut source_file) = (None, None, None, None, false, None);
             let mut i = 2;
             while i < args.len() {
                 match args[i].as_str() {
@@ -8933,6 +8933,8 @@ fn real_main() -> Result<()> {
                     "--stub" => { stub = Some(PathBuf::from(args.get(i + 1).ok_or_else(|| coded(ErrorCode::E5002, "--stub <file>"))?)); i += 2; }
                     "-o" => { out = Some(PathBuf::from(args.get(i + 1).ok_or_else(|| coded(ErrorCode::E5002, "-o <out>"))?)); i += 2; }
                     "--update-lock" => { update_lock = true; i += 1; }
+                    // For the tests only, not in the help: the tarball of `source.url` from a local file, its SHA-256 checked as a download's.
+                    "--source-file" => { source_file = Some(PathBuf::from(args.get(i + 1).ok_or_else(|| coded(ErrorCode::E5002, "--source-file <tarball>"))?)); i += 2; }
                     x if x.starts_with('-') => bail_code!(ErrorCode::E5001, "unknown flag {x}\n{usage}", usage = usage()),
                     _ if dir.is_none() => { dir = Some(PathBuf::from(&args[i])); i += 1; }
                     x => bail_code!(ErrorCode::E5001, "unexpected argument: {x}\n{usage}", usage = usage()),
@@ -8953,7 +8955,7 @@ fn real_main() -> Result<()> {
                     l
                 }
             };
-            source::build::cmd_build(source::build::BuildArgs { dir: &dir, secret: &secret, trust: &trust, stub: &stub, out: out.as_deref(), update_lock })?;
+            source::build::cmd_build(source::build::BuildArgs { dir: &dir, secret: &secret, trust: &trust, stub: &stub, out: out.as_deref(), update_lock, source_file: source_file.as_deref() })?;
             Ok(())
         }
         Some("convert") => {

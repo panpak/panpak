@@ -446,6 +446,123 @@ fn copy_wayland(
     Ok(n)
 }
 
+/// Where the family's `libc.so.6` looks for the gconv modules once `panpak build` has rewritten it (PANPAK-FORMAT.md §7.7): the entry `gconv` of
+/// the farm.
+const FARM_GCONV: &str = "/t/.farm/gconv";
+
+/// Rewrite in `libc`, the bytes of the family's `libc.so.6`, the gconv folder compiled into it (`folder`) and the path of its cache to the entry
+/// `gconv` of the farm, in place, filled with NUL bytes (PANPAK-FORMAT.md §7.7). Each path, as a string that ends with a NUL byte, must be found
+/// exactly once; otherwise the error names the file, the path and the number of times.
+fn gconv_to_farm(libc: &mut [u8], file: &str, folder: &str) -> Result<()> {
+    for (from, to) in [
+        (folder.to_string(), FARM_GCONV.to_string()),
+        (
+            format!("{folder}/gconv-modules.cache"),
+            format!("{FARM_GCONV}/gconv-modules.cache"),
+        ),
+    ] {
+        let needle = [from.as_bytes(), b"\0"].concat();
+        let at: Vec<usize> = libc
+            .windows(needle.len())
+            .enumerate()
+            .filter(|(_, w)| *w == needle.as_slice())
+            .map(|(i, _)| i)
+            .collect();
+        ensure!(
+            at.len() == 1,
+            "{file}: the path {from} is found {} times, not once: the build cannot point it at {to}",
+            at.len()
+        );
+        ensure!(
+            to.len() <= from.len(),
+            "{file}: the path {from} is shorter than {to}"
+        );
+        let seg = &mut libc[at[0]..at[0] + from.len()];
+        seg.fill(0);
+        seg[..to.len()].copy_from_slice(to.as_bytes());
+    }
+    Ok(())
+}
+
+/// Copy the glibc family of the image into `.panpak/glibc/` (the names of `GLIBC_CARRIED_NAMES` that the image has, as regular files with their
+/// names; not the gconv modules nor the locales), point the gconv paths of its `libc.so.6` at the farm, and rewrite the interpreter of every
+/// program of the tree to the entry `loader` of the farm (PANPAK-FORMAT.md §7.4, §7.7). Returns how many files were copied and how many programs
+/// were rewritten; an image without `libc.so.6` gives none.
+fn copy_glibc(
+    root: &Path,
+    dirs: &[PathBuf],
+    tree: &Path,
+    origin: &mut BTreeMap<String, PathBuf>,
+) -> Result<(usize, usize)> {
+    use panpak_core::abi::{
+        loader_name, FARM_LOADER, GLIBC_CARRIED_NAMES, GLIBC_DIR, SYSTEM_LOADER,
+    };
+    let Some(libc) = find_lib(root, dirs, "libc.so.6") else {
+        return Ok((0, 0));
+    };
+    ensure!(
+        find_lib(root, dirs, loader_name()).is_some(),
+        "the build image has libc.so.6 and no {}",
+        loader_name()
+    );
+    let dir = tree.join(GLIBC_DIR);
+    ensure_dirs(tree, &dir)?;
+    let mut n = 0;
+    for name in GLIBC_CARRIED_NAMES {
+        let Some(real) = find_lib(root, dirs, name) else {
+            continue;
+        };
+        let dst = dir.join(name);
+        copy_file(&real, &dst)?;
+        std::fs::set_permissions(&dst, std::fs::Permissions::from_mode(0o755))?;
+        // Its copyright file goes with the others (step 8).
+        origin.insert(name.to_string(), real);
+        n += 1;
+    }
+    // The gconv folder of the image is the one next to its `libc.so.6`, as the runtime takes the system's (`<dir of libc.so.6>/gconv`).
+    let folder = Path::new("/")
+        .join(
+            libc.parent()
+                .and_then(|d| d.strip_prefix(root).ok())
+                .unwrap_or(Path::new("")),
+        )
+        .join("gconv");
+    let dst = dir.join("libc.so.6");
+    let mut bytes = std::fs::read(&dst).with_context(|| format!("read {}", dst.display()))?;
+    gconv_to_farm(
+        &mut bytes,
+        &format!("{GLIBC_DIR}/libc.so.6"),
+        &folder.display().to_string(),
+    )?;
+    std::fs::write(&dst, &bytes).with_context(|| format!("write {}", dst.display()))?;
+    let mut files = Vec::new();
+    walk_files(tree, &mut files);
+    files.sort();
+    let mut programs = 0;
+    for f in files.iter().filter(|f| is_elf(f)) {
+        let rel = f.strip_prefix(tree).unwrap_or(f);
+        if panpak_core::abi::in_reserved(rel) {
+            continue;
+        }
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(f)
+            .with_context(|| format!("open {}", f.display()))?;
+        match panpak_core::interp::to_farm(&file, SYSTEM_LOADER, FARM_LOADER)
+            .with_context(|| format!("rewrite the interpreter of {}", rel.display()))?
+        {
+            panpak_core::interp::ToFarm::Rewritten => programs += 1,
+            panpak_core::interp::ToFarm::Other(other) => bail!(
+                "{}: its interpreter is {other}, not the loader of the build image ({SYSTEM_LOADER}): the build cannot point it at {FARM_LOADER}",
+                rel.display()
+            ),
+            _ => {}
+        }
+    }
+    Ok((n, programs))
+}
+
 fn sandbox_run(i: &Inputs, argv: &[&str], what: &str) -> Result<()> {
     sandbox::Run::new(i.root, i.shim, argv)
         .bind(i.tree, "/tree", true)
@@ -739,6 +856,10 @@ pub fn collect(i: &Inputs) -> Result<Collected> {
             ));
         }
     }
+    // 6b. The glibc family of the image and the interpreters of the programs, after the strip so that the files of the family are those of the
+    // image (but for the gconv paths) and the interpreters are written last.
+    let (n, _) = copy_glibc(i.root, &dirs, i.tree, &mut origin)?;
+    libs += n;
     // 7. Icons.
     let mut icons = Vec::new();
     if let Some(d) = &r.desktop {
@@ -880,6 +1001,49 @@ pub fn desktop_mime_value(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_gconv_paths_of_the_family_point_at_the_farm_and_stop_the_build_unless_found_once() {
+        let dir = "/usr/lib/x86_64-linux-gnu/gconv";
+        let cache = "/usr/lib/x86_64-linux-gnu/gconv/gconv-modules.cache";
+        let libc = |parts: &[&str]| -> Vec<u8> {
+            let mut b = b"\x7fELF head\0".to_vec();
+            for p in parts {
+                b.extend_from_slice(p.as_bytes());
+                b.push(0);
+                b.extend_from_slice(b"other\0");
+            }
+            b
+        };
+        let mut b = libc(&[dir, cache]);
+        let len = b.len();
+        gconv_to_farm(&mut b, "libc.so.6", dir).unwrap();
+        assert_eq!(b.len(), len);
+        let want = libc(&[
+            &format!("/t/.farm/gconv{}", "\0".repeat(dir.len() - 14)),
+            &format!(
+                "/t/.farm/gconv/gconv-modules.cache{}",
+                "\0".repeat(cache.len() - 34)
+            ),
+        ]);
+        assert_eq!(b, want);
+        // Zero times (the other folder of AlmaLinux), and twice.
+        for (parts, path, times) in [
+            (vec![cache], dir, 0),
+            (vec![dir, dir, cache], dir, 2),
+            (vec![dir], cache, 0),
+        ] {
+            let e = gconv_to_farm(&mut libc(&parts), "libc.so.6", dir)
+                .unwrap_err()
+                .to_string();
+            assert!(
+                e.starts_with(&format!(
+                    "libc.so.6: the path {path} is found {times} times"
+                )),
+                "{e}"
+            );
+        }
+    }
 
     fn d(n: &str) -> PathBuf {
         let p = std::env::temp_dir().join(format!("panpak-collect-{n}-{}", std::process::id()));

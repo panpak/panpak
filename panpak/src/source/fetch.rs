@@ -40,9 +40,15 @@ fn git(dir: &Path, args: &[&str]) -> Result<String> {
     Ok(String::from_utf8_lossy(&o.stdout).trim().to_string())
 }
 
-pub fn fetch(cache: &Path, s: &Source) -> Result<Fetched> {
+/// `local`: for the tests only (`panpak build --source-file`), the tarball of `source.url` taken from this file instead of the network; its SHA-256
+/// is checked as a download's is.
+pub fn fetch(cache: &Path, s: &Source, local: Option<&Path>) -> Result<Fetched> {
     match (&s.git, &s.url) {
         (Some(url), None) => {
+            ensure!(
+                local.is_none(),
+                "--source-file takes the place of source.url, and this recipe has source.git"
+            );
             let commit = s.commit.as_deref().unwrap_or("");
             let dir = cache.join("src").join(key_of(&["git", url, commit]));
             if !dir.join(".panpak-complete").exists() {
@@ -79,12 +85,28 @@ pub fn fetch(cache: &Path, s: &Source) -> Result<Fetched> {
             let dir = cache.join("src").join(key_of(&["url", url, want]));
             let marker = dir.join(".panpak-complete");
             if !marker.exists() {
-                super::say(&format!("fetching {url}"));
                 let _ = image::chmod_all(&dir);
                 let _ = std::fs::remove_dir_all(&dir);
                 std::fs::create_dir_all(cache.join("dl"))?;
                 let file = cache.join("dl").join(format!("{want}.tar.gz"));
-                image::download(url, &[], Some(want), &file, 1 << 30)?;
+                match local {
+                    Some(l) => {
+                        super::say(&format!("the source of {url} taken from {}", l.display()));
+                        let bytes =
+                            std::fs::read(l).with_context(|| format!("read {}", l.display()))?;
+                        let got = image::hex(&Sha256::digest(&bytes));
+                        ensure!(
+                            got == want,
+                            "{}: SHA-256 is {got}, the recipe says {want}: refused",
+                            l.display()
+                        );
+                        std::fs::write(&file, &bytes)?;
+                    }
+                    None => {
+                        super::say(&format!("fetching {url}"));
+                        image::download(url, &[], Some(want), &file, 1 << 30)?;
+                    }
+                }
                 std::fs::create_dir_all(&dir)?;
                 let newest = unpack_tarball(&file, &dir)?;
                 std::fs::write(&marker, format!("{newest}"))?;
