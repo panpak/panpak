@@ -129,6 +129,21 @@ the package carries or asks for. FreeCAD (its AppImage carries `libGLdispatch`, 
 no piece of Mesa) starts on a system that has those five, with all five from the system, also without `libGLESv1_CM` (checked 2026-12-01 on an
 Ubuntu host with `libopengl0`, through the app harness); on a system that misses one of them it uses the five of its AppImage. Mesa 26.0.8 (Ubuntu) and 26.2.7 (Fedora), libglvnd 1.7.0 on both.
 
+## The floor systems of the CI (2026-12-06)
+
+The `floor` job (docs/CI.md, decision 0011 D3) checks a test package built on debian-13 against three systems with the libraries that Panpak takes
+from the system, and the Mesa drivers. The packages installed are in `tools/floor/<system>.packages` (one line each); the glibc is the one that
+`ldd --version` printed in the container, and the same that panpak reads from `libc.so.6`.
+
+| System | Image | Packages from | Packages installed | glibc |
+|---|---|---|---|---|
+| Ubuntu 24.04 | `ubuntu:24.04`, fixed by digest | snapshot.ubuntu.com, 2026-12-01 | 141 (`tools/floor/ubuntu-24.04.packages`) | 2.39 |
+| Debian 13 | `debian:13`, fixed by digest | snapshot.debian.org, 2026-12-01 | 128 (`tools/floor/debian-13.packages`) | 2.41 |
+| AlmaLinux 10 | `almalinux:10` (10.3), fixed by digest | repo.almalinux.org, release 10.3 | 168 (`tools/floor/almalinux-10.packages`) | 2.39 |
+
+The release 10.3 of AlmaLinux is not in vault.almalinux.org yet (it goes there when 10.4 comes out): until then its repository may drop a version
+of the list, and the job then stops on the list. The check of the gconv modules uses the `libc.so.6` of the `libc6` 2.43-7 of debian-14.
+
 ## Libraries of the host that sandbox their own helpers (read in their sources 2026-11-27, not run)
 
 Bubblewrap cannot start inside the view: the filter of Panpak refuses the namespace flags that it needs, and a process that Landlock

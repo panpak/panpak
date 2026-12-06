@@ -7,11 +7,11 @@
 # Input, all in the environment:
 #   EVENT                      pull_request, push, schedule or workflow_dispatch
 #   MONDAY_RUN                 output of the monday job: "true", "false", or empty
-#   HEAVY, FUZZ, DISTRO_ON, REPRO
+#   HEAVY, FUZZ, DISTRO_ON, FLOOR_ON, REPRO
 #                              outputs of the changes job: "true", "false", or empty
 #   R_<JOB>                    result of each job: success, failure, cancelled, skipped
 #                              (JOB is MONDAY, CHANGES, BUILD_TEST, RUST_TESTS, PRIVATE_BUS, CLIPPY, FUZZ_SMOKE,
-#                              REPRO_JOB, LICENSES, DISTRO, DCO, SECRETS)
+#                              REPRO_JOB, LICENSES, DISTRO, FLOOR, DCO, SECRETS)
 # Exit status: 0 all as expected, 1 some job is not, 2 input missing.
 set -euo pipefail
 : "${EVENT:?}"
@@ -67,9 +67,10 @@ if [ "$all" = true ]; then
   heavy PRIVATE_BUS HEAVY
   heavy FUZZ_SMOKE FUZZ
   heavy DISTRO DISTRO_ON
+  heavy FLOOR FLOOR_ON
   heavy REPRO_JOB REPRO
 else
-  for j in CHANGES BUILD_TEST RUST_TESTS PRIVATE_BUS FUZZ_SMOKE DISTRO REPRO_JOB; do want "$j" skipped; done
+  for j in CHANGES BUILD_TEST RUST_TESTS PRIVATE_BUS FUZZ_SMOKE DISTRO FLOOR REPRO_JOB; do want "$j" skipped; done
 fi
 
 printf '%s' "$rows"

@@ -13,6 +13,9 @@
 #   fuzz=true|false    heavy, and the full level (fuzz-smoke runs)
 #   distro=true|false  heavy, and the full level (distro runs)
 #   repro=true|false   (heavy and the full level), or REPRODUCIBLE-HASHES.md changed (repro runs)
+#   floor=true|false   (heavy and the full level), or a file that the floor check depends on changed (floor runs): the resolution and the
+#                      ELF reader (panpak-core/src), the command (panpak/src/floorcheck.rs), the build images (panpak/src/source), the start
+#                      (panpak-stub/src/resolution.rs), what prepares the check (tools/floor, tests/floor), Cargo.lock and the workflow
 # An empty change list counts as heavy (fail closed: nothing is skipped). With an empty <base-rev>
 # and <head-rev> (not a pull request) there is nothing to compare: heavy is true.
 # Usage: scripts/ci-changes.sh <base-rev> <head-rev> [full: true|false]
@@ -30,7 +33,7 @@ if [ "$full" != true ] && [ "$full" != false ]; then
   exit 2
 fi
 if [ -z "$base" ] && [ -z "$head" ]; then
-  printf 'heavy=true\nfuzz=%s\ndistro=%s\nrepro=%s\n' "$full" "$full" "$full"
+  printf 'heavy=true\nfuzz=%s\ndistro=%s\nrepro=%s\nfloor=true\n' "$full" "$full" "$full"
   exit 0
 fi
 for rev in "$base" "$head"; do
@@ -46,11 +49,17 @@ files=$(git diff --name-only --no-renames "$base...$head") || {
 }
 heavy=false
 hashes=false
+floor=false
 if [ -z "$files" ]; then
   heavy=true
+  floor=true
 fi
 while IFS= read -r f; do
   [ -n "$f" ] || continue
+  case "$f" in
+    panpak-core/src/*.md | panpak/src/source/*.md) ;;
+    panpak-core/src/* | panpak/src/floorcheck.rs | panpak/src/source/* | panpak-stub/src/resolution.rs | tools/floor/* | tests/floor/* | Cargo.lock | .github/workflows/ci.yml) floor=true ;;
+  esac
   case "$f" in
     REPRODUCIBLE-HASHES.md) hashes=true ;;
     *.md | docs/*) ;;
@@ -66,6 +75,7 @@ if [ "$heavy" = true ] && [ "$full" = true ]; then
   fuzz=true
   distro=true
   repro=true
+  floor=true
 fi
 if [ "$hashes" = true ]; then
   repro=true
@@ -74,3 +84,4 @@ echo "heavy=$heavy"
 echo "fuzz=$fuzz"
 echo "distro=$distro"
 echo "repro=$repro"
+echo "floor=$floor"

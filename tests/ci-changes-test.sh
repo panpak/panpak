@@ -18,17 +18,18 @@ git commit -q -m base
 base=$(git rev-parse HEAD)
 
 fail=0
-# expect <name> <heavy> <hashes>: the last commit is compared with $base, without and with the full level. Without it only
-# build-test and private-bus (heavy) run, and repro runs only for a change of the reference hashes; with it fuzz and distro
-# run when heavy, and repro when heavy or the hashes changed.
+# expect <name> <heavy> <hashes> [floor]: the last commit is compared with $base, without and with the full level. Without it only
+# build-test and private-bus (heavy) run, repro runs only for a change of the reference hashes, and floor only for a file the floor check
+# depends on (the fourth argument, default false); with it fuzz, distro and floor run when heavy, and repro when heavy or the hashes changed.
 expect() {
-  local out want or=false
+  local out want or=false fl="${4:-false}" flfull
   if [ "$2" = true ] || [ "$3" = true ]; then or=true; fi
+  flfull="$fl"; if [ "$2" = true ]; then flfull=true; fi
   out=$("$here/scripts/ci-changes.sh" "$base" HEAD)
-  want=$'heavy='"$2"$'\nfuzz=false\ndistro=false\nrepro='"$3"
+  want=$'heavy='"$2"$'\nfuzz=false\ndistro=false\nrepro='"$3"$'\nfloor='"$fl"
   if [ "$out" != "$want" ]; then echo "FAIL $1: got $(tr '\n' ' ' <<<"$out")"; fail=1; else echo "ok   $1"; fi
   out=$("$here/scripts/ci-changes.sh" "$base" HEAD true)
-  want=$'heavy='"$2"$'\nfuzz='"$2"$'\ndistro='"$2"$'\nrepro='"$or"
+  want=$'heavy='"$2"$'\nfuzz='"$2"$'\ndistro='"$2"$'\nrepro='"$or"$'\nfloor='"$flfull"
   if [ "$out" != "$want" ]; then echo "FAIL $1 (full): got $(tr '\n' ' ' <<<"$out")"; fail=1; else echo "ok   $1 (full)"; fi
 }
 reset() { git reset -q --hard "$base"; }
@@ -44,9 +45,15 @@ expect "docs and code" true false
 reset; git mv src/lib.rs src/lib.md; git add -A; git commit -q -m t
 expect "code renamed to .md" true false
 reset; git commit -q --allow-empty -m t
-expect "empty change list" true false
+expect "empty change list" true false true
 reset; mkdir -p .github/workflows; echo b >.github/workflows/ci.yml; git add -A; git commit -q -m t
-expect "workflow" true false
+expect "workflow" true false true
+for f in panpak-core/src/lib.rs panpak/src/floorcheck.rs panpak/src/source/image.rs panpak-stub/src/resolution.rs tools/floor/prepare.py tests/floor/probe.c Cargo.lock; do
+  reset; mkdir -p "$(dirname "$f")"; echo b >"$f"; git add -A; git commit -q -m t
+  expect "$f (the floor check)" true false true
+done
+reset; mkdir -p panpak-core/src; echo b >panpak-core/src/notes.md; git add -A; git commit -q -m t
+expect "markdown next to the resolution" false false
 reset; mkdir -p docs; echo b >docs/deep.md; mkdir -p src/notes; echo b >src/notes/n.md; git add -A; git commit -q -m t
 expect "markdown in a source directory" false false
 
@@ -70,7 +77,7 @@ ci="$tmp-ci"
 git clone -q --no-local "$tmp" "$ci"
 out=$(cd "$ci" && "$here/scripts/ci-changes.sh" "$base" "$head")
 rm -rf "$ci"
-if [ "$out" = $'heavy=true\nfuzz=false\ndistro=false\nrepro=false' ]; then echo "ok   pull request with a changed workflow, fresh full clone"; else echo "FAIL pull request with a changed workflow: got $(tr '\n' ' ' <<<"$out")"; fail=1; fi
+if [ "$out" = $'heavy=true\nfuzz=false\ndistro=false\nrepro=false\nfloor=true' ]; then echo "ok   pull request with a changed workflow, fresh full clone"; else echo "FAIL pull request with a changed workflow: got $(tr '\n' ' ' <<<"$out")"; fail=1; fi
 reset
 
 if "$here/scripts/ci-changes.sh" nosuchrev HEAD 2>/dev/null; then
@@ -80,5 +87,5 @@ else
   echo "ok   unknown revision refused"
 fi
 # Not a pull request: nothing to compare, everything on for the full level.
-[ "$("$here/scripts/ci-changes.sh" "" "" true)" = $'heavy=true\nfuzz=true\ndistro=true\nrepro=true' ] && echo "ok   push or manual run" || { echo "FAIL push or manual run"; fail=1; }
+[ "$("$here/scripts/ci-changes.sh" "" "" true)" = $'heavy=true\nfuzz=true\ndistro=true\nrepro=true\nfloor=true' ] && echo "ok   push or manual run" || { echo "FAIL push or manual run"; fail=1; }
 exit "$fail"

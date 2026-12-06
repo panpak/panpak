@@ -8,8 +8,8 @@ The workflow is `.github/workflows/ci.yml`; the weekly app harness is `.github/w
 
 | Level | When | Jobs | Wall time |
 |---|---|---|---|
-| Fast | every pull request that changes more than documentation (`*.md`, `docs/**`) | changes, DCO, secrets, licenses, clippy, build-test (with `tests/app_dirs.py`, 5 s), private-bus; repro too when `REPRODUCIBLE-HASHES.md` changes; `changes` also checks, with no build, that a change of code carries the build date of its last code commit in `REPRODUCIBLE-HASHES.md` (`scripts/check-repro-date.sh`) | about 4 minutes |
-| Full | every push to main, a manual run, the weekly run, a pull request with the label `full-ci` | the fast level, `tests/view.py` (the isolated view end to end, 2.5 minutes, a step of build-test), and fuzz-smoke (19 targets, 30 s each), repro (two builds, same bytes), distro (the runtime in four containers) | about 4 minutes (the jobs run in parallel), 32 job-minutes |
+| Fast | every pull request that changes more than documentation (`*.md`, `docs/**`) | changes, DCO, secrets, licenses, clippy, build-test (with `tests/app_dirs.py`, 5 s), private-bus; repro too when `REPRODUCIBLE-HASHES.md` changes; floor when the change touches what the floor check reads; `changes` also checks, with no build, that a change of code carries the build date of its last code commit in `REPRODUCIBLE-HASHES.md` (`scripts/check-repro-date.sh`) | about 4 minutes |
+| Full | every push to main, a manual run, the weekly run, a pull request with the label `full-ci` | the fast level, `tests/view.py` (the isolated view end to end, 2.5 minutes, a step of build-test), and fuzz-smoke (19 targets, 30 s each), repro (two builds, same bytes), distro (the runtime in four containers), floor | about 4 minutes (the jobs run in parallel), 32 job-minutes |
 | Weekly | Monday 03:17 UTC | the full level with 300 s for each fuzz target; the workflow apps-harness builds and starts Text Editor | |
 
 Why the split: a pull request used 63 job-minutes on a cold cache and 34 on a warm one, and 18 of them were fuzz jobs that run the same corpus on code that mostly
@@ -20,6 +20,30 @@ request is ready, put the label `full-ci` on it and wait for the gate: that is t
 
 Docs-only pull requests run only the light jobs. Every job has a time limit. A new push to a pull request cancels the run in progress. All actions are pinned to a
 full commit with the version in a comment (`tests/ci-workflow-test.py` checks it, and that every job has a time limit).
+
+## The floor check
+
+The `floor` job (decision 0011, D3) runs beside `build-test` with its own release build: on a pull request only when the change touches what the
+check reads (the resolution and the ELF reader in `panpak-core/src`, `panpak/src/floorcheck.rs`, the build images, the resolution of the stub,
+`tools/floor`, `tests/floor`, `Cargo.lock`, the workflow; `scripts/ci-changes.sh` prints `floor`), and on every push to main. `gate` waits for it.
+
+1. `tools/floor/prepare.py systems` installs the libraries that Panpak takes from the system (the list "only from the system", libglvnd, the Mesa
+   drivers; on AlmaLinux also `glibc-gconv-extra`) in three containers fixed by digest: Ubuntu 24.04 and Debian 13 from snapshots of the archive
+   (2026-12-01), AlmaLinux 10 from the repository of its release 10.3, with the versions of the list. It copies their library folders and
+   library cache, and stops when the packages installed are not exactly the ones of `tools/floor/<system>.packages`. A snapshot or repository
+   that does not answer stops it with "snapshot not reachable: <url>" (exit 3), not as a problem of the package. `--write-lists` writes the
+   lists again, to change a snapshot or a package.
+2. `prepare.py package` builds `tests/floor/probe.c` (glibc, libm, `libwayland-client`, `libEGL`) in the debian-13 build image of `panpak build`
+   with the snapshot of its lock, and `prepare.py family-libc` takes `libc.so.6` from the `libc6` of debian-14, checked against its SHA-256.
+   The three are kept in a cache whose key follows `prepare.py`, the lists and the program.
+3. For each system, the glibc that `panpak floor-check --system-glibc` reads from the copy must be the one that its `ldd --version` printed.
+4. The package is packed and `panpak floor-check` checks it against the three systems, with the gconv check; the output goes to the summary.
+
+The `distro` job also compares the glibc that panpak reads with `ldd --version` in its four containers. The failing cases (a symbol, a version
+and a library missing, a private gconv symbol, libglvnd on both sides) are tested on small trees in `tests/floor_check.py` (the `scripts` shard).
+`scripts/ci-local.sh` does not run the `floor` job (it needs containers and the network): run `tools/floor/prepare.py` and `panpak floor-check`
+by hand. The weekly app harness runs `panpak floor-check` on Text Editor 48.3 against the same systems as a report (`continue-on-error`) until
+the package carries Wayland (PR 3 of the series).
 
 ## Times, before and after
 

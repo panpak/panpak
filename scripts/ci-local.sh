@@ -21,7 +21,7 @@
 # cargo-deny and gitleaks.
 #
 # What it does NOT repeat (needs what a machine of the CI has, and is left to the CI): the `private-bus` job (a systemd user session and packages installed
-# with apt), the `sway` job (a headless Sway), the `distro` matrix (containers of other distributions), `fuzz-smoke` (a nightly toolchain), the weekly app
+# with apt), the `sway` job (a headless Sway), the `distro` matrix (containers of other distributions), the `floor` job (containers of three distributions with packages from snapshots: run `tools/floor/prepare.py` and `panpak floor-check` by hand), `fuzz-smoke` (a nightly toolchain), the weekly app
 # harness, the kernel of the runner (the tests that need a newer Landlock than the host has skip here and fail there), the fresh checkout with the whole
 # history and no cache, and the fetch of the RustSec database when there is no network. A failure of the infrastructure (apt locked, a download that times
 # out) is written in tests/UNSTABLE.md, and the job is run again.

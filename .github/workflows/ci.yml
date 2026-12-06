@@ -95,6 +95,7 @@ jobs:
       heavy: ${{ steps.classify.outputs.heavy }}
       fuzz: ${{ steps.classify.outputs.fuzz }}
       distro: ${{ steps.classify.outputs.distro }}
+      floor: ${{ steps.classify.outputs.floor }}
       repro: ${{ steps.classify.outputs.repro }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -481,12 +482,14 @@ jobs:
         # numbers from these runners shows how steady they are; then it moves into the gate.
         continue-on-error: true
         run: python3 tests/with_timeout.py 120 tests/startup_budget.py --advisory --runs 30 | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Artifacts (static stub for the distro matrix)
+      - name: Artifacts (static stub and panpak for the distro matrix)
         timeout-minutes: 5
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: panpak-stub-musl
-          path: target/x86_64-unknown-linux-musl/release/panpak-stub
+          path: |
+            target/x86_64-unknown-linux-musl/release/panpak-stub
+            target/x86_64-unknown-linux-musl/release/panpak
 
   # The Wayland security context against a real compositor. Advisory, and off the path that the gate waits for: it is not in `needs` of `gate`, it makes its own
   # release build, and `continue-on-error` keeps a failure here from turning the run red. It used to be a step of build-test (7 to 284 s there, most of it `apt`).
@@ -840,6 +843,98 @@ jobs:
         # advisories are reported even when nothing in the repository changed.
         run: cargo deny check
 
+  # The floor check (decision 0011, D3): the test package, built in the debian-13 build image, resolved by `panpak floor-check` against the
+  # libraries of Ubuntu 24.04, Debian 13 and AlmaLinux 10 (container images fixed by digest, packages from snapshots and checked against the
+  # lists in tools/floor), with the gconv check against the libc.so.6 of debian-14. Beside build-test, with its own release build. On a pull
+  # request only when it touches what the check depends on (scripts/ci-changes.sh); on main always.
+  floor:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.floor == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
+      - name: Cache the Rust build (registry and target)
+        timeout-minutes: 5
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: floor-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            floor-${{ env.RUST_TOOLCHAIN }}-
+      - name: Cache the Rust toolchain (the key holds the version and the components)
+        timeout-minutes: 5
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.rustup/toolchains/${{ env.RUST_TOOLCHAIN }}-x86_64-unknown-linux-gnu
+            ~/.rustup/update-hashes/${{ env.RUST_TOOLCHAIN }}-x86_64-unknown-linux-gnu
+          key: rustup-${{ env.RUST_TOOLCHAIN }}-minimal-rustfmt-musl
+      - name: Pinned Rust toolchain
+        timeout-minutes: 3
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component rustfmt
+          rustup target add --toolchain "$RUST_TOOLCHAIN" x86_64-unknown-linux-musl
+          echo "RUSTUP_TOOLCHAIN=$RUST_TOOLCHAIN" >> "$GITHUB_ENV"
+      - name: Zig (pinned PyPI wheel, hash-checked)
+        timeout-minutes: 3
+        run: |
+          python3 -m venv "$RUNNER_TEMP/zig"
+          ok=0
+          for try in 1 2 3; do
+            if "$RUNNER_TEMP/zig/bin/pip" install --timeout 60 --require-hashes -r tools/requirements-zig.txt; then ok=1; break; fi
+            sleep 5
+          done
+          [ "$ok" = 1 ]
+          "$RUNNER_TEMP/zig/bin/python" -c 'import os, ziglang; print(os.path.dirname(ziglang.__file__))' >> "$GITHUB_PATH"
+      - name: Release build of panpak and panpak-stub
+        timeout-minutes: 11
+        run: cargo build --locked --release --target x86_64-unknown-linux-musl -p panpak -p panpak-stub
+      - name: Restore the floor systems, the test package and the family libc (the key follows what makes them)
+        id: floor-cache
+        timeout-minutes: 5
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/floor
+          key: floor-systems-${{ hashFiles('tools/floor/prepare.py', 'tools/floor/*.packages', 'tests/floor/probe.c') }}
+      - name: The floor systems (installed in containers, compared with the lists of tools/floor), the test package, the family libc
+        if: ${{ steps.floor-cache.outputs.cache-hit != 'true' }}
+        timeout-minutes: 15
+        run: |
+          python3 tools/floor/prepare.py systems "$RUNNER_TEMP/floor/systems"
+          python3 tools/floor/prepare.py package "$RUNNER_TEMP/floor/tree"
+          python3 tools/floor/prepare.py family-libc "$RUNNER_TEMP/floor/family"
+      - name: The glibc that panpak reads from each floor system is the one its ldd prints
+        timeout-minutes: 3
+        run: |
+          bin=target/x86_64-unknown-linux-musl/release
+          for n in ubuntu-24.04 debian-13 almalinux-10; do
+            got=$("$bin/panpak" floor-check --system-glibc --root "$RUNNER_TEMP/floor/systems/$n")
+            ldd=$(awk '{print $NF}' "$RUNNER_TEMP/floor/systems/$n.meta/ldd")
+            echo "$n: panpak $got, ldd $ldd"
+            [ "$got" = "$ldd" ]
+          done
+      - name: Pack the test package and check it against the three floor systems
+        timeout-minutes: 3
+        run: |
+          bin=target/x86_64-unknown-linux-musl/release
+          work="$RUNNER_TEMP/floor-work"
+          mkdir -p "$work"
+          export HOME="$work" XDG_CACHE_HOME="$work/cache" XDG_DATA_HOME="$work/data" XDG_CONFIG_HOME="$work/config" LC_ALL=C
+          "$bin/panpak" keygen -o "$work/key"
+          "$bin/panpak" pack "$RUNNER_TEMP/floor/tree" --stub "$bin/panpak-stub" --secret-file "$work/key" -o "$work/probe.panpak"
+          f="$RUNNER_TEMP/floor/systems"
+          rc=0
+          "$bin/panpak" floor-check "$work/probe.panpak" --root "$f/ubuntu-24.04" --root "$f/debian-13" --root "$f/almalinux-10" \
+            --family-libc "$RUNNER_TEMP/floor/family/libc.so.6" > "$work/floor.txt" || rc=$?
+          cat "$work/floor.txt"
+          printf '### Floor check\n```\n%s\n```\n' "$(cat "$work/floor.txt")" >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
+
   distro:
     needs: [build-test, changes]
     if: ${{ !cancelled() && needs.changes.outputs.distro == 'true' && needs.build-test.result == 'success' }}
@@ -865,6 +960,14 @@ jobs:
         run: |
           chmod +x /tmp/panpak-stub-dir/panpak-stub
           docker run --rm -v /tmp/panpak-stub-dir/panpak-stub:/panpak-stub:ro "${{ matrix.image }}" /panpak-stub --abi-version
+      - name: The glibc that panpak reads (the symbols of libc.so.6) is the one ldd prints, in container ${{ matrix.image }}
+        timeout-minutes: 5
+        run: |
+          chmod +x /tmp/panpak-stub-dir/panpak
+          docker run --rm -v /tmp/panpak-stub-dir/panpak:/panpak:ro "${{ matrix.image }}" sh -c '
+            got=$(/panpak floor-check --system-glibc); ldd=$(LC_ALL=C ldd --version 2>&1 | head -n 1)
+            echo "panpak: $got; ldd: $ldd"
+            case "$ldd" in *musl*) [ "$got" = none ] ;; *) [ "$got" = "${ldd##* }" ] ;; esac'
 
   dco:
     # Developer Certificate of Origin: every new commit must be signed off. On a
@@ -923,7 +1026,7 @@ jobs:
     # event and these changed files. Runs even when a job before it failed or was
     # skipped, so a skip by mistake cannot look like a pass.
     if: ${{ always() }}
-    needs: [monday, changes, build-test, rust-tests, private-bus, clippy, fuzz-smoke, repro, licenses, distro, dco, secrets]
+    needs: [monday, changes, build-test, rust-tests, private-bus, clippy, fuzz-smoke, repro, licenses, distro, floor, dco, secrets]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -937,6 +1040,7 @@ jobs:
           HEAVY: ${{ needs.changes.outputs.heavy }}
           FUZZ: ${{ needs.changes.outputs.fuzz }}
           DISTRO_ON: ${{ needs.changes.outputs.distro }}
+          FLOOR_ON: ${{ needs.changes.outputs.floor }}
           REPRO: ${{ needs.changes.outputs.repro }}
           R_MONDAY: ${{ needs.monday.result }}
           R_CHANGES: ${{ needs.changes.result }}
@@ -948,6 +1052,7 @@ jobs:
           R_REPRO_JOB: ${{ needs.repro.result }}
           R_LICENSES: ${{ needs.licenses.result }}
           R_DISTRO: ${{ needs.distro.result }}
+          R_FLOOR: ${{ needs.floor.result }}
           R_DCO: ${{ needs.dco.result }}
           R_SECRETS: ${{ needs.secrets.result }}
         run: ./scripts/ci-gate.sh

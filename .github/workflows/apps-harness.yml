@@ -127,6 +127,27 @@ jobs:
             echo '```'
             echo "Time of this step: $(( $(date +%s) - started )) s"
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Restore the floor systems (the same key as the floor job of ci.yml)
+        id: floor-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/floor
+          key: floor-systems-${{ hashFiles('tools/floor/prepare.py', 'tools/floor/*.packages', 'tests/floor/probe.c') }}
+      - name: The floor check of Text Editor (a report until the package carries Wayland, decision 0011; then an error)
+        # GTK 4.18 of debian-13 asks Wayland 1.23 in its meson.build and Ubuntu 24.04 has 1.22: until the package carries the Wayland family (PR 3 of
+        # the series) a missing symbol there is expected, so this step reports and does not fail.
+        continue-on-error: true
+        run: |
+          if [ "${{ steps.floor-cache.outputs.cache-hit }}" != true ]; then
+            python3 tools/floor/prepare.py systems "$RUNNER_TEMP/floor/systems"
+          fi
+          f="$RUNNER_TEMP/floor/systems"
+          rc=0
+          target/x86_64-unknown-linux-musl/release/panpak floor-check target/apps-harness/pkg/text-editor-*.panpak \
+            --root "$f/ubuntu-24.04" --root "$f/debian-13" --root "$f/almalinux-10" > "$RUNNER_TEMP/floor.txt" || rc=$?
+          cat "$RUNNER_TEMP/floor.txt"
+          printf '### Floor check of Text Editor (report only, exit %s)\n```\n%s\n```\n' "$rc" "$(cat "$RUNNER_TEMP/floor.txt")" >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
       - name: Check the patched packages that were built, and compare the cold build with the cache
         env:
           EVENT: ${{ github.event_name }}
