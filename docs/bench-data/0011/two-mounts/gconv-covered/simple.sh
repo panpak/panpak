@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # glibc family, the simplified variant: the family (with the full set of gconv modules) is in the tree of the app, already visible in the view at /t;
 # two file mounts: the loader of the family over /lib64/ld-linux-x86-64.so.2, and an ld.so.cache that puts /t/glibc before the libraries of the
 # system; GCONV_PATH=/t/glibc/gconv. The cache is made inside the sandbox by the ldconfig of the family, never outside.

@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # glibc family, gconv as a folder mount: the gconv folder of the family is bound read-only over the path compiled in the libc of the family
 # (/usr/lib/x86_64-linux-gnu/gconv for a Debian family), and created in the view where the system does not have it. No GCONV_PATH.
 # Runs in the Ubuntu 24.04 toolbox (the path exists) and on the Fedora host of VM A (the path does not exist). Local file, not in the repository.

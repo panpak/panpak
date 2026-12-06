@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """Rewrite, in a copy of libc.so.6, the compiled gconv folder and the path of its cache to another folder, padded with NUL (the file keeps its size).
 Usage: rewrite_gconv.py IN OUT NEWDIR. For the test of remedy B only; NEWDIR must be at most as long as the old folder."""
 import sys

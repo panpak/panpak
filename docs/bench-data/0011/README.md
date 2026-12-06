@@ -2,7 +2,8 @@
 
 The files that `docs/decisions/0011-glibc-family-in-the-farm.md` cites, copied from the maintainer's results folder. Each file keeps its lines: the
 user name, the host name and the private work folders are replaced on the same line (`user`, `/home/user`, `test-host`, `<results>`, `<work>`), so
-that the line numbers hold. Files that hold the environment of a process (`environ*.txt`), a tar of modules and one compiled test program are not
+that the line numbers hold. The five scripts (`*.sh` and `*.py`) have one line more: the license header of the repository, after the
+first line when that is `#!`. Files that hold the environment of a process (`environ*.txt`), a tar of modules and one compiled test program are not
 copied. Times are CET.
 
 **The code.** The numbers come from the prototype branch `proto-glibc-farm` of this repository, which is published so that its commits can be checked

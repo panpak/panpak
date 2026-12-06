@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """Which symbols of version GLIBC_PRIVATE (and which GLIBC_ versions) the gconv modules of one glibc ask of libc.so.6, and whether another libc.so.6 defines them.
 Usage: private.py GCONV_DIR LIBC_SO. Runs readelf with LC_ALL=C."""
 import os, subprocess, sys
