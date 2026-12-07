@@ -43,15 +43,74 @@ impl ViewProblem {
         }
     }
 
-    /// One line: how to fix it.
+    /// How to fix it, in one sentence (a message id of `messages`, in English). For AppArmor, the sentence for a system that ships no profile:
+    /// `remedy_lines` gives the commands where it does.
     pub fn remedy(&self) -> &'static str {
+        use crate::messages as m;
         match self {
-            ViewProblem::Missing => "install the bubblewrap package (for example `apt install bubblewrap`, `dnf install bubblewrap` or `pacman -S bubblewrap`)",
-            ViewProblem::UserNamespacesOff => "enable user namespaces: `sysctl -w user.max_user_namespaces=15000`, and on Debian kernels `sysctl -w kernel.unprivileged_userns_clone=1`",
-            ViewProblem::AppArmor => "install the AppArmor profile for /usr/bin/bwrap that your distribution ships (on Ubuntu, the apparmor-profiles package or a profile that allows `userns` for bwrap); do not turn the restriction off for the whole system",
-            ViewProblem::Failed(_) => "run `/usr/bin/bwrap --unshare-user --ro-bind / / /usr/bin/true` and read its error",
+            ViewProblem::Missing => m::VIEW_REMEDY_MISSING,
+            ViewProblem::UserNamespacesOff => m::VIEW_REMEDY_USERNS,
+            ViewProblem::AppArmor => m::VIEW_APPARMOR_OTHER,
+            ViewProblem::Failed(_) => m::VIEW_REMEDY_FAILED,
         }
     }
+
+    /// How to fix it, in the language of the environment, for the system at `root` (`/`; a parameter for the tests): the lines to print and the
+    /// detail of `--details`. For AppArmor, the commands that turn on the bubblewrap profile of the system (`apparmor_steps`), else the sentence
+    /// that asks the distribution for one.
+    pub fn remedy_lines(&self, root: &Path) -> (Vec<String>, Option<String>) {
+        self.remedy_lines_in(crate::i18n::current(), root)
+    }
+
+    /// `remedy_lines` in the language of `cat` (`None`: English).
+    pub fn remedy_lines_in(
+        &self,
+        cat: Option<&crate::i18n::Catalog>,
+        root: &Path,
+    ) -> (Vec<String>, Option<String>) {
+        use crate::i18n::fill;
+        use crate::messages as m;
+        let tr = |id| crate::i18n::tr_in(cat, id);
+        if *self == ViewProblem::AppArmor {
+            return match apparmor_steps(root) {
+                Some(cmds) => {
+                    let mut lines = vec![tr(m::VIEW_APPARMOR_STEPS).into_owned()];
+                    lines.extend(cmds.into_iter().map(|c| format!("  {c}")));
+                    (lines, Some(tr(m::VIEW_APPARMOR_DETAILS).into_owned()))
+                }
+                None => (vec![tr(m::VIEW_APPARMOR_OTHER).into_owned()], None),
+            };
+        }
+        let remedy = tr(self.remedy()).into_owned();
+        (
+            vec![fill(&tr(m::VIEW_TO_GET_IT), &[("remedy", remedy)])],
+            None,
+        )
+    }
+}
+
+/// The AppArmor profile for bubblewrap that the package `apparmor-profiles` installs, not turned on (Ubuntu 24.04, measured 2026-12-04;
+/// Ubuntu 26.04 ships it turned on, in the package `apparmor`).
+pub const APPARMOR_EXTRA_PROFILE: &str = "/usr/share/apparmor/extra-profiles/bwrap-userns-restrict";
+
+/// The commands that turn on the bubblewrap profile of the system at `root`, as administrator, when AppArmor stops bubblewrap: the profile is
+/// copied into `/etc/apparmor.d/` (where it stays after a restart) and loaded. With the profile on disk, two commands; without it, and with
+/// `apt`, first the package that ships it. `None` otherwise: the system has no known profile to turn on. Decided from the files, never from the
+/// name of the system (Linux Mint 22 ships the same package as Ubuntu 24.04).
+pub fn apparmor_steps(root: &Path) -> Option<Vec<String>> {
+    let rel = |p: &str| root.join(p.trim_start_matches('/'));
+    let mut cmds = Vec::new();
+    if !rel(APPARMOR_EXTRA_PROFILE).is_file() {
+        if !rel("/usr/bin/apt").is_file() {
+            return None;
+        }
+        cmds.push("sudo apt install apparmor-profiles".to_string());
+    }
+    cmds.push(format!(
+        "sudo install -m 0644 {APPARMOR_EXTRA_PROFILE} /etc/apparmor.d/"
+    ));
+    cmds.push("sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict".to_string());
+    Some(cmds)
 }
 
 /// Result of the quick test.
@@ -1174,5 +1233,69 @@ mod tests {
         // A missing path is not a problem; a path that exists but cannot be reached is.
         assert_eq!(bad.len(), 1, "{bad:?}");
         assert_eq!(bad[0].0, hidden);
+    }
+
+    #[test]
+    fn the_apparmor_remedy_is_decided_by_the_files_of_the_system() {
+        let d = temp("apparmor");
+        let profile = d.join(APPARMOR_EXTRA_PROFILE.trim_start_matches('/'));
+        let apt = d.join("usr/bin/apt");
+        let install = format!("sudo install -m 0644 {APPARMOR_EXTRA_PROFILE} /etc/apparmor.d/");
+        let load = "sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict".to_string();
+        // Neither the profile nor apt: no command, the sentence that asks the distribution.
+        assert_eq!(apparmor_steps(&d), None);
+        let (lines, detail) = ViewProblem::AppArmor.remedy_lines_in(None, &d);
+        assert_eq!(
+            lines,
+            vec![crate::messages::VIEW_APPARMOR_OTHER.to_string()]
+        );
+        assert_eq!(detail, None);
+        // apt without the profile: the package first.
+        fs::create_dir_all(apt.parent().unwrap()).unwrap();
+        fs::write(&apt, "").unwrap();
+        assert_eq!(
+            apparmor_steps(&d),
+            Some(vec![
+                "sudo apt install apparmor-profiles".to_string(),
+                install.clone(),
+                load.clone()
+            ])
+        );
+        // The profile on disk: two commands, with or without apt.
+        fs::create_dir_all(profile.parent().unwrap()).unwrap();
+        fs::write(&profile, "").unwrap();
+        assert_eq!(
+            apparmor_steps(&d),
+            Some(vec![install.clone(), load.clone()])
+        );
+        fs::remove_file(&apt).unwrap();
+        assert_eq!(
+            apparmor_steps(&d),
+            Some(vec![install.clone(), load.clone()])
+        );
+        let (lines, detail) = ViewProblem::AppArmor.remedy_lines_in(None, &d);
+        assert_eq!(
+            lines,
+            vec![
+                crate::messages::VIEW_APPARMOR_STEPS.to_string(),
+                format!("  {install}"),
+                format!("  {load}")
+            ]
+        );
+        assert_eq!(
+            detail.as_deref(),
+            Some(crate::messages::VIEW_APPARMOR_DETAILS)
+        );
+        // The other problems keep their one sentence.
+        let (lines, detail) = ViewProblem::Missing.remedy_lines_in(None, &d);
+        assert_eq!(
+            lines,
+            vec![format!(
+                "to get it: {}",
+                crate::messages::VIEW_REMEDY_MISSING
+            )]
+        );
+        assert_eq!(detail, None);
+        let _ = fs::remove_dir_all(&d);
     }
 }

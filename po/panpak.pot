@@ -46,6 +46,21 @@ msgstr ""
 msgid "Be told when devices are plugged in or removed ({subject})"
 msgstr ""
 
+msgid "C library: the app carries {carried}; it is used only on systems whose C library is older than {needs}"
+msgstr ""
+
+msgid "C library: the app's ({carried}), because the system's ({have}) is older than the app asks ({needs})"
+msgstr ""
+
+msgid "C library: the system's ({have}); the app asks {needs}"
+msgstr ""
+
+msgid "C library: the system's ({have}); the app asks {needs} and carries {carried}, used only where the system's is too old"
+msgstr ""
+
+msgid "C library: {why}"
+msgstr ""
+
 msgid "Can access network locations, shared folders and connected drives through your system's file services. This lets it read and modify any of your files."
 msgstr ""
 
@@ -349,6 +364,9 @@ msgstr ""
 msgid "The problem is fixed and the internet works again."
 msgstr ""
 
+msgid "The profile is your system's own (the one Ubuntu 26.04 turns on by default); it applies to every program that runs /usr/bin/bwrap, and it stays after a restart. An update of apparmor-profiles does not update the copy: run the last two commands again after it."
+msgstr ""
+
 msgid "The shell of your desktop and the media keys of your keyboard can play, pause and skip in it."
 msgstr ""
 
@@ -475,6 +493,15 @@ msgstr ""
 msgid "Use the network"
 msgstr ""
 
+msgid "Wayland: the app's ({version}): {reason}"
+msgstr ""
+
+msgid "Wayland: the app's copy: {reason}"
+msgstr ""
+
+msgid "Wayland: the system's ({version}): {reason}"
+msgstr ""
+
 msgid "What it can do:"
 msgstr ""
 
@@ -502,6 +529,9 @@ msgstr ""
 msgid "cameras"
 msgstr ""
 
+msgid "enable user namespaces: `sysctl -w user.max_user_namespaces=15000`, and on Debian kernels `sysctl -w kernel.unprivileged_userns_clone=1`"
+msgstr ""
+
 msgid "folders of compiled Python files taken away: {n}; the next start of each app makes them again"
 msgstr ""
 
@@ -520,6 +550,9 @@ msgstr ""
 msgid "in its source folder, run git pull and then ./build.sh"
 msgstr ""
 
+msgid "install the bubblewrap package (for example `apt install bubblewrap`, `dnf install bubblewrap` or `pacman -S bubblewrap`)"
+msgstr ""
+
 msgid "it can talk to every service of your desktop"
 msgstr ""
 
@@ -536,6 +569,12 @@ msgid "it reaches your whole home folder"
 msgstr ""
 
 msgid "needs {need}; found {have}. {todo}"
+msgstr ""
+
+msgid "neither copy has everything the other has; both or neither have what the app asks, so the system's is used"
+msgstr ""
+
+msgid "neither copy has everything the other has; only this one has what the app asks"
 msgstr ""
 
 msgid "no Landlock"
@@ -562,6 +601,9 @@ msgstr ""
 msgid "protected mode: you turned the internet back on; no downloaded programs until updated"
 msgstr ""
 
+msgid "run `/usr/bin/bwrap --unshare-user --ro-bind / / /usr/bin/true` and read its error"
+msgstr ""
+
 msgid "start: {why}"
 msgstr ""
 
@@ -572,6 +614,12 @@ msgid "that unit does not belong to the app (its name does not carry panpak.{id}
 msgstr ""
 
 msgid "the C library of the system was not found"
+msgstr ""
+
+msgid "the app asks for the system's (prefer_host)"
+msgstr ""
+
+msgid "the app's copy has everything the system's has, and more"
 msgstr ""
 
 msgid "the check is turned off (panpak config set trust.confirm_domain on)"
@@ -595,6 +643,12 @@ msgstr ""
 msgid "the reason is not known"
 msgstr ""
 
+msgid "the system has no libwayland-client"
+msgstr ""
+
+msgid "the system's copy has everything the app's has"
+msgstr ""
+
 msgid "the {names} portal"
 msgstr ""
 
@@ -602,6 +656,15 @@ msgid "this command was run with --offline"
 msgstr ""
 
 msgid "this system does not offer some of the protections that Panpak uses"
+msgstr ""
+
+msgid "to get it, AppArmor needs a profile that lets /usr/bin/bwrap create user namespaces: ask your distribution for one. Do not turn the restriction off for the whole system."
+msgstr ""
+
+msgid "to get it, turn on the bubblewrap profile that your system ships, once, as administrator:"
+msgstr ""
+
+msgid "to get it: {remedy}"
 msgstr ""
 
 msgid "update --all does not accept new permissions: check them one app at a time with panpak update <app-id>"
@@ -715,6 +778,9 @@ msgstr ""
 msgid "{name} keeps working at version {installed}. To get the new version, update Panpak: {how}."
 msgstr ""
 
+msgid "{name} uses the C library that it carries, because this system's is older than it needs: the security updates of the system do not reach it until {name} is updated."
+msgstr ""
+
 msgid "{name} was hidden by a menu editor, so its notifications are off. To put it back in the menu: panpak doctor --fix. To keep it hidden with all its functions: panpak hide {id}"
 msgstr ""
 
@@ -770,6 +836,9 @@ msgid "{name}: version {new} is ready; it starts the next time you open {name}"
 msgstr ""
 
 msgid "{name}: version {version} is available but needs a newer Panpak. Update Panpak: {how}."
+msgstr ""
+
+msgid "{n} apps use the C library that they carry, because this system's is older than they need: the security updates of the system do not reach them until they are updated ({names})."
 msgstr ""
 
 msgid "{n} of its programs look for their loader in {path}/..., which exists only in the isolated view."

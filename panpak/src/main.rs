@@ -14,6 +14,7 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 mod background;
 mod dialog;
 mod domaincheck;
+mod families;
 mod floorcheck;
 mod gc;
 mod happy;
@@ -6498,11 +6499,10 @@ fn print_isolation(man: &panpak_core::Manifest) {
     );
     println!("isolation layers: {}", iso.layers());
     if let panpak_core::ViewStatus::Unusable(why) = &view {
-        println!(
-            "NOTE: no isolated view: {}; to get it, {}",
-            why.reason(),
-            why.remedy()
-        );
+        println!("NOTE: no isolated view: {}", why.reason());
+        for l in why.remedy_lines(Path::new("/")).0 {
+            println!("      {l}");
+        }
     }
     if let Some(w) = iso.level.warning() {
         println!("{w}");
@@ -6767,10 +6767,23 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
             .zip(dirs::home_dir())
             .and_then(|(e, h)| dsk::identity_problem(&e, &h.join(".local/bin").join(&man.app.id)))
     };
+    // The sides of the glibc and Wayland families (PANPAK-FORMAT.md §7.7): from the resolution of the start for an installed app, from the
+    // manifest for a file.
+    let families = if given.is_file() {
+        families::from_manifest(&man)
+    } else {
+        families::of_tree(
+            &store_dir()?
+                .join("trees")
+                .join(panpak_core::hex(&opened.footer.root)),
+            &man,
+        )
+    };
     if json {
         let q = |s: &str| format!("{s:?}");
+        let (glibc, wayland) = families::json(&families);
         println!(
-            "{{\"id\":{},\"name\":{},\"version\":{},\"key_fingerprint\":{},\"isolation\":{},\"permissions\":{},\"modules_not_available\":[{}],\"sbom_coverage\":{},\"menu_hidden\":{},\"identity_problem\":{}}}",
+            "{{\"id\":{},\"name\":{},\"version\":{},\"key_fingerprint\":{},\"isolation\":{},\"permissions\":{},\"modules_not_available\":[{}],\"sbom_coverage\":{},\"menu_hidden\":{},\"identity_problem\":{},\"glibc\":{glibc},\"wayland\":{wayland}}}",
             q(&man.app.id),
             q(&man.app.name),
             q(&man.app.version),
@@ -6833,6 +6846,9 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
         if let Some(line) = scripts_with_own_library_path(&opened) {
             println!("{line}");
         }
+    }
+    for l in families::lines(&families, panpak_core::i18n::current()) {
+        println!("{l}");
     }
     println!();
     let lines = perms::render_block(
@@ -7545,7 +7561,13 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
         }
         panpak_core::ViewStatus::Unusable(why) => {
             println!("NOTE isolated view: not available, {}", why.reason());
-            println!("     to get it: {}", why.remedy());
+            let (remedy, detail) = why.remedy_lines(Path::new("/"));
+            for l in &remedy {
+                println!("     {l}");
+            }
+            if let Some(d) = detail.filter(|_| details) {
+                println!("     {d}");
+            }
             println!("     without it every app keeps its data in a private folder that is its home (HOME), and reads your fonts, themes and icons from their real folders; with it the app has the same home path as everybody, with your fonts, themes and icons inside it");
         }
     }
@@ -7664,6 +7686,55 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
             false,
             &panpak_core::i18n::tr(panpak_core::messages::DOCTOR_NO_LIBC),
         ),
+    }
+    // The apps whose glibc family wins (PANPAK-FORMAT.md §7.7): the security updates of the system's glibc do not reach them. In one line; with
+    // `--details`, the side of each family of every app that carries one. Only the apps whose tree carries a family are read.
+    {
+        let cat = panpak_core::i18n::current();
+        let mut family: Vec<String> = Vec::new();
+        let mut shown: Vec<(String, bool, Vec<String>)> = Vec::new();
+        for id in protected::installed_ids() {
+            let appdir = store.join("apps").join(&id);
+            let Ok(rec) = panpak_core::durable::resolve_link(&appdir.join("current")) else {
+                continue;
+            };
+            let Ok(o) = panpak_core::record::open_verified(&rec) else {
+                continue;
+            };
+            let tree = store.join("trees").join(panpak_core::hex(&o.footer.root));
+            let (glibc, wayland) = families::carries(&tree);
+            if !glibc && !(details && wayland) {
+                continue;
+            }
+            let f = families::of_tree(&tree, &o.manifest);
+            let name: String = o
+                .manifest
+                .app
+                .name
+                .chars()
+                .filter(|c| !c.is_control())
+                .collect();
+            let wins = f.glibc.as_ref().is_some_and(|g| g.family);
+            if wins {
+                family.push(name.clone());
+            }
+            if details {
+                shown.push((name, wins, families::lines(&f, cat)));
+            }
+        }
+        if let Some(l) = families::doctor_line(&family, cat) {
+            println!("NOTE {l}");
+            for (name, _, lines) in shown.iter().filter(|s| s.1) {
+                for l in lines {
+                    println!("     {name}: {l}");
+                }
+            }
+        }
+        for (name, _, lines) in shown.iter().filter(|s| !s.1) {
+            for l in lines {
+                println!("OK   {name}: {l}");
+            }
+        }
     }
     // What each installed app needs of the system (`[host]`): what the machine lacks, whether the person installed the app anyway, and what this session lacks.
     let facts = panpak_core::host::Facts::detect();
@@ -7973,16 +8044,14 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
                 // The same resolution as the stub does: the rules, then the symbol check. Without the
                 // tree (the app is not installed yet) only the rules can be applied.
                 let resolved = if installed {
-                    panpak_core::abi::resolve_consistent(
+                    panpak_core::abi::resolve_tree(
                         &mut panpak_core::abi::InfoCache::default(),
                         Path::new("/"),
                         &tree,
-                        &man.app.entry,
-                        &need,
-                        &prefer,
-                        &allowed,
+                        &man,
                         &host,
                         &bundled,
+                        &[],
                     )
                     .map(Some)
                 } else {
@@ -8049,6 +8118,25 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
                             }
                         } else {
                             println!("NOTE symbols: not checked (the app is not installed yet, so its files are not on disk)");
+                        }
+                        // The sides of the glibc and Wayland families, from the same resolution (PANPAK-FORMAT.md §7.7).
+                        if let Some(r) = &resolution {
+                            let cat = panpak_core::i18n::current();
+                            let f = families::from_resolution(r, &man, &host, &tree);
+                            let name: String =
+                                man.app.name.chars().filter(|c| !c.is_control()).collect();
+                            let wins = f.glibc.as_ref().is_some_and(|g| g.family);
+                            if let Some(l) = families::doctor_line(
+                                &[name].into_iter().filter(|_| wins).collect::<Vec<_>>(),
+                                cat,
+                            ) {
+                                println!("NOTE {l}");
+                            }
+                            if details {
+                                for l in families::lines(&f, cat) {
+                                    println!("{} {l}", if wins { "    " } else { "OK  " });
+                                }
+                            }
                         }
                     }
                     Err(e) => line(

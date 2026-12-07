@@ -524,8 +524,11 @@ Ubuntu 24.04 (closed list and direct checks; the stub itself was run only with t
 
   **Not available.** `doctor` says why and how to fix it: bubblewrap missing (install the
   `bubblewrap` package), user namespaces off (`user.max_user_namespaces`), AppArmor
-  (`kernel.apparmor_restrict_unprivileged_userns=1` needs a profile for `/usr/bin/bwrap`, as
-  Ubuntu ships). The stub then starts the app as before, with Landlock alone. The result of the
+  (`kernel.apparmor_restrict_unprivileged_userns=1` needs a profile for `/usr/bin/bwrap`: where the
+  system has the profile in `/usr/share/apparmor/extra-profiles/`, or can install it with `apt`, `doctor`
+  gives the commands that copy it into `/etc/apparmor.d/` and load it; it applies to every program that
+  runs `/usr/bin/bwrap`, as on Ubuntu 26.04, which has it turned on; it never says to turn the
+  restriction off). The stub then starts the app as before, with Landlock alone. The result of the
   quick test is kept in `$XDG_RUNTIME_DIR/panpak/view-probe`; only a success is kept. It answers
   only while the inputs that Panpak reads stay the same: the path, inode, times and size of `bwrap`
   (a new version is a new file), the kernel and the boot, `user.max_user_namespaces`,
@@ -919,7 +922,7 @@ Status of the project: pre-beta.
   files of the package: where the highest `GLIBC_x.y` of the system's `libc.so.6` is lower than `[host].glibc`, and the system is at least the
   floor of the runtime (glibc 2.39; below it `install` and `update` refuse, unless the person gives `--force-host`, and then the family is used
   there too). There, the system's security updates of glibc do not reach the app until its
-  author builds it again, and the app uses the system's conversion modules (gconv) with the family's `libc.so.6`. Everywhere else the system's
+  author builds it again (`panpak doctor` names the apps where this is so, and `panpak inspect` says the side of each app), and the app uses the system's conversion modules (gconv) with the family's `libc.so.6`. Everywhere else the system's
   glibc is used, as for a package without the family. The author decides what the folder holds, as for any library of the package: `pack`
   accepts only the names of the family as files (`PANPAK-E0013`), the start takes only those names as regular files and not through a link, and
   a program of the system in the view keeps the system's glibc. Such a package starts only in the isolated view (its programs name

@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **`panpak inspect` and `panpak doctor` say which glibc and which Wayland an app uses, and why (decision 0011; PANPAK-FORMAT.md §7.7).**
+  They read the sides from the resolution of the start (`abi::resolve_tree`, the code of the stub and of `floor-check`), made again with the
+  files of the installed app; the start does no more work. `inspect` has a line for the C library (the side, the system's version, what the
+  app asks and carries) and one for Wayland (the side and the rule); `inspect --json` has the fields `glibc` and `wayland`. `doctor` has one line
+  for the apps whose glibc family wins, because the security updates of the system do not reach them until they are updated; `--details` adds
+  the lines of `inspect`. `panpak doctor <app>` resolves with the code of the start (it used `resolve_consistent`, which did not know the
+  families), so its library lines are those of the start also for a built package. When AppArmor stops bubblewrap, `doctor` gives the commands
+  that turn on the bubblewrap profile that the system ships (`/usr/share/apparmor/extra-profiles/bwrap-userns-restrict`, with `sudo apt install
+  apparmor-profiles` first when it is missing and `apt` is there), decided from the files and not from the name of the system; elsewhere it says
+  to ask the distribution for a profile. The old advice said that installing `apparmor-profiles` was enough, which is not true on Ubuntu 24.04.
+  The remedies of the isolated view are translated. Texts in English and Italian (`po/it.po`), approved by the maintainer.
 - **`panpak build` carries the glibc family of its image (decision 0011, D1; PANPAK-FORMAT.md §7.4, §7.7).** At the end of the collection, after
   the strip, `build` copies the loader and the libraries of the glibc family of the image into `.panpak/glibc/` (15 files, 4.6 MB on `debian-14`),
   points the gconv folder and the path of its cache in that `libc.so.6` at `/t/.farm/gconv` (each path found exactly once, or the build stops

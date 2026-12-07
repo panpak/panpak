@@ -1830,6 +1830,26 @@ The farm has an entry for every member that the chosen side has. The symbol chec
 **Cache.** The decision is part of the resolution of §7 and is cached with it; its key holds the system's `libc.so.6` and
 `libwayland-client.so.0` (§7).
 
+**What `inspect` and `doctor` say.** They read the side of each family from the resolution of the start (§7, the code of the stub and of
+`panpak floor-check`), made again with the files of the installed app; the start itself does no more work for them. For an installed app whose
+files are on disk, `panpak inspect` has a line for the C library (the side, the system's version, `[host].glibc` and `[host].glibc_carried`) and,
+for a package that carries the Wayland family, a line with the side and the rule that chose it (1 to 5 above). For a package file, or an app
+not started yet, it says only what the manifest says. `panpak inspect --json` has two fields, with stable values:
+- `glibc`: `null` when the resolution fails, else `{"side", "system", "asks", "carried"}`. `side` is `"system"`, `"package"` (the family wins, or
+  the package includes a glibc, §7) or `null` (a package file, or an app whose files are not on disk yet); `system` is the highest `GLIBC_x.y`
+  of the system's `libc.so.6` (`null` when it cannot be read); `asks` is `[host].glibc` and `carried` is `[host].glibc_carried` (`null` when
+  absent).
+- `wayland`: `null` for a package without the Wayland family, an app whose files are not on disk yet, or a failed resolution; else
+  `{"side", "rule", "system", "package"}`: `side` is `"system"` or `"package"`; `rule` is `"package_has_more"` (rule 1), `"system_has_all"` (2),
+  `"only_this_side_has_asked"` or `"both_or_neither_have_asked"` (3), `"prefer_host"` (4), `"no_system_copy"` (5); `system` and `package` are
+  the versions in the names of the real files of the two copies of `libwayland-client.so.0` (`null` when the name has none: the package's copy
+  in `.panpak/wayland/` has none).
+
+`panpak doctor` has one line for the apps whose glibc family wins (by name for one app, with the count and the names for more): the security
+updates of the system's glibc do not reach them until they are updated. With `--details` it has the lines of `inspect` for every app that
+carries a family; `panpak doctor <app>` has the same, from the resolution of its library lines. Only the apps whose tree carries a family are
+read.
+
 **What the families cost and do not change** [INFORMATIVE]. Measured on 2026-12-05 and 2026-12-06 with a prototype (decision 0011,
 `docs/bench-data/0011/`): Text Editor 51 is 51 162 561 bytes without the families and 53 329 828 with them (+4.2 %; glibc 4 741 176 bytes in 17 files,
 Wayland 229 168 bytes in 4); the start on Fedora 45, where the system wins both, is the same within the noise (median 447.8 ms against 450.1 ms,

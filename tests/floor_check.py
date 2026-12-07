@@ -30,6 +30,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import json
 import tempfile
 
 import isolation
@@ -313,6 +314,57 @@ def glibc(env, tmp, key, real_libc, real_loader, fc):
         assert want in err, (name, err)
 
 
+def inspect_and_doctor(env, tmp, key, real_loader):
+    """`inspect` and `doctor` on installed apps (PANPAK-FORMAT.md §7.7): the made-up glibc family (2.99) wins on this machine, whose glibc is
+    lower; the made-up Wayland copy has only what its program asks, so it wins by rule 3 (by rule 5 on a system without Wayland)."""
+    gl, _ = gl_package(env, tmp, key, 'id-gl', 'gl_new', real_loader)
+    wl, _ = wl_package(env, tmp, key, 'id-wl', WL_X, ['wl_a', 'wl_x'])
+    cli = [BIN / 'panpak']
+    # A package file: only what its manifest says.
+    p = run([*cli, 'inspect', '--json', gl], env)
+    j = json.loads(p.stdout)
+    assert j['glibc']['side'] is None and j['glibc']['asks'] == '2.99' and j['glibc']['carried'] == '2.99' and j['wayland'] is None, p.stdout
+    assert 'C library: the app carries 2.99; it is used only on systems whose C library is older than 2.99' in run([*cli, 'inspect', gl], env).stdout
+    for pkg in (gl, wl):
+        run([*cli, 'install', '--yes', '--trust-first-key', '--accept-new-permissions', '--runtime', BIN / 'panpak-stub', pkg], env)
+    have = run([*cli, 'floor-check', '--system-glibc'], env).stdout.strip()
+    j = json.loads(run([*cli, 'inspect', '--json', 'org.example.idgl'], env).stdout)
+    assert j['glibc'] == {'side': 'package', 'system': have, 'asks': '2.99', 'carried': '2.99'} and j['wayland'] is None, j
+    line = f"C library: the app's (2.99), because the system's ({have}) is older than the app asks (2.99)"
+    assert line in run([*cli, 'inspect', 'org.example.idgl'], env).stdout.splitlines()
+    j = json.loads(run([*cli, 'inspect', '--json', 'org.example.idwl'], env).stdout)
+    assert j['glibc']['side'] == 'system' and j['glibc']['carried'] is None, j
+    w = j['wayland']
+    assert w['side'] == 'package' and w['package'] is None and w['rule'] in ('only_this_side_has_asked', 'no_system_copy'), j
+    note = ('NOTE G uses the C library that it carries, because this system\'s is older than it needs: the security updates of the system do not '
+            'reach it until G is updated.')
+    # doctor: the plain line only for the app whose family wins; Wayland and the versions only with --details.
+    p = run([*cli, 'doctor'], env)
+    lines = p.stdout.splitlines()
+    assert note in lines and not any('C library:' in x or 'Wayland: the' in x for x in lines), p.stdout
+    p = run([*cli, 'doctor', '--details'], env)
+    lines = p.stdout.splitlines()
+    assert lines[lines.index(note) + 1] == f'     G: {line}', p.stdout
+    assert any(x.startswith("OK   W: Wayland: the app's copy: ") for x in lines), p.stdout
+    # doctor <app>: the same line, from the resolution of its library lines.
+    p = run([*cli, 'doctor', 'org.example.idgl'], env)
+    assert p.stdout.splitlines().count(note) == 2, p.stdout
+    # In Italian: the words come from po/it.po.
+    it = dict(env, LC_ALL='it_IT.UTF-8', LANGUAGE='it')
+    want = po_text("C library: the app's ({carried}), because the system's ({have}) is older than the app asks ({needs})")
+    want = want.replace('{carried}', '2.99').replace('{needs}', '2.99').replace('{have}', have)
+    assert want in run([*cli, 'inspect', 'org.example.idgl'], it).stdout.splitlines(), want
+    want = po_text("{name} uses the C library that it carries, because this system's is older than it needs: the security updates of the "
+                   "system do not reach it until {name} is updated.").replace('{name}', 'G')
+    assert 'NOTE ' + want in run([*cli, 'doctor'], it).stdout.splitlines(), want
+
+
+def po_text(msgid):
+    """The translation of `msgid` in po/it.po (one-line entries)."""
+    lines = (ROOT / 'po' / 'it.po').read_text().splitlines()
+    i = lines.index('msgid ' + json.dumps(msgid, ensure_ascii=False))
+    return json.loads(lines[i + 1].removeprefix('msgstr '))
+
 def main():
     if not shutil.which('gcc'):
         print('floor_check: SKIP, no gcc')
@@ -424,6 +476,7 @@ def main():
         # 6. The Wayland family.
         wayland(env, tmp, key, real_libc, real_loader, fc)
         glibc(env, tmp, key, real_libc, real_loader, fc)
+        inspect_and_doctor(env, tmp, key, real_loader)
 
         # 7. Nothing of the package runs, and no tool is run on its files.
         marks = tmp / 'marks'

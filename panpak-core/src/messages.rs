@@ -213,6 +213,43 @@ pub const DOCTOR_NEEDS_LEVELS: &str = "(format level {need}, this Panpak reads {
 /// `panpak doctor`, when the copy of panpak in the store (run by the background jobs) is newer than the panpak that runs: nothing is touched.
 // `panpak doctor` when the `libc.so.6` of the system is not found (its glibc is read from it).
 pub const DOCTOR_NO_LIBC: &str = "the C library of the system was not found";
+// `panpak inspect` and `panpak doctor --details`: the side of the glibc and Wayland families of an app (PANPAK-FORMAT.md §7.7), as the resolution of the
+// start chose it. `{have}` is the glibc of the system, `{needs}` `[host].glibc`, `{carried}` `[host].glibc_carried`.
+pub const FAMILY_GLIBC_SYSTEM: &str = "C library: the system's ({have}); the app asks {needs}";
+pub const FAMILY_GLIBC_SYSTEM_CARRIES: &str = "C library: the system's ({have}); the app asks {needs} and carries {carried}, used only where the system's is too old";
+pub const FAMILY_GLIBC_PACKAGE: &str =
+    "C library: the app's ({carried}), because the system's ({have}) is older than the app asks ({needs})";
+// `{why}` is `DOCTOR_NO_LIBC`.
+pub const FAMILY_GLIBC_UNKNOWN: &str = "C library: {why}";
+// A package file, or an app whose files are not on disk yet: only what its manifest says.
+pub const FAMILY_GLIBC_FILE: &str = "C library: the app carries {carried}; it is used only on systems whose C library is older than {needs}";
+pub const FAMILY_WAYLAND_SYSTEM: &str = "Wayland: the system's ({version}): {reason}";
+pub const FAMILY_WAYLAND_PACKAGE: &str = "Wayland: the app's ({version}): {reason}";
+// The package's copy has no version in its file name (`.panpak/wayland/libwayland-client.so.0`).
+pub const FAMILY_WAYLAND_PACKAGE_COPY: &str = "Wayland: the app's copy: {reason}";
+// `{reason}`: the rule that chose the side (§7.7, rules 1 to 5).
+pub const WAYLAND_WHY_PACKAGE_HAS_MORE: &str =
+    "the app's copy has everything the system's has, and more";
+pub const WAYLAND_WHY_SYSTEM_HAS_ALL: &str = "the system's copy has everything the app's has";
+pub const WAYLAND_WHY_ONLY_THIS_SIDE: &str =
+    "neither copy has everything the other has; only this one has what the app asks";
+pub const WAYLAND_WHY_BOTH_OR_NEITHER: &str = "neither copy has everything the other has; both or neither have what the app asks, so the system's is used";
+pub const WAYLAND_WHY_PREFER_HOST: &str = "the app asks for the system's (prefer_host)";
+pub const WAYLAND_WHY_NO_SYSTEM_COPY: &str = "the system has no libwayland-client";
+// `panpak doctor`: the apps whose glibc family wins; the security updates of the system's glibc do not reach them (THREAT-MODEL.md).
+pub const DOCTOR_GLIBC_FAMILY: &str = "{name} uses the C library that it carries, because this system's is older than it needs: the security updates of the system do not reach it until {name} is updated.";
+pub const DOCTOR_GLIBC_FAMILY_MANY: &str = "{n} apps use the C library that they carry, because this system's is older than they need: the security updates of the system do not reach them until they are updated ({names}).";
+// `panpak doctor` and `panpak inspect` when the isolated view does not work: how to get it (`view::ViewProblem`).
+pub const VIEW_TO_GET_IT: &str = "to get it: {remedy}";
+pub const VIEW_REMEDY_MISSING: &str = "install the bubblewrap package (for example `apt install bubblewrap`, `dnf install bubblewrap` or `pacman -S bubblewrap`)";
+pub const VIEW_REMEDY_USERNS: &str = "enable user namespaces: `sysctl -w user.max_user_namespaces=15000`, and on Debian kernels `sysctl -w kernel.unprivileged_userns_clone=1`";
+pub const VIEW_REMEDY_FAILED: &str =
+    "run `/usr/bin/bwrap --unshare-user --ro-bind / / /usr/bin/true` and read its error";
+// AppArmor stops bubblewrap, and the system ships the profile for it (or apt can install it): the commands follow, one per line.
+pub const VIEW_APPARMOR_STEPS: &str =
+    "to get it, turn on the bubblewrap profile that your system ships, once, as administrator:";
+pub const VIEW_APPARMOR_DETAILS: &str = "The profile is your system's own (the one Ubuntu 26.04 turns on by default); it applies to every program that runs /usr/bin/bwrap, and it stays after a restart. An update of apparmor-profiles does not update the copy: run the last two commands again after it.";
+pub const VIEW_APPARMOR_OTHER: &str = "to get it, AppArmor needs a profile that lets /usr/bin/bwrap create user namespaces: ask your distribution for one. Do not turn the restriction off for the whole system.";
 pub const DOCTOR_STORE_COPY_NEWER: &str = "This Panpak ({mine}) is older than the one the background updates use ({have}). Update it: {how}.";
 pub const HOW_SOURCE: &str = "in its source folder, run git pull and then ./build.sh";
 pub const HOW_SYSTEM: &str = "with your system's software updates";
@@ -413,6 +450,29 @@ pub const ALL: &[&str] = &[
     DOCTOR_NEEDS_LEVELS,
     DOCTOR_STORE_COPY_NEWER,
     DOCTOR_NO_LIBC,
+    FAMILY_GLIBC_SYSTEM,
+    FAMILY_GLIBC_SYSTEM_CARRIES,
+    FAMILY_GLIBC_PACKAGE,
+    FAMILY_GLIBC_UNKNOWN,
+    FAMILY_GLIBC_FILE,
+    FAMILY_WAYLAND_SYSTEM,
+    FAMILY_WAYLAND_PACKAGE,
+    FAMILY_WAYLAND_PACKAGE_COPY,
+    WAYLAND_WHY_PACKAGE_HAS_MORE,
+    WAYLAND_WHY_SYSTEM_HAS_ALL,
+    WAYLAND_WHY_ONLY_THIS_SIDE,
+    WAYLAND_WHY_BOTH_OR_NEITHER,
+    WAYLAND_WHY_PREFER_HOST,
+    WAYLAND_WHY_NO_SYSTEM_COPY,
+    DOCTOR_GLIBC_FAMILY,
+    DOCTOR_GLIBC_FAMILY_MANY,
+    VIEW_TO_GET_IT,
+    VIEW_REMEDY_MISSING,
+    VIEW_REMEDY_USERNS,
+    VIEW_REMEDY_FAILED,
+    VIEW_APPARMOR_STEPS,
+    VIEW_APPARMOR_DETAILS,
+    VIEW_APPARMOR_OTHER,
     HOW_SOURCE,
     HOW_SYSTEM,
     UPDATE_ALL_START,

@@ -769,6 +769,75 @@ msgstr "Riprova più tardi: panpak update {id}"
 msgid "the C library of the system was not found"
 msgstr "la libreria C del sistema non è stata trovata"
 
+msgid "C library: the system's ({have}); the app asks {needs}"
+msgstr "Libreria C: quella del sistema ({have}); l'app chiede la {needs}"
+
+msgid "C library: the system's ({have}); the app asks {needs} and carries {carried}, used only where the system's is too old"
+msgstr "Libreria C: quella del sistema ({have}); l'app chiede la {needs} e porta la {carried}, usata solo dove quella del sistema è troppo vecchia"
+
+msgid "C library: the app's ({carried}), because the system's ({have}) is older than the app asks ({needs})"
+msgstr "Libreria C: quella dell'app ({carried}), perché quella del sistema ({have}) è più vecchia di quella che l'app chiede ({needs})"
+
+msgid "C library: {why}"
+msgstr "Libreria C: {why}"
+
+msgid "C library: the app carries {carried}; it is used only on systems whose C library is older than {needs}"
+msgstr "Libreria C: l'app porta la {carried}; è usata solo sui sistemi con una libreria C più vecchia della {needs}"
+
+msgid "Wayland: the system's ({version}): {reason}"
+msgstr "Wayland: quella del sistema ({version}): {reason}"
+
+msgid "Wayland: the app's ({version}): {reason}"
+msgstr "Wayland: quella dell'app ({version}): {reason}"
+
+msgid "Wayland: the app's copy: {reason}"
+msgstr "Wayland: la copia dell'app: {reason}"
+
+msgid "the app's copy has everything the system's has, and more"
+msgstr "la copia dell'app ha tutto quello che ha quella del sistema, e di più"
+
+msgid "the system's copy has everything the app's has"
+msgstr "la copia del sistema ha tutto quello che ha quella dell'app"
+
+msgid "neither copy has everything the other has; only this one has what the app asks"
+msgstr "nessuna delle due copie ha tutto quello che ha l'altra; solo questa ha quello che l'app chiede"
+
+msgid "neither copy has everything the other has; both or neither have what the app asks, so the system's is used"
+msgstr "nessuna delle due copie ha tutto quello che ha l'altra; entrambe o nessuna hanno quello che l'app chiede, quindi si usa quella del sistema"
+
+msgid "the app asks for the system's (prefer_host)"
+msgstr "l'app chiede quella del sistema (prefer_host)"
+
+msgid "the system has no libwayland-client"
+msgstr "il sistema non ha libwayland-client"
+
+msgid "{name} uses the C library that it carries, because this system's is older than it needs: the security updates of the system do not reach it until {name} is updated."
+msgstr "{name} usa la libreria C che porta con sé, perché quella del sistema è più vecchia di quella che le serve: gli aggiornamenti di sicurezza del sistema non la raggiungono finché {name} non si aggiorna."
+
+msgid "{n} apps use the C library that they carry, because this system's is older than they need: the security updates of the system do not reach them until they are updated ({names})."
+msgstr "{n} app usano la libreria C che portano con sé, perché quella del sistema è più vecchia di quella che serve loro: gli aggiornamenti di sicurezza del sistema non le raggiungono finché non si aggiornano ({names})."
+
+msgid "to get it: {remedy}"
+msgstr "per averla: {remedy}"
+
+msgid "install the bubblewrap package (for example `apt install bubblewrap`, `dnf install bubblewrap` or `pacman -S bubblewrap`)"
+msgstr "installa il pacchetto bubblewrap (per esempio `apt install bubblewrap`, `dnf install bubblewrap` o `pacman -S bubblewrap`)"
+
+msgid "enable user namespaces: `sysctl -w user.max_user_namespaces=15000`, and on Debian kernels `sysctl -w kernel.unprivileged_userns_clone=1`"
+msgstr "attiva gli user namespace: `sysctl -w user.max_user_namespaces=15000`, e sui kernel Debian `sysctl -w kernel.unprivileged_userns_clone=1`"
+
+msgid "run `/usr/bin/bwrap --unshare-user --ro-bind / / /usr/bin/true` and read its error"
+msgstr "esegui `/usr/bin/bwrap --unshare-user --ro-bind / / /usr/bin/true` e leggi il suo errore"
+
+msgid "to get it, turn on the bubblewrap profile that your system ships, once, as administrator:"
+msgstr "per averla, attiva una volta, da amministratore, il profilo di bubblewrap che il tuo sistema fornisce:"
+
+msgid "The profile is your system's own (the one Ubuntu 26.04 turns on by default); it applies to every program that runs /usr/bin/bwrap, and it stays after a restart. An update of apparmor-profiles does not update the copy: run the last two commands again after it."
+msgstr "Il profilo è quello del tuo sistema (lo stesso che Ubuntu 26.04 attiva di serie); vale per ogni programma che usa /usr/bin/bwrap, e resta dopo il riavvio. Un aggiornamento di apparmor-profiles non aggiorna la copia: dopo, ripeti gli ultimi due comandi."
+
+msgid "to get it, AppArmor needs a profile that lets /usr/bin/bwrap create user namespaces: ask your distribution for one. Do not turn the restriction off for the whole system."
+msgstr "per averla, AppArmor vuole un profilo che permetta a /usr/bin/bwrap di creare user namespace: chiedilo alla tua distribuzione. Non togliere la restrizione per tutto il sistema."
+
 msgid "update --all takes no app id: to update one app, run panpak update <app-id>"
 msgstr "update --all non accetta l'id di un'app: per aggiornare una sola app, usa panpak update <app-id>"
 

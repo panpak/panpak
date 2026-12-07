@@ -379,19 +379,15 @@ fn wayland_line(side: abi::WaylandSide, host: &HashMap<String, PathBuf>) -> Stri
 /// What the floor system has of `library` at `path`: the version in the name of the real file (`0.22.0` of `libwayland-client.so.0.22.0`), else
 /// the glibc version it defines, else the name of the file.
 fn have(path: &Path, library: &str) -> String {
-    let real = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    let name = real
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    if let Some(i) = library.find(".so.") {
-        if let Some(rest) = name.strip_prefix(&library[..i + 4]) {
-            if name != library {
-                return rest.to_string();
-            }
-        }
+    if let Some(v) = crate::families::version_in_name(path, library) {
+        return v;
     }
-    panpak_core::host::glibc_of_file(&real).unwrap_or(name)
+    let real = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    panpak_core::host::glibc_of_file(&real).unwrap_or_else(|| {
+        real.file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    })
 }
 
 /// The files of the tree whose `DT_NEEDED` names `library`.
