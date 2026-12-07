@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **The GLib of a package is one family, decided by the rules of the Wayland family (PANPAK-FORMAT.md §7.7).** GIO opens the modules of the
+  system lazily: a module built for a newer GLib than the package's stopped the app at the first function that the older GLib lacks
+  (`symbol lookup error`, seen with a test module on Ubuntu 26.04 and Fedora 45). Now the members that a package carries (`libglib-2.0`,
+  `libgio-2.0`, `libgobject-2.0`, `libgmodule-2.0`, `libgthread-2.0`) come all from the system when the system's copies export every symbol of
+  the package's and the system has every member the package carries, and all from the package otherwise; before, the package's copies were
+  used whenever it had them. So the system's GIO modules run with the GLib they were built for, and on Fedora a package built on Debian finds
+  them again (its GLib looked in `/usr/lib/x86_64-linux-gnu/gio/modules`). `inspect` and `doctor --details` have a GLib line, and
+  `inspect --json` a field `glib` with the side and the rule. The texts are new (English and Italian). Every package with GLib is concerned,
+  built or converted, except one that includes a glibc. Known limits in THREAT-MODEL.md (KL-36) and docs/COMPATIBILITY.md.
 - **`inspect --json` has no system version of Wayland; `doctor <app>` names the glibc family of the package.** The field `wayland.system`
   and the version in the Wayland line of `inspect` and `doctor --details` came from the name of the system's file, which is not the version
   of the library: Ubuntu 24.04 has libwayland 1.22.0 in `libwayland-client.so.0.22.0`, and the line said 0.22.0. They are removed

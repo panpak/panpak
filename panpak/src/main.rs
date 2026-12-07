@@ -6769,7 +6769,7 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
             .zip(dirs::home_dir())
             .and_then(|(e, h)| dsk::identity_problem(&e, &h.join(".local/bin").join(&man.app.id)))
     };
-    // The sides of the glibc and Wayland families (PANPAK-FORMAT.md §7.7): from the resolution of the start for an installed app, from the
+    // The sides of the glibc, Wayland and GLib families (PANPAK-FORMAT.md §7.7): from the resolution of the start for an installed app, from the
     // manifest for a file.
     let families = if given.is_file() {
         families::from_manifest(&man)
@@ -6783,9 +6783,9 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
     };
     if json {
         let q = |s: &str| format!("{s:?}");
-        let (glibc, wayland) = families::json(&families);
+        let (glibc, wayland, glib) = families::json(&families);
         println!(
-            "{{\"id\":{},\"name\":{},\"version\":{},\"key_fingerprint\":{},\"isolation\":{},\"permissions\":{},\"modules_not_available\":[{}],\"sbom_coverage\":{},\"menu_hidden\":{},\"identity_problem\":{},\"glibc\":{glibc},\"wayland\":{wayland}}}",
+            "{{\"id\":{},\"name\":{},\"version\":{},\"key_fingerprint\":{},\"isolation\":{},\"permissions\":{},\"modules_not_available\":[{}],\"sbom_coverage\":{},\"menu_hidden\":{},\"identity_problem\":{},\"glibc\":{glibc},\"wayland\":{wayland},\"glib\":{glib}}}",
             q(&man.app.id),
             q(&man.app.name),
             q(&man.app.version),
@@ -7721,8 +7721,8 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
                 continue;
             };
             let tree = store.join("trees").join(panpak_core::hex(&o.footer.root));
-            let (glibc, wayland) = families::carries(&tree);
-            if !glibc && !(details && wayland) {
+            let (glibc, others) = families::carries(&tree, details);
+            if !glibc && !others {
                 continue;
             }
             let f = families::of_tree(&tree, &o.manifest);

@@ -100,6 +100,12 @@ msgstr ""
 msgid "Full isolation"
 msgstr ""
 
+msgid "GLib: the app's copy: {reason}"
+msgstr ""
+
+msgid "GLib: the system's copy: {reason}"
+msgstr ""
+
 msgid "Get the package for this architecture from the author."
 msgstr ""
 
@@ -643,7 +649,13 @@ msgstr ""
 msgid "the reason is not known"
 msgstr ""
 
+msgid "the system has no GLib"
+msgstr ""
+
 msgid "the system has no libwayland-client"
+msgstr ""
+
+msgid "the system lacks a library of GLib that the app carries"
 msgstr ""
 
 msgid "the system's copy has everything the app's has"

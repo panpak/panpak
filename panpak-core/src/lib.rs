@@ -3955,6 +3955,28 @@ pub mod abi {
         }
 
         #[test]
+        fn the_glib_family_is_the_members_that_the_package_carries_and_none_with_an_included_glibc()
+        {
+            let lib = |n: &str| (n.to_string(), PathBuf::from("lib").join(n));
+            let mut bundled: HashMap<String, PathBuf> = [
+                lib("libglib-2.0.so.0"),
+                lib("libgio-2.0.so.0"),
+                lib("libgtk-4.so.1"),
+            ]
+            .into_iter()
+            .collect();
+            let mut got: Vec<String> = glib_carried(&bundled).into_keys().collect();
+            got.sort();
+            assert_eq!(got, ["libgio-2.0.so.0", "libglib-2.0.so.0"]);
+            // A package with an included glibc takes all its libraries from the package (§7): no family.
+            bundled.insert("libc.so.6".into(), "lib/libc.so.6".into());
+            assert!(glib_carried(&bundled).is_empty());
+            const { assert!(GLIB.system_needs_all && !WAYLAND.system_needs_all) };
+            assert_eq!(WAYLAND.deciders, ["libwayland-client.so.0"]);
+            assert_eq!(GLIB.deciders, GLIB_FAMILY);
+        }
+
+        #[test]
         fn the_folder_of_the_wayland_family_is_not_in_the_inventory_of_the_tree() {
             let t = scratch("wayland-inventory");
             fs::create_dir_all(t.join("lib")).unwrap();
@@ -4500,6 +4522,42 @@ pub mod abi {
         "libwayland-server.so.0",
     ];
 
+    /// A family of libraries whose side is decided by the rules of PANPAK-FORMAT.md §7.7.
+    #[derive(Debug, Clone, Copy)]
+    pub struct LibFamily {
+        pub members: &'static [&'static str],
+        /// The members whose exported symbols decide the side (those that the package carries).
+        pub deciders: &'static [&'static str],
+        /// The system wins only when it has every member that the package carries.
+        pub system_needs_all: bool,
+    }
+
+    /// The Wayland family: `libwayland-client.so.0` decides.
+    pub const WAYLAND: LibFamily = LibFamily {
+        members: WAYLAND_FAMILY,
+        deciders: &["libwayland-client.so.0"],
+        system_needs_all: false,
+    };
+
+    /// The GLib family: every member decides, and the system needs all of those that the package carries.
+    pub const GLIB: LibFamily = LibFamily {
+        members: GLIB_FAMILY,
+        deciders: GLIB_FAMILY,
+        system_needs_all: true,
+    };
+
+    /// The members of the GLib family that the package carries among its libraries (`bundled`), none for a package with an included glibc (§7:
+    /// all its libraries come from the package).
+    pub fn glib_carried(bundled: &HashMap<String, PathBuf>) -> HashMap<String, PathBuf> {
+        if bundled.contains_key("libc.so.6") {
+            return HashMap::new();
+        }
+        GLIB_FAMILY
+            .iter()
+            .filter_map(|n| bundled.get(*n).map(|r| (n.to_string(), r.clone())))
+            .collect()
+    }
+
     /// True for a path of the tree (relative, `..` read as written) in a folder reserved for a family.
     pub fn in_reserved(rel: &Path) -> bool {
         let mut p = PathBuf::new();
@@ -4600,13 +4658,15 @@ pub mod abi {
         matches!((have, need), (Some(h), Some(n)) if h < n)
     }
 
-    /// Why the Wayland family comes from its side (the rules of PANPAK-FORMAT.md §7.7, in order).
+    /// Why a family (Wayland, GLib) comes from its side (the rules of PANPAK-FORMAT.md §7.7, in order).
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub enum WaylandWhy {
+    pub enum FamilyWhy {
         /// `prefer_host` names a member (rule 4).
         PreferHost,
-        /// The system has no `libwayland-client.so.0` (rule 5).
+        /// The system has no member that decides (rule 5).
         NoSystemCopy,
+        /// The system lacks a member that the package carries, for a family whose system needs all of them (GLib, rule 5).
+        SystemLacksMember,
         /// The package's copy exports every symbol of the system's and at least one more (rule 1).
         PackageHasMore,
         /// The system's copy exports every symbol of the package's (rule 2).
@@ -4617,12 +4677,12 @@ pub mod abi {
         BothOrNeitherHaveAsked,
     }
 
-    /// The side of the Wayland family of a package that carries it.
+    /// The side of a family of a package that carries it.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub struct WaylandSide {
+    pub struct FamilySide {
         /// True for the package's copy.
         pub package: bool,
-        pub why: WaylandWhy,
+        pub why: FamilyWhy,
     }
 
     /// The symbols that a library defines (their hashes), empty when it cannot be read.
@@ -4633,68 +4693,99 @@ pub mod abi {
             .unwrap_or_default()
     }
 
-    /// The rules of the Wayland family that need only the two copies of `libwayland-client.so.0` (1, 2, 4, 5); `None` when neither copy contains
-    /// the other (rule 3 needs the files of the process: `wayland_by_asked`). `carried` has `libwayland-client.so.0`.
-    pub fn wayland_by_exports(
+    /// The symbols that the members `names` of one side define together (`path` gives each member's file, `None` when that side lacks it).
+    fn exported_all(
+        files: &mut InfoCache,
+        names: &[&str],
+        path: impl Fn(&str) -> Option<PathBuf>,
+    ) -> HashSet<u64> {
+        let mut out = HashSet::new();
+        for n in names {
+            if let Some(p) = path(n) {
+                out.extend(exported(files, &p));
+            }
+        }
+        out
+    }
+
+    /// The deciders of `fam` that the package carries.
+    fn deciders_carried(fam: &LibFamily, carried: &HashMap<String, PathBuf>) -> Vec<&'static str> {
+        fam.deciders
+            .iter()
+            .copied()
+            .filter(|n| carried.contains_key(*n))
+            .collect()
+    }
+
+    /// The rules of a family that need only the copies of its members (1, 2, 4, 5); `None` when neither side contains the other (rule 3 needs the
+    /// files of the process: `family_by_asked`). `carried`: the members that the package carries (paths relative to the tree), at least one decider.
+    pub fn family_by_exports(
+        fam: &LibFamily,
         files: &mut InfoCache,
         prefer_host: &[String],
         host: &HashMap<String, PathBuf>,
         tree: &Path,
         carried: &HashMap<String, PathBuf>,
-    ) -> Result<Option<WaylandSide>> {
-        let side = |package, why| Ok(Some(WaylandSide { package, why }));
-        if WAYLAND_FAMILY
+    ) -> Result<Option<FamilySide>> {
+        let side = |package, why| Ok(Some(FamilySide { package, why }));
+        if fam
+            .members
             .iter()
             .any(|n| prefer_host.iter().any(|g| glob_match(g, n)))
         {
             // The whole family from the system: a member that the package carries and the system lacks stops the start.
-            for n in WAYLAND_FAMILY.iter().filter(|n| carried.contains_key(**n)) {
+            for n in fam.members.iter().filter(|n| carried.contains_key(**n)) {
                 ensure!(
                     host.contains_key(*n),
                     "{n} is prefer_host but missing on the host: no substitution"
                 );
             }
-            return side(false, WaylandWhy::PreferHost);
+            return side(false, FamilyWhy::PreferHost);
         }
-        let Some(sys) = host.get(WAYLAND_FAMILY[0]) else {
-            return side(true, WaylandWhy::NoSystemCopy);
-        };
-        let pkg = exported(files, &tree.join(&carried[WAYLAND_FAMILY[0]]));
-        let sys = exported(files, sys);
+        let deciders = deciders_carried(fam, carried);
+        if !deciders.iter().any(|n| host.contains_key(*n)) {
+            return side(true, FamilyWhy::NoSystemCopy);
+        }
+        if fam.system_needs_all && carried.keys().any(|n| !host.contains_key(n)) {
+            return side(true, FamilyWhy::SystemLacksMember);
+        }
+        let pkg = exported_all(files, &deciders, |n| carried.get(n).map(|r| tree.join(r)));
+        let sys = exported_all(files, &deciders, |n| host.get(n).cloned());
         if pkg.len() > sys.len() && pkg.is_superset(&sys) {
-            return side(true, WaylandWhy::PackageHasMore);
+            return side(true, FamilyWhy::PackageHasMore);
         }
         if sys.is_superset(&pkg) {
-            return side(false, WaylandWhy::SystemHasAll);
+            return side(false, FamilyWhy::SystemHasAll);
         }
         Ok(None)
     }
 
-    /// Rule 3 of the Wayland family: neither copy of `libwayland-client.so.0` contains the other. The side whose copy defines every symbol that
-    /// `modules` (the ELF files of the process) ask of it; the system when both do or neither does.
-    pub fn wayland_by_asked(
+    /// Rule 3 of a family: neither side contains the other. The side whose deciders define every symbol that `modules` (the ELF files of the
+    /// process) ask of them; the system when both do or neither does.
+    pub fn family_by_asked(
+        fam: &LibFamily,
         files: &mut InfoCache,
         modules: &[PathBuf],
         host: &HashMap<String, PathBuf>,
         tree: &Path,
         carried: &HashMap<String, PathBuf>,
-    ) -> WaylandSide {
-        let client = WAYLAND_FAMILY[0];
-        let pkg = exported(files, &tree.join(&carried[client]));
-        let sys = host
-            .get(client)
-            .map(|p| exported(files, p))
-            .unwrap_or_default();
-        // A symbol is asked of `libwayland-client.so.0` by a file that needs it, when one of the two copies defines it (the others are asked of
+    ) -> FamilySide {
+        let deciders = deciders_carried(fam, carried);
+        let pkg = exported_all(files, &deciders, |n| carried.get(n).map(|r| tree.join(r)));
+        let sys = exported_all(files, &deciders, |n| host.get(n).cloned());
+        // A symbol is asked of the family by a file that needs one of its deciders, when one of the two sides defines it (the others are asked of
         // other libraries).
         let mut asked = HashSet::new();
         for m in modules {
             let Some(info) = files.get(m) else { continue };
-            if !info.needs.iter().any(|n| n == client) {
+            if !info.needs.iter().any(|n| deciders.contains(&n.as_str())) {
                 continue;
             }
             for u in &info.syms.undefined {
-                if u.version.as_ref().is_some_and(|(_, file)| file != client) {
+                if u.version
+                    .as_ref()
+                    .is_some_and(|(_, file)| !deciders.contains(&file.as_str()))
+                {
                     continue;
                 }
                 let h = crate::elfsym::sym_hash(u.name.as_bytes(), None);
@@ -4706,17 +4797,17 @@ pub mod abi {
         let pkg_ok = asked.iter().all(|h| pkg.contains(h));
         let sys_ok = asked.iter().all(|h| sys.contains(h));
         match (pkg_ok, sys_ok) {
-            (true, false) => WaylandSide {
+            (true, false) => FamilySide {
                 package: true,
-                why: WaylandWhy::OnlyThisSideHasAsked,
+                why: FamilyWhy::OnlyThisSideHasAsked,
             },
-            (false, true) => WaylandSide {
+            (false, true) => FamilySide {
                 package: false,
-                why: WaylandWhy::OnlyThisSideHasAsked,
+                why: FamilyWhy::OnlyThisSideHasAsked,
             },
-            _ => WaylandSide {
+            _ => FamilySide {
                 package: false,
-                why: WaylandWhy::BothOrNeitherHaveAsked,
+                why: FamilyWhy::BothOrNeitherHaveAsked,
             },
         }
     }
@@ -4811,8 +4902,9 @@ pub mod abi {
     /// The atomic families: all of a family comes from the bundle or all from the system.
     pub const FAMILIES: &[&str] = &["Qt6", "Qt5", "GLib", "GTK", "GStreamer", "FFmpeg"];
 
-    /// GLib: the libraries that share one source tree and one version number.
-    const GLIB_FAMILY: &[&str] = &[
+    /// GLib: the libraries that share one source tree and one version number. An atomic family (`FAMILIES`), whose side is decided by the rules of
+    /// PANPAK-FORMAT.md §7.7 (`GLIB`), so that the GIO modules of the system run with the GLib they were built for when the system's copy wins.
+    pub const GLIB_FAMILY: &[&str] = &[
         "libglib-2.0.so.0",
         "libgobject-2.0.so.0",
         "libgio-2.0.so.0",
@@ -5387,7 +5479,9 @@ pub mod abi {
         /// decision has to be made again.
         pub inputs: Vec<PathBuf>,
         /// The side of the Wayland family, for a package that carries it (`.panpak/wayland/`).
-        pub wayland: Option<WaylandSide>,
+        pub wayland: Option<FamilySide>,
+        /// The side of the GLib family, for a package that carries a member of it among its libraries.
+        pub glib: Option<FamilySide>,
         /// For a package that carries the glibc family (`.panpak/glibc/`): true when the family wins.
         pub glibc_family: Option<bool>,
         /// The entries of the farm that are not libraries (`LOADER_ENTRY`, `GCONV_ENTRY`): name -> path.
@@ -5515,6 +5609,7 @@ pub mod abi {
             steps,
             inputs,
             wayland: None,
+            glib: None,
             glibc_family: None,
             farm: Vec::new(),
         })
@@ -5543,21 +5638,24 @@ pub mod abi {
     ) -> Result<Resolution> {
         let carried = wayland_carried(tree);
         let glibc = glibc_carried(tree);
-        let mut res = if !carried.contains_key(WAYLAND_FAMILY[0]) && glibc.is_empty() {
-            resolve_tree_with(files, root, tree, man, host, bundled, also_optional, &[])?
-        } else {
-            resolve_families(
-                files,
-                root,
-                tree,
-                man,
-                host,
-                bundled,
-                also_optional,
-                &carried,
-                &glibc,
-            )?
-        };
+        let glib = glib_carried(bundled);
+        let mut res =
+            if !carried.contains_key(WAYLAND_FAMILY[0]) && glibc.is_empty() && glib.is_empty() {
+                resolve_tree_with(files, root, tree, man, host, bundled, also_optional, &[])?
+            } else {
+                resolve_families(
+                    files,
+                    root,
+                    tree,
+                    man,
+                    host,
+                    bundled,
+                    also_optional,
+                    &carried,
+                    &glibc,
+                    &glib,
+                )?
+            };
         // The entry `loader` of the farm (PANPAK-FORMAT.md §7): the family's loader when it wins, the system's otherwise.
         let family = res.glibc_family == Some(true);
         let loader = match glibc.get(loader_name()) {
@@ -5596,6 +5694,7 @@ pub mod abi {
         also_optional: &[String],
         carried: &HashMap<String, PathBuf>,
         glibc: &HashMap<String, PathBuf>,
+        glib: &HashMap<String, PathBuf>,
     ) -> Result<Resolution> {
         let prefer = man
             .abi
@@ -5604,13 +5703,17 @@ pub mod abi {
             .unwrap_or_default();
         let (mut host2, mut bundled2) = (host.clone(), bundled.clone());
         let mut members = Vec::new();
-        let side = if carried.contains_key(WAYLAND_FAMILY[0]) {
-            Some(
-                match wayland_by_exports(files, &prefer, host, tree, carried)? {
-                    Some(side) => side,
-                    // Neither copy contains the other: the symbols that the files of the process ask, with the system's copy as today.
+        // The ELF files of the process with the system's copies as today, for rule 3 (made once, only when a family needs it).
+        let mut modules: Option<Vec<PathBuf>> = None;
+        let mut decide_family =
+            |fam: &LibFamily, carried: &HashMap<String, PathBuf>| -> Result<FamilySide> {
+                if let Some(side) = family_by_exports(fam, files, &prefer, host, tree, carried)? {
+                    return Ok(side);
+                }
+                let modules = match &modules {
+                    Some(m) => m.clone(),
                     None => {
-                        let modules = match resolve_closure(
+                        let m = match resolve_closure(
                             files,
                             tree,
                             man,
@@ -5622,12 +5725,21 @@ pub mod abi {
                             Ok(c) => elf_modules(tree, &man.app.entry, &c.decisions),
                             Err(_) => elf_modules(tree, &man.app.entry, &[]),
                         };
-                        wayland_by_asked(files, &modules, host, tree, carried)
+                        modules = Some(m.clone());
+                        m
                     }
-                },
-            )
+                };
+                Ok(family_by_asked(fam, files, &modules, host, tree, carried))
+            };
+        let side = if carried.contains_key(WAYLAND_FAMILY[0]) {
+            Some(decide_family(&WAYLAND, carried)?)
         } else {
             None
+        };
+        let glib_side = if glib.is_empty() {
+            None
+        } else {
+            Some(decide_family(&GLIB, glib)?)
         };
         if let Some(side) = side {
             for n in WAYLAND_FAMILY {
@@ -5641,6 +5753,21 @@ pub mod abi {
                 } else if let Some(p) = host.get(*n) {
                     host2.insert(n.to_string(), p.clone());
                     members.push(n.to_string());
+                }
+            }
+        }
+        // The GLib family: the members that the package carries come from the side chosen (the others, as any library the package lacks, from
+        // the system). Its copies are in the package's inventory already.
+        if let Some(side) = glib_side {
+            for n in glib.keys() {
+                if side.package {
+                    host2.remove(n);
+                    members.push(n.clone());
+                } else {
+                    bundled2.remove(n);
+                    if host.contains_key(n) {
+                        members.push(n.clone());
+                    }
                 }
             }
         }
@@ -5680,11 +5807,16 @@ pub mod abi {
         if side.is_some() {
             res.inputs.extend(host.get(WAYLAND_FAMILY[0]).cloned());
         }
+        if glib_side.is_some() {
+            res.inputs
+                .extend(GLIB_FAMILY.iter().filter_map(|n| host.get(*n).cloned()));
+        }
         if !glibc.is_empty() {
             res.inputs.extend(host.get("libc.so.6").cloned());
             res.glibc_family = Some(family);
         }
         res.wayland = side;
+        res.glib = glib_side;
         Ok(res)
     }
 

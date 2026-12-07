@@ -808,6 +808,18 @@ msgstr "l'app chiede quella del sistema (prefer_host)"
 msgid "the system has no libwayland-client"
 msgstr "il sistema non ha libwayland-client"
 
+msgid "GLib: the system's copy: {reason}"
+msgstr "GLib: la copia del sistema: {reason}"
+
+msgid "GLib: the app's copy: {reason}"
+msgstr "GLib: la copia dell'app: {reason}"
+
+msgid "the system has no GLib"
+msgstr "il sistema non ha GLib"
+
+msgid "the system lacks a library of GLib that the app carries"
+msgstr "al sistema manca una libreria di GLib che l'app porta"
+
 msgid "{name} uses the C library that it carries, because this system's is older than it needs: the security updates of the system do not reach it until {name} is updated."
 msgstr "{name} usa la libreria C che porta con sé, perché quella del sistema è più vecchia di quella che le serve: gli aggiornamenti di sicurezza del sistema non la raggiungono finché {name} non si aggiorna."
 

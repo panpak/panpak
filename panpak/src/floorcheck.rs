@@ -309,7 +309,10 @@ fn check_root(
         );
     }
     if let Some(side) = resolution.wayland {
-        println!("{}", wayland_line(side, &host));
+        println!("{}", family_line("Wayland", &abi::WAYLAND, side, &host));
+    }
+    if let Some(side) = resolution.glib {
+        println!("{}", family_line("GLib", &abi::GLIB, side, &host));
     }
     for p in &problems {
         let list: Vec<&String> = p.askers.iter().take(MAX_ASKERS).collect();
@@ -343,10 +346,15 @@ fn check_root(
     Ok(false)
 }
 
-/// The line of the Wayland family: the side and the rule that chose it (PANPAK-FORMAT.md §7.7).
-fn wayland_line(side: abi::WaylandSide, host: &HashMap<String, PathBuf>) -> String {
-    use abi::WaylandWhy as W;
-    let client = abi::WAYLAND_FAMILY[0];
+/// The line of a family (Wayland, GLib): the side and the rule that chose it (PANPAK-FORMAT.md §7.7).
+fn family_line(
+    name: &str,
+    fam: &abi::LibFamily,
+    side: abi::FamilySide,
+    host: &HashMap<String, PathBuf>,
+) -> String {
+    use abi::FamilyWhy as W;
+    let client = fam.deciders[0];
     let who = if side.package {
         "the package's"
     } else {
@@ -364,15 +372,17 @@ fn wayland_line(side: abi::WaylandSide, host: &HashMap<String, PathBuf>) -> Stri
             "neither contains the other; both or neither define what the files ask".to_string()
         }
         W::PreferHost => "prefer_host names a member".to_string(),
+        W::NoSystemCopy if fam.deciders.len() > 1 => "the system has no member".to_string(),
         W::NoSystemCopy => format!("the system has no {client}"),
+        W::SystemLacksMember => "the system lacks a member that the package carries".to_string(),
     };
     if side.package {
-        format!("Wayland: the package's copy; {reason}")
+        format!("{name}: the package's copy; {reason}")
     } else {
         let have = host
             .get(client)
             .map_or_else(|| "-".to_string(), |p| have(p, client));
-        format!("Wayland: the system's ({have}); {reason}")
+        format!("{name}: the system's ({have}); {reason}")
     }
 }
 

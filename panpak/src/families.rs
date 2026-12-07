@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! What `panpak inspect` and `panpak doctor` say about the glibc and Wayland families of an app (PANPAK-FORMAT.md §7.7): which side each one
+//! What `panpak inspect` and `panpak doctor` say about the glibc, Wayland and GLib families of an app (PANPAK-FORMAT.md §7.7): which side each one
 //! comes from, with the versions and the rule. The sides are read from the resolution of the start (`abi::resolve_tree`, the same as the stub's
 //! and `panpak floor-check`'s), never decided again here. Only these commands read the files of the app for it: the start does no more work.
 
-use panpak_core::abi::{self, Source, WaylandWhy};
+use panpak_core::abi::{self, FamilyWhy, Source};
 use panpak_core::i18n::{fill, tr_in, Catalog};
 use panpak_core::messages as m;
 use std::collections::HashMap;
@@ -40,19 +40,20 @@ pub struct Glibc {
     pub family: bool,
 }
 
-/// The Wayland family of a package that carries it.
+/// The Wayland or the GLib family of a package that carries it: the side and the rule that chose it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Wayland {
+pub struct Family {
     pub side: Side,
-    pub rule: WaylandWhy,
+    pub rule: FamilyWhy,
 }
 
-/// What `inspect` and `doctor` say. `glibc` is `None` when the resolution failed (`panpak doctor <app>` gives its error); `wayland` is `None`
-/// also for a package that carries no Wayland family, and when the side is not decided here.
+/// What `inspect` and `doctor` say. `glibc` is `None` when the resolution failed (`panpak doctor <app>` gives its error); `wayland` and `glib`
+/// are `None` also for a package that carries no member of that family, and when the side is not decided here.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Families {
     pub glibc: Option<Glibc>,
-    pub wayland: Option<Wayland>,
+    pub wayland: Option<Family>,
+    pub glib: Option<Family>,
 }
 
 /// The tail of the name of the real file of `library` at `path` (`0.22.0` of `libwayland-client.so.0.22.0`), if it has one. It is not always
@@ -77,6 +78,7 @@ pub fn from_manifest(man: &panpak_core::Manifest) -> Families {
             family: false,
         }),
         wayland: None,
+        glib: None,
     }
 }
 
@@ -128,45 +130,60 @@ pub fn from_resolution(
             carried: h.and_then(|h| h.glibc_carried.clone()),
             family,
         }),
-        wayland: res.wayland.map(|w| Wayland {
-            side: if w.package {
-                Side::Package
-            } else {
-                Side::System
-            },
-            rule: w.why,
-        }),
+        wayland: res.wayland.map(side_of),
+        glib: res.glib.map(side_of),
     }
 }
 
-/// Whether the tree carries a family: the only apps whose families `doctor` reads.
-pub fn carries(tree: &Path) -> (bool, bool) {
+fn side_of(f: abi::FamilySide) -> Family {
+    Family {
+        side: if f.package {
+            Side::Package
+        } else {
+            Side::System
+        },
+        rule: f.why,
+    }
+}
+
+/// Whether the tree carries a family (glibc; Wayland or GLib): the only apps whose families `doctor` reads. GLib is looked for only when
+/// `others` is true (it reads the libraries of the whole tree).
+pub fn carries(tree: &Path, others: bool) -> (bool, bool) {
+    let glibc = !abi::glibc_carried(tree).is_empty();
+    if !others {
+        return (glibc, false);
+    }
+    let wayland = abi::wayland_carried(tree).contains_key(abi::WAYLAND_FAMILY[0]);
     (
-        !abi::glibc_carried(tree).is_empty(),
-        abi::wayland_carried(tree).contains_key(abi::WAYLAND_FAMILY[0]),
+        glibc,
+        wayland || !abi::glib_carried(&abi::bundled_libs(tree)).is_empty(),
     )
 }
 
-/// The name of a rule of the Wayland family in `inspect --json`.
-fn rule_word(w: WaylandWhy) -> &'static str {
+/// The name of a rule of a family in `inspect --json`.
+fn rule_word(w: FamilyWhy) -> &'static str {
     match w {
-        WaylandWhy::PackageHasMore => "package_has_more",
-        WaylandWhy::SystemHasAll => "system_has_all",
-        WaylandWhy::OnlyThisSideHasAsked => "only_this_side_has_asked",
-        WaylandWhy::BothOrNeitherHaveAsked => "both_or_neither_have_asked",
-        WaylandWhy::PreferHost => "prefer_host",
-        WaylandWhy::NoSystemCopy => "no_system_copy",
+        FamilyWhy::PackageHasMore => "package_has_more",
+        FamilyWhy::SystemHasAll => "system_has_all",
+        FamilyWhy::OnlyThisSideHasAsked => "only_this_side_has_asked",
+        FamilyWhy::BothOrNeitherHaveAsked => "both_or_neither_have_asked",
+        FamilyWhy::PreferHost => "prefer_host",
+        FamilyWhy::NoSystemCopy => "no_system_copy",
+        FamilyWhy::SystemLacksMember => "system_lacks_a_member",
     }
 }
 
-fn rule_sentence(w: WaylandWhy) -> &'static str {
+/// The reason of a rule; `glib` for the GLib family, whose "no copy" sentence names it.
+fn rule_sentence(w: FamilyWhy, glib: bool) -> &'static str {
     match w {
-        WaylandWhy::PackageHasMore => m::WAYLAND_WHY_PACKAGE_HAS_MORE,
-        WaylandWhy::SystemHasAll => m::WAYLAND_WHY_SYSTEM_HAS_ALL,
-        WaylandWhy::OnlyThisSideHasAsked => m::WAYLAND_WHY_ONLY_THIS_SIDE,
-        WaylandWhy::BothOrNeitherHaveAsked => m::WAYLAND_WHY_BOTH_OR_NEITHER,
-        WaylandWhy::PreferHost => m::WAYLAND_WHY_PREFER_HOST,
-        WaylandWhy::NoSystemCopy => m::WAYLAND_WHY_NO_SYSTEM_COPY,
+        FamilyWhy::PackageHasMore => m::WAYLAND_WHY_PACKAGE_HAS_MORE,
+        FamilyWhy::SystemHasAll => m::WAYLAND_WHY_SYSTEM_HAS_ALL,
+        FamilyWhy::OnlyThisSideHasAsked => m::WAYLAND_WHY_ONLY_THIS_SIDE,
+        FamilyWhy::BothOrNeitherHaveAsked => m::WAYLAND_WHY_BOTH_OR_NEITHER,
+        FamilyWhy::PreferHost => m::WAYLAND_WHY_PREFER_HOST,
+        FamilyWhy::NoSystemCopy if glib => m::GLIB_WHY_NO_SYSTEM_COPY,
+        FamilyWhy::NoSystemCopy => m::WAYLAND_WHY_NO_SYSTEM_COPY,
+        FamilyWhy::SystemLacksMember => m::GLIB_WHY_SYSTEM_LACKS_MEMBER,
     }
 }
 
@@ -203,13 +220,28 @@ pub fn lines(f: &Families, cat: Option<&Catalog>) -> Vec<String> {
             out.push(fill(&tr(t), &vals));
         }
     }
-    if let Some(w) = &f.wayland {
-        let reason = ("reason", tr(rule_sentence(w.rule)).into_owned());
-        let line = match w.side {
-            Side::System => fill(&tr(m::FAMILY_WAYLAND_SYSTEM), &[reason]),
-            Side::Package => fill(&tr(m::FAMILY_WAYLAND_PACKAGE_COPY), &[reason]),
-        };
-        out.push(line);
+    for (fam, glib, system, package) in [
+        (
+            &f.wayland,
+            false,
+            m::FAMILY_WAYLAND_SYSTEM,
+            m::FAMILY_WAYLAND_PACKAGE_COPY,
+        ),
+        (
+            &f.glib,
+            true,
+            m::FAMILY_GLIB_SYSTEM,
+            m::FAMILY_GLIB_PACKAGE_COPY,
+        ),
+    ] {
+        if let Some(w) = fam {
+            let reason = ("reason", tr(rule_sentence(w.rule, glib)).into_owned());
+            let text = match w.side {
+                Side::System => system,
+                Side::Package => package,
+            };
+            out.push(fill(&tr(text), &[reason]));
+        }
     }
     out
 }
@@ -229,8 +261,8 @@ pub fn doctor_line(names: &[String], cat: Option<&Catalog>) -> Option<String> {
     }
 }
 
-/// The fields `glibc` and `wayland` of `inspect --json` (PANPAK-FORMAT.md §7.7).
-pub fn json(f: &Families) -> (String, String) {
+/// The fields `glibc`, `wayland` and `glib` of `inspect --json` (PANPAK-FORMAT.md §7.7).
+pub fn json(f: &Families) -> (String, String, String) {
     let q = |s: &Option<String>| s.as_ref().map_or("null".to_string(), |s| format!("{s:?}"));
     let glibc = f.glibc.as_ref().map_or("null".to_string(), |g| {
         format!(
@@ -242,14 +274,16 @@ pub fn json(f: &Families) -> (String, String) {
             q(&g.carried)
         )
     });
-    let wayland = f.wayland.as_ref().map_or("null".to_string(), |w| {
-        format!(
-            "{{\"side\":{:?},\"rule\":{:?}}}",
-            w.side.word(),
-            rule_word(w.rule)
-        )
-    });
-    (glibc, wayland)
+    let side = |w: &Option<Family>| {
+        w.as_ref().map_or("null".to_string(), |w| {
+            format!(
+                "{{\"side\":{:?},\"rule\":{:?}}}",
+                w.side.word(),
+                rule_word(w.rule)
+            )
+        })
+    };
+    (glibc, side(&f.wayland), side(&f.glib))
 }
 
 #[cfg(test)]
@@ -275,6 +309,7 @@ mod tests {
                 family,
             }),
             wayland: None,
+            glib: None,
         }
     }
 
@@ -311,42 +346,90 @@ mod tests {
     fn the_wayland_line_says_the_side_and_the_rule() {
         let w = |side, rule| Families {
             glibc: None,
-            wayland: Some(Wayland { side, rule }),
+            wayland: Some(Family { side, rule }),
+            glib: None,
         };
         assert_eq!(
-            lines(&w(Side::System, WaylandWhy::SystemHasAll), None),
+            lines(&w(Side::System, FamilyWhy::SystemHasAll), None),
             vec!["Wayland: the system's copy: the system's copy has everything the app's has"]
         );
         assert_eq!(
-            lines(&w(Side::Package, WaylandWhy::PackageHasMore), None),
+            lines(&w(Side::Package, FamilyWhy::PackageHasMore), None),
             vec![
                 "Wayland: the app's copy: the app's copy has everything the system's has, and more"
             ]
         );
         assert_eq!(
-            lines(&w(Side::Package, WaylandWhy::NoSystemCopy), None),
+            lines(&w(Side::Package, FamilyWhy::NoSystemCopy), None),
             vec!["Wayland: the app's copy: the system has no libwayland-client"]
         );
-        let (g, wl) = json(&w(Side::Package, WaylandWhy::OnlyThisSideHasAsked));
+        let (g, wl, _) = json(&w(Side::Package, FamilyWhy::OnlyThisSideHasAsked));
         assert_eq!(g, "null");
         assert_eq!(
             wl,
             r#"{"side":"package","rule":"only_this_side_has_asked"}"#
         );
         for (rule, word) in [
-            (WaylandWhy::PackageHasMore, "package_has_more"),
-            (WaylandWhy::SystemHasAll, "system_has_all"),
+            (FamilyWhy::PackageHasMore, "package_has_more"),
+            (FamilyWhy::SystemHasAll, "system_has_all"),
             (
-                WaylandWhy::BothOrNeitherHaveAsked,
+                FamilyWhy::BothOrNeitherHaveAsked,
                 "both_or_neither_have_asked",
             ),
-            (WaylandWhy::PreferHost, "prefer_host"),
-            (WaylandWhy::NoSystemCopy, "no_system_copy"),
+            (FamilyWhy::PreferHost, "prefer_host"),
+            (FamilyWhy::NoSystemCopy, "no_system_copy"),
         ] {
             assert!(json(&w(Side::System, rule))
                 .1
                 .contains(&format!("\"rule\":\"{word}\"")));
         }
+    }
+
+    #[test]
+    fn the_glib_line_says_the_side_and_the_rule() {
+        let g = |side, rule| Families {
+            glibc: None,
+            wayland: None,
+            glib: Some(Family { side, rule }),
+        };
+        assert_eq!(
+            lines(&g(Side::System, FamilyWhy::SystemHasAll), None),
+            vec!["GLib: the system's copy: the system's copy has everything the app's has"]
+        );
+        assert_eq!(
+            lines(&g(Side::Package, FamilyWhy::PackageHasMore), None),
+            vec!["GLib: the app's copy: the app's copy has everything the system's has, and more"]
+        );
+        assert_eq!(
+            lines(&g(Side::Package, FamilyWhy::NoSystemCopy), None),
+            vec!["GLib: the app's copy: the system has no GLib"]
+        );
+        assert_eq!(
+            lines(&g(Side::Package, FamilyWhy::SystemLacksMember), None),
+            vec!["GLib: the app's copy: the system lacks a library of GLib that the app carries"]
+        );
+        let (_, wl, gl) = json(&g(Side::Package, FamilyWhy::SystemLacksMember));
+        assert_eq!(wl, "null");
+        assert_eq!(gl, r#"{"side":"package","rule":"system_lacks_a_member"}"#);
+        // Both families: Wayland first, then GLib.
+        let both = Families {
+            glibc: None,
+            wayland: Some(Family {
+                side: Side::Package,
+                rule: FamilyWhy::NoSystemCopy,
+            }),
+            glib: Some(Family {
+                side: Side::System,
+                rule: FamilyWhy::PreferHost,
+            }),
+        };
+        assert_eq!(
+            lines(&both, None),
+            vec![
+                "Wayland: the app's copy: the system has no libwayland-client",
+                "GLib: the system's copy: the app asks for the system's (prefer_host)"
+            ]
+        );
     }
 
     #[test]
@@ -359,7 +442,10 @@ mod tests {
             json(&glibc(None, None, None, false)).0,
             r#"{"side":null,"system":null,"asks":"2.43","carried":null}"#
         );
-        assert_eq!(json(&Families::default()), ("null".into(), "null".into()));
+        assert_eq!(
+            json(&Families::default()),
+            ("null".into(), "null".into(), "null".into())
+        );
     }
 
     #[test]

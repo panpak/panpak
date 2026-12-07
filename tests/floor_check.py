@@ -18,6 +18,8 @@ Checked:
 - the Wayland family of `.panpak/wayland/` (PANPAK-FORMAT.md §7.7): the package's copy with more symbols, the system's with all of them, two copies
   that do not contain each other (with the symbols the files ask defined by one side, and by both), `prefer_host`, a system without
   `libwayland-client.so.0`; and `pack` refuses anything but the members in that folder (`PANPAK-E0013`);
+- the GLib family (PANPAK-FORMAT.md §7.7), carried among the libraries of the tree: the package's copies with more symbols, the system's with
+  all of them, a system without one of the members that the package carries, a system without GLib, two copies that do not contain each other;
 - the glibc family of `.panpak/glibc/` (PANPAK-FORMAT.md §7.7): it wins only where the system's glibc is lower than `[host].glibc`, the floor of
   the runtime below which it is not used, and what `pack` writes (`[host].glibc_carried`, `min_runtime = 2`) and refuses (`PANPAK-E0013`, a
   `prefer_host` that names a member, `glibc_carried` given by the author, a `[host].glibc` above the family);
@@ -200,6 +202,59 @@ def wayland(env, tmp, key, real_libc, real_loader, fc):
         args = [BIN / 'panpak', 'pack', tree, '--stub', BIN / 'panpak-stub', '--secret-file', key, '-o', tmp / f'top-{name}.panpak']
         p = run(args, env, code=1)
         assert 'is reserved for embedded licenses' in p.stderr, (name, p.stderr)
+
+
+GL_SMALL = {'libglib-2.0.so.0': 'int g_a(void) { return 1; }\n', 'libgio-2.0.so.0': 'int gio_a(void) { return 1; }\n'}
+GL_BIG = {'libglib-2.0.so.0': GL_SMALL['libglib-2.0.so.0'] + 'int g_new(void) { return 2; }\n',
+          'libgio-2.0.so.0': GL_SMALL['libgio-2.0.so.0'] + 'int gio_new(void) { return 2; }\n'}
+GL_Y = {'libglib-2.0.so.0': GL_SMALL['libglib-2.0.so.0'] + 'int g_y(void) { return 3; }\n', 'libgio-2.0.so.0': GL_SMALL['libgio-2.0.so.0']}
+GL_X = {'libglib-2.0.so.0': GL_SMALL['libglib-2.0.so.0'] + 'int g_x(void) { return 4; }\n', 'libgio-2.0.so.0': GL_SMALL['libgio-2.0.so.0']}
+
+
+def glib_package(env, tmp, key, name, carried, calls):
+    """A package whose program calls `calls` of the GLib members `libglib-2.0.so.0` and `libgio-2.0.so.0`, which it carries in `lib/` (made
+    from `carried`)."""
+    tree = tmp / name
+    (tree / 'bin').mkdir(parents=True)
+    (tree / 'lib').mkdir()
+    for n, src in carried.items():
+        lib(env, tree / 'lib', n, src, None, tmp)
+    src = tmp / 'src' / f'{name}.c'
+    src.write_text(''.join(f'int {c}(void);\n' for c in calls) + 'int main(void) { return ' + ' + '.join(f'{c}()' for c in calls) + '; }\n')
+    run(['gcc', '-o', tree / 'bin/app', src, f'-L{tree / "lib"}', '-l:libglib-2.0.so.0', '-l:libgio-2.0.so.0'], env)
+    (tree / 'panpak.toml').write_text(f'[app]\nid="org.example.{name.replace("-", "")}"\nname="G"\nversion="1"\nentry="bin/app"\n')
+    out = tmp / f'{name}.panpak'
+    pack(tree, out, key, env)
+    return out
+
+
+def glib_family(env, tmp, key, real_libc, real_loader, fc):
+    """The rules of the GLib family, through floor-check: the same as Wayland's, on all the members together, and the system wins only with
+    every member that the package carries."""
+    systems = {}
+    for name, libs in (('gl-small', GL_SMALL), ('gl-big', GL_BIG), ('gl-y', GL_Y), ('gl-noglib', {}),
+                       ('gl-nogio', {'libglib-2.0.so.0': GL_BIG['libglib-2.0.so.0']})):
+        d = system(tmp / name, real_libc, real_loader)
+        for n, src in libs.items():
+            lib(env, d, n, src, None, tmp)
+        systems[name] = tmp / name
+    more = glib_package(env, tmp, key, 'gl-more', GL_BIG, ['g_a', 'gio_new'])
+    small = glib_package(env, tmp, key, 'gl-less', GL_SMALL, ['g_a', 'gio_a'])
+    only_pkg = glib_package(env, tmp, key, 'gl-x', GL_X, ['g_x', 'gio_a'])
+    carried = "GLib: the package's copy; "
+    cases = [
+        (more, 'gl-small', carried + "the package's copy exports every symbol of the system's and more"),
+        (small, 'gl-big', "GLib: the system's (libglib-2.0.so.0); the system's copy exports every symbol of the package's"),
+        (more, 'gl-big', "GLib: the system's (libglib-2.0.so.0); the system's copy exports every symbol of the package's"),
+        (small, 'gl-nogio', carried + 'the system lacks a member that the package carries'),
+        (more, 'gl-noglib', carried + 'the system has no member'),
+        (only_pkg, 'gl-y', carried + "neither contains the other; only the package's defines what the files ask"),
+    ]
+    for pkg, floor, want in cases:
+        p = run([*fc, pkg, '--root', systems[floor]], env)
+        lines = p.stdout.splitlines()
+        assert want in lines, (pkg.name, floor, p.stdout)
+        assert any(x.startswith(f'{floor}: nothing missing (') for x in lines), (pkg.name, floor, p.stdout)
 
 
 def manifest(pkg):
@@ -475,6 +530,7 @@ def main():
 
         # 6. The Wayland family.
         wayland(env, tmp, key, real_libc, real_loader, fc)
+        glib_family(env, tmp, key, real_libc, real_loader, fc)
         glibc(env, tmp, key, real_libc, real_loader, fc)
         inspect_and_doctor(env, tmp, key, real_loader)
 

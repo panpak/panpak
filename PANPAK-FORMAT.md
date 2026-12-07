@@ -1410,7 +1410,8 @@ only: it takes `lib*.so*`, the loader and any file with `.so` in its name. The r
      library follows the general rule. The families are: Qt (`libQt5*`,
      `libQt6*`, `libKF5*`, `libKF6*`, with the core library in the bundle); GLib
      (`libglib-2.0`, `libgobject-2.0`, `libgio-2.0`, `libgmodule-2.0`,
-     `libgthread-2.0`); GTK with the libraries whose types it shares (`libgtk-*`,
+     `libgthread-2.0`), whose side is chosen by the rules of the GLib family
+     (§7.7) before this rule, so that only that side is left to it; GTK with the libraries whose types it shares (`libgtk-*`,
      `libgdk-*`, `libgdk_pixbuf-2.0`, `libatk-1.0`, `libatk-bridge-2.0`, `libatspi`,
      `libpango-1.0`, `libpangocairo-1.0`, `libpangoft2-1.0`, `libpangoxft-1.0`,
      `libcairo`, `libcairo-gobject`, `libepoxy`, `libgraphene-1.0`); GStreamer
@@ -1767,7 +1768,7 @@ lock, the list and the count of a root that is gone. `PYTHONPYCACHEPREFIX` is a 
 Measured with GIMP 3.2.8 (`docs/COMPATIBILITY.md`): the list is 429 files; making it takes 59-69 ms of an install of 10-11 s (0.52-0.69 %), and
 0.13-0.30 s on a cold disk; the first start of GIMP is 8.86-8.92 s, under Flatpak's 9.54-9.73 s.
 
-### 7.7 The glibc and Wayland families of a built package [NORMATIVE]
+### 7.7 The glibc, Wayland and GLib families [NORMATIVE]
 
 **Why.** A package built on a new image asks of the system more than an older system has: on 2026-12-05, Text Editor 51 built on `debian-14` asked
 of Ubuntu 24.04 the version `GLIBC_2.43` of `libc.so.6` and `libm.so.6` and the symbol `wl_fixes_interface` of `libwayland-client.so.0` (Wayland 1.24
@@ -1827,15 +1828,28 @@ weak, dynamic symbols, with their version names):
 5. A system without `libwayland-client.so.0` uses the package's family.
 The farm has an entry for every member that the chosen side has. The symbol check (§7, rule 4) never moves a member.
 
-**Cache.** The decision is part of the resolution of §7 and is cached with it; its key holds the system's `libc.so.6` and
-`libwayland-client.so.0` (§7).
+**The GLib family.** Every package that carries `libglib-2.0.so.0`, `libgio-2.0.so.0`, `libgobject-2.0.so.0`, `libgmodule-2.0.so.0` or
+`libgthread-2.0.so.0` among its libraries, built or not, has its GLib decided by the rules of the Wayland family, with three differences:
+- the members that the package carries decide together: rules 1, 2 and 3 read the exported symbols of all of them, on each side;
+- rule 5: the package's copies win when the system lacks one of the members that the package carries;
+- a member that the package does not carry comes from the system, as any library that the package lacks.
+
+A package that includes a glibc (§7) has no GLib family: all its libraries come from the package. The members of the side that loses are not
+used, and the symbol check never moves them. Reason: GIO loads the modules of its folder (GVfs, dconf, TLS, proxies) lazily, so a module built
+for a newer GLib than the one of the process stops the app at the first function that this GLib lacks (`symbol lookup error`). With the family,
+the system's modules run with the system's GLib where it has everything the package's has, and the older modules of an older system run with the
+package's newer GLib. No key of the manifest names it; `prefer_host` that names a member names the family (rule 4).
+
+**Cache.** The decision is part of the resolution of §7 and is cached with it; its key holds the system's `libc.so.6`,
+`libwayland-client.so.0` and the members of the GLib family (§7).
 
 **What `inspect` and `doctor` say.** They read the side of each family from the resolution of the start (§7, the code of the stub and of
 `panpak floor-check`), made again with the files of the installed app; the start itself does no more work for them. For an installed app whose
 files are on disk, `panpak inspect` has a line for the C library (the side, the system's version, `[host].glibc` and `[host].glibc_carried`;
 none for a package that includes a glibc, §7, or has no `[host].glibc`, and none when the resolution fails) and,
-for a package that carries the Wayland family, a line with the side and the rule that chose it (1 to 5 above). For a package file, or an app
-not started yet, it says only what the manifest says. `panpak inspect --json` has two fields, with stable values:
+for a package that carries the Wayland family or a member of the GLib family, a line for each with the side and the rule that chose it (1 to 5
+above). For a package file, or an app not started yet, it says only what the manifest says. `panpak inspect --json` has three fields, with
+stable values:
 - `glibc`: `null` when the resolution fails, else `{"side", "system", "asks", "carried"}`. `side` is `"system"`, `"package"` (the family wins, or
   the package includes a glibc, §7) or `null` (a package file, or an app whose files are not on disk yet); `system` is the highest `GLIBC_x.y`
   of the system's `libc.so.6` (`null` when it cannot be read); `asks` is `[host].glibc` and `carried` is `[host].glibc_carried` (`null` when
@@ -1845,6 +1859,9 @@ not started yet, it says only what the manifest says. `panpak inspect --json` ha
   `"only_this_side_has_asked"` or `"both_or_neither_have_asked"` (3), `"prefer_host"` (4), `"no_system_copy"` (5). There is no field for a
   version of either copy: the package's file in `.panpak/wayland/` has no version in its name, and the name of the system's real file does not
   give its version (libwayland 1.22.0 is `libwayland-client.so.0.22.0`).
+- `glib`: `null` for a package that carries no member of the GLib family, an app whose files are not on disk yet, or a failed resolution; else
+  `{"side", "rule"}` as `wayland`, with one more value of `rule`: `"system_lacks_a_member"` (rule 5, the system lacks a member that the package
+  carries; `"no_system_copy"` when it has none).
 
 `panpak doctor` has one line for the apps whose glibc family wins (by name for one app, with the count and the names for more): the security
 updates of the system's glibc do not reach them until they are updated. With `--details` it has the lines of `inspect` for every app that
@@ -1866,6 +1883,11 @@ the prototype's: 15 files, 4 641 032 bytes on `debian-14`, without `libthread_db
   glibc do not reach the app (THREAT-MODEL.md).
 - The same holds for the Wayland family: where the package's copy wins, the system's security updates of `libwayland` do not reach the app until
   the author builds it again; `libwayland` talks to the compositor, which is trusted (THREAT-MODEL.md).
+- The GLib family: where the package's copies win by rule 3 (neither side has everything the other has), a GIO module of the system built for
+  a newer GLib can still stop the app at the first function that the package's GLib lacks. On a system whose GLib is older than the package's
+  or that lacks a member, the package's GLib wins as before the family; there, a GLib built for Debian looks for the GIO modules in
+  `/usr/lib/x86_64-linux-gnu/gio/modules` and, on a system that keeps them elsewhere (Fedora, AlmaLinux: `/usr/lib64/gio/modules`), finds none
+  (no GVfs, dconf or TLS module of the system), as before (docs/COMPATIBILITY.md).
 
 ## 8. Out of scope of v1 [INFORMATIVE]
 

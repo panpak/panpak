@@ -129,6 +129,32 @@ the package carries or asks for. FreeCAD (its AppImage carries `libGLdispatch`, 
 no piece of Mesa) starts on a system that has those five, with all five from the system, also without `libGLESv1_CM` (checked 2026-12-01 on an
 Ubuntu host with `libopengl0`, through the app harness); on a system that misses one of them it uses the five of its AppImage. Mesa 26.0.8 (Ubuntu) and 26.2.7 (Fedora), libglvnd 1.7.0 on both.
 
+## GIO modules of the system and the GLib of the package (measured 2026-12-07)
+
+Why the GLib family of PANPAK-FORMAT.md §7.7 exists. GIO opens the modules of its folder lazily (GLib 2.84.0, `gio/giomodule.c:352`:
+`G_MODULE_BIND_LAZY | G_MODULE_BIND_LOCAL`), and the runtime does not set `LD_BIND_NOW`: a module that asks a function that the GLib of the
+process lacks is loaded, and the app stops when it reaches that function. GStreamer opens its plugins without `G_MODULE_BIND_LAZY` (1.24.2,
+`gst/gstplugin.c:865-875`, except `libgstpython`), so a newer plugin with a missing symbol is refused when it is opened, without a stop.
+
+A probe package built on `debian-13` (GLib 2.84.4) with `permissions.gvfs`, run in the view with the binaries of main 307994c. It lists
+`trash:///` through the GVfs of the session, and can add, through `GIO_EXTRA_MODULES`, a module whose `g_io_module_load` calls
+`g_get_monotonic_time_ns` (GLib 2.88, absent in 2.84), or one that has that call only in a function that nothing calls. A second package, the
+same with `prefer_host` on the five members, has the system's GLib: the side that the family chooses on these two systems.
+
+| Case | Ubuntu 26.04 (GLib 2.88.0), package's GLib | Ubuntu 26.04, system's GLib | Fedora 45 (GLib 2.90.1), package's GLib | Fedora 45, system's GLib |
+|---|---|---|---|---|
+| no module added | trash listed, the system's `libgvfsdbus.so` mapped | trash listed | `GLocalVfs`: trash "Operation not supported", no module of the system mapped | trash listed, `libgvfsdbus.so` mapped |
+| module that calls the newer function | `symbol lookup error`, exit 127 | runs, exit 0 | `symbol lookup error`, exit 127 | runs, exit 0 |
+| module with the call never made | loaded, exit 0 | exit 0 | loaded, exit 0 | exit 0 |
+
+- On Fedora a GLib built for Debian looks for its modules in `/usr/lib/x86_64-linux-gnu/gio/modules`, which Fedora does not have
+  (`/usr/lib64/gio/modules`): without the family, no GVfs, dconf or TLS module of the system. The same holds on AlmaLinux 10, where the package's
+  GLib wins.
+- The six modules of Ubuntu 26.04 ask no function of GLib that the GLib of Text Editor 48 (2.84) or 51 (2.90.1) lacks.
+- The family's side, by the rules of §7.7 on the exported symbols of the members (Text Editor 51: GLib 2.90.1; qBittorrent 5.3.0: 2.84.4):
+  Ubuntu 24.04 (2.80.0) the package's for both; Ubuntu 26.04 (2.88.0) the package's for Text Editor, the system's for qBittorrent; Fedora 45 the
+  system's for both. In all six cases the files of the tree, GTK among them, find in the chosen side every symbol they ask of GLib.
+
 ## The floor systems of the CI (2026-12-06)
 
 The `floor` job (docs/CI.md, decision 0011 D3) checks a test package built on debian-13 against three systems with the libraries that Panpak takes

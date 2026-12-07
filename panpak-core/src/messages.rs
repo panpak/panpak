@@ -235,6 +235,12 @@ pub const WAYLAND_WHY_ONLY_THIS_SIDE: &str =
 pub const WAYLAND_WHY_BOTH_OR_NEITHER: &str = "neither copy has everything the other has; both or neither have what the app asks, so the system's is used";
 pub const WAYLAND_WHY_PREFER_HOST: &str = "the app asks for the system's (prefer_host)";
 pub const WAYLAND_WHY_NO_SYSTEM_COPY: &str = "the system has no libwayland-client";
+// The GLib family (§7.7): libglib, libgio, libgobject, libgmodule, libgthread; `{reason}` as for Wayland.
+pub const FAMILY_GLIB_SYSTEM: &str = "GLib: the system's copy: {reason}";
+pub const FAMILY_GLIB_PACKAGE_COPY: &str = "GLib: the app's copy: {reason}";
+pub const GLIB_WHY_NO_SYSTEM_COPY: &str = "the system has no GLib";
+pub const GLIB_WHY_SYSTEM_LACKS_MEMBER: &str =
+    "the system lacks a library of GLib that the app carries";
 // `panpak doctor`: the apps whose glibc family wins; the security updates of the system's glibc do not reach them (THREAT-MODEL.md).
 pub const DOCTOR_GLIBC_FAMILY: &str = "{name} uses the C library that it carries, because this system's is older than it needs: the security updates of the system do not reach it until {name} is updated.";
 pub const DOCTOR_GLIBC_FAMILY_MANY: &str = "{n} apps use the C library that they carry, because this system's is older than they need: the security updates of the system do not reach them until they are updated ({names}).";
@@ -459,6 +465,10 @@ pub const ALL: &[&str] = &[
     FAMILY_GLIBC_FILE,
     FAMILY_WAYLAND_SYSTEM,
     FAMILY_WAYLAND_PACKAGE_COPY,
+    FAMILY_GLIB_SYSTEM,
+    FAMILY_GLIB_PACKAGE_COPY,
+    GLIB_WHY_NO_SYSTEM_COPY,
+    GLIB_WHY_SYSTEM_LACKS_MEMBER,
     WAYLAND_WHY_PACKAGE_HAS_MORE,
     WAYLAND_WHY_SYSTEM_HAS_ALL,
     WAYLAND_WHY_ONLY_THIS_SIDE,
