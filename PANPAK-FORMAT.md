@@ -1850,7 +1850,8 @@ the two copies) are not read. Reason: `libenchant-2.so.2` loads its providers (h
 into it, `/usr/lib/x86_64-linux-gnu/enchant-2` for a copy built on Debian, and the interface of the providers changed between versions: on
 Ubuntu 24.04 (Enchant 2.3.3) the copy of Text Editor 51 (Enchant 2.8.16) loaded the system's providers and stopped in `enchant_hspell.so`
 (observed 2026-12-07). With the system's copy the app uses the system's providers and dictionaries, which the user may have chosen, and gets the
-security updates of the system; on Ubuntu 24.04 and 26.04 the files of Text Editor 51 ask 10 symbols of it, and both define them all. Where the
+security updates of the system; on Ubuntu 24.04 and 26.04 the files of Text Editor 51 ask 10 symbols of it, and both define them all
+(docs/COMPATIBILITY.md, "Enchant of the system and of the package"). Where the
 package's copy wins, the isolated view hides the folders of the providers of the system (§9.2): that copy then has no provider, and the app has no
 spell check instead of a crash, until a package carries its providers. Where the system's copy wins (Ubuntu 24.04 and 26.04 for Text Editor 51), nothing is mounted:
 the cost at start is one link of the farm read, and with the resolution in the cache one more file of the system stamped.

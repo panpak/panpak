@@ -302,7 +302,7 @@ def enchant_family(env, tmp, key, real_libc, real_loader, fc):
     cases = [
         (old_api, 'en-small', system_side),
         (old_api, 'en-old', system_side),
-        (new_api, 'en-small', "Enchant: the package's copy; the system's copy lacks what the files ask; its providers are hidden"),
+        (new_api, 'en-small', "Enchant: the package's copy; the system's copy lacks what the files ask; its providers are hidden in the isolated view"),
         (old_api, 'en-none', "Enchant: the package's copy; the system has no libenchant-2.so.2"),
     ]
     for pkg, floor, want in cases:

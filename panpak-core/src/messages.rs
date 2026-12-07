@@ -236,11 +236,11 @@ pub const WAYLAND_WHY_BOTH_OR_NEITHER: &str = "neither copy has everything the o
 pub const WAYLAND_WHY_PREFER_HOST: &str = "the app asks for the system's (prefer_host)";
 pub const WAYLAND_WHY_NO_SYSTEM_COPY: &str = "the system has no libwayland-client";
 // The Enchant family (§7.7): libenchant-2; `{reason}` as for Wayland.
-pub const FAMILY_ENCHANT_SYSTEM: &str = "Enchant: the system's copy: {reason}";
+pub const FAMILY_ENCHANT_SYSTEM: &str =
+    "Enchant: the system's copy, with its dictionaries: {reason}";
 pub const FAMILY_ENCHANT_PACKAGE_COPY: &str = "Enchant: the app's copy: {reason}";
-pub const ENCHANT_WHY_SYSTEM_DEFINES_ASKED: &str =
-    "it has everything the app asks of it, and its spelling providers come with it";
-pub const ENCHANT_WHY_SYSTEM_LACKS_ASKED: &str = "the system's copy lacks something the app asks of it; the system's spelling providers are hidden from the app";
+pub const ENCHANT_WHY_SYSTEM_DEFINES_ASKED: &str = "it has everything the app needs";
+pub const ENCHANT_WHY_SYSTEM_LACKS_ASKED: &str = "the system's copy lacks something the app asks of it; the system's spelling providers are hidden from the app in the isolated view";
 pub const ENCHANT_WHY_NO_SYSTEM_COPY: &str = "the system has no Enchant";
 // The GLib family (§7.7): libglib, libgio, libgobject, libgmodule, libgthread; `{reason}` as for Wayland.
 pub const FAMILY_GLIB_SYSTEM: &str = "GLib: the system's copy: {reason}";

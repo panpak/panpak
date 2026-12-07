@@ -157,6 +157,29 @@ same with `prefer_host` on the five members, has the system's GLib: the side tha
   from the exported symbols of the libraries of each system (Ubuntu 24.04 packages, this Ubuntu 26.04, a Fedora 45 Silverblue machine), with the
   rules of the commit that added the family; the raw data are not in the repository. On Ubuntu 26.04 and Fedora 45 the start confirmed it.
 
+## Enchant of the system and of the package (measured 2026-12-07 and 2026-12-08)
+
+Why the Enchant family of PANPAK-FORMAT.md §7.7 exists. `libenchant-2.so.2` loads its providers from a folder compiled into it, and their
+interface changed between versions. Text Editor 51 built on `debian-14` carries Enchant 2.8.16; on Ubuntu 24.04 (Enchant 2.3.3) its copy loaded
+the system's providers from `/usr/lib/x86_64-linux-gnu/enchant-2`. Text Editor 51 on Ubuntu 24.04.5 (a VM, GNOME 46, the profile of bubblewrap of
+`apparmor-profiles` active), 5 starts with each runtime, alternated:
+
+| | main dbcf5ba | with the family (enchant-family 4d88a7e) |
+|---|---|---|
+| starts with a window | 0 of 5: each stops, exit 139, `general protection fault` in `enchant_hspell.so` | 5 of 5 |
+| warnings of libenchant at start | "undefined symbol: enchant_relocate", "identify method cannot be NULL" (5 per start) | none |
+| Enchant in the process | (the process stops first) | the system's `libenchant-2.so.2.3.3`, `enchant_aspell.so`, `enchant_hspell.so`, `enchant_hunspell.so`, `libhunspell-1.7`, `libaspell` |
+| `inspect --json`, `enchant` | (no field) | `{"side":"system","rule":"system_defines_asked"}` |
+
+- With the family the spell check works: words typed in the window and misspelled in the language of the session are underlined (seen by
+  hand on the last start).
+- The GLib of the process is the package's (2.90.1) and its Enchant the system's (2.3.3); the five starts ran with both.
+- The files of Text Editor 51 ask 10 symbols of `libenchant-2.so.2`. The copies of Ubuntu 24.04 (2.3.3) and Ubuntu 26.04 (2.8.2) define them
+  all, so the system's copy wins on both. Computed on 2026-12-07 from the exported symbols of the libraries of each system.
+- On Fedora the providers of the system are in `/usr/lib64/enchant-2`. A copy built on Debian looks in `/usr/lib/x86_64-linux-gnu/enchant-2`
+  and finds none there. With the system's copy, the system's providers are found. Not measured on Fedora.
+- The raw data are not in the repository.
+
 ## The floor systems of the CI (2026-12-06)
 
 The `floor` job (docs/CI.md, decision 0011 D3) checks a test package built on debian-13 against three systems with the libraries that Panpak takes

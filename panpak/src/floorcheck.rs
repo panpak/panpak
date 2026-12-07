@@ -380,7 +380,8 @@ fn family_line(
         W::SystemLacksMember => "the system lacks a member that the package carries".to_string(),
         W::SystemDefinesAsked => "the system's copy defines what the files ask".to_string(),
         W::SystemLacksAsked => {
-            "the system's copy lacks what the files ask; its providers are hidden".to_string()
+            "the system's copy lacks what the files ask; its providers are hidden in the isolated view"
+                .to_string()
         }
     };
     if side.package {

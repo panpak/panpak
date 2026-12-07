@@ -97,7 +97,7 @@ msgstr ""
 msgid "Enchant: the app's copy: {reason}"
 msgstr ""
 
-msgid "Enchant: the system's copy: {reason}"
+msgid "Enchant: the system's copy, with its dictionaries: {reason}"
 msgstr ""
 
 msgid "Fast start is not available for this app: it starts the normal way."
@@ -568,7 +568,7 @@ msgstr ""
 msgid "it can watch other apps (X11)"
 msgstr ""
 
-msgid "it has everything the app asks of it, and its spelling providers come with it"
+msgid "it has everything the app needs"
 msgstr ""
 
 msgid "it reaches passwords, keys or startup files"
@@ -673,7 +673,7 @@ msgstr ""
 msgid "the system's copy has everything the app's has"
 msgstr ""
 
-msgid "the system's copy lacks something the app asks of it; the system's spelling providers are hidden from the app"
+msgid "the system's copy lacks something the app asks of it; the system's spelling providers are hidden from the app in the isolated view"
 msgstr ""
 
 msgid "the {names} portal"

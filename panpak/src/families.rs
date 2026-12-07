@@ -474,11 +474,11 @@ mod tests {
         };
         assert_eq!(
             lines(&e(Side::System, FamilyWhy::SystemDefinesAsked), None),
-            vec!["Enchant: the system's copy: it has everything the app asks of it, and its spelling providers come with it"]
+            vec!["Enchant: the system's copy, with its dictionaries: it has everything the app needs"]
         );
         assert_eq!(
             lines(&e(Side::Package, FamilyWhy::SystemLacksAsked), None),
-            vec!["Enchant: the app's copy: the system's copy lacks something the app asks of it; the system's spelling providers are hidden from the app"]
+            vec!["Enchant: the app's copy: the system's copy lacks something the app asks of it; the system's spelling providers are hidden from the app in the isolated view"]
         );
         assert_eq!(
             lines(&e(Side::Package, FamilyWhy::NoSystemCopy), None),
