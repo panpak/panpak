@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Test: `a_runtime_in_use_is_replaced_by_a_rename` failed most of the time on systems whose `/bin/sleep` is a program for many commands.**
+  The test copied `/bin/sleep` to a file named `panpak-stub` and started it. The Rust coreutils of Ubuntu 26.04 choose the command from the
+  name of the file (BusyBox from argv[0]), so the copy printed "unknown program" and exited at once; the test passed only when it checked
+  before that exit (on one machine: 132 failures of 200 alone, 200 of 200 with the other tests and a loaded CPU). The copy is now named
+  `sleep`: 0 failures of 200 in both cases. The CI did not see it: its runners have GNU coreutils. Only the test changed.
 - **`panpak inspect` and `panpak doctor` say which glibc and which Wayland an app uses, and why (decision 0011; PANPAK-FORMAT.md §7.7).**
   They read the sides from the resolution of the start (`abi::resolve_tree`, the code of the stub and of `floor-check`), made again with the
   files of the installed app; the start does no more work. `inspect` has a line for the C library (the side, the system's version, what the
