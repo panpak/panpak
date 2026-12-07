@@ -11,7 +11,8 @@
   families), so its library lines are those of the start also for a built package. When AppArmor stops bubblewrap, `doctor` gives the commands
   that turn on the bubblewrap profile that the system ships (`/usr/share/apparmor/extra-profiles/bwrap-userns-restrict`, with `sudo apt install
   apparmor-profiles` first when it is missing and `apt` is there), decided from the files and not from the name of the system, and never over a
-  profile with that name in `/etc/apparmor.d/`; elsewhere it says to ask the distribution for a profile. `inspect` gives the same commands, with
+  profile with that name in `/etc/apparmor.d/`; when that profile is also in `/etc/apparmor.d/disable/`, it says that it is turned off and to ask
+  whoever manages the computer; elsewhere it says to ask the distribution for a profile. `inspect` gives the same commands, with
   what they reach. The old advice said that installing `apparmor-profiles` was enough, which is not true on Ubuntu 24.04.
   The remedies of the isolated view are translated. Texts in English and Italian (`po/it.po`), approved by the maintainer.
 - **`panpak build` carries the glibc family of its image (decision 0011, D1; PANPAK-FORMAT.md §7.4, §7.7).** At the end of the collection, after

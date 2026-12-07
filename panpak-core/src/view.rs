@@ -72,6 +72,9 @@ impl ViewProblem {
         use crate::messages as m;
         let tr = |id| crate::i18n::tr_in(cat, id);
         if *self == ViewProblem::AppArmor {
+            if apparmor_profile_off(root) {
+                return (vec![tr(m::VIEW_APPARMOR_OFF).into_owned()], None);
+            }
             return match apparmor_steps(root) {
                 Some(cmds) => {
                     let mut lines = vec![tr(m::VIEW_APPARMOR_STEPS).into_owned()];
@@ -94,6 +97,18 @@ impl ViewProblem {
 pub const APPARMOR_EXTRA_PROFILE: &str = "/usr/share/apparmor/extra-profiles/bwrap-userns-restrict";
 /// Where the profile is turned on: copied there and loaded.
 pub const APPARMOR_ACTIVE_PROFILE: &str = "/etc/apparmor.d/bwrap-userns-restrict";
+
+/// Where AppArmor keeps the profiles that the administrator turned off (`aa-disable` puts a link there; the profile is not loaded at boot).
+pub const APPARMOR_DISABLED_PROFILE: &str = "/etc/apparmor.d/disable/bwrap-userns-restrict";
+
+/// Whether the bubblewrap profile of the system at `root` is known to be turned off: it is in `/etc/apparmor.d/` and also in
+/// `/etc/apparmor.d/disable/`. Only this case is certain; a profile that is there but not loaded for another reason gets the sentence for
+/// another system.
+pub fn apparmor_profile_off(root: &Path) -> bool {
+    let rel = |p: &str| root.join(p.trim_start_matches('/'));
+    fs::symlink_metadata(rel(APPARMOR_ACTIVE_PROFILE)).is_ok()
+        && fs::symlink_metadata(rel(APPARMOR_DISABLED_PROFILE)).is_ok()
+}
 
 /// The commands that turn on the bubblewrap profile of the system at `root`, as administrator, when AppArmor stops bubblewrap: the profile is
 /// copied into `/etc/apparmor.d/` (where it stays after a restart) and loaded. With the profile on disk, two commands; without it, and with
@@ -1297,7 +1312,19 @@ mod tests {
         fs::create_dir_all(active.parent().unwrap()).unwrap();
         fs::write(&active, "").unwrap();
         assert_eq!(apparmor_steps(&d), None);
+        assert!(!apparmor_profile_off(&d));
+        // Turned off by the administrator (a link in /etc/apparmor.d/disable): the sentence that says so, only when both files are there.
+        let off = d.join(APPARMOR_DISABLED_PROFILE.trim_start_matches('/'));
+        fs::create_dir_all(off.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&active, &off).unwrap();
+        assert!(apparmor_profile_off(&d));
+        assert_eq!(
+            ViewProblem::AppArmor.remedy_lines_in(None, &d),
+            (vec![crate::messages::VIEW_APPARMOR_OFF.to_string()], None)
+        );
         fs::remove_file(&active).unwrap();
+        assert!(!apparmor_profile_off(&d));
+        fs::remove_file(&off).unwrap();
         // The other problems keep their one sentence.
         let (lines, detail) = ViewProblem::Missing.remedy_lines_in(None, &d);
         assert_eq!(

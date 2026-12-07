@@ -1841,10 +1841,10 @@ not started yet, it says only what the manifest says. `panpak inspect --json` ha
   of the system's `libc.so.6` (`null` when it cannot be read); `asks` is `[host].glibc` and `carried` is `[host].glibc_carried` (`null` when
   absent).
 - `wayland`: `null` for a package without the Wayland family, an app whose files are not on disk yet, or a failed resolution; else
-  `{"side", "rule", "system", "package"}`: `side` is `"system"` or `"package"`; `rule` is `"package_has_more"` (rule 1), `"system_has_all"` (2),
-  `"only_this_side_has_asked"` or `"both_or_neither_have_asked"` (3), `"prefer_host"` (4), `"no_system_copy"` (5); `system` and `package` are
-  the versions in the names of the real files of the two copies of `libwayland-client.so.0` (`null` when the name has none: the package's copy
-  in `.panpak/wayland/` has none).
+  `{"side", "rule", "system"}`: `side` is `"system"` or `"package"`; `rule` is `"package_has_more"` (rule 1), `"system_has_all"` (2),
+  `"only_this_side_has_asked"` or `"both_or_neither_have_asked"` (3), `"prefer_host"` (4), `"no_system_copy"` (5); `system` is the version in
+  the name of the real file of the system's `libwayland-client.so.0` (`null` when the name has none). There is no field for the version of the
+  package's copy: its file in `.panpak/wayland/` has no version in its name.
 
 `panpak doctor` has one line for the apps whose glibc family wins (by name for one app, with the count and the names for more): the security
 updates of the system's glibc do not reach them until they are updated. With `--details` it has the lines of `inspect` for every app that

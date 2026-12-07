@@ -787,9 +787,6 @@ msgstr "Libreria C: l'app porta la {carried}; è usata solo sui sistemi con una 
 msgid "Wayland: the system's ({version}): {reason}"
 msgstr "Wayland: quella del sistema ({version}): {reason}"
 
-msgid "Wayland: the app's ({version}): {reason}"
-msgstr "Wayland: quella dell'app ({version}): {reason}"
-
 msgid "Wayland: the app's copy: {reason}"
 msgstr "Wayland: la copia dell'app: {reason}"
 
@@ -837,6 +834,9 @@ msgstr "Il profilo è quello del tuo sistema (lo stesso che Ubuntu 26.04 attiva 
 
 msgid "to get it, AppArmor needs a profile that lets /usr/bin/bwrap create user namespaces: ask your distribution for one. Do not turn the restriction off for the whole system."
 msgstr "per averla, AppArmor vuole un profilo che permetta a /usr/bin/bwrap di creare user namespace: chiedilo alla tua distribuzione. Non togliere la restrizione per tutto il sistema."
+
+msgid "the bubblewrap profile of this system is turned off: ask whoever manages this computer"
+msgstr "il profilo di bubblewrap di questo sistema è spento: chiedi a chi gestisce questo computer"
 
 msgid "update --all takes no app id: to update one app, run panpak update <app-id>"
 msgstr "update --all non accetta l'id di un'app: per aggiornare una sola app, usa panpak update <app-id>"

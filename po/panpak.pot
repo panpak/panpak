@@ -493,9 +493,6 @@ msgstr ""
 msgid "Use the network"
 msgstr ""
 
-msgid "Wayland: the app's ({version}): {reason}"
-msgstr ""
-
 msgid "Wayland: the app's copy: {reason}"
 msgstr ""
 
@@ -620,6 +617,9 @@ msgid "the app asks for the system's (prefer_host)"
 msgstr ""
 
 msgid "the app's copy has everything the system's has, and more"
+msgstr ""
+
+msgid "the bubblewrap profile of this system is turned off: ask whoever manages this computer"
 msgstr ""
 
 msgid "the check is turned off (panpak config set trust.confirm_domain on)"

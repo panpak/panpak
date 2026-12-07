@@ -45,10 +45,9 @@ pub struct Glibc {
 pub struct Wayland {
     pub side: Side,
     pub rule: WaylandWhy,
-    /// The version of each copy of `libwayland-client.so.0`, from the name of its real file; `None` when the name has none (the package's copy is
-    /// `.panpak/wayland/libwayland-client.so.0`).
+    /// The version of the system's `libwayland-client.so.0`, from the name of its real file; `None` when the name has none. The package's copy
+    /// (`.panpak/wayland/libwayland-client.so.0`) has no version in its name.
     pub system: Option<String>,
-    pub package: Option<String>,
 }
 
 /// What `inspect` and `doctor` say. `glibc` is `None` when the resolution failed (`panpak doctor <app>` gives its error); `wayland` is `None`
@@ -99,7 +98,7 @@ pub fn of_tree(tree: &Path, man: &panpak_core::Manifest) -> Families {
         &bundled,
         &[],
     ) {
-        Ok(r) => from_resolution(&r, man, &host, tree),
+        Ok(r) => from_resolution(&r, man, &host),
         Err(_) => Families::default(),
     }
 }
@@ -109,7 +108,6 @@ pub fn from_resolution(
     res: &abi::Resolution,
     man: &panpak_core::Manifest,
     host: &HashMap<String, PathBuf>,
-    tree: &Path,
 ) -> Families {
     let family = res.glibc_family == Some(true);
     // A package with an included glibc (§7) takes it from the package, without a family.
@@ -141,9 +139,6 @@ pub fn from_resolution(
             },
             rule: w.why,
             system: host.get(client).and_then(|p| version_in_name(p, client)),
-            package: abi::wayland_carried(tree)
-                .get(client)
-                .and_then(|r| version_in_name(&tree.join(r), client)),
         }),
     }
 }
@@ -214,16 +209,15 @@ pub fn lines(f: &Families, cat: Option<&Catalog>) -> Vec<String> {
     }
     if let Some(w) = &f.wayland {
         let reason = ("reason", tr(rule_sentence(w.rule)).into_owned());
-        let line = match (w.side, &w.system, &w.package) {
-            (Side::System, v, _) => fill(
+        let line = match w.side {
+            Side::System => fill(
                 &tr(m::FAMILY_WAYLAND_SYSTEM),
-                &[("version", v.clone().unwrap_or_else(|| "-".into())), reason],
+                &[
+                    ("version", w.system.clone().unwrap_or_else(|| "-".into())),
+                    reason,
+                ],
             ),
-            (Side::Package, _, Some(v)) => fill(
-                &tr(m::FAMILY_WAYLAND_PACKAGE),
-                &[("version", v.clone()), reason],
-            ),
-            (Side::Package, _, None) => fill(&tr(m::FAMILY_WAYLAND_PACKAGE_COPY), &[reason]),
+            Side::Package => fill(&tr(m::FAMILY_WAYLAND_PACKAGE_COPY), &[reason]),
         };
         out.push(line);
     }
@@ -260,11 +254,10 @@ pub fn json(f: &Families) -> (String, String) {
     });
     let wayland = f.wayland.as_ref().map_or("null".to_string(), |w| {
         format!(
-            "{{\"side\":{:?},\"rule\":{:?},\"system\":{},\"package\":{}}}",
+            "{{\"side\":{:?},\"rule\":{:?},\"system\":{}}}",
             w.side.word(),
             rule_word(w.rule),
-            q(&w.system),
-            q(&w.package)
+            q(&w.system)
         )
     });
     (glibc, wayland)
@@ -327,37 +320,33 @@ mod tests {
 
     #[test]
     fn the_wayland_line_says_the_side_and_the_rule() {
-        let w = |side, rule, package: Option<String>| Families {
+        let w = |side, rule| Families {
             glibc: None,
             wayland: Some(Wayland {
                 side,
                 rule,
                 system: s("0.22.0"),
-                package,
             }),
         };
         assert_eq!(
-            lines(&w(Side::System, WaylandWhy::SystemHasAll, None), None),
+            lines(&w(Side::System, WaylandWhy::SystemHasAll), None),
             vec!["Wayland: the system's (0.22.0): the system's copy has everything the app's has"]
         );
         assert_eq!(
-            lines(&w(Side::Package, WaylandWhy::PackageHasMore, None), None),
+            lines(&w(Side::Package, WaylandWhy::PackageHasMore), None),
             vec![
                 "Wayland: the app's copy: the app's copy has everything the system's has, and more"
             ]
         );
         assert_eq!(
-            lines(
-                &w(Side::Package, WaylandWhy::NoSystemCopy, s("0.24.0")),
-                None
-            ),
-            vec!["Wayland: the app's (0.24.0): the system has no libwayland-client"]
+            lines(&w(Side::Package, WaylandWhy::NoSystemCopy), None),
+            vec!["Wayland: the app's copy: the system has no libwayland-client"]
         );
-        let (g, wl) = json(&w(Side::Package, WaylandWhy::OnlyThisSideHasAsked, None));
+        let (g, wl) = json(&w(Side::Package, WaylandWhy::OnlyThisSideHasAsked));
         assert_eq!(g, "null");
         assert_eq!(
             wl,
-            r#"{"side":"package","rule":"only_this_side_has_asked","system":"0.22.0","package":null}"#
+            r#"{"side":"package","rule":"only_this_side_has_asked","system":"0.22.0"}"#
         );
         for (rule, word) in [
             (WaylandWhy::PackageHasMore, "package_has_more"),
@@ -369,7 +358,7 @@ mod tests {
             (WaylandWhy::PreferHost, "prefer_host"),
             (WaylandWhy::NoSystemCopy, "no_system_copy"),
         ] {
-            assert!(json(&w(Side::System, rule, None))
+            assert!(json(&w(Side::System, rule))
                 .1
                 .contains(&format!("\"rule\":\"{word}\"")));
         }

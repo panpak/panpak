@@ -8125,7 +8125,7 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
                         // The sides of the glibc and Wayland families, from the same resolution (PANPAK-FORMAT.md §7.7).
                         if let Some(r) = &resolution {
                             let cat = panpak_core::i18n::current();
-                            let f = families::from_resolution(r, &man, &host, &tree);
+                            let f = families::from_resolution(r, &man, &host);
                             let name: String =
                                 man.app.name.chars().filter(|c| !c.is_control()).collect();
                             let wins = f.glibc.as_ref().is_some_and(|g| g.family);
