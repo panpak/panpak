@@ -223,7 +223,7 @@ pub const FAMILY_GLIBC_PACKAGE: &str =
 pub const FAMILY_GLIBC_UNKNOWN: &str = "C library: {why}";
 // A package file, or an app whose files are not on disk yet: only what its manifest says.
 pub const FAMILY_GLIBC_FILE: &str = "C library: the app carries {carried}; it is used only on systems whose C library is older than {needs}";
-pub const FAMILY_WAYLAND_SYSTEM: &str = "Wayland: the system's ({version}): {reason}";
+pub const FAMILY_WAYLAND_SYSTEM: &str = "Wayland: the system's copy: {reason}";
 // The package's copy has no version in its file name (`.panpak/wayland/libwayland-client.so.0`).
 pub const FAMILY_WAYLAND_PACKAGE_COPY: &str = "Wayland: the app's copy: {reason}";
 // `{reason}`: the rule that chose the side (§7.7, rules 1 to 5).

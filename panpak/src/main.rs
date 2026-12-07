@@ -7497,6 +7497,22 @@ fn not_available_line(lib: &str, unbundled: &[panpak_core::modules::Unbundled]) 
     }
 }
 
+/// The line of `doctor` for a library that the resolution chose. A library of the glibc family of the package (`.panpak/glibc/`, reached from
+/// the system's side through the farm) says so, with its path in the tree; the others keep their source as it is.
+fn lib_source_line(lib: &str, source: &panpak_core::abi::Source, tree: &Path) -> String {
+    if let panpak_core::abi::Source::Host(p) = source {
+        if let Ok(rel) = p.strip_prefix(tree) {
+            if rel.starts_with(".panpak/glibc") {
+                return format!(
+                    "lib {lib}: the glibc family of the package ({})",
+                    rel.display()
+                );
+            }
+        }
+    }
+    format!("lib {lib}: {source:?}")
+}
+
 /// `panpak doctor`: system and optional package status.
 /// Returns true if all OK, false if any check fails.
 /// Every KO prints the suggested fix; exit code left to the caller.
@@ -8069,7 +8085,7 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
                 match chosen {
                     Ok((ds, resolution)) => {
                         for (n, s) in &ds {
-                            line(true, &format!("lib {n}: {s:?}"));
+                            line(true, &lib_source_line(n, s, &tree));
                         }
                         let decided: std::collections::HashSet<&str> =
                             ds.iter().map(|(n, _)| n.as_str()).collect();
@@ -9620,6 +9636,46 @@ mod tests {
         assert_eq!(
             super::release_sha256(b"abc"),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+    }
+
+    /// A library of the glibc family is reached from the system's side (through the farm), so its source is `Host`; doctor names the family
+    /// and the path in the tree, not `Host(...)`. Other libraries keep their source.
+    #[test]
+    fn doctor_names_the_glibc_family_of_the_package() {
+        use panpak_core::abi::Source;
+        let tree = Path::new("/home/u/.local/share/panpak/trees/abc");
+        assert_eq!(
+            lib_source_line(
+                "libc.so.6",
+                &Source::Host(tree.join(".panpak/glibc/libc.so.6")),
+                tree
+            ),
+            "lib libc.so.6: the glibc family of the package (.panpak/glibc/libc.so.6)"
+        );
+        assert_eq!(
+            lib_source_line(
+                "libdrm.so.2",
+                &Source::Host("/lib/x86_64-linux-gnu/libdrm.so.2".into()),
+                tree
+            ),
+            r#"lib libdrm.so.2: Host("/lib/x86_64-linux-gnu/libdrm.so.2")"#
+        );
+        assert_eq!(
+            lib_source_line("libz.so.1", &Source::Bundled("lib/libz.so.1".into()), tree),
+            r#"lib libz.so.1: Bundled("lib/libz.so.1")"#
+        );
+        // A folder of the tree whose name only starts like the family's is not the family.
+        assert_eq!(
+            lib_source_line(
+                "libx.so.1",
+                &Source::Host(tree.join(".panpak/glibcx/libx.so.1")),
+                tree
+            ),
+            format!(
+                "lib libx.so.1: Host({:?})",
+                tree.join(".panpak/glibcx/libx.so.1")
+            )
         );
     }
 

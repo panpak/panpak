@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **`inspect --json` has no system version of Wayland; `doctor <app>` names the glibc family of the package.** The field `wayland.system`
+  and the version in the Wayland line of `inspect` and `doctor --details` came from the name of the system's file, which is not the version
+  of the library: Ubuntu 24.04 has libwayland 1.22.0 in `libwayland-client.so.0.22.0`, and the line said 0.22.0. They are removed
+  (PANPAK-FORMAT.md §7.7); the line now says "the system's copy" like "the app's copy". In `panpak doctor <app>`, a library of the glibc family
+  of the package was listed as `Host("<tree>/.panpak/glibc/libc.so.6")`, as if it were the system's; it is now "the glibc family of the
+  package (.panpak/glibc/libc.so.6)". The other library lines do not change.
 - **Test: `a_runtime_in_use_is_replaced_by_a_rename` failed most of the time on systems whose `/bin/sleep` is a program for many commands.**
   The test copied `/bin/sleep` to a file named `panpak-stub` and started it. The Rust coreutils of Ubuntu 26.04 choose the command from the
   name of the executed file, so the copy printed "unknown program" and exited at once; the test passed only when it checked before that exit

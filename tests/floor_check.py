@@ -335,7 +335,7 @@ def inspect_and_doctor(env, tmp, key, real_loader):
     j = json.loads(run([*cli, 'inspect', '--json', 'org.example.idwl'], env).stdout)
     assert j['glibc']['side'] == 'system' and j['glibc']['carried'] is None, j
     w = j['wayland']
-    assert w['side'] == 'package' and 'package' not in w and w['rule'] in ('only_this_side_has_asked', 'no_system_copy'), j
+    assert set(w) == {'side', 'rule'} and w['side'] == 'package' and w['rule'] in ('only_this_side_has_asked', 'no_system_copy'), j
     note = ('NOTE G uses the C library that it carries, because this system\'s is older than it needs: the security updates of the system do not '
             'reach it until G is updated.')
     # doctor: the plain line only for the app whose family wins; Wayland and the versions only with --details.

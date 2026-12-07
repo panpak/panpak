@@ -496,7 +496,7 @@ msgstr ""
 msgid "Wayland: the app's copy: {reason}"
 msgstr ""
 
-msgid "Wayland: the system's ({version}): {reason}"
+msgid "Wayland: the system's copy: {reason}"
 msgstr ""
 
 msgid "What it can do:"

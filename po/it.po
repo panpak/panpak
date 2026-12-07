@@ -784,8 +784,8 @@ msgstr "Libreria C: {why}"
 msgid "C library: the app carries {carried}; it is used only on systems whose C library is older than {needs}"
 msgstr "Libreria C: l'app porta la {carried}; è usata solo sui sistemi con una libreria C più vecchia della {needs}"
 
-msgid "Wayland: the system's ({version}): {reason}"
-msgstr "Wayland: quella del sistema ({version}): {reason}"
+msgid "Wayland: the system's copy: {reason}"
+msgstr "Wayland: la copia del sistema: {reason}"
 
 msgid "Wayland: the app's copy: {reason}"
 msgstr "Wayland: la copia dell'app: {reason}"
