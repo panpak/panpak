@@ -525,8 +525,8 @@ Ubuntu 24.04 (closed list and direct checks; the stub itself was run only with t
   **Not available.** `doctor` says why and how to fix it: bubblewrap missing (install the
   `bubblewrap` package), user namespaces off (`user.max_user_namespaces`), AppArmor
   (`kernel.apparmor_restrict_unprivileged_userns=1` needs a profile for `/usr/bin/bwrap`: where the
-  system has the profile in `/usr/share/apparmor/extra-profiles/`, or can install it with `apt`, `doctor`
-  gives the commands that copy it into `/etc/apparmor.d/` and load it; it applies to every program that
+  system has the profile in `/usr/share/apparmor/extra-profiles/`, or can install it with `apt`, and
+  `/etc/apparmor.d/` has no profile with that name, `doctor` and `inspect` give the commands that copy it into `/etc/apparmor.d/` and load it; it applies to every program that
   runs `/usr/bin/bwrap`, as on Ubuntu 26.04, which has it turned on; it never says to turn the
   restriction off). The stub then starts the app as before, with Landlock alone. The result of the
   quick test is kept in `$XDG_RUNTIME_DIR/panpak/view-probe`; only a success is kept. It answers

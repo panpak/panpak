@@ -193,7 +193,7 @@ pub fn lines(f: &Families, cat: Option<&Catalog>) -> Vec<String> {
         let text = match (g.side, &g.system, &g.asks, &g.carried) {
             (None, _, Some(_), Some(_)) => Some(m::FAMILY_GLIBC_FILE),
             (None, ..) => None,
-            (Some(_), None, ..) => {
+            (Some(_), None, Some(_), _) => {
                 out.push(fill(
                     &tr(m::FAMILY_GLIBC_UNKNOWN),
                     &[("why", tr(m::DOCTOR_NO_LIBC).into_owned())],
@@ -403,7 +403,8 @@ mod tests {
 
     #[test]
     fn the_version_comes_from_the_name_of_the_real_file() {
-        let d = std::env::temp_dir().join("families-version");
+        let d = std::env::temp_dir().join(format!("families-version-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         let real = d.join("libwayland-client.so.0.22.0");
         std::fs::write(&real, b"x").unwrap();
@@ -423,5 +424,6 @@ mod tests {
             ),
             None
         );
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

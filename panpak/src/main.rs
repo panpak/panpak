@@ -6500,7 +6500,9 @@ fn print_isolation(man: &panpak_core::Manifest) {
     println!("isolation layers: {}", iso.layers());
     if let panpak_core::ViewStatus::Unusable(why) = &view {
         println!("NOTE: no isolated view: {}", why.reason());
-        for l in why.remedy_lines(Path::new("/")).0 {
+        // The commands come with what they reach (every program that runs bubblewrap).
+        let (remedy, detail) = why.remedy_lines(Path::new("/"));
+        for l in remedy.iter().chain(detail.iter()) {
             println!("      {l}");
         }
     }
@@ -7688,8 +7690,9 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
         ),
     }
     // The apps whose glibc family wins (PANPAK-FORMAT.md §7.7): the security updates of the system's glibc do not reach them. In one line; with
-    // `--details`, the side of each family of every app that carries one. Only the apps whose tree carries a family are read.
-    {
+    // `--details`, the side of each family of every app that carries one. Only the apps whose tree carries a family are read. With a package,
+    // its own lines below say it.
+    if pkg.is_none() {
         let cat = panpak_core::i18n::current();
         let mut family: Vec<String> = Vec::new();
         let mut shown: Vec<(String, bool, Vec<String>)> = Vec::new();

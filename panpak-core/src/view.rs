@@ -92,13 +92,19 @@ impl ViewProblem {
 /// The AppArmor profile for bubblewrap that the package `apparmor-profiles` installs, not turned on (Ubuntu 24.04, measured 2026-12-04;
 /// Ubuntu 26.04 ships it turned on, in the package `apparmor`).
 pub const APPARMOR_EXTRA_PROFILE: &str = "/usr/share/apparmor/extra-profiles/bwrap-userns-restrict";
+/// Where the profile is turned on: copied there and loaded.
+pub const APPARMOR_ACTIVE_PROFILE: &str = "/etc/apparmor.d/bwrap-userns-restrict";
 
 /// The commands that turn on the bubblewrap profile of the system at `root`, as administrator, when AppArmor stops bubblewrap: the profile is
 /// copied into `/etc/apparmor.d/` (where it stays after a restart) and loaded. With the profile on disk, two commands; without it, and with
-/// `apt`, first the package that ships it. `None` otherwise: the system has no known profile to turn on. Decided from the files, never from the
-/// name of the system (Linux Mint 22 ships the same package as Ubuntu 24.04).
+/// `apt`, first the package that ships it. `None` otherwise: the system has no known profile to turn on, or `/etc/apparmor.d/` already has
+/// one with that name (Ubuntu 26.04 ships it there; copying over it would replace a file of the system, and one turned off by the administrator
+/// would be turned on again). Decided from the files, never from the name of the system (Linux Mint 22 ships the same package as Ubuntu 24.04).
 pub fn apparmor_steps(root: &Path) -> Option<Vec<String>> {
     let rel = |p: &str| root.join(p.trim_start_matches('/'));
+    if fs::symlink_metadata(rel(APPARMOR_ACTIVE_PROFILE)).is_ok() {
+        return None;
+    }
     let mut cmds = Vec::new();
     if !rel(APPARMOR_EXTRA_PROFILE).is_file() {
         if !rel("/usr/bin/apt").is_file() {
@@ -109,7 +115,7 @@ pub fn apparmor_steps(root: &Path) -> Option<Vec<String>> {
     cmds.push(format!(
         "sudo install -m 0644 {APPARMOR_EXTRA_PROFILE} /etc/apparmor.d/"
     ));
-    cmds.push("sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict".to_string());
+    cmds.push(format!("sudo apparmor_parser -r {APPARMOR_ACTIVE_PROFILE}"));
     Some(cmds)
 }
 
@@ -1286,6 +1292,12 @@ mod tests {
             detail.as_deref(),
             Some(crate::messages::VIEW_APPARMOR_DETAILS)
         );
+        // A profile with that name in /etc/apparmor.d (Ubuntu 26.04, or one already copied): nothing is copied over it.
+        let active = d.join(APPARMOR_ACTIVE_PROFILE.trim_start_matches('/'));
+        fs::create_dir_all(active.parent().unwrap()).unwrap();
+        fs::write(&active, "").unwrap();
+        assert_eq!(apparmor_steps(&d), None);
+        fs::remove_file(&active).unwrap();
         // The other problems keep their one sentence.
         let (lines, detail) = ViewProblem::Missing.remedy_lines_in(None, &d);
         assert_eq!(

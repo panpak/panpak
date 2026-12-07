@@ -346,9 +346,9 @@ def inspect_and_doctor(env, tmp, key, real_loader):
     lines = p.stdout.splitlines()
     assert lines[lines.index(note) + 1] == f'     G: {line}', p.stdout
     assert any(x.startswith("OK   W: Wayland: the app's copy: ") for x in lines), p.stdout
-    # doctor <app>: the same line, from the resolution of its library lines.
+    # doctor <app>: the same line, once, from the resolution of its library lines.
     p = run([*cli, 'doctor', 'org.example.idgl'], env)
-    assert p.stdout.splitlines().count(note) == 2, p.stdout
+    assert p.stdout.splitlines().count(note) == 1, p.stdout
     # In Italian: the words come from po/it.po.
     it = dict(env, LC_ALL='it_IT.UTF-8', LANGUAGE='it')
     want = po_text("C library: the app's ({carried}), because the system's ({have}) is older than the app asks ({needs})")

@@ -1832,7 +1832,8 @@ The farm has an entry for every member that the chosen side has. The symbol chec
 
 **What `inspect` and `doctor` say.** They read the side of each family from the resolution of the start (§7, the code of the stub and of
 `panpak floor-check`), made again with the files of the installed app; the start itself does no more work for them. For an installed app whose
-files are on disk, `panpak inspect` has a line for the C library (the side, the system's version, `[host].glibc` and `[host].glibc_carried`) and,
+files are on disk, `panpak inspect` has a line for the C library (the side, the system's version, `[host].glibc` and `[host].glibc_carried`;
+none for a package that includes a glibc, §7, or has no `[host].glibc`, and none when the resolution fails) and,
 for a package that carries the Wayland family, a line with the side and the rule that chose it (1 to 5 above). For a package file, or an app
 not started yet, it says only what the manifest says. `panpak inspect --json` has two fields, with stable values:
 - `glibc`: `null` when the resolution fails, else `{"side", "system", "asks", "carried"}`. `side` is `"system"`, `"package"` (the family wins, or
@@ -1847,7 +1848,7 @@ not started yet, it says only what the manifest says. `panpak inspect --json` ha
 
 `panpak doctor` has one line for the apps whose glibc family wins (by name for one app, with the count and the names for more): the security
 updates of the system's glibc do not reach them until they are updated. With `--details` it has the lines of `inspect` for every app that
-carries a family; `panpak doctor <app>` has the same, from the resolution of its library lines. Only the apps whose tree carries a family are
+carries a family; `panpak doctor <app>` has the same for that app, from the resolution of its library lines. Only the apps whose tree carries a family are
 read.
 
 **What the families cost and do not change** [INFORMATIVE]. Measured on 2026-12-05 and 2026-12-06 with a prototype (decision 0011,
