@@ -10806,7 +10806,10 @@ mod tests {
     #[test]
     fn a_runtime_in_use_is_replaced_by_a_rename() {
         let d = scratch("atomic");
-        let dest = d.join("panpak-stub");
+        // The file in use is a copy of /bin/sleep named `sleep`: where /bin/sleep is a program for many commands (the Rust coreutils of Ubuntu
+        // read the command from the name of the file, BusyBox from argv[0]), a copy with another name exits at once, and the test would race
+        // with that exit.
+        let dest = d.join("sleep");
         fs::copy("/bin/sleep", &dest).unwrap();
         fs::set_permissions(&dest, fs::Permissions::from_mode(0o755)).unwrap();
         // Another test that forks while the file was open for writing makes the first exec fail with ETXTBSY: try again.
