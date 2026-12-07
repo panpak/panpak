@@ -581,13 +581,21 @@ fn copy_glibc(
 const LOCALEDIR: &str = "/usr/share/locale";
 const TREE_LOCALEDIR: &str = "/t/./share/locale";
 
-/// The translation domains named by `bytes` among `domains`: a domain followed by a NUL byte, also at the end of a longer string (the linker
-/// may keep one string for both). A domain named by chance only adds its `.mo` files to the tree.
+/// The translation domains named by `bytes` among `domains`: a string that is a domain, or that ends with one after `:` or `/` (the linker may
+/// keep one string for `gnome-text-editor` and `help:gnome-text-editor`). Names of fewer than 4 bytes are not taken: `ld` or `xz` end many
+/// strings that are not domains. A domain named by chance only adds its `.mo` files to the tree; a file that names none is left as it is.
 fn domains_named(bytes: &[u8], domains: &BTreeSet<String>) -> BTreeSet<String> {
-    let ends: BTreeSet<&[u8]> = bytes.split(|b| *b == 0).filter(|s| !s.is_empty()).collect();
+    let strings: BTreeSet<&[u8]> = bytes.split(|b| *b == 0).filter(|s| !s.is_empty()).collect();
     domains
         .iter()
-        .filter(|d| ends.iter().any(|s| s.ends_with(d.as_bytes())))
+        .filter(|d| d.len() >= 4)
+        .filter(|d| {
+            let d = d.as_bytes();
+            strings.iter().any(|s| {
+                s.ends_with(d)
+                    && (s.len() == d.len() || matches!(s[s.len() - d.len() - 1], b':' | b'/'))
+            })
+        })
         .cloned()
         .collect()
 }
@@ -1152,10 +1160,20 @@ mod tests {
         put(&tree.join("share/locale/it/LC_MESSAGES/myapp.mo"), b"app");
         let loc = "/usr/share/locale";
         // The linker kept one string for the domain and a longer one that ends with it.
-        put(&tree.join("bin/app"), &elf(&[loc, "org.example.myapp"]));
+        put(&tree.join("bin/app"), &elf(&[loc, "help:myapp"]));
         put(&tree.join("lib/libgtk-4.so.1"), &elf(&["gtk40", loc]));
         // A library that names no domain with a .mo, a file that is not ELF, a file of a reserved folder: left as they are.
         put(&tree.join("lib/libother.so.1"), &elf(&[loc, "nodomain"]));
+        // A domain at the end of another word, or a short one, is not a domain: `xz` is in the image, `gst_element_factory_make` ends with `make`.
+        put(&root.join("usr/share/locale/it/LC_MESSAGES/xz.mo"), b"xz");
+        put(
+            &root.join("usr/share/locale/it/LC_MESSAGES/make.mo"),
+            b"make",
+        );
+        put(
+            &tree.join("lib/libwords.so.1"),
+            &elf(&[loc, "xz", "gst_element_factory_make"]),
+        );
         put(
             &tree.join("share/doc/readme"),
             format!("{loc}\0gtk40\0").as_bytes(),
@@ -1169,7 +1187,7 @@ mod tests {
         let to = "/t/./share/locale";
         assert_eq!(
             std::fs::read(tree.join("bin/app")).unwrap(),
-            elf(&[to, "org.example.myapp"])
+            elf(&[to, "help:myapp"])
         );
         assert_eq!(
             std::fs::read(tree.join("lib/libgtk-4.so.1")).unwrap(),
@@ -1179,6 +1197,11 @@ mod tests {
             std::fs::read(tree.join("lib/libother.so.1")).unwrap(),
             elf(&[loc, "nodomain"])
         );
+        assert_eq!(
+            std::fs::read(tree.join("lib/libwords.so.1")).unwrap(),
+            elf(&[loc, "xz", "gst_element_factory_make"])
+        );
+        assert!(!tree.join("share/locale/it/LC_MESSAGES/xz.mo").exists());
         assert_eq!(
             std::fs::read(tree.join(".panpak/glibc/libc.so.6")).unwrap(),
             elf(&[loc, "libc", "gtk40"])
