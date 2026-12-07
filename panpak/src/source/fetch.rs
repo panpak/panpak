@@ -91,7 +91,10 @@ pub fn fetch(cache: &Path, s: &Source, local: Option<&Path>) -> Result<Fetched> 
                 let file = cache.join("dl").join(format!("{want}.tar.gz"));
                 match local {
                     Some(l) => {
-                        super::say(&format!("the source of {url} taken from {}", l.display()));
+                        super::say(&format!(
+                            "the source of {url} is taken from {}",
+                            l.display()
+                        ));
                         let len = std::fs::metadata(l)
                             .with_context(|| format!("read {}", l.display()))?
                             .len();
