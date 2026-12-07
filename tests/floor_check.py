@@ -212,16 +212,20 @@ GL_X = {'libglib-2.0.so.0': GL_SMALL['libglib-2.0.so.0'] + 'int g_x(void) { retu
 
 
 def glib_package(env, tmp, key, name, carried, calls):
-    """A package whose program calls `calls` of the GLib members `libglib-2.0.so.0` and `libgio-2.0.so.0`, which it carries in `lib/` (made
-    from `carried`)."""
+    """A package whose program calls `calls` of the GLib members `libglib-2.0.so.0` and `libgio-2.0.so.0`; it carries in `lib/` those of
+    `carried`, and is linked against the small copy of the others."""
     tree = tmp / name
     (tree / 'bin').mkdir(parents=True)
     (tree / 'lib').mkdir()
+    link = tmp / 'src' / f'{name}-link'
+    link.mkdir(parents=True)
     for n, src in carried.items():
         lib(env, tree / 'lib', n, src, None, tmp)
+    for n in GL_SMALL.keys() - carried.keys():
+        lib(env, link, n, GL_SMALL[n], None, tmp)
     src = tmp / 'src' / f'{name}.c'
     src.write_text(''.join(f'int {c}(void);\n' for c in calls) + 'int main(void) { return ' + ' + '.join(f'{c}()' for c in calls) + '; }\n')
-    run(['gcc', '-o', tree / 'bin/app', src, f'-L{tree / "lib"}', '-l:libglib-2.0.so.0', '-l:libgio-2.0.so.0'], env)
+    run(['gcc', '-o', tree / 'bin/app', src, f'-L{tree / "lib"}', f'-L{link}', '-l:libglib-2.0.so.0', '-l:libgio-2.0.so.0'], env)
     (tree / 'panpak.toml').write_text(f'[app]\nid="org.example.{name.replace("-", "")}"\nname="G"\nversion="1"\nentry="bin/app"\n')
     out = tmp / f'{name}.panpak'
     pack(tree, out, key, env)
@@ -255,6 +259,13 @@ def glib_family(env, tmp, key, real_libc, real_loader, fc):
         lines = p.stdout.splitlines()
         assert want in lines, (pkg.name, floor, p.stdout)
         assert any(x.startswith(f'{floor}: nothing missing (') for x in lines), (pkg.name, floor, p.stdout)
+
+    # A package that carries only some members that the files need: its copies would win (rule 1), but a member it lacks would come from the
+    # system, next to them. The family does not apply, and the atomic rule decides as before it: no GLib line.
+    part = glib_package(env, tmp, key, 'gl-part', {'libglib-2.0.so.0': GL_BIG['libglib-2.0.so.0']}, ['g_a', 'gio_a'])
+    p = run([*fc, part, '--root', systems['gl-small']], env)
+    assert not any(x.startswith('GLib:') for x in p.stdout.splitlines()), p.stdout
+    assert 'gl-small: nothing missing (' in p.stdout, p.stdout
 
 
 def manifest(pkg):

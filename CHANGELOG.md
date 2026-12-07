@@ -6,8 +6,11 @@
   system lazily: a module built for a newer GLib than the package's stopped the app at the first function that the older GLib lacks
   (`symbol lookup error`, seen with a test module on Ubuntu 26.04 and Fedora 45). Now the members that a package carries (`libglib-2.0`,
   `libgio-2.0`, `libgobject-2.0`, `libgmodule-2.0`, `libgthread-2.0`) come all from the system when the system's copies export every symbol of
-  the package's and the system has every member the package carries, and all from the package otherwise; before, the package's copies were
-  used whenever it had them. So the system's GIO modules run with the GLib they were built for, and on Fedora a package built on Debian finds
+  the package's and the system has every member the package carries, and all from the package otherwise (rule 3 of §7.7 can also choose the
+  system, and `prefer_host` on a member takes the whole family). Before, the package's copies were used whenever it carried every member that
+  the files need. A package that lacks one of them is decided as before, never with two GLib in one process. At start, without the cache, the
+  exported symbols of the members are read on both sides; with the cache, up to five more files of the system are stamped (measured: no
+  difference in the start of qBittorrent on Ubuntu 26.04 or of Text Editor 51 on Fedora 45, n = 10). So the system's GIO modules run with the GLib they were built for, and on Fedora a package built on Debian finds
   them again (its GLib looked in `/usr/lib/x86_64-linux-gnu/gio/modules`). `inspect` and `doctor --details` have a GLib line, and
   `inspect --json` a field `glib` with the side and the rule. The texts are new (English and Italian). Every package with GLib is concerned,
   built or converted, except one that includes a glibc. Known limits in THREAT-MODEL.md (KL-36) and docs/COMPATIBILITY.md.

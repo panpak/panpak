@@ -663,6 +663,67 @@ mod tests {
         assert_eq!(info.needs, needs_from_bytes);
     }
 
+    /// A minimal ELF64 whose sections are `(kind, body, link)`, after a null section.
+    fn elf_with_sections(secs: &[(u32, Vec<u8>, u32)]) -> Vec<u8> {
+        let mut f = vec![0u8; 64];
+        f[..4].copy_from_slice(b"\x7fELF");
+        f[4] = 2;
+        f[5] = 1;
+        let mut heads = vec![vec![0u8; 64]];
+        for (kind, body, link) in secs {
+            let mut h = vec![0u8; 64];
+            h[4..8].copy_from_slice(&kind.to_le_bytes());
+            h[0x18..0x20].copy_from_slice(&(f.len() as u64).to_le_bytes());
+            h[0x20..0x28].copy_from_slice(&(body.len() as u64).to_le_bytes());
+            h[0x28..0x2C].copy_from_slice(&link.to_le_bytes());
+            heads.push(h);
+            f.extend(body);
+        }
+        while !f.len().is_multiple_of(8) {
+            f.push(0);
+        }
+        let shoff = f.len();
+        f.extend(heads.concat());
+        f[0x28..0x30].copy_from_slice(&(shoff as u64).to_le_bytes());
+        f[0x3A..0x3C].copy_from_slice(&64u16.to_le_bytes());
+        f[0x3C..0x3E].copy_from_slice(&((secs.len() + 1) as u16).to_le_bytes());
+        f
+    }
+
+    #[test]
+    fn a_file_with_more_symbols_than_the_cap_gives_at_most_the_cap() {
+        // More defined symbols than MAX_SYMS, each named "a": the reader keeps at most MAX_SYMS - 1 (index 0 is the null symbol), in the
+        // bytes and from the file. The families and the symbol check read files of the package with this reader, outside the sandbox.
+        let mut sym = [0u8; 24];
+        sym[..4].copy_from_slice(&1u32.to_le_bytes());
+        sym[4] = 0x12;
+        sym[6..8].copy_from_slice(&1u16.to_le_bytes());
+        let elf = elf_with_sections(&[
+            (SHT_DYNSYM, sym.repeat(MAX_SYMS + 100), 2),
+            (3, b"\0a\0".to_vec(), 0),
+        ]);
+        let syms = parse_syms(&elf).unwrap();
+        assert_eq!(syms.defined.len(), MAX_SYMS - 1);
+        let dir = std::env::temp_dir().join(format!("panpak-maxsyms-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("big.so");
+        std::fs::write(&p, &elf).unwrap();
+        assert_eq!(read_elf_info(&p).unwrap().syms.defined.len(), MAX_SYMS - 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_file_is_never_read_in_a_piece_larger_than_the_cap() {
+        let me = FileSource::open(Path::new("/proc/self/exe")).unwrap();
+        assert!(me.read(0, MAX_READ + 1).is_none());
+        let fake = FileSource {
+            file: File::open("/proc/self/exe").unwrap(),
+            size: usize::MAX,
+        };
+        assert!(fake.read(0, MAX_READ + 1).is_none());
+        assert!(fake.read(usize::MAX - 1, 2).is_none());
+    }
+
     #[test]
     fn hashes_tell_names_and_versions_apart() {
         assert_ne!(sym_hash(b"foo", None), sym_hash(b"bar", None));

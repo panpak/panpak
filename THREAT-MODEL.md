@@ -928,9 +928,11 @@ Status of the project: pre-beta.
   accepts only the names of the family as files (`PANPAK-E0013`), the start takes only those names as regular files and not through a link, and
   a program of the system in the view keeps the system's glibc. Such a package starts only in the isolated view (its programs name
   `/t/.farm/loader`, §7.4 of the specification).
-- **KL-36 The GLib of a package is the system's only where the system has everything the package's has.** The start decides the GLib family
+- **KL-36 The GLib of a package comes whole from one side, chosen by the rules of the Wayland family.** The start decides the GLib family
   of every package that carries it by the rules of PANPAK-FORMAT.md §7.7: the system's copies when they export every symbol of the package's and
-  the system has every member that the package carries, the package's otherwise. Where the package's win by rule 3 (neither has everything the
+  the system has every member that the package carries; by rule 3 the side that defines what the files ask (the system's when both or neither
+  do); the system's for `prefer_host`; the package's otherwise. A package that lacks a member that the files need is decided as before the
+  family, without a mix. Where the package's win by rule 3 (neither has everything the
   other has), a GIO module of the system built for a newer GLib can stop the app at the first function the package's GLib lacks (a stop, not a
   widening). On an older system, and on one whose GLib lacks a member, the package's GLib is used as before the family; a GLib built for Debian
   finds no GIO module of a system that keeps them elsewhere (AlmaLinux 10, Fedora when the package's wins), as before. Where the system's wins,

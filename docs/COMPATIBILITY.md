@@ -153,7 +153,9 @@ same with `prefer_host` on the five members, has the system's GLib: the side tha
 - The six modules of Ubuntu 26.04 ask no function of GLib that the GLib of Text Editor 48 (2.84) or 51 (2.90.1) lacks.
 - The family's side, by the rules of §7.7 on the exported symbols of the members (Text Editor 51: GLib 2.90.1; qBittorrent 5.3.0: 2.84.4):
   Ubuntu 24.04 (2.80.0) the package's for both; Ubuntu 26.04 (2.88.0) the package's for Text Editor, the system's for qBittorrent; Fedora 45 the
-  system's for both. In all six cases the files of the tree, GTK among them, find in the chosen side every symbol they ask of GLib.
+  system's for both. In all six cases the files of the tree, GTK among them, find in the chosen side every symbol they ask of GLib. Computed on 2026-12-07
+  from the exported symbols of the libraries of each system (Ubuntu 24.04 packages, this Ubuntu 26.04, a Fedora 45 Silverblue machine), with the
+  rules of the commit that added the family; the raw data are not in the repository. On Ubuntu 26.04 and Fedora 45 the start confirmed it.
 
 ## The floor systems of the CI (2026-12-06)
 

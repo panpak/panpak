@@ -1411,7 +1411,7 @@ only: it takes `lib*.so*`, the loader and any file with `.so` in its name. The r
      `libQt6*`, `libKF5*`, `libKF6*`, with the core library in the bundle); GLib
      (`libglib-2.0`, `libgobject-2.0`, `libgio-2.0`, `libgmodule-2.0`,
      `libgthread-2.0`), whose side is chosen by the rules of the GLib family
-     (§7.7) before this rule, so that only that side is left to it; GTK with the libraries whose types it shares (`libgtk-*`,
+     (§7.7) before this rule when the family applies, so that only that side is left to it; GTK with the libraries whose types it shares (`libgtk-*`,
      `libgdk-*`, `libgdk_pixbuf-2.0`, `libatk-1.0`, `libatk-bridge-2.0`, `libatspi`,
      `libpango-1.0`, `libpangocairo-1.0`, `libpangoft2-1.0`, `libpangoxft-1.0`,
      `libcairo`, `libcairo-gobject`, `libepoxy`, `libgraphene-1.0`); GStreamer
@@ -1832,7 +1832,9 @@ The farm has an entry for every member that the chosen side has. The symbol chec
 `libgthread-2.0.so.0` among its libraries, built or not, has its GLib decided by the rules of the Wayland family, with three differences:
 - the members that the package carries decide together: rules 1, 2 and 3 read the exported symbols of all of them, on each side;
 - rule 5: the package's copies win when the system lacks one of the members that the package carries;
-- a member that the package does not carry comes from the system, as any library that the package lacks.
+- the package's copies win only when the package carries every member that the files need. When it lacks one, that member could come only
+  from the system, next to the package's copies of the others: the family then does not apply, and the atomic rule of §7 (rule 3) decides as
+  before the family (the whole family from the system when the system has every member that the files need).
 
 A package that includes a glibc (§7) has no GLib family: all its libraries come from the package. The members of the side that loses are not
 used, and the symbol check never moves them. Reason: GIO loads the modules of its folder (GVfs, dconf, TLS, proxies) lazily, so a module built
@@ -1840,8 +1842,16 @@ for a newer GLib than the one of the process stops the app at the first function
 the system's modules run with the system's GLib where it has everything the package's has, and the older modules of an older system run with the
 package's newer GLib. No key of the manifest names it; `prefer_host` that names a member names the family (rule 4).
 
-**Cache.** The decision is part of the resolution of §7 and is cached with it; its key holds the system's `libc.so.6`,
-`libwayland-client.so.0` and the members of the GLib family (§7).
+**Cache.** The decision is part of the resolution of §7 and is cached with it. The system's `libc.so.6`, `libwayland-client.so.0` and the
+members of the GLib family are among its inputs, whose stamps are checked at every start: a change of one makes the decision again (§7).
+
+**What the GLib family costs at start** [INFORMATIVE]. Every package that carries a member of GLib (most GTK apps) goes through the family. When
+the resolution is not in the cache, the exported symbols of up to five members are read on each side, and in the case of rule 3 the closure is
+made once more; the files of the package are read with the bounds of the ELF reader (at most 2^21 symbols and 256 MiB a file), as
+the symbol check already read them. With the
+resolution in the cache, up to five more files of the system are stamped at each start. Measured on 2026-12-07 (n = 10, alternated, with the
+cache): qBittorrent 5.3.0 on Ubuntu 26.04 to its first window, median 148.9 ms before the family and 150.3 ms with it (median of the paired
+differences -0.5 ms); Text Editor 51 on Fedora 45, 488.2 ms and 482.6 ms (-7.2 ms).
 
 **What `inspect` and `doctor` say.** They read the side of each family from the resolution of the start (§7, the code of the stub and of
 `panpak floor-check`), made again with the files of the installed app; the start itself does no more work for them. For an installed app whose
@@ -1859,7 +1869,8 @@ stable values:
   `"only_this_side_has_asked"` or `"both_or_neither_have_asked"` (3), `"prefer_host"` (4), `"no_system_copy"` (5). There is no field for a
   version of either copy: the package's file in `.panpak/wayland/` has no version in its name, and the name of the system's real file does not
   give its version (libwayland 1.22.0 is `libwayland-client.so.0.22.0`).
-- `glib`: `null` for a package that carries no member of the GLib family, an app whose files are not on disk yet, or a failed resolution; else
+- `glib`: `null` for a package that carries no member of the GLib family or to which the family does not apply (it lacks a member that the
+  files need, above), an app whose files are not on disk yet, or a failed resolution; else
   `{"side", "rule"}` as `wayland`, with one more value of `rule`: `"system_lacks_a_member"` (rule 5, the system lacks a member that the package
   carries; `"no_system_copy"` when it has none).
 

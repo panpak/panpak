@@ -5803,6 +5803,28 @@ pub mod abi {
             also_optional,
             &members,
         )?;
+        // The package's GLib wins only when it carries every member that the files need: a member that it lacks would come from the system,
+        // next to the package's copies of the others (two GLib in one process). Then the family does not apply, and the atomic rule decides as
+        // before it (§7, rule 3): the whole family from the system when the system has every member.
+        if glib_side.is_some_and(|s| s.package)
+            && res
+                .decisions
+                .iter()
+                .any(|(n, src)| GLIB_FAMILY.contains(&n.as_str()) && matches!(src, Source::Host(_)))
+        {
+            return resolve_families(
+                files,
+                root,
+                tree,
+                man,
+                host,
+                bundled,
+                also_optional,
+                carried,
+                glibc,
+                &HashMap::new(),
+            );
+        }
         // The system's copies decide the sides: a change of one makes the decision again.
         if side.is_some() {
             res.inputs.extend(host.get(WAYLAND_FAMILY[0]).cloned());
