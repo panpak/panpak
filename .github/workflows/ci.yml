@@ -250,7 +250,7 @@ jobs:
         if: ${{ matrix.shard == 'points' }}
         timeout-minutes: 5
         run: python3 tests/with_timeout.py 300 tests/domain_confirm.py
-      - name: The floor check on small trees (a symbol, a version and a library missing, libglvnd, a private gconv symbol; nothing of the package runs)
+      - name: The floor check on small trees (a symbol, a version and a library missing, libglvnd, a private gconv symbol, the Wayland, GLib and Enchant families; nothing of the package runs)
         if: ${{ matrix.shard == 'scripts' }}
         timeout-minutes: 3
         run: python3 tests/with_timeout.py 120 tests/floor_check.py

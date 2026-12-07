@@ -236,6 +236,12 @@ pub const WAYLAND_WHY_BOTH_OR_NEITHER: &str = "neither copy has everything the o
 pub const WAYLAND_WHY_PREFER_HOST: &str = "the app asks for the system's (prefer_host)";
 pub const WAYLAND_WHY_NO_SYSTEM_COPY: &str = "the system has no libwayland-client";
 // The GLib family (§7.7): libglib, libgio, libgobject, libgmodule, libgthread; `{reason}` as for Wayland.
+pub const FAMILY_ENCHANT_SYSTEM: &str = "Enchant: the system's copy: {reason}";
+pub const FAMILY_ENCHANT_PACKAGE_COPY: &str = "Enchant: the app's copy: {reason}";
+pub const ENCHANT_WHY_SYSTEM_DEFINES_ASKED: &str =
+    "it has everything the app asks of it, and its spelling providers come with it";
+pub const ENCHANT_WHY_SYSTEM_LACKS_ASKED: &str = "the system's copy lacks something the app asks of it; the system's spelling providers are hidden from the app";
+pub const ENCHANT_WHY_NO_SYSTEM_COPY: &str = "the system has no Enchant";
 pub const FAMILY_GLIB_SYSTEM: &str = "GLib: the system's copy: {reason}";
 pub const FAMILY_GLIB_PACKAGE_COPY: &str = "GLib: the app's copy: {reason}";
 pub const GLIB_WHY_NO_SYSTEM_COPY: &str = "the system has no GLib";
@@ -459,6 +465,11 @@ pub const ALL: &[&str] = &[
     DOCTOR_STORE_COPY_NEWER,
     DOCTOR_NO_LIBC,
     FAMILY_GLIBC_SYSTEM,
+    FAMILY_ENCHANT_SYSTEM,
+    FAMILY_ENCHANT_PACKAGE_COPY,
+    ENCHANT_WHY_SYSTEM_DEFINES_ASKED,
+    ENCHANT_WHY_SYSTEM_LACKS_ASKED,
+    ENCHANT_WHY_NO_SYSTEM_COPY,
     FAMILY_GLIBC_SYSTEM_CARRIES,
     FAMILY_GLIBC_PACKAGE,
     FAMILY_GLIBC_UNKNOWN,

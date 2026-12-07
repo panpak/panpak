@@ -45,7 +45,8 @@ check reads (the resolution and the ELF reader in `panpak-core/src`, `panpak/src
 The `distro` job also compares the glibc that panpak reads with `ldd --version` in its four containers. The failing cases (a symbol, a version
 and a library missing, a private gconv symbol, libglvnd on both sides), the rules of the Wayland family that a built package carries in
 `.panpak/wayland/` (each rule of PANPAK-FORMAT.md §7.7 and the refusals of `pack`), those of the GLib family (rules 1, 2 and 3, a member
-missing on the system, no GLib on the system, a package that lacks a member that its files need) and those of the glibc family in `.panpak/glibc/` (its side,
+missing on the system, no GLib on the system, a package that lacks a member that its files need), those of the Enchant family (the system's
+copy when it defines what the files ask, also when the package's exports more; the package's when it does not, or when the system has none) and those of the glibc family in `.panpak/glibc/` (its side,
 the floor of the runtime, what `pack` writes and refuses) are tested on small trees in `tests/floor_check.py` (the `scripts` shard). The test package of step 4 is packed from a tree made with gcc, so it carries no family; the package of step 5 and Text Editor in the weekly
 harness, built with `panpak build`, carry both, and the output has the lines of the sides.
 `scripts/ci-local.sh` does not run the `floor` job (it needs containers and the network): run `tools/floor/prepare.py` and `panpak floor-check`

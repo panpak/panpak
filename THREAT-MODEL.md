@@ -937,6 +937,14 @@ Status of the project: pre-beta.
   widening). On an older system, and on one whose GLib lacks a member, the package's GLib is used as before the family; a GLib built for Debian
   finds no GIO module of a system that keeps them elsewhere (AlmaLinux 10, Fedora when the package's wins), as before. Where the system's wins,
   its security updates of GLib reach the app.
+- **KL-37 The Enchant of a package is the system's whenever the system's defines what the files ask.** A package that carries
+  `libenchant-2.so.2` takes the system's copy when it defines every symbol that the files ask of it (PANPAK-FORMAT.md §7.7), also when the
+  package's is newer: the app then runs with the system's providers and dictionaries, and gets the system's security updates of Enchant, but may
+  run with an older Enchant than the one it was tested with (only the symbols are checked). Where the package's copy wins, the isolated view hides
+  the folders of the system's providers (an empty read-only tmpfs over each, a closed list in §9.2): it narrows what the app reads and never
+  widens it. The decision is read from the farm of the app, which the runtime makes outside the view; a farm changed by the user can only make the
+  view show the folders, which the app could read before the family. Without the isolated view nothing is hidden, and the package's copy loads
+  the system's providers, as before (a crash where their interface differs, not a widening).
 
 **Platform**
 

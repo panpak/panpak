@@ -3529,6 +3529,12 @@ fn real_main() -> Result<()> {
             exit_job: exit_job(&pkg),
             watch: installed_panpak(&pkg),
             store_paths,
+            // One link of the farm read (and, only when it is the package's Enchant, the folders of the list): PANPAK-FORMAT.md §7.7.
+            hidden: plan
+                .ld_path
+                .first()
+                .map(|farm| panpak_core::abi::hidden_system_dirs(farm))
+                .unwrap_or_default(),
             dbus: std::cell::Cell::new(dbus_early),
             theme: std::cell::Cell::new(theme_query),
         };
@@ -3828,6 +3834,8 @@ struct ViewStart<'a> {
     watch: Option<(PathBuf, String)>,
     /// What the inner stub and the app read from the store: library folders and the loader.
     store_paths: Vec<PathBuf>,
+    /// Folders of the system that the view shows empty (`abi::hidden_system_dirs`, read from the farm).
+    hidden: Vec<PathBuf>,
     /// The D-Bus layer, being built on another thread since the package was verified (see `dbus_layer`).
     dbus: std::cell::Cell<Option<Result<dbus_layer::Layer>>>,
     /// The `gsettings` query for the dark-theme hint, collected as late as the job allows.
@@ -4146,6 +4154,7 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
     stage("shared folders");
     let plan = view::ViewPlan {
         root: view::root_layout(Path::new("/")),
+        hidden: ctx.hidden.clone(),
         tmp_size: view::TMP_SIZE,
         watch_tmp: Some(ctx.man.app.name.clone()),
         var_tmp: app_dirs.as_ref().map(|d| d.tmp.clone()),

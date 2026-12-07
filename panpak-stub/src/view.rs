@@ -373,6 +373,9 @@ pub const TMP_SIZE: u64 = 256 * 1024 * 1024;
 pub struct ViewPlan {
     /// The system folders and top-level links of the host. See `root_layout`.
     pub root: RootLayout,
+    /// Folders of the system that the view shows empty and read-only: the providers of Enchant when the app uses the package's
+    /// `libenchant-2.so.2` (PANPAK-FORMAT.md §7.7, `abi::hidden_system_dirs`).
+    pub hidden: Vec<PathBuf>,
     /// `$XDG_RUNTIME_DIR` of the user: it becomes a new tmpfs with only the allowed sockets in it.
     pub runtime_dir: Option<PathBuf>,
     /// Sockets that exist and are allowed: the manifest's, the implied ones. Each is mounted at its own path.
@@ -459,6 +462,15 @@ fn view_args(plan: &ViewPlan) -> Vec<OsString> {
             os("--ro-bind"),
             src.as_os_str().into(),
             dest.as_os_str().into(),
+        ]);
+    }
+    // A folder of the system that the app must not read: an empty tmpfs over it, read-only.
+    for d in &plan.hidden {
+        a.extend([
+            os("--tmpfs"),
+            d.as_os_str().into(),
+            os("--remount-ro"),
+            d.as_os_str().into(),
         ]);
     }
     for (target, dest) in &plan.root.links {
@@ -888,6 +900,7 @@ mod tests {
     fn plan() -> ViewPlan {
         ViewPlan {
             root: root_layout(Path::new("/")),
+            hidden: Vec::new(),
             runtime_dir: Some("/run/user/1000".into()),
             sockets: vec![
                 "/run/user/1000/wayland-0".into(),
@@ -966,6 +979,34 @@ mod tests {
             "{m}"
         );
         assert!(!m.contains("ENOSPC"), "plain words: {m}");
+    }
+
+    #[test]
+    fn a_hidden_folder_is_an_empty_read_only_tmpfs_over_the_system_folders() {
+        let mut p = plan();
+        assert!(!strings(&p).iter().any(|x| x.contains("enchant")));
+        p.hidden = vec!["/usr/lib/x86_64-linux-gnu/enchant-2".into()];
+        let a = strings(&p);
+        let h = pos(
+            &a,
+            &[
+                "--tmpfs",
+                "/usr/lib/x86_64-linux-gnu/enchant-2",
+                "--remount-ro",
+                "/usr/lib/x86_64-linux-gnu/enchant-2",
+            ],
+        )
+        .unwrap();
+        // After every bind of the system folders, or a bind would show the folder again.
+        assert!(!p.root.binds.is_empty());
+        for (src, dest) in &p.root.binds {
+            let b = pos(
+                &a,
+                &["--ro-bind", &src.to_string_lossy(), &dest.to_string_lossy()],
+            )
+            .unwrap();
+            assert!(b < h, "{a:?}");
+        }
     }
 
     #[test]

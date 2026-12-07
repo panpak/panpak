@@ -94,6 +94,12 @@ msgstr ""
 msgid "Done: {name} stays hidden. To put it back in the menu: panpak show {id}"
 msgstr ""
 
+msgid "Enchant: the app's copy: {reason}"
+msgstr ""
+
+msgid "Enchant: the system's copy: {reason}"
+msgstr ""
+
 msgid "Fast start is not available for this app: it starts the normal way."
 msgstr ""
 
@@ -562,6 +568,9 @@ msgstr ""
 msgid "it can watch other apps (X11)"
 msgstr ""
 
+msgid "it has everything the app asks of it, and its spelling providers come with it"
+msgstr ""
+
 msgid "it reaches passwords, keys or startup files"
 msgstr ""
 
@@ -649,6 +658,9 @@ msgstr ""
 msgid "the reason is not known"
 msgstr ""
 
+msgid "the system has no Enchant"
+msgstr ""
+
 msgid "the system has no GLib"
 msgstr ""
 
@@ -659,6 +671,9 @@ msgid "the system lacks a library of GLib that the app carries"
 msgstr ""
 
 msgid "the system's copy has everything the app's has"
+msgstr ""
+
+msgid "the system's copy lacks something the app asks of it; the system's spelling providers are hidden from the app"
 msgstr ""
 
 msgid "the {names} portal"

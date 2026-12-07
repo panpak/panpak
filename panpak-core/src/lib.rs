@@ -3955,6 +3955,54 @@ pub mod abi {
         }
 
         #[test]
+        fn the_enchant_family_is_carried_without_an_included_glibc_and_decided_without_the_exports()
+        {
+            let lib = |n: &str| (n.to_string(), PathBuf::from("lib").join(n));
+            let mut bundled: HashMap<String, PathBuf> =
+                [lib("libenchant-2.so.2"), lib("libgtk-4.so.1")]
+                    .into_iter()
+                    .collect();
+            let got: Vec<String> = enchant_carried(&bundled).into_keys().collect();
+            assert_eq!(got, ["libenchant-2.so.2"]);
+            bundled.insert("libc.so.6".into(), "lib/libc.so.6".into());
+            assert!(enchant_carried(&bundled).is_empty());
+            const { assert!(!ENCHANT.by_exports && GLIB.by_exports && WAYLAND.by_exports) };
+        }
+
+        #[test]
+        fn the_providers_of_the_system_are_hidden_only_when_the_farm_links_the_package_copy() {
+            let d = scratch("enchant-farm");
+            let farm = d.as_path();
+            let all = |_: &Path| true;
+            // No link: no family, nothing hidden.
+            assert!(hidden_dirs_with(farm, &all).is_empty());
+            // The system's copy (an absolute link): nothing hidden.
+            std::os::unix::fs::symlink(
+                "/usr/lib64/libenchant-2.so.2",
+                farm.join("libenchant-2.so.2"),
+            )
+            .unwrap();
+            assert!(hidden_dirs_with(farm, &all).is_empty());
+            // The package's copy (a link into the tree, relative): the folders of the list that exist.
+            fs::remove_file(farm.join("libenchant-2.so.2")).unwrap();
+            std::os::unix::fs::symlink(
+                "../../trees/r/lib/libenchant-2.so.2",
+                farm.join("libenchant-2.so.2"),
+            )
+            .unwrap();
+            let got = hidden_dirs_with(farm, &all);
+            assert_eq!(
+                got,
+                ENCHANT_PROVIDER_DIRS
+                    .iter()
+                    .map(PathBuf::from)
+                    .collect::<Vec<_>>()
+            );
+            let only = hidden_dirs_with(farm, &|p: &Path| p == Path::new("/usr/lib64/enchant-2"));
+            assert_eq!(only, [PathBuf::from("/usr/lib64/enchant-2")]);
+        }
+
+        #[test]
         fn the_glib_family_is_the_members_that_the_package_carries_and_none_with_an_included_glibc()
         {
             let lib = |n: &str| (n.to_string(), PathBuf::from("lib").join(n));
@@ -4530,6 +4578,9 @@ pub mod abi {
         pub deciders: &'static [&'static str],
         /// The system wins only when it has every member that the package carries.
         pub system_needs_all: bool,
+        /// Rules 1 and 2 (the exported symbols of the two copies) come before rule 3. False for a family where the system's copy is used
+        /// whenever it defines what the files ask (Enchant: the system's providers and dictionaries go with it).
+        pub by_exports: bool,
     }
 
     /// The Wayland family: `libwayland-client.so.0` decides.
@@ -4537,6 +4588,7 @@ pub mod abi {
         members: WAYLAND_FAMILY,
         deciders: &["libwayland-client.so.0"],
         system_needs_all: false,
+        by_exports: true,
     };
 
     /// The GLib family: every member decides, and the system needs all of those that the package carries.
@@ -4544,7 +4596,57 @@ pub mod abi {
         members: GLIB_FAMILY,
         deciders: GLIB_FAMILY,
         system_needs_all: true,
+        by_exports: true,
     };
+
+    /// The Enchant family (PANPAK-FORMAT.md §7.7): `libenchant-2.so.2`, with the providers that it loads from its folder. Its providers are
+    /// built against the library of their side, and a mix stops the app (a provider of Enchant 2.3 with the library 2.8: missing symbols, a
+    /// crash in `enchant_hspell.so`). The system's copy wins whenever it defines every symbol that the files ask of it.
+    pub const ENCHANT_FAMILY: &[&str] = &["libenchant-2.so.2"];
+    pub const ENCHANT: LibFamily = LibFamily {
+        members: ENCHANT_FAMILY,
+        deciders: ENCHANT_FAMILY,
+        system_needs_all: true,
+        by_exports: false,
+    };
+
+    /// The folders where a `libenchant-2.so.2` built for these systems looks for its providers. Where the package's copy is used, they are
+    /// hidden in the view (an empty folder), so that it never loads a provider of the system (PANPAK-FORMAT.md §7.7 and §9.2).
+    pub const ENCHANT_PROVIDER_DIRS: &[&str] = &[
+        "/usr/lib/x86_64-linux-gnu/enchant-2",
+        "/usr/lib64/enchant-2",
+        "/usr/lib/enchant-2",
+    ];
+
+    /// The folders of the system to hide in the view of an app, read from its farm: the providers of Enchant when the farm links the package's
+    /// `libenchant-2.so.2` (a library of the tree is linked by a relative path, one of the system by an absolute one). Only the folders that exist.
+    pub fn hidden_system_dirs(farm: &Path) -> Vec<PathBuf> {
+        hidden_dirs_with(farm, &|d| d.is_dir())
+    }
+
+    /// `hidden_system_dirs` with the test of a folder of the system given.
+    fn hidden_dirs_with(farm: &Path, is_dir: &dyn Fn(&Path) -> bool) -> Vec<PathBuf> {
+        let package = fs::read_link(farm.join(ENCHANT_FAMILY[0])).is_ok_and(|t| t.is_relative());
+        if !package {
+            return Vec::new();
+        }
+        ENCHANT_PROVIDER_DIRS
+            .iter()
+            .map(PathBuf::from)
+            .filter(|d| is_dir(d))
+            .collect()
+    }
+
+    /// The members of the Enchant family that the package carries among its libraries, none for a package with an included glibc.
+    pub fn enchant_carried(bundled: &HashMap<String, PathBuf>) -> HashMap<String, PathBuf> {
+        if bundled.contains_key("libc.so.6") {
+            return HashMap::new();
+        }
+        ENCHANT_FAMILY
+            .iter()
+            .filter_map(|n| bundled.get(*n).map(|r| (n.to_string(), r.clone())))
+            .collect()
+    }
 
     /// The members of the GLib family that the package carries among its libraries (`bundled`), none for a package with an included glibc (§7:
     /// all its libraries come from the package).
@@ -4675,6 +4777,10 @@ pub mod abi {
         OnlyThisSideHasAsked,
         /// Neither contains the other, and both sides or neither define what the files ask: the system (rule 3).
         BothOrNeitherHaveAsked,
+        /// A family decided without rules 1 and 2 (Enchant): the system's copy defines every symbol that the files ask of it.
+        SystemDefinesAsked,
+        /// A family decided without rules 1 and 2 (Enchant): the system's copy lacks a symbol that the files ask of it, so the package's.
+        SystemLacksAsked,
     }
 
     /// The side of a family of a package that carries it.
@@ -4749,6 +4855,9 @@ pub mod abi {
         if fam.system_needs_all && carried.keys().any(|n| !host.contains_key(n)) {
             return side(true, FamilyWhy::SystemLacksMember);
         }
+        if !fam.by_exports {
+            return Ok(None);
+        }
         let pkg = exported_all(files, &deciders, |n| carried.get(n).map(|r| tree.join(r)));
         let sys = exported_all(files, &deciders, |n| host.get(n).cloned());
         if pkg.len() > sys.len() && pkg.is_superset(&sys) {
@@ -4796,6 +4905,16 @@ pub mod abi {
         }
         let pkg_ok = asked.iter().all(|h| pkg.contains(h));
         let sys_ok = asked.iter().all(|h| sys.contains(h));
+        if !fam.by_exports {
+            return FamilySide {
+                package: !sys_ok,
+                why: if sys_ok {
+                    FamilyWhy::SystemDefinesAsked
+                } else {
+                    FamilyWhy::SystemLacksAsked
+                },
+            };
+        }
         match (pkg_ok, sys_ok) {
             (true, false) => FamilySide {
                 package: true,
@@ -5482,6 +5601,8 @@ pub mod abi {
         pub wayland: Option<FamilySide>,
         /// The side of the GLib family, for a package that carries a member of it among its libraries.
         pub glib: Option<FamilySide>,
+        /// The side of the Enchant family, for a package that carries `libenchant-2.so.2` among its libraries.
+        pub enchant: Option<FamilySide>,
         /// For a package that carries the glibc family (`.panpak/glibc/`): true when the family wins.
         pub glibc_family: Option<bool>,
         /// The entries of the farm that are not libraries (`LOADER_ENTRY`, `GCONV_ENTRY`): name -> path.
@@ -5610,6 +5731,7 @@ pub mod abi {
             inputs,
             wayland: None,
             glib: None,
+            enchant: None,
             glibc_family: None,
             farm: Vec::new(),
         })
@@ -5639,23 +5761,28 @@ pub mod abi {
         let carried = wayland_carried(tree);
         let glibc = glibc_carried(tree);
         let glib = glib_carried(bundled);
-        let mut res =
-            if !carried.contains_key(WAYLAND_FAMILY[0]) && glibc.is_empty() && glib.is_empty() {
-                resolve_tree_with(files, root, tree, man, host, bundled, also_optional, &[])?
-            } else {
-                resolve_families(
-                    files,
-                    root,
-                    tree,
-                    man,
-                    host,
-                    bundled,
-                    also_optional,
-                    &carried,
-                    &glibc,
-                    &glib,
-                )?
-            };
+        let enchant = enchant_carried(bundled);
+        let mut res = if !carried.contains_key(WAYLAND_FAMILY[0])
+            && glibc.is_empty()
+            && glib.is_empty()
+            && enchant.is_empty()
+        {
+            resolve_tree_with(files, root, tree, man, host, bundled, also_optional, &[])?
+        } else {
+            resolve_families(
+                files,
+                root,
+                tree,
+                man,
+                host,
+                bundled,
+                also_optional,
+                &carried,
+                &glibc,
+                &glib,
+                &enchant,
+            )?
+        };
         // The entry `loader` of the farm (PANPAK-FORMAT.md §7): the family's loader when it wins, the system's otherwise.
         let family = res.glibc_family == Some(true);
         let loader = match glibc.get(loader_name()) {
@@ -5695,6 +5822,7 @@ pub mod abi {
         carried: &HashMap<String, PathBuf>,
         glibc: &HashMap<String, PathBuf>,
         glib: &HashMap<String, PathBuf>,
+        enchant: &HashMap<String, PathBuf>,
     ) -> Result<Resolution> {
         let prefer = man
             .abi
@@ -5741,6 +5869,11 @@ pub mod abi {
         } else {
             Some(decide_family(&GLIB, glib)?)
         };
+        let enchant_side = if enchant.is_empty() {
+            None
+        } else {
+            Some(decide_family(&ENCHANT, enchant)?)
+        };
         if let Some(side) = side {
             for n in WAYLAND_FAMILY {
                 host2.remove(*n);
@@ -5760,6 +5893,21 @@ pub mod abi {
         // the system). Its copies are in the package's inventory already.
         if let Some(side) = glib_side {
             for n in glib.keys() {
+                if side.package {
+                    host2.remove(n);
+                    members.push(n.clone());
+                } else {
+                    bundled2.remove(n);
+                    if host.contains_key(n) {
+                        members.push(n.clone());
+                    }
+                }
+            }
+        }
+        // The Enchant family: one member, from the side chosen. Where it is the package's, the view hides the providers of the system
+        // (`hidden_system_dirs`).
+        if let Some(side) = enchant_side {
+            for n in enchant.keys() {
                 if side.package {
                     host2.remove(n);
                     members.push(n.clone());
@@ -5823,6 +5971,7 @@ pub mod abi {
                 carried,
                 glibc,
                 &HashMap::new(),
+                enchant,
             );
         }
         // The system's copies decide the sides: a change of one makes the decision again.
@@ -5838,7 +5987,11 @@ pub mod abi {
             res.glibc_family = Some(family);
         }
         res.wayland = side;
+        if enchant_side.is_some() {
+            res.inputs.extend(host.get(ENCHANT_FAMILY[0]).cloned());
+        }
         res.glib = glib_side;
+        res.enchant = enchant_side;
         Ok(res)
     }
 
