@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **A built app speaks the language of the session.** gettext looks for translations only in the folder compiled into each program and
+  library, `/usr/share/locale`, which in the view is the system's: Text Editor 51 built on `debian-14` stayed in English with
+  `LANG=it_IT.UTF-8` on Ubuntu 24.04 and on Fedora 45. `panpak build` now rewrites that folder, in place and with the same length, to
+  `/t/./share/locale` in every ELF file of the tree that names a translation domain, and copies the `.mo` files of those domains from the
+  build image, which keeps the translations of its packages for this (its key changes, so every image is made once again). The path must
+  be found exactly once in such a file, or the build stops (PANPAK-FORMAT.md §7.4). Text Editor 51: 11 files, 909 `.mo` files, 40.7 MB
+  before compression; the package grows from 53.4 to 65.6 MB. A file that names no domain is left as it is. The build note is new (English).
 - **The GLib of a package is one family, decided by the rules of the Wayland family (PANPAK-FORMAT.md §7.7).** GIO opens the modules of the
   system lazily: a module built for a newer GLib than the package's stopped the app at the first function that the older GLib lacks
   (`symbol lookup error`, seen with a test module on Ubuntu 26.04 and Fedora 45). Now the members that a package carries (`libglib-2.0`,

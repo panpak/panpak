@@ -178,8 +178,8 @@ that does not know `glibc_carried` refuses the package (`PANPAK-E0002`, "update 
     `debian-14` (the family); the family may add at most 2 ms;
   - a package that the system's glibc is enough for while it carries a newer family: a package built on `debian-13`, glibc 2.41, in the Ubuntu
     24.04 toolbox, which must run on the system's glibc.
-- **Later:** the optional group (D6); the translations of GTK apps, which stay in English with main too because gettext looks in `/usr/share/locale`.
-  That is a separate defect.
+- **Later:** the optional group (D6). The translations of GTK apps, which stayed in English because gettext looks in `/usr/share/locale`,
+  were a separate defect: the build now points them at the tree (PANPAK-FORMAT.md §7.4, "The translations of a built package").
 
 ## Sources
 

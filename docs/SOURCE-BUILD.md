@@ -247,6 +247,11 @@ snapshot = "20261107T000000Z"
 - rewrites the interpreter of every program of the tree from the loader of the image (`/lib64/ld-linux-x86-64.so.2`) to `/t/.farm/loader`, in
   place, filled with NUL bytes; a program with another interpreter stops the build.
 
+**The translations (PANPAK-FORMAT.md §7.4).** After the glibc family, every program or library of the tree that names a translation domain
+looks for its `.mo` files in the tree (`/t/./share/locale`, rewritten in place, the same length), and the `.mo` files of those domains are
+copied from the image, which keeps the translations of its packages for this. Text Editor 51 on `debian-14`: 11 files rewritten, 909 `.mo`
+files copied, 40 706 911 bytes; the package grows from 53 389 711 to 65 638 485 bytes (+23 %).
+
 `pack` then writes `[host].glibc_carried` and `min_runtime = 2`. At each start the runtime uses the family only where the system's glibc is lower than
 `[host].glibc`, and the system's everywhere else; `install` accepts the package on a system with glibc 2.39 or later (the floor of the runtime).
 A package of `debian-14` (glibc 2.43) therefore runs on Ubuntu 24.04 and AlmaLinux 10 (measured 2026-12-06 with Text Editor 51.0 and a probe:

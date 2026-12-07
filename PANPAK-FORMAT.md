@@ -1620,6 +1620,18 @@ layout and the rest of the file are the same, and the same input gives the same 
 with its name. The interpreter of a built program is therefore always `/t/.farm/loader`, on every system: what changes from one system to another
 is only where the link `loader` leads (§7.7).
 
+**The translations of a built package.** gettext looks for the translations of a program or a library only in the folder compiled into it,
+`/usr/share/locale` for the build image, which in the view is the system's: there a built app and the libraries it carries (GTK, libadwaita,
+GLib) find no translation, or those of another version. `panpak build` therefore, before the package is signed, for every ELF file of the tree
+(outside the reserved folders) that names a translation domain of the tree or of the build image, copies the `.mo` files of that domain from the
+image to the tree's `share/locale` (those that the tree does not have), and rewrites that folder, in place, to `/t/./share/locale`: the same
+length, so the layout and the rest of the file are the same, and the same input gives the same bytes. A domain is named by a string of the file
+that is the domain, or that ends with it after `:` or `/` (the linker may keep one string for both); a name of fewer than 4 bytes is not taken.
+In such a file the folder, as a string that ends with a NUL byte, MUST be found exactly once; otherwise the build stops with the file and the
+number of times. A file that names no domain with a `.mo` file is left as it is, and finds the system's translations, as before. The build image
+keeps the translations of its packages for this (the base images leave them out). The build says how many files it rewrote and how many `.mo`
+files, with their bytes, it copied.
+
 **No field of the manifest.** `/t` is part of the isolated view of every runtime, so a package that uses it declares nothing: the rule is the
 view's ("in the view the tree of the app is at `/t`"). A runtime MUST NOT start without the isolated view a package with a program whose interpreter
 is under `/t/`, and MUST say so (`PANPAK-E2009`, in the words of the person: the app needs the protection of Panpak, which is not available here;
