@@ -310,7 +310,7 @@ pub fn image_key(lock: &Lock, packages: &[String]) -> String {
     p.dedup();
     let mut h = Sha256::new();
     h.update(format!(
-        "panpak-image-v1\n{}\n{}\n{}\n{}\n",
+        "panpak-image-v2\n{}\n{}\n{}\n{}\n",
         lock.image.name,
         lock.image.manifest_digest,
         lock.image.snapshot,
@@ -366,6 +366,13 @@ pub fn ensure(cache: &Path, lock: &Lock, packages: &[String]) -> Result<Ensured>
     write_sources(&etc, lock, k, false)?;
     std::fs::create_dir_all(etc.join("apt.conf.d"))?;
     std::fs::write(etc.join("apt.conf.d/99panpak"), "APT::Sandbox::User \"root\";\nAcquire::Check-Valid-Until \"false\";\nAPT::Install-Recommends \"false\";\nAcquire::Retries \"3\";\nDPkg::Options { \"--force-unsafe-io\"; };\n")?;
+    // The translations of the packages: the base image leaves `/usr/share/locale` out (`path-exclude` in `dpkg.cfg.d`); the build copies the
+    // `.mo` files that the programs and libraries of a tree name (collect.rs, `translations_to_tree`). A later file of the folder wins.
+    std::fs::create_dir_all(root.join("etc/dpkg/dpkg.cfg.d"))?;
+    std::fs::write(
+        root.join("etc/dpkg/dpkg.cfg.d/zz-panpak-locale"),
+        "path-include /usr/share/locale/*\n",
+    )?;
     std::fs::create_dir_all(root.join("opt"))?;
     let mut pk: Vec<String> = BASE_PACKAGES.iter().map(|s| s.to_string()).collect();
     for p in packages {

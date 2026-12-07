@@ -581,13 +581,14 @@ fn copy_glibc(
 const LOCALEDIR: &str = "/usr/share/locale";
 const TREE_LOCALEDIR: &str = "/t/./share/locale";
 
-/// The translation domains named by `bytes` (strings that end with a NUL byte) among `domains`.
+/// The translation domains named by `bytes` among `domains`: a domain followed by a NUL byte, also at the end of a longer string (the linker
+/// may keep one string for both). A domain named by chance only adds its `.mo` files to the tree.
 fn domains_named(bytes: &[u8], domains: &BTreeSet<String>) -> BTreeSet<String> {
-    bytes
-        .split(|b| *b == 0)
-        .filter_map(|s| std::str::from_utf8(s).ok())
-        .filter(|s| domains.contains(*s))
-        .map(str::to_string)
+    let ends: BTreeSet<&[u8]> = bytes.split(|b| *b == 0).filter(|s| !s.is_empty()).collect();
+    domains
+        .iter()
+        .filter(|d| ends.iter().any(|s| s.ends_with(d.as_bytes())))
+        .cloned()
         .collect()
 }
 
@@ -1150,7 +1151,8 @@ mod tests {
         // The app installed its own .mo in the tree.
         put(&tree.join("share/locale/it/LC_MESSAGES/myapp.mo"), b"app");
         let loc = "/usr/share/locale";
-        put(&tree.join("bin/app"), &elf(&[loc, "myapp"]));
+        // The linker kept one string for the domain and a longer one that ends with it.
+        put(&tree.join("bin/app"), &elf(&[loc, "org.example.myapp"]));
         put(&tree.join("lib/libgtk-4.so.1"), &elf(&["gtk40", loc]));
         // A library that names no domain with a .mo, a file that is not ELF, a file of a reserved folder: left as they are.
         put(&tree.join("lib/libother.so.1"), &elf(&[loc, "nodomain"]));
@@ -1167,7 +1169,7 @@ mod tests {
         let to = "/t/./share/locale";
         assert_eq!(
             std::fs::read(tree.join("bin/app")).unwrap(),
-            elf(&[to, "myapp"])
+            elf(&[to, "org.example.myapp"])
         );
         assert_eq!(
             std::fs::read(tree.join("lib/libgtk-4.so.1")).unwrap(),
