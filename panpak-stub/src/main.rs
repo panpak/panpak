@@ -3530,11 +3530,7 @@ fn real_main() -> Result<()> {
             watch: installed_panpak(&pkg),
             store_paths,
             // One link of the farm read (and, only when it is the package's Enchant, the folders of the list): PANPAK-FORMAT.md §7.7.
-            hidden: plan
-                .ld_path
-                .first()
-                .map(|farm| panpak_core::abi::hidden_system_dirs(farm))
-                .unwrap_or_default(),
+            hidden: panpak_core::abi::hidden_system_dirs(&plan),
             dbus: std::cell::Cell::new(dbus_early),
             theme: std::cell::Cell::new(theme_query),
         };

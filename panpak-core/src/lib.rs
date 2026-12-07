@@ -3972,34 +3972,78 @@ pub mod abi {
         #[test]
         fn the_providers_of_the_system_are_hidden_only_when_the_farm_links_the_package_copy() {
             let d = scratch("enchant-farm");
-            let farm = d.as_path();
-            let all = |_: &Path| true;
+            let (farm, root) = (d.join("farm"), d.join("root"));
+            fs::create_dir_all(&farm).unwrap();
+            for f in ENCHANT_PROVIDER_DIRS {
+                fs::create_dir_all(root.join(f.trim_start_matches('/'))).unwrap();
+            }
+            let link = farm.join("libenchant-2.so.2");
             // No link: no family, nothing hidden.
-            assert!(hidden_dirs_with(farm, &all).is_empty());
+            assert!(hidden_dirs_in(&farm, &root).is_empty());
             // The system's copy (an absolute link): nothing hidden.
-            std::os::unix::fs::symlink(
-                "/usr/lib64/libenchant-2.so.2",
-                farm.join("libenchant-2.so.2"),
-            )
-            .unwrap();
-            assert!(hidden_dirs_with(farm, &all).is_empty());
+            std::os::unix::fs::symlink("/usr/lib64/libenchant-2.so.2", &link).unwrap();
+            assert!(hidden_dirs_in(&farm, &root).is_empty());
             // The package's copy (a link into the tree, relative): the folders of the list that exist.
-            fs::remove_file(farm.join("libenchant-2.so.2")).unwrap();
+            fs::remove_file(&link).unwrap();
+            std::os::unix::fs::symlink("../../trees/r/lib/libenchant-2.so.2", &link).unwrap();
+            let all: Vec<PathBuf> = ENCHANT_PROVIDER_DIRS.iter().map(PathBuf::from).collect();
+            assert_eq!(hidden_dirs_in(&farm, &root), all);
+            // Through the plan of the start: the farm is the first folder of the library path.
+            let plan = |loader: Option<PathBuf>| Plan {
+                loader,
+                ld_path: vec![farm.clone()],
+            };
+            assert_eq!(hidden_for(&plan(None), &root), all);
+            // A package that includes a glibc (the plan has its loader) has no Enchant family: nothing hidden, though its farm links the
+            // package's copy.
+            assert!(hidden_for(
+                &plan(Some("/s/trees/r/lib/ld-linux-x86-64.so.2".into())),
+                &root
+            )
+            .is_empty());
+            fs::remove_dir(root.join("usr/lib/enchant-2")).unwrap();
+            assert_eq!(hidden_dirs_in(&farm, &root), all[..2]);
+        }
+
+        #[test]
+        fn a_provider_folder_reached_through_a_link_is_hidden_at_its_real_path_or_not_at_all() {
+            let d = scratch("enchant-links");
+            let (farm, root) = (d.join("farm"), d.join("root"));
+            fs::create_dir_all(&farm).unwrap();
             std::os::unix::fs::symlink(
                 "../../trees/r/lib/libenchant-2.so.2",
                 farm.join("libenchant-2.so.2"),
             )
             .unwrap();
-            let got = hidden_dirs_with(farm, &all);
+            // /usr/lib64 is a link to lib (as on some systems): /usr/lib64/enchant-2 is /usr/lib/enchant-2, given once, by its real path.
+            fs::create_dir_all(root.join("usr/lib/enchant-2")).unwrap();
+            std::os::unix::fs::symlink("lib", root.join("usr/lib64")).unwrap();
+            // The Debian folder is a link that leaves /usr: it is not hidden (the view does not have its target).
+            fs::create_dir_all(root.join("opt/enchant-2")).unwrap();
+            fs::create_dir_all(root.join("usr/lib/x86_64-linux-gnu")).unwrap();
+            std::os::unix::fs::symlink(
+                "../../../opt/enchant-2",
+                root.join("usr/lib/x86_64-linux-gnu/enchant-2"),
+            )
+            .unwrap();
             assert_eq!(
-                got,
-                ENCHANT_PROVIDER_DIRS
-                    .iter()
-                    .map(PathBuf::from)
-                    .collect::<Vec<_>>()
+                hidden_dirs_in(&farm, &root),
+                [PathBuf::from("/usr/lib/enchant-2")]
             );
-            let only = hidden_dirs_with(farm, &|p: &Path| p == Path::new("/usr/lib64/enchant-2"));
-            assert_eq!(only, [PathBuf::from("/usr/lib64/enchant-2")]);
+            // A link to a file, or one that leads nowhere: nothing.
+            fs::remove_dir(root.join("usr/lib/enchant-2")).unwrap();
+            fs::write(root.join("usr/lib/enchant-2"), "x").unwrap();
+            assert!(hidden_dirs_in(&farm, &root).is_empty());
+            fs::remove_file(root.join("usr/lib/enchant-2")).unwrap();
+            assert!(hidden_dirs_in(&farm, &root).is_empty());
+            // A real root is resolved too: the root of these tests may itself be reached through a link.
+            let via = d.join("via");
+            std::os::unix::fs::symlink(&root, &via).unwrap();
+            fs::create_dir_all(root.join("usr/lib/enchant-2")).unwrap();
+            assert_eq!(
+                hidden_dirs_in(&farm, &via),
+                [PathBuf::from("/usr/lib/enchant-2")]
+            );
         }
 
         #[test]
@@ -4619,22 +4663,49 @@ pub mod abi {
     ];
 
     /// The folders of the system to hide in the view of an app, read from its farm: the providers of Enchant when the farm links the package's
-    /// `libenchant-2.so.2` (a library of the tree is linked by a relative path, one of the system by an absolute one). Only the folders that exist.
-    pub fn hidden_system_dirs(farm: &Path) -> Vec<PathBuf> {
-        hidden_dirs_with(farm, &|d| d.is_dir())
+    /// `libenchant-2.so.2` (a library of the tree is linked by a relative path, one of the system by an absolute one). When the system's copy is
+    /// linked, or the app has none, this is one `readlink` and nothing is hidden. A package that includes a glibc (the plan has its loader) has
+    /// no Enchant family (§7.7): its farm links every library of the tree, and nothing is hidden for it either, without reading the farm.
+    pub fn hidden_system_dirs(plan: &Plan) -> Vec<PathBuf> {
+        hidden_for(plan, Path::new("/"))
     }
 
-    /// `hidden_system_dirs` with the test of a folder of the system given.
-    fn hidden_dirs_with(farm: &Path, is_dir: &dyn Fn(&Path) -> bool) -> Vec<PathBuf> {
+    fn hidden_for(plan: &Plan, root: &Path) -> Vec<PathBuf> {
+        if plan.loader.is_some() {
+            return Vec::new();
+        }
+        plan.ld_path
+            .first()
+            .map(|farm| hidden_dirs_in(farm, root))
+            .unwrap_or_default()
+    }
+
+    /// `hidden_system_dirs` for the system whose `/` is `root`. Each folder of the list is resolved on the system first: the view gets its real
+    /// path, with no link in it (a link in the path, `/usr/lib64` to `lib` for example, would be followed by bubblewrap inside the new root,
+    /// where its target may not be). Only real folders inside `/usr`, the folder of the system that the view has whole, each once; anything else
+    /// is left as it is, so that the start never depends on it.
+    fn hidden_dirs_in(farm: &Path, root: &Path) -> Vec<PathBuf> {
         let package = fs::read_link(farm.join(ENCHANT_FAMILY[0])).is_ok_and(|t| t.is_relative());
         if !package {
             return Vec::new();
         }
-        ENCHANT_PROVIDER_DIRS
-            .iter()
-            .map(PathBuf::from)
-            .filter(|d| is_dir(d))
-            .collect()
+        let Ok(top) = fs::canonicalize(root) else {
+            return Vec::new();
+        };
+        let mut out: Vec<PathBuf> = Vec::new();
+        for d in ENCHANT_PROVIDER_DIRS {
+            let Ok(real) = fs::canonicalize(root.join(d.trim_start_matches('/'))) else {
+                continue;
+            };
+            let Ok(rel) = real.strip_prefix(&top) else {
+                continue;
+            };
+            let view = Path::new("/").join(rel);
+            if real.is_dir() && rel.starts_with("usr") && !out.contains(&view) {
+                out.push(view);
+            }
+        }
+        out
     }
 
     /// The members of the Enchant family that the package carries among its libraries, none for a package with an included glibc.

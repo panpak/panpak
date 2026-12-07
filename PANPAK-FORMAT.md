@@ -1845,14 +1845,15 @@ package's newer GLib. No key of the manifest names it; `prefer_host` that names 
 **The Enchant family.** Every package that carries `libenchant-2.so.2` among its libraries, built or not, has its Enchant decided by this rule:
 the system's copy wins when it defines every symbol that the files of the process ask of `libenchant-2.so.2` (as rule 3 reads them), also when
 the package's copy exports more; the package's copy wins when the system's lacks one of them, or when the system has none. `prefer_host` that
-names it names the system's copy (rule 4). A package that includes a glibc (§7) has no Enchant family. Rules 1 and 2 (the exported symbols of
+names it names the system's copy (rule 4). A package that includes a glibc (§7) has no Enchant family, and nothing is hidden for it. Rules 1 and 2 (the exported symbols of
 the two copies) are not read. Reason: `libenchant-2.so.2` loads its providers (hunspell, aspell, nuspell, hspell, voikko) from a folder compiled
 into it, `/usr/lib/x86_64-linux-gnu/enchant-2` for a copy built on Debian, and the interface of the providers changed between versions: on
 Ubuntu 24.04 (Enchant 2.3.3) the copy of Text Editor 51 (Enchant 2.8.16) loaded the system's providers and stopped in `enchant_hspell.so`
 (observed 2026-12-07). With the system's copy the app uses the system's providers and dictionaries, which the user may have chosen, and gets the
 security updates of the system; on Ubuntu 24.04 and 26.04 the files of Text Editor 51 ask 10 symbols of it, and both define them all. Where the
 package's copy wins, the isolated view hides the folders of the providers of the system (§9.2): that copy then has no provider, and the app has no
-spell check instead of a crash, until a package carries its providers.
+spell check instead of a crash, until a package carries its providers. Where the system's copy wins (Ubuntu 24.04 and 26.04 for Text Editor 51), nothing is mounted:
+the cost at start is one link of the farm read, and with the resolution in the cache one more file of the system stamped.
 
 **Cache.** The decision is part of the resolution of §7 and is cached with it. The system's `libc.so.6`, `libwayland-client.so.0`, the
 members of the GLib family and `libenchant-2.so.2` are among its inputs, whose stamps are checked at every start: a change of one makes the
@@ -2083,8 +2084,10 @@ ssh-agent, audio servers) with independent layers, and uses every layer the mach
    the stub (read-only); the link `/t` to the tree of the app, for every app (§7.4; a link of the host's `/` with that name is not put in the view); a new tmpfs for `$XDG_RUNTIME_DIR`
    with only the sockets of the policy below and, with `permissions.gvfs`, the FUSE tree of GVfs (§3.1.5) as a bind mount; the folder in `/run` that holds the target of `/etc/resolv.conf` read-only (name resolution);
    the X11 socket of `$DISPLAY` only with `x11 = true`. A folder of the system is hidden (an empty read-only tmpfs over it) only by this closed
-   rule: where the farm of the app links the package's `libenchant-2.so.2` (§7.7), the folders of the providers of Enchant that exist,
-   `/usr/lib/x86_64-linux-gnu/enchant-2`, `/usr/lib64/enchant-2` and `/usr/lib/enchant-2`. The view uses its own user, PID and mount
+   rule: where the farm of the app links the package's `libenchant-2.so.2` (§7.7) and the package does not include a glibc (§7), the folders of the providers of Enchant,
+   `/usr/lib/x86_64-linux-gnu/enchant-2`, `/usr/lib64/enchant-2` and `/usr/lib/enchant-2`. Each is resolved on the system first and hidden at
+   its real path, once, only when that is a folder inside `/usr`; a link in its path is never given to bubblewrap, and one whose target is not a
+   folder inside `/usr` is left as it is. Where the farm links the system's copy, or none, the runtime reads that one link and mounts nothing. The view uses its own user, PID and mount
    namespaces, and its own IPC namespace unless `x11 = true`. It shares the network namespace of the host when the
    manifest asks for network (`network = true`, `network_allow_tcp` or `network_bind_tcp`) and has a network
    namespace of its own, with only the loopback interface, when it does not; the resolver socket is
