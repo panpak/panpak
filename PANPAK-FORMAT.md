@@ -1627,10 +1627,11 @@ GLib) find no translation, or those of another version. `panpak build` therefore
 image to the tree's `share/locale` (those that the tree does not have), and rewrites that folder, in place, to `/t/./share/locale`: the same
 length, so the layout and the rest of the file are the same, and the same input gives the same bytes. A domain is named by a string of the file
 that is the domain, or that ends with it after `:` or `/` (the linker may keep one string for both); a name of fewer than 4 bytes is not taken.
-In such a file the folder, as a string that ends with a NUL byte, MUST be found exactly once; otherwise the build stops with the file and the
-number of times. A file that names no domain with a `.mo` file is left as it is, and finds the system's translations, as before. The build image
-keeps the translations of its packages for this (the base images leave them out). The build says how many files it rewrote and how many `.mo`
-files, with their bytes, it copied.
+In such a file that has the folder, as a string that ends with a NUL byte, it MUST be found exactly once; otherwise the build stops with the
+file and the number of times. A file without the folder, or that names no domain with a `.mo` file, is left as it is, and finds the system's
+translations, as before. The build image keeps the translations of its packages for this (the base images leave them out), and the copyright
+files of the packages of the copied `.mo` files go with the others (`license.bundled = "auto"`). The build says how many files it rewrote and
+how many `.mo` files, with their bytes, it copied.
 
 **No field of the manifest.** `/t` is part of the isolated view of every runtime, so a package that uses it declares nothing: the rule is the
 view's ("in the view the tree of the app is at `/t`"). A runtime MUST NOT start without the isolated view a package with a program whose interpreter

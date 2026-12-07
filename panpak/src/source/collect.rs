@@ -603,10 +603,15 @@ fn domains_named(bytes: &[u8], domains: &BTreeSet<String>) -> BTreeSet<String> {
 /// The translations of the programs and libraries of the tree (PANPAK-FORMAT.md §7.4). gettext looks for them only in the folder compiled into
 /// the file, `/usr/share/locale`, which in the view is the system's. For every ELF file of the tree (not the reserved folders) that names a
 /// translation domain of the tree or of the image: its `.mo` files of the image are copied to the tree's `share/locale`, and its folder is
-/// rewritten to `/t/./share/locale`, in place. The path, as a string that ends with a NUL byte, must be found exactly once; otherwise the
-/// error names the file and the number of times. A file that names no domain with a `.mo` is left as it is (it finds the system's, as before).
-/// Returns the files rewritten, and the `.mo` files copied with their bytes.
-fn translations_to_tree(root: &Path, tree: &Path) -> Result<(usize, usize, u64)> {
+/// rewritten to `/t/./share/locale`, in place. A file that has the path, as a string that ends with a NUL byte, must have it exactly once;
+/// otherwise the error names the file and the number of times. A file without the path, or that names no domain with a `.mo`, is left as it
+/// is (it finds the system's, as before). One `.mo` file of each domain copied goes in `origin`, for the copyright file of its package
+/// (step 8). Returns the files rewritten, and the `.mo` files copied with their bytes.
+fn translations_to_tree(
+    root: &Path,
+    tree: &Path,
+    origin: &mut BTreeMap<String, PathBuf>,
+) -> Result<(usize, usize, u64)> {
     let mo_in = |dir: &Path| -> BTreeMap<String, Vec<PathBuf>> {
         let mut out: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
         let Ok(langs) = std::fs::read_dir(dir) else {
@@ -681,6 +686,7 @@ fn translations_to_tree(root: &Path, tree: &Path) -> Result<(usize, usize, u64)>
             std::fs::set_permissions(&dst, std::fs::Permissions::from_mode(0o644))?;
             copied += 1;
             bytes += dst.metadata().map(|m| m.len()).unwrap_or(0);
+            origin.entry(format!("{d}.mo")).or_insert_with(|| p.clone());
         }
     }
     Ok((rewritten, copied, bytes))
@@ -984,7 +990,7 @@ pub fn collect(i: &Inputs) -> Result<Collected> {
     let (n, _) = copy_glibc(i.root, &dirs, i.tree, &mut origin)?;
     libs += n;
     // 6c. The translations: the programs and libraries that name a translation domain look for it in the tree, with the `.mo` files of the image.
-    let (files, mo, mo_bytes) = translations_to_tree(i.root, i.tree)?;
+    let (files, mo, mo_bytes) = translations_to_tree(i.root, i.tree, &mut origin)?;
     if files > 0 {
         notes.push(format!(
             "translations: {files} files look for them in the tree's share/locale; {mo} .mo files of the image copied ({mo_bytes} bytes)"
@@ -1163,7 +1169,15 @@ mod tests {
         put(&tree.join("bin/app"), &elf(&[loc, "help:myapp"]));
         put(&tree.join("lib/libgtk-4.so.1"), &elf(&["gtk40", loc]));
         // A library that names no domain with a .mo, a file that is not ELF, a file of a reserved folder: left as they are.
-        put(&tree.join("lib/libother.so.1"), &elf(&[loc, "nodomain"]));
+        put(
+            &tree.join("lib/libother.so.1"),
+            &elf(&[loc, "nodomain", loc]),
+        );
+        // A domain of the app, without the path (built with another prefix): left as it is.
+        put(
+            &tree.join("bin/helper"),
+            &elf(&["/opt/app/share/locale", "myapp"]),
+        );
         // A domain at the end of another word, or a short one, is not a domain: `xz` is in the image, `gst_element_factory_make` ends with `make`.
         put(&root.join("usr/share/locale/it/LC_MESSAGES/xz.mo"), b"xz");
         put(
@@ -1182,8 +1196,16 @@ mod tests {
             &tree.join(".panpak/glibc/libc.so.6"),
             &elf(&[loc, "libc", "gtk40"]),
         );
-        let (files, mo, bytes) = translations_to_tree(&root, &tree).unwrap();
+        let mut origin = BTreeMap::new();
+        let (files, mo, bytes) = translations_to_tree(&root, &tree, &mut origin).unwrap();
         assert_eq!((files, mo, bytes), (2, 2, 10));
+        assert_eq!(
+            std::fs::read(tree.join("bin/helper")).unwrap(),
+            elf(&["/opt/app/share/locale", "myapp"])
+        );
+        // One .mo of each domain copied from the image, for the copyright file of its package; the app's own is not the image's.
+        assert_eq!(origin.keys().collect::<Vec<_>>(), ["gtk40.mo"]);
+        assert!(origin["gtk40.mo"].starts_with(&root));
         let to = "/t/./share/locale";
         assert_eq!(
             std::fs::read(tree.join("bin/app")).unwrap(),
@@ -1195,7 +1217,7 @@ mod tests {
         );
         assert_eq!(
             std::fs::read(tree.join("lib/libother.so.1")).unwrap(),
-            elf(&[loc, "nodomain"])
+            elf(&[loc, "nodomain", loc])
         );
         assert_eq!(
             std::fs::read(tree.join("lib/libwords.so.1")).unwrap(),
@@ -1223,7 +1245,9 @@ mod tests {
         );
         // Twice in a file that names a domain: the build stops and says where.
         put(&tree.join("lib/libtwice.so.1"), &elf(&[loc, "gtk40", loc]));
-        let e = translations_to_tree(&root, &tree).unwrap_err().to_string();
+        let e = translations_to_tree(&root, &tree, &mut origin)
+            .unwrap_err()
+            .to_string();
         assert!(
             e.starts_with(
                 "lib/libtwice.so.1: the path /usr/share/locale is found 2 times, not once"
