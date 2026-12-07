@@ -10806,24 +10806,28 @@ mod tests {
     #[test]
     fn a_runtime_in_use_is_replaced_by_a_rename() {
         let d = scratch("atomic");
-        // The file in use is a copy of /bin/sleep named `sleep`: where /bin/sleep is a program for many commands (the Rust coreutils of Ubuntu
-        // read the command from the name of the file, BusyBox from argv[0]), a copy with another name exits at once, and the test would race
-        // with that exit.
-        let dest = d.join("sleep");
-        fs::copy("/bin/sleep", &dest).unwrap();
+        // The file in use is a copy of /bin/sh that waits for a line on a pipe that the test holds open: it runs until the test writes, whatever
+        // the time. Not a copy of /bin/sleep: the Rust coreutils of Ubuntu check their command against the name in /proc/self/exe, which becomes
+        // "sleep (deleted)" once the file is replaced, and a copy that reads it late exits at once. Named `sh` for BusyBox, which reads argv[0].
+        let dest = d.join("sh");
+        fs::copy("/bin/sh", &dest).unwrap();
         fs::set_permissions(&dest, fs::Permissions::from_mode(0o755)).unwrap();
         // Another test that forks while the file was open for writing makes the first exec fail with ETXTBSY: try again.
         let mut running = (0..50)
-            .find_map(
-                |_| match std::process::Command::new(&dest).arg("30").spawn() {
+            .find_map(|_| {
+                match std::process::Command::new(&dest)
+                    .args(["-c", "read line && test \"$line\" = go"])
+                    .stdin(std::process::Stdio::piped())
+                    .spawn()
+                {
                     Ok(c) => Some(c),
                     Err(e) if e.raw_os_error() == Some(26) => {
                         std::thread::sleep(std::time::Duration::from_millis(20));
                         None
                     }
                     Err(e) => panic!("{e}"),
-                },
-            )
+                }
+            })
             .expect("the program starts");
         // Writing into the file in use fails; the rename does not.
         assert!(
@@ -10850,8 +10854,15 @@ mod tests {
                 .count(),
             0
         );
-        running.kill().unwrap();
-        running.wait().unwrap();
+        // The running copy still works after the replacement: it reads the line and ends well.
+        use std::io::Write;
+        let mut input = running.stdin.take().unwrap();
+        input.write_all(b"go\n").unwrap();
+        drop(input);
+        assert!(
+            running.wait().unwrap().success(),
+            "the running copy ends well"
+        );
     }
 
     #[test]
