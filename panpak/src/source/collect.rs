@@ -576,6 +576,107 @@ fn copy_glibc(
     Ok((n, programs))
 }
 
+/// The folder of the translations that a program or a library of the build image has compiled into it (`bindtextdomain`), and the same folder
+/// in the tree, as `/t` shows it in the view (PANPAK-FORMAT.md §7.4): the same length, so the rest of the file stays where it is.
+const LOCALEDIR: &str = "/usr/share/locale";
+const TREE_LOCALEDIR: &str = "/t/./share/locale";
+
+/// The translation domains named by `bytes` (strings that end with a NUL byte) among `domains`.
+fn domains_named(bytes: &[u8], domains: &BTreeSet<String>) -> BTreeSet<String> {
+    bytes
+        .split(|b| *b == 0)
+        .filter_map(|s| std::str::from_utf8(s).ok())
+        .filter(|s| domains.contains(*s))
+        .map(str::to_string)
+        .collect()
+}
+
+/// The translations of the programs and libraries of the tree (PANPAK-FORMAT.md §7.4). gettext looks for them only in the folder compiled into
+/// the file, `/usr/share/locale`, which in the view is the system's. For every ELF file of the tree (not the reserved folders) that names a
+/// translation domain of the tree or of the image: its `.mo` files of the image are copied to the tree's `share/locale`, and its folder is
+/// rewritten to `/t/./share/locale`, in place. The path, as a string that ends with a NUL byte, must be found exactly once; otherwise the
+/// error names the file and the number of times. A file that names no domain with a `.mo` is left as it is (it finds the system's, as before).
+/// Returns the files rewritten, and the `.mo` files copied with their bytes.
+fn translations_to_tree(root: &Path, tree: &Path) -> Result<(usize, usize, u64)> {
+    let mo_in = |dir: &Path| -> BTreeMap<String, Vec<PathBuf>> {
+        let mut out: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
+        let Ok(langs) = std::fs::read_dir(dir) else {
+            return out;
+        };
+        for l in langs.flatten() {
+            let Ok(rd) = std::fs::read_dir(l.path().join("LC_MESSAGES")) else {
+                continue;
+            };
+            for f in rd.flatten() {
+                let p = f.path();
+                if let Some(d) = p
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .and_then(|n| n.strip_suffix(".mo"))
+                {
+                    out.entry(d.to_string()).or_default().push(p);
+                }
+            }
+        }
+        out
+    };
+    let image = mo_in(&root.join(LOCALEDIR.trim_start_matches('/')));
+    let own = mo_in(&tree.join("share/locale"));
+    let domains: BTreeSet<String> = image.keys().chain(own.keys()).cloned().collect();
+    let needle = [LOCALEDIR.as_bytes(), b"\0"].concat();
+    let mut files = Vec::new();
+    walk_files(tree, &mut files);
+    files.sort();
+    let (mut rewritten, mut copied, mut bytes) = (0, 0, 0u64);
+    let mut wanted: BTreeSet<String> = BTreeSet::new();
+    for f in files.iter().filter(|f| is_elf(f)) {
+        let rel = f.strip_prefix(tree).unwrap_or(f);
+        if panpak_core::abi::in_reserved(rel) {
+            continue;
+        }
+        let mut data = std::fs::read(f).with_context(|| format!("read {}", f.display()))?;
+        let at: Vec<usize> = data
+            .windows(needle.len())
+            .enumerate()
+            .filter(|(_, w)| *w == needle.as_slice())
+            .map(|(i, _)| i)
+            .collect();
+        if at.is_empty() {
+            continue;
+        }
+        let named = domains_named(&data, &domains);
+        if named.is_empty() {
+            continue;
+        }
+        ensure!(
+            at.len() == 1,
+            "{}: the path {LOCALEDIR} is found {} times, not once: the build cannot point it at {TREE_LOCALEDIR}",
+            rel.display(),
+            at.len()
+        );
+        data[at[0]..at[0] + LOCALEDIR.len()].copy_from_slice(TREE_LOCALEDIR.as_bytes());
+        std::fs::write(f, &data).with_context(|| format!("write {}", f.display()))?;
+        rewritten += 1;
+        wanted.extend(named);
+    }
+    let src = root.join(LOCALEDIR.trim_start_matches('/'));
+    for d in &wanted {
+        for p in image.get(d).into_iter().flatten() {
+            let rel = p.strip_prefix(&src).unwrap_or(p);
+            let dst = tree.join("share/locale").join(rel);
+            if dst.exists() {
+                continue;
+            }
+            ensure_dirs(tree, dst.parent().unwrap_or(tree))?;
+            copy_file(p, &dst)?;
+            std::fs::set_permissions(&dst, std::fs::Permissions::from_mode(0o644))?;
+            copied += 1;
+            bytes += dst.metadata().map(|m| m.len()).unwrap_or(0);
+        }
+    }
+    Ok((rewritten, copied, bytes))
+}
+
 fn sandbox_run(i: &Inputs, argv: &[&str], what: &str) -> Result<()> {
     sandbox::Run::new(i.root, i.shim, argv)
         .bind(i.tree, "/tree", true)
@@ -873,6 +974,13 @@ pub fn collect(i: &Inputs) -> Result<Collected> {
     // image (but for the gconv paths) and the interpreters are written last.
     let (n, _) = copy_glibc(i.root, &dirs, i.tree, &mut origin)?;
     libs += n;
+    // 6c. The translations: the programs and libraries that name a translation domain look for it in the tree, with the `.mo` files of the image.
+    let (files, mo, mo_bytes) = translations_to_tree(i.root, i.tree)?;
+    if files > 0 {
+        notes.push(format!(
+            "translations: {files} files look for them in the tree's share/locale; {mo} .mo files of the image copied ({mo_bytes} bytes)"
+        ));
+    }
     // 7. Icons.
     let mut icons = Vec::new();
     if let Some(d) = &r.desktop {
@@ -1014,6 +1122,91 @@ pub fn desktop_mime_value(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_translations_are_looked_for_in_the_tree_with_the_mo_files_of_the_image() {
+        let base = std::env::temp_dir().join(format!("panpak-locale-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let (root, tree) = (base.join("image"), base.join("tree"));
+        let elf = |parts: &[&str]| -> Vec<u8> {
+            let mut b = b"\x7fELF head\0".to_vec();
+            for p in parts {
+                b.extend_from_slice(p.as_bytes());
+                b.push(0);
+            }
+            b
+        };
+        let put = |p: &Path, b: &[u8]| {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, b).unwrap();
+        };
+        // The image has the .mo of GTK in two languages, and one of a domain that nothing of the tree names.
+        for (lang, d) in [("it", "gtk40"), ("de", "gtk40"), ("it", "unused")] {
+            put(
+                &root.join(format!("usr/share/locale/{lang}/LC_MESSAGES/{d}.mo")),
+                d.as_bytes(),
+            );
+        }
+        // The app installed its own .mo in the tree.
+        put(&tree.join("share/locale/it/LC_MESSAGES/myapp.mo"), b"app");
+        let loc = "/usr/share/locale";
+        put(&tree.join("bin/app"), &elf(&[loc, "myapp"]));
+        put(&tree.join("lib/libgtk-4.so.1"), &elf(&["gtk40", loc]));
+        // A library that names no domain with a .mo, a file that is not ELF, a file of a reserved folder: left as they are.
+        put(&tree.join("lib/libother.so.1"), &elf(&[loc, "nodomain"]));
+        put(
+            &tree.join("share/doc/readme"),
+            format!("{loc}\0gtk40\0").as_bytes(),
+        );
+        put(
+            &tree.join(".panpak/glibc/libc.so.6"),
+            &elf(&[loc, "libc", "gtk40"]),
+        );
+        let (files, mo, bytes) = translations_to_tree(&root, &tree).unwrap();
+        assert_eq!((files, mo, bytes), (2, 2, 10));
+        let to = "/t/./share/locale";
+        assert_eq!(
+            std::fs::read(tree.join("bin/app")).unwrap(),
+            elf(&[to, "myapp"])
+        );
+        assert_eq!(
+            std::fs::read(tree.join("lib/libgtk-4.so.1")).unwrap(),
+            elf(&["gtk40", to])
+        );
+        assert_eq!(
+            std::fs::read(tree.join("lib/libother.so.1")).unwrap(),
+            elf(&[loc, "nodomain"])
+        );
+        assert_eq!(
+            std::fs::read(tree.join(".panpak/glibc/libc.so.6")).unwrap(),
+            elf(&[loc, "libc", "gtk40"])
+        );
+        assert!(std::fs::read(tree.join("share/doc/readme"))
+            .unwrap()
+            .starts_with(loc.as_bytes()));
+        for lang in ["it", "de"] {
+            assert_eq!(
+                std::fs::read(tree.join(format!("share/locale/{lang}/LC_MESSAGES/gtk40.mo")))
+                    .unwrap(),
+                b"gtk40"
+            );
+        }
+        assert!(!tree.join("share/locale/it/LC_MESSAGES/unused.mo").exists());
+        assert_eq!(
+            std::fs::read(tree.join("share/locale/it/LC_MESSAGES/myapp.mo")).unwrap(),
+            b"app"
+        );
+        // Twice in a file that names a domain: the build stops and says where.
+        put(&tree.join("lib/libtwice.so.1"), &elf(&[loc, "gtk40", loc]));
+        let e = translations_to_tree(&root, &tree).unwrap_err().to_string();
+        assert!(
+            e.starts_with(
+                "lib/libtwice.so.1: the path /usr/share/locale is found 2 times, not once"
+            ),
+            "{e}"
+        );
+        let _ = std::fs::remove_dir_all(&base);
+    }
 
     #[test]
     fn the_gconv_paths_of_the_family_point_at_the_farm_and_stop_the_build_unless_found_once() {
