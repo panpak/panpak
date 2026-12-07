@@ -1847,11 +1847,13 @@ members of the GLib family are among its inputs, whose stamps are checked at eve
 
 **What the GLib family costs at start** [INFORMATIVE]. Every package that carries a member of GLib (most GTK apps) goes through the family. When
 the resolution is not in the cache, the exported symbols of up to five members are read on each side, and in the case of rule 3 the closure is
-made once more; the files of the package are read with the bounds of the ELF reader (at most 2^21 symbols and 256 MiB a file), as
+made once more (and, for a package that lacks a member that its files need, the resolution is made a second time without the family); the
+files of the package are read with the bounds of the ELF reader (at most 2^21 symbols and 256 MiB a file), as
 the symbol check already read them. With the
 resolution in the cache, up to five more files of the system are stamped at each start. Measured on 2026-12-07 (n = 10, alternated, with the
 cache): qBittorrent 5.3.0 on Ubuntu 26.04 to its first window, median 148.9 ms before the family and 150.3 ms with it (median of the paired
-differences -0.5 ms); Text Editor 51 on Fedora 45, 488.2 ms and 482.6 ms (-7.2 ms).
+differences -0.5 ms); Text Editor 51 on Fedora 45, 488.2 ms and 482.6 ms (-7.2 ms). Binaries of main 307994c and of the first commit of
+the family (7720751; the later fix for a package that lacks a member does not change these two apps); the raw data are not in the repository.
 
 **What `inspect` and `doctor` say.** They read the side of each family from the resolution of the start (§7, the code of the stub and of
 `panpak floor-check`), made again with the files of the installed app; the start itself does no more work for them. For an installed app whose
