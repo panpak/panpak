@@ -45,7 +45,7 @@ use std::{
 fn usage() -> &'static str {
     "usage:\n  panpak key new [-o <secret-file>]   (makes the signing key, the recovery commitment and the 24 words of the recovery key; never made by itself)\n  panpak keygen -o <secret-file>      (the same, for a script)\n  panpak licenses [package]\n  (secret key: --secret-file <f> or PANPAK_SECRET_FILE=<f>, else ~/.config/panpak/secret.key; file mode 0600; its recovery commitment is the file <key>.recovery, or --recovery / PANPAK_RECOVERY; a key is never made by itself: `panpak key new`)\n  panpak pack <folder> --stub <stub> [--secret-file <f>] [--rotate-from-file <f> | --recover-with <words-file>] [--recovery blake3:<hash>] [--sign-command <cmd> --public-key <key> --recovery <hash>] [--previous <package>] [--level <1-22>] [-o <out.panpak>]\n  panpak convert <app.AppImage> --id <reverse-dns> --stub <stub> [--secret-file <f>] [--name N] [--version V] [--entry E] [--icon <file.png>] [--permissions <file.toml>] [--wm-class <window class>] [--append <path in the tree>=<file>] [--update-url <url>] [--previous <package>] [--level <1-22>] [-o <out.panpak>]\n  panpak resign <package> --secret-file <f> [--id I] [--version V] [--revision N] [--update-url U] [--recovery <hash>] -o <out>   (the same files as a release of another identity, signed with your key: for tests and benchmarks)\n  panpak sbom [--export] <package | app id | https URL> [--allow-insecure-http] [--timeout <s>]   (the software bill of materials of a package, CycloneDX 1.6 JSON; --export completes it with the name, id and version, a serial number and the time, for a scanner; from a URL only the parts of the package that hold it are downloaded)\n  panpak init [folder]\n  panpak build [folder] [--secret-file <f>] [--stub <stub>] [-o <out.panpak>] [--update-lock]\n  panpak install-runtime <stub> --allow-unsigned      (not needed in the usual way: `build` and `install` install the panpak-stub that comes with this program; this is for another build)
   panpak install-runtime <release.tar.gz> --release-key <ed25519:...>
-  panpak release --version V [--secret-file <f>] [--target T] [--out-dir D]\n  panpak install [--expect-key <key> | --trust-first-key] [--show-key] [--offline] [--despite-domain-mismatch] [--yes] [--accept-new-permissions] [--allow-downgrade] [--switch-channel] [--force-host] [--runtime <stub>] <package>   (the first install of an app says whom it trusts: the domain of the author confirms the key, or the key the author published, or the key of the file; --yes alone does not, unless the domain confirms)\n  panpak update [--stage] [--offline] [--despite-domain-mismatch] [--yes] [--accept-new-permissions] [--allow-downgrade] [--switch-channel] [--force-host] [--allow-insecure-http] [--timeout N] <app-id>\n  panpak update --all [--stage] [--yes] [--offline] [--allow-insecure-http] [--timeout N]   (every installed app; an app whose new version asks for new permissions is staged and waits: accept it with panpak update <app-id>)\n  panpak apply [--yes] [--accept-new-permissions] [--at-start] <app-id>\n  panpak gc [--dry-run]   (take out of the store what no installed version reaches)\n  panpak config [show] | config set <background.updates|background.verify_mb|network.ca_file|trust.confirm_domain> <value>\n  panpak background [--force] [--exit] [--allow-insecure-http] <app-id>   (the check and the verification of one app; the stub starts it once a day, and with --exit when the last copy ends)\n  panpak list [--json]\n  panpak protected-action <update|internet-on|internet-off> [--accept-new-permissions] <app-id>   (the actions of protected mode, for a front end: one line of JSON)\n  panpak protected [--json] [<app-id>]   (the apps in protected mode: an installed version below the floor of its author)\n  panpak allow-internet [--undo] [--yes] <app-id>   (for scripts: turn the internet back on for an app in protected mode, or cancel it)\n  panpak remove [--purge-data] [--yes] <app-id>\n  panpak remove --ask <app-id>   (asks in a dialog; used by the menu action)\n  panpak data path <app-id>\n  panpak data clear [--yes] <app-id>\n  panpak data unlock <app-id>\n  panpak rollback <app-id>   (back to the last version that worked; else to the previous one)\n  panpak keep-previous [--off] <app-id>   (always keep the previous version, not only until the current one has worked)\n  panpak repair [--from <package>] [--allow-insecure-http] [--timeout N] <app-id>\n  panpak verify [--json] <app-id>   (read every file of the installed app against the signed index, now; changes nothing)
+  panpak release --version V [--secret-file <f>] [--target T] [--out-dir D]\n  panpak install [--expect-key <key> | --trust-first-key] [--show-key] [--offline] [--despite-domain-mismatch] [--yes] [--accept-new-permissions] [--allow-downgrade] [--switch-channel] [--force-host] [--runtime <stub>] [--allow-insecure-http] [--timeout N] <package | https URL>   (from an address only the files that the store does not have are downloaded; the first install of an app says whom it trusts: the domain of the author confirms the key, or the key the author published, or the key of the file; --yes alone does not, unless the domain confirms)\n  panpak update [--stage] [--offline] [--despite-domain-mismatch] [--yes] [--accept-new-permissions] [--allow-downgrade] [--switch-channel] [--force-host] [--allow-insecure-http] [--timeout N] <app-id>\n  panpak update --all [--stage] [--yes] [--offline] [--allow-insecure-http] [--timeout N]   (every installed app; an app whose new version asks for new permissions is staged and waits: accept it with panpak update <app-id>)\n  panpak apply [--yes] [--accept-new-permissions] [--at-start] <app-id>\n  panpak gc [--dry-run]   (take out of the store what no installed version reaches)\n  panpak config [show] | config set <background.updates|background.verify_mb|network.ca_file|trust.confirm_domain> <value>\n  panpak background [--force] [--exit] [--allow-insecure-http] <app-id>   (the check and the verification of one app; the stub starts it once a day, and with --exit when the last copy ends)\n  panpak list [--json]\n  panpak protected-action <update|internet-on|internet-off> [--accept-new-permissions] <app-id>   (the actions of protected mode, for a front end: one line of JSON)\n  panpak protected [--json] [<app-id>]   (the apps in protected mode: an installed version below the floor of its author)\n  panpak allow-internet [--undo] [--yes] <app-id>   (for scripts: turn the internet back on for an app in protected mode, or cancel it)\n  panpak remove [--purge-data] [--yes] <app-id>\n  panpak remove --ask <app-id>   (asks in a dialog; used by the menu action)\n  panpak data path <app-id>\n  panpak data clear [--yes] <app-id>\n  panpak data unlock <app-id>\n  panpak rollback <app-id>   (back to the last version that worked; else to the previous one)\n  panpak keep-previous [--off] <app-id>   (always keep the previous version, not only until the current one has worked)\n  panpak repair [--from <package>] [--allow-insecure-http] [--timeout N] <app-id>\n  panpak verify [--json] <app-id>   (read every file of the installed app against the signed index, now; changes nothing)
   panpak open <app-id> [file] [--read-only | --write-rename]\n  panpak inspect [--json] <package or app id>\n  panpak permissions [--markdown]\n  panpak doctor [--fix] [--details] [package or app id]\n  panpak hide <app-id>\n  panpak show <app-id>\n  panpak dbus-rules <package>\n  panpak desktop-integration install|remove\n  panpak dump-index <package> <out.raw>\n  panpak dump-manifest <package> <out.toml>"
 }
 
@@ -172,6 +172,163 @@ fn http_range(agent: &ureq::Agent, url: &str, start: u64, end: u64) -> Result<(V
     }
     let (body, total) = check_range(resp, start, end, url)?;
     Ok((body, total))
+}
+
+/// A package read by ranges from an address (`update`, and `install` of an address): its footer, its manifest and its signature block. The sizes that the
+/// footer gives are checked against the layout and the caps before any range is asked for; nothing that comes is trusted until it is verified (the
+/// signature by the caller, with the key that it trusts; the index by its hash; each chunk by its hash when the stub uses it).
+struct Remote {
+    agent: ureq::Agent,
+    url: String,
+    total: u64,
+    ft: panpak_core::Footer,
+    man_b: Vec<u8>,
+    sig_b: Vec<u8>,
+    /// The bytes that came so far: the footer, the manifest, the signature block, then the index and the chunks.
+    downloaded: std::sync::atomic::AtomicU64,
+}
+
+impl Remote {
+    fn open(url: &str, allow_insecure: bool, timeout_secs: u64) -> Result<Remote> {
+        let agent = agent_for(url, allow_insecure, timeout_secs)?;
+        let (foot, total) = http_suffix(&agent, url, panpak_core::FOOTER_LEN)?;
+        let ft = panpak_core::parse_footer(total, &foot)?;
+        // The same layout rules as for a file on disk, before any range is asked for: nothing the footer says is used until it closes.
+        panpak_core::check_layout(total, &ft)?;
+        ensure!(
+            ft.man_len <= panpak_core::MAX_MANIFEST_TOML,
+            "remote manifest too large"
+        );
+        ensure!(
+            ft.index_len <= panpak_core::MAX_INDEX_COMP,
+            "remote index too large"
+        );
+        let mut r = Remote {
+            agent,
+            url: url.to_string(),
+            total,
+            ft,
+            man_b: Vec::new(),
+            sig_b: Vec::new(),
+            downloaded: std::sync::atomic::AtomicU64::new(foot.len() as u64),
+        };
+        r.man_b = r.range(r.ft.man_off, r.ft.man_off + r.ft.man_len)?;
+        r.sig_b = r.range(r.ft.man_off + r.ft.man_len, total - panpak_core::FOOTER_LEN)?;
+        Ok(r)
+    }
+
+    /// The bytes `[start, end)` of the package; the package must not change between two requests.
+    fn range(&self, start: u64, end: u64) -> Result<Vec<u8>> {
+        let (bytes, total) = http_range(&self.agent, &self.url, start, end - 1)?;
+        ensure!(
+            total == self.total,
+            "file changed during download ({} vs {total})",
+            self.total
+        );
+        self.downloaded
+            .fetch_add(bytes.len() as u64, std::sync::atomic::Ordering::Relaxed);
+        Ok(bytes)
+    }
+
+    /// The manifest, parsed and with the checks that come before its signature (the format, the fields).
+    fn manifest(&self) -> Result<panpak_core::Manifest> {
+        let man: panpak_core::Manifest =
+            toml::from_str(std::str::from_utf8(&self.man_b).context("non-UTF-8 manifest")?)?;
+        panpak_core::require_format(&man)?;
+        panpak_core::validate_manifest(&man)?;
+        Ok(man)
+    }
+
+    /// The compressed index, and the index checked against the root hash that the signature covers.
+    fn index(&self) -> Result<(Vec<u8>, Vec<u8>)> {
+        let comp = self.range(self.ft.index_off, self.ft.index_off + self.ft.index_len)?;
+        let raw = panpak_core::decode_capped(&comp, panpak_core::MAX_INDEX_RAW)?;
+        ensure_code!(blake3::hash(&raw).as_bytes() == &self.ft.root, ErrorCode::E0004, "remote root hash mismatch: corrupt or tampered download, retry; if it persists do not trust the file");
+        Ok((comp, raw))
+    }
+
+    /// The chunks into `staging` (ranges, see `ranges::fetch_chunks`); the number of chunks and their bytes.
+    fn fetch(&self, staging: &Path, needed: &[panpak_core::Chunk]) -> Result<(u64, u64)> {
+        let (agent, url, want) = (&self.agent, self.url.as_str(), self.total);
+        let (n, bytes) = ranges::fetch_chunks(
+            staging,
+            needed,
+            self.ft.index_off,
+            ranges::Policy::default(),
+            &|start, end| {
+                let (b, total) = http_range(agent, url, start, end - 1)?;
+                ensure!(total == want, "file changed during download");
+                Ok(b)
+            },
+        )?;
+        self.downloaded
+            .fetch_add(bytes, std::sync::atomic::Ordering::Relaxed);
+        Ok((n, bytes))
+    }
+}
+
+/// The chunks that `chunks_to_fetch` left out for the store or for the patches (not those of the installed version): for a second try when the stub
+/// found a blob damaged, or a patch that did not work out.
+fn chunks_left_out(
+    chunks: &[panpak_core::Chunk],
+    fetched: &[panpak_core::Chunk],
+    have: &std::collections::HashSet<([u8; 32], u32)>,
+) -> Vec<panpak_core::Chunk> {
+    let mut done: std::collections::HashSet<([u8; 32], u32)> =
+        fetched.iter().map(|c| (c.hash, c.raw)).collect();
+    chunks
+        .iter()
+        .filter(|c| !have.contains(&(c.hash, c.raw)) && done.insert((c.hash, c.raw)))
+        .cloned()
+        .collect()
+}
+
+/// What has to be downloaded of a package: the chunks of the files whose blob is not in `blobs/` of the store (of any app: two files with the same
+/// chunks and mode are one blob), less the chunks in `have` (read from the files of the installed version) and those whose index is in `skip` (the
+/// patches stand for them). Returns the chunks, once each, and the files that the store gives (how many, how many bytes). The stub reads every blob
+/// that it reuses against the signed index, so a blob that is here is not trusted for being here.
+fn chunks_to_fetch(
+    blobs: &Path,
+    chunks: &[panpak_core::Chunk],
+    entries: &[Entry],
+    have: &std::collections::HashSet<([u8; 32], u32)>,
+    skip: &std::collections::HashSet<u32>,
+) -> (Vec<panpak_core::Chunk>, u64, u64) {
+    let mut wanted = vec![false; chunks.len()];
+    let (mut from_store, mut store_bytes) = (0u64, 0u64);
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for e in entries {
+        let Kind::File { chunks: ids } = &e.kind else {
+            continue;
+        };
+        let name = panpak_core::blob_name(chunks, ids, e.mode);
+        if fs::symlink_metadata(blobs.join(&name)).is_ok() {
+            if seen.insert(name) {
+                from_store += 1;
+                store_bytes += ids
+                    .iter()
+                    .map(|&i| chunks[i as usize].raw as u64)
+                    .sum::<u64>();
+            }
+            continue;
+        }
+        for &i in ids {
+            wanted[i as usize] = true;
+        }
+    }
+    let mut once: std::collections::HashSet<([u8; 32], u32)> = std::collections::HashSet::new();
+    let needed = chunks
+        .iter()
+        .enumerate()
+        .filter(|(i, c)| {
+            wanted[*i]
+                && !have.contains(&(c.hash, c.raw))
+                && !skip.contains(&(*i as u32))
+                && once.insert((c.hash, c.raw))
+        })
+        .map(|(_, c)| c.clone())
+        .collect();
+    (needed, from_store, store_bytes)
 }
 
 /// The address of the patches file of a package: the address of the package and `.patches` (PANPAK-FORMAT.md §4.1). None for an address that has a query or a fragment.
@@ -568,31 +725,11 @@ fn cmd_update(
         .as_ref()
         .and_then(|u| u.url.clone())
         .context("manifest without [update].url")?;
-    let agent = agent_for(&url, allow_insecure, timeout_secs)?;
-
-    // Footer + manifest + index via Range, with total coherence and caps
-    // BEFORE allocating (the footer declares untrusted lengths).
-    let (foot, total) = http_suffix(&agent, &url, panpak_core::FOOTER_LEN)?;
-    let ft = panpak_core::parse_footer(total, &foot)?;
-    // The same layout rules as for a file on disk, before any range is asked for: nothing the footer says is used until it closes.
-    panpak_core::check_layout(total, &ft)?;
-    ensure!(
-        ft.man_len <= panpak_core::MAX_MANIFEST_TOML,
-        "remote manifest too large"
-    );
-    ensure!(
-        ft.index_len <= panpak_core::MAX_INDEX_COMP,
-        "remote index too large"
-    );
-    let (man_b, total2) = http_range(&agent, &url, ft.man_off, ft.man_off + ft.man_len - 1)?;
-    ensure!(
-        total2 == total,
-        "file changed during download ({total} vs {total2})"
-    );
-    let man: panpak_core::Manifest =
-        toml::from_str(std::str::from_utf8(&man_b).context("non-UTF-8 manifest")?)?;
-    panpak_core::require_format(&man)?;
-    panpak_core::validate_manifest(&man)?;
+    // Footer, manifest and signature block via Range, with total coherence and caps BEFORE allocating (the footer declares untrusted lengths).
+    let remote = Remote::open(&url, allow_insecure, timeout_secs)?;
+    let ft = remote.ft.clone();
+    let (man_b, sig_b) = (remote.man_b.clone(), remote.sig_b.clone());
+    let man = remote.manifest()?;
     // The key MUST be the pin OR a succession signed by the pin.
     // The pin only changes when the version is applied (`cmd_apply` checks the succession again).
     let new_trust = panpak_core::trust::require(&man)?;
@@ -607,13 +744,6 @@ fn cmd_update(
         man.app.id == app_id,
         "remote id differs from the installed app"
     );
-    let (sig_b, sig_total) = http_range(
-        &agent,
-        &url,
-        ft.man_off + ft.man_len,
-        total - panpak_core::FOOTER_LEN - 1,
-    )?;
-    ensure!(sig_total == total, "file changed during download");
     let signed = panpak_core::package_message(ft.version, ft.flags, &ft.root, &man_b);
     let sig = ed25519_dalek::Signature::from_bytes(&panpak_core::parse_sig_block(&sig_b)?);
     panpak_core::parse_pubkey(&new_key)?
@@ -676,11 +806,7 @@ fn cmd_update(
             version: man.app.version.clone(),
         });
     }
-    let (index_comp, total3) =
-        http_range(&agent, &url, ft.index_off, ft.index_off + ft.index_len - 1)?;
-    ensure!(total3 == total, "file changed during download");
-    let index_raw = panpak_core::decode_capped(&index_comp, panpak_core::MAX_INDEX_RAW)?;
-    ensure_code!(blake3::hash(&index_raw).as_bytes() == &ft.root, ErrorCode::E0004, "remote root hash mismatch: corrupt or tampered download, retry; if it persists do not trust the file");
+    let (index_comp, index_raw) = remote.index()?;
     let (chunks, entries) = panpak_core::parse_index(&index_raw)?;
     let root_hex = panpak_core::hex(&ft.root);
     // The files of the installed version are what the unchanged chunks are taken from: they must be there.
@@ -711,6 +837,7 @@ fn cmd_update(
     let stage_only = stage_only || (quiet && !added.is_empty());
     let (old_v, new_v) = (old_man.app.version.clone(), man.app.version.clone());
     let (mut n_reused, mut n_fetched, mut downloaded) = (0u64, 0u64, 0u64);
+    let (mut n_from_store, mut from_store_bytes) = (0u64, 0u64);
     if already_staged {
         if !quiet {
             println!("version {} of {app_id} is already staged", man.app.version);
@@ -731,7 +858,7 @@ fn cmd_update(
         drop(first_lock.take());
         // Files that changed and have a patch from the installed file: the patch is downloaded instead of the chunks that only that file needs.
         let (patched_files, patch_bytes) = fetch_patches(
-            &agent,
+            &remote.agent,
             &url,
             &staging,
             &old_tree,
@@ -749,32 +876,14 @@ fn cmd_update(
                 skipped
             );
         }
-        let needed: Vec<panpak_core::Chunk> = chunks
-            .iter()
-            .enumerate()
-            .filter(|(i, c)| !have.contains(&(c.hash, c.raw)) && !skip.contains(&(*i as u32)))
-            .map(|(_, c)| c.clone())
-            .collect();
+        // What the store has already, of this app or of another, is not downloaded either (the stub reads each blob that it reuses against the index).
+        let (needed, n_store, store_bytes) =
+            chunks_to_fetch(&store.join("blobs"), &chunks, &entries, &have, &skip);
+        (n_from_store, from_store_bytes) = (n_store, store_bytes);
         n_reused = (chunks.len() - needed.len()) as u64;
-        let fetch_package = |start: u64, end: u64| -> Result<Vec<u8>> {
-            let (bytes, range_total) = http_range(&agent, &url, start, end - 1)?;
-            ensure!(range_total == total, "file changed during download");
-            Ok(bytes)
-        };
-        let (nf, fetched_bytes) = ranges::fetch_chunks(
-            &staging,
-            &needed,
-            ft.index_off,
-            ranges::Policy::default(),
-            &fetch_package,
-        )?;
+        let (nf, _) = remote.fetch(&staging, &needed)?;
         n_fetched = nf;
-        downloaded = 80
-            + man_b.len() as u64
-            + sig_b.len() as u64
-            + index_comp.len() as u64
-            + fetched_bytes
-            + patch_bytes;
+        downloaded = remote.downloaded.load(std::sync::atomic::Ordering::Relaxed) + patch_bytes;
         panpak_core::failpoint!("update.chunks_fetched");
         let _app_lock = panpak_core::applock::lock(&store, app_id)?;
         ensure!(
@@ -807,23 +916,15 @@ fn cmd_update(
             )
         };
         let mut prepared = prepare();
-        // A patch that did not work out (the stub says so and finds the chunks missing): the chunks that the patches stood for are downloaded, and it is tried again.
-        if prepared.is_err() && !patched_files.is_empty() {
+        // A patch that did not work out, or a blob of the store that is damaged (the stub takes it out of `blobs/`, and finds the chunks of the file
+        // missing): the chunks that were left to the patches and to the store are downloaded, and it is tried again. So it is never worse than
+        // downloading them in the first place.
+        if prepared.is_err() && (!patched_files.is_empty() || n_from_store > 0) {
             let _ = fs::remove_dir_all(staging.join("patches"));
-            let rest: Vec<panpak_core::Chunk> = chunks
-                .iter()
-                .enumerate()
-                .filter(|(i, c)| skip.contains(&(*i as u32)) && !have.contains(&(c.hash, c.raw)))
-                .map(|(_, c)| c.clone())
-                .collect();
-            if let Ok((_, more)) = ranges::fetch_chunks(
-                &staging,
-                &rest,
-                ft.index_off,
-                ranges::Policy::default(),
-                &fetch_package,
-            ) {
-                downloaded += more;
+            let rest = chunks_left_out(&chunks, &needed, &have);
+            if remote.fetch(&staging, &rest).is_ok() {
+                downloaded =
+                    remote.downloaded.load(std::sync::atomic::Ordering::Relaxed) + patch_bytes;
                 prepared = prepare();
             }
         }
@@ -914,6 +1015,11 @@ fn cmd_update(
             if !quiet {
                 println!("updated {app_id}: {} -> {} (reused chunks {n_reused}, fetched chunks {n_fetched}, runtime {best_abi})", old_man.app.version, man.app.version);
                 println!("downloaded bytes: {downloaded}");
+                if n_from_store > 0 {
+                    println!(
+                        "files taken from the store: {n_from_store} ({from_store_bytes} bytes)"
+                    );
+                }
             }
             let _ = dest;
             warn_if_built_without_view(&man);
@@ -7090,8 +7196,94 @@ fn updates_line(url: Option<&str>) -> String {
     }
 }
 
+/// The tree of a package read from an address: its record is written (`dest`, not named by any link yet), the chunks of the files that the store does
+/// not have are downloaded into `staging/`, and `prepare` makes the tree from them and from the blobs of the store, as for an update. Then the icons and,
+/// for a newer version of an installed app, the history are read from the tree. Anything that fails takes out the record (unless it was there before:
+/// the same version installed again) and what was downloaded; the tree that no record names goes with the next collection.
+#[allow(clippy::too_many_arguments)]
+fn install_from_remote(
+    store: &Path,
+    stub: &Path,
+    remote: &Remote,
+    man: &panpak_core::Manifest,
+    raw_index: &[u8],
+    index_comp: &[u8],
+    dest: &Path,
+    history: Option<(panpak_core::release::Installed, panpak_core::Release)>,
+) -> Result<()> {
+    let (chunks, entries) = panpak_core::parse_index(raw_index)?;
+    let root_hex = panpak_core::hex(&remote.ft.root);
+    let staging = store.join("staging").join(&man.app.id).join(&root_hex);
+    let had_record = dest.exists();
+    let none = std::collections::HashSet::new();
+    let (needed, from_store, store_bytes) = chunks_to_fetch(
+        &store.join("blobs"),
+        &chunks,
+        &entries,
+        &none,
+        &std::collections::HashSet::new(),
+    );
+    let work = || -> Result<()> {
+        remote.fetch(&staging, &needed)?;
+        panpak_core::failpoint!("install.chunks_fetched");
+        if !had_record {
+            let record = panpak_core::record::record_bytes(
+                index_comp,
+                &remote.man_b,
+                &remote.sig_b,
+                remote.ft.root,
+            );
+            panpak_core::durable::write_file(dest, &record, 0o644)?;
+        }
+        let prepare = || {
+            run_prepare(
+                stub,
+                &[dest.as_os_str(), "--chunks".as_ref(), staging.as_os_str()],
+            )
+        };
+        let mut prepared = prepare();
+        // A blob of the store that is damaged: the stub takes it out of `blobs/` and finds the chunks of the file missing. They are downloaded, and it is
+        // tried again: never worse than downloading them in the first place.
+        if prepared.is_err() && from_store > 0 {
+            remote.fetch(&staging, &chunks_left_out(&chunks, &needed, &none))?;
+            prepared = prepare();
+        }
+        prepared?;
+        let tree = store.join("trees").join(&root_hex);
+        icons::read_from_tree(&tree, man)?;
+        if let Some((installed, rel)) = &history {
+            let h = panpak_core::release::read_tree_history(&tree, rel)?;
+            panpak_core::release::check_continuity(installed, rel.revision, h.as_deref())?;
+        }
+        Ok(())
+    };
+    let done = work();
+    let _ = fs::remove_dir_all(store.join("staging").join(&man.app.id));
+    if done.is_err() && !had_record {
+        let _ = fs::remove_file(dest);
+    }
+    done?;
+    println!(
+        "downloaded bytes: {} of {} (files taken from the store: {from_store}, {store_bytes} bytes)",
+        remote.downloaded.load(std::sync::atomic::Ordering::Relaxed),
+        remote.total
+    );
+    Ok(())
+}
+
+/// Where `install` takes a package from: a file, or an address that serves it by ranges.
+#[derive(Clone, Copy)]
+enum Origin<'a> {
+    File(&'a Path),
+    Url {
+        url: &'a str,
+        allow_insecure: bool,
+        timeout_secs: u64,
+    },
+}
+
 fn cmd_install(
-    pkg: &Path,
+    origin: Origin<'_>,
     yes: bool,
     accept_new: bool,
     runtime_opt: Option<&Path>,
@@ -7120,15 +7312,52 @@ fn cmd_install(
         cmd_install_runtime(rt, None, true)?;
     }
     mark("runtime ready");
-    let mut f = File::open(pkg).with_context(|| format!("open {}", pkg.display()))?;
-    let ft = panpak_core::read_footer(&mut f)?;
-    let (man, raw_index) = panpak_core::verify(&mut f, &ft)?;
+    // From a file, the whole package is read; from an address, the footer, the manifest, the signature and the index now, and later only the chunks of
+    // the files that the store does not have. The checks of the signature and of the index are the same function (`verify_parts`).
+    let pkg_path = match origin {
+        Origin::File(p) => Some(p),
+        Origin::Url { .. } => None,
+    };
+    let (mut file, remote) = match origin {
+        Origin::File(pkg) => (
+            Some(File::open(pkg).with_context(|| format!("open {}", pkg.display()))?),
+            None,
+        ),
+        Origin::Url {
+            url,
+            allow_insecure,
+            timeout_secs,
+        } => (None, Some(Remote::open(url, allow_insecure, timeout_secs)?)),
+    };
+    let (ft, man, raw_index, index_comp) = match (&mut file, &remote) {
+        (Some(f), _) => {
+            let ft = panpak_core::read_footer(f)?;
+            let (man, raw_index) = panpak_core::verify(f, &ft)?;
+            (ft, man, raw_index, Vec::new())
+        }
+        (None, Some(r)) => {
+            let comp = r.range(r.ft.index_off, r.ft.index_off + r.ft.index_len)?;
+            let (man, raw_index) = panpak_core::verify_parts(
+                &r.ft,
+                &[r.man_b.as_slice(), r.sig_b.as_slice()].concat(),
+                &comp,
+            )?;
+            (r.ft.clone(), man, raw_index, comp)
+        }
+        (None, None) => unreachable!("an origin is a file or an address"),
+    };
     mark("package verified");
     panpak_core::failpoint!("install.verified");
     // One command at a time changes what is installed of this app (PANPAK-FORMAT.md 6.4).
     let _store_lock = panpak_core::applock::store_shared(&store, panpak_core::applock::WAIT)?;
     let _app_lock = panpak_core::applock::lock(&store, &man.app.id)?;
-    warn_unknown_fields(&panpak_core::unknown_manifest_keys(&mut f, &ft));
+    warn_unknown_fields(&match (&mut file, &remote) {
+        (Some(f), _) => panpak_core::unknown_manifest_keys(f, &ft),
+        (None, r) => r
+            .as_ref()
+            .map(|r| panpak_core::unknown_manifest_keys_in(&r.man_b))
+            .unwrap_or_default(),
+    });
     if man
         .permissions
         .as_ref()
@@ -7144,7 +7373,10 @@ fn cmd_install(
         .map(|c| c.off)
         .min()
         .unwrap_or(ft.index_off);
-    panpak_core::verify_stub_range(&mut f, stub_len, &man)?;
+    // From an address the program at the start of the package is not downloaded: it is never used (the app runs with the runtime of the store).
+    if let Some(f) = file.as_mut() {
+        panpak_core::verify_stub_range(f, stub_len, &man)?;
+    }
     // Check the launcher and desktop entry destinations before touching the store.
     let launcher = dirs::home_dir()
         .context("no home dir")?
@@ -7156,7 +7388,10 @@ fn cmd_install(
         desktop_is_ours(s, &man.app.id, &launcher)
     })?;
     // The icons are read and checked now, before the store is touched.
-    icons::read_from_package(&mut f, &raw_index, &man)?;
+    // From an address they are read from the tree, once it is made (below), before anything names it.
+    if let Some(f) = file.as_mut() {
+        icons::read_from_package(f, &raw_index, &man)?;
+    }
     let new_trust = panpak_core::trust::require(&man)?;
     let key = new_trust.root.first().context("[trust] has no root")?;
     let fp = panpak_core::fingerprint(&panpak_core::parse_pubkey(key)?);
@@ -7197,6 +7432,7 @@ fn cmd_install(
     let (xdg_found, xdg_problems) = resolve_xdg_dirs(&man);
     let mut new_pin = false;
     let mut switch_note: Option<String> = None;
+    let mut history_after: Option<(panpak_core::release::Installed, panpak_core::Release)> = None;
     if let Some(have) = panpak_core::trust::read(&appdir).filter(|s| s.pin().is_some()) {
         ensure_code!(have.roots.iter().any(|r| r.trim() == key.trim()), ErrorCode::E1004, "key DIFFERS from the pinned key: possible attack or changed author; to change the key the author makes a succession (an update), or you remove the app and install it again");
         ensure_code!(have.recovery.as_deref() == Some(new_trust.recovery.as_str()), ErrorCode::E1004, "the recovery commitment of this package differs from the one this app pinned: only a succession signed by the recovery key changes it");
@@ -7227,13 +7463,26 @@ fn cmd_install(
                 &panpak_core::record::open_verified(&current)?.footer.root,
                 true,
             )?;
-            let manifest_bytes = panpak_core::read_at(&mut f, ft.man_off, ft.man_len)?;
+            let manifest_bytes = match (&mut file, &remote) {
+                (Some(f), _) => panpak_core::read_at(f, ft.man_off, ft.man_len)?,
+                (None, r) => r.as_ref().map(|r| r.man_b.clone()).unwrap_or_default(),
+            };
             let signed =
                 panpak_core::release::signed_hash(ft.version, ft.flags, &ft.root, &manifest_bytes);
             let standing = panpak_core::release::check_entering(&installed, rel, &signed, allow)?;
             if standing == panpak_core::release::Standing::Newer {
-                let h = panpak_core::release::read_package_history(&mut f, &raw_index, rel)?;
-                panpak_core::release::check_continuity(&installed, rel.revision, h.as_deref())?;
+                match file.as_mut() {
+                    Some(f) => {
+                        let h = panpak_core::release::read_package_history(f, &raw_index, rel)?;
+                        panpak_core::release::check_continuity(
+                            &installed,
+                            rel.revision,
+                            h.as_deref(),
+                        )?;
+                    }
+                    // From an address the history is read from the tree, once it is made, as `update` does.
+                    None => history_after = Some((installed, rel.clone())),
+                }
             }
             if let panpak_core::release::Standing::Switch {
                 same_revision: true,
@@ -7365,7 +7614,28 @@ fn cmd_install(
     // runtime that will run it. A failure here leaves no pin, no record, no link.
     mark("checks done");
     let stub = stable_stub_link(&store)?;
-    run_prepare(&stub, &[pkg.as_os_str()])?;
+    let packages = store.join("packages");
+    fs::create_dir_all(&packages)?;
+    let dest = packages.join(panpak_core::record::record_name(
+        &man.app.id,
+        &man.app.version,
+        &panpak_core::hex(&ft.root),
+    ));
+    ensure!(dest.starts_with(&packages), "path outside the store");
+    match (pkg_path, &remote) {
+        (Some(pkg), _) => run_prepare(&stub, &[pkg.as_os_str()])?,
+        (None, Some(r)) => install_from_remote(
+            &store,
+            &stub,
+            r,
+            &man,
+            &raw_index,
+            &index_comp,
+            &dest,
+            history_after.take(),
+        )?,
+        (None, None) => unreachable!("an origin is a file or an address"),
+    }
     mark("prepared");
     panpak_core::failpoint!("install.prepared");
     if new_pin {
@@ -7398,19 +7668,10 @@ fn cmd_install(
     }
 
     // One copy of the content: the tree. What stays of the package is its record (index, manifest, signature), written whole and synced
-    // before `current` names it; the tree it describes was synced by `prepare`.
-    let packages = store.join("packages");
-    fs::create_dir_all(&packages)?;
-    let dest = packages.join(panpak_core::record::record_name(
-        &man.app.id,
-        &man.app.version,
-        &panpak_core::hex(&ft.root),
-    ));
-    panpak_core::durable::write_file(
-        &dest,
-        &panpak_core::record::make_record(&mut f, &ft)?,
-        0o644,
-    )?;
+    // before `current` names it; the tree it describes was synced by `prepare`. From an address the record was written before `prepare`.
+    if let Some(f) = file.as_mut() {
+        panpak_core::durable::write_file(&dest, &panpak_core::record::make_record(f, &ft)?, 0o644)?;
+    }
     panpak_core::failpoint!("install.record_written");
     // Installing over an installed app: the copies of icons that an earlier panpak made for the version being replaced go now, while that version is still
     // named by `current` (after the switch its bytes are no longer known).
@@ -9557,6 +9818,8 @@ fn real_main() -> Result<()> {
             let mut show_key = false;
             let mut runtime = None;
             let mut pkg = None;
+            let mut insecure = false;
+            let mut timeout = 30u64;
             let mut i = 2;
             while i < args.len() {
                 match args[i].as_str() {
@@ -9604,6 +9867,15 @@ fn real_main() -> Result<()> {
                         switch_channel = true;
                         i += 1;
                     }
+                    "--allow-insecure-http" => {
+                        insecure = true;
+                        i += 1;
+                    }
+                    "--timeout" => {
+                        timeout = args.get(i + 1).ok_or_else(|| coded(ErrorCode::E5002, "--timeout <seconds>"))?.parse().map_err(|_| coded(ErrorCode::E5001, "non-numeric --timeout"))?;
+                        ensure_code!((1..=300).contains(&timeout), ErrorCode::E5001, "--timeout must be between 1 and 300");
+                        i += 2;
+                    }
                     x if x.starts_with('-') => bail_code!(ErrorCode::E5001, "unknown flag {x}\n{usage}", usage = usage()),
                     _ => {
                         pkg = Some(args[i].as_str());
@@ -9611,8 +9883,15 @@ fn real_main() -> Result<()> {
                     }
                 }
             }
+            let pkg = pkg.ok_or_else(|| coded(ErrorCode::E5002, "install <package | https URL>"))?;
+            // An address is read by ranges; anything else is a file (a file named `https:...` is given as `./https:...`).
+            let origin = if pkg.starts_with("https://") || pkg.starts_with("http://") {
+                Origin::Url { url: pkg, allow_insecure: insecure, timeout_secs: timeout }
+            } else {
+                Origin::File(Path::new(pkg))
+            };
             cmd_install(
-                Path::new(pkg.ok_or_else(|| coded(ErrorCode::E5002, "install <package>"))?),
+                origin,
                 yes,
                 accept_new,
                 runtime.map(Path::new),
@@ -9630,6 +9909,65 @@ fn real_main() -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_file_whose_blob_the_store_has_is_not_downloaded_and_each_chunk_comes_once() {
+        use super::{chunks_left_out, chunks_to_fetch, Chunk, Entry, Kind};
+        use std::collections::HashSet;
+        let chunk = |b: u8, off: u64| Chunk {
+            hash: [b; 32],
+            off,
+            comp: 10,
+            raw: 20,
+        };
+        // Four chunks; the last one has the bytes of the first (another place in the table, the same hash).
+        let chunks = vec![chunk(1, 0), chunk(2, 10), chunk(3, 20), chunk(1, 30)];
+        let file = |p: &str, ids: Vec<u32>| Entry {
+            path: p.into(),
+            mode: 0o644,
+            kind: Kind::File { chunks: ids },
+            info: Default::default(),
+        };
+        let entries = vec![
+            file("shared", vec![0, 1]),
+            file("own", vec![1, 2]),
+            file("again", vec![3]),
+            Entry {
+                path: "dir".into(),
+                mode: 0o755,
+                kind: Kind::Dir,
+                info: Default::default(),
+            },
+        ];
+        let blobs = std::env::temp_dir().join(format!("panpak-fetch-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&blobs);
+        std::fs::create_dir_all(&blobs).unwrap();
+        let none = HashSet::new();
+        // An empty store: every chunk, once.
+        let (all, n, _) = chunks_to_fetch(&blobs, &chunks, &entries, &none, &HashSet::new());
+        assert_eq!((all.len(), n), (3, 0));
+        // The store has the blob of `shared`: chunk 1 is still needed by `own`, and the bytes of chunk 0 by `again` (chunk 3, the same hash).
+        std::fs::write(
+            blobs.join(panpak_core::blob_name(&chunks, &[0, 1], 0o644)),
+            b"x",
+        )
+        .unwrap();
+        let (needed, n, bytes) = chunks_to_fetch(&blobs, &chunks, &entries, &none, &HashSet::new());
+        let hashes: Vec<u8> = needed.iter().map(|c| c.hash[0]).collect();
+        assert_eq!((hashes, n, bytes), (vec![2, 3, 1], 1, 40));
+        // The chunks of the installed version and those of a patch are not downloaded either.
+        let have: HashSet<([u8; 32], u32)> = [([2; 32], 20)].into_iter().collect();
+        let skip: HashSet<u32> = [2].into_iter().collect();
+        let (needed, _, _) = chunks_to_fetch(&blobs, &chunks, &entries, &have, &skip);
+        assert_eq!(
+            needed.iter().map(|c| c.hash[0]).collect::<Vec<u8>>(),
+            vec![1]
+        );
+        // A second try (a damaged blob): what was left out for the store comes, not what was fetched, nor what the installed version has.
+        let rest = chunks_left_out(&chunks, &needed, &have);
+        assert_eq!(rest.iter().map(|c| c.hash[0]).collect::<Vec<u8>>(), vec![3]);
+        std::fs::remove_dir_all(&blobs).unwrap();
+    }
+
     #[test]
     fn the_sidecar_of_a_release_is_sha256() {
         // The value of `printf abc | sha256sum` (FIPS 180-2, example B.1), not BLAKE3.

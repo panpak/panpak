@@ -528,17 +528,7 @@ fn sync_threads() -> usize {
 
 use panpak_core::work_threads;
 
-/// The name of the blob of a file: the hash of its chunk hashes and its mode. The index gives it, so whether the blob is in the store is
-/// known without reading the file: two files with the same chunks have the same bytes (the hash of each chunk is checked when it is decoded).
-fn blob_name(chunks: &[Chunk], ids: &[u32], mode: u32) -> String {
-    let mut h = blake3::Hasher::new();
-    h.update(b"panpak-blob-v2");
-    h.update(&mode.to_le_bytes());
-    for &id in ids {
-        h.update(&chunks[id as usize].hash);
-    }
-    format!("{}-{mode:o}", hex(h.finalize().as_bytes()))
-}
+use panpak_core::blob_name;
 
 /// Does the blob hold the chunks that the index lists for the file: every chunk, read from the blob, has the hash of the index?
 fn blob_matches(blob: &Path, chunks: &[Chunk], ids: &[u32]) -> bool {

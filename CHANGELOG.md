@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **`panpak install` takes the address of a package, and no file that the store has is downloaded again (PANPAK-FORMAT.md §6.3).** From an
+  `https://` address `install` reads the footer, the manifest, the signature and the index by ranges, with the code of `update`, asks what a first
+  install asks, and then downloads only the chunks of the files whose blob is not in the store, of any app. `update` leaves out those files too, not
+  only the chunks of the installed version. A blob that does not match the signed index is made again from its chunks, downloaded then (one more
+  try): never worse than downloading them in the first place. An install from a file does not change. The program at the start of a package is not
+  downloaded from an address (it is never used: an app runs with the runtime of the store). `tests/install_url.py` checks it.
 - **`scripts/ci-local.sh`: a log given with `2>log` is no longer cut; 8 jobs; Zig checked before the first step.** The double build printed its
   output through `tee /dev/stderr`, which opened the log again from its start: what came before was replaced by NUL bytes. It now writes
   through the descriptor of the run. The script runs at most 8 jobs of cargo and 8 threads of the tests unless `CARGO_BUILD_JOBS` or

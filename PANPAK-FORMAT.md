@@ -886,7 +886,7 @@ A client updating a package MUST:
   and a package whose history does not continue the installed one. A package of another channel that the person chose with `--switch-channel` is the exception: the counters of two
   channels are separate, so it may carry a lower revision (no `--allow-downgrade`) or the same revision with other bytes, and the history of the old channel is not asked
   of it; only the floor still holds (the history of the new channel is the one the new package carries);
-- fetch only the chunks that the installed version does not have (Range; for a file that has a patch (§4.1) whose starting file is installed, the patch instead of the
+- fetch only the chunks that the installed version does not have, and none of a file whose blob is in the store already (of any app; §6.3) (Range; for a file that has a patch (§4.1) whose starting file is installed, the patch instead of the
   chunks that only that file needs;
   the others are read from the files of its tree, and every blob that is
   reused is checked against the signed index, §6.3), make the new tree,
@@ -1167,7 +1167,16 @@ The signed message is the one of §3.0 (label, `version`, `flags`, `root`, manif
 - `install` makes the app ready: `panpak-stub prepare` verifies, makes the tree and the resolution (the farm and its cache entry) with the code and
   the stub identity of a start, so that the first start is a cache hit. `update` downloads only the chunks that the installed version does not
   have into `staging/<id>/<root>/`, makes the new tree from the files of the old one and those chunks, checking every reused blob against the signed
-  index (`install` does it too, see 6.2), and only then moves `previous` and `current`. The chunks are asked for by ranges [INFORMATIVE]: neighbours with at most
+  index (`install` does it too, see 6.2), and only then moves `previous` and `current`.
+- A file whose blob is in `blobs/` already (the name is computed from the index: two files with the same chunks and mode are one blob, whichever app
+  put it there) is not downloaded: `update` and `install` from an address leave its chunks out, and the stub reads the blob against the signed index
+  before it links it. A blob that does not match is taken out of `blobs/`; then the chunks that were left out for the store are downloaded and the
+  tree is made again, once. So a second app of one build image does not download its toolkit again.
+- `install <https URL>` reads a package by ranges with the code of `update`: the footer, the manifest, the signature block and the index (the same
+  checks as a file, `verify_parts`), then the questions of a first install, then only the chunks of the files that the store does not have. The
+  record is written before the tree is made (it is named by no link until the install ends, and goes if it fails); the icons and the history of the
+  release are read from the tree, as in `update`. The program at the start of the package is not downloaded: an app runs with the runtime of the
+  store, never with the stub of its package. The server must answer ranges (`206`); one that does not is refused and nothing is installed. The chunks are asked for by ranges [INFORMATIVE]: neighbours with at most
   16 KiB between them in one request (the bytes between are dropped), at most 4 MiB for each response, 6 requests at once; a server that answers 429 or 503 is waited for
   as it asks (`Retry-After`) and the rest goes one request at a time. Nothing that comes is trusted: each chunk is checked by its hash when it is used.
 

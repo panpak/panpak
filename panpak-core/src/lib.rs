@@ -1355,7 +1355,12 @@ pub fn unknown_manifest_keys(f: &mut File, ft: &Footer) -> Vec<String> {
     let Ok(bytes) = read_at(f, ft.man_off, ft.man_len.min(1 << 20)) else {
         return Vec::new();
     };
-    let Ok(text) = std::str::from_utf8(&bytes) else {
+    unknown_manifest_keys_in(&bytes)
+}
+
+/// The same, for the bytes of the manifest (a package read from an address).
+pub fn unknown_manifest_keys_in(bytes: &[u8]) -> Vec<String> {
+    let Ok(text) = std::str::from_utf8(bytes) else {
         return Vec::new();
     };
     let Ok(found) = unknown_keys_of(text) else {
@@ -1547,6 +1552,19 @@ pub fn elf_needs_bytes(b: &[u8]) -> Result<Vec<String>> {
     out.sort();
     out.dedup();
     Ok(out)
+}
+
+/// The name of the blob of a file in `blobs/` of the store: the hash of its chunk hashes and its mode. The index gives it, so whether the blob is in the
+/// store is known without reading the file: two files with the same chunks have the same bytes (the hash of each chunk is checked when it is decoded,
+/// and a blob that is reused is read again against the index). A chunk id out of range is a bad index (`parse_index` refuses it before).
+pub fn blob_name(chunks: &[Chunk], ids: &[u32], mode: u32) -> String {
+    let mut h = blake3::Hasher::new();
+    h.update(b"panpak-blob-v2");
+    h.update(&mode.to_le_bytes());
+    for &id in ids {
+        h.update(&chunks[id as usize].hash);
+    }
+    format!("{}-{mode:o}", hex(h.finalize().as_bytes()))
 }
 
 /// Verify a raw chunk: declared length + BLAKE3.
@@ -2270,9 +2288,24 @@ pub fn verify(f: &mut File, ft: &Footer) -> Result<(Manifest, Vec<u8>)> {
     let size = f.metadata()?.len();
     // Adjacent layout (spec §3): no holes nor extra data.
     check_layout(size, ft)?;
-
     let blob = read_at(f, ft.man_off, ft.man_len + sig_block_len(size, ft))?;
-    let (toml_b, block) = blob.split_at(ft.man_len as usize);
+    let comp = read_at(f, ft.index_off, ft.index_len)?;
+    verify_parts(ft, &blob, &comp)
+}
+
+/// The checks of `verify` on the parts of a package that are already read: `man_and_sig` is the manifest and the signature block (from `man_off` to the
+/// footer), `index_comp` the compressed index. The caller has checked the layout (`check_layout`) with the size of the whole package. A package read
+/// from a file and one read by ranges from an address go through this same function.
+pub fn verify_parts(
+    ft: &Footer,
+    man_and_sig: &[u8],
+    index_comp: &[u8],
+) -> Result<(Manifest, Vec<u8>)> {
+    ensure!(
+        man_and_sig.len() as u64 > ft.man_len && index_comp.len() as u64 == ft.index_len,
+        "the parts of the package do not have the sizes of its footer"
+    );
+    let (toml_b, block) = man_and_sig.split_at(ft.man_len as usize);
     let man: Manifest = toml::from_str(std::str::from_utf8(toml_b).context("non-UTF-8 manifest")?)?;
     // Only to say the right thing about a package made before `[format]`: it would otherwise be told that its signature is not valid.
     require_format(&man)?;
@@ -2296,8 +2329,7 @@ pub fn verify(f: &mut File, ft: &Footer) -> Result<(Manifest, Vec<u8>)> {
     // A valid signature does not make the fields safe to use as file names.
     validate_manifest(&man)?;
 
-    let comp = read_at(f, ft.index_off, ft.index_len)?;
-    let raw = decode_capped(&comp, MAX_INDEX_RAW)?;
+    let raw = decode_capped(index_comp, MAX_INDEX_RAW)?;
     crate::ensure_code!(
         blake3::hash(&raw).as_bytes() == &ft.root,
         ErrorCode::E0004,
