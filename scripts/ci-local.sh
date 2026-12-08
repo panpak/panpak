@@ -103,12 +103,14 @@ case "$level" in full | round) need_zig=true ;; docs) [ "$repro_changed" = true 
 if [ -z "${PANPAK_ZIG_VENV:-}" ] && [ -x .venv-zig/bin/python ]; then
 	PANPAK_ZIG_VENV="$PWD/.venv-zig"
 fi
-if [ -n "${PANPAK_ZIG_VENV:-}" ] && [ "$need_zig" = true ]; then
-	if ! zigdir=$("$PANPAK_ZIG_VENV/bin/python" -c 'import os, ziglang; print(os.path.dirname(ziglang.__file__))' 2>/dev/null); then
+# It goes on PATH at every level: clippy builds the C of the dependencies with `scripts/zig-cc` too.
+if [ -n "${PANPAK_ZIG_VENV:-}" ]; then
+	if zigdir=$("$PANPAK_ZIG_VENV/bin/python" -c 'import os, ziglang; print(os.path.dirname(ziglang.__file__))' 2>/dev/null); then
+		export PATH="$zigdir:$PATH"
+	elif [ "$need_zig" = true ]; then
 		echo "PANPAK_ZIG_VENV=$PANPAK_ZIG_VENV: no Python venv with the ziglang wheel there (make it with: python3 -m venv <folder> && <folder>/bin/pip install --require-hashes -r tools/requirements-zig.txt)." >&2
 		exit 2
 	fi
-	export PATH="$zigdir:$PATH"
 fi
 # The steps that build for musl need the pinned Zig. Say it now, not at a step far down.
 if [ "$need_zig" = true ]; then
@@ -116,8 +118,8 @@ if [ "$need_zig" = true ]; then
 		echo "Zig was not found: put \`zig\` on PATH, or set PANPAK_ZIG (the zig executable) or PANPAK_ZIG_VENV (a Python venv that holds the pinned ziglang wheel, tools/requirements-zig.txt), or make that venv in \`.venv-zig\` at the root of the repository. \`--quick\` and the level docs (unless the hashes file changed) do not need it." >&2
 		exit 2
 	fi
-	# shellcheck source=zig-env.sh
-	if ! (. scripts/zig-env.sh && zig_check); then
+	# zig-env.sh finds the root from $0: give it the path of this script from the root (the folder is already the root).
+	if ! bash -c '. scripts/zig-env.sh && zig_check' "$PWD/scripts/ci-local.sh"; then
 		exit 2
 	fi
 fi
@@ -255,7 +257,7 @@ if [ "$level" = round ]; then
 	fi
 fi
 if [ "$level" = docs ] && [ "$repro_changed" = true ]; then
-	step "reproducible build: the reference is what the script makes (REPRODUCIBLE-HASHES.md changed)" bash -c 'lowrun() { "$@"; }; out=$(./scripts/repro-build.sh --update | tee >(cat >&2)) && printf "%s\n" "$out" | grep -q IDENTICAL && git diff --exit-code -- REPRODUCIBLE-HASHES.md'
+	step "reproducible build: the reference is what the script makes (REPRODUCIBLE-HASHES.md changed)" bash -c 'lowrun() { "$@"; }; out=$(./scripts/repro-build.sh --update); printf "%s\n" "$out" >&2; printf "%s\n" "$out" | grep -q IDENTICAL && git diff --exit-code -- REPRODUCIBLE-HASHES.md'
 fi
 if [ "$level" = full ]; then
 	step "build for the tests that start the programs (debug, musl)" lowrun cargo build --locked --target x86_64-unknown-linux-musl -p panpak -p panpak-stub
@@ -279,7 +281,7 @@ if [ "$level" = full ]; then
 		step "$line" bash -c "$line"
 	done
 	# The reference of the reproducible build, last: the double build starts from nothing and takes the longest. It is compared with the committed file.
-	step "reproducible build: the reference is what the script makes" bash -c 'lowrun() { "$@"; }; out=$(./scripts/repro-build.sh --update | tee >(cat >&2)) && printf "%s\n" "$out" | grep -q IDENTICAL && git diff --exit-code -- REPRODUCIBLE-HASHES.md'
+	step "reproducible build: the reference is what the script makes" bash -c 'lowrun() { "$@"; }; out=$(./scripts/repro-build.sh --update); printf "%s\n" "$out" >&2; printf "%s\n" "$out" | grep -q IDENTICAL && git diff --exit-code -- REPRODUCIBLE-HASHES.md'
 fi
 
 printf '\n--------\n'

@@ -115,14 +115,27 @@ def main():
         need('8 jobs of cargo (CARGO_BUILD_JOBS), 8 threads of the tests' in p.stdout, p.stdout + p.stderr)
         p = subprocess.run([str(repo / 'scripts/ci-local.sh'), '--print-level'], capture_output=True, text=True, cwd=repo, env=dict(env, CARGO_BUILD_JOBS='3'))
         need('3 jobs of cargo' in p.stdout, p.stdout + p.stderr)
+        # The version of Zig is checked before the first step, also when the script is started from another folder (zig-env.sh finds the root
+        # from $0): a Zig of another version stops the run with the pinned one.
+        (repo / 'tools').mkdir()
+        shutil.copy(ROOT / 'scripts/zig-env.sh', repo / 'scripts/zig-env.sh')
+        shutil.copy(ROOT / 'tools/requirements-zig.txt', repo / 'tools/requirements-zig.txt')
+        fake = repo / 'fake-zig'
+        fake.write_text('#!/bin/sh\necho 0.0.1\n')
+        fake.chmod(0o755)
+        pinned = subprocess.run(['sed', '-n', r's/^ziglang==\([0-9.]*[0-9]\).*/\1/p', str(repo / 'tools/requirements-zig.txt')], capture_output=True, text=True).stdout.split('.post')[0].strip()
+        for cwd, cmd in ((repo, './scripts/ci-local.sh'), (repo / 'scripts', './ci-local.sh')):
+            p = subprocess.run([cmd, '--full'], capture_output=True, text=True, cwd=cwd, env=dict(env, PANPAK_ZIG=str(fake)), timeout=60)
+            need(p.returncode == 2 and f"Zig {pinned} is required" in p.stderr and "found '0.0.1'" in p.stderr, f'{cwd}: {p.returncode} {p.stderr}')
         # A venv named for Zig that has no ziglang stops the run at once, with its name (no build starts).
         p = subprocess.run([str(repo / 'scripts/ci-local.sh'), '--full'], capture_output=True, text=True, cwd=repo,
                            env=dict(env, PANPAK_ZIG_VENV=str(repo / 'no-venv')), timeout=60)
         need(p.returncode == 2 and f'PANPAK_ZIG_VENV={repo / "no-venv"}: no Python venv with the ziglang wheel' in p.stderr, f'{p.returncode} {p.stderr}')
-    # The output of the double build goes to stderr through the descriptor of the run: `tee /dev/stderr` opened the file again from its start and
-    # truncated a log given with `2>log`.
+    # The output of the double build is written after it, through the descriptor of the run: `tee /dev/stderr` opened the file again from its
+    # start and cut a log given with `2>log`.
     text = (ROOT / 'scripts/ci-local.sh').read_text()
-    need('tee /dev/stderr' not in text and text.count('tee >(cat >&2)') == 2, 'the double build must not reopen /dev/stderr')
+    need('/dev/stderr' not in text and text.count('out=$(./scripts/repro-build.sh --update); printf "%s\\n" "$out" >&2;') == 2,
+         'the double build must not reopen /dev/stderr')
     print('the levels of ci-local.sh: ok')
 
 
