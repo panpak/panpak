@@ -993,7 +993,7 @@ pub fn collect(i: &Inputs) -> Result<Collected> {
     let (files, mo, mo_bytes) = translations_to_tree(i.root, i.tree, &mut origin)?;
     if files > 0 {
         notes.push(format!(
-            "translations: {files} files look for them in the tree's share/locale; {mo} .mo files of the image copied ({mo_bytes} bytes)"
+            "translations: {mo} .mo files copied from the image ({mo_bytes} bytes); {files} files now look for them in the tree"
         ));
     }
     // 7. Icons.
