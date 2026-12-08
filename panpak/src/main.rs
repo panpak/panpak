@@ -1772,7 +1772,8 @@ fn cmd_repair(
             .iter()
             .map(|e| (e.path.as_path(), matches!(e.kind, Kind::File { .. }))),
     );
-    let new_langs = had.lacks_any(&langs, &present);
+    let added = had.missing(&langs, &present);
+    let new_langs = !added.is_empty();
     let entries = kept_entries(&entries, &langs);
     if complete && bad.is_empty() && !new_langs {
         println!(
@@ -1786,7 +1787,11 @@ fn cmd_repair(
         return Ok(());
     }
     if complete && bad.is_empty() {
-        println!("{app_id}: the translations of {} are added", langs.to_arg());
+        println!(
+            "{}: translations added for {}",
+            rec.manifest.app.name,
+            added.iter().cloned().collect::<Vec<_>>().join(", ")
+        );
     } else if complete {
         println!("{app_id}: {} file(s) of the tree are missing or do not match the signed index, for example {}", bad.len(), bad.iter().take(3).map(|p| p.display().to_string()).collect::<Vec<_>>().join(", "));
     } else {

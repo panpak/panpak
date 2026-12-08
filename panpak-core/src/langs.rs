@@ -51,17 +51,26 @@ impl Langs {
     /// Whether `want` asks for a group that the index has (`present`, see `groups_in`) and this set (the groups of a tree) lacks. A language that the
     /// package does not translate is never missing.
     pub fn lacks_any(&self, want: &Langs, present: &BTreeSet<String>) -> bool {
-        present.iter().any(|g| {
-            let asked = match want {
-                Langs::All => true,
-                Langs::Some(w) => w.contains(g),
-            };
-            let has = match self {
-                Langs::All => true,
-                Langs::Some(h) => h.contains(g),
-            };
-            asked && !has
-        })
+        !self.missing(want, present).is_empty()
+    }
+
+    /// The groups of `present` that `want` asks for and this list does not have.
+    pub fn missing(&self, want: &Langs, present: &BTreeSet<String>) -> BTreeSet<String> {
+        present
+            .iter()
+            .filter(|g| {
+                let asked = match want {
+                    Langs::All => true,
+                    Langs::Some(w) => w.contains(*g),
+                };
+                let has = match self {
+                    Langs::All => true,
+                    Langs::Some(h) => h.contains(*g),
+                };
+                asked && !has
+            })
+            .cloned()
+            .collect()
     }
 
     /// Both sets together (what a tree keeps when a new language comes).
@@ -274,6 +283,7 @@ mod tests {
         );
         assert!(de.lacks_any(&l, &present) && l.lacks_any(&Langs::All, &["de".to_string()].into()));
         assert!(!Langs::All.lacks_any(&Langs::All, &present));
+        assert_eq!(de.missing(&Langs::All, &present), ["it".to_string()].into());
         let paths = [
             (Path::new("share/locale/it/LC_MESSAGES/a.mo"), true),
             (Path::new("share/locale/de/LC_MESSAGES/b.mo"), false),

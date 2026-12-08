@@ -178,6 +178,7 @@ def main():
             # 3. A language set by the person: `repair` downloads only its file.
             run([BIN / "panpak", "config", "set", "translations.languages", "eo;pt"], envu)
             out = run([BIN / "panpak", "repair", "--allow-insecure-http", "--timeout", "5", APP], envu)
+            assert "Langs: translations added for pt\n" in out.stdout, out.stdout
             got = downloaded(log)
             results["repair_adds_a_language"] = got
             assert "translations" in out.stdout, out.stdout
