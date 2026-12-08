@@ -8,7 +8,8 @@
   `/t/./share/locale` in every ELF file of the tree that names a translation domain, and copies the `.mo` files of those domains from the
   build image, which keeps the translations of its packages for this (its key changes, so every image is made once again). The path must
   be found exactly once in such a file, or the build stops (PANPAK-FORMAT.md §7.4). Text Editor 51: 11 files, 909 `.mo` files, 40.7 MB
-  before compression; the package grows from 53.4 to 65.6 MB. A file that names no domain is left as it is. The build note is new (English).
+  before compression; the package grows from 53.4 to 65.6 MB, of which an install writes and downloads only English and the languages of
+  the person (PANPAK-FORMAT.md §7.8). A file that names no domain is left as it is. The build note is new (English).
 - **Only the translations of the languages of the person, and English, are written and downloaded (PANPAK-FORMAT.md §7.8).** The files
   `share/locale/<L>/LC_MESSAGES/*.mo` at the root of a tree form the group of a language; `install` (from a file or an address), `update` and
   `repair` leave out the groups of the languages that the person does not use, and list the groups of a tree in `trees/<root>.langs`. The
