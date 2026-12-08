@@ -359,7 +359,7 @@ you. A conversion says what it is (`[origin]`: the file, its SHA-256, `signed_by
 The converter can declare the permissions and the window class (so that the task bar shows the icon), the address it is updated from, and the package that it follows:
 `--permissions`, `--wm-class`, `--append`, `--update-url`, `--previous`; see [QUICKSTART.md](QUICKSTART.md).
 
-`panpak install` also takes the address of a package (`https://...`): then only the files that the store does not have are downloaded, so a second app
+`panpak install` also takes the address of a package (`https://...`): then only the files that are not already on this computer are downloaded, so a second app
 built on the same image does not download its toolkit and its translations again.
 
 Everyday commands: `panpak update <app-id>` (only the chunks that the installed version and the store do not have), `panpak update --all` (every app; the ones
