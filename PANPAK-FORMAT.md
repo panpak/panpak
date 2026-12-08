@@ -1768,7 +1768,7 @@ lock, the list and the count of a root that is gone. `PYTHONPYCACHEPREFIX` is a 
 Measured with GIMP 3.2.8 (`docs/COMPATIBILITY.md`): the list is 429 files; making it takes 59-69 ms of an install of 10-11 s (0.52-0.69 %), and
 0.13-0.30 s on a cold disk; the first start of GIMP is 8.86-8.92 s, under Flatpak's 9.54-9.73 s.
 
-### 7.7 The glibc, Wayland and GLib families [NORMATIVE]
+### 7.7 The glibc, Wayland, GLib and Enchant families [NORMATIVE]
 
 **Why.** A package built on a new image asks of the system more than an older system has: on 2026-12-05, Text Editor 51 built on `debian-14` asked
 of Ubuntu 24.04 the version `GLIBC_2.43` of `libc.so.6` and `libm.so.6` and the symbol `wl_fixes_interface` of `libwayland-client.so.0` (Wayland 1.24
@@ -1842,8 +1842,23 @@ for a newer GLib than the one of the process stops the app at the first function
 the system's modules run with the system's GLib where it has everything the package's has, and the older modules of an older system run with the
 package's newer GLib. No key of the manifest names it; `prefer_host` that names a member names the family (rule 4).
 
-**Cache.** The decision is part of the resolution of §7 and is cached with it. The system's `libc.so.6`, `libwayland-client.so.0` and the
-members of the GLib family are among its inputs, whose stamps are checked at every start: a change of one makes the decision again (§7).
+**The Enchant family.** Every package that carries `libenchant-2.so.2` among its libraries, built or not, has its Enchant decided by this rule:
+the system's copy wins when it defines every symbol that the files of the process ask of `libenchant-2.so.2` (as rule 3 reads them), also when
+the package's copy exports more; the package's copy wins when the system's lacks one of them, or when the system has none. `prefer_host` that
+names it names the system's copy (rule 4). A package that includes a glibc (§7) has no Enchant family, and nothing is hidden for it. Rules 1 and 2 (the exported symbols of
+the two copies) are not read. Reason: `libenchant-2.so.2` loads its providers (hunspell, aspell, nuspell, hspell, voikko) from a folder compiled
+into it, `/usr/lib/x86_64-linux-gnu/enchant-2` for a copy built on Debian, and the interface of the providers changed between versions: on
+Ubuntu 24.04 (Enchant 2.3.3) the copy of Text Editor 51 (Enchant 2.8.16) loaded the system's providers and stopped in `enchant_hspell.so`
+(observed 2026-12-07). With the system's copy the app uses the system's providers and dictionaries, which the user may have chosen, and gets the
+security updates of the system; on Ubuntu 24.04 and 26.04 the files of Text Editor 51 ask 10 symbols of it, and both define them all
+(docs/COMPATIBILITY.md, "Enchant of the system and of the package"). Where the
+package's copy wins, the isolated view hides the folders of the providers of the system (§9.2): that copy then has no provider, and the app has no
+spell check instead of a crash, until a package carries its providers. Where the system's copy wins (Ubuntu 24.04 and 26.04 for Text Editor 51), nothing is mounted:
+the cost at start is one link of the farm read, and with the resolution in the cache one more file of the system stamped.
+
+**Cache.** The decision is part of the resolution of §7 and is cached with it. The system's `libc.so.6`, `libwayland-client.so.0`, the
+members of the GLib family and `libenchant-2.so.2` are among its inputs, whose stamps are checked at every start: a change of one makes the
+decision again (§7).
 
 **What the GLib family costs at start** [INFORMATIVE]. Every package that carries a member of GLib (most GTK apps) goes through the family. When
 the resolution is not in the cache, the exported symbols of up to five members are read on each side, and in the case of rule 3 the closure is
@@ -1859,9 +1874,9 @@ the family (7720751; the later fix for a package that lacks a member does not ch
 `panpak floor-check`), made again with the files of the installed app; the start itself does no more work for them. For an installed app whose
 files are on disk, `panpak inspect` has a line for the C library (the side, the system's version, `[host].glibc` and `[host].glibc_carried`;
 none for a package that includes a glibc, §7, or has no `[host].glibc`, and none when the resolution fails) and,
-for a package that carries the Wayland family or a member of the GLib family, a line for each with the side and the rule that chose it (1 to 5
-above). For a package file, or an app not started yet, it says only what the manifest says. `panpak inspect --json` has three fields, with
-stable values:
+for a package that carries the Wayland family, a member of the GLib family or the Enchant family, a line for each with the side and the rule
+that chose it. For a package file, or an app not started yet, it says only what the manifest says. `panpak inspect --json` has four fields,
+with stable values:
 - `glibc`: `null` when the resolution fails, else `{"side", "system", "asks", "carried"}`. `side` is `"system"`, `"package"` (the family wins, or
   the package includes a glibc, §7) or `null` (a package file, or an app whose files are not on disk yet); `system` is the highest `GLIBC_x.y`
   of the system's `libc.so.6` (`null` when it cannot be read); `asks` is `[host].glibc` and `carried` is `[host].glibc_carried` (`null` when
@@ -1875,6 +1890,9 @@ stable values:
   files need, above), an app whose files are not on disk yet, or a failed resolution; else
   `{"side", "rule"}` as `wayland`, with one more value of `rule`: `"system_lacks_a_member"` (rule 5, the system lacks a member that the package
   carries; `"no_system_copy"` when it has none).
+- `enchant`: `null` for a package that does not carry `libenchant-2.so.2`, an app whose files are not on disk yet, or a failed resolution; else
+  `{"side", "rule"}`: `rule` is `"system_defines_asked"` (the system's copy defines what the files ask), `"system_lacks_asked"` (it does not:
+  the package's), `"no_system_copy"` or `"prefer_host"`.
 
 `panpak doctor` has one line for the apps whose glibc family wins (by name for one app, with the count and the names for more): the security
 updates of the system's glibc do not reach them until they are updated. With `--details` it has the lines of `inspect` for every app that
@@ -1901,6 +1919,10 @@ the prototype's: 15 files, 4 641 032 bytes on `debian-14`, without `libthread_db
   or that lacks a member, the package's GLib wins as before the family; there, a GLib built for Debian looks for the GIO modules in
   `/usr/lib/x86_64-linux-gnu/gio/modules` and, on a system that keeps them elsewhere (Fedora, AlmaLinux: `/usr/lib64/gio/modules`), finds none
   (no GVfs, dconf or TLS module of the system), as before (docs/COMPATIBILITY.md).
+- The Enchant family: where the system's copy wins, the app runs with an Enchant older than the one it was built with when the system's is
+  older; only the symbols are checked, not what a function does in each version. Where the package's copy wins, the app has no spell check
+  until the package carries its providers. Without the isolated view (§9.2) nothing is hidden: the package's copy loads the system's providers,
+  as before the family.
 
 ## 8. Out of scope of v1 [INFORMATIVE]
 
@@ -2062,7 +2084,11 @@ ssh-agent, audio servers) with independent layers, and uses every layer the mach
    `panpak open` as granted, and from the store the tree, the library folder `farms/<root>`, the loader and
    the stub (read-only); the link `/t` to the tree of the app, for every app (§7.4; a link of the host's `/` with that name is not put in the view); a new tmpfs for `$XDG_RUNTIME_DIR`
    with only the sockets of the policy below and, with `permissions.gvfs`, the FUSE tree of GVfs (§3.1.5) as a bind mount; the folder in `/run` that holds the target of `/etc/resolv.conf` read-only (name resolution);
-   the X11 socket of `$DISPLAY` only with `x11 = true`. The view uses its own user, PID and mount
+   the X11 socket of `$DISPLAY` only with `x11 = true`. A folder of the system is hidden (an empty read-only tmpfs over it) only by this closed
+   rule: where the farm of the app links the package's `libenchant-2.so.2` (§7.7) and the package does not include a glibc (§7), the folders of the providers of Enchant,
+   `/usr/lib/x86_64-linux-gnu/enchant-2`, `/usr/lib64/enchant-2` and `/usr/lib/enchant-2`. Each is resolved on the system first and hidden at
+   its real path, once, only when that is a folder inside `/usr`; a link in its path is never given to bubblewrap, and one whose target is not a
+   folder inside `/usr` is left as it is. Where the farm links the system's copy, or none, the runtime reads that one link and mounts nothing. The view uses its own user, PID and mount
    namespaces, and its own IPC namespace unless `x11 = true`. It shares the network namespace of the host when the
    manifest asks for network (`network = true`, `network_allow_tcp` or `network_bind_tcp`) and has a network
    namespace of its own, with only the loopback interface, when it does not; the resolver socket is

@@ -182,6 +182,7 @@ fn run_inner(p: &Probe) -> Result<Result<Outcome, String>> {
     unsafe { libc::fcntl(job_fd.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) };
     let plan = view::ViewPlan {
         root: view::root_layout(Path::new("/")),
+        hidden: Vec::new(),
         runtime_dir: p.runtime_dir.map(Path::to_path_buf),
         sockets: Vec::new(),
         ro_run_dirs: Vec::new(),

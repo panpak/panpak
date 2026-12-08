@@ -518,6 +518,7 @@ fn command(c: &Compile) -> Result<(Command, OwnedFd)> {
     unsafe { libc::fcntl(job_fd.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) };
     let plan = view::ViewPlan {
         root: view::root_layout(Path::new("/")),
+        hidden: Vec::new(),
         runtime_dir: None,
         sockets: Vec::new(),
         ro_run_dirs: Vec::new(),

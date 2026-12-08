@@ -6783,9 +6783,9 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
     };
     if json {
         let q = |s: &str| format!("{s:?}");
-        let (glibc, wayland, glib) = families::json(&families);
+        let (glibc, wayland, glib, enchant) = families::json(&families);
         println!(
-            "{{\"id\":{},\"name\":{},\"version\":{},\"key_fingerprint\":{},\"isolation\":{},\"permissions\":{},\"modules_not_available\":[{}],\"sbom_coverage\":{},\"menu_hidden\":{},\"identity_problem\":{},\"glibc\":{glibc},\"wayland\":{wayland},\"glib\":{glib}}}",
+            "{{\"id\":{},\"name\":{},\"version\":{},\"key_fingerprint\":{},\"isolation\":{},\"permissions\":{},\"modules_not_available\":[{}],\"sbom_coverage\":{},\"menu_hidden\":{},\"identity_problem\":{},\"glibc\":{glibc},\"wayland\":{wayland},\"glib\":{glib},\"enchant\":{enchant}}}",
             q(&man.app.id),
             q(&man.app.name),
             q(&man.app.version),

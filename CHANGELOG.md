@@ -7,6 +7,14 @@
   through the descriptor of the run. The script runs at most 8 jobs of cargo and 8 threads of the tests unless `CARGO_BUILD_JOBS` or
   `RUST_TEST_THREADS` is set, and says so at the top. Zig is also found in a venv `.venv-zig` at the root of the repository; a
   `PANPAK_ZIG_VENV` without the wheel, or a Zig that is not the pinned version, stops the run before the first step with what to do.
+- **The Enchant of a package is the system's whenever the system's defines what the app asks of it (PANPAK-FORMAT.md §7.7).** The
+  `libenchant-2.so.2` of a package loaded the spelling providers of the system from the folder compiled into it, built for another version of
+  Enchant: Text Editor 51 (Enchant 2.8.16) stopped at every start on Ubuntu 24.04 (Enchant 2.3.3) in the system's `enchant_hspell.so`. Now the
+  system's copy is used when it defines every symbol that the files ask of it, with its providers and dictionaries; the package's copy only when
+  the system's lacks one, or the system has none, and then the isolated view hides the system's provider folders (§9.2): no spell check instead
+  of a crash, until a package carries its providers. `inspect` and `doctor --details` have an Enchant line, and `inspect --json` a field
+  `enchant` with the side and the rule. The texts are new (English and Italian). Every package that carries `libenchant-2.so.2` is concerned,
+  built or converted, except one that includes a glibc. Known limits in THREAT-MODEL.md (KL-37).
 - **The GLib of a package is one family, decided by the rules of the Wayland family (PANPAK-FORMAT.md §7.7).** GIO opens the modules of the
   system lazily: a module built for a newer GLib than the package's stopped the app at the first function that the older GLib lacks
   (`symbol lookup error`, seen with a test module on Ubuntu 26.04 and Fedora 45). Now the members that a package carries (`libglib-2.0`,
