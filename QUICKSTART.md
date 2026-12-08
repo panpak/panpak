@@ -104,7 +104,7 @@ panpak install hello.panpak               # puts the runtime that comes with pan
                                           # TOFU: confirm with y/yes to pin the key
 # panpak install --expect-key ed25519:<the key the author published> hello.panpak   # no question; another key is refused and nothing is pinned
 # panpak install --trust-first-key hello.panpak     # no question; you trust the key of this file (a script: add --yes for the other questions)
-# panpak install https://example.org/hello.panpak  # from an address: only the files that the store does not have are downloaded
+# panpak install https://example.org/hello.panpak  # from an address, only the files that are not already on this computer are downloaded
 ~/.local/bin/org.example.hello       # launcher on the installed runtime
 ```
 
