@@ -21,3 +21,5 @@ A job that fails because of the machine or the network (apt locked, a download t
 | private-bus (pull request 179, run 48092144002) | 2026-12-08 | `apt-install.sh` could not install the packages: three attempts timed out (180 s, 180 s, 900 s; status 124); `gate` red because it needs that job | green (the two failed jobs run again) | 1 |
 
 Cause of the first row (two failures): the first attempt of `apt-install.sh` stopped `apt-get install` after 180 s while dpkg was at its last triggers; dpkg went on with its lock and the other attempts failed on it. Fixed: only the update and the download have a limit, the installation is not stopped (`scripts/apt-install.sh`, `tests/apt_install_test.py`).
+
+The row of pull request 179 is the second failure of the mirrors in `private-bus`: the update or the download did not end on either mirror. Fixed: the packages of the job are kept with actions/cache and installed from it with no mirror (`APT_DEB_CACHE`, docs/CI.md); only a run with a new image of the runner asks the mirrors.

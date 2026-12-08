@@ -560,6 +560,8 @@ jobs:
     if: ${{ !cancelled() && needs.changes.outputs.heavy == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      PRIVATE_BUS_PACKAGES: bubblewrap dbus-daemon dbus-user-session xdg-dbus-proxy xdg-desktop-portal python3-gi gir1.2-glib-2.0 gir1.2-gtk-4.0 sway libglib2.0-bin at-spi2-core
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         timeout-minutes: 5
@@ -595,10 +597,27 @@ jobs:
       - name: Release build
         timeout-minutes: 4
         run: cargo build --locked --release --target x86_64-unknown-linux-musl -p panpak -p panpak-stub
+      # The mirrors of the packages failed this job twice (tests/UNSTABLE.md): the packages are kept with actions/cache, under a key that names the image of the
+      # runner, the list and the script, and installed from it with no mirror (scripts/apt-install.sh, APT_DEB_CACHE). A new image makes a new key, filled once.
+      - name: The key of the packages of this job
+        id: apt-key
+        timeout-minutes: 1
+        run: echo "key=apt-private-bus-$ImageOS-$ImageVersion-$(printf '%s' "$APT_PACKAGES" | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+        env:
+          APT_PACKAGES: ${{ env.PRIVATE_BUS_PACKAGES }}
+      - name: Cache the packages of this job
+        timeout-minutes: 5
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/apt-debs
+          key: ${{ steps.apt-key.outputs.key }}-${{ hashFiles('scripts/apt-install.sh') }}
       - name: Packages, bubblewrap, and a systemd user manager for the runner user
         timeout-minutes: 24
+        env:
+          APT_DEB_CACHE: ${{ runner.temp }}/apt-debs
         run: |
-          ./scripts/apt-install.sh bubblewrap dbus-daemon dbus-user-session xdg-dbus-proxy xdg-desktop-portal python3-gi gir1.2-glib-2.0 gir1.2-gtk-4.0 sway libglib2.0-bin at-spi2-core
+          # shellcheck disable=SC2086 # the list is words
+          ./scripts/apt-install.sh $PRIVATE_BUS_PACKAGES
           # Ubuntu 24.04 lets an unprivileged program make a user namespace only under an AppArmor profile (see the build-test job).
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           sudo loginctl enable-linger "$USER"

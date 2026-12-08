@@ -9,16 +9,49 @@
 # second attempt has the same limit. A slow mirror that works must not turn into a failure (both mirrors were slow on the same day, and a step that used to end in
 # 400 s failed): the third attempt, on the second mirror, has APT_LAST_LIMIT seconds (900 by default), and the downloads of the attempts before are kept by apt and
 # go on from where they stopped. Nothing else changes: the packages are the same, from the same suite, checked by apt against the same signing keys.
-# Test hooks: APT_GET (the command, `sudo apt-get` by default), APT_SOURCES (the files that name the mirror), APT_SUDO (`sudo` by default).
+# APT_DEB_CACHE=<folder> keeps the downloaded packages in that folder (a job saves it with actions/cache, under a key that names the image of the runner and the
+# packages): when it already holds the packages of this list, they are installed from it with dpkg and no mirror is asked. When that fails, or the folder holds
+# another list, the steps above run as without it, never worse. The packages in the folder were downloaded by apt in an earlier run of this repository, checked then
+# against the signing keys; the folder is trusted as the cache of the workflow is.
+# Test hooks: APT_GET (the command, `sudo apt-get` by default), APT_SOURCES (the files that name the mirror), APT_SUDO (`sudo` by default), DPKG (`sudo dpkg`), DPKG_QUERY (`dpkg-query`).
 set -u
 limit="${APT_LIMIT:-180}"
 last_limit="${APT_LAST_LIMIT:-900}"
 apt_get="${APT_GET:-sudo apt-get}"
 sudo_cmd="${APT_SUDO-sudo}"
 sources="${APT_SOURCES:-/etc/apt/sources.list /etc/apt/sources.list.d/ubuntu.sources}"
+dpkg_cmd="${DPKG:-sudo dpkg}"
+dpkg_query="${DPKG_QUERY:-dpkg-query}"
+cache="${APT_DEB_CACHE:-}"
 update=1
 if [ "${1:-}" = "--no-update" ]; then update=0; shift; fi
 [ "$#" -gt 0 ] || { echo "usage: apt-install.sh [--no-update] <package>..." >&2; exit 2; }
+
+if [ -n "$cache" ]; then
+  # The list of the packages is kept with them: a folder made for another list is not used.
+  if [ -f "$cache/packages" ] && [ "$(cat "$cache/packages")" = "$*" ]; then
+    shopt -s nullglob
+    debs=("$cache"/*.deb)
+    shopt -u nullglob
+    if [ "${#debs[@]}" = 0 ] || $dpkg_cmd -i "${debs[@]}" >/dev/null; then
+      missing=""
+      for p in "$@"; do
+        $dpkg_query -W -f='${Status}' "$p" 2>/dev/null | grep -q ' installed$' || missing="$missing $p"
+      done
+      if [ -z "$missing" ]; then
+        echo "apt-install: installed from the cache of the job (${#debs[@]} files)" >&2
+        exit 0
+      fi
+      echo "apt-install: the cache of the job did not install$missing; the mirror is asked" >&2
+    else
+      echo "apt-install: the packages of the cache of the job did not install; the mirror is asked" >&2
+    fi
+    $sudo_cmd dpkg --configure -a >/dev/null 2>&1 || true
+  fi
+  # apt downloads into the folder (only the packages that this list needs); it is saved at the end of the job.
+  $sudo_cmd mkdir -p "$cache/partial"
+  apt_get="$apt_get -o Dir::Cache::archives=$cache/"
+fi
 
 attempt() {
   # Only the part that waits for the network has a limit: the update and the download. Stopping `apt-get install` while dpkg works on the files leaves dpkg running with
@@ -33,7 +66,17 @@ attempt() {
   $apt_get -o DPkg::Lock::Timeout=300 install -y -qq "$@"
 }
 
-attempt "$@" && exit 0
+done_ok() {
+  # The folder is saved by the runner user; the folder of the partial downloads, empty after a download that ended, is not kept.
+  if [ -n "$cache" ]; then
+    $sudo_cmd rmdir "$cache/partial" 2>/dev/null || true
+    $sudo_cmd chown -R "$(id -u):$(id -g)" "$cache"
+    printf '%s' "$*" > "$cache/packages"
+  fi
+  exit 0
+}
+
+attempt "$@" && done_ok "$@"
 status=$?
 echo "apt-install: the first attempt did not finish in ${limit} s or failed (status $status); trying archive.ubuntu.com" >&2
 for f in $sources; do
@@ -42,11 +85,11 @@ done
 $sudo_cmd dpkg --configure -a >/dev/null 2>&1 || true
 # The lists were made from the first mirror: the next attempts always update.
 update=1
-attempt "$@" && exit 0
+attempt "$@" && done_ok "$@"
 status=$?
 echo "apt-install: the second attempt did not finish in ${limit} s or failed (status $status); one more, with ${last_limit} s" >&2
 $sudo_cmd dpkg --configure -a >/dev/null 2>&1 || true
-LIMIT="$last_limit" attempt "$@" && exit 0
+LIMIT="$last_limit" attempt "$@" && done_ok "$@"
 status=$?
 echo "apt-install: the last attempt did not finish in ${last_limit} s or failed (status $status): the packages could not be installed" >&2
 exit 1
