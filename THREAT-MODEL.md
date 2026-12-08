@@ -951,7 +951,8 @@ Status of the project: pre-beta.
   translation of that app, can tell from the ranges whether that app is installed, or was installed and not yet collected by `gc`. It learns
   nothing about files that its package does not name, and nothing of their contents. Before, the ranges depended only on the installed version of
   the same app. It is the price of not downloading a toolkit again for each app. Updates do it however the app was installed; no setting turns it
-  off.
+  off. Flatpak and OSTree do the same: a pull asks only for the objects that the local repository does not have. A setting can be added later if it
+  is needed.
 
 **Platform**
 

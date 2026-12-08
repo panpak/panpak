@@ -16,6 +16,7 @@ import json
 import os
 from pathlib import Path
 import random
+import re
 import socket
 import subprocess
 import sys
@@ -127,7 +128,7 @@ def main():
             results["first_app_package"] = a1.stat().st_size
             assert got < a1.stat().st_size, (got, a1.stat().st_size)
             assert got > 3 * SHARED + OWN, got
-            assert "downloaded bytes:" in out.stdout, out.stdout
+            assert re.search(r"^downloaded \d+ of \d+ \(\d+ files were already on this computer\)$", out.stdout, re.M), out.stdout
             tree = tree_of(store1, "a")
             assert (tree / ".complete").exists()
             assert (tree / "shared1").read_bytes() == shared["shared1"]
@@ -190,7 +191,7 @@ def main():
             got = downloaded(log)
             results["update_with_the_file_of_another_app"] = got
             assert got < SHARED, got
-            assert "files taken from the store:" in out.stdout, out.stdout
+            assert "files were already on this computer" in out.stdout, out.stdout
             assert (tree_of(store4, "a") / "extra").read_bytes() == extra
             # 4b. The same, with the blob of `extra` damaged in the tree of b: the update downloads the chunks of `extra` and makes it right.
             env4b, store4b = fresh_home(tmp, "four-b", port, log)

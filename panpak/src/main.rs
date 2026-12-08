@@ -845,7 +845,7 @@ fn cmd_update(
     let stage_only = stage_only || (quiet && !added.is_empty());
     let (old_v, new_v) = (old_man.app.version.clone(), man.app.version.clone());
     let (mut n_reused, mut n_fetched, mut downloaded) = (0u64, 0u64, 0u64);
-    let (mut n_from_store, mut from_store_bytes) = (0u64, 0u64);
+    let mut n_from_store = 0u64;
     if already_staged {
         if !quiet {
             println!("version {} of {app_id} is already staged", man.app.version);
@@ -885,9 +885,9 @@ fn cmd_update(
             );
         }
         // What the store has already, of this app or of another, is not downloaded either (the stub reads each blob that it reuses against the index).
-        let (needed, n_store, store_bytes) =
+        let (needed, n_store, _) =
             chunks_to_fetch(&store.join("blobs"), &chunks, &entries, &have, &skip);
-        (n_from_store, from_store_bytes) = (n_store, store_bytes);
+        n_from_store = n_store;
         n_reused = (chunks.len() - needed.len()) as u64;
         let (nf, _) = remote.fetch(&staging, &needed)?;
         n_fetched = nf;
@@ -1024,9 +1024,7 @@ fn cmd_update(
                 println!("updated {app_id}: {} -> {} (reused chunks {n_reused}, fetched chunks {n_fetched}, runtime {best_abi})", old_man.app.version, man.app.version);
                 println!("downloaded bytes: {downloaded}");
                 if n_from_store > 0 {
-                    println!(
-                        "files taken from the store: {n_from_store} ({from_store_bytes} bytes)"
-                    );
+                    println!("{n_from_store} files were already on this computer");
                 }
             }
             let _ = dest;
@@ -7231,7 +7229,7 @@ fn install_from_remote(
     work_name.push(format!(".tmp{}", std::process::id()));
     let work_record = PathBuf::from(work_name);
     let none = std::collections::HashSet::new();
-    let (needed, from_store, store_bytes) = chunks_to_fetch(
+    let (needed, from_store, _) = chunks_to_fetch(
         &store.join("blobs"),
         &chunks,
         &entries,
@@ -7277,7 +7275,7 @@ fn install_from_remote(
     let _ = fs::remove_dir(store.join("staging").join(&man.app.id));
     done?;
     println!(
-        "downloaded bytes: {} of {} (files taken from the store: {from_store}, {store_bytes} bytes)",
+        "downloaded {} of {} ({from_store} files were already on this computer)",
         remote.downloaded.load(std::sync::atomic::Ordering::Relaxed),
         remote.total
     );
