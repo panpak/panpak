@@ -7222,12 +7222,14 @@ fn install_from_remote(
     let (chunks, entries) = panpak_core::parse_index(raw_index)?;
     let root_hex = panpak_core::hex(&remote.ft.root);
     let staging = store.join("staging").join(&man.app.id).join(&root_hex);
-    // The record of this version may be there already (the same version installed again). Its name is the id, the version and the root, not the
-    // manifest: another publication of the same files (another channel, another revision) has another record under the same name, and must replace it,
-    // as an install from a file does. The bytes that were there are put back if the install fails.
+    // The tree is made from a record of this publication under a work name in `packages/` (`<record>.tmp<pid>`, which `gc` takes out if the process
+    // dies). The record itself is written only when the tree, the icons and the history are checked: the record of this version may be there already,
+    // named by `current` (the same version installed again, or the same files published again with another manifest), and it must not change before.
     let record =
         panpak_core::record::record_bytes(index_comp, &remote.man_b, &remote.sig_b, remote.ft.root);
-    let before = fs::read(dest).ok();
+    let mut work_name = dest.as_os_str().to_os_string();
+    work_name.push(format!(".tmp{}", std::process::id()));
+    let work_record = PathBuf::from(work_name);
     let none = std::collections::HashSet::new();
     let (needed, from_store, store_bytes) = chunks_to_fetch(
         &store.join("blobs"),
@@ -7238,13 +7240,15 @@ fn install_from_remote(
     );
     let work = || -> Result<()> {
         remote.fetch(&staging, &needed)?;
-        if before.as_deref() != Some(record.as_slice()) {
-            panpak_core::durable::write_file(dest, &record, 0o644)?;
-        }
+        panpak_core::durable::write_file(&work_record, &record, 0o644)?;
         let prepare = || {
             run_prepare(
                 stub,
-                &[dest.as_os_str(), "--chunks".as_ref(), staging.as_os_str()],
+                &[
+                    work_record.as_os_str(),
+                    "--chunks".as_ref(),
+                    staging.as_os_str(),
+                ],
             )
         };
         let mut prepared = prepare();
@@ -7261,19 +7265,16 @@ fn install_from_remote(
             let h = panpak_core::release::read_tree_history(&tree, rel)?;
             panpak_core::release::check_continuity(installed, rel.revision, h.as_deref())?;
         }
+        // One rename: the record was made durable when it was written; then its folder.
+        fs::rename(&work_record, dest).with_context(|| format!("rename to {}", dest.display()))?;
+        panpak_core::durable::fsync_dir(dest.parent().context("a record has a folder")?)?;
         Ok(())
     };
     let done = work();
+    let _ = fs::remove_file(&work_record);
     // Only the folder of this download: an update of the same app may be downloading into another one (it lets go of the lock of the app meanwhile).
     let _ = fs::remove_dir_all(&staging);
     let _ = fs::remove_dir(store.join("staging").join(&man.app.id));
-    if done.is_err() {
-        let _ = match &before {
-            Some(b) if b != &record => panpak_core::durable::write_file(dest, b, 0o644),
-            Some(_) => Ok(()),
-            None => fs::remove_file(dest).map_err(anyhow::Error::from),
-        };
-    }
     done?;
     println!(
         "downloaded bytes: {} of {} (files taken from the store: {from_store}, {store_bytes} bytes)",

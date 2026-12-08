@@ -1175,8 +1175,9 @@ The signed message is the one of §3.0 (label, `version`, `flags`, `root`, manif
   of its package the store has (THREAT-MODEL.md, KL-38).
 - `install <https URL>` reads a package by ranges with the code of `update`: the footer, the manifest, the signature block and the index (the same
   checks as a file, `verify_parts`), then the questions of a first install, then only the chunks of the files that the store does not have. The
-  record is written before the tree is made (it is named by no link until the install ends, and goes if it fails); the icons and the history of the
-  release are read from the tree, as in `update`. The program at the start of the package is not downloaded: an app runs with the runtime of the
+  tree is made from the record under a work name in `packages/` (`<record>.tmp<pid>`, taken out by `gc` if the process dies); the icons and the
+  history of the release are read from the tree, as in `update`, and only then the record gets its name (it may be the record that `current` names:
+  the same version installed again). The program at the start of the package is not downloaded: an app runs with the runtime of the
   store, never with the stub of its package. The server must answer ranges (`206`); one that does not is refused and nothing is installed. The chunks are asked for by ranges [INFORMATIVE]: neighbours with at most
   16 KiB between them in one request (the bytes between are dropped), at most 4 MiB for each response, 6 requests at once; a server that answers 429 or 503 is waited for
   as it asks (`Retry-After`) and the rest goes one request at a time. Nothing that comes is trusted: each chunk is checked by its hash when it is used.

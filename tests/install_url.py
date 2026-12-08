@@ -5,8 +5,10 @@
 Two apps share three large files (as two GTK apps of one image share GTK, GLib and their translations). Checked:
 - an install from an address makes the app as an install from the file does, and does not download the program at the start of the package;
 - a second app from an address downloads only what the store does not have (its own file), not the shared files;
+- the same files and version published again (another revision): the record is replaced, as from a file;
 - a blob of the store that is damaged: the install downloads the chunks of that file and makes it right (never worse than a whole download);
-- an update does not download a file that another app has put in the store;
+- an update does not download a file that another app has put in the store, and makes it right when that blob is damaged;
+- a package of another key than the expected one: nothing is written in the store;
 - a server without ranges: nothing is installed.
 Build release binaries BEFORE invoking this test. Uses an isolated HOME/store.
 """
@@ -213,15 +215,15 @@ def main():
 
         # 5. A package from an address whose key is not the expected one: refused before anything is written in the store.
         (www / "b.panpak").write_bytes(b1.read_bytes())
-        env6, store6 = fresh_home(tmp, "six", port, log)
-        server = serve(tmp, dict(env6, PANPAK_RANGE_LOG=str(log)), "normal")
+        envk, storek = fresh_home(tmp, "wrong-key", port, log)
+        server = serve(tmp, dict(envk, PANPAK_RANGE_LOG=str(log)), "normal")
         try:
             other = "ed25519:" + "ab" * 32
             run([BIN / "panpak", "install", "--yes", "--expect-key", other, "--runtime", BIN / "panpak-stub", "--allow-insecure-http", "--timeout", "5",
-                 f"http://127.0.0.1:{port}/b.panpak"], env6, ok=False)
+                 f"http://127.0.0.1:{port}/b.panpak"], envk, ok=False)
             for d in ("packages", "trees", "staging", "blobs"):
-                assert not (store6 / d).exists() or not any((store6 / d).iterdir()), d
-            assert not (store6 / "apps/org.example.b/current").exists()
+                assert not (storek / d).exists() or not any((storek / d).iterdir()), d
+            assert not (storek / "apps/org.example.b/current").exists()
         finally:
             server.terminate()
             server.wait(timeout=5)

@@ -950,7 +950,8 @@ Status of the project: pre-beta.
   package therefore learns which of its files the store already has. A package that carries a file of another app, for example a library or a
   translation of that app, can tell from the ranges whether that app is installed, or was installed and not yet collected by `gc`. It learns
   nothing about files that its package does not name, and nothing of their contents. Before, the ranges depended only on the installed version of
-  the same app. It is the price of not downloading a toolkit again for each app; a person who does not want it can install from a file.
+  the same app. It is the price of not downloading a toolkit again for each app. Updates do it however the app was installed; no setting turns it
+  off.
 
 **Platform**
 
