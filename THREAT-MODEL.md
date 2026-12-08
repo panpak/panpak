@@ -277,7 +277,9 @@ then call `PermissionStore.DeletePermission` for the app and revoke its document
   `panpak list` and `panpak doctor`, and repaired from the chunks of the update URL when no copy of the app runs (right away, or when the last copy ends; a start never waits for the network). It finds silent damage; it does not
   stop a program that is running as the user from changing a file after the check (or from writing `update-state`), and it is not integrity protection against such a program. Limits that remain:
   a repair from the update URL needs the URL to serve the installed version (when it has moved on, `panpak repair --from <package>` or an update is the way), and only the installed version is
-  read, not `previous`.
+  read, not `previous`. The translations of a language that the tree does not have (`PANPAK-FORMAT.md` §7.8) are not read when they are absent; when such a file is there
+  (for example a tree that a direct start of the package made whole), it is read like any other, so the unsigned list `trees/<root>.langs` can only explain files that are missing,
+  never hide a changed one.
 - **A staged update is applied only as the user would have applied it.** The background job (step 8d) and `panpak update --stage` download and prepare a version; they do not move `current`. `panpak update --all` applies the versions that ask for no new permission and only stages the others: it never accepts permissions, and it refuses `--accept-new-permissions`, `--allow-downgrade`, `--switch-channel`, `--force-host` and `--despite-domain-mismatch`, which stay choices for one app. At the start of the app the stub applies it only when the checks of `PANPAK-FORMAT.md` 6.6 hold again at that moment (signature, pin or a succession signed by the pin, a complete tree), no copy of the app runs, and the version asks for no permission that the installed one lacks: a version that asks for more waits until the user accepts the permissions (`panpak update --accept-new-permissions`), however long that takes. A staging that was tampered with (a link to another record, a record that does not verify, a key that is not the pin) is refused at apply, not trusted from the staging. What it does not do: it does not protect against a program running as the user that replaces `current` or the pin itself (see above).
 - **Test points are not in a release.** The names, the message and the variable that arms a point exist only in test builds; CI fails if a release binary holds one (`scripts/check-no-failpoints.sh`).
 - **The record of an installed version is not a package.** The store keeps the signed index and manifest of each installed version in a file with
@@ -957,7 +959,7 @@ Status of the project: pre-beta.
   the person uses, and when one is added (the job asks for the files of that language alone). The languages are read from the environment, the
   system and AccountsService, and are never passed to the app. A tree may lack the translations of other languages; it never has a file that the
   signed index does not name, and it does not change after it is complete: a language is added by making the tree again, under the same checks
-  as `repair`. `panpak config set translations.languages "*"` writes and downloads every language, so the ranges no longer depend on them.
+  as `repair`. The daily job asks for a new language only when `background.updates` is on. `panpak config set translations.languages "*"` writes and downloads every language, so the ranges no longer depend on them.
 
 **Platform**
 

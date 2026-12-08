@@ -43,6 +43,27 @@ impl Langs {
         }
     }
 
+    /// Whether an entry of an index is written: only a regular file can be left out (a folder or a link at a translation path is always written).
+    pub fn keeps_entry(&self, path: &Path, is_file: bool) -> bool {
+        !is_file || self.keeps(path)
+    }
+
+    /// Whether `want` asks for a group that the index has (`present`, see `groups_in`) and this set (the groups of a tree) lacks. A language that the
+    /// package does not translate is never missing.
+    pub fn lacks_any(&self, want: &Langs, present: &BTreeSet<String>) -> bool {
+        present.iter().any(|g| {
+            let asked = match want {
+                Langs::All => true,
+                Langs::Some(w) => w.contains(g),
+            };
+            let has = match self {
+                Langs::All => true,
+                Langs::Some(h) => h.contains(g),
+            };
+            asked && !has
+        })
+    }
+
     /// Both sets together (what a tree keeps when a new language comes).
     pub fn union(&self, other: &Langs) -> Langs {
         match (self, other) {
@@ -86,6 +107,14 @@ impl Langs {
     }
 }
 
+/// The groups that an index has: those of its regular files at a translation path (`paths` gives each path and whether it is a regular file).
+pub fn groups_in<'a>(paths: impl Iterator<Item = (&'a Path, bool)>) -> BTreeSet<String> {
+    paths
+        .filter(|(_, f)| *f)
+        .filter_map(|(p, _)| group_of(p))
+        .collect()
+}
+
 /// The file beside a tree that lists its groups.
 pub fn langs_path(trees: &Path, root_hex: &str) -> std::path::PathBuf {
     trees.join(format!("{root_hex}.langs"))
@@ -95,6 +124,7 @@ pub fn langs_path(trees: &Path, root_hex: &str) -> std::path::PathBuf {
 pub fn read_tree_langs(trees: &Path, root_hex: &str) -> Langs {
     std::fs::read_to_string(langs_path(trees, root_hex))
         .ok()
+        .filter(|t| t.len() <= 64 * 1024)
         .and_then(|s| Langs::from_arg(&s))
         .unwrap_or(Langs::All)
 }
@@ -227,6 +257,8 @@ mod tests {
         assert!(!l.keeps(Path::new("share/locale/de/LC_MESSAGES/a.mo")));
         assert!(l.keeps(Path::new("lib/libgtk-4.so.1")));
         assert!(Langs::All.keeps(Path::new("share/locale/de/LC_MESSAGES/a.mo")));
+        assert!(l.keeps_entry(Path::new("share/locale/de/LC_MESSAGES/a.mo"), false));
+        assert!(!l.keeps_entry(Path::new("share/locale/de/LC_MESSAGES/a.mo"), true));
         assert_eq!(Langs::from_arg("*"), Some(Langs::All));
         assert_eq!(Langs::from_arg("it,../x"), None);
         assert_eq!(Langs::from_arg("IT"), None);
@@ -235,6 +267,18 @@ mod tests {
         assert!(!l.covers(&de));
         assert!(l.union(&de).covers(&de) && l.union(&de).covers(&l));
         assert!(Langs::All.covers(&de) && !de.covers(&Langs::All));
+        // A language that the package does not translate is not missing.
+        let present: BTreeSet<String> = ["en", "it"].iter().map(|s| s.to_string()).collect();
+        assert!(
+            !l.lacks_any(&de, &present) && !l.lacks_any(&Langs::All.union(&l), &BTreeSet::new())
+        );
+        assert!(de.lacks_any(&l, &present) && l.lacks_any(&Langs::All, &["de".to_string()].into()));
+        assert!(!Langs::All.lacks_any(&Langs::All, &present));
+        let paths = [
+            (Path::new("share/locale/it/LC_MESSAGES/a.mo"), true),
+            (Path::new("share/locale/de/LC_MESSAGES/b.mo"), false),
+        ];
+        assert_eq!(groups_in(paths.into_iter()), ["it".to_string()].into());
     }
 
     #[test]

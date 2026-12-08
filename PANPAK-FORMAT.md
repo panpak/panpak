@@ -1255,7 +1255,7 @@ running app runs: it stages (6.6), applies only when no copy runs, and repairs o
 2. **The notice of a security update.** A staged version that carries the mark of a security update (`record::security_mark`; the mark belongs to the signed index and its format is not fixed
    yet, so nothing is a mark today) and that is not applied because a copy of the app runs is shown once to the user by the notification portal (`org.freedesktop.portal.Notification.AddNotification`, called with the D-Bus client of panpak
    when a session bus exists): it says that a restart applies it. `notified` keeps the root of the version already announced.
-3. **The languages**: when the person uses a language whose translations the tree of the installed version does not have and the app has an update URL, the
+3. **The languages**, when `background.updates` is on: when the person uses a language whose translations the tree of the installed version does not have and the app has an update URL, the
    job adds them as `panpak repair` does, when no copy runs (§7.8).
 4. **The verification**, when `background.verify_mb` is not 0: the files of the installed version are read in the order of the signed index from `cursor`, until the megabytes of the day (`verify_day`,
    `verified_bytes`) or 20 s are used, always at least one file; the end of the list is a round (`last_round`, cursor back to 0). A file that is missing or does not match is counted in `damaged`
@@ -1952,8 +1952,9 @@ they are written whole, as before.
 
 **The groups of a tree.** The runtime writes the list of the groups that it wrote beside the tree, in `trees/<root>.langs` (`en,it`, or `*` for every
 group), durably before the tree is complete; a tree without the list has every group (a tree made before). `verify`, `repair` and the verification
-of the background job (§6.7) count a file of a group that the list does not name as not downloaded, not as missing; a file of a listed group that is
-missing or does not match is damage, as before. A tree does not change after it is complete: a language is added by making the tree again, with the
+of the background job (§6.7) count a file of a group that the list does not name as not downloaded when it is absent; a file that is there is checked
+like any other (the list is not signed, so it can only explain files that are missing), and a file of a listed group that is missing or does not
+match is damage, as before. Only regular files are left out: a folder or a link at such a path is always written. A tree does not change after it is complete: a language is added by making the tree again, with the
 same steps as `repair`.
 
 **The languages of the person**, read by `panpak` (install, update, repair, the background job) and never by the stub at a start: `en`; the
@@ -1967,7 +1968,7 @@ The setting `translations.languages` (`it;de`, or `*` for every group) replaces 
 - **update** writes the groups of the installed tree and those of the person, and downloads only their files.
 - **repair** makes the tree again when a group of the person is not in its list, and downloads only the files of the groups that are new, from the
   update address of the app (refused, as for any repair, when it serves another version) or from `--from <package>`.
-- **The background job** (§6.7) runs that repair when the person uses a language that the tree of the installed version does not have, and the app has an
+- **The background job** (§6.7), when `background.updates` is on, runs that repair when the person uses a language that the tree of the installed version does not have, and the app has an
   update address, when no copy runs. The language comes within a day, or at once with `panpak repair <id>`. A language that the person no longer uses is not
   taken out.
 

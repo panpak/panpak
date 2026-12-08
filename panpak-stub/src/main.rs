@@ -2962,7 +2962,7 @@ fn cmd_prepare(args: &[String]) -> Result<()> {
     // tree is never `.complete` without it.
     let entries: Vec<Entry> = all_entries
         .iter()
-        .filter(|e| langs.keeps(&e.path))
+        .filter(|e| langs.keeps_entry(&e.path, matches!(e.kind, Kind::File { .. })))
         .cloned()
         .collect();
     // The groups that the tree of this root had (a tree made again by `repair` reads its old files): read before the list is written again.
@@ -2998,7 +2998,7 @@ fn cmd_prepare(args: &[String]) -> Result<()> {
                     // Only the files that the tree has: the groups of translations that it left out are not there to read.
                     let present: Vec<Entry> = all_entries
                         .iter()
-                        .filter(|e| had.keeps(&e.path))
+                        .filter(|e| had.keeps_entry(&e.path, matches!(e.kind, Kind::File { .. })))
                         .cloned()
                         .collect();
                     Some((t.clone(), chunks.clone(), present))
@@ -3014,7 +3014,7 @@ fn cmd_prepare(args: &[String]) -> Result<()> {
                         panpak_core::langs::read_tree_langs(&store.join("trees"), &hex(&oft.root));
                     let oentries: Vec<Entry> = oentries
                         .into_iter()
-                        .filter(|e| had.keeps(&e.path))
+                        .filter(|e| had.keeps_entry(&e.path, matches!(e.kind, Kind::File { .. })))
                         .collect();
                     Some((store.join("trees").join(hex(&oft.root)), ochunks, oentries))
                 }
@@ -3243,7 +3243,7 @@ fn real_main() -> Result<()> {
         materialize(&mut f, &store, &ft.root, &chunks, &entries)?
     };
     stage("tree ready");
-    // Programs that name their interpreter under `/t` find it only in the isolated view, where `/t` is the link to the tree (PANPAK-FORMAT.md §7.8). The files
+    // Programs that name their interpreter under `/t` find it only in the isolated view, where `/t` is the link to the tree (PANPAK-FORMAT.md §7.4). The files
     // are read only on a start without the view (or under the socket probe, which runs without it): a start in the view does not count them.
     let in_view =
         view_usable && !std::env::var_os("PANPAK_SOCKET_PROBE").is_some_and(|v| !v.is_empty());

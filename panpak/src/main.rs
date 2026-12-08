@@ -1408,8 +1408,6 @@ fn run_prepare(stub: &Path, args: &[&std::ffi::OsStr]) -> Result<()> {
     Ok(())
 }
 
-/// What is wrong with a tree compared with the signed index of its version: the files that are missing, of another size, with another content, or
-/// of another kind, and the hashes of the chunks that are right (a damaged file may still hold some). The tree is read, never changed.
 /// The groups of translations of a tree of the store (`trees/<root>.langs`); every group for a tree without the list, or a path that is not a tree.
 fn tree_langs(tree: &Path) -> panpak_core::langs::Langs {
     match (tree.parent(), tree.file_name().and_then(|n| n.to_str())) {
@@ -1422,11 +1420,13 @@ fn tree_langs(tree: &Path) -> panpak_core::langs::Langs {
 fn kept_entries(entries: &[Entry], langs: &panpak_core::langs::Langs) -> Vec<Entry> {
     entries
         .iter()
-        .filter(|e| langs.keeps(&e.path))
+        .filter(|e| langs.keeps_entry(&e.path, matches!(e.kind, Kind::File { .. })))
         .cloned()
         .collect()
 }
 
+/// What is wrong with a tree compared with the signed index of its version: the files that are missing, of another size, with another content, or
+/// of another kind, and the hashes of the chunks that are right (a damaged file may still hold some). The tree is read, never changed.
 fn verify_tree(
     tree: &Path,
     chunks: &[panpak_core::Chunk],
@@ -1449,8 +1449,15 @@ fn verify_tree_with(
     let mut good = std::collections::HashSet::new();
     // The groups of translations that the tree left out are not downloaded, not missing (PANPAK-FORMAT.md §7.8).
     let langs = tree_langs(tree);
-    for e in entries.iter().filter(|e| langs.keeps(&e.path)) {
+    for e in entries {
         let path = tree.join(&e.path);
+        // A file of a group that the list does not name is skipped only when it is not there: a file that is there is checked like any other, so a
+        // wrong list (it is not signed) never hides a changed file.
+        if !langs.keeps_entry(&e.path, matches!(e.kind, Kind::File { .. }))
+            && fs::symlink_metadata(&path).is_err()
+        {
+            continue;
+        }
         let ok = match &e.kind {
             Kind::Dir => fs::symlink_metadata(&path).is_ok_and(|m| m.is_dir()),
             Kind::Link(t) => fs::read_link(&path).is_ok_and(|l| l.to_str() == Some(t.as_str())),
@@ -1762,7 +1769,12 @@ fn cmd_repair(
     } else {
         (Vec::new(), good_from_tree(&tree, &chunks, &entries))
     };
-    let new_langs = !had.covers(&langs);
+    let present = panpak_core::langs::groups_in(
+        entries
+            .iter()
+            .map(|e| (e.path.as_path(), matches!(e.kind, Kind::File { .. }))),
+    );
+    let new_langs = had.lacks_any(&langs, &present);
     let entries = kept_entries(&entries, &langs);
     if complete && bad.is_empty() && !new_langs {
         println!(
@@ -3512,7 +3524,7 @@ fn cmd_pack(
             .collect();
         // What each file is is read here, once, and signed with the index; the ELF files give their libraries.
         let mut elfs: Vec<panpak_core::modules::ElfFile> = Vec::new();
-        // The programs whose interpreter is under `/t`, the tree in the isolated view (PANPAK-FORMAT.md §7.8), and that interpreter.
+        // The programs whose interpreter is under `/t`, the tree in the isolated view (PANPAK-FORMAT.md §7.4), and that interpreter.
         let mut under_t: Vec<(PathBuf, Vec<u8>)> = Vec::new();
         for p in payload.iter_mut() {
             if let (Some(src), None, Kind::File { .. }) = (&p.source, &p.data, &p.entry.kind) {
@@ -4885,7 +4897,7 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
                 let mut r = fs.file(h).reader();
                 let file = tw.write_from(rel, &mut r, node.header.permissions as u32 & 0o7777)?;
                 // A program that names its loader relative to the working folder (`.//usr/lib64/ld-linux-x86-64.so.2`) starts only from the root of the
-                // tree; in the isolated view the tree is also at `/t`, so the interpreter is rewritten to that path, in place (PANPAK-FORMAT.md §7.8).
+                // tree; in the isolated view the tree is also at `/t`, so the interpreter is rewritten to that path, in place (PANPAK-FORMAT.md §7.4).
                 match panpak_core::interp::rewrite(&file)
                     .with_context(|| format!("read the interpreter of {}", rel.display()))?
                 {

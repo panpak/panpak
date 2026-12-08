@@ -286,7 +286,7 @@ pub fn cmd_background(
 
     // 3. A language of the person that the tree of the installed version left out (PANPAK-FORMAT.md §7.8): its translations are downloaded by the
     // repair, from the address of the app, when no copy runs.
-    if has_url && languages_missing(&store, &appdir) {
+    if config.updates && has_url && languages_missing(&store, &appdir) {
         try_repair(app_id, allow_insecure);
     }
 
@@ -406,11 +406,21 @@ fn languages_missing(store: &Path, appdir: &Path) -> bool {
     let Ok(o) = panpak_core::record::open_verified(&rec) else {
         return false;
     };
+    let Ok((_, entries)) = panpak_core::parse_index(&o.raw_index) else {
+        return false;
+    };
+    // Only the groups that the package has: a language that it does not translate is never missing.
+    let present = panpak_core::langs::groups_in(entries.iter().map(|e| {
+        (
+            e.path.as_path(),
+            matches!(e.kind, panpak_core::Kind::File { .. }),
+        )
+    }));
     let had = panpak_core::langs::read_tree_langs(
         &store.join("trees"),
         &panpak_core::hex(&o.footer.root),
     );
-    !had.covers(&panpak_core::langs::current_user_langs())
+    had.lacks_any(&panpak_core::langs::current_user_langs(), &present)
 }
 
 /// The repair of files that the job found damaged, when no copy of the app runs (nothing is asked). The stub does not run it at a start: the start waits for nothing.

@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""The translations by language (PANPAK-FORMAT.md section 7.4): only the languages of the person, and English, are written and downloaded.
+"""The translations by language (PANPAK-FORMAT.md section 7.8): only the languages of the person, and English, are written and downloaded.
 
 A package has the translations of four languages at the root (`share/locale/<L>/LC_MESSAGES/app.mo`: en, eo, pt_BR, tlh). The person uses eo
 (`LANGUAGE`). Checked:
 - an install from a file writes en and eo, not pt and tlh, and lists them in `trees/<root>.langs`; `verify` does not count the others as missing;
 - an install from an address does not download the files of pt and tlh;
 - the setting `translations.languages` adds pt, and `repair` downloads only its file;
-- the background job adds a language that the person uses now (tlh), from the address of the app;
+- the background job adds a language that the person uses now (tlh), from the address of the app; a language that the package does not
+  translate (fr) downloads nothing and does not make the tree again;
 - an update downloads only the translations of the languages that the tree has;
-- a written translation that is damaged is still found by `verify`.
+- a written translation that is damaged is still found by `verify`, and so is a changed file of a language that the list does not name.
 Build release binaries BEFORE invoking this test. Uses an isolated HOME/store.
 """
 import json
@@ -150,6 +151,19 @@ def main():
         out = run([BIN / "panpak", "verify", APP], envf, ok=False)
         assert "app.mo" in out.stdout + out.stderr, out.stdout + out.stderr
 
+        # 1c. A file of a group that the list does not name, but that is there: checked like any other (the list is not signed).
+        envc, storec = fresh_home(tmp, "file-extra", port, log)
+        run([BIN / "panpak", "install", "--yes", "--trust-first-key", "--runtime", BIN / "panpak-stub", v1], envc)
+        tree = tree_of(storec)
+        extra = tree / "share/locale/tlh/LC_MESSAGES"
+        assert extra.is_dir() and not (extra / "app.mo").exists(), "the folders are written, the file is not"
+        extra.chmod(0o755)
+        (extra / "app.mo").write_bytes(mo("tlh", "1.0"))
+        run([BIN / "panpak", "verify", APP], envc)
+        (extra / "app.mo").write_bytes(b"x" + mo("tlh", "1.0")[1:])
+        out = run([BIN / "panpak", "verify", APP], envc, ok=False)
+        assert "tlh" in out.stdout + out.stderr, out.stdout + out.stderr
+
         server = serve(tmp, dict(env, PORT=str(port), PANPAK_RANGE_LOG=str(log)))
         try:
             # 2. From an address: the files of pt and tlh are not downloaded.
@@ -181,6 +195,15 @@ def main():
             assert written(storeu) == ["en", "eo", "pt_BR", "tlh"], written(storeu)
             assert MO <= got < 2 * MO + 20000, got
             run([BIN / "panpak", "verify", APP], envb)
+
+            # 4b. A language that the package does not translate is not missing: nothing is downloaded, the tree is not made again.
+            envn = dict(envu, LANGUAGE="fr:tlh:eo")
+            before = tree_of(storeu).stat().st_ino
+            out = run([BIN / "panpak", "repair", "--allow-insecure-http", "--timeout", "5", APP], envn)
+            assert "nothing to repair" in out.stdout, out.stdout
+            run([BIN / "panpak", "background", "--force", "--allow-insecure-http", APP], envn)
+            assert downloaded(log) < 20000
+            assert tree_of(storeu).stat().st_ino == before, "the tree is the same"
 
             # 5. An update downloads only the translations of the languages of the tree (en and eo here, every file changed).
             envd, stored = fresh_home(tmp, "update", port, log)
