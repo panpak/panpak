@@ -109,6 +109,20 @@ def main():
         # An unknown base is not a reason to skip anything: the level is full.
         rc, out = level(repo, 'no-such-branch')
         need(rc == 0 and 'level full' in out, out)
+        # 8 jobs and 8 test threads unless the caller sets them.
+        env = {k: v for k, v in os.environ.items() if k not in ('CARGO_BUILD_JOBS', 'RUST_TEST_THREADS')}
+        p = subprocess.run([str(repo / 'scripts/ci-local.sh'), '--print-level'], capture_output=True, text=True, cwd=repo, env=env)
+        need('8 jobs of cargo (CARGO_BUILD_JOBS), 8 threads of the tests' in p.stdout, p.stdout + p.stderr)
+        p = subprocess.run([str(repo / 'scripts/ci-local.sh'), '--print-level'], capture_output=True, text=True, cwd=repo, env=dict(env, CARGO_BUILD_JOBS='3'))
+        need('3 jobs of cargo' in p.stdout, p.stdout + p.stderr)
+        # A venv named for Zig that has no ziglang stops the run at once, with its name (no build starts).
+        p = subprocess.run([str(repo / 'scripts/ci-local.sh'), '--full'], capture_output=True, text=True, cwd=repo,
+                           env=dict(env, PANPAK_ZIG_VENV=str(repo / 'no-venv')), timeout=60)
+        need(p.returncode == 2 and f'PANPAK_ZIG_VENV={repo / "no-venv"}: no Python venv with the ziglang wheel' in p.stderr, f'{p.returncode} {p.stderr}')
+    # The output of the double build goes to stderr through the descriptor of the run: `tee /dev/stderr` opened the file again from its start and
+    # truncated a log given with `2>log`.
+    text = (ROOT / 'scripts/ci-local.sh').read_text()
+    need('tee /dev/stderr' not in text and text.count('tee >(cat >&2)') == 2, 'the double build must not reopen /dev/stderr')
     print('the levels of ci-local.sh: ok')
 
 

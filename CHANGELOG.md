@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **`scripts/ci-local.sh`: a log given with `2>log` is no longer cut; 8 jobs; Zig checked before the first step.** The double build printed its
+  output through `tee /dev/stderr`, which opened the log again from its start: what came before was replaced by NUL bytes. It now writes
+  through the descriptor of the run. The script runs at most 8 jobs of cargo and 8 threads of the tests unless `CARGO_BUILD_JOBS` or
+  `RUST_TEST_THREADS` is set, and says so at the top. Zig is also found in a venv `.venv-zig` at the root of the repository; a
+  `PANPAK_ZIG_VENV` without the wheel, or a Zig that is not the pinned version, stops the run before the first step with what to do.
 - **The GLib of a package is one family, decided by the rules of the Wayland family (PANPAK-FORMAT.md §7.7).** GIO opens the modules of the
   system lazily: a module built for a newer GLib than the package's stopped the app at the first function that the older GLib lacks
   (`symbol lookup error`, seen with a test module on Ubuntu 26.04 and Fedora 45). Now the members that a package carries (`libglib-2.0`,

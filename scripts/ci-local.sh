@@ -30,6 +30,9 @@
 # there and what it left in /tmp outside it. A test that leaves a folder fails the run, unless the name matches a line of tests/ci-tmp-allowed.txt (a reason on the same line).
 # The folder of the run is removed with rmdir only when it is empty; when something was left it is kept and named, to be looked at and cleaned by hand.
 #
+# Jobs: at most 8 jobs of cargo and 8 threads of the tests (CARGO_BUILD_JOBS, RUST_TEST_THREADS), unless the caller sets them. Zig: PANPAK_ZIG, `zig` on PATH,
+# the venv PANPAK_ZIG_VENV or `.venv-zig` at the root, or the wheel of `python3`; it must be the pinned version, checked before the first step.
+#
 # Priority limits: every heavy step runs under `nice -n 19` and `ionice -c 3`; PANPAK_LOWRUN=<wrapper> puts a wrapper in front instead (a systemd scope with a
 # memory cap, made with systemd-run). Never run it from a graphical terminal's tests by hand with another environment: the runners take the
 # desktop out of the environment of the tests (CONTRIBUTING.md).
@@ -78,6 +81,9 @@ if [ "$level" = docs ] && git diff -z --name-only --no-renames "$base...HEAD" | 
 	reason="README.md or docs/ERRORS.md changed: two cargo tests read them"
 fi
 echo "ci-local: level $level ($reason)"
+# At most 8 jobs of cargo and 8 threads of the tests (heat and memory of a work machine); a value set by the caller wins.
+export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-8}" RUST_TEST_THREADS="${RUST_TEST_THREADS:-8}"
+echo "ci-local: $CARGO_BUILD_JOBS jobs of cargo (CARGO_BUILD_JOBS), $RUST_TEST_THREADS threads of the tests (RUST_TEST_THREADS)"
 [ "$print_level" = 1 ] && [ "$level" != round ] && exit 0
 changed=""
 if [ "$level" = round ]; then
@@ -93,13 +99,27 @@ need_zig=false
 case "$level" in full | round) need_zig=true ;; docs) [ "$repro_changed" = true ] && need_zig=true ;; esac
 
 # The Zig that builds for musl: the one of the pinned wheel (scripts/zig-env.sh finds it); a venv of it on PATH is allowed, but not its python3 (it would hide the system one).
-if [ -n "${PANPAK_ZIG_VENV:-}" ]; then
-	zigdir=$("$PANPAK_ZIG_VENV/bin/python" -c 'import os, ziglang; print(os.path.dirname(ziglang.__file__))' 2>/dev/null) && export PATH="$zigdir:$PATH"
+# The venv is PANPAK_ZIG_VENV, else `.venv-zig` at the root of the repository when it is there.
+if [ -z "${PANPAK_ZIG_VENV:-}" ] && [ -x .venv-zig/bin/python ]; then
+	PANPAK_ZIG_VENV="$PWD/.venv-zig"
 fi
-# The steps that build for musl need Zig. Say it now, not at a step far down.
-if [ "$need_zig" = true ] && [ -z "${PANPAK_ZIG:-}" ] && ! command -v zig >/dev/null 2>&1 && ! python3 -c 'import ziglang' >/dev/null 2>&1; then
-	echo "Zig was not found: put \`zig\` on PATH, or set PANPAK_ZIG (the zig executable) or PANPAK_ZIG_VENV (a Python venv that holds the pinned ziglang wheel, tools/requirements-zig.txt). \`--quick\` and the level docs (unless the hashes file changed) do not need it." >&2
-	exit 2
+if [ -n "${PANPAK_ZIG_VENV:-}" ] && [ "$need_zig" = true ]; then
+	if ! zigdir=$("$PANPAK_ZIG_VENV/bin/python" -c 'import os, ziglang; print(os.path.dirname(ziglang.__file__))' 2>/dev/null); then
+		echo "PANPAK_ZIG_VENV=$PANPAK_ZIG_VENV: no Python venv with the ziglang wheel there (make it with: python3 -m venv <folder> && <folder>/bin/pip install --require-hashes -r tools/requirements-zig.txt)." >&2
+		exit 2
+	fi
+	export PATH="$zigdir:$PATH"
+fi
+# The steps that build for musl need the pinned Zig. Say it now, not at a step far down.
+if [ "$need_zig" = true ]; then
+	if [ -z "${PANPAK_ZIG:-}" ] && ! command -v zig >/dev/null 2>&1 && ! python3 -c 'import ziglang' >/dev/null 2>&1; then
+		echo "Zig was not found: put \`zig\` on PATH, or set PANPAK_ZIG (the zig executable) or PANPAK_ZIG_VENV (a Python venv that holds the pinned ziglang wheel, tools/requirements-zig.txt), or make that venv in \`.venv-zig\` at the root of the repository. \`--quick\` and the level docs (unless the hashes file changed) do not need it." >&2
+		exit 2
+	fi
+	# shellcheck source=zig-env.sh
+	if ! (. scripts/zig-env.sh && zig_check); then
+		exit 2
+	fi
 fi
 
 lowrun() {
@@ -235,7 +255,7 @@ if [ "$level" = round ]; then
 	fi
 fi
 if [ "$level" = docs ] && [ "$repro_changed" = true ]; then
-	step "reproducible build: the reference is what the script makes (REPRODUCIBLE-HASHES.md changed)" bash -c 'lowrun() { "$@"; }; out=$(./scripts/repro-build.sh --update | tee /dev/stderr) && printf "%s\n" "$out" | grep -q IDENTICAL && git diff --exit-code -- REPRODUCIBLE-HASHES.md'
+	step "reproducible build: the reference is what the script makes (REPRODUCIBLE-HASHES.md changed)" bash -c 'lowrun() { "$@"; }; out=$(./scripts/repro-build.sh --update | tee >(cat >&2)) && printf "%s\n" "$out" | grep -q IDENTICAL && git diff --exit-code -- REPRODUCIBLE-HASHES.md'
 fi
 if [ "$level" = full ]; then
 	step "build for the tests that start the programs (debug, musl)" lowrun cargo build --locked --target x86_64-unknown-linux-musl -p panpak -p panpak-stub
@@ -259,7 +279,7 @@ if [ "$level" = full ]; then
 		step "$line" bash -c "$line"
 	done
 	# The reference of the reproducible build, last: the double build starts from nothing and takes the longest. It is compared with the committed file.
-	step "reproducible build: the reference is what the script makes" bash -c 'lowrun() { "$@"; }; out=$(./scripts/repro-build.sh --update | tee /dev/stderr) && printf "%s\n" "$out" | grep -q IDENTICAL && git diff --exit-code -- REPRODUCIBLE-HASHES.md'
+	step "reproducible build: the reference is what the script makes" bash -c 'lowrun() { "$@"; }; out=$(./scripts/repro-build.sh --update | tee >(cat >&2)) && printf "%s\n" "$out" | grep -q IDENTICAL && git diff --exit-code -- REPRODUCIBLE-HASHES.md'
 fi
 
 printf '\n--------\n'
