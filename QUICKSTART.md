@@ -104,6 +104,7 @@ panpak install hello.panpak               # puts the runtime that comes with pan
                                           # TOFU: confirm with y/yes to pin the key
 # panpak install --expect-key ed25519:<the key the author published> hello.panpak   # no question; another key is refused and nothing is pinned
 # panpak install --trust-first-key hello.panpak     # no question; you trust the key of this file (a script: add --yes for the other questions)
+# panpak install https://example.org/hello.panpak  # from an address: only the files that the store does not have are downloaded
 ~/.local/bin/org.example.hello       # launcher on the installed runtime
 ```
 
@@ -152,7 +153,7 @@ goes on, and you still say whom you trust). `--offline` (one command) and `panpa
 ## Update, roll back, repair, and the software bill of materials
 
 ```sh
-panpak update org.example.app      # downloads only the chunks that the installed version does not have, and moves `current` when all is on disk
+panpak update org.example.app      # downloads only the chunks that the installed version and the store do not have, and moves `current` when all is on disk
 panpak update --all                # every installed app; a version with new permissions waits for `panpak update <id>`
 panpak rollback org.example.app    # back to the previous version (the one that was installed before the last update)
 panpak repair org.example.app      # the files right again, from the update URL or from `--from <package>`

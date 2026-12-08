@@ -267,7 +267,7 @@ then call `PermissionStore.DeletePermission` for the app and revoke its document
   *Guaranteed, and tested:* the signature and the pin are checked at every start; a version is never named (`current`, a tree, a blob) before what it leads to is on disk,
   so a crash or a power loss leaves the app on a whole version (`tests/interrupt_8a.py`, `tests/blob_visibility.py`, `tests/failpoints.py`: every step of every command stopped);
   a blob in `blobs/` was complete and on disk when it got its name (on ext4, btrfs, xfs and f2fs with Linux 5.17 or later by one `syncfs` of the file system, which also
-  waits for the data other programs have not written back there, so a program that keeps writing can slow an install but not make it name a blob early; elsewhere by an `fsync` of each file); two commands never change one app at once (the lock of the app); `install`, `update` and `repair` check every blob they reuse
+  waits for the data other programs have not written back there, so a program that keeps writing can slow an install but not make it name a blob early; elsewhere by an `fsync` of each file); two commands never change one app at once (the lock of the app); `install` (from a file or from an address), `update` and `repair` check every blob they reuse, also a blob that another app put in the store and that is why a file was not downloaded (a blob that does not match is made again from chunks downloaded then),
   against the signed index, large or small (the file of a tree is a hard link to the blob, so a tree would inherit a damaged or altered file; this replaces the rule of step 8d that `install` did not hash a blob that was in the store, and costs one read of the file); `panpak doctor <app id>` compares the whole tree with the signed index; a start whose files are gone stops with a message and a command (`PANPAK-E2007`).
   *Not guaranteed:* that the files are what they were at install. a start does not hash the tree, because **a program
   that can write the store of the user can change an installed tree** (and the launchers, the records, `panpak` itself): the signature cannot protect against what runs as the user outside the sandbox.
@@ -608,7 +608,7 @@ Ubuntu 24.04 (closed list and direct checks; the stub itself was run only with t
   and to the Internet, DNS included) and use any non-TCP protocol the kernel offers; that is an
   exfiltration channel. An app that asks for network (`network = true` or a port) shares the network
   namespace of the host and has the resolver; UDP is open for it in both cases.
-- **The `panpak update` network**: HTTPS only (HTTP only to
+- **The network of `panpak update` and of `panpak install <address>`** (one client): HTTPS only (HTTP only to
   localhost/test with flag, never redirects); max 3 redirects without
   downgrade; timeouts; caps on manifest/index/file before allocating;
   reads limited to `expected+1`; incoherent Content-Range or wrong
@@ -945,6 +945,12 @@ Status of the project: pre-beta.
   widens it. The decision is read from the farm of the app, which the runtime makes outside the view; a farm changed by the user can only make the
   view show the folders, which the app could read before the family. Without the isolated view nothing is hidden, and the package's copy loads
   the system's providers, as before (a crash where their interface differs, not a widening).
+- **KL-38 The ranges that a download asks for show which files the store has.** `update` (also from the daily job, with nobody asked) and
+  `install` from an address leave out every file whose blob is in the store, whichever app put it there (PANPAK-FORMAT.md §6.3). The server of a
+  package therefore learns which of its files the store already has. A package that carries a file of another app, for example a library or a
+  translation of that app, can tell from the ranges whether that app is installed, or was installed and not yet collected by `gc`. It learns
+  nothing about files that its package does not name, and nothing of their contents. Before, the ranges depended only on the installed version of
+  the same app. It is the price of not downloading a toolkit again for each app; a person who does not want it can install from a file.
 
 **Platform**
 

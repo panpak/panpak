@@ -145,6 +145,19 @@ def main():
             assert (tb / "extra").read_bytes() == extra
             run([BIN / "panpak", "verify", "org.example.b"], env1)
 
+            # 2b. The same files and version published again with a higher revision: the record has the same name and other bytes, and is replaced, as
+            # from a file (the installed version must follow the manifest that was accepted).
+            rec = (store1 / "apps/org.example.b/current").resolve()
+            old_rec = rec.read_bytes()
+            run([BIN / "panpak", "resign", b1, "--secret-file", tmp / "secret.key", "--id", "org.example.b", "--version", "1.0", "--revision", "7",
+                 "--update-url", f"http://127.0.0.1:{port}/b.panpak", "-o", www / "b.panpak"], env)
+            install_url(env1, "b")
+            downloaded(log)
+            assert (store1 / "apps/org.example.b/current").resolve() == rec, "the same name"
+            assert rec.read_bytes() != old_rec, "the record of the new publication"
+            assert b"revision = 7" in rec.read_bytes(), "the manifest that was accepted"
+            (www / "b.panpak").write_bytes(b1.read_bytes())
+
             # 3. A damaged blob of the store: the install of an app that needs it downloads the chunks of that file and makes it right.
             env3, store3 = fresh_home(tmp, "three", port, log)
             install_url(env3, "a")
@@ -177,11 +190,43 @@ def main():
             assert got < SHARED, got
             assert "files taken from the store:" in out.stdout, out.stdout
             assert (tree_of(store4, "a") / "extra").read_bytes() == extra
+            # 4b. The same, with the blob of `extra` damaged in the tree of b: the update downloads the chunks of `extra` and makes it right.
+            env4b, store4b = fresh_home(tmp, "four-b", port, log)
+            (www / "a.panpak").write_bytes(a1.read_bytes())
+            run([BIN / "panpak", "install", "--yes", "--trust-first-key", "--runtime", BIN / "panpak-stub", a1], env4b)
+            run([BIN / "panpak", "install", "--yes", "--trust-first-key", "--runtime", BIN / "panpak-stub", b1], env4b)
+            (www / "a.panpak").write_bytes(a2.read_bytes())
+            victim = tree_of(store4b, "b") / "extra"
+            victim.chmod(0o644)
+            victim.write_bytes(bytes([extra[0] ^ 255]) + extra[1:])
+            victim.chmod(0o444)
+            downloaded(log)
+            run([BIN / "panpak", "update", "--allow-insecure-http", "--timeout", "5", "org.example.a"], env4b)
+            got = downloaded(log)
+            results["update_with_a_damaged_blob_of_another_app"] = got
+            assert got > SHARED, got
+            assert (tree_of(store4b, "a") / "extra").read_bytes() == extra
+            run([BIN / "panpak", "verify", "org.example.a"], env4b)
         finally:
             server.terminate()
             server.wait(timeout=5)
 
-        # 5. A server that does not answer ranges: nothing is installed.
+        # 5. A package from an address whose key is not the expected one: refused before anything is written in the store.
+        (www / "b.panpak").write_bytes(b1.read_bytes())
+        env6, store6 = fresh_home(tmp, "six", port, log)
+        server = serve(tmp, dict(env6, PANPAK_RANGE_LOG=str(log)), "normal")
+        try:
+            other = "ed25519:" + "ab" * 32
+            run([BIN / "panpak", "install", "--yes", "--expect-key", other, "--runtime", BIN / "panpak-stub", "--allow-insecure-http", "--timeout", "5",
+                 f"http://127.0.0.1:{port}/b.panpak"], env6, ok=False)
+            for d in ("packages", "trees", "staging", "blobs"):
+                assert not (store6 / d).exists() or not any((store6 / d).iterdir()), d
+            assert not (store6 / "apps/org.example.b/current").exists()
+        finally:
+            server.terminate()
+            server.wait(timeout=5)
+
+        # 6. A server that does not answer ranges: nothing is installed.
         env5, store5 = fresh_home(tmp, "five", port, log)
         server = serve(tmp, dict(env5, PANPAK_RANGE_LOG=str(log)), "norange")
         try:

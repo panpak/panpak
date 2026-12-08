@@ -1171,7 +1171,8 @@ The signed message is the one of §3.0 (label, `version`, `flags`, `root`, manif
 - A file whose blob is in `blobs/` already (the name is computed from the index: two files with the same chunks and mode are one blob, whichever app
   put it there) is not downloaded: `update` and `install` from an address leave its chunks out, and the stub reads the blob against the signed index
   before it links it. A blob that does not match is taken out of `blobs/`; then the chunks that were left out for the store are downloaded and the
-  tree is made again, once. So a second app of one build image does not download its toolkit again.
+  tree is made again, once. So a second app of one build image does not download its toolkit again. The server learns from the ranges which files
+  of its package the store has (THREAT-MODEL.md, KL-38).
 - `install <https URL>` reads a package by ranges with the code of `update`: the footer, the manifest, the signature block and the index (the same
   checks as a file, `verify_parts`), then the questions of a first install, then only the chunks of the files that the store does not have. The
   record is written before the tree is made (it is named by no link until the install ends, and goes if it fails); the icons and the history of the

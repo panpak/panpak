@@ -285,7 +285,8 @@ fn chunks_left_out(
 
 /// What has to be downloaded of a package: the chunks of the files whose blob is not in `blobs/` of the store (of any app: two files with the same
 /// chunks and mode are one blob), less the chunks in `have` (read from the files of the installed version) and those whose index is in `skip` (the
-/// patches stand for them). Returns the chunks, once each, and the files that the store gives (how many, how many bytes). The stub reads every blob
+/// patches stand for them). Returns the chunks, once each, and the files that the store gives that the installed version does not have (how many, how
+/// many bytes). The stub reads every blob
 /// that it reuses against the signed index, so a blob that is here is not trusted for being here.
 fn chunks_to_fetch(
     blobs: &Path,
@@ -301,6 +302,13 @@ fn chunks_to_fetch(
         let Kind::File { chunks: ids } = &e.kind else {
             continue;
         };
+        // A file whose chunks the installed version has already costs nothing to download: it is not counted as given by the store.
+        if ids
+            .iter()
+            .all(|&i| have.contains(&(chunks[i as usize].hash, chunks[i as usize].raw)))
+        {
+            continue;
+        }
         let name = panpak_core::blob_name(chunks, ids, e.mode);
         if fs::symlink_metadata(blobs.join(&name)).is_ok() {
             if seen.insert(name) {
@@ -7214,7 +7222,12 @@ fn install_from_remote(
     let (chunks, entries) = panpak_core::parse_index(raw_index)?;
     let root_hex = panpak_core::hex(&remote.ft.root);
     let staging = store.join("staging").join(&man.app.id).join(&root_hex);
-    let had_record = dest.exists();
+    // The record of this version may be there already (the same version installed again). Its name is the id, the version and the root, not the
+    // manifest: another publication of the same files (another channel, another revision) has another record under the same name, and must replace it,
+    // as an install from a file does. The bytes that were there are put back if the install fails.
+    let record =
+        panpak_core::record::record_bytes(index_comp, &remote.man_b, &remote.sig_b, remote.ft.root);
+    let before = fs::read(dest).ok();
     let none = std::collections::HashSet::new();
     let (needed, from_store, store_bytes) = chunks_to_fetch(
         &store.join("blobs"),
@@ -7225,14 +7238,7 @@ fn install_from_remote(
     );
     let work = || -> Result<()> {
         remote.fetch(&staging, &needed)?;
-        panpak_core::failpoint!("install.chunks_fetched");
-        if !had_record {
-            let record = panpak_core::record::record_bytes(
-                index_comp,
-                &remote.man_b,
-                &remote.sig_b,
-                remote.ft.root,
-            );
+        if before.as_deref() != Some(record.as_slice()) {
             panpak_core::durable::write_file(dest, &record, 0o644)?;
         }
         let prepare = || {
@@ -7258,9 +7264,15 @@ fn install_from_remote(
         Ok(())
     };
     let done = work();
-    let _ = fs::remove_dir_all(store.join("staging").join(&man.app.id));
-    if done.is_err() && !had_record {
-        let _ = fs::remove_file(dest);
+    // Only the folder of this download: an update of the same app may be downloading into another one (it lets go of the lock of the app meanwhile).
+    let _ = fs::remove_dir_all(&staging);
+    let _ = fs::remove_dir(store.join("staging").join(&man.app.id));
+    if done.is_err() {
+        let _ = match &before {
+            Some(b) if b != &record => panpak_core::durable::write_file(dest, b, 0o644),
+            Some(_) => Ok(()),
+            None => fs::remove_file(dest).map_err(anyhow::Error::from),
+        };
     }
     done?;
     println!(
