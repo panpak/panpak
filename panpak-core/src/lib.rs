@@ -23,6 +23,7 @@ pub mod host;
 pub mod i18n;
 pub mod iconcache;
 pub mod interp;
+pub mod langs;
 mod layout;
 pub mod libpath;
 pub mod messages;

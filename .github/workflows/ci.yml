@@ -440,6 +440,9 @@ jobs:
       - name: Install from an address by ranges (only the files that the store does not have; a damaged blob; an update that takes a file of another app)
         timeout-minutes: 3
         run: python3 tests/with_timeout.py 120 tests/install_url.py
+      - name: Translations by language (only the languages of the person and English; a language added by repair and by the daily job; update)
+        timeout-minutes: 3
+        run: python3 tests/with_timeout.py 120 tests/languages.py
       - name: No test reaches the session bus of the real user (the canary of the runner, and the address of a test run by hand)
         timeout-minutes: 2
         run: python3 tests/with_timeout.py 60 tests/bus_guard.py

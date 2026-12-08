@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Only the translations of the languages of the person, and English, are written and downloaded (PANPAK-FORMAT.md §7.8).** The files
+  `share/locale/<L>/LC_MESSAGES/*.mo` at the root of a tree form the group of a language; `install` (from a file or an address), `update` and
+  `repair` leave out the groups of the languages that the person does not use, and list the groups of a tree in `trees/<root>.langs`. The
+  languages come from the session, the system (`/etc/locale.conf`, `/etc/default/locale`) and AccountsService, or from the new setting
+  `translations.languages`. A language that the person starts to use is added by the daily job, or by `panpak repair`, downloading only its files.
+  `verify` and the daily verification count the groups that are not written as not downloaded. Converted packages are written whole, as before.
+  No field of the format changes, and a runtime that does not know the rule starts the tree. `tests/languages.py` checks it. The server learns the
+  languages from the ranges (THREAT-MODEL.md, KL-39).
 - **`panpak install` takes the address of a package, and no file that the store has is downloaded again (PANPAK-FORMAT.md §6.3).** From an
   `https://` address `install` reads the footer, the manifest, the signature and the index by ranges, with the code of `update`, asks what a first
   install asks, and then downloads only the chunks of the files whose blob is not in the store, of any app. `update` leaves out those files too, not

@@ -1037,6 +1037,7 @@ Reference-implementation layout (paths under
   chunks/<hash>          # (reserved: verified raw-chunk cache)
   blobs/<name>-<mode>      # whole verified files, shared via hardlink across trees; <name> is the BLAKE3 of the mode and the chunk hashes of the file
   trees/<root_hash>/     # materialized tree (hardlinks from identical blobs)
+  trees/<root_hash>.langs  # the groups of translations that the tree has (§7.8)
   farms/<root_hash>/     # ABI symlink farm: one link per SONAME (host or bundle, §7)
   runtimes/<abi>/panpak-stub  # installed runtimes (`panpak install-runtime`)
   bin/panpak-stub -> ../runtimes/<abi>/panpak-stub  # the best installed ABI; launchers use this path
@@ -1254,7 +1255,9 @@ running app runs: it stages (6.6), applies only when no copy runs, and repairs o
 2. **The notice of a security update.** A staged version that carries the mark of a security update (`record::security_mark`; the mark belongs to the signed index and its format is not fixed
    yet, so nothing is a mark today) and that is not applied because a copy of the app runs is shown once to the user by the notification portal (`org.freedesktop.portal.Notification.AddNotification`, called with the D-Bus client of panpak
    when a session bus exists): it says that a restart applies it. `notified` keeps the root of the version already announced.
-3. **The verification**, when `background.verify_mb` is not 0: the files of the installed version are read in the order of the signed index from `cursor`, until the megabytes of the day (`verify_day`,
+3. **The languages**: when the person uses a language whose translations the tree of the installed version does not have and the app has an update URL, the
+   job adds them as `panpak repair` does, when no copy runs (§7.8).
+4. **The verification**, when `background.verify_mb` is not 0: the files of the installed version are read in the order of the signed index from `cursor`, until the megabytes of the day (`verify_day`,
    `verified_bytes`) or 20 s are used, always at least one file; the end of the list is a round (`last_round`, cursor back to 0). A file that is missing or does not match is counted in `damaged`
    (with the first path in `damaged_first`) and the job repairs it as `panpak repair` does when no copy runs; otherwise it is repaired when the last copy ends. `panpak repair` clears the note.
    The reading leaves the page cache as it found it: before a file is read, the job notes which of its pages are in the cache (`mincore` on a mapping that is
@@ -1267,7 +1270,7 @@ running app runs: it stages (6.6), applies only when no copy runs, and repairs o
 `needs_kind`, `needs_level`, `needs_have`, `needs_stamp`, `needs_notified`); a reader treats an
 unknown line as absent and a bad number as 0, and nothing in it is trusted for anything but the schedule of the job and what to tell the user.
 
-The settings are `~/.config/panpak/config.toml` (`panpak config`, `panpak config set <key> <value>`): `[background] updates = true`, `verify_mb = 64`, and `[network] ca_file = "<file>"` (certificate authorities in PEM that REPLACE the built-in list for every download of panpak, for a network with its own authority; a file that cannot be read or holds no certificate stops the download, it never falls back to the list). A file that is not valid TOML means the defaults.
+The settings are `~/.config/panpak/config.toml` (`panpak config`, `panpak config set <key> <value>`): `[background] updates = true`, `verify_mb = 64`, `[translations] languages = "<groups>"` (the languages whose translations are written, §7.8; none by default), and `[network] ca_file = "<file>"` (certificate authorities in PEM that REPLACE the built-in list for every download of panpak, for a network with its own authority; a file that cannot be read or holds no certificate stops the download, it never falls back to the list). A file that is not valid TOML means the defaults.
 
 ### 6.8 Garbage collection [NORMATIVE for what is kept and for the lock; the order is INFORMATIVE]
 
@@ -1276,7 +1279,7 @@ The settings are `~/.config/panpak/config.toml` (`panpak config`, `panpak config
 - **links**: a `previous` or `last_good` of an app that is not kept (§6.10), or that names a record that is gone, is taken out before the records, so that
   no link names nothing (the note `withdrawn` stays until a later update makes a new `previous`);
 - **records**: the ones that `current`, `previous` or `pending` of an app name. Every other record goes (one version of rollback), as does a `.rec.tmp<pid>` of a dead process, and a `*.panpak` in `packages/` that no link names (a package kept by a store from before step 8a: there is no compatibility with that layout);
-- **trees**: `trees/<root>` and its marks (`.readonly`, `.lock`) live while a kept record has that root; leftovers of an interrupted make or repair (`.partial`, `.damaged<pid>`) go;
+- **trees**: `trees/<root>` and its marks (`.readonly`, `.lock`, `.langs`) live while a kept record has that root; leftovers of an interrupted make or repair (`.partial`, `.damaged<pid>`) go;
 - **farms**: `farms/<root>` lives while any record with its root lives. (The farm is named by the root, and a tree is shared by every version with that root, so it cannot be told apart by version.)
 - **records of a start script**: `captured/<root>.toml` (§7.5) lives while any record with its root lives, as the farm;
 - **compiled Python files**: `pyc/<root>/`, `pyc/<root>.lock`, `pyc/<root>.first` and `pyc/<root>.fails` (§7.6) live while any record with its root lives;
@@ -1934,6 +1937,42 @@ the prototype's: 15 files, 4 641 032 bytes on `debian-14`, without `libthread_db
   older; only the symbols are checked, not what a function does in each version. Where the package's copy wins, the app has no spell check
   until the package carries its providers. Without the isolated view (§9.2) nothing is hidden: the package's copy loads the system's providers,
   as before the family.
+
+### 7.8 The translations by language [NORMATIVE for what a tree may leave out; the rest is INFORMATIVE]
+
+**The groups.** The regular files `share/locale/<L>/LC_MESSAGES/<name>.mo` at the root of a tree (`<name>` not empty) form the group of the language
+`<l>`, the part of `<L>` before the first `_`, `.` or `@`: `pt_BR` and `pt` are the group `pt`, `sr@latin` is `sr`. It is where `panpak build` puts
+the translations of the image and where the app looks for them. The path decides the group: there is no key, no bit of `flags` and no entry of the
+extension area, and the signed index is the same for every reader.
+
+**What a Reader may leave out.** A Reader MAY not write the files of the group of a language that the person does not use. It MUST write the group `en`
+(an app that uses keys instead of English sentences needs its English `.mo`) and every other file of the tree. A `.mo` that is missing leaves the
+original text (gettext), so a start never needs one. Converted packages keep their translations in `usr/share/locale/`, which the rule does not name:
+they are written whole, as before.
+
+**The groups of a tree.** The runtime writes the list of the groups that it wrote beside the tree, in `trees/<root>.langs` (`en,it`, or `*` for every
+group), durably before the tree is complete; a tree without the list has every group (a tree made before). `verify`, `repair` and the verification
+of the background job (§6.7) count a file of a group that the list does not name as not downloaded, not as missing; a file of a listed group that is
+missing or does not match is damage, as before. A tree does not change after it is complete: a language is added by making the tree again, with the
+same steps as `repair`.
+
+**The languages of the person**, read by `panpak` (install, update, repair, the background job) and never by the stub at a start: `en`; the
+variables of the process in the order of gettext (`LANGUAGE`, a list separated by `:`, then `LC_ALL`, `LC_MESSAGES`, `LANG`; `C` and `POSIX` do
+not count); the language of the system (`LANG`, `LANGUAGE`, `LC_MESSAGES`, `LC_ALL` in `/etc/locale.conf` and `/etc/default/locale`); and the
+languages of the account in AccountsService (`Language=`, `Languages=` in `/var/lib/AccountsService/users/<user>`), when that file can be read.
+The setting `translations.languages` (`it;de`, or `*` for every group) replaces all of them but `en`.
+
+- **install** writes the groups of the person, and those of a tree of the same root that is already in the store. From an address (§6.3) the chunks
+  of the files of the other groups are not downloaded.
+- **update** writes the groups of the installed tree and those of the person, and downloads only their files.
+- **repair** makes the tree again when a group of the person is not in its list, and downloads only the files of the groups that are new, from the
+  update address of the app (refused, as for any repair, when it serves another version) or from `--from <package>`.
+- **The background job** (§6.7) runs that repair when the person uses a language that the tree of the installed version does not have, and the app has an
+  update address, when no copy runs. The language comes within a day, or at once with `panpak repair <id>`. A language that the person no longer uses is not
+  taken out.
+
+A runtime that does not know this rule sees a complete tree and starts it: the groups that are not written are only English text. `min_runtime` does
+not change.
 
 ## 8. Out of scope of v1 [INFORMATIVE]
 

@@ -45,7 +45,7 @@ use std::{
 fn usage() -> &'static str {
     "usage:\n  panpak key new [-o <secret-file>]   (makes the signing key, the recovery commitment and the 24 words of the recovery key; never made by itself)\n  panpak keygen -o <secret-file>      (the same, for a script)\n  panpak licenses [package]\n  (secret key: --secret-file <f> or PANPAK_SECRET_FILE=<f>, else ~/.config/panpak/secret.key; file mode 0600; its recovery commitment is the file <key>.recovery, or --recovery / PANPAK_RECOVERY; a key is never made by itself: `panpak key new`)\n  panpak pack <folder> --stub <stub> [--secret-file <f>] [--rotate-from-file <f> | --recover-with <words-file>] [--recovery blake3:<hash>] [--sign-command <cmd> --public-key <key> --recovery <hash>] [--previous <package>] [--level <1-22>] [-o <out.panpak>]\n  panpak convert <app.AppImage> --id <reverse-dns> --stub <stub> [--secret-file <f>] [--name N] [--version V] [--entry E] [--icon <file.png>] [--permissions <file.toml>] [--wm-class <window class>] [--append <path in the tree>=<file>] [--update-url <url>] [--previous <package>] [--level <1-22>] [-o <out.panpak>]\n  panpak resign <package> --secret-file <f> [--id I] [--version V] [--revision N] [--update-url U] [--recovery <hash>] -o <out>   (the same files as a release of another identity, signed with your key: for tests and benchmarks)\n  panpak sbom [--export] <package | app id | https URL> [--allow-insecure-http] [--timeout <s>]   (the software bill of materials of a package, CycloneDX 1.6 JSON; --export completes it with the name, id and version, a serial number and the time, for a scanner; from a URL only the parts of the package that hold it are downloaded)\n  panpak init [folder]\n  panpak build [folder] [--secret-file <f>] [--stub <stub>] [-o <out.panpak>] [--update-lock]\n  panpak install-runtime <stub> --allow-unsigned      (not needed in the usual way: `build` and `install` install the panpak-stub that comes with this program; this is for another build)
   panpak install-runtime <release.tar.gz> --release-key <ed25519:...>
-  panpak release --version V [--secret-file <f>] [--target T] [--out-dir D]\n  panpak install [--expect-key <key> | --trust-first-key] [--show-key] [--offline] [--despite-domain-mismatch] [--yes] [--accept-new-permissions] [--allow-downgrade] [--switch-channel] [--force-host] [--runtime <stub>] [--allow-insecure-http] [--timeout N] <package | https URL>   (from an address only the files that the store does not have are downloaded; the first install of an app says whom it trusts: the domain of the author confirms the key, or the key the author published, or the key of the file; --yes alone does not, unless the domain confirms)\n  panpak update [--stage] [--offline] [--despite-domain-mismatch] [--yes] [--accept-new-permissions] [--allow-downgrade] [--switch-channel] [--force-host] [--allow-insecure-http] [--timeout N] <app-id>\n  panpak update --all [--stage] [--yes] [--offline] [--allow-insecure-http] [--timeout N]   (every installed app; an app whose new version asks for new permissions is staged and waits: accept it with panpak update <app-id>)\n  panpak apply [--yes] [--accept-new-permissions] [--at-start] <app-id>\n  panpak gc [--dry-run]   (take out of the store what no installed version reaches)\n  panpak config [show] | config set <background.updates|background.verify_mb|network.ca_file|trust.confirm_domain> <value>\n  panpak background [--force] [--exit] [--allow-insecure-http] <app-id>   (the check and the verification of one app; the stub starts it once a day, and with --exit when the last copy ends)\n  panpak list [--json]\n  panpak protected-action <update|internet-on|internet-off> [--accept-new-permissions] <app-id>   (the actions of protected mode, for a front end: one line of JSON)\n  panpak protected [--json] [<app-id>]   (the apps in protected mode: an installed version below the floor of its author)\n  panpak allow-internet [--undo] [--yes] <app-id>   (for scripts: turn the internet back on for an app in protected mode, or cancel it)\n  panpak remove [--purge-data] [--yes] <app-id>\n  panpak remove --ask <app-id>   (asks in a dialog; used by the menu action)\n  panpak data path <app-id>\n  panpak data clear [--yes] <app-id>\n  panpak data unlock <app-id>\n  panpak rollback <app-id>   (back to the last version that worked; else to the previous one)\n  panpak keep-previous [--off] <app-id>   (always keep the previous version, not only until the current one has worked)\n  panpak repair [--from <package>] [--allow-insecure-http] [--timeout N] <app-id>\n  panpak verify [--json] <app-id>   (read every file of the installed app against the signed index, now; changes nothing)
+  panpak release --version V [--secret-file <f>] [--target T] [--out-dir D]\n  panpak install [--expect-key <key> | --trust-first-key] [--show-key] [--offline] [--despite-domain-mismatch] [--yes] [--accept-new-permissions] [--allow-downgrade] [--switch-channel] [--force-host] [--runtime <stub>] [--allow-insecure-http] [--timeout N] <package | https URL>   (from an address only the files that the store does not have are downloaded; the first install of an app says whom it trusts: the domain of the author confirms the key, or the key the author published, or the key of the file; --yes alone does not, unless the domain confirms)\n  panpak update [--stage] [--offline] [--despite-domain-mismatch] [--yes] [--accept-new-permissions] [--allow-downgrade] [--switch-channel] [--force-host] [--allow-insecure-http] [--timeout N] <app-id>\n  panpak update --all [--stage] [--yes] [--offline] [--allow-insecure-http] [--timeout N]   (every installed app; an app whose new version asks for new permissions is staged and waits: accept it with panpak update <app-id>)\n  panpak apply [--yes] [--accept-new-permissions] [--at-start] <app-id>\n  panpak gc [--dry-run]   (take out of the store what no installed version reaches)\n  panpak config [show] | config set <background.updates|background.verify_mb|network.ca_file|trust.confirm_domain|translations.languages> <value>\n  panpak background [--force] [--exit] [--allow-insecure-http] <app-id>   (the check and the verification of one app; the stub starts it once a day, and with --exit when the last copy ends)\n  panpak list [--json]\n  panpak protected-action <update|internet-on|internet-off> [--accept-new-permissions] <app-id>   (the actions of protected mode, for a front end: one line of JSON)\n  panpak protected [--json] [<app-id>]   (the apps in protected mode: an installed version below the floor of its author)\n  panpak allow-internet [--undo] [--yes] <app-id>   (for scripts: turn the internet back on for an app in protected mode, or cancel it)\n  panpak remove [--purge-data] [--yes] <app-id>\n  panpak remove --ask <app-id>   (asks in a dialog; used by the menu action)\n  panpak data path <app-id>\n  panpak data clear [--yes] <app-id>\n  panpak data unlock <app-id>\n  panpak rollback <app-id>   (back to the last version that worked; else to the previous one)\n  panpak keep-previous [--off] <app-id>   (always keep the previous version, not only until the current one has worked)\n  panpak repair [--from <package>] [--allow-insecure-http] [--timeout N] <app-id>\n  panpak verify [--json] <app-id>   (read every file of the installed app against the signed index, now; changes nothing)
   panpak open <app-id> [file] [--read-only | --write-rename]\n  panpak inspect [--json] <package or app id>\n  panpak permissions [--markdown]\n  panpak doctor [--fix] [--details] [package or app id]\n  panpak hide <app-id>\n  panpak show <app-id>\n  panpak dbus-rules <package>\n  panpak desktop-integration install|remove\n  panpak dump-index <package> <out.raw>\n  panpak dump-manifest <package> <out.toml>"
 }
 
@@ -271,13 +271,26 @@ impl Remote {
 /// found a blob damaged, or a patch that did not work out.
 fn chunks_left_out(
     chunks: &[panpak_core::Chunk],
+    entries: &[Entry],
     fetched: &[panpak_core::Chunk],
     have: &std::collections::HashSet<([u8; 32], u32)>,
 ) -> Vec<panpak_core::Chunk> {
+    // Only the chunks of the files that the tree will have (the groups of translations that it leaves out are not downloaded).
+    let mut used = vec![false; chunks.len()];
+    for e in entries {
+        if let Kind::File { chunks: ids } = &e.kind {
+            for &i in ids {
+                used[i as usize] = true;
+            }
+        }
+    }
     let mut done: std::collections::HashSet<([u8; 32], u32)> =
         fetched.iter().map(|c| (c.hash, c.raw)).collect();
     chunks
         .iter()
+        .enumerate()
+        .filter(|(i, _)| used[*i])
+        .map(|(_, c)| c)
         .filter(|c| !have.contains(&(c.hash, c.raw)) && done.insert((c.hash, c.raw)))
         .cloned()
         .collect()
@@ -859,9 +872,21 @@ fn cmd_update(
         if !stage_only {
             accept_new_permissions(&added, yes, accept_new, "update")?;
         }
-        // What has to be downloaded: the chunks that the installed version does not have.
-        let have: std::collections::HashSet<([u8; 32], u32)> =
-            old_chunks0.iter().map(|c| (c.hash, c.raw)).collect();
+        // The groups of translations: those of the installed tree and those of the person now (PANPAK-FORMAT.md §7.8).
+        let old_langs = tree_langs(&old_tree);
+        let langs = old_langs.union(&panpak_core::langs::current_user_langs());
+        let old_kept = kept_entries(&old_entries0, &old_langs);
+        let entries_kept = kept_entries(&entries, &langs);
+        // What has to be downloaded: the chunks that the installed version does not have (in the files that its tree has).
+        let mut have: std::collections::HashSet<([u8; 32], u32)> = std::collections::HashSet::new();
+        for e in &old_kept {
+            if let Kind::File { chunks: ids } = &e.kind {
+                have.extend(
+                    ids.iter()
+                        .map(|&i| (old_chunks0[i as usize].hash, old_chunks0[i as usize].raw)),
+                );
+            }
+        }
         let staging = store.join("staging").join(app_id).join(&root_hex);
         drop(first_lock.take());
         // Files that changed and have a patch from the installed file: the patch is downloaded instead of the chunks that only that file needs.
@@ -870,12 +895,12 @@ fn cmd_update(
             &url,
             &staging,
             &old_tree,
-            &old_entries0,
-            &entries,
+            &old_kept,
+            &entries_kept,
             &chunks,
             &have,
         );
-        let skip = chunks_replaced_by_patches(&entries, &patched_files);
+        let skip = chunks_replaced_by_patches(&entries_kept, &patched_files);
         if panpak_core::debug_enabled() {
             let skipped: u64 = skip.iter().map(|&i| chunks[i as usize].comp as u64).sum();
             eprintln!(
@@ -886,7 +911,7 @@ fn cmd_update(
         }
         // What the store has already, of this app or of another, is not downloaded either (the stub reads each blob that it reuses against the index).
         let (needed, n_store, store_bytes) =
-            chunks_to_fetch(&store.join("blobs"), &chunks, &entries, &have, &skip);
+            chunks_to_fetch(&store.join("blobs"), &chunks, &entries_kept, &have, &skip);
         (n_from_store, from_store_bytes) = (n_store, store_bytes);
         n_reused = (chunks.len() - needed.len()) as u64;
         let (nf, _) = remote.fetch(&staging, &needed)?;
@@ -911,6 +936,7 @@ fn cmd_update(
         panpak_core::durable::write_file(&dest, &record, 0o644)?;
         panpak_core::failpoint!("stage.record_written");
         let stub_for_prepare = stable_stub_link(&store)?;
+        let langs_arg = langs.to_arg();
         let prepare = || {
             run_prepare(
                 &stub_for_prepare,
@@ -920,6 +946,8 @@ fn cmd_update(
                     staging.as_os_str(),
                     "--from-record".as_ref(),
                     current_pkg.as_os_str(),
+                    "--languages".as_ref(),
+                    langs_arg.as_ref(),
                 ],
             )
         };
@@ -929,7 +957,7 @@ fn cmd_update(
         // downloading them in the first place.
         if prepared.is_err() && (!patched_files.is_empty() || n_from_store > 0) {
             let _ = fs::remove_dir_all(staging.join("patches"));
-            let rest = chunks_left_out(&chunks, &needed, &have);
+            let rest = chunks_left_out(&chunks, &entries_kept, &needed, &have);
             if remote.fetch(&staging, &rest).is_ok() {
                 downloaded =
                     remote.downloaded.load(std::sync::atomic::Ordering::Relaxed) + patch_bytes;
@@ -1382,6 +1410,23 @@ fn run_prepare(stub: &Path, args: &[&std::ffi::OsStr]) -> Result<()> {
 
 /// What is wrong with a tree compared with the signed index of its version: the files that are missing, of another size, with another content, or
 /// of another kind, and the hashes of the chunks that are right (a damaged file may still hold some). The tree is read, never changed.
+/// The groups of translations of a tree of the store (`trees/<root>.langs`); every group for a tree without the list, or a path that is not a tree.
+fn tree_langs(tree: &Path) -> panpak_core::langs::Langs {
+    match (tree.parent(), tree.file_name().and_then(|n| n.to_str())) {
+        (Some(trees), Some(root)) => panpak_core::langs::read_tree_langs(trees, root),
+        _ => panpak_core::langs::Langs::All,
+    }
+}
+
+/// The entries of an index that a tree with the groups `langs` has.
+fn kept_entries(entries: &[Entry], langs: &panpak_core::langs::Langs) -> Vec<Entry> {
+    entries
+        .iter()
+        .filter(|e| langs.keeps(&e.path))
+        .cloned()
+        .collect()
+}
+
 fn verify_tree(
     tree: &Path,
     chunks: &[panpak_core::Chunk],
@@ -1402,7 +1447,9 @@ fn verify_tree_with(
     use std::io::Read;
     let mut bad = Vec::new();
     let mut good = std::collections::HashSet::new();
-    for e in entries {
+    // The groups of translations that the tree left out are not downloaded, not missing (PANPAK-FORMAT.md §7.8).
+    let langs = tree_langs(tree);
+    for e in entries.iter().filter(|e| langs.keeps(&e.path)) {
         let path = tree.join(&e.path);
         let ok = match &e.kind {
             Kind::Dir => fs::symlink_metadata(&path).is_ok_and(|m| m.is_dir()),
@@ -1706,12 +1753,18 @@ fn cmd_repair(
     let root_hex = panpak_core::hex(&rec.footer.root);
     let tree = store.join("trees").join(&root_hex);
     let complete = tree.join(".complete").exists();
+    // The groups of translations of the tree, and those of the person now: a language that the person uses and the tree left out comes with the
+    // repair (the background job runs it when the language changes, PANPAK-FORMAT.md §7.8).
+    let had = tree_langs(&tree);
+    let langs = had.union(&panpak_core::langs::current_user_langs());
     let (bad, good) = if complete {
         verify_tree(&tree, &chunks, &entries)
     } else {
         (Vec::new(), good_from_tree(&tree, &chunks, &entries))
     };
-    if complete && bad.is_empty() {
+    let new_langs = !had.covers(&langs);
+    let entries = kept_entries(&entries, &langs);
+    if complete && bad.is_empty() && !new_langs {
         println!(
             "{app_id} {}: the files match the signed index; nothing to repair",
             rec.manifest.app.version
@@ -1722,7 +1775,9 @@ fn cmd_repair(
         icons::forget_legacy_told(&store, app_id);
         return Ok(());
     }
-    if complete {
+    if complete && bad.is_empty() {
+        println!("{app_id}: the translations of {} are added", langs.to_arg());
+    } else if complete {
         println!("{app_id}: {} file(s) of the tree are missing or do not match the signed index, for example {}", bad.len(), bad.iter().take(3).map(|p| p.display().to_string()).collect::<Vec<_>>().join(", "));
     } else {
         println!(
@@ -1731,11 +1786,20 @@ fn cmd_repair(
         );
     }
     let _lock = remove::lock_no_copies(app_id, "the repair")?;
-    // The chunks that no intact file holds.
+    // The chunks that no intact file holds, of the files that the tree will have.
+    let mut used = vec![false; chunks.len()];
+    for e in &entries {
+        if let Kind::File { chunks: ids } = &e.kind {
+            for &i in ids {
+                used[i as usize] = true;
+            }
+        }
+    }
     let needed: Vec<panpak_core::Chunk> = chunks
         .iter()
-        .filter(|c| !good.contains(&c.hash))
-        .cloned()
+        .enumerate()
+        .filter(|(i, c)| used[*i] && !good.contains(&c.hash))
+        .map(|(_, c)| c.clone())
         .collect();
     let staging = store.join("staging").join(app_id).join(&root_hex);
     let (n, bytes) = match from {
@@ -1796,10 +1860,13 @@ fn cmd_repair(
     }
     panpak_core::failpoint!("repair.tree_moved_aside");
     let stub = stable_stub_link(&store)?;
+    let langs_arg = langs.to_arg();
     let mut args: Vec<&std::ffi::OsStr> = vec![
         rec_path.as_os_str(),
         "--chunks".as_ref(),
         staging.as_os_str(),
+        "--languages".as_ref(),
+        langs_arg.as_ref(),
     ];
     if had_tree {
         args.push("--from-tree".as_ref());
@@ -1808,6 +1875,12 @@ fn cmd_repair(
     if let Err(e) = run_prepare(&stub, &args) {
         if had_tree && !tree.exists() {
             let _ = fs::rename(&aside, &tree);
+            // The list beside the tree names the groups of the tree that is back.
+            let _ = panpak_core::durable::write_file(
+                &panpak_core::langs::langs_path(&store.join("trees"), &root_hex),
+                format!("{}\n", had.to_arg()).as_bytes(),
+                0o644,
+            );
         }
         return Err(e);
     }
@@ -3439,7 +3512,7 @@ fn cmd_pack(
             .collect();
         // What each file is is read here, once, and signed with the index; the ELF files give their libraries.
         let mut elfs: Vec<panpak_core::modules::ElfFile> = Vec::new();
-        // The programs whose interpreter is under `/t`, the tree in the isolated view (PANPAK-FORMAT.md §7.4), and that interpreter.
+        // The programs whose interpreter is under `/t`, the tree in the isolated view (PANPAK-FORMAT.md §7.8), and that interpreter.
         let mut under_t: Vec<(PathBuf, Vec<u8>)> = Vec::new();
         for p in payload.iter_mut() {
             if let (Some(src), None, Kind::File { .. }) = (&p.source, &p.data, &p.entry.kind) {
@@ -4812,7 +4885,7 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
                 let mut r = fs.file(h).reader();
                 let file = tw.write_from(rel, &mut r, node.header.permissions as u32 & 0o7777)?;
                 // A program that names its loader relative to the working folder (`.//usr/lib64/ld-linux-x86-64.so.2`) starts only from the root of the
-                // tree; in the isolated view the tree is also at `/t`, so the interpreter is rewritten to that path, in place (PANPAK-FORMAT.md §7.4).
+                // tree; in the isolated view the tree is also at `/t`, so the interpreter is rewritten to that path, in place (PANPAK-FORMAT.md §7.8).
                 match panpak_core::interp::rewrite(&file)
                     .with_context(|| format!("read the interpreter of {}", rel.display()))?
                 {
@@ -7219,8 +7292,11 @@ fn install_from_remote(
     dest: &Path,
     history: Option<(panpak_core::release::Installed, panpak_core::Release)>,
 ) -> Result<()> {
-    let (chunks, entries) = panpak_core::parse_index(raw_index)?;
+    let (chunks, all_entries) = panpak_core::parse_index(raw_index)?;
     let root_hex = panpak_core::hex(&remote.ft.root);
+    let langs = install_langs(store, &remote.ft.root);
+    let entries = kept_entries(&all_entries, &langs);
+    let langs_arg = langs.to_arg();
     let staging = store.join("staging").join(&man.app.id).join(&root_hex);
     // The tree is made from a record of this publication under a work name in `packages/` (`<record>.tmp<pid>`, which `gc` takes out if the process
     // dies). The record itself is written only when the tree, the icons and the history are checked: the record of this version may be there already,
@@ -7248,6 +7324,8 @@ fn install_from_remote(
                     work_record.as_os_str(),
                     "--chunks".as_ref(),
                     staging.as_os_str(),
+                    "--languages".as_ref(),
+                    langs_arg.as_ref(),
                 ],
             )
         };
@@ -7255,7 +7333,10 @@ fn install_from_remote(
         // A blob of the store that is damaged: the stub takes it out of `blobs/` and finds the chunks of the file missing. They are downloaded, and it is
         // tried again: never worse than downloading them in the first place.
         if prepared.is_err() && from_store > 0 {
-            remote.fetch(&staging, &chunks_left_out(&chunks, &needed, &none))?;
+            remote.fetch(
+                &staging,
+                &chunks_left_out(&chunks, &entries, &needed, &none),
+            )?;
             prepared = prepare();
         }
         prepared?;
@@ -7282,6 +7363,18 @@ fn install_from_remote(
         remote.total
     );
     Ok(())
+}
+
+/// The groups of translations that an install writes: those of the person, and those of a tree of the same root that is there already (the same
+/// version installed again keeps what it had).
+fn install_langs(store: &Path, root: &[u8; 32]) -> panpak_core::langs::Langs {
+    let user = panpak_core::langs::current_user_langs();
+    let tree = store.join("trees").join(panpak_core::hex(root));
+    if tree.join(".complete").exists() {
+        tree_langs(&tree).union(&user)
+    } else {
+        user
+    }
 }
 
 /// Where `install` takes a package from: a file, or an address that serves it by ranges.
@@ -7636,7 +7729,13 @@ fn cmd_install(
     ));
     ensure!(dest.starts_with(&packages), "path outside the store");
     match (pkg_path, &remote) {
-        (Some(pkg), _) => run_prepare(&stub, &[pkg.as_os_str()])?,
+        (Some(pkg), _) => {
+            let langs = install_langs(&store, &ft.root).to_arg();
+            run_prepare(
+                &stub,
+                &[pkg.as_os_str(), "--languages".as_ref(), langs.as_ref()],
+            )?
+        }
         (None, Some(r)) => install_from_remote(
             &store,
             &stub,
@@ -9719,7 +9818,7 @@ fn real_main() -> Result<()> {
                     println!("{}", panpak_core::config::render(&c).trim_end());
                     Ok(())
                 }
-                _ => bail_code!(ErrorCode::E5001, "config [show] | config set <background.updates|background.verify_mb|network.ca_file|trust.confirm_domain> <value>"),
+                _ => bail_code!(ErrorCode::E5001, "config [show] | config set <background.updates|background.verify_mb|network.ca_file|trust.confirm_domain|translations.languages> <value>"),
             }
         }
         Some("apply") => {
@@ -9976,7 +10075,7 @@ mod tests {
             vec![1]
         );
         // A second try (a damaged blob): what was left out for the store comes, not what was fetched, nor what the installed version has.
-        let rest = chunks_left_out(&chunks, &needed, &have);
+        let rest = chunks_left_out(&chunks, &entries, &needed, &have);
         assert_eq!(rest.iter().map(|c| c.hash[0]).collect::<Vec<u8>>(), vec![3]);
         std::fs::remove_dir_all(&blobs).unwrap();
     }

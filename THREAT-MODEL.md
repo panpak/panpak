@@ -952,6 +952,12 @@ Status of the project: pre-beta.
   nothing about files that its package does not name, and nothing of their contents. Before, the ranges depended only on the installed version of
   the same app. It is the price of not downloading a toolkit again for each app. Updates do it however the app was installed; no setting turns it
   off.
+- **KL-39 The ranges show the languages of the person.** `install` from an address, `update`, `repair` and the daily job download only the
+  translations of the languages of the person and of English (PANPAK-FORMAT.md §7.8). The server of a package therefore learns which languages
+  the person uses, and when one is added (the job asks for the files of that language alone). The languages are read from the environment, the
+  system and AccountsService, and are never passed to the app. A tree may lack the translations of other languages; it never has a file that the
+  signed index does not name, and it does not change after it is complete: a language is added by making the tree again, under the same checks
+  as `repair`. `panpak config set translations.languages "*"` writes and downloads every language, so the ranges no longer depend on them.
 
 **Platform**
 

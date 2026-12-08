@@ -2913,8 +2913,10 @@ fn start_lock(pkg: &Path) -> Result<Option<File>> {
 /// (what an update downloaded, a file per chunk named by its hash) and from the files of the tree of `--from-record` (the version being replaced,
 /// or the same one when `repair` makes the tree again, from `--from-tree`: the damaged tree, moved aside, whose intact files are used).
 fn cmd_prepare(args: &[String]) -> Result<()> {
-    let pkg = PathBuf::from(args.first().ok_or_else(|| coded(ErrorCode::E5002, "usage: panpak-stub prepare <package or record> [--chunks <folder>] [--from-record <record>]"))?);
+    let pkg = PathBuf::from(args.first().ok_or_else(|| coded(ErrorCode::E5002, "usage: panpak-stub prepare <package or record> [--chunks <folder>] [--from-record <record>] [--from-tree <folder>] [--languages <groups | *>]"))?);
     let (mut chunks_dir, mut from_record, mut from_tree) = (None, None, None);
+    // The groups of translations to write (PANPAK-FORMAT.md §7.8); every one when not given (a start of a package, an older panpak).
+    let mut langs = panpak_core::langs::Langs::All;
     let mut it = args[1..].iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -2936,6 +2938,17 @@ fn cmd_prepare(args: &[String]) -> Result<()> {
                         coded(ErrorCode::E5002, "--from-tree needs a folder")
                     })?))
             }
+            "--languages" => {
+                let v = it
+                    .next()
+                    .ok_or_else(|| coded(ErrorCode::E5002, "--languages needs a list"))?;
+                langs = panpak_core::langs::Langs::from_arg(v).ok_or_else(|| {
+                    coded(
+                        ErrorCode::E5001,
+                        "--languages: groups of 2 to 8 lowercase letters separated by commas, or *",
+                    )
+                })?;
+            }
             other => bail_code!(ErrorCode::E5001, "unknown option {other}"),
         }
     }
@@ -2944,7 +2957,29 @@ fn cmd_prepare(args: &[String]) -> Result<()> {
     let (ft, is_record) = panpak_core::record::read_any_footer(&mut f)?;
     let (man, raw_index) = verify(&mut f, &ft)?;
     panpak_core::check_runtime(&man, panpak_core::RUNTIME_ABI)?;
-    let (chunks, entries) = parse_index(&raw_index)?;
+    let (chunks, all_entries) = parse_index(&raw_index)?;
+    // The files of the languages that are not asked for are not written; the list of the groups goes beside the tree before the tree is made, so a
+    // tree is never `.complete` without it.
+    let entries: Vec<Entry> = all_entries
+        .iter()
+        .filter(|e| langs.keeps(&e.path))
+        .cloned()
+        .collect();
+    // The groups that the tree of this root had (a tree made again by `repair` reads its old files): read before the list is written again.
+    let had = panpak_core::langs::read_tree_langs(&store.join("trees"), &hex(&ft.root));
+    if !store
+        .join("trees")
+        .join(hex(&ft.root))
+        .join(".complete")
+        .exists()
+    {
+        fs::create_dir_all(store.join("trees"))?;
+        panpak_core::durable::write_file(
+            &panpak_core::langs::langs_path(&store.join("trees"), &hex(&ft.root)),
+            format!("{}\n", langs.to_arg()).as_bytes(),
+            0o644,
+        )?;
+    }
     let tree = if is_record {
         panpak_core::record::ensure_in_store(&pkg, &store)?;
         let root = hex(&ft.root);
@@ -2960,7 +2995,13 @@ fn cmd_prepare(args: &[String]) -> Result<()> {
                         fs::canonicalize(t)?.parent() == Some(trees.as_path()),
                         "--from-tree must be a folder of the store's trees"
                     );
-                    Some((t.clone(), chunks.clone(), entries.clone()))
+                    // Only the files that the tree has: the groups of translations that it left out are not there to read.
+                    let present: Vec<Entry> = all_entries
+                        .iter()
+                        .filter(|e| had.keeps(&e.path))
+                        .cloned()
+                        .collect();
+                    Some((t.clone(), chunks.clone(), present))
                 }
                 (Some(r), _) => {
                     panpak_core::record::ensure_in_store(r, &store)?;
@@ -2969,6 +3010,12 @@ fn cmd_prepare(args: &[String]) -> Result<()> {
                     ensure!(o_rec, "--from-record needs a record");
                     let (_oman, oraw) = verify(&mut of, &oft)?;
                     let (ochunks, oentries) = parse_index(&oraw)?;
+                    let had =
+                        panpak_core::langs::read_tree_langs(&store.join("trees"), &hex(&oft.root));
+                    let oentries: Vec<Entry> = oentries
+                        .into_iter()
+                        .filter(|e| had.keeps(&e.path))
+                        .collect();
                     Some((store.join("trees").join(hex(&oft.root)), ochunks, oentries))
                 }
                 (None, None) => None,
@@ -3196,7 +3243,7 @@ fn real_main() -> Result<()> {
         materialize(&mut f, &store, &ft.root, &chunks, &entries)?
     };
     stage("tree ready");
-    // Programs that name their interpreter under `/t` find it only in the isolated view, where `/t` is the link to the tree (PANPAK-FORMAT.md §7.4). The files
+    // Programs that name their interpreter under `/t` find it only in the isolated view, where `/t` is the link to the tree (PANPAK-FORMAT.md §7.8). The files
     // are read only on a start without the view (or under the socket probe, which runs without it): a start in the view does not count them.
     let in_view =
         view_usable && !std::env::var_os("PANPAK_SOCKET_PROBE").is_some_and(|v| !v.is_empty());

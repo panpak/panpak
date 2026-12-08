@@ -11,6 +11,9 @@
 //!
 //! [trust]
 //! confirm_domain = true   # ask the domain of an author to confirm its key (PANPAK-FORMAT.md 3.2.1) at a first install and at a succession; false: never ask
+//!
+//! [translations]
+//! languages = "it;de"   # the languages whose translations are written (PANPAK-FORMAT.md 7.8), instead of those of the system; "*" for all; English always
 //! ```
 use anyhow::{bail, Context, Result};
 use std::path::{Path, PathBuf};
@@ -23,6 +26,8 @@ pub struct Config {
     pub ca_file: Option<String>,
     /// Whether a first install and a succession ask the domain of the author to confirm the key.
     pub confirm_domain: bool,
+    /// The groups of translations to write, instead of the languages of the person and of the system; `*` for every one.
+    pub languages: Option<String>,
 }
 
 impl Default for Config {
@@ -32,6 +37,7 @@ impl Default for Config {
             verify_mb: 64,
             ca_file: None,
             confirm_domain: true,
+            languages: None,
         }
     }
 }
@@ -70,6 +76,15 @@ pub fn parse(text: &str) -> Config {
     {
         c.confirm_domain = b;
     }
+    if let Some(l) = v
+        .get("translations")
+        .and_then(|t| t.as_table())
+        .and_then(|t| t.get("languages"))
+        .and_then(|l| l.as_str())
+        .filter(|l| crate::langs::Langs::from_arg(l).is_some())
+    {
+        c.languages = Some(l.to_string());
+    }
     c
 }
 
@@ -86,6 +101,12 @@ pub fn render(c: &Config) -> String {
     }
     if !c.confirm_domain {
         t.push_str("\n[trust]\nconfirm_domain = false\n");
+    }
+    if let Some(l) = &c.languages {
+        t.push_str(&format!(
+            "\n[translations]\nlanguages = {}\n",
+            toml::Value::String(l.clone())
+        ));
     }
     t
 }
@@ -120,7 +141,15 @@ pub fn set(config_file: &Path, key: &str, value: &str) -> Result<Config> {
             }
         }
         "network.ca_file" => c.ca_file = Some(value.to_string()).filter(|v| !v.is_empty() && v != "default"),
-        _ => bail!("unknown setting {key}: background.updates, background.verify_mb, network.ca_file, trust.confirm_domain"),
+        "translations.languages" => {
+            c.languages = if value.is_empty() || value == "default" {
+                None
+            } else {
+                crate::langs::Langs::from_arg(value).context("translations.languages takes language codes separated by ; (it;de), * for all, or default")?;
+                Some(value.to_string())
+            }
+        }
+        _ => bail!("unknown setting {key}: background.updates, background.verify_mb, network.ca_file, trust.confirm_domain, translations.languages"),
     }
     if let Some(dir) = config_file.parent() {
         std::fs::create_dir_all(dir)?;
@@ -142,7 +171,8 @@ mod tests {
                 updates: false,
                 verify_mb: 5,
                 ca_file: None,
-                confirm_domain: true
+                confirm_domain: true,
+                languages: None
             }
         );
         let d = std::env::temp_dir().join(format!("panpak-config-{}", std::process::id()));
@@ -154,7 +184,8 @@ mod tests {
                 updates: false,
                 verify_mb: 64,
                 ca_file: None,
-                confirm_domain: true
+                confirm_domain: true,
+                languages: None
             }
         );
         assert_eq!(
@@ -163,7 +194,8 @@ mod tests {
                 updates: false,
                 verify_mb: 0,
                 ca_file: None,
-                confirm_domain: true
+                confirm_domain: true,
+                languages: None
             }
         );
         assert!(set(&f, "background.updates", "maybe").is_err() && set(&f, "x", "1").is_err());
@@ -181,6 +213,26 @@ mod tests {
             Some("/x/my ca.pem")
         );
         assert_eq!(set(&f, "network.ca_file", "default").unwrap().ca_file, None);
+        assert_eq!(
+            set(&f, "translations.languages", "it;de")
+                .unwrap()
+                .languages
+                .as_deref(),
+            Some("it;de")
+        );
+        assert_eq!(
+            parse(&std::fs::read_to_string(&f).unwrap())
+                .languages
+                .as_deref(),
+            Some("it;de")
+        );
+        assert!(set(&f, "translations.languages", "it;../x").is_err());
+        assert_eq!(
+            set(&f, "translations.languages", "default")
+                .unwrap()
+                .languages,
+            None
+        );
         assert!(
             !set(&f, "trust.confirm_domain", "off")
                 .unwrap()

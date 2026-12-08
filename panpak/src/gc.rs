@@ -53,13 +53,13 @@ fn is_hex(s: &str, n: usize) -> bool {
     s.len() == n && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-/// The root and the kind of a name in `trees/`: `<root>`, `<root>.readonly`, `.lock`, `.partial`, `.damaged<pid>`. Anything else is not ours.
+/// The root and the kind of a name in `trees/`: `<root>`, `<root>.readonly`, `.lock`, `.langs`, `.partial`, `.damaged<pid>`. Anything else is not ours.
 pub fn tree_entry(name: &str) -> Option<(&str, &str)> {
     if name.len() < 64 || !is_hex(&name[..64], 64) {
         return None;
     }
     let (root, rest) = name.split_at(64);
-    let ok = matches!(rest, "" | ".readonly" | ".lock" | ".partial")
+    let ok = matches!(rest, "" | ".readonly" | ".lock" | ".langs" | ".partial")
         || rest
             .strip_prefix(".damaged")
             .is_some_and(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()));
@@ -446,7 +446,7 @@ pub fn run(store: &Path, opts: &Options, held: &[&str]) -> Result<Report> {
                 }
             }
             let bytes = if m.is_dir() { dir_size(&path) } else { m.len() };
-            // The marks of a tree (`.readonly`, `.lock`) go with it and are not counted again.
+            // The marks of a tree (`.readonly`, `.lock`, `.langs`) go with it and are not counted again.
             if matches!(kind, "" | ".partial") || kind.starts_with(".damaged") {
                 rep.add("tree", name.clone(), bytes);
             }
@@ -793,6 +793,10 @@ mod tests {
     fn names_of_the_store_are_told_apart() {
         let r = "ab".repeat(32);
         assert_eq!(tree_entry(&r), Some((r.as_str(), "")));
+        assert_eq!(
+            tree_entry(&format!("{r}.langs")).map(|t| t.1),
+            Some(".langs")
+        );
         assert_eq!(
             tree_entry(&format!("{r}.partial")),
             Some((r.as_str(), ".partial"))

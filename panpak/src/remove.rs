@@ -759,6 +759,7 @@ fn finish_journal(ctx: &Ctx, j: &Journal, out: &mut Vec<String>) -> Result<()> {
             (&ctx.trees, r.clone()),
             (&ctx.trees, format!("{r}.readonly")),
             (&ctx.trees, format!("{r}.lock")),
+            (&ctx.trees, format!("{r}.langs")),
             (&ctx.trees, format!("{r}.partial")),
             (&ctx.farms, r.clone()),
         ] {

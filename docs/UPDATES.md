@@ -46,6 +46,14 @@ These apps ask for new permissions. Check them one at a time with:
 
 - `panpak config set background.updates false` turns the check off for every app. Updates then come only from `panpak update <id>`.
 - `panpak config set background.verify_mb 0` turns the daily reading of files off.
+
+## Languages
+
+- An update downloads only the translations of the languages that the app has: yours (from the session, the system and your account) and English.
+- When you start to use another language, the daily job adds its translations when no copy of the app runs, from the update address of the app.
+  `panpak repair <app-id>` does it at once.
+- `panpak config set translations.languages "it;de"` chooses the languages instead; `"*"` keeps every one, `default` goes back to yours.
+  PANPAK-FORMAT.md §7.8.
 - The environment variable `PANPAK_NO_BACKGROUND=1` keeps the stub from starting the job at all (for measures and tests).
 
 ## Where the state is
