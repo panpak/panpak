@@ -2973,12 +2973,21 @@ fn cmd_prepare(args: &[String]) -> Result<()> {
         .join(".complete")
         .exists()
     {
-        fs::create_dir_all(store.join("trees"))?;
-        panpak_core::durable::write_file(
-            &panpak_core::langs::langs_path(&store.join("trees"), &hex(&ft.root)),
-            format!("{}\n", langs.to_arg()).as_bytes(),
-            0o644,
-        )?;
+        let list = panpak_core::langs::langs_path(&store.join("trees"), &hex(&ft.root));
+        if langs == panpak_core::langs::Langs::All {
+            // Every group: a tree without the list has them all, so none is written, and one left by an earlier prepare goes.
+            match fs::remove_file(&list) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+                _ => {}
+            }
+        } else {
+            fs::create_dir_all(store.join("trees"))?;
+            panpak_core::durable::write_file(
+                &list,
+                format!("{}\n", langs.to_arg()).as_bytes(),
+                0o644,
+            )?;
+        }
     }
     let tree = if is_record {
         panpak_core::record::ensure_in_store(&pkg, &store)?;

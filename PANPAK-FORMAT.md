@@ -1950,8 +1950,9 @@ extension area, and the signed index is the same for every reader.
 original text (gettext), so a start never needs one. Converted packages keep their translations in `usr/share/locale/`, which the rule does not name:
 they are written whole, as before.
 
-**The groups of a tree.** The runtime writes the list of the groups that it wrote beside the tree, in `trees/<root>.langs` (`en,it`, or `*` for every
-group), durably before the tree is complete; a tree without the list has every group (a tree made before). `verify`, `repair` and the verification
+**The groups of a tree.** When it leaves a group out, the runtime writes the list of the groups that it wrote beside the tree, in
+`trees/<root>.langs` (`en,it`), durably before the tree is complete; a tree without the list has every group (a tree made before, or made with
+every group, as a start of a package file makes it). `verify`, `repair` and the verification
 of the background job (§6.7) count a file of a group that the list does not name as not downloaded when it is absent; a file that is there is checked
 like any other (the list is not signed, so it can only explain files that are missing), and a file of a listed group that is missing or does not
 match is damage, as before. Only regular files are left out: a folder or a link at such a path is always written. A tree does not change after it is complete: a language is added by making the tree again, with the
