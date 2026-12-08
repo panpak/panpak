@@ -886,7 +886,7 @@ A client updating a package MUST:
   and a package whose history does not continue the installed one. A package of another channel that the person chose with `--switch-channel` is the exception: the counters of two
   channels are separate, so it may carry a lower revision (no `--allow-downgrade`) or the same revision with other bytes, and the history of the old channel is not asked
   of it; only the floor still holds (the history of the new channel is the one the new package carries);
-- fetch only the chunks that the installed version does not have (Range; for a file that has a patch (§4.1) whose starting file is installed, the patch instead of the
+- fetch only the chunks that the installed version does not have, and none of a file whose blob is in the store already (of any app; §6.3) (Range; for a file that has a patch (§4.1) whose starting file is installed, the patch instead of the
   chunks that only that file needs;
   the others are read from the files of its tree, and every blob that is
   reused is checked against the signed index, §6.3), make the new tree,
@@ -1037,6 +1037,7 @@ Reference-implementation layout (paths under
   chunks/<hash>          # (reserved: verified raw-chunk cache)
   blobs/<name>-<mode>      # whole verified files, shared via hardlink across trees; <name> is the BLAKE3 of the mode and the chunk hashes of the file
   trees/<root_hash>/     # materialized tree (hardlinks from identical blobs)
+  trees/<root_hash>.langs  # the groups of translations that the tree has (§7.8)
   farms/<root_hash>/     # ABI symlink farm: one link per SONAME (host or bundle, §7)
   runtimes/<abi>/panpak-stub  # installed runtimes (`panpak install-runtime`)
   bin/panpak-stub -> ../runtimes/<abi>/panpak-stub  # the best installed ABI; launchers use this path
@@ -1167,7 +1168,18 @@ The signed message is the one of §3.0 (label, `version`, `flags`, `root`, manif
 - `install` makes the app ready: `panpak-stub prepare` verifies, makes the tree and the resolution (the farm and its cache entry) with the code and
   the stub identity of a start, so that the first start is a cache hit. `update` downloads only the chunks that the installed version does not
   have into `staging/<id>/<root>/`, makes the new tree from the files of the old one and those chunks, checking every reused blob against the signed
-  index (`install` does it too, see 6.2), and only then moves `previous` and `current`. The chunks are asked for by ranges [INFORMATIVE]: neighbours with at most
+  index (`install` does it too, see 6.2), and only then moves `previous` and `current`.
+- A file whose blob is in `blobs/` already (the name is computed from the index: two files with the same chunks and mode are one blob, whichever app
+  put it there) is not downloaded: `update` and `install` from an address leave its chunks out, and the stub reads the blob against the signed index
+  before it links it. A blob that does not match is taken out of `blobs/`; then the chunks that were left out for the store are downloaded and the
+  tree is made again, once. So a second app of one build image does not download its toolkit again. The server learns from the ranges which files
+  of its package the store has (THREAT-MODEL.md, KL-38).
+- `install <https URL>` reads a package by ranges with the code of `update`: the footer, the manifest, the signature block and the index (the same
+  checks as a file, `verify_parts`), then the questions of a first install, then only the chunks of the files that the store does not have. The
+  tree is made from the record under a work name in `packages/` (`<record>.tmp<pid>`, taken out by `gc` if the process dies); the icons and the
+  history of the release are read from the tree, as in `update`, and only then the record gets its name (it may be the record that `current` names:
+  the same version installed again). The program at the start of the package is not downloaded: an app runs with the runtime of the
+  store, never with the stub of its package. The server must answer ranges (`206`); one that does not is refused and nothing is installed. The chunks are asked for by ranges [INFORMATIVE]: neighbours with at most
   16 KiB between them in one request (the bytes between are dropped), at most 4 MiB for each response, 6 requests at once; a server that answers 429 or 503 is waited for
   as it asks (`Retry-After`) and the rest goes one request at a time. Nothing that comes is trusted: each chunk is checked by its hash when it is used.
 
@@ -1243,7 +1255,9 @@ running app runs: it stages (6.6), applies only when no copy runs, and repairs o
 2. **The notice of a security update.** A staged version that carries the mark of a security update (`record::security_mark`; the mark belongs to the signed index and its format is not fixed
    yet, so nothing is a mark today) and that is not applied because a copy of the app runs is shown once to the user by the notification portal (`org.freedesktop.portal.Notification.AddNotification`, called with the D-Bus client of panpak
    when a session bus exists): it says that a restart applies it. `notified` keeps the root of the version already announced.
-3. **The verification**, when `background.verify_mb` is not 0: the files of the installed version are read in the order of the signed index from `cursor`, until the megabytes of the day (`verify_day`,
+3. **The languages**, when `background.updates` is on: when the person uses a language whose translations the tree of the installed version does not have and the app has an update URL, the
+   job adds them as `panpak repair` does, when no copy runs (§7.8).
+4. **The verification**, when `background.verify_mb` is not 0: the files of the installed version are read in the order of the signed index from `cursor`, until the megabytes of the day (`verify_day`,
    `verified_bytes`) or 20 s are used, always at least one file; the end of the list is a round (`last_round`, cursor back to 0). A file that is missing or does not match is counted in `damaged`
    (with the first path in `damaged_first`) and the job repairs it as `panpak repair` does when no copy runs; otherwise it is repaired when the last copy ends. `panpak repair` clears the note.
    The reading leaves the page cache as it found it: before a file is read, the job notes which of its pages are in the cache (`mincore` on a mapping that is
@@ -1256,7 +1270,7 @@ running app runs: it stages (6.6), applies only when no copy runs, and repairs o
 `needs_kind`, `needs_level`, `needs_have`, `needs_stamp`, `needs_notified`); a reader treats an
 unknown line as absent and a bad number as 0, and nothing in it is trusted for anything but the schedule of the job and what to tell the user.
 
-The settings are `~/.config/panpak/config.toml` (`panpak config`, `panpak config set <key> <value>`): `[background] updates = true`, `verify_mb = 64`, and `[network] ca_file = "<file>"` (certificate authorities in PEM that REPLACE the built-in list for every download of panpak, for a network with its own authority; a file that cannot be read or holds no certificate stops the download, it never falls back to the list). A file that is not valid TOML means the defaults.
+The settings are `~/.config/panpak/config.toml` (`panpak config`, `panpak config set <key> <value>`): `[background] updates = true`, `verify_mb = 64`, `[translations] languages = "<groups>"` (the languages whose translations are written, §7.8; none by default), and `[network] ca_file = "<file>"` (certificate authorities in PEM that REPLACE the built-in list for every download of panpak, for a network with its own authority; a file that cannot be read or holds no certificate stops the download, it never falls back to the list). A file that is not valid TOML means the defaults.
 
 ### 6.8 Garbage collection [NORMATIVE for what is kept and for the lock; the order is INFORMATIVE]
 
@@ -1265,7 +1279,7 @@ The settings are `~/.config/panpak/config.toml` (`panpak config`, `panpak config
 - **links**: a `previous` or `last_good` of an app that is not kept (§6.10), or that names a record that is gone, is taken out before the records, so that
   no link names nothing (the note `withdrawn` stays until a later update makes a new `previous`);
 - **records**: the ones that `current`, `previous` or `pending` of an app name. Every other record goes (one version of rollback), as does a `.rec.tmp<pid>` of a dead process, and a `*.panpak` in `packages/` that no link names (a package kept by a store from before step 8a: there is no compatibility with that layout);
-- **trees**: `trees/<root>` and its marks (`.readonly`, `.lock`) live while a kept record has that root; leftovers of an interrupted make or repair (`.partial`, `.damaged<pid>`) go;
+- **trees**: `trees/<root>` and its marks (`.readonly`, `.lock`, `.langs`) live while a kept record has that root; leftovers of an interrupted make or repair (`.partial`, `.damaged<pid>`) go;
 - **farms**: `farms/<root>` lives while any record with its root lives. (The farm is named by the root, and a tree is shared by every version with that root, so it cannot be told apart by version.)
 - **records of a start script**: `captured/<root>.toml` (§7.5) lives while any record with its root lives, as the farm;
 - **compiled Python files**: `pyc/<root>/`, `pyc/<root>.lock`, `pyc/<root>.first` and `pyc/<root>.fails` (§7.6) live while any record with its root lives;
@@ -1781,7 +1795,7 @@ lock, the list and the count of a root that is gone. `PYTHONPYCACHEPREFIX` is a 
 Measured with GIMP 3.2.8 (`docs/COMPATIBILITY.md`): the list is 429 files; making it takes 59-69 ms of an install of 10-11 s (0.52-0.69 %), and
 0.13-0.30 s on a cold disk; the first start of GIMP is 8.86-8.92 s, under Flatpak's 9.54-9.73 s.
 
-### 7.7 The glibc, Wayland and GLib families [NORMATIVE]
+### 7.7 The glibc, Wayland, GLib and Enchant families [NORMATIVE]
 
 **Why.** A package built on a new image asks of the system more than an older system has: on 2026-12-05, Text Editor 51 built on `debian-14` asked
 of Ubuntu 24.04 the version `GLIBC_2.43` of `libc.so.6` and `libm.so.6` and the symbol `wl_fixes_interface` of `libwayland-client.so.0` (Wayland 1.24
@@ -1855,8 +1869,23 @@ for a newer GLib than the one of the process stops the app at the first function
 the system's modules run with the system's GLib where it has everything the package's has, and the older modules of an older system run with the
 package's newer GLib. No key of the manifest names it; `prefer_host` that names a member names the family (rule 4).
 
-**Cache.** The decision is part of the resolution of §7 and is cached with it. The system's `libc.so.6`, `libwayland-client.so.0` and the
-members of the GLib family are among its inputs, whose stamps are checked at every start: a change of one makes the decision again (§7).
+**The Enchant family.** Every package that carries `libenchant-2.so.2` among its libraries, built or not, has its Enchant decided by this rule:
+the system's copy wins when it defines every symbol that the files of the process ask of `libenchant-2.so.2` (as rule 3 reads them), also when
+the package's copy exports more; the package's copy wins when the system's lacks one of them, or when the system has none. `prefer_host` that
+names it names the system's copy (rule 4). A package that includes a glibc (§7) has no Enchant family, and nothing is hidden for it. Rules 1 and 2 (the exported symbols of
+the two copies) are not read. Reason: `libenchant-2.so.2` loads its providers (hunspell, aspell, nuspell, hspell, voikko) from a folder compiled
+into it, `/usr/lib/x86_64-linux-gnu/enchant-2` for a copy built on Debian, and the interface of the providers changed between versions: on
+Ubuntu 24.04 (Enchant 2.3.3) the copy of Text Editor 51 (Enchant 2.8.16) loaded the system's providers and stopped in `enchant_hspell.so`
+(observed 2026-12-07). With the system's copy the app uses the system's providers and dictionaries, which the user may have chosen, and gets the
+security updates of the system; on Ubuntu 24.04 and 26.04 the files of Text Editor 51 ask 10 symbols of it, and both define them all
+(docs/COMPATIBILITY.md, "Enchant of the system and of the package"). Where the
+package's copy wins, the isolated view hides the folders of the providers of the system (§9.2): that copy then has no provider, and the app has no
+spell check instead of a crash, until a package carries its providers. Where the system's copy wins (Ubuntu 24.04 and 26.04 for Text Editor 51), nothing is mounted:
+the cost at start is one link of the farm read, and with the resolution in the cache one more file of the system stamped.
+
+**Cache.** The decision is part of the resolution of §7 and is cached with it. The system's `libc.so.6`, `libwayland-client.so.0`, the
+members of the GLib family and `libenchant-2.so.2` are among its inputs, whose stamps are checked at every start: a change of one makes the
+decision again (§7).
 
 **What the GLib family costs at start** [INFORMATIVE]. Every package that carries a member of GLib (most GTK apps) goes through the family. When
 the resolution is not in the cache, the exported symbols of up to five members are read on each side, and in the case of rule 3 the closure is
@@ -1872,9 +1901,9 @@ the family (7720751; the later fix for a package that lacks a member does not ch
 `panpak floor-check`), made again with the files of the installed app; the start itself does no more work for them. For an installed app whose
 files are on disk, `panpak inspect` has a line for the C library (the side, the system's version, `[host].glibc` and `[host].glibc_carried`;
 none for a package that includes a glibc, §7, or has no `[host].glibc`, and none when the resolution fails) and,
-for a package that carries the Wayland family or a member of the GLib family, a line for each with the side and the rule that chose it (1 to 5
-above). For a package file, or an app not started yet, it says only what the manifest says. `panpak inspect --json` has three fields, with
-stable values:
+for a package that carries the Wayland family, a member of the GLib family or the Enchant family, a line for each with the side and the rule
+that chose it. For a package file, or an app not started yet, it says only what the manifest says. `panpak inspect --json` has four fields,
+with stable values:
 - `glibc`: `null` when the resolution fails, else `{"side", "system", "asks", "carried"}`. `side` is `"system"`, `"package"` (the family wins, or
   the package includes a glibc, §7) or `null` (a package file, or an app whose files are not on disk yet); `system` is the highest `GLIBC_x.y`
   of the system's `libc.so.6` (`null` when it cannot be read); `asks` is `[host].glibc` and `carried` is `[host].glibc_carried` (`null` when
@@ -1888,6 +1917,9 @@ stable values:
   files need, above), an app whose files are not on disk yet, or a failed resolution; else
   `{"side", "rule"}` as `wayland`, with one more value of `rule`: `"system_lacks_a_member"` (rule 5, the system lacks a member that the package
   carries; `"no_system_copy"` when it has none).
+- `enchant`: `null` for a package that does not carry `libenchant-2.so.2`, an app whose files are not on disk yet, or a failed resolution; else
+  `{"side", "rule"}`: `rule` is `"system_defines_asked"` (the system's copy defines what the files ask), `"system_lacks_asked"` (it does not:
+  the package's), `"no_system_copy"` or `"prefer_host"`.
 
 `panpak doctor` has one line for the apps whose glibc family wins (by name for one app, with the count and the names for more): the security
 updates of the system's glibc do not reach them until they are updated. With `--details` it has the lines of `inspect` for every app that
@@ -1914,6 +1946,48 @@ the prototype's: 15 files, 4 641 032 bytes on `debian-14`, without `libthread_db
   or that lacks a member, the package's GLib wins as before the family; there, a GLib built for Debian looks for the GIO modules in
   `/usr/lib/x86_64-linux-gnu/gio/modules` and, on a system that keeps them elsewhere (Fedora, AlmaLinux: `/usr/lib64/gio/modules`), finds none
   (no GVfs, dconf or TLS module of the system), as before (docs/COMPATIBILITY.md).
+- The Enchant family: where the system's copy wins, the app runs with an Enchant older than the one it was built with when the system's is
+  older; only the symbols are checked, not what a function does in each version. Where the package's copy wins, the app has no spell check
+  until the package carries its providers. Without the isolated view (§9.2) nothing is hidden: the package's copy loads the system's providers,
+  as before the family.
+
+### 7.8 The translations by language [NORMATIVE for what a tree may leave out; the rest is INFORMATIVE]
+
+**The groups.** The regular files `share/locale/<L>/LC_MESSAGES/<name>.mo` at the root of a tree (`<name>` not empty) form the group of the language
+`<l>`, the part of `<L>` before the first `_`, `.` or `@`: `pt_BR` and `pt` are the group `pt`, `sr@latin` is `sr`. It is where `panpak build` puts
+the translations of the image and where the app looks for them. The path decides the group: there is no key, no bit of `flags` and no entry of the
+extension area, and the signed index is the same for every reader.
+
+**What a Reader may leave out.** A Reader MAY not write the files of the group of a language that the person does not use. It MUST write the group `en`
+(an app that uses keys instead of English sentences needs its English `.mo`) and every other file of the tree. A `.mo` that is missing leaves the
+original text (gettext), so a start never needs one. Converted packages keep their translations in `usr/share/locale/`, which the rule does not name:
+they are written whole, as before.
+
+**The groups of a tree.** When it leaves a group out, the runtime writes the list of the groups that it wrote beside the tree, in
+`trees/<root>.langs` (`en,it`), durably before the tree is complete; a tree without the list has every group (a tree made before, or made with
+every group, as a start of a package file makes it). `verify`, `repair` and the verification
+of the background job (§6.7) count a file of a group that the list does not name as not downloaded when it is absent; a file that is there is checked
+like any other (the list is not signed, so it can only explain files that are missing), and a file of a listed group that is missing or does not
+match is damage, as before. Only regular files are left out: a folder or a link at such a path is always written. A tree does not change after it is complete: a language is added by making the tree again, with the
+same steps as `repair`.
+
+**The languages of the person**, read by `panpak` (install, update, repair, the background job) and never by the stub at a start: `en`; the
+variables of the process in the order of gettext (`LANGUAGE`, a list separated by `:`, then `LC_ALL`, `LC_MESSAGES`, `LANG`; `C` and `POSIX` do
+not count); the language of the system (`LANG`, `LANGUAGE`, `LC_MESSAGES`, `LC_ALL` in `/etc/locale.conf` and `/etc/default/locale`); and the
+languages of the account in AccountsService (`Language=`, `Languages=` in `/var/lib/AccountsService/users/<user>`), when that file can be read.
+The setting `translations.languages` (`it;de`, or `*` for every group) replaces all of them but `en`.
+
+- **install** writes the groups of the person, and those of a tree of the same root that is already in the store. From an address (§6.3) the chunks
+  of the files of the other groups are not downloaded.
+- **update** writes the groups of the installed tree and those of the person, and downloads only their files.
+- **repair** makes the tree again when a group of the person is not in its list, and downloads only the files of the groups that are new, from the
+  update address of the app (refused, as for any repair, when it serves another version) or from `--from <package>`.
+- **The background job** (§6.7), when `background.updates` is on, runs that repair when the person uses a language that the tree of the installed version does not have, and the app has an
+  update address, when no copy runs. The language comes within a day, or at once with `panpak repair <id>`. A language that the person no longer uses is not
+  taken out.
+
+A runtime that does not know this rule sees a complete tree and starts it: the groups that are not written are only English text. `min_runtime` does
+not change.
 
 ## 8. Out of scope of v1 [INFORMATIVE]
 
@@ -2075,7 +2149,11 @@ ssh-agent, audio servers) with independent layers, and uses every layer the mach
    `panpak open` as granted, and from the store the tree, the library folder `farms/<root>`, the loader and
    the stub (read-only); the link `/t` to the tree of the app, for every app (§7.4; a link of the host's `/` with that name is not put in the view); a new tmpfs for `$XDG_RUNTIME_DIR`
    with only the sockets of the policy below and, with `permissions.gvfs`, the FUSE tree of GVfs (§3.1.5) as a bind mount; the folder in `/run` that holds the target of `/etc/resolv.conf` read-only (name resolution);
-   the X11 socket of `$DISPLAY` only with `x11 = true`. The view uses its own user, PID and mount
+   the X11 socket of `$DISPLAY` only with `x11 = true`. A folder of the system is hidden (an empty read-only tmpfs over it) only by this closed
+   rule: where the farm of the app links the package's `libenchant-2.so.2` (§7.7) and the package does not include a glibc (§7), the folders of the providers of Enchant,
+   `/usr/lib/x86_64-linux-gnu/enchant-2`, `/usr/lib64/enchant-2` and `/usr/lib/enchant-2`. Each is resolved on the system first and hidden at
+   its real path, once, only when that is a folder inside `/usr`; a link in its path is never given to bubblewrap, and one whose target is not a
+   folder inside `/usr` is left as it is. Where the farm links the system's copy, or none, the runtime reads that one link and mounts nothing. The view uses its own user, PID and mount
    namespaces, and its own IPC namespace unless `x11 = true`. It shares the network namespace of the host when the
    manifest asks for network (`network = true`, `network_allow_tcp` or `network_bind_tcp`) and has a network
    namespace of its own, with only the loopback interface, when it does not; the resolver socket is

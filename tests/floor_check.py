@@ -268,6 +268,50 @@ def glib_family(env, tmp, key, real_libc, real_loader, fc):
     assert 'gl-small: nothing missing (' in p.stdout, p.stdout
 
 
+EN_SMALL = 'int enchant_a(void) { return 1; }\n'
+EN_BIG = EN_SMALL + 'int enchant_new(void) { return 2; }\n'
+EN_OLD = EN_SMALL + 'int enchant_relocate(void) { return 3; }\n'
+
+
+def enchant_family(env, tmp, key, real_libc, real_loader, fc):
+    """The rule of the Enchant family, through floor-check: the system's copy wins whenever it defines what the files ask, even when the package's
+    exports more (where the GLib and Wayland families would take the package's); the package's wins only when the system's lacks it."""
+    systems = {}
+    for name, src in (('en-small', EN_SMALL), ('en-old', EN_OLD), ('en-none', None)):
+        d = system(tmp / name, real_libc, real_loader)
+        if src:
+            lib(env, d, 'libenchant-2.so.2', src, None, tmp)
+        systems[name] = tmp / name
+
+    def package(name, calls):
+        tree = tmp / name
+        (tree / 'bin').mkdir(parents=True)
+        (tree / 'lib').mkdir()
+        lib(env, tree / 'lib', 'libenchant-2.so.2', EN_BIG, None, tmp)
+        src = tmp / 'src' / f'{name}.c'
+        src.write_text(''.join(f'int {c}(void);\n' for c in calls) + 'int main(void) { return ' + ' + '.join(f'{c}()' for c in calls) + '; }\n')
+        run(['gcc', '-o', tree / 'bin/app', src, f'-L{tree / "lib"}', '-l:libenchant-2.so.2'], env)
+        (tree / 'panpak.toml').write_text(f'[app]\nid="org.example.{name.replace("-", "")}"\nname="E"\nversion="1"\nentry="bin/app"\n')
+        out = tmp / f'{name}.panpak'
+        pack(tree, out, key, env)
+        return out
+
+    old_api = package('en-a', ['enchant_a'])
+    new_api = package('en-new', ['enchant_a', 'enchant_new'])
+    system_side = "Enchant: the system's (libenchant-2.so.2); the system's copy defines what the files ask"
+    cases = [
+        (old_api, 'en-small', system_side),
+        (old_api, 'en-old', system_side),
+        (new_api, 'en-small', "Enchant: the package's copy; the system's copy lacks what the files ask; its providers are hidden in the isolated view"),
+        (old_api, 'en-none', "Enchant: the package's copy; the system has no libenchant-2.so.2"),
+    ]
+    for pkg, floor, want in cases:
+        p = run([*fc, pkg, '--root', systems[floor]], env)
+        lines = p.stdout.splitlines()
+        assert want in lines, (pkg.name, floor, p.stdout)
+        assert any(x.startswith(f'{floor}: nothing missing (') for x in lines), (pkg.name, floor, p.stdout)
+
+
 def manifest(pkg):
     """The signed manifest of a package, as text (its place is in the footer, the last 80 bytes)."""
     b = Path(pkg).read_bytes()
@@ -542,6 +586,7 @@ def main():
         # 6. The Wayland family.
         wayland(env, tmp, key, real_libc, real_loader, fc)
         glib_family(env, tmp, key, real_libc, real_loader, fc)
+        enchant_family(env, tmp, key, real_libc, real_loader, fc)
         glibc(env, tmp, key, real_libc, real_loader, fc)
         inspect_and_doctor(env, tmp, key, real_loader)
 

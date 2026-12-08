@@ -250,7 +250,7 @@ jobs:
         if: ${{ matrix.shard == 'points' }}
         timeout-minutes: 5
         run: python3 tests/with_timeout.py 300 tests/domain_confirm.py
-      - name: The floor check on small trees (a symbol, a version and a library missing, libglvnd, a private gconv symbol; nothing of the package runs)
+      - name: The floor check on small trees (a symbol, a version and a library missing, libglvnd, a private gconv symbol, the Wayland, GLib and Enchant families; nothing of the package runs)
         if: ${{ matrix.shard == 'scripts' }}
         timeout-minutes: 3
         run: python3 tests/with_timeout.py 120 tests/floor_check.py
@@ -328,7 +328,7 @@ jobs:
         # Ubuntu 24.04 lets an unprivileged program make a user namespace only under an AppArmor profile; the
         # tests after it run bubblewrap as the runner user, so the restriction is lifted for this job's machine.
         run: |
-          ./scripts/apt-install.sh --no-update bubblewrap xvfb x11-utils python3-gi gir1.2-gtk-3.0 fuse3
+          ./scripts/apt-install.sh --no-update bubblewrap xvfb x11-utils python3-gi gir1.2-gtk-3.0 fuse3 libenchant-2-2
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           bwrap --unshare-all --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 /bin/true && echo "bubblewrap works"
           bwrap --version
@@ -389,6 +389,9 @@ jobs:
       - name: The [env] table (variables that point an app at its own tree)
         timeout-minutes: 3
         run: python3 tests/with_timeout.py 120 tests/pkgenv.py
+      - name: The Enchant family in the view (the system's providers as they are when the system's copy wins, hidden when the package's wins)
+        timeout-minutes: 3
+        run: python3 tests/with_timeout.py 120 tests/enchant_view.py
       - name: GIO uses the local files only in the view for an app that cannot reach GVfs (local files, the trash)
         timeout-minutes: 3
         run: python3 tests/with_timeout.py 120 tests/gio_local_vfs.py
@@ -434,6 +437,12 @@ jobs:
       - name: The SBOM (written by pack, signed through the manifest, the same bytes for the same tree, read from a package, an installed app and a URL by range)
         timeout-minutes: 3
         run: python3 tests/with_timeout.py 120 tests/sbom.py
+      - name: Install from an address by ranges (only the files that the store does not have; a damaged blob; an update that takes a file of another app)
+        timeout-minutes: 3
+        run: python3 tests/with_timeout.py 120 tests/install_url.py
+      - name: Translations by language (only the languages of the person and English; a language added by repair and by the daily job; update)
+        timeout-minutes: 3
+        run: python3 tests/with_timeout.py 120 tests/languages.py
       - name: No test reaches the session bus of the real user (the canary of the runner, and the address of a test run by hand)
         timeout-minutes: 2
         run: python3 tests/with_timeout.py 60 tests/bus_guard.py

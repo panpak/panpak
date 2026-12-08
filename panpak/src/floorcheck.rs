@@ -314,6 +314,9 @@ fn check_root(
     if let Some(side) = resolution.glib {
         println!("{}", family_line("GLib", &abi::GLIB, side, &host));
     }
+    if let Some(side) = resolution.enchant {
+        println!("{}", family_line("Enchant", &abi::ENCHANT, side, &host));
+    }
     for p in &problems {
         let list: Vec<&String> = p.askers.iter().take(MAX_ASKERS).collect();
         let more = p.askers.len().saturating_sub(MAX_ASKERS);
@@ -346,7 +349,7 @@ fn check_root(
     Ok(false)
 }
 
-/// The line of a family (Wayland, GLib): the side and the rule that chose it (PANPAK-FORMAT.md §7.7).
+/// The line of a family (Wayland, GLib, Enchant): the side and the rule that chose it (PANPAK-FORMAT.md §7.7).
 fn family_line(
     name: &str,
     fam: &abi::LibFamily,
@@ -375,6 +378,11 @@ fn family_line(
         W::NoSystemCopy if fam.deciders.len() > 1 => "the system has no member".to_string(),
         W::NoSystemCopy => format!("the system has no {client}"),
         W::SystemLacksMember => "the system lacks a member that the package carries".to_string(),
+        W::SystemDefinesAsked => "the system's copy defines what the files ask".to_string(),
+        W::SystemLacksAsked => {
+            "the system's copy lacks what the files ask; its providers are hidden in the isolated view"
+                .to_string()
+        }
     };
     if side.package {
         format!("{name}: the package's copy; {reason}")

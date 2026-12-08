@@ -9,6 +9,36 @@
   build image, which keeps the translations of its packages for this (its key changes, so every image is made once again). The path must
   be found exactly once in such a file, or the build stops (PANPAK-FORMAT.md §7.4). Text Editor 51: 11 files, 909 `.mo` files, 40.7 MB
   before compression; the package grows from 53.4 to 65.6 MB. A file that names no domain is left as it is. The build note is new (English).
+- **Only the translations of the languages of the person, and English, are written and downloaded (PANPAK-FORMAT.md §7.8).** The files
+  `share/locale/<L>/LC_MESSAGES/*.mo` at the root of a tree form the group of a language; `install` (from a file or an address), `update` and
+  `repair` leave out the groups of the languages that the person does not use, and list the groups of a tree in `trees/<root>.langs`. The
+  languages come from the session, the system (`/etc/locale.conf`, `/etc/default/locale`) and AccountsService, or from the new setting
+  `translations.languages`. A language that the person starts to use, and that the package translates, is added by the daily job, or by `panpak repair`, downloading only its
+  files (not yet taken from the blobs of other apps).
+  `verify` and the daily verification count the groups that are not written as not downloaded. Converted packages are written whole, as before.
+  No field of the format changes, and a runtime that does not know the rule starts the tree. `tests/languages.py` checks it. The server learns the
+  languages from the ranges (THREAT-MODEL.md, KL-39).
+- **`panpak install` takes the address of a package, and no file that the store has is downloaded again (PANPAK-FORMAT.md §6.3).** From an
+  `https://` address `install` reads the footer, the manifest, the signature and the index by ranges, with the code of `update`, asks what a first
+  install asks, and then downloads only the chunks of the files whose blob is not in the store, of any app. `update` leaves out those files too, not
+  only the chunks of the installed version. A blob that does not match the signed index is made again from its chunks, downloaded then (one more
+  try): never worse than downloading them in the first place. An install from a file does not change. The program at the start of a package is not
+  downloaded from an address (it is never used: an app runs with the runtime of the store). `tests/install_url.py` checks it. Measured on
+  127.0.0.1: a small GTK 4 app built on the image of Text Editor 51, installed after Text Editor from its address, downloads 227,675 bytes of its
+  50,238,047 (2,577 files come from the store); Text Editor alone downloads 60,389,624 bytes of 65,639,680 (no program at the start).
+- **`scripts/ci-local.sh`: a log given with `2>log` is no longer cut; 8 jobs; Zig checked before the first step.** The double build printed its
+  output through `tee /dev/stderr`, which opened the log again from its start: what came before was replaced by NUL bytes. It now writes
+  through the descriptor of the run. The script runs at most 8 jobs of cargo and 8 threads of the tests unless `CARGO_BUILD_JOBS` or
+  `RUST_TEST_THREADS` is set, and says so at the top. Zig is also found in a venv `.venv-zig` at the root of the repository; a
+  `PANPAK_ZIG_VENV` without the wheel, or a Zig that is not the pinned version, stops the run before the first step with what to do.
+- **The Enchant of a package is the system's whenever the system's defines what the app asks of it (PANPAK-FORMAT.md §7.7).** The
+  `libenchant-2.so.2` of a package loaded the spelling providers of the system from the folder compiled into it, built for another version of
+  Enchant: Text Editor 51 (Enchant 2.8.16) stopped at every start on Ubuntu 24.04 (Enchant 2.3.3) in the system's `enchant_hspell.so`. Now the
+  system's copy is used when it defines every symbol that the files ask of it, with its providers and dictionaries; the package's copy only when
+  the system's lacks one, or the system has none, and then the isolated view hides the system's provider folders (§9.2): no spell check instead
+  of a crash, until a package carries its providers. `inspect` and `doctor --details` have an Enchant line, and `inspect --json` a field
+  `enchant` with the side and the rule. The texts are new (English and Italian). Every package that carries `libenchant-2.so.2` is concerned,
+  built or converted, except one that includes a glibc. Known limits in THREAT-MODEL.md (KL-37).
 - **The GLib of a package is one family, decided by the rules of the Wayland family (PANPAK-FORMAT.md §7.7).** GIO opens the modules of the
   system lazily: a module built for a newer GLib than the package's stopped the app at the first function that the older GLib lacks
   (`symbol lookup error`, seen with a test module on Ubuntu 26.04 and Fedora 45). Now the members that a package carries (`libglib-2.0`,

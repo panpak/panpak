@@ -808,6 +808,21 @@ msgstr "l'app chiede quella del sistema (prefer_host)"
 msgid "the system has no libwayland-client"
 msgstr "il sistema non ha libwayland-client"
 
+msgid "Enchant: the system's copy, with its dictionaries: {reason}"
+msgstr "Enchant: la copia del sistema, con i suoi dizionari: {reason}"
+
+msgid "Enchant: the app's copy: {reason}"
+msgstr "Enchant: la copia dell'app: {reason}"
+
+msgid "it has everything the app needs"
+msgstr "ha tutto quello che serve all'app"
+
+msgid "the system's copy lacks something the app asks of it; the system's spelling providers are hidden from the app in the isolated view"
+msgstr "alla copia del sistema manca qualcosa che l'app le chiede; i fornitori del controllo ortografico del sistema sono nascosti all'app nella vista isolata"
+
+msgid "the system has no Enchant"
+msgstr "il sistema non ha Enchant"
+
 msgid "GLib: the system's copy: {reason}"
 msgstr "GLib: la copia del sistema: {reason}"
 

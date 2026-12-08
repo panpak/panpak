@@ -267,7 +267,7 @@ then call `PermissionStore.DeletePermission` for the app and revoke its document
   *Guaranteed, and tested:* the signature and the pin are checked at every start; a version is never named (`current`, a tree, a blob) before what it leads to is on disk,
   so a crash or a power loss leaves the app on a whole version (`tests/interrupt_8a.py`, `tests/blob_visibility.py`, `tests/failpoints.py`: every step of every command stopped);
   a blob in `blobs/` was complete and on disk when it got its name (on ext4, btrfs, xfs and f2fs with Linux 5.17 or later by one `syncfs` of the file system, which also
-  waits for the data other programs have not written back there, so a program that keeps writing can slow an install but not make it name a blob early; elsewhere by an `fsync` of each file); two commands never change one app at once (the lock of the app); `install`, `update` and `repair` check every blob they reuse
+  waits for the data other programs have not written back there, so a program that keeps writing can slow an install but not make it name a blob early; elsewhere by an `fsync` of each file); two commands never change one app at once (the lock of the app); `install` (from a file or from an address), `update` and `repair` check every blob they reuse, also a blob that another app put in the store and that is why a file was not downloaded (a blob that does not match is made again from chunks downloaded then),
   against the signed index, large or small (the file of a tree is a hard link to the blob, so a tree would inherit a damaged or altered file; this replaces the rule of step 8d that `install` did not hash a blob that was in the store, and costs one read of the file); `panpak doctor <app id>` compares the whole tree with the signed index; a start whose files are gone stops with a message and a command (`PANPAK-E2007`).
   *Not guaranteed:* that the files are what they were at install. a start does not hash the tree, because **a program
   that can write the store of the user can change an installed tree** (and the launchers, the records, `panpak` itself): the signature cannot protect against what runs as the user outside the sandbox.
@@ -277,7 +277,9 @@ then call `PermissionStore.DeletePermission` for the app and revoke its document
   `panpak list` and `panpak doctor`, and repaired from the chunks of the update URL when no copy of the app runs (right away, or when the last copy ends; a start never waits for the network). It finds silent damage; it does not
   stop a program that is running as the user from changing a file after the check (or from writing `update-state`), and it is not integrity protection against such a program. Limits that remain:
   a repair from the update URL needs the URL to serve the installed version (when it has moved on, `panpak repair --from <package>` or an update is the way), and only the installed version is
-  read, not `previous`.
+  read, not `previous`. The translations of a language that the tree does not have (`PANPAK-FORMAT.md` §7.8) are not read when they are absent; when such a file is there
+  (for example a tree that a direct start of the package made whole), it is read like any other, so the unsigned list `trees/<root>.langs` can only explain files that are missing,
+  never hide a changed one.
 - **A staged update is applied only as the user would have applied it.** The background job (step 8d) and `panpak update --stage` download and prepare a version; they do not move `current`. `panpak update --all` applies the versions that ask for no new permission and only stages the others: it never accepts permissions, and it refuses `--accept-new-permissions`, `--allow-downgrade`, `--switch-channel`, `--force-host` and `--despite-domain-mismatch`, which stay choices for one app. At the start of the app the stub applies it only when the checks of `PANPAK-FORMAT.md` 6.6 hold again at that moment (signature, pin or a succession signed by the pin, a complete tree), no copy of the app runs, and the version asks for no permission that the installed one lacks: a version that asks for more waits until the user accepts the permissions (`panpak update --accept-new-permissions`), however long that takes. A staging that was tampered with (a link to another record, a record that does not verify, a key that is not the pin) is refused at apply, not trusted from the staging. What it does not do: it does not protect against a program running as the user that replaces `current` or the pin itself (see above).
 - **Test points are not in a release.** The names, the message and the variable that arms a point exist only in test builds; CI fails if a release binary holds one (`scripts/check-no-failpoints.sh`).
 - **The record of an installed version is not a package.** The store keeps the signed index and manifest of each installed version in a file with
@@ -608,7 +610,7 @@ Ubuntu 24.04 (closed list and direct checks; the stub itself was run only with t
   and to the Internet, DNS included) and use any non-TCP protocol the kernel offers; that is an
   exfiltration channel. An app that asks for network (`network = true` or a port) shares the network
   namespace of the host and has the resolver; UDP is open for it in both cases.
-- **The `panpak update` network**: HTTPS only (HTTP only to
+- **The network of `panpak update` and of `panpak install <address>`** (one client): HTTPS only (HTTP only to
   localhost/test with flag, never redirects); max 3 redirects without
   downgrade; timeouts; caps on manifest/index/file before allocating;
   reads limited to `expected+1`; incoherent Content-Range or wrong
@@ -937,6 +939,28 @@ Status of the project: pre-beta.
   widening). On an older system, and on one whose GLib lacks a member, the package's GLib is used as before the family; a GLib built for Debian
   finds no GIO module of a system that keeps them elsewhere (AlmaLinux 10, Fedora when the package's wins), as before. Where the system's wins,
   its security updates of GLib reach the app.
+- **KL-37 The Enchant of a package is the system's whenever the system's defines what the files ask.** A package that carries
+  `libenchant-2.so.2` takes the system's copy when it defines every symbol that the files ask of it (PANPAK-FORMAT.md §7.7), also when the
+  package's is newer: the app then runs with the system's providers and dictionaries, and gets the system's security updates of Enchant, but may
+  run with an older Enchant than the one it was tested with (only the symbols are checked). Where the package's copy wins, the isolated view hides
+  the folders of the system's providers (an empty read-only tmpfs over each, a closed list in §9.2): it narrows what the app reads and never
+  widens it. The decision is read from the farm of the app, which the runtime makes outside the view; a farm changed by the user can only make the
+  view show the folders, which the app could read before the family. Without the isolated view nothing is hidden, and the package's copy loads
+  the system's providers, as before (a crash where their interface differs, not a widening).
+- **KL-38 The ranges that a download asks for show which files the store has.** `update` (also from the daily job, with nobody asked) and
+  `install` from an address leave out every file whose blob is in the store, whichever app put it there (PANPAK-FORMAT.md §6.3). The server of a
+  package therefore learns which of its files the store already has. A package that carries a file of another app, for example a library or a
+  translation of that app, can tell from the ranges whether that app is installed, or was installed and not yet collected by `gc`. It learns
+  nothing about files that its package does not name, and nothing of their contents. Before, the ranges depended only on the installed version of
+  the same app. It is the price of not downloading a toolkit again for each app. Updates do it however the app was installed; no setting turns it
+  off. Flatpak and OSTree do the same: a pull asks only for the objects that the local repository does not have. A setting can be added later if it
+  is needed.
+- **KL-39 The ranges show the languages of the person.** `install` from an address, `update`, `repair` and the daily job download only the
+  translations of the languages of the person and of English (PANPAK-FORMAT.md §7.8). The server of a package therefore learns which languages
+  the person uses, and when one is added (the job asks for the files of that language alone). The languages are read from the environment, the
+  system and AccountsService, and are never passed to the app. A tree may lack the translations of other languages; it never has a file that the
+  signed index does not name, and it does not change after it is complete: a language is added by making the tree again, under the same checks
+  as `repair`. The daily job asks for a new language only when `background.updates` is on. `panpak config set translations.languages "*"` writes and downloads every language, so the ranges no longer depend on them.
 
 **Platform**
 
