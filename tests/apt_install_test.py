@@ -93,6 +93,8 @@ def cache_cases():
         broken = dict(installed, DPKG=fake(tmp / "dpkg-bad", "exit 1"))
         r, _, _ = run(tmp, "azure.archive.ubuntu.com", DOWNLOAD, extra={"APT_DEB_CACHE": str(cache), **broken})
         assert r.returncode == 0 and "did not install; the mirror is asked" in r.stderr and "install -y -qq pkg-a pkg-b" in (tmp / "calls").read_text(), r
+        assert f"-f -o Dir::Cache::archives={cache}/ -o DPkg::Lock::Timeout=300 install -y -qq pkg-a pkg-b" in (tmp / "calls").read_text(), \
+            "apt completes what dpkg left"
         # dpkg ends well but a package of the list is not installed: the mirror is asked.
         (tmp / "calls").unlink()
         absent = dict(installed, DPKG_QUERY=fake(tmp / "dpkg-query-absent", "printf 'unknown ok not-installed'"))

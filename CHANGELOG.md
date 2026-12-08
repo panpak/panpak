@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **CI: the packages of `private-bus` come from the cache of the job.** The mirrors of Ubuntu failed that job twice (`tests/UNSTABLE.md`, the last on pull request 179: three attempts timed out). `scripts/apt-install.sh` takes `APT_DEB_CACHE=<folder>`: the packages are downloaded into it, saved with actions/cache under a key made of the image of the runner, the list and the script, and installed from it with `dpkg -i` the next time, with no mirror. When the folder does not install, the mirrors are asked as before. `tests/apt_install_test.py` checks it. See `docs/CI.md`.
+- **CI: the packages of `private-bus` come from the cache of the job.** The mirrors of Ubuntu failed that job on pull request 179 (`tests/UNSTABLE.md`: three attempts timed out, on both mirrors), after the job had already been the slowest on the mirrors (docs/CI.md). `scripts/apt-install.sh` takes `APT_DEB_CACHE=<folder>`: the packages are downloaded into it, saved with actions/cache under a key made of the image of the runner, the list and the script, and installed from it with `dpkg -i` the next time, with no mirror. When the folder does not install, the mirrors are asked as before. `tests/apt_install_test.py` checks it. See `docs/CI.md`.
 - **A built app speaks the language of the session.** gettext looks for translations only in the folder compiled into each program and
   library, `/usr/share/locale`, which in the view is the system's: Text Editor 51 built on `debian-14` stayed in English with
   `LANG=it_IT.UTF-8` on Ubuntu 24.04 and on Fedora 45. `panpak build` now rewrites that folder, in place and with the same length, to

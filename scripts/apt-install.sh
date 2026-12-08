@@ -47,6 +47,8 @@ if [ -n "$cache" ]; then
       echo "apt-install: the packages of the cache of the job did not install; the mirror is asked" >&2
     fi
     $sudo_cmd dpkg --configure -a >/dev/null 2>&1 || true
+    # A package that dpkg unpacked without its dependencies would make apt refuse to run: apt completes them.
+    apt_get="$apt_get -f"
   fi
   # apt downloads into the folder (only the packages that this list needs); it is saved at the end of the job.
   $sudo_cmd mkdir -p "$cache/partial"
