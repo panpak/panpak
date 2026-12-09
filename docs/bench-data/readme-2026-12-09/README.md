@@ -49,5 +49,5 @@ without the paths of this computer (the packages as arguments, the interface of 
 | translations, every language | 668 `.mo`, 27,357,109 bytes (one round, `translations.languages "*"`): Text Editor downloads 51,849,729 bytes (+7.8 MB), HOME 234.6 MB (+26.3 MB) | as Flathub gives it (`remote-info`, not installed): GNOME 51 Locale 1.6 GB installed (392.0 MB download), KDE 6.11 Locale 1.6 GB (402.4 MB), Text Editor Locale 1.4 MB |
 
 Limits: one computer and one network; Flatpak's two apps use two different runtimes, so the second app downloads a second runtime: a second GNOME app
-would download only itself (Text Editor: 1.4 MB). Flatpak's Locale extensions also carry the locale data of the runtime's libraries; Panpak carries only
+would download only itself (Text Editor itself is 2.5 MB installed, the `list` of `flatpak-1.json`). Flatpak's Locale extensions also carry the locale data of the runtime's libraries; Panpak carries only
 the `.mo` files of the domains the app's files use. qBittorrent keeps its own translations inside its program on both sides (not counted).

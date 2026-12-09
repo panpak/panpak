@@ -444,7 +444,7 @@ org.freedesktop.Platform.GL.default 25.08 and 26.08 (each with `-extra`), codecs
 Limits:
 - The versions are not the same: Text Editor 48.3 and qBittorrent 5.2.4 built from the example recipes, against 51.0 and 5.3.1 on Flathub.
 - On Flatpak the two apps use two different runtimes, so the second app downloads a second runtime. A second GNOME app would download only itself
-  (Text Editor: 1.4 MB); with Panpak, a second app downloads the files that the store does not have.
+  (Text Editor itself is 2.5 MB installed, `flatpak list`); with Panpak, a second app downloads the files that the store does not have.
 - Flatpak's Locale extensions also carry the translations of every library of the runtime; Panpak installs only the `.mo` files of the domains that the
   files of the app use. qBittorrent keeps its own translations inside its program on both sides (not counted).
 - One computer and one network; Flatpak's bytes are counted at the interface, Panpak's at a local server.

@@ -311,8 +311,8 @@ tree with changes that were not committed and could not be reproduced.
 
 The three rows against Flatpak were measured on the same computer, three rounds per side in a new isolated HOME: Panpak installed from an address (a local
 server; the bytes it sent), Flatpak from Flathub (the bytes received by the network interface). The versions differ (Text Editor 48.3 and qBittorrent 5.2.4 built
-from the example recipes, against 51.0 and 5.3.1 on Flathub). On Flatpak the two apps use two runtimes; a second GNOME app would download only itself (1.4 MB for
-Text Editor), where Panpak downloads the files that the store does not have. Flatpak's Locale extensions also hold the translations of every library of the runtime
+from the example recipes, against 51.0 and 5.3.1 on Flathub). On Flatpak the two apps use two runtimes; a second GNOME app would download only itself (Text Editor
+itself is 2.5 MB installed), where Panpak downloads the files that the store does not have. Flatpak's Locale extensions also hold the translations of every library of the runtime
 ([data](docs/bench-data/readme-2026-12-09/)).
 
 Measures: install, start, updates, disk
