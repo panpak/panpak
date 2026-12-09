@@ -39,8 +39,9 @@ field) and §9.10 (the policy); this record keeps the reasons and the measures. 
   writable by its parent (D5).
 
 With the permission the filter also refuses two things that it allows today, because the app owns a network namespace of its own: raw IPv4 and IPv6
-sockets (`SOCK_RAW`), and the administration options of netfilter at `setsockopt` (level IP: 64, 65, 96, 97, 128, 129; level IPv6: 64, 65; the list is the one of the code of dd43c93, and the measure tried IP 64, IP 128
-and IPv6 64, `docs/bench-data/0010/h3h7-20261127/README.md:17-18`). Both were in the measured build dd43c93, as were the other rules of this list (WriteFile on `/proc`; `Truncate` came in 9080f9d).
+sockets (`SOCK_RAW`; since 2026-12-09 also `SOCK_PACKET` of `AF_INET`, which the kernel turns into a packet socket, with the type compared
+without `SOCK_NONBLOCK` and `SOCK_CLOEXEC`), and the administration options of netfilter at `setsockopt` (level IP: 64, 65, 96, 97, 128, 129; level IPv6: 64, 65; the list is the one of the code of dd43c93, and the measure tried IP 64, IP 128
+and IPv6 64, `docs/bench-data/0010/h3h7-20261127/README.md:17-18`). Both were in the measured build dd43c93 (the refusal of `SOCK_PACKET` was not: it was added to the text on 2026-12-09, after the security review, and is not measured), as were the other rules of this list (WriteFile on `/proc`; `Truncate` came in 9080f9d).
 Mounts, `pivot_root`, `setns`, `CLONE_NEWNS` and the other namespaces stay refused, and `clone3` stays refused with `ENOSYS` (its flags are in
 memory that a filter cannot read; `ENOSYS` makes the C library use `clone`, which is filtered): without that rule the check of `clone` means nothing.
 A new value of the list arrives only with its shapes and its test. **Rule:** without the isolated view (bubblewrap missing, KL-4) the permission MUST open nothing: the filter and the Landlock
@@ -146,8 +147,8 @@ Numbered Q1-Q5, so that they are not mistaken for D1-D7. Q1, Q2 and Q5 are about
   refuse a request to remember the choice (`persist_mode`, `restore_token`), as Flatpak does not: without it, control of a computer with no
   one in front of it would not exist. The sentence at install says so. To verify in the pull request of the code, with real RustDesk: that it
   uses the token for access with no one at the computer, and how the choice is revoked on GNOME and on KDE (for `doctor` or the documentation).
-- **Q2. Camera.** `devices = ["camera"]` means the camera of the computer: its device files (`/dev/video*`, V4L2, which Chromium uses by
-  default) and the camera portal. It is not open to every app: a program that opens the device is never asked, and xdg-desktop-portal before
+- **Q2. Camera.** `devices = ["camera"]` means the camera of the computer: its capture devices (the `/dev/video*` nodes that capture video, asked with `VIDIOC_QUERYCAP` at each start; V4L2, which Chromium uses by
+  default; not the nodes that only output video, the memory-to-memory encoders and decoders, nor `/dev/media*`) and the camera portal. It is not open to every app: a program that opens the device is never asked, and xdg-desktop-portal before
   1.21 gives the camera to an app outside Flatpak without a question (1.20.3, `src/camera.c:189-197`; per app again from 1.21.0,
   xdg-desktop-portal pull request 1762). Level Attention, as the microphone.
 - **Q3. `inner_sandbox` at install.** Level Attention, with a sentence that says what it gives and a detail that says, without technical
@@ -252,8 +253,8 @@ own inside the view as it does on Fedora.
 
 - On Ubuntu the way is the one of the section "Ubuntu" above: way 1 (2026-12-09).
 - The filter of the stub gets a second table of shapes, chosen by the permission. The text of PANPAK-FORMAT.md is written (§3.1.13, §9.10, and §9.8
-  that points to them); the pull request of the code changes with it: THREAT-MODEL.md §3 (the text on seccomp) and KL-9, KL-10, KL-11 (user namespaces, writes to `/proc`), and the risk text of
-  the permission in `panpak-core/src/permissions.rs` ("can make its own user, PID and network namespaces and use chroot").
+  that points to them); the pull request of the code changes with it: THREAT-MODEL.md §3 (the text on seccomp) and KL-9, KL-10, KL-11 (user namespaces, writes to `/proc`), and the install text of
+  the permission in `panpak-core/src/permissions.rs`, with the sentence and the detail approved on 2026-12-09 (`PANPAK-FORMAT.md` §3.1.13).
 - The socket supervisor (seccomp-notify, IPv4/IPv6/netlink only in the network namespace of the view) is the next step to remove the cost of H4;
   S7, S8 and S10 test it.
 - Every new Chromium shape is a change of the table with its test, and the weekly CI test is what sees it first.

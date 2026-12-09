@@ -518,11 +518,16 @@ cards too), whatever the category, so they are shown at the level Attention, wit
 
 `gamepad` gives nothing more: no device file of a game pad is in the view.
 
-`camera` means **the camera of the computer**, by whichever way the app reaches it. In this version it gives two ways more:
+`camera` means **the camera of the computer**. In this version it gives two ways to it more (whether the PipeWire socket of `audio` also
+shows the camera is not measured: THREAT-MODEL.md, KL-30):
 - the camera portal, `org.freedesktop.portal.Camera` (§9.5);
-- the video capture devices of the host, `/dev/video*`, as programs that use V4L2 open them (Chromium does by default): each one that exists
-  when the app starts is put in the isolated view, with the Landlock rights to read and write it and, from Landlock V5, the device ioctl right
-  (§9). A camera plugged in after the start is not in the view until the next start.
+- the video capture devices of the host, as programs that use V4L2 open them (Chromium does by default). At each start the runtime asks
+  every `/dev/video*` character device for its capabilities (`VIDIOC_QUERYCAP`, the device capabilities when the driver gives them) and puts
+  in the isolated view only the nodes that capture video (`V4L2_CAP_VIDEO_CAPTURE` or `V4L2_CAP_VIDEO_CAPTURE_MPLANE`) and are not
+  memory-to-memory devices (`V4L2_CAP_VIDEO_M2M`, `V4L2_CAP_VIDEO_M2M_MPLANE`), with the Landlock rights to read and write them and, from
+  Landlock V5, the device ioctl right (§9). Nodes that only output video, the encoders and decoders, the `/dev/media*` nodes, a link, and a
+  node that cannot be opened or asked are left out. A virtual camera is seen from its capture side, and is given as a camera. A camera
+  plugged in after the start is not in the view until the next start.
 
 The person is not always asked before the camera is used: a program that opens the device is never asked, and xdg-desktop-portal before 1.21
 gives the camera to an app outside Flatpak and Snap without a question. So the permission is the consent: `install` and `update` MUST show it
@@ -2065,11 +2070,11 @@ before distributing the converted package.
   On Landlock below V9 this also lets an app connect to any Unix socket
   under `/run`, including the D-Bus session bus (THREAT-MODEL.md §3).
 - `/dev`: only nodes `null`, `zero`, `full`, `urandom`, `random`, `tty`
-  + dirs `dri`, `shm`, and the pseudo-terminals: `ptmx` and `pts` (see below); with the category `camera` of `devices`, the `/dev/video*`
-  of §3.1.5 (read and write). Explicit fallback (with warning) to whole
+  + dirs `dri`, `shm`, and the pseudo-terminals: `ptmx` and `pts` (see below); with the category `camera` of `devices`, the capture
+  nodes of §3.1.5 (read and write). Explicit fallback (with warning) to whole
   `/dev` if the kernel rejects per-file rules; privileged nodes stay
   protected by DAC/capabilities. From Landlock V5 the device ioctl right
-  (`IoctlDev`) is granted only on `tty` (termios, window size), on `dri` (the GPU) and, with the category `camera`, on the `/dev/video*` of §3.1.5;
+  (`IoctlDev`) is granted only on `tty` (termios, window size), on `dri` (the GPU) and, with the category `camera`, on the capture nodes of §3.1.5;
   an ioctl on any other device the app opens is refused with `EACCES`, whole-`/dev` fallback
   included. Descriptors the app inherited (its standard streams) are not affected.
   *Pseudo-terminals.* Every app can open a pty (a terminal emulator, an editor or IDE with a terminal, a program that
@@ -2191,7 +2196,7 @@ ssh-agent, audio servers) with independent layers, and uses every layer the mach
    `/mnt`, `/media`, `/root`, `/boot`, `/snap`, nor the part of `/nix` and `/gnu` that is not the store, because a
    folder of the host can hold a socket that a Landlock below V9 does not stop the app from using. A path
    that the runtime must give to the app (a granted folder, an opened file) is mounted at its own place wherever it is. `/dev` is a new
-   minimal one (the nodes of §9, a devpts of its own, the GPU folder `dri` of the host, and with the category `camera` of `devices` the `/dev/video*` of the host, §3.1.5); a new `/proc`; a new tmpfs for `/run`; `/tmp` a new tmpfs of the view with a size cap of 256 MiB (it is memory; `--size`), `/dev/shm` as in §9.4; the private home of the app (§9.1) mounted at `$HOME` (writable),
+   minimal one (the nodes of §9, a devpts of its own, the GPU folder `dri` of the host, and with the category `camera` of `devices` the capture nodes of the host of §3.1.5); a new `/proc`; a new tmpfs for `/run`; `/tmp` a new tmpfs of the view with a size cap of 256 MiB (it is memory; `--size`), `/dev/shm` as in §9.4; the private home of the app (§9.1) mounted at `$HOME` (writable),
    with the cache of the app as `~/.cache`, the `home_paths` as declared, the environment of the user listed in §9.1 (read-only), the Xauthority file with `x11 = true`, a file opened with
    `panpak open` as granted, and from the store the tree, the library folder `farms/<root>`, the loader and
    the stub (read-only); the link `/t` to the tree of the app, for every app (§7.4; a link of the host's `/` with that name is not put in the view); a new tmpfs for `$XDG_RUNTIME_DIR`
@@ -2360,7 +2365,8 @@ uses its portal; not implemented yet), and
    (`/org/freedesktop/portal/desktop`, `.../request/*`, `.../session/*`); `OpenURI` and `FileChooser`, which the router serves (below); and
    the two input method names: `org.freedesktop.portal.IBus` (the interfaces `org.freedesktop.IBus.Portal`, `org.freedesktop.IBus.InputContext`
    and `org.freedesktop.IBus.Service` on its own objects) and `org.freedesktop.portal.Fcitx` (`org.fcitx.Fcitx.InputMethod1` and
-   `org.fcitx.Fcitx.InputContext1` on its own objects). In each of them the person chooses in a window of the system (and may let the system
+   `org.fcitx.Fcitx.InputContext1` on its own objects), with `org.freedesktop.DBus.Properties` on the input context objects of those two
+   names (the client of IBus sets the type of the content there). In each of them the person chooses in a window of the system (and may let the system
    remember the choice), or the app gets nothing that belongs to another app: an input context answers only the connection that made it.
 2. **Open with a permission of the manifest:** `Notification` with `notifications`; `Camera` with the category `camera` of `devices`;
    `RemoteDesktop` with `remote_desktop` (§3.1.5).
@@ -2369,8 +2375,12 @@ uses its portal; not implemented yet), and
    interface, method and name.
 
 *Properties.* `org.freedesktop.DBus.Properties.Get` and `GetAll` on the object of the portal are answered only for an interface of list 1 or
-2 that is open to this connection at that moment (a permission it has, and the identity rule below); `Set` never. The router decides by the
-interface named in the call and refuses the others itself: the proxy cannot select a call by its arguments. The router answers `OpenURI` and
+2 that is open to this connection at that moment (a permission it has, and the identity rule below); `Set` never (the rules of the proxy
+open only `Get` and `GetAll` there). The router decides by the interface named in the call and refuses the others itself: the proxy cannot
+select a call by its arguments, so the router is the only layer that does. It MUST refuse, and never pass on, a call to `Properties` of the
+portal whose body it cannot read, whose signature is not the one of the method, or whose interface name is empty, and a call to the portal
+with no interface field and the member `Get`, `GetAll` or `Set`; while the answer to `Register` has not arrived, such a call waits as the
+calls of the identity rule do. The router answers `OpenURI` and
 `FileChooser` itself (the private bus, below); their properties never reach the host. Without the properties GTK 4 does not use a portal
 outside Flatpak, not even `Settings` for the theme.
 
@@ -2521,7 +2531,8 @@ The filter is a deny list: every system call passes except the ones below, which
 
 - A call with an architecture other than the native one (the 32-bit ABIs) returns `EPERM`, and on x86-64 so does a number
   with the x32 bit (`0x40000000`).
-- `clone`, `unshare` and `clone3`: a user namespace, or any other new namespace, cannot be created. `clone` and `unshare`
+- `clone`, `unshare` and `clone3`: a user namespace, or any other new namespace, cannot be created (for an app with `inner_sandbox`, except
+  the shapes of §9.10). `clone` and `unshare`
   return `EPERM` when the flags ask for one, except the shapes of §9.10 for an app with `inner_sandbox`. `clone3` returns `ENOSYS` without condition (its flags are in memory that a
   filter cannot read); glibc and musl fall back to `clone` only on `ENOSYS`, so threads and `fork` keep working.
 - `ENOSYS` is also the answer for `io_uring` and for the new mount API, so that a program that probes for them goes on
@@ -2529,8 +2540,8 @@ The filter is a deny list: every system call passes except the ones below, which
 - `ioctl` returns `EPERM` for `TIOCSTI` and `TIOCLINUX` (input injection into a terminal); `personality` returns `EPERM`
   unless the value is 0, 8, `0x20000`, `0x20008` or `0xffffffff` (the query).
 - `socket` and `socketpair` return `EAFNOSUPPORT` unless the family (the first argument, as the kernel reads it, an int) is `AF_UNIX`, `AF_INET`, `AF_INET6` or
-  `AF_NETLINK`, and for `AF_NETLINK` the protocol (the third argument, an int) must be `NETLINK_ROUTE` (the list of interfaces and routes that `getifaddrs` reads), or `NETLINK_KOBJECT_UEVENT` with any category of `permissions.devices`; otherwise `EPROTONOSUPPORT`. With `inner_sandbox`, `SOCK_RAW` of `AF_INET` and `AF_INET6` returns `EPERM` (§9.10). The other families (vsock, alg, bluetooth, packet, key, xdp, nfc, tipc, rds, can, ...) are a large kernel surface that no app of the desktop needs, and
-  a program that probes for one is told that it is not supported. This is the one place where the filter is a list of what passes and not of what is refused.
+  `AF_NETLINK`, and for `AF_NETLINK` the protocol (the third argument, an int) must be `NETLINK_ROUTE` (the list of interfaces and routes that `getifaddrs` reads), or `NETLINK_KOBJECT_UEVENT` with any category of `permissions.devices`; otherwise `EPROTONOSUPPORT`. With `inner_sandbox`, the types `SOCK_RAW` and `SOCK_PACKET` of `AF_INET` and `AF_INET6` return `EPERM` (§9.10). The other families (vsock, alg, bluetooth, packet, key, xdp, nfc, tipc, rds, can, ...) are a large kernel surface that no app of the desktop needs, and
+  a program that probes for one is told that it is not supported. This, and the shapes of §9.10 for an app with `inner_sandbox`, are the places where the filter is a list of what passes and not of what is refused.
 - Calls that are left open on purpose: `seccomp` (Chromium and Firefox add their own filters), `landlock_*`,
   `memfd_create`, `modify_ldt` (Wine).
 
@@ -2577,7 +2588,7 @@ The filter is a deny list: every system call passes except the ones below, which
 | `clone3` | ENOSYS | its flags are in memory that a filter cannot read; ENOSYS makes the C library use clone, which is filtered |
 | `open_by_handle_at` | EPERM | opens a file by a handle, outside every path rule |
 | `ioctl` | EPERM for `TIOCSTI`, `TIOCLINUX` | TIOCSTI and TIOCLINUX put keystrokes into the terminal of the user |
-| `socket` | EAFNOSUPPORT unless the family is local, IPv4, IPv6 or netlink (EPROTONOSUPPORT unless NETLINK_ROUTE, or NETLINK_KOBJECT_UEVENT with `permissions.devices`); with `inner_sandbox`, EPERM for `SOCK_RAW` of IPv4 and IPv6 (§9.10) | only the families that programs use: local, IPv4, IPv6, netlink; the others are kernel surface that nothing of the desktop needs |
+| `socket` | EAFNOSUPPORT unless the family is local, IPv4, IPv6 or netlink (EPROTONOSUPPORT unless NETLINK_ROUTE, or NETLINK_KOBJECT_UEVENT with `permissions.devices`); with `inner_sandbox`, EPERM for `SOCK_RAW` and `SOCK_PACKET` of IPv4 and IPv6 (§9.10) | only the families that programs use: local, IPv4, IPv6, netlink; the others are kernel surface that nothing of the desktop needs |
 | `socketpair` | EAFNOSUPPORT unless the family is local, IPv4, IPv6 or netlink | the same family list |
 | `setsockopt` | EPERM for the netfilter options of §9.10, only with `inner_sandbox` | the app owns a network namespace of its own, whose firewall it could change |
 | `personality` | EPERM unless the value is a plain Linux one | READ_IMPLIES_EXEC, no randomisation, page zero: they weaken the memory protections |
@@ -2621,8 +2632,11 @@ and its costs are in `docs/decisions/0010-chromium-keeps-its-own-sandbox-in-the-
 the filter and the Landlock rules would be those of every app. It also does not start where the system refuses a user namespace in the view
 (on Ubuntu, the restriction of unprivileged user namespaces by AppArmor, `kernel.apparmor_restrict_unprivileged_userns = 1`, without the
 AppArmor profile of Panpak's system package). In both cases the cause is a permission of the system, and the person is told as for a
-package that needs the view (§7.4): `PANPAK-E2009` at the start, the warning of `install` and `update`, and the same dialog of the system
-permission. The runtime finds the cause before the app starts: the view is missing, or a test child in the view cannot make a user namespace.
+package that needs the view (§7.4): `PANPAK-E2009` at the start, and the dialog that asks for the permission of the system (Panpak's system
+package), approved on 2026-12-06 for the apps that need the view and not written in this specification. The runtime finds the cause before the app starts: the view is missing, or a test child in the view cannot make a user namespace.
+
+*The view of such an app* MUST keep `/proc/sys` read-only (a read-only bind mount over the `/proc` of the view, as the view of every app has today): the rights on `/proc` below do
+not reach the settings of the kernel.
 
 *Shapes of `"chromium"`.* With the view, and only for that app, the filter of §9.8 lets these through, and nothing more:
 
@@ -2639,8 +2653,10 @@ permission. The runtime finds the cause before the app starts: the view is missi
 The filter reads the low 32 bits of the flags, as the kernel does. Everything else stays refused: `mount`, `pivot_root`, `setns`,
 `CLONE_NEWNS`, `CLONE_NEWCGROUP`, `CLONE_NEWIPC`, `CLONE_NEWUTS`, `CLONE_NEWTIME`, every other combination of the bits (`CLONE_NEWUSER|CLONE_NEWNET`
 without `CLONE_NEWPID`, for example), and `clone3` with `ENOSYS`. Because the app owns a network namespace of its own, the filter of such an
-app also refuses what it allows to the others: raw IPv4 and IPv6 sockets (`SOCK_RAW`), and the administration options of netfilter at
-`setsockopt` (level IP: 64, 65, 96, 97, 128, 129; level IPv6: 64, 65). Each shape and each refused neighbour has a test of the filter: the
+app also refuses what it allows to the others: raw IPv4 and IPv6 sockets (`SOCK_RAW`), the packet sockets that the kernel makes from
+`AF_INET` with the type `SOCK_PACKET` (they would open the packet family that §9.8 refuses), and the administration options of netfilter at
+`setsockopt` (level IP: 64, 65, 96, 97, 128, 129; level IPv6: 64, 65). The type of a socket is compared after the flags `SOCK_NONBLOCK` and
+`SOCK_CLOEXEC` are taken away, so that `SOCK_RAW|SOCK_CLOEXEC` is refused too. Chromium's sandbox needs none of these. Each shape and each refused neighbour has a test of the filter: the
 shape passes with the permission and is refused without it.
 
 *`chroot`.* Its argument is a pointer, so the filter cannot bound its path. The code of Panpak on the host MUST NOT trust `/proc/<pid>/root`
@@ -2648,9 +2664,10 @@ of a process of the app: no decision about security is taken from it, and no fil
 a path resolved under it.
 
 *Verification.* Whether the sandbox is on is read from the real state of the processes of the app (`/proc/<pid>/status`: the seccomp
-filters and `NSpid`), never from what the app says. With `"chromium"` the protection is **on** when every renderer has a PID namespace of its
-own below the view's and at least one seccomp filter more than the browser. When the check cannot read the state or runs out of time, the
-protection is **not on** (fail closed): the app is closed and the window below is shown; it never starts as "on". `inspect` reads the same
+filters and `NSpid`), never from what the app says. With `"chromium"` the protection is **on** when at least one renderer is seen before the
+time runs out, and every renderer has a PID namespace of its own below the view's and at least one seccomp filter more than the browser. The
+code says which processes it takes as renderers and why; a process that it cannot place counts against "on". When the check cannot read the
+state, runs out of time, or finds a case it cannot place, the protection is **not on** (fail closed): the app is closed and the window below is shown; it never starts as "on". `inspect` reads the same
 state from the running copies of the app; nothing is saved. It shows one line, and for two states a detail under it:
 
 | State | Line | Detail |
@@ -2663,7 +2680,8 @@ state from the running copies of the app; nothing is saved. It shows one line, a
 *When the sandbox does not come on.* If the view and the system permission are there but the sandbox of the app does not come on, the app
 does not start: a window says "Web page protection for {name} is not active. To turn it on, Panpak needs an update.", with the buttons
 "Cancel" (the default) and "Start without protection". The second one is valid for that start only: the app is started again with
-`--no-sandbox` and with the filter of an app without `inner_sandbox` (the view stays whole and the app gets nothing more). The choice is not
+`--no-sandbox` and with the filter and the Landlock rules of an app without `inner_sandbox` (no shape, no right to write `/proc`; the view
+stays whole and the app gets nothing more). The choice is not
 remembered: the window comes back at every start while the sandbox does not come on. An app that turns its own sandbox off (its authors set
 `sandbox: false` or `--no-sandbox`) starts with no question, and its shapes are then open for nothing.
 

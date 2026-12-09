@@ -388,6 +388,17 @@ the others are refused by the proxy; names of other services (`org.freedesktop.s
 `PolicyKit1`) are refused even though a service answers on each of them. The rules never use `--talk` for the
 portal: `--talk` would open every interface. The same checks give the same result with the proxy 0.1.5 of
 Ubuntu 24.04 (closed list and direct checks; the stub itself was run only with the system proxy, 0.1.7).
+*Specification of 2026-12-09, not implemented yet* (PANPAK-FORMAT.md §9.5, §3.1.5): what an app may reach on the bus grows.
+- Every app, with no key: printing (`Print`: the person chooses the printer in a window of the system; with the token of that choice the app
+  can print again without a window), screen sharing (`ScreenCast`: the person chooses what to share in a window of the system; if the person
+  lets the system remember the choice, the app can capture the same screen or window at later starts with no window, as an app of Flatpak
+  can), and the input method portals of IBus and Fcitx (a context answers only the app that made it; the buses of IBus and Fcitx stay closed).
+- With `remote_desktop`: the remote desktop portal, which sends keys and pointer events to every app; with a remembered choice the app can
+  start a session with no one at the computer. A remote desktop session can also carry a capture of the screen.
+- With the category `camera`: the camera portal, and the capture nodes of V4L2 in the view with their ioctls (the kernel surface of the
+  camera drivers).
+- The properties of the portal (`Properties.Get`, `GetAll`) for the interfaces open to the app: the proxy cannot select a call by its
+  arguments, so the router is the only layer that decides by interface, and it refuses what it cannot read.
 - *Identity.* The portal treats a host app as trusted (location is exact, background is
   always allowed, notifications are not asked, file choosers return real paths). The id it
   uses comes from the systemd scope of the caller, so the outer stub always makes its own scope,
@@ -808,7 +819,10 @@ Status of the project: pre-beta.
   `bwrap` run by an app fail the same way). See `docs/COMPATIBILITY.md` (Defects).
   The specification now has the permission `inner_sandbox = "chromium"` (`PANPAK-FORMAT.md` §3.1.13 and §9.10, decision 0010): with it
   Chromium keeps its own sandbox in the view, at the costs written in decision 0010, D5 (the app makes its own user, PID and network
-  namespaces, uses `chroot`, and writes to `/proc` of the view). The code is not written yet, so this limit holds until it is merged.
+  namespaces, uses `chroot`, and writes to `/proc` of the view). In practice: it can administer the network of its own namespace (all of
+  `net/sched` and the interface types of the distribution, except raw and packet sockets and the netfilter options), and the parent of a
+  process can write its `/proc/<pid>/mem`. An app that turns its own sandbox off keeps these rights with no question (they are then open for
+  nothing; `inspect` says so). The code is not written yet, so this limit holds until it is merged.
   The libraries of the host that start their own programs in bubblewrap fail for the same reason: the filter of
   Panpak refuses the namespace flags that bubblewrap needs (`clone` and `unshare`, `EPERM`), and a process that Landlock has
   closed could not `mount` or `pivot_root` either (kernel documentation, Landlock), so bubblewrap cannot nest in the view.
@@ -837,7 +851,7 @@ Status of the project: pre-beta.
   of glycin, not checked in Flatpak's), so on this point Panpak is weaker than Flatpak for every app that uses the host's glycin,
   not only for browsers. Not measured yet: the processes of a loader in the view; the statements about glycin and Flatpak come from
   the source of glycin.
-- **KL-10 Seccomp is a deny list.** (Except `socket` and `socketpair`: only the families local, IPv4, IPv6 and netlink pass, and of netlink only NETLINK_ROUTE; the rest return `EAFNOSUPPORT` or `EPROTONOSUPPORT`. Without the uevent socket an app does not hear of devices that come and go (a game pad plugged in while the app runs, a camera or a microphone in a call): any category of `permissions.devices` gives it that socket, and nothing else of netlink. An app with `inner_sandbox` (`PANPAK-FORMAT.md` §9.10, not implemented yet) gets fewer sockets, not more: raw IPv4 and IPv6 sockets are refused for it.) System calls that are not on the list of `PANPAK-FORMAT.md` §9.8 stay
+- **KL-10 Seccomp is a deny list.** (Except `socket` and `socketpair`: only the families local, IPv4, IPv6 and netlink pass, and of netlink only NETLINK_ROUTE; the rest return `EAFNOSUPPORT` or `EPROTONOSUPPORT`. Without the uevent socket an app does not hear of devices that come and go (a game pad plugged in while the app runs, a camera or a microphone in a call): any category of `permissions.devices` gives it that socket, and nothing else of netlink. An app with `inner_sandbox` (`PANPAK-FORMAT.md` §9.10, not implemented yet) owns a network namespace of its own, where it has the capabilities of the network; the filter refuses it raw IPv4 and IPv6 sockets, the packet sockets made from `AF_INET` with `SOCK_PACKET`, and the netfilter options at `setsockopt`, and the rest of the administration of that namespace stays open to it (decision 0010, D5).) System calls that are not on the list of `PANPAK-FORMAT.md` §9.8 stay
   available, and a kernel bug in one of them is not stopped. In particular `memfd_create`, `seccomp` and `landlock_*`
   are open on purpose, and `modify_ldt` (Wine) on x86-64. The view hides other processes with its own PID
   namespace; without the view Yama (ptrace scope 1) and the filter (`ptrace`, `process_vm_*`, `pidfd_getfd` refused)
@@ -850,7 +864,10 @@ Status of the project: pre-beta.
 - **KL-30 `audio` includes the microphone.** The PipeWire and PulseAudio sockets give an app both playback and
   capture; their permission models do not split the two for a client that connects to the socket (only the camera has a
   portal), and a split would need a second socket and rules in the user's own configuration. The permission text of
-  `install` says "play sounds and record from the microphone".
+  `install` says "play sounds and record from the microphone". Not verified: whether the PipeWire socket also shows the camera (and streams
+  of screen sharing) to such a client. PipeWire gives a client that is not a Flatpak the access "default", which WirePlumber maps to every
+  permission (read in their source, PipeWire 1.2.7 and WirePlumber 0.5.6, not run); if the session has the camera as a PipeWire node, an app
+  with `audio` reaches it without `devices = ["camera"]`. To be measured before the code of the camera.
 - **KL-11 `/proc`, `/sys` and `/run` are readable without the view.** The app can list
   processes and read the system bus socket directory. With the view `/proc` shows only the
   app, and `/run` holds only the allowed sockets. In the view `/proc/sys` is also a
