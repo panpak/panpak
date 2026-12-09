@@ -347,6 +347,30 @@
   ],
   "ok": false
  },
+ "invalid-host-glibc-carried-form.panpak": {
+  "err": [
+   "host.glibc_carried"
+  ],
+  "ok": false
+ },
+ "invalid-host-glibc-carried-lower.panpak": {
+  "err": [
+   "lower than host.glibc"
+  ],
+  "ok": false
+ },
+ "invalid-host-glibc-carried-without-family.panpak": {
+  "err": [
+   "no .panpak/glibc/"
+  ],
+  "ok": false
+ },
+ "invalid-host-glibc-family-without-carried.panpak": {
+  "err": [
+   "no glibc_carried"
+  ],
+  "ok": false
+ },
  "invalid-host-kernel-form.panpak": {
   "err": [
    "host.kernel"
@@ -897,6 +921,10 @@
   "ok": true
  },
  "valid-gvfs.panpak": {
+  "err": [],
+  "ok": true
+ },
+ "valid-host-glibc-family.panpak": {
   "err": [],
   "ok": true
  },

@@ -37,7 +37,7 @@ CRITICAL_SECTIONS = {
     "launch": {"args", "env"},
     "runtime": {"min_runtime", "stub_hash"},
     "trust": {"root", "threshold", "recovery", "domain", "chain"},
-    "host": {"arch", "glibc", "kernel", "landlock", "display", "portals", "bus"},
+    "host": {"arch", "glibc", "glibc_carried", "kernel", "landlock", "display", "portals", "bus"},
 }
 
 

@@ -330,7 +330,7 @@ KNOWN_CRITICAL = {
     "abi": {"needs", "prefer_host", "modules"},
     "runtime": {"min_runtime", "stub_hash"},
     "trust": {"root", "threshold", "recovery", "domain", "chain"},
-    "host": {"arch", "glibc", "kernel", "landlock", "display", "portals", "bus"},
+    "host": {"arch", "glibc", "glibc_carried", "kernel", "landlock", "display", "portals", "bus"},
 }
 
 
@@ -387,7 +387,7 @@ def check_host(man):
     unknown = set(h) - KNOWN_CRITICAL["host"]
     if unknown:
         raise Fail(f"unknown keys in [host]: {sorted(unknown)}")
-    for k in ("glibc", "kernel"):
+    for k in ("glibc", "glibc_carried", "kernel"):
         if k in h and not (isinstance(h[k], str) and re.fullmatch(r"[0-9]{1,4}(\.[0-9]{1,4}){1,3}", h[k]) and len(h[k]) <= 24):
             raise Fail(f"invalid manifest field host.{k}")
     if "landlock" in h and not (isinstance(h["landlock"], int) and not isinstance(h["landlock"], bool) and 1 <= h["landlock"] <= 9):
@@ -547,6 +547,23 @@ def check_fields(man):
     url = man.get("update", {}).get("url")
     if url is not None and not (isinstance(url, str) and len(url.encode()) <= 2048 and all(0x20 < b != 0x7F for b in url.encode())):
         raise Fail("invalid manifest field update.url")
+
+
+def check_glibc_family(man, entries):
+    """`[host].glibc_carried` against the signed index (PANPAK-FORMAT.md sections 3.1.11 and 7.7): it is present exactly when the tree has
+    `.panpak/glibc/`, and it is never lower than `[host].glibc`. Its form is checked with the other keys of `[host]`."""
+    h = man.get("host", {})
+    family = any(e["path"] == ".panpak/glibc" or e["path"].startswith(".panpak/glibc/") for e in entries)
+    carried = h.get("glibc_carried")
+    if family and carried is None:
+        raise Fail("the tree has .panpak/glibc/ (the glibc family) and [host] has no glibc_carried")
+    if carried is not None and not family:
+        raise Fail("host.glibc_carried is given and the tree has no .panpak/glibc/")
+    if carried is not None and "glibc" in h:
+        def numbers(v):
+            return [int(x) for x in v.split(".")]
+        if numbers(carried) < numbers(h["glibc"]):
+            raise Fail("host.glibc_carried is lower than host.glibc")
 
 
 def parse_index(raw: bytes):
@@ -785,6 +802,7 @@ def check(data: bytes):
     if blake3(raw_index) != root:
         raise Fail("root hash mismatch")
     chunks, entries = parse_index(raw_index)
+    check_glibc_family(man, entries)
     # Stub position: first chunk, or index_off if no chunks.
     stub_end = min([c["off"] for c in chunks], default=index_off)
     if blake3(data[0:stub_end]).hex() != want_stub:
