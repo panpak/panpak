@@ -69,13 +69,19 @@ def main():
         rc, out = level(repo, '--quick')
         need(rc == 0 and 'compiled code changed in main...HEAD (panpak-core/lib.rs): the check before the push is --full' in out, out)
         # Scripts, tests, the workflow, a bench script or a list of the harness are not compiled code; the files that change the binaries or the
-        # reproducible hashes are, wherever they are.
+        # reproducible hashes are, wherever they are, and so are ci-local.sh and ci-changes.sh: the script that decides does not decide on itself.
         for path, is_compiled in (('tests/x.py', False), ('bench/x.py', False), ('.github/workflows/x.yml', False), ('tests/apps/apps.example.toml', False),
                                   ('scripts/other2.sh', False), ('fuzz/src/x.rs', True), ('other/build.rs', True), ('po/it.po', True), ('data/mime/x.xml', True),
-                                  ('Cargo.lock', True), ('scripts/repro-build.sh', True), ('tools/requirements-zig.txt', True), ('NOTICE', True)):
+                                  ('Cargo.lock', True), ('scripts/repro-build.sh', True), ('tools/requirements-zig.txt', True), ('NOTICE', True),
+                                  ('scripts/ci-local.sh', True), ('scripts/ci-changes.sh', True), ('REPRODUCIBLE-HASHES.md', True), ('README.md', True),
+                                  ('docs/ERRORS.md', True), ('docs/other.md', False)):
             git(repo, 'checkout', '-q', '-B', 'q-case', 'main')
-            (repo / path).parent.mkdir(parents=True, exist_ok=True)
-            (repo / path).write_text('x\n')
+            f = repo / path
+            f.parent.mkdir(parents=True, exist_ok=True)
+            if f.exists():
+                f.write_text(f.read_text() + '# a change\n')  # the scripts that classify must still run
+            else:
+                f.write_text('x\n')
             git(repo, 'add', '--', path)
             git(repo, 'commit', '-q', '-m', path)
             rc, out = level(repo, '--quick')
@@ -126,6 +132,14 @@ def main():
         # An unknown base is not a reason to skip anything: the level is full.
         rc, out = level(repo, 'no-such-branch')
         need(rc == 0 and 'level full' in out, out)
+        # Nor with --quick: a base that is not a commit, or that has no merge base with HEAD, is a doubt, and the check before the push is --full.
+        rc, out = level(repo, '--quick', 'no-such-branch')
+        need(rc == 0 and 'the changed files of no-such-branch...HEAD could not be read: the check before the push is --full' in out, out)
+        git(repo, 'checkout', '-q', '--orphan', 'unrelated')
+        git(repo, 'commit', '-q', '-m', 'unrelated')
+        rc, out = level(repo, '--quick', 'readme')
+        need(rc == 0 and 'could not be read: the check before the push is --full' in out, f'no merge base: {out}')
+        git(repo, 'checkout', '-q', 'readme')
         # 8 jobs and 8 test threads unless the caller sets them.
         env = {k: v for k, v in os.environ.items() if k not in ('CARGO_BUILD_JOBS', 'RUST_TEST_THREADS')}
         p = subprocess.run([str(repo / 'scripts/ci-local.sh'), '--print-level'], capture_output=True, text=True, cwd=repo, env=env)

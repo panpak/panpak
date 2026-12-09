@@ -82,16 +82,24 @@ if [ "$level" = docs ] && git diff -z --name-only --no-renames "$base...HEAD" | 
 	reason="README.md or docs/ERRORS.md changed: two cargo tests read them"
 fi
 # With --quick: is it the check before the push? Yes when no file changed in BASE...HEAD is compiled code, or changes the binaries or the reproducible
-# hashes: Rust, Cargo, the crates and what they embed (po/, data/, the license files), the build scripts and the pinned Zig. In doubt (a diff that
-# cannot be read, a file with an unusual name) it is not, and the full run is.
+# hashes: Rust, Cargo, the crates and what they embed (po/, data/, the license files), the build scripts and the pinned Zig. This script and
+# scripts/ci-changes.sh, which classify the files, count too: the script that decides does not decide on itself. So do REPRODUCIBLE-HASHES.md
+# (the full run makes the double build) and README.md and docs/ERRORS.md (two cargo tests read them). In doubt (a base that is not a commit or
+# has no merge base with HEAD, a diff that cannot be read, a file with an unusual name) it is not, and the full run is.
 compiled=""
+unreadable=false
 if [ "$level" = quick ]; then
-	if ! changed_all=$(git diff -z --name-only --no-renames "$base...HEAD" 2>/dev/null | tr '\0' '\n'); then
-		compiled="(the changed files of $base...HEAD could not be read)"
+	# The list must be read for sure: a base that is not a commit, or has no merge base with HEAD, or a git diff that fails, is a doubt.
+	if git rev-parse --verify --quiet "$base^{commit}" >/dev/null && git merge-base "$base" HEAD >/dev/null 2>&1 &&
+		changed_raw=$(git diff -z --name-only --no-renames "$base...HEAD" 2>/dev/null); then
+		compiled=$(printf '%s' "$changed_raw" | tr '\0' '\n' | grep -E '^"|\.rs$|(^|/)(Cargo\.(toml|lock)|build\.rs|rust-toolchain\.toml|about\.toml)$|^(panpak|panpak-core|panpak-stub|panpak-icon|testsupport|fuzz|po|data|\.cargo)/|^scripts/(zig-cc|zig-ar|zig-env\.sh|code-epoch\.sh|repro-build\.sh|ci-local\.sh|ci-changes\.sh)$|^tools/requirements-zig\.txt$|^(LICENSE-APACHE|LICENSE-MIT|NOTICE|THIRD-PARTY-LICENSES|REPRODUCIBLE-HASHES\.md|README\.md|docs/ERRORS\.md)$' | head -n 1 || true)
 	else
-		compiled=$(printf '%s\n' "$changed_all" | grep -E '^"|\.rs$|(^|/)(Cargo\.(toml|lock)|build\.rs|rust-toolchain\.toml|about\.toml)$|^(panpak|panpak-core|panpak-stub|panpak-icon|testsupport|fuzz|po|data|\.cargo)/|^scripts/(zig-cc|zig-ar|zig-env\.sh|code-epoch\.sh|repro-build\.sh)$|^tools/requirements-zig\.txt$|^(LICENSE-APACHE|LICENSE-MIT|NOTICE|THIRD-PARTY-LICENSES)$' | head -n 1 || true)
+		unreadable=true
+		compiled="the changed files of $base...HEAD could not be read"
 	fi
-	if [ -z "$compiled" ]; then
+	if [ "$unreadable" = true ]; then
+		reason="$reason; $compiled: the check before the push is --full"
+	elif [ -z "$compiled" ]; then
 		reason="$reason; no compiled code changed in $base...HEAD: it is the check before the push"
 	else
 		reason="$reason; compiled code changed in $base...HEAD ($compiled): the check before the push is --full"
@@ -327,7 +335,11 @@ quick)
 	if [ -z "$compiled" ]; then
 		echo "the quick checks passed, and no compiled code changed in $base...HEAD: push. The GitHub CI with the label full-ci runs the rest before the merge."
 	else
-		echo "the quick checks passed. This is NOT the full run, and compiled code changed ($compiled): run scripts/ci-local.sh --full on the last commit before the push."
+		if [ "$unreadable" = true ]; then
+			echo "the quick checks passed. This is NOT the full run, and $compiled: run scripts/ci-local.sh --full on the last commit before the push."
+		else
+			echo "the quick checks passed. This is NOT the full run, and compiled code changed ($compiled): run scripts/ci-local.sh --full on the last commit before the push."
+		fi
 	fi
 	;;
 round) echo "the round of corrections passed. This is NOT the full run: run scripts/ci-local.sh --full on the last commit before the push." ;;
