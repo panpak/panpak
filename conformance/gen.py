@@ -336,6 +336,10 @@ def main():
     bad_format("invalid-format-critical-stale.panpak", manifest(extra=stale, fmt=fmt(critical='["release.channel", "release.floor", "release.revision", "release.security", "runtime.stub_hash", "trust.recovery", "trust.root", "trust.threshold"]')), "critical")
     bad_format("invalid-format-critical-incomplete.panpak", manifest(extra=stale, fmt=fmt(critical='["permissions.network", "release.channel", "release.floor", "release.revision", "release.security", "runtime.stub_hash", "trust.recovery", "trust.root", "trust.threshold"]')), "critical")
     put("valid-format-critical-complete.panpak", assemble(STUB, encode_index(*std_index()[:2]), manifest(extra=stale), blobs=std_index()[2]), True)
+    # [host] is closed: a key that a newer panpak added there, named in `critical` and signed, is refused with "update panpak", not as a
+    # manifest that does not read.
+    bad_format("invalid-format-critical-unknown-host-key.panpak", manifest(extra='[host]\nfuture_need = "x"\n', fmt=fmt(critical='["host.future_need", "release.channel", "release.floor", "release.revision", "release.security", "runtime.stub_hash", "trust.recovery", "trust.root", "trust.threshold"]')), "update panpak")
+    EXPECTED["invalid-format-critical-unknown-host-key.panpak"]["code"] = "PANPAK-E0002"
     bad_format("invalid-format-unknown-key.panpak", manifest(fmt=fmt(extra='future = 1\n')), "format")
     bad_format("invalid-format-critical-malformed.panpak", manifest(fmt=fmt(critical='["Permissions.X"]')), "critical")
     put("valid-format-critical-known.panpak", assemble(STUB, encode_index(*std_index()[:2]), manifest(

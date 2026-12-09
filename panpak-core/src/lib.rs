@@ -1037,6 +1037,58 @@ fn known_critical(path: &str) -> bool {
     }
 }
 
+/// The form of a path of `[format].critical`: at most 64 characters of `a-z 0-9 _ .`.
+fn critical_path_form(c: &str) -> bool {
+    c.len() <= 64
+        && c.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'.')
+}
+
+/// The refusal of a package whose `[format].critical` names a field that this panpak does not know.
+fn unknown_critical(c: &str) -> anyhow::Error {
+    coded(
+        ErrorCode::E0002,
+        format!("this package uses `{c}`, which changes what is safe and which this panpak does not know: update panpak to the latest version"),
+    )
+}
+
+/// A signed manifest that does not read as a `Manifest`. `[host]`, `[release]` and `[trust]` are closed tables, so a key added to one of
+/// them by a newer panpak stops the reading before `check_format` could say "update panpak". When the signature is good and
+/// `[format].critical` names a field that this panpak does not know, that field is the reason: the refusal is the one of `check_format`
+/// (`PANPAK-E0002`). Otherwise the error of the reading stays (a malformed or tampered manifest).
+fn unreadable_manifest(
+    ft: &Footer,
+    toml_b: &[u8],
+    block: &[u8],
+    err: anyhow::Error,
+) -> anyhow::Error {
+    let newer = || -> Option<String> {
+        let v: toml::Value = toml::from_str(std::str::from_utf8(toml_b).ok()?).ok()?;
+        let critical = v.get("format")?.get("critical")?.as_array()?;
+        if critical.len() > 256 {
+            return None;
+        }
+        let paths: Vec<&str> = critical.iter().map(|c| c.as_str()).collect::<Option<_>>()?;
+        if !paths.iter().all(|c| critical_path_form(c)) {
+            return None;
+        }
+        let unknown = paths.into_iter().find(|c| !known_critical(c))?;
+        let root = v.get("trust")?.get("root")?.as_array()?.first()?.as_str()?;
+        let vk = parse_pubkey(root).ok()?;
+        let sig = ed25519_dalek::Signature::from_bytes(&parse_sig_block(block).ok()?);
+        vk.verify_strict(
+            &package_message(ft.version, ft.flags, &ft.root, toml_b),
+            &sig,
+        )
+        .ok()?;
+        Some(unknown.to_string())
+    };
+    match newer() {
+        Some(c) => unknown_critical(&c),
+        None => err,
+    }
+}
+
 /// The message for a package that has no `[format]` table: it was made before the table existed.
 const NO_FORMAT: &str = "this package has no [format] table: it was made with a test version of panpak; make it again with the current panpak";
 
@@ -1070,18 +1122,11 @@ pub fn check_format(man: &Manifest) -> Result<()> {
             f.compression
         )));
     }
-    if f.critical.len() > 256
-        || f.critical.iter().any(|c| {
-            c.len() > 64
-                || !c
-                    .bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'.')
-        })
-    {
+    if f.critical.len() > 256 || f.critical.iter().any(|c| !critical_path_form(c)) {
         return Err(coded(ErrorCode::E0003, "[format].critical is malformed (corrupt or tampered file: redownload it from a trusted source)"));
     }
     if let Some(c) = f.critical.iter().find(|c| !known_critical(c)) {
-        return Err(newer(format!("this package uses `{c}`, which changes what is safe and which this panpak does not know")));
+        return Err(unknown_critical(c));
     }
     // The list must be complete for the fields that this panpak knows: a manifest that was changed after `pack` and signed again with the
     // old list would otherwise hide a field that restricts the app from an older panpak. The fields that this panpak does not know are
@@ -2307,7 +2352,11 @@ pub fn verify_parts(
         "the parts of the package do not have the sizes of its footer"
     );
     let (toml_b, block) = man_and_sig.split_at(ft.man_len as usize);
-    let man: Manifest = toml::from_str(std::str::from_utf8(toml_b).context("non-UTF-8 manifest")?)?;
+    let man: Manifest =
+        match toml::from_str(std::str::from_utf8(toml_b).context("non-UTF-8 manifest")?) {
+            Ok(m) => m,
+            Err(e) => return Err(unreadable_manifest(ft, toml_b, block, e.into())),
+        };
     // Only to say the right thing about a package made before `[format]`: it would otherwise be told that its signature is not valid.
     require_format(&man)?;
     let vk = parse_pubkey(
@@ -2466,6 +2515,53 @@ mod tests {
         let mut m = with_format("");
         m.format.as_mut().unwrap().critical = vec!["Permissions.X".into()];
         assert_eq!(code_in(&check_format(&m).unwrap_err()), ErrorCode::E0003);
+    }
+
+    #[test]
+    fn a_new_key_of_a_closed_critical_table_says_to_update_when_the_signature_is_good() {
+        // [host] is closed: a key that a newer panpak added there stops the reading of the manifest. When the list names it and the
+        // signature is good, the refusal is "update panpak" (PANPAK-E0002), not the error of the reading.
+        let sk = ed25519_dalek::SigningKey::from_bytes(&[7u8; 32]);
+        let other = ed25519_dalek::SigningKey::from_bytes(&[8u8; 32]);
+        let key = format!("ed25519:{}", hex(sk.verifying_key().as_bytes()));
+        let text = |critical: &str| {
+            format!(
+                "{MIN_MAN}[format]\nmin_panpak = 1\ncritical = [{critical}]\ncompression = \"zstd\"\nchunking = \"fastcdc:16384:65536:262144\"\npacked_by = \"t\"\n[trust]\nroot = [\"{key}\"]\n[host]\nfuture_need = \"x\"\n"
+            )
+        };
+        let check = |toml: &str, signer: &ed25519_dalek::SigningKey| {
+            let ft = Footer {
+                version: 1,
+                flags: 0,
+                index_off: 0,
+                index_len: 0,
+                man_off: 0,
+                man_len: toml.len() as u64,
+                root: [3u8; 32],
+            };
+            let sig = ed25519_dalek::Signer::sign(
+                signer,
+                &package_message(ft.version, ft.flags, &ft.root, toml.as_bytes()),
+            );
+            let mut parts = toml.as_bytes().to_vec();
+            parts.extend_from_slice(&encode_sig_block(&sig.to_bytes()));
+            verify_parts(&ft, &parts, &[]).unwrap_err()
+        };
+        let named = text("\"host.future_need\", \"trust.root\"");
+        let e = check(&named, &sk);
+        assert_eq!(code_in(&e), ErrorCode::E0002, "{e:#}");
+        assert!(
+            format!("{e:#}").contains("`host.future_need`")
+                && format!("{e:#}").contains("update panpak"),
+            "{e:#}"
+        );
+        // A signature by another key: the field is not the author's, the error of the reading stays.
+        let e = check(&named, &other);
+        assert_ne!(code_in(&e), ErrorCode::E0002, "{e:#}");
+        assert!(format!("{e:#}").contains("future_need"), "{e:#}");
+        // A key that the list does not name: a malformed manifest, not a newer panpak.
+        let e = check(&text("\"trust.root\""), &sk);
+        assert_ne!(code_in(&e), ErrorCode::E0002, "{e:#}");
     }
 
     #[test]

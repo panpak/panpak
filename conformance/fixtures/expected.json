@@ -246,6 +246,13 @@
   ],
   "ok": false
  },
+ "invalid-format-critical-unknown-host-key.panpak": {
+  "code": "PANPAK-E0002",
+  "err": [
+   "update panpak"
+  ],
+  "ok": false
+ },
  "invalid-format-critical-unknown-section.panpak": {
   "err": [
    "update panpak"
