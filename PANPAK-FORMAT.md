@@ -253,9 +253,11 @@ notifications = false           # opt-in, §3.1.5: desktop notifications
 tray = false                   # opt-in, §3.1.5: a tray icon
 dbus_own = []                  # §3.1.5: names of the app on its private bus (no effect since step 13p; kept for old packages)
 mpris = false                  # §3.1.5: a media player: one alias org.mpris.MediaPlayer2.panpak.<id> on the host bus
-devices = ["gamepad"]          # §3.1.5: categories of devices; hear of devices that come and go: the uevent socket of netlink
+devices = ["gamepad"]          # §3.1.5: categories of devices: "gamepad" (hot-plug notices), "camera" (the camera of the computer)
 exec_written = false           # §3.1.8: the app may run programs that it wrote itself (downloaded, unpacked, built)
 gvfs = false                   # §3.1.5: the file services of the system (GVfs): network locations, shared folders, drives; weighs as the whole home
+remote_desktop = false         # §3.1.5: control the keyboard and mouse of the computer through the remote desktop portal
+inner_sandbox = "chromium"     # §3.1.13: the app keeps its own sandbox inside the view; a closed list of values
 
 [[permissions.home_paths]]     # last resort, §3.1.2: a fixed path in the home folder
 path = ".config/editor"        # relative to the home, no ".."
@@ -274,10 +276,6 @@ wm_class = "Editor"            # §3.1.5: the window class the app sets (Startup
 args = ["--profile", "${XDG_CONFIG_HOME}/editor"]   # put before the user's arguments
 [launch.env]
 EDITOR_DIR = "${XDG_DATA_HOME}/editor"              # added to the environment
-
-[permissions.portal]           # requested at use time
-files = "picker"
-camera = "ask"
 
 [update]
 url = "https://example.org/editor/index.panpak"   # optional
@@ -499,15 +497,41 @@ outside its sandbox (`file://`), so `install` and `update` MUST show it as a hig
 read and modify any of your files.", MUST count it as a new permission when an update adds it, and MUST NOT tell the person that the app cannot see their personal files. A system without GVfs gives the app nothing
 more and nothing less than before; `panpak doctor` says whether GVfs is installed. An app without the permission (and without a session bus of its own in `sockets_allow`, which is not filtered) cannot reach GVfs, so in the view the runtime MUST set `GIO_USE_VFS=local` for it (§9.1), unless `[launch]` `env` sets the name: GIO then uses the local files only and its GVfs module does not open the session bus in every process of the app for a conversation that the proxy refuses (measured in `docs/COMPATIBILITY.md`). Local files and the trash of the private data folder (`g_file_trash`) work with it, and so do the answers of the file chooser of the portal; an app with the permission does not get the variable.
 
+**`permissions.remote_desktop`** (boolean, default false; a critical field). The app may control the keyboard and the mouse (pointer and
+touch) of the computer, in every app, through the remote desktop portal (`org.freedesktop.portal.RemoteDesktop`, §9.5). It is for apps that
+let this computer be controlled: remote assistance (RustDesk, for example) and automation. A client that connects to another computer does
+not need it. The first time, the system shows its own window and the person allows the session; the person may let the system remember the
+choice, and then the app can start a session with no one at the computer. The runtime does not refuse that request (as Flatpak does not):
+without it, control of a computer with no one in front of it would not exist. Only the portal is opened: no device file (`/dev/uinput`), no
+socket and no other interface. `install` and `update` MUST show it as a high risk with the sentence "Can control the keyboard and mouse of
+the computer. The first time, the system asks you; if you choose to remember it, the app can connect even when you are not at the
+computer.", and MUST count it as a new permission when an update adds it. *Not implemented yet:* a Reader of today does not know the key and
+refuses a package that has it with "update panpak" (§3.1.9).
+
 **`permissions.devices`** (list of one to four different strings; absent means none). The categories of devices that the app is for. The boolean of the test versions is gone: a
 Reader MUST refuse a package whose `devices` is not a list, an empty list and a repeat (a malformed field), and MUST refuse with "update panpak" a name that it does not
 implement, which includes the names `input` and `usb`, which are reserved for categories that will give access to device files and do nothing now. The categories defined are
-`gamepad` and `camera`. In this version each of them gives exactly one thing: it lets the app open the uevent socket of netlink (`socket(AF_NETLINK, ..., NETLINK_KOBJECT_UEVENT)`),
+`gamepad` and `camera`. Each of them lets the app open the uevent socket of netlink (`socket(AF_NETLINK, ..., NETLINK_KOBJECT_UEVENT)`),
 the way libudev, SDL and Chromium hear of a game pad, a camera or another device that is plugged in or removed (§9.8). Without any category the call returns `EPROTONOSUPPORT` and
 the app starts all the same, without hot-plug notices. The notices carry the names and the numbers of every device of the machine that comes or goes (disks and network
-cards too), whatever the category, so the permission is shown at the level Attention, with the categories named in the sentence. **No category gives access to a device file**: the view and Landlock
-stay as they are. A category is implemented, and its access to the files of its type added, only when an app of the harness uses it for real; the camera of a window of a desktop
-goes through the portal (`portal.camera`), not through this field.
+cards too), whatever the category, so they are shown at the level Attention, with the categories named in the sentence.
+
+`gamepad` gives nothing more: no device file of a game pad is in the view.
+
+`camera` means **the camera of the computer**, by whichever way the app reaches it. In this version it gives two ways more:
+- the camera portal, `org.freedesktop.portal.Camera` (§9.5);
+- the video capture devices of the host, `/dev/video*`, as programs that use V4L2 open them (Chromium does by default): each one that exists
+  when the app starts is put in the isolated view, with the Landlock rights to read and write it and, from Landlock V5, the device ioctl right
+  (§9). A camera plugged in after the start is not in the view until the next start.
+
+The person is not always asked before the camera is used: a program that opens the device is never asked, and xdg-desktop-portal before 1.21
+gives the camera to an app outside Flatpak and Snap without a question. So the permission is the consent: `install` and `update` MUST show it
+as its own permission, at the level Attention (the level of the microphone of `audio`), with the sentence "Can access the camera without
+requiring additional confirmation each time it is used.", and MUST count it as new when an update adds it. The microphone stays with
+`audio`. A way to reach the camera that is added later (another kind of device file, another service) belongs to this category and is a new
+runtime policy, not a new meaning (§2.1). Access to the device files of another kind is added only with a category of its own and an app of
+the harness that uses it (`input` and `usb` are reserved for that). *Not implemented yet:* today the category `camera` gives the uevent
+socket only; the portal and the device files come with the code that follows this text.
 
 **`permissions.dbus_own`** (list of strings, at most 8, each at most once). Before step 13p: names the app may own
 on the session bus besides its own `app.id`. Since 13p every name the app takes is on its private bus (§9.5) and none is on the host bus, so the
@@ -782,6 +806,25 @@ the other tables that are not critical.
 
 A Reader MUST refuse a `hash` or a `coverage` that is not of the form, a `[sbom]` that lacks one of the two, and a document whose BLAKE3 hash is not `hash`. A package
 made before the table existed has none, and is not refused for that.
+
+### 3.1.13 The app's own sandbox [NORMATIVE]
+
+**`permissions.inner_sandbox`** (string; absent means none; a critical field). The app keeps a sandbox of its own inside the isolated view,
+and the runtime opens for it the exact system calls that this sandbox needs, and nothing else (§9.10). The values are a closed, public list;
+this version defines one:
+
+- `"chromium"`: the namespace sandbox and the seccomp sandbox of Chromium, in browsers and in Electron apps.
+
+A Reader MUST refuse a package whose `inner_sandbox` is not a string of 1 to 32 characters of `a-z 0-9 -` (a malformed field), and MUST
+refuse with "update panpak" a value that it does not implement. A new value comes only with a version of this specification that lists its
+shapes (§9.10) and a test for each shape; a value never opens more than its shapes.
+
+`install` and `update` MUST show it at the level Attention with the sentence "Can protect the web pages it opens, isolating them from the
+rest of the app and of the computer.", followed by the detail "To do this, the app needs to create separate spaces for users, processes and
+network connections, and keep its processes confined to a limited part of the system. To allow this, Panpak enables certain system features
+that it normally keeps disabled.", and MUST count it as new when an update adds it or changes its value. `panpak convert` MUST NOT write it
+for an app that turns its own sandbox off (`--no-sandbox` in its start, `sandbox: false` in an Electron app). *Not implemented yet:* a Reader
+of today does not know the key and refuses a package that has it with "update panpak" (§3.1.9).
 
 ### 3.2 Keys, trust on first use, and successions [NORMATIVE]
 
@@ -2017,14 +2060,16 @@ before distributing the converted package.
   possible). `~/.local/share/<id>` is no longer writable.
 - Read-only: the user's theme, font and icon files listed in §9.1 and the
   `ro` home paths.
-- Read-only: `/usr` `/lib` `/lib64` `/etc` `/proc` `/sys` `/run`.
+- Read-only: `/usr` `/lib` `/lib64` `/etc` `/proc` `/sys` `/run`. With `inner_sandbox`, `/proc` of the view
+  also gets `WriteFile` and `Truncate` (§9.10).
   On Landlock below V9 this also lets an app connect to any Unix socket
   under `/run`, including the D-Bus session bus (THREAT-MODEL.md §3).
 - `/dev`: only nodes `null`, `zero`, `full`, `urandom`, `random`, `tty`
-  + dirs `dri`, `shm`, and the pseudo-terminals: `ptmx` and `pts` (see below). Explicit fallback (with warning) to whole
+  + dirs `dri`, `shm`, and the pseudo-terminals: `ptmx` and `pts` (see below); with the category `camera` of `devices`, the `/dev/video*`
+  of §3.1.5 (read and write). Explicit fallback (with warning) to whole
   `/dev` if the kernel rejects per-file rules; privileged nodes stay
   protected by DAC/capabilities. From Landlock V5 the device ioctl right
-  (`IoctlDev`) is granted only on `tty` (termios, window size) and on `dri` (the GPU);
+  (`IoctlDev`) is granted only on `tty` (termios, window size), on `dri` (the GPU) and, with the category `camera`, on the `/dev/video*` of §3.1.5;
   an ioctl on any other device the app opens is refused with `EACCES`, whole-`/dev` fallback
   included. Descriptors the app inherited (its standard streams) are not affected.
   *Pseudo-terminals.* Every app can open a pty (a terminal emulator, an editor or IDE with a terminal, a program that
@@ -2146,7 +2191,7 @@ ssh-agent, audio servers) with independent layers, and uses every layer the mach
    `/mnt`, `/media`, `/root`, `/boot`, `/snap`, nor the part of `/nix` and `/gnu` that is not the store, because a
    folder of the host can hold a socket that a Landlock below V9 does not stop the app from using. A path
    that the runtime must give to the app (a granted folder, an opened file) is mounted at its own place wherever it is. `/dev` is a new
-   minimal one (the nodes of §9, a devpts of its own, and the GPU folder `dri` of the host); a new `/proc`; a new tmpfs for `/run`; `/tmp` a new tmpfs of the view with a size cap of 256 MiB (it is memory; `--size`), `/dev/shm` as in §9.4; the private home of the app (§9.1) mounted at `$HOME` (writable),
+   minimal one (the nodes of §9, a devpts of its own, the GPU folder `dri` of the host, and with the category `camera` of `devices` the `/dev/video*` of the host, §3.1.5); a new `/proc`; a new tmpfs for `/run`; `/tmp` a new tmpfs of the view with a size cap of 256 MiB (it is memory; `--size`), `/dev/shm` as in §9.4; the private home of the app (§9.1) mounted at `$HOME` (writable),
    with the cache of the app as `~/.cache`, the `home_paths` as declared, the environment of the user listed in §9.1 (read-only), the Xauthority file with `x11 = true`, a file opened with
    `panpak open` as granted, and from the store the tree, the library folder `farms/<root>`, the loader and
    the stub (read-only); the link `/t` to the tree of the app, for every app (§7.4; a link of the host's `/` with that name is not put in the view); a new tmpfs for `$XDG_RUNTIME_DIR`
@@ -2304,18 +2349,45 @@ the link and the app gets no bus (`DBUS_SESSION_BUS_ADDRESS=disabled:`), as when
 (`--filter`). Its socket is in a private folder (0700) of the runtime folder and is mounted in the view as
 `$XDG_RUNTIME_DIR/bus`; `DBUS_SESSION_BUS_ADDRESS` points there. With Landlock V9 the socket has a `ResolveUnix` rule. The proxy ends when the
 outer runtime ends (the runtime holds the read end of the pipe given with `--fd`, and the proxy is killed
-when the runtime stops waiting for the app). The runtime also sets `GTK_USE_PORTAL=1`, and
+when the runtime stops waiting for the app). The runtime also sets `GTK_USE_PORTAL=1`, `IBUS_USE_PORTAL=1` (so that the client of IBus
+uses its portal; not implemented yet), and
 `QT_QPA_PLATFORMTHEME=xdgdesktopportal` unless the manifest sets it in `[launch.env]`.
 
-*Rules.* The portal is reached only through `--call` rules for named interfaces, never `--talk`:
-`org.freedesktop.portal.Settings.*` and the signal `SettingChanged`, `org.freedesktop.portal.Inhibit.*` and its `StateChanged`,
-`Request.*` with the signal `Response`, and `Session.*` with the signal `Closed`, each on its own object path
-(`/org/freedesktop/portal/desktop`, `.../request/*`, `.../session/*`). The app may own and talk to its own `app.id`
-(single instance across copies; since step 13p on its private bus). `notifications` and `tray` add the rules of §3.1.5.
-Every other interface, method and name is refused, including `org.freedesktop.DBus.Properties`, `Introspectable`, every other portal interface
-(Location, Background, Screenshot, ScreenCast, RemoteDesktop, Camera, Secret, Account, FileChooser, OpenURI and
-the rest), `org.freedesktop.portal.Documents`, `org.freedesktop.secrets` and `org.freedesktop.systemd1`. The rules MUST
-come from one function that the tests also use (`panpak dbus-rules <package>` prints them).
+*Rules.* The portal is reached only through `--call` rules for named interfaces, never `--talk`. The interfaces are in three closed lists.
+
+1. **Open to every app, with no key:** `org.freedesktop.portal.Settings` (and its signal `SettingChanged`), `Inhibit` (and `StateChanged`),
+   `Print` and `ScreenCast`, with `Request` (signal `Response`) and `Session` (signal `Closed`) on their own object paths
+   (`/org/freedesktop/portal/desktop`, `.../request/*`, `.../session/*`); `OpenURI` and `FileChooser`, which the router serves (below); and
+   the two input method names: `org.freedesktop.portal.IBus` (the interfaces `org.freedesktop.IBus.Portal`, `org.freedesktop.IBus.InputContext`
+   and `org.freedesktop.IBus.Service` on its own objects) and `org.freedesktop.portal.Fcitx` (`org.fcitx.Fcitx.InputMethod1` and
+   `org.fcitx.Fcitx.InputContext1` on its own objects). In each of them the person chooses in a window of the system (and may let the system
+   remember the choice), or the app gets nothing that belongs to another app: an input context answers only the connection that made it.
+2. **Open with a permission of the manifest:** `Notification` with `notifications`; `Camera` with the category `camera` of `devices`;
+   `RemoteDesktop` with `remote_desktop` (§3.1.5).
+3. **Closed:** every other interface of the portal (`Location`, `Background`, `Screenshot`, `Secret`, `Account`, `InputCapture`, `Clipboard`
+   and the rest), `org.freedesktop.portal.Documents`, `org.freedesktop.secrets`, `org.freedesktop.systemd1`, `Introspectable`, and every other
+   interface, method and name.
+
+*Properties.* `org.freedesktop.DBus.Properties.Get` and `GetAll` on the object of the portal are answered only for an interface of list 1 or
+2 that is open to this connection at that moment (a permission it has, and the identity rule below); `Set` never. The router decides by the
+interface named in the call and refuses the others itself: the proxy cannot select a call by its arguments. The router answers `OpenURI` and
+`FileChooser` itself (the private bus, below); their properties never reach the host. Without the properties GTK 4 does not use a portal
+outside Flatpak, not even `Settings` for the theme.
+
+The calls and their options pass unchanged: a request to remember a choice (`persist_mode`, `restore_token` of `ScreenCast` and
+`RemoteDesktop`) is decided by the portal and the person, as for an app of Flatpak.
+
+No socket of PipeWire is put in the view for `Camera` or `ScreenCast`: the app receives a descriptor from `OpenPipeWireRemote`.
+
+*Not implemented yet:* today the proxy opens `Settings`, `Inhibit`, `Request`, `Session` and, with `notifications`, `Notification`; the
+router serves `OpenURI` and `FileChooser` and answers their `version`; the proxy refuses every other property. The rest of lists 1 and 2, the
+rule *Properties* and `IBUS_USE_PORTAL` come with the code that follows this text.
+
+*Stability.* What is open to every app (list 1) MUST NOT be put behind a permission later, and the permission that opens an interface of
+list 2 MUST NOT change. An interface of list 3 MAY be opened later, to every app or with a new permission: that is a new runtime policy or a
+new critical key (§2.1, §3.1.9). The app may own and talk to its own `app.id` (single instance across copies; since step 13p on its private
+bus). `tray` and `gvfs` add the rules of §3.1.5. The rules MUST come from one function that the tests also use (`panpak dbus-rules <package>`
+prints them).
 
 *The private bus (step 13p) [NORMATIVE for the policy].* The names of the app (its `app.id` and any name it takes) MUST NOT be on the host bus.
 The app has a bus of its own: one router process per app, shared by all copies of that app, started by the first copy and ended after the last one
@@ -2331,8 +2403,9 @@ one on unchanged to the proxy of the copy, or answers it from the state it keeps
   refuses the identity (any error other than "the portal does not have the call": `UnknownMethod`, `UnknownInterface`, `UnknownObject`, `ServiceUnknown`,
   `NameHasNoOwner`, which mean a portal that does not have the call and knows the app by its scope), the connection is without identity and the router answers every
   call to an `org.freedesktop.portal.*` interface other than `Settings`, `Inhibit`, `OpenURI`, `FileChooser`, `Request` and `Session` with
-  `org.freedesktop.portal.Error.NotAllowed` and does not pass it on (`Notification` and every portal that is added later; the documents portal, which has
-  its own rule, is not part of this; a call with no interface field counts as one of the closed interfaces). From `Hello` until the answer to `Register` has arrived, such a call waits (at most 16 per connection and 1 MiB, none with
+  `org.freedesktop.portal.Error.NotAllowed` and does not pass it on (`Notification`, `Print`, `ScreenCast`, `Camera`, `RemoteDesktop` and every portal that is added later; the documents portal, which has
+  its own rule, is not part of this; a call with no interface field counts as one of the closed interfaces), and refuses the properties of those interfaces (*Properties*, above). The input method
+  names are not `org.freedesktop.portal.*` interfaces and are not part of this rule. From `Hello` until the answer to `Register` has arrived, such a call waits (at most 16 per connection and 1 MiB, none with
   file descriptors; the next is refused) and is decided when the answer comes. The router MUST recognise the answer to `Register` by the number the call had on its way to the host (not by the number of the app, which is put back on other
   replies); a message of the app whose serial is 0x40000001 or more (the range of the router's own messages) MUST end the connection. Calls behind a waiting call, to any
   destination, wait behind it in order; a call with no interface field to any destination other than the bus daemon counts as closed. A refusal is written to the log of the router (`PANPAK_DEBUG`);
@@ -2350,8 +2423,8 @@ the rules of Flatpak's `flatpak_run_add_a11y_dbus_env`, without `NotifyListeners
 cannot read or command other applications); `AT_SPI_BUS_ADDRESS` points to it. If it cannot be made the variable is removed.
 
 *Rules, since 13p.* The proxy rules no longer include `--own` or `--talk` for the app's own names. They add `--call` for
-`org.freedesktop.host.portal.Registry.Register` (for the router only). `org.freedesktop.DBus.Properties` on the portal stays refused until the
-file chooser (KL-7, docs/FILE-CHOOSER.md).
+`org.freedesktop.host.portal.Registry.Register` (for the router only). `org.freedesktop.DBus.Properties` on the portal follows the rule
+*Properties* above.
 
 *Documents.* When `$XDG_RUNTIME_DIR/doc/by-app` exists the runtime mounts `$XDG_RUNTIME_DIR/doc/by-app/panpak.<id>` in the
 view as `$XDG_RUNTIME_DIR/doc`, from the start, read-write. The Landlock rule for the runtime folder covers
@@ -2449,14 +2522,14 @@ The filter is a deny list: every system call passes except the ones below, which
 - A call with an architecture other than the native one (the 32-bit ABIs) returns `EPERM`, and on x86-64 so does a number
   with the x32 bit (`0x40000000`).
 - `clone`, `unshare` and `clone3`: a user namespace, or any other new namespace, cannot be created. `clone` and `unshare`
-  return `EPERM` when the flags ask for one. `clone3` returns `ENOSYS` without condition (its flags are in memory that a
+  return `EPERM` when the flags ask for one, except the shapes of §9.10 for an app with `inner_sandbox`. `clone3` returns `ENOSYS` without condition (its flags are in memory that a
   filter cannot read); glibc and musl fall back to `clone` only on `ENOSYS`, so threads and `fork` keep working.
 - `ENOSYS` is also the answer for `io_uring` and for the new mount API, so that a program that probes for them goes on
   without them.
 - `ioctl` returns `EPERM` for `TIOCSTI` and `TIOCLINUX` (input injection into a terminal); `personality` returns `EPERM`
   unless the value is 0, 8, `0x20000`, `0x20008` or `0xffffffff` (the query).
 - `socket` and `socketpair` return `EAFNOSUPPORT` unless the family (the first argument, as the kernel reads it, an int) is `AF_UNIX`, `AF_INET`, `AF_INET6` or
-  `AF_NETLINK`, and for `AF_NETLINK` the protocol (the third argument, an int) must be `NETLINK_ROUTE` (the list of interfaces and routes that `getifaddrs` reads), or `NETLINK_KOBJECT_UEVENT` when the manifest says `permissions.devices = true`; otherwise `EPROTONOSUPPORT`. The other families (vsock, alg, bluetooth, packet, key, xdp, nfc, tipc, rds, can, ...) are a large kernel surface that no app of the desktop needs, and
+  `AF_NETLINK`, and for `AF_NETLINK` the protocol (the third argument, an int) must be `NETLINK_ROUTE` (the list of interfaces and routes that `getifaddrs` reads), or `NETLINK_KOBJECT_UEVENT` with any category of `permissions.devices`; otherwise `EPROTONOSUPPORT`. With `inner_sandbox`, `SOCK_RAW` of `AF_INET` and `AF_INET6` returns `EPERM` (§9.10). The other families (vsock, alg, bluetooth, packet, key, xdp, nfc, tipc, rds, can, ...) are a large kernel surface that no app of the desktop needs, and
   a program that probes for one is told that it is not supported. This is the one place where the filter is a list of what passes and not of what is refused.
 - Calls that are left open on purpose: `seccomp` (Chromium and Firefox add their own filters), `landlock_*`,
   `memfd_create`, `modify_ldt` (Wine).
@@ -2490,7 +2563,7 @@ The filter is a deny list: every system call passes except the ones below, which
 | `mount` | EPERM | the view of the app is fixed before it starts |
 | `umount2` | EPERM | mounts |
 | `pivot_root` | EPERM | mounts |
-| `chroot` | EPERM | a way to leave the paths that the view sets |
+| `chroot` | EPERM (allowed with `inner_sandbox`, §9.10) | a way to leave the paths that the view sets |
 | `fsopen` | ENOSYS | new mount API |
 | `fsconfig` | ENOSYS | new mount API |
 | `fsmount` | ENOSYS | new mount API |
@@ -2499,13 +2572,14 @@ The filter is a deny list: every system call passes except the ones below, which
 | `open_tree` | ENOSYS | new mount API (also clones a mount tree) |
 | `mount_setattr` | ENOSYS | new mount API |
 | `setns` | EPERM | enters the namespaces of another process |
-| `unshare` | EPERM when a new namespace is asked | a new user namespace gives a program the capabilities of its own that open the rest of the kernel |
-| `clone` | EPERM when a new namespace is asked | the same, through clone |
+| `unshare` | EPERM when a new namespace is asked (the shapes of §9.10 pass with `inner_sandbox`) | a new user namespace gives a program the capabilities of its own that open the rest of the kernel |
+| `clone` | EPERM when a new namespace is asked (the shapes of §9.10 pass with `inner_sandbox`) | the same, through clone |
 | `clone3` | ENOSYS | its flags are in memory that a filter cannot read; ENOSYS makes the C library use clone, which is filtered |
 | `open_by_handle_at` | EPERM | opens a file by a handle, outside every path rule |
 | `ioctl` | EPERM for `TIOCSTI`, `TIOCLINUX` | TIOCSTI and TIOCLINUX put keystrokes into the terminal of the user |
-| `socket` | EAFNOSUPPORT unless the family is local, IPv4, IPv6 or netlink (EPROTONOSUPPORT unless NETLINK_ROUTE, or NETLINK_KOBJECT_UEVENT with `permissions.devices`) | only the families that programs use: local, IPv4, IPv6, netlink; the others are kernel surface that nothing of the desktop needs |
+| `socket` | EAFNOSUPPORT unless the family is local, IPv4, IPv6 or netlink (EPROTONOSUPPORT unless NETLINK_ROUTE, or NETLINK_KOBJECT_UEVENT with `permissions.devices`); with `inner_sandbox`, EPERM for `SOCK_RAW` of IPv4 and IPv6 (§9.10) | only the families that programs use: local, IPv4, IPv6, netlink; the others are kernel surface that nothing of the desktop needs |
 | `socketpair` | EAFNOSUPPORT unless the family is local, IPv4, IPv6 or netlink | the same family list |
+| `setsockopt` | EPERM for the netfilter options of §9.10, only with `inner_sandbox` | the app owns a network namespace of its own, whose firewall it could change |
 | `personality` | EPERM unless the value is a plain Linux one | READ_IMPLIES_EXEC, no randomisation, page zero: they weaken the memory protections |
 | `iopl` | EPERM | direct access to the hardware ports |
 | `ioperm` | EPERM | direct access to the hardware ports |
@@ -2537,6 +2611,64 @@ Without kernel support for seccomp filters, or on an architecture the filter doe
 - The audio permission gives the PipeWire and PulseAudio sockets of the session. Both servers
   treat playing and recording as the same client, so an app with `audio = true` can record from the microphone.
   `install` says so.
+
+### 9.10 Apps with their own sandbox [NORMATIVE for the policy; the program is INFORMATIVE]
+
+Not implemented yet: this section is the rule that the code of `permissions.inner_sandbox` (§3.1.13) follows. The decision, its measures
+and its costs are in `docs/decisions/0010-chromium-keeps-its-own-sandbox-in-the-view.md`.
+
+*The view first.* An app with `inner_sandbox` MUST NOT start without the isolated view (§9.2): without it the permission opens nothing, and
+the filter and the Landlock rules would be those of every app. It also does not start where the system refuses a user namespace in the view
+(on Ubuntu, the restriction of unprivileged user namespaces by AppArmor, `kernel.apparmor_restrict_unprivileged_userns = 1`, without the
+AppArmor profile of Panpak's system package). In both cases the cause is a permission of the system, and the person is told as for a
+package that needs the view (§7.4): `PANPAK-E2009` at the start, the warning of `install` and `update`, and the same dialog of the system
+permission. The runtime finds the cause before the app starts: the view is missing, or a test child in the view cannot make a user namespace.
+
+*Shapes of `"chromium"`.* With the view, and only for that app, the filter of §9.8 lets these through, and nothing more:
+
+| Shape | Who makes it in Chromium |
+|---|---|
+| `clone` whose `CLONE_NEW*` bits are none (as for every app) | the browser, the zygote, the helpers |
+| `clone` with exactly `CLONE_NEWUSER` | the test before the sandbox (`CanCreateProcessInNewUserNS`) |
+| `clone` with exactly `CLONE_NEWUSER\|CLONE_NEWPID\|CLONE_NEWNET` | the browser, to start the zygote |
+| `clone` with exactly `CLONE_NEWPID` | the zygote, one PID namespace for each child |
+| `unshare` with exactly `CLONE_NEWUSER`, or with no namespace bit (as for every app) | the engaging of the sandbox (`MoveToNewUserNS`) |
+| `chroot` | the short-lived child that does `ChrootToSafeEmptyDir` |
+| Landlock: `WriteFile` and `Truncate` on the whole `/proc` of the view (never the right to make files) | the maps of the user namespaces (`uid_map`, `gid_map`, `setgroups`) and `oom_score_adj` of the children |
+
+The filter reads the low 32 bits of the flags, as the kernel does. Everything else stays refused: `mount`, `pivot_root`, `setns`,
+`CLONE_NEWNS`, `CLONE_NEWCGROUP`, `CLONE_NEWIPC`, `CLONE_NEWUTS`, `CLONE_NEWTIME`, every other combination of the bits (`CLONE_NEWUSER|CLONE_NEWNET`
+without `CLONE_NEWPID`, for example), and `clone3` with `ENOSYS`. Because the app owns a network namespace of its own, the filter of such an
+app also refuses what it allows to the others: raw IPv4 and IPv6 sockets (`SOCK_RAW`), and the administration options of netfilter at
+`setsockopt` (level IP: 64, 65, 96, 97, 128, 129; level IPv6: 64, 65). Each shape and each refused neighbour has a test of the filter: the
+shape passes with the permission and is refused without it.
+
+*`chroot`.* Its argument is a pointer, so the filter cannot bound its path. The code of Panpak on the host MUST NOT trust `/proc/<pid>/root`
+of a process of the app: no decision about security is taken from it, and no file is opened for reading or writing through it, nor through
+a path resolved under it.
+
+*Verification.* Whether the sandbox is on is read from the real state of the processes of the app (`/proc/<pid>/status`: the seccomp
+filters and `NSpid`), never from what the app says. With `"chromium"` the protection is **on** when every renderer has a PID namespace of its
+own below the view's and at least one seccomp filter more than the browser. When the check cannot read the state or runs out of time, the
+protection is **not on** (fail closed): the app is closed and the window below is shown; it never starts as "on". `inspect` reads the same
+state from the running copies of the app; nothing is saved. It shows one line, and for two states a detail under it:
+
+| State | Line | Detail |
+|---|---|---|
+| on | "Web page protection: on" | none |
+| the app turned its own sandbox off | "Web page protection: off, turned off by the app" | "The app turned its own sandbox off: its web pages have only Panpak's protection." |
+| the person chose "Start without protection" | "Web page protection: off, turned off by you" | "You started it without its own sandbox. The question comes back at the next start." |
+| no copy of the app is open | "Web page protection: cannot be checked while the app is closed. Open the app and run this command again." | none |
+
+*When the sandbox does not come on.* If the view and the system permission are there but the sandbox of the app does not come on, the app
+does not start: a window says "Web page protection for {name} is not active. To turn it on, Panpak needs an update.", with the buttons
+"Cancel" (the default) and "Start without protection". The second one is valid for that start only: the app is started again with
+`--no-sandbox` and with the filter of an app without `inner_sandbox` (the view stays whole and the app gets nothing more). The choice is not
+remembered: the window comes back at every start while the sandbox does not come on. An app that turns its own sandbox off (its authors set
+`sandbox: false` or `--no-sandbox`) starts with no question, and its shapes are then open for nothing.
+
+*Ubuntu.* The way is the same code as on every system: Panpak's system package installs an AppArmor profile that lets the view and the app
+make their user namespaces. Without it the app does not start (above).
 
 ## Appendix A — test vectors [NORMATIVE]
 

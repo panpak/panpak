@@ -1,8 +1,8 @@
 # 0010. Apps with Chromium keep their own sandbox inside the view (`inner_sandbox = "chromium"`)
 
-- Status: proposed
-- Date: 2026-11-30 (decisions D1-D7), 2026-12-01 (text, and the part on Ubuntu)
-- Pull requests: this record only; no code yet
+- Status: accepted (2026-12-09)
+- Date: 2026-11-30 (decisions D1-D7), 2026-12-01 (text, and the part on Ubuntu), 2026-12-09 (Q1-Q5, D4, the way for Ubuntu)
+- Pull requests: this record; the normative text in `PANPAK-FORMAT.md` §3.1.13 and §9.10 (2026-12-09); code in later pull requests
 
 Decisions of the maintainer of 2026-11-30 (D1-D7) and 2026-12-01 (Ubuntu). The measures are on the maintainer's test machines; each number below names its file, and the files cited are in
 `docs/bench-data/0010/` (`docs/bench-data/0010/X` below is `docs/bench-data/0010/X`; the user name, the host name and the private folders are replaced, on the same
@@ -28,7 +28,8 @@ no lie to them; `chrome://sandbox` says the truth. Discarded, with the reason:
   refusing (the second bwrap of the section "Ubuntu" is started from outside the view, by the runtime);
 - `--no-sandbox` alone: below Flatpak.
 
-**D2. A permission with a closed, public list of values: `inner_sandbox = "chromium"`.** It opens only these exact shapes, and only for that app:
+**D2. A permission with a closed, public list of values: `inner_sandbox = "chromium"`.** The normative text is `PANPAK-FORMAT.md` §3.1.13 (the
+field) and §9.10 (the policy); this record keeps the reasons and the measures. It opens only these exact shapes, and only for that app:
 - `clone` whose `CLONE_NEW*` bits are exactly none, `CLONE_NEWUSER`, `CLONE_NEWUSER|CLONE_NEWPID|CLONE_NEWNET` or `CLONE_NEWPID` (the filter reads the
   low 32 bits of the flags, as the kernel does);
 - `unshare` with exactly `CLONE_NEWUSER`, or with no namespace bit (as today);
@@ -70,19 +71,23 @@ one test of the refused neighbours: `CLONE_NEWNS`, `CLONE_NEWUSER|CLONE_NEWNET` 
 | `chroot` | the child above | 1 (`strace.log:131`) |
 | write of `/proc/<pid>/oom_score_adj` with truncation (`creat`) | the browser, for its children | S2: refused without Landlock `Truncate`, renderers at 300 with it (`docs/bench-data/0010/vm-27-11/README.md:18-19`) |
 
-**D3. Verification from the real state of the processes.** `inspect` on two levels: "Web page protection: on" / "partial"; in the
-details "the app uses its own inner sandbox (Chromium), verified" (English texts here; the Italian ones go to `po/it.po` with the code, and all the
-texts are approved by the maintainer before they are merged). The check reads `/proc/<pid>/status` (seccomp filters, NSpid) of the app's
+**D3. Verification from the real state of the processes.** `inspect` reads the state of the running copies of the app and shows it on two
+levels, a line and a detail: the texts approved on 2026-12-09 are in `PANPAK-FORMAT.md` §9.10 ("Web page protection: on", "off, turned off by
+the app", "off, turned off by you", and "cannot be checked while the app is closed"); the Italian ones go to `po/it.po` with the code. The check reads `/proc/<pid>/status` (seccomp filters, NSpid) of the app's
 processes, not what Chromium says. That check is work at the start of an app with the permission: when it runs and how long it may wait for the
 renderers are to be written with the code. **Rule:** when the check runs out of time or cannot read the state, the protection is "not on" and the
 app is closed as in D4 (fail closed); it never starts as "on".
 
-**D4. If the sandbox does not come on, the app does not start.** A window: "The web page protection of {name} did not turn on. A Panpak update is
-needed", buttons "Cancel" (default) and "Start without protection"; the choice is for that start only; `inspect` then says
-"Web page protection: off, chosen by the user". Apps that switched off the sandbox themselves (`sandbox: false` of their authors, as
-Zulip) start as "partial" with no question. **Rule:** `panpak convert` does not propose `inner_sandbox` for an app that switches its sandbox off
-(`--no-sandbox` in its start, `sandbox: false`), and when a package has the permission and its app runs without the sandbox, `inspect` says so
-(the shapes of D2 are then open for nothing).
+**D4. Two windows, chosen by the cause** (2026-12-09; it replaces the single window of 2026-11-30). (A) A permission of the system is
+missing (no view, or the system refuses a user namespace in the view): the app does not start, and the person gets the dialog of a missing
+system permission that every app that needs the view gets (approved 2026-12-06), browsers included. (B) The view and the permission are
+there, but the sandbox of the app does not come on: a window "Web page protection for {name} is not active. To turn it on, Panpak needs an
+update.", buttons "Cancel" (default) and "Start without protection". "Start without protection" starts the app again with `--no-sandbox` and
+with the filter of an app without `inner_sandbox`: the view stays whole and the app gets nothing more. The choice is for that start only and
+is not saved: the window comes back at every start while the cause is there. Apps that switched off the sandbox themselves (`sandbox: false`
+of their authors, as Zulip) start with no question, and `inspect` says "off, turned off by the app". **Rule:** `panpak convert` does not
+propose `inner_sandbox` for an app that switches its sandbox off (`--no-sandbox` in its start, `sandbox: false`), and when a package has the
+permission and its app runs without the sandbox, `inspect` says so (the shapes of D2 are then open for nothing).
 
 **D5. Declared costs.**
 - **User namespaces as attack surface of the kernel.** Today's filter refuses them because a new user namespace gives a program capabilities of
@@ -133,7 +138,33 @@ published: dd43c93 without Truncate, 9080f9d with Truncate and read-only `/proc/
 Warnings: measures on VMs (2026-11-27: H1, H2, H7, S5, S2; 2026-11-28: G, OOM with the GPU; 2026-12-01: S1), n = 1 series per row unless written; the build of H7 and S5 is not written in their files and is inferred (same machine and harness as S2, variant "test2"); MB of PSS as the files give it; the two VMs are not identical; earlier comparisons across VMs
 (`docs/bench-data/0010/h3h7-20261127/README.md:57`, -39.5% etc.) are marked not publishable and are not used here.
 
+## Decisions of 2026-12-09 (the pull request of the specification)
+
+Numbered Q1-Q5, so that they are not mistaken for D1-D7. Q1, Q2 and Q5 are about the same table `[permissions]` and were decided together.
+
+- **Q1. Remote desktop.** `permissions.remote_desktop` (`PANPAK-FORMAT.md` §3.1.5) opens only the remote desktop portal. The router does not
+  refuse a request to remember the choice (`persist_mode`, `restore_token`), as Flatpak does not: without it, control of a computer with no
+  one in front of it would not exist. The sentence at install says so. To verify in the pull request of the code, with real RustDesk: that it
+  uses the token for access with no one at the computer, and how the choice is revoked on GNOME and on KDE (for `doctor` or the documentation).
+- **Q2. Camera.** `devices = ["camera"]` means the camera of the computer: its device files (`/dev/video*`, V4L2, which Chromium uses by
+  default) and the camera portal. It is not open to every app: a program that opens the device is never asked, and xdg-desktop-portal before
+  1.21 gives the camera to an app outside Flatpak without a question (1.20.3, `src/camera.c:189-197`; per app again from 1.21.0,
+  xdg-desktop-portal pull request 1762). Level Attention, as the microphone.
+- **Q3. `inner_sandbox` at install.** Level Attention, with a sentence that says what it gives and a detail that says, without technical
+  words, that Panpak enables system features that it normally keeps disabled (`PANPAK-FORMAT.md` §3.1.13). The technical cost stays here
+  (D5) and in THREAT-MODEL.md (KL-9).
+- **Q4. "Start without protection".** As in D4: `--no-sandbox` and the filter of an app without the permission; the choice is not saved.
+- **Q5. `[permissions.portal]`.** Removed from the specification (`files` and `camera` were read and never used), with no rule for the old
+  form: no release ever had it, so no package has it. A package that had it would meet the general rule on unknown keys
+  (`PANPAK-FORMAT.md` §3.1.9).
+
 ## Ubuntu (2026-12-01)
+
+**Decision of 2026-12-09: way 1.** On Ubuntu, apps with Chromium need Panpak's system package, which installs an AppArmor profile for
+Panpak; with it Ubuntu follows the way H with the same code as Fedora. Without it the app does not start (D4, window A). P-bis, the "bell",
+B+R and the three untrue answers below are **not built**, unless the test of real Chromium in the way H on Ubuntu with Panpak's profile
+fails (test U of the plan of the code); then this section is decided again. The rest of this section stays as the record of what was studied
+and measured on 2026-12-01.
 
 On Ubuntu 26.04 AppArmor restricts the unprivileged user namespaces (`kernel.apparmor_restrict_unprivileged_userns = 1`), so Chromium cannot make its
 own inside the view as it does on Fedora.
@@ -219,9 +250,9 @@ own inside the view as it does on Fedora.
 
 ## Consequences
 
-- On Ubuntu the way is the one of the section "Ubuntu" above.
-- The filter of the stub gets a second table of shapes, chosen by the permission. The pull request of the code changes with it: PANPAK-FORMAT.md §9.8
-  (`chroot` refused today), THREAT-MODEL.md §3 (the text on seccomp) and KL-9, KL-10, KL-11 (user namespaces, writes to `/proc`), and the risk text of
+- On Ubuntu the way is the one of the section "Ubuntu" above: way 1 (2026-12-09).
+- The filter of the stub gets a second table of shapes, chosen by the permission. The text of PANPAK-FORMAT.md is written (§3.1.13, §9.10, and §9.8
+  that points to them); the pull request of the code changes with it: THREAT-MODEL.md §3 (the text on seccomp) and KL-9, KL-10, KL-11 (user namespaces, writes to `/proc`), and the risk text of
   the permission in `panpak-core/src/permissions.rs` ("can make its own user, PID and network namespaces and use chroot").
 - The socket supervisor (seccomp-notify, IPv4/IPv6/netlink only in the network namespace of the view) is the next step to remove the cost of H4;
   S7, S8 and S10 test it.

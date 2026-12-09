@@ -35,10 +35,6 @@ icon_svg = "share/icons/hicolor/scalable/apps/org.gnome.TextEditor.svg"
 [permissions]
 dbus_own = ["org.gnome.TextEditor"]
 
-# What an author who wants "Save as" and "Open" to work asks for: the file dialog of the portal, in which the person chooses the file (nothing is granted until they do).
-[permissions.portal]
-files = "picker"
-
 [license]
 spdx = "GPL-3.0-or-later"
 files = ["COPYING"]

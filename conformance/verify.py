@@ -325,7 +325,7 @@ FORMAT_LEVEL = 1
 KNOWN_CRITICAL = {
     "release": {"revision", "floor", "security", "channel", "history"},
     "permissions": {"x11", "audio", "network", "network_allow_tcp", "network_bind_tcp", "sockets_allow", "home_paths", "xdg_dirs",
-                    "portal", "notifications", "tray", "mpris", "devices", "exec_written", "gvfs", "dbus_own"},
+                    "notifications", "tray", "mpris", "devices", "exec_written", "gvfs", "dbus_own"},
     "launch": {"args", "env"},
     "abi": {"needs", "prefer_host", "modules"},
     "runtime": {"min_runtime", "stub_hash"},

@@ -8295,7 +8295,6 @@ mod tests {
             network_bind_tcp: None,
             sockets_allow: Some(vec!["/run/dbus.sock".into()]),
             home_paths: None,
-            portal: None,
             notifications: None,
             tray: None,
             dbus_own: None,

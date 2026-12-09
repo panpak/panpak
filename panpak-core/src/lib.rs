@@ -521,7 +521,6 @@ pub struct Permissions {
     pub home_paths: Option<Vec<HomePath>>,
     /// The user's folders (music, documents, ...), found in `user-dirs.dirs` when the app is installed.
     pub xdg_dirs: Option<Vec<XdgDir>>,
-    pub portal: Option<Portal>,
     /// Notifications: the notification portal and the older `org.freedesktop.Notifications` service
     /// (PANPAK-FORMAT.md §3.1.5).
     pub notifications: Option<bool>,
@@ -580,11 +579,6 @@ pub struct Desktop {
     pub wm_class: Option<String>,
     /// PNG files of the tree that are the icon of the app (PANPAK-FORMAT.md §3.1.3). At most 6.
     pub icons: Option<Vec<String>>,
-}
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct Portal {
-    pub files: Option<String>,
-    pub camera: Option<String>,
 }
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Runtime {
@@ -919,7 +913,6 @@ const PERM_KEYS: &[&str] = &[
     "sockets_allow",
     "home_paths",
     "xdg_dirs",
-    "portal",
     "notifications",
     "tray",
     "mpris",
@@ -1260,7 +1253,6 @@ fn unknown_keys_of(input: &str) -> Result<Vec<(String, String)>> {
     const XDG_DIR: &[&str] = &["name", "access"];
     const APP: &[&str] = &["id", "name", "version", "entry"];
     const HOME_PATH: &[&str] = &["path", "access"];
-    const PORTAL: &[&str] = &["files", "camera"];
     const ORIGIN: &[&str] = &["converted_from", "version", "sha256", "signed_by_upstream"];
     const UPDATE: &[&str] = &["url", "key"];
     fn keys<'a>(v: &'a toml::Value, path: &str) -> Result<Vec<&'a str>> {
@@ -1390,13 +1382,6 @@ fn unknown_keys_of(input: &str) -> Result<Vec<(String, String)>> {
             for k in keys(h, "[[permissions.home_paths]]")? {
                 if !HOME_PATH.contains(&k) {
                     out.push(("[[permissions.home_paths]]".to_string(), k.to_string()));
-                }
-            }
-        }
-        if let Some(p) = v.get("portal") {
-            for k in keys(p, "[permissions.portal]")? {
-                if !PORTAL.contains(&k) {
-                    out.push(("[permissions.portal]".to_string(), k.to_string()));
                 }
             }
         }

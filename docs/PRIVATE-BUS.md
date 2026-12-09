@@ -627,6 +627,11 @@ That is the narrowest rule: it does not reach the file chooser. What does not ne
 FileChooser version: the rule cannot name an interface in the arguments, so allowing one is allowing the file chooser. The complete rule set for the
 file chooser comes with step 11.
 
+**Update of 2026-12-09 (specification only, the code follows).** GTK 4 outside Flatpak reads `Properties.Get(<interface>, "version")` before it uses
+any portal, `Settings` included (GTK 4.24.2, `gdk/gdk.c`, `check_portal_interface`; read in the source, not run here): without it a GTK 4 app does not
+follow the theme of the desktop. `PANPAK-FORMAT.md` §9.5 now says that the router answers the properties only for an interface that is open to the app
+(rule *Properties*) and refuses the others itself; `FileChooser` and `OpenURI` stay answered by the router, never by the host.
+
 ## 13. Results of the code phase (step 13p)
 
 What runs (tests in `tests/privbus.py`, `tests/dbus_filter.py`, unit tests of `panpak-core::dbus`, `fuzz_router`):

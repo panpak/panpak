@@ -65,9 +65,11 @@ in `/tmp` or appdata.
 
 A minimal broker inside `panpak-stub` (or an agnostic `panpak-proxy`
 helper): exposes a filtered bus to the app and forwards to the real bus
-only the interfaces the manifest allows (`[permissions.portal]`
-already exists in the schema for exactly this: `files = "picker"`,
-`camera = "ask"`).
+only the interfaces the manifest allows. (The schema had a table
+`[permissions.portal]` for this, `files = "picker"` and `camera = "ask"`;
+it was never used and was removed on 2026-12-09. Today the portal
+interfaces are three closed lists, PANPAK-FORMAT.md §9.5: open to every
+app, open with a permission, closed.)
 
 - Security: potentially the best (no external dependencies, per-app
   policy declared in the manifest and verified with the signature),
@@ -150,8 +152,8 @@ Proposed sequence (outside this cycle):
   `GetManagedObjects` on disallowed interfaces → all denied, logged.
 - Picker: user-chosen file openable, non-chosen file (known path) not
   openable — including via passed fd (`SCM_RIGHTS` check).
-- Missing host broker: on a system without portals, the app with
-  `files = "picker"` must either use the integrated broker or fail
-  explicitly (never silent direct access).
+- Missing host broker: on a system without portals, an app that asks
+  for a file must either use the integrated broker or fail explicitly
+  (never silent direct access).
 - Landlock regression: with V9, `strace -e connect` of the app must
   show no connections outside the broker socket.

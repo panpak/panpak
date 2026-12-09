@@ -6,9 +6,6 @@ x11 = true
 network = true
 audio = true
 
-[permissions.portal]
-files = "picker"
-
 [[permissions.xdg_dirs]]
 name = "documents"
 access = "rw"

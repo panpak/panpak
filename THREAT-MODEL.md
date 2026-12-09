@@ -682,7 +682,8 @@ Ubuntu 24.04 (closed list and direct checks; the stub itself was run only with t
   session, native backend OK); real GPU OK (renderD128), no explicit
   Vulkan test, non-persistent shader cache (`~/.cache` denied).
 - **Clipboard, notifications, portal file/camera**: not mediated
-  (they travel via Wayland/D-Bus); file-picker = access to files
+  (they travel via Wayland/D-Bus; which portal interfaces an app reaches is the closed list of `PANPAK-FORMAT.md` §9.5, and the camera
+  portal only with `devices = ["camera"]`); file-picker = access to files
   chosen BY THE USER, by design, not sandboxable at this level.
   `panpak open` covers the "open this known file" case (explicit
   per-file grant); the "the app asks the user which file to open/save"
@@ -805,6 +806,9 @@ Status of the project: pre-beta.
   on its SUID helper. The seccomp filter now refuses `unshare` and `clone` with `CLONE_NEWUSER` too, so no program
   in the view can make a user namespace, with or without the view (WebKitGTK's own bubblewrap, `flatpak` and
   `bwrap` run by an app fail the same way). See `docs/COMPATIBILITY.md` (Defects).
+  The specification now has the permission `inner_sandbox = "chromium"` (`PANPAK-FORMAT.md` §3.1.13 and §9.10, decision 0010): with it
+  Chromium keeps its own sandbox in the view, at the costs written in decision 0010, D5 (the app makes its own user, PID and network
+  namespaces, uses `chroot`, and writes to `/proc` of the view). The code is not written yet, so this limit holds until it is merged.
   The libraries of the host that start their own programs in bubblewrap fail for the same reason: the filter of
   Panpak refuses the namespace flags that bubblewrap needs (`clone` and `unshare`, `EPERM`), and a process that Landlock has
   closed could not `mount` or `pivot_root` either (kernel documentation, Landlock), so bubblewrap cannot nest in the view.
@@ -833,7 +837,7 @@ Status of the project: pre-beta.
   of glycin, not checked in Flatpak's), so on this point Panpak is weaker than Flatpak for every app that uses the host's glycin,
   not only for browsers. Not measured yet: the processes of a loader in the view; the statements about glycin and Flatpak come from
   the source of glycin.
-- **KL-10 Seccomp is a deny list.** (Except `socket` and `socketpair`: only the families local, IPv4, IPv6 and netlink pass, and of netlink only NETLINK_ROUTE; the rest return `EAFNOSUPPORT` or `EPROTONOSUPPORT`. Without the uevent socket an app does not hear of devices that come and go (a game pad plugged in while the app runs, a camera or a microphone in a call): `permissions.devices = true` gives it that socket, and nothing else of netlink.) System calls that are not on the list of `PANPAK-FORMAT.md` §9.8 stay
+- **KL-10 Seccomp is a deny list.** (Except `socket` and `socketpair`: only the families local, IPv4, IPv6 and netlink pass, and of netlink only NETLINK_ROUTE; the rest return `EAFNOSUPPORT` or `EPROTONOSUPPORT`. Without the uevent socket an app does not hear of devices that come and go (a game pad plugged in while the app runs, a camera or a microphone in a call): any category of `permissions.devices` gives it that socket, and nothing else of netlink. An app with `inner_sandbox` (`PANPAK-FORMAT.md` §9.10, not implemented yet) gets fewer sockets, not more: raw IPv4 and IPv6 sockets are refused for it.) System calls that are not on the list of `PANPAK-FORMAT.md` §9.8 stay
   available, and a kernel bug in one of them is not stopped. In particular `memfd_create`, `seccomp` and `landlock_*`
   are open on purpose, and `modify_ldt` (Wine) on x86-64. The view hides other processes with its own PID
   namespace; without the view Yama (ptrace scope 1) and the filter (`ptrace`, `process_vm_*`, `pidfd_getfd` refused)
@@ -987,9 +991,11 @@ Status of the project: pre-beta.
 
 - **KL-23 No input methods through the bus.** `org.freedesktop.portal.IBus`, `org.ibus` and `org.fcitx` are not given. In
   practice: apps in the view cannot use IBus or Fcitx, so typing Chinese, Japanese or Korean (and other languages
-  that need an input method) does not work in them, except through what the toolkit does without the bus. The portal
-  of IBus (`IBUS_USE_PORTAL=1`) is a candidate for later; it was not tried because the test
-  setup has no input method engine.
+  that need an input method) does not work in them, except through what the toolkit does without the bus. The specification
+  now gives the portals of IBus and Fcitx (`org.freedesktop.portal.IBus` with `IBUS_USE_PORTAL=1`, `org.freedesktop.portal.Fcitx`) to every
+  app (`PANPAK-FORMAT.md` §9.5); the code is not written yet, and it was not tried because the test setup has no input method engine.
+  The buses of IBus and Fcitx themselves (`org.ibus`, `org.fcitx`, which see the keys of every app) stay closed: an input context of a
+  portal answers only the connection that made it.
 - **KL-24 The accessibility bus is filtered, not given.** The app reaches `org.a11y.Bus` only through a second proxy with the rules of Flatpak's
   `flatpak_run_add_a11y_dbus_env` minus `NotifyListenersSync` and `NotifyListenersAsync`: it registers and is read by a screen reader, and it cannot read or
   command other applications (test X: `GetChildren` on the root and `RegisterEvent` are refused). Orca on GNOME lists and reads a sandboxed Text Editor as it reads the Flatpak one (5 rounds each, same tree). Without `xdg-dbus-proxy` or without the accessibility bus the variable `AT_SPI_BUS_ADDRESS` is removed and the app is not visible to

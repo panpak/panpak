@@ -1,6 +1,6 @@
 # 0011. The glibc family is a farm entry, the package carries Wayland, and the floor is a check
 
-- Status: proposed
+- Status: accepted (2026-12-09)
 - Date: 2026-12-06 (decision of the maintainer); measures of 2026-12-05 and 2026-12-06
 - Pull requests: this record and the text of PANPAK-FORMAT.md (PR 1 of 5); code in PRs 2-5
 

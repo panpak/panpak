@@ -169,6 +169,8 @@ interfaces, instead of reopening the rule `Properties.Get/GetAll` on the portal'
 interface to the app, and the answer for `FileChooser` has to come from the host side that actually serves the dialog (no document portal, no dialog).
 If the code phase finds that a toolkit also needs the versions of other interfaces, the router answers those too, from a list, or the rule is reopened for
 those interfaces. This differs from the first sentence of the brief ("reopen Properties.Get and GetAll"); the result for the user is the same.
+Since 2026-12-09 the rule is written in `PANPAK-FORMAT.md` §9.5 (*Properties*): the properties of an interface open to the app, chosen by the router;
+those of `FileChooser` and `OpenURI` always from the router (the code follows).
 
 ### 3.8 Which recipes can drop `xdg_dirs`
 
