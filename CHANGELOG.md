@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **`serde`, `serde_core` and `serde_derive` 1.0.229 -> 1.0.230 in `Cargo.lock` and `fuzz/Cargo.lock`.** 1.0.229 is yanked on crates.io (no message there), and `cargo deny check` refuses a yanked crate, so the CI of main was red. 1.0.230 removes `#[automatically_derived]` from the inherent impls that `serde_derive` writes and aligns the `rust-version` of `serde` with that of `serde_derive` (its release notes). `THIRD-PARTY-LICENSES`, which panpak embeds and puts in every package, is regenerated with cargo about (three lines). `REPRODUCIBLE-HASHES.md` gives the new hashes.
 - **CI: the packages of `private-bus` come from the cache of the job.** The mirrors of Ubuntu failed that job on pull request 179 (`tests/UNSTABLE.md`: three attempts timed out, on both mirrors), after the job had already been slow on them (518 to 716 s on 2026-11-18, docs/CI.md). `scripts/apt-install.sh` takes `APT_DEB_CACHE=<folder>`: the packages are downloaded into it, saved with actions/cache under a key made of the image of the runner, the list and the script, and installed from it with `dpkg -i` the next time, with no mirror. When the folder does not install, the mirrors are asked as before. `tests/apt_install_test.py` checks it. See `docs/CI.md`.
 - **A built app speaks the language of the session.** gettext looks for translations only in the folder compiled into each program and
   library, `/usr/share/locale`, which in the view is the system's: Text Editor 51 built on `debian-14` stayed in English with
