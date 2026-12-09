@@ -48,10 +48,17 @@ In the description of the pull request, say which documents you updated, or why 
 - **Run the checks of the CI here first, with one command: `scripts/ci-local.sh`.** It has levels, and the first line of its output says which one ran and why:
   - **no flag**: when every file changed in `BASE...HEAD` is documentation (the rule of `scripts/ci-changes.sh`, the same that the CI uses) the level is `docs`: the static checks, clippy,
     cargo-deny and gitleaks, and the double build only when `REPRODUCIBLE-HASHES.md` changed; no build and no test (the CI runs none either for such a change). Otherwise the level is `full`.
-  - **`--full`**: the full run. **It is the one that must pass on the last commit before every push of a change that touches code, tests or scripts.**
+  - **`--full`**: the full run. **It is the one that must pass on the last commit before every push of a change that touches compiled code**: Rust (any `.rs`),
+    a `Cargo.toml`, `Cargo.lock`, `build.rs`, `rust-toolchain.toml` or `about.toml`, the folders of the crates (`panpak`, `panpak-core`, `panpak-stub`, `panpak-icon`,
+    `testsupport`, `fuzz`) and what they embed (`po/`, `data/`, `LICENSE-APACHE`, `LICENSE-MIT`, `NOTICE`, `THIRD-PARTY-LICENSES`), `.cargo/`, and what changes the
+    binaries or the reproducible hashes (`scripts/zig-cc`, `scripts/zig-ar`, `scripts/zig-env.sh`, `scripts/code-epoch.sh`, `scripts/repro-build.sh`,
+    `tools/requirements-zig.txt`).
   - **`--round[=REF]`**: for a round of corrections after a review, between two full runs: the quick set, the debug build, `cargo test` of the crates that changed in `REF..HEAD` (default `HEAD~1`)
     and the scripts of `tests/` that changed there. It prints that it is not the full run. It is refused when the round touches a `Cargo.toml`, `Cargo.lock` or `build.rs` (in any folder), `deny.toml`, `about.toml`, `rust-toolchain.toml`, or anything under `scripts/`, `tools/`, `.github/` or `.cargo/`: use `--full`.
-  - **`--quick`**: the static checks, clippy, cargo-deny and gitleaks only (no build; it does not need Zig).
+  - **`--quick`**: the static checks, clippy, cargo-deny and gitleaks only (no build; it does not need Zig). **For a change that touches no compiled code**
+    (documents, Python scripts, the workflow of the CI, `bench/`, lists and configurations) it is the check before the push: its first line and its last say so.
+    When a file of `BASE...HEAD` is compiled code, or the list of changed files cannot be read, it names that file and says that the check before the push is
+    `--full`. The GitHub CI with the label `full-ci` runs on every pull request before the merge, whatever the level here.
   - The full run is the CI in one command: the DCO check, SPDX headers, large files, copies of zstd, the rules of the workflow, the date of `REPRODUCIBLE-HASHES.md`, formatting (`cargo fmt --check`, also in `--round` and `--quick`; it fails when rustfmt is not installed),
     clippy with `-D warnings`, cargo-deny, gitleaks, `cargo test` on musl through the runner of the CI, the scripts of `tests/` that the workflow runs, the check that curve25519-dalek is built without its AVX-512 backend (`scripts/check-dalek-backend.sh`, the condition of the exception of RUSTSEC-2026-0620 in `deny.toml`), and the double build of the reproducible hashes, under `nice` and `ionice`
     (`PANPAK_LOWRUN=<wrapper>` puts your own wrapper, for example a systemd scope with a memory cap, in front; `PANPAK_ZIG_VENV=<folder>` names a Python venv that holds the pinned `ziglang` wheel, when `zig` is not on `PATH`, see `scripts/zig-env.sh`; a venv in `.venv-zig` at the root is found without it; the version of Zig is checked before the first step; it runs at most 8 jobs of cargo and 8 threads of the tests unless `CARGO_BUILD_JOBS` or `RUST_TEST_THREADS` is set). If it fails here, do not push.

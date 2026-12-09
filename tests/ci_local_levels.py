@@ -50,7 +50,7 @@ def main():
         rc, out = level(repo, '--full')
         need(rc == 0 and 'level full (--full)' in out, f'--full does not win: {out}')
         rc, out = level(repo, '--quick')
-        need(rc == 0 and 'level quick' in out, out)
+        need(rc == 0 and 'level quick' in out and 'no compiled code changed in main...HEAD: it is the check before the push' in out, out)
         # A hashes file alone is documentation for the classification, and the double build is then asked for (repro=true): the level stays docs.
         (repo / 'REPRODUCIBLE-HASHES.md').write_text('h\n')
         git(repo, 'add', '-A')
@@ -65,6 +65,23 @@ def main():
         git(repo, 'commit', '-q', '-m', 'code')
         rc, out = level(repo)
         need(rc == 0 and 'level full' in out and 'code, tests or scripts changed' in out, out)
+        # --quick is not the check before the push when compiled code changed: it says so and names the file.
+        rc, out = level(repo, '--quick')
+        need(rc == 0 and 'compiled code changed in main...HEAD (panpak-core/lib.rs): the check before the push is --full' in out, out)
+        # Scripts, tests, the workflow, a bench script or a list of the harness are not compiled code; the files that change the binaries or the
+        # reproducible hashes are, wherever they are.
+        for path, is_compiled in (('tests/x.py', False), ('bench/x.py', False), ('.github/workflows/x.yml', False), ('tests/apps/apps.example.toml', False),
+                                  ('scripts/other2.sh', False), ('fuzz/src/x.rs', True), ('other/build.rs', True), ('po/it.po', True), ('data/mime/x.xml', True),
+                                  ('Cargo.lock', True), ('scripts/repro-build.sh', True), ('tools/requirements-zig.txt', True), ('NOTICE', True)):
+            git(repo, 'checkout', '-q', '-B', 'q-case', 'main')
+            (repo / path).parent.mkdir(parents=True, exist_ok=True)
+            (repo / path).write_text('x\n')
+            git(repo, 'add', '--', path)
+            git(repo, 'commit', '-q', '-m', path)
+            rc, out = level(repo, '--quick')
+            want = f'compiled code changed in main...HEAD ({path})' if is_compiled else 'no compiled code changed'
+            need(rc == 0 and want in out, f'{path}: {out}')
+        git(repo, 'checkout', '-q', 'code')
         # A round: the level is round; and it is refused when the last commit touches the build or the CI itself.
         rc, out = level(repo, '--round')
         need(rc == 0 and 'level round (--round=HEAD~1)' in out, out)

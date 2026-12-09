@@ -9,8 +9,9 @@
 # Levels (the line at the top of the output says which one ran and why):
 #   (no flag)   automatic: when every file changed in BASE...HEAD is documentation (`scripts/ci-changes.sh`, the rule the CI uses), the level is `docs`: the static checks,
 #               clippy, cargo-deny and gitleaks, and the double build only when `REPRODUCIBLE-HASHES.md` changed; no build and no test, as in the CI. Otherwise `full`.
-#   --full      the full run, whatever changed. It is the one that must pass on the last commit before every push of a change that touches code.
-#   --quick     the static checks, clippy, cargo-deny and gitleaks only.
+#   --full      the full run, whatever changed. It is the one that must pass on the last commit before every push of a change that touches compiled code.
+#   --quick     the static checks, clippy, cargo-deny and gitleaks only. When no file changed in BASE...HEAD is compiled code (Rust, Cargo, the crates and what they
+#               embed, the build scripts and the pinned Zig: see `compiled` below), it is the check before the push; otherwise it says that --full is.
 #   --print-level  say the level and stop (used by the test of the levels).
 #   --round[=REF]  a round of corrections (REF defaults to HEAD~1): the quick set, the debug build, `cargo test` of the crates that changed in REF..HEAD and the scripts of
 #               `tests/` that changed there. It says at the end that it is not the full run. A round that touches Cargo files, scripts/, tools/ or the workflow is refused:
@@ -79,6 +80,22 @@ esac
 if [ "$level" = docs ] && git diff -z --name-only --no-renames "$base...HEAD" | tr '\0' '\n' | grep -qxE 'README\.md|docs/ERRORS\.md'; then
 	level=full
 	reason="README.md or docs/ERRORS.md changed: two cargo tests read them"
+fi
+# With --quick: is it the check before the push? Yes when no file changed in BASE...HEAD is compiled code, or changes the binaries or the reproducible
+# hashes: Rust, Cargo, the crates and what they embed (po/, data/, the license files), the build scripts and the pinned Zig. In doubt (a diff that
+# cannot be read, a file with an unusual name) it is not, and the full run is.
+compiled=""
+if [ "$level" = quick ]; then
+	if ! changed_all=$(git diff -z --name-only --no-renames "$base...HEAD" 2>/dev/null | tr '\0' '\n'); then
+		compiled="(the changed files of $base...HEAD could not be read)"
+	else
+		compiled=$(printf '%s\n' "$changed_all" | grep -E '^"|\.rs$|(^|/)(Cargo\.(toml|lock)|build\.rs|rust-toolchain\.toml|about\.toml)$|^(panpak|panpak-core|panpak-stub|panpak-icon|testsupport|fuzz|po|data|\.cargo)/|^scripts/(zig-cc|zig-ar|zig-env\.sh|code-epoch\.sh|repro-build\.sh)$|^tools/requirements-zig\.txt$|^(LICENSE-APACHE|LICENSE-MIT|NOTICE|THIRD-PARTY-LICENSES)$' | head -n 1 || true)
+	fi
+	if [ -z "$compiled" ]; then
+		reason="$reason; no compiled code changed in $base...HEAD: it is the check before the push"
+	else
+		reason="$reason; compiled code changed in $base...HEAD ($compiled): the check before the push is --full"
+	fi
 fi
 echo "ci-local: level $level ($reason)"
 # At most 8 jobs of cargo and 8 threads of the tests (heat and memory of a work machine); a value set by the caller wins.
@@ -306,6 +323,12 @@ fi
 case "$level" in
 full) echo "all the checks that can be run here passed: push." ;;
 docs) echo "all the checks of a documentation-only change passed (level docs: no build and no test, as in the CI): push." ;;
-quick) echo "the quick checks passed. This is NOT the full run: run scripts/ci-local.sh (or --full) on the last commit before the push." ;;
+quick)
+	if [ -z "$compiled" ]; then
+		echo "the quick checks passed, and no compiled code changed in $base...HEAD: push. The GitHub CI with the label full-ci runs the rest before the merge."
+	else
+		echo "the quick checks passed. This is NOT the full run, and compiled code changed ($compiled): run scripts/ci-local.sh --full on the last commit before the push."
+	fi
+	;;
 round) echo "the round of corrections passed. This is NOT the full run: run scripts/ci-local.sh --full on the last commit before the push." ;;
 esac
