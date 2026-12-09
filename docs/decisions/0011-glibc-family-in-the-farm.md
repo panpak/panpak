@@ -74,8 +74,11 @@ cannot start yet because it needs a permission from the system, and that `panpak
 
 **D5. `[runtime].min_runtime = 2`** for every package with at least one program whose interpreter is `/t/.farm/loader`: a runtime of level 1
 does not make the entry `loader`, so such a program would not start. Today these are the packages that have `.panpak/glibc/`, because
-`panpak build` always copies the family. Also, `[host]` is a critical section, so a runtime
-that does not know `glibc_carried` refuses the package (`PANPAK-E0002`, "update panpak").
+`panpak build` always copies the family. Also, `[host]` is a critical section and a closed table. A panpak from before `glibc_carried`
+(before 0386207, 2026-12-06) refuses the package, but with a manifest reading error ("unknown field `glibc_carried`"), not with
+`PANPAK-E0002`: the closed table stops the reading before `[format].critical` and `min_runtime` are checked. None of those versions was
+distributed. Since 15a623d (2026-12-09), a key of `[host]` that a panpak does not know and that `[format].critical` names is refused with
+`PANPAK-E0002`, "update panpak".
 
 **D6. The optional group is postponed.** The family is always in the package. Downloading it only where it wins is designed and not done.
 
