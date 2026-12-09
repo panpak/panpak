@@ -18,7 +18,9 @@ new pull request can restore (before, main ran only the light jobs, and the two 
 new pull request is to be checked on the next one). When a pull
 request is ready, put the label `full-ci` on it and wait for the gate: that is the check before the merge.
 
-Docs-only pull requests run only the light jobs. Every job has a time limit. A new push to a pull request cancels the run in progress. All actions are pinned to a
+Docs-only pull requests run only the light jobs. Every job has a time limit. A new push to a pull request cancels the run in progress. Putting the label `full-ci` on it (or
+removing a label, or reopening it) does not: the full run waits for the run in progress on the same commit, so a pull request whose fast run is still going
+gets its full gate a few minutes later. A run cancelled on the same commit used to leave a failed gate there, which could block the merge (pull request 182). All actions are pinned to a
 full commit with the version in a comment (`tests/ci-workflow-test.py` checks it, and that every job has a time limit).
 
 ## The floor check

@@ -23,7 +23,7 @@
 #   - every job that depends on a job that can be skipped has !cancelled() in its
 #     if: an if: without a status function means success(), which is false when any
 #     job above it, however far, was skipped (tests/ci-workflow-test.py checks this).
-#   - a new push to a pull request cancels the run in progress (concurrency, below);
+#   - a new push to a pull request cancels the run in progress; a label does not (concurrency, below);
 #     every job has a time limit.
 
 name: ci
@@ -41,10 +41,14 @@ on:
 
 # One run per ref: a new push cancels the previous run of the same branch or pull
 # request. The scheduled and manual runs have their own group, so a push to main
-# does not cancel them.
+# does not cancel them. Only a new commit cancels (push, or `synchronize` on a pull
+# request): a label (full-ci), its removal or a reopening starts a run on the same
+# commit, which waits for the run in progress instead. A run cancelled on the same
+# commit left its gate failed on that commit, and the failed gate could block the
+# merge until it was run again (pull request 182). tests/ci-workflow-test.py checks it.
 concurrency:
   group: ci-${{ (github.event_name == 'push' || github.event_name == 'pull_request') && github.ref || format('{0}-{1}', github.event_name, github.ref) }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name != 'pull_request' || github.event.action == 'synchronize' }}
 
 # Read-only token for every job (explicit, whatever the default of the repository is).
 permissions:

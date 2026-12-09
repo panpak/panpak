@@ -59,6 +59,13 @@ for name, j in jobs.items():
         continue
     else:
         print(f'ok   {name}: if has a status function ({", ".join(skippable)} above)')
+# Only a new commit cancels the run in progress. A run cancelled by a run on the same commit (the label full-ci, a
+# reopening) ends with a failed gate on that commit, and the failed gate can block the merge (pull request 182).
+conc = re.search(r'^concurrency:\n(?:  .*\n)+', text, re.M)
+cancel = re.search(r'^  cancel-in-progress: (.+)$', conc.group(0), re.M) if conc else None
+if not cancel or cancel.group(1).strip() != "${{ github.event_name != 'pull_request' || github.event.action == 'synchronize' }}":
+    bad.append('ci.yml: cancel-in-progress must cancel only for a new commit (push, or synchronize on a pull request), '
+               f"not for a label or a reopening on the same commit; it is {cancel.group(1) if cancel else None!r}")
 if 'gate' not in jobs or not (jobs['gate']['if'] and 'always()' in jobs['gate']['if']):
     bad.append('gate must exist and run with always()')
 # Every action is pinned to a full commit (40 hexadecimal digits) with its version in a comment: a tag can be moved, a commit cannot
