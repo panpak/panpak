@@ -45,9 +45,33 @@ pub fn pick<'a>(cands: &[&str], cats: &'a [Catalog]) -> Option<&'a Catalog> {
     None
 }
 
+#[cfg(test)]
+thread_local! {
+    static ENGLISH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Runs `f` with the messages in English on this thread, whatever the language of the environment: a test that checks a sentence sets
+/// its language itself.
+#[cfg(test)]
+pub fn in_english<T>(f: impl FnOnce() -> T) -> T {
+    struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            ENGLISH.with(|e| e.set(false));
+        }
+    }
+    ENGLISH.with(|e| e.set(true));
+    let _reset = Reset;
+    f()
+}
+
 /// The catalog of the environment, resolved once.
 pub fn current() -> Option<&'static Catalog> {
     use std::sync::OnceLock;
+    #[cfg(test)]
+    if ENGLISH.with(|e| e.get()) {
+        return None;
+    }
     static CUR: OnceLock<Option<&'static Catalog>> = OnceLock::new();
     *CUR.get_or_init(|| {
         let mut cands: Vec<String> = Vec::new();
@@ -152,6 +176,12 @@ mod tests {
         assert_eq!(trn_in(TEST.first(), "b {n}", "bs {n}", 1), "B1");
         assert_eq!(trn_in(TEST.first(), "b {n}", "bs {n}", 3), "B2");
         assert_eq!(trn_in(None, "b {n}", "bs {n}", 3), "bs {n}");
+    }
+
+    #[test]
+    fn in_english_ignores_the_language_of_the_environment() {
+        assert!(in_english(current).is_none());
+        assert_eq!(in_english(|| tr("a sentence")), "a sentence");
     }
 
     #[test]

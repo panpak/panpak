@@ -90,6 +90,8 @@ A change adds its line at the top of `## Unreleased` in `CHANGELOG.md`. `.gitatt
   A test that needs a display, a bus or a runtime folder makes its own (Xvfb, headless Sway, `tests/dbus_lab.py`) and puts it in the environment it hands to the program. A test of a window runs
   with the window tool stand-in (`PANPAK_TEST_TOOLS_DIR`, debug builds only), never with the real `zenity` or `kdialog`. `tests_run_without_the_desktop_of_the_person` fails when the runner did not run.
 - A test ends the processes it started by their process id, never by name.
+- A test passes in any language of the environment. A Rust test that checks an English sentence of the program gets it with
+  `crate::i18n::in_english` (English on the test's own thread); the test suite is run with `LANG=it_IT.UTF-8` too.
 - Builds of programs from source (`panpak build`, `tests/apps/run.py`) are heavy: run one at a time, and
   give the run a memory cap (`systemd-run --user --scope -p MemoryMax=10G -p MemorySwapMax=6G -- ...`;
   the harness does it by itself unless `--memory-cap none`). See `docs/APP-HARNESS.md`.

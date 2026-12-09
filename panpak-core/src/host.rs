@@ -566,10 +566,11 @@ mod tests {
         assert_eq!(unmet_glibc(&h("2.41", Some("2.40")), &on("2.39")), [false]);
         assert_eq!(unmet_glibc(&h("2.41", None), &on("2.39")), [false]);
         // The refusal of the floor says it in its own words, and not the line of the glibc.
+        // The sentences are checked in English, whatever the language of the environment.
         let list = unmet(&h("2.41", Some("2.41")), &on("2.36"), Scope::Machine);
-        let e = refusal("App 1", &list, false);
+        let e = crate::i18n::in_english(|| refusal("App 1", &list, false));
         assert_eq!(crate::code_of(&e, ErrorCode::E5001), ErrorCode::E2005);
-        let text = crate::err_text(&e);
+        let text = crate::i18n::in_english(|| crate::err_text(&e));
         assert!(
             text.contains(
                 "App 1 cannot be installed on this system: the system is too old for it."
