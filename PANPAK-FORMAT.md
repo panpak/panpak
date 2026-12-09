@@ -1446,7 +1446,8 @@ only: it takes `lib*.so*`, the loader and any file with `.so` in its name. The r
      `libstdc++` or `libgcc_s` (exception 2), a library named in `prefer_host`,
      nor anything in world B. If symbols remain undefined,
      the app still installs and starts, the runtime prints a warning with the
-     files and symbols at the first start after the resolution is computed, and
+     files and symbols when the resolution is computed (by `install`, `update`
+     and `repair`, or at a start whose cached decision no longer holds), and
      `panpak doctor` shows the same detail.
   The cached decision is valid while these are unchanged: the verified root and
   the `[abi]` fields, `[host].glibc` (which chooses the side of a glibc family, §7.7) and entry of the package, the stub that runs, the kernel

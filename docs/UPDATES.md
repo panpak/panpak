@@ -20,7 +20,7 @@ The same job also reads a part of the installed files each day (64 MB by default
 
 ## Updating every app now
 
-`panpak update --all` checks every installed app, one after the other, and says one line for each:
+`panpak update --all` checks every installed app, one after the other, and says one line for each. An app whose libraries leave symbols undefined also gets the warning of the runtime (PANPAK-FORMAT.md §7, rule 4), with its name:
 
 ```text
 Checking 4 apps for updates…
