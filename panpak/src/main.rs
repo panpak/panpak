@@ -829,6 +829,7 @@ fn cmd_update(
     }
     let (index_comp, index_raw) = remote.index()?;
     let (chunks, entries) = panpak_core::parse_index(&index_raw)?;
+    panpak_core::check_glibc_family(&man, &entries)?;
     let root_hex = panpak_core::hex(&ft.root);
     // The files of the installed version are what the unchanged chunks are taken from: they must be there.
     let old_tree = store.join("trees").join(panpak_core::hex(&old_ft.root));
@@ -7487,7 +7488,8 @@ fn cmd_install(
         println!("WARNING X11: this app can observe other apps' input and screen. Abstract-socket isolation will be disabled.");
     }
     // Never install/run a stub different from the signed one.
-    let (idx_chunks, _) = panpak_core::parse_index(&raw_index)?;
+    let (idx_chunks, idx_entries) = panpak_core::parse_index(&raw_index)?;
+    panpak_core::check_glibc_family(&man, &idx_entries)?;
     let stub_len = idx_chunks
         .iter()
         .map(|c| c.off)
@@ -8364,6 +8366,7 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
         // A package file is verified whole; the record of an installed app is verified, and its tree is compared with the signed index.
         let checked = panpak_core::record::open_verified(pkg).and_then(|mut o| {
             let (chunks, entries) = panpak_core::parse_index(&o.raw_index)?;
+            panpak_core::check_glibc_family(&o.manifest, &entries)?;
             if o.is_record {
                 let tree = store.join("trees").join(panpak_core::hex(&o.footer.root));
                 ensure_code!(tree.join(".complete").exists(), ErrorCode::E2007, "the files of the app are missing from the store: run `panpak repair {}`", o.manifest.app.id);

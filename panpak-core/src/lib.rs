@@ -953,6 +953,36 @@ pub fn critical_paths(man: &Manifest) -> Vec<String> {
     out
 }
 
+/// `[host].glibc_carried` against the signed index (PANPAK-FORMAT.md §3.1.11 and §7.7): it is present exactly when the tree has
+/// `.panpak/glibc/` (the glibc family that a built package carries), and it is never lower than `[host].glibc`. Its form is checked with the
+/// other keys of `[host]` (`host::validate`). `install`, `update` and `doctor` run it on the index they read after `verify`.
+pub fn check_glibc_family(man: &Manifest, entries: &[Entry]) -> Result<()> {
+    let family = entries.iter().any(|e| e.path.starts_with(abi::GLIBC_DIR));
+    let host = man.host.as_ref();
+    let carried = host.and_then(|h| h.glibc_carried.as_deref());
+    let bad = |why: &str| crate::validate::bad_field("host.glibc_carried", why);
+    match carried {
+        None if family => Err(bad(
+            "is missing, and the tree carries the glibc family (.panpak/glibc/)",
+        )),
+        Some(_) if !family => Err(bad(
+            "is given, and the tree does not carry the glibc family (.panpak/glibc/)",
+        )),
+        Some(c) => {
+            let lower = host
+                .and_then(|h| h.glibc.as_deref())
+                .and_then(host::numbers)
+                .zip(host::numbers(c))
+                .is_some_and(|(need, have)| have < need);
+            if lower {
+                return Err(bad("is lower than host.glibc"));
+            }
+            Ok(())
+        }
+        None => Ok(()),
+    }
+}
+
 /// The `[release]` table of a manifest whose signature is verified: it is there and its numbers make sense. A package without it was
 /// made before the table existed.
 pub fn check_release(man: &Manifest) -> Result<()> {
@@ -2682,6 +2712,59 @@ mod tests {
         // A manifest that reads goes through as before.
         let ok = host.replace("[host]\nfuture_need = \"x\"\n", "");
         assert!(read_update_manifest(&ft, ok.as_bytes(), &block(&ok), &other_key).is_ok());
+    }
+
+    #[test]
+    fn glibc_carried_is_there_exactly_with_the_family_and_never_lower_than_glibc() {
+        // PANPAK-FORMAT.md §3.1.11 and §7.7, against the signed index.
+        let e = |p: &str| Entry {
+            path: std::path::PathBuf::from(p),
+            mode: 0o755,
+            kind: Kind::File { chunks: vec![] },
+            info: Default::default(),
+        };
+        let family = vec![e("bin/hello"), e(".panpak/glibc/libc.so.6")];
+        let plain = vec![e("bin/hello"), e(".panpak/glibcx/libc.so.6")];
+        let host = |h: &str| with_format(&format!("[host]\n{h}"));
+        assert!(check_glibc_family(
+            &host("glibc = \"2.39\"\nglibc_carried = \"2.41\"\n"),
+            &family
+        )
+        .is_ok());
+        assert!(check_glibc_family(
+            &host("glibc = \"2.41\"\nglibc_carried = \"2.41\"\n"),
+            &family
+        )
+        .is_ok());
+        assert!(check_glibc_family(&host("glibc_carried = \"2.41\"\n"), &family).is_ok());
+        assert!(check_glibc_family(&host("glibc = \"2.39\"\n"), &plain).is_ok());
+        assert!(check_glibc_family(&with_format(""), &plain).is_ok());
+        for (h, entries, why) in [
+            ("glibc = \"2.39\"\n", &family, "is missing"),
+            (
+                "glibc = \"2.39\"\nglibc_carried = \"2.41\"\n",
+                &plain,
+                "does not carry",
+            ),
+            (
+                "glibc = \"2.41\"\nglibc_carried = \"2.39\"\n",
+                &family,
+                "is lower than host.glibc",
+            ),
+            (
+                "glibc = \"2.39.1\"\nglibc_carried = \"2.39\"\n",
+                &family,
+                "is lower than host.glibc",
+            ),
+        ] {
+            let err = check_glibc_family(&host(h), entries).unwrap_err();
+            assert_eq!(code_in(&err), ErrorCode::E0007, "{err:#}");
+            assert!(
+                format!("{err:#}").contains(why)
+                    && format!("{err:#}").contains("host.glibc_carried"),
+                "{err:#}"
+            );
+        }
     }
 
     #[test]
