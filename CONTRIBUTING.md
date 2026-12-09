@@ -43,6 +43,8 @@ A change that adds or changes a behavior updates, in the same pull request, the 
 
 In the description of the pull request, say which documents you updated, or why none needed to be. If the change affects what the website says, name the page.
 
+A change adds its line at the top of `## Unreleased` in `CHANGELOG.md`. `.gitattributes` gives that file the `union` merge of git, so two pull requests that each add a line merge without a conflict and keep both lines (in `git merge`, `rebase` and `cherry-pick` on your machine; read the result, since a line that both changed is kept twice).
+
 ## Before you push
 
 - **Run the checks of the CI here first, with one command: `scripts/ci-local.sh`.** It has levels, and the first line of its output says which one ran and why:
@@ -57,7 +59,7 @@ In the description of the pull request, say which documents you updated, or why 
     tests read them).
   - **`--round[=REF]`**: for a round of corrections after a review, between two full runs: the quick set, the debug build, `cargo test` of the crates that changed in `REF..HEAD` (default `HEAD~1`)
     and the scripts of `tests/` that changed there. It prints that it is not the full run. It is refused when the round touches a `Cargo.toml`, `Cargo.lock` or `build.rs` (in any folder), `deny.toml`, `about.toml`, `rust-toolchain.toml`, or anything under `scripts/`, `tools/`, `.github/` or `.cargo/`: use `--full`.
-  - **`--quick`**: the static checks, clippy, cargo-deny and gitleaks only (no build; it does not need Zig). **For a change that touches no compiled code**
+  - **`--quick`**: the static checks, clippy, cargo-deny and gitleaks only (no build of the binaries; it needs the pinned Zig, as every level does, because clippy builds C with `scripts/zig-cc`). **For a change that touches no compiled code**
     (documents, Python scripts, the workflow of the CI, `bench/`, lists and configurations) it is the check before the push: its first line and its last say so.
     When a file of `BASE...HEAD` is compiled code it names that file, and when the list of changed files cannot be read for sure (a base that is not a commit
     or has no merge base with `HEAD`) it says so; in both cases it says that the check before the push is `--full`. The GitHub CI with the label `full-ci` runs on every pull request before the merge, whatever the level here.

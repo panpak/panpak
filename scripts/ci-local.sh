@@ -121,8 +121,9 @@ if [ "$level" = round ]; then
 	fi
 fi
 [ "$print_level" = 1 ] && exit 0
-need_zig=false
-case "$level" in full | round) need_zig=true ;; docs) [ "$repro_changed" = true ] && need_zig=true ;; esac
+# Every level runs clippy, which builds the C of the dependencies with `scripts/zig-cc` (panpak/assets/nochown.c too): every level needs the pinned
+# Zig. Without it --quick failed far down, in clippy, with an error of the C compiler.
+need_zig=true
 
 # The Zig that builds for musl: the one of the pinned wheel (scripts/zig-env.sh finds it); a venv of it on PATH is allowed, but not its python3 (it would hide the system one).
 # The venv is PANPAK_ZIG_VENV, else `.venv-zig` at the root of the repository when it is there.
@@ -141,7 +142,7 @@ fi
 # The steps that build for musl need the pinned Zig. Say it now, not at a step far down.
 if [ "$need_zig" = true ]; then
 	if [ -z "${PANPAK_ZIG:-}" ] && ! command -v zig >/dev/null 2>&1 && ! python3 -c 'import ziglang' >/dev/null 2>&1; then
-		echo "Zig was not found: put \`zig\` on PATH, or set PANPAK_ZIG (the zig executable) or PANPAK_ZIG_VENV (a Python venv that holds the pinned ziglang wheel, tools/requirements-zig.txt), or make that venv in \`.venv-zig\` at the root of the repository. \`--quick\` and the level docs (unless the hashes file changed) do not need it." >&2
+		echo "Zig was not found: put \`zig\` on PATH, or set PANPAK_ZIG (the zig executable) or PANPAK_ZIG_VENV (a Python venv that holds the pinned ziglang wheel, tools/requirements-zig.txt), or make that venv in \`.venv-zig\` at the root of the repository. Every level needs it: clippy builds C with scripts/zig-cc." >&2
 		exit 2
 	fi
 	# zig-env.sh finds the root from $0: give it the path of this script from the root (the folder is already the root).

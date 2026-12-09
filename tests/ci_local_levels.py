@@ -169,9 +169,17 @@ def main():
         fake.write_text('#!/bin/sh\necho 0.0.1\n')
         fake.chmod(0o755)
         pinned = subprocess.run(['sed', '-n', r's/^ziglang==\([0-9.]*[0-9]\).*/\1/p', str(repo / 'tools/requirements-zig.txt')], capture_output=True, text=True).stdout.split('.post')[0].strip()
-        for cwd, cmd in ((repo, './scripts/ci-local.sh'), (repo / 'scripts', './ci-local.sh')):
-            p = subprocess.run([cmd, '--full'], capture_output=True, text=True, cwd=cwd, env=dict(env, PANPAK_ZIG=str(fake)), timeout=60)
-            need(p.returncode == 2 and f"Zig {pinned} is required" in p.stderr and "found '0.0.1'" in p.stderr, f'{cwd}: {p.returncode} {p.stderr}')
+        # Every level: --quick and the docs level run clippy, which builds C with scripts/zig-cc.
+        for cwd, cmd, flags in ((repo, './scripts/ci-local.sh', ['--full']), (repo / 'scripts', './ci-local.sh', ['--full']), (repo, './scripts/ci-local.sh', ['--quick']),
+                                (repo, './scripts/ci-local.sh', [])):
+            p = subprocess.run([cmd, *flags], capture_output=True, text=True, cwd=cwd, env=dict(env, PANPAK_ZIG=str(fake)), timeout=60)
+            need(p.returncode == 2 and f"Zig {pinned} is required" in p.stderr and "found '0.0.1'" in p.stderr, f'{cwd} {flags}: {p.returncode} {p.stderr}')
+        # A Zig that cannot be found at all stops --quick too, with the advice, not clippy with an error of the C compiler.
+        bare = {k: v for k, v in env.items() if k not in ('PANPAK_ZIG', 'PANPAK_ZIG_VENV')}
+        bare['PATH'] = '/usr/bin:/bin'
+        p = subprocess.run(['./scripts/ci-local.sh', '--quick'], capture_output=True, text=True, cwd=repo, env=bare, timeout=60)
+        if subprocess.run(['python3', '-c', 'import ziglang'], env=bare, capture_output=True).returncode != 0 and not shutil.which('zig', path=bare['PATH']):
+            need(p.returncode == 2 and 'Zig was not found' in p.stderr and 'Every level needs it' in p.stderr, f'{p.returncode} {p.stderr}')
         # A venv named for Zig that has no ziglang stops the run at once, with its name (no build starts).
         p = subprocess.run([str(repo / 'scripts/ci-local.sh'), '--full'], capture_output=True, text=True, cwd=repo,
                            env=dict(env, PANPAK_ZIG_VENV=str(repo / 'no-venv')), timeout=60)

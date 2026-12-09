@@ -1,0 +1,3 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Parallel pull requests each add a line at the top of the CHANGELOG: a merge keeps both lines instead of a conflict (git merge, rebase and cherry-pick).
+CHANGELOG.md merge=union
