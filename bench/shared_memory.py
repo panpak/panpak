@@ -22,6 +22,9 @@ so the processes of an app are exactly the members of the scope. After the windo
   The cgroup counters (memory.current, memory.stat anon and file): what the kernel has charged to the two scopes.
   MemAvailable of the system before and after (noisy: the rest of the machine moves too).
 Before every run the files of the arm are dropped from the page cache (POSIX_FADV_DONTNEED), so each run starts without them.
+
+The script fails (exit status 1) instead of writing rows that measure nothing: before anything else when `systemd-run --user` cannot make a scope here,
+when the first start of an app (the warm-up) shows no window, and, after the CSV files are written, when an app has no median in an arm (one of its cases never showed its windows).
 """
 import argparse
 import json
@@ -105,6 +108,19 @@ def cg_stat(unit):
     except OSError:
         pass
     return out
+
+
+def check_user_scope():
+    """Each app runs in a scope of the user's systemd: fail now, with the reason, when this process cannot make one."""
+    try:
+        p = subprocess.run(['systemd-run', '--user', '--scope', '--quiet', '--collect', '--', 'true'], capture_output=True, text=True,
+                           stdin=subprocess.DEVNULL, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise SystemExit(f'systemd-run --user cannot make a scope here ({e}): no app could be measured')
+    if p.returncode:
+        raise SystemExit(f'systemd-run --user cannot make a scope here (exit status {p.returncode}: {(p.stdout + p.stderr).strip()}): no app could be '
+                         f'measured. XDG_RUNTIME_DIR={os.environ.get("XDG_RUNTIME_DIR", "")}; tests/isolation.py replaces it and the session bus when it is '
+                         'imported, see docs/BENCHMARKS.md#memory-of-two-apps-that-run-at-the-same-time')
 
 
 def stop_unit(unit):
@@ -272,7 +288,9 @@ def measure(name, app, sway, reps):
     evict = {'panpak': [store, BIN / 'panpak-stub'], 'extracted': [ext['old'], ext['new']], 'appimage': [ai['old'], ai['new']]}
     # One start of each app first: the tree and the resolution of the store are made (that is not what is measured).
     for which in ('old', 'new'):
-        run_case(sway, 'panpak', 0, 'warmup', [spec('panpak', which)], evict['panpak'])
+        r = run_case(sway, 'panpak', 0, 'warmup', [spec('panpak', which)], evict['panpak'])
+        if not r['ok']:
+            raise SystemExit(f'{name} ({which}): the first start showed no window within 120 s: no app could be measured')
     rows = []
     for rep in range(1, reps + 1):
         for arm in ('panpak', 'extracted', 'appimage'):
@@ -306,6 +324,7 @@ def main():
     ap.add_argument('--reps', type=int, default=3)
     ap.add_argument('--out', default=str(ROOT / 'docs/bench-data'))
     a = ap.parse_args()
+    check_user_scope()
     for b in ('panpak', 'panpak-stub'):
         if not (BIN / b).exists():
             raise SystemExit(f'build the release first: {BIN / b} is missing')
@@ -330,6 +349,13 @@ def main():
     pb.write_csv(Path(a.out), 'shared-memory-summary.csv', meta, ['app', 'arm', 'new_alone_mib', 'old_alone_mib', 'both_mib', 'saved_mib', 'saved_percent', 'both_cgroup_mib'], s)
     for r in s:
         print({k: (round(v, 1) if isinstance(v, float) else v) for k, v in r.items()})
+    failed = sum(1 for r in rows if not r['ok'])
+    if failed:
+        print(f'{failed} of {len(rows)} cases showed no window or lost a process; they are in the CSV with ok=0 and not in the medians')
+    missing = [f'{name} {arm}' for name in a.apps.split(',') for arm in ('panpak', 'extracted', 'appimage')
+               if not any(r['app'] == name and r['arm'] == arm for r in s)]
+    if missing:
+        raise SystemExit('no median for: ' + ', '.join(missing) + ' (one of its cases never showed its windows)')
 
 
 if __name__ == '__main__':

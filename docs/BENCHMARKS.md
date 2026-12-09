@@ -398,7 +398,8 @@ Measured again on 2026-12-09 (main at 93ccf9a, the same command, five repetition
 take 85.7 MiB with panpak, 117.2 MiB with two unpacked copies and 148.7 MiB with two AppImages (27% and 42% less); alone, 71.8 and 69.8 MiB with panpak, 67.3 and
 65.8 with the copies, 81.6 and 78.6 with the AppImages; by the cgroup counters, 173.1, 261.0 and 293.7 MiB. That run needed `systemd-run` and `systemctl` to see
 the real runtime folder and session bus (`bench-data/readme-2026-12-09/shim/`): since fd17399 `tests/isolation.py`, which the script imports, replaces them, and
-without the shims no app starts. The reading below is about the table of 2026-11-16.
+without the shims no app starts. The script then wrote rows with ok=0 and exited with status 0; it now stops before anything else with the reason that `systemd-run`
+gives, and also when the first start of an app shows no window or an app has no median in an arm (`tests/shared_memory_fails.py`). The reading below is about the table of 2026-11-16.
 
 Reading: starting the second version when the new one already runs adds 23.2 MiB with panpak, 54.1 MiB with two unpacked copies and 68.6 MiB with two AppImages (both minus the new alone). With both running, panpak uses 27.9 MiB (24%) less than
 two unpacked copies and 57.6 MiB (39%) less than two AppImages; by the cgroup counters, 52 and 84 MiB less. The saving is in file pages only (file PSS of both: 58.2 MiB for panpak, 87.7 for
