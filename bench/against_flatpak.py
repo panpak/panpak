@@ -16,6 +16,8 @@ session in LANG (default it_IT.UTF-8). Nothing touches your home or your Flatpak
            before the round are written beside them.
   Disk:    `du -sb` of the HOME after the two apps (apparent bytes, each hard link once), and `du -sB1` (allocated).
   Translations: the `.mo` files in the trees of Panpak; the Locale extensions that Flatpak installed.
+The user installation of Flatpak can use a runtime of the system installation instead of downloading it, which would make its bytes and disk too
+small: the script writes what the system installation holds (`flatpak --system list`) in the log; compare it with the `list` of each round.
 With --every-language one more Panpak round runs with `translations.languages "*"`, and Flatpak `remote-info` gives the installed size of the Locale
 extensions of the two runtimes (they are not downloaded).
 Before each install the script waits for a 1-minute load under 0.5 (at most 30 minutes). Each side writes one JSON file per round in --out.
@@ -235,6 +237,8 @@ def main():
     with open(out / 'log.txt', 'a') as log:
         log.write(f'start {time.strftime("%F %T %Z")}; LANG={lang}; iface={iface}; packages: '
                   + ', '.join(f'{p.name} {p.stat().st_size} ({aid})' for p, aid in apps) + '\n')
+        system = subprocess.run(['flatpak', '--system', 'list', '--columns=ref'], capture_output=True, text=True).stdout
+        log.write('flatpak --system list:\n' + system)
         e = None
         for r in range(1, a.rounds + 1):
             if not panpak_round(f'panpak-{r}', out, work, apps, lang, log):
