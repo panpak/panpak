@@ -1,0 +1,105 @@
+{
+ "side": "flatpak",
+ "round": 3,
+ "lang": "it_IT.UTF-8",
+ "steps": [
+  {
+   "step": "remote-add",
+   "rc": 0,
+   "seconds": 0.26,
+   "rx_bytes": 1884256,
+   "output": "",
+   "home_du": [
+    8011509,
+    8085504
+   ],
+   "flatpak_du": [
+    8011509,
+    8073216
+   ]
+  },
+  {
+   "step": "languages",
+   "rc": 0,
+   "seconds": 0.02,
+   "rx_bytes": 0,
+   "output": "",
+   "home_du": [
+    8011528,
+    8085504
+   ],
+   "flatpak_du": [
+    8011528,
+    8073216
+   ]
+  },
+  {
+   "step": "text-editor",
+   "rc": 0,
+   "seconds": 16.53,
+   "rx_bytes": 601405103,
+   "output": "Installing runtime/org.freedesktop.Platform.GL.default/x86_64/26.08\nInstalling runtime/org.freedesktop.Platform.GL.default/x86_64/26.08-extra\nInstalling runtime/org.freedesktop.Platform.codecs-extra/x86_64/26.08-extra\nInstalling runtime/org.gnome.Platform.Locale/x86_64/51\nInstalling runtime/org.gnome.Platform/x86_64/51\nInstalling runtime/org.gnome.TextEditor.Locale/x86_64/stable\nInstalling app/org.gnome.TextEditor/x86_64/stable\n",
+   "home_du": [
+    1674419142,
+    1744343040
+   ],
+   "flatpak_du": [
+    1674419140,
+    1744318464
+   ]
+  },
+  {
+   "step": "qbittorrent",
+   "rc": 0,
+   "seconds": 18.87,
+   "rx_bytes": 557146690,
+   "output": "Installing runtime/org.freedesktop.Platform.GL.default/x86_64/25.08\nInstalling runtime/org.freedesktop.Platform.GL.default/x86_64/25.08-extra\nInstalling runtime/org.freedesktop.Platform.codecs-extra/x86_64/25.08-extra\nInstalling runtime/org.kde.KStyle.Adwaita/x86_64/6.11\nInstalling runtime/org.kde.Platform.Locale/x86_64/6.11\nInstalling runtime/org.kde.Platform/x86_64/6.11\nInstalling app/org.qbittorrent.qBittorrent/x86_64/stable\n",
+   "home_du": [
+    3204761085,
+    3360059392
+   ],
+   "flatpak_du": [
+    3204761083,
+    3360034816
+   ]
+  }
+ ],
+ "idle_rx_60s": 96351,
+ "list": "org.freedesktop.Platform.GL.default/x86_64/25.08\t26.2.7\t462,0\u00a0MB\tfaea141e54b9\norg.freedesktop.Platform.GL.default/x86_64/25.08-extra\t26.2.7\t462,1\u00a0MB\tea550d0bdbaa\norg.freedesktop.Platform.GL.default/x86_64/26.08\t26.2.8\t469,9\u00a0MB\t6e13eeacd3ed\norg.freedesktop.Platform.GL.default/x86_64/26.08-extra\t26.2.8\t470,0\u00a0MB\t1e76ee77484e\norg.freedesktop.Platform.codecs-extra/x86_64/25.08-extra\t\t43,4\u00a0MB\t3bf3b955b022\norg.freedesktop.Platform.codecs-extra/x86_64/26.08-extra\t\t45,7\u00a0MB\t489bb3dc0967\norg.gnome.Platform/x86_64/51\t\t1,1\u00a0GB\t8faa5f26ba39\norg.gnome.TextEditor/x86_64/stable\t51.0\t2,5\u00a0MB\t8effd3457368\norg.kde.KStyle.Adwaita/x86_64/6.11\t\t22,6\u00a0MB\tbcdc2b041b36\norg.kde.Platform/x86_64/6.11\t\t1,1\u00a0GB\t2c059c881e50\norg.qbittorrent.qBittorrent/x86_64/stable\t5.3.1\t26,3\u00a0MB\tccd0fbf87ef7\n",
+ "locale": {
+  "runtime/org.gnome.Platform.Locale": {
+   "du": [
+    11453960,
+    11874304
+   ],
+   "mo": [
+    62,
+    3147959
+   ]
+  },
+  "runtime/org.gnome.TextEditor.Locale": {
+   "du": [
+    24146,
+    77824
+   ],
+   "mo": [
+    2,
+    23758
+   ]
+  },
+  "runtime/org.kde.Platform.Locale": {
+   "du": [
+    12300675,
+    12914688
+   ],
+   "mo": [
+    111,
+    3795955
+   ]
+  }
+ },
+ "mo_all_deployed": [
+  268,
+  9610621
+ ]
+}

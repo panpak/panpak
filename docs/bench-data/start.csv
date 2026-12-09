@@ -1,4 +1,4 @@
-# date_utc: 2026-12-02T16:34:57Z
+# date_utc: 2026-12-09T02:18:58Z
 # cpu: AMD Ryzen 7 7735HS with Radeon Graphics
 # threads: 16
 # ram_mib: 14652
@@ -9,25 +9,25 @@
 # bubblewrap: bubblewrap 0.11.1
 # python: 3.14.4
 # rustc: rustc 1.99.1 (58cf8f9c3 2026-10-13)
-# panpak_commit: ba52df6
-# panpak_sha256: 245068949f241508
-# stub_sha256: 6d45dba6182d4a41
+# panpak_commit: 93ccf9a
+# panpak_sha256: 39aaf7c8476fd0d8
+# stub_sha256: bcd52da55f77b2d3
 app,version,command,variant,n,median_s,min_s,max_s,stdev_s
-ail,3.0.0-beta-3,ail-cli --help,panpak-install,5,0.2992,0.2971,0.3117,0.0053
-ail,3.0.0-beta-3,ail-cli --help,panpak-first-start,5,0.0457,0.0435,0.0476,0.0016
-ail,3.0.0-beta-3,ail-cli --help,panpak-later-warm,10,0.0392,0.0375,0.0448,0.0019
-ail,3.0.0-beta-3,ail-cli --help,panpak-later-cold,10,0.2255,0.2179,0.2353,0.0047
-ail,3.0.0-beta-3,ail-cli --help,appimage-warm,10,0.0182,0.0175,0.0199,0.0008
-ail,3.0.0-beta-3,ail-cli --help,appimage-cold,10,0.0690,0.0671,0.0711,0.0012
-qownnotes,26.10.9,"--version, QT_QPA_PLATFORM=offscreen",panpak-install,5,0.5124,0.5015,0.5187,0.0062
-qownnotes,26.10.9,"--version, QT_QPA_PLATFORM=offscreen",panpak-first-start,5,0.0493,0.0489,0.0563,0.0028
-qownnotes,26.10.9,"--version, QT_QPA_PLATFORM=offscreen",panpak-later-warm,10,0.0442,0.0423,0.0503,0.0021
-qownnotes,26.10.9,"--version, QT_QPA_PLATFORM=offscreen",panpak-later-cold,10,0.2409,0.2318,0.2458,0.0041
-qownnotes,26.10.9,"--version, QT_QPA_PLATFORM=offscreen",appimage-warm,10,0.1907,0.1854,0.1979,0.0034
-qownnotes,26.10.9,"--version, QT_QPA_PLATFORM=offscreen",appimage-cold,10,0.2784,0.2708,0.2848,0.0041
-prusaslicer,2.8.1,--help,panpak-install,5,0.5829,0.5617,0.6001,0.0147
-prusaslicer,2.8.1,--help,panpak-first-start,5,0.0840,0.0818,0.2678,0.0739
-prusaslicer,2.8.1,--help,panpak-later-warm,10,0.0764,0.0740,0.0824,0.0025
-prusaslicer,2.8.1,--help,panpak-later-cold,10,0.1770,0.1747,0.1816,0.0021
-prusaslicer,2.8.1,--help,appimage-warm,10,0.2858,0.2767,0.2996,0.0067
-prusaslicer,2.8.1,--help,appimage-cold,10,0.4137,0.3872,0.4223,0.0089
+ail,3.0.0-beta-3,ail-cli --help,panpak-install,5,0.3172,0.3115,0.4068,0.0361
+ail,3.0.0-beta-3,ail-cli --help,panpak-first-start,5,0.0457,0.0447,0.0475,0.0009
+ail,3.0.0-beta-3,ail-cli --help,panpak-later-warm,10,0.0385,0.0374,0.0395,0.0006
+ail,3.0.0-beta-3,ail-cli --help,panpak-later-cold,10,0.2115,0.2073,0.2210,0.0035
+ail,3.0.0-beta-3,ail-cli --help,appimage-warm,10,0.0187,0.0169,0.0197,0.0009
+ail,3.0.0-beta-3,ail-cli --help,appimage-cold,10,0.0691,0.0660,0.0708,0.0015
+qownnotes,26.10.9,"--version, QT_QPA_PLATFORM=offscreen",panpak-install,5,0.5405,0.5068,0.6340,0.0442
+qownnotes,26.10.9,"--version, QT_QPA_PLATFORM=offscreen",panpak-first-start,5,0.0501,0.0494,0.0505,0.0004
+qownnotes,26.10.9,"--version, QT_QPA_PLATFORM=offscreen",panpak-later-warm,10,0.0441,0.0413,0.0467,0.0019
+qownnotes,26.10.9,"--version, QT_QPA_PLATFORM=offscreen",panpak-later-cold,10,0.2341,0.2259,0.2426,0.0056
+qownnotes,26.10.9,"--version, QT_QPA_PLATFORM=offscreen",appimage-warm,10,0.1882,0.1839,0.1933,0.0033
+qownnotes,26.10.9,"--version, QT_QPA_PLATFORM=offscreen",appimage-cold,10,0.2739,0.2723,0.2813,0.0026
+prusaslicer,2.8.1,--help,panpak-install,5,0.6054,0.5802,0.7422,0.0581
+prusaslicer,2.8.1,--help,panpak-first-start,5,0.0828,0.0822,0.2244,0.0566
+prusaslicer,2.8.1,--help,panpak-later-warm,10,0.0753,0.0705,0.0768,0.0021
+prusaslicer,2.8.1,--help,panpak-later-cold,10,0.1804,0.1773,0.1842,0.0018
+prusaslicer,2.8.1,--help,appimage-warm,10,0.2769,0.2635,0.2868,0.0061
+prusaslicer,2.8.1,--help,appimage-cold,10,0.3829,0.3648,0.4049,0.0167

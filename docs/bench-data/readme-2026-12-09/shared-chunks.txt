@@ -1,0 +1,5 @@
+text-editor-5b404bb3fb0a07e8acc40a25.panpak: 4362 chunks, 51.6 MB stored
+ghostty-9dac58b5d47b015f6df97f0a.panpak: 4402 chunks, 56.5 MB stored
+shared: 3494 chunks, 37.1 MB; 72% of the first, 66% of the second (stored bytes)
+stored separately 108.1 MB, each chunk once 71.0 MB: 34% less
+rc=0

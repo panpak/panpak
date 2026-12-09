@@ -1,0 +1,51 @@
+qownnotes panpak new alone 1 {'ok': 1, 'processes': 4, 'pss_kib': 73549, 'pss_file_kib': 48753, 'cg_current_kib': 152888}
+qownnotes panpak old alone 1 {'ok': 1, 'processes': 4, 'pss_kib': 71963, 'pss_file_kib': 49091, 'cg_current_kib': 152916}
+qownnotes panpak both 1 {'ok': 1, 'processes': 8, 'pss_kib': 87662, 'pss_file_kib': 54444, 'cg_current_kib': 177048}
+qownnotes extracted new alone 1 {'ok': 1, 'processes': 1, 'pss_kib': 67716, 'pss_file_kib': 46944, 'cg_current_kib': 142364}
+qownnotes extracted old alone 1 {'ok': 1, 'processes': 1, 'pss_kib': 67562, 'pss_file_kib': 46758, 'cg_current_kib': 142924}
+qownnotes extracted both 1 {'ok': 1, 'processes': 2, 'pss_kib': 119942, 'pss_file_kib': 91212, 'cg_current_kib': 267272}
+qownnotes appimage new alone 1 {'ok': 1, 'processes': 2, 'pss_kib': 79677, 'pss_file_kib': 43945, 'cg_current_kib': 154292}
+qownnotes appimage old alone 1 {'ok': 1, 'processes': 2, 'pss_kib': 82419, 'pss_file_kib': 43751, 'cg_current_kib': 159000}
+qownnotes appimage both 1 {'ok': 1, 'processes': 4, 'pss_kib': 153575, 'pss_file_kib': 85263, 'cg_current_kib': 302180}
+qownnotes panpak new alone 2 {'ok': 1, 'processes': 4, 'pss_kib': 71922, 'pss_file_kib': 49062, 'cg_current_kib': 152588}
+qownnotes panpak old alone 2 {'ok': 1, 'processes': 4, 'pss_kib': 70001, 'pss_file_kib': 49001, 'cg_current_kib': 149192}
+qownnotes panpak both 2 {'ok': 1, 'processes': 8, 'pss_kib': 88104, 'pss_file_kib': 54930, 'cg_current_kib': 177232}
+qownnotes extracted new alone 2 {'ok': 1, 'processes': 1, 'pss_kib': 68964, 'pss_file_kib': 46436, 'cg_current_kib': 142588}
+qownnotes extracted old alone 2 {'ok': 1, 'processes': 1, 'pss_kib': 65315, 'pss_file_kib': 46579, 'cg_current_kib': 138160}
+qownnotes extracted both 2 {'ok': 1, 'processes': 2, 'pss_kib': 124818, 'pss_file_kib': 91258, 'cg_current_kib': 271356}
+qownnotes appimage new alone 2 {'ok': 1, 'processes': 2, 'pss_kib': 81389, 'pss_file_kib': 43589, 'cg_current_kib': 157380}
+qownnotes appimage old alone 2 {'ok': 1, 'processes': 2, 'pss_kib': 80480, 'pss_file_kib': 43920, 'cg_current_kib': 155124}
+qownnotes appimage both 2 {'ok': 1, 'processes': 4, 'pss_kib': 152253, 'pss_file_kib': 85565, 'cg_current_kib': 300716}
+qownnotes panpak new alone 3 {'ok': 1, 'processes': 4, 'pss_kib': 73561, 'pss_file_kib': 48829, 'cg_current_kib': 153576}
+qownnotes panpak old alone 3 {'ok': 1, 'processes': 4, 'pss_kib': 71446, 'pss_file_kib': 48534, 'cg_current_kib': 153008}
+qownnotes panpak both 3 {'ok': 1, 'processes': 8, 'pss_kib': 86580, 'pss_file_kib': 54384, 'cg_current_kib': 175640}
+qownnotes extracted new alone 3 {'ok': 1, 'processes': 1, 'pss_kib': 69107, 'pss_file_kib': 46487, 'cg_current_kib': 143144}
+qownnotes extracted old alone 3 {'ok': 1, 'processes': 1, 'pss_kib': 67435, 'pss_file_kib': 46715, 'cg_current_kib': 142408}
+qownnotes extracted both 3 {'ok': 1, 'processes': 2, 'pss_kib': 120219, 'pss_file_kib': 91345, 'cg_current_kib': 267964}
+qownnotes appimage new alone 3 {'ok': 1, 'processes': 2, 'pss_kib': 83618, 'pss_file_kib': 43858, 'cg_current_kib': 157692}
+qownnotes appimage old alone 3 {'ok': 1, 'processes': 2, 'pss_kib': 82075, 'pss_file_kib': 43603, 'cg_current_kib': 158312}
+qownnotes appimage both 3 {'ok': 1, 'processes': 4, 'pss_kib': 149010, 'pss_file_kib': 85408, 'cg_current_kib': 298092}
+qownnotes panpak new alone 4 {'ok': 1, 'processes': 4, 'pss_kib': 73635, 'pss_file_kib': 48907, 'cg_current_kib': 153148}
+qownnotes panpak old alone 4 {'ok': 1, 'processes': 4, 'pss_kib': 69454, 'pss_file_kib': 48562, 'cg_current_kib': 148772}
+qownnotes panpak both 4 {'ok': 1, 'processes': 8, 'pss_kib': 88581, 'pss_file_kib': 54451, 'cg_current_kib': 177492}
+qownnotes extracted new alone 4 {'ok': 1, 'processes': 1, 'pss_kib': 69082, 'pss_file_kib': 46510, 'cg_current_kib': 142952}
+qownnotes extracted old alone 4 {'ok': 1, 'processes': 1, 'pss_kib': 67390, 'pss_file_kib': 46666, 'cg_current_kib': 142772}
+qownnotes extracted both 4 {'ok': 1, 'processes': 2, 'pss_kib': 119916, 'pss_file_kib': 91118, 'cg_current_kib': 267220}
+qownnotes appimage new alone 4 {'ok': 1, 'processes': 2, 'pss_kib': 83593, 'pss_file_kib': 43865, 'cg_current_kib': 157532}
+qownnotes appimage old alone 4 {'ok': 1, 'processes': 2, 'pss_kib': 79779, 'pss_file_kib': 43423, 'cg_current_kib': 154428}
+qownnotes appimage both 4 {'ok': 1, 'processes': 4, 'pss_kib': 154384, 'pss_file_kib': 85924, 'cg_current_kib': 302076}
+qownnotes panpak new alone 5 {'ok': 1, 'processes': 4, 'pss_kib': 71774, 'pss_file_kib': 48862, 'cg_current_kib': 153520}
+qownnotes panpak old alone 5 {'ok': 1, 'processes': 4, 'pss_kib': 71581, 'pss_file_kib': 48645, 'cg_current_kib': 153076}
+qownnotes panpak both 5 {'ok': 1, 'processes': 8, 'pss_kib': 87752, 'pss_file_kib': 54518, 'cg_current_kib': 177288}
+qownnotes extracted new alone 5 {'ok': 1, 'processes': 1, 'pss_kib': 67281, 'pss_file_kib': 46617, 'cg_current_kib': 142700}
+qownnotes extracted old alone 5 {'ok': 1, 'processes': 1, 'pss_kib': 67185, 'pss_file_kib': 46409, 'cg_current_kib': 142444}
+qownnotes extracted both 5 {'ok': 1, 'processes': 2, 'pss_kib': 119995, 'pss_file_kib': 91269, 'cg_current_kib': 267212}
+qownnotes appimage new alone 5 {'ok': 1, 'processes': 2, 'pss_kib': 83520, 'pss_file_kib': 43832, 'cg_current_kib': 157792}
+qownnotes appimage old alone 5 {'ok': 1, 'processes': 2, 'pss_kib': 80029, 'pss_file_kib': 43389, 'cg_current_kib': 154868}
+qownnotes appimage both 5 {'ok': 1, 'processes': 4, 'pss_kib': 152079, 'pss_file_kib': 85459, 'cg_current_kib': 300272}
+wrote <work>/results/readme-9-12/shared-memory.csv
+wrote <work>/results/readme-9-12/shared-memory-summary.csv
+{'app': 'qownnotes', 'arm': 'panpak', 'new_alone_mib': 71.8, 'old_alone_mib': 69.8, 'both_mib': 85.7, 'saved_mib': 55.9, 'saved_percent': 39.5, 'both_cgroup_mib': 173.1}
+{'app': 'qownnotes', 'arm': 'extracted', 'new_alone_mib': 67.3, 'old_alone_mib': 65.8, 'both_mib': 117.2, 'saved_mib': 16.0, 'saved_percent': 12.0, 'both_cgroup_mib': 261.0}
+{'app': 'qownnotes', 'arm': 'appimage', 'new_alone_mib': 81.6, 'old_alone_mib': 78.6, 'both_mib': 148.7, 'saved_mib': 11.5, 'saved_percent': 7.2, 'both_cgroup_mib': 293.7}
+rc=0

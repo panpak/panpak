@@ -1,0 +1,13 @@
+WARNING: no systemd user scope here: the run has no memory cap (--memory-cap none says it on purpose)
+-- neovim
+   ok window 0.032
+mode: full (median of 5 starts, the first left out); 1 app(s)
+
+app             starts  icon   window s    package  install   starts  permissions
+neovim          yes     yes       0.032       0.8s     0.4s     0.2s  d76d49aa4ef5
+
+phases: package 0.8s, install 0.4s, starts 0.2s; total 1.7s
+  neovim: the download was not checked against a hash (sha256 b644d034746aed32f4e918be9fc6147408ce4ecd360fedd7130da543c35f29fb)
+background job of Panpak: off during the run (PANPAK_NO_BACKGROUND=1): its work after an app ends can make the next start a few tens of ms longer with llvmpipe (docs/APP-HARNESS.md)
+peak memory of the run: 11.3G (the scope, page cache included)
+rc=0

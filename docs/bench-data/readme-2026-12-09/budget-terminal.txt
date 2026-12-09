@@ -1,0 +1,8 @@
+runs: 40 each, interleaved; [host] with a display and Landlock: no; session bus layer: on; isolated view: yes; protected mode: no
+direct   (/bin/sh script):  median    0.9 ms   p90    1.1 ms
+launcher (panpak):          median   44.4 ms   p90   50.9 ms
+bare bwrap (true):          median    5.2 ms   p90    5.9 ms   (bubblewrap alone; panpak adds +38.3 ms to it)
+fixed cost of panpak: 43.6 ms (budget 45 ms)
+menu entry check: nothing to do: median 0.09 ms, p90 0.11 ms (n=40); older entry rewritten: median 8.93 ms, p90 9.38 ms (n=10)
+within budget
+rc=0

@@ -1,0 +1,55 @@
+{
+ "side": "panpak",
+ "round": 1,
+ "every_language": true,
+ "lang": "it_IT.UTF-8",
+ "apps": [
+  {
+   "app": "text-editor",
+   "id": "org.gnome.TextEditor",
+   "rc": 0,
+   "seconds": 1.45,
+   "server_body_bytes": 51849729,
+   "requests": 17,
+   "package_bytes": 57128873,
+   "output": "runtime 2 installed from <work>/wt-readme-93ccf9a/target/x86_64-unknown-linux-musl/release/panpak-stub (NOT verified)\napp: org.gnome.TextEditor Text Editor (48.3)\n[11 lines of the install summary in Italian (LANG=it_IT.UTF-8) left out]\nisolation layers: isolated view (bubblewrap) + Landlock abstract-socket scope (V6)\nsession bus: none (no systemd user bus at $XDG_RUNTIME_DIR/bus)\nkey: ed25519:a027a9eccc977dcf1f2f6d0e673b430e6eaf8bf9d3549855bf06bc55a74652f2\nkey fingerprint (TOFU, first 16 hex): a027a9eccc977dcf\n[1 line of the install summary in Italian (LANG=it_IT.UTF-8) left out]\npin: <work>/scratch/readme-9-12/new/panpak-1-all/.local/share/panpak/apps/org.gnome.TextEditor/trust\ndownloaded 51849729 of 57128873 (0 files were already on this computer)\nNOTE: /usr/share/applications/org.gnome.TextEditor.desktop is another app with the same id. To tell the two apart, the menu shows this one as \"Text Editor (Panpak)\"\ninstalled: org.gnome.TextEditor (runtime 2)\nlauncher: <work>/scratch/readme-9-12/new/panpak-1-all/.local/bin/org.gnome.TextEditor\npanpak: --runtime accepts an unverified local build (use only in development)\nWARNING: installing UNSIGNED runtime (local builds only)\nnote: copied panpak to <work>/scratch/readme-9-12/new/panpak-1-all/.local/share/panpak/bin/panpak (the menu action \"Uninstall\" runs it)\n",
+   "home_du": [
+    176476057,
+    187875328
+   ],
+   "data_du": [
+    176474154,
+    187830272
+   ],
+   "mo_in_trees": [
+    668,
+    27357109
+   ],
+   "langs_files": {}
+  },
+  {
+   "app": "qbittorrent",
+   "id": "org.qbittorrent.qBittorrent",
+   "rc": 0,
+   "seconds": 0.58,
+   "server_body_bytes": 24718022,
+   "requests": 25,
+   "package_bytes": 60990096,
+   "output": "runtime 2 installed from <work>/wt-readme-93ccf9a/target/x86_64-unknown-linux-musl/release/panpak-stub (NOT verified)\napp: org.qbittorrent.qBittorrent qBittorrent (5.2.4)\n[16 lines of the install summary in Italian (LANG=it_IT.UTF-8) left out]\nisolation layers: isolated view (bubblewrap) + Landlock abstract-socket scope (V6)\nsession bus: none (no systemd user bus at $XDG_RUNTIME_DIR/bus)\n  download: ~/Downloads (rw)\nkey: ed25519:a027a9eccc977dcf1f2f6d0e673b430e6eaf8bf9d3549855bf06bc55a74652f2\nkey fingerprint (TOFU, first 16 hex): a027a9eccc977dcf\n[1 line of the install summary in Italian (LANG=it_IT.UTF-8) left out]\npin: <work>/scratch/readme-9-12/new/panpak-1-all/.local/share/panpak/apps/org.qbittorrent.qBittorrent/trust\ndownloaded 24718022 of 60990096 (328 files were already on this computer)\ninstalled: org.qbittorrent.qBittorrent (runtime 2)\nlauncher: <work>/scratch/readme-9-12/new/panpak-1-all/.local/bin/org.qbittorrent.qBittorrent\npanpak: --runtime accepts an unverified local build (use only in development)\nWARNING: installing UNSIGNED runtime (local builds only)\n",
+   "home_du": [
+    234621197,
+    247828480
+   ],
+   "data_du": [
+    234617496,
+    247775232
+   ],
+   "mo_in_trees": [
+    668,
+    27357109
+   ],
+   "langs_files": {}
+  }
+ ],
+ "config": "[background]\nupdates = true\nverify_mb = 64\n\n[translations]\nlanguages = \"*\"\n"
+}

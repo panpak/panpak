@@ -1,0 +1,18 @@
+WARNING: no systemd user scope here: the run has no memory cap (--memory-cap none says it on purpose)
+-- text-editor
+   ok window 0.369
+-- qbittorrent
+   ok window 0.194
+-- ghostty
+   ok window 0.254
+mode: full (median of 5 starts, the first left out); 3 app(s)
+
+app             starts  icon   window s    package  install   starts  permissions
+text-editor     yes     yes       0.369     cached     0.8s     7.2s  d5a4db0f8e44
+qbittorrent     yes     yes       0.194     cached     0.4s     5.1s  e7b9fa9c0559
+ghostty         yes     yes       0.254     cached     0.6s     6.3s  d76d49aa4ef5
+
+phases: package 0.0s, install 1.8s, starts 18.6s; total 21.3s
+background job of Panpak: off during the run (PANPAK_NO_BACKGROUND=1): its work after an app ends can make the next start a few tens of ms longer with llvmpipe (docs/APP-HARNESS.md)
+peak memory of the run: 11.3G (the scope, page cache included)
+rc=0

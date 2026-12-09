@@ -25,3 +25,6 @@ main 08b0ea3 (2026-11-19), D-Bus, started in the app scope (menu),638fee33f78992
 main ba52df6, no D-Bus,245068949f241508,6d45dba6182d4a41,40,no,yes,0.9,1.1,29.7,38.6,5.3,28.9
 main ba52df6, D-Bus, from a terminal,245068949f241508,6d45dba6182d4a41,40,yes,yes,0.9,1.0,43.0,47.5,5.4,42.2
 main ba52df6, D-Bus, from the menu,245068949f241508,6d45dba6182d4a41,40,yes,yes,1.0,1.1,32.0,39.3,5.2,31.0
+main 93ccf9a, no D-Bus,39aaf7c8476fd0d8,bcd52da55f77b2d3,40,no,yes,0.9,1.1,28.2,36.9,5.4,27.3
+main 93ccf9a, D-Bus, from a terminal,39aaf7c8476fd0d8,bcd52da55f77b2d3,40,yes,yes,0.9,1.1,43.5,52.4,5.1,42.6
+main 93ccf9a, D-Bus, from the menu,39aaf7c8476fd0d8,bcd52da55f77b2d3,40,yes,yes,1.0,1.2,29.9,39.2,5.2,28.9

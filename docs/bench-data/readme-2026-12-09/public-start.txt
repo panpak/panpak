@@ -1,0 +1,5 @@
+ail {'panpak-install': 0.317, 'panpak-first-start': 0.046, 'panpak-later-warm': 0.038, 'panpak-later-cold': 0.211, 'appimage-warm': 0.019, 'appimage-cold': 0.069}
+qownnotes {'panpak-install': 0.541, 'panpak-first-start': 0.05, 'panpak-later-warm': 0.044, 'panpak-later-cold': 0.234, 'appimage-warm': 0.188, 'appimage-cold': 0.274}
+prusaslicer {'panpak-install': 0.605, 'panpak-first-start': 0.083, 'panpak-later-warm': 0.075, 'panpak-later-cold': 0.18, 'appimage-warm': 0.277, 'appimage-cold': 0.383}
+wrote <work>/results/readme-9-12/start.csv
+rc=0

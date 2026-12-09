@@ -1,0 +1,4 @@
+#!/bin/sh
+# Measuring aid (2026-12-09): tests/isolation.py (fd17399) replaces XDG_RUNTIME_DIR and the session bus when it is imported, so the user manager
+# cannot be reached and bench/shared_memory.py starts nothing. This shim gives the real ones back to systemctl only; the apps get env -i as before.
+XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus exec /usr/bin/systemctl "$@"

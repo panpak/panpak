@@ -1,0 +1,22 @@
+WARNING: no systemd user scope here: the run has no memory cap (--memory-cap none says it on purpose)
+-- text-editor
+   ok window 1.642
+mode: fast (1 start per app); 1 app(s)
+
+app             starts  icon   window s    package  install   starts  permissions
+text-editor     yes     yes       1.642      15.8s     0.9s     2.3s  d5a4db0f8e44
+
+phases: package 15.8s, install 0.9s, starts 2.3s; total 19.5s
+  text-editor: time image: 0.0 s (kept)
+  text-editor: time patch: 0.0 s (kept)
+  text-editor: time source: 0.0 s
+  text-editor: time compile: 6.6 s
+  text-editor: time collect: 2.7 s
+  text-editor: time pack: 6.2 s
+  text-editor: panpak build took 16 s
+background job of Panpak: off during the run (PANPAK_NO_BACKGROUND=1): its work after an app ends can make the next start a few tens of ms longer with llvmpipe (docs/APP-HARNESS.md)
+peak memory of the run: 11.3G (the scope, page cache included)
+rc=0
+b3bf0f4b8cf5d937c73873f63ad5985c823bf255ab2157ecb5fe6826fd85c388  te-build-1.panpak
+b3bf0f4b8cf5d937c73873f63ad5985c823bf255ab2157ecb5fe6826fd85c388  harness-source/pkg/text-editor-5b404bb3fb0a07e8acc40a25.panpak
+cmp: identical

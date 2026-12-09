@@ -7,6 +7,10 @@
 `docs/bench-data/`, and `make_charts.py` draws the SVG charts from them. Method, results, limits and
 the commands to run them again are in [docs/BENCHMARKS.md](../docs/BENCHMARKS.md).
 
+`shared_memory.py` measures the memory of two versions of an app that run at once, `shared_chunks.py` counts the chunks that two packages have in
+common, and `against_flatpak.py` installs two apps with Panpak and with Flatpak (from Flathub), each in an isolated HOME, and writes the disk, the bytes
+downloaded and the installed translations of each side ([docs/BENCHMARKS.md](../docs/BENCHMARKS.md#against-flatpak-disk-bytes-downloaded-translations)).
+
 ## Step 9b: Panpak and Flatpak on Fedora Silverblue
 
 The series are run with `silverblue/run_series.sh` (the prerequisites, `scenario`, the cycles and the updates of one series, for Flatpak or for Panpak) and the reboots with `silverblue_bench.py reboot-series`, which refuses to start if the automatic login of GDM is not on; `run_app.sh` repeats the measures of one app. Every app is left running for 4 s after the first frame of its main window and then stopped with the same signal for both formats (never `flatpak kill`), and the exit is written (`exit_s`, `exit_clean`, and for an app that does not leave, a diagnosis of its processes read from `/proc`). `close-test` measures how long Kdenlive takes to leave when a person closes its window and whether it writes its settings; `prerequisites` measures the runtime of Panpak in a private home; `sandbox` reads how a browser engine (ONLYOFFICE) is sandboxed. `summarize --out` writes every measure with its median, minimum and maximum.

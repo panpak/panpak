@@ -19,11 +19,11 @@ Fedora Silverblue in a virtual machine, are in [`bench/silverblue/RESULTS.md`](.
 | Landlock | ABI V8 |
 | Bubblewrap | 0.11.1 |
 | Build | release, `x86_64-unknown-linux-musl`, rustc 1.99.1 |
-| Date of the run | 2026-10-31 for the cost of the view and the resolution; 2026-12-02 for the update size, the start time and the fixed cost of a start (main at ba52df6, a clean tree, the machine as above, kernel 7.0.0-44) |
+| Date of the run | 2026-10-31 for the cost of the view and the resolution; 2026-12-09 for the update size, the start time, the fixed cost of a start, the memory of two apps, the shared chunks and the comparison with Flatpak (main at 93ccf9a, a clean tree, the machine as above, kernel 7.0.0-44) |
 
 The CSV files also hold the commit and the first hex digits of the SHA-256 of the two binaries. Each section says on which date it was measured; a number that is not dated there is
-from the run of 2026-10-31. The runs of 2026-12-02 were made on a clean tree with the background job off (`PANPAK_NO_BACKGROUND=1`); the commands and the raw outputs
-are in `bench-data/readme-2026-12-02/`.
+from the run of 2026-10-31. The runs of 2026-12-02 and 2026-12-09 were made on a clean tree with the background job off (`PANPAK_NO_BACKGROUND=1`); the commands and the raw outputs
+are in `bench-data/readme-2026-12-02/` and `bench-data/readme-2026-12-09/`.
 
 ## Inputs
 
@@ -141,13 +141,14 @@ to the local server; the content is not changed. One run per app: the number of 
 
 | App | Old to new | New AppImage | New package | Fetched by `update` | Share of the package | Chunks new / total | Requests |
 |---|---|---:|---:|---:|---:|---:|---:|
-| AppImageLauncher Lite | 2.2.0 to 3.0.0-beta-3 | 36,542,968 | 46,137,166 | 39,559,015 | 85.7% | 1,295 / 1,375 | 24 |
-| QOwnNotes | 26.10.8 to 26.10.9 | 62,347,768 | 70,530,480 | 5,287,493 | 7.5% | 152 / 3,204 | 6 |
-| Simplenote | 2.27.0 to 2.27.1 | 147,197,267 | 158,764,469 | 1,734,257 | 1.1% | 79 / 5,427 | 13 |
+| AppImageLauncher Lite | 2.2.0 to 3.0.0-beta-3 | 36,542,968 | 46,280,477 | 39,558,973 | 85.5% | 1,295 / 1,375 | 24 |
+| QOwnNotes | 26.10.8 to 26.10.9 | 62,347,768 | 70,673,814 | 5,287,474 | 7.5% | 152 / 3,204 | 6 |
+| Simplenote | 2.27.0 to 2.27.1 | 147,197,267 | 158,907,829 | 1,734,264 | 1.1% | 79 / 5,427 | 13 |
 
-The three rows are one run, on 2026-12-02 (`main` at ba52df6, a clean tree, `docs/bench-data/delta.csv`; the output is
-`bench-data/readme-2026-12-02/public-delta.txt`); the update of Simplenote took 0.60 s, of QOwnNotes 0.38 s and of AppImageLauncher 0.49 s. The rows of
-2026-11-20, which this run replaces, were made on a tree with changes that were not committed (`1f115f6-dirty` in that file); the packages of this run are
+The three rows are one run, on 2026-12-09 (`main` at 93ccf9a, a clean tree, `docs/bench-data/delta.csv`; the output is
+`bench-data/readme-2026-12-09/public-delta.txt`); the update of Simplenote took 0.64 s, of QOwnNotes 0.37 s and of AppImageLauncher 0.61 s. The packages
+are about 0.14 MB larger each than on 2026-12-02 (ba52df6), and the bytes fetched are the same within 42 bytes. The rows of
+2026-11-20, which the run of 2026-12-02 replaced, were made on a tree with changes that were not committed (`1f115f6-dirty` in that file); the packages of this run are
 about 0.69 MB larger each (the cause was not looked for). **A correction (2026-11-20):** the row of Simplenote used to be marked "not measured again" and the text said that the package could not be installed here for lack of three libraries.
 That was a guess. The real cause was the benchmark: it made the two releases by editing lines of the text of the manifest and signing with its own key, and since PR 4 the key of a
 package is in `[trust].root`, which the edit did not change, so `install` refused every one of them with `PANPAK-E1001`, and the benchmark printed a guess in place of that message. The
@@ -157,9 +158,9 @@ releases are now made by `panpak resign`, which signs with the same function as 
 Where Panpak does worse:
 
 - When most of the app changes, an update saves almost nothing: AppImageLauncher between these two
-  versions fetches 85.7% of the package.
-- The package is larger than the AppImage it comes from: 26.3% for AppImageLauncher, 13.1% for QOwnNotes,
-  7.9% for Simplenote (2026-12-02). For AppImageLauncher the update (39.6 MB) is larger than the new AppImage
+  versions fetches 85.5% of the package.
+- The package is larger than the AppImage it comes from: 26.6% for AppImageLauncher, 13.4% for QOwnNotes,
+  8.0% for Simplenote (2026-12-09). For AppImageLauncher the update (39.6 MB) is larger than the new AppImage
   (36.5 MB). An AppImage user who updates with a delta tool such as zsync was not measured.
 
 ## Start time
@@ -182,25 +183,25 @@ the time of the first window is a different measure (see below).
   <img alt="Start time" src="bench-data/start.svg">
 </picture>
 
-Measured on 2026-12-02 (main at ba52df6, a clean tree, the background job off; `docs/bench-data/start.csv`, output in
-`bench-data/readme-2026-12-02/public-start.txt`). Medians in milliseconds (minimum to maximum in brackets):
+Measured on 2026-12-09 (main at 93ccf9a, a clean tree, the background job off; `docs/bench-data/start.csv`, output in
+`bench-data/readme-2026-12-09/public-start.txt`). Medians in milliseconds (minimum to maximum in brackets):
 
 | App | Panpak, `install` | Panpak, first start | Panpak, later, warm | Panpak, later, cold | AppImage, warm | AppImage, cold |
 |---|---:|---:|---:|---:|---:|---:|
-| AppImageLauncher Lite | 299 (297-312) | 46 (44-48) | 39 (38-45) | 226 (218-235) | 18 (18-20) | 69 (67-71) |
-| QOwnNotes | 512 (502-519) | 49 (49-56) | 44 (42-50) | 241 (232-246) | 191 (185-198) | 278 (271-285) |
-| PrusaSlicer | 583 (562-600) | 84 (82-268) | 76 (74-82) | 177 (175-182) | 286 (277-300) | 414 (387-422) |
+| AppImageLauncher Lite | 317 (312-407) | 46 (45-48) | 39 (37-40) | 212 (207-221) | 19 (17-20) | 69 (66-71) |
+| QOwnNotes | 541 (507-634) | 50 (49-51) | 44 (41-47) | 234 (226-243) | 188 (184-193) | 274 (272-281) |
+| PrusaSlicer | 605 (580-742) | 83 (82-224) | 75 (71-77) | 180 (177-184) | 277 (264-287) | 383 (365-405) |
 
-The table of 2026-11-19 that this one replaces (`install` 3.6 to 6.3 s) was measured on a tree with changes that were not committed (`08b0ea3-dirty` in its CSV),
+The table of 2026-12-02 (main ba52df6) gave the same within a few ms: `install` 299 to 583 ms, first start 46 to 84 ms, later warm 39 to 76 ms. The table of 2026-11-19 that the one of 2026-12-02 replaced (`install` 3.6 to 6.3 s) was measured on a tree with changes that were not committed (`08b0ea3-dirty` in its CSV),
 and its `install` times could not be reproduced.
 
 What the numbers show:
 
-- **The work of the first start is in `install`.** `install` takes 0.30 to 0.58 s here and makes the app ready: its tree, its libraries and its cache. The first start is then close to a later one
-  (46 against 39 ms, 49 against 44, 84 against 76: 5 to 8 ms more), where it took 0.3 to 0.7 s on 2026-10-31. An AppImage has no such step; the time is spent once, at install, and depends on the size of the app and the disk.
+- **The work of the first start is in `install`.** `install` takes 0.32 to 0.61 s here and makes the app ready: its tree, its libraries and its cache. The first start is then close to a later one
+  (46 against 39 ms, 50 against 44, 83 against 75: 6 to 8 ms more), where it took 0.3 to 0.7 s on 2026-10-31. An AppImage has no such step; the time is spent once, at install, and depends on the size of the app and the disk.
 - **A later warm start is fast for apps that are not tiny.** For QOwnNotes and PrusaSlicer it is 4.3 and 3.7 times faster than the AppImage, which mounts its image through FUSE at every start.
-- **For a very small program Panpak is slower**: `ail-cli --help` takes 39 ms against 18 ms.
-- **A cold later start is slow and uneven.** The medians are 177 to 241 ms. The AppImage is also slower cold (69 to 414 ms). The spread was not investigated.
+- **For a very small program Panpak is slower**: `ail-cli --help` takes 39 ms against 19 ms.
+- **A cold later start is slow and uneven.** The medians are 180 to 234 ms. The AppImage is also slower cold (69 to 383 ms). The spread was not investigated.
 
 The time to the first window of real GUI apps, with a first start and later starts, is in
 [COMPATIBILITY.md](COMPATIBILITY.md) (one first start and the median of five later starts, measured by a
@@ -256,9 +257,13 @@ gives and a bare test runner does not. The rows are in [`bench-data/startup-budg
 | main ba52df6, 2026-12-02 | no | 0.9 ms | 29.7 ms | 28.9 ms |
 | main ba52df6, 2026-12-02 | yes, the stub makes its own scope (terminal) | 0.9 ms | 43.0 ms | 42.2 ms |
 | main ba52df6, 2026-12-02 | yes, started in the app's scope (menu) | 1.0 ms | 32.0 ms | 31.0 ms |
+| main 93ccf9a, 2026-12-09 | no | 0.9 ms | 28.2 ms | 27.3 ms |
+| main 93ccf9a, 2026-12-09 | yes, the stub makes its own scope (terminal) | 0.9 ms | 43.5 ms | 42.6 ms |
+| main 93ccf9a, 2026-12-09 | yes, started in the app's scope (menu) | 1.0 ms | 29.9 ms | 28.9 ms |
 
-The last three rows are the current state (2026-12-02, a clean tree, the background job off, 40 runs each, the commands below, from the same machine as the rows above; the 90th
-percentiles are in the CSV). A first run of the same build on the same day gave 26.8, 44.3 and 28.9 ms (`bench-data/readme-2026-12-02/budget-*.txt`).
+The last three rows are the current state (2026-12-09, a clean tree, the background job off, 40 runs each, the commands below, from the same machine as the rows above; the 90th
+percentiles are in the CSV). A first run of the same build on the same day gave 27.7, 43.6 and 29.0 ms (`bench-data/readme-2026-12-09/budget-*.txt`). On 2026-12-02
+(ba52df6) the first run gave 26.8, 44.3 and 28.9 ms (`bench-data/readme-2026-12-02/budget-*.txt`).
 The rows of 2026-11-19 come from the same day and machine as the start table of that day, whose tree had changes that were not committed; the CSV names only the commit. The step 9 work (the
 release table, protected mode) is inside them: a start that is not in protected mode looks for one file, and `tests/startup_budget.py --protected` measures a protected start.
 Older rows are kept with their labels: they show what each step cost at the time, not what a start costs now.
@@ -331,7 +336,8 @@ Method: `tests/apps/run.py --full` with the list of `tests/apps/apps.example.tom
 `panpak build` in the pinned image): the first start, then five starts, and the median of the five is the time from the start of the launcher to the first
 window of the app. Measured on 2026-12-02 (main at ba52df6, a clean tree; the time from Sway's window events, the background job off), two runs of five starts,
 the median of each run: Text Editor 0.371 and 0.374 s, qBittorrent 0.195 and 0.155 s, Ghostty 0.262 and 0.263 s
-(`bench-data/readme-2026-12-02/harness-source-1.*` and `-2.*`). Measured before on 2026-11-09 (cdfc28f, the looks every 50 ms): Text Editor 0.37 s,
+(`bench-data/readme-2026-12-02/harness-source-1.*` and `-2.*`). Measured again on 2026-12-09 (main at 93ccf9a, the same method): Text Editor 0.362 and
+0.369 s, qBittorrent 0.193 and 0.194 s, Ghostty 0.259 and 0.254 s (`bench-data/readme-2026-12-09/harness-source-1.*` and `-2.*`). Measured before on 2026-11-09 (cdfc28f, the looks every 50 ms): Text Editor 0.37 s,
 qBittorrent 0.16 s, Ghostty 0.27 s; the recipe of the README at that date (Text Editor with a `documents` folder) gave 0.42 s with the same method.
 
 ```sh
@@ -348,7 +354,7 @@ background job of Panpak off (`PANPAK_NO_BACKGROUND=1`), see [APP-HARNESS.md](AP
 
 Measured on 2026-11-09. Neovim 0.12 converted from its AppImage, `--version`, later start (the tree is built), `HOME` isolated, 40 runs after 5 discarded: median 31.6 ms, 90th percentile
 37.0 ms. The harness gives the same package (`python3 tests/apps/run.py --apps LIST.toml --full neovim`, 32 ms to the first output on 2026-11-09; 31 ms on
-2026-12-02 with main ba52df6, `bench-data/readme-2026-12-02/harness-neovim.*`); the 40 runs are
+2026-12-02 with main ba52df6, `bench-data/readme-2026-12-02/harness-neovim.*`; 32 ms on 2026-12-09 with main 93ccf9a, `bench-data/readme-2026-12-09/harness-neovim.*`); the 40 runs are
 `subprocess.run([launcher, "--version"])` around a monotonic clock, as in the start-time table above.
 
 ## Chunks shared by two apps built in the same image
@@ -356,9 +362,11 @@ Measured on 2026-11-09. Neovim 0.12 converted from its AppImage, `--version`, la
 Method: `bench/shared_chunks.py` reads the chunk table of two packages (`panpak dump-index`) and compares the chunks by hash. The packages are the ones
 `tests/apps/run.py` builds from `tests/apps/apps.example.toml` on the final build of step 13p (2026-11-09). Text Editor (49.2 MB stored) and Ghostty (53.3 MB), both
 GTK 4: 2,755 chunks in common, 32.7 MB, which is 67% of Text Editor and 61% of Ghostty by stored bytes; each chunk stored once, the two take 69.8 MB
-instead of 102.5 MB (32% less). The gain exists because both were built in one pinned image; an AppImage conversion would rarely share. This is the **potential**, counted in
+instead of 102.5 MB (32% less). Measured again on 2026-12-09 with the packages that the harness built on main 93ccf9a: Text Editor 51.6 MB stored and
+Ghostty 56.5 MB, 3,494 chunks in common, 37.1 MB, 72% and 66%; each chunk once, 71.0 MB instead of 108.1 MB (34% less;
+`bench-data/readme-2026-12-09/shared-chunks.txt`). The gain exists because both were built in one pinned image; an AppImage conversion would rarely share. This is the **potential**, counted in
 chunks. The store of step 8 keeps one copy of each identical file, which is measured for two versions of one app (next section, in memory); the disk use of two different apps
-in one store was **not** measured, and a file that differs in one byte of a chunk is stored whole, so the real saving is lower than this count.
+in one store is measured in [Against Flatpak](#against-flatpak-disk-bytes-downloaded-translations) (Text Editor and qBittorrent), and a file that differs in one byte of a chunk is stored whole, so the real saving is lower than this count.
 
 ```sh
 python3 tests/apps/run.py --apps tests/apps/apps.example.toml --group source   # builds the packages in target/apps-harness/pkg
@@ -386,6 +394,12 @@ Three cases per arm: new version alone, old version alone, both. After the first
 | extracted (two copies) | 64.6 | 62.9 | 118.8 | -8.8 MiB (-6.9%) | 263.2 MiB |
 | AppImage (FUSE) | 79.9 | 77.3 | 148.5 | -8.7 MiB (-5.6%) | 295.0 MiB |
 
+Measured again on 2026-12-09 (main at 93ccf9a, the same command, five repetitions; `bench-data/readme-2026-12-09/shared-memory*.csv`): both versions at once
+take 85.7 MiB with panpak, 117.2 MiB with two unpacked copies and 148.7 MiB with two AppImages (27% and 42% less); alone, 71.8 and 69.8 MiB with panpak, 67.3 and
+65.8 with the copies, 81.6 and 78.6 with the AppImages; by the cgroup counters, 173.1, 261.0 and 293.7 MiB. That run needed `systemd-run` and `systemctl` to see
+the real runtime folder and session bus (`bench-data/readme-2026-12-09/shim/`): since fd17399 `tests/isolation.py`, which the script imports, replaces them, and
+without the shims no app starts. The reading below is about the table of 2026-11-16.
+
 Reading: starting the second version when the new one already runs adds 23.2 MiB with panpak, 54.1 MiB with two unpacked copies and 68.6 MiB with two AppImages (both minus the new alone). With both running, panpak uses 27.9 MiB (24%) less than
 two unpacked copies and 57.6 MiB (39%) less than two AppImages; by the cgroup counters, 52 and 84 MiB less. The saving is in file pages only (file PSS of both: 58.2 MiB for panpak, 87.7 for
 two copies); private memory of the apps (14.8 MiB of anonymous memory each) is not shared. For one app alone the isolated view costs 3.1 MiB over the unpacked copy (the stub, the
@@ -402,6 +416,42 @@ Limits specific to this measurement:
 
 ```sh
 python3 bench/shared_memory.py --apps qownnotes --reps 5   # needs sway, bubblewrap, systemd --user and the inputs of bench/inputs.py
+```
+
+## Against Flatpak: disk, bytes downloaded, translations
+
+Measured on 2026-12-09 (main at 93ccf9a, the machine above, Flatpak 1.16.6; raw data and the method in detail in
+[`bench-data/readme-2026-12-09/`](bench-data/readme-2026-12-09/README.md)).
+
+Method: `bench/against_flatpak.py` installs two apps, first Text Editor and then qBittorrent, in a new isolated HOME for each round, three rounds per side,
+alternated, with `LANG=it_IT.UTF-8`. Panpak installs the two packages that the app harness built from `tests/apps/apps.example.toml` (both in the image
+`debian-13`), from an address served by `tests/range_server.py` on 127.0.0.1: downloaded is the bodies that the server sent. Flatpak is a user installation
+in the same HOME, from Flathub, with `languages` set to `en;it`: downloaded is the bytes that the network interface received during the command (TLS and
+HTTP headers included; an idle minute before each round received 73 to 96 kB). Disk is `du -sb` of the HOME (each hard link once). Each install waits for
+a 1-minute load under 0.5.
+
+| | Panpak (3 rounds) | Flatpak (3 rounds) |
+|---|---|---|
+| Downloaded, first app (Text Editor) | 44,053,517 bytes each round (77% of the package) | 599.3, 605.5 and 601.4 MB, plus 1.86 to 1.88 MB to add Flathub |
+| Downloaded, second app (qBittorrent) | 24,718,022 bytes each round (40.5% of the package; 139 files were already in the store) | 564.9, 565.1 and 557.1 MB |
+| Disk after the two apps (HOME) | 208,370,779 bytes | 3,204,761,085 bytes |
+| Translations installed, English and Italian | 26 `.mo` files, 1,106,832 bytes, in the two trees | Locale extensions 23.8 MB (GNOME 51: 11.5 MB, KDE 6.11: 12.3 MB, Text Editor: 24 kB) |
+| Translations, every language | 668 `.mo` files, 27,357,109 bytes (one round, `translations.languages "*"`); Text Editor then downloads 51,849,729 bytes and the HOME is 234.6 MB | as Flathub gives it (`remote-info`, not installed): GNOME 51 Locale 1.6 GB installed (392.0 MB download), KDE 6.11 Locale 1.6 GB (402.4 MB), Text Editor Locale 1.4 MB |
+
+Flatpak installed with the two apps their runtimes (org.gnome.Platform 51, org.kde.Platform 6.11) and the extensions it adds by itself:
+org.freedesktop.Platform.GL.default 25.08 and 26.08 (each with `-extra`), codecs-extra 25.08 and 26.08 and org.kde.KStyle.Adwaita.
+
+Limits:
+- The versions are not the same: Text Editor 48.3 and qBittorrent 5.2.4 built from the example recipes, against 51.0 and 5.3.1 on Flathub.
+- On Flatpak the two apps use two different runtimes, so the second app downloads a second runtime. A second GNOME app would download only itself
+  (Text Editor: 1.4 MB); with Panpak, a second app downloads the files that the store does not have.
+- Flatpak's Locale extensions also carry the translations of every library of the runtime; Panpak installs only the `.mo` files of the domains that the
+  files of the app use. qBittorrent keeps its own translations inside its program on both sides (not counted).
+- One computer and one network; Flatpak's bytes are counted at the interface, Panpak's at a local server.
+
+```sh
+python3 tests/apps/run.py --apps tests/apps/apps.example.toml --group source   # builds the packages in target/apps-harness/pkg
+python3 bench/against_flatpak.py --every-language target/apps-harness/pkg/text-editor-*.panpak target/apps-harness/pkg/qbittorrent-*.panpak
 ```
 
 ## Sources of the comparison table in the README
@@ -434,9 +484,11 @@ nothing, the box says less.
 - Page-cache eviction with `POSIX_FADV_DONTNEED` is a way to get a colder start, not a cold boot.
 - The update server is on the loopback interface: the times in `update_seconds` are not network times and
   are not used here.
-- Disk use (the package and the tree are both kept) and install time were measured in an earlier cycle,
-  see [BENCHMARKS-history.md](BENCHMARKS-history.md); they are not repeated here.
+- Disk use of single converted apps (the package and the tree are both kept) was measured in an earlier cycle,
+  see [BENCHMARKS-history.md](BENCHMARKS-history.md); the disk of two apps built from source, against Flatpak, is in
+  [Against Flatpak](#against-flatpak-disk-bytes-downloaded-translations).
 - Memory of apps that run together: one app, two releases, idle (see its section); Flatpak and Snap were not measured.
+- The comparison with Flatpak: two apps, one computer, different versions on the two sides (see its section); Snap was not measured.
 - Open: the background job of Panpak (`panpak background --exit` when an app ends, `--after-start`) can make a start right after it a few tens of
   ms longer with llvmpipe; the mechanism is not known. The app harness turns the job off while it measures ([APP-HARNESS.md](APP-HARNESS.md#how-to-read-the-numbers)).
 

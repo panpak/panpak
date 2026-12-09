@@ -1,0 +1,18 @@
+# date_utc: 2026-12-09T02:20:54Z
+# cpu: AMD Ryzen 7 7735HS with Radeon Graphics
+# threads: 16
+# ram_mib: 14652
+# kernel: 7.0.0-44-generic
+# os: Ubuntu 26.04.1 LTS
+# filesystem_of_work_dir: ext4
+# landlock: OK   kernel 7.0.0-44-generic, Landlock V8 (fs + network + ioctl + signal/abstract-socket scope (+Unix paths if V9 supported))
+# bubblewrap: bubblewrap 0.11.1
+# python: 3.14.4
+# rustc: rustc 1.99.1 (58cf8f9c3 2026-10-13)
+# panpak_commit: 93ccf9a
+# panpak_sha256: 39aaf7c8476fd0d8
+# stub_sha256: bcd52da55f77b2d3
+app,old_version,new_version,appimage_new_bytes,panpak_new_bytes,downloaded_bytes,client_counted_bytes,downloaded_percent,requests,new_chunks,total_chunks,update_seconds
+ail,2.2.0,3.0.0-beta-3,36542968,46280477,39558973,39558973,85.4766,24,1295,1375,0.6135
+qownnotes,26.10.8,26.10.9,62347768,70673814,5287474,5287474,7.4815,6,152,3204,0.3656
+simplenote,2.27.0,2.27.1,147197267,158907829,1734264,1734264,1.0914,13,79,5427,0.6437

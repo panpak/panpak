@@ -1,4 +1,4 @@
-# date_utc: 2026-12-02T17:04:03Z
+# date_utc: 2026-12-09T02:20:54Z
 # cpu: AMD Ryzen 7 7735HS with Radeon Graphics
 # threads: 16
 # ram_mib: 14652
@@ -9,10 +9,10 @@
 # bubblewrap: bubblewrap 0.11.1
 # python: 3.14.4
 # rustc: rustc 1.99.1 (58cf8f9c3 2026-10-13)
-# panpak_commit: ba52df6
-# panpak_sha256: 245068949f241508
-# stub_sha256: 6d45dba6182d4a41
+# panpak_commit: 93ccf9a
+# panpak_sha256: 39aaf7c8476fd0d8
+# stub_sha256: bcd52da55f77b2d3
 app,old_version,new_version,appimage_new_bytes,panpak_new_bytes,downloaded_bytes,client_counted_bytes,downloaded_percent,requests,new_chunks,total_chunks,update_seconds
-ail,2.2.0,3.0.0-beta-3,36542968,46137166,39559015,39559015,85.7422,24,1295,1375,0.4933
-qownnotes,26.10.8,26.10.9,62347768,70530480,5287493,5287493,7.4967,6,152,3204,0.3784
-simplenote,2.27.0,2.27.1,147197267,158764469,1734257,1734257,1.0923,13,79,5427,0.6037
+ail,2.2.0,3.0.0-beta-3,36542968,46280477,39558973,39558973,85.4766,24,1295,1375,0.6135
+qownnotes,26.10.8,26.10.9,62347768,70673814,5287474,5287474,7.4815,6,152,3204,0.3656
+simplenote,2.27.0,2.27.1,147197267,158907829,1734264,1734264,1.0914,13,79,5427,0.6437

@@ -1,0 +1,33 @@
+# date_utc: 2026-12-09T02:18:58Z
+# cpu: AMD Ryzen 7 7735HS with Radeon Graphics
+# threads: 16
+# ram_mib: 14652
+# kernel: 7.0.0-44-generic
+# os: Ubuntu 26.04.1 LTS
+# filesystem_of_work_dir: ext4
+# landlock: OK   kernel 7.0.0-44-generic, Landlock V8 (fs + network + ioctl + signal/abstract-socket scope (+Unix paths if V9 supported))
+# bubblewrap: bubblewrap 0.11.1
+# python: 3.14.4
+# rustc: rustc 1.99.1 (58cf8f9c3 2026-10-13)
+# panpak_commit: 93ccf9a
+# panpak_sha256: 39aaf7c8476fd0d8
+# stub_sha256: bcd52da55f77b2d3
+app,version,command,variant,n,median_s,min_s,max_s,stdev_s
+ail,3.0.0-beta-3,ail-cli --help,panpak-install,5,0.3172,0.3115,0.4068,0.0361
+ail,3.0.0-beta-3,ail-cli --help,panpak-first-start,5,0.0457,0.0447,0.0475,0.0009
+ail,3.0.0-beta-3,ail-cli --help,panpak-later-warm,10,0.0385,0.0374,0.0395,0.0006
+ail,3.0.0-beta-3,ail-cli --help,panpak-later-cold,10,0.2115,0.2073,0.2210,0.0035
+ail,3.0.0-beta-3,ail-cli --help,appimage-warm,10,0.0187,0.0169,0.0197,0.0009
+ail,3.0.0-beta-3,ail-cli --help,appimage-cold,10,0.0691,0.0660,0.0708,0.0015
+qownnotes,26.10.9,"--version, QT_QPA_PLATFORM=offscreen",panpak-install,5,0.5405,0.5068,0.6340,0.0442
+qownnotes,26.10.9,"--version, QT_QPA_PLATFORM=offscreen",panpak-first-start,5,0.0501,0.0494,0.0505,0.0004
+qownnotes,26.10.9,"--version, QT_QPA_PLATFORM=offscreen",panpak-later-warm,10,0.0441,0.0413,0.0467,0.0019
+qownnotes,26.10.9,"--version, QT_QPA_PLATFORM=offscreen",panpak-later-cold,10,0.2341,0.2259,0.2426,0.0056
+qownnotes,26.10.9,"--version, QT_QPA_PLATFORM=offscreen",appimage-warm,10,0.1882,0.1839,0.1933,0.0033
+qownnotes,26.10.9,"--version, QT_QPA_PLATFORM=offscreen",appimage-cold,10,0.2739,0.2723,0.2813,0.0026
+prusaslicer,2.8.1,--help,panpak-install,5,0.6054,0.5802,0.7422,0.0581
+prusaslicer,2.8.1,--help,panpak-first-start,5,0.0828,0.0822,0.2244,0.0566
+prusaslicer,2.8.1,--help,panpak-later-warm,10,0.0753,0.0705,0.0768,0.0021
+prusaslicer,2.8.1,--help,panpak-later-cold,10,0.1804,0.1773,0.1842,0.0018
+prusaslicer,2.8.1,--help,appimage-warm,10,0.2769,0.2635,0.2868,0.0061
+prusaslicer,2.8.1,--help,appimage-cold,10,0.3829,0.3648,0.4049,0.0167
