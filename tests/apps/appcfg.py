@@ -67,6 +67,8 @@ class App:
             self.convert_opts = ["--version", version, *conv.options()]
             self.permissions = None
             self.conversion_digest = conv.digest()
+            if "display" not in raw:
+                self.display = "x11" if conv.gives_x11() else "wayland"
         self.seed = dict(raw.get("seed", {}))
         self.env = {k: str(v) for k, v in dict(raw.get("env", {})).items()}
         self.cli = bool(raw.get("cli", False))

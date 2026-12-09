@@ -48,6 +48,11 @@ class Conversion:
                 return version, sha
         return None
 
+    def gives_x11(self):
+        """Do the permissions of the list give the X11 display (`x11 = true` in [permissions])?"""
+        perms = tomllib.loads(self.permissions.read_text()).get('permissions', {})
+        return perms.get('x11') is True
+
     def digest(self):
         """What a package converted with these options depends on besides the AppImage: the options and the files they name."""
         h = hashlib.sha256()

@@ -220,6 +220,9 @@ class OneListOfConversions(unittest.TestCase):
         self.assertEqual(g.convert_opts, ["--version", "3.2.8", *conv.options()])
         self.assertEqual(g.sha256, "8b43dc23e58a1b66ace9dd6d4d5f7e8532f3398e6109f95a1ec0b6ad036aa250")
         self.assertIsNone(g.permissions, "the permissions go to convert, no block is added")
+        self.assertEqual(g.display, "wayland", "the permissions of the list have no x11")
+        apps, _ = appcfg.parse(self.GIMP + 'display = "x11"\n')
+        self.assertEqual(apps["gimp"].display, "x11", "the entry says otherwise")
         opts = g.convert_opts
         self.assertEqual(opts[opts.index("--entry") + 1], "AppRun")
         appended = opts[opts.index("--append") + 1]
