@@ -150,7 +150,10 @@ Numbered Q1-Q5, so that they are not mistaken for D1-D7. Q1, Q2 and Q5 are about
 - **Q2. Camera.** `devices = ["camera"]` means the camera of the computer: its capture devices (the `/dev/video*` nodes that capture video and do nothing else, asked with `VIDIOC_QUERYCAP` at each start; V4L2, which Chromium uses by
   default; not the nodes that only output video, the memory-to-memory encoders and decoders, nor `/dev/media*`) and the camera portal. It is not open to every app: a program that opens the device is never asked, and xdg-desktop-portal before
   1.21 gives the camera to an app outside Flatpak without a question (1.20.3, `src/camera.c:189-197`; per app again from 1.21.0,
-  xdg-desktop-portal pull request 1762). Level Attention, as the microphone.
+  xdg-desktop-portal pull request 1762). Level Attention, as the microphone. A node that captures and also outputs video is left out (security
+  review); a virtual camera that shows only its capture side at the start is given, and the app can feed it if its producer detaches later:
+  a declared limit (THREAT-MODEL.md, KL-40), as with Flatpak's `--device=all`. Leaving virtual cameras out would remove a function that
+  Flatpak has. The pull request of the camera tests it with real OBS: the virtual camera seen in Chromium, and the producer that detaches.
 - **Q3. `inner_sandbox` at install.** Level Attention, with a sentence that says what it gives and a detail that says, without technical
   words, that Panpak enables system features that it normally keeps disabled (`PANPAK-FORMAT.md` §3.1.13). The technical cost stays here
   (D5) and in THREAT-MODEL.md (KL-9).

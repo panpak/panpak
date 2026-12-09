@@ -528,7 +528,10 @@ shows the camera is not measured: THREAT-MODEL.md, KL-30):
   Landlock rights to read and write them and, from Landlock V5, the device ioctl right (§9). Nodes that output video (also those that both
   capture and output, through which the app could become the source of a camera that other apps read), the encoders and decoders, the
   `/dev/media*` nodes, a link, and a node that cannot be opened or asked are left out. A virtual camera that shows only its capture side (as
-  v4l2loopback with `exclusive_caps=1` while its producer is attached) is given as a camera; one that shows both sides is not. A camera
+  v4l2loopback with `exclusive_caps=1` while its producer is attached) is given as a camera; one that shows both sides is not. **Known limit:**
+  such a node shows what it is at the moment of the start; if its producer detaches while the app runs, the node shows its output side again,
+  and the app, which keeps the node, can become the producer of the virtual camera that other apps read (THREAT-MODEL.md, KL-40). A Flatpak
+  app with `--device=all` has the same node, and every other node of `/dev`. A camera
   plugged in after the start is not in the view until the next start.
 
 The person is not always asked before the camera is used: a program that opens the device is never asked, and xdg-desktop-portal before 1.21

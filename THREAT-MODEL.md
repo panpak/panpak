@@ -396,8 +396,8 @@ Ubuntu 24.04 (closed list and direct checks; the stub itself was run only with t
 - With `remote_desktop`: the remote desktop portal, which sends keys and pointer events to every app; with a remembered choice the app can
   start a session with no one at the computer. A remote desktop session can also carry a capture of the screen.
 - With the category `camera`: the camera portal, and the V4L2 nodes that only capture video, in the view with their ioctls (the kernel surface of the
-  camera drivers); a node that can also output video (a virtual camera that shows both sides) is not given, so the app cannot feed a camera
-  that other apps read.
+  camera drivers); a node that can also output video at the start (a virtual camera that shows both sides) is not given; a virtual camera
+  that shows only its capture side is, and the app can feed it once its producer detaches (KL-40).
 - The properties of the portal (`Properties.Get`, `GetAll`) for the interfaces open to the app: the proxy cannot select a call by its
   arguments, so the router is the only layer that decides by interface, and it refuses what it cannot read.
 - *Identity.* The portal treats a host app as trusted (location is exact, background is
@@ -862,6 +862,14 @@ Status of the project: pre-beta.
   Wayland socket, with the powers of any Wayland client of the session. KWin 6.7 and the wlroots family (Sway, Hyprland,
   labwc, river, niri) offer it. The protocol names the application but the compositor chooses what to refuse.
   `panpak doctor` says which case the session is.
+- **KL-40 An app with the camera can feed a virtual camera whose producer detaches** (specification, not implemented yet; `PANPAK-FORMAT.md`
+  §3.1.5). The category `camera` gives the V4L2 nodes that only capture video, as each node says at the start of the app. A virtual camera of
+  v4l2loopback with `exclusive_caps=1` (the mode of OBS) says "capture only" while its producer is attached, so it is given; the node stays in
+  the view for the whole run. If the producer detaches while the app runs, the node shows its output side again, and the app can take it and
+  become the source of the camera that other apps (a video call) read. The check at the start cannot see a change after the start. Leaving
+  such nodes out would remove the virtual camera from apps that use V4L2 (Chromium), which Flatpak gives them: a Flatpak app with
+  `--device=all` (Chrome of Flathub has it) has the same node, in both modes, and every other node of `/dev`. Decision of the maintainer of
+  2026-12-09 (decision 0010, Q2). To be measured with OBS in the pull request of the camera.
 - **KL-30 `audio` includes the microphone.** The PipeWire and PulseAudio sockets give an app both playback and
   capture; their permission models do not split the two for a client that connects to the socket (only the camera has a
   portal), and a split would need a second socket and rules in the user's own configuration. The permission text of
