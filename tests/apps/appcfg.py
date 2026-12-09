@@ -11,6 +11,8 @@ and `apps.example.toml`, which has the three recipes of step 13a and nothing of 
     url = "https://..."             # AppImage: where to download it
     sha256 = "<64 hex>"             # AppImage: the hash that the download must have (without it the run says it was not checked)
     convert_opts = ["--entry", "usr/bin/app"]
+    conversion = "gimp"             # AppImage: the options of a conversion of bench/silverblue/conversions/conversions.toml (entry, appended text, window class,
+                                    # permissions; the SHA-256 and the version of the file that `url` names). No convert_opts, sha256 or permissions with it.
     permissions = "[permissions]\\nx11 = true\\n"   # AppImage: the [permissions] block added to the converted package
     recipe = "<text of a recipe>"   # from source: the recipe (or recipe_dir = "folder with panpak.toml")
     display = "x11" | "wayland"     # default: x11 for an AppImage, wayland for a recipe
@@ -24,12 +26,15 @@ import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "bench" / "silverblue"))
+import conversion_list  # noqa: E402
+
 try:
     import tomllib
 except ImportError:  # Python before 3.11
     tomllib = None
 
-KEYS = {"kind", "id", "url", "sha256", "convert_opts", "permissions", "recipe", "recipe_dir", "display", "seed", "env", "cli", "cli_args", "min_window"}
+KEYS = {"kind", "id", "url", "sha256", "convert_opts", "conversion", "permissions", "recipe", "recipe_dir", "display", "seed", "env", "cli", "cli_args", "min_window"}
 DEFAULT_PERMISSIONS = '[permissions]\nx11 = true\n\n[[permissions.xdg_dirs]]\nname = "documents"\naccess = "rw"\n'
 
 
@@ -53,6 +58,17 @@ class App:
         self.sha256 = raw.get("sha256")
         self.convert_opts = list(raw.get("convert_opts", []))
         self.permissions = raw.get("permissions", DEFAULT_PERMISSIONS)
+        # A conversion of the list: its options and permissions go to `convert`, so there is no [permissions] block to add (None), and the cache key
+        # has the digest of the files they name.
+        self.conversion_digest = None
+        conv = raw.get("_conversion")
+        if conv is not None:
+            version, self.sha256 = conv.version_of(url_file(self.url))
+            self.convert_opts = ["--version", version, *conv.options()]
+            self.permissions = None
+            self.conversion_digest = conv.digest()
+            if "display" not in raw:
+                self.display = "x11" if conv.gives_x11() else "wayland"
         self.seed = dict(raw.get("seed", {}))
         self.env = {k: str(v) for k, v in dict(raw.get("env", {})).items()}
         self.cli = bool(raw.get("cli", False))
@@ -62,6 +78,11 @@ class App:
     @property
     def groups(self):
         return set(self.kinds) | ({"source"} if self.source else {"appimage"}) | ({"cli"} if self.cli else set())
+
+
+def url_file(url):
+    """The file name that a download is kept under (pipeline.fetch)."""
+    return url.rsplit("/", 1)[1].replace("%2B", "+")
 
 
 def recipe_id(text):
@@ -95,6 +116,19 @@ def parse(text):
                 raise ConfigError(f"app {name}: an AppImage needs url and id")
             if a.get("sha256") and not re.fullmatch(r"[0-9a-f]{64}", a["sha256"]):
                 raise ConfigError(f"app {name}: sha256 must be 64 lowercase hex digits")
+        if "conversion" in a:
+            if has_recipe or set(a) & {"convert_opts", "sha256", "permissions"}:
+                raise ConfigError(f"app {name}: a conversion gives the options, the hash and the permissions: no recipe, convert_opts, sha256 or permissions")
+            try:
+                conversions = conversion_list.load()
+            except conversion_list.ListError as e:
+                raise ConfigError(f"app {name}: {e}")
+            conv = conversions.get(a["conversion"])
+            if conv is None:
+                raise ConfigError(f"app {name}: no conversion named {a['conversion']!r} (conversions: {', '.join(sorted(conversions))})")
+            if conv.version_of(url_file(a["url"])) is None:
+                raise ConfigError(f"app {name}: the url names {url_file(a['url'])}, which is not a file of the conversion {conv.name} ({', '.join(f for _, f, _ in conv.versions)})")
+            a = {**a, "_conversion": conv}
         if a.get("display", "x11" if not has_recipe else "wayland") not in ("x11", "wayland"):
             raise ConfigError(f"app {name}: display must be x11 or wayland")
         if "kind" not in a:
