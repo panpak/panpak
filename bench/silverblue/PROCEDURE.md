@@ -85,7 +85,7 @@ results say so).
 The Flathub versions and the commits were read on 2026-11-21 (`flatpak remote-info --log`); read them again the day of the series, and the history of Flathub keeps only a few commits: if the commit of a previous version is gone,
 the update of that app has no pair and the script says so (`update` refuses). `flatpak info` must say the version of the previous commit after the downgrade (the script checks it and stops if it does not).
 
-**The permissions of each side (default of each format, nothing taken away to look safer).** Flatpak: what the manifest of Flathub asks. Panpak: what `convert` is told for the conversion (`conversions/<app>.toml`): the functions that the
+**The permissions of each side (default of each format, nothing taken away to look safer).** Flatpak: what the manifest of Flathub asks. Panpak: what `convert` is told for the conversion (`conversions/<app>.toml`, named in `conversions/conversions.toml`, the one list of the options of the conversions that the app harness reads too): the functions that the
 Flatpak gives, as far as Panpak has an equivalent. The effective ones are recorded on the machines (`permissions`: `flatpak info --show-permissions`, `panpak inspect`).
 
 | Function | Flatpak (finish-args of Flathub) | Panpak conversion |

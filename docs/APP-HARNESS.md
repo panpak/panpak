@@ -70,6 +70,23 @@ permissions = "[permissions]\nx11 = true\n"
 
 Without `sha256` the run still works and says that the download was not checked.
 
+An app that the benchmark series converts too (GIMP, Kdenlive, ONLYOFFICE) takes its options from the one list of
+conversions, `bench/silverblue/conversions/conversions.toml`, which `bench/silverblue/make_conversions.py` reads too:
+
+```toml
+[apps.gimp]
+kind = ["gtk"]
+id = "org.panpaktest.GIMP"
+conversion = "gimp"                 # entry, appended text, window class and permissions of the list
+url = "https://download.gimp.org/gimp/v3.2/linux/GIMP-3.2.8-x86_64.AppImage"
+```
+
+The file that `url` names must be a version of the list; its SHA-256 and version come from there. `convert_opts`,
+`sha256` and `permissions` are refused with `conversion`, so that the two cannot drift apart. The permissions of the
+list are those of the series (the functions that the Flatpak gives), so the harness tries the app as a person receives
+it. The display of such an app is `wayland` unless those permissions give `x11` (an X server would give it no
+window); `display` in the entry says otherwise.
+
 An app that listens for devices that come and go (Chromium and Electron apps, SDL games and emulators, video editors: libudev, `NETLINK_KOBJECT_UEVENT`) starts without
 it, with no hot-plug notices. To give it the notices put the category in its block: `permissions = "[permissions]\nx11 = true\ndevices = [\"gamepad\"]\n"` (`gamepad` or `camera`; the boolean `devices = true` of earlier versions is refused). It is a permission that
 the user sees at install (level Attention) and it opens no device file.

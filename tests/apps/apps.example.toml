@@ -14,6 +14,7 @@
 #   url = "https://example.invalid/MyApp-x86_64.AppImage"
 #   sha256 = "<64 hex digits>"
 #   convert_opts = ["--entry", "usr/bin/myapp"]
+#   (or conversion = "gimp": the options of bench/silverblue/conversions/conversions.toml, see docs/APP-HARNESS.md)
 #   permissions = "[permissions]\nx11 = true\n"
 
 [apps.text-editor]
