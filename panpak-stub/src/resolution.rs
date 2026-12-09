@@ -295,15 +295,10 @@ fn resolve_in(
             resolution.changed.join(", ")
         );
     }
-    if panpak_core::debug_enabled() && !resolution.diagnosis.missing.is_empty() {
-        let d = &resolution.diagnosis;
-        eprintln!(
-            "panpak: WARNING: {} symbols that the app or its libraries need are defined by none of the chosen libraries; the app will fail if it uses them. `panpak doctor <package>` lists them",
-            d.missing.len()
-        );
-        for (file, sym, _) in d.missing.iter().take(5) {
-            eprintln!("panpak:   {file}: {sym}");
-        }
+    // PANPAK-FORMAT.md §7, rule 4: printed whenever the resolution is computed (at `prepare`, so during `install` and `update`, and at a start
+    // after the cache no longer holds), not only with PANPAK_DEBUG.
+    for line in missing_symbols_warning(&resolution.diagnosis.missing) {
+        eprintln!("{line}");
     }
     let t_a = std::time::Instant::now();
     let plan = abi::apply(store, root, tree, decisions, &resolution.farm, &bundled)?;
@@ -364,8 +359,40 @@ fn trace(state: &str) {
     }
 }
 
+/// The warning of a resolution that leaves symbols that the app or its libraries need defined by no chosen library (PANPAK-FORMAT.md §7,
+/// rule 4): a line with the count, then the first five `(file, symbol)`. Nothing when every symbol is defined.
+fn missing_symbols_warning(missing: &[(String, String, Option<String>)]) -> Vec<String> {
+    if missing.is_empty() {
+        return Vec::new();
+    }
+    let mut out = vec![format!(
+        "panpak: WARNING: {} symbols that the app or its libraries need are defined by none of the chosen libraries; the app will fail if it uses them. `panpak doctor <package>` lists them",
+        missing.len()
+    )];
+    out.extend(
+        missing
+            .iter()
+            .take(5)
+            .map(|(file, sym, _)| format!("panpak:   {file}: {sym}")),
+    );
+    out
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn missing_symbols_are_said_without_the_debug_variable() {
+        // Rule 4 of §7: the warning has no condition but the missing symbols (no PANPAK_DEBUG): nothing when every symbol is defined, else the count and five lines.
+        assert!(super::missing_symbols_warning(&[]).is_empty());
+        let missing: Vec<(String, String, Option<String>)> = (0..7)
+            .map(|i| (format!("usr/lib/lib{i}.so"), format!("sym{i}@V_1"), None))
+            .collect();
+        let w = super::missing_symbols_warning(&missing);
+        assert_eq!(w.len(), 6, "{w:?}");
+        assert!(w[0].starts_with("panpak: WARNING: 7 symbols"), "{w:?}");
+        assert_eq!(w[1], "panpak:   usr/lib/lib0.so: sym0@V_1");
+    }
+
     use super::*;
     use std::{collections::HashMap, process::Command};
 
