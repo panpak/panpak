@@ -1044,48 +1044,122 @@ fn critical_path_form(c: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'.')
 }
 
-/// The refusal of a package whose `[format].critical` names a field that this panpak does not know.
-fn unknown_critical(c: &str) -> anyhow::Error {
+/// The refusal of a package that needs a newer panpak (`PANPAK-E0002`): `what` it needs, then what to do.
+fn newer_than_this(what: String) -> anyhow::Error {
     coded(
         ErrorCode::E0002,
-        format!("this package uses `{c}`, which changes what is safe and which this panpak does not know: update panpak to the latest version"),
+        format!("{what}: update panpak to the latest version"),
     )
 }
 
-/// A signed manifest that does not read as a `Manifest`. `[host]`, `[release]` and `[trust]` are closed tables, so a key added to one of
-/// them by a newer panpak stops the reading before `check_format` could say "update panpak". When the signature is good and
-/// `[format].critical` names a field that this panpak does not know, that field is the reason: the refusal is the one of `check_format`
-/// (`PANPAK-E0002`). Otherwise the error of the reading stays (a malformed or tampered manifest).
+/// The refusal of a package whose `[format].critical` names a field that this panpak does not know.
+fn unknown_critical(c: &str) -> anyhow::Error {
+    newer_than_this(format!(
+        "this package uses `{c}`, which changes what is safe and which this panpak does not know"
+    ))
+}
+
+/// A signed manifest that does not read as a `Manifest`. `[format]`, `[host]`, `[release]` and `[trust]` are closed tables, so a key added to
+/// one of them by a newer panpak stops the reading before `check_format` could say "update panpak". When the signature is good and the
+/// manifest asks for a newer panpak (a higher `[format].min_panpak`, a compression or a critical field that this panpak does not know, in the
+/// order of `check_format`), the refusal is the one of `check_format` (`PANPAK-E0002`, the same text). Otherwise the error of the reading stays
+/// (a malformed or tampered manifest). `key` is the key that must have signed: the pinned one for an update; `None` takes the first
+/// `[trust].root` of the manifest, as `verify_parts` does. The second value says what is newer, for `NeedsNewer`.
 fn unreadable_manifest(
     ft: &Footer,
     toml_b: &[u8],
     block: &[u8],
-    err: anyhow::Error,
-) -> anyhow::Error {
-    let newer = || -> Option<String> {
-        let v: toml::Value = toml::from_str(std::str::from_utf8(toml_b).ok()?).ok()?;
-        let critical = v.get("format")?.get("critical")?.as_array()?;
-        if critical.len() > 256 {
-            return None;
+    key: Option<&str>,
+) -> Option<(anyhow::Error, NeedKind, u64, toml::Value)> {
+    let v: toml::Value = toml::from_str(std::str::from_utf8(toml_b).ok()?).ok()?;
+    let f = v.get("format")?;
+    let root = v.get("trust")?.get("root")?.as_array()?.first()?.as_str()?;
+    if key.is_some_and(|k| k.trim() != root.trim()) {
+        return None;
+    }
+    let vk = parse_pubkey(key.unwrap_or(root)).ok()?;
+    let sig = ed25519_dalek::Signature::from_bytes(&parse_sig_block(block).ok()?);
+    vk.verify_strict(
+        &package_message(ft.version, ft.flags, &ft.root, toml_b),
+        &sig,
+    )
+    .ok()?;
+    let level = f.get("min_panpak").and_then(|l| l.as_integer());
+    if let Some(l) = level.filter(|l| *l == 0 || *l > FORMAT_LEVEL as i64) {
+        return Some((newer_than_this(format!("this package needs panpak format level {l}, and this panpak understands {FORMAT_LEVEL}")), NeedKind::Format, l.max(0) as u64, v));
+    }
+    if let Some(c) = f
+        .get("compression")
+        .and_then(|c| c.as_str())
+        .filter(|c| *c != "zstd")
+    {
+        return Some((
+            newer_than_this(format!(
+                "this package uses the compression {c:?}, which this panpak does not know"
+            )),
+            NeedKind::Feature,
+            0,
+            v,
+        ));
+    }
+    let critical = f.get("critical")?.as_array()?;
+    if critical.len() > 256 {
+        return None;
+    }
+    let paths: Vec<&str> = critical.iter().map(|c| c.as_str()).collect::<Option<_>>()?;
+    if !paths.iter().all(|c| critical_path_form(c)) {
+        return None;
+    }
+    let unknown = paths.into_iter().find(|c| !known_critical(c))?.to_string();
+    Some((unknown_critical(&unknown), NeedKind::Feature, 0, v))
+}
+
+/// The manifest of a package, read before its signature is checked by the caller (`verify_parts`, `remote_sbom`). A manifest that does not
+/// read is refused with "update panpak" when that is the reason (`unreadable_manifest`, with the first `[trust].root` of the manifest).
+pub fn read_signed_manifest(ft: &Footer, toml_b: &[u8], block: &[u8]) -> Result<Manifest> {
+    match toml::from_str(std::str::from_utf8(toml_b).context("non-UTF-8 manifest")?) {
+        Ok(m) => Ok(m),
+        Err(e) => {
+            Err(unreadable_manifest(ft, toml_b, block, None).map_or_else(|| e.into(), |(n, ..)| n))
         }
-        let paths: Vec<&str> = critical.iter().map(|c| c.as_str()).collect::<Option<_>>()?;
-        if !paths.iter().all(|c| critical_path_form(c)) {
-            return None;
-        }
-        let unknown = paths.into_iter().find(|c| !known_critical(c))?;
-        let root = v.get("trust")?.get("root")?.as_array()?.first()?.as_str()?;
-        let vk = parse_pubkey(root).ok()?;
-        let sig = ed25519_dalek::Signature::from_bytes(&parse_sig_block(block).ok()?);
-        vk.verify_strict(
-            &package_message(ft.version, ft.flags, &ft.root, toml_b),
-            &sig,
-        )
-        .ok()?;
-        Some(unknown.to_string())
-    };
-    match newer() {
-        Some(c) => unknown_critical(&c),
-        None => err,
+    }
+}
+
+/// The manifest of an update, read before its key is checked against the pin. A manifest that does not read, that the pinned key signed
+/// and that asks for a newer panpak is refused as `check_reader` refuses it: `PANPAK-E0002` marked `NeedsNewer`, so that the background job
+/// says it once and does not count it as a failure. Signed by another key (a succession, or not the author), the error of the reading stays.
+pub fn read_update_manifest(
+    ft: &Footer,
+    toml_b: &[u8],
+    block: &[u8],
+    pin: &str,
+) -> Result<Manifest> {
+    match toml::from_str(std::str::from_utf8(toml_b).context("non-UTF-8 manifest")?) {
+        Ok(m) => Ok(m),
+        Err(e) => match unreadable_manifest(ft, toml_b, block, Some(pin)) {
+            None => Err(e.into()),
+            Some((n, kind, need, v)) => {
+                let text = |k: &str| {
+                    v.get("app")
+                        .and_then(|a| a.get(k))
+                        .and_then(|s| s.as_str())
+                        .unwrap_or("")
+                        .to_string()
+                };
+                let have = if kind == NeedKind::Format {
+                    FORMAT_LEVEL as u64
+                } else {
+                    0
+                };
+                Err(n.context(NeedsNewer {
+                    name: text("name"),
+                    version: text("version"),
+                    kind,
+                    need,
+                    have,
+                }))
+            }
+        },
     }
 }
 
@@ -1104,12 +1178,7 @@ pub fn require_format(man: &Manifest) -> Result<()> {
 pub fn check_format(man: &Manifest) -> Result<()> {
     require_format(man)?;
     let f = man.format.as_ref().expect("checked");
-    let newer = |what: String| {
-        coded(
-            ErrorCode::E0002,
-            format!("{what}: update panpak to the latest version"),
-        )
-    };
+    let newer = newer_than_this;
     if f.min_panpak == 0 || f.min_panpak > FORMAT_LEVEL {
         return Err(newer(format!(
             "this package needs panpak format level {}, and this panpak understands {FORMAT_LEVEL}",
@@ -2352,11 +2421,7 @@ pub fn verify_parts(
         "the parts of the package do not have the sizes of its footer"
     );
     let (toml_b, block) = man_and_sig.split_at(ft.man_len as usize);
-    let man: Manifest =
-        match toml::from_str(std::str::from_utf8(toml_b).context("non-UTF-8 manifest")?) {
-            Ok(m) => m,
-            Err(e) => return Err(unreadable_manifest(ft, toml_b, block, e.into())),
-        };
+    let man = read_signed_manifest(ft, toml_b, block)?;
     // Only to say the right thing about a package made before `[format]`: it would otherwise be told that its signature is not valid.
     require_format(&man)?;
     let vk = parse_pubkey(
@@ -2562,6 +2627,61 @@ mod tests {
         // A key that the list does not name: a malformed manifest, not a newer panpak.
         let e = check(&text("\"trust.root\""), &sk);
         assert_ne!(code_in(&e), ErrorCode::E0002, "{e:#}");
+    }
+
+    #[test]
+    fn a_new_key_of_format_with_a_higher_level_and_an_update_from_a_newer_panpak_say_to_update() {
+        let sk = ed25519_dalek::SigningKey::from_bytes(&[7u8; 32]);
+        let other = ed25519_dalek::SigningKey::from_bytes(&[8u8; 32]);
+        let key = format!("ed25519:{}", hex(sk.verifying_key().as_bytes()));
+        let other_key = format!("ed25519:{}", hex(other.verifying_key().as_bytes()));
+        let ft = Footer {
+            version: 1,
+            flags: 0,
+            index_off: 0,
+            index_len: 0,
+            man_off: 0,
+            man_len: 0,
+            root: [3u8; 32],
+        };
+        let block = |toml: &str| {
+            let sig = ed25519_dalek::Signer::sign(
+                &sk,
+                &package_message(ft.version, ft.flags, &ft.root, toml.as_bytes()),
+            );
+            encode_sig_block(&sig.to_bytes())
+        };
+        // [format] is closed: a key that comes with a higher level says the level.
+        let level2 = format!(
+            "{MIN_MAN}[format]\nmin_panpak = 2\ncritical = [\"trust.root\"]\ncompression = \"zstd\"\nchunking = \"fastcdc:16384:65536:262144\"\npacked_by = \"t\"\nfuture = 1\n[trust]\nroot = [\"{key}\"]\n"
+        );
+        let e = read_signed_manifest(&ft, level2.as_bytes(), &block(&level2)).unwrap_err();
+        assert_eq!(code_in(&e), ErrorCode::E0002, "{e:#}");
+        assert!(format!("{e:#}").contains("format level 2"), "{e:#}");
+        // The same key with level 1 is a malformed [format], not a newer panpak.
+        let level1 = level2.replace("min_panpak = 2", "min_panpak = 1");
+        let e = read_signed_manifest(&ft, level1.as_bytes(), &block(&level1)).unwrap_err();
+        assert_ne!(code_in(&e), ErrorCode::E0002, "{e:#}");
+        // An update with a new key of [host]: signed by the pinned key, it needs a newer panpak (the background job says it once).
+        let host = format!(
+            "{MIN_MAN}[format]\nmin_panpak = 1\ncritical = [\"host.future_need\", \"trust.root\"]\ncompression = \"zstd\"\nchunking = \"fastcdc:16384:65536:262144\"\npacked_by = \"t\"\n[trust]\nroot = [\"{key}\"]\n[host]\nfuture_need = \"x\"\n"
+        );
+        let e = read_update_manifest(&ft, host.as_bytes(), &block(&host), &key).unwrap_err();
+        assert_eq!(code_in(&e), ErrorCode::E0002, "{e:#}");
+        let n = needs_newer(&e).expect("marked");
+        assert_eq!(
+            (n.name.as_str(), n.version.as_str(), n.kind),
+            ("N", "1", NeedKind::Feature)
+        );
+        // The pin is another key (a succession, or not the author): the error of the reading, not a notice.
+        let e = read_update_manifest(&ft, host.as_bytes(), &block(&host), &other_key).unwrap_err();
+        assert!(
+            needs_newer(&e).is_none() && code_in(&e) != ErrorCode::E0002,
+            "{e:#}"
+        );
+        // A manifest that reads goes through as before.
+        let ok = host.replace("[host]\nfuture_need = \"x\"\n", "");
+        assert!(read_update_manifest(&ft, ok.as_bytes(), &block(&ok), &other_key).is_ok());
     }
 
     #[test]

@@ -230,10 +230,10 @@ impl Remote {
         Ok(bytes)
     }
 
-    /// The manifest, parsed and with the checks that come before its signature (the format, the fields).
-    fn manifest(&self) -> Result<panpak_core::Manifest> {
-        let man: panpak_core::Manifest =
-            toml::from_str(std::str::from_utf8(&self.man_b).context("non-UTF-8 manifest")?)?;
+    /// The manifest of an update, parsed and with the checks that come before its signature (the format, the fields). `pin` is the key of
+    /// the installed version: a manifest that does not read is said to need a newer panpak only when that key signed it.
+    fn manifest(&self, pin: &str) -> Result<panpak_core::Manifest> {
+        let man = panpak_core::read_update_manifest(&self.ft, &self.man_b, &self.sig_b, pin)?;
         panpak_core::require_format(&man)?;
         panpak_core::validate_manifest(&man)?;
         Ok(man)
@@ -750,7 +750,7 @@ fn cmd_update(
     let remote = Remote::open(&url, allow_insecure, timeout_secs)?;
     let ft = remote.ft.clone();
     let (man_b, sig_b) = (remote.man_b.clone(), remote.sig_b.clone());
-    let man = remote.manifest()?;
+    let man = remote.manifest(&pin.root)?;
     // The key MUST be the pin OR a succession signed by the pin.
     // The pin only changes when the version is applied (`cmd_apply` checks the succession again).
     let new_trust = panpak_core::trust::require(&man)?;
@@ -6754,8 +6754,8 @@ fn remote_sbom(
         Ok(b)
     };
     let man_b = range(ft.man_off, ft.man_off + ft.man_len - 1)?;
-    let man: panpak_core::Manifest =
-        toml::from_str(std::str::from_utf8(&man_b).context("non-UTF-8 manifest")?)?;
+    let sig_b = range(ft.man_off + ft.man_len, total - panpak_core::FOOTER_LEN - 1)?;
+    let man = panpak_core::read_signed_manifest(&ft, &man_b, &sig_b)?;
     panpak_core::require_format(&man)?;
     let key = panpak_core::parse_pubkey(
         panpak_core::trust::require(&man)?
@@ -6763,7 +6763,6 @@ fn remote_sbom(
             .first()
             .context("[trust] has no root")?,
     )?;
-    let sig_b = range(ft.man_off + ft.man_len, total - panpak_core::FOOTER_LEN - 1)?;
     let signed = panpak_core::package_message(ft.version, ft.flags, &ft.root, &man_b);
     key.verify_strict(&signed, &ed25519_dalek::Signature::from_bytes(&panpak_core::parse_sig_block(&sig_b)?))
         .map_err(|_| coded(ErrorCode::E1001, "invalid remote signature: the package is not whole or was not signed by the key it names"))?;

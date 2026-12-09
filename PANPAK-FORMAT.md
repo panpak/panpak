@@ -643,8 +643,8 @@ higher `min_panpak`. A package without it was made before the table existed (a t
 | `chunking` | text | how the files were cut (`fastcdc:<min>:<avg>:<max>`). Informative and signed. A Reader accepts any cut within the caps; the value is for the tools of the author (to cut the next version alike so that the delta stays small, to make the same bytes again) |
 | `packed_by` | text | the tool that made the package. Informative |
 
-The critical sections are `abi`, `release`, `trust`, `permissions`, `launch`, `runtime` and `env`; `app`, `format`, `desktop`, `origin`, `update` and
-`provenance` are not. A new section MUST be classified before a Reader can read it. Both the client (`install`, `update`, `doctor`) and
+The critical sections are `abi`, `release`, `trust`, `permissions`, `launch`, `runtime`, `host` and `env`; `app`, `format`, `desktop`, `origin`, `sbom`,
+`update` and `provenance` are not. A new section MUST be classified before a Reader can read it. Both the client (`install`, `update`, `doctor`) and
 the runtime that starts the app (`panpak-stub`) apply this check, so an old runtime used by a launcher does not skip a restricting field that
 only a newer client understands.
 
