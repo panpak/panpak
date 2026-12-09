@@ -746,7 +746,8 @@ refuses the package. Every key is optional. `panpak pack` writes `arch`, `glibc`
 | `bus` | `none` or `private` | the author | (at the start, a note and not a refusal) `none` asks nothing; `private` asks for a session bus and `xdg-dbus-proxy`; without them the app starts with no bridge to the session |
 
 A Reader MUST refuse a value that is not of the form (a malformed field), and MUST refuse with "update panpak" an `arch`, a display, a portal or a bus that it does not
-know: it cannot check it. An unknown key in the table is refused too. The name `host_contract` is reserved for a numbered promise by Panpak about what the view gives
+know: it cannot check it. An unknown key in the table is refused too. A Reader MUST also refuse (`PANPAK-E0007`) a package whose `glibc_carried` is given while the signed index has no entry under
+`.panpak/glibc/`, is missing while the index has one, or is lower than `glibc`. `install`, `update` and `doctor <package>` check it on the signed index; a start does not check it. The name `host_contract` is reserved for a numbered promise by Panpak about what the view gives
 (the layout, the environment, the portals relayed); it has no meaning yet and a Reader that finds it refuses the package like any unknown key.
 
 The keys are of two kinds. `arch`, `glibc`, `kernel` and `landlock` are properties of the **machine** (`glibc_carried` is a property of the package, which
