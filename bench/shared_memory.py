@@ -2,7 +2,13 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 """Memory of apps that run at the same time: what the shared files of the store save, and what the sandbox costs.
 
-Usage: python3 bench/shared_memory.py [--apps qownnotes,simplenote] [--reps 3] [--out DIR]
+Usage: python3 bench/shared_memory.py [--apps qownnotes,simplenote] [--reps 3] [--out DIR] [--use-my-session]
+
+--use-my-session gives `systemd-run` (and only it) the runtime folder and the session bus that this process was started with, so that it reaches the
+user's systemd and can make the scopes: tests/isolation.py, which this script imports, replaces both for everything else. The apps never get them
+(`env -i` with the variables of the arm). Without it the script stays isolated, and on a desktop `systemd-run --user` then cannot make a scope.
+For measurements by hand; the CI, scripts/ci-local.sh and the tests never use it (tests/shared_memory_session.py checks that without it the
+session does not reach `systemd-run`).
 
 Build the release binaries first. The inputs are the official AppImages of bench/inputs.py (two consecutive versions of each app). Everything runs
 under a headless Sway, in an isolated HOME below the work directory ($PANPAK_SHARED_MEMORY_WORK, default target/shared-memory). Nothing touches your home.
@@ -38,6 +44,9 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 os.environ.setdefault('PANPAK_PUBLIC_BENCH_WORK', os.environ.get('PANPAK_SHARED_MEMORY_WORK', str(ROOT / 'target/shared-memory')))
+# The runtime folder and the session bus this process was started with, read before tests/isolation.py replaces them: `--use-my-session` gives
+# them back to systemd-run.
+SESSION_AT_START = {k: os.environ.get(k) for k in ('XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS')}
 sys.path.insert(0, str(ROOT / 'tests'))
 sys.path.insert(0, str(ROOT / 'bench'))
 import inputs  # noqa: E402
@@ -110,17 +119,30 @@ def cg_stat(unit):
     return out
 
 
+# The environment of systemd-run: None is this process's own (isolated); `--use-my-session` sets the session's (`session_env`).
+SYSTEMD_ENV = None
+
+
+def session_env():
+    """This process's environment with the runtime folder and the session bus it was started with (`--use-my-session`)."""
+    rt = SESSION_AT_START['XDG_RUNTIME_DIR'] or f'/run/user/{UID}'
+    bus = SESSION_AT_START['DBUS_SESSION_BUS_ADDRESS'] or f'unix:path={rt}/bus'
+    if not Path(rt).is_dir():
+        raise SystemExit(f'--use-my-session: the runtime folder {rt} is not a folder: no session to use')
+    return dict(os.environ, XDG_RUNTIME_DIR=rt, DBUS_SESSION_BUS_ADDRESS=bus)
+
+
 def check_user_scope():
     """Each app runs in a scope of the user's systemd: fail now, with the reason, when this process cannot make one."""
     try:
         p = subprocess.run(['systemd-run', '--user', '--scope', '--quiet', '--collect', '--', 'true'], capture_output=True, text=True,
-                           stdin=subprocess.DEVNULL, timeout=60)
+                           stdin=subprocess.DEVNULL, timeout=60, env=SYSTEMD_ENV)
     except (OSError, subprocess.TimeoutExpired) as e:
         raise SystemExit(f'systemd-run --user cannot make a scope here ({e}): no app could be measured')
     if p.returncode:
         raise SystemExit(f'systemd-run --user cannot make a scope here (exit status {p.returncode}: {(p.stdout + p.stderr).strip()}): no app could be '
-                         f'measured. XDG_RUNTIME_DIR={os.environ.get("XDG_RUNTIME_DIR", "")}; tests/isolation.py replaces it and the session bus when it is '
-                         'imported, see docs/BENCHMARKS.md#memory-of-two-apps-that-run-at-the-same-time')
+                         f'measured. XDG_RUNTIME_DIR={(SYSTEMD_ENV or os.environ).get("XDG_RUNTIME_DIR", "")}; tests/isolation.py replaces it and the session bus when it is '
+                         'imported: --use-my-session gives the ones of your session to systemd-run, see docs/BENCHMARKS.md#memory-of-two-apps-that-run-at-the-same-time')
 
 
 def stop_unit(unit):
@@ -187,7 +209,7 @@ def run_case(sway, arm, rep, label, apps, evict_paths):
         unit = f'pm-{os.getpid()}-{arm}-{name}-{rep}'
         cmd = ['systemd-run', '--user', '--scope', '--quiet', '--collect', '--unit', unit, '-p', 'MemoryMax=4G', '-p', 'MemorySwapMax=2G', '--', 'env', '-i',
                *[f'{k}={v}' for k, v in env.items()], *map(str, argv)]
-        procs.append(subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True))
+        procs.append(subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, env=SYSTEMD_ENV))
         units.append(unit)
     ok = False
     try:
@@ -323,7 +345,12 @@ def main():
     ap.add_argument('--apps', default='qownnotes')
     ap.add_argument('--reps', type=int, default=3)
     ap.add_argument('--out', default=str(ROOT / 'docs/bench-data'))
+    ap.add_argument('--use-my-session', action='store_true', help='give systemd-run the runtime folder and session bus this process was started with '
+                    '(for measurements by hand; never in the CI or the tests)')
     a = ap.parse_args()
+    global SYSTEMD_ENV
+    if a.use_my_session:
+        SYSTEMD_ENV = session_env()
     check_user_scope()
     for b in ('panpak', 'panpak-stub'):
         if not (BIN / b).exists():

@@ -399,7 +399,7 @@ take 85.7 MiB with panpak, 117.2 MiB with two unpacked copies and 148.7 MiB with
 65.8 with the copies, 81.6 and 78.6 with the AppImages; by the cgroup counters, 173.1, 261.0 and 293.7 MiB. That run needed `systemd-run` and `systemctl` to see
 the real runtime folder and session bus (`bench-data/readme-2026-12-09/shim/`): since fd17399 `tests/isolation.py`, which the script imports, replaces them, and
 without the shims no app starts. The script then wrote rows with ok=0 and exited with status 0; it now stops before anything else with the reason that `systemd-run`
-gives, and also when the first start of an app shows no window or an app has no median in an arm (`tests/shared_memory_fails.py`). The reading below is about the table of 2026-11-16.
+gives, and also when the first start of an app shows no window or an app has no median in an arm (`tests/shared_memory_fails.py`). The option `--use-my-session` now does what the shims did: it gives `systemd-run`, and only it, the runtime folder and the session bus that the script was started with; the apps still get `env -i`. It is for measurements by hand: the CI, `scripts/ci-local.sh` and the tests never use it, and `tests/shared_memory_session.py` checks that without it the session does not reach `systemd-run`. The reading below is about the table of 2026-11-16.
 
 Reading: starting the second version when the new one already runs adds 23.2 MiB with panpak, 54.1 MiB with two unpacked copies and 68.6 MiB with two AppImages (both minus the new alone). With both running, panpak uses 27.9 MiB (24%) less than
 two unpacked copies and 57.6 MiB (39%) less than two AppImages; by the cgroup counters, 52 and 84 MiB less. The saving is in file pages only (file PSS of both: 58.2 MiB for panpak, 87.7 for
@@ -416,7 +416,7 @@ Limits specific to this measurement:
 - PSS counts mapped pages; the cgroup counters also count page cache that the apps read but do not map, charged to the scope that touched it first.
 
 ```sh
-python3 bench/shared_memory.py --apps qownnotes --reps 5   # needs sway, bubblewrap, systemd --user and the inputs of bench/inputs.py
+python3 bench/shared_memory.py --apps qownnotes --reps 5 --use-my-session   # needs sway, bubblewrap, systemd --user and the inputs of bench/inputs.py
 ```
 
 ## Against Flatpak: disk, bytes downloaded, translations
