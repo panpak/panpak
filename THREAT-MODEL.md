@@ -395,8 +395,9 @@ Ubuntu 24.04 (closed list and direct checks; the stub itself was run only with t
   can), and the input method portals of IBus and Fcitx (a context answers only the app that made it; the buses of IBus and Fcitx stay closed).
 - With `remote_desktop`: the remote desktop portal, which sends keys and pointer events to every app; with a remembered choice the app can
   start a session with no one at the computer. A remote desktop session can also carry a capture of the screen.
-- With the category `camera`: the camera portal, and the capture nodes of V4L2 in the view with their ioctls (the kernel surface of the
-  camera drivers).
+- With the category `camera`: the camera portal, and the V4L2 nodes that only capture video, in the view with their ioctls (the kernel surface of the
+  camera drivers); a node that can also output video (a virtual camera that shows both sides) is not given, so the app cannot feed a camera
+  that other apps read.
 - The properties of the portal (`Properties.Get`, `GetAll`) for the interfaces open to the app: the proxy cannot select a call by its
   arguments, so the router is the only layer that decides by interface, and it refuses what it cannot read.
 - *Identity.* The portal treats a host app as trusted (location is exact, background is

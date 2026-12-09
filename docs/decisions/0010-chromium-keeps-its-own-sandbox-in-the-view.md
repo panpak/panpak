@@ -147,7 +147,7 @@ Numbered Q1-Q5, so that they are not mistaken for D1-D7. Q1, Q2 and Q5 are about
   refuse a request to remember the choice (`persist_mode`, `restore_token`), as Flatpak does not: without it, control of a computer with no
   one in front of it would not exist. The sentence at install says so. To verify in the pull request of the code, with real RustDesk: that it
   uses the token for access with no one at the computer, and how the choice is revoked on GNOME and on KDE (for `doctor` or the documentation).
-- **Q2. Camera.** `devices = ["camera"]` means the camera of the computer: its capture devices (the `/dev/video*` nodes that capture video, asked with `VIDIOC_QUERYCAP` at each start; V4L2, which Chromium uses by
+- **Q2. Camera.** `devices = ["camera"]` means the camera of the computer: its capture devices (the `/dev/video*` nodes that capture video and do nothing else, asked with `VIDIOC_QUERYCAP` at each start; V4L2, which Chromium uses by
   default; not the nodes that only output video, the memory-to-memory encoders and decoders, nor `/dev/media*`) and the camera portal. It is not open to every app: a program that opens the device is never asked, and xdg-desktop-portal before
   1.21 gives the camera to an app outside Flatpak without a question (1.20.3, `src/camera.c:189-197`; per app again from 1.21.0,
   xdg-desktop-portal pull request 1762). Level Attention, as the microphone.

@@ -523,10 +523,12 @@ shows the camera is not measured: THREAT-MODEL.md, KL-30):
 - the camera portal, `org.freedesktop.portal.Camera` (§9.5);
 - the video capture devices of the host, as programs that use V4L2 open them (Chromium does by default). At each start the runtime asks
   every `/dev/video*` character device for its capabilities (`VIDIOC_QUERYCAP`, the device capabilities when the driver gives them) and puts
-  in the isolated view only the nodes that capture video (`V4L2_CAP_VIDEO_CAPTURE` or `V4L2_CAP_VIDEO_CAPTURE_MPLANE`) and are not
-  memory-to-memory devices (`V4L2_CAP_VIDEO_M2M`, `V4L2_CAP_VIDEO_M2M_MPLANE`), with the Landlock rights to read and write them and, from
-  Landlock V5, the device ioctl right (§9). Nodes that only output video, the encoders and decoders, the `/dev/media*` nodes, a link, and a
-  node that cannot be opened or asked are left out. A virtual camera is seen from its capture side, and is given as a camera. A camera
+  in the isolated view only the nodes that capture video and do nothing else: `V4L2_CAP_VIDEO_CAPTURE` or `V4L2_CAP_VIDEO_CAPTURE_MPLANE`,
+  and none of `V4L2_CAP_VIDEO_OUTPUT`, `V4L2_CAP_VIDEO_OUTPUT_MPLANE`, `V4L2_CAP_VIDEO_M2M` and `V4L2_CAP_VIDEO_M2M_MPLANE`; they get the
+  Landlock rights to read and write them and, from Landlock V5, the device ioctl right (§9). Nodes that output video (also those that both
+  capture and output, through which the app could become the source of a camera that other apps read), the encoders and decoders, the
+  `/dev/media*` nodes, a link, and a node that cannot be opened or asked are left out. A virtual camera that shows only its capture side (as
+  v4l2loopback with `exclusive_caps=1` while its producer is attached) is given as a camera; one that shows both sides is not. A camera
   plugged in after the start is not in the view until the next start.
 
 The person is not always asked before the camera is used: a program that opens the device is never asked, and xdg-desktop-portal before 1.21
