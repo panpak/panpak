@@ -411,11 +411,26 @@ def main():
         {"path": ".panpak/glibc/libc.so.6", "mode": 0o755, "kind": "file", "size": len(b"glibc-family"), "chunks": [1]},
     ], family[2] + [comp_libc])
     put("valid-host-glibc-family.panpak", assemble(STUB, encode_index(*family[:2]), manifest(extra='[host]\nglibc = "2.39"\nglibc_carried = "2.41"\n'), blobs=family[2]), True)
-    bad_host("invalid-host-glibc-carried-form.panpak", manifest(extra='[host]\nglibc_carried = "2.x"\n'), "host.glibc_carried")
+    # Only the form is wrong: the tree carries the family, so the rules below would accept the key.
+    put("invalid-host-glibc-carried-form.panpak", assemble(STUB, encode_index(*family[:2]), manifest(extra='[host]\nglibc_carried = "2.x"\n'), blobs=family[2]), False, ["invalid manifest field host.glibc_carried"])
+    EXPECTED["invalid-host-glibc-carried-form.panpak"]["code"] = "PANPAK-E0007"
     # glibc_carried is there exactly when the tree has .panpak/glibc/, and it is never lower than glibc (sections 3.1.11, 7.7).
     put("invalid-host-glibc-carried-without-family.panpak", assemble(STUB, encode_index(*std_index()[:2]), manifest(extra='[host]\nglibc = "2.39"\nglibc_carried = "2.41"\n'), blobs=std_index()[2]), False, ["no .panpak/glibc/"])
     put("invalid-host-glibc-family-without-carried.panpak", assemble(STUB, encode_index(*family[:2]), manifest(extra='[host]\nglibc = "2.39"\n'), blobs=family[2]), False, ["no glibc_carried"])
     put("invalid-host-glibc-carried-lower.panpak", assemble(STUB, encode_index(*family[:2]), manifest(extra='[host]\nglibc = "2.41"\nglibc_carried = "2.39"\n'), blobs=family[2]), False, ["lower than host.glibc"])
+    for name in ("invalid-host-glibc-carried-without-family.panpak", "invalid-host-glibc-family-without-carried.panpak", "invalid-host-glibc-carried-lower.panpak"):
+        EXPECTED[name]["code"] = "PANPAK-E0007"
+    # The versions are numbers (2.10 is higher than 2.9), and "not lower" accepts the same version.
+    put("valid-host-glibc-carried-numeric.panpak", assemble(STUB, encode_index(*family[:2]), manifest(extra='[host]\nglibc = "2.9"\nglibc_carried = "2.10"\n'), blobs=family[2]), True)
+    put("valid-host-glibc-carried-equal.panpak", assemble(STUB, encode_index(*family[:2]), manifest(extra='[host]\nglibc = "2.41"\nglibc_carried = "2.41"\n'), blobs=family[2]), True)
+    # The family is the folder .panpak/glibc, even empty; a folder whose name only starts with it is not the family.
+    empty = std_index()
+    empty = (empty[0], empty[1] + [{"path": ".panpak", "mode": 0o755, "kind": "dir"}, {"path": ".panpak/glibc", "mode": 0o755, "kind": "dir"}], empty[2])
+    put("valid-host-glibc-family-empty-folder.panpak", assemble(STUB, encode_index(*empty[:2]), manifest(extra='[host]\nglibc_carried = "2.41"\n'), blobs=empty[2]), True)
+    trap = std_index()
+    trap = (trap[0], trap[1] + [{"path": ".panpak", "mode": 0o755, "kind": "dir"}, {"path": ".panpak/glibc-old", "mode": 0o755, "kind": "dir"}], trap[2])
+    put("invalid-host-glibc-carried-prefix-not-family.panpak", assemble(STUB, encode_index(*trap[:2]), manifest(extra='[host]\nglibc_carried = "2.41"\n'), blobs=trap[2]), False, ["no .panpak/glibc/"])
+    EXPECTED["invalid-host-glibc-carried-prefix-not-family.panpak"]["code"] = "PANPAK-E0007"
     bad_host("invalid-host-display-unknown.panpak", manifest(extra='[host]\ndisplay = ["mir"]\n'), "update panpak")
     bad_host("invalid-host-arch-unknown.panpak", manifest(extra='[host]\narch = "riscv64"\n'), "update panpak")
     bad_host("invalid-host-bus-unknown.panpak", manifest(extra='[host]\nbus = "shared"\n'), "update panpak")
