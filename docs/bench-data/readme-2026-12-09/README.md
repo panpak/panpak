@@ -20,7 +20,7 @@ one of 2026-12-02 (`docs/bench-data/readme-2026-12-02/run.sh`, `run2.sh`).
 | `run3.sh`, `shim/`, `shared-memory*.{txt,csv}` | memory of two versions of QOwnNotes. The first try in `run.sh` started nothing (every case ok=0): since fd17399 `tests/isolation.py` replaces `XDG_RUNTIME_DIR` and the session bus when it is imported, and `systemd-run --user` cannot reach the user manager. `run3.sh` ran it again with `shim/systemd-run` and `shim/systemctl` first in PATH, which give the real runtime folder and bus to those two commands only (the apps get `env -i`, as before) |
 | `shared-chunks.txt` | chunks in common between Text Editor and Ghostty (the packages of `harness-source-1`); the first try failed because its work folder did not exist (`run3.sh` made it) |
 | `repro-te.txt` | Text Editor built a second time (`--no-cache`, the same image and key): the two packages are identical (`cmp`) |
-| `newrows.py`, `panpak-*.json`, `flatpak-*.json`, `flatpak-locale-remote-info.json`, `newrows-log.txt` | the three new rows: disk, bytes downloaded and translations, Panpak against Flatpak (below) |
+| `newrows.py`, `panpak-*.json`, `flatpak-*.json`, `flatpak-locale-remote-info.json`, `flatpak-system-list.txt` (read after the rounds), `newrows-log.txt` | the three new rows: disk, bytes downloaded and translations, Panpak against Flatpak (below) |
 
 ## The three new rows (`newrows.py`)
 

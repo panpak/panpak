@@ -448,9 +448,9 @@ Limits:
 - Flatpak's Locale extensions also carry the translations of every library of the runtime; Panpak installs only the `.mo` files of the domains that the
   files of the app use. qBittorrent keeps its own translations inside its program on both sides (not counted).
 - One computer and one network; Flatpak's bytes are counted at the interface, Panpak's at a local server.
-- The system installation of Flatpak on this computer held org.freedesktop.Platform 25.08 with its GL.default and codecs-extra extensions; the
-  user installation of every round installed its own copies of them (the `list` of `flatpak-*.json`), and neither runtime of the two apps was
-  there. `bench/against_flatpak.py` writes what the system installation holds in its log: a runtime there can make Flatpak's numbers too small.
+- The system installation of Flatpak on this computer holds org.freedesktop.Platform 25.08 with its GL.default 25.08 and codecs-extra 25.08
+  extensions (`flatpak-system-list.txt`, read after the rounds); the user installation of every round installed its own copies of those extensions
+  (the `list` of `flatpak-*.json`), and neither runtime of the two apps was there. `bench/against_flatpak.py` writes what the system installation holds in its log: a runtime there can make Flatpak's numbers too small.
 
 ```sh
 python3 tests/apps/run.py --apps tests/apps/apps.example.toml --group source   # builds the packages in target/apps-harness/pkg
