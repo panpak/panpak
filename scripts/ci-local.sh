@@ -85,14 +85,15 @@ fi
 # hashes: Rust, Cargo, the crates and what they embed (po/, data/, the license files), the build scripts and the pinned Zig. This script and
 # scripts/ci-changes.sh, which classify the files, count too: the script that decides does not decide on itself. So do REPRODUCIBLE-HASHES.md
 # (the full run makes the double build) and README.md and docs/ERRORS.md (two cargo tests read them). In doubt (a base that is not a commit or
-# has no merge base with HEAD, a diff that cannot be read, a file with an unusual name) it is not, and the full run is.
+# has no merge base with HEAD, a diff that cannot be read) it is not, and the full run is. The names are read with -z and split on NUL before the
+# shell sees them (a command substitution drops NUL bytes); a name with a newline is split in two, and each half still meets the rules of its end.
 compiled=""
 unreadable=false
 if [ "$level" = quick ]; then
 	# The list must be read for sure: a base that is not a commit, or has no merge base with HEAD, or a git diff that fails, is a doubt.
 	if git rev-parse --verify --quiet "$base^{commit}" >/dev/null && git merge-base "$base" HEAD >/dev/null 2>&1 &&
-		changed_raw=$(git diff -z --name-only --no-renames "$base...HEAD" 2>/dev/null); then
-		compiled=$(printf '%s' "$changed_raw" | tr '\0' '\n' | grep -E '^"|\.rs$|(^|/)(Cargo\.(toml|lock)|build\.rs|rust-toolchain\.toml|about\.toml)$|^(panpak|panpak-core|panpak-stub|panpak-icon|testsupport|fuzz|po|data|\.cargo)/|^scripts/(zig-cc|zig-ar|zig-env\.sh|code-epoch\.sh|repro-build\.sh|ci-local\.sh|ci-changes\.sh)$|^tools/requirements-zig\.txt$|^(LICENSE-APACHE|LICENSE-MIT|NOTICE|THIRD-PARTY-LICENSES|REPRODUCIBLE-HASHES\.md|README\.md|docs/ERRORS\.md)$' | head -n 1 || true)
+		changed_all=$(set -o pipefail; git diff -z --name-only --no-renames "$base...HEAD" 2>/dev/null | tr '\0' '\n'); then
+		compiled=$(printf '%s\n' "$changed_all" | grep -E '\.rs$|(^|/)(Cargo\.(toml|lock)|build\.rs|rust-toolchain\.toml|about\.toml)$|^(panpak|panpak-core|panpak-stub|panpak-icon|testsupport|fuzz|po|data|\.cargo)/|^scripts/(zig-cc|zig-ar|zig-env\.sh|code-epoch\.sh|repro-build\.sh|ci-local\.sh|ci-changes\.sh)$|^tools/requirements-zig\.txt$|^(LICENSE-APACHE|LICENSE-MIT|NOTICE|THIRD-PARTY-LICENSES|REPRODUCIBLE-HASHES\.md|README\.md|docs/ERRORS\.md)$' | head -n 1 || true)
 	else
 		unreadable=true
 		compiled="the changed files of $base...HEAD could not be read"

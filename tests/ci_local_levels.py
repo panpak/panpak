@@ -132,6 +132,20 @@ def main():
         # An unknown base is not a reason to skip anything: the level is full.
         rc, out = level(repo, 'no-such-branch')
         need(rc == 0 and 'level full' in out, out)
+        # Several files at once: the compiled one is found wherever it is in the list (not only first or last), also this script among documents.
+        for files, want in ((('a.md', 'panpak-core/x.rs', 'z.md'), 'panpak-core/x.rs'), (('CHANGELOG.md', 'CONTRIBUTING.md', 'scripts/ci-local.sh', 'tests/x2.py'), 'scripts/ci-local.sh'),
+                            (('a.md', 'docs/b.md', 'tests/y.py'), None)):
+            git(repo, 'checkout', '-q', '-B', 'q-many', 'main')
+            for path in files:
+                f = repo / path
+                f.parent.mkdir(parents=True, exist_ok=True)
+                f.write_text((f.read_text() if f.exists() else '') + '# a change\n')
+                git(repo, 'add', '--', path)
+            git(repo, 'commit', '-q', '-m', 'many')
+            rc, out = level(repo, '--quick')
+            expect = f'compiled code changed in main...HEAD ({want})' if want else 'no compiled code changed'
+            need(rc == 0 and expect in out, f'{files}: {out}')
+        git(repo, 'checkout', '-q', 'readme')
         # Nor with --quick: a base that is not a commit, or that has no merge base with HEAD, is a doubt, and the check before the push is --full.
         rc, out = level(repo, '--quick', 'no-such-branch')
         need(rc == 0 and 'the changed files of no-such-branch...HEAD could not be read: the check before the push is --full' in out, out)
