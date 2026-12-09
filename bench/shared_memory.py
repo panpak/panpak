@@ -140,9 +140,12 @@ def check_user_scope():
     except (OSError, subprocess.TimeoutExpired) as e:
         raise SystemExit(f'systemd-run --user cannot make a scope here ({e}): no app could be measured')
     if p.returncode:
-        raise SystemExit(f'systemd-run --user cannot make a scope here (exit status {p.returncode}: {(p.stdout + p.stderr).strip()}): no app could be '
-                         f'measured. XDG_RUNTIME_DIR={(SYSTEMD_ENV or os.environ).get("XDG_RUNTIME_DIR", "")}; tests/isolation.py replaces it and the session bus when it is '
-                         'imported: --use-my-session gives the ones of your session to systemd-run, see docs/BENCHMARKS.md#memory-of-two-apps-that-run-at-the-same-time')
+        head = (f'systemd-run --user cannot make a scope here (exit status {p.returncode}: {(p.stdout + p.stderr).strip()}): no app could be '
+                f'measured. XDG_RUNTIME_DIR={(SYSTEMD_ENV or os.environ).get("XDG_RUNTIME_DIR", "")}')
+        if SYSTEMD_ENV is None:
+            raise SystemExit(head + '; tests/isolation.py replaces it and the session bus when it is imported: --use-my-session gives the ones of your '
+                             'session to systemd-run, see docs/BENCHMARKS.md#memory-of-two-apps-that-run-at-the-same-time')
+        raise SystemExit(head + ' (the runtime folder and the session bus of your session, given by --use-my-session): is the user\'s systemd running?')
 
 
 def stop_unit(unit):

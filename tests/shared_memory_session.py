@@ -51,9 +51,13 @@ def main():
             problems.append('without the option systemd-run was not run: ' + text[-300:])
         elif got[0] == str(session) or got[1] == bus:
             problems.append(f'without the option systemd-run got the session: XDG_RUNTIME_DIR={got[0]} DBUS_SESSION_BUS_ADDRESS={got[1]}')
+        if 'replaces it and the session bus' not in text:
+            problems.append('without the option the message does not name tests/isolation.py and --use-my-session')
         got, text = run(d, session, bus, ['--use-my-session'])
         if got != (str(session), bus):
             problems.append(f'with --use-my-session systemd-run got {got}, expected the session {(str(session), bus)}: ' + text[-300:])
+        if "given by --use-my-session): is the user's systemd running?" not in text:
+            problems.append('with the option the message does not say that the session was given')
         if list((d / 'out').iterdir()):
             problems.append('files written')
         if problems:
