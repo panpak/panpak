@@ -11,6 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import appcfg  # noqa: E402
+import conversion_list  # noqa: E402
 import display  # noqa: E402
 import ed25519  # noqa: E402
 import pipeline  # noqa: E402
@@ -205,6 +206,82 @@ class ConvertOnce(unittest.TestCase):
             self.assertEqual(len(calls), 1, calls)
             self.assertNotIn("--allow-missing", calls[0])
             self.assertTrue(pkg.exists())
+
+
+class OneListOfConversions(unittest.TestCase):
+    """The bench (bench/silverblue/make_conversions.py) and the harness (the key `conversion`) read the options of a conversion from one list,
+    bench/silverblue/conversions/conversions.toml, so that the two cannot drift apart again (GIMP once had another entry and no appended gimprc here)."""
+    GIMP = '[apps.gimp]\nkind = "gtk"\nid = "org.panpaktest.GIMP"\nconversion = "gimp"\nurl = "https://example.invalid/v3.2/GIMP-3.2.8-x86_64.AppImage"\n'
+
+    def test_the_harness_takes_options_hash_and_permissions_from_the_list(self):
+        conv = conversion_list.load()["gimp"]
+        apps, _ = appcfg.parse(self.GIMP)
+        g = apps["gimp"]
+        self.assertEqual(g.convert_opts, ["--version", "3.2.8", *conv.options()])
+        self.assertEqual(g.sha256, "8b43dc23e58a1b66ace9dd6d4d5f7e8532f3398e6109f95a1ec0b6ad036aa250")
+        self.assertIsNone(g.permissions, "the permissions go to convert, no block is added")
+        opts = g.convert_opts
+        self.assertEqual(opts[opts.index("--entry") + 1], "AppRun")
+        appended = opts[opts.index("--append") + 1]
+        self.assertTrue(appended.startswith("usr/etc/gimp/3.0/gimprc="))
+        self.assertTrue(Path(appended.split("=", 1)[1]).is_file())
+        self.assertTrue(Path(opts[opts.index("--permissions") + 1]).is_file())
+
+    def test_the_bench_converts_with_the_same_options(self):
+        sys.path.insert(0, str(HERE.parents[1] / "bench" / "silverblue"))
+        import make_conversions  # noqa: E402
+        calls = []
+        want = {f: s for c in conversion_list.load().values() for _, f, s in c.versions}
+        old = (make_conversions.sha256, make_conversions.subprocess.run, sys.argv)
+        make_conversions.sha256 = lambda p: want[Path(p).name]
+        make_conversions.subprocess.run = lambda cmd, **kw: calls.append(cmd) or type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                sys.argv = ["make_conversions.py", "--appimages", "/a", "--out", d, "--key", "/k", "--update-url-base", "https://h:1", "--panpak", "/p", "gimp"]
+                make_conversions.main()
+        finally:
+            make_conversions.sha256, make_conversions.subprocess.run, sys.argv = old
+        apps, _ = appcfg.parse(self.GIMP)
+        current = calls[-1]
+        start = current.index("--secret-file") + 2
+        self.assertEqual(current[start:start + len(apps["gimp"].convert_opts) - 2], apps["gimp"].convert_opts[2:])
+
+    def test_mistakes_are_named(self):
+        url = 'url = "https://example.invalid/GIMP-3.2.8-x86_64.AppImage"\n'
+        head = '[apps.a]\nkind = "gtk"\nid = "x.y"\n'
+        cases = {
+            head + 'conversion = "nope"\n' + url: "no conversion named 'nope'",
+            head + 'conversion = "gimp"\nurl = "https://example.invalid/Other.AppImage"\n': "not a file of the conversion gimp",
+            head + 'conversion = "gimp"\nconvert_opts = ["--entry", "x"]\n' + url: "no recipe, convert_opts, sha256 or permissions",
+            head + 'conversion = "gimp"\npermissions = "[permissions]\\n"\n' + url: "no recipe, convert_opts, sha256 or permissions",
+        }
+        for text, want in cases.items():
+            with self.assertRaisesRegex(appcfg.ConfigError, want, msg=text):
+                appcfg.parse(text)
+
+    def test_a_conversion_is_not_signed_again(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            fake = d / "panpak"
+            fake.write_text(FAKE_PANPAK)
+            fake.chmod(0o755)
+            (d / "base-package").write_bytes(b"converted")
+            ctx = object.__new__(pipeline.Ctx)
+            ctx.work, ctx.pkgs, ctx.panpak, ctx.stub, ctx.keyfile = d, d, fake, d / "stub", d / "harness.key"
+            apps, _ = appcfg.parse(self.GIMP)
+            pkg, _ = pipeline.convert(ctx, apps["gimp"], "k1", (d / "src.AppImage", "digest", []))
+            self.assertEqual(pkg.read_bytes(), b"converted")
+            call = (d / "calls.log").read_text()
+            self.assertIn("--permissions", call)
+
+    def test_the_cache_key_follows_the_files_of_the_conversion(self):
+        apps, _ = appcfg.parse(self.GIMP)
+        g = apps["gimp"]
+        ctx = object.__new__(pipeline.Ctx)
+        ctx.digests = ("a", "b")
+        k = pipeline.cache_key(ctx, g, "src")
+        g.conversion_digest = "other"
+        self.assertNotEqual(k, pipeline.cache_key(ctx, g, "src"))
 
 
 class Readers(unittest.TestCase):

@@ -15,6 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import isolation  # noqa: E402
+import appcfg  # noqa: E402
 import display  # noqa: E402
 import ed25519  # noqa: E402
 import sigfmt  # noqa: E402
@@ -77,9 +78,10 @@ class Ctx:
 
 
 def cache_key(ctx, app, source_digest):
-    """What a cached package depends on: the source (the AppImage's hash or the recipe's text), the two binaries and the options of the app."""
+    """What a cached package depends on: the source (the AppImage's hash or the recipe's text), the two binaries and the options of the app (with the
+    files that the options of a conversion name)."""
     h = hashlib.sha256()
-    for part in (source_digest, *ctx.digests, json.dumps([app.convert_opts, app.permissions, app.id], sort_keys=True)):
+    for part in (source_digest, *ctx.digests, json.dumps([app.convert_opts, app.permissions, app.id, app.conversion_digest], sort_keys=True)):
         h.update(part.encode() + b"\0")
     return h.hexdigest()[:24]
 
@@ -90,7 +92,7 @@ def fetch(ctx, app):
     """The AppImage, downloaded once (curl) and checked against the hash of the config when there is one. Returns (path, notes)."""
     d = ctx.downloads / app.name
     d.mkdir(parents=True, exist_ok=True)
-    path = d / app.url.rsplit("/", 1)[1].replace("%2B", "+")
+    path = d / appcfg.url_file(app.url)
     notes = []
     if not path.exists():
         r = sh(["curl", "-sSL", "--fail", "--retry", "2", "-m", "1500", "-o", str(path) + ".part", app.url], timeout=1700)
@@ -138,8 +140,11 @@ def convert(ctx, app, key, fetched):
     r = sh(cmd, env={**BASE_ENV, "HOME": str(ctx.work)})
     if r.returncode != 0:
         raise StepError("panpak convert failed: " + (r.stdout + r.stderr).strip()[-400:])
-    add_permissions(base, pkg, app.permissions, ctx.seed())
-    base.unlink(missing_ok=True)
+    if app.permissions is None:  # a conversion of the list: `convert` had its permissions
+        os.replace(base, pkg)
+    else:
+        add_permissions(base, pkg, app.permissions, ctx.seed())
+        base.unlink(missing_ok=True)
     return pkg, notes
 
 
