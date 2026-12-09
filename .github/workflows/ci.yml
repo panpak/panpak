@@ -489,6 +489,9 @@ jobs:
       - name: bench/shared_memory.py fails with the reason when it cannot start an app (no systemd user scope)
         timeout-minutes: 2
         run: python3 tests/with_timeout.py 60 tests/shared_memory_fails.py
+      - name: The memory benchmark gives the session to systemd-run only with --use-my-session
+        timeout-minutes: 2
+        run: python3 tests/with_timeout.py 60 tests/shared_memory_session.py
       - name: The app harness (list of apps, signing, window readers; no network)
         timeout-minutes: 3
         run: python3 -m unittest discover -s tests/apps -p 'test_*.py'
