@@ -925,9 +925,8 @@ Status of the project: pre-beta.
     `__ptrace_may_access`), so an ancestor could attach with `PTRACE_ATTACH` during the life of the monitor; a file that the user can
     read leaves the process dumpable after `exec` (`fs/exec.c`, `would_dump`), and a tracer attached before the `exec` keeps the
     registers even of a process that is not dumpable (`kernel/ptrace.c`: the dumpable check covers memory, not `PTRACE_SETREGSET`).
-  - The mitigation is to be designed, for example starting the sandbox helper only from the user's session manager, so that the only
-    ancestor is the session manager itself (not enough alone: other paths of the same class are listed for that design); it also depends on the comparison with Ubuntu's own profile for `/usr/bin/bwrap`, which the maintainer
-    handles outside this document. Until the maintainer decides, the code of the sandbox helper MUST NOT be written.
+  - The mitigation is to be designed, and it depends also on the outcome of the comparison with Ubuntu's own profile for `/usr/bin/bwrap`,
+    which the maintainer handles outside this document. Until the maintainer decides, the code of the sandbox helper MUST NOT be written.
 
   **Explained: one line of `chrome://sandbox`.** Through the sandbox helper Chrome says "Ptrace Protection with Yama LSM (Non-broker): No";
   the Chrome of Flathub on the same VM says "Yes". Chromium computes that line as "Yama enforcing and the renderers not in a user namespace
