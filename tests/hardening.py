@@ -44,6 +44,8 @@ out['io_uring_setup'] = sc(N['io_uring_setup'], 1, 0)[1]
 out['clone3'] = sc(N['clone3'], 0, 0)[1]
 out['fsopen'] = sc(N['fsopen'], 0, 0)[1]
 out['open_tree'] = sc(N['open_tree'], -100, 0, 0)[1]
+# open_tree_attr (467, Linux 6.15): without the filter a NULL path gives EFAULT; a kernel older than 6.15 gives ENOSYS anyway.
+out['open_tree_attr'] = sc(467, -100, 0, 0, 0, 0)[1]
 out['bpf'] = sc(N['bpf'], 0, 0, 0)[1]
 out['unshare_newuser'] = sc(N['unshare'], 0x10000000)[1]
 out['ptrace'] = sc(N['ptrace'], 0, 0, 0, 0)[1]
@@ -97,7 +99,7 @@ if '--hold' in sys.argv:
 '''
 
 WANT = {
-    'io_uring_setup': 'ENOSYS', 'clone3': 'ENOSYS', 'fsopen': 'ENOSYS', 'open_tree': 'ENOSYS',
+    'io_uring_setup': 'ENOSYS', 'clone3': 'ENOSYS', 'fsopen': 'ENOSYS', 'open_tree': 'ENOSYS', 'open_tree_attr': 'ENOSYS',
     'bpf': 'EPERM', 'unshare_newuser': 'EPERM', 'ptrace': 'EPERM', 'tiocsti': 'EPERM', 'personality_rix': 'EPERM',
     'userfaultfd': 'EPERM', 'perf_event_open': 'EPERM', 'keyctl': 'EPERM', 'mount': 'EPERM', 'setns': 'EPERM',
     'x32_getpid': 'EPERM',

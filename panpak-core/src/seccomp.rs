@@ -72,6 +72,10 @@ const SOCKET_FAMILIES_OK: &[u32] = &[
 const EPERM: u32 = libc::EPERM as u32;
 const ENOSYS: u32 = libc::ENOSYS as u32;
 
+/// `open_tree_attr` (Linux 6.15): `open_tree` that also sets the attributes of the copy, as `mount_setattr` does. The number is the same on
+/// x86_64 and aarch64 (the shared table of new calls); the `libc` crate does not have it for these two yet.
+const SYS_OPEN_TREE_ATTR: i64 = 467;
+
 /// How a call is judged.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Check {
@@ -153,6 +157,12 @@ const RULES: &[Rule] = &[
     rule!(SYS_move_mount, NOSYS, "new mount API"),
     rule!(SYS_open_tree, NOSYS, "new mount API (also clones a mount tree)"),
     rule!(SYS_mount_setattr, NOSYS, "new mount API"),
+    Rule {
+        nr: SYS_OPEN_TREE_ATTR,
+        name: "SYS_open_tree_attr",
+        check: NOSYS,
+        why: "new mount API (open_tree that also sets the attributes of the copy)",
+    },
     // Namespaces and file handles.
     rule!(SYS_setns, DENY, "enters the namespaces of another process"),
     rule!(SYS_unshare, Check::Namespaces { time: true }, "a new user namespace gives a program the capabilities of its own that open the rest of the kernel"),
@@ -632,6 +642,10 @@ mod tests {
             "SYS_fsmount",
             "SYS_move_mount",
             "SYS_open_tree",
+            "SYS_open_tree_attr",
+            "SYS_fsconfig",
+            "SYS_fspick",
+            "SYS_mount_setattr",
             "SYS_unshare",
             "SYS_clone",
             "SYS_clone3",
@@ -662,8 +676,18 @@ mod tests {
         assert_eq!(judge(libc::SYS_io_uring_setup, [0; 6]), errno(ENOSYS));
         assert_eq!(judge(libc::SYS_clone3, [0; 6]), errno(ENOSYS));
         assert_eq!(judge(libc::SYS_open_tree, [0; 6]), errno(ENOSYS));
+        assert_eq!(judge(SYS_OPEN_TREE_ATTR, [0; 6]), errno(ENOSYS));
         assert_eq!(judge(libc::SYS_bpf, [0; 6]), errno(EPERM));
         assert_eq!(judge(libc::SYS_ptrace, [0; 6]), errno(EPERM));
+    }
+
+    #[test]
+    fn the_eight_calls_of_the_new_mount_api_return_enosys() {
+        // By number, not by name, so that a call that is missing from `RULES` fails here: 428 open_tree, 429 move_mount, 430 fsopen,
+        // 431 fsconfig, 432 fsmount, 433 fspick, 442 mount_setattr, 467 open_tree_attr (the same numbers on x86_64 and aarch64).
+        for nr in [428, 429, 430, 431, 432, 433, 442, 467] {
+            assert_eq!(judge(nr, [0; 6]), errno(ENOSYS), "call {nr}");
+        }
     }
 
     #[test]

@@ -2540,7 +2540,8 @@ The filter is a deny list: every system call passes except the ones below, which
   the shapes of §9.10). `clone` and `unshare`
   return `EPERM` when the flags ask for one, except the shapes of §9.10 for an app with `inner_sandbox`. `clone3` returns `ENOSYS` without condition (its flags are in memory that a
   filter cannot read); glibc and musl fall back to `clone` only on `ENOSYS`, so threads and `fork` keep working.
-- `ENOSYS` is also the answer for `io_uring` and for the new mount API, so that a program that probes for them goes on
+- `ENOSYS` is also the answer for `io_uring` and for the new mount API (its eight calls: `fsopen`, `fsconfig`, `fsmount`, `fspick`,
+  `move_mount`, `open_tree`, `open_tree_attr` and `mount_setattr`), so that a program that probes for them goes on
   without them.
 - `ioctl` returns `EPERM` for `TIOCSTI` and `TIOCLINUX` (input injection into a terminal); `personality` returns `EPERM`
   unless the value is 0, 8, `0x20000`, `0x20008` or `0xffffffff` (the query).
@@ -2587,6 +2588,7 @@ The filter is a deny list: every system call passes except the ones below, which
 | `move_mount` | ENOSYS | new mount API |
 | `open_tree` | ENOSYS | new mount API (also clones a mount tree) |
 | `mount_setattr` | ENOSYS | new mount API |
+| `open_tree_attr` | ENOSYS | new mount API (`open_tree` that also sets the attributes of the copy, Linux 6.15) |
 | `setns` | EPERM | enters the namespaces of another process |
 | `unshare` | EPERM when a new namespace is asked (the shapes of §9.10 pass with `inner_sandbox`) | a new user namespace gives a program the capabilities of its own that open the rest of the kernel |
 | `clone` | EPERM when a new namespace is asked (the shapes of §9.10 pass with `inner_sandbox`) | the same, through clone |
