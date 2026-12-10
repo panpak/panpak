@@ -2711,8 +2711,10 @@ to 0.12 does, and 0.13 or later does unless it is built with `-Dassume_kernel` 5
 
 The runtime starts the view of an app with `inner_sandbox` through the sandbox helper only when the three profiles are loaded in enforce
 mode (read from `/sys/kernel/security/apparmor/policy/profiles/`). Every other app, and that app without them, uses `/usr/bin/bwrap`. The
-system package is the recommended way. Without it, the dialog of the system permission installs the same files: its button runs one
-password request (`pkexec`), and only `install` and `apparmor_parser` run as root (THREAT-MODEL.md, KL-42). Which dialog comes:
+system package is the recommended way. Without it, the dialog of the system permission installs the same files after one password
+request (`pkexec`). The step that runs as root runs no program of Panpak, only programs of the system (`install`, `apparmor_parser`); how
+one password covers its steps, and how it refuses links and files that are not regular, are written with the code (THREAT-MODEL.md,
+KL-42). Which dialog comes:
 
 | State of the system | Example | Dialog | What "Allow" installs |
 |---|---|---|---|

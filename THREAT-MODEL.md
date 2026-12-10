@@ -893,11 +893,16 @@ Status of the project: pre-beta.
   Panpak's profiles have no `deny mount` rule: with AppArmor parser 4.0.1 (Ubuntu 24.04) such a rule lets every mount through; the profiles
   refuse mounts by having no mount rule (measured, decision 0010).
 - **KL-42 The `pkexec` fallback installs files that come from the user's account** (specification, not implemented yet: `PANPAK-FORMAT.md`
-  §9.10). Without Panpak's system package, the dialog of the system permission installs the sandbox helper and its profiles with one
-  password. Only programs of the system run as root, with fixed arguments: `install` (the program to `/usr/libexec/panpak/`, root, 0755; the
-  profile file to `/etc/apparmor.d/`, root, 0644) and `apparmor_parser -r`; `panpak` never runs as root. The two files come from the user's
-  store, and the hashes that the root step checks come from the command line that `panpak` writes, which is also the user's: another
-  program of the user could change the files before the password. This is accepted: a hostile program that runs as the user can already ask
+  §9.10). Without Panpak's system package, the dialog of the system permission installs the sandbox helper (to `/usr/libexec/panpak/`)
+  and its profile file (to `/etc/apparmor.d/`, loaded with `apparmor_parser`) after one password; on Ubuntu 24.04 as shipped it also turns
+  on the profile for `/usr/bin/bwrap`, a file of the system (`/usr/share/apparmor/extra-profiles/`, package `apparmor-profiles`). The step that runs as root runs no
+  program of Panpak, only programs of the system; how one password covers its steps (`pkexec` runs one program for each call) is written
+  with the code. The two files of Panpak come from the user's store, and whatever the root step checks them against comes from the user's
+  account too: another program of the user could change them before the password. A changed profile file could define or replace any
+  profile by name, Ubuntu's own included, and attach it to any path, and it stays across reboots; a changed sandbox helper would give every
+  account of the machine the profile with every capability and no filter. A check of a hash only finds a damaged file. The root step MUST
+  refuse links and files that are not regular, and check the files after it has copied them to a place that only root can write. This is
+  accepted: a hostile program that runs as the user can already ask
   for the password with a fake window, so the fallback gives it nothing new. The system package does not have this limit (the files come
   from the package manager), and it stays the recommended way. Decision of the maintainer of 2026-12-10 (decision 0010).
 - **KL-30 `audio` includes the microphone.** The PipeWire and PulseAudio sockets give an app both playback and

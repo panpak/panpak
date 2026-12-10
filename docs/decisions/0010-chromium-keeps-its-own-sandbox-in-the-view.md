@@ -279,8 +279,9 @@ profile panpak-inner flags=(attach_disconnected,mediate_deleted) {
   the user gets through it is written in THREAT-MODEL.md, KL-41. bubblewrap 0.13 or later built with `-Dassume_kernel` 5.12 or higher has
   no fallback for `ENOSYS` and cannot build the view under the sandbox helper (F10); the weekly CI test runs every supported bubblewrap
   under it.
-- **Without the system package.** The dialog of the system permission installs the same two files with one password (`pkexec`): only
-  `install` and `apparmor_parser` run as root. The files come from the user's store, so another program of the user could change them
+- **Without the system package.** The dialog of the system permission installs the same two files after one password (`pkexec`); the
+  step that runs as root runs no program of Panpak, only programs of the system (`install`, `apparmor_parser`), and how one password
+  covers its steps is written with the code. The files come from the user's store, so another program of the user could change them
   before the password; THREAT-MODEL.md, KL-42 says why this is accepted. Where the view works and only the sandbox helper is missing, a
   variant of the dialog also offers to start without protection, for that start only (`PANPAK-FORMAT.md` §9.10, texts approved on
   2026-12-10).
