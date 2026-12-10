@@ -2724,11 +2724,12 @@ KL-42). Which dialog comes:
 | the view works, the sandbox helper or its profiles are missing | Ubuntu 26.04 as shipped | the variant below | the sandbox helper with its profiles |
 | the view and the sandbox helper are there, the app's sandbox does not come on | | the window of *When the sandbox does not come on* | |
 
-The variant (approved on 2026-12-10). Without the permission the app can start here, without its own sandbox, so the dialog offers it:
+The variant (approved on 2026-12-10; its second sentence changed the same day: the authorization is for every user, and the password is
+not promised only once). Without the permission the app can start here, without its own sandbox, so the dialog offers it:
 
 - Title: "{app} needs a permission to protect its web pages"
-- Text: "{app} protects the web pages it opens with a protection of its own. On Ubuntu, it needs an authorization from the system to work
-  inside Panpak: you will be asked for your password only once."
+- Text: "{app} protects the web pages it opens with a protection of its own. On Ubuntu, it needs an authorization from the system, valid
+  for every user of this computer, to work inside Panpak: you will be asked for your password."
 - Below: "Without it, {app} can start only without that protection: its web pages have Panpak's protection alone. "Start without
   protection" is for this start only."
 - Buttons: "Allow" (the default) and "Start without protection".
