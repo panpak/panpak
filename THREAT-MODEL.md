@@ -381,25 +381,30 @@ What it can do: read the appearance settings and be told when they change; ask t
 sleep or lock (Inhibit); own and reach its own application id, so that copies of one app find each other
 (single instance); and, with the permissions, show notifications, put a tray icon, own up to
 8 names declared in the manifest. What it cannot do: everything else on the bus. The test calls every
-method of the 30 interfaces that the real portal exports on a private bus (102 methods) through the
-proxy with the product rules: 6 reach the portal (Settings, Inhibit), 8 with `notifications`,
-the others are refused by the proxy; names of other services (`org.freedesktop.secrets`,
+method of the interfaces that the real portal exports on a private bus through the
+proxy with the product rules and checks that the proxy allows exactly what the rules allow and refuses the rest: the methods of
+`Settings`, `Inhibit`, `Print`, `ScreenCast`, `OpenURI`, `FileChooser` and the requests and sessions reach the portal, and
+`Properties.Get`/`GetAll` on the portal object reach it (the router then decides each by the interface named in the body), with
+`notifications` also `Notification`; every other interface is refused by the proxy; names of other services (`org.freedesktop.secrets`,
 `org.freedesktop.systemd1`, the keyring, `ca.desrt.dconf`, the shell, the accessibility bus, `login1`,
 `PolicyKit1`) are refused even though a service answers on each of them. The rules never use `--talk` for the
 portal: `--talk` would open every interface. The same checks give the same result with the proxy 0.1.5 of
 Ubuntu 24.04 (closed list and direct checks; the stub itself was run only with the system proxy, 0.1.7).
-*Specification of 2026-12-09, not implemented yet* (PANPAK-FORMAT.md §9.5, §3.1.5): what an app may reach on the bus grows.
+*What grew with the specification of 2026-12-09* (PANPAK-FORMAT.md §9.5, §3.1.5). Printing, screen sharing, the input methods and the
+properties filter are implemented; `camera` and `remote_desktop` are not implemented yet (each comes with the code of its permission).
 - Every app, with no key: printing (`Print`: the person chooses the printer in a window of the system; with the token of that choice the app
   can print again without a window), screen sharing (`ScreenCast`: the person chooses what to share in a window of the system; if the person
   lets the system remember the choice, the app can capture the same screen or window at later starts with no window, as an app of Flatpak
   can), and the input method portals of IBus and Fcitx (a context answers only the app that made it; the buses of IBus and Fcitx stay closed).
-- With `remote_desktop`: the remote desktop portal, which sends keys and pointer events to every app; with a remembered choice the app can
-  start a session with no one at the computer. A remote desktop session can also carry a capture of the screen.
-- With the category `camera`: the camera portal, and the V4L2 nodes that only capture video, in the view with their ioctls (the kernel surface of the
-  camera drivers); a node that can also output video at the start (a virtual camera that shows both sides) is not given; a virtual camera
-  that shows only its capture side is, and the app can feed it once its producer detaches (KL-40).
+- With `remote_desktop` (not implemented yet): the remote desktop portal, which sends keys and pointer events to every app; with a remembered
+  choice the app can start a session with no one at the computer. A remote desktop session can also carry a capture of the screen.
+- With the category `camera` (not implemented yet): the camera portal, and the V4L2 nodes that only capture video, in the view with their ioctls
+  (the kernel surface of the camera drivers); a node that can also output video at the start (a virtual camera that shows both sides) is not given;
+  a virtual camera that shows only its capture side is, and the app can feed it once its producer detaches (KL-40).
 - The properties of the portal (`Properties.Get`, `GetAll`) for the interfaces open to the app: the proxy cannot select a call by its
-  arguments, so the router is the only layer that decides by interface, and it refuses what it cannot read.
+  arguments, so the router is the only layer that decides by interface. It answers `OpenURI` and `FileChooser` itself (their properties never
+  reach the host), forwards the open interfaces, and refuses the rest, `Set`, an empty interface name, a wrong signature, an unreadable body and
+  a call with no interface field; while the identity is pending a call for an interface that needs it waits.
 - *Identity.* The portal treats a host app as trusted (location is exact, background is
   always allowed, notifications are not asked, file choosers return real paths). The id it
   uses comes from the systemd scope of the caller, so the outer stub always makes its own scope,

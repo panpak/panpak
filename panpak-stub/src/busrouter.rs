@@ -962,15 +962,23 @@ impl Process {
     }
 }
 
-/// Entry of the router process. Arguments after the flag: `<portal id or -> <alias or -> <open_uri 0|1> <file chooser version|0> <debug 0|1> <end pause ms>`.
+/// Entry of the router process. Arguments after the flag: `<portal id or -> <alias or -> <open_uri 0|1> <file chooser version|0> <debug 0|1> <end pause ms>
+/// <portal-open csv or ->`. The last is the portal interfaces whose properties the router forwards only with identity (`Print`, `ScreenCast`, and the
+/// interfaces a permission opens), comma-separated.
 pub fn main_router(args: &[String]) -> Result<()> {
-    ensure!(args.len() == 6, "usage: {FLAG} <portal-id|-> <mpris-alias|-> <open-uri 0|1> <file-chooser version|0> <debug 0|1> <end-pause-ms>");
+    ensure!(args.len() == 7, "usage: {FLAG} <portal-id|-> <mpris-alias|-> <open-uri 0|1> <file-chooser version|0> <debug 0|1> <end-pause-ms> <portal-open csv|->");
     let opt = |s: &String| (s != "-").then(|| s.clone());
+    let portal_open = if args[6] == "-" {
+        std::collections::BTreeSet::new()
+    } else {
+        args[6].split(',').map(String::from).collect()
+    };
     let cfg = RouterConfig {
         portal_id: opt(&args[0]),
         mpris_alias: opt(&args[1]),
         open_uri: args[2] == "1",
         file_chooser: args[3].parse::<u32>().ok().filter(|v| *v > 0),
+        portal_open,
     };
     let debug = args[4] == "1";
     let end_pause_ms: i32 = args[5].parse::<i32>().unwrap_or(0).clamp(0, 5000);
@@ -1064,6 +1072,8 @@ pub struct Spec {
     pub open_uri: bool,
     /// The version of `FileChooser` the router answers for (and so serves the dialog), if the system has the document portal.
     pub file_chooser: Option<u32>,
+    /// Portal interfaces whose properties the router forwards only with identity (`Print`, `ScreenCast`, and the ones a permission opens).
+    pub portal_open: std::collections::BTreeSet<String>,
     pub debug: bool,
     /// For tests: how long the router waits, holding the lock, before it ends (from PANPAK_ROUTER_END_PAUSE_MS).
     pub end_pause_ms: u64,
@@ -1126,6 +1136,15 @@ fn connect_or_start(spec: &Spec) -> Result<UnixStream> {
         .arg(spec.file_chooser.unwrap_or(0).to_string())
         .arg(if spec.debug { "1" } else { "0" })
         .arg(spec.end_pause_ms.to_string())
+        .arg(if spec.portal_open.is_empty() {
+            "-".to_string()
+        } else {
+            spec.portal_open
+                .iter()
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(",")
+        })
         .env_clear()
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null());

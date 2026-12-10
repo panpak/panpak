@@ -4687,6 +4687,7 @@ mod tests {
             "QT_QPA_PLATFORMTHEME",
             "GIO_USE_VFS",
             "GTK_USE_PORTAL",
+            "IBUS_USE_PORTAL",
             "AT_SPI_BUS_ADDRESS",
             "PATH",
             "XDG_DATA_DIRS",

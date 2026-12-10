@@ -143,6 +143,14 @@ pub fn mpris_alias_for(app_id: &str) -> String {
 
 /// What the router of the app is told about it (see `route`): the identity for the portal, the alias if the app may have one, and links.
 pub fn router_config(app_id: &str, perms: Option<&Permissions>) -> super::route::Config {
+    // The portal interfaces whose properties the router forwards only with identity: `Print` and `ScreenCast` (open to every app, list 1) and, with the
+    // permission, `Notification` (list 2). This stays in step with the `--call` rules of `proxy_args`.
+    let mut portal_open = std::collections::BTreeSet::new();
+    portal_open.insert(crate::dbus::route::PRINT_IFACE.to_string());
+    portal_open.insert(crate::dbus::route::SCREENCAST_IFACE.to_string());
+    if perms.is_some_and(|p| p.notifications == Some(true)) {
+        portal_open.insert(crate::dbus::route::NOTIFICATION_IFACE.to_string());
+    }
     super::route::Config {
         portal_id: Some(format!("panpak.{app_id}")),
         mpris_alias: perms
@@ -150,6 +158,7 @@ pub fn router_config(app_id: &str, perms: Option<&Permissions>) -> super::route:
             .then(|| mpris_alias_for(app_id)),
         open_uri: true,
         file_chooser: None,
+        portal_open,
     }
 }
 
@@ -214,6 +223,42 @@ pub fn proxy_args(n: &BusNeeds<'_>) -> Vec<String> {
         "org.freedesktop.portal.Inhibit.StateChanged",
         "/org/freedesktop/portal/desktop/session/*",
     );
+    // Open to every app, no key (§9.5 list 1): printing and screen sharing. Their requests and sessions ride the Request/Session rules above; a screen
+    // cast gets its PipeWire stream as a descriptor from `OpenPipeWireRemote`, not a socket in the view.
+    call(&mut a, PORTAL, "org.freedesktop.portal.Print.*", PORTAL_PATH);
+    call(
+        &mut a,
+        PORTAL,
+        "org.freedesktop.portal.ScreenCast.*",
+        PORTAL_PATH,
+    );
+    // The two input method names (§9.5 list 1). They are not `org.freedesktop.portal.*` interfaces and are separate bus names; the router passes them
+    // through and the person picks the method in a window of the system. `Properties` on the input context objects carries the content type the client sets.
+    for m in [
+        "org.freedesktop.IBus.Portal.*",
+        "org.freedesktop.IBus.InputContext.*",
+        "org.freedesktop.IBus.Service.*",
+        "org.freedesktop.DBus.Properties.*",
+    ] {
+        a.push(format!("--call=org.freedesktop.portal.IBus={m}"));
+    }
+    for m in [
+        "org.fcitx.Fcitx.InputMethod1.*",
+        "org.fcitx.Fcitx.InputContext1.*",
+        "org.freedesktop.DBus.Properties.*",
+    ] {
+        a.push(format!("--call=org.freedesktop.portal.Fcitx={m}"));
+    }
+    // `Properties.Get`/`GetAll` on the portal object. The proxy cannot select a call by its arguments, so it opens only these two members; the router
+    // decides by the interface named in the body and refuses the others itself (rule *Properties*, §9.5). `FileChooser` and `OpenURI` never reach the host.
+    for m in ["Get", "GetAll"] {
+        call(
+            &mut a,
+            PORTAL,
+            &format!("org.freedesktop.DBus.Properties.{m}"),
+            PORTAL_PATH,
+        );
+    }
     // The identity: the router registers `panpak.<id>` on each connection, as its first call. The app's own calls to the registry never get here
     // (the router refuses them), so this rule is for the router only.
     call(
@@ -222,8 +267,6 @@ pub fn proxy_args(n: &BusNeeds<'_>) -> Vec<String> {
         "org.freedesktop.host.portal.Registry.Register",
         PORTAL_PATH,
     );
-    // No Properties.Get/GetAll on the portal: with them GTK finds the FileChooser interface and shows the portal's dialog, which hands the app a path
-    // the sandbox cannot read (step 11). OpenURI does not need them: the router answers it. See docs/PRIVATE-BUS.md.
     if n.perms.is_some_and(|p| p.notifications == Some(true)) {
         call(
             &mut a,
@@ -439,13 +482,32 @@ mod tests {
             "--call=org.freedesktop.portal.Desktop=org.freedesktop.portal.Request.*@/org/freedesktop/portal/desktop/request/*",
             "--broadcast=org.freedesktop.portal.Desktop=org.freedesktop.portal.Request.Response@/org/freedesktop/portal/desktop/request/*",
             "--call=org.freedesktop.portal.Desktop=org.freedesktop.portal.Session.*@/org/freedesktop/portal/desktop/session/*",
+            "--call=org.freedesktop.portal.Desktop=org.freedesktop.portal.Print.*@/org/freedesktop/portal/desktop",
+            "--call=org.freedesktop.portal.Desktop=org.freedesktop.portal.ScreenCast.*@/org/freedesktop/portal/desktop",
+            "--call=org.freedesktop.portal.Desktop=org.freedesktop.DBus.Properties.Get@/org/freedesktop/portal/desktop",
+            "--call=org.freedesktop.portal.Desktop=org.freedesktop.DBus.Properties.GetAll@/org/freedesktop/portal/desktop",
+            "--call=org.freedesktop.portal.IBus=org.freedesktop.IBus.Portal.*",
+            "--call=org.freedesktop.portal.IBus=org.freedesktop.IBus.InputContext.*",
+            "--call=org.freedesktop.portal.IBus=org.freedesktop.IBus.Service.*",
+            "--call=org.freedesktop.portal.IBus=org.freedesktop.DBus.Properties.*",
+            "--call=org.freedesktop.portal.Fcitx=org.fcitx.Fcitx.InputMethod1.*",
+            "--call=org.freedesktop.portal.Fcitx=org.fcitx.Fcitx.InputContext1.*",
+            "--call=org.freedesktop.portal.Fcitx=org.freedesktop.DBus.Properties.*",
             "--call=org.freedesktop.portal.Desktop=org.freedesktop.host.portal.Registry.Register@/org/freedesktop/portal/desktop",
         ] {
             assert!(a.iter().any(|x| x == want), "missing {want}");
         }
+        // Properties on the portal object: only Get and GetAll, never Set (the router decides by the interface in the body, §9.5).
         assert!(
-            a.iter().all(|x| !x.contains("Properties")),
-            "no Properties call on the portal: {a:?}"
+            a.iter()
+                .any(|x| x == "--call=org.freedesktop.portal.Desktop=org.freedesktop.DBus.Properties.Get@/org/freedesktop/portal/desktop"),
+            "{a:?}"
+        );
+        assert!(
+            a.iter().all(|x| !x.contains(
+                "org.freedesktop.portal.Desktop=org.freedesktop.DBus.Properties.Set"
+            )),
+            "no Properties.Set on the portal: {a:?}"
         );
         // The names of the app are on its private bus: the host is never asked to give them.
         assert!(a.iter().all(|x| !x.starts_with("--own=")), "{a:?}");
@@ -554,6 +616,14 @@ mod tests {
         );
         assert!(c.open_uri);
         assert_eq!(router_config("com.example.app", None).mpris_alias, None);
+        // Print and ScreenCast are open to every app; Notification only with the permission.
+        assert!(c.portal_open.contains(crate::dbus::route::PRINT_IFACE));
+        assert!(c.portal_open.contains(crate::dbus::route::SCREENCAST_IFACE));
+        assert!(!c.portal_open.contains(crate::dbus::route::NOTIFICATION_IFACE));
+        let with_notif = router_config("com.example.app", Some(&perms("notifications = true\n")));
+        assert!(with_notif
+            .portal_open
+            .contains(crate::dbus::route::NOTIFICATION_IFACE));
     }
 
     #[test]

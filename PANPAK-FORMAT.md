@@ -1735,7 +1735,7 @@ ran. A probe that does not end within 20 seconds is ended. Then the start goes o
 - the arguments the script was given come last; the ones it put in front are kept, and an argument with a `/` must be a path of the tree;
 - never taken: every `LD_*` and `PANPAK_*` variable; every variable the runtime gives the app a value of its own for: the private folders (`HOME`,
   `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME`, `XDG_RUNTIME_DIR`, `XDG_CONFIG_DIRS`, `TMPDIR`, `SQLITE_TMPDIR`), the portal switches of the
-  toolkits (`GTK_USE_PORTAL`, `QT_QPA_PLATFORMTHEME`: the hook of linuxdeploy-plugin-qt in a Qt AppImage sets `gtk2` or `gtk3`, which would take the portal
+  toolkits (`GTK_USE_PORTAL`, `IBUS_USE_PORTAL` (§9.5), `QT_QPA_PLATFORMTHEME`: the hook of linuxdeploy-plugin-qt in a Qt AppImage sets `gtk2` or `gtk3`, which would take the portal
   away at every start with the record, also over `[launch]` `env`), `GIO_USE_VFS` (§3.1.5), `GTK_THEME` and `PYTHONPYCACHEPREFIX` (§7.6); the variables of the AppImage launcher (`OWD`,
   `APPIMAGE`, `ARGV0`) and of the shell (`PWD`, `OLDPWD`, `SHLVL`, `_`); the working folder is not taken either (the program starts in the folder of the person,
   §7.4). The list of the names the runtime sets is one table of the implementation, and a test of the runtime fails when the runtime sets a name that is
@@ -2360,7 +2360,7 @@ the link and the app gets no bus (`DBUS_SESSION_BUS_ADDRESS=disabled:`), as when
 `$XDG_RUNTIME_DIR/bus`; `DBUS_SESSION_BUS_ADDRESS` points there. With Landlock V9 the socket has a `ResolveUnix` rule. The proxy ends when the
 outer runtime ends (the runtime holds the read end of the pipe given with `--fd`, and the proxy is killed
 when the runtime stops waiting for the app). The runtime also sets `GTK_USE_PORTAL=1`, `IBUS_USE_PORTAL=1` (so that the client of IBus
-uses its portal; not implemented yet), and
+reaches the input method through its portal name on the bus), and
 `QT_QPA_PLATFORMTHEME=xdgdesktopportal` unless the manifest sets it in `[launch.env]`.
 
 *Rules.* The portal is reached only through `--call` rules for named interfaces, never `--talk`. The interfaces are in three closed lists.
@@ -2394,9 +2394,11 @@ The calls and their options pass unchanged: a request to remember a choice (`per
 
 No socket of PipeWire is put in the view for `Camera` or `ScreenCast`: the app receives a descriptor from `OpenPipeWireRemote`.
 
-*Not implemented yet:* today the proxy opens `Settings`, `Inhibit`, `Request`, `Session` and, with `notifications`, `Notification`; the
-router serves `OpenURI` and `FileChooser` and answers their `version`; the proxy refuses every other property. The rest of lists 1 and 2, the
-rule *Properties* and `IBUS_USE_PORTAL` come with the code that follows this text.
+*Not implemented yet:* today the proxy opens `Settings`, `Inhibit`, `Request`, `Session`, `Print`, `ScreenCast`, the two input method names
+(`org.freedesktop.portal.IBus`, `org.freedesktop.portal.Fcitx`) and `Properties.Get`/`GetAll` on the portal object, and, with `notifications`,
+`Notification`; the router serves `OpenURI` and `FileChooser` and answers their `version`, and applies the rule *Properties* (deciding by the
+interface named in the body); `IBUS_USE_PORTAL` is set. Still to come: list 2's `Camera` (with `devices` `camera`) and `RemoteDesktop` (with
+`remote_desktop`), each with the code of its permission.
 
 *Stability.* What is open to every app (list 1) MUST NOT be put behind a permission later, and the permission that opens an interface of
 list 2 MUST NOT change. An interface of list 3 MAY be opened later, to every app or with a new permission: that is a new runtime policy or a

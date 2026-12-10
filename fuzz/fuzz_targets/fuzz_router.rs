@@ -19,6 +19,13 @@ fuzz_target!(|data: &[u8]| {
         mpris_alias: Some("org.mpris.MediaPlayer2.panpak.org_example_App".into()),
         open_uri: true,
         file_chooser: Some(4),
+        portal_open: [
+            "org.freedesktop.portal.Print",
+            "org.freedesktop.portal.ScreenCast",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect(),
     });
     let lim = Limits {
         max_message: 1 << 20,

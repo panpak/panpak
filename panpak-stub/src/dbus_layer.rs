@@ -564,6 +564,7 @@ pub fn start(req: &Request<'_>) -> Result<Layer> {
         mpris_alias: rc.mpris_alias,
         open_uri: rc.open_uri,
         file_chooser,
+        portal_open: rc.portal_open,
         debug: panpak_core::debug_enabled(),
         end_pause_ms: std::env::var("PANPAK_ROUTER_END_PAUSE_MS")
             .ok()
@@ -722,6 +723,8 @@ pub fn start(req: &Request<'_>) -> Result<Layer> {
             format!("unix:path={}", view_bus.display()),
         ),
         ("GTK_USE_PORTAL", "1".to_string()),
+        // So the IBus client reaches the input method through its portal name on the bus, not a socket of the session (§9.5).
+        ("IBUS_USE_PORTAL", "1".to_string()),
         (
             "AT_SPI_BUS_ADDRESS",
             format!("unix:path={}", in_view.join("a11y").display()),
@@ -731,7 +734,10 @@ pub fn start(req: &Request<'_>) -> Result<Layer> {
         "DBUS_SESSION_BUS_ADDRESS".to_string(),
         "disabled:".to_string(),
     )];
-    let mut remove_back = vec!["GTK_USE_PORTAL".to_string()];
+    let mut remove_back = vec![
+        "GTK_USE_PORTAL".to_string(),
+        "IBUS_USE_PORTAL".to_string(),
+    ];
     if !launch_env("QT_QPA_PLATFORMTHEME") {
         env.push(("QT_QPA_PLATFORMTHEME", "xdgdesktopportal".to_string()));
         remove_back.push("QT_QPA_PLATFORMTHEME".to_string());

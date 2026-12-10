@@ -57,6 +57,7 @@ pub const SET_BY_RUNTIME: &[&str] = &[
     "SSH_AGENT_PID",
     "BROWSER",
     "GTK_USE_PORTAL",
+    "IBUS_USE_PORTAL",
     "QT_QPA_PLATFORMTHEME",
     "GIO_USE_VFS",
     "GTK_THEME",

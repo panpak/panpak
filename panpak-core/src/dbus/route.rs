@@ -61,6 +61,10 @@ const MAX_HELD_BYTES: usize = 1 << 20;
 const SETTINGS_IFACE: &str = "org.freedesktop.portal.Settings";
 const INHIBIT_IFACE: &str = "org.freedesktop.portal.Inhibit";
 const SESSION_IFACE: &str = "org.freedesktop.portal.Session";
+pub const PRINT_IFACE: &str = "org.freedesktop.portal.Print";
+pub const SCREENCAST_IFACE: &str = "org.freedesktop.portal.ScreenCast";
+pub const NOTIFICATION_IFACE: &str = "org.freedesktop.portal.Notification";
+const PROPERTIES_IFACE: &str = "org.freedesktop.DBus.Properties";
 const PORTAL_IFACE_PREFIX: &str = "org.freedesktop.portal.";
 /// The portal that keeps its own list of callers by their app id (documents), not by `Register`: not part of the identity rule.
 const DOCUMENTS: &str = "org.freedesktop.portal.Documents";
@@ -115,6 +119,11 @@ pub struct Config {
     /// Serve `FileChooser` here and answer its `version` property with this number (hand the dialog to the actor); `None` leaves the interface to the host,
     /// where the rules refuse it.
     pub file_chooser: Option<u32>,
+    /// Portal interfaces whose `Properties.Get`/`GetAll` the router forwards to the host only when the app has identity: the interfaces of lists 1 and 2
+    /// of §9.5 that need it (`Print`, `ScreenCast`, and, with the manifest permission, `Notification`). `Settings` and `Inhibit` are open without identity
+    /// and are not listed here; `OpenURI` and `FileChooser` are answered by the router itself. The set keeps the router's view of what is open in step with
+    /// the `--call` rules of the proxy (`rules::proxy_args`).
+    pub portal_open: std::collections::BTreeSet<String>,
 }
 
 /// `org.mpris.MediaPlayer2.panpak.<id>` with dots and dashes of the id turned into `_`.
@@ -284,6 +293,18 @@ enum Gate {
     Pass,
     Hold,
     Deny,
+}
+
+/// The answer of [`Router::portal_prop_decide`] for a `Properties` call on the portal object (rule *Properties*, §9.5).
+enum PropDecide {
+    /// The router answers the call itself (the `version` of `OpenURI` or `FileChooser`); it never reaches the host.
+    Answer(Vec<u8>),
+    /// The interface is open to this app: pass the call to the host, which answers it.
+    Forward,
+    /// The interface needs the identity and the answer to `Register` has not arrived: wait.
+    Hold,
+    /// Refuse with `NotAllowed` and do not pass it on.
+    Refuse,
 }
 
 const NOT_ALLOWED_TEXT: &str = "this app has no identity for the portals";
@@ -1043,6 +1064,13 @@ impl<F> Router<F> {
                     outs.push(Out::Log("the app called the host registry: refused".into()));
                     return outs;
                 }
+                // A call to the `Properties` of the portal object (named, or with no interface field and the member `Get`, `GetAll` or `Set`): the router
+                // decides it by the interface in the body (rule *Properties*, §9.5), the proxy cannot. Every other `Properties` call goes its ordinary way.
+                let prop_on_portal = self.is_portal(c, dest.as_deref())
+                    && m.path.as_deref() == Some(PORTAL_PATH)
+                    && (iface == PROPERTIES_IFACE
+                        || (iface.is_empty()
+                            && matches!(m.member.as_deref(), Some("Get" | "GetAll" | "Set"))));
                 // The order of the calls of one connection is kept: while an earlier call waits, the ones after it wait behind it.
                 let behind = self
                     .clients
@@ -1051,6 +1079,16 @@ impl<F> Router<F> {
                     && self.held.get(&c).is_some_and(|q| !q.is_empty());
                 let gate = if behind {
                     Gate::Hold
+                } else if prop_on_portal {
+                    match self.portal_prop_decide(c, &m, &msg) {
+                        PropDecide::Answer(raw) => {
+                            outs.push(app(c, raw));
+                            return outs;
+                        }
+                        PropDecide::Forward => Gate::Pass,
+                        PropDecide::Hold => Gate::Hold,
+                        PropDecide::Refuse => Gate::Deny,
+                    }
                 } else {
                     self.identity_gate(c, dest.as_deref(), &iface)
                 };
@@ -1105,18 +1143,6 @@ impl<F> Router<F> {
                         if self.close_chooser(c, &m, path, &mut outs) {
                             return outs;
                         }
-                    }
-                }
-                // GTK reads the version of the OpenURI interface before it uses the portal (without it, a click on a link does nothing). The router answers
-                // for that one interface; every other interface stays with the host (where the rules refuse it), so the file chooser is not reached.
-                if iface == "org.freedesktop.DBus.Properties"
-                    && (self.cfg.open_uri || self.cfg.file_chooser.is_some())
-                    && self.is_portal(c, dest.as_deref())
-                    && m.path.as_deref() == Some(PORTAL_PATH)
-                {
-                    if let Some(raw) = self.portal_properties(c, &m, &msg) {
-                        outs.push(app(c, raw));
-                        return outs;
                     }
                 }
                 if dest.as_deref() == Some(BUS) {
@@ -1478,18 +1504,68 @@ impl<F> Router<F> {
         }
     }
 
-    /// `Properties.Get` and `GetAll` of the portal interfaces this router serves: `version` is 3 for `OpenURI` and the number in the configuration for
-    /// `FileChooser`. None for anything else (the call then goes to the host, where the rules refuse it).
-    fn portal_properties(&mut self, c: ClientId, m: &Message, msg: &Msg<F>) -> Option<Vec<u8>> {
-        let member = m.member.as_deref()?;
-        if member != "Get" && member != "GetAll" {
-            return None;
+    /// What to do with a `Properties.Get`/`GetAll`/`Set` call on the portal object (rule *Properties*, §9.5). The router decides by the interface named in
+    /// the body, because the proxy cannot select a call by its arguments. It refuses, and never passes on, a call whose body it cannot read, whose signature
+    /// is not the one of the method, whose interface name is empty, a call with no interface field, and `Set`. `OpenURI` and `FileChooser` are answered here
+    /// and never reach the host. `Settings` and `Inhibit` are open without identity. `Print`, `ScreenCast` and the interfaces a permission opens
+    /// (`portal_open`) are forwarded only when the app has identity; while the answer to `Register` is pending they wait.
+    fn portal_prop_decide(&mut self, c: ClientId, m: &Message, msg: &Msg<F>) -> PropDecide {
+        let member = m.member.as_deref().unwrap_or_default();
+        // A call with no interface field and the member Get/GetAll/Set is refused outright; Set is refused; nothing else is a property read.
+        if m.interface.as_deref().unwrap_or_default().is_empty()
+            || (member != "Get" && member != "GetAll")
+        {
+            return PropDecide::Refuse;
         }
-        let full = parse_message(&msg.raw, msg.fds.len(), &self.lim).ok()?;
-        let Some(Value::Str(i)) = full.body.first() else {
-            return None;
+        let want_sig = if member == "Get" { "ss" } else { "s" };
+        if m.signature != want_sig {
+            return PropDecide::Refuse;
+        }
+        let Ok(full) = parse_message(&msg.raw, msg.fds.len(), &self.lim) else {
+            return PropDecide::Refuse;
         };
-        let number = match i.as_str() {
+        let Some(Value::Str(iface)) = full.body.first() else {
+            return PropDecide::Refuse;
+        };
+        if iface.is_empty() {
+            return PropDecide::Refuse;
+        }
+        let iface = iface.clone();
+        // OpenURI and FileChooser: answered here, their properties never reach the host.
+        if (iface == OPENURI_IFACE && self.cfg.open_uri)
+            || (iface == crate::filechooser::IFACE && self.cfg.file_chooser.is_some())
+        {
+            return match self.prop_version_reply(c, m, member, &iface, &full) {
+                Some(raw) => PropDecide::Answer(raw),
+                None => PropDecide::Refuse,
+            };
+        }
+        // Settings and Inhibit are open without identity; their properties go to the host.
+        if iface == SETTINGS_IFACE || iface == INHIBIT_IFACE {
+            return PropDecide::Forward;
+        }
+        // Print, ScreenCast and the interfaces a permission opens: open only with identity.
+        if self.cfg.portal_open.contains(&iface) {
+            return match self.clients.get(&c).map(|cl| cl.identity) {
+                Some(Identity::Open | Identity::Registered) => PropDecide::Forward,
+                Some(Identity::Pending) => PropDecide::Hold,
+                _ => PropDecide::Refuse,
+            };
+        }
+        PropDecide::Refuse
+    }
+
+    /// The reply for `Properties.Get(iface, "version")` or `GetAll(iface)` of an interface the router serves: `version` is 3 for `OpenURI` and the number in
+    /// the configuration for `FileChooser`. `None` for a property other than `version` (the caller then refuses: these properties never reach the host).
+    fn prop_version_reply(
+        &mut self,
+        c: ClientId,
+        m: &Message,
+        member: &str,
+        iface: &str,
+        full: &Message,
+    ) -> Option<Vec<u8>> {
+        let number = match iface {
             OPENURI_IFACE if self.cfg.open_uri => 3,
             crate::filechooser::IFACE => self.cfg.file_chooser?,
             _ => return None,
@@ -1938,6 +2014,10 @@ mod tests {
             mpris_alias: Some(mpris_alias("org.example.App")),
             open_uri: true,
             file_chooser: Some(4),
+            portal_open: [PRINT_IFACE, SCREENCAST_IFACE]
+                .into_iter()
+                .map(String::from)
+                .collect(),
         }
     }
 
@@ -2079,6 +2159,27 @@ mod tests {
         )
     }
 
+    /// A connection whose identity the portal accepted (`Registered`).
+    fn registered(r: &mut R, n: u32) -> ClientId {
+        let (c, reg) = hello_pending(r, n);
+        let outs = r.from_up(c, msg(reply_to(reg, &format!(":1.{n}"), "", vec![])));
+        assert!(apps(&outs, c).is_empty(), "the Register reply is not for the app");
+        c
+    }
+
+    /// A `Properties.Get(iface, "version")` on the portal object.
+    fn prop_get(serial: u32, iface: &str) -> Vec<u8> {
+        call(
+            serial,
+            PORTAL,
+            PORTAL_PATH,
+            "org.freedesktop.DBus.Properties",
+            "Get",
+            "ss",
+            vec![Value::str(iface), Value::str("version")],
+        )
+    }
+
     fn not_allowed(outs: &[Out<()>], c: ClientId, serial: u32) -> bool {
         apps(outs, c).iter().any(|m| {
             m.kind == ERROR
@@ -2146,13 +2247,12 @@ mod tests {
             ups(&outs, c).is_empty() && apps(&outs, c).is_empty(),
             "{outs:?}"
         );
-        // Open: appearance, the inhibit calls, the requests; and the properties of any object.
+        // Open: appearance, the inhibit calls, the requests and sessions.
         for (iface, member) in [
             ("org.freedesktop.portal.Settings", "ReadOne"),
             ("org.freedesktop.portal.Inhibit", "Inhibit"),
             ("org.freedesktop.portal.Request", "Close"),
             ("org.freedesktop.portal.Session", "Close"),
-            ("org.freedesktop.DBus.Properties", "Get"),
         ] {
             let raw = call(20, PORTAL, PORTAL_PATH, iface, member, "", vec![]);
             let outs = r.from_app(c, msg(raw.clone()));
@@ -2162,6 +2262,32 @@ mod tests {
             );
             assert!(!not_allowed(&outs, c, 20), "{iface}");
         }
+        // Properties of an open interface (Settings) reach the host; of a closed one (Camera) the router refuses them itself.
+        let settings_props = call(
+            22,
+            PORTAL,
+            PORTAL_PATH,
+            "org.freedesktop.DBus.Properties",
+            "Get",
+            "ss",
+            vec![Value::str(SETTINGS_IFACE), Value::str("version")],
+        );
+        let outs = r.from_app(c, msg(settings_props));
+        assert!(!ups(&outs, c).is_empty() && !not_allowed(&outs, c, 22), "{outs:?}");
+        let camera_props = call(
+            23,
+            PORTAL,
+            PORTAL_PATH,
+            "org.freedesktop.DBus.Properties",
+            "Get",
+            "ss",
+            vec![
+                Value::str("org.freedesktop.portal.Camera"),
+                Value::str("version"),
+            ],
+        );
+        let outs = r.from_app(c, msg(camera_props));
+        assert!(ups(&outs, c).is_empty() && not_allowed(&outs, c, 23), "{outs:?}");
         // The documents portal is not part of this rule.
         let outs = r.from_app(
             c,
@@ -2836,26 +2962,147 @@ mod tests {
             );
             assert_eq!(apps(&outs, c).len(), 1, "{member}");
         }
-        // Another interface, or another property: to the host (where it is refused).
-        for args in [
-            vec![
-                Value::str("org.freedesktop.portal.Settings"),
-                Value::str("version"),
-            ],
+        // An open interface (Settings): the properties go to the host, which answers them.
+        let raw = call(
+            31,
+            PORTAL,
+            PORTAL_PATH,
+            "org.freedesktop.DBus.Properties",
+            "Get",
+            "ss",
+            vec![Value::str(SETTINGS_IFACE), Value::str("version")],
+        );
+        let outs = r.from_app(c, msg(raw));
+        assert!(outs.iter().any(|o| matches!(o, Out::Up(..))), "{outs:?}");
+        assert!(!not_allowed(&outs, c, 31), "{outs:?}");
+        // A property of OpenURI other than version: the router refuses it and it never reaches the host (OpenURI properties are answered here).
+        let raw = call(
+            32,
+            PORTAL,
+            PORTAL_PATH,
+            "org.freedesktop.DBus.Properties",
+            "Get",
+            "ss",
             vec![Value::str(OPENURI_IFACE), Value::str("other")],
-        ] {
+        );
+        let outs = r.from_app(c, msg(raw));
+        assert!(ups(&outs, c).is_empty(), "{outs:?}");
+        assert!(not_allowed(&outs, c, 32), "{outs:?}");
+    }
+
+    #[test]
+    fn print_and_screencast_reach_the_host_for_an_app_with_identity() {
+        let mut r = R::new(config());
+        let c = registered(&mut r, 5);
+        for iface in [PRINT_IFACE, SCREENCAST_IFACE] {
             let raw = call(
-                31,
+                10,
                 PORTAL,
                 PORTAL_PATH,
-                "org.freedesktop.DBus.Properties",
-                "Get",
-                "ss",
-                args,
+                iface,
+                "CreateSession",
+                "a{sv}",
+                vec![Value::Array("{sv}".into(), vec![])],
             );
             let outs = r.from_app(c, msg(raw));
-            assert!(outs.iter().any(|o| matches!(o, Out::Up(..))), "{outs:?}");
+            assert!(!ups(&outs, c).is_empty(), "{iface}: forwarded to the host");
+            assert!(!not_allowed(&outs, c, 10), "{iface}");
         }
+    }
+
+    #[test]
+    fn the_properties_of_print_and_screencast_need_the_identity() {
+        // Pending: the call waits for the answer to Register.
+        let mut r = R::new(config());
+        let (c, reg) = hello_pending(&mut r, 5);
+        let outs = r.from_app(c, msg(prop_get(30, PRINT_IFACE)));
+        assert!(
+            ups(&outs, c).is_empty() && apps(&outs, c).is_empty(),
+            "held: {outs:?}"
+        );
+        // The portal accepts the identity: the held call then goes to the host.
+        let outs = r.from_up(c, msg(reply_to(reg, ":1.5", "", vec![])));
+        assert!(
+            ups(&outs, c)
+                .iter()
+                .any(|raw| parsed(raw).member.as_deref() == Some("Get")),
+            "the held properties call is sent on: {outs:?}"
+        );
+        // Registered: ScreenCast properties go straight to the host.
+        let outs = r.from_app(c, msg(prop_get(31, SCREENCAST_IFACE)));
+        assert!(
+            !ups(&outs, c).is_empty() && !not_allowed(&outs, c, 31),
+            "{outs:?}"
+        );
+    }
+
+    #[test]
+    fn a_refused_identity_refuses_the_properties_of_print() {
+        let mut r = R::new(config());
+        let (c, reg) = hello_pending(&mut r, 5);
+        r.from_up(
+            c,
+            msg(error_to(reg, ":1.5", "org.freedesktop.portal.Error.Failed")),
+        );
+        let outs = r.from_app(c, msg(prop_get(30, PRINT_IFACE)));
+        assert!(
+            ups(&outs, c).is_empty() && not_allowed(&outs, c, 30),
+            "{outs:?}"
+        );
+    }
+
+    #[test]
+    fn set_and_malformed_properties_on_the_portal_are_refused() {
+        let mut r = R::new(config());
+        let c = registered(&mut r, 5);
+        // Set is never answered.
+        let set = call(
+            30,
+            PORTAL,
+            PORTAL_PATH,
+            "org.freedesktop.DBus.Properties",
+            "Set",
+            "ssv",
+            vec![
+                Value::str(SETTINGS_IFACE),
+                Value::str("x"),
+                Value::variant(Value::U32(1)),
+            ],
+        );
+        let outs = r.from_app(c, msg(set));
+        assert!(
+            ups(&outs, c).is_empty() && not_allowed(&outs, c, 30),
+            "set: {outs:?}"
+        );
+        // A signature that is not the one of Get.
+        let bad_sig = call(
+            31,
+            PORTAL,
+            PORTAL_PATH,
+            "org.freedesktop.DBus.Properties",
+            "Get",
+            "s",
+            vec![Value::str(SETTINGS_IFACE)],
+        );
+        let outs = r.from_app(c, msg(bad_sig));
+        assert!(
+            ups(&outs, c).is_empty() && not_allowed(&outs, c, 31),
+            "signature: {outs:?}"
+        );
+        // An empty interface name.
+        let outs = r.from_app(c, msg(prop_get(32, "")));
+        assert!(
+            ups(&outs, c).is_empty() && not_allowed(&outs, c, 32),
+            "empty interface: {outs:?}"
+        );
+        // No interface field, member Get.
+        let mut m = parsed(&prop_get(33, SETTINGS_IFACE));
+        m.interface = None;
+        let outs = r.from_app(c, msg(encode_message(&m).unwrap()));
+        assert!(
+            ups(&outs, c).is_empty() && not_allowed(&outs, c, 33),
+            "no interface field: {outs:?}"
+        );
     }
 
     #[test]
@@ -3053,31 +3300,26 @@ mod tests {
             .len(),
             1
         );
-        // Not served: the call goes to the host, which refuses it.
+        // Not served: the router refuses the call, and it never reaches the host (so GTK cannot be steered to the host's file chooser, KL-7).
         let mut r2 = R::new(Config {
             file_chooser: None,
             ..config()
         });
         let c2 = connect(&mut r2, 5);
-        assert_eq!(
-            ups(
-                &r2.from_app(
-                    c2,
-                    msg(call(
-                        32,
-                        PORTAL,
-                        PORTAL_PATH,
-                        "org.freedesktop.DBus.Properties",
-                        "Get",
-                        "ss",
-                        args
-                    ))
-                ),
-                c2
-            )
-            .len(),
-            1
+        let outs = r2.from_app(
+            c2,
+            msg(call(
+                32,
+                PORTAL,
+                PORTAL_PATH,
+                "org.freedesktop.DBus.Properties",
+                "Get",
+                "ss",
+                args,
+            )),
         );
+        assert!(ups(&outs, c2).is_empty(), "{outs:?}");
+        assert!(not_allowed(&outs, c2, 32), "{outs:?}");
     }
 
     #[test]

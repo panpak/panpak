@@ -632,6 +632,14 @@ any portal, `Settings` included (GTK 4.24.2, `gdk/gdk.c`, `check_portal_interfac
 follow the theme of the desktop. `PANPAK-FORMAT.md` §9.5 now says that the router answers the properties only for an interface that is open to the app
 (rule *Properties*) and refuses the others itself; `FileChooser` and `OpenURI` stay answered by the router, never by the host.
 
+**Update of 2026-12-10 (code).** The rule *Properties* is implemented in the router (`panpak-core::dbus::route`, `portal_prop_decide`): `OpenURI` and
+`FileChooser` are answered here; `Settings` and `Inhibit` (open without identity) and, with identity, `Print`, `ScreenCast` and the interfaces a
+permission opens are forwarded to the host; every other interface, `Set`, an empty interface name, a wrong signature, an unreadable body and a call with
+no interface field are refused with `NotAllowed` and never pass on; while the answer to `Register` is pending, a call for an interface that needs the
+identity waits. The proxy opens `Properties.Get`/`GetAll` on the portal object so the forwarded ones reach the host. `Print` and `ScreenCast` (open to
+every app) and the two input method names (`org.freedesktop.portal.IBus`, `org.freedesktop.portal.Fcitx`) are added to the proxy rules, and the runtime
+sets `IBUS_USE_PORTAL=1`. Still to come: `Camera` and `RemoteDesktop` (list 2).
+
 ## 13. Results of the code phase (step 13p)
 
 What runs (tests in `tests/privbus.py`, `tests/dbus_filter.py`, unit tests of `panpak-core::dbus`, `fuzz_router`):
