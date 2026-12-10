@@ -1,0 +1,10 @@
+=== Yama inside the view of the sandbox helper and of /usr/bin/bwrap
+$ /usr/libexec/panpak/sandbox-helper --ro-bind / / --proc /proc --dev /dev --tmpfs /tmp --tmpfs /mnt --unshare-user --unshare-pid --unshare-net /bin/cat /proc/sys/kernel/yama/ptrace_scope
+1
+[exit 0]
+$ /usr/bin/bwrap --ro-bind / / --proc /proc --dev /dev --tmpfs /tmp --tmpfs /mnt --unshare-user --unshare-pid --unshare-net /bin/cat /proc/sys/kernel/yama/ptrace_scope
+1
+[exit 0]
+$ cat /proc/sys/kernel/yama/ptrace_scope
+1
+[exit 0]

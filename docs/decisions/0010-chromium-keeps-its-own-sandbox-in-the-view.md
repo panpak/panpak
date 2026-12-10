@@ -189,11 +189,19 @@ are loaded in enforce mode; every other app uses `/usr/bin/bwrap` as before (`PA
   profile that the system attaches to the executed path and stacks the target on it: a program bound over `/usr/bin/bwrap` inside the view
   ran in Ubuntu's `bwrap` profile stacked with Panpak's (F5 of `door-ampersand-targets/`). A stack is an intersection, so no right was added, but the label
   was not the one the decision chose. With whole labels the same program stays in `panpak-bwrap//&panpak-door//&panpak-inner` (F5 of
-  `door-whole-labels/`, the old name; with the new name it is printed `panpak-bwrap//&panpak-inner//&panpak-sandbox-helper`, not measured). In a stack each profile applies its own rules to the `exec` of its children, so the rule `/**` of
+  `door-whole-labels/`, the old name; with the new name it is printed `panpak-bwrap//&panpak-inner//&panpak-sandbox-helper`, `ptrace/*-F5-fix2.txt`). In a stack each profile applies its own rules to the `exec` of its children, so the rule `/**` of
   `panpak-sandbox-helper` has the whole label too. Labels are printed in alphabetical order.
 - **The name.** "Sandbox helper", not "door": in a list of security profiles "door" can be read as a back door.
+- **Who may trace the sandbox helper and bubblewrap.** `panpak-sandbox-helper` and `panpak-bwrap` allow every capability, so they do not
+  give `allow ptrace,` (which also lets any confined program trace them): they may trace and read others, and of the confined programs only
+  Panpak's profiles may trace or read them (`allow ptrace (tracedby, readby) peer=panpak-*`; bubblewrap reads its own `/proc` files, and without this line it
+  gets `readby` refusals, `ptrace/2404-F2-fix1.txt`). AppArmor then refuses the `exec` of the sandbox helper under a confined tracer
+  ("ptrace prevents transition", `ptrace/*-control-fix2.txt`). It does not refuse it under a tracer that has no profile
+  (`ptrace/*-tracer-*.txt`): THREAT-MODEL.md, KL-41. `panpak-inner` keeps `allow ptrace,`: Chrome's processes may trace each other as before.
+  No `deny` rule is used for this. Measured on 2026-12-10, with the same F1, F2, F3 and F5 results as before the change (below).
 - **The text of the profiles** (`data/apparmor/panpak-sandbox-helper` with the code; the same text was measured as
-  `docs/bench-data/0010/sandbox-helper-2026-12-10/tools/panpak-sandbox-helper`):
+  `docs/bench-data/0010/sandbox-helper-2026-12-10/ptrace/tools/panpak-sandbox-helper-fix2`, and before 2026-12-10 without the two ptrace
+  lines as `tools/panpak-sandbox-helper`):
 
 ```
 abi <abi/4.0>,
@@ -204,7 +212,8 @@ profile panpak-sandbox-helper /usr/libexec/panpak/sandbox-helper flags=(attach_d
   allow file rwlkm /{**,},
   allow network,
   allow unix,
-  allow ptrace,
+  allow ptrace (trace, read),
+  allow ptrace (tracedby, readby) peer=panpak-*,
   allow signal,
   allow mqueue,
   allow io_uring,
@@ -223,7 +232,8 @@ profile panpak-bwrap flags=(attach_disconnected,mediate_deleted) {
   allow file rwlkm /{**,},
   allow network,
   allow unix,
-  allow ptrace,
+  allow ptrace (trace, read),
+  allow ptrace (tracedby, readby) peer=panpak-*,
   allow signal,
   allow mqueue,
   allow io_uring,
@@ -263,7 +273,9 @@ profile panpak-inner flags=(attach_disconnected,mediate_deleted) {
 | F1 parser | exit 0 for the three files (`&` targets, whole labels, new name); the only warning: "io_uring rules not enforced" | `door-ampersand-targets/*-F1.txt`, `door-whole-labels/*-F1.txt`, `helper-f1/` |
 | F2 labels | bubblewrap `panpak-bwrap//&panpak-door`; its children `panpak-bwrap//&panpak-door//&panpak-inner`; `NoNewPrivs` 1, one filter, `CapEff` 0 | `door-whole-labels/*-F2.txt` |
 | F3 Chrome | 10/10 starts "adequately sandboxed" in each of two rounds (`&` targets, then whole labels); 11 pages with their own user, PID and network namespaces; 0 DENIED lines; real use (10 pages, a download, the file chooser, a PDF) works | `door-whole-labels/*-F3-starts.txt`, `door-ampersand-targets/*-F3-use*.txt` |
-| F3 one line worse than Flatpak | `chrome://sandbox` says "Ptrace Protection with Yama LSM (Non-broker): No" through the sandbox helper, and "Yes" for the Chrome of Flathub on the same VM; the cause is not studied, and it MUST be studied before the code (Chromium's own check, `sandbox/linux`) | `door-whole-labels/*-F3-starts.txt:26`, `state/2404-state3-flatpak.txt:50` |
+| F3 the Yama line | `chrome://sandbox` says "Ptrace Protection with Yama LSM (Non-broker): No" through the sandbox helper, and "Yes" for the Chrome of Flathub on the same VM. The cause is Chrome's own layer, not the view: Chromium computes "Non-broker" as Yama enforcing and the renderers not in a user namespace of Chrome's own (`chrome/browser/ui/webui/sandbox/sandbox_internals_ui.cc`: "Yama does not enforce in user namespaces"; the page marks it as a medium state, "that is fine"). Through the sandbox helper the layer is "Namespace"; Flathub's Chrome reports the layer "SUID", so the line is Yes there. The view shows `ptrace_scope` 1 to the app (`ptrace/*-yama.txt`), and the Broker line is Yes in both | `door-whole-labels/*-F3-starts.txt:26`, `state/2404-state3-flatpak.txt:50`, `ptrace/*-yama.txt` |
+| A tracer before the filter | a parent without a profile that traces its child from the `exec` (`PTRACE_TRACEME`) gets it stopped after the `exec` of the sandbox helper in `panpak-sandbox-helper`, `NoNewPrivs` 0, no filter: AppArmor does not refuse the `exec`, with or without the ptrace rules; at the second stop (bubblewrap) `NoNewPrivs` is 1 and the filter is on. A confined tracer is refused with the ptrace rules. Only the state at the stops was read; no code was run in the traced process (THREAT-MODEL.md, KL-41) | `ptrace/*-tracer-*.txt`, `ptrace/*-control-fix2.txt` |
+| The ptrace rules (2026-12-10) | with the two ptrace lines in `panpak-sandbox-helper` and `panpak-bwrap`: F1 exit 0 (only "io_uring rules not enforced"); F2 as before, no DENIED line; F3 10/10 "adequately sandboxed", 0 DENIED, real use works; F5 as before | `ptrace/*-F1.txt`, `ptrace/*-F2-fix2.txt`, `ptrace/*-F3-*`, `ptrace/*-F5-fix2.txt` |
 | F4 the calls | the eight calls and their x32 numbers: 16/16 `ENOSYS`; `int 0x80`: `EPERM`; `mount`, `umount`, `pivot_root`, `net_admin`: refused by AppArmor | `door-ampersand-targets/*-F4.txt` |
 | F5 the path of bwrap | a file bound over `/usr/bin/bwrap` in the view stays in `panpak-inner` (whole labels, no `bwrap` of Ubuntu): only `sys_admin` and `sys_chroot` | `door-whole-labels/*-F5.txt` |
 | F6 the rest of the system | `/usr/bin/bwrap` run directly stays `bwrap//&unpriv_bwrap`; the Chrome of Flatpak works | `door-ampersand-targets/*-F6*.txt` |
@@ -277,8 +289,9 @@ profile panpak-inner flags=(attach_disconnected,mediate_deleted) {
   Paths are under `docs/bench-data/0010/sandbox-helper-2026-12-10/`.
 - **Costs.** One more seccomp filter on every process of such an app (the browser has 2, the pages 2 or 3). A program of Panpak, run as the
   user, whose profile allows every capability, and children with `sys_admin` and `sys_chroot` in their own user namespace: what any program of
-  every account of the machine gets through it is written in THREAT-MODEL.md, KL-41, with one open question that MUST be measured before
-  the code: whether a parent that traces the sandbox helper from its start can run its own code there before the filter is set. bubblewrap 0.13 or later built with `-Dassume_kernel` 5.12 or higher has
+  every account of the machine gets through it is written in THREAT-MODEL.md, KL-41. Measured on 2026-12-10: a parent without a profile
+  that traces the sandbox helper from its start gets it stopped in `panpak-sandbox-helper` before the filter, and the ptrace rules do not
+  change that; the sandbox helper is not written until the maintainer decides what to do about it (KL-41). bubblewrap 0.13 or later built with `-Dassume_kernel` 5.12 or higher has
   no fallback for `ENOSYS` and cannot build the view under the sandbox helper (F10); the weekly CI test runs every supported bubblewrap
   under it.
 - **Without the system package.** The dialog of the system permission installs the same two files after one password (`pkexec`); the
@@ -413,6 +426,9 @@ the outer user namespace (section "Ubuntu").
   CLONE_SETTLS])`), `sandbox/policy/linux/sandbox_linux.cc` (`EngageNamespaceSandboxInternal`), `base/process/memory_linux.cc` (`AdjustOOMScore`),
   `content/browser/zygote_host/zygote_host_impl_linux.cc`. Electron: `shell/app/electron_main_delegate.cc` (`ELECTRON_DISABLE_SANDBOX` turns into
   `--no-sandbox`); Zulip `app/main/index.ts:84` (`sandbox: false`).
+- Chromium source (GitHub mirror, main, read 2026-12-10; the tag of Chrome 159 not checked): `chrome/browser/ui/webui/sandbox/sandbox_internals_ui.cc:53-57`
+  (`yamaNonbroker` = `kYama` and not `kUserNS`), `chrome/browser/resources/sandbox_internals/sandbox_internals.ts:168-177`,
+  `sandbox/policy/linux/sandbox_linux.cc:240-241,259` (`kUserNS` when the process is in a new user namespace; `kYama`).
 - GitHub runners: actions/runner-images issues 10443 and 12096, PR 11489 (not merged), issue 14748 (`ubuntu-latest` to 26.04).
 - Chromium's guidance for Ubuntu: `docs/security/apparmor-userns-restrictions.md`.
 - Linux v7.0 (`torvalds/linux` at the tag): `security/commoncap.c:81-82,92-96`, `security/yama/yama_lsm.c:364-367`, `kernel/ptrace.c:268-272,324,342-343`.

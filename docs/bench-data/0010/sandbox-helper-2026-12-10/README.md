@@ -55,6 +55,7 @@ same Chrome from Flathub (`com.google.Chrome`) for the comparison. Every run sta
 | `door-ampersand-targets/` | The door with the profiles of the maintainer (targets that begin with `&`): F1 to F11 and the `sys_ptrace` check | night of 2026-12-09 to 10 |
 | `door-whole-labels/` | The same with whole labels in every rule that changes the profile (the decision): F1, F2, F3, F5 | 2026-12-10, 05:34-05:41 |
 | `helper-f1/` | The file with the new name: F1 only | 2026-12-10, before 05:58 |
+| `ptrace/` | The tracer check, the ptrace rules of the profiles, and F1, F2, F3, F5 with them; the Yama value in the view | 2026-12-10, 09:53-10:02 |
 | `machine/` | The system facts of the two VMs: Ubuntu release, kernel, package versions, sysctl values | |
 | `tools/` | The programs, scripts and profile files of the runs (below); they keep, inside, the names they ran with | |
 
@@ -117,3 +118,36 @@ capabilities) whose children run in `panpak-inner` with `sys_admin` and `sys_chr
   Chrome N times and reads the state of every process).
 - `panpak-door`: the profiles of the maintainer with `&` targets. `panpak-door-full`: whole labels. `panpak-sandbox-helper`: whole labels and
   the new name; this is the text of the decision.
+
+**The tracer check and the ptrace rules (`ptrace/`, 2026-12-10).** Build **8191a38** of `proto/door-1012` (the sandbox helper with its new
+name; release build with musl, 8 jobs); the sandbox helper of the runs is `tools/sandbox-helper.c` (`sandbox-helper`, SHA-256 `d6f355b3...`),
+installed 0755 by root. VM 24.04 from `base-pulita-profilo-sudo`, VM 26.04 from `base-pulita-sudo`, each started from its snapshot and
+reverted to it at the end. The same changes as above: `/home/user` for the user's home (also in `tools/test-tracer`, which ran with the
+real path) and the title of a new Chrome window in English. Left in the language of the VMs: the titles of four web pages (gnu.org,
+debian.org, flathub.org, mozilla.org; line 2 of `*-F3-use-fix2-summary.txt`) and "Apri file" ("Open file", the title of the file chooser,
+line 5).
+- `tools/tracer.c` (static, musl through zig): forks; the child calls `PTRACE_TRACEME` and executes the target; the parent waits for the
+  stop after the `exec`, prints the label (`/proc/<child>/attr/apparmor/current`) and `CapEff`, `NoNewPrivs`, `Seccomp`, `Seccomp_filters`
+  from `/proc/<child>/status`, then kills the child. With `--stops 2` it lets the child go on (`PTRACE_CONT`, no signal) to the next `exec`
+  stop. It never reads or writes the memory or the registers of the child.
+- `tools/panpak-sandbox-helper-fix1`: `tools/panpak-sandbox-helper` with `allow ptrace,` replaced by `allow ptrace (trace, read),` in
+  `panpak-sandbox-helper` and `panpak-bwrap`. `tools/panpak-sandbox-helper-fix2`: the same plus
+  `allow ptrace (tracedby, readby) peer=panpak-*,` in both; the text of the decision. `tools/test-tracer`: a profile for the tracer itself
+  (the control with a confined tracer; its name does not start with `panpak-`).
+- `tools/ptrace-steps.sh`: the steps that made these files (`load`, `facts`, `tracer-helper`, `control-helper`, `f1`, `f2`, `f5`, `yama`);
+  F3 is `tools/chrome_starts.py` (`panpak <state> 10`, then `use <state>`). The F3 files keep the probes, the `chrome://sandbox` page of
+  the first start and the tally of the ten starts; the real use is one line per key of its JSON.
+
+| Check | 24.04 | 26.04 | Files |
+|---|---|---|---|
+| Facts | `restrict_unprivileged_userns` 1, `_unconfined` 0; `yama.ptrace_scope` 1; the shell and `gnome-shell` are `unconfined` | `_unconfined` 1, the rest the same | `*-facts.txt` |
+| Tracer without a profile, the text before the rules | the child stops after the `exec` of the sandbox helper in `panpak-sandbox-helper (enforce)`, `NoNewPrivs` 0, `Seccomp` 0; at the second stop (`/usr/bin/bwrap`) `panpak-bwrap//&panpak-sandbox-helper`, `NoNewPrivs` 1, one filter; no log line | the same | `*-tracer-decision.txt` |
+| The same with the ptrace rules (`fix2`) | the same: the `exec` is not refused | the same | `*-tracer-fix2.txt` |
+| Tracer with a profile (`test-tracer`), `fix2` | the `exec` fails (`EACCES`): `DENIED ... ptrace ... tracedby ... peer="test-tracer"` and `DENIED ... exec ... info="ptrace prevents transition"` | the same (its first line, `cat` of the tracer's own label, fails there: `cat` of 26.04 is another file, `/usr/lib/cargo/bin/coreutils/cat`, which the test profile does not allow) | `*-control-fix2.txt` |
+| F1 | exit 0 for `fix1`, `fix2` and the text before; only "io_uring rules not enforced" | the same | `*-F1.txt` |
+| F2 with `fix1` | as before, but bubblewrap reading its own `/proc` files gives `readby` DENIED lines of `panpak-bwrap` and `panpak-sandbox-helper` | not run | `2404-F2-fix1.txt` |
+| F2 with `fix2` | bubblewrap `panpak-bwrap//&panpak-sandbox-helper`, child `panpak-bwrap//&panpak-inner//&panpak-sandbox-helper`, `NoNewPrivs` 1, one filter, no DENIED line | the same | `*-F2-fix2.txt` |
+| F3 with `fix2` | 10/10 "adequately sandboxed", 11 pages with their own user, PID and network namespaces, filters 2 and 2-3, 0 DENIED; real use: 10 pages, a download, the file chooser, a PDF, close and open again, 0 DENIED | the same | `*-F3-*` |
+| F5 with `fix2` | `panpak-bwrap//&panpak-inner//&panpak-sandbox-helper`; `net_admin`, `dac_read_search`, `dac_override` refused with DENIED lines of `panpak-inner` | the same | `*-F5-fix2.txt` |
+| Yama | `/proc/sys/kernel/yama/ptrace_scope` is 1 inside the view of the sandbox helper | the same | `*-yama.txt` |
+| `chrome://sandbox` | "Ptrace Protection with Yama LSM (Broker)": Yes, "(Non-broker)": No, layer "Namespace" | the same | `*-F3-starts-fix2.txt` |

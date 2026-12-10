@@ -1,0 +1,39 @@
++ sudo apparmor_parser -r /home/user/panpak-bench/chiave/apparmor/test-tracer
+loaded: panpak-bwrap (enforce) [panpak-bwrap.179]
+loaded: panpak-inner (enforce) [panpak-inner.180]
+loaded: panpak-sandbox-helper (enforce) [panpak-sandbox-helper.181]
+=== the confined tracer: its own label first, then the sandbox helper only
+$ /home/user/panpak-bench/chiave/bin/tracer /usr/bin/cat /proc/self/attr/apparmor/current
+tracer 10384, target /usr/bin/cat
+exec stop 1 of child 10385:
+  exe: /usr/bin/cat
+  attr/apparmor/current: test-tracer (enforce)
+  TracerPid:	10384
+  Uid:	1000	1000	1000	1000
+  CapEff:	0000000000000000
+  NoNewPrivs:	0
+  Seccomp:	0
+  Seccomp_filters:	0
+child 10385 killed by the tracer
+[exit 0]
+$ /home/user/panpak-bench/chiave/bin/tracer /usr/libexec/panpak/sandbox-helper
+tracer 10386, target /usr/libexec/panpak/sandbox-helper
+child: execv: Permission denied (errno 13)
+child 10387 exited with 127 (no exec stop: the exec failed or the program ended)
+[exit 0]
+$ /home/user/panpak-bench/chiave/bin/tracer --stops 2 /usr/libexec/panpak/sandbox-helper --ro-bind / / --proc /proc --dev /dev --tmpfs /tmp --tmpfs /mnt --unshare-user --unshare-pid --unshare-net /bin/true
+tracer 10388, target /usr/libexec/panpak/sandbox-helper
+child: execv: Permission denied (errno 13)
+child 10389 exited with 127 (no exec stop: the exec failed or the program ended)
+[exit 0]
++ sudo apparmor_parser -R /home/user/panpak-bench/chiave/apparmor/test-tracer
+loaded: panpak-bwrap (enforce) [panpak-bwrap.179]
+loaded: panpak-inner (enforce) [panpak-inner.180]
+loaded: panpak-sandbox-helper (enforce) [panpak-sandbox-helper.181]
+=== kernel log (AppArmor, audit suppression) since the start of the step
+apparmor="STATUS" operation="profile_load" profile="unconfined" name="test-tracer" pid=10374 comm="apparmor_parser"
+apparmor="DENIED" operation="ptrace" class="ptrace" profile="panpak-sandbox-helper" pid=10387 comm="tracer" requested_mask="tracedby" denied_mask="tracedby" peer="test-tracer"
+apparmor="DENIED" operation="exec" class="file" info="ptrace prevents transition" error=-13 profile="test-tracer" name="/usr/libexec/panpak/sandbox-helper" pid=10387 comm="tracer" requested_mask="x" denied_mask="x" fsuid=1000 ouid=0 target="panpak-sandbox-helper"
+apparmor="DENIED" operation="ptrace" class="ptrace" profile="panpak-sandbox-helper" pid=10389 comm="tracer" requested_mask="tracedby" denied_mask="tracedby" peer="test-tracer"
+apparmor="DENIED" operation="exec" class="file" info="ptrace prevents transition" error=-13 profile="test-tracer" name="/usr/libexec/panpak/sandbox-helper" pid=10389 comm="tracer" requested_mask="x" denied_mask="x" fsuid=1000 ouid=0 target="panpak-sandbox-helper"
+apparmor="STATUS" operation="profile_remove" profile="unconfined" name="test-tracer" pid=10392 comm="apparmor_parser"
