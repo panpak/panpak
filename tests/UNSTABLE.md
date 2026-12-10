@@ -8,7 +8,7 @@ Worked example: `tests/pty.py` failed 3 times in the full suite and never alone.
 
 | Test | First seen | Symptom | What is known | Count |
 |---|---|---|---|---|
-| (none now) | | | | |
+| `tests/apps/test_harness.py` `WindowEventsReader.test_close_ends_the_reader` | 2026-12-10, pull request 196 (run 48478892733, job `build-test`) | `assertTrue(readers)` failed: no new thread was found after `display.WindowEvents` started its reader; passed when the job ran again | Cause found: the test took the reader to be the thread whose ident was not alive before, and CPython gives the ident of a thread that has ended to the next one, so a thread of an earlier test that ended at that moment hid the reader (CPython says so: "Thread identifiers may be recycled when a thread exits and another thread is created", `threading.Thread.ident`; shown directly with a thread started after another one ended: the check by ident finds nothing, the check by object finds it). Fixed by the pull request of the branch `test/harness-reader-thread-by-object`: the test compares the thread objects. The row stays as a record, by the maintainer's choice: a second failure would show the cause was wrong. | 1 |
 
 ## Failures of the infrastructure, not of a test
 

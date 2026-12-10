@@ -498,9 +498,11 @@ class WindowEventsReader(unittest.TestCase):
         hold = threading.Event()
         self.addCleanup(hold.set)
         path, _ = self.serve(b'{"success": true}', hold=hold)
-        before = {th.ident for th in threading.enumerate()}
+        # Thread objects, not idents: a thread of an earlier test that ends here gives its ident to the next thread (CPython reuses them), and the
+        # reader would then look old (tests/UNSTABLE.md, 2026-12-10).
+        before = set(threading.enumerate())
         ev = display.WindowEvents(path)
-        readers = [th for th in threading.enumerate() if th.ident not in before]
+        readers = [th for th in threading.enumerate() if th not in before]
         self.assertTrue(readers)
         ev.close()
         for th in readers:
