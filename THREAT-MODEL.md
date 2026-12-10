@@ -822,9 +822,9 @@ Status of the project: pre-beta.
   `bwrap` run by an app fail the same way). See `docs/COMPATIBILITY.md` (Defects).
   The specification now has the permission `inner_sandbox = "chromium"` (`PANPAK-FORMAT.md` §3.1.13 and §9.10, decision 0010): with it
   Chromium keeps its own sandbox in the view, at the costs written in decision 0010, D5 (the app makes its own user, PID and network
-  namespaces, uses `chroot`, and writes to `/proc` of the view). In practice, on systems without the AppArmor restriction (on Ubuntu,
-  `panpak-inner` refuses `net_admin`, KL-41): it can administer the network of its own namespace (all of
-  `net/sched` and the interface types of the distribution, except raw and packet sockets and the netfilter options), and the parent of a
+  namespaces, uses `chroot`, and writes to `/proc` of the view). In practice: it can administer the network of its own namespace (all of `net/sched` and the
+  interface types of the distribution, except raw and packet sockets and the netfilter options; on Ubuntu, under `panpak-inner`,
+  `net_admin` is refused, KL-41), and the parent of a
   process can write its `/proc/<pid>/mem`. An app that turns its own sandbox off keeps these rights with no question (they are then open for
   nothing; `inspect` says so). On Ubuntu 24.04 and later (AppArmor restricts user namespaces) the permission also needs the sandbox helper of
   Panpak's system package, or the same files installed from the dialog of the system permission (`PANPAK-FORMAT.md` §9.10, KL-41, KL-42):
@@ -891,7 +891,8 @@ Status of the project: pre-beta.
   complete list: new mount, IPC, UTS, PID, network, cgroup and time namespaces; nested user namespaces with their maps; `setns` into the
   namespaces that its own user namespace owns; the host name of its own UTS namespace; `chroot`; the checkpoint and restore powers that fall
   back to `CAP_SYS_ADMIN` in the namespace (`ns_last_pid`, `set_tid` of `clone3`, `map_files`). Only the UTS name and `chroot` were measured.
-  `bpf` and `perf` check the capability in the first user namespace and stay closed. This is the attack surface that Ubuntu's restriction
+  `bpf` and `perf` check the capability in the first user namespace (`bpf_capable` and `perfmon_capable` call `capable()`,
+  `include/linux/capability.h`) and stay closed. This is the attack surface that Ubuntu's restriction
   removes for programs without a profile. So, on a system with the sandbox helper, that restriction is narrower for every account: a program
   that wants these rights can have them through it. The administration of a network namespace needs `net_admin`, which `panpak-inner`
   refuses (measured: `ip link add` refused with a DENIED line). Measured on Ubuntu 24.04 and 26.04
@@ -902,15 +903,24 @@ Status of the project: pre-beta.
   lets every mount through; the profiles refuse mounts by having no mount rule (measured, decision 0010).
 
   **Open, not measured: a tracer before the filter.** From its `execve` until its own code sets `no_new_privs` and the filter, the sandbox
-  helper runs in `panpak-sandbox-helper` (every capability allowed, `userns`, `mount`), with no filter. Read in the kernel source, not
-  tried: a program that starts the sandbox helper as its own child and traces it from the start may be able to run its own code there, because
-  AppArmor does not mediate a tracer without a profile, Yama's scope 1 lets a process trace its children, and a program that the user can
-  read stays dumpable after `exec`. Such a program would get a user namespace with every capability and the whole mount API, as on a system
+  helper runs in `panpak-sandbox-helper` (every capability allowed, `userns`, `mount`), with no filter. Read in the kernel source (Linux v7.0), not
+  tried: a program that starts the sandbox helper as its own child and traces it from the start may be able to run its own code there.
+  AppArmor does not check the change of profile at `exec` of a traced process whose tracer has no profile (`security/apparmor/domain.c`,
+  `may_change_ptraced_domain`); Yama's scope 1 lets a process trace its children (`security/yama/yama_lsm.c`); a file that the user can read
+  leaves the process dumpable after `exec` (`fs/exec.c`, `would_dump`); and even a process that is not dumpable keeps its registers open to
+  a tracer that was attached before the `exec` (`kernel/ptrace.c`: the dumpable check covers the access to memory, not `PTRACE_SETREGSET`),
+  so system calls could be run from the helper's own code at the stops of the tracer. Such a program would get a user namespace with every capability and the whole mount API, as on a system
   without the restriction, for every account. bubblewrap makes itself dumpable and runs in `panpak-bwrap` (every capability, `mount`), so
   the same question holds for it, with the filter already on; Ubuntu's own profile for `/usr/bin/bwrap` may have the same exposure (its
   text not read for this). This MUST be measured on Ubuntu 24.04 and 26.04 before the code of the sandbox helper: a parent traces the
-  sandbox helper and bubblewrap, and the label and the capabilities that it reaches are recorded, with the sandbox helper installed 0755 and
-  0711 (not readable, so not dumpable). If the trace works, this limit says so, or the decision of the sandbox helper is taken again.
+  sandbox helper, bubblewrap under it, and, as the baseline, `/usr/bin/bwrap` under Ubuntu's own profile; it tries to change memory and,
+  separately, only registers at the stops of the system calls; the label and the capabilities that it reaches are recorded, with the sandbox
+  helper installed 0755 and 0711 (a variant to compare, not a remedy). If the trace works, the case goes to the maintainer before any code:
+  it would remove Ubuntu's restriction of user namespaces for every account.
+
+  **Worse than Flatpak, not studied: one line of `chrome://sandbox`.** Through the sandbox helper Chrome says "Ptrace Protection with Yama
+  LSM (Non-broker): No"; the Chrome of Flathub on the same VM says "Yes" (decision 0010, the result table). The cause MUST be studied before
+  the code.
 - **KL-42 The `pkexec` fallback installs files that come from the user's account** (specification, not implemented yet: `PANPAK-FORMAT.md`
   §9.10). Without Panpak's system package, the dialog of the system permission installs the sandbox helper (to `/usr/libexec/panpak/`)
   and its profile file (to `/etc/apparmor.d/`, loaded with `apparmor_parser`) after one password; on Ubuntu 24.04 as shipped it also turns
