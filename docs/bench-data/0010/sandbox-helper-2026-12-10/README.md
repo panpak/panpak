@@ -1,7 +1,7 @@
 # The sandbox helper on Ubuntu 24.04 and 26.04 (2026-12-09 and 2026-12-10)
 
 Raw data of decision record 0010, section "Decision of 2026-12-10: the sandbox helper". Copied from the maintainer's results folder. Each file
-keeps its lines: the user name and the host name of the test VMs are replaced on the same line (`/home/user`, `test-vm`), and the title of a
+keeps its lines, apart from files of `ptrace/` that are cut or summed up (the paragraph on `ptrace/` below names them): the user name and the host name of the test VMs are replaced on the same line (`/home/user`, `test-vm`), and the title of a
 new Chrome window, shown in the language of the VM, is written in English ("Untitled - Google Chrome"). The SHA-256 sums written inside some
 files are those of the files before these replacements. Times are those of the host clock (CET).
 
@@ -25,6 +25,8 @@ output names them so:
 | `chiave2.py` | `tools/chrome_starts.py` |
 | `porta.sh` | `tools/steps.sh` |
 | `profilo-door.sh` | `tools/load-profile.sh` |
+| `ptrace.sh` | `tools/ptrace-steps.sh` (with the cuts written under `ptrace/`) |
+| the folder `chiave/` in paths ("key", of the key test) | kept as it ran |
 | `*-negativi2.txt` | `mount/*-negative.txt` |
 | `Bfix-3-capacita.txt` | `mount/Bfix-3-capabilities.txt` |
 | `out-stato1-panpak.txt`, `diecibis/2604-1-stato1.txt` | `state/2404-state1-panpak.txt`, `state/2604-state1-panpak.txt` |
@@ -137,10 +139,11 @@ line 5).
 - `tools/ptrace-steps.sh`: the steps that made these files (`load`, `facts`, `tracer-helper`, `control-helper`, `f1`, `f2`, `f5`, `yama`);
   F3 is `tools/chrome_starts.py` (`panpak <state> 10`, then `use <state>`). The F3 files keep the probes, the `chrome://sandbox` page of
   the first start and the tally of the ten starts; the real use is one line per key of its JSON. The step `yama` of the run also read
-  the value through another program; those three lines are cut from `*-yama.txt`, its name from their first line, and the command from the script. The same for the step `control-helper`: it first ran the tracer on
+  the value through another program; those three lines are cut from `*-yama.txt`, the name of that program is cut from the first line of both files, and the command is cut from the script. The same for the step `control-helper`: it first ran the tracer on
   another program to print the tracer's own label; those lines (and on 26.04 the DENIED line of that attempt) are cut, and the label
-  `test-tracer` shows in the DENIED lines that stay. Line 2 of
-  `2604-facts.txt` ("false") is the value of `disable-user-extensions` of GNOME, read in the same command before the step (`winwatch`).
+  `test-tracer` shows in the DENIED lines that stay (its rule `/usr/bin/cat ix,` served the cut run). Line 2 of
+  `2604-facts.txt` ("false") is the output of a command of the preparation of the VM (a GNOME setting for the window watcher of F3), run in
+  the same SSH call before the step.
   The sysctl `kernel.yama.ptrace_scope` is one global value: reading 1 in the view shows that the file is visible there, not more.
 
 | Check | 24.04 | 26.04 | Files |
