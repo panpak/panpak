@@ -2709,7 +2709,8 @@ included, before the filter of the app is added. The sandbox helper is needed be
 would make file systems and change mounts. bubblewrap MUST fall back to `mount(2)` when `mount_setattr` returns `ENOSYS`: every release up
 to 0.12 does, and 0.13 or later does unless it is built with `-Dassume_kernel` 5.12 or higher.
 
-The runtime starts the view of an app with `inner_sandbox` through the sandbox helper only when the three profiles are loaded in enforce
+The sandbox helper is a file of root that every account of the machine can run, not only Panpak: what this gives them is in
+THREAT-MODEL.md, KL-41. The runtime starts the view of an app with `inner_sandbox` through the sandbox helper only when the three profiles are loaded in enforce
 mode (read from `/sys/kernel/security/apparmor/policy/profiles/`). Every other app, and that app without them, uses `/usr/bin/bwrap`. The
 system package is the recommended way. Without it, the dialog of the system permission installs the same files after one password
 request (`pkexec`). The step that runs as root runs no program of Panpak, only programs of the system (`install`, `apparmor_parser`); how
