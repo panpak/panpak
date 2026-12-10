@@ -1,30 +1,54 @@
 # The sandbox helper on Ubuntu 24.04 and 26.04 (2026-12-09 and 2026-12-10)
 
 Raw data of decision record 0010, section "Decision of 2026-12-10: the sandbox helper". Copied from the maintainer's results folder. Each file
-keeps its lines: the user name, the host name of the test VMs and the private work folders are replaced on the same line (`/home/user`,
-`test-vm`, `<results>`), and the title of a new Chrome window, shown in the language of the VM, is written in English ("Untitled - Google
-Chrome"). The SHA-256 sums written inside some files are those of the files before these replacements. Times are those of the host clock (CET).
+keeps its lines: the user name and the host name of the test VMs are replaced on the same line (`/home/user`, `test-vm`), and the title of a
+new Chrome window, shown in the language of the VM, is written in English ("Untitled - Google Chrome"). The SHA-256 sums written inside some
+files are those of the files before these replacements. Times are those of the host clock (CET).
 
-Until 2026-12-10 the sandbox helper was called "the door": the program `door`, the file and profile `panpak-door`, the folder `porta/` (the
-Italian word). The texts of the profiles are the same apart from the name (`tools/panpak-door-full` and `tools/panpak-sandbox-helper`
-differ only in the name; the maintainer asked to repeat only the parser check, F1, after the change of name).
+Other lines of the VMs stay in Italian, the language of their desktop, as the programs printed them: "Avviso da" (a warning of
+`apparmor_parser`, `door-ampersand-targets/*-F9-boot.txt:17`), "Stato: ACTIVE" (`*-F9-after-boot.txt:1`), "impossibile leggere ... File o
+directory non esistente" ("cannot read ... No such file or directory", `state/2604-state1-panpak.txt:1`), "Apri file" (the title of the file
+chooser, "Open file", `*-F3-use-summary.txt:5`), "Funzione non implementata" and "Operazione non permessa" (`ENOSYS` and `EPERM` as `strace`
+prints them, `door-ampersand-targets/2404-F7.txt:19-35`), and the title of a page of gnu.org in Italian (`*-F3-use-summary.txt:2`).
 
-**Builds.** Prototype of the local branch `proto/door-1012`, never pushed or published: **1783526** (the door) for every run of `porta/` and
-`porta-intera/`, and **8191a38** (the same code with the new name, `panpak-core/src/view.rs` only) for `helper-f1/`, which runs only the
+Until 2026-12-10 the sandbox helper was called "the door": the program `door`, the file and profile `panpak-door`. The texts of the profiles
+are the same apart from the name (`tools/panpak-door-full` and `tools/panpak-sandbox-helper` differ only in the name; the maintainer asked
+to repeat only the parser check, F1, after the change of name). Some folders and files had Italian names in the results folder; the raw
+output names them so:
+
+| Name in the raw output | Name here |
+|---|---|
+| `porta/` | `door-ampersand-targets/` |
+| `porta-intera/` | `door-whole-labels/` |
+| `blocco.c`, `bin/blocco` | `tools/calls.c` |
+| `chiave2.py` | `tools/chrome_starts.py` |
+| `porta.sh` | `tools/steps.sh` |
+| `profilo-door.sh` | `tools/load-profile.sh` |
+| `*-negativi2.txt` | `mount/*-negative.txt` |
+| `Bfix-3-capacita.txt` | `mount/Bfix-3-capabilities.txt` |
+| `out-stato1-panpak.txt`, `diecibis/2604-1-stato1.txt` | `state/2404-state1-panpak.txt`, `state/2604-state1-panpak.txt` |
+| `out-stato3-flatpak.txt` | `state/2404-state3-flatpak.txt` |
+
+The outputs also name files that are not copied: the source of the namespace probe of the state 1 runs, `preload.so` of F8, `f10-inner.sh`,
+the profile variants `panpak-door-ptrace-allow` and `panpak-door-ptrace-none` (the `sys_ptrace` check: one line changed), and the earlier
+scripts of 2026-12-09. Notes in the copied tools that say "local, not in the repository" or "never published" were true of the results folder.
+
+**Builds.** Prototype of the local branch `proto/door-1012`, never pushed or published: **1783526** (the door) for every run of `door-ampersand-targets/` and
+`door-whole-labels/`, and **8191a38** (the same code with the new name, `panpak-core/src/view.rs` only) for `helper-f1/`, which runs only the
 parser. Release builds with musl, 8 jobs; not the reproducible build. The sandbox helper of the runs is the C program `tools/door.c`
 (static, musl through zig); `tools/sandbox-helper.c` is the same program with the new name in its messages, not run on the VMs. The product
 will be written in Rust (decision 0010).
 
 **Machines.** VM "24.04": Ubuntu 24.04, AppArmor parser 4.0.1, bubblewrap 0.9.0. VM "26.04": Ubuntu 26.04.1, parser 5.0.2, bubblewrap 0.11.1.
-Kernel 7.0.0-44-generic on both (`porta/*-F11.txt`). Google Chrome 159.0.8154.58 (the `.deb` of Google) in a Panpak package made from it; the
+Kernel 7.0.0-44-generic on both (`door-ampersand-targets/*-F11.txt`). Google Chrome 159.0.8154.58 (the `.deb` of Google) in a Panpak package made from it; the
 same Chrome from Flathub (`com.google.Chrome`) for the comparison. Every run starts from a clean snapshot of the VM and ends with a revert to it.
 
 | Folder | What | Date |
 |---|---|---|
-| `mount/` | The new mount API under a private copy of bubblewrap in a profile with `sys_admin` (`2404-*`: 24.04; `2604-*`: 26.04), the `deny mount` defect of parser 4.0.1 (`B-8`, `B-9`, `B-10`), and Chrome without `sys_chroot` or without any capability (`Bfix-3-capacita.txt`) | 2026-12-09 |
-| `state/` | Chrome as Ubuntu ships the system (`bwrap-userns-restrict`): Panpak (`out-stato1-panpak.txt`, `2604-1-stato1.txt`) and Flatpak (`out-stato3-flatpak.txt`) | 2026-12-09 |
-| `porta/` | The door with the profiles of the maintainer (targets that begin with `&`): F1 to F11 and the `sys_ptrace` check | night of 2026-12-09 to 10 |
-| `porta-intera/` | The same with whole labels in every rule that changes the profile (the decision): F1, F2, F3, F5 | 2026-12-10, 05:34-05:41 |
+| `mount/` | The new mount API under a private copy of bubblewrap in a profile with `sys_admin` (`2404-*`: 24.04; `2604-*`: 26.04), the `deny mount` defect of parser 4.0.1 (`B-8`, `B-9`, `B-10`), and Chrome without `sys_chroot` or without any capability (`Bfix-3-capabilities.txt`) | 2026-12-09 |
+| `state/` | Chrome as Ubuntu ships the system (`bwrap-userns-restrict`): Panpak (`2404-state1-panpak.txt`, `2604-state1-panpak.txt`) and Flatpak (`2404-state3-flatpak.txt`) | 2026-12-09 |
+| `door-ampersand-targets/` | The door with the profiles of the maintainer (targets that begin with `&`): F1 to F11 and the `sys_ptrace` check | night of 2026-12-09 to 10 |
+| `door-whole-labels/` | The same with whole labels in every rule that changes the profile (the decision): F1, F2, F3, F5 | 2026-12-10, 05:34-05:41 |
 | `helper-f1/` | The file with the new name: F1 only | 2026-12-10, before 05:58 |
 | `tools/` | The programs, scripts and profile files of the runs (below) | |
 
@@ -33,7 +57,7 @@ same Chrome from Flathub (`com.google.Chrome`) for the comparison. Every run sta
 - F2: the labels and the state (`NoNewPrivs`, seccomp filters, `CapEff`) of bubblewrap and of a child, read from the host.
 - F3: Chrome started 10 times by Panpak through the door (`chrome://sandbox`, the namespaces and filters of every page, the AppArmor log), and
   one real use (10 pages, a download, the file chooser, a PDF, close and open again).
-- F4: `tools/blocco.c` in the view: the eight calls of the new mount API and the same numbers with the x32 bit, two calls through `int 0x80`,
+- F4: `tools/calls.c` in the view: the eight calls of the new mount API and the same numbers with the x32 bit, two calls through `int 0x80`,
   then `mount`, `umount`, `pivot_root` and `ip link add`.
 - F5: a program bound over `/usr/bin/bwrap` inside the view: its label and its capabilities.
 - F6: `/usr/bin/bwrap` run directly, and the Chrome of Flatpak, with the profiles loaded.
@@ -43,7 +67,7 @@ same Chrome from Flathub (`com.google.Chrome`) for the comparison. Every run sta
 - F10: bubblewrap main (`10041dc`, 0.13.2 in development) under the door, built as it comes and with `-Dassume_kernel=6.8.0`.
 - F11: the sysctl values of the restriction.
 
-**Results** (`porta/` with the `&` targets; `porta-intera/` with whole labels):
+**Results** (`door-ampersand-targets/` with the `&` targets; `door-whole-labels/` with whole labels):
 
 | Check | 24.04 | 26.04 |
 |---|---|---|
@@ -68,13 +92,13 @@ Labels are printed in alphabetical order: `panpak-bwrap//&panpak-door` is the st
 **The mount runs (`mount/`, 2026-12-09).** A shell started by a private copy of bubblewrap in the profile `panpak-bwrap` (all
 capabilities) whose children run in `panpak-inner` with `sys_admin` and `sys_chroot`, then `unshare -Urm`:
 - with the profile as first written (`tools/B-panpak-bwrap`, three rules `audit deny mount`, `umount`, `pivot_root`), every mount succeeds
-  on 24.04, with no log line (`2404-1-B-as-given-negativi2.txt`; on 26.04 the same rule refuses, `2604-5-B-as-given.txt`);
+  on 24.04, with no log line (`2404-1-B-as-given-negative.txt`; on 26.04 the same rule refuses, `2604-5-B-as-given.txt`);
 - the cause, on parser 4.0.1: a profile with an explicit `deny mount` rule lets every mount through, even for root; the same profile with no
   mount rule refuses them (`B-9-mounttest.txt`, `B-10-mounttest2.txt`, profiles `tools/panpak-mounttest`, `-none`, `-fstype`); a profile
   with one more unrelated `allow mount` rule compiles to the same bytes (`B-8-parser-mount.txt`);
 - with the rules removed (`tools/B-fix2-panpak-bwrap`), AppArmor refuses `mount(2)`, `move_mount` and `pivot_root`, but `fsopen`, `fsconfig`
   and `fsmount` make a new file system, `open_tree` copies a tree, and `mount_setattr` changes the read-only flag and the propagation of a
-  mount (`2404-2-Bfix2-negativi2.txt`, `2404-3-setattr.txt`, `2604-3-*`, `2604-4-*`): AppArmor does not mediate these calls. This is why the
+  mount (`2404-2-Bfix2-negative.txt`, `2404-3-setattr.txt`, `2604-3-*`, `2604-4-*`): AppArmor does not mediate these calls. This is why the
   sandbox helper exists. `2404-4-overlay.txt`: `fsconfig(CREATE)` of an overlay fails on file permissions, which does not show that overlay
   is closed.
 
@@ -83,7 +107,7 @@ capabilities) whose children run in `panpak-inner` with `sys_admin` and `sys_chr
   numbers with the x32 bit: `ENOSYS`; everything else allowed; 22 BPF instructions); then `execve("/usr/bin/bwrap", argv, envp)`. Each failed
   step: a message and exit 1.
 - `sandbox-helper.c`: the same, with the new name.
-- `blocco.c` (F4, F5), `mnt2.c` (the mount runs), `porta.sh` (the steps), `profilo-door.sh` (loads a profile file), `chiave2.py` (starts
+- `calls.c` (F4, F5), `mnt2.c` (the mount runs), `steps.sh` (the steps), `load-profile.sh` (loads a profile file), `chrome_starts.py` (starts
   Chrome N times and reads the state of every process).
 - `panpak-door`: the profiles of the maintainer with `&` targets. `panpak-door-full`: whole labels. `panpak-sandbox-helper`: whole labels and
   the new name; this is the text of the decision.
