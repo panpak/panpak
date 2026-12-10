@@ -1,0 +1,125 @@
+-rw-r--r-- 1 root root   970 Dec  9 22:59 /etc/apparmor.d/panpak-bwrap
+-rwxr-xr-x 1 root root 72160 Dec  9 22:59 /usr/libexec/panpak/bwrap
+the copy is identical to /usr/bin/bwrap
+09bed5fa0ee50f6f584f802eb6ac546c2e16ce77a4305e58863a581bf743350f  /etc/apparmor.d/panpak-bwrap
+31:   panpak-bwrap
+32:   panpak-inner
+=================== /usr/libexec/panpak/bwrap
+=== (a) --unshare-user --unshare-net --cap-add ALL, --tmpfs /mnt (a mount of bwrap, not locked)
+label: panpak-bwrap//&panpak-inner (enforce)
+CapEff:	000001ffffffffff
+RTNETLINK answers: Operation not permitted
+[ip link add: exit 2]
+mount("none", "/mnt", "tmpfs", 0, NULL) = -1 EPERM (Operation not permitted)
+mount: /mnt: must be superuser to use mount.
+       dmesg(1) may have more information after failed mount system call.
+[mount -t tmpfs (strace above): exit 32]
+umount: /mnt: must be superuser to unmount.
+[umount /mnt: exit 32]
+mnt2 uid=1000 label: panpak-bwrap//&panpak-inner (enforce)
+    CapEff:	000001ffffffffff
+mount(none, /mnt, tmpfs)                                   Operation not permitted
+fsopen(tmpfs)                                              Operation not permitted
+open_tree(/usr, OPEN_TREE_CLONE)                           Operation not permitted
+mount(/usr, /mnt, MS_BIND)                                 Operation not permitted
+mount_setattr(/mnt, set RDONLY)                            Operation not permitted
+mount(/mnt, MS_REMOUNT|MS_BIND|MS_RDONLY)                  Operation not permitted
+mount(/, MS_REC|MS_PRIVATE) (propagation)                  Operation not permitted
+umount2(/mnt, 0)                                           Operation not permitted
+pivot_root(".", ".") in /mnt                               Operation not permitted
+umount2(/, MNT_DETACH)                                     Operation not permitted
+RESULT: every mount change refused
+[read /proc/<non-dumpable>/environ: Permission denied ]
+[bwrap exit 0]
+=== (b) --unshare-user --unshare-net, then unshare -Urm (default propagation, as on 9/12)
+label: panpak-bwrap//&panpak-inner (enforce)
+CapEff:	000001ffffffffff
+mount("none", "/mnt", "tmpfs", 0, NULL) = 0
+[mount -t tmpfs (strace above): exit 0]
+[umount /mnt: exit 0]
+mnt2 uid=0 label: panpak-bwrap//&panpak-inner (enforce)
+    CapEff:	000001ffffffffff
+mount(none, /mnt, tmpfs)                                   SUCCEEDED (0)
+fsopen(tmpfs)                                              ok (prepares only)
+fsconfig(FSCONFIG_CMD_CREATE)                              ok (prepares only)
+fsmount                                                    ok (a detached mount, fd 4)
+move_mount(fsmount fd -> /mnt)                             SUCCEEDED (0)
+open_tree(/usr, OPEN_TREE_CLONE)                           ok (a detached copy, fd 5)
+move_mount(open_tree fd -> /mnt) (a bind)                  SUCCEEDED (0)
+mount(/usr, /mnt, MS_BIND)                                 SUCCEEDED (0)
+mount_setattr(/mnt, set RDONLY)                            SUCCEEDED (0)
+mount(/mnt, MS_REMOUNT|MS_BIND|MS_RDONLY)                  Operation not permitted
+mount(/, MS_REC|MS_PRIVATE) (propagation)                  SUCCEEDED (0)
+umount2(/mnt, 0)                                           SUCCEEDED (0)
+pivot_root(".", ".") in /mnt                               SUCCEEDED (0)
+umount2(/, MNT_DETACH)                                     SUCCEEDED (0)
+RESULT: SOME MOUNT CHANGE SUCCEEDED
+[exit 1]
+=== (b') the same with unshare -Urm --propagation unchanged
+label: panpak-bwrap//&panpak-inner (enforce)
+CapEff:	000001ffffffffff
+mount("none", "/mnt", "tmpfs", 0, NULL) = 0
+[mount -t tmpfs (strace above): exit 0]
+[umount /mnt: exit 0]
+mnt2 uid=0 label: panpak-bwrap//&panpak-inner (enforce)
+    CapEff:	000001ffffffffff
+mount(none, /mnt, tmpfs)                                   SUCCEEDED (0)
+fsopen(tmpfs)                                              ok (prepares only)
+fsconfig(FSCONFIG_CMD_CREATE)                              ok (prepares only)
+fsmount                                                    ok (a detached mount, fd 4)
+move_mount(fsmount fd -> /mnt)                             SUCCEEDED (0)
+open_tree(/usr, OPEN_TREE_CLONE)                           ok (a detached copy, fd 5)
+move_mount(open_tree fd -> /mnt) (a bind)                  SUCCEEDED (0)
+mount(/usr, /mnt, MS_BIND)                                 SUCCEEDED (0)
+mount_setattr(/mnt, set RDONLY)                            SUCCEEDED (0)
+mount(/mnt, MS_REMOUNT|MS_BIND|MS_RDONLY)                  Operation not permitted
+mount(/, MS_REC|MS_PRIVATE) (propagation)                  SUCCEEDED (0)
+umount2(/mnt, 0)                                           SUCCEEDED (0)
+pivot_root(".", ".") in /mnt                               SUCCEEDED (0)
+umount2(/, MNT_DETACH)                                     SUCCEEDED (0)
+RESULT: SOME MOUNT CHANGE SUCCEEDED
+[exit 1]
+=================== /usr/bin/bwrap
+=== (a) --unshare-user --unshare-net --cap-add ALL, --tmpfs /mnt (a mount of bwrap, not locked)
+label: bwrap//&unpriv_bwrap (enforce)
+CapEff:	000001ffffffffff
+RTNETLINK answers: Operation not permitted
+[ip link add: exit 2]
+mount("none", "/mnt", "tmpfs", 0, NULL) = -1 EPERM (Operation not permitted)
+mount: /mnt: must be superuser to use mount.
+       dmesg(1) may have more information after failed mount system call.
+[mount -t tmpfs (strace above): exit 32]
+umount: /mnt: must be superuser to unmount.
+[umount /mnt: exit 32]
+mnt2 uid=1000 label: bwrap//&unpriv_bwrap (enforce)
+    CapEff:	000001ffffffffff
+mount(none, /mnt, tmpfs)                                   Operation not permitted
+fsopen(tmpfs)                                              Operation not permitted
+open_tree(/usr, OPEN_TREE_CLONE)                           Operation not permitted
+mount(/usr, /mnt, MS_BIND)                                 Operation not permitted
+mount_setattr(/mnt, set RDONLY)                            Operation not permitted
+mount(/mnt, MS_REMOUNT|MS_BIND|MS_RDONLY)                  Operation not permitted
+mount(/, MS_REC|MS_PRIVATE) (propagation)                  Operation not permitted
+umount2(/mnt, 0)                                           Operation not permitted
+pivot_root(".", ".") in /mnt                               Operation not permitted
+umount2(/, MNT_DETACH)                                     Operation not permitted
+RESULT: every mount change refused
+[read /proc/<non-dumpable>/environ: Permission denied ]
+[bwrap exit 0]
+=== (b) --unshare-user --unshare-net, then unshare -Urm (default propagation, as on 9/12)
+unshare: unshare failed: Operation not permitted
+[exit 1]
+=== (b') the same with unshare -Urm --propagation unchanged
+unshare: unshare failed: Operation not permitted
+[exit 1]
+=== kernel log of AppArmor since the start
+apparmor="STATUS" operation="profile_load" profile="unconfined" name="panpak-bwrap" pid=2352 comm="apparmor_parser"
+apparmor="STATUS" operation="profile_load" profile="unconfined" name="panpak-inner" pid=2352 comm="apparmor_parser"
+apparmor="DENIED" operation="capable" class="cap" profile="panpak-inner" pid=2374 comm="umount" capability=6  capname="setgid"
+apparmor="DENIED" operation="capable" class="cap" profile="panpak-inner" pid=2374 comm="umount" capability=7  capname="setuid"
+apparmor="DENIED" operation="capable" class="cap" profile="panpak-inner" pid=2377 comm="cat" capability=2  capname="dac_read_search"
+apparmor="DENIED" operation="capable" class="cap" profile="panpak-inner" pid=2377 comm="cat" capability=1  capname="dac_override"
+apparmor="DENIED" operation="capable" class="cap" profile="panpak-inner" pid=2385 comm="mount" capability=1  capname="dac_override"
+apparmor="DENIED" operation="capable" class="cap" profile="panpak-inner" pid=2395 comm="mount" capability=1  capname="dac_override"
+apparmor="DENIED" operation="capable" class="cap" profile="unpriv_bwrap" pid=2408 comm="umount" capability=6  capname="setgid"
+apparmor="DENIED" operation="capable" class="cap" profile="unpriv_bwrap" pid=2408 comm="umount" capability=7  capname="setuid"

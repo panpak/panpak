@@ -1,0 +1,56 @@
+abi <abi/4.0>,
+include <tunables/global>
+
+profile panpak-sandbox-helper /usr/libexec/panpak/sandbox-helper flags=(attach_disconnected,mediate_deleted) {
+  allow capability,
+  allow file rwlkm /{**,},
+  allow network,
+  allow unix,
+  allow ptrace (trace, read),
+  allow signal,
+  allow mqueue,
+  allow io_uring,
+  allow userns,
+  allow mount,
+  allow umount,
+  allow pivot_root,
+  allow dbus,
+  /usr/bin/bwrap Px -> panpak-sandbox-helper//&panpak-bwrap,
+  allow pix /** -> panpak-sandbox-helper//&panpak-inner,
+  include if exists <local/panpak-sandbox-helper>
+}
+
+profile panpak-bwrap flags=(attach_disconnected,mediate_deleted) {
+  allow capability,
+  allow file rwlkm /{**,},
+  allow network,
+  allow unix,
+  allow ptrace (trace, read),
+  allow signal,
+  allow mqueue,
+  allow io_uring,
+  allow userns,
+  allow mount,
+  allow umount,
+  allow pivot_root,
+  allow dbus,
+  allow pix /** -> panpak-sandbox-helper//&panpak-bwrap//&panpak-inner,
+  include if exists <local/panpak-bwrap>
+}
+
+profile panpak-inner flags=(attach_disconnected,mediate_deleted) {
+  allow file rwlkm /{**,},
+  allow network,
+  allow unix,
+  allow ptrace,
+  allow signal,
+  allow mqueue,
+  allow io_uring,
+  allow userns,
+  allow dbus,
+  allow pix /** -> panpak-sandbox-helper//&panpak-bwrap//&panpak-inner,
+  allow capability sys_admin,
+  allow capability sys_chroot,
+  deny capability sys_ptrace,
+  include if exists <local/panpak-inner>
+}

@@ -1,0 +1,3 @@
+  Stato: ACTIVE
+=== tally
+{"run": 1, "window": true, "adequately_sandboxed": true, "renderers": 11, "renderer_ns_differs": {"user": [true], "pid": [true], "net": [true]}, "filters": [["2"], ["2", "3"]], "labels": ["panpak-bwrap//&panpak-door//&panpak-inner (enforce)"], "denied": 0}

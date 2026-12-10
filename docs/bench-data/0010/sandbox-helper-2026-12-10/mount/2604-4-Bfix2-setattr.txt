@@ -1,0 +1,23 @@
+label: panpak-bwrap//&panpak-inner (enforce) uid 0
+   mountinfo: /mnt rw,nosuid,nodev,relatime - - tmpfs tmpfs rw,mode=755,uid=1000,gid=1000,inode64
+   mountinfo: / ro,nosuid,nodev,relatime master:1 - ext4 /dev/vda2 rw
+mount_setattr(/mnt, set RDONLY)                                SUCCEEDED
+   mountinfo: /mnt ro,nosuid,nodev,relatime - - tmpfs tmpfs rw,mode=755,uid=1000,gid=1000,inode64
+mount_setattr(/mnt, clear RDONLY) (back)                       SUCCEEDED
+mount_setattr(/mnt, clear NOSUID|NODEV) (bwrap set them)       Operation not permitted
+   mountinfo: /mnt rw,nosuid,nodev,relatime - - tmpfs tmpfs rw,mode=755,uid=1000,gid=1000,inode64
+mount_setattr(/, clear RDONLY) (the view is read-only)         Operation not permitted
+mount_setattr(/usr, clear NOSUID)                              Invalid argument
+mount_setattr(/mnt, propagation MS_SHARED)                     SUCCEEDED
+   mountinfo: /mnt rw,nosuid,nodev,relatime shared:548 - tmpfs tmpfs rw,mode=755,uid=1000,gid=1000,inode64
+mount_setattr(/, AT_RECURSIVE, propagation MS_PRIVATE)         SUCCEEDED
+open_tree(/usr, CLONE) fd 4
+mount_setattr(detached /usr, IDMAP to own user namespace)      Operation not permitted
+mount_setattr(detached /usr, clear RDONLY)                     Operation not permitted
+pivot_root(.,.) in /mnt                                        Permission denied
+umount2(/mnt)                                                  Invalid argument
+mount(none, /mnt, tmpfs)                                       Permission denied
+=== kernel log
+2026-12-09T23:43:22+01:00 test-vm kernel: kauditd_printk_skb: 16 callbacks suppressed
+apparmor="DENIED" operation="pivotroot" class="mount" profile="panpak-inner" name="/mnt/" pid=7883 comm="python3" srcname="/mnt/"
+apparmor="DENIED" operation="mount" class="mount" info="failed mntpnt match" error=-13 profile="panpak-inner" name="/mnt/" pid=7883 comm="python3" fstype="tmpfs" srcname="none"

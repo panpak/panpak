@@ -1,0 +1,59 @@
+--- probe other-app (variable = org.panpaktest.Chrome) ---
+nsprobe uid=1000 pid=2
+    CapEff:	0000000000000000
+    Seccomp:	2
+    Seccomp_filters:	1
+    NoNewPrivs:	1
+clone(NEWUSER)                                       Operation not permitted
+clone(NEWUSER|NEWPID|NEWNET)                         Operation not permitted
+unshare(NEWUSER)                                     Operation not permitted
+chroot(/) without a namespace                        Operation not permitted
+socket(AF_INET, SOCK_RAW)                            Operation not permitted
+socket(AF_INET, SOCK_PACKET)                         Operation not permitted
+clone(NEWNS) (must stay refused)                     Operation not permitted
+
+--- probe with-forms (variable = org.panpaktest.Probe) ---
+nsprobe uid=1000 pid=2
+    CapEff:	0000000000000000
+    Seccomp:	2
+    Seccomp_filters:	1
+    NoNewPrivs:	1
+clone(NEWUSER)                                       OK
+    CapEff:	000001ffffffffff
+NEWUSER: write setgroups deny                        Permission denied
+NEWUSER: write uid_map                               Operation not permitted
+NEWUSER: write gid_map                               Operation not permitted
+NEWUSER: chroot(/proc/self/fdinfo)                   Operation not permitted
+clone(NEWUSER|NEWPID|NEWNET)                         Operation not permitted
+unshare(NEWUSER)                                     OK
+chroot(/) without a namespace                        Operation not permitted
+socket(AF_INET, SOCK_RAW)                            Operation not permitted
+socket(AF_INET, SOCK_PACKET)                         Operation not permitted
+clone(NEWNS) (must stay refused)                     Operation not permitted
+
+{
+ "window": null,
+ "port": false,
+ "summary": {
+  "processes": 0,
+  "renderers": 0,
+  "any_no_sandbox_flag": false,
+  "renderer_NSpid_depth": [],
+  "browser_NSpid_depth": [],
+  "renderer_seccomp_filters": [],
+  "browser_seccomp_filters": [],
+  "renderer_net_dev": [],
+  "renderer_ns_differs_from_browser": null
+ },
+ "left": []
+}
+--- chrome://sandbox ---
+
+--- page ---
+
+--- last lines of the output of Chrome ---
+panpak: WARNING: ~/Downloads (download) is not a folder; not granted
+panpak: WARNING X11: the app can observe other apps' input and screen; abstract sockets are not isolated
+[1209/203615.304363:WARNING:chrome/app/chrome_main_linux.cc:84] Read channel stable from /home/user/panpak-bench/chiave/home/.local/share/panpak/trees/7e1e5d550df3639889878f24de6a955328577a77869537efad4fa6e107658394/CHROME_VERSION_EXTRA
+[2:2:1209/203615.318116:FATAL:sandbox/linux/suid/client/setuid_sandbox_host.cc:172] The SUID sandbox helper binary was found, but is not configured correctly. Rather than run without sandboxing I'm aborting now. You need to make sure that /home/user/panpak-bench/chiave/home/.local/share/panpak/trees/7e1e5d550df3639889878f24de6a955328577a77869537efad4fa6e107658394/chrome-sandbox is owned by root and has mode 4755.
+[1209/203615.318264:ERROR:third_party/crashpad/crashpad/util/linux/scoped_ptrace_attach.cc:27] ptrace: Operation not permitted (1)

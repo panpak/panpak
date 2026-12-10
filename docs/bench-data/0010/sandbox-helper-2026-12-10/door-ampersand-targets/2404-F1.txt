@@ -1,0 +1,28 @@
+$ apparmor_parser -V
+AppArmor parser version 4.0.1
+Copyright (C) 1999-2008 Novell Inc.
+Copyright 2009-2018 Canonical Ltd.
+[exit 0]
+$ ls /etc/apparmor.d/abi/
+3.0
+4.0
+kernel-5.4-outoftree-network
+kernel-5.4-vanilla
+[exit 0]
+$ apparmor_parser -Q -K --warn=all /home/user/panpak-bench/chiave/apparmor/panpak-door
+Warning from profile panpak-bwrap (/home/user/panpak-bench/chiave/apparmor/panpak-door): io_uring rules not enforced
+Warning from profile panpak-door (/home/user/panpak-bench/chiave/apparmor/panpak-door): io_uring rules not enforced
+Warning from profile panpak-inner (/home/user/panpak-bench/chiave/apparmor/panpak-door): io_uring rules not enforced
+[exit 0]
+$ apparmor_parser -Q -K --warn=all /home/user/panpak-bench/chiave/apparmor/panpak-door-ptrace-allow
+Warning from profile panpak-bwrap (/home/user/panpak-bench/chiave/apparmor/panpak-door-ptrace-allow): io_uring rules not enforced
+Warning from profile panpak-door (/home/user/panpak-bench/chiave/apparmor/panpak-door-ptrace-allow): io_uring rules not enforced
+Warning from profile panpak-inner (/home/user/panpak-bench/chiave/apparmor/panpak-door-ptrace-allow): io_uring rules not enforced
+[exit 0]
+$ apparmor_parser -Q -K --warn=all /home/user/panpak-bench/chiave/apparmor/panpak-door-ptrace-none
+Warning from profile panpak-bwrap (/home/user/panpak-bench/chiave/apparmor/panpak-door-ptrace-none): io_uring rules not enforced
+Warning from profile panpak-door (/home/user/panpak-bench/chiave/apparmor/panpak-door-ptrace-none): io_uring rules not enforced
+Warning from profile panpak-inner (/home/user/panpak-bench/chiave/apparmor/panpak-door-ptrace-none): io_uring rules not enforced
+[exit 0]
+$ apparmor_parser -Q -K -S panpak-door | sha256sum (compiled form)
+6a643b0a59a38f80f305a15c7ef3f59608e7419b2ab046fde0f1c1f3ef174419  -

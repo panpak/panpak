@@ -1,0 +1,28 @@
+open: True ['panpak-bwrap//&panpak-door//&panpak-inner (enforce)']
+$ sudo -n apparmor_parser -r /etc/apparmor.d/panpak-door
+[exit 0]
+=== the three profiles removed, Chrome started again
+$ bash /home/user/panpak-bench/chiave/profilo-door.sh --remove
+no profile named panpak-* loaded
+[exit 0]
+--- chrome://sandbox ---
+[2:2:1210/001032.959321:FATAL:sandbox/linux/suid/client/setuid_sandbox_host.cc:172] The SUID sandbox helper binary was found, but is not configured correctly. Rather than run without sandboxing I'm aborting now. You need to make s
+after remove: window None rc 133
+--- after remove: Chrome output
+[2:2:1210/001032.959321:FATAL:sandbox/linux/suid/client/setuid_sandbox_host.cc:172] The SUID sandbox helper binary was found, but is not configured correctly. Rather than run without sandboxing I'm ab
+--- kernel log, all
+apparmor="STATUS" operation="profile_replace" info="same as current profile, skipping" profile="unconfined" name="panpak-bwrap" pid=12232 comm="apparmor_parser"
+apparmor="STATUS" operation="profile_replace" info="same as current profile, skipping" profile="unconfined" name="panpak-door" pid=12232 comm="apparmor_parser"
+apparmor="STATUS" operation="profile_replace" info="same as current profile, skipping" profile="unconfined" name="panpak-inner" pid=12232 comm="apparmor_parser"
+apparmor="STATUS" operation="profile_remove" profile="unconfined" name="panpak-bwrap" pid=12265 comm="apparmor_parser"
+apparmor="STATUS" operation="profile_remove" profile="unconfined" name="panpak-door" pid=12265 comm="apparmor_parser"
+apparmor="STATUS" operation="profile_remove" profile="unconfined" name="panpak-inner" pid=12265 comm="apparmor_parser"
+apparmor="DENIED" operation="capable" class="cap" profile="unpriv_bwrap" pid=12310 comm="chrome" capability=21  capname="sys_admin"
+ "alive_after_reload": true,
+ "processes_after_reload": 17,
+ "new_page_after_reload": "Example Domain\nThis domain is for use in documentation examp",
+ "sandbox_after_reload": true,
+ "labels_after_reload": [
+  "panpak-bwrap//&panpak-door//&panpak-inner (enforce)"
+ ]
+}

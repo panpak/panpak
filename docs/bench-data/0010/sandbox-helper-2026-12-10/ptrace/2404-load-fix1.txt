@@ -1,0 +1,11 @@
++ sudo install -d -o root -g root -m 0755 /usr/libexec/panpak
++ sudo install -o root -g root -m 0755 /home/user/panpak-bench/chiave/bin/sandbox-helper /usr/libexec/panpak/sandbox-helper
++ sudo install -o root -g root -m 0644 apparmor/panpak-sandbox-helper-fix1 /etc/apparmor.d/panpak-sandbox-helper
++ sudo apparmor_parser -r /etc/apparmor.d/panpak-sandbox-helper
+-rw-r--r-- 1 root root    1412 Dec 10 09:54 /etc/apparmor.d/panpak-sandbox-helper
+-rwxr-xr-x 1 root root 1293968 Dec 10 09:54 /usr/libexec/panpak/sandbox-helper
+d6f355b3671b884f4b8f3b21564dbe92a00d734c84e73a3464f669899a80d2a7  /usr/libexec/panpak/sandbox-helper
+509f138185922451206f6a211de400be3f10cafaab9b6c33998163d94c8bd026  /etc/apparmor.d/panpak-sandbox-helper
+loaded: panpak-bwrap (enforce) [panpak-bwrap.179]
+loaded: panpak-inner (enforce) [panpak-inner.180]
+loaded: panpak-sandbox-helper (enforce) [panpak-sandbox-helper.181]

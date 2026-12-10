@@ -1,0 +1,26 @@
+$ apparmor_parser -V
+AppArmor parser version 4.0.1
+Copyright (C) 1999-2008 Novell Inc.
+Copyright 2009-2018 Canonical Ltd.
+[exit 0]
+$ apparmor_parser -Q -K --warn=all apparmor/panpak-sandbox-helper-fix1
+Warning from profile panpak-bwrap (apparmor/panpak-sandbox-helper-fix1): io_uring rules not enforced
+Warning from profile panpak-inner (apparmor/panpak-sandbox-helper-fix1): io_uring rules not enforced
+Warning from profile panpak-sandbox-helper (apparmor/panpak-sandbox-helper-fix1): io_uring rules not enforced
+[exit 0]
+$ apparmor_parser -Q -K -S apparmor/panpak-sandbox-helper-fix1 | sha256sum (compiled form)
+74ecd41cccfdea397cbf3018efcbd3ec7d2bc1b0150a25c45d97f3bb34e6c4ae  -
+$ apparmor_parser -Q -K --warn=all apparmor/panpak-sandbox-helper-fix2
+Warning from profile panpak-bwrap (apparmor/panpak-sandbox-helper-fix2): io_uring rules not enforced
+Warning from profile panpak-inner (apparmor/panpak-sandbox-helper-fix2): io_uring rules not enforced
+Warning from profile panpak-sandbox-helper (apparmor/panpak-sandbox-helper-fix2): io_uring rules not enforced
+[exit 0]
+$ apparmor_parser -Q -K -S apparmor/panpak-sandbox-helper-fix2 | sha256sum (compiled form)
+5fe500bedb003d63af410675e8e2282286770f3934f2aec5c5d84b69ac8bde47  -
+$ apparmor_parser -Q -K --warn=all apparmor/panpak-sandbox-helper
+Warning from profile panpak-bwrap (apparmor/panpak-sandbox-helper): io_uring rules not enforced
+Warning from profile panpak-inner (apparmor/panpak-sandbox-helper): io_uring rules not enforced
+Warning from profile panpak-sandbox-helper (apparmor/panpak-sandbox-helper): io_uring rules not enforced
+[exit 0]
+$ apparmor_parser -Q -K -S apparmor/panpak-sandbox-helper | sha256sum (compiled form)
+a1805e1abd1ff8e382694a4003c6550de900d66c44ca6d5eb5b0fcb605217d7e  -

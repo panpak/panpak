@@ -1,0 +1,36 @@
+=== deny capability sys_ptrace: the read of a non-dumpable process (uid 0 in the user namespace, so the /proc file is its own), without the rule, with allow, with the profile as given
+--- profile file panpak-door-ptrace-none
++ sudo apparmor_parser -r /etc/apparmor.d/panpak-door
+loaded: panpak-bwrap (enforce) [panpak-bwrap.179]
+loaded: panpak-door (enforce) [panpak-door.180]
+loaded: panpak-inner (enforce) [panpak-inner.181]
+label: panpak-bwrap//&panpak-door//&panpak-inner (enforce)
+  CapEff:	000001ffffffffff
+read /proc/<non-dumpable child>/environ (sys_ptrace) Permission denied
+--- profile file panpak-door-ptrace-allow
++ sudo apparmor_parser -r /etc/apparmor.d/panpak-door
+loaded: panpak-bwrap (enforce) [panpak-bwrap.179]
+loaded: panpak-door (enforce) [panpak-door.180]
+loaded: panpak-inner (enforce) [panpak-inner.181]
+label: panpak-bwrap//&panpak-door//&panpak-inner (enforce)
+  CapEff:	000001ffffffffff
+read /proc/<non-dumpable child>/environ (sys_ptrace) SUCCEEDED (5)
+--- profile file panpak-door
++ sudo apparmor_parser -r /etc/apparmor.d/panpak-door
+loaded: panpak-bwrap (enforce) [panpak-bwrap.179]
+loaded: panpak-door (enforce) [panpak-door.180]
+loaded: panpak-inner (enforce) [panpak-inner.181]
+label: panpak-bwrap//&panpak-door//&panpak-inner (enforce)
+  CapEff:	000001ffffffffff
+read /proc/<non-dumpable child>/environ (sys_ptrace) Permission denied
+=== kernel log (AppArmor, audit suppression) since the start of the step
+apparmor="STATUS" operation="profile_replace" info="same as current profile, skipping" profile="unconfined" name="panpak-bwrap" pid=3434 comm="apparmor_parser"
+apparmor="STATUS" operation="profile_replace" info="same as current profile, skipping" profile="unconfined" name="panpak-door" pid=3434 comm="apparmor_parser"
+apparmor="STATUS" operation="profile_replace" profile="unconfined" name="panpak-inner" pid=3434 comm="apparmor_parser"
+apparmor="DENIED" operation="capable" class="cap" profile="panpak-inner" pid=3451 comm="blocco" capability=19  capname="sys_ptrace"
+apparmor="STATUS" operation="profile_replace" info="same as current profile, skipping" profile="unconfined" name="panpak-bwrap" pid=3463 comm="apparmor_parser"
+apparmor="STATUS" operation="profile_replace" info="same as current profile, skipping" profile="unconfined" name="panpak-door" pid=3463 comm="apparmor_parser"
+apparmor="STATUS" operation="profile_replace" profile="unconfined" name="panpak-inner" pid=3463 comm="apparmor_parser"
+apparmor="STATUS" operation="profile_replace" info="same as current profile, skipping" profile="unconfined" name="panpak-bwrap" pid=3492 comm="apparmor_parser"
+apparmor="STATUS" operation="profile_replace" info="same as current profile, skipping" profile="unconfined" name="panpak-door" pid=3492 comm="apparmor_parser"
+apparmor="STATUS" operation="profile_replace" profile="unconfined" name="panpak-inner" pid=3492 comm="apparmor_parser"

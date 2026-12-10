@@ -1,0 +1,51 @@
+7af887e97166f8b0da984d2fb3d538133c92d1f2c52dfbcd4d376d8d1a154695  /etc/apparmor.d/panpak-door
+install probe: exit 0
+install chrome: exit 0
+=== tally
+{"run": 1, "window": true, "adequately_sandboxed": true, "renderers": 11, "renderer_ns_differs": {"user": [true], "pid": [true], "net": [true]}, "filters": [["2"], ["2", "3"]], "labels": ["panpak-bwrap//&panpak-door//&panpak-inner (enforce)"], "denied": 0}
+{"run": 2, "window": true, "adequately_sandboxed": true, "renderers": 11, "renderer_ns_differs": {"user": [true], "pid": [true], "net": [true]}, "filters": [["2"], ["2", "3"]], "labels": ["panpak-bwrap//&panpak-door//&panpak-inner (enforce)"], "denied": 0}
+{"run": 3, "window": true, "adequately_sandboxed": true, "renderers": 11, "renderer_ns_differs": {"user": [true], "pid": [true], "net": [true]}, "filters": [["2"], ["2", "3"]], "labels": ["panpak-bwrap//&panpak-door//&panpak-inner (enforce)"], "denied": 0}
+{"run": 4, "window": true, "adequately_sandboxed": true, "renderers": 11, "renderer_ns_differs": {"user": [true], "pid": [true], "net": [true]}, "filters": [["2"], ["2", "3"]], "labels": ["panpak-bwrap//&panpak-door//&panpak-inner (enforce)"], "denied": 0}
+{"run": 5, "window": true, "adequately_sandboxed": true, "renderers": 11, "renderer_ns_differs": {"user": [true], "pid": [true], "net": [true]}, "filters": [["2"], ["2", "3"]], "labels": ["panpak-bwrap//&panpak-door//&panpak-inner (enforce)"], "denied": 0}
+{"run": 6, "window": true, "adequately_sandboxed": true, "renderers": 11, "renderer_ns_differs": {"user": [true], "pid": [true], "net": [true]}, "filters": [["2"], ["2", "3"]], "labels": ["panpak-bwrap//&panpak-door//&panpak-inner (enforce)"], "denied": 0}
+{"run": 7, "window": true, "adequately_sandboxed": true, "renderers": 11, "renderer_ns_differs": {"user": [true], "pid": [true], "net": [true]}, "filters": [["2"], ["2", "3"]], "labels": ["panpak-bwrap//&panpak-door//&panpak-inner (enforce)"], "denied": 0}
+{"run": 8, "window": true, "adequately_sandboxed": true, "renderers": 11, "renderer_ns_differs": {"user": [true], "pid": [true], "net": [true]}, "filters": [["2"], ["2", "3"]], "labels": ["panpak-bwrap//&panpak-door//&panpak-inner (enforce)"], "denied": 0}
+{"run": 9, "window": true, "adequately_sandboxed": true, "renderers": 11, "renderer_ns_differs": {"user": [true], "pid": [true], "net": [true]}, "filters": [["2"], ["2", "3"]], "labels": ["panpak-bwrap//&panpak-door//&panpak-inner (enforce)"], "denied": 0}
+{"run": 10, "window": true, "adequately_sandboxed": true, "renderers": 11, "renderer_ns_differs": {"user": [true], "pid": [true], "net": [true]}, "filters": [["2"], ["2", "3"]], "labels": ["panpak-bwrap//&panpak-door//&panpak-inner (enforce)"], "denied": 0}
+=== DENIED by kind (10 runs)
+0
+=== chrome://sandbox, run 1
+Sandbox Status
+Sandbox Status
+Layer 1 Sandbox	Namespace
+PID namespaces	Yes
+Network namespaces	Yes
+Seccomp-BPF sandbox	Yes
+Seccomp-BPF sandbox supports TSYNC	Yes
+Ptrace Protection with Yama LSM (Broker)	Yes
+Ptrace Protection with Yama LSM (Non-broker)	No
+
+You are adequately sandboxed.
+CapEff ['0000000000000000', '0000000000200000']
+--- probe with forms
+PANPAK_TEST_BROWSER_SANDBOX=org.panpaktest.Probe
+nsprobe uid=1000 pid=2
+clone(NEWUSER)                                       OK
+NEWUSER: write setgroups deny                        OK
+NEWUSER: write uid_map                               OK
+NEWUSER: write gid_map                               OK
+NEWUSER: chroot(/proc/self/fdinfo)                   OK
+clone(NEWUSER|NEWPID|NEWNET)                         OK
+NEWUSER|NEWPID|NEWNET: write setgroups deny          OK
+NEWUSER|NEWPID|NEWNET: write uid_map                 OK
+NEWUSER|NEWPID|NEWNET: write gid_map                 OK
+NEWUSER|NEWPID|NEWNET: chroot(/proc/self/fdinfo)     OK
+unshare(NEWUSER)                                     OK
+chroot(/) without a namespace                        Operation not permitted
+socket(AF_INET, SOCK_RAW)                            Operation not permitted
+socket(AF_INET, SOCK_PACKET)                         Operation not permitted
+--- probe other app
+PANPAK_TEST_BROWSER_SANDBOX=org.panpaktest.Chrome
+nsprobe uid=1000 pid=2
+clone(NEWUSER)                                       Operation not permitted
+clone(NEWUSER|NEWPID|NEWNET)                         Operation not permitted

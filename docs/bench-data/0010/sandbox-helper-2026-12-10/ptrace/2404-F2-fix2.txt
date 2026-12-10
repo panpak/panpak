@@ -1,0 +1,22 @@
+=== the sandbox helper with a child that prints its label and status, and the host reading the bwrap process meanwhile
+child panpak-bwrap//&panpak-inner//&panpak-sandbox-helper (enforce)
+CapEff:	0000000000000000
+NoNewPrivs:	1
+Seccomp:	2
+Seccomp_filters:	1
+--- host: the process 3699 (the sandbox helper, now bwrap)
+exe: /usr/bin/bwrap
+label: panpak-bwrap//&panpak-sandbox-helper (enforce)
+CapEff:	0000000000000000
+NoNewPrivs:	1
+Seccomp:	2
+Seccomp_filters:	1
+--- host: child 3701 (/usr/bin/bwrap)
+label: panpak-bwrap//&panpak-sandbox-helper (enforce)
+CapEff:	0000000000000000
+NoNewPrivs:	1
+Seccomp:	2
+Seccomp_filters:	1
+[sandbox helper exit 0]
+=== kernel log (AppArmor, audit suppression) since the start of the step
+-- No entries --

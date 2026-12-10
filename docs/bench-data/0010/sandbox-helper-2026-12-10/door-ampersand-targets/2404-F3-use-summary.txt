@@ -1,0 +1,12 @@
+open1 : {'window': {'s': 1.65, 'title': 'Untitled - Google Chrome', 'pid': 8200}, 'summary': {'processes': 17, 'renderers': 11, 'any_no_sandbox_flag': False, 'renderer_NSpid_depth': [3, 4], 'browser_NSpid_depth': [2], 'renderer_seccom
+pages : [{'url': 'https://example.com/', 'loaded_s': 0.53, 'title': 'Example Domain'}, {'url': 'https://www.gnu.org/', 'loaded_s': 1.52, 'title': 'Il Sistema Operativo GNU e il movimento per il software libero'}, {'url': 'https://www.kern
+download : ['/home/user/panpak-bench/chiave/home/.local/share/panpak/userdata/org.panpaktest.Chrome/Downloads/panpak-key-test.txt']
+print_to_pdf : {'bytes': 124402, 'starts_with_%PDF': True, 'error': None}
+file_chooser_windows : ['{"t":1796857613.143286,"event":"created","wm_class":"","app_id":"","title":"","pid":1380}', '{"t":1796857613.526959,"event":"first-frame","wm_class":"xdg-desktop-portal-gnome","app_id":"","title":"Apri file","pid":1380}']
+after_use : {'processes': 27, 'alive': True}
+oom_score_adj_by_role : {'browser': [0], 'zygote': [0, 0, 0], 'gpu-process': [200], 'utility': [200, 200], 'renderer': [300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300]}
+sandbox_after_use : True
+left_after_stop : []
+launcher_rc : 0
+denied_open1 : []
+open2 window: {'s': 1.52, 'title': 'Untitled - Google Chrome', 'pid': 9007} sandboxed: True denied: []

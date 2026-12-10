@@ -1,0 +1,26 @@
+$ apparmor_parser -V
+AppArmor parser version 5.0.2
+Copyright (C) 1999-2008 Novell Inc.
+Copyright 2009-2018 Canonical Ltd.
+[exit 0]
+$ ls /etc/apparmor.d/abi/
+3.0
+4.0
+4.0-ip
+5.0
+5.0-interface
+kernel-5.4-outoftree-network
+kernel-5.4-vanilla
+[exit 0]
+$ apparmor_parser -Q -K --warn=all /home/user/panpak-bench/chiave/apparmor/panpak-door-full
+Warning from profile panpak-bwrap (/home/user/panpak-bench/chiave/apparmor/panpak-door-full): io_uring rules not enforced
+Warning from profile panpak-door (/home/user/panpak-bench/chiave/apparmor/panpak-door-full): io_uring rules not enforced
+Warning from profile panpak-inner (/home/user/panpak-bench/chiave/apparmor/panpak-door-full): io_uring rules not enforced
+[exit 0]
+$ apparmor_parser -Q -K --warn=all /home/user/panpak-bench/chiave/apparmor/panpak-door
+Warning from profile panpak-bwrap (/home/user/panpak-bench/chiave/apparmor/panpak-door): io_uring rules not enforced
+Warning from profile panpak-door (/home/user/panpak-bench/chiave/apparmor/panpak-door): io_uring rules not enforced
+Warning from profile panpak-inner (/home/user/panpak-bench/chiave/apparmor/panpak-door): io_uring rules not enforced
+[exit 0]
+$ apparmor_parser -Q -K -S panpak-door-full | sha256sum (compiled form)
+171ffeff7958cc932e28d6d682faeacce7b59a51cbe875c8d427119466dcb7b3  -

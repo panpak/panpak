@@ -1,0 +1,12 @@
+abi <abi/4.0>,
+include <tunables/global>
+
+# 2026-12-10, test only: a confined tracer, to see whether the ptrace rules of the sandbox helper count when the tracer is confined.
+profile test-tracer /home/user/panpak-bench/chiave/bin/tracer {
+  allow file rwlkm /{**,},
+  allow ptrace,
+  allow signal,
+  /usr/bin/cat ix,
+  /usr/libexec/panpak/sandbox-helper Px,
+  /usr/bin/bwrap Px,
+}

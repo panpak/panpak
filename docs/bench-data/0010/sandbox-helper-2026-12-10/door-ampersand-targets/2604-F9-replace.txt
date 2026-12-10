@@ -1,0 +1,17 @@
+open: True ['panpak-bwrap//&panpak-door//&panpak-inner (enforce)']
+$ sudo -n install -o root -g root -m 0644 /home/user/panpak-bench/chiave/apparmor/panpak-door-ptrace-allow /etc/apparmor.d/panpak-door
+[exit 0]
+$ sudo -n apparmor_parser -r /etc/apparmor.d/panpak-door
+[exit 0]
+after loading panpak-door-ptrace-allow: {"alive": true, "processes": 17, "new_page": "Example Domain\nThis domain is for use in", "sandbox": true, "labels": ["panpak-bwrap//&panpak-door//&panpak-inner (enforce)"]}
+$ sudo -n install -o root -g root -m 0644 /home/user/panpak-bench/chiave/apparmor/panpak-door /etc/apparmor.d/panpak-door
+[exit 0]
+$ sudo -n apparmor_parser -r /etc/apparmor.d/panpak-door
+[exit 0]
+after loading panpak-door: {"alive": true, "processes": 19, "new_page": "Example Domain\nThis domain is for use in", "sandbox": true, "labels": ["panpak-bwrap//&panpak-door//&panpak-inner (enforce)"]}
+apparmor="STATUS" operation="profile_replace" info="same as current profile, skipping" profile="unconfined" name="panpak-bwrap" pid=3922 comm="apparmor_parser"
+apparmor="STATUS" operation="profile_replace" info="same as current profile, skipping" profile="unconfined" name="panpak-door" pid=3922 comm="apparmor_parser"
+apparmor="STATUS" operation="profile_replace" profile="unconfined" name="panpak-inner" pid=3922 comm="apparmor_parser"
+apparmor="STATUS" operation="profile_replace" info="same as current profile, skipping" profile="unconfined" name="panpak-bwrap" pid=3953 comm="apparmor_parser"
+apparmor="STATUS" operation="profile_replace" info="same as current profile, skipping" profile="unconfined" name="panpak-door" pid=3953 comm="apparmor_parser"
+apparmor="STATUS" operation="profile_replace" profile="unconfined" name="panpak-inner" pid=3953 comm="apparmor_parser"

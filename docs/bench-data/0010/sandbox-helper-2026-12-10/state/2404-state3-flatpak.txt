@@ -1,0 +1,65 @@
+{
+ "window": {
+  "s": 0.76,
+  "title": "Untitled - Google Chrome",
+  "pid": 4774
+ },
+ "port": true,
+ "summary": {
+  "processes": 16,
+  "renderers": 11,
+  "any_no_sandbox_flag": false,
+  "renderer_NSpid_depth": [
+   3
+  ],
+  "browser_NSpid_depth": [
+   2
+  ],
+  "renderer_seccomp_filters": [
+   "2"
+  ],
+  "browser_seccomp_filters": [
+   "1"
+  ],
+  "renderer_net_dev": [
+   "lo"
+  ],
+  "renderer_ns_differs_from_browser": {
+   "user": [
+    false
+   ],
+   "pid": [
+    true
+   ],
+   "net": [
+    true
+   ]
+  }
+ },
+ "left": []
+}
+--- chrome://sandbox ---
+Sandbox Status
+Sandbox Status
+Layer 1 Sandbox	SUID
+PID namespaces	Yes
+Network namespaces	Yes
+Seccomp-BPF sandbox	Yes
+Seccomp-BPF sandbox supports TSYNC	Yes
+Ptrace Protection with Yama LSM (Broker)	Yes
+Ptrace Protection with Yama LSM (Non-broker)	Yes
+
+You are adequately sandboxed.
+--- page ---
+Example Domain
+This domain is for use in documentation examples without needing permission. This is not a service; avoid relying on it for testing and monitoring purposes.
+
+هذا النطاق مُخصص للاستخدام 
+--- last lines of the output of Chrome ---
+[1209/203805.400991:WARNING:chrome/app/chrome_main_linux.cc:84] Read channel stable from /app/extra/CHROME_VERSION_EXTRA
+[1209/203805.584657:WARNING:chrome/app/chrome_main_linux.cc:84] Read channel stable from /app/extra/CHROME_VERSION_EXTRA
+Gtk-Message: 20:38:05.629: Failed to load module "canberra-gtk-module"
+Gtk-Message: 20:38:05.630: Failed to load module "canberra-gtk-module"
+
+DevTools listening on ws://127.0.0.1:9224/devtools/browser/fcdc6be1-cf10-4bdd-835c-91c2938e10bc
+[151:44:1209/203805.858833:ERROR:gpu/ipc/client/command_buffer_proxy_impl.cc:278] ContextResult::kTransientFailure: Failed to send GpuControl.CreateCommandBuffer.

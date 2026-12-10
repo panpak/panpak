@@ -35,7 +35,12 @@ The tests and the distributions behind these statements are in [COMPATIBILITY.md
   `/tmp`, it has no process and IPC namespaces of its own, links it opens go to the system `xdg-open` from inside the sandbox, and an app with no
   network permission can still send UDP. On Ubuntu 24.04 and later an AppArmor profile for `bwrap` is needed: Ubuntu 26.04 has it turned on;
   on Ubuntu 24.04 it comes with the package `apparmor-profiles`, which does not turn it on, so it has to be turned on once, with the commands that
-  `panpak doctor` gives (copy it into `/etc/apparmor.d/` and load it).
+  `panpak doctor` gives (copy it into `/etc/apparmor.d/` and load it). Apps with `inner_sandbox` (Chromium and Electron apps that keep their
+  own sandbox) also need, on Ubuntu 24.04 and later, the sandbox helper: `/usr/libexec/panpak/sandbox-helper` and the AppArmor profiles
+  `/etc/apparmor.d/panpak-sandbox-helper`, installed by Panpak's system package (the recommended way) or from the dialog of the system
+  permission (one password). bubblewrap MUST fall back to `mount(2)` when `mount_setattr` returns `ENOSYS`: releases before 0.13 do not
+  call `mount_setattr`, and 0.13 or later falls back unless it is built with `-Dassume_kernel` 5.12 or higher (bubblewrap `NEWS.md`,
+  0.13.0, #756 and #785; measured with bubblewrap main 10041dc, decision 0010, F10). Not implemented yet (`PANPAK-FORMAT.md` §9.10).
 - **The private D-Bus bus of each app** (step 13p) needs all of these, and `doctor` says which one is missing:
   - the isolated view (bubblewrap);
   - `xdg-dbus-proxy` 0.1.5 or newer at `/usr/bin/xdg-dbus-proxy` or `/run/current-system/sw/bin/xdg-dbus-proxy` (a dependency of Flatpak, so

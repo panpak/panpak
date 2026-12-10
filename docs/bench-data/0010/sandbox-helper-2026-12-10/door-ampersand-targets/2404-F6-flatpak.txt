@@ -1,0 +1,15 @@
+out/door-flatpak2/chrome.json window {'s': 2.83, 'title': 'Untitled - Google Chrome', 'pid': 11046} sandboxed True labels ['bwrap//&unpriv_bwrap (enforce)'] renderers 11 ns differs {'user': [False], 'pid': [True], 'net': [True]} denied 0
+Sandbox Status
+Sandbox Status
+Layer 1 Sandbox	SUID
+PID namespaces	Yes
+Network namespaces	Yes
+Seccomp-BPF sandbox	Yes
+Seccomp-BPF sandbox supports TSYNC	Yes
+Ptrace Protection with Yama LSM (Broker)	Yes
+Ptrace Protection with Yama LSM (Non-broker)	Yes
+
+You are adequately sandboxed.
+panpak-bwrap.179
+panpak-door.180
+panpak-inner.181

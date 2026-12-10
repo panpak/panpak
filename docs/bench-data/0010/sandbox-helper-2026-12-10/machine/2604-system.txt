@@ -1,0 +1,65 @@
+$ uname -r
+7.0.0-44-generic
+[exit 0]
+$ cat /proc/version
+Linux version 7.0.0-44-generic (buildd@lcy02-amd64-068) (x86_64-linux-gnu-gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0, GNU ld (GNU Binutils for Ubuntu) 2.46) #44-Ubuntu SMP PREEMPT_DYNAMIC Fri Nov  6 02:38:04 UTC 2026
+[exit 0]
+$ apparmor_parser -V
+AppArmor parser version 5.0.2
+Copyright (C) 1999-2008 Novell Inc.
+Copyright 2009-2018 Canonical Ltd.
+[exit 0]
+$ bwrap --version
+bubblewrap 0.11.1
+[exit 0]
+$ sysctl kernel.apparmor_restrict_unprivileged_userns kernel.apparmor_restrict_unprivileged_unconfined
+kernel.apparmor_restrict_unprivileged_userns = 1
+kernel.apparmor_restrict_unprivileged_unconfined = 1
+[exit 0]
+$ ls -l /etc/apparmor.d/chrome /etc/apparmor.d/flatpak /etc/apparmor.d/nautilus /etc/apparmor.d/bwrap-userns-restrict /etc/apparmor.d/google-chrome-stable
+ls: cannot access '/etc/apparmor.d/nautilus': No such file or directory
+ls: cannot access '/etc/apparmor.d/google-chrome-stable': No such file or directory
+-rw-r--r-- 1 root root 3028 Jul 13 19:43 /etc/apparmor.d/bwrap-userns-restrict
+-rw-r--r-- 1 root root  368 Jul 13 19:43 /etc/apparmor.d/chrome
+-rw-r--r-- 1 root root  361 Jul 13 19:43 /etc/apparmor.d/flatpak
+[exit 2]
+$ dpkg -S /etc/apparmor.d/chrome /etc/apparmor.d/flatpak /etc/apparmor.d/nautilus /etc/apparmor.d/bwrap-userns-restrict
+apparmor: /etc/apparmor.d/chrome
+apparmor: /etc/apparmor.d/flatpak
+dpkg-query: no path found matching pattern /etc/apparmor.d/nautilus
+apparmor: /etc/apparmor.d/bwrap-userns-restrict
+[exit 1]
+$ dpkg -l apparmor apparmor-profiles bubblewrap flatpak
+dpkg-query: no packages found matching apparmor-profiles
++-- Desired=Unknown/Install/Remove/Purge/Hold
+|+- Status=Not/Inst/Conf-files/Unpacked/halF-conf/Half-inst/trig-aWait/Trig-pend
+||+ Err?=(none)/Reinst-required (Status,Err: uppercase=bad)
+||| Name           Version                Architecture Description
++++-==============-======================-============-==========================================================
+ii  apparmor       5.0.2-0ubuntu1~26.04.1 amd64        user-space parser utility for AppArmor
+ii  bubblewrap     0.11.1-1ubuntu0.3      amd64        utility for unprivileged chroot and namespace manipulation
+ii  flatpak        1.16.6-1               amd64        Application deployment framework for desktop apps
+[exit 1]
+$ dpkg -l linux-image-*
++-- Desired=Unknown/Install/Remove/Purge/Hold
+|+- Status=Not/Inst/Conf-files/Unpacked/halF-conf/Half-inst/trig-aWait/Trig-pend
+||+ Err?=(none)/Reinst-required (Status,Err: uppercase=bad)
+||| Name                                  Version      Architecture Description
++++-=====================================-============-============-====================================
+un  linux-image-7.0.0-30-generic          <none>       <none>       (no description available)
+ii  linux-image-7.0.0-44-generic          7.0.0-44.44  amd64        Signed kernel image generic
+un  linux-image-fb-generic-hwe-26.04      <none>       <none>       (no description available)
+ii  linux-image-generic-hwe-26.04         7.0.0-44.44  amd64        Generic Linux kernel image
+rc  linux-image-unsigned-7.0.0-30-generic 7.0.0-30.30  amd64        Linux kernel image for version 7.0.0
+un  linux-image-unsigned-7.0.0-44-generic <none>       <none>       (no description available)
+[exit 0]
+$ ls /boot
+System.map-7.0.0-44-generic
+config-7.0.0-44-generic
+grub
+initrd.img
+=== bwrap-userns-restrict: package and state
+apparmor: /etc/apparmor.d/bwrap-userns-restrict
+bwrap.11
+unpriv_bwrap.12
+/usr/bin/strace

@@ -1,0 +1,65 @@
+install probe: exit 0
+install chrome: exit 0
+--- probe other-app (variable = org.panpaktest.Chrome) ---
+nsprobe uid=1000 pid=2
+    CapEff:	0000000000000000
+    Seccomp:	2
+    Seccomp_filters:	1
+    NoNewPrivs:	1
+clone(NEWUSER)                                       Operation not permitted
+clone(NEWUSER|NEWPID|NEWNET)                         Operation not permitted
+unshare(NEWUSER)                                     Operation not permitted
+chroot(/) without a namespace                        Operation not permitted
+socket(AF_INET, SOCK_RAW)                            Operation not permitted
+socket(AF_INET, SOCK_PACKET)                         Operation not permitted
+clone(NEWNS) (must stay refused)                     Operation not permitted
+
+--- probe with-forms (variable = org.panpaktest.Probe) ---
+nsprobe uid=1000 pid=2
+    CapEff:	0000000000000000
+    Seccomp:	2
+    Seccomp_filters:	2
+    NoNewPrivs:	1
+clone(NEWUSER)                                       OK
+    CapEff:	000001ffffffffff
+NEWUSER: write setgroups deny                        OK
+NEWUSER: write uid_map                               OK
+NEWUSER: write gid_map                               OK
+NEWUSER: chroot(/proc/self/fdinfo)                   OK
+clone(NEWUSER|NEWPID|NEWNET)                         OK
+    CapEff:	000001ffffffffff
+NEWUSER|NEWPID|NEWNET: write setgroups deny          OK
+NEWUSER|NEWPID|NEWNET: write uid_map                 OK
+NEWUSER|NEWPID|NEWNET: write gid_map                 OK
+NEWUSER|NEWPID|NEWNET: chroot(/proc/self/fdinfo)     OK
+unshare(NEWUSER)                                     OK
+chroot(/) without a namespace                        Operation not permitted
+socket(AF_INET, SOCK_RAW)                            Operation not permitted
+socket(AF_INET, SOCK_PACKET)                         Operation not permitted
+clone(NEWNS) (must stay refused)                     Operation not permitted
+
+=== chrome://sandbox, run 1
+Sandbox Status
+Sandbox Status
+Layer 1 Sandbox	Namespace
+PID namespaces	Yes
+Network namespaces	Yes
+Seccomp-BPF sandbox	Yes
+Seccomp-BPF sandbox supports TSYNC	Yes
+Ptrace Protection with Yama LSM (Broker)	Yes
+Ptrace Protection with Yama LSM (Non-broker)	No
+
+You are adequately sandboxed.
+=== tally
+{"run": 1, "window": true, "adequately_sandboxed": true, "renderers": 11, "renderer_ns_differs": {"user": [true], "pid": [true], "net": [true]}, "filters": [["2"], ["2", "3"]], "labels": ["panpak-bwrap//&panpak-inner//&panpak-sandbox-helper (enforce)"], "denied": 0}
+{"run": 2, "window": true, "adequately_sandboxed": true, "renderers": 11, "renderer_ns_differs": {"user": [true], "pid": [true], "net": [true]}, "filters": [["2"], ["2", "3"]], "labels": ["panpak-bwrap//&panpak-inner//&panpak-sandbox-helper (enforce)"], "denied": 0}
+{"run": 3, "window": true, "adequately_sandboxed": true, "renderers": 11, "renderer_ns_differs": {"user": [true], "pid": [true], "net": [true]}, "filters": [["2"], ["2", "3"]], "labels": ["panpak-bwrap//&panpak-inner//&panpak-sandbox-helper (enforce)"], "denied": 0}
+{"run": 4, "window": true, "adequately_sandboxed": true, "renderers": 11, "renderer_ns_differs": {"user": [true], "pid": [true], "net": [true]}, "filters": [["2"], ["2", "3"]], "labels": ["panpak-bwrap//&panpak-inner//&panpak-sandbox-helper (enforce)"], "denied": 0}
+{"run": 5, "window": true, "adequately_sandboxed": true, "renderers": 11, "renderer_ns_differs": {"user": [true], "pid": [true], "net": [true]}, "filters": [["2"], ["2", "3"]], "labels": ["panpak-bwrap//&panpak-inner//&panpak-sandbox-helper (enforce)"], "denied": 0}
+{"run": 6, "window": true, "adequately_sandboxed": true, "renderers": 11, "renderer_ns_differs": {"user": [true], "pid": [true], "net": [true]}, "filters": [["2"], ["2", "3"]], "labels": ["panpak-bwrap//&panpak-inner//&panpak-sandbox-helper (enforce)"], "denied": 0}
+{"run": 7, "window": true, "adequately_sandboxed": true, "renderers": 11, "renderer_ns_differs": {"user": [true], "pid": [true], "net": [true]}, "filters": [["2"], ["2", "3"]], "labels": ["panpak-bwrap//&panpak-inner//&panpak-sandbox-helper (enforce)"], "denied": 0}
+{"run": 8, "window": true, "adequately_sandboxed": true, "renderers": 11, "renderer_ns_differs": {"user": [true], "pid": [true], "net": [true]}, "filters": [["2"], ["2", "3"]], "labels": ["panpak-bwrap//&panpak-inner//&panpak-sandbox-helper (enforce)"], "denied": 0}
+{"run": 9, "window": true, "adequately_sandboxed": true, "renderers": 11, "renderer_ns_differs": {"user": [true], "pid": [true], "net": [true]}, "filters": [["2"], ["2", "3"]], "labels": ["panpak-bwrap//&panpak-inner//&panpak-sandbox-helper (enforce)"], "denied": 0}
+{"run": 10, "window": true, "adequately_sandboxed": true, "renderers": 11, "renderer_ns_differs": {"user": [true], "pid": [true], "net": [true]}, "filters": [["2"], ["2", "3"]], "labels": ["panpak-bwrap//&panpak-inner//&panpak-sandbox-helper (enforce)"], "denied": 0}
+
+=== DENIED lines in the 10 runs: 0
