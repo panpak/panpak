@@ -136,7 +136,10 @@ line 5).
   (the control with a confined tracer; its name does not start with `panpak-`).
 - `tools/ptrace-steps.sh`: the steps that made these files (`load`, `facts`, `tracer-helper`, `control-helper`, `f1`, `f2`, `f5`, `yama`);
   F3 is `tools/chrome_starts.py` (`panpak <state> 10`, then `use <state>`). The F3 files keep the probes, the `chrome://sandbox` page of
-  the first start and the tally of the ten starts; the real use is one line per key of its JSON.
+  the first start and the tally of the ten starts; the real use is one line per key of its JSON. The step `yama` of the run also read
+  the value through another program; those three lines are cut from `*-yama.txt`, its name from their first line, and the command from the script. Line 2 of
+  `2604-facts.txt` ("false") is the value of `disable-user-extensions` of GNOME, read in the same command before the step (`winwatch`).
+  The sysctl `kernel.yama.ptrace_scope` is one global value: reading 1 in the view shows that the file is visible there, not more.
 
 | Check | 24.04 | 26.04 | Files |
 |---|---|---|---|

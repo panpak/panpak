@@ -106,9 +106,8 @@ f5)
   klog
   ;;
 yama)
-  echo "=== Yama inside the view of the sandbox helper and of /usr/bin/bwrap"
+  echo "=== Yama inside the view of the sandbox helper"
   run $H $V --unshare-user --unshare-pid --unshare-net /bin/cat /proc/sys/kernel/yama/ptrace_scope
-  run /usr/bin/bwrap $V --unshare-user --unshare-pid --unshare-net /bin/cat /proc/sys/kernel/yama/ptrace_scope
   run cat /proc/sys/kernel/yama/ptrace_scope
   ;;
 *) echo "unknown step $1"; exit 2;;
