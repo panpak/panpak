@@ -65,8 +65,7 @@ tracer-helper)
 control-helper)
   echo "+ sudo apparmor_parser -r $B/apparmor/${TRACER_PROFILE:-test-tracer}"; sudo -n apparmor_parser -r $B/apparmor/${TRACER_PROFILE:-test-tracer}
   show
-  echo "=== the confined tracer: its own label first, then the sandbox helper only"
-  run $TR /usr/bin/cat /proc/self/attr/apparmor/current
+  echo "=== the confined tracer: the sandbox helper only"
   helper_traces
   echo "+ sudo apparmor_parser -R $B/apparmor/${TRACER_PROFILE:-test-tracer}"; sudo -n apparmor_parser -R $B/apparmor/${TRACER_PROFILE:-test-tracer}
   show

@@ -2,12 +2,7 @@
 loaded: panpak-bwrap (enforce) [panpak-bwrap.237]
 loaded: panpak-inner (enforce) [panpak-inner.238]
 loaded: panpak-sandbox-helper (enforce) [panpak-sandbox-helper.239]
-=== the confined tracer: its own label first, then the sandbox helper only
-$ /home/user/panpak-bench/chiave/bin/tracer /usr/bin/cat /proc/self/attr/apparmor/current
-tracer 3602, target /usr/bin/cat
-child: execv: Permission denied (errno 13)
-child 3603 exited with 127 (no exec stop: the exec failed or the program ended)
-[exit 0]
+=== the confined tracer: the sandbox helper only
 $ /home/user/panpak-bench/chiave/bin/tracer /usr/libexec/panpak/sandbox-helper
 tracer 3604, target /usr/libexec/panpak/sandbox-helper
 child: execv: Permission denied (errno 13)
@@ -24,7 +19,6 @@ loaded: panpak-inner (enforce) [panpak-inner.238]
 loaded: panpak-sandbox-helper (enforce) [panpak-sandbox-helper.239]
 === kernel log (AppArmor, audit suppression) since the start of the step
 apparmor="STATUS" operation="profile_load" profile="unconfined" name="test-tracer" pid=3592 comm="apparmor_parser"
-apparmor="DENIED" operation="exec" class="file" profile="test-tracer" name="/usr/lib/cargo/bin/coreutils/cat" pid=3603 comm="tracer" requested_mask="x" denied_mask="x" fsuid=1000 ouid=0
 apparmor="DENIED" operation="ptrace" class="ptrace" profile="panpak-sandbox-helper" pid=3605 comm="tracer" requested_mask="tracedby" denied_mask="tracedby" peer="test-tracer"
 apparmor="DENIED" operation="exec" class="file" info="ptrace prevents transition" error=-13 profile="test-tracer" name="/usr/libexec/panpak/sandbox-helper" pid=3605 comm="tracer" requested_mask="x" denied_mask="x" fsuid=1000 ouid=0 target="panpak-sandbox-helper"
 apparmor="DENIED" operation="ptrace" class="ptrace" profile="panpak-sandbox-helper" pid=3607 comm="tracer" requested_mask="tracedby" denied_mask="tracedby" peer="test-tracer"

@@ -137,7 +137,9 @@ line 5).
 - `tools/ptrace-steps.sh`: the steps that made these files (`load`, `facts`, `tracer-helper`, `control-helper`, `f1`, `f2`, `f5`, `yama`);
   F3 is `tools/chrome_starts.py` (`panpak <state> 10`, then `use <state>`). The F3 files keep the probes, the `chrome://sandbox` page of
   the first start and the tally of the ten starts; the real use is one line per key of its JSON. The step `yama` of the run also read
-  the value through another program; those three lines are cut from `*-yama.txt`, its name from their first line, and the command from the script. Line 2 of
+  the value through another program; those three lines are cut from `*-yama.txt`, its name from their first line, and the command from the script. The same for the step `control-helper`: it first ran the tracer on
+  another program to print the tracer's own label; those lines (and on 26.04 the DENIED line of that attempt) are cut, and the label
+  `test-tracer` shows in the DENIED lines that stay. Line 2 of
   `2604-facts.txt` ("false") is the value of `disable-user-extensions` of GNOME, read in the same command before the step (`winwatch`).
   The sysctl `kernel.yama.ptrace_scope` is one global value: reading 1 in the view shows that the file is visible there, not more.
 
@@ -146,7 +148,7 @@ line 5).
 | Facts | `restrict_unprivileged_userns` 1, `_unconfined` 0; `yama.ptrace_scope` 1; the shell and `gnome-shell` are `unconfined` | `_unconfined` 1, the rest the same | `*-facts.txt` |
 | Tracer without a profile, the text before the rules | the child stops after the `exec` of the sandbox helper in `panpak-sandbox-helper (enforce)`, `NoNewPrivs` 0, `Seccomp` 0; at the second stop (`/usr/bin/bwrap`) `panpak-bwrap//&panpak-sandbox-helper`, `NoNewPrivs` 1, one filter; no log line | the same | `*-tracer-decision.txt` |
 | The same with the ptrace rules (`fix2`) | the same: the `exec` is not refused | the same | `*-tracer-fix2.txt` |
-| Tracer with a profile (`test-tracer`), `fix2` | the `exec` fails (`EACCES`): `DENIED ... ptrace ... tracedby ... peer="test-tracer"` and `DENIED ... exec ... info="ptrace prevents transition"` | the same (its first line, `cat` of the tracer's own label, fails there: `cat` of 26.04 is another file, `/usr/lib/cargo/bin/coreutils/cat`, which the test profile does not allow) | `*-control-fix2.txt` |
+| Tracer with a profile (`test-tracer`), `fix2` | the `exec` fails (`EACCES`): `DENIED ... ptrace ... tracedby ... peer="test-tracer"` and `DENIED ... exec ... info="ptrace prevents transition"` | the same | `*-control-fix2.txt` |
 | F1 | exit 0 for `fix1`, `fix2` and the text before; only "io_uring rules not enforced" | the same | `*-F1.txt` |
 | F2 with `fix1` | as before, but bubblewrap reading its own `/proc` files gives `readby` DENIED lines of `panpak-bwrap` and `panpak-sandbox-helper` | not run | `2404-F2-fix1.txt` |
 | F2 with `fix2` | bubblewrap `panpak-bwrap//&panpak-sandbox-helper`, child `panpak-bwrap//&panpak-inner//&panpak-sandbox-helper`, `NoNewPrivs` 1, one filter, no DENIED line | the same | `*-F2-fix2.txt` |

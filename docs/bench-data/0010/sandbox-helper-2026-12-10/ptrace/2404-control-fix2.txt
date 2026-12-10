@@ -2,20 +2,7 @@
 loaded: panpak-bwrap (enforce) [panpak-bwrap.179]
 loaded: panpak-inner (enforce) [panpak-inner.180]
 loaded: panpak-sandbox-helper (enforce) [panpak-sandbox-helper.181]
-=== the confined tracer: its own label first, then the sandbox helper only
-$ /home/user/panpak-bench/chiave/bin/tracer /usr/bin/cat /proc/self/attr/apparmor/current
-tracer 10384, target /usr/bin/cat
-exec stop 1 of child 10385:
-  exe: /usr/bin/cat
-  attr/apparmor/current: test-tracer (enforce)
-  TracerPid:	10384
-  Uid:	1000	1000	1000	1000
-  CapEff:	0000000000000000
-  NoNewPrivs:	0
-  Seccomp:	0
-  Seccomp_filters:	0
-child 10385 killed by the tracer
-[exit 0]
+=== the confined tracer: the sandbox helper only
 $ /home/user/panpak-bench/chiave/bin/tracer /usr/libexec/panpak/sandbox-helper
 tracer 10386, target /usr/libexec/panpak/sandbox-helper
 child: execv: Permission denied (errno 13)
