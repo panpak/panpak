@@ -902,34 +902,32 @@ Status of the project: pre-beta.
   user namespaces do not already give. Panpak's profiles have no `deny mount` rule: with AppArmor parser 4.0.1 (Ubuntu 24.04) such a rule
   lets every mount through; the profiles refuse mounts by having no mount rule (measured, decision 0010).
 
-  **Measured on 2026-12-10, not solved: a tracer before the filter.** From its `execve` until its own code sets `no_new_privs` and the
-  filter, the sandbox helper runs in `panpak-sandbox-helper` (every capability allowed, `userns`, `mount`), with no filter. A program
-  without an AppArmor profile (on the test VMs the shell and `gnome-shell` have none) that starts the sandbox helper as its child and traces it
-  from the start (`PTRACE_TRACEME`) gets it stopped after the `exec` in `panpak-sandbox-helper`, with `NoNewPrivs` 0 and no seccomp filter;
-  AppArmor does not refuse the `exec` (Ubuntu 24.04 and 26.04, `docs/bench-data/0010/sandbox-helper-2026-12-10/ptrace/*-tracer-*.txt`).
-  The cause, read in the kernel source (Linux v7.0): AppArmor does not check the change of profile at `exec` of a traced process whose
-  tracer has no profile (`security/apparmor/domain.c:66`, `may_change_ptraced_domain`), the ptrace rules of the traced profile are not
-  checked against a tracer without a profile (`security/apparmor/task.c:248`, `profile_tracee_perm`), and Yama's scope 1 lets a process trace its children
-  (`security/yama/yama_lsm.c`). The ptrace rules of the profiles (of the confined programs, only Panpak's profiles, the app's
-  `panpak-inner` included, may trace the sandbox helper and bubblewrap; decision 0010) make AppArmor refuse the `exec` when the tracer has a profile ("ptrace prevents transition", `ptrace/*-control-fix2.txt`),
-  not when it has none. The check read only the state at the stops and ran no code in the traced process. Not measured, read in the
-  source: a file that the user can read leaves the process dumpable after `exec` (`fs/exec.c`, `would_dump`), and even a process that is
-  not dumpable keeps its registers open to a tracer that was attached before the `exec` (`kernel/ptrace.c`: the dumpable check covers the
-  access to memory, not `PTRACE_SETREGSET`), so the tracer could run system calls from the helper's own code at its stops. Such a program
-  would get a user namespace with every capability and the whole mount API, as on a system without the restriction, for every account.
-  The same tracer stays attached at the next stop, the `exec` of bubblewrap (measured: `TracerPid` is still the tracer). There
-  `no_new_privs` and the filter are on, but the label is `panpak-bwrap//&panpak-sandbox-helper`, whose profiles allow every capability, `userns`, `mount`,
-  `umount` and `pivot_root`; the filter removes only the new mount API (and calls of another architecture). Code run there by the tracer
-  (not tried) would get a user namespace with every capability and `mount(2)`, without the new mount API. Read in the source, not
-  measured: the tracer does not need to be there from the start. bubblewrap's outer process stays alive as the monitor for the whole run of
-  the app, in that label, and makes itself dumpable (`bubblewrap.c`, `drop_privs`: `prctl(PR_SET_DUMPABLE, 1)`, in 0.9.0 and 0.11.1, the versions of the VMs); the kernel lets a process of
-  the same user attach to a dumpable process (`kernel/ptrace.c`, `__ptrace_may_access`), Yama's scope 1 lets an ancestor attach, and
-  AppArmor does not check a tracer without a profile (`task.c:248`). So any ancestor without a profile, for example the program that
-  started the app, could attach to it at any time with `PTRACE_ATTACH`. The exposure is every process in `panpak-sandbox-helper` or
-  `panpak-bwrap//&panpak-sandbox-helper`, for its whole life, not only the two stops; closing the window before the filter is not
-  enough. The check to make next reads only, as the one above: a parent without a profile starts the sandbox helper normally and attaches to
-  bubblewrap's monitor after the view is built. Until the maintainer decides how to close this, the code of the sandbox helper MUST NOT be
-  written.
+  **Not solved: a tracer without a profile.** The class: a process without an AppArmor profile that traces the sandbox helper or
+  bubblewrap, because it starts them or because it is their ancestor and Yama allows it, can hold a process in the label with the
+  capabilities: at the stop after the `exec` of the sandbox helper (`panpak-sandbox-helper`: every capability, `userns`, `mount`, no
+  `no_new_privs`, no filter), at the stop after the `exec` of bubblewrap (`panpak-bwrap//&panpak-sandbox-helper`: the same capabilities
+  allowed, with `no_new_privs` and the filter, which removes the new mount API and calls of another architecture), or at any time during
+  the life of bubblewrap's monitor, which stays in that label for the whole run of the app. On the test VMs
+  the shell and `gnome-shell` have no profile. Code run there by the tracer would get a user namespace with every capability
+  (and, before the filter, the whole mount API), as on a system without Ubuntu's restriction, for every account.
+  - Measured (Ubuntu 24.04 and 26.04, `docs/bench-data/0010/sandbox-helper-2026-12-10/ptrace/`): the two stops. A parent without a profile
+    that uses `PTRACE_TRACEME` gets its child stopped after the `exec` in `panpak-sandbox-helper` with `NoNewPrivs` 0 and no filter, and
+    stopped again after the `exec` of bubblewrap in `panpak-bwrap//&panpak-sandbox-helper` with the tracer still attached; AppArmor
+    refuses neither `exec` (`*-tracer-*.txt`). The ptrace rules of the profiles (of the confined programs, only Panpak's profiles, the app's
+    `panpak-inner` included, may trace the sandbox helper and bubblewrap; decision 0010) make AppArmor refuse the `exec` when the tracer has
+    a profile ("ptrace prevents transition", `*-control-fix2.txt`), not when it has none. The check read only the state at the stops and
+    ran no code in the traced process.
+  - Read in the source, not measured (Linux v7.0; bubblewrap 0.9.0 and 0.11.1, the versions of the VMs): AppArmor does not check the change
+    of profile at `exec` under a tracer without a profile (`security/apparmor/domain.c:66`, `may_change_ptraced_domain`), and does not check
+    the ptrace rules of the traced profile against such a tracer (`security/apparmor/task.c:248`, `profile_tracee_perm`); Yama's scope 1
+    lets an ancestor trace (`security/yama/yama_lsm.c`); bubblewrap's monitor makes itself dumpable (`bubblewrap.c`, `drop_privs`:
+    `prctl(PR_SET_DUMPABLE, 1)`), and the kernel lets a process of the same user attach to a dumpable process (`kernel/ptrace.c`,
+    `__ptrace_may_access`), so an ancestor could attach with `PTRACE_ATTACH` during the life of the monitor; a file that the user can
+    read leaves the process dumpable after `exec` (`fs/exec.c`, `would_dump`), and a tracer attached before the `exec` keeps the
+    registers even of a process that is not dumpable (`kernel/ptrace.c`: the dumpable check covers memory, not `PTRACE_SETREGSET`).
+  - The mitigation is to be designed, for example starting the sandbox helper only from the user's session manager, so that no process of
+    the user is its ancestor; it also depends on the comparison with Ubuntu's own profile for `/usr/bin/bwrap`, which the maintainer
+    handles outside this document. Until the maintainer decides, the code of the sandbox helper MUST NOT be written.
 
   **Explained: one line of `chrome://sandbox`.** Through the sandbox helper Chrome says "Ptrace Protection with Yama LSM (Non-broker): No";
   the Chrome of Flathub on the same VM says "Yes". Chromium computes that line as "Yama enforcing and the renderers not in a user namespace
