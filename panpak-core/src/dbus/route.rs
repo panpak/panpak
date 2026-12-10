@@ -2163,7 +2163,10 @@ mod tests {
     fn registered(r: &mut R, n: u32) -> ClientId {
         let (c, reg) = hello_pending(r, n);
         let outs = r.from_up(c, msg(reply_to(reg, &format!(":1.{n}"), "", vec![])));
-        assert!(apps(&outs, c).is_empty(), "the Register reply is not for the app");
+        assert!(
+            apps(&outs, c).is_empty(),
+            "the Register reply is not for the app"
+        );
         c
     }
 
@@ -2273,7 +2276,10 @@ mod tests {
             vec![Value::str(SETTINGS_IFACE), Value::str("version")],
         );
         let outs = r.from_app(c, msg(settings_props));
-        assert!(!ups(&outs, c).is_empty() && !not_allowed(&outs, c, 22), "{outs:?}");
+        assert!(
+            !ups(&outs, c).is_empty() && !not_allowed(&outs, c, 22),
+            "{outs:?}"
+        );
         let camera_props = call(
             23,
             PORTAL,
@@ -2287,7 +2293,10 @@ mod tests {
             ],
         );
         let outs = r.from_app(c, msg(camera_props));
-        assert!(ups(&outs, c).is_empty() && not_allowed(&outs, c, 23), "{outs:?}");
+        assert!(
+            ups(&outs, c).is_empty() && not_allowed(&outs, c, 23),
+            "{outs:?}"
+        );
         // The documents portal is not part of this rule.
         let outs = r.from_app(
             c,

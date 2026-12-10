@@ -225,7 +225,12 @@ pub fn proxy_args(n: &BusNeeds<'_>) -> Vec<String> {
     );
     // Open to every app, no key (§9.5 list 1): printing and screen sharing. Their requests and sessions ride the Request/Session rules above; a screen
     // cast gets its PipeWire stream as a descriptor from `OpenPipeWireRemote`, not a socket in the view.
-    call(&mut a, PORTAL, "org.freedesktop.portal.Print.*", PORTAL_PATH);
+    call(
+        &mut a,
+        PORTAL,
+        "org.freedesktop.portal.Print.*",
+        PORTAL_PATH,
+    );
     call(
         &mut a,
         PORTAL,
@@ -510,14 +515,14 @@ mod tests {
             "{a:?}"
         );
         assert!(
-            a.iter().all(|x| !x.contains(
-                "org.freedesktop.portal.Desktop=org.freedesktop.DBus.Properties.Set"
-            )),
+            a.iter().all(|x| !x
+                .contains("org.freedesktop.portal.Desktop=org.freedesktop.DBus.Properties.Set")),
             "no Properties.Set on the portal: {a:?}"
         );
         // Properties on the input method names are restricted to the input context object paths, never name-wide (§9.5: the input context objects).
         assert!(
-            a.iter().all(|x| x != "--call=org.freedesktop.portal.IBus=org.freedesktop.DBus.Properties.*"
+            a.iter().all(|x| x
+                != "--call=org.freedesktop.portal.IBus=org.freedesktop.DBus.Properties.*"
                 && x != "--call=org.freedesktop.portal.Fcitx=org.freedesktop.DBus.Properties.*"),
             "input method Properties must be path-restricted, not name-wide: {a:?}"
         );
@@ -631,7 +636,9 @@ mod tests {
         // Print and ScreenCast are open to every app; Notification only with the permission.
         assert!(c.portal_open.contains(crate::dbus::route::PRINT_IFACE));
         assert!(c.portal_open.contains(crate::dbus::route::SCREENCAST_IFACE));
-        assert!(!c.portal_open.contains(crate::dbus::route::NOTIFICATION_IFACE));
+        assert!(!c
+            .portal_open
+            .contains(crate::dbus::route::NOTIFICATION_IFACE));
         let with_notif = router_config("com.example.app", Some(&perms("notifications = true\n")));
         assert!(with_notif
             .portal_open

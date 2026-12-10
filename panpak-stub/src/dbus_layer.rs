@@ -734,10 +734,7 @@ pub fn start(req: &Request<'_>) -> Result<Layer> {
         "DBUS_SESSION_BUS_ADDRESS".to_string(),
         "disabled:".to_string(),
     )];
-    let mut remove_back = vec![
-        "GTK_USE_PORTAL".to_string(),
-        "IBUS_USE_PORTAL".to_string(),
-    ];
+    let mut remove_back = vec!["GTK_USE_PORTAL".to_string(), "IBUS_USE_PORTAL".to_string()];
     if !launch_env("QT_QPA_PLATFORMTHEME") {
         env.push(("QT_QPA_PLATFORMTHEME", "xdgdesktopportal".to_string()));
         remove_back.push("QT_QPA_PLATFORMTHEME".to_string());
