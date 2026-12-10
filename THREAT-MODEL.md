@@ -904,7 +904,7 @@ Status of the project: pre-beta.
 
   **Measured on 2026-12-10, not solved: a tracer before the filter.** From its `execve` until its own code sets `no_new_privs` and the
   filter, the sandbox helper runs in `panpak-sandbox-helper` (every capability allowed, `userns`, `mount`), with no filter. A program
-  without an AppArmor profile (on the test VMs the shell and `gnome-shell` have none, like most programs of a session) that starts the sandbox helper as its child and traces it
+  without an AppArmor profile (on the test VMs the shell and `gnome-shell` have none) that starts the sandbox helper as its child and traces it
   from the start (`PTRACE_TRACEME`) gets it stopped after the `exec` in `panpak-sandbox-helper`, with `NoNewPrivs` 0 and no seccomp filter;
   AppArmor does not refuse the `exec` (Ubuntu 24.04 and 26.04, `docs/bench-data/0010/sandbox-helper-2026-12-10/ptrace/*-tracer-*.txt`).
   The cause, read in the kernel source (Linux v7.0): AppArmor does not check the change of profile at `exec` of a traced process whose
