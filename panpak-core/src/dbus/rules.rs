@@ -238,17 +238,23 @@ pub fn proxy_args(n: &BusNeeds<'_>) -> Vec<String> {
         "org.freedesktop.IBus.Portal.*",
         "org.freedesktop.IBus.InputContext.*",
         "org.freedesktop.IBus.Service.*",
-        "org.freedesktop.DBus.Properties.*",
     ] {
         a.push(format!("--call=org.freedesktop.portal.IBus={m}"));
     }
+    // `Properties` only on the IBus objects (the input context carries the content type the client sets), restricted to their path, not name-wide.
+    a.push(
+        "--call=org.freedesktop.portal.IBus=org.freedesktop.DBus.Properties.*@/org/freedesktop/IBus/*".to_string(),
+    );
     for m in [
         "org.fcitx.Fcitx.InputMethod1.*",
         "org.fcitx.Fcitx.InputContext1.*",
-        "org.freedesktop.DBus.Properties.*",
     ] {
         a.push(format!("--call=org.freedesktop.portal.Fcitx={m}"));
     }
+    // `Properties` only on the Fcitx input context objects (`/org/freedesktop/portal/inputcontext/*`), restricted to their path, not name-wide.
+    a.push(
+        "--call=org.freedesktop.portal.Fcitx=org.freedesktop.DBus.Properties.*@/org/freedesktop/portal/inputcontext/*".to_string(),
+    );
     // `Properties.Get`/`GetAll` on the portal object. The proxy cannot select a call by its arguments, so it opens only these two members; the router
     // decides by the interface named in the body and refuses the others itself (rule *Properties*, §9.5). `FileChooser` and `OpenURI` never reach the host.
     for m in ["Get", "GetAll"] {
@@ -489,10 +495,10 @@ mod tests {
             "--call=org.freedesktop.portal.IBus=org.freedesktop.IBus.Portal.*",
             "--call=org.freedesktop.portal.IBus=org.freedesktop.IBus.InputContext.*",
             "--call=org.freedesktop.portal.IBus=org.freedesktop.IBus.Service.*",
-            "--call=org.freedesktop.portal.IBus=org.freedesktop.DBus.Properties.*",
+            "--call=org.freedesktop.portal.IBus=org.freedesktop.DBus.Properties.*@/org/freedesktop/IBus/*",
             "--call=org.freedesktop.portal.Fcitx=org.fcitx.Fcitx.InputMethod1.*",
             "--call=org.freedesktop.portal.Fcitx=org.fcitx.Fcitx.InputContext1.*",
-            "--call=org.freedesktop.portal.Fcitx=org.freedesktop.DBus.Properties.*",
+            "--call=org.freedesktop.portal.Fcitx=org.freedesktop.DBus.Properties.*@/org/freedesktop/portal/inputcontext/*",
             "--call=org.freedesktop.portal.Desktop=org.freedesktop.host.portal.Registry.Register@/org/freedesktop/portal/desktop",
         ] {
             assert!(a.iter().any(|x| x == want), "missing {want}");
@@ -508,6 +514,12 @@ mod tests {
                 "org.freedesktop.portal.Desktop=org.freedesktop.DBus.Properties.Set"
             )),
             "no Properties.Set on the portal: {a:?}"
+        );
+        // Properties on the input method names are restricted to the input context object paths, never name-wide (§9.5: the input context objects).
+        assert!(
+            a.iter().all(|x| x != "--call=org.freedesktop.portal.IBus=org.freedesktop.DBus.Properties.*"
+                && x != "--call=org.freedesktop.portal.Fcitx=org.freedesktop.DBus.Properties.*"),
+            "input method Properties must be path-restricted, not name-wide: {a:?}"
         );
         // The names of the app are on its private bus: the host is never asked to give them.
         assert!(a.iter().all(|x| !x.starts_with("--own=")), "{a:?}");
