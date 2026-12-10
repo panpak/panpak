@@ -1,0 +1,45 @@
++ . /etc/os-release
+++ PRETTY_NAME='Ubuntu 24.04.5 LTS'
+++ NAME=Ubuntu
+++ VERSION_ID=24.04
+++ VERSION='24.04.5 LTS (Noble Numbat)'
+++ VERSION_CODENAME=noble
+++ ID=ubuntu
+++ ID_LIKE=debian
+++ HOME_URL=https://www.ubuntu.com/
+++ SUPPORT_URL=https://help.ubuntu.com/
+++ BUG_REPORT_URL=https://bugs.launchpad.net/ubuntu/
+++ PRIVACY_POLICY_URL=https://www.ubuntu.com/legal/terms-and-policies/privacy-policy
+++ UBUNTU_CODENAME=noble
+++ LOGO=ubuntu-logo
++ echo Ubuntu 24.04.5 LTS
+Ubuntu 24.04.5 LTS
++ uname -r
+7.0.0-44-generic
++ dpkg-query -W apparmor apparmor-profiles bubblewrap flatpak xdg-desktop-portal
+apparmor	4.0.1really4.0.1-0ubuntu0.24.04.9
+apparmor-profiles	4.0.1really4.0.1-0ubuntu0.24.04.9
+bubblewrap	0.9.0-1ubuntu0.3
+flatpak	1.14.6-1ubuntu0.1
+xdg-desktop-portal	1.18.4-1ubuntu2.24.04.3
++ sysctl kernel.apparmor_restrict_unprivileged_userns kernel.apparmor_restrict_unprivileged_unconfined kernel.unprivileged_userns_clone user.max_user_namespaces
+kernel.apparmor_restrict_unprivileged_userns = 1
+kernel.apparmor_restrict_unprivileged_unconfined = 0
+kernel.unprivileged_userns_clone = 1
+user.max_user_namespaces = 18972
++ sudo -n true
+sudo: è necessaria una password
+sudo rc=1
++ echo 'sudo rc=1'
++ id
+uid=1000(user) gid=1000(user) gruppi=1000(user),4(adm),24(cdrom),27(sudo),30(dip),46(plugdev),100(users),114(lpadmin),123(lxd)
++ ls -l /usr/bin/bwrap
+-rwxr-xr-x 1 root root 72160 set 17 22:12 /usr/bin/bwrap
++ ls /etc/apparmor.d
++ head -200
++ tr '\n' ' '
+1password abi abstractions apache2.d balena-etcher bin.ping brave buildah bwrap-userns-restrict cam ch-checkns chrome ch-run code crun desktop-icons-ng devhelp disable Discord element-desktop epiphany evolution firefox flatpak foliate force-complain geary github-desktop goldendict ipa_verify kchmviewer keybase lc-compliance libcamerify linux-sandbox local loupe lsb_release lxc-attach lxc-create lxc-destroy lxc-execute lxc-stop lxc-unshare lxc-usernsexec mmdebstrap MongoDB_Compass msedge nautilus notepadqq nvidia_modprobe obsidian opam opera pageedit php-fpm plasmashell podman polypane privacybrowser qcam qmapshack QtWebEngineProcess qutebrowser rootlesskit rpm rssguard rsyslog.d runc samba-bgqd samba-dcerpcd samba-rpcd samba-rpcd-classic samba-rpcd-spoolss sbin.klogd sbin.syslogd sbin.syslog-ng sbuild sbuild-abort sbuild-adduser sbuild-apt sbuild-checkpackages sbuild-clean sbuild-createchroot sbuild-destroychroot sbuild-distupgrade sbuild-hold sbuild-shell sbuild-unhold sbuild-update sbuild-upgrade scide signal-desktop slack slirp4netns steam stress-ng surfshark systemd-coredump thunderbird toybox transmission trinity tunables tup tuxedo-control-center ubuntu_pro_apt_news ubuntu_pro_esm_cache unix-chkpwd unprivileged_userns userbindmount usr.bin.evince usr.bin.man usr.bin.tcpdump usr.lib.snapd.snap-confine.real usr.sbin.avahi-daemon usr.sbin.cups-browsed usr.sbin.cupsd usr.sbin.dnsmasq usr.sbin.identd usr.sbin.mdnsd usr.sbin.nmbd usr.sbin.nscd usr.sbin.rsyslogd usr.sbin.smbd usr.sbin.smbldap-useradd usr.sbin.sssd usr.sbin.traceroute uwsgi-core vdens virtiofsd vivaldi-bin vpnns wike wpcom 
++ echo
++ ls /etc/apparmor.d/local
++ tr '\n' ' '
+bin.ping desktop-icons-ng lsb_release nvidia_modprobe php-fpm README samba-bgqd samba-dcerpcd samba-rpcd samba-rpcd-classic samba-rpcd-spoolss sbin.klogd sbin.syslogd sbin.syslog-ng ubuntu_pro_apt_news ubuntu_pro_esm_cache usr.bin.evince usr.bin.man usr.bin.tcpdump usr.lib.snapd.snap-confine.real usr.sbin.avahi-daemon usr.sbin.cups-browsed usr.sbin.cupsd usr.sbin.dnsmasq usr.sbin.identd usr.sbin.mdnsd usr.sbin.nmbd usr.sbin.nscd usr.sbin.rsyslogd usr.sbin.smbd usr.sbin.smbldap-useradd usr.sbin.sssd usr.sbin.traceroute 

@@ -38,8 +38,9 @@ The tests and the distributions behind these statements are in [COMPATIBILITY.md
   `panpak doctor` gives (copy it into `/etc/apparmor.d/` and load it). Apps with `inner_sandbox` (Chromium and Electron apps that keep their
   own sandbox) also need, on Ubuntu 24.04 and later, the sandbox helper: `/usr/libexec/panpak/sandbox-helper` and the AppArmor profiles
   `/etc/apparmor.d/panpak-sandbox-helper`, installed by Panpak's system package (the recommended way) or from the dialog of the system
-  permission (one password). bubblewrap MUST fall back to `mount(2)` when `mount_setattr` returns `ENOSYS`: every release up to 0.12 does,
-  and 0.13 or later does unless it is built with `-Dassume_kernel` 5.12 or higher. Not implemented yet (`PANPAK-FORMAT.md` §9.10).
+  permission (one password). bubblewrap MUST fall back to `mount(2)` when `mount_setattr` returns `ENOSYS`: releases before 0.13 do not
+  call `mount_setattr`, and 0.13 or later falls back unless it is built with `-Dassume_kernel` 5.12 or higher (bubblewrap `NEWS.md`,
+  0.13.0, #756 and #785; measured with bubblewrap main 10041dc, decision 0010, F10). Not implemented yet (`PANPAK-FORMAT.md` §9.10).
 - **The private D-Bus bus of each app** (step 13p) needs all of these, and `doctor` says which one is missing:
   - the isolated view (bubblewrap);
   - `xdg-dbus-proxy` 0.1.5 or newer at `/usr/bin/xdg-dbus-proxy` or `/run/current-system/sw/bin/xdg-dbus-proxy` (a dependency of Flatpak, so

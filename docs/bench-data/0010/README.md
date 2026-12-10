@@ -17,3 +17,4 @@ the binaries of a pull request for one part, not a commit).
 | `vm-a-gpu-28-11/` | G: Brave with the GPU (virgl) in native, Flatpak and Panpak; OOM with the GPU on | 2026-11-28 | VM A |
 | `s1-1-12/` | S1: the sockets of Chromium in its own network namespaces and in the view | 2026-12-01 | VM A |
 | `ubuntu-1-12/` | Ubuntu 26.04: the namespaces of Flatpak's Chromium (test 1), b0 and its security test (afternoon, afternoon 2 and 3, `vm-pm2/sec-log.txt`), R0 (`vm-pm3/r0-out.txt`) | 2026-12-01 | the Ubuntu test VM, Ubuntu 26.04.1, kernel 7.0.0-44-generic |
+| `sandbox-helper-2026-12-10/` | The sandbox helper on Ubuntu 24.04 and 26.04: the new mount API under a private bubblewrap, the `deny mount` defect of parser 4.0.1, Chrome through the sandbox helper (F1 to F11); prototype 1783526 and 8191a38 of a local branch, never published (its README) | 2026-12-09 and 10 | the Ubuntu 24.04 and 26.04 test VMs |

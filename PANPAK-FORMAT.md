@@ -2706,8 +2706,9 @@ environment. Its filter returns `ENOSYS` for the eight calls of the new mount AP
 for a call of another architecture, and lets every other call pass. The filter stays on every process below it, bubblewrap and the app
 included, before the filter of the app is added. The sandbox helper is needed because AppArmor does not mediate the new mount API
 (`fsopen`, `fsconfig`, `fsmount`, `fspick`, `open_tree`, `open_tree_attr`, `mount_setattr`): with `sys_admin` in `panpak-inner` these calls
-would make file systems and change mounts. bubblewrap MUST fall back to `mount(2)` when `mount_setattr` returns `ENOSYS`: every release up
-to 0.12 does, and 0.13 or later does unless it is built with `-Dassume_kernel` 5.12 or higher.
+would make file systems and change mounts. bubblewrap MUST fall back to `mount(2)` when `mount_setattr` returns `ENOSYS`: releases before 0.13 do
+not call `mount_setattr`, and 0.13 or later falls back unless it is built with `-Dassume_kernel` 5.12 or higher (bubblewrap `NEWS.md`,
+0.13.0, #756 and #785; measured with bubblewrap main 10041dc, decision 0010, F10).
 
 The sandbox helper is a file of root that every account of the machine can run, not only Panpak: what this gives them is in
 THREAT-MODEL.md, KL-41. The runtime starts the view of an app with `inner_sandbox` through the sandbox helper only when the three profiles are loaded in enforce

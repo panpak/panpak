@@ -39,14 +39,17 @@ parser. Release builds with musl, 8 jobs; not the reproducible build. The sandbo
 (static, musl through zig); `tools/sandbox-helper.c` is the same program with the new name in its messages, not run on the VMs. The product
 will be written in Rust (decision 0010).
 
-**Machines.** VM "24.04": Ubuntu 24.04, AppArmor parser 4.0.1, bubblewrap 0.9.0. VM "26.04": Ubuntu 26.04.1, parser 5.0.2, bubblewrap 0.11.1.
-Kernel 7.0.0-44-generic on both (`door-ampersand-targets/*-F11.txt`). Google Chrome 159.0.8154.58 (the `.deb` of Google) in a Panpak package made from it; the
+**Machines.** VM "24.04": Ubuntu 24.04.5, AppArmor parser 4.0.1, bubblewrap 0.9.0 (`machine/2404-system.txt`, written on 2026-12-09
+from the same snapshot). VM "26.04": Ubuntu 26.04.1, parser 5.0.2, bubblewrap 0.11.1 (`machine/2604-system.txt`). Kernel 7.0.0-44-generic on
+both (the same files). On both, Ubuntu's own profile for `/usr/bin/bwrap` (`bwrap-userns-restrict`) is loaded: 26.04 ships it turned on; on
+24.04 the snapshot of the VM has it turned on by hand, as `docs/REQUIREMENTS.md` asks for the view (`door-ampersand-targets/2404-F6.txt:2`:
+`bwrap//&unpriv_bwrap`). So "state 1" below is not Ubuntu 24.04 as shipped: there the view itself does not work. Google Chrome 159.0.8154.58 (the `.deb` of Google) in a Panpak package made from it; the
 same Chrome from Flathub (`com.google.Chrome`) for the comparison. Every run starts from a clean snapshot of the VM and ends with a revert to it.
 
 | Folder | What | Date |
 |---|---|---|
 | `mount/` | The new mount API under a private copy of bubblewrap in a profile with `sys_admin` (`2404-*`: 24.04; `2604-*`: 26.04), the `deny mount` defect of parser 4.0.1 (`B-8`, `B-9`, `B-10`), and Chrome without `sys_chroot` or without any capability (`Bfix-3-capabilities.txt`) | 2026-12-09 |
-| `state/` | Chrome as Ubuntu ships the system (`bwrap-userns-restrict`): Panpak (`2404-state1-panpak.txt`, `2604-state1-panpak.txt`) and Flatpak (`2404-state3-flatpak.txt`) | 2026-12-09 |
+| `state/` | Chrome with Ubuntu's profile for bubblewrap (`bwrap-userns-restrict`) and without the sandbox helper (state 1): Panpak (`2404-state1-panpak.txt`, `2604-state1-panpak.txt`) and Flatpak (`2404-state3-flatpak.txt`) | 2026-12-09 |
 | `door-ampersand-targets/` | The door with the profiles of the maintainer (targets that begin with `&`): F1 to F11 and the `sys_ptrace` check | night of 2026-12-09 to 10 |
 | `door-whole-labels/` | The same with whole labels in every rule that changes the profile (the decision): F1, F2, F3, F5 | 2026-12-10, 05:34-05:41 |
 | `helper-f1/` | The file with the new name: F1 only | 2026-12-10, before 05:58 |
@@ -83,7 +86,7 @@ same Chrome from Flathub (`com.google.Chrome`) for the comparison. Every run sta
 | F6 | `/usr/bin/bwrap` direct: child `bwrap//&unpriv_bwrap`; Chrome of Flatpak works ("adequately sandboxed", SUID layer) | the same |
 | F7 | none of the eight calls (the whole trace on 24.04: 0 of 359,843 lines) | none (by name: 0 of 82) |
 | F8 | the library is not loaded in bubblewrap nor in the child; the variable is removed | the same |
-| F9 | reload and replacement with Chrome open: it goes on; profiles removed: as Ubuntu ships it (Chrome stops, the SUID error); after a reboot the profiles are loaded before the session | the same |
+| F9 | reload and replacement with Chrome open: it goes on; profiles removed: as in state 1 (Chrome stops, the SUID error); the reload with the same text is a no-op of the kernel ("same as current profile, skipping"), the replacement with another text is real (`*-F9-replace.txt`); after a reboot the profiles are loaded before the session | the same |
 | F10 | as it comes: the view is built (`mount_setattr` gives `ENOSYS`, then `mount(2)`); with `-Dassume_kernel=6.8.0`: fails (`mount_setattr() failed at "/newroot": Function not implemented`) | the same |
 | `deny capability sys_ptrace` | refused, with no line (without the rule: refused with a DENIED line; with `allow`: succeeds) | the same |
 

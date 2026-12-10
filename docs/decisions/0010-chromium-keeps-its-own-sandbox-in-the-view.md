@@ -176,7 +176,7 @@ are loaded in enforce mode; every other app uses `/usr/bin/bwrap` as before (`PA
 
 - **Why not a private copy of bubblewrap in a profile of Panpak** (measured on 2026-12-09, `docs/bench-data/0010/sandbox-helper-2026-12-10/`,
   `mount/`). Chromium's sandbox needs `sys_admin` and `sys_chroot` in its own user namespace: without `sys_chroot` the zygote stops, without
-  any capability Chrome stops as on Ubuntu as shipped (`mount/Bfix-3-capabilities.txt`). With `sys_admin`, AppArmor refuses `mount(2)`, `move_mount` and `pivot_root`, but
+  any capability Chrome stops as under Ubuntu's own profile for bubblewrap (`mount/Bfix-3-capabilities.txt`). With `sys_admin`, AppArmor refuses `mount(2)`, `move_mount` and `pivot_root`, but
   it does not mediate `fsopen`, `fsconfig`, `fsmount` and `mount_setattr`: a program of the app made a new tmpfs and changed the read-only
   flag and the propagation of its mounts (`mount/2404-2-Bfix2-negative.txt`, `mount/2404-3-setattr.txt`; the same on 26.04). Ubuntu's own
   profile for bubblewrap closes this path by giving no capability at all. The filter of the sandbox helper closes it for every process
@@ -188,8 +188,8 @@ are loaded in enforce mode; every other app uses `/usr/bin/bwrap` as before (`PA
 - **Whole labels in every rule that changes the profile at `exec`.** With a target that begins with `&`, the kernel first takes the
   profile that the system attaches to the executed path and stacks the target on it: a program bound over `/usr/bin/bwrap` inside the view
   ran in Ubuntu's `bwrap` profile stacked with Panpak's (F5 of `door-ampersand-targets/`). A stack is an intersection, so no right was added, but the label
-  was not the one the decision chose. With whole labels the same program stays in `panpak-bwrap//&panpak-inner//&panpak-sandbox-helper`
-  (F5 of `door-whole-labels/`). In a stack each profile applies its own rules to the `exec` of its children, so the rule `/**` of
+  was not the one the decision chose. With whole labels the same program stays in `panpak-bwrap//&panpak-door//&panpak-inner` (F5 of
+  `door-whole-labels/`, the old name; with the new name it is printed `panpak-bwrap//&panpak-inner//&panpak-sandbox-helper`, not measured). In a stack each profile applies its own rules to the `exec` of its children, so the rule `/**` of
   `panpak-sandbox-helper` has the whole label too. Labels are printed in alphabetical order.
 - **The name.** "Sandbox helper", not "door": in a list of security profiles "door" can be read as a back door.
 - **The text of the profiles** (`data/apparmor/panpak-sandbox-helper` with the code; the same text was measured as
@@ -263,20 +263,22 @@ profile panpak-inner flags=(attach_disconnected,mediate_deleted) {
 | F1 parser | exit 0 for the three files (`&` targets, whole labels, new name); the only warning: "io_uring rules not enforced" | `door-ampersand-targets/*-F1.txt`, `door-whole-labels/*-F1.txt`, `helper-f1/` |
 | F2 labels | bubblewrap `panpak-bwrap//&panpak-door`; its children `panpak-bwrap//&panpak-door//&panpak-inner`; `NoNewPrivs` 1, one filter, `CapEff` 0 | `door-whole-labels/*-F2.txt` |
 | F3 Chrome | 10/10 starts "adequately sandboxed" in each of two rounds (`&` targets, then whole labels); 11 pages with their own user, PID and network namespaces; 0 DENIED lines; real use (10 pages, a download, the file chooser, a PDF) works | `door-whole-labels/*-F3-starts.txt`, `door-ampersand-targets/*-F3-use*.txt` |
+| F3 one line worse than Flatpak | `chrome://sandbox` says "Ptrace Protection with Yama LSM (Non-broker): No" through the sandbox helper, and "Yes" for the Chrome of Flathub on the same VM; the cause is not studied, and it MUST be studied before the code (Chromium's own check, `sandbox/linux`) | `door-whole-labels/*-F3-starts.txt:26`, `state/2404-state3-flatpak.txt:50` |
 | F4 the calls | the eight calls and their x32 numbers: 16/16 `ENOSYS`; `int 0x80`: `EPERM`; `mount`, `umount`, `pivot_root`, `net_admin`: refused by AppArmor | `door-ampersand-targets/*-F4.txt` |
 | F5 the path of bwrap | a file bound over `/usr/bin/bwrap` in the view stays in `panpak-inner` (whole labels, no `bwrap` of Ubuntu): only `sys_admin` and `sys_chroot` | `door-whole-labels/*-F5.txt` |
 | F6 the rest of the system | `/usr/bin/bwrap` run directly stays `bwrap//&unpriv_bwrap`; the Chrome of Flatpak works | `door-ampersand-targets/*-F6*.txt` |
 | F7 Chrome under `strace` | none of the eight calls | `door-ampersand-targets/*-F7.txt` |
 | F8 `LD_PRELOAD` | not loaded, the variable removed (the secure `exec` of `Px`) | `door-ampersand-targets/*-F8.txt` |
-| F9 lifecycle | reload and replacement with Chrome open: it goes on; profiles removed: as Ubuntu ships it; after a reboot the profiles are loaded before the session | `door-ampersand-targets/*-F9-*.txt` |
+| F9 lifecycle | reload and replacement with Chrome open: it goes on; profiles removed: as under Ubuntu's own profile for bubblewrap (the reload with the same text is a no-op of the kernel; the replacement with another text is real); after a reboot the profiles are loaded before the session | `door-ampersand-targets/*-F9-*.txt` |
 | F10 bubblewrap main | as it comes: the view is built (`ENOSYS`, then `mount(2)`); with `-Dassume_kernel=6.8.0`: it is not built | `door-ampersand-targets/*-F10.txt` |
 | F11 sysctl | 24.04: `restrict_unprivileged_userns` 1, `_unconfined` 0; 26.04: 1, 1 | `door-ampersand-targets/*-F11.txt` |
 | `deny capability sys_ptrace` | refused, with no log line (without the rule: refused with a DENIED line; with `allow`: succeeds) | `door-ampersand-targets/*-PTRACE.txt` |
 
   Paths are under `docs/bench-data/0010/sandbox-helper-2026-12-10/`.
 - **Costs.** One more seccomp filter on every process of such an app (the browser has 2, the pages 2 or 3). A program of Panpak, run as the
-  user, whose profile has every capability, and children with `sys_admin` and `sys_chroot` in their own user namespace: what any program of
-  the user gets through it is written in THREAT-MODEL.md, KL-41. bubblewrap 0.13 or later built with `-Dassume_kernel` 5.12 or higher has
+  user, whose profile allows every capability, and children with `sys_admin` and `sys_chroot` in their own user namespace: what any program of
+  every account of the machine gets through it is written in THREAT-MODEL.md, KL-41, with one open question that MUST be measured before
+  the code: whether a parent that traces the sandbox helper from its start can run its own code there before the filter is set. bubblewrap 0.13 or later built with `-Dassume_kernel` 5.12 or higher has
   no fallback for `ENOSYS` and cannot build the view under the sandbox helper (F10); the weekly CI test runs every supported bubblewrap
   under it.
 - **Without the system package.** The dialog of the system permission installs the same two files after one password (`pkexec`); the
@@ -285,7 +287,7 @@ profile panpak-inner flags=(attach_disconnected,mediate_deleted) {
   before the password; THREAT-MODEL.md, KL-42 says why this is accepted. Where the view works and only the sandbox helper is missing, a
   variant of the dialog also offers to start without protection, for that start only (`PANPAK-FORMAT.md` §9.10, texts approved on
   2026-12-10).
-- **Before the sandbox helper** (2026-12-09), Chrome in the view on Ubuntu as shipped stops at once: its namespace sandbox fails (the user
+- **Before the sandbox helper** (2026-12-09), Chrome in the view under Ubuntu's own profile for bubblewrap (`bwrap-userns-restrict`, turned on as `docs/REQUIREMENTS.md` asks) stops at once: its namespace sandbox fails (the user
   namespace is made, then `uid_map`, `gid_map` and `chroot` are refused by AppArmor), and Chrome falls back to its SUID helper, which cannot
   be setuid in the view (`no_new_privs`): "The SUID sandbox helper binary was found, but is not configured correctly"
   (`state/2404-state1-panpak.txt`, `state/2604-state1-panpak.txt`).

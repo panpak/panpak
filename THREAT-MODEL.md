@@ -822,7 +822,8 @@ Status of the project: pre-beta.
   `bwrap` run by an app fail the same way). See `docs/COMPATIBILITY.md` (Defects).
   The specification now has the permission `inner_sandbox = "chromium"` (`PANPAK-FORMAT.md` §3.1.13 and §9.10, decision 0010): with it
   Chromium keeps its own sandbox in the view, at the costs written in decision 0010, D5 (the app makes its own user, PID and network
-  namespaces, uses `chroot`, and writes to `/proc` of the view). In practice: it can administer the network of its own namespace (all of
+  namespaces, uses `chroot`, and writes to `/proc` of the view). In practice, on systems without the AppArmor restriction (on Ubuntu,
+  `panpak-inner` refuses `net_admin`, KL-41): it can administer the network of its own namespace (all of
   `net/sched` and the interface types of the distribution, except raw and packet sockets and the netfilter options), and the parent of a
   process can write its `/proc/<pid>/mem`. An app that turns its own sandbox off keeps these rights with no question (they are then open for
   nothing; `inspect` says so). On Ubuntu 24.04 and later (AppArmor restricts user namespaces) the permission also needs the sandbox helper of
