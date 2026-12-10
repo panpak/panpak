@@ -46,6 +46,7 @@ PORTAL = ['--dest', 'org.freedesktop.portal.Desktop', '--object-path', '/org/fre
 BUS = ['--dest', 'org.freedesktop.DBus', '--object-path', '/org/freedesktop/DBus', '--method']
 out['env_bus'] = os.environ.get('DBUS_SESSION_BUS_ADDRESS', 'UNSET')
 out['env_gtk_portal'] = os.environ.get('GTK_USE_PORTAL', 'UNSET')
+out['env_ibus_portal'] = os.environ.get('IBUS_USE_PORTAL', 'UNSET')
 out['env_qt_theme'] = os.environ.get('QT_QPA_PLATFORMTHEME', 'UNSET')
 out['bus_socket'] = 'yes' if os.path.exists(rt + '/bus') else 'no'
 out['pid'] = os.getpid()
@@ -438,17 +439,20 @@ def run_all(lab, sess, work):
     rep = report(lab)
     pid = f'panpak.{app_dirs.ID}'
     env_bus = f'unix:path={sess.rt}/bus'
-    for k, want in {'env_bus': env_bus, 'env_gtk_portal': '1', 'env_qt_theme': 'xdgdesktopportal', 'bus_socket': 'yes'}.items():
+    for k, want in {'env_bus': env_bus, 'env_gtk_portal': '1', 'env_ibus_portal': '1', 'env_qt_theme': 'xdgdesktopportal', 'bus_socket': 'yes'}.items():
         need(rep.get(k) == want, f'{k}: {rep.get(k)!r}, wanted {want!r}')
     # Slow path: started from here (not in a scope that names the app), the stub makes its own scope and the app is in it.
     need(re.fullmatch(r'app-panpak\.org\.example\.dirs-[0-9a-f]{8}\.scope', rep.get('cgroup', '')), f'the app is not in its own scope: {rep.get("cgroup")}')
     need('uint32 1' in rep['settings'], f'portal settings: {rep["settings"]}')
+    # The properties of an open interface (Settings) now reach the host (§9.5 rule *Properties*): the router forwards them and the portal answers the
+    # version. Before, the proxy had no Properties rule and the call was refused.
+    need(rep['properties'].startswith('ok'), f'portal properties of Settings should reach the host: {rep["properties"]}')
     names = rep['names']
     for bad in ('secrets', 'systemd1', 'gnome', 'kde', 'dconf', 'Documents'):
         need(bad not in names, f'ListNames shows {bad}: {names}')
     need('org.freedesktop.portal.Desktop' in names and 'org.freedesktop.Notifications' in names, f'ListNames: {names}')
     # 'registry': the app cannot register an identity (the router does, and refuses the app's own call). 'introspect': not in the rules.
-    for k in ('location', 'registry', 'documents', 'introspect', 'properties', 'secrets', 'systemd', 'talk_tray'):
+    for k in ('location', 'registry', 'documents', 'introspect', 'secrets', 'systemd', 'talk_tray'):
         need(rep[k] == 'denied', f'{k}: {rep[k]}')
     for k in ('portal_notify', 'inhibit', 'old_notify'):
         need(rep[k].startswith('ok'), f'{k}: {rep[k]}')
