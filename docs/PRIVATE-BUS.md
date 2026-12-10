@@ -640,6 +640,14 @@ identity waits. The proxy opens `Properties.Get`/`GetAll` on the portal object s
 every app) and the two input method names (`org.freedesktop.portal.IBus`, `org.freedesktop.portal.Fcitx`) are added to the proxy rules, and the runtime
 sets `IBUS_USE_PORTAL=1`. Still to come: `Camera` and `RemoteDesktop` (list 2).
 
+**Known limit of a converted app (input method module).** The router opens both input method portal names, but whether an app reaches an input method
+over the D-Bus portal path depends on the IM module the app itself carries, which a conversion takes from the AppImage unchanged. The AppImages
+converted here bundle the IBus module (and compose/Wayland), not the Fcitx one: with `GTK_IM_MODULE`/`QT_IM_MODULE=ibus` such an app uses the IBus
+portal through the router, while Fcitx does not engage for it, because the Fcitx module is not in the package. This is a limit of the converted app's
+bundled modules, not of the router, and an app built with the Fcitx module would use the `org.freedesktop.portal.Fcitx` name the router already opens.
+Independently of the bundled module, a GTK 4 app on Wayland reaches the input method through the compositor's `text-input` protocol, which does not go
+through the bus and works regardless.
+
 ## 13. Results of the code phase (step 13p)
 
 What runs (tests in `tests/privbus.py`, `tests/dbus_filter.py`, unit tests of `panpak-core::dbus`, `fuzz_router`):
