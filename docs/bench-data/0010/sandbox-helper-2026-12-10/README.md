@@ -9,7 +9,8 @@ Other lines of the VMs stay in Italian, the language of their desktop, as the pr
 `apparmor_parser`, `door-ampersand-targets/*-F9-boot.txt:17`), "Stato: ACTIVE" (`*-F9-after-boot.txt:1`), "impossibile leggere ... File o
 directory non esistente" ("cannot read ... No such file or directory", `state/2604-state1-panpak.txt:1`), "Apri file" (the title of the file
 chooser, "Open file", `*-F3-use-summary.txt:5`), "Funzione non implementata" and "Operazione non permessa" (`ENOSYS` and `EPERM` as `strace`
-prints them, `door-ampersand-targets/2404-F7.txt:19-35`), and the title of a page of gnu.org in Italian (`*-F3-use-summary.txt:2`).
+prints them, `door-ampersand-targets/2404-F7.txt:19-35`), the title of a page of gnu.org in Italian (`*-F3-use-summary.txt:2`), and three lines of `machine/2404-system.txt`: the message of `sudo` that a password is
+required (line 31), "gruppi" ("groups", line 35) and the month "set" (September, line 37).
 
 Until 2026-12-10 the sandbox helper was called "the door": the program `door`, the file and profile `panpak-door`. The texts of the profiles
 are the same apart from the name (`tools/panpak-door-full` and `tools/panpak-sandbox-helper` differ only in the name; the maintainer asked
@@ -39,8 +40,9 @@ parser. Release builds with musl, 8 jobs; not the reproducible build. The sandbo
 (static, musl through zig); `tools/sandbox-helper.c` is the same program with the new name in its messages, not run on the VMs. The product
 will be written in Rust (decision 0010).
 
-**Machines.** VM "24.04": Ubuntu 24.04.5, AppArmor parser 4.0.1, bubblewrap 0.9.0 (`machine/2404-system.txt`, written on 2026-12-09
-from the same snapshot). VM "26.04": Ubuntu 26.04.1, parser 5.0.2, bubblewrap 0.11.1 (`machine/2604-system.txt`). Kernel 7.0.0-44-generic on
+**Machines.** VM "24.04": Ubuntu 24.04.5, AppArmor parser 4.0.1, bubblewrap 0.9.0 (`machine/2404-system.txt`, written on the snapshot
+`base-pulita-profilo` of the VM, which has no `sudo` without a password; the door runs used `base-pulita-profilo-sudo`, the same system
+with `sudo` without a password, whose packages were not listed again; F1 there shows the same parser, 4.0.1). VM "26.04": Ubuntu 26.04.1, parser 5.0.2, bubblewrap 0.11.1 (`machine/2604-system.txt`). Kernel 7.0.0-44-generic on
 both (the same files). On both, Ubuntu's own profile for `/usr/bin/bwrap` (`bwrap-userns-restrict`) is loaded: 26.04 ships it turned on; on
 24.04 the snapshot of the VM has it turned on by hand, as `docs/REQUIREMENTS.md` asks for the view (`door-ampersand-targets/2404-F6.txt:2`:
 `bwrap//&unpriv_bwrap`). So "state 1" below is not Ubuntu 24.04 as shipped: there the view itself does not work. Google Chrome 159.0.8154.58 (the `.deb` of Google) in a Panpak package made from it; the
@@ -53,7 +55,8 @@ same Chrome from Flathub (`com.google.Chrome`) for the comparison. Every run sta
 | `door-ampersand-targets/` | The door with the profiles of the maintainer (targets that begin with `&`): F1 to F11 and the `sys_ptrace` check | night of 2026-12-09 to 10 |
 | `door-whole-labels/` | The same with whole labels in every rule that changes the profile (the decision): F1, F2, F3, F5 | 2026-12-10, 05:34-05:41 |
 | `helper-f1/` | The file with the new name: F1 only | 2026-12-10, before 05:58 |
-| `tools/` | The programs, scripts and profile files of the runs (below) | |
+| `machine/` | The system facts of the two VMs: Ubuntu release, kernel, package versions, sysctl values | |
+| `tools/` | The programs, scripts and profile files of the runs (below); they keep, inside, the names they ran with | |
 
 **The checks.**
 - F1: `apparmor_parser -Q -K --warn=all` on the profile file.
