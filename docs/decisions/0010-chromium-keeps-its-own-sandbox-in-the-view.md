@@ -194,7 +194,7 @@ are loaded in enforce mode; every other app uses `/usr/bin/bwrap` as before (`PA
 - **The name.** "Sandbox helper", not "door": in a list of security profiles "door" can be read as a back door.
 - **Who may trace the sandbox helper and bubblewrap.** `panpak-sandbox-helper` and `panpak-bwrap` allow every capability, so they do not
   give `allow ptrace,` (which also lets any confined program trace them): they may trace and read others, and of the confined programs only
-  Panpak's profiles may trace or read them (`allow ptrace (tracedby, readby) peer=panpak-*`; bubblewrap reads its own `/proc` files, and without this line it
+  Panpak's profiles may trace or read them (`allow ptrace (tracedby, readby) peer=panpak-*`, which includes `panpak-inner`, the profile of the app; bubblewrap reads the `/proc` files of its other process, which has the same label, and without this line it
   gets `readby` refusals, `ptrace/2404-F2-fix1.txt`). AppArmor then refuses the `exec` of the sandbox helper under a confined tracer
   ("ptrace prevents transition", `ptrace/*-control-fix2.txt`). It does not refuse it under a tracer that has no profile
   (`ptrace/*-tracer-*.txt`): THREAT-MODEL.md, KL-41. `panpak-inner` keeps `allow ptrace,`: Chrome's processes may trace each other as before.

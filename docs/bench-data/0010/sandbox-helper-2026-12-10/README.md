@@ -36,8 +36,8 @@ scripts of 2026-12-09. Notes in the copied tools that say "local, not in the rep
 
 **Builds.** Prototype of the local branch `proto/door-1012`, never pushed or published: **1783526** (the door) for every run of `door-ampersand-targets/` and
 `door-whole-labels/`, and **8191a38** (the same code with the new name, `panpak-core/src/view.rs` only) for `helper-f1/`, which runs only the
-parser. Release builds with musl, 8 jobs; not the reproducible build. The sandbox helper of the runs is the C program `tools/door.c`
-(static, musl through zig); `tools/sandbox-helper.c` is the same program with the new name in its messages, not run on the VMs. The product
+parser, and for `ptrace/` (below). Release builds with musl, 8 jobs; not the reproducible build. The sandbox helper of the runs is the C program `tools/door.c`
+(static, musl through zig); `tools/sandbox-helper.c` is the same program with the new name in its messages, run on the VMs only for `ptrace/` (below). The product
 will be written in Rust (decision 0010).
 
 **Machines.** VM "24.04": Ubuntu 24.04.5, AppArmor parser 4.0.1, bubblewrap 0.9.0 (`machine/2404-system.txt`, written on the snapshot
@@ -120,7 +120,7 @@ capabilities) whose children run in `panpak-inner` with `sys_admin` and `sys_chr
   the new name; this is the text of the decision.
 
 **The tracer check and the ptrace rules (`ptrace/`, 2026-12-10).** Build **8191a38** of `proto/door-1012` (the sandbox helper with its new
-name; release build with musl, 8 jobs); the sandbox helper of the runs is `tools/sandbox-helper.c` (`sandbox-helper`, SHA-256 `d6f355b3...`),
+name; release build with musl, 8 jobs); the sandbox helper of the runs is the binary built from `tools/sandbox-helper.c` (SHA-256 `d6f355b3...`, `*-facts.txt`),
 installed 0755 by root. VM 24.04 from `base-pulita-profilo-sudo`, VM 26.04 from `base-pulita-sudo`, each started from its snapshot and
 reverted to it at the end. The same changes as above: `/home/user` for the user's home (also in `tools/test-tracer`, which ran with the
 real path) and the title of a new Chrome window in English. Left in the language of the VMs: the titles of four web pages (gnu.org,
@@ -146,11 +146,11 @@ line 5).
 | Check | 24.04 | 26.04 | Files |
 |---|---|---|---|
 | Facts | `restrict_unprivileged_userns` 1, `_unconfined` 0; `yama.ptrace_scope` 1; the shell and `gnome-shell` are `unconfined` | `_unconfined` 1, the rest the same | `*-facts.txt` |
-| Tracer without a profile, the text before the rules | the child stops after the `exec` of the sandbox helper in `panpak-sandbox-helper (enforce)`, `NoNewPrivs` 0, `Seccomp` 0; at the second stop (`/usr/bin/bwrap`) `panpak-bwrap//&panpak-sandbox-helper`, `NoNewPrivs` 1, one filter; no log line | the same | `*-tracer-decision.txt` |
+| Tracer without a profile, the text before the rules | the child stops after the `exec` of the sandbox helper in `panpak-sandbox-helper (enforce)`, `NoNewPrivs` 0, `Seccomp` 0; at the second stop (`/usr/bin/bwrap`) `panpak-bwrap//&panpak-sandbox-helper`, `NoNewPrivs` 1, one filter, the tracer still attached (`TracerPid`); no DENIED line | the same | `*-tracer-decision.txt` |
 | The same with the ptrace rules (`fix2`) | the same: the `exec` is not refused | the same | `*-tracer-fix2.txt` |
 | Tracer with a profile (`test-tracer`), `fix2` | the `exec` fails (`EACCES`): `DENIED ... ptrace ... tracedby ... peer="test-tracer"` and `DENIED ... exec ... info="ptrace prevents transition"` | the same | `*-control-fix2.txt` |
 | F1 | exit 0 for `fix1`, `fix2` and the text before; only "io_uring rules not enforced" | the same | `*-F1.txt` |
-| F2 with `fix1` | as before, but bubblewrap reading its own `/proc` files gives `readby` DENIED lines of `panpak-bwrap` and `panpak-sandbox-helper` | not run | `2404-F2-fix1.txt` |
+| F2 with `fix1` | as before, but bubblewrap reading the `/proc` files of its other process, which has the same label, gives `readby` DENIED lines of `panpak-bwrap` and `panpak-sandbox-helper` | not run | `2404-F2-fix1.txt` |
 | F2 with `fix2` | bubblewrap `panpak-bwrap//&panpak-sandbox-helper`, child `panpak-bwrap//&panpak-inner//&panpak-sandbox-helper`, `NoNewPrivs` 1, one filter, no DENIED line | the same | `*-F2-fix2.txt` |
 | F3 with `fix2` | 10/10 "adequately sandboxed", 11 pages with their own user, PID and network namespaces, filters 2 and 2-3, 0 DENIED; real use: 10 pages, a download, the file chooser, a PDF, close and open again, 0 DENIED | the same | `*-F3-*` |
 | F5 with `fix2` | `panpak-bwrap//&panpak-inner//&panpak-sandbox-helper`; `net_admin`, `dac_read_search`, `dac_override` refused with DENIED lines of `panpak-inner` | the same | `*-F5-fix2.txt` |

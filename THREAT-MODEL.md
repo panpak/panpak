@@ -904,21 +904,21 @@ Status of the project: pre-beta.
 
   **Measured on 2026-12-10, not solved: a tracer before the filter.** From its `execve` until its own code sets `no_new_privs` and the
   filter, the sandbox helper runs in `panpak-sandbox-helper` (every capability allowed, `userns`, `mount`), with no filter. A program
-  without an AppArmor profile (on a desktop, almost every program of the user) that starts the sandbox helper as its child and traces it
+  without an AppArmor profile (on the test VMs the shell and `gnome-shell` have none, like most programs of a session) that starts the sandbox helper as its child and traces it
   from the start (`PTRACE_TRACEME`) gets it stopped after the `exec` in `panpak-sandbox-helper`, with `NoNewPrivs` 0 and no seccomp filter;
   AppArmor does not refuse the `exec` (Ubuntu 24.04 and 26.04, `docs/bench-data/0010/sandbox-helper-2026-12-10/ptrace/*-tracer-*.txt`).
   The cause, read in the kernel source (Linux v7.0): AppArmor does not check the change of profile at `exec` of a traced process whose
   tracer has no profile (`security/apparmor/domain.c:66`, `may_change_ptraced_domain`), nor a tracer without a profile at all
   (`security/apparmor/task.c:248`, `profile_tracee_perm`), and Yama's scope 1 lets a process trace its children
-  (`security/yama/yama_lsm.c`). The ptrace rules of the profiles (only Panpak's profiles may trace the sandbox helper and bubblewrap,
-  decision 0010) make AppArmor refuse the `exec` when the tracer has a profile ("ptrace prevents transition", `ptrace/*-control-fix2.txt`),
+  (`security/yama/yama_lsm.c`). The ptrace rules of the profiles (of the confined programs, only Panpak's profiles, the app's
+  `panpak-inner` included, may trace the sandbox helper and bubblewrap; decision 0010) make AppArmor refuse the `exec` when the tracer has a profile ("ptrace prevents transition", `ptrace/*-control-fix2.txt`),
   not when it has none. The check read only the state at the stops and ran no code in the traced process. Not measured, read in the
   source: a file that the user can read leaves the process dumpable after `exec` (`fs/exec.c`, `would_dump`), and even a process that is
   not dumpable keeps its registers open to a tracer that was attached before the `exec` (`kernel/ptrace.c`: the dumpable check covers the
   access to memory, not `PTRACE_SETREGSET`), so the tracer could run system calls from the helper's own code at its stops. Such a program
   would get a user namespace with every capability and the whole mount API, as on a system without the restriction, for every account.
   The same tracer stays attached at the next stop, the `exec` of bubblewrap (measured: `TracerPid` is still the tracer). There
-  `no_new_privs` and the filter are on, but the label is `panpak-bwrap//&panpak-sandbox-helper`, with every capability, `userns`, `mount`,
+  `no_new_privs` and the filter are on, but the label is `panpak-bwrap//&panpak-sandbox-helper`, whose profiles allow every capability, `userns`, `mount`,
   `umount` and `pivot_root`; the filter removes only the eight calls of the new mount API. Code run there by the tracer (not tried) would get
   a user namespace with every capability and `mount(2)`, without the new mount API. So closing the window before the filter is not enough:
   the remedy MUST cover both stages. Until the maintainer decides how to close this, the code of the sandbox helper MUST NOT be written.
@@ -927,7 +927,10 @@ Status of the project: pre-beta.
   the Chrome of Flathub on the same VM says "Yes". Chromium computes that line as "Yama enforcing and the renderers not in a user namespace
   of Chrome's own" and marks the No of its namespace sandbox as a medium state, "that is fine"; through the sandbox helper Chrome uses its
   namespace sandbox, while the Chrome of Flathub uses the layer it reports as "SUID". The view shows `ptrace_scope` 1 to the app, and the
-  Broker line is Yes in both (decision 0010, the result table, with the sources).
+  Broker line is Yes in both (decision 0010, the result table, with the sources). The difference is in Chrome's report; the protection
+  between Chrome's pages was not measured in either. Inside a user namespace Yama's scope 1 gives way to `CAP_SYS_PTRACE` of that namespace
+  (`security/yama/yama_lsm.c`), which `panpak-inner` refuses (measured, above). Whether the line stays among the points worse than Flatpak
+  is the maintainer's choice.
 - **KL-42 The `pkexec` fallback installs files that come from the user's account** (specification, not implemented yet: `PANPAK-FORMAT.md`
   §9.10). Without Panpak's system package, the dialog of the system permission installs the sandbox helper (to `/usr/libexec/panpak/`)
   and its profile file (to `/etc/apparmor.d/`, loaded with `apparmor_parser`) after one password; on Ubuntu 24.04 as shipped it also turns
