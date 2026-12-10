@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # 2026-12-10, VM with sudo without password. Installs the door (/usr/libexec/panpak/door) and loads one profile file as
 # /etc/apparmor.d/panpak-door (an install over the file before, never a deletion). No private copy of bwrap.
 # Usage: profilo-door.sh <profile file> | profilo-door.sh --remove (apparmor_parser -R; the file stays, so a reboot loads it again)

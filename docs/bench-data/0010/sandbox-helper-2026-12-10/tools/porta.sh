@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # The checks of the door, 2026-12-10, as the normal user (sudo only where written). Usage: porta.sh <step>
 # Steps: f11 f1 f2 f4 f5 f8 f6 ptrace f10 boot. Each prints its commands, their output and the kernel log of AppArmor of its own time.
 export LC_ALL=C

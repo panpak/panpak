@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """Key test on Ubuntu 24.04, evening of 2026-12-09 (local, not in the repository): the two-level profile. Run on the VM over SSH, as the
 user of the graphical session. Built on chiave.py of the afternoon; the same checks, plus the kernel log of AppArmor and the browser use.
 
