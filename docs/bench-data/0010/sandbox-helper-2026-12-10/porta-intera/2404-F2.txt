@@ -1,0 +1,39 @@
+=== the door with a child that prints its label and status, and the host reading the bwrap process meanwhile
+$ /usr/libexec/panpak/door --ro-bind / / --proc /proc --dev /dev --tmpfs /tmp --tmpfs /mnt --unshare-user --unshare-pid --unshare-net /bin/sh -c '/home/user/panpak-bench/chiave/bin/blocco calls > /dev/null; ... ; sleep 4' &
+child panpak-bwrap//&panpak-door//&panpak-inner (enforce)
+CapEff:	0000000000000000
+NoNewPrivs:	1
+Seccomp:	2
+Seccomp_filters:	1
+--- host: the process 2498 (the door, now bwrap)
+exe: /usr/bin/bwrap
+label: panpak-bwrap//&panpak-door (enforce)
+CapEff:	0000000000000000
+NoNewPrivs:	1
+Seccomp:	2
+Seccomp_filters:	1
+--- host: child 2500 (/usr/bin/bwrap)
+label: panpak-bwrap//&panpak-door (enforce)
+CapEff:	0000000000000000
+NoNewPrivs:	1
+Seccomp:	2
+Seccomp_filters:	1
+--- host: grandchild 2501 (/usr/bin/dash)
+label: panpak-bwrap//&panpak-door//&panpak-inner (enforce)
+CapEff:	0000000000000000
+NoNewPrivs:	1
+Seccomp:	2
+Seccomp_filters:	1
+[door exit 0]
+=== the same through /usr/bin/bwrap (no door), for comparison
+child bwrap//&unpriv_bwrap (enforce)
+NoNewPrivs:	1
+Seccomp:	0
+Seccomp_filters:	0
+--- host: /usr/bin/bwrap 2517 label: bwrap (enforce)
+NoNewPrivs:	1
+Seccomp:	0
+Seccomp_filters:	0
+[bwrap exit 0]
+=== kernel log (AppArmor, audit suppression) since the start of the step
+-- No entries --

@@ -543,7 +543,9 @@ Ubuntu 24.04 (closed list and direct checks; the stub itself was run only with t
   `/etc/apparmor.d/` has no profile with that name, `doctor` and `inspect` give the commands that copy it into `/etc/apparmor.d/` and load it; it applies to every program that
   runs `/usr/bin/bwrap`, as on Ubuntu 26.04, which has it turned on; when the profile is in `/etc/apparmor.d/` and also in
   `/etc/apparmor.d/disable/`, it says that the administrator turned it off; it never says to turn the
-  restriction off). The stub then starts the app as before, with Landlock alone. The result of the
+  restriction off). An app with `inner_sandbox` (Chromium's own sandbox) needs more on Ubuntu 24.04 and later: the sandbox helper and
+  its profiles (`PANPAK-FORMAT.md` §9.10, KL-41), because under that profile for `bwrap` the user namespace is made but its capabilities
+  are refused. The stub then starts the app as before, with Landlock alone. The result of the
   quick test is kept in `$XDG_RUNTIME_DIR/panpak/view-probe`; only a success is kept. It answers
   only while the inputs that Panpak reads stay the same: the path, inode, times and size of `bwrap`
   (a new version is a new file), the kernel and the boot, `user.max_user_namespaces`,
@@ -823,7 +825,10 @@ Status of the project: pre-beta.
   namespaces, uses `chroot`, and writes to `/proc` of the view). In practice: it can administer the network of its own namespace (all of
   `net/sched` and the interface types of the distribution, except raw and packet sockets and the netfilter options), and the parent of a
   process can write its `/proc/<pid>/mem`. An app that turns its own sandbox off keeps these rights with no question (they are then open for
-  nothing; `inspect` says so). The code is not written yet, so this limit holds until it is merged.
+  nothing; `inspect` says so). On Ubuntu 24.04 and later (AppArmor restricts user namespaces) the permission also needs the sandbox helper of
+  Panpak's system package, or the same files installed from the dialog of the system permission (`PANPAK-FORMAT.md` §9.10, KL-41, KL-42):
+  there the user namespace is made, but AppArmor refuses the capabilities in it. Without the sandbox helper the app does not start, or starts
+  without its own sandbox when the person chooses so for that start. The code is not written yet, so this limit holds until it is merged.
   The libraries of the host that start their own programs in bubblewrap fail for the same reason: the filter of
   Panpak refuses the namespace flags that bubblewrap needs (`clone` and `unshare`, `EPERM`), and a process that Landlock has
   closed could not `mount` or `pivot_root` either (kernel documentation, Landlock), so bubblewrap cannot nest in the view.
@@ -870,6 +875,31 @@ Status of the project: pre-beta.
   such nodes out would remove the virtual camera from apps that use V4L2 (Chromium), which Flatpak gives them: a Flatpak app with
   `--device=all` (Chrome of Flathub has it) has the same node, in both modes, and every other node of `/dev`. Decision of the maintainer of
   2026-12-09 (decision 0010, Q2). To be measured with OBS in the pull request of the camera.
+- **KL-41 What the sandbox helper gives to any program of the user** (Ubuntu 24.04 and later, with Panpak's system package or the permission
+  given from its dialog; specification, not implemented yet: `PANPAK-FORMAT.md` §9.10, decision 0010). `/usr/libexec/panpak/sandbox-helper`
+  can be run by any program of the user, with arguments of its own, not only by Panpak. Through it a program gets what bubblewrap gives on a
+  system without the AppArmor restriction of user namespaces, with less. bubblewrap itself (profile `panpak-bwrap`) has every capability in
+  its user namespace and builds any view that its arguments ask for. Every program that it starts runs in `panpak-inner`: only `sys_admin`
+  and `sys_chroot` in a user namespace of its own; no mount, umount or pivot_root (AppArmor); none of the eight calls of the new mount API
+  (the filter of the sandbox helper, which cannot be removed); `no_new_privs` set; `sys_ptrace` refused. What stays open is what `sys_admin`
+  or `sys_chroot` in a user namespace of its own reaches in the kernel: the paths that check the capability against that namespace
+  (`ns_capable`), among them new IPC, UTS, PID, network, cgroup and time namespaces, the host name of its own UTS namespace, and `chroot`.
+  This is the attack surface that Ubuntu's restriction removes for programs without a profile. So, on a system with the sandbox helper, that
+  restriction is narrower: a program that wants these rights can have them through it. The administration of a network namespace needs
+  `net_admin`, which `panpak-inner` refuses (measured: `ip link add` refused with a DENIED line). Measured on Ubuntu 24.04 and 26.04
+  (`docs/bench-data/0010/sandbox-helper-2026-12-10/`). The sandbox helper executes only `/usr/bin/bwrap` (a fixed path) and is static;
+  `LD_PRELOAD` and the other variables that the loader trusts are dropped by the secure `exec` of the change of profile (measured). Where
+  the restriction does not exist (Debian, Fedora), the sandbox helper gives nothing that unprivileged user namespaces do not already give.
+  Panpak's profiles have no `deny mount` rule: with AppArmor parser 4.0.1 (Ubuntu 24.04) such a rule lets every mount through; the profiles
+  refuse mounts by having no mount rule (measured, decision 0010).
+- **KL-42 The `pkexec` fallback installs files that come from the user's account** (specification, not implemented yet: `PANPAK-FORMAT.md`
+  §9.10). Without Panpak's system package, the dialog of the system permission installs the sandbox helper and its profiles with one
+  password. Only programs of the system run as root, with fixed arguments: `install` (the program to `/usr/libexec/panpak/`, root, 0755; the
+  profile file to `/etc/apparmor.d/`, root, 0644) and `apparmor_parser -r`; `panpak` never runs as root. The two files come from the user's
+  store, and the hashes that the root step checks come from the command line that `panpak` writes, which is also the user's: another
+  program of the user could change the files before the password. This is accepted: a hostile program that runs as the user can already ask
+  for the password with a fake window, so the fallback gives it nothing new. The system package does not have this limit (the files come
+  from the package manager), and it stays the recommended way. Decision of the maintainer of 2026-12-10 (decision 0010).
 - **KL-30 `audio` includes the microphone.** The PipeWire and PulseAudio sockets give an app both playback and
   capture; their permission models do not split the two for a client that connects to the socket (only the camera has a
   portal), and a split would need a second socket and rules in the user's own configuration. The permission text of

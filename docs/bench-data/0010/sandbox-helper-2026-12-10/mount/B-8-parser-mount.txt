@@ -1,0 +1,13 @@
+B-panpak-bwrap: f1df66d59a53cec36360d715a8473ede1afc9df4dd158761fc713b9638788d4d  -
+B-panpak-bwrap-mount-class: f1df66d59a53cec36360d715a8473ede1afc9df4dd158761fc713b9638788d4d  -
+/tmp/B-no-deny-mount: 8ff4a3797534f4f580e682e57618eca1cd9ed7799fd5bdeabd55b6f657d64424  -
+--- kernel features: mount
+mask
+move_mount
+mount umount pivot_root
+detached
+--- features file of the parser
+37:mount {mask {mount umount pivot_root
+--- parser warnings with -W
+Warning from profile panpak-bwrap (B-panpak-bwrap-mount-class): io_uring rules not enforced
+Warning from profile panpak-inner (B-panpak-bwrap-mount-class): io_uring rules not enforced

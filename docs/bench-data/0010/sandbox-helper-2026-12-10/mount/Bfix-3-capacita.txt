@@ -1,0 +1,62 @@
+########## B-fix-no-sys_chroot
+-rw-r--r-- 1 root root  1067 Dec  9 22:33 /etc/apparmor.d/panpak-bwrap
+-rwxr-xr-x 1 root root 72160 Dec  9 22:33 /usr/libexec/panpak/bwrap
+the copy is identical to /usr/bin/bwrap
+b0b2ae02a4d1215104efac7b588fddaacc250549b5192f7a02c9cc1fd60f5e65  /etc/apparmor.d/panpak-bwrap
+31:   panpak-bwrap
+32:   panpak-inner
+=== tally
+{"run": 1, "window": false, "adequately_sandboxed": false, "renderers": 0, "renderer_ns_differs": null, "filters": [[], []], "labels": [], "denied": 4}
+{"run": 2, "window": false, "adequately_sandboxed": false, "renderers": 0, "renderer_ns_differs": null, "filters": [[], []], "labels": [], "denied": 2}
+--- DENIED by kind
+      2 operation="capable" panpak-inner chrome  capname="sys_chroot"
+      2 operation="capable" panpak-inner chrome  capname="sys_ptrace"
+      2 operation="capable" panpak-inner nsprobe  capname="sys_chroot"
+--- probe with forms
+PANPAK_TEST_BROWSER_SANDBOX=org.panpaktest.Probe
+nsprobe uid=1000 pid=2
+clone(NEWUSER)                                       OK
+NEWUSER: write setgroups deny                        OK
+NEWUSER: write uid_map                               OK
+NEWUSER: write gid_map                               OK
+NEWUSER: chroot(/proc/self/fdinfo)                   Operation not permitted
+clone(NEWUSER|NEWPID|NEWNET)                         OK
+NEWUSER|NEWPID|NEWNET: write setgroups deny          OK
+NEWUSER|NEWPID|NEWNET: write uid_map                 OK
+NEWUSER|NEWPID|NEWNET: write gid_map                 OK
+NEWUSER|NEWPID|NEWNET: chroot(/proc/self/fdinfo)     Operation not permitted
+unshare(NEWUSER)                                     OK
+chroot(/) without a namespace                        Operation not permitted
+--- last FATAL/ERROR of Chrome run01
+[2:2:1209/223311.622819:FATAL:content/browser/zygote_host/zygote_host_impl_linux.cc:268] Zygote process exited prematurely with exit code -1 (namespace sandbox)
+########## B-fix-no-caps
+-rw-r--r-- 1 root root  1037 Dec  9 22:33 /etc/apparmor.d/panpak-bwrap
+-rwxr-xr-x 1 root root 72160 Dec  9 22:33 /usr/libexec/panpak/bwrap
+the copy is identical to /usr/bin/bwrap
+01d5af452b129317d827bebd0ff83b2190cbe64d2f163cf602b274335f683c16  /etc/apparmor.d/panpak-bwrap
+31:   panpak-bwrap
+32:   panpak-inner
+=== tally
+{"run": 1, "window": false, "adequately_sandboxed": false, "renderers": 0, "renderer_ns_differs": null, "filters": [[], []], "labels": [], "denied": 4}
+{"run": 2, "window": false, "adequately_sandboxed": false, "renderers": 0, "renderer_ns_differs": null, "filters": [[], []], "labels": [], "denied": 1}
+--- DENIED by kind
+      2 operation="capable" panpak-inner chrome  capname="sys_admin"
+      2 operation="capable" panpak-inner nsprobe  capname="sys_admin"
+      1 operation="capable" panpak-inner nsprobe  capname="sys_chroot"
+--- probe with forms
+PANPAK_TEST_BROWSER_SANDBOX=org.panpaktest.Probe
+nsprobe uid=1000 pid=2
+clone(NEWUSER)                                       OK
+NEWUSER: write setgroups deny                        Permission denied
+NEWUSER: write uid_map                               Operation not permitted
+NEWUSER: write gid_map                               Operation not permitted
+NEWUSER: chroot(/proc/self/fdinfo)                   Operation not permitted
+clone(NEWUSER|NEWPID|NEWNET)                         Operation not permitted
+unshare(NEWUSER)                                     OK
+chroot(/) without a namespace                        Operation not permitted
+socket(AF_INET, SOCK_RAW)                            Operation not permitted
+socket(AF_INET, SOCK_PACKET)                         Operation not permitted
+clone(NEWNS) (must stay refused)                     Operation not permitted
+
+--- last FATAL/ERROR of Chrome run01
+[2:2:1209/223355.334086:FATAL:sandbox/linux/suid/client/setuid_sandbox_host.cc:172] The SUID sandbox helper binary was found, but is not configured correctly. Rather than run without sandboxing I'm aborting now. You need to make sure that /home/user/panpak-bench/chiave/home/.local/share/panpak/trees/fe2da61ab4f06575e3db834ea896eca07f4aa5161aed4cdae023d5980ce2702a/chrome-sandbox is owned by root and has mode 4755.

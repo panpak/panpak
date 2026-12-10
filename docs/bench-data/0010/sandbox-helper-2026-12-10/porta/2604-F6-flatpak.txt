@@ -1,0 +1,23 @@
+/dev/vda2        63G   12G     49G  20% /
+Flatpak 1.16.6
+install rc=0
+com.google.Chrome	159.0.8154.58-1
+org.freedesktop.Platform	freedesktop-sdk-26.08.6
+org.freedesktop.Platform.GL.default	26.2.8
+org.freedesktop.Platform.GL.default	26.2.8
+org.freedesktop.Platform.codecs-extra
+out/door-flatpak/chrome.json window {'s': 2.97, 'title': 'Untitled - Google Chrome', 'pid': 10712} sandboxed True labels ['bwrap//&unpriv_bwrap (enforce)'] renderers 11 ns differs {'user': [False], 'pid': [True], 'net': [True]} denied 0
+Sandbox Status
+Sandbox Status
+Layer 1 Sandbox	SUID
+PID namespaces	Yes
+Network namespaces	Yes
+Seccomp-BPF sandbox	Yes
+Seccomp-BPF sandbox supports TSYNC	Yes
+Ptrace Protection with Yama LSM (Broker)	Yes
+Ptrace Protection with Yama LSM (Non-broker)	Yes
+
+You are adequately sandboxed.
+panpak-bwrap.237
+panpak-door.238
+panpak-inner.239

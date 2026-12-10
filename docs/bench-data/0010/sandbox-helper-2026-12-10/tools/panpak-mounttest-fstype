@@ -1,0 +1,16 @@
+# Experiment of 2026-12-09 (key test, never published): does "audit deny mount" hold on this kernel, in the first user namespace and in one of the user's own?
+abi <abi/4.0>,
+include <tunables/global>
+
+profile panpak-mounttest-fstype flags=(attach_disconnected,mediate_deleted) {
+  allow file rwlkmix /{**,},
+  allow network,
+  allow unix,
+  allow signal,
+  allow ptrace,
+  allow userns,
+  allow capability,
+  audit deny mount fstype=tmpfs,
+  audit deny umount,
+  audit deny pivot_root,
+}

@@ -1,0 +1,12 @@
+strace -- version 6.8
+$ strace -f -qq -o /home/user/panpak-bench/chiave/out/door-strace/strace-chrome.txt -e trace=open_tree,move_mount,fsopen,fsconfig,fsmount,fspick,mount_setattr,467 /home/user/panpak-bench/chiave/home/.local/bin/or
+--- chrome://sandbox ---
+--- page ---
+--- last lines of the output of Chrome ---
+strace: invalid system call '467'
+=== strace of Chrome: 0 lines with the eight calls
+=== control: strace -f -qq -o /home/user/panpak-bench/chiave/out/door-strace/strace-control.txt -e trace=open_tree,move_mount,fsopen,fsconfig,fsmount,fspick,mount_setattr,467 /usr/libexec/panpak/door --ro-bind / / --
+[exit 1]
+strace: invalid system call '467'
+Traceback (most recent call last):
+FileNotFoundError: [Errno 2] No such file or directory: '/home/user/panpak-bench/chiave/out/door-strace/strace-control.txt'

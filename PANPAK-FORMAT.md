@@ -2636,11 +2636,15 @@ Not implemented yet: this section is the rule that the code of `permissions.inne
 and its costs are in `docs/decisions/0010-chromium-keeps-its-own-sandbox-in-the-view.md`.
 
 *The view first.* An app with `inner_sandbox` MUST NOT start without the isolated view (§9.2): without it the permission opens nothing, and
-the filter and the Landlock rules would be those of every app. It also does not start where the system refuses a user namespace in the view
-(on Ubuntu, the restriction of unprivileged user namespaces by AppArmor, `kernel.apparmor_restrict_unprivileged_userns = 1`, without the
-AppArmor profile of Panpak's system package). In both cases the cause is a permission of the system, and the person is told as for a
-package that needs the view (§7.4): `PANPAK-E2009` at the start, and the dialog that asks for the permission of the system (Panpak's system
-package), approved on 2026-12-06 for the apps that need the view and not written in this specification. The runtime finds the cause before the app starts: the view is missing, or a test child in the view cannot make a user namespace.
+the filter and the Landlock rules would be those of every app. It also does not start where the view cannot give the app's sandbox what it
+needs: on Ubuntu 24.04 and later (the restriction of unprivileged user namespaces by AppArmor, `kernel.apparmor_restrict_unprivileged_userns
+= 1`) without the sandbox helper and its profiles (below). There the user namespace is made, but the capabilities in it are refused. In both
+cases the cause is a permission of the system, and the person is told as for a package that needs the view (§7.4): `PANPAK-E2009` at the
+start, and a dialog that asks for the permission of the system (below, *Ubuntu*). The runtime finds the cause before the app starts: the view
+is missing, or a test child in the view, run with the filter of the app, cannot use the shapes below. The child makes a user namespace with
+`CLONE_NEWUSER|CLONE_NEWPID|CLONE_NEWNET`, writes its `uid_map` and `gid_map`, and calls `chroot` in it. Making the namespace is not enough:
+under the AppArmor restriction of Ubuntu the namespace is made, and then `setgroups` (EACCES), `uid_map`, `gid_map` and `chroot` (EPERM) are
+refused, and so is `clone` with `CLONE_NEWUSER|CLONE_NEWPID|CLONE_NEWNET` (EPERM; measured on 24.04 and 26.04, decision 0010).
 
 *The view of such an app* MUST keep `/proc/sys` read-only (a read-only bind mount over the `/proc` of the view, as the view of every app has today): the rights on `/proc` below do
 not reach the settings of the kernel.
@@ -2692,8 +2696,45 @@ stays whole and the app gets nothing more). The choice is not
 remembered: the window comes back at every start while the sandbox does not come on. An app that turns its own sandbox off (its authors set
 `sandbox: false` or `--no-sandbox`) starts with no question, and its shapes are then open for nothing.
 
-*Ubuntu.* The way is the same code as on every system: Panpak's system package installs an AppArmor profile that lets the view and the app
-make their user namespaces. Without it the app does not start (above).
+*Ubuntu.* The way is the same code as on every system, with one program in front of bubblewrap. Panpak's system package installs the
+sandbox helper, `/usr/libexec/panpak/sandbox-helper`, and the AppArmor profiles of `/etc/apparmor.d/panpak-sandbox-helper`:
+`panpak-sandbox-helper` (the sandbox helper), `panpak-bwrap` (bubblewrap started by it) and `panpak-inner` (every program that bubblewrap
+starts: the stub, the app; only the capabilities `sys_admin` and `sys_chroot`, no mount rule, `sys_ptrace` refused). Every rule that
+changes the profile at `exec` names the whole label, so that a profile that the system attaches to a path never joins it. The sandbox
+helper sets `no_new_privs`, installs a seccomp filter and executes `/usr/bin/bwrap` (a path fixed in the program) with its own arguments and
+environment. Its filter returns `ENOSYS` for the eight calls of the new mount API (§9.8) and for the same numbers with the x32 bit, `EPERM`
+for a call of another architecture, and lets every other call pass. The filter stays on every process below it, bubblewrap and the app
+included, before the filter of the app is added. The sandbox helper is needed because AppArmor does not mediate the new mount API
+(`fsopen`, `fsconfig`, `fsmount`, `fspick`, `open_tree`, `open_tree_attr`, `mount_setattr`): with `sys_admin` in `panpak-inner` these calls
+would make file systems and change mounts. bubblewrap MUST fall back to `mount(2)` when `mount_setattr` returns `ENOSYS`: every release up
+to 0.12 does, and 0.13 or later does unless it is built with `-Dassume_kernel` 5.12 or higher.
+
+The runtime starts the view of an app with `inner_sandbox` through the sandbox helper only when the three profiles are loaded in enforce
+mode (read from `/sys/kernel/security/apparmor/policy/profiles/`). Every other app, and that app without them, uses `/usr/bin/bwrap`. The
+system package is the recommended way. Without it, the dialog of the system permission installs the same files: its button runs one
+password request (`pkexec`), and only `install` and `apparmor_parser` run as root (THREAT-MODEL.md, KL-42). Which dialog comes:
+
+| State of the system | Example | Dialog | What "Allow" installs |
+|---|---|---|---|
+| the view does not work | Ubuntu 24.04 as shipped (no profile for `bwrap`) | the dialog of a missing system permission (approved on 2026-12-06 for the apps that need the view, not written in this specification) | the profile for `/usr/bin/bwrap` and the sandbox helper with its profiles, with one password |
+| the view works, the sandbox helper or its profiles are missing | Ubuntu 26.04 as shipped | the variant below | the sandbox helper with its profiles |
+| the view and the sandbox helper are there, the app's sandbox does not come on | | the window of *When the sandbox does not come on* | |
+
+The variant (approved on 2026-12-10). Without the permission the app can start here, without its own sandbox, so the dialog offers it:
+
+- Title: "{app} needs a permission to protect its web pages"
+- Text: "{app} protects the web pages it opens with a protection of its own. On Ubuntu, it needs an authorization from the system to work
+  inside Panpak: you will be asked for your password only once."
+- Below: "Without it, {app} can start only without that protection: its web pages have Panpak's protection alone. "Start without
+  protection" is for this start only."
+- Buttons: "Allow" (the default) and "Start without protection".
+
+"Start without protection" does what it does in the window above: `--no-sandbox` and the filter of an app without `inner_sandbox`, for that
+start only, with nothing saved; `inspect` then says "Web page protection: off, turned off by you". Closing the dialog does not start the
+app. When the password is given, the profiles are loaded and the start goes on through the sandbox helper, with no second click; when it is
+cancelled or wrong, the app does not start, and the dialog comes back at the next start while the permission is missing. The files that the
+dialog installs are not updated by the package manager: when a newer `panpak` brings a different sandbox helper or different profiles, the
+dialog comes back, and "Allow" replaces them.
 
 ## Appendix A — test vectors [NORMATIVE]
 

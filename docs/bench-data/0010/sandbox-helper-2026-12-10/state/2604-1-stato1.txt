@@ -1,0 +1,29 @@
+sed: impossibile leggere out/stato1/facts.txt: File o directory non esistente
+install probe: exit 0
+install chrome: exit 0
+=== tally
+{"run": 1, "window": false, "adequately_sandboxed": false, "renderers": 0, "renderer_ns_differs": null, "filters": [[], []], "labels": [], "denied": 4}
+{"run": 2, "window": false, "adequately_sandboxed": false, "renderers": 0, "renderer_ns_differs": null, "filters": [[], []], "labels": [], "denied": 1}
+[2:2:1209/234008.624684:FATAL:sandbox/linux/suid/client/setuid_sandbox_host.cc:172] The SUID sandbox helper binary was found, but is not configured correctly. Rather than run without sandboxing I'm ab
+apparmor="DENIED" operation="capable" class="cap" profile="unpriv_bwrap" pid=3136 comm="nsprobe" capability=21  capname="sys_admin"
+apparmor="DENIED" operation="capable" class="cap" profile="unpriv_bwrap" pid=3136 comm="nsprobe" capability=18  capname="sys_chroot"
+apparmor="DENIED" operation="capable" class="cap" profile="unpriv_bwrap" pid=3133 comm="nsprobe" capability=21  capname="sys_admin"
+apparmor="DENIED" operation="capable" class="cap" profile="unpriv_bwrap" pid=3180 comm="chrome" capability=21  capname="sys_admin"
+[2:2:1209/234030.234034:FATAL:sandbox/linux/suid/client/setuid_sandbox_host.cc:172] The SUID sandbox helper binary was found, but is not configured correctly. Rather than run without sandboxing I'm ab
+apparmor="DENIED" operation="capable" class="cap" profile="unpriv_bwrap" pid=3291 comm="chrome" capability=21  capname="sys_admin"
+--- probe with forms
+PANPAK_TEST_BROWSER_SANDBOX=org.panpaktest.Probe
+nsprobe uid=1000 pid=2
+clone(NEWUSER)                                       OK
+NEWUSER: write setgroups deny                        Permission denied
+NEWUSER: write uid_map                               Operation not permitted
+NEWUSER: write gid_map                               Operation not permitted
+NEWUSER: chroot(/proc/self/fdinfo)                   Operation not permitted
+clone(NEWUSER|NEWPID|NEWNET)                         Operation not permitted
+unshare(NEWUSER)                                     OK
+--- probe other app
+PANPAK_TEST_BROWSER_SANDBOX=org.panpaktest.Chrome
+nsprobe uid=1000 pid=2
+clone(NEWUSER)                                       Operation not permitted
+clone(NEWUSER|NEWPID|NEWNET)                         Operation not permitted
+unshare(NEWUSER)                                     Operation not permitted

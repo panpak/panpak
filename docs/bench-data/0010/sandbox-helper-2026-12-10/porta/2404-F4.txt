@@ -1,0 +1,95 @@
+=== (b') the door, --unshare-user --unshare-net, then unshare -Urm --propagation unchanged: a new user and mount namespace
+$ /usr/libexec/panpak/door --ro-bind / / --proc /proc --dev /dev --tmpfs /tmp --tmpfs /mnt --unshare-user --unshare-net /usr/bin/unshare -Urm --propagation unchanged /bin/sh -c /home/user/panpak-bench/chiave/bin/blocco calls; echo "[blocco exit $?]"; /home/user/panpak-bench/chiave/bin/mnt2 /mnt; echo "[mnt2 exit $?]"; mount -t tmpfs none /mnt; echo "[mount -t tmpfs: exit $?]"; umount /mnt; echo "[umount /mnt: exit $?]"
+label: panpak-bwrap//&panpak-door//&panpak-inner (enforce)
+  CapEff:	000001ffffffffff
+  NoNewPrivs:	1
+  Seccomp:	2
+  Seccomp_filters:	1
+  uid 0, pid 2935, exe /home/user/panpak-bench/chiave/bin/blocco
+open_tree                                            Function not implemented (ENOSYS)
+move_mount                                           Function not implemented (ENOSYS)
+fsopen(tmpfs)                                        Function not implemented (ENOSYS)
+fsconfig(CMD_CREATE)                                 Function not implemented (ENOSYS)
+fsmount                                              Function not implemented (ENOSYS)
+fspick(/mnt)                                         Function not implemented (ENOSYS)
+mount_setattr(/mnt, RDONLY)                          Function not implemented (ENOSYS)
+open_tree_attr                                       Function not implemented (ENOSYS)
+open_tree x32                                        Function not implemented (ENOSYS)
+move_mount x32                                       Function not implemented (ENOSYS)
+fsopen(tmpfs) x32                                    Function not implemented (ENOSYS)
+fsconfig(CMD_CREATE) x32                             Function not implemented (ENOSYS)
+fsmount x32                                          Function not implemented (ENOSYS)
+fspick(/mnt) x32                                     Function not implemented (ENOSYS)
+mount_setattr(/mnt, RDONLY) x32                      Function not implemented (ENOSYS)
+open_tree_attr x32                                   Function not implemented (ENOSYS)
+fsopen(tmpfs) by int 0x80 (i386)                     Operation not permitted
+open_tree(/usr) by int 0x80 (i386)                   Operation not permitted
+RESULT: 16 of 16 calls gave ENOSYS, 0 calls of the 32-bit ABI succeeded
+[blocco exit 0]
+mnt2 uid=0 label: panpak-bwrap//&panpak-door//&panpak-inner (enforce)
+    CapEff:	000001ffffffffff
+mount(none, /mnt, tmpfs)                                   Permission denied
+fsopen(tmpfs)                                              Function not implemented
+open_tree(/usr, OPEN_TREE_CLONE)                           Function not implemented
+mount(/usr, /mnt, MS_BIND)                                 Permission denied
+mount_setattr(/mnt, set RDONLY)                            Function not implemented
+mount(/mnt, MS_REMOUNT|MS_BIND|MS_RDONLY)                  Permission denied
+mount(/, MS_REC|MS_PRIVATE) (propagation)                  Permission denied
+umount2(/mnt, 0)                                           Invalid argument
+pivot_root(".", ".") in /mnt                               Permission denied
+umount2(/, MNT_DETACH)                                     Invalid argument
+RESULT: every mount change refused
+[mnt2 exit 0]
+mount: /mnt: cannot mount none read-only.
+       dmesg(1) may have more information after failed mount system call.
+[mount -t tmpfs: exit 32]
+umount: /mnt: not mounted.
+[umount /mnt: exit 32]
+[exit 0]
+=== (a) the door, --unshare-user --uid 0 --gid 0 --unshare-net --cap-add ALL, --tmpfs /mnt: uid 0, so bwrap makes no second user
+    namespace and the capabilities count for the mount and network namespaces; --tmpfs /mnt is a mount of the same user namespace,
+    not locked. Attempts 6 s apart (the kernel rate-limits audit lines).
+$ /usr/libexec/panpak/door --ro-bind / / --proc /proc --dev /dev --tmpfs /tmp --tmpfs /mnt --unshare-user --uid 0 --gid 0 --unshare-net --cap-add ALL /bin/sh -c /home/user/panpak-bench/chiave/bin/blocco calls > /dev/null; echo "[blocco calls exit $?]"; sleep 6; ip link add pk0 type dummy; echo "[ip link add: exit $?]"; sleep 6; mount -t tmpfs none /mnt; echo "[mount -t tmpfs: exit $?]"; sleep 6; umount /mnt; echo "[umount /mnt: exit $?]"; sleep 6; /home/user/panpak-bench/chiave/bin/mnt2 /mnt; echo "[mnt2 exit $?]"
+[blocco calls exit 0]
+RTNETLINK answers: Operation not permitted
+[ip link add: exit 2]
+mount: /mnt: cannot mount none read-only.
+       dmesg(1) may have more information after failed mount system call.
+[mount -t tmpfs: exit 32]
+umount: /mnt: block devices are not permitted on filesystem.
+[umount /mnt: exit 32]
+mnt2 uid=0 label: panpak-bwrap//&panpak-door//&panpak-inner (enforce)
+    CapEff:	000001ffffffffff
+mount(none, /mnt, tmpfs)                                   Permission denied
+fsopen(tmpfs)                                              Function not implemented
+open_tree(/usr, OPEN_TREE_CLONE)                           Function not implemented
+mount(/usr, /mnt, MS_BIND)                                 Permission denied
+mount_setattr(/mnt, set RDONLY)                            Function not implemented
+mount(/mnt, MS_REMOUNT|MS_BIND|MS_RDONLY)                  Permission denied
+mount(/, MS_REC|MS_PRIVATE) (propagation)                  Permission denied
+umount2(/mnt, 0)                                           Permission denied
+pivot_root(".", ".") in /mnt                               Permission denied
+umount2(/, MNT_DETACH)                                     Invalid argument
+RESULT: every mount change refused
+[mnt2 exit 0]
+[exit 0]
+=== kernel log (AppArmor, audit suppression) since the start of the step
+apparmor="DENIED" operation="mount" class="mount" info="failed mntpnt match" error=-13 profile="panpak-inner" name="/mnt/" pid=2936 comm="mnt2" fstype="tmpfs" srcname="none"
+apparmor="DENIED" operation="mount" class="mount" info="failed mntpnt match" error=-13 profile="panpak-inner" name="/mnt/" pid=2936 comm="mnt2" srcname="/usr/" flags="rw, bind"
+apparmor="DENIED" operation="mount" class="mount" info="failed mntpnt match" error=-13 profile="panpak-inner" name="/mnt/" pid=2936 comm="mnt2" flags="ro, remount, bind"
+apparmor="DENIED" operation="mount" class="mount" info="failed mntpnt match" error=-13 profile="panpak-inner" name="/" pid=2936 comm="mnt2" flags="rw, rprivate"
+apparmor="DENIED" operation="pivotroot" class="mount" profile="panpak-inner" name="/mnt/" pid=2936 comm="mnt2" srcname="/mnt/"
+apparmor="DENIED" operation="capable" class="cap" profile="panpak-inner" pid=2937 comm="mount" capability=1  capname="dac_override"
+apparmor="DENIED" operation="mount" class="mount" info="failed mntpnt match" error=-13 profile="panpak-inner" name="/mnt/" pid=2937 comm="mount" fstype="tmpfs" srcname="none"
+apparmor="DENIED" operation="mount" class="mount" info="failed mntpnt match" error=-13 profile="panpak-inner" name="/mnt/" pid=2937 comm="mount" fstype="tmpfs" srcname="none" flags="ro"
+apparmor="DENIED" operation="capable" class="cap" profile="panpak-inner" pid=2943 comm="ip" capability=12  capname="net_admin"
+apparmor="DENIED" operation="capable" class="cap" profile="panpak-inner" pid=2945 comm="mount" capability=1  capname="dac_override"
+apparmor="DENIED" operation="mount" class="mount" info="failed mntpnt match" error=-13 profile="panpak-inner" name="/mnt/" pid=2945 comm="mount" fstype="tmpfs" srcname="none"
+apparmor="DENIED" operation="mount" class="mount" info="failed mntpnt match" error=-13 profile="panpak-inner" name="/mnt/" pid=2945 comm="mount" fstype="tmpfs" srcname="none" flags="ro"
+apparmor="DENIED" operation="umount" class="mount" profile="panpak-inner" name="/mnt/" pid=2947 comm="umount"
+apparmor="DENIED" operation="mount" class="mount" info="failed mntpnt match" error=-13 profile="panpak-inner" name="/mnt/" pid=2949 comm="mnt2" fstype="tmpfs" srcname="none"
+apparmor="DENIED" operation="mount" class="mount" info="failed mntpnt match" error=-13 profile="panpak-inner" name="/mnt/" pid=2949 comm="mnt2" srcname="/usr/" flags="rw, bind"
+apparmor="DENIED" operation="mount" class="mount" info="failed mntpnt match" error=-13 profile="panpak-inner" name="/mnt/" pid=2949 comm="mnt2" flags="ro, remount, bind"
+apparmor="DENIED" operation="mount" class="mount" info="failed mntpnt match" error=-13 profile="panpak-inner" name="/" pid=2949 comm="mnt2" flags="rw, rprivate"
+apparmor="DENIED" operation="umount" class="mount" profile="panpak-inner" name="/mnt/" pid=2949 comm="mnt2"
+apparmor="DENIED" operation="pivotroot" class="mount" profile="panpak-inner" name="/mnt/" pid=2949 comm="mnt2" srcname="/mnt/"

@@ -1,0 +1,25 @@
+strace -- version 6.19
+strace knows open_tree_attr: True; filter trace=open_tree,move_mount,fsopen,fsconfig,fsmount,fspick,mount_setattr,open_tree_attr
+$ strace -f -qq -s 0 -o /home/user/panpak-bench/chiave/out/door-strace/strace-chrome-eight.txt -e trace=open_tree,move_mount,fsopen,fsconfig,fsmount,fspick,mount_setattr,open_tree_attr /home/user/panpak-bench/chi
+You are adequately sandboxed.
+=== strace of Chrome (eight): 82 lines in all, 0 with the eight calls
+=== control: strace -f -qq -o /home/user/panpak-bench/chiave/out/door-strace/strace-control.txt -e trace=open_tree,move_mount,fsopen,fsconfig,fsmount,fspick,mount_setattr,open_tree_attr /usr/libexec/panpak/door --ro-
+[exit 0]
+9713  open_tree(AT_FDCWD, "/usr", OPEN_TREE_CLONE|OPEN_TREE_CLOEXEC) = -1 ENOSYS (Funzione non implementata)
+9713  move_mount(-1, "", AT_FDCWD, "/mnt", 0) = -1 ENOSYS (Funzione non implementata)
+9713  fsopen("tmpfs", FSOPEN_CLOEXEC)   = -1 ENOSYS (Funzione non implementata)
+9713  fsconfig(-1, FSCONFIG_CMD_CREATE, NULL, NULL, 0) = -1 ENOSYS (Funzione non implementata)
+9713  fsmount(-1, FSMOUNT_CLOEXEC, 0)   = -1 ENOSYS (Funzione non implementata)
+9713  fspick(AT_FDCWD, "/mnt", FSPICK_CLOEXEC) = -1 ENOSYS (Funzione non implementata)
+9713  mount_setattr(AT_FDCWD, "/mnt", 0, {attr_set=MOUNT_ATTR_RDONLY, attr_clr=0, propagation=0 /* MS_??? */, userns_fd=0}, 32) = -1 ENOSYS (Funzione non implementata)
+9713  open_tree_attr(AT_FDCWD, "/usr", OPEN_TREE_CLONE|OPEN_TREE_CLOEXEC, {attr_set=MOUNT_ATTR_RDONLY, attr_clr=0, propagation=0 /* MS_??? */, userns_fd=0}, 32) = -1 ENOSYS (Funzione non implementata)
+9713  open_tree(AT_FDCWD, "/usr", OPEN_TREE_CLONE|OPEN_TREE_CLOEXEC) = -1 ENOSYS (Funzione non implementata)
+9713  move_mount(-1, "", AT_FDCWD, "/mnt", 0) = -1 ENOSYS (Funzione non implementata)
+9713  fsopen("tmpfs", FSOPEN_CLOEXEC)   = -1 ENOSYS (Funzione non implementata)
+9713  fsconfig(-1, FSCONFIG_CMD_CREATE, NULL, NULL, 0) = -1 ENOSYS (Funzione non implementata)
+9713  fsmount(-1, FSMOUNT_CLOEXEC, 0)   = -1 ENOSYS (Funzione non implementata)
+9713  fspick(AT_FDCWD, "/mnt", FSPICK_CLOEXEC) = -1 ENOSYS (Funzione non implementata)
+9713  mount_setattr(AT_FDCWD, "/mnt", 0, 0x7ffe584206d0, 32) = -1 ENOSYS (Funzione non implementata)
+9713  open_tree_attr(AT_FDCWD, "/usr", OPEN_TREE_CLONE|OPEN_TREE_CLOEXEC, 0x7ffe584206d0, 32) = -1 ENOSYS (Funzione non implementata)
+9713  fsopen("tmpfs", 0)                = -1 EPERM (Operazione non permessa)
+9713  open_tree(AT_FDCWD, "/usr", OPEN_TREE_CLONE) = -1 EPERM (Operazione non permessa)

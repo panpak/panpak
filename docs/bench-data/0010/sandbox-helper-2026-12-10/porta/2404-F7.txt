@@ -1,0 +1,35 @@
+strace -- version 6.8
+strace knows open_tree_attr: False; filter trace=open_tree,move_mount,fsopen,fsconfig,fsmount,fspick,mount_setattr
+$ strace -f -qq -s 0 -o /home/user/panpak-bench/chiave/out/door-strace2/strace-chrome-seven.txt -e trace=open_tree,move_mount,fsopen,fsconfig,fsmount,fspick,mount_setattr /home/user/panpak-bench/chiave/home/.loca
+You are adequately sandboxed.
+[2:2:1210/000820.543591:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.DBus.Properties.Get: object_path= /org/freedesktop/portal/desktop: org.freedesktop.DBus.Error.AccessDenied: org.freedesktop.D
+[2:2:1210/000820.544255:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.DBus.Properties.Get: object_path= /org/freedesktop/portal/desktop: org.freedesktop.DBus.Error.AccessDenied: org.freedesktop.D
+[2:2:1210/000820.544537:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.DBus.Properties.Get: object_path= /org/freedesktop/portal/desktop: org.freedesktop.DBus.Error.AccessDenied: org.freedesktop.D
+[2:2:1210/000820.545144:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.DBus.Properties.Get: object_path= /org/freedesktop/portal/desktop: org.freedesktop.DBus.Error.AccessDenied: org.freedesktop.D
+=== strace of Chrome (seven): 87 lines in all, 0 with the eight calls
+$ strace -f -qq -s 0 -o /home/user/panpak-bench/chiave/out/door-strace2/strace-chrome-all.txt -e trace=all /home/user/panpak-bench/chiave/home/.local/bin/org.panpaktest.Chrome --user-data-dir=/tmp/chrome-key --re
+You are adequately sandboxed.
+[2:2:1210/000830.164936:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.DBus.Properties.Get: object_path= /org/freedesktop/portal/desktop: org.freedesktop.DBus.Error.AccessDenied: org.freedesktop.D
+[2:2:1210/000830.165590:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.DBus.Properties.Get: object_path= /org/freedesktop/portal/desktop: org.freedesktop.DBus.Error.AccessDenied: org.freedesktop.D
+[2:2:1210/000830.165828:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.DBus.Properties.Get: object_path= /org/freedesktop/portal/desktop: org.freedesktop.DBus.Error.AccessDenied: org.freedesktop.D
+[2:2:1210/000830.166620:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.DBus.Properties.Get: object_path= /org/freedesktop/portal/desktop: org.freedesktop.DBus.Error.AccessDenied: org.freedesktop.D
+=== strace of Chrome (all): 359843 lines in all, 0 with the eight calls
+=== control: strace -f -qq -o /home/user/panpak-bench/chiave/out/door-strace2/strace-control.txt -e trace=open_tree,move_mount,fsopen,fsconfig,fsmount,fspick,mount_setattr /usr/libexec/panpak/door --ro-bind / / --pro
+[exit 0]
+10637 open_tree(AT_FDCWD, "/usr", OPEN_TREE_CLONE|OPEN_TREE_CLOEXEC) = -1 ENOSYS (Funzione non implementata)
+10637 move_mount(-1, "", AT_FDCWD, "/mnt", 0) = -1 ENOSYS (Funzione non implementata)
+10637 fsopen("tmpfs", FSOPEN_CLOEXEC)   = -1 ENOSYS (Funzione non implementata)
+10637 fsconfig(-1, FSCONFIG_CMD_CREATE, NULL, NULL, 0) = -1 ENOSYS (Funzione non implementata)
+10637 fsmount(-1, FSMOUNT_CLOEXEC, 0)   = -1 ENOSYS (Funzione non implementata)
+10637 fspick(AT_FDCWD, "/mnt", FSPICK_CLOEXEC) = -1 ENOSYS (Funzione non implementata)
+10637 mount_setattr(AT_FDCWD, "/mnt", 0, {attr_set=MOUNT_ATTR_RDONLY, attr_clr=0, propagation=0 /* MS_??? */, userns_fd=0}, 32) = -1 ENOSYS (Funzione non implementata)
+10637 syscall_0x1d3(0xffffff9c, 0x1000273, 0x80001, 0x7ffdd74cf170, 0x20, 0x1) = -1 ENOSYS (Funzione non implementata)
+10637 open_tree(AT_FDCWD, "/usr", OPEN_TREE_CLONE|OPEN_TREE_CLOEXEC) = -1 ENOSYS (Funzione non implementata)
+10637 move_mount(-1, "", AT_FDCWD, "/mnt", 0) = -1 ENOSYS (Funzione non implementata)
+10637 fsopen("tmpfs", FSOPEN_CLOEXEC)   = -1 ENOSYS (Funzione non implementata)
+10637 fsconfig(-1, FSCONFIG_CMD_CREATE, NULL, NULL, 0) = -1 ENOSYS (Funzione non implementata)
+10637 fsmount(-1, FSMOUNT_CLOEXEC, 0)   = -1 ENOSYS (Funzione non implementata)
+10637 fspick(AT_FDCWD, "/mnt", FSPICK_CLOEXEC) = -1 ENOSYS (Funzione non implementata)
+10637 mount_setattr(AT_FDCWD, "/mnt", 0, 0x7ffdd74cf170, 32) = -1 ENOSYS (Funzione non implementata)
+10637 fsopen("tmpfs", 0)                = -1 EPERM (Operazione non permessa)
+10637 open_tree(AT_FDCWD, "/usr", OPEN_TREE_CLONE) = -1 EPERM (Operazione non permessa)

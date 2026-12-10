@@ -1,0 +1,103 @@
+=================== /usr/libexec/panpak/bwrap
+=== (a) --unshare-user --unshare-net --cap-add ALL, --tmpfs /mnt (a mount of bwrap, not locked)
+label: panpak-bwrap//&panpak-inner (enforce)
+CapEff:	000001ffffffffff
+RTNETLINK answers: Operation not permitted
+[ip link add: exit 2]
+mount("none", "/mnt", "tmpfs", 0, NULL) = -1 EACCES (Permission denied)
+mount("none", "/mnt", "tmpfs", MS_RDONLY, NULL) = -1 EACCES (Permission denied)
+mount: /mnt: cannot mount none read-only.
+       dmesg(1) may have more information after failed mount system call.
+[mount -t tmpfs (strace above): exit 32]
+umount: /mnt: must be superuser to unmount.
+[umount /mnt: exit 32]
+mnt2 uid=1000 label: panpak-bwrap//&panpak-inner (enforce)
+    CapEff:	000001ffffffffff
+mount(none, /mnt, tmpfs)                                   Permission denied
+fsopen(tmpfs)                                              Operation not permitted
+open_tree(/usr, OPEN_TREE_CLONE)                           Operation not permitted
+mount(/usr, /mnt, MS_BIND)                                 Permission denied
+mount_setattr(/mnt, set RDONLY)                            Operation not permitted
+mount(/mnt, MS_REMOUNT|MS_BIND|MS_RDONLY)                  Permission denied
+mount(/, MS_REC|MS_PRIVATE) (propagation)                  Permission denied
+umount2(/mnt, 0)                                           Operation not permitted
+pivot_root(".", ".") in /mnt                               Operation not permitted
+umount2(/, MNT_DETACH)                                     Operation not permitted
+RESULT: every mount change refused
+[read /proc/<non-dumpable>/environ: Permission denied ]
+[bwrap exit 0]
+=== (b) --unshare-user --unshare-net, then unshare -Urm (default propagation, as on 9/12)
+unshare: cannot change root filesystem propagation: Permission denied
+[exit 1]
+=== (b') the same with unshare -Urm --propagation unchanged
+label: panpak-bwrap//&panpak-inner (enforce)
+CapEff:	000001ffffffffff
+mount("none", "/mnt", "tmpfs", 0, NULL) = -1 EACCES (Permission denied)
+mount("none", "/mnt", "tmpfs", MS_RDONLY, NULL) = -1 EACCES (Permission denied)
+mount: /mnt: cannot mount none read-only.
+       dmesg(1) may have more information after failed mount system call.
+[mount -t tmpfs (strace above): exit 32]
+umount: /mnt: not mounted.
+[umount /mnt: exit 32]
+mnt2 uid=0 label: panpak-bwrap//&panpak-inner (enforce)
+    CapEff:	000001ffffffffff
+mount(none, /mnt, tmpfs)                                   Permission denied
+fsopen(tmpfs)                                              ok (prepares only)
+fsconfig(FSCONFIG_CMD_CREATE)                              ok (prepares only)
+fsmount                                                    ok (a detached mount, fd 4)
+move_mount(fsmount fd -> /mnt)                             Permission denied
+open_tree(/usr, OPEN_TREE_CLONE)                           ok (a detached copy, fd 5)
+move_mount(open_tree fd -> /mnt) (a bind)                  Permission denied
+mount(/usr, /mnt, MS_BIND)                                 Permission denied
+mount_setattr(/mnt, set RDONLY)                            SUCCEEDED (0)
+mount(/mnt, MS_REMOUNT|MS_BIND|MS_RDONLY)                  Permission denied
+mount(/, MS_REC|MS_PRIVATE) (propagation)                  Permission denied
+umount2(/mnt, 0)                                           Invalid argument
+pivot_root(".", ".") in /mnt                               Permission denied
+umount2(/, MNT_DETACH)                                     Invalid argument
+RESULT: SOME MOUNT CHANGE SUCCEEDED
+[exit 1]
+=================== /usr/bin/bwrap
+=== (a) --unshare-user --unshare-net --cap-add ALL, --tmpfs /mnt (a mount of bwrap, not locked)
+label: bwrap//&unpriv_bwrap (enforce)
+CapEff:	000001ffffffffff
+RTNETLINK answers: Operation not permitted
+[ip link add: exit 2]
+mount("none", "/mnt", "tmpfs", 0, NULL) = -1 EPERM (Operation not permitted)
+mount: /mnt: must be superuser to use mount.
+       dmesg(1) may have more information after failed mount system call.
+[mount -t tmpfs (strace above): exit 32]
+umount: /mnt: must be superuser to unmount.
+[umount /mnt: exit 32]
+mnt2 uid=1000 label: bwrap//&unpriv_bwrap (enforce)
+    CapEff:	000001ffffffffff
+mount(none, /mnt, tmpfs)                                   Operation not permitted
+fsopen(tmpfs)                                              Operation not permitted
+open_tree(/usr, OPEN_TREE_CLONE)                           Operation not permitted
+mount(/usr, /mnt, MS_BIND)                                 Operation not permitted
+mount_setattr(/mnt, set RDONLY)                            Operation not permitted
+mount(/mnt, MS_REMOUNT|MS_BIND|MS_RDONLY)                  Operation not permitted
+mount(/, MS_REC|MS_PRIVATE) (propagation)                  Operation not permitted
+umount2(/mnt, 0)                                           Operation not permitted
+pivot_root(".", ".") in /mnt                               Operation not permitted
+umount2(/, MNT_DETACH)                                     Operation not permitted
+RESULT: every mount change refused
+[read /proc/<non-dumpable>/environ: Permission denied ]
+[bwrap exit 0]
+=== (b) --unshare-user --unshare-net, then unshare -Urm (default propagation, as on 9/12)
+unshare: unshare failed: Operation not permitted
+[exit 1]
+=== (b') the same with unshare -Urm --propagation unchanged
+unshare: unshare failed: Operation not permitted
+[exit 1]
+=== kernel log of AppArmor since the start
+apparmor="DENIED" operation="mount" class="mount" info="failed mntpnt match" error=-13 profile="panpak-inner" name="/mnt/" pid=7806 comm="mount" fstype="tmpfs" srcname="none"
+apparmor="DENIED" operation="mount" class="mount" info="failed mntpnt match" error=-13 profile="panpak-inner" name="/mnt/" pid=7806 comm="mount" fstype="tmpfs" srcname="none" flags="ro"
+apparmor="DENIED" operation="capable" class="cap" profile="panpak-inner" pid=7808 comm="umount" capability=6  capname="setgid"
+apparmor="DENIED" operation="capable" class="cap" profile="panpak-inner" pid=7808 comm="umount" capability=7  capname="setuid"
+apparmor="DENIED" operation="mount" class="mount" info="failed mntpnt match" error=-13 profile="panpak-inner" name="/mnt/" pid=7809 comm="mnt2" fstype="tmpfs" srcname="none"
+apparmor="DENIED" operation="mount" class="mount" info="failed mntpnt match" error=-13 profile="panpak-inner" name="/mnt/" pid=7809 comm="mnt2" srcname="/usr/" flags="rw, bind"
+apparmor="DENIED" operation="mount" class="mount" info="failed mntpnt match" error=-13 profile="panpak-inner" name="/mnt/" pid=7809 comm="mnt2" flags="ro, remount, bind"
+apparmor="DENIED" operation="mount" class="mount" info="failed mntpnt match" error=-13 profile="panpak-inner" name="/" pid=7809 comm="mnt2" flags="rw, rprivate"
+apparmor="DENIED" operation="capable" class="cap" profile="panpak-inner" pid=7811 comm="cat" capability=2  capname="dac_read_search"
+apparmor="DENIED" operation="capable" class="cap" profile="panpak-inner" pid=7811 comm="cat" capability=1  capname="dac_override"
