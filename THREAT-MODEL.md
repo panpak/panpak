@@ -908,16 +908,20 @@ Status of the project: pre-beta.
   from the start (`PTRACE_TRACEME`) gets it stopped after the `exec` in `panpak-sandbox-helper`, with `NoNewPrivs` 0 and no seccomp filter;
   AppArmor does not refuse the `exec` (Ubuntu 24.04 and 26.04, `docs/bench-data/0010/sandbox-helper-2026-12-10/ptrace/*-tracer-*.txt`).
   The cause, read in the kernel source (Linux v7.0): AppArmor does not check the change of profile at `exec` of a traced process whose
-  tracer has no profile (`security/apparmor/domain.c`, `may_change_ptraced_domain`), and Yama's scope 1 lets a process trace its children
+  tracer has no profile (`security/apparmor/domain.c:66`, `may_change_ptraced_domain`), nor a tracer without a profile at all
+  (`security/apparmor/task.c:248`, `profile_tracee_perm`), and Yama's scope 1 lets a process trace its children
   (`security/yama/yama_lsm.c`). The ptrace rules of the profiles (only Panpak's profiles may trace the sandbox helper and bubblewrap,
   decision 0010) make AppArmor refuse the `exec` when the tracer has a profile ("ptrace prevents transition", `ptrace/*-control-fix2.txt`),
   not when it has none. The check read only the state at the stops and ran no code in the traced process. Not measured, read in the
   source: a file that the user can read leaves the process dumpable after `exec` (`fs/exec.c`, `would_dump`), and even a process that is
   not dumpable keeps its registers open to a tracer that was attached before the `exec` (`kernel/ptrace.c`: the dumpable check covers the
   access to memory, not `PTRACE_SETREGSET`), so the tracer could run system calls from the helper's own code at its stops. Such a program
-  would get a user namespace with every capability and the whole mount API, as on a system without the restriction, for every account. At
-  the next stop, the `exec` of bubblewrap, `no_new_privs` and the filter are on (`panpak-bwrap//&panpak-sandbox-helper`, every capability
-  of `panpak-bwrap`). Until the maintainer decides how to close this, the code of the sandbox helper MUST NOT be written.
+  would get a user namespace with every capability and the whole mount API, as on a system without the restriction, for every account.
+  The same tracer stays attached at the next stop, the `exec` of bubblewrap (measured: `TracerPid` is still the tracer). There
+  `no_new_privs` and the filter are on, but the label is `panpak-bwrap//&panpak-sandbox-helper`, with every capability, `userns`, `mount`,
+  `umount` and `pivot_root`; the filter removes only the eight calls of the new mount API. Code run there by the tracer (not tried) would get
+  a user namespace with every capability and `mount(2)`, without the new mount API. So closing the window before the filter is not enough:
+  the remedy MUST cover both stages. Until the maintainer decides how to close this, the code of the sandbox helper MUST NOT be written.
 
   **Explained: one line of `chrome://sandbox`.** Through the sandbox helper Chrome says "Ptrace Protection with Yama LSM (Non-broker): No";
   the Chrome of Flathub on the same VM says "Yes". Chromium computes that line as "Yama enforcing and the renderers not in a user namespace
