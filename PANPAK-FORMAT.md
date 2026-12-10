@@ -2394,7 +2394,7 @@ The calls and their options pass unchanged: a request to remember a choice (`per
 
 No socket of PipeWire is put in the view for `Camera` or `ScreenCast`: the app receives a descriptor from `OpenPipeWireRemote`.
 
-*Not implemented yet:* today the proxy opens `Settings`, `Inhibit`, `Request`, `Session`, `Print`, `ScreenCast`, the two input method names
+*What is open now:* today the proxy opens `Settings`, `Inhibit`, `Request`, `Session`, `Print`, `ScreenCast`, the two input method names
 (`org.freedesktop.portal.IBus`, `org.freedesktop.portal.Fcitx`) and `Properties.Get`/`GetAll` on the portal object, and, with `notifications`,
 `Notification`; the router serves `OpenURI` and `FileChooser` and answers their `version`, and applies the rule *Properties* (deciding by the
 interface named in the body); `IBUS_USE_PORTAL` is set. Still to come: list 2's `Camera` (with `devices` `camera`) and `RemoteDesktop` (with
