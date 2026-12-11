@@ -56,7 +56,10 @@ def resign(data, version, port, scheme='http'):
         key.chmod(0o600)
         revision = int(version.split('.')[-1]) + 1
         p = subprocess.run([str(BIN / 'panpak'), 'resign', d / 'in.panpak', '--secret-file', key, '--id', 'org.example.incremental', '--version', version, '--revision', str(revision),
-                            '--update-url', f'{scheme}://127.0.0.1:{port}/remote.panpak', '-o', d / 'out.panpak'], capture_output=True, text=True, env=dict(os.environ, PANPAK_NO_BACKGROUND='1'))
+                            '--update-url', f'{scheme}://127.0.0.1:{port}/remote.panpak', '-o', d / 'out.panpak'], capture_output=True, text=True,
+                           # A home of its own: every panpak command brings a newer panpak into the store of its home, and the caller's must not be touched.
+                           env=dict(os.environ, PANPAK_NO_BACKGROUND='1', HOME=str(d), XDG_DATA_HOME=str(d / 'data'), XDG_CACHE_HOME=str(d / 'cache'),
+                                    XDG_CONFIG_HOME=str(d / 'config')))
         assert p.returncode == 0, 'panpak resign failed: ' + p.stdout + p.stderr
         return (d / 'out.panpak').read_bytes()
 
