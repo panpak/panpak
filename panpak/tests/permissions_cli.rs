@@ -77,6 +77,7 @@ impl Lab {
             .args(args)
             .current_dir(&self.home)
             .env("HOME", &self.home)
+            .env("XDG_CACHE_HOME", self.home.join(".cache"))
             .env("PANPAK_TEST_LINK_STORE", "1")
             .env("XDG_DATA_HOME", self.home.join(".local/share"))
             .env("XDG_CONFIG_HOME", self.home.join(".config"))

@@ -304,7 +304,7 @@ if [ "$level" = round ]; then
 	fi
 fi
 if [ "$level" = docs ] && [ "$repro_changed" = true ]; then
-	step "reproducible build: the reference is what the script makes (REPRODUCIBLE-HASHES.md changed)" bash -c 'lowrun() { "$@"; }; out=$(XDG_CACHE_HOME="$PANPAK_CI_REAL_CACHE" ./scripts/repro-build.sh --update); printf "%s\n" "$out" >&2; printf "%s\n" "$out" | grep -q IDENTICAL && git diff --exit-code -- REPRODUCIBLE-HASHES.md'
+	step "reproducible build: the reference is what the script makes (REPRODUCIBLE-HASHES.md changed)" bash -c 'export XDG_CACHE_HOME="$PANPAK_CI_REAL_CACHE"; lowrun() { "$@"; }; out=$(./scripts/repro-build.sh --update); printf "%s\n" "$out" >&2; printf "%s\n" "$out" | grep -q IDENTICAL && git diff --exit-code -- REPRODUCIBLE-HASHES.md'
 fi
 if [ "$level" = full ]; then
 	step "build for the tests that start the programs (debug, musl)" lowrun cargo build --locked --target x86_64-unknown-linux-musl -p panpak -p panpak-stub
@@ -328,7 +328,7 @@ if [ "$level" = full ]; then
 		step "$line" bash -c "$line"
 	done
 	# The reference of the reproducible build, last: the double build starts from nothing and takes the longest. It is compared with the committed file.
-	step "reproducible build: the reference is what the script makes" bash -c 'lowrun() { "$@"; }; out=$(XDG_CACHE_HOME="$PANPAK_CI_REAL_CACHE" ./scripts/repro-build.sh --update); printf "%s\n" "$out" >&2; printf "%s\n" "$out" | grep -q IDENTICAL && git diff --exit-code -- REPRODUCIBLE-HASHES.md'
+	step "reproducible build: the reference is what the script makes" bash -c 'export XDG_CACHE_HOME="$PANPAK_CI_REAL_CACHE"; lowrun() { "$@"; }; out=$(./scripts/repro-build.sh --update); printf "%s\n" "$out" >&2; printf "%s\n" "$out" | grep -q IDENTICAL && git diff --exit-code -- REPRODUCIBLE-HASHES.md'
 fi
 
 printf '\n--------\n'

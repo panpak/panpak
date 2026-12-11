@@ -91,6 +91,7 @@ impl Lab {
                 .args(args)
                 .current_dir(&self.home)
                 .env("HOME", &self.home)
+                .env("XDG_CACHE_HOME", self.home.join(".cache"))
                 .env("XDG_DATA_HOME", self.home.join(".local/share"))
                 .env("XDG_CONFIG_HOME", self.home.join(".config"))
                 .env("XDG_RUNTIME_DIR", self.home.join("run"))

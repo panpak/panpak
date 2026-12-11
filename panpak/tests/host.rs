@@ -304,6 +304,8 @@ fn an_install_without_a_display_works_and_the_start_without_one_refuses_with_the
         let mut c = Command::new(&launcher);
         c.current_dir(&l.home)
             .env("HOME", &l.home)
+            .env("XDG_CONFIG_HOME", l.home.join(".config"))
+            .env("XDG_CACHE_HOME", l.home.join(".cache"))
             .env("XDG_DATA_HOME", l.home.join(".local/share"))
             .env("XDG_RUNTIME_DIR", l.home.join("run"))
             .env(
@@ -331,6 +333,8 @@ fn an_install_without_a_display_works_and_the_start_without_one_refuses_with_the
     let it = Command::new(&launcher)
         .current_dir(&l.home)
         .env("HOME", &l.home)
+        .env("XDG_CONFIG_HOME", l.home.join(".config"))
+        .env("XDG_CACHE_HOME", l.home.join(".cache"))
         .env("XDG_DATA_HOME", l.home.join(".local/share"))
         .env("XDG_RUNTIME_DIR", l.home.join("run"))
         .env(
@@ -375,6 +379,8 @@ fn an_app_that_asks_for_the_private_bus_starts_without_a_session_bus_and_says_wh
     let o = Command::new(l.home.join(".local/bin").join(ID))
         .current_dir(&l.home)
         .env("HOME", &l.home)
+        .env("XDG_CONFIG_HOME", l.home.join(".config"))
+        .env("XDG_CACHE_HOME", l.home.join(".cache"))
         .env("XDG_DATA_HOME", l.home.join(".local/share"))
         .env("XDG_RUNTIME_DIR", l.home.join("run"))
         .env(
@@ -396,6 +402,8 @@ fn an_app_that_asks_for_the_private_bus_starts_without_a_session_bus_and_says_wh
     let it = Command::new(l.home.join(".local/bin").join(ID))
         .current_dir(&l.home)
         .env("HOME", &l.home)
+        .env("XDG_CONFIG_HOME", l.home.join(".config"))
+        .env("XDG_CACHE_HOME", l.home.join(".cache"))
         .env("XDG_DATA_HOME", l.home.join(".local/share"))
         .env("XDG_RUNTIME_DIR", l.home.join("run"))
         .env(

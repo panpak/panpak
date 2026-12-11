@@ -24,6 +24,7 @@ fn cmd_with(bin: &Path, home: &Path, args: &[&str]) -> Command {
         .current_dir(home)
         // No PANPAK_TEST_LINK_STORE here: tests of this file write into the stored panpak in place, which would write into the debug binary itself.
         .env("HOME", home)
+        .env("XDG_CONFIG_HOME", home.join(".config"))
         .env("XDG_DATA_HOME", home.join(".local/share"))
         .env("XDG_CACHE_HOME", home.join(".cache"))
         .env("XDG_DATA_DIRS", home.join("sysdata")) // the data folders of this system must not hold an app with the id of a test

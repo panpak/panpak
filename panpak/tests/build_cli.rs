@@ -20,6 +20,7 @@ fn cli(dir: &Path, args: &[&str]) -> Output {
         .args(args)
         .current_dir(dir)
         .env("HOME", &home)
+        .env("XDG_CONFIG_HOME", home.join(".config"))
         .env("XDG_CACHE_HOME", home.join("cache"))
         .env("XDG_DATA_HOME", home.join(".local/share"))
         .env_remove("PANPAK_SECRET_FILE")

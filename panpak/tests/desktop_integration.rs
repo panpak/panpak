@@ -27,6 +27,8 @@ fn cli(dir: &Path, path_dir: &Path, args: &[&str]) -> Output {
         )
         .args(args)
         .env("HOME", dir)
+        .env("XDG_CONFIG_HOME", dir.join(".config"))
+        .env("XDG_CACHE_HOME", dir.join(".cache"))
         .env("XDG_DATA_HOME", dir.join("data"))
         .env("PATH", path_dir)
         .output()
