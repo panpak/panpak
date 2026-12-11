@@ -99,8 +99,9 @@ struct Body {
     path: String,
     chunked: bool,
     pending: Vec<u8>,
-    /// Where the next attribute (or tag) of `pending` starts, for a reading that goes on with the next piece.
+    /// Where the next attribute (or tag) of `pending` starts, and how many collections deep, for a reading that goes on with the next piece.
     scan: usize,
+    depth: u8,
     decided: bool,
 }
 
@@ -109,25 +110,36 @@ struct Body {
 enum Attrs {
     /// The end-of-attributes tag ends at this offset.
     End(usize),
-    /// More bytes are needed; the next attribute starts at this offset.
-    More(usize),
+    /// More bytes are needed; the next attribute starts at this offset, inside this many collections.
+    More(usize, u8),
 }
 
-/// Read the attributes of `b` (the IPP body without its first 8 bytes) from `from`, a place where an attribute or a tag starts. The first
-/// group must be the operation attributes; the groups that may follow are job and document attributes.
-fn read_attrs(b: &[u8], from: usize) -> Result<Attrs, Refusal> {
-    let mut i = from;
+/// Deepest collection in a request (libcups reads each level with a call of its own).
+const MAX_DEPTH: u8 = 8;
+
+/// Read the attributes of `b` (the IPP body without its first 8 bytes) from `from`, a place where an attribute or a tag starts, `depth`
+/// collections deep. The first group must be the operation attributes; the groups that may follow are job and document attributes.
+///
+/// The reading follows the one of libcups 2.4.7 (`ippReadIO`), which cupsd uses: inside a collection an end-of-attributes tag only ends the
+/// collection and the reading goes on at the top, so here a tag or a group inside a collection is refused, and the end tag counts only
+/// outside; the members of a collection have no name, `endCollection` has neither name nor value (libcups does not read the name of an
+/// `endCollection`: a name there would make the two readings split the bytes differently).
+fn read_attrs(b: &[u8], from: usize, depth: u8) -> Result<Attrs, Refusal> {
+    let (mut i, mut depth) = (from, depth);
     loop {
         let Some(&t) = b.get(i) else {
-            return Ok(Attrs::More(i));
+            return Ok(Attrs::More(i, depth));
         };
         if i == 0 && t != 0x01 {
             return Err(bad("the attributes do not begin with the operation group"));
         }
-        if t == 0x03 {
-            return Ok(Attrs::End(i + 1));
-        }
         if t < 0x10 {
+            if depth > 0 {
+                return Err(bad("a tag inside a collection"));
+            }
+            if t == 0x03 {
+                return Ok(Attrs::End(i + 1));
+            }
             if !matches!(t, 0x01 | 0x02 | 0x09) {
                 return Err(Refusal {
                     answer: Vec::new(),
@@ -145,14 +157,26 @@ fn read_attrs(b: &[u8], from: usize) -> Result<Attrs, Refusal> {
                 .map(|l| u16::from_be_bytes([l[0], l[1]]) as usize)
         };
         let Some(name) = len_at(i + 1) else {
-            return Ok(Attrs::More(i));
+            return Ok(Attrs::More(i, depth));
         };
+        if name > 0 && (depth > 0 || matches!(t, 0x37 | 0x4a)) {
+            return Err(bad("a name inside a collection"));
+        }
         let Some(value) = len_at(i + 3 + name) else {
-            return Ok(Attrs::More(i));
+            return Ok(Attrs::More(i, depth));
         };
         let next = i + 5 + name + value;
         if next > b.len() {
-            return Ok(Attrs::More(i));
+            return Ok(Attrs::More(i, depth));
+        }
+        match t {
+            0x34 if value > 0 => return Err(bad("begCollection with a value")),
+            0x34 if depth >= MAX_DEPTH => return Err(bad("collections too deep")),
+            0x34 => depth += 1,
+            0x37 if value > 0 || depth == 0 => return Err(bad("endCollection")),
+            0x37 => depth -= 1,
+            0x4a if depth == 0 => return Err(bad("memberAttrName outside a collection")),
+            _ => {}
         }
         i = next;
     }
@@ -360,9 +384,11 @@ impl Filter {
         self.state != State::Head || !self.buf.is_empty() || self.req.is_some()
     }
 
-    /// True while the request line and the headers of a request are being read (the router's limit on the whole head applies).
+    /// True while the request line, the headers and the IPP attributes of a request are being read (the router's limit on the whole head
+    /// applies).
     pub fn in_head(&self) -> bool {
-        self.state == State::Head && (!self.buf.is_empty() || self.req.is_some())
+        (self.state == State::Head && (!self.buf.is_empty() || self.req.is_some()))
+            || self.body.as_ref().is_some_and(|b| !b.decided)
     }
 
     /// True after a refusal: nothing more is read.
@@ -591,6 +617,7 @@ impl Filter {
             chunked: framing.is_none(),
             pending: Vec::new(),
             scan: 0,
+            depth: 0,
             decided: false,
         });
         self.state = match framing {
@@ -617,9 +644,17 @@ impl Filter {
                     why: format!("operation 0x{op:04x} at {}", b.path),
                 });
             }
-            match read_attrs(&b.pending[8..], b.scan) {
+            match read_attrs(&b.pending[8..], b.scan, b.depth) {
+                Ok(Attrs::End(end)) if 8 + end > MAX_ATTRS => {
+                    return Err(refuse(
+                        413,
+                        "Request Entity Too Large",
+                        "attributes too long",
+                    ));
+                }
                 Ok(Attrs::End(_)) => {}
-                Ok(Attrs::More(at)) => {
+                Ok(Attrs::More(at, depth)) => {
+                    b.depth = depth;
                     if b.pending.len() > MAX_ATTRS {
                         return Err(refuse(
                             413,
@@ -762,11 +797,12 @@ mod tests {
         let r = f.feed(head);
         assert!(r.up.is_empty());
         assert_eq!(r.app, b"HTTP/1.1 100 Continue\r\n\r\n");
-        assert!(f.mid_request() && !f.in_head());
+        assert!(f.mid_request() && f.in_head());
         let r = f.feed(&ipp(0x4001, b"")[..5]);
         assert!(r.up.is_empty());
         let r = f.feed(&[0, 0, 7, 1, 3]);
         assert!(r.refusal.is_none());
+        assert!(!f.in_head(), "the attributes are all there");
         assert!(
             String::from_utf8_lossy(&r.up).starts_with("POST / HTTP/1.1\r\nHost: localhost\r\n")
         );
@@ -956,6 +992,69 @@ mod tests {
             let r = f.feed(&post("/", "", &body));
             assert!(r.up.is_empty());
             assert!(r.refusal.is_some());
+        }
+        // Collections: members without names, read across pieces; inside one an end tag or a group is refused (libcups would go on at the
+        // top after it, and take a subscription group that follows).
+        let coll = [
+            attr(0x34, "media-col", b""),
+            attr(0x4a, "", b"media-size"),
+            attr(0x34, "", b""),
+            attr(0x4a, "", b"x-dimension"),
+            attr(0x21, "", &21000u32.to_be_bytes()),
+            attr(0x37, "", b""),
+            attr(0x37, "", b""),
+        ]
+        .concat();
+        let body = ipp(
+            0x0002,
+            &[
+                op.clone(),
+                vec![0x02],
+                coll.clone(),
+                vec![0x03],
+                b"doc".to_vec(),
+            ]
+            .concat(),
+        );
+        let mut f = Filter::new();
+        let r = feed_bytewise(&mut f, &post("/printers/p", "", &body));
+        assert!(r.refusal.is_none(), "{:?}", r.refusal);
+        assert!(r.up.ends_with(&body));
+        let sub = [
+            vec![0x06],
+            attr(0x45, "notify-recipient-uri", b"rss://example.org:80/x"),
+        ]
+        .concat();
+        let open = [vec![0x02], attr(0x34, "media-col", b"")].concat();
+        for inner in [
+            [vec![0x03], sub.clone(), vec![0x03]].concat(),
+            [vec![0x02], attr(0x37, "", b""), vec![0x03]].concat(),
+            [attr(0x44, "named", b"x"), attr(0x37, "", b""), vec![0x03]].concat(),
+            [attr(0x37, "", b"v"), vec![0x03]].concat(),
+        ] {
+            let body = ipp(0x0005, &[op.clone(), open.clone(), inner].concat());
+            let mut f = Filter::new();
+            let r = feed_bytewise(&mut f, &post("/printers/p", "", &body));
+            assert!(r.up.is_empty() && r.refusal.is_some());
+        }
+        for wrong in [
+            attr(0x37, "", b""),
+            attr(0x37, "abc", b""),
+            attr(0x4a, "", b"member"),
+            attr(0x34, "c", b"v"),
+            [
+                attr(0x34, "c", b""),
+                attr(0x34, "", b"").repeat(MAX_DEPTH as usize),
+            ]
+            .concat(),
+        ] {
+            let body = ipp(
+                0x0005,
+                &[op.clone(), vec![0x02], wrong, vec![0x03]].concat(),
+            );
+            let mut f = Filter::new();
+            let r = f.feed(&post("/printers/p", "", &body));
+            assert!(r.up.is_empty() && r.refusal.is_some());
         }
         let mut f = Filter::new();
         let long = attr(0x41, "x", &[b'a'; 60000]);
