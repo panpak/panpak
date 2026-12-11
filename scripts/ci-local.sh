@@ -31,6 +31,13 @@
 # there and what it left in /tmp outside it. A test that leaves a folder fails the run, unless the name matches a line of tests/ci-tmp-allowed.txt (a reason on the same line).
 # The folder of the run is removed with rmdir only when it is empty; when something was left it is kept and named, to be looked at and cleaned by hand.
 #
+# Home: the whole run has a home of its own, an empty folder beside the run's TMPDIR (HOME and XDG_DATA_HOME, XDG_CONFIG_HOME, XDG_CACHE_HOME,
+# XDG_STATE_HOME). Every panpak command brings a newer panpak and its runtime into the store of its home, so a test that gave panpak no home of its own
+# replaced the real installation of the person running the checks. What the steps need from the real home is given by name: CARGO_HOME and RUSTUP_HOME,
+# PYTHONUSERBASE (the Python packages of the user), GIT_CONFIG_GLOBAL (when ~/.gitconfig exists) and, for the double build, the real cache folder (its
+# build trees are large: not in /tmp). A test that makes a panpak store in the home of the run fails the run; the empty folders of the home are removed
+# at the end, and a home with files left is kept and named.
+#
 # Jobs: at most 8 jobs of cargo and 8 threads of the tests (CARGO_BUILD_JOBS, RUST_TEST_THREADS), unless the caller sets them. Zig: PANPAK_ZIG, `zig` on PATH,
 # the venv PANPAK_ZIG_VENV or `.venv-zig` at the root, or the wheel of `python3`; it must be the pinned version, checked before the first step.
 #
@@ -170,6 +177,19 @@ mkdir -p "$ci_tmp_base"
 ci_tmp=$(mktemp -d "$ci_tmp_base/ci.XXXXXX") || { echo "Cannot make a temporary folder in $ci_tmp_base (PANPAK_CI_TMP_BASE)." >&2; exit 2; }
 export TMPDIR="$ci_tmp"
 trap 'rmdir "$ci_tmp" 2>/dev/null' EXIT
+# The home of the run (see the top of this file). What the steps need from the real home is named first, while HOME is still the real one.
+real_home="$HOME"
+real_cache="${XDG_CACHE_HOME:-$real_home/.cache}"
+export CARGO_HOME="${CARGO_HOME:-$real_home/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$real_home/.rustup}"
+export PYTHONUSERBASE="${PYTHONUSERBASE:-$real_home/.local}"
+if [ -z "${GIT_CONFIG_GLOBAL:-}" ] && [ -f "$real_home/.gitconfig" ]; then
+	export GIT_CONFIG_GLOBAL="$real_home/.gitconfig"
+fi
+ci_home=$(mktemp -d "$ci_tmp_base/ci-home.XXXXXX") || { echo "Cannot make the home of the run in $ci_tmp_base (PANPAK_CI_TMP_BASE)." >&2; exit 2; }
+export HOME="$ci_home" XDG_DATA_HOME="$ci_home/.local/share" XDG_CONFIG_HOME="$ci_home/.config" XDG_CACHE_HOME="$ci_home/.cache" XDG_STATE_HOME="$ci_home/.local/state"
+export PANPAK_CI_REAL_CACHE="$real_cache"
+trap 'rmdir "$ci_tmp" 2>/dev/null; find "$ci_home" -depth -type d -empty -delete 2>/dev/null' EXIT
+echo "ci-local: home of the run $ci_home (the real home is not used by the steps)"
 allowed="tests/ci-tmp-allowed.txt"
 # The names in the run's TMPDIR and the names in /tmp (outside it) that are not the ones of other users of the machine: one per line, sorted.
 tmp_listing() {
@@ -284,7 +304,7 @@ if [ "$level" = round ]; then
 	fi
 fi
 if [ "$level" = docs ] && [ "$repro_changed" = true ]; then
-	step "reproducible build: the reference is what the script makes (REPRODUCIBLE-HASHES.md changed)" bash -c 'lowrun() { "$@"; }; out=$(./scripts/repro-build.sh --update); printf "%s\n" "$out" >&2; printf "%s\n" "$out" | grep -q IDENTICAL && git diff --exit-code -- REPRODUCIBLE-HASHES.md'
+	step "reproducible build: the reference is what the script makes (REPRODUCIBLE-HASHES.md changed)" bash -c 'lowrun() { "$@"; }; out=$(XDG_CACHE_HOME="$PANPAK_CI_REAL_CACHE" ./scripts/repro-build.sh --update); printf "%s\n" "$out" >&2; printf "%s\n" "$out" | grep -q IDENTICAL && git diff --exit-code -- REPRODUCIBLE-HASHES.md'
 fi
 if [ "$level" = full ]; then
 	step "build for the tests that start the programs (debug, musl)" lowrun cargo build --locked --target x86_64-unknown-linux-musl -p panpak -p panpak-stub
@@ -308,7 +328,7 @@ if [ "$level" = full ]; then
 		step "$line" bash -c "$line"
 	done
 	# The reference of the reproducible build, last: the double build starts from nothing and takes the longest. It is compared with the committed file.
-	step "reproducible build: the reference is what the script makes" bash -c 'lowrun() { "$@"; }; out=$(./scripts/repro-build.sh --update); printf "%s\n" "$out" >&2; printf "%s\n" "$out" | grep -q IDENTICAL && git diff --exit-code -- REPRODUCIBLE-HASHES.md'
+	step "reproducible build: the reference is what the script makes" bash -c 'lowrun() { "$@"; }; out=$(XDG_CACHE_HOME="$PANPAK_CI_REAL_CACHE" ./scripts/repro-build.sh --update); printf "%s\n" "$out" >&2; printf "%s\n" "$out" | grep -q IDENTICAL && git diff --exit-code -- REPRODUCIBLE-HASHES.md'
 fi
 
 printf '\n--------\n'
@@ -318,6 +338,14 @@ printf '  total %d s\n' "$(($(date +%s) - started))"
 for s in "${skipped[@]:-}"; do [ -n "$s" ] && printf 'skipped: %s\n' "$s"; done
 if rmdir "$ci_tmp" 2>/dev/null; then :; else
 	printf 'The temporary folder of this run was kept, it is not empty: %s\n' "$ci_tmp"
+fi
+if [ -e "$ci_home/.local/share/panpak" ]; then
+	printf 'A step made a panpak store in the home of the run (a test runs panpak without a home of its own): %s\n' "$ci_home/.local/share/panpak"
+	failed+=("a panpak store in the home of the run")
+fi
+find "$ci_home" -depth -type d -empty -delete 2>/dev/null
+if [ -d "$ci_home" ]; then
+	printf 'The home of this run was kept, it is not empty: %s\n' "$ci_home"
 fi
 if [ "${#leftovers[@]}" -gt 0 ]; then
 	printf 'LEFT BEHIND (%d), T: is in the folder of the run, /tmp: is in /tmp:\n' "${#leftovers[@]}"
