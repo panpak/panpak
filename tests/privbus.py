@@ -59,10 +59,12 @@ if mode == "print":
     SOCK = "/run/cups/cups.sock"
     res["exists"] = os.path.exists(SOCK)
     res["cups_server"] = os.environ.get("CUPS_SERVER", "")
-    def ipp(op):
-        return bytes([2, 0]) + op.to_bytes(2, "big") + bytes([0, 0, 0, 9, 1, 3])
-    def post(path, op, extra=""):
-        body = ipp(op)
+    def attr(tag, name, value):
+        return bytes([tag]) + len(name).to_bytes(2, "big") + name + len(value).to_bytes(2, "big") + value
+    def ipp(op, attrs=b""):
+        return bytes([2, 0]) + op.to_bytes(2, "big") + bytes([0, 0, 0, 9, 1]) + attrs + bytes([3])
+    def post(path, op, extra="", attrs=b""):
+        body = ipp(op, attrs)
         return ("POST %s HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/ipp\r\nContent-Length: %d\r\n%s\r\n" % (path, len(body), extra)).encode() + body
     def conn():
         c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -114,7 +116,9 @@ if mode == "print":
         c.sendall(b"POST / HTTP/1.1\nHost: localhost\n\n")
         res["bare_lf"] = answer(c)
         c = conn()
-        whole = post("/printers/office", 0x0005, "Expect: 100-continue\r\n")
+        # A job in the name of another user (and a second value): the router puts the user's own name.
+        names = attr(0x42, b"requesting-user-name", b"alice") + attr(0x42, b"", b"bob")
+        whole = post("/printers/office", 0x0005, "Expect: 100-continue\r\n", names)
         head, body = whole.split(b"\r\n\r\n", 1)
         c.sendall(head + b"\r\n\r\n")
         first = c.recv(4096)
@@ -949,12 +953,18 @@ def scenario_printing(lab):
     need(r['admin'].get('status') == 'HTTP/1.1 403 Forbidden', f'K: GET /admin/: {r["admin"]}')
     need(r['bare_lf'].get('status') == 'HTTP/1.1 400 Bad Request', f'K: a request with bare line feeds: {r["bare_lf"]}')
     need(r['continue'] == 'HTTP/1.1 100 Continue\r\n\r\n' and r['create'].get('status') == 'HTTP/1.1 200 OK', f'K: Create-Job with Expect: {r["continue"]!r} {r["create"]}')
+    import pwd
+    user = pwd.getpwuid(os.getuid()).pw_name.encode()
+    name_attr = bytes([0x42, 0, 20]) + b'requesting-user-name' + len(user).to_bytes(2, 'big') + user
     heads = [g.split(b'\r\n\r\n', 1)[0].decode('latin-1') for g in fake.got]
-    need(heads == ['POST / HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/ipp\r\nContent-Length: 10',
-                   'POST /printers/office HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/ipp\r\nContent-Length: 10',
-                   'POST / HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/ipp\r\nContent-Length: 10'],
+    bodies = [g.split(b'\r\n\r\n', 1)[1] for g in fake.got]
+    need(heads == ['POST / HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/ipp\r\nContent-Length: %d' % (10 + len(name_attr)),
+                   'POST /printers/office HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/ipp\r\nContent-Length: %d' % (10 + len(name_attr)),
+                   'POST / HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/ipp\r\nContent-Length: %d' % (10 + len(name_attr))],
          f'K: what reached cupsd: {heads}')
-    need([g[-10:][2:4] for g in fake.got] == [b'\x40\x02', b'\x00\x05', b'\x40\x02'], f'K: the operations that reached cupsd: {fake.got}')
+    need([b[2:4] for b in bodies] == [b'\x40\x02', b'\x00\x05', b'\x40\x02'], f'K: the operations that reached cupsd: {fake.got}')
+    # Every request carries the user's name, once, and the names the app wrote do not reach cupsd (KL-46 is closed).
+    need(all(b[8:9] == b'\x01' and b[9:] == name_attr + b'\x03' for b in bodies), f'K: the user name in the requests: {bodies}')
     need(r['full'].get('status') == 'HTTP/1.1 503 Service Unavailable', f'K: a connection beyond the 32 of an app: {r["full"]}')
     need(r['after_full'].get('status') == 'HTTP/1.1 200 OK', f'K: a connection after the others closed: {r["after_full"]}')
     # No cupsd: the app is told at once.

@@ -7,7 +7,9 @@
 //! request goes to cupsd before the request is known to be allowed: the request line, the headers, the first 8 bytes of the IPP body
 //! (version, operation, request id) and all its attributes, up to the end-of-attributes tag. The attributes are read for their groups
 //! only: operation, job and document attributes go on; a subscription group is refused (with one, cupsd would send notices of the job
-//! to an address the app chose, `rss://` over the network for one), so is any other group. The headers that go up are written here (`Host`, `Content-Type`, the framing); the app's own
+//! to an address the app chose, `rss://` over the network for one), so is any other group. cupsd takes the owner of a job from the
+//! attribute `requesting-user-name` of a request that comes without authentication: every such attribute of the app is taken out, and
+//! the name of the user (given by the stub) is put at the end of the operation attributes. The headers that go up are written here (`Host`, `Content-Type`, the framing); the app's own
 //! headers, `Authorization` included, never reach cupsd. A refusal is answered (libcups 2.4.7 reports a closed connection as a success) and
 //! the connection ends.
 
@@ -95,7 +97,10 @@ struct Req {
 /// A POST whose head waits for the operation.
 #[derive(Debug)]
 struct Body {
-    head: Vec<u8>,
+    /// The request line, `Host` and `Content-Type`; the framing is written when the attributes are known.
+    head: String,
+    /// The length that the app gave (`None`: chunked).
+    length: Option<u64>,
     path: String,
     chunked: bool,
     pending: Vec<u8>,
@@ -189,6 +194,65 @@ pub struct Filter {
     buf: Vec<u8>,
     req: Option<Req>,
     body: Option<Body>,
+    /// The name of the user, put in every request as `requesting-user-name`; `None`: the requests go up without one (cupsd then says
+    /// "anonymous").
+    user: Option<Vec<u8>>,
+}
+
+/// The longest user name the filter puts in a request (an IPP name is at most 255 bytes).
+pub const MAX_USER: usize = 255;
+
+/// A user name that can go into a request: 1 to 255 bytes, no control characters.
+pub fn valid_user(name: &str) -> bool {
+    (1..=MAX_USER).contains(&name.len()) && !name.chars().any(char::is_control)
+}
+
+/// The attributes `a` (complete, read by `read_attrs`, the end tag included) without any top-level attribute named
+/// `requesting-user-name` (with its other values, also a collection), and with `requesting-user-name = user` at the end of the operation
+/// group when there is a user.
+fn with_user(a: &[u8], user: Option<&[u8]>) -> Vec<u8> {
+    const NAME: &[u8] = b"requesting-user-name";
+    let mut out = Vec::with_capacity(a.len() + 5 + NAME.len() + user.map_or(0, <[u8]>::len));
+    let (mut i, mut depth, mut skip, mut in_op, mut done) = (0usize, 0u8, false, false, false);
+    while let Some(&t) = a.get(i) {
+        if t < 0x10 {
+            if in_op && !done {
+                if let Some(u) = user {
+                    out.push(0x42);
+                    out.extend_from_slice(&(NAME.len() as u16).to_be_bytes());
+                    out.extend_from_slice(NAME);
+                    out.extend_from_slice(&(u.len() as u16).to_be_bytes());
+                    out.extend_from_slice(u);
+                }
+                done = true;
+            }
+            in_op = t == 0x01 && !done;
+            skip = false;
+            out.push(t);
+            i += 1;
+            if t == 0x03 {
+                break;
+            }
+            continue;
+        }
+        let len = |at: usize| u16::from_be_bytes([a[at], a[at + 1]]) as usize;
+        let name = len(i + 1);
+        let value = len(i + 3 + name);
+        let next = i + 5 + name + value;
+        if depth == 0 && name > 0 {
+            skip = &a[i + 3..i + 3 + name] == NAME;
+        }
+        match t {
+            0x34 => depth += 1,
+            0x37 => depth -= 1,
+            _ => {}
+        }
+        if !skip {
+            out.extend_from_slice(&a[i..next]);
+        }
+        i = next;
+    }
+    out
 }
 
 impl Default for Filter {
@@ -370,12 +434,21 @@ impl Req {
 }
 
 impl Filter {
+    /// A filter that puts no user name in the requests (cupsd says "anonymous").
     pub fn new() -> Self {
+        Self::for_user(None)
+    }
+
+    /// A filter that puts `user` in every request as `requesting-user-name`. A name that is not valid (`valid_user`) is not used.
+    pub fn for_user(user: Option<&str>) -> Self {
         Filter {
             state: State::Head,
             buf: Vec::new(),
             req: None,
             body: None,
+            user: user
+                .filter(|u| valid_user(u))
+                .map(|u| u.as_bytes().to_vec()),
         }
     }
 
@@ -599,20 +672,16 @@ impl Filter {
             }
             _ => return Err(bad("framing")),
         };
-        let frame = match framing {
-            Some(n) => format!("Content-Length: {n}\r\n"),
-            None => "Transfer-Encoding: chunked\r\n".to_string(),
-        };
         // cupsd sees nothing before the operation is known: the filter itself says to go on.
         if r.expect.is_some() {
             fed.app.extend_from_slice(b"HTTP/1.1 100 Continue\r\n\r\n");
         }
         self.body = Some(Body {
             head: format!(
-                "POST {} HTTP/1.1\r\nHost: {host}\r\nContent-Type: application/ipp\r\n{frame}\r\n",
+                "POST {} HTTP/1.1\r\nHost: {host}\r\nContent-Type: application/ipp\r\n",
                 r.path
-            )
-            .into_bytes(),
+            ),
+            length: framing,
             path: r.path,
             chunked: framing.is_none(),
             pending: Vec::new(),
@@ -644,7 +713,7 @@ impl Filter {
                     why: format!("operation 0x{op:04x} at {}", b.path),
                 });
             }
-            match read_attrs(&b.pending[8..], b.scan, b.depth) {
+            let end = match read_attrs(&b.pending[8..], b.scan, b.depth) {
                 Ok(Attrs::End(end)) if 8 + end > MAX_ATTRS => {
                     return Err(refuse(
                         413,
@@ -652,7 +721,7 @@ impl Filter {
                         "attributes too long",
                     ));
                 }
-                Ok(Attrs::End(_)) => {}
+                Ok(Attrs::End(end)) => end,
                 Ok(Attrs::More(at, depth)) => {
                     b.depth = depth;
                     if b.pending.len() > MAX_ATTRS {
@@ -672,9 +741,23 @@ impl Filter {
                     r.why = format!("{} in 0x{op:04x} at {}", r.why, b.path);
                     return Err(r);
                 }
-            }
+            };
             b.decided = true;
-            fed.up.extend_from_slice(&b.head);
+            // The user name: the app's own taken out, the user's put in; the length that goes up follows.
+            let attrs = with_user(&b.pending[8..8 + end], self.user.as_deref());
+            let mut body = b.pending[..8].to_vec();
+            body.extend_from_slice(&attrs);
+            body.extend_from_slice(&b.pending[8 + end..]);
+            b.pending = body;
+            let frame = match b.length {
+                Some(n) => format!(
+                    "Content-Length: {}\r\n",
+                    n - end as u64 + attrs.len() as u64
+                ),
+                None => "Transfer-Encoding: chunked\r\n".to_string(),
+            };
+            fed.up
+                .extend_from_slice(format!("{}{frame}\r\n", b.head).as_bytes());
             fed.forwarded.push(Forwarded {
                 method: "POST",
                 path: b.path.clone(),
@@ -1091,6 +1174,89 @@ mod tests {
         let r = f.feed(&req);
         assert!(r.up.is_empty());
         assert!(String::from_utf8_lossy(&r.refusal.unwrap().answer).starts_with("HTTP/1.1 413"));
+    }
+
+    #[test]
+    fn the_user_name_that_goes_up_is_the_users_whatever_the_app_wrote() {
+        let charset = attr(0x47, "attributes-charset", b"utf-8");
+        let body = ipp(
+            0x0005,
+            &[
+                vec![0x01],
+                charset.clone(),
+                attr(0x45, "printer-uri", b"ipp://localhost/printers/p"),
+                attr(0x42, "requesting-user-name", b"alice"),
+                attr(0x42, "", b"bob"),
+                attr(0x42, "job-name", b"report"),
+                vec![0x02],
+                attr(0x36, "requesting-user-name", b"\x00\x02en\x00\x07mallory"),
+                attr(0x34, "requesting-user-name", b""),
+                attr(0x4a, "", b"x"),
+                attr(0x42, "", b"eve"),
+                attr(0x37, "", b""),
+                attr(0x21, "copies", &1u32.to_be_bytes()),
+                vec![0x03],
+                b"%PDF".to_vec(),
+            ]
+            .concat(),
+        );
+        // What must go up: the app's names out, the user's at the end of the operation group, the rest as it was.
+        let want = ipp(
+            0x0005,
+            &[
+                vec![0x01],
+                charset,
+                attr(0x45, "printer-uri", b"ipp://localhost/printers/p"),
+                attr(0x42, "job-name", b"report"),
+                attr(0x42, "requesting-user-name", b"fabrizio"),
+                vec![0x02],
+                attr(0x21, "copies", &1u32.to_be_bytes()),
+                vec![0x03],
+                b"%PDF".to_vec(),
+            ]
+            .concat(),
+        );
+        let fixed = post("/printers/p", "", &body);
+        let mut chunked = b"POST /printers/p HTTP/1.1\r\nContent-Type: application/ipp\r\nTransfer-Encoding: chunked\r\n\r\n".to_vec();
+        for piece in body.chunks(7) {
+            chunked.extend_from_slice(format!("{:x}\r\n", piece.len()).as_bytes());
+            chunked.extend_from_slice(piece);
+            chunked.extend_from_slice(b"\r\n");
+        }
+        chunked.extend_from_slice(b"0\r\n\r\n");
+        for req in [fixed, chunked] {
+            let mut f = Filter::for_user(Some("fabrizio"));
+            let r = feed_bytewise(&mut f, &req);
+            assert!(r.refusal.is_none(), "{:?}", r.refusal);
+            // The body that went up, framing taken away by a filter that adds no name.
+            let mut g = Filter::for_user(Some("fabrizio"));
+            let again = g.feed(&r.up);
+            assert!(again.refusal.is_none());
+            assert_eq!(again.up, r.up, "the filter's own form");
+            let text = String::from_utf8_lossy(&r.up).to_string();
+            for name in ["alice", "bob", "mallory", "eve"] {
+                assert!(!text.contains(name), "{name} went up");
+            }
+            if let Some(cl) = text.split("Content-Length: ").nth(1) {
+                let n: usize = cl.split("\r\n").next().unwrap().parse().unwrap();
+                assert_eq!(n, want.len());
+                assert!(r.up.ends_with(&want));
+            } else {
+                assert_eq!(text.matches("requesting-user-name").count(), 1);
+                assert!(text.contains("fabrizio"));
+            }
+        }
+        // No user known: the app's names go, none is put in (cupsd says "anonymous"). A name with a control character is not used.
+        for f in [
+            Filter::new(),
+            Filter::for_user(Some("a\nb")),
+            Filter::for_user(Some("")),
+        ] {
+            let mut f = f;
+            let r = f.feed(&post("/printers/p", "", &body));
+            assert!(r.refusal.is_none());
+            assert!(!String::from_utf8_lossy(&r.up).contains("requesting-user-name"));
+        }
     }
 
     #[test]

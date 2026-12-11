@@ -329,6 +329,8 @@ struct Control {
     listener: Option<OwnedFd>,
     /// The listening socket of the CUPS socket of the copy's view (permission `printing`).
     print_listener: Option<OwnedFd>,
+    /// The name of the user, put in every print request as `requesting-user-name` (the stub knows it; `None`: none is put).
+    print_user: Option<String>,
     out: Vec<u8>,
     /// The opener of this copy: a socket to its actor (the outer stub, which checks again and runs `xdg-open`), the frames in and out, and who waits.
     actor: Option<OwnedFd>,
@@ -639,6 +641,10 @@ impl Process {
             let _ = send_with_fds(fd, &printfilter::unavailable(), &[]);
             return;
         }
+        let user = self
+            .controls
+            .get(&control)
+            .and_then(|c| c.print_user.clone());
         let id = self.next_print;
         self.next_print += 1;
         self.log(&format!("print connection {id} on copy {control}"));
@@ -648,7 +654,7 @@ impl Process {
                 app,
                 up: PrintUp::Waiting,
                 control,
-                filter: printfilter::Filter::new(),
+                filter: printfilter::Filter::for_user(user.as_deref()),
                 to_app: Vec::new(),
                 to_up: Vec::new(),
                 progress: Instant::now(),
@@ -804,15 +810,33 @@ impl Process {
                 return self.drop_control(key);
             }
             match (words[0], id) {
-                // `ATTACH [opener] [print]`: the listener of the bus, then the actor of the opener and the listener of the print socket when they are named.
+                // `ATTACH [opener] [print[=USER]]`: the listener of the bus, then the actor of the opener and the listener of the print socket when
+                // they are named; USER is the user's name in hexadecimal.
                 ("ATTACH", _) if !ctl.attached => {
+                    let print_word = |w: &str| -> Option<Option<String>> {
+                        match w.strip_prefix("print") {
+                            Some("") => Some(None),
+                            Some(h) => Some(Some(
+                                from_hex(h.strip_prefix('=')?)
+                                    .filter(|u| printfilter::valid_user(u))?,
+                            )),
+                            None => None,
+                        }
+                    };
                     let (opener, print) = match &words[1..] {
-                        [] => (false, false),
-                        ["opener"] => (true, false),
-                        ["print"] => (false, true),
-                        ["opener", "print"] => (true, true),
+                        [] => (false, None),
+                        ["opener"] => (true, None),
+                        [p] => match print_word(p) {
+                            Some(u) => (false, Some(u)),
+                            None => return self.drop_control(key),
+                        },
+                        ["opener", p] => match print_word(p) {
+                            Some(u) => (true, Some(u)),
+                            None => return self.drop_control(key),
+                        },
                         _ => return self.drop_control(key),
                     };
+                    let (print, user) = (print.is_some(), print.flatten());
                     if ctl.fds.len() != 1 + usize::from(opener) + usize::from(print) {
                         return self.drop_control(key);
                     }
@@ -820,6 +844,7 @@ impl Process {
                         ctl.listener = ctl.fds.pop_front();
                         ctl.actor = if opener { ctl.fds.pop_front() } else { None };
                         ctl.print_listener = if print { ctl.fds.pop_front() } else { None };
+                        ctl.print_user = user;
                         ctl.attached = true;
                         if self.debug {
                             eprintln!(
@@ -1156,6 +1181,7 @@ impl Process {
                                         attached: false,
                                         listener: None,
                                         print_listener: None,
+                                        print_user: None,
                                         out: Vec::new(),
                                         actor: None,
                                         actor_in: Vec::new(),
@@ -1507,6 +1533,50 @@ fn connect_or_start(spec: &Spec) -> Result<UnixStream> {
     Ok(stream)
 }
 
+/// Bytes from lowercase hexadecimal (an even number of digits), as UTF-8.
+fn from_hex(h: &str) -> Option<String> {
+    let b = h.as_bytes();
+    if b.is_empty() || !b.len().is_multiple_of(2) {
+        return None;
+    }
+    let digit = |c: u8| match c {
+        b'0'..=b'9' => Some(c - b'0'),
+        b'a'..=b'f' => Some(c - b'a' + 10),
+        _ => None,
+    };
+    let bytes = b
+        .chunks(2)
+        .map(|p| Some(digit(p[0])? << 4 | digit(p[1])?))
+        .collect::<Option<Vec<u8>>>()?;
+    String::from_utf8(bytes).ok()
+}
+
+/// The name of the user of this process, for the print requests: the entry of the uid in the user database (`/etc/passwd`; the static
+/// build reads no other source), else `USER` or `LOGNAME`. `None` when none is a valid name.
+fn user_name() -> Option<String> {
+    // SAFETY: getuid cannot fail; getpwuid_r writes into the buffers given, and the result is read only when it points at `pwd`.
+    let from_db = unsafe {
+        let uid = libc::getuid();
+        let mut pwd: libc::passwd = std::mem::zeroed();
+        let mut buf = vec![0 as libc::c_char; 16384];
+        let mut res: *mut libc::passwd = std::ptr::null_mut();
+        let r = libc::getpwuid_r(uid, &mut pwd, buf.as_mut_ptr(), buf.len(), &mut res);
+        if r == 0 && !res.is_null() && !pwd.pw_name.is_null() {
+            std::ffi::CStr::from_ptr(pwd.pw_name)
+                .to_str()
+                .ok()
+                .map(str::to_string)
+        } else {
+            None
+        }
+    };
+    from_db
+        .into_iter()
+        .chain(std::env::var("USER").ok())
+        .chain(std::env::var("LOGNAME").ok())
+        .find(|u| printfilter::valid_user(u))
+}
+
 /// A non-blocking connection to a socket: when its queue of waiting connections is full the answer is an error at once, not a wait (this thread
 /// also serves the connections of the bus).
 fn connect_nonblocking(path: &Path) -> std::io::Result<OwnedFd> {
@@ -1624,6 +1694,11 @@ pub fn attach(
         p.set_nonblocking(true)?;
         fds.push(p.as_raw_fd());
         line.push_str(" print");
+        // The router puts this name in every print request: cupsd takes the owner of a job from it.
+        if let Some(u) = user_name() {
+            line.push('=');
+            line.push_str(&panpak_core::hex(u.as_bytes()));
+        }
     }
     line.push('\n');
     ensure!(

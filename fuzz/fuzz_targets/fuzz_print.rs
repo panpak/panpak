@@ -8,12 +8,14 @@ use panpak_core::printfilter::{allowed_op, Filter, Forwarded};
 // - every POST that goes to cupsd is an allowed operation;
 // - what goes to cupsd is in the filter's own form: a new filter fed with it refuses nothing and gives back the same bytes and requests;
 // - a refusal is an HTTP answer, and nothing more is read after it.
+// Both filters put the same user name in the requests (the router's rewrite of `requesting-user-name`), so the second gives back the
+// same bytes only if the rewrite is stable.
 fuzz_target!(|data: &[u8]| {
     let Some((&cut, rest)) = data.split_first() else {
         return;
     };
     let step = usize::from(cut % 64) + 1;
-    let mut f = Filter::new();
+    let mut f = Filter::for_user(Some("fuzz-user"));
     let (mut up, mut forwarded): (Vec<u8>, Vec<Forwarded>) = (Vec::new(), Vec::new());
     let mut refused = false;
     for piece in rest.chunks(step) {
@@ -35,7 +37,7 @@ fuzz_target!(|data: &[u8]| {
             m => panic!("method {m}"),
         }
     }
-    let mut g = Filter::new();
+    let mut g = Filter::for_user(Some("fuzz-user"));
     let again = g.feed(&up);
     assert!(again.refusal.is_none());
     assert_eq!(again.up, up);
