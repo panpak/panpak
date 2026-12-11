@@ -715,7 +715,8 @@ properties filter are implemented; `camera` and `remote_desktop` are not impleme
   the connection. The app never has the socket of cupsd. This is less than Flatpak's `--socket=cups`: on the test systems the default user
   administers CUPS on its socket without a password, and the filter passes no administration request. The attributes of a request are read
   before anything goes up, and a subscription group is refused: with one, cupsd would send notices of the job to an address of the app's
-  choice (`rss://` connects to any host), a way to the network for an app that has none. What the app can still do: print as many pages as
+  choice (`rss://` connects to any host), a way to the network for an app that has none. On the socket of cupsd itself, which Flatpak's
+  `--socket=cups` gives, this works (tried on Ubuntu 24.04: cupsd's notifier connected to a local listener); through the router it is refused. What the app can still do: print as many pages as
   it wants on any printer that is set up, and read the names, options and states of the printers; give its jobs another user's name (KL-46);
   send documents of its choice to the print filters of the system (Ghostscript and others, which run as `lp` outside the sandbox), or raw
   bytes to a printer (`application/vnd.cups-raw`), and fill the spool of cupsd up to its own limits (`MaxRequestSize`, `MaxJobs`). An app of

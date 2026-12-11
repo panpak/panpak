@@ -40,14 +40,15 @@ The print window of Qt 6 (QOwnNotes, converted, on Ubuntu 24.04 and 26.04) used 
 Get-Printer-Attributes, Create-Job, Send-Document and the `GET` of the PPD, and printed. LibreOffice 26.8 used the same set, but it was run
 outside Panpak (on Ubuntu 26.04, with `CUPS_SERVER` on the prototype), because the converted package does not start yet. Nothing they sent
 was refused. Print-Job, Validate-Job and CUPS-Get-Classes were not used by them; they are the other operations of IPP and CUPS for printing
-and for listing printers. The filter of this code was then tried on Ubuntu 24.04 (libcups 2.4.7) with the command-line tools of CUPS in the
-view and no setting: `lp` printed, through Get-Printer-Attributes, Create-Job and Send-Document, and the `GET` of a PPD returned it.
+and for listing printers. The filter of this code (with the attribute rules) was then tried on Ubuntu 24.04 (libcups 2.4.7) with the command-line tools of CUPS in
+the view and no setting: `lp` printed, through Get-Printer-Attributes, Create-Job and Send-Document, and the `GET` of a PPD returned it.
 
 Nothing of a request reaches cupsd before the operation and the attributes are read: the router reads the request line, the headers, the
 first 8 bytes of the IPP body and its attributes (at most 1 MiB) first. Only the groups of operation, job and document attributes may be
 there. A subscription group is refused: with one in Print-Job or Create-Job, cupsd would send notices of the job to an address the app
-chose (`rss://` makes cupsd connect to any host, as the user `lp`; CUPS 2.4.7, `add_job_subscriptions` in `scheduler/ipp.c`; read in the
-source, not tried), which would give an app without the network a way out. The end-of-attributes tag counts only outside a collection:
+chose (`rss://` makes cupsd connect to any host, as the user `lp`), which would give an app without the network a way out. Tried on
+Ubuntu 24.04 with a listener on a local port: on the socket of cupsd itself, which is what Flatpak's `--socket=cups` gives, Create-Job with
+such a group was accepted and cupsd's notifier connected to the listener; through the router it was refused and nothing connected. The end-of-attributes tag counts only outside a collection:
 libcups, which cupsd uses to read requests, takes an end tag inside a collection as the end of that collection and goes on reading groups. The router writes
 the headers that go to cupsd itself (`Host`, `Content-Type`, the length or `chunked`). So `Authorization`, cookies and every other header of
 the app stay in the router.
@@ -109,7 +110,8 @@ Silverblue and Fedora 45 KDE) the default user is in the administration group of
 accepts the administration requests of that user on its socket **without a password**: the `lpadmin` command works there.
 On Ubuntu 24.04 and Fedora, a client on the socket could also cancel the job of another user. A Flatpak app with `--socket=cups` can do the
 same on these systems. A Panpak app with `printing` cannot: the filter passes only the requests of the table above, whatever groups the user
-is in.
+is in. On the socket of cupsd a client can also subscribe to the notices of its job with an `rss://` address, and cupsd then connects to that
+host (tried on Ubuntu 24.04): a Flatpak app without the network reaches the network that way; a Panpak app gets the subscription refused.
 
 What Panpak does not do that Flatpak does: an app with `printing` cannot show the jobs or cancel them, cannot use a printer that is only
 found on the network, and cannot change the options of a printer that cups-browsed set up (above).
