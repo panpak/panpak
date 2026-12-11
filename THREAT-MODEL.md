@@ -709,6 +709,14 @@ properties filter are implemented; `camera` and `remote_desktop` are not impleme
   `panpak open` covers the "open this known file" case (explicit
   per-file grant); the "the app asks the user which file to open/save"
   case stays with the future broker (see PORTAL-DESIGN.md).
+- **Printing** (spec §3.1.5, `permissions.printing`, `docs/PRINTING.md`): an app that declares it has a socket at `/run/cups/cups.sock` in its view.
+  Behind it is the router of its private bus, which passes to the cupsd of the system only the requests that print, read the printers or read
+  the PPD of a printer, writes the headers that cupsd sees itself (never the app's `Authorization`), and answers every refusal before it closes
+  the connection. The app never has the socket of cupsd. This is less than Flatpak's `--socket=cups`: on the test systems the default user
+  administers CUPS on its socket without a password, and the filter passes no administration request. What the app can still do: print as
+  many pages as it wants on any printer that is set up, and read the names, options and states of the printers. A request is read with
+  limits (lines, headers, chunks, 30 seconds without a byte in the middle of a request, 32 connections, 1 MiB waiting in each direction).
+  Limits: KL-44, KL-45.
 - **GVfs** (spec §3.1.5, `permissions.gvfs`): an app that declares it can talk to the file services of the system (`org.gtk.vfs.*` on the host session bus) and reach the sockets of `gvfsd`. Through them it can read and
   change any file that the user can, **also outside its sandbox** (a file of a location mounted in the session; for the folder of the installer, KL-33), as an app of Flatpak with `--talk-name=org.gtk.vfs.*` can: GVfs does the work in a process of the session that Landlock does not confine. The permission is
   therefore shown as a high risk, the weight of the whole home folder, with that sentence on the screen of the permissions, and an update that adds it asks again. Without it nothing changes: the names are closed
@@ -1070,6 +1078,15 @@ Status of the project: pre-beta.
   second one; probably the token does not reach the first copy (not verified). Observed with qBittorrent 5.3.0 on GNOME
   (Wayland): no second copy opens, but the existing window does not come to the front. A fix needs the runtime to pass
   `XDG_ACTIVATION_TOKEN`/`DESKTOP_STARTUP_ID` from the launcher to the app and the app to use it; not done.
+- **KL-44 Printing has no queue and no discovered printers.** An app with `printing` cannot see the print queue or cancel a job, its own
+  included, and cannot print on a printer that libcups finds on the network but that is not set up (that needs CUPS-Create-Local-Printer, an
+  administration operation); `panpak doctor` names those printers. The print socket is part of the router of the private bus: without a
+  private bus there is no print socket. A client that sends a request before it has read the answer to the previous one may lose that answer
+  when the second request is refused (libcups waits for each answer). `docs/PRINTING.md`.
+- **KL-45 An app with the whole network reaches cupsd over TCP.** `network = true` without ports shares the network of the computer, and cupsd
+  listens on `localhost:631`: the app prints without the permission `printing` and without the filter. Over TCP cupsd believes the user name
+  that the client claims, so the app can see and cancel the jobs of another user by claiming that user's name (tried on Ubuntu 24.04, 26.04
+  and Fedora 45). A known limit of the beta. `docs/PRINTING.md`.
 - **KL-33 An app with `gvfs` can write the folder of the installer when a share of it is mounted.** The folder of the
   installer (`~/.local/share/panpak`: the store, the trees, the packages and the state) is not in the view of any app,
   and Landlock refuses it. But an app with the permission `gvfs` asks `gvfsd`, a process of the session that the sandbox

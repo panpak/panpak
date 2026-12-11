@@ -34,6 +34,7 @@ pub mod patch;
 pub mod pending;
 pub mod permissions;
 pub mod pkgenv;
+pub mod printfilter;
 pub mod pyfirst;
 pub mod record;
 pub mod release;
@@ -536,6 +537,9 @@ pub struct Permissions {
     /// The file services of the system (GVfs): network locations, shared folders and connected drives. The app may talk to `org.gtk.vfs.*` on the session bus and reach the sockets of `gvfsd`,
     /// as an app of Flatpak with `--talk-name=org.gtk.vfs.*` does; through them it can read and change any file that the user can (PANPAK-FORMAT.md §3.1.5). Default false.
     pub gvfs: Option<bool>,
+    /// Printing on the printers set up on this computer: the CUPS socket of the view goes to the print filter of the router, which passes only the
+    /// requests that print or read the printers (PANPAK-FORMAT.md §3.1.5, docs/PRINTING.md). Default false.
+    pub printing: Option<bool>,
     /// Extra names for the app on its private bus (at most 8, no wildcards). Since step 13p every name is the app's own on its private bus, so the list has no effect;
     /// it is still checked, so that an old package stays valid.
     pub dbus_own: Option<Vec<String>>,
@@ -919,6 +923,7 @@ const PERM_KEYS: &[&str] = &[
     "devices",
     "exec_written",
     "gvfs",
+    "printing",
     "dbus_own",
 ];
 const LAUNCH_KEYS: &[&str] = &["args", "env"];

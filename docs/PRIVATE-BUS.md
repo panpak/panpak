@@ -655,6 +655,14 @@ the connection goes to the unique name of the portal that made it, so that after
 its context by that unique name, and so does the IBus client of GTK; the IBus module of Qt calls it by the portal's name, and the router changes the
 destination field (one copy of the message per call); seen on Ubuntu 26.04 on 2026-12-11. An app outside Panpak is not bound in this way (THREAT-MODEL.md KL-43).
 
+**Update of 2026-12-11 (code): printing.** The router also carries the print socket of an app with the permission `printing`
+(`PANPAK-FORMAT.md` §3.1.5, `docs/PRINTING.md`). The stub of the copy makes a folder `cups-<n>` in the app's folder, which is `/run/cups` in the view, and
+binds the listening socket there; it passes it with the others when it attaches. The control words of a copy are now `ATTACH [opener] [print]` (one
+descriptor for each word, in that order, after the listener of the bus); for each connection of the app on the print socket the router writes
+`PRINT <n>`, and the stub answers `PFD <n>` with a connection to cupsd or `PNOUP <n>`, and the router then answers the app with HTTP 503. Since the words
+changed, the control socket and the lock of the router are now `router-2.sock` and `router-2.lock`: a copy of an older Panpak that is still running
+keeps its own router. The filter is `panpak-core::printfilter`, a reader without I/O; the router only moves bytes and keeps the time limits.
+
 **Known limit of a converted app (input method module).** The router opens both input method portal names, but whether an app reaches an input method
 over the D-Bus portal path depends on the IM module the app itself carries, which a conversion takes from the AppImage unchanged. The AppImages
 converted here bundle the IBus module (and compose/Wayland), not the Fcitx one: with `GTK_IM_MODULE`/`QT_IM_MODULE=ibus` such an app uses the IBus
@@ -673,7 +681,9 @@ What runs (tests in `tests/privbus.py`, `tests/dbus_filter.py`, unit tests of `p
   (accessibility: the app is read by a screen reader, `GetChildren` on the root and `RegisterEvent` are refused); R1 to R4 (copies started together share one
   router, a copy killed with SIGKILL does not take it down, it ends with the last copy, also when that one is killed); E (a copy that starts while the router
   decides to end gets a bus: the router ends only under the lock of the app's folder and the test holds that window open for 1.5 s; the same test fails with
-  `may_end` always true).
+  `may_end` always true); K (printing: an allowed request reaches a stand-in for cupsd with only the router's headers, Cancel-Job gets the IPP answer
+  `client-error-forbidden` and the connection closes, `/admin/` gets 403, bare line feeds 400, `Expect: 100-continue` is answered by the router, no cupsd
+  gives 503 at once, and an app without the permission has no print socket).
 - Real desktops. Bluefin (GNOME): the file dialog is GTK's own and opens and saves in the granted folder; links from Ghostty and from the About dialog of Text
   Editor open Firefox (a Flatpak: `xdg-open` needs `XDG_DATA_DIRS`, which the opener now supplies, defect 55); Orca, 5 rounds with Orca restarted each time, lists the
   sandboxed Text Editor in 0.00 to 0.02 s with 6 nodes and the window title, the same numbers as the Flatpak Text Editor read directly (5 of 5 rounds each; speech was not

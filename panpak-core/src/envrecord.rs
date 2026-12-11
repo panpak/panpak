@@ -61,6 +61,7 @@ pub const SET_BY_RUNTIME: &[&str] = &[
     "QT_QPA_PLATFORMTHEME",
     "GIO_USE_VFS",
     "GTK_THEME",
+    "CUPS_SERVER",
     "PYTHONPYCACHEPREFIX",
 ];
 /// The lists the runtime extends with a folder of its own (`PATH`: the opener's `xdg-open`; `XDG_DATA_DIRS`: the shared and private data folders). A script

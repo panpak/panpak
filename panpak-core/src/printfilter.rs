@@ -1,0 +1,817 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! The print filter of the router (docs/PRINTING.md): what an app with the permission `printing` writes to the CUPS socket of its view is read
+//! here, and only the requests that print go on to the cupsd of the system.
+//!
+//! The bytes come from the app and are not trusted. The reader works without I/O (so that it can be fuzzed): it is fed what the app sent and
+//! gives back what goes to cupsd, what goes back to the app, and a refusal when the request is not one of the few it knows. Nothing of a
+//! request goes to cupsd before the request is known to be allowed: the request line, the headers and the first 8 bytes of the IPP body
+//! (version, operation, request id). The headers that go up are written here (`Host`, `Content-Type`, the framing); the app's own
+//! headers, `Authorization` included, never reach cupsd. A refusal is answered (libcups reports a closed connection as success) and
+//! the connection ends.
+
+/// Longest request line, header line or chunk size line, without its CRLF.
+pub const MAX_LINE: usize = 1024;
+/// Most header lines in one request.
+pub const MAX_HEADERS: usize = 32;
+/// Largest chunk of a chunked body.
+pub const MAX_CHUNK: usize = 16 << 20;
+/// Longest path in a request line.
+const MAX_PATH: usize = 512;
+
+/// The IPP operations that go to cupsd: printing, and reading the printers and their options.
+pub const ALLOWED: &[(u16, &str)] = &[
+    (0x0002, "Print-Job"),
+    (0x0004, "Validate-Job"),
+    (0x0005, "Create-Job"),
+    (0x0006, "Send-Document"),
+    (0x000B, "Get-Printer-Attributes"),
+    (0x4001, "CUPS-Get-Default"),
+    (0x4002, "CUPS-Get-Printers"),
+    (0x4005, "CUPS-Get-Classes"),
+];
+
+/// The name of an allowed operation.
+pub fn allowed_op(op: u16) -> Option<&'static str> {
+    ALLOWED.iter().find(|(o, _)| *o == op).map(|(_, n)| *n)
+}
+
+/// A request that went to cupsd.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Forwarded {
+    pub method: &'static str,
+    pub path: String,
+    /// The IPP operation (a POST).
+    pub op: Option<u16>,
+}
+
+/// A request that was refused: the answer for the app, then the connection ends.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refusal {
+    pub answer: Vec<u8>,
+    /// For the log of the router (`PANPAK_DEBUG`).
+    pub why: String,
+}
+
+/// What one call of `Filter::feed` gives back.
+#[derive(Debug, Default)]
+pub struct Fed {
+    /// Bytes for cupsd.
+    pub up: Vec<u8>,
+    /// Bytes for the app, before anything cupsd answers next (the `100 Continue` that the filter gives in place of cupsd).
+    pub app: Vec<u8>,
+    pub forwarded: Vec<Forwarded>,
+    pub refusal: Option<Refusal>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum State {
+    Head,
+    Length(u64),
+    ChunkSize,
+    ChunkData(usize),
+    ChunkEnd,
+    Trailer,
+    Closed,
+}
+
+/// The request being read.
+#[derive(Debug, Default)]
+struct Req {
+    post: bool,
+    path: String,
+    headers: usize,
+    host: Option<String>,
+    length: Option<String>,
+    encoding: Option<String>,
+    expect: Option<String>,
+    ctype: Option<String>,
+    cenc: Option<String>,
+}
+
+/// A POST whose head waits for the operation.
+#[derive(Debug)]
+struct Body {
+    head: Vec<u8>,
+    path: String,
+    chunked: bool,
+    pending: Vec<u8>,
+    decided: bool,
+}
+
+/// The state of one connection of the app.
+#[derive(Debug)]
+pub struct Filter {
+    state: State,
+    buf: Vec<u8>,
+    req: Option<Req>,
+    body: Option<Body>,
+}
+
+impl Default for Filter {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+fn http(code: u16, reason: &str) -> Vec<u8> {
+    format!("HTTP/1.1 {code} {reason}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+        .into_bytes()
+}
+
+fn refuse(code: u16, reason: &str, why: impl Into<String>) -> Refusal {
+    Refusal {
+        answer: http(code, reason),
+        why: why.into(),
+    }
+}
+
+fn bad(why: impl Into<String>) -> Refusal {
+    refuse(400, "Bad Request", why)
+}
+
+/// The answer when cupsd cannot be reached: the app is told at once.
+pub fn unavailable() -> Vec<u8> {
+    http(503, "Service Unavailable")
+}
+
+/// The answer when a request stops coming before it is complete (the router's time limit).
+pub fn timed_out() -> Vec<u8> {
+    http(408, "Request Timeout")
+}
+
+/// An IPP answer `client-error-forbidden` for a request of `version` with `request_id` (the first 8 bytes of its body).
+fn forbidden(first8: &[u8]) -> Vec<u8> {
+    let version = if matches!(first8[0], 1 | 2) {
+        [first8[0], first8[1]]
+    } else {
+        [1, 1]
+    };
+    let mut ipp = vec![version[0], version[1], 0x04, 0x01];
+    ipp.extend_from_slice(&first8[4..8]);
+    ipp.push(0x01); // operation-attributes-tag
+    for (tag, name, value) in [
+        (0x47u8, "attributes-charset", "utf-8"),
+        (0x48, "attributes-natural-language", "en"),
+    ] {
+        ipp.push(tag);
+        ipp.extend_from_slice(&(name.len() as u16).to_be_bytes());
+        ipp.extend_from_slice(name.as_bytes());
+        ipp.extend_from_slice(&(value.len() as u16).to_be_bytes());
+        ipp.extend_from_slice(value.as_bytes());
+    }
+    ipp.push(0x03); // end-of-attributes-tag
+    let mut out = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/ipp\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        ipp.len()
+    )
+    .into_bytes();
+    out.extend_from_slice(&ipp);
+    out
+}
+
+/// A printer or class name in a path: letters, digits, `_.@+~-`, and `%XX` only for the bytes of a name that is not ASCII (the name, decoded,
+/// is UTF-8).
+fn valid_name(s: &str) -> bool {
+    let b = s.as_bytes();
+    if b.is_empty() || b.len() > 384 {
+        return false;
+    }
+    let mut decoded = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'_' | b'.' | b'@' | b'+' | b'~' | b'-' => {
+                decoded.push(b[i]);
+                i += 1
+            }
+            b'%' => {
+                let Some(h) = b
+                    .get(i + 1..i + 3)
+                    .filter(|h| h.iter().all(u8::is_ascii_hexdigit))
+                else {
+                    return false;
+                };
+                let v = u8::from_str_radix(std::str::from_utf8(h).unwrap_or("0"), 16).unwrap_or(0);
+                if v < 0x80 {
+                    return false;
+                }
+                decoded.push(v);
+                i += 3;
+            }
+            _ => return false,
+        }
+    }
+    std::str::from_utf8(&decoded).is_ok()
+}
+
+fn post_path_ok(p: &str) -> bool {
+    p == "/"
+        || p.strip_prefix("/printers/").is_some_and(valid_name)
+        || p.strip_prefix("/classes/").is_some_and(valid_name)
+}
+
+fn get_path_ok(p: &str) -> bool {
+    let name = p
+        .strip_prefix("/printers/")
+        .or_else(|| p.strip_prefix("/classes/"))
+        .and_then(|n| n.strip_suffix(".ppd"));
+    name.is_some_and(valid_name)
+}
+
+fn host_ok(h: &str) -> bool {
+    match h.strip_prefix("localhost") {
+        Some("") => true,
+        Some(port) => port
+            .strip_prefix(':')
+            .is_some_and(|d| (1..=5).contains(&d.len()) && d.bytes().all(|c| c.is_ascii_digit())),
+        None => false,
+    }
+}
+
+impl Req {
+    fn start(line: &[u8]) -> Result<Req, Refusal> {
+        let s = std::str::from_utf8(line).map_err(|_| bad("request line is not ASCII"))?;
+        let mut w = s.split(' ');
+        let (m, p, v, more) = (w.next(), w.next(), w.next(), w.next());
+        let (Some(m), Some(p), Some("HTTP/1.1"), None) = (m, p, v, more) else {
+            return Err(bad("request line"));
+        };
+        if p.is_empty() || p.len() > MAX_PATH || !p.starts_with('/') {
+            return Err(bad("request path"));
+        }
+        let post = match m {
+            "POST" => true,
+            "GET" => false,
+            _ => return Err(refuse(403, "Forbidden", format!("method {m}"))),
+        };
+        Ok(Req {
+            post,
+            path: p.to_string(),
+            ..Req::default()
+        })
+    }
+
+    fn header(&mut self, line: &[u8]) -> Result<(), Refusal> {
+        self.headers += 1;
+        if self.headers > MAX_HEADERS {
+            return Err(bad("too many headers"));
+        }
+        let s = std::str::from_utf8(line).map_err(|_| bad("header is not ASCII"))?;
+        let (k, v) = s
+            .split_once(':')
+            .ok_or_else(|| bad("header without a colon"))?;
+        if k.is_empty()
+            || k.len() > 64
+            || !k.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+        {
+            return Err(bad("header name"));
+        }
+        let v = v.trim_matches([' ', '\t']).to_string();
+        let slot = match k.to_ascii_lowercase().as_str() {
+            "host" => &mut self.host,
+            "content-length" => &mut self.length,
+            "transfer-encoding" => &mut self.encoding,
+            "expect" => &mut self.expect,
+            "content-type" => &mut self.ctype,
+            "content-encoding" => &mut self.cenc,
+            // Every other header stays here (Authorization, Cookie, Upgrade and the rest).
+            _ => return Ok(()),
+        };
+        if slot.is_some() {
+            return Err(bad(format!("header {k} twice")));
+        }
+        *slot = Some(v);
+        Ok(())
+    }
+}
+
+impl Filter {
+    pub fn new() -> Self {
+        Filter {
+            state: State::Head,
+            buf: Vec::new(),
+            req: None,
+            body: None,
+        }
+    }
+
+    /// True while a request has started and is not complete: the router's time limit applies.
+    pub fn mid_request(&self) -> bool {
+        self.state != State::Head || !self.buf.is_empty() || self.req.is_some()
+    }
+
+    /// True after a refusal: nothing more is read.
+    pub fn closed(&self) -> bool {
+        self.state == State::Closed
+    }
+
+    /// Read what the app sent.
+    pub fn feed(&mut self, data: &[u8]) -> Fed {
+        let mut fed = Fed::default();
+        if self.state == State::Closed {
+            return fed;
+        }
+        self.buf.extend_from_slice(data);
+        let mut at = 0;
+        let r = self.steps(&mut at, &mut fed);
+        self.buf.drain(..at.min(self.buf.len()));
+        if let Err(r) = r {
+            self.state = State::Closed;
+            self.buf = Vec::new();
+            self.req = None;
+            self.body = None;
+            fed.refusal = Some(r);
+        }
+        fed
+    }
+
+    /// The next line (without its CRLF), when it is all there. A lone CR or LF is refused, so is a line that is too long.
+    fn line(&self, at: &mut usize) -> Result<Option<Vec<u8>>, Refusal> {
+        let rest = &self.buf[*at..];
+        match rest.iter().position(|b| *b == b'\n') {
+            Some(i) => {
+                if i == 0 || rest[i - 1] != b'\r' {
+                    return Err(bad("line feed without carriage return"));
+                }
+                let line = &rest[..i - 1];
+                if line.len() > MAX_LINE {
+                    return Err(bad("line too long"));
+                }
+                if line
+                    .iter()
+                    .any(|b| *b != b'\t' && !(0x20..0x7f).contains(b))
+                {
+                    return Err(bad("control character in a line"));
+                }
+                *at += i + 1;
+                Ok(Some(line.to_vec()))
+            }
+            None => {
+                if rest.len() > MAX_LINE + 1 {
+                    return Err(bad("line too long"));
+                }
+                if rest
+                    .iter()
+                    .take(rest.len().saturating_sub(1))
+                    .any(|b| *b == b'\r')
+                {
+                    return Err(bad("carriage return without line feed"));
+                }
+                Ok(None)
+            }
+        }
+    }
+
+    fn steps(&mut self, at: &mut usize, fed: &mut Fed) -> Result<(), Refusal> {
+        loop {
+            match self.state {
+                State::Closed => return Ok(()),
+                State::Head => {
+                    let Some(line) = self.line(at)? else {
+                        return Ok(());
+                    };
+                    match self.req.as_mut() {
+                        None => self.req = Some(Req::start(&line)?),
+                        Some(_) if line.is_empty() => {
+                            let req = self.req.take().expect("a request");
+                            self.head_done(req, fed)?;
+                        }
+                        Some(r) => r.header(&line)?,
+                    }
+                }
+                State::Length(left) => {
+                    let n = (self.buf.len() - *at).min(usize::try_from(left).unwrap_or(usize::MAX));
+                    if n == 0 {
+                        return Ok(());
+                    }
+                    let piece = self.buf[*at..*at + n].to_vec();
+                    *at += n;
+                    let left = left - n as u64;
+                    self.state = State::Length(left);
+                    self.piece(&piece, fed)?;
+                    if left == 0 {
+                        self.end_request(fed)?;
+                    }
+                }
+                State::ChunkSize => {
+                    let Some(line) = self.line(at)? else {
+                        return Ok(());
+                    };
+                    if line.is_empty() || line.len() > 8 || !line.iter().all(u8::is_ascii_hexdigit)
+                    {
+                        return Err(bad("chunk size"));
+                    }
+                    let size = usize::from_str_radix(std::str::from_utf8(&line).unwrap_or("x"), 16)
+                        .map_err(|_| bad("chunk size"))?;
+                    if size > MAX_CHUNK {
+                        return Err(bad("chunk too large"));
+                    }
+                    self.state = if size == 0 {
+                        State::Trailer
+                    } else {
+                        State::ChunkData(size)
+                    };
+                }
+                State::ChunkData(left) => {
+                    let n = (self.buf.len() - *at).min(left);
+                    if n == 0 {
+                        return Ok(());
+                    }
+                    let piece = self.buf[*at..*at + n].to_vec();
+                    *at += n;
+                    self.state = if left == n {
+                        State::ChunkEnd
+                    } else {
+                        State::ChunkData(left - n)
+                    };
+                    self.piece(&piece, fed)?;
+                }
+                State::ChunkEnd => {
+                    if self.buf.len() - *at < 2 {
+                        return Ok(());
+                    }
+                    if &self.buf[*at..*at + 2] != b"\r\n" {
+                        return Err(bad("chunk end"));
+                    }
+                    *at += 2;
+                    self.state = State::ChunkSize;
+                }
+                State::Trailer => {
+                    let Some(line) = self.line(at)? else {
+                        return Ok(());
+                    };
+                    if !line.is_empty() {
+                        return Err(bad("trailers are not accepted"));
+                    }
+                    self.end_request(fed)?;
+                }
+            }
+        }
+    }
+
+    fn head_done(&mut self, r: Req, fed: &mut Fed) -> Result<(), Refusal> {
+        let host = r
+            .host
+            .as_deref()
+            .filter(|h| host_ok(h))
+            .unwrap_or("localhost");
+        if r.cenc
+            .as_deref()
+            .is_some_and(|e| !e.eq_ignore_ascii_case("identity"))
+        {
+            return Err(bad("content encoding"));
+        }
+        if !r.post {
+            if !get_path_ok(&r.path) {
+                return Err(refuse(403, "Forbidden", format!("GET {}", r.path)));
+            }
+            if r.encoding.is_some() || r.length.as_deref().is_some_and(|l| l != "0") {
+                return Err(bad("GET with a body"));
+            }
+            fed.up.extend_from_slice(
+                format!("GET {} HTTP/1.1\r\nHost: {host}\r\n\r\n", r.path).as_bytes(),
+            );
+            fed.forwarded.push(Forwarded {
+                method: "GET",
+                path: r.path,
+                op: None,
+            });
+            return Ok(());
+        }
+        if !post_path_ok(&r.path) {
+            return Err(refuse(403, "Forbidden", format!("POST {}", r.path)));
+        }
+        if !r
+            .ctype
+            .as_deref()
+            .is_some_and(|c| c.eq_ignore_ascii_case("application/ipp"))
+        {
+            return Err(bad("content type"));
+        }
+        if r.expect
+            .as_deref()
+            .is_some_and(|e| !e.eq_ignore_ascii_case("100-continue"))
+        {
+            return Err(bad("expect"));
+        }
+        let framing = match (r.length.as_deref(), r.encoding.as_deref()) {
+            (Some(_), Some(_)) => return Err(bad("both Content-Length and Transfer-Encoding")),
+            (None, Some(e)) if e.eq_ignore_ascii_case("chunked") => None,
+            (Some(l), None)
+                if (1..=12).contains(&l.len()) && l.bytes().all(|c| c.is_ascii_digit()) =>
+            {
+                let n: u64 = l.parse().map_err(|_| bad("content length"))?;
+                if n < 8 {
+                    return Err(bad("an IPP request has at least 8 bytes"));
+                }
+                Some(n)
+            }
+            _ => return Err(bad("framing")),
+        };
+        let frame = match framing {
+            Some(n) => format!("Content-Length: {n}\r\n"),
+            None => "Transfer-Encoding: chunked\r\n".to_string(),
+        };
+        // cupsd sees nothing before the operation is known: the filter itself says to go on.
+        if r.expect.is_some() {
+            fed.app.extend_from_slice(b"HTTP/1.1 100 Continue\r\n\r\n");
+        }
+        self.body = Some(Body {
+            head: format!(
+                "POST {} HTTP/1.1\r\nHost: {host}\r\nContent-Type: application/ipp\r\n{frame}\r\n",
+                r.path
+            )
+            .into_bytes(),
+            path: r.path,
+            chunked: framing.is_none(),
+            pending: Vec::new(),
+            decided: false,
+        });
+        self.state = match framing {
+            Some(n) => State::Length(n),
+            None => State::ChunkSize,
+        };
+        Ok(())
+    }
+
+    /// A piece of the body: held until the operation is known, then sent with the filter's own framing.
+    fn piece(&mut self, piece: &[u8], fed: &mut Fed) -> Result<(), Refusal> {
+        let b = self.body.as_mut().expect("a body");
+        let data: Vec<u8> = if b.decided {
+            piece.to_vec()
+        } else {
+            b.pending.extend_from_slice(piece);
+            if b.pending.len() < 8 {
+                return Ok(());
+            }
+            let op = u16::from_be_bytes([b.pending[2], b.pending[3]]);
+            if allowed_op(op).is_none() {
+                return Err(Refusal {
+                    answer: forbidden(&b.pending[..8]),
+                    why: format!("operation 0x{op:04x} at {}", b.path),
+                });
+            }
+            b.decided = true;
+            fed.up.extend_from_slice(&b.head);
+            fed.forwarded.push(Forwarded {
+                method: "POST",
+                path: b.path.clone(),
+                op: Some(op),
+            });
+            std::mem::take(&mut b.pending)
+        };
+        if b.chunked {
+            fed.up
+                .extend_from_slice(format!("{:x}\r\n", data.len()).as_bytes());
+            fed.up.extend_from_slice(&data);
+            fed.up.extend_from_slice(b"\r\n");
+        } else {
+            fed.up.extend_from_slice(&data);
+        }
+        Ok(())
+    }
+
+    fn end_request(&mut self, fed: &mut Fed) -> Result<(), Refusal> {
+        let b = self.body.take().expect("a body");
+        if !b.decided {
+            return Err(bad("an IPP request has at least 8 bytes"));
+        }
+        if b.chunked {
+            fed.up.extend_from_slice(b"0\r\n\r\n");
+        }
+        self.state = State::Head;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ipp(op: u16, rest: &[u8]) -> Vec<u8> {
+        let mut v = vec![2, 0];
+        v.extend_from_slice(&op.to_be_bytes());
+        v.extend_from_slice(&[0, 0, 0, 7]);
+        v.extend_from_slice(rest);
+        v
+    }
+
+    fn post(path: &str, extra: &str, body: &[u8]) -> Vec<u8> {
+        let mut v = format!(
+            "POST {path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/ipp\r\nContent-Length: {}\r\n{extra}\r\n",
+            body.len()
+        )
+        .into_bytes();
+        v.extend_from_slice(body);
+        v
+    }
+
+    fn feed_bytewise(f: &mut Filter, data: &[u8]) -> Fed {
+        let mut all = Fed::default();
+        for b in data {
+            let r = f.feed(std::slice::from_ref(b));
+            all.up.extend(r.up);
+            all.app.extend(r.app);
+            all.forwarded.extend(r.forwarded);
+            if r.refusal.is_some() {
+                all.refusal = r.refusal;
+            }
+        }
+        all
+    }
+
+    #[test]
+    fn an_allowed_operation_goes_up_with_the_filters_own_headers() {
+        let body = ipp(0x4002, b"\x01\x03");
+        let req = post(
+            "/",
+            "Authorization: Basic cm9vdDpyb290\r\nCookie: x=1\r\n",
+            &body,
+        );
+        for bytewise in [false, true] {
+            let mut f = Filter::new();
+            let r = if bytewise {
+                feed_bytewise(&mut f, &req)
+            } else {
+                f.feed(&req)
+            };
+            assert!(r.refusal.is_none());
+            let mut want = b"POST / HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/ipp\r\nContent-Length: 10\r\n\r\n".to_vec();
+            want.extend_from_slice(&body);
+            assert_eq!(r.up, want);
+            assert_eq!(
+                r.forwarded,
+                vec![Forwarded {
+                    method: "POST",
+                    path: "/".into(),
+                    op: Some(0x4002)
+                }]
+            );
+            assert!(!f.mid_request());
+        }
+    }
+
+    #[test]
+    fn a_refused_operation_gets_an_ipp_answer_and_nothing_goes_up() {
+        for op in [0x0008u16, 0x000A, 0x4003, 0x4004, 0x4028, 0x4027, 0x0016] {
+            let mut f = Filter::new();
+            let r = f.feed(&post("/printers/office", "", &ipp(op, b"\x01\x03")));
+            assert!(r.up.is_empty(), "op {op:04x}");
+            let ans = r.refusal.expect("refused").answer;
+            let text = String::from_utf8_lossy(&ans);
+            assert!(text.starts_with("HTTP/1.1 200 OK\r\nContent-Type: application/ipp\r\n"));
+            let body = &ans[ans.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4..];
+            assert_eq!(&body[..8], &[2, 0, 0x04, 0x01, 0, 0, 0, 7]);
+            assert_eq!(*body.last().unwrap(), 0x03);
+            assert!(f.closed());
+            assert!(f.feed(&post("/", "", &ipp(0x4002, b""))).up.is_empty());
+        }
+    }
+
+    #[test]
+    fn the_head_waits_for_the_operation_and_expect_is_answered_here() {
+        let mut f = Filter::new();
+        let head = b"POST / HTTP/1.1\r\nContent-Type: application/ipp\r\nContent-Length: 10\r\nExpect: 100-continue\r\n\r\n";
+        let r = f.feed(head);
+        assert!(r.up.is_empty());
+        assert_eq!(r.app, b"HTTP/1.1 100 Continue\r\n\r\n");
+        assert!(f.mid_request());
+        let r = f.feed(&ipp(0x4001, b"")[..5]);
+        assert!(r.up.is_empty());
+        let r = f.feed(&[0, 0, 7, 1, 3]);
+        assert!(r.refusal.is_none());
+        assert!(
+            String::from_utf8_lossy(&r.up).starts_with("POST / HTTP/1.1\r\nHost: localhost\r\n")
+        );
+        assert!(!String::from_utf8_lossy(&r.up).contains("Expect"));
+    }
+
+    #[test]
+    fn a_chunked_body_is_framed_again() {
+        let mut f = Filter::new();
+        let head = b"POST /printers/a HTTP/1.1\r\nContent-Type: application/ipp\r\nTransfer-Encoding: chunked\r\n\r\n";
+        let body = ipp(0x0006, b"document");
+        let mut req = head.to_vec();
+        req.extend_from_slice(b"3\r\n");
+        req.extend_from_slice(&body[..3]);
+        req.extend_from_slice(b"\r\nd\r\n");
+        req.extend_from_slice(&body[3..]);
+        req.extend_from_slice(b"\r\n0\r\n\r\n");
+        let r = feed_bytewise(&mut f, &req);
+        assert!(r.refusal.is_none(), "{:?}", r.refusal);
+        // Sent again through a new filter, the output is the same: it is in the filter's own form.
+        let mut g = Filter::new();
+        let r2 = g.feed(&r.up);
+        assert!(r2.refusal.is_none());
+        assert_eq!(r2.up, r.up);
+        assert!(!f.mid_request() && !g.mid_request());
+    }
+
+    #[test]
+    fn the_ppd_of_a_printer_can_be_read_and_nothing_else() {
+        let mut f = Filter::new();
+        let r = f.feed(b"GET /printers/Office_2.ppd HTTP/1.1\r\nHost: localhost:631\r\n\r\n");
+        assert_eq!(
+            r.up,
+            b"GET /printers/Office_2.ppd HTTP/1.1\r\nHost: localhost:631\r\n\r\n"
+        );
+        for path in [
+            "/admin/conf/cupsd.conf",
+            "/jobs/1",
+            "/printers/a",
+            "/printers/../a.ppd",
+            "/printers/a.ppd?x",
+            "/",
+        ] {
+            let mut f = Filter::new();
+            let r = f.feed(format!("GET {path} HTTP/1.1\r\n\r\n").as_bytes());
+            assert!(r.up.is_empty(), "{path}");
+            assert!(String::from_utf8_lossy(&r.refusal.unwrap().answer).starts_with("HTTP/1.1 403"));
+        }
+    }
+
+    #[test]
+    fn paths_and_names_are_checked() {
+        assert!(
+            post_path_ok("/")
+                && post_path_ok("/printers/HP_LaserJet-2")
+                && post_path_ok("/classes/x@y")
+        );
+        assert!(post_path_ok("/printers/B%C3%BCro"));
+        for p in [
+            "/admin/",
+            "/jobs/3",
+            "/printers/",
+            "/printers/a/b",
+            "/printers/%2Fa",
+            "/printers/a%00",
+            "/printers/a b",
+            "/printers/%C3",
+        ] {
+            assert!(!post_path_ok(p), "{p}");
+        }
+    }
+
+    #[test]
+    fn what_is_not_expected_is_refused() {
+        let body = ipp(0x4002, b"");
+        let cases: Vec<Vec<u8>> = vec![
+            b"PUT / HTTP/1.1\r\n\r\n".to_vec(),
+            b"POST / HTTP/1.0\r\n\r\n".to_vec(),
+            b"POST /  HTTP/1.1\r\n\r\n".to_vec(),
+            post("/", "Content-Length: 8\r\n", &body),
+            post("/", "Transfer-Encoding: chunked\r\n", &body),
+            post("/", "Expect: 200-ok\r\n", &body),
+            post("/", "Content-Encoding: gzip\r\n", &body),
+            post("/", "Host: a\r\nHost: b\r\n", &body),
+            post("/", "Bad Header: x\r\n", &body),
+            post("/", "NoColon\r\n", &body),
+            b"POST / HTTP/1.1\r\nContent-Type: text/plain\r\nContent-Length: 8\r\n\r\n".to_vec(),
+            b"POST / HTTP/1.1\r\nContent-Type: application/ipp\r\n\r\n".to_vec(),
+            b"POST / HTTP/1.1\r\nContent-Type: application/ipp\r\nContent-Length: 7\r\n\r\n".to_vec(),
+            b"POST / HTTP/1.1\r\nContent-Type: application/ipp\r\nContent-Length: +8\r\n\r\n".to_vec(),
+            b"POST / HTTP/1.1\nHost: localhost\n\n".to_vec(),
+            b"POST / HTTP/1.1\r\nHost: local\rhost\r\n\r\n".to_vec(),
+            b"POST / HTTP/1.1\r\nHost: \x01\r\n\r\n".to_vec(),
+            b"POST / HTTP/1.1\r\nContent-Type: application/ipp\r\nTransfer-Encoding: chunked\r\n\r\n8;x=1\r\n".to_vec(),
+            b"POST / HTTP/1.1\r\nContent-Type: application/ipp\r\nTransfer-Encoding: chunked\r\n\r\n2000000\r\n".to_vec(),
+            b"POST / HTTP/1.1\r\nContent-Type: application/ipp\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nab\r\n0\r\n\r\n".to_vec(),
+            b"POST / HTTP/1.1\r\nContent-Type: application/ipp\r\nTransfer-Encoding: gzip, chunked\r\n\r\n".to_vec(),
+        ];
+        for c in cases {
+            let mut f = Filter::new();
+            let r = feed_bytewise(&mut f, &c);
+            assert!(r.refusal.is_some(), "{:?}", String::from_utf8_lossy(&c));
+            assert!(r.up.is_empty(), "{:?}", String::from_utf8_lossy(&c));
+        }
+        let mut f = Filter::new();
+        let mut many = b"POST / HTTP/1.1\r\n".to_vec();
+        for i in 0..=MAX_HEADERS {
+            many.extend_from_slice(format!("X-{i}: y\r\n").as_bytes());
+        }
+        assert!(f.feed(&many).refusal.is_some());
+        let mut f = Filter::new();
+        assert!(f.feed(&vec![b'a'; MAX_LINE + 2]).refusal.is_some());
+    }
+
+    #[test]
+    fn two_requests_on_one_connection() {
+        let mut f = Filter::new();
+        let mut req = post("/", "", &ipp(0x4001, b""));
+        req.extend(post("/printers/p", "", &ipp(0x000B, b"\x01\x03")));
+        let r = f.feed(&req);
+        assert!(r.refusal.is_none());
+        assert_eq!(r.forwarded.len(), 2);
+        assert!(!f.mid_request());
+    }
+
+    #[test]
+    fn an_unknown_host_becomes_localhost() {
+        let mut f = Filter::new();
+        let req = b"GET /printers/a.ppd HTTP/1.1\r\nHost: evil.example\r\n\r\n";
+        assert_eq!(
+            f.feed(req).up,
+            b"GET /printers/a.ppd HTTP/1.1\r\nHost: localhost\r\n\r\n"
+        );
+    }
+}

@@ -256,6 +256,7 @@ mpris = false                  # §3.1.5: a media player: one alias org.mpris.Me
 devices = ["gamepad"]          # §3.1.5: categories of devices: "gamepad" (hot-plug notices), "camera" (the camera of the computer)
 exec_written = false           # §3.1.8: the app may run programs that it wrote itself (downloaded, unpacked, built)
 gvfs = false                   # §3.1.5: the file services of the system (GVfs): network locations, shared folders, drives; weighs as the whole home
+printing = false               # §3.1.5: print on the printers set up on this computer, through the print filter of the router
 remote_desktop = false         # §3.1.5: control the keyboard and mouse of the computer through the remote desktop portal
 inner_sandbox = "chromium"     # §3.1.13: the app keeps its own sandbox inside the view; a closed list of values
 
@@ -496,6 +497,25 @@ signals; the app owns none of those names), and opens the folder of the sockets 
 outside its sandbox (`file://`), so `install` and `update` MUST show it as a high risk, with the sentence "Can access network locations, shared folders and connected drives through your system's file services. This lets it
 read and modify any of your files.", MUST count it as a new permission when an update adds it, and MUST NOT tell the person that the app cannot see their personal files. A system without GVfs gives the app nothing
 more and nothing less than before; `panpak doctor` says whether GVfs is installed. An app without the permission (and without a session bus of its own in `sockets_allow`, which is not filtered) cannot reach GVfs, so in the view the runtime MUST set `GIO_USE_VFS=local` for it (§9.1), unless `[launch]` `env` sets the name: GIO then uses the local files only and its GVfs module does not open the session bus in every process of the app for a conversation that the proxy refuses (measured in `docs/COMPATIBILITY.md`). Local files and the trash of the private data folder (`g_file_trash`) work with it, and so do the answers of the file chooser of the portal; an app with the permission does not get the variable.
+
+**`permissions.printing`** (boolean, default false; a critical field). The app may print on the printers that are set up on this computer (the queues of
+the cupsd of the system) and read them and their options. The runtime MUST put a socket of the router of the private bus (§9.5) at `/run/cups/cups.sock` in the
+view, where libcups looks first, and MUST NOT give the app the socket of cupsd itself. The router MUST read every request on it as untrusted data and MUST pass on to
+cupsd only these: a `POST` to `/`, `/printers/<name>` or `/classes/<name>` whose IPP operation is Print-Job, Validate-Job, Create-Job, Send-Document,
+Get-Printer-Attributes, CUPS-Get-Default, CUPS-Get-Printers or CUPS-Get-Classes, and a `GET` of `/printers/<name>.ppd` or `/classes/<name>.ppd`. Nothing of a request
+MUST reach cupsd before the operation is known (the request line, the headers and the first 8 bytes of the body); the headers that reach cupsd MUST be the router's own
+(`Host`, `Content-Type`, `Content-Length` or `Transfer-Encoding: chunked`), so `Authorization` and every other header of the app stay in the router, and the router answers
+`Expect: 100-continue` itself. A refused request MUST be answered before the connection is closed, because libcups reports a closed connection as a success: an
+operation that is not in the list with the IPP status `client-error-forbidden`, a request that is not well formed with HTTP 400, a method or a path that is not in
+the list with HTTP 403. The router MUST refuse a lone CR or LF, a line longer than 1024 bytes, more than 32 headers, a header that matters given twice, both
+`Content-Length` and `Transfer-Encoding`, a transfer coding other than `chunked`, a chunk with extensions or larger than 16 MiB, trailers, and a `Content-Encoding`
+other than `identity`. A request that has started and from which nothing comes for 30 seconds MUST be answered with HTTP 408 and closed; when cupsd cannot be reached
+the app MUST be answered at once with HTTP 503. The cupsd is the socket named by `CUPS_SERVER` in the environment of the stub when it is a path, else
+`/run/cups/cups.sock`; when `CUPS_SERVER` is a path, the app gets `CUPS_SERVER=/run/cups/cups.sock`. A manifest that lists the socket of cupsd in `sockets_allow`
+gets that socket and no filter. The app cannot see the print queue, cancel a job (its own included), or add, change or remove a printer; a printer that libcups finds on
+the network but that is not set up is not one it can use (`panpak doctor` names them). `install` shows the permission as normal, with the sentence "Print on the printers
+set up on this computer", and asks nothing for it; an update that adds it counts it as a new permission. `convert` declares it when a file of the tree is libcups or an
+ELF file of the tree needs it. The reasons and the comparison with Flatpak are in `docs/PRINTING.md`.
 
 **`permissions.remote_desktop`** (boolean, default false; a critical field). The app may control the keyboard and the mouse (pointer and
 touch) of the computer, in every app, through the remote desktop portal (`org.freedesktop.portal.RemoteDesktop`, §9.5). It is for apps that
@@ -1736,7 +1756,7 @@ ran. A probe that does not end within 20 seconds is ended. Then the start goes o
 - never taken: every `LD_*` and `PANPAK_*` variable; every variable the runtime gives the app a value of its own for: the private folders (`HOME`,
   `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME`, `XDG_RUNTIME_DIR`, `XDG_CONFIG_DIRS`, `TMPDIR`, `SQLITE_TMPDIR`), the portal switches of the
   toolkits (`GTK_USE_PORTAL`, `IBUS_USE_PORTAL` (§9.5), `QT_QPA_PLATFORMTHEME`: the hook of linuxdeploy-plugin-qt in a Qt AppImage sets `gtk2` or `gtk3`, which would take the portal
-  away at every start with the record, also over `[launch]` `env`), `GIO_USE_VFS` (§3.1.5), `GTK_THEME` and `PYTHONPYCACHEPREFIX` (§7.6); the variables of the AppImage launcher (`OWD`,
+  away at every start with the record, also over `[launch]` `env`), `GIO_USE_VFS` and `CUPS_SERVER` (§3.1.5), `GTK_THEME` and `PYTHONPYCACHEPREFIX` (§7.6); the variables of the AppImage launcher (`OWD`,
   `APPIMAGE`, `ARGV0`) and of the shell (`PWD`, `OLDPWD`, `SHLVL`, `_`); the working folder is not taken either (the program starts in the folder of the person,
   §7.4). The list of the names the runtime sets is one table of the implementation, and a test of the runtime fails when the runtime sets a name that is
   not in it;
@@ -2137,6 +2157,7 @@ cache is `$XDG_CACHE_HOME/panpak/<id>`, and the rules of the earlier format appl
 | `TMPDIR`, `SQLITE_TMPDIR` | the folder `tmp` of the cache of the app, on disk, emptied when the last copy ends; in the view it is mounted at `/var/tmp` and `TMPDIR` is `/var/tmp`, a short path whatever the home is; without the view it is the folder itself; `/tmp` of the view is a small tmpfs (§9.2); the placeholder `${TMPDIR}` in `[launch]` means the same |
 | `XDG_CONFIG_DIRS`, `XDG_DATA_DIRS` | the existing value, or the XDG default (`/etc/xdg`; `/usr/local/share:/usr/share`); without the view then the user's real config or data folder. `XDG_DATA_DIRS` also gets the tree's `usr/share` first when it is a real folder of the tree, with neither `usr` nor `usr/share` a link (the layout of an AppImage; as Flatpak puts `/app/share` first); an equal entry of the existing value is dropped. The `[env]` list of the manifest (§3.1.6) goes in front of that, and a record of a start script (§7.5) puts its own entries in front at the starts that use it; the same folder can then appear twice, which changes nothing |
 | `GTK_THEME` | see below |
+| `CUPS_SERVER` | `/run/cups/cups.sock` in the view with `permissions.printing` when the user's environment names a path (the print socket, §3.1.5); unchanged otherwise |
 | `GIO_USE_VFS` | `local` in the view when the app cannot reach GVfs: no `permissions.gvfs` and no session bus in `sockets_allow` (§3.1.5), in place of any value of the user's environment; a value of `[launch]` `env` replaces it; unchanged otherwise |
 | `SSH_AUTH_SOCK`, `GPG_AGENT_INFO`, `SSH_AGENT_PID` | removed |
 | `DBUS_SESSION_BUS_ADDRESS`, `DBUS_SYSTEM_BUS_ADDRESS` | `disabled:`, an address no D-Bus library can use, unless `sockets_allow` lists that bus (a socket named `system_bus_socket` is the system bus, any other D-Bus socket the session bus); then unchanged |
@@ -2205,7 +2226,7 @@ ssh-agent, audio servers) with independent layers, and uses every layer the mach
    with the cache of the app as `~/.cache`, the `home_paths` as declared, the environment of the user listed in §9.1 (read-only), the Xauthority file with `x11 = true`, a file opened with
    `panpak open` as granted, and from the store the tree, the library folder `farms/<root>`, the loader and
    the stub (read-only); the link `/t` to the tree of the app, for every app (§7.4; a link of the host's `/` with that name is not put in the view); a new tmpfs for `$XDG_RUNTIME_DIR`
-   with only the sockets of the policy below and, with `permissions.gvfs`, the FUSE tree of GVfs (§3.1.5) as a bind mount; the folder in `/run` that holds the target of `/etc/resolv.conf` read-only (name resolution);
+   with only the sockets of the policy below and, with `permissions.gvfs`, the FUSE tree of GVfs (§3.1.5) as a bind mount; with `permissions.printing`, the folder of the print socket of the router at `/run/cups` (read-only, §3.1.5); the folder in `/run` that holds the target of `/etc/resolv.conf` read-only (name resolution);
    the X11 socket of `$DISPLAY` only with `x11 = true`. A folder of the system is hidden (an empty read-only tmpfs over it) only by this closed
    rule: where the farm of the app links the package's `libenchant-2.so.2` (§7.7) and the package does not include a glibc (§7), the folders of the providers of Enchant,
    `/usr/lib/x86_64-linux-gnu/enchant-2`, `/usr/lib64/enchant-2` and `/usr/lib/enchant-2`. Each is resolved on the system first and hidden at
@@ -2453,6 +2474,11 @@ The router MUST NOT have privileges: no new privileges, no dump, `RLIMIT_NPROC` 
 (sockets, poll, read, write, memory, exit), limits on messages (16 MiB), names (32 per connection), rules (64), open requests (8), input contexts (256
 per connection) and calls that make one and wait for their answer (16). It does not open or connect a path: the stub of each copy passes it the
 descriptors. The parser of the router is fuzzed (`fuzz_router`).
+
+*Printing.* With `permissions.printing` the stub of the copy also passes the router the listening socket of the print socket of the view (§3.1.5). For each
+connection of the app there, the router asks the stub for a connection to cupsd, and the filter of §3.1.5 stands between them; the router connects to nothing
+itself. At most 32 print connections are open at once for an app; bytes waiting in one direction (1 MiB) stop the reading of the other side until they are written. The
+reader of the requests is fuzzed (`fuzz_print`).
 
 *Accessibility.* The runtime asks the host for the address of the accessibility bus (`org.a11y.Bus.GetAddress`) and starts a second proxy for it with
 the rules of Flatpak's `flatpak_run_add_a11y_dbus_env`, without `NotifyListenersSync` and `NotifyListenersAsync` (the app registers and is read by the screen reader but

@@ -125,6 +125,8 @@ pub static ROWS: &[Row] = &[
         "A file you open with this app (Open with, a double click, the command line) is given to it, and only that file.", ""),
     row("url-scheme", Level::Normal, "emblem-symbolic-link", "\u{2197}", "Open the links that start with {subject}:",
         "The links of this kind, in your browser or in other apps, are given to this app.", ""),
+    row("printing", Level::Normal, "printer-symbolic", "\u{2399}", "Print on the printers set up on this computer",
+        "", ""),
     row("notifications", Level::Normal, "preferences-system-notifications-symbolic", "\u{25d4}", "Show notifications",
         "It can show messages in the notification area of your desktop, also while it works in the background.", ""),
     row("tray", Level::Normal, "view-pin-symbolic", "\u{25c6}", "Put an icon in the notification area",
@@ -282,6 +284,9 @@ fn from_permissions(lang: Option<&Catalog>, p: &Permissions) -> Vec<Item> {
     }
     if p.exec_written == Some(true) {
         out.push(item(lang, "exec-written", vec![]));
+    }
+    if p.printing == Some(true) {
+        out.push(item(lang, "printing", vec![]));
     }
     if p.notifications == Some(true) {
         out.push(item(lang, "notifications", vec![]));

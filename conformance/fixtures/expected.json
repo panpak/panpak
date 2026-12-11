@@ -555,6 +555,12 @@
   ],
   "ok": false
  },
+ "invalid-printing-type.panpak": {
+  "err": [
+   "printing"
+  ],
+  "ok": false
+ },
  "invalid-release-channel.panpak": {
   "err": [
    "channel"
@@ -968,6 +974,10 @@
   "ok": true
  },
  "valid-multi.panpak": {
+  "err": [],
+  "ok": true
+ },
+ "valid-printing.panpak": {
   "err": [],
   "ok": true
  },

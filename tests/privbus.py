@@ -21,6 +21,7 @@ Regression tests of the findings of docs/SOURCE-BUILD.md section 4 and docs/PRIV
   R    the app cannot register another identity with the portal
   D    the file dialog: open, close, save and a refused link, through the real portal and its document folder
   X    the accessibility bus is filtered: the app is found by a screen reader, cannot read or command the other applications
+  K    printing: the print socket passes the requests that print, answers the others, and tells the app at once when there is no cupsd
 """
 import json
 import signal
@@ -52,6 +53,76 @@ res = {}
 def done():
     with open(out, "w") as f:
         json.dump(res, f)
+if mode == "print":
+    # The print socket of the view (permission printing): what an app with libcups would send, and some that it must not.
+    import socket
+    SOCK = "/run/cups/cups.sock"
+    res["exists"] = os.path.exists(SOCK)
+    res["cups_server"] = os.environ.get("CUPS_SERVER", "")
+    def ipp(op):
+        return bytes([2, 0]) + op.to_bytes(2, "big") + bytes([0, 0, 0, 9, 1, 3])
+    def post(path, op, extra=""):
+        body = ipp(op)
+        return ("POST %s HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/ipp\r\nContent-Length: %d\r\n%s\r\n" % (path, len(body), extra)).encode() + body
+    def conn():
+        c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        c.settimeout(10)
+        c.connect(SOCK)
+        return c
+    def answer(c):
+        buf, interim = b"", []
+        while True:
+            while b"\r\n\r\n" not in buf:
+                d = c.recv(4096)
+                if not d:
+                    return {"closed_early": buf.decode("latin-1")[:80]}
+                buf += d
+            head, buf = buf.split(b"\r\n\r\n", 1)
+            lines = head.decode("latin-1").split("\r\n")
+            if lines[0].startswith("HTTP/1.1 100"):
+                interim.append(lines[0])
+                continue
+            n = next((int(l.split(":", 1)[1]) for l in lines if l.lower().startswith("content-length:")), 0)
+            while len(buf) < n:
+                d = c.recv(4096)
+                if not d:
+                    break
+                buf += d
+            return {"status": lines[0], "body": buf[:n].hex(), "interim": interim}
+    def closed(c):
+        try:
+            return c.recv(1) == b""
+        except OSError:
+            return True
+    if res["exists"] and name == "nocups":
+        c = conn()
+        t0 = time.monotonic()
+        c.sendall(post("/", 0x4002))
+        res["nocups"] = answer(c)
+        res["nocups_s"] = time.monotonic() - t0
+    elif res["exists"]:
+        c = conn()
+        c.sendall(post("/", 0x4002, "Authorization: Basic cm9vdDpyb290\r\nCookie: a=b\r\n"))
+        res["allowed"] = answer(c)
+        c.sendall(post("/printers/office", 0x0008))
+        res["cancel"] = answer(c)
+        res["cancel_closed"] = closed(c)
+        c = conn()
+        c.sendall(b"GET /admin/ HTTP/1.1\r\nHost: localhost\r\n\r\n")
+        res["admin"] = answer(c)
+        c = conn()
+        c.sendall(b"POST / HTTP/1.1\nHost: localhost\n\n")
+        res["bare_lf"] = answer(c)
+        c = conn()
+        whole = post("/printers/office", 0x0005, "Expect: 100-continue\r\n")
+        head, body = whole.split(b"\r\n\r\n", 1)
+        c.sendall(head + b"\r\n\r\n")
+        first = c.recv(4096)
+        res["continue"] = first.decode("latin-1")
+        c.sendall(body)
+        res["create"] = answer(c)
+    done()
+    sys.exit(0)
 bus = os.environ.get("DBUS_SESSION_BUS_ADDRESS", "")
 res["bus"] = bus
 try:
@@ -799,6 +870,89 @@ def scenario_mpris(lab):
     print('M   a media player gets one alias with the id, never its own name: ok')
 
 
+class FakeCupsd:
+    """A stand-in for cupsd on a socket of the lab: it records every request that reaches it and answers each with IPP success."""
+
+    def __init__(self, path):
+        import socket
+        import threading
+        self.path, self.got = path, []
+        path.unlink(missing_ok=True)
+        self.srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.srv.bind(str(path))
+        self.srv.listen(8)
+        threading.Thread(target=self.loop, daemon=True).start()
+
+    def loop(self):
+        import threading
+        while True:
+            try:
+                c, _ = self.srv.accept()
+            except OSError:
+                return
+            threading.Thread(target=self.serve, args=(c,), daemon=True).start()
+
+    def serve(self, c):
+        buf = b''
+        c.settimeout(20)
+        try:
+            while True:
+                while b'\r\n\r\n' not in buf:
+                    d = c.recv(65536)
+                    if not d:
+                        return
+                    buf += d
+                head, buf = buf.split(b'\r\n\r\n', 1)
+                n = next((int(line.split(b':', 1)[1]) for line in head.split(b'\r\n') if line.lower().startswith(b'content-length:')), 0)
+                while len(buf) < n:
+                    buf += c.recv(65536)
+                body, buf = buf[:n], buf[n:]
+                self.got.append(head + b'\r\n\r\n' + body)
+                ipp = bytes([2, 0, 0, 0]) + body[4:8] + bytes([1, 0x47, 0, 18]) + b'attributes-charset' + bytes([0, 5]) + b'utf-8' + bytes([3])
+                c.sendall(b'HTTP/1.1 200 OK\r\nContent-Type: application/ipp\r\nContent-Length: %d\r\n\r\n' % len(ipp) + ipp)
+        except OSError:
+            return
+        finally:
+            c.close()
+
+    def close(self):
+        self.srv.close()
+        self.path.unlink(missing_ok=True)
+
+
+def scenario_printing(lab):
+    app = 'org.panpaktest.Printer'
+    lab.install(app, '[permissions]\nprinting = true\n')
+    fake = FakeCupsd(lab.work / 'cupsd.sock')
+    lab.env['CUPS_SERVER'] = str(fake.path)
+    try:
+        r = lab.run(app, 'print', 'full')
+    finally:
+        fake.close()
+    need(r['exists'], f'K: no print socket in the view of an app with the permission: {r}')
+    need(r['cups_server'] == '/run/cups/cups.sock', f'K: CUPS_SERVER of the app: {r["cups_server"]!r}')
+    need(r['allowed'].get('status') == 'HTTP/1.1 200 OK' and r['allowed']['body'][4:8] == '0000', f'K: CUPS-Get-Printers: {r["allowed"]}')
+    need(r['cancel'].get('status') == 'HTTP/1.1 200 OK' and r['cancel']['body'][4:8] == '0401' and r['cancel_closed'], f'K: Cancel-Job: {r["cancel"]} closed {r["cancel_closed"]}')
+    need(r['admin'].get('status') == 'HTTP/1.1 403 Forbidden', f'K: GET /admin/: {r["admin"]}')
+    need(r['bare_lf'].get('status') == 'HTTP/1.1 400 Bad Request', f'K: a request with bare line feeds: {r["bare_lf"]}')
+    need(r['continue'] == 'HTTP/1.1 100 Continue\r\n\r\n' and r['create'].get('status') == 'HTTP/1.1 200 OK', f'K: Create-Job with Expect: {r["continue"]!r} {r["create"]}')
+    heads = [g.split(b'\r\n\r\n', 1)[0].decode('latin-1') for g in fake.got]
+    need(heads == ['POST / HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/ipp\r\nContent-Length: 10',
+                   'POST /printers/office HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/ipp\r\nContent-Length: 10'],
+         f'K: what reached cupsd: {heads}')
+    need([g[-10:][2:4] for g in fake.got] == [b'\x40\x02', b'\x00\x05'], f'K: the operations that reached cupsd: {fake.got}')
+    # No cupsd: the app is told at once.
+    lab.env['CUPS_SERVER'] = str(lab.work / 'no-cupsd.sock')
+    r = lab.run(app, 'print', 'nocups')
+    need(r['nocups'].get('status') == 'HTTP/1.1 503 Service Unavailable' and r['nocups_s'] < 2, f'K: no cupsd: {r["nocups"]} after {r["nocups_s"]:.2f} s')
+    waited = r['nocups_s']
+    del lab.env['CUPS_SERVER']
+    # An app without the permission has no print socket.
+    r = lab.run('org.panpaktest.Squat', 'print', 'full')
+    need(not r['exists'], 'K: an app without the permission has a print socket')
+    print(f'K   printing: the filter passes the print requests, answers the others, says at once that cupsd is missing (answer after {waited:.3f} s): ok')
+
+
 def scenario_a11y(lab):
     r = lab.run('org.panpaktest.Portal', 'a11y', '-')
     if not r.get('addr'):
@@ -903,7 +1057,7 @@ def bench_rawlat(lab, csv_path, rounds=3):
 
 
 def main():
-    # `--only A,B,C,F` runs those scenarios: A, B, C, F (F11, F22 and F23), S, R (life cycle), E, I, L, M, X. Default: all.
+    # `--only A,B,C,F` runs those scenarios: A, B, C, F (F11, F22 and F23), S, R (life cycle), E, I, L, M, K, X. Default: all.
     args = sys.argv[1:]
     only = None
     if args[:1] == ['--only']:
@@ -950,7 +1104,8 @@ def main():
             print(p.communicate(timeout=60)[0][-3000:])
             return skip(f'the app got no bus here (no systemd user session for its scope, or no xdg-dbus-proxy): {smoke}')
         for key, fn in (('A', scenario_a), ('B', scenario_b), ('C', scenario_c), ('F', scenario_f22_f23_f11), ('S', scenario_single_instance),
-                        ('R', scenario_lifecycle), ('E', scenario_end_race), ('I', scenario_identity), ('L', scenario_links), ('P', scenario_protected_links), ('D', scenario_dialog), ('T', scenario_editor), ('M', scenario_mpris)):
+                        ('R', scenario_lifecycle), ('E', scenario_end_race), ('I', scenario_identity), ('L', scenario_links), ('P', scenario_protected_links), ('D', scenario_dialog), ('T', scenario_editor), ('M', scenario_mpris),
+                        ('K', scenario_printing)):
             if want(key):
                 fn(lab)
     finally:

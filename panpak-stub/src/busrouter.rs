@@ -13,12 +13,17 @@
 //! connection is also how the router knows that a copy is gone (it ends) and the only way anyone can ask the router for anything.
 //!
 //! The first copy starts the router (under a lock) and the last one to go ends it (when no control connection is left, after a short wait).
+//!
+//! A copy whose app has the permission `printing` also hands over the listening socket of the CUPS socket of its view. What the app writes
+//! there goes through `panpak_core::printfilter`; for each connection the router asks the stub for a connection to the cupsd of the system,
+//! and only the requests that print or read the printers go on (docs/PRINTING.md).
 
 use anyhow::{bail, ensure, Context, Result};
 use panpak_core::dbus::{
     self, AuthStep, ClientId, Limits, Msg, Out, Router, RouterConfig, ServerAuth,
 };
 use panpak_core::frames::{self, Status};
+use panpak_core::printfilter;
 use std::collections::{HashMap, VecDeque};
 use std::io::{Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
@@ -43,6 +48,15 @@ const LAST_WAIT: Duration = Duration::from_millis(1500);
 /// Bytes waiting to be written to one connection before it is closed (a peer that does not read).
 const MAX_QUEUED: usize = 64 << 20;
 const MAX_CONNS: usize = 128;
+/// Connections to the print socket at once, for all the copies of the app.
+const MAX_PRINT_CONNS: usize = 32;
+/// A print request that has started must keep coming: after this long without a byte from the app (and without a byte sent on to cupsd), it
+/// is answered and the connection ends.
+const PRINT_READ_LIMIT: Duration = Duration::from_secs(30);
+/// A print connection that is ending (a refusal, or cupsd closed it) and whose app does not read what is left.
+const PRINT_END_LIMIT: Duration = Duration::from_secs(10);
+/// Bytes waiting in one direction of a print connection before the other side is no longer read (flow control: a document can be large).
+const PRINT_BUFFER: usize = 1 << 20;
 
 #[cfg(target_arch = "x86_64")]
 const ALLOWED: &[i64] = &[
@@ -279,12 +293,37 @@ struct Conn {
     dead: bool,
 }
 
+/// The connection to cupsd of a print connection.
+enum PrintUp {
+    /// Asked of the stub of the copy.
+    Waiting,
+    Open(OwnedFd),
+    /// cupsd closed it, or there is none.
+    Gone,
+}
+
+/// A connection of the app to its print socket.
+struct PrintConn {
+    app: OwnedFd,
+    up: PrintUp,
+    control: u64,
+    filter: printfilter::Filter,
+    to_app: Vec<u8>,
+    to_up: Vec<u8>,
+    /// The last byte read from the app or written to cupsd.
+    progress: Instant,
+    /// Nothing more is read; the connection ends when `to_app` is written.
+    ending: Option<Instant>,
+}
+
 struct Control {
     sock: OwnedFd,
     buf: Vec<u8>,
     fds: VecDeque<OwnedFd>,
     attached: bool,
     listener: Option<OwnedFd>,
+    /// The listening socket of the CUPS socket of the copy's view (permission `printing`).
+    print_listener: Option<OwnedFd>,
     out: Vec<u8>,
     /// The opener of this copy: a socket to its actor (the outer stub, which checks again and runs `xdg-open`), the frames in and out, and who waits.
     actor: Option<OwnedFd>,
@@ -299,6 +338,8 @@ struct Process {
     router: Router<OwnedFd>,
     controls: HashMap<u64, Control>,
     conns: HashMap<ClientId, Conn>,
+    prints: HashMap<u64, PrintConn>,
+    next_print: u64,
     lim: Limits,
     next_control: u64,
     debug: bool,
@@ -562,6 +603,160 @@ impl Process {
         }
     }
 
+    /// A connection of the app to its print socket: the router asks the stub of the copy for a connection to cupsd.
+    fn accept_print(&mut self, control: u64) {
+        let Some(l) = self
+            .controls
+            .get(&control)
+            .and_then(|c| c.print_listener.as_ref())
+        else {
+            return;
+        };
+        // SAFETY: accept4 on a listening socket this process holds; the new descriptor is owned right away.
+        let fd = unsafe {
+            libc::accept4(
+                l.as_raw_fd(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                libc::SOCK_NONBLOCK | libc::SOCK_CLOEXEC,
+            )
+        };
+        if fd < 0 {
+            return;
+        }
+        // SAFETY: a new descriptor from accept4.
+        let app = unsafe { OwnedFd::from_raw_fd(fd) };
+        if peer_uid(fd) != Some(self.uid) || self.prints.len() >= MAX_PRINT_CONNS {
+            return;
+        }
+        let id = self.next_print;
+        self.next_print += 1;
+        self.log(&format!("print connection {id} on copy {control}"));
+        self.prints.insert(
+            id,
+            PrintConn {
+                app,
+                up: PrintUp::Waiting,
+                control,
+                filter: printfilter::Filter::new(),
+                to_app: Vec::new(),
+                to_up: Vec::new(),
+                progress: Instant::now(),
+                ending: None,
+            },
+        );
+        if let Some(ctl) = self.controls.get_mut(&control) {
+            ctl.out
+                .extend_from_slice(format!("PRINT {id}\n").as_bytes());
+        }
+    }
+
+    /// What the app writes to its print socket goes through the filter. Descriptors are not accepted.
+    fn print_read_app(&mut self, id: u64, revents: i16) {
+        let Some(c) = self.prints.get_mut(&id) else {
+            return;
+        };
+        if c.ending.is_some() {
+            // Nothing more is read; an app that hung up does not wait for the rest.
+            if revents & (libc::POLLHUP | libc::POLLERR) != 0 {
+                self.prints.remove(&id);
+            }
+            return;
+        }
+        let mut none = VecDeque::new();
+        let n = match recv_with_fds(c.app.as_raw_fd(), &mut self.rbuf, &mut none, 0) {
+            Ok(0) | Err(_) => {
+                self.prints.remove(&id);
+                return;
+            }
+            Ok(n) => n,
+        };
+        c.progress = Instant::now();
+        let fed = c.filter.feed(&self.rbuf[..n]);
+        c.to_up.extend_from_slice(&fed.up);
+        c.to_app.extend_from_slice(&fed.app);
+        if let Some(r) = &fed.refusal {
+            c.to_app.extend_from_slice(&r.answer);
+            c.ending = Some(Instant::now());
+        }
+        if self.debug {
+            for f in &fed.forwarded {
+                let op =
+                    f.op.map(|o| printfilter::allowed_op(o).unwrap_or("?"))
+                        .unwrap_or("");
+                self.log(&format!("print {id}: {} {} {op}", f.method, f.path));
+            }
+            if let Some(r) = &fed.refusal {
+                self.log(&format!("print {id}: refused: {}", r.why));
+            }
+        }
+    }
+
+    /// What cupsd answers goes back to the app as it is.
+    fn print_read_up(&mut self, id: u64) {
+        let Some(c) = self.prints.get_mut(&id) else {
+            return;
+        };
+        let PrintUp::Open(up) = &c.up else { return };
+        let mut none = VecDeque::new();
+        match recv_with_fds(up.as_raw_fd(), &mut self.rbuf, &mut none, 0) {
+            Ok(n) if n > 0 => c.to_app.extend_from_slice(&self.rbuf[..n]),
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
+            // cupsd closed the connection: what it sent is written to the app, then the connection ends.
+            _ => {
+                c.up = PrintUp::Gone;
+                c.ending.get_or_insert_with(Instant::now);
+            }
+        }
+    }
+
+    /// Write what waits on each print connection, and apply the time limits.
+    fn print_flush(&mut self) {
+        let mut gone = Vec::new();
+        for (id, c) in self.prints.iter_mut() {
+            let mut bad = false;
+            if !c.to_app.is_empty() {
+                match send_with_fds(c.app.as_raw_fd(), &c.to_app, &[]) {
+                    Ok(n) => {
+                        c.to_app.drain(..n);
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
+                    Err(_) => bad = true,
+                }
+            }
+            if let (PrintUp::Open(up), false) = (&c.up, c.to_up.is_empty()) {
+                match send_with_fds(up.as_raw_fd(), &c.to_up, &[]) {
+                    Ok(n) => {
+                        c.to_up.drain(..n);
+                        c.progress = Instant::now();
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
+                    Err(_) => {
+                        c.up = PrintUp::Gone;
+                        c.ending.get_or_insert_with(Instant::now);
+                    }
+                }
+            }
+            if c.ending.is_none()
+                && c.filter.mid_request()
+                && c.progress.elapsed() > PRINT_READ_LIMIT
+            {
+                c.to_app.extend_from_slice(&printfilter::timed_out());
+                c.ending = Some(Instant::now());
+            }
+            match c.ending {
+                Some(t) if c.to_app.is_empty() || t.elapsed() > PRINT_END_LIMIT => bad = true,
+                _ => {}
+            }
+            if bad {
+                gone.push(*id);
+            }
+        }
+        for id in gone {
+            self.prints.remove(&id);
+        }
+    }
+
     fn read_control(&mut self, key: u64) {
         let mut buf = [0u8; 512];
         let Some(ctl) = self.controls.get_mut(&key) else {
@@ -585,12 +780,29 @@ impl Process {
             };
             let line: Vec<u8> = ctl.buf.drain(..=p).collect();
             let line = String::from_utf8_lossy(&line[..line.len() - 1]).to_string();
-            let mut w = line.split(' ');
-            match (w.next(), w.next().and_then(|x| x.parse::<ClientId>().ok())) {
-                (Some("ATTACH"), None) if !ctl.attached => match ctl.fds.pop_front() {
-                    Some(l) => {
-                        ctl.listener = Some(l);
-                        ctl.actor = ctl.fds.pop_front();
+            let words: Vec<&str> = line.split(' ').collect();
+            let num = words.get(1).and_then(|x| x.parse::<u64>().ok());
+            let id = num.and_then(|n| ClientId::try_from(n).ok());
+            if words.len() > 3 || (words[0] != "ATTACH" && words.len() != 2) {
+                return self.drop_control(key);
+            }
+            match (words[0], id) {
+                // `ATTACH [opener] [print]`: the listener of the bus, then the actor of the opener and the listener of the print socket when they are named.
+                ("ATTACH", _) if !ctl.attached => {
+                    let (opener, print) = match &words[1..] {
+                        [] => (false, false),
+                        ["opener"] => (true, false),
+                        ["print"] => (false, true),
+                        ["opener", "print"] => (true, true),
+                        _ => return self.drop_control(key),
+                    };
+                    if ctl.fds.len() != 1 + usize::from(opener) + usize::from(print) {
+                        return self.drop_control(key);
+                    }
+                    {
+                        ctl.listener = ctl.fds.pop_front();
+                        ctl.actor = if opener { ctl.fds.pop_front() } else { None };
+                        ctl.print_listener = if print { ctl.fds.pop_front() } else { None };
                         ctl.attached = true;
                         if self.debug {
                             eprintln!(
@@ -600,9 +812,8 @@ impl Process {
                         }
                         ctl.out.extend_from_slice(b"OK\n");
                     }
-                    None => return self.drop_control(key),
-                },
-                (Some("FD"), Some(id)) => {
+                }
+                ("FD", Some(id)) => {
                     let fd = ctl.fds.pop_front();
                     let ok = self
                         .conns
@@ -619,9 +830,32 @@ impl Process {
                         (None, _) => return self.drop_control(key),
                     }
                 }
-                (Some("NOUP"), Some(id)) => {
+                ("NOUP", Some(id)) => {
                     if self.conns.get(&id).is_some_and(|c| c.control == key) {
                         self.drop_conn(id);
+                    }
+                }
+                // The connection to cupsd for a print connection, or none: then the app is told at once.
+                ("PFD", _) if num.is_some() => {
+                    let fd = ctl.fds.pop_front();
+                    let Some(fd) = fd else {
+                        return self.drop_control(key);
+                    };
+                    if let Some(c) = self.prints.get_mut(&num.expect("checked")) {
+                        if c.control == key && matches!(c.up, PrintUp::Waiting) {
+                            c.up = PrintUp::Open(fd);
+                        }
+                    }
+                }
+                ("PNOUP", _) if num.is_some() => {
+                    if let Some(c) = self.prints.get_mut(&num.expect("checked")) {
+                        if c.control == key && matches!(c.up, PrintUp::Waiting) {
+                            c.up = PrintUp::Gone;
+                            if c.ending.is_none() {
+                                c.to_app.extend_from_slice(&printfilter::unavailable());
+                                c.ending = Some(Instant::now());
+                            }
+                        }
                     }
                 }
                 _ => return self.drop_control(key),
@@ -724,6 +958,7 @@ impl Process {
         for id in ids {
             self.drop_conn(id);
         }
+        self.prints.retain(|_, c| c.control != key);
         self.log(&format!(
             "copy {key} detached; {} left",
             self.controls.len()
@@ -774,6 +1009,9 @@ impl Process {
                 Actor(u64),
                 App(ClientId),
                 Up(ClientId),
+                PrintAccept(u64),
+                PrintApp(u64),
+                PrintUp(u64),
             }
             let mut fds: Vec<libc::pollfd> = vec![libc::pollfd {
                 fd: control_listener.as_raw_fd(),
@@ -796,6 +1034,14 @@ impl Process {
                         revents: 0,
                     });
                     kinds.push(Kind::Accept(*k));
+                }
+                if let Some(l) = &c.print_listener {
+                    fds.push(libc::pollfd {
+                        fd: l.as_raw_fd(),
+                        events: libc::POLLIN,
+                        revents: 0,
+                    });
+                    kinds.push(Kind::PrintAccept(*k));
                 }
                 if let Some(a) = &c.actor {
                     let ev = libc::POLLIN
@@ -828,6 +1074,30 @@ impl Process {
                         revents: 0,
                     });
                     kinds.push(Kind::Up(*id));
+                }
+            }
+            for (id, c) in &self.prints {
+                let reading = c.ending.is_none() && c.to_up.len() < PRINT_BUFFER;
+                fds.push(libc::pollfd {
+                    fd: c.app.as_raw_fd(),
+                    events: if reading { libc::POLLIN } else { 0 }
+                        | if c.to_app.is_empty() {
+                            0
+                        } else {
+                            libc::POLLOUT
+                        },
+                    revents: 0,
+                });
+                kinds.push(Kind::PrintApp(*id));
+                if let PrintUp::Open(u) = &c.up {
+                    let reading = c.ending.is_none() && c.to_app.len() < PRINT_BUFFER;
+                    fds.push(libc::pollfd {
+                        fd: u.as_raw_fd(),
+                        events: if reading { libc::POLLIN } else { 0 }
+                            | if c.to_up.is_empty() { 0 } else { libc::POLLOUT },
+                        revents: 0,
+                    });
+                    kinds.push(Kind::PrintUp(*id));
                 }
             }
             // SAFETY: a valid array of pollfd of the stated length.
@@ -868,6 +1138,7 @@ impl Process {
                                         fds: VecDeque::new(),
                                         attached: false,
                                         listener: None,
+                                        print_listener: None,
                                         out: Vec::new(),
                                         actor: None,
                                         actor_in: Vec::new(),
@@ -910,6 +1181,17 @@ impl Process {
                             }
                         }
                     }
+                    Kind::PrintAccept(key) => self.accept_print(key),
+                    Kind::PrintApp(id) => {
+                        if r & (libc::POLLIN | libc::POLLHUP | libc::POLLERR) != 0 {
+                            self.print_read_app(id, r);
+                        }
+                    }
+                    Kind::PrintUp(id) => {
+                        if r & (libc::POLLIN | libc::POLLHUP | libc::POLLERR) != 0 {
+                            self.print_read_up(id);
+                        }
+                    }
                     Kind::Up(id) => {
                         if r & (libc::POLLIN | libc::POLLHUP | libc::POLLERR) != 0 {
                             self.read_up(id);
@@ -941,6 +1223,7 @@ impl Process {
                     self.drop_conn(id);
                 }
             }
+            self.print_flush();
             for c in self.controls.values_mut() {
                 if !c.out.is_empty() {
                     if let Ok(n) = send_with_fds(c.sock.as_raw_fd(), &c.out.clone(), &[]) {
@@ -993,6 +1276,8 @@ pub fn main_router(args: &[String]) -> Result<()> {
         router: Router::new(cfg),
         controls: HashMap::new(),
         conns: HashMap::new(),
+        prints: HashMap::new(),
+        next_print: 1,
         lim: Limits {
             max_message: dbus::ROUTER_MAX_MESSAGE,
             max_header_fields: 4096,
@@ -1093,6 +1378,19 @@ impl Drop for Attachment {
     }
 }
 
+/// The control socket and the lock of the router, in the app's folder. The names carry the version of the control protocol: a copy of
+/// another version of Panpak starts a router of its own instead of talking to one that does not know its words.
+const ROUTER_SOCKET: &str = "router-2.sock";
+const ROUTER_LOCK: &str = "router-2.lock";
+
+/// The cupsd of the system: the socket named by `CUPS_SERVER` when it is a path (as libcups reads it), else the usual one.
+pub fn cups_socket() -> PathBuf {
+    std::env::var_os("CUPS_SERVER")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| PathBuf::from("/run/cups/cups.sock"))
+}
+
 fn flock(fd: RawFd, op: libc::c_int) -> bool {
     // SAFETY: flock on a descriptor this process owns.
     unsafe { libc::flock(fd, op) == 0 }
@@ -1106,13 +1404,13 @@ fn connect_or_start(spec: &Spec) -> Result<UnixStream> {
         .truncate(false)
         .write(true)
         .mode(0o600)
-        .open(spec.app_dir.join("router.lock"))
+        .open(spec.app_dir.join(ROUTER_LOCK))
         .context("router lock")?;
     ensure!(
         flock(lockf.as_raw_fd(), libc::LOCK_EX),
         "cannot take the router lock"
     );
-    let sock = spec.app_dir.join("router.sock");
+    let sock = spec.app_dir.join(ROUTER_SOCKET);
     if let Ok(s) = UnixStream::connect(&sock) {
         return Ok(s);
     }
@@ -1124,7 +1422,7 @@ fn connect_or_start(spec: &Spec) -> Result<UnixStream> {
     // The router's own open file description of the lock file (a lock is per description: sharing ours would let the router unlock the copies' lock).
     let router_lock = std::fs::OpenOptions::new()
         .write(true)
-        .open(spec.app_dir.join("router.lock"))
+        .open(spec.app_dir.join(ROUTER_LOCK))
         .context("router lock for the router")?;
     let lfd = router_lock.as_raw_fd();
     let exe = std::env::current_exe().context("own path")?;
@@ -1241,12 +1539,14 @@ fn connect_upstream(path: &Path) -> Result<UnixStream> {
 }
 
 /// Attach this copy: hand the router the listening socket the app will connect to, and serve its requests for connections to the copy's
-/// proxy (`upstream`) from a thread. Returns when the router has accepted the copy.
+/// proxy (`upstream`) from a thread. With `print`, the listening socket of the CUPS socket of the view and the socket of cupsd: the router
+/// asks for a connection to cupsd for each connection of the app there. Returns when the router has accepted the copy.
 pub fn attach(
     spec: &Spec,
     listener: UnixListener,
     upstream: PathBuf,
     opener: Option<UnixStream>,
+    print: Option<(UnixListener, PathBuf)>,
 ) -> Result<Attachment> {
     let ctl = connect_or_start(spec)?;
     // The descriptors the router receives share this flag: the router may not call fcntl.
@@ -1255,16 +1555,26 @@ pub fn attach(
     let mut ctl_w = ctl.try_clone()?;
     ctl_w.set_write_timeout(Some(Duration::from_secs(2)))?;
     let mut fds = vec![lfd];
+    let mut line = String::from("ATTACH");
     if let Some(o) = &opener {
         o.set_nonblocking(true)?;
         fds.push(o.as_raw_fd());
+        line.push_str(" opener");
     }
+    let (print_listener, cups) = print.unzip();
+    if let Some(p) = &print_listener {
+        p.set_nonblocking(true)?;
+        fds.push(p.as_raw_fd());
+        line.push_str(" print");
+    }
+    line.push('\n');
     ensure!(
-        send_with_fds(ctl_w.as_raw_fd(), b"ATTACH\n", &fds).context("ATTACH")? == 7,
+        send_with_fds(ctl_w.as_raw_fd(), line.as_bytes(), &fds).context("ATTACH")? == line.len(),
         "ATTACH was cut"
     );
     drop(opener);
     drop(listener); // the router holds the only descriptor that matters now
+    drop(print_listener);
     let mut rd = ctl.try_clone()?;
     rd.set_read_timeout(Some(Duration::from_secs(5)))?;
     let mut ok = [0u8; 3];
@@ -1285,6 +1595,34 @@ pub fn attach(
                 while let Some(p) = buf.iter().position(|b| *b == b'\n') {
                     let line: Vec<u8> = buf.drain(..=p).collect();
                     let line = String::from_utf8_lossy(&line[..line.len() - 1]).to_string();
+                    // A connection to cupsd: a connect to a socket does not wait for the other side.
+                    if let Some(id) = line
+                        .strip_prefix("PRINT ")
+                        .and_then(|x| x.parse::<u64>().ok())
+                    {
+                        let s = cups.as_deref().map(UnixStream::connect);
+                        let sent = match s {
+                            Some(Ok(s)) if s.set_nonblocking(true).is_ok() => send_with_fds(
+                                ctl_w.as_raw_fd(),
+                                format!("PFD {id}\n").as_bytes(),
+                                &[s.as_raw_fd()],
+                            )
+                            .is_ok(),
+                            other => {
+                                if let (Some(Err(e)), true) = (other, panpak_core::debug_enabled())
+                                {
+                                    eprintln!(
+                                        "panpak: no connection to cupsd for the print socket: {e}"
+                                    );
+                                }
+                                ctl_w.write_all(format!("PNOUP {id}\n").as_bytes()).is_ok()
+                            }
+                        };
+                        if !sent {
+                            return;
+                        }
+                        continue;
+                    }
                     let Some(id) = line
                         .strip_prefix("UP ")
                         .and_then(|x| x.parse::<ClientId>().ok())

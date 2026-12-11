@@ -8302,6 +8302,7 @@ mod tests {
             mpris: None,
             devices: None,
             gvfs: None,
+            printing: None,
             exec_written: None,
         });
         let access = Access {

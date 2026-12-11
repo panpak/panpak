@@ -537,7 +537,13 @@ pub fn start(req: &Request<'_>) -> Result<Layer> {
     // `dir` is what the app sees (its sockets only); `proxy_dir` is the proxy's socket, which the app must not see.
     let dir = app_dir.join(format!("dbus-{n}"));
     let proxy_dir = app_dir.join(format!("proxy-{n}"));
-    for d in [&dir, &proxy_dir] {
+    // The print socket (permission `printing`): a folder of its own, which is `/run/cups` in the view. Not when the manifest lists the socket
+    // of cupsd itself: the app then talks to cupsd with nothing in between.
+    let print_dir = printing(man.permissions.as_ref()).then(|| app_dir.join(format!("cups-{n}")));
+    for d in [Some(&dir), Some(&proxy_dir), print_dir.as_ref()]
+        .into_iter()
+        .flatten()
+    {
         std::fs::DirBuilder::new()
             .recursive(true)
             .mode(0o700)
@@ -574,11 +580,12 @@ pub fn start(req: &Request<'_>) -> Result<Layer> {
     crate::stage("dbus: checks done");
     let (stop, stopped) = std::sync::mpsc::channel::<()>();
     let (scope_tx, scope_rx) = std::sync::mpsc::channel::<bool>();
-    let (runtime_dir, app_id, work_dir, pdir) = (
+    let (runtime_dir, app_id, work_dir, pdir, cups_dir) = (
         req.runtime_dir.to_path_buf(),
         man.app.id.clone(),
         dir.clone(),
         proxy_dir.clone(),
+        print_dir.clone(),
     );
     // When the desktop started the app in a scope that already gives it its identity, the stub stays in that scope: no
     // scope is made, the proxy and the app are in it.
@@ -613,6 +620,7 @@ pub fn start(req: &Request<'_>) -> Result<Layer> {
                     &args,
                 )?;
                 guard.also.push(work_dir.clone());
+                guard.also.extend(cups_dir.clone());
                 let mut a11y_ok = false;
                 if let Some(addr) = a11y_address(&bus) {
                     match spawn_proxy(&proxy, &addr, &work_dir, "a11y", &dbus::a11y_proxy_args()) {
@@ -654,11 +662,27 @@ pub fn start(req: &Request<'_>) -> Result<Layer> {
                             })
                     }
                 };
+                // The print socket, made under another name and put in place with the bus socket.
+                let print = match &cups_dir {
+                    Some(d) => {
+                        let pending = d.join(".cups.sock");
+                        let _ = std::fs::remove_file(&pending);
+                        let l = UnixListener::bind(&pending)
+                            .with_context(|| format!("cannot make {}", pending.display()))?;
+                        std::fs::set_permissions(
+                            &pending,
+                            std::os::unix::fs::PermissionsExt::from_mode(0o600),
+                        )?;
+                        Some((l, crate::busrouter::cups_socket()))
+                    }
+                    None => None,
+                };
                 guard.attachment = Some(crate::busrouter::attach(
                     &spec,
                     listener,
                     pdir.join("real"),
                     opener,
+                    print,
                 )?);
                 await_proxy(&mut guard, "real")?;
                 if let Some(g2) = guard.a11y.as_mut() {
@@ -670,6 +694,10 @@ pub fn start(req: &Request<'_>) -> Result<Layer> {
                         guard.a11y = None;
                         let _ = std::fs::write(work_dir.join(A11Y_FAILED), "");
                     }
+                }
+                if let Some(d) = &cups_dir {
+                    std::fs::rename(d.join(".cups.sock"), d.join("cups.sock"))
+                        .context("cannot put the print socket in place")?;
                 }
                 std::fs::rename(&pending, work_dir.join("bus"))
                     .context("cannot put the bus socket in place")?;
@@ -693,13 +721,21 @@ pub fn start(req: &Request<'_>) -> Result<Layer> {
                     let _ = stopped.recv();
                     let _ = std::fs::remove_dir_all(&work_dir);
                     let _ = std::fs::remove_dir_all(&pdir);
+                    if let Some(d) = &cups_dir {
+                        let _ = std::fs::remove_dir_all(d);
+                    }
                 }
             }
         })?;
     let in_view = req.runtime_dir.join("panpak/dbus");
     let view_bus = req.runtime_dir.join("bus");
     let mut mounts = vec![Mount::ro(dir.clone(), in_view.clone())];
-    let landlock_sockets = vec![in_view.join("bus"), in_view.join("a11y")];
+    let mut landlock_sockets = vec![in_view.join("bus"), in_view.join("a11y")];
+    // libcups looks for `/run/cups/cups.sock` first: the print socket is there, and no variable is needed.
+    if let Some(d) = &print_dir {
+        mounts.push(Mount::ro(d.clone(), PathBuf::from(VIEW_CUPS_DIR)));
+        landlock_sockets.push(Path::new(VIEW_CUPS_DIR).join("cups.sock"));
+    }
     // The app's folder of the document portal (empty until the stub grants a document).
     let by_app = req.runtime_dir.join("doc/by-app");
     if by_app.is_dir() {
@@ -735,6 +771,12 @@ pub fn start(req: &Request<'_>) -> Result<Layer> {
         "disabled:".to_string(),
     )];
     let mut remove_back = vec!["GTK_USE_PORTAL".to_string(), "IBUS_USE_PORTAL".to_string()];
+    // A `CUPS_SERVER` that names a socket of the system would send libcups past the print socket, to a path that is not in the view.
+    if print_dir.is_some()
+        && std::env::var_os("CUPS_SERVER").is_some_and(|v| Path::new(&v).is_absolute())
+    {
+        env.push(("CUPS_SERVER", format!("{VIEW_CUPS_DIR}/cups.sock")));
+    }
     if !launch_env("QT_QPA_PLATFORMTHEME") {
         env.push(("QT_QPA_PLATFORMTHEME", "xdgdesktopportal".to_string()));
         remove_back.push("QT_QPA_PLATFORMTHEME".to_string());
@@ -764,6 +806,20 @@ pub fn start(req: &Request<'_>) -> Result<Layer> {
 
 /// The file the worker leaves in the proxy folder when it could not make the scope or start the proxy.
 const FAILED: &str = "failed";
+/// The folder of the print socket in the view.
+const VIEW_CUPS_DIR: &str = "/run/cups";
+
+/// The app prints through the print socket: it has the permission `printing`, and its manifest does not list the socket of cupsd itself.
+pub fn printing(perms: Option<&panpak_core::Permissions>) -> bool {
+    perms.is_some_and(|p| {
+        p.printing == Some(true)
+            && !p
+                .sockets_allow
+                .iter()
+                .flatten()
+                .any(|s| s == "/run/cups/cups.sock" || s == "/var/run/cups/cups.sock")
+    })
+}
 /// The file the worker leaves when there is no accessibility bus or its proxy could not be made.
 const A11Y_FAILED: &str = "a11y-failed";
 

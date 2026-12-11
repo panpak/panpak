@@ -5084,6 +5084,7 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
         }
     }
     let x11 = detects_xcb_only(&tree)?;
+    let printing = detects_libcups(&tree)?;
     let name = name_ov
         .map(|s| s.to_string())
         .or(dname)
@@ -5136,10 +5137,22 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
         if x11 && !declared.contains("x11") {
             eprintln!("panpak convert: WARNING: this app has only the xcb plugin and {} does not declare x11: it will probably not start on Wayland", file.display());
         }
+        if printing && !declared.contains("printing") {
+            eprintln!("panpak convert: WARNING: this app uses libcups and {} does not declare printing: it will not be able to print", file.display());
+        }
         toml.push_str(&declared);
-    } else if x11 {
-        eprintln!("panpak convert: xcb-only app detected: declaring [permissions] x11 = true (verify before distributing)");
-        toml.push_str("[permissions]\nx11 = true\n");
+    } else if x11 || printing {
+        toml.push_str("[permissions]\n");
+        if x11 {
+            eprintln!("panpak convert: xcb-only app detected: declaring [permissions] x11 = true (verify before distributing)");
+            toml.push_str("x11 = true\n");
+        }
+        if printing {
+            eprintln!(
+                "panpak convert: the app uses libcups: declaring [permissions] printing = true"
+            );
+            toml.push_str("printing = true\n");
+        }
     }
     // The window class and the icons: the desktop groups windows by the class and shows the icon in the menu.
     let mut desktop_keys = String::new();
@@ -5474,6 +5487,140 @@ fn detects_xcb_only(tree: &Path) -> Result<bool> {
         }
     }
     Ok(xcb && !wayland)
+}
+
+/// The standard output of `lpstat` with these arguments, or `None` when it is not there, fails to start or takes more than 5 seconds (`-e` looks
+/// for printers on the network). `lpstat -v` with no queue fails and prints nothing: that is an empty list.
+fn lpstat_within(args: &[&str]) -> Option<String> {
+    let mut child = std::process::Command::new("lpstat")
+        .args(args)
+        .env("LC_ALL", "C")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut out = child.stdout.take()?;
+    let reader = std::thread::spawn(move || {
+        let mut s = String::new();
+        let _ = std::io::Read::read_to_string(&mut out, &mut s);
+        s
+    });
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => return reader.join().ok(),
+            Ok(None) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(50))
+            }
+            _ => {
+                // Our own child, by its handle.
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+}
+
+/// The printers of `lpstat -e` (every destination libcups knows, also the ones found on the network) that are not queues of cupsd. The queues are
+/// the lines `device for NAME: URI` of `lpstat -v`; a queue made for a printer found on the network has a `dnssd://` address with the name of
+/// the service, which libcups turns into the name it lists (every run of other characters than letters and digits becomes `_`). Names of CUPS
+/// do not differ by case only.
+fn discovered_only(found: &str, devices: &str) -> Vec<String> {
+    let cups_name = |s: &str| -> String {
+        let mut out = String::new();
+        for c in s.chars() {
+            if c.is_ascii_alphanumeric() {
+                out.push(c);
+            } else if !out.is_empty() && !out.ends_with('_') {
+                out.push('_');
+            }
+        }
+        out.trim_end_matches('_').to_lowercase()
+    };
+    let mut known = std::collections::BTreeSet::new();
+    for l in devices.lines() {
+        let Some((name, uri)) = l
+            .strip_prefix("device for ")
+            .and_then(|r| r.split_once(": "))
+        else {
+            continue;
+        };
+        known.insert(name.trim().to_lowercase());
+        if let Some(host) = uri.trim().strip_prefix("dnssd://") {
+            let host = host.split('/').next().unwrap_or("");
+            let decoded = percent_decode(host);
+            known.insert(cups_name(decoded.split("._").next().unwrap_or("")));
+        }
+    }
+    let mut out: Vec<String> = found
+        .lines()
+        .map(str::trim)
+        .filter(|n| {
+            !n.is_empty() && !known.contains(&n.to_lowercase()) && !known.contains(&cups_name(n))
+        })
+        .map(String::from)
+        .collect();
+    out.dedup();
+    out
+}
+
+/// `%XX` decoded; a `%` that is not followed by two hex digits stays as it is.
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let hex = (b[i] == b'%')
+            .then(|| b.get(i + 1..i + 3))
+            .flatten()
+            .filter(|h| h.iter().all(u8::is_ascii_hexdigit))
+            .and_then(|h| u8::from_str_radix(std::str::from_utf8(h).ok()?, 16).ok());
+        match hex {
+            Some(v) => {
+                out.push(v);
+                i += 3;
+            }
+            None => {
+                out.push(b[i]);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// The app prints with CUPS: a file of the tree is libcups, or an ELF file of the tree needs it (an AppImage leaves libcups to the system).
+/// `convert` then gives it the permission `printing`.
+fn detects_libcups(tree: &Path) -> Result<bool> {
+    let is_cups = |n: &str| n.starts_with("libcups.so.");
+    let mut stack = vec![tree.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        for entry in fs::read_dir(dir)? {
+            let entry = entry?;
+            let kind = entry.file_type()?;
+            if kind.is_symlink() {
+                continue;
+            }
+            if kind.is_dir() {
+                stack.push(entry.path());
+                continue;
+            }
+            if is_cups(&entry.file_name().to_string_lossy()) {
+                return Ok(true);
+            }
+            let mut magic = [0u8; 4];
+            let elf = File::open(entry.path())
+                .and_then(|mut f| std::io::Read::read_exact(&mut f, &mut magic))
+                .is_ok()
+                && magic == *b"\x7fELF";
+            if elf && elf_needs(&entry.path())?.iter().any(|n| is_cups(n)) {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
 }
 
 /// Version comparison (anti-downgrade): numbers against numbers, lexical rest.
@@ -7925,6 +8072,15 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
         println!("OK   GVfs: the file services of the system are installed (an app with the permission `gvfs` can open network locations, shared folders and drives)");
     } else {
         println!("NOTE GVfs: the file services of the system are not installed; an app that asks for the permission `gvfs` runs without network locations, shared folders and drives");
+    }
+    // An app prints only on the queues of cupsd: a printer that libcups finds on the network but that is not set up is not one (docs/PRINTING.md).
+    let found = lpstat_within(&["-e"]);
+    let queues = lpstat_within(&["-v"]);
+    if let (Some(found), Some(queues)) = (found, queues) {
+        let only = discovered_only(&found, &queues);
+        if !only.is_empty() {
+            println!("NOTE printing: Printers found on the network but not set up on this computer: {}. Apps in Panpak print only on printers that are set up. To set one up, add it in your system's printer settings.", only.join(", "));
+        }
     }
     if panpak_core::detect_abi().is_ok_and(|a| a < landlock::ABI::V5) {
         println!("NOTE device ioctl: Landlock V5 (Linux 6.10) is needed to refuse ioctl on devices; on this kernel an app may use the ioctl of any device it can open (/dev/null, /dev/zero, /dev/tty and /dev/dri only are reachable)");
@@ -10613,6 +10769,43 @@ mod tests {
         // strtab at 240: "\0libc.so.6\0".
         b[241..250].copy_from_slice(b"libc.so.6");
         b
+    }
+
+    #[test]
+    fn printers_found_on_the_network_are_the_ones_that_are_not_queues() {
+        let found = "Office\nDisco\nproto\nHP_OfficeJet_4650_series_DA85C5\n";
+        let devices = "device for Office: ipp://office.local/ipp/print\ndevice for Proto: implicitclass://Proto/\n\
+                       device for OfficeJet-4650: dnssd://HP%20OfficeJet%204650%20series%20%5BDA85C5%5D._ipp._tcp.local/?uuid=1c852a4d\n";
+        assert_eq!(discovered_only(found, devices), ["Disco"]);
+        assert!(discovered_only("", "").is_empty());
+        assert_eq!(discovered_only("A\n", ""), ["A"]);
+    }
+
+    #[test]
+    fn libcups_is_found_by_name_or_in_dt_needed() {
+        let dir = std::env::temp_dir().join(format!("panpak-cups-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("usr/lib")).unwrap();
+        fs::write(dir.join("usr/lib/app"), tiny_elf()).unwrap();
+        assert!(!detects_libcups(&dir).unwrap());
+        // The same ELF, with `libcups.so.2` in place of `libc.so.6`: the string table, its size and the size of the segment grow.
+        let mut b = tiny_elf();
+        b.truncate(241);
+        b.extend_from_slice(b"libcups.so.2\0");
+        b[216..224].copy_from_slice(&14u64.to_le_bytes());
+        let len = (b.len() as u64).to_le_bytes();
+        b[104..112].copy_from_slice(&len);
+        b[112..120].copy_from_slice(&len);
+        fs::write(dir.join("usr/lib/app"), &b).unwrap();
+        assert_eq!(
+            elf_needs(&dir.join("usr/lib/app")).unwrap(),
+            ["libcups.so.2"]
+        );
+        assert!(detects_libcups(&dir).unwrap());
+        fs::write(dir.join("usr/lib/app"), tiny_elf()).unwrap();
+        fs::write(dir.join("usr/lib/libcups.so.2"), b"not an ELF").unwrap();
+        assert!(detects_libcups(&dir).unwrap());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -259,6 +259,9 @@ msgstr ""
 msgid "Play sound and use the microphone"
 msgstr ""
 
+msgid "Print on the printers set up on this computer"
+msgstr ""
+
 msgid "Programs that the app writes into its own folders (downloaded, unpacked or built) can be run. Without this, nothing it can write can be executed."
 msgstr ""
 

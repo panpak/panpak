@@ -152,6 +152,9 @@ msgstr "L'app può leggere i file in {folders}."
 msgid "Play sound and use the microphone"
 msgstr "Riprodurre l'audio e usare il microfono"
 
+msgid "Print on the printers set up on this computer"
+msgstr "Stampare sulle stampanti configurate su questo computer"
+
 msgid "Run programs that it downloads"
 msgstr "Esegue programmi che scarica"
 
