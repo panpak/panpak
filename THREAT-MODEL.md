@@ -717,13 +717,14 @@ properties filter are implemented; `camera` and `remote_desktop` are not impleme
   before anything goes up, and a subscription group is refused: with one, cupsd would send notices of the job to an address of the app's
   choice (`rss://` connects to any host), a way to the network for an app that has none. On the socket of cupsd itself, which Flatpak's
   `--socket=cups` gives, this works (tried on Ubuntu 24.04: cupsd's notifier connected to a local listener); through the router it is refused. What the app can still do: print as many pages as
-  it wants on any printer that is set up, and read the names, options and states of the printers; give its jobs another user's name (KL-46);
+  it wants on any printer that is set up, and read the names, options and states of the printers (the router puts the user's own name in every request: the app cannot give its jobs
+  another user's name, KL-46);
   send documents of its choice to the print filters of the system (Ghostscript and others, which run as `lp` outside the sandbox), or raw
   bytes to a printer (`application/vnd.cups-raw`), and fill the spool of cupsd up to its own limits (`MaxRequestSize`, `MaxJobs`). An app of
   Flatpak with `--socket=cups` can do all of this too. A request is read with limits (lines, headers, chunks, 1 MiB of attributes,
   30 seconds without a byte in the middle of a request and 30 seconds for the whole head (request line, headers and attributes), 32 connections, 1 MiB waiting in each direction).
   The router now parses the app's HTTP and IPP for an app with `printing`: a flaw in that part gives the attacker the router and, through the
-  stub, connections to cupsd as the user (see KL-31). Limits: KL-44, KL-45, KL-46.
+  stub, connections to cupsd as the user (see KL-31). Limits: KL-44, KL-45.
 - **GVfs** (spec §3.1.5, `permissions.gvfs`): an app that declares it can talk to the file services of the system (`org.gtk.vfs.*` on the host session bus) and reach the sockets of `gvfsd`. Through them it can read and
   change any file that the user can, **also outside its sandbox** (a file of a location mounted in the session; for the folder of the installer, KL-33), as an app of Flatpak with `--talk-name=org.gtk.vfs.*` can: GVfs does the work in a process of the session that Landlock does not confine. The permission is
   therefore shown as a high risk, the weight of the whole home folder, with that sentence on the screen of the permissions, and an update that adds it asks again. Without it nothing changes: the names are closed
@@ -1097,16 +1098,14 @@ Status of the project: pre-beta.
   private bus there is no print socket. A client that sends a request before it has read the answer to the previous one may lose that answer
   when the second request is refused (libcups waits for each answer). `docs/PRINTING.md`.
 - **KL-45 An app with the whole network reaches cupsd over TCP.** `network = true` without ports shares the network of the computer, and cupsd
-  listens on `localhost:631`: the app prints without the permission `printing` and without the filter. Over TCP, as through the print socket of the router (KL-46), cupsd believes the user name
-  that the client claims, so the app can see and cancel the jobs of another user by claiming that user's name (tried on Ubuntu 24.04, 26.04
-  and Fedora 45). A known limit of the beta. `docs/PRINTING.md`.
-- **KL-46 Through the print socket, a job carries the user name that the app writes.** The router does not authenticate to cupsd, as no
-  program that prints without a password does, and cupsd takes the owner of a job from the attribute `requesting-user-name`. An app with
-  `printing` can make jobs in another user's name (quotas, accounting) and add a document to another user's job that is still open
-  (between Create-Job and its last document). It cannot see or cancel jobs (KL-44). Read in the source of CUPS 2.4.7 (`get_username`,
-  the `@OWNER` check of the default policy), not tried. Any program of the computer, and an app of Flatpak with
-  `--socket=cups`, can do the same. A fix would be for the router to authenticate itself with the user's credentials (`PeerCred`); not done.
-  `docs/PRINTING.md`.
+  listens on `localhost:631`: the app prints without the permission `printing` and without the filter. Over TCP cupsd believes the user name that the client claims, so
+  the app can see and cancel the jobs of another user by claiming that user's name (tried on Ubuntu 24.04, 26.04 and Fedora 45). A known limit of the beta. `docs/PRINTING.md`.
+- **KL-46 Through the print socket, a job carried the user name that the app wrote (closed on 2026-12-11).** The router does not authenticate
+  to cupsd, and cupsd takes the owner of a job from the attribute `requesting-user-name`: an app with `printing` could make jobs in another
+  user's name and add a document to another user's open job. Now the router takes out every `requesting-user-name`
+  of the app and puts the user's own name, from the stub (unit test of `printfilter`, scenario K of `tests/privbus.py`). What remains: with
+  no name for the user (an account missing from `/etc/passwd` and no `USER` or `LOGNAME`), the jobs belong to "anonymous". Any program of
+  the computer, and an app of Flatpak with `--socket=cups`, can still claim any name. `docs/PRINTING.md`.
 - **KL-33 An app with `gvfs` can write the folder of the installer when a share of it is mounted.** The folder of the
   installer (`~/.local/share/panpak`: the store, the trees, the packages and the state) is not in the view of any app,
   and Landlock refuses it. But an app with the permission `gvfs` asks `gvfsd`, a process of the session that the sandbox

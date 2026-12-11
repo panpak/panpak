@@ -2,7 +2,7 @@
 # Printing
 
 An app with the permission `printing` can print on the printers set up on this computer. The rule is in `PANPAK-FORMAT.md` §3.1.5, and the
-limits are in `THREAT-MODEL.md` (KL-44, KL-45, KL-46). This page says how it works, what the app cannot do, and how it compares with Flatpak.
+limits are in `THREAT-MODEL.md` (KL-44, KL-45). This page says how it works, what the app cannot do, and how it compares with Flatpak.
 
 ## What the app gets
 
@@ -53,11 +53,14 @@ libcups, which cupsd uses to read requests, takes an end tag inside a collection
 the headers that go to cupsd itself (`Host`, `Content-Type`, the length or `chunked`). So `Authorization`, cookies and every other header of
 the app stay in the router.
 
-cupsd sees the router's connection with no authentication, as for any program of the computer that prints without a password. It takes the
-owner of a job from the `requesting-user-name` that the client writes: an app can give its jobs the name of another user (for quotas and
-accounting), and can add a document to a job of another user that is still open, as any program of the computer, or an app of Flatpak with
-`--socket=cups`, can (KL-46; `get_username` in CUPS 2.4.7 `scheduler/ipp.c`; read in the source, not tried). libcups writes the name of the
-user.
+cupsd sees the router's connection with no authentication, as for any program of the computer that prints without a password, and takes the
+owner of a job from the first attribute `requesting-user-name` of the request, in whatever group (`get_username` and `add_job` in CUPS 2.4.7
+`scheduler/ipp.c`). So the router takes out every `requesting-user-name` that the app wrote, with all its values, and puts the user's own name
+at the end of the operation attributes. An app cannot give its jobs the name of another user, or add a document to a job of another user that
+is still open; any program of the computer, or an app of Flatpak with `--socket=cups`, can. The name comes from the stub, outside the sandbox:
+the entry of the user in `/etc/passwd`, else `USER` or `LOGNAME`. With no name (an account that `/etc/passwd` does not list and no `USER`),
+the router puts none, and cupsd gives the jobs to "anonymous". The name is replaced, not checked: a name that libcups in the view gets wrong
+(an account the view does not know, `CUPS_USER`) does not stop the app from printing.
 
 A refused request gets an answer, then the connection closes (libcups 2.4.7 reports a connection closed without an answer as a success):
 
@@ -111,7 +114,8 @@ accepts the administration requests of that user on its socket **without a passw
 On Ubuntu 24.04 and Fedora, a client on the socket could also cancel the job of another user. A Flatpak app with `--socket=cups` can do the
 same on these systems. A Panpak app with `printing` cannot: the filter passes only the requests of the table above, whatever groups the user
 is in. On the socket of cupsd a client can also subscribe to the notices of its job with an `rss://` address, and cupsd then connects to that
-host (tried on Ubuntu 24.04): a Flatpak app without the network reaches the network that way; a Panpak app gets the subscription refused.
+host (tried on Ubuntu 24.04): a Flatpak app without the network reaches the network that way; a Panpak app gets the subscription refused. On that socket a client can also give its jobs any user name; through the router the name is
+always the user's.
 
 What Panpak does not do that Flatpak does: an app with `printing` cannot show the jobs or cancel them, cannot use a printer that is only
 found on the network, and cannot change the options of a printer that cups-browsed set up (above).

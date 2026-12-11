@@ -505,10 +505,13 @@ cupsd only these: a `POST` to `/`, `/printers/<name>` or `/classes/<name>` whose
 Get-Printer-Attributes, CUPS-Get-Default, CUPS-Get-Printers or CUPS-Get-Classes, and a `GET` of `/printers/<name>.ppd` or `/classes/<name>.ppd`. Nothing of a request
 MUST reach cupsd before the operation and the attributes are read (the request line, the headers, the first 8 bytes of the body and its attributes up to the
 end-of-attributes tag, at most 1 MiB, else HTTP 413). The attributes MUST be read as libcups reads them: the end-of-attributes tag counts only outside a
-collection, and a tag or a group inside a collection, a member with a name, an `endCollection` with a name or a value or outside a collection, and a
-`begCollection` with a value MUST be refused. The attributes MUST begin with the operation group, and the router MUST refuse any group other than operation, job
+collection, and a tag or a group inside a collection, a member with a name, a `memberAttrName` outside a collection, an `endCollection` with a name or a value or outside a
+collection, a `begCollection` with a value, more than 8 levels of collections and an extended value tag (`0x7f`) MUST be refused. The attributes MUST begin with the operation group, and the router MUST refuse any group other than operation, job
 and document attributes, a subscription group included (with one, cupsd would send notices of the job to an address chosen by the app, over the network for
-`rss://`); the headers that reach cupsd MUST be the router's own
+`rss://`). cupsd takes the owner of a job from the first attribute `requesting-user-name` of a request that has no authentication, in whatever group:
+the router MUST take out every attribute of that name outside a collection (with all its values) and MUST put one, `requesting-user-name` with the name of the
+user, at the end of the operation attributes. The name is the stub's: the entry of its uid in the user database, else `USER` or `LOGNAME`, 1 to 255 bytes
+without control characters; with none, the router puts no name (cupsd then says "anonymous"). The headers that reach cupsd MUST be the router's own
 (`Host`, `Content-Type`, `Content-Length` or `Transfer-Encoding: chunked`), so `Authorization` and every other header of the app stay in the router, and the router answers
 `Expect: 100-continue` itself. A refused request MUST be answered before the connection is closed, because libcups 2.4.7 reports a closed connection as a success (2.4.16 and 2.4.19 say "Broken pipe"): an
 operation that is not in the list with the IPP status `client-error-forbidden`, a request that is not well formed with HTTP 400, a method or a path that is not in
