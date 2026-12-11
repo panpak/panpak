@@ -4,9 +4,11 @@
 //!
 //! The bytes come from the app and are not trusted. The reader works without I/O (so that it can be fuzzed): it is fed what the app sent and
 //! gives back what goes to cupsd, what goes back to the app, and a refusal when the request is not one of the few it knows. Nothing of a
-//! request goes to cupsd before the request is known to be allowed: the request line, the headers and the first 8 bytes of the IPP body
-//! (version, operation, request id). The headers that go up are written here (`Host`, `Content-Type`, the framing); the app's own
-//! headers, `Authorization` included, never reach cupsd. A refusal is answered (libcups reports a closed connection as success) and
+//! request goes to cupsd before the request is known to be allowed: the request line, the headers, the first 8 bytes of the IPP body
+//! (version, operation, request id) and all its attributes, up to the end-of-attributes tag. The attributes are read for their groups
+//! only: operation, job and document attributes go on; a subscription group is refused (with one, cupsd would send notices of the job
+//! to an address the app chose, `rss://` over the network for one), so is any other group. The headers that go up are written here (`Host`, `Content-Type`, the framing); the app's own
+//! headers, `Authorization` included, never reach cupsd. A refusal is answered (libcups 2.4.7 reports a closed connection as a success) and
 //! the connection ends.
 
 /// Longest request line, header line or chunk size line, without its CRLF.
@@ -17,6 +19,8 @@ pub const MAX_HEADERS: usize = 32;
 pub const MAX_CHUNK: usize = 16 << 20;
 /// Longest path in a request line.
 const MAX_PATH: usize = 512;
+/// Most bytes of IPP attributes in one request (the version, operation, request id and the attributes, before the document).
+pub const MAX_ATTRS: usize = 1 << 20;
 
 /// The IPP operations that go to cupsd: printing, and reading the printers and their options.
 pub const ALLOWED: &[(u16, &str)] = &[
@@ -95,7 +99,63 @@ struct Body {
     path: String,
     chunked: bool,
     pending: Vec<u8>,
+    /// Where the next attribute (or tag) of `pending` starts, for a reading that goes on with the next piece.
+    scan: usize,
     decided: bool,
+}
+
+/// How far the attributes of an IPP request (after its first 8 bytes) have been read.
+#[derive(Debug, PartialEq, Eq)]
+enum Attrs {
+    /// The end-of-attributes tag ends at this offset.
+    End(usize),
+    /// More bytes are needed; the next attribute starts at this offset.
+    More(usize),
+}
+
+/// Read the attributes of `b` (the IPP body without its first 8 bytes) from `from`, a place where an attribute or a tag starts. The first
+/// group must be the operation attributes; the groups that may follow are job and document attributes.
+fn read_attrs(b: &[u8], from: usize) -> Result<Attrs, Refusal> {
+    let mut i = from;
+    loop {
+        let Some(&t) = b.get(i) else {
+            return Ok(Attrs::More(i));
+        };
+        if i == 0 && t != 0x01 {
+            return Err(bad("the attributes do not begin with the operation group"));
+        }
+        if t == 0x03 {
+            return Ok(Attrs::End(i + 1));
+        }
+        if t < 0x10 {
+            if !matches!(t, 0x01 | 0x02 | 0x09) {
+                return Err(Refusal {
+                    answer: Vec::new(),
+                    why: format!("attribute group 0x{t:02x}"),
+                });
+            }
+            i += 1;
+            continue;
+        }
+        if t == 0x7f {
+            return Err(bad("extended value tag"));
+        }
+        let len_at = |at: usize| {
+            b.get(at..at + 2)
+                .map(|l| u16::from_be_bytes([l[0], l[1]]) as usize)
+        };
+        let Some(name) = len_at(i + 1) else {
+            return Ok(Attrs::More(i));
+        };
+        let Some(value) = len_at(i + 3 + name) else {
+            return Ok(Attrs::More(i));
+        };
+        let next = i + 5 + name + value;
+        if next > b.len() {
+            return Ok(Attrs::More(i));
+        }
+        i = next;
+    }
 }
 
 /// The state of one connection of the app.
@@ -298,6 +358,11 @@ impl Filter {
     /// True while a request has started and is not complete: the router's time limit applies.
     pub fn mid_request(&self) -> bool {
         self.state != State::Head || !self.buf.is_empty() || self.req.is_some()
+    }
+
+    /// True while the request line and the headers of a request are being read (the router's limit on the whole head applies).
+    pub fn in_head(&self) -> bool {
+        self.state == State::Head && (!self.buf.is_empty() || self.req.is_some())
     }
 
     /// True after a refusal: nothing more is read.
@@ -525,6 +590,7 @@ impl Filter {
             path: r.path,
             chunked: framing.is_none(),
             pending: Vec::new(),
+            scan: 0,
             decided: false,
         });
         self.state = match framing {
@@ -551,6 +617,27 @@ impl Filter {
                     why: format!("operation 0x{op:04x} at {}", b.path),
                 });
             }
+            match read_attrs(&b.pending[8..], b.scan) {
+                Ok(Attrs::End(_)) => {}
+                Ok(Attrs::More(at)) => {
+                    if b.pending.len() > MAX_ATTRS {
+                        return Err(refuse(
+                            413,
+                            "Request Entity Too Large",
+                            "attributes too long",
+                        ));
+                    }
+                    b.scan = at;
+                    return Ok(());
+                }
+                Err(mut r) => {
+                    if r.answer.is_empty() {
+                        r.answer = forbidden(&b.pending[..8]);
+                    }
+                    r.why = format!("{} in 0x{op:04x} at {}", r.why, b.path);
+                    return Err(r);
+                }
+            }
             b.decided = true;
             fed.up.extend_from_slice(&b.head);
             fed.forwarded.push(Forwarded {
@@ -574,7 +661,7 @@ impl Filter {
     fn end_request(&mut self, fed: &mut Fed) -> Result<(), Refusal> {
         let b = self.body.take().expect("a body");
         if !b.decided {
-            return Err(bad("an IPP request has at least 8 bytes"));
+            return Err(bad("an IPP request ends before its end-of-attributes tag"));
         }
         if b.chunked {
             fed.up.extend_from_slice(b"0\r\n\r\n");
@@ -675,7 +762,7 @@ mod tests {
         let r = f.feed(head);
         assert!(r.up.is_empty());
         assert_eq!(r.app, b"HTTP/1.1 100 Continue\r\n\r\n");
-        assert!(f.mid_request());
+        assert!(f.mid_request() && !f.in_head());
         let r = f.feed(&ipp(0x4001, b"")[..5]);
         assert!(r.up.is_empty());
         let r = f.feed(&[0, 0, 7, 1, 3]);
@@ -690,11 +777,11 @@ mod tests {
     fn a_chunked_body_is_framed_again() {
         let mut f = Filter::new();
         let head = b"POST /printers/a HTTP/1.1\r\nContent-Type: application/ipp\r\nTransfer-Encoding: chunked\r\n\r\n";
-        let body = ipp(0x0006, b"document");
+        let body = ipp(0x0006, b"\x01\x03document");
         let mut req = head.to_vec();
         req.extend_from_slice(b"3\r\n");
         req.extend_from_slice(&body[..3]);
-        req.extend_from_slice(b"\r\nd\r\n");
+        req.extend_from_slice(format!("\r\n{:x}\r\n", body.len() - 3).as_bytes());
         req.extend_from_slice(&body[3..]);
         req.extend_from_slice(b"\r\n0\r\n\r\n");
         let r = feed_bytewise(&mut f, &req);
@@ -794,10 +881,104 @@ mod tests {
         assert!(f.feed(&vec![b'a'; MAX_LINE + 2]).refusal.is_some());
     }
 
+    /// One attribute: value tag, name, value.
+    fn attr(tag: u8, name: &str, value: &[u8]) -> Vec<u8> {
+        let mut v = vec![tag];
+        v.extend_from_slice(&(name.len() as u16).to_be_bytes());
+        v.extend_from_slice(name.as_bytes());
+        v.extend_from_slice(&(value.len() as u16).to_be_bytes());
+        v.extend_from_slice(value);
+        v
+    }
+
+    #[test]
+    fn the_attributes_are_read_before_anything_goes_up_and_a_subscription_is_refused() {
+        let op = [
+            vec![0x01],
+            attr(0x47, "attributes-charset", b"utf-8"),
+            attr(0x45, "printer-uri", b"ipp://localhost/printers/p"),
+        ]
+        .concat();
+        let job = [vec![0x02], attr(0x42, "job-name", b"report"), vec![0x09]].concat();
+        // A job with its attributes and a document: it goes up whole, also fed byte by byte.
+        let good = ipp(
+            0x0002,
+            &[op.clone(), job.clone(), vec![0x03], b"%PDF-1.7".to_vec()].concat(),
+        );
+        for bytewise in [false, true] {
+            let mut f = Filter::new();
+            let req = post("/printers/p", "", &good);
+            let r = if bytewise {
+                feed_bytewise(&mut f, &req)
+            } else {
+                f.feed(&req)
+            };
+            assert!(r.refusal.is_none(), "{:?}", r.refusal);
+            assert!(r.up.ends_with(&good));
+        }
+        // Nothing goes up while the attributes are not all there.
+        let mut f = Filter::new();
+        let req = post("/printers/p", "", &good);
+        let cut = req.len() - good.len() + 8 + op.len() + job.len();
+        assert!(f.feed(&req[..cut]).up.is_empty());
+        assert!(!f.feed(&req[cut..]).up.is_empty());
+        // A subscription group (cupsd would send notices to an address of the app), or a group that a client does not send: refused with an
+        // IPP answer, and nothing goes up.
+        let sub = [
+            vec![0x06],
+            attr(0x45, "notify-recipient-uri", b"rss://example.org:80/x"),
+        ]
+        .concat();
+        for extra in [
+            sub,
+            vec![0x04],
+            vec![0x05],
+            vec![0x07],
+            vec![0x00],
+            vec![0x0a],
+        ] {
+            let body = ipp(0x0005, &[op.clone(), extra.clone(), vec![0x03]].concat());
+            let mut f = Filter::new();
+            let r = feed_bytewise(&mut f, &post("/printers/p", "", &body));
+            assert!(r.up.is_empty(), "{extra:02x?}");
+            let ans = r.refusal.expect("refused").answer;
+            assert!(ans.starts_with(b"HTTP/1.1 200 OK\r\n"), "{extra:02x?}");
+            assert!(f.closed());
+        }
+        // Not well formed: no operation group first, an extended tag, a body that ends before the end tag, attributes that do not end.
+        for body in [
+            ipp(0x0002, &[job.clone(), vec![0x03]].concat()),
+            ipp(0x0002, &[vec![0x01, 0x7f, 0, 0, 0, 0], vec![0x03]].concat()),
+            ipp(0x4002, b"\x01"),
+            ipp(0x4002, b""),
+        ] {
+            let mut f = Filter::new();
+            let r = f.feed(&post("/", "", &body));
+            assert!(r.up.is_empty());
+            assert!(r.refusal.is_some());
+        }
+        let mut f = Filter::new();
+        let long = attr(0x41, "x", &[b'a'; 60000]);
+        let mut req = b"POST / HTTP/1.1\r\nContent-Type: application/ipp\r\nTransfer-Encoding: chunked\r\n\r\n".to_vec();
+        let mut body = ipp(0x4002, b"\x01");
+        while body.len() <= MAX_ATTRS {
+            body.extend_from_slice(&long);
+        }
+        req.extend_from_slice(format!("{:x}\r\n", body.len()).as_bytes());
+        req.extend_from_slice(&body);
+        let r = f.feed(&req);
+        assert!(r.up.is_empty());
+        assert!(String::from_utf8_lossy(&r.refusal.unwrap().answer).starts_with("HTTP/1.1 413"));
+    }
+
     #[test]
     fn two_requests_on_one_connection() {
         let mut f = Filter::new();
-        let mut req = post("/", "", &ipp(0x4001, b""));
+        assert!(!f.in_head());
+        f.feed(b"POST");
+        assert!(f.in_head());
+        let mut f = Filter::new();
+        let mut req = post("/", "", &ipp(0x4001, b"\x01\x03"));
         req.extend(post("/printers/p", "", &ipp(0x000B, b"\x01\x03")));
         let r = f.feed(&req);
         assert!(r.refusal.is_none());
