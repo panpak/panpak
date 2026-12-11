@@ -53,6 +53,9 @@ const MAX_PRINT_CONNS: usize = 32;
 /// A print request that has started must keep coming: after this long without a byte from the app (and without a byte sent on to cupsd), it
 /// is answered and the connection ends.
 const PRINT_READ_LIMIT: Duration = Duration::from_secs(30);
+/// The request line and the headers of a print request must all come within this time of their first byte (a client that sends a byte now
+/// and then does not keep a connection open for ever).
+const PRINT_HEAD_LIMIT: Duration = Duration::from_secs(30);
 /// A print connection that is ending (a refusal, or cupsd closed it) and whose app does not read what is left.
 const PRINT_END_LIMIT: Duration = Duration::from_secs(10);
 /// Bytes waiting in one direction of a print connection before the other side is no longer read (flow control: a document can be large).
@@ -312,6 +315,8 @@ struct PrintConn {
     to_up: Vec<u8>,
     /// The last byte read from the app or written to cupsd.
     progress: Instant,
+    /// When the head of the request being read began.
+    head_since: Option<Instant>,
     /// Nothing more is read; the connection ends when `to_app` is written.
     ending: Option<Instant>,
 }
@@ -626,7 +631,12 @@ impl Process {
         }
         // SAFETY: a new descriptor from accept4.
         let app = unsafe { OwnedFd::from_raw_fd(fd) };
-        if peer_uid(fd) != Some(self.uid) || self.prints.len() >= MAX_PRINT_CONNS {
+        if peer_uid(fd) != Some(self.uid) {
+            return;
+        }
+        if self.prints.len() >= MAX_PRINT_CONNS {
+            // Answered, not only closed (libcups 2.4.7 takes a closed connection for a success); one try, the socket is new and empty.
+            let _ = send_with_fds(fd, &printfilter::unavailable(), &[]);
             return;
         }
         let id = self.next_print;
@@ -642,6 +652,7 @@ impl Process {
                 to_app: Vec::new(),
                 to_up: Vec::new(),
                 progress: Instant::now(),
+                head_since: None,
                 ending: None,
             },
         );
@@ -737,9 +748,15 @@ impl Process {
                     }
                 }
             }
+            if !c.filter.in_head() {
+                c.head_since = None;
+            } else if c.head_since.is_none() {
+                c.head_since = Some(Instant::now());
+            }
+            let head_late = c.head_since.is_some_and(|t| t.elapsed() > PRINT_HEAD_LIMIT);
             if c.ending.is_none()
                 && c.filter.mid_request()
-                && c.progress.elapsed() > PRINT_READ_LIMIT
+                && (c.progress.elapsed() > PRINT_READ_LIMIT || head_late)
             {
                 c.to_app.extend_from_slice(&printfilter::timed_out());
                 c.ending = Some(Instant::now());
@@ -1490,6 +1507,47 @@ fn connect_or_start(spec: &Spec) -> Result<UnixStream> {
     Ok(stream)
 }
 
+/// A non-blocking connection to a socket: when its queue of waiting connections is full the answer is an error at once, not a wait (this thread
+/// also serves the connections of the bus).
+fn connect_nonblocking(path: &Path) -> std::io::Result<OwnedFd> {
+    use std::os::unix::ffi::OsStrExt;
+    let bytes = path.as_os_str().as_bytes();
+    // SAFETY: sockaddr_un is plain data.
+    let mut addr: libc::sockaddr_un = unsafe { std::mem::zeroed() };
+    if bytes.len() >= addr.sun_path.len() || bytes.contains(&0) {
+        return Err(std::io::Error::other("socket path too long"));
+    }
+    addr.sun_family = libc::AF_UNIX as libc::sa_family_t;
+    for (d, s) in addr.sun_path.iter_mut().zip(bytes) {
+        *d = *s as libc::c_char;
+    }
+    // SAFETY: socket with constant arguments; the descriptor is owned right away.
+    let fd = unsafe {
+        libc::socket(
+            libc::AF_UNIX,
+            libc::SOCK_STREAM | libc::SOCK_NONBLOCK | libc::SOCK_CLOEXEC,
+            0,
+        )
+    };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    // SAFETY: a new descriptor from socket.
+    let sock = unsafe { OwnedFd::from_raw_fd(fd) };
+    // SAFETY: a valid descriptor and an address of the stated size.
+    let r = unsafe {
+        libc::connect(
+            fd,
+            (&addr as *const libc::sockaddr_un).cast(),
+            std::mem::size_of::<libc::sockaddr_un>() as libc::socklen_t,
+        )
+    };
+    if r != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(sock)
+}
+
 /// Connect to the proxy of the copy and finish the handshake, so that the router gets a connection that is ready for messages.
 fn connect_upstream(path: &Path) -> Result<UnixStream> {
     let mut s =
@@ -1595,14 +1653,15 @@ pub fn attach(
                 while let Some(p) = buf.iter().position(|b| *b == b'\n') {
                     let line: Vec<u8> = buf.drain(..=p).collect();
                     let line = String::from_utf8_lossy(&line[..line.len() - 1]).to_string();
-                    // A connection to cupsd: a connect to a socket does not wait for the other side.
+                    // A connection to cupsd, non-blocking: when cupsd does not take connections (its queue is full, or it is stopped) the
+                    // answer is PNOUP at once and the connections of the bus, served by this thread too, do not wait.
                     if let Some(id) = line
                         .strip_prefix("PRINT ")
                         .and_then(|x| x.parse::<u64>().ok())
                     {
-                        let s = cups.as_deref().map(UnixStream::connect);
+                        let s = cups.as_deref().map(connect_nonblocking);
                         let sent = match s {
-                            Some(Ok(s)) if s.set_nonblocking(true).is_ok() => send_with_fds(
+                            Some(Ok(s)) => send_with_fds(
                                 ctl_w.as_raw_fd(),
                                 format!("PFD {id}\n").as_bytes(),
                                 &[s.as_raw_fd()],
