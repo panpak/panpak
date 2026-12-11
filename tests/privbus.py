@@ -121,6 +121,16 @@ if mode == "print":
         res["continue"] = first.decode("latin-1")
         c.sendall(body)
         res["create"] = answer(c)
+        # 33 connections at once, besides the one still open: the router takes 32 for an app and answers the next one with 503.
+        many = [conn() for _ in range(33)]
+        res["full"] = answer(many[-1])
+        for m in many:
+            m.close()
+        c.close()
+        time.sleep(0.5)
+        c = conn()
+        c.sendall(post("/", 0x4002))
+        res["after_full"] = answer(c)
     done()
     sys.exit(0)
 bus = os.environ.get("DBUS_SESSION_BUS_ADDRESS", "")
@@ -880,7 +890,7 @@ class FakeCupsd:
         path.unlink(missing_ok=True)
         self.srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.srv.bind(str(path))
-        self.srv.listen(8)
+        self.srv.listen(128)
         threading.Thread(target=self.loop, daemon=True).start()
 
     def loop(self):
@@ -941,9 +951,12 @@ def scenario_printing(lab):
     need(r['continue'] == 'HTTP/1.1 100 Continue\r\n\r\n' and r['create'].get('status') == 'HTTP/1.1 200 OK', f'K: Create-Job with Expect: {r["continue"]!r} {r["create"]}')
     heads = [g.split(b'\r\n\r\n', 1)[0].decode('latin-1') for g in fake.got]
     need(heads == ['POST / HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/ipp\r\nContent-Length: 10',
-                   'POST /printers/office HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/ipp\r\nContent-Length: 10'],
+                   'POST /printers/office HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/ipp\r\nContent-Length: 10',
+                   'POST / HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/ipp\r\nContent-Length: 10'],
          f'K: what reached cupsd: {heads}')
-    need([g[-10:][2:4] for g in fake.got] == [b'\x40\x02', b'\x00\x05'], f'K: the operations that reached cupsd: {fake.got}')
+    need([g[-10:][2:4] for g in fake.got] == [b'\x40\x02', b'\x00\x05', b'\x40\x02'], f'K: the operations that reached cupsd: {fake.got}')
+    need(r['full'].get('status') == 'HTTP/1.1 503 Service Unavailable', f'K: a connection beyond the 32 of an app: {r["full"]}')
+    need(r['after_full'].get('status') == 'HTTP/1.1 200 OK', f'K: a connection after the others closed: {r["after_full"]}')
     # No cupsd: the app is told at once.
     lab.env['CUPS_SERVER'] = str(lab.work / 'no-cupsd.sock')
     r = lab.run(app, 'print', 'nocups')

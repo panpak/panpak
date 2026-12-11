@@ -5489,6 +5489,21 @@ fn detects_xcb_only(tree: &Path) -> Result<bool> {
     Ok(xcb && !wayland)
 }
 
+/// Most bytes read from one run of `lpstat`.
+const LPSTAT_MAX: u64 = 1 << 20;
+
+/// Text from outside to print in a terminal: lines, without control characters or the characters that change the direction of the text.
+fn printable(b: &[u8]) -> String {
+    String::from_utf8_lossy(b)
+        .chars()
+        .filter(|c| {
+            *c == '\n'
+                || !(c.is_control()
+                    || matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
+        })
+        .collect()
+}
+
 /// The standard output of `lpstat` with these arguments, or `None` when it is not there, fails to start or takes more than 5 seconds (`-e` looks
 /// for printers on the network). `lpstat -v` with no queue fails and prints nothing: that is an empty list.
 fn lpstat_within(args: &[&str]) -> Option<String> {
@@ -5504,13 +5519,10 @@ fn lpstat_within(args: &[&str]) -> Option<String> {
     // At most 1 MiB, and no control characters: the names come from the network (or from a server that client.conf names).
     let reader = std::thread::spawn(move || {
         let mut b = Vec::new();
-        let _ = std::io::Read::read_to_end(&mut std::io::Read::take(&mut out, 1 << 20), &mut b);
+        let _ = std::io::Read::read_to_end(&mut std::io::Read::take(&mut out, LPSTAT_MAX), &mut b);
         // Read to the end, so that a long output does not stop lpstat on a full pipe before the time limit.
         let _ = std::io::copy(&mut out, &mut std::io::sink());
-        String::from_utf8_lossy(&b)
-            .chars()
-            .filter(|c| *c == '\n' || !c.is_control())
-            .collect::<String>()
+        printable(&b)
     });
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     loop {
@@ -10800,6 +10812,11 @@ mod tests {
         fs::create_dir_all(dir.join("usr/lib")).unwrap();
         fs::write(dir.join("usr/lib/app"), tiny_elf()).unwrap();
         assert!(!detects_libcups(&dir).unwrap());
+        // A cut ELF file does not stop convert: the guess is only about libcups.
+        fs::write(dir.join("usr/lib/cut"), &tiny_elf()[..100]).unwrap();
+        assert!(elf_needs(&dir.join("usr/lib/cut")).is_err());
+        assert!(!detects_libcups(&dir).unwrap());
+        fs::remove_file(dir.join("usr/lib/cut")).unwrap();
         // The same ELF, with `libcups.so.2` in place of `libc.so.6`: the string table, its size and the size of the segment grow.
         let mut b = tiny_elf();
         b.truncate(241);
@@ -10818,6 +10835,14 @@ mod tests {
         fs::write(dir.join("usr/lib/libcups.so.2"), b"not an ELF").unwrap();
         assert!(detects_libcups(&dir).unwrap());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn what_lpstat_prints_is_shown_without_control_characters() {
+        assert_eq!(
+            printable(b"Office\x1b[2J\r\nB\xc3\xbcro\xe2\x80\xae_x\nHP\t\x00"),
+            "Office[2J\nB\u{fc}ro_x\nHP"
+        );
     }
 
     #[test]
