@@ -503,13 +503,17 @@ the cupsd of the system) and read them and their options. The runtime MUST put a
 view, where libcups looks first, and MUST NOT give the app the socket of cupsd itself. The router MUST read every request on it as untrusted data and MUST pass on to
 cupsd only these: a `POST` to `/`, `/printers/<name>` or `/classes/<name>` whose IPP operation is Print-Job, Validate-Job, Create-Job, Send-Document,
 Get-Printer-Attributes, CUPS-Get-Default, CUPS-Get-Printers or CUPS-Get-Classes, and a `GET` of `/printers/<name>.ppd` or `/classes/<name>.ppd`. Nothing of a request
-MUST reach cupsd before the operation is known (the request line, the headers and the first 8 bytes of the body); the headers that reach cupsd MUST be the router's own
+MUST reach cupsd before the operation and the attributes are read (the request line, the headers, the first 8 bytes of the body and its attributes up to the
+end-of-attributes tag, at most 1 MiB, else HTTP 413). The attributes MUST begin with the operation group, and the router MUST refuse any group other than operation, job
+and document attributes, a subscription group included (with one, cupsd would send notices of the job to an address chosen by the app, over the network for
+`rss://`); the headers that reach cupsd MUST be the router's own
 (`Host`, `Content-Type`, `Content-Length` or `Transfer-Encoding: chunked`), so `Authorization` and every other header of the app stay in the router, and the router answers
-`Expect: 100-continue` itself. A refused request MUST be answered before the connection is closed, because libcups reports a closed connection as a success: an
+`Expect: 100-continue` itself. A refused request MUST be answered before the connection is closed, because libcups 2.4.7 reports a closed connection as a success (2.4.16 and 2.4.19 say "Broken pipe"): an
 operation that is not in the list with the IPP status `client-error-forbidden`, a request that is not well formed with HTTP 400, a method or a path that is not in
-the list with HTTP 403. The router MUST refuse a lone CR or LF, a line longer than 1024 bytes, more than 32 headers, a header that matters given twice, both
+the list with HTTP 403, a refused attribute group with `client-error-forbidden`. The router MUST refuse a lone CR or LF, a line longer than 1024 bytes, more than 32 headers, a header that matters given twice, both
 `Content-Length` and `Transfer-Encoding`, a transfer coding other than `chunked`, a chunk with extensions or larger than 16 MiB, trailers, and a `Content-Encoding`
-other than `identity`. A request that has started and from which nothing comes for 30 seconds MUST be answered with HTTP 408 and closed; when cupsd cannot be reached
+other than `identity`. A request that has started and from which nothing comes for 30 seconds, or whose request line and headers have not all come 30 seconds after
+their first byte, MUST be answered with HTTP 408 and closed; when cupsd cannot be reached
 the app MUST be answered at once with HTTP 503. The cupsd is the socket named by `CUPS_SERVER` in the environment of the stub when it is a path, else
 `/run/cups/cups.sock`; when `CUPS_SERVER` is a path, the app gets `CUPS_SERVER=/run/cups/cups.sock`. A manifest that lists the socket of cupsd in `sockets_allow`
 gets that socket and no filter. The app cannot see the print queue, cancel a job (its own included), or add, change or remove a printer; a printer that libcups finds on
@@ -2477,7 +2481,7 @@ descriptors. The parser of the router is fuzzed (`fuzz_router`).
 
 *Printing.* With `permissions.printing` the stub of the copy also passes the router the listening socket of the print socket of the view (§3.1.5). For each
 connection of the app there, the router asks the stub for a connection to cupsd, and the filter of §3.1.5 stands between them; the router connects to nothing
-itself. At most 32 print connections are open at once for an app; bytes waiting in one direction (1 MiB) stop the reading of the other side until they are written. The
+itself. At most 32 print connections are open at once for an app (one more is answered with HTTP 503 and closed); bytes waiting in one direction (1 MiB) stop the reading of the other side until they are written. The
 reader of the requests is fuzzed (`fuzz_print`).
 
 *Accessibility.* The runtime asks the host for the address of the accessibility bus (`org.a11y.Bus.GetAddress`) and starts a second proxy for it with

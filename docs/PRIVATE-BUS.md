@@ -661,7 +661,8 @@ binds the listening socket there; it passes it with the others when it attaches.
 descriptor for each word, in that order, after the listener of the bus); for each connection of the app on the print socket the router writes
 `PRINT <n>`, and the stub answers `PFD <n>` with a connection to cupsd or `PNOUP <n>`, and the router then answers the app with HTTP 503. Since the words
 changed, the control socket and the lock of the router are now `router-2.sock` and `router-2.lock`: a copy of an older Panpak that is still running
-keeps its own router. The filter is `panpak-core::printfilter`, a reader without I/O; the router only moves bytes and keeps the time limits.
+keeps its own router. While both run, the copies of the two versions are on two private buses: a second start of the new version does not
+find a first copy of the old one through the bus (single instance), until the old copy ends. The filter is `panpak-core::printfilter`, a reader without I/O; the router only moves bytes and keeps the time limits.
 
 **Known limit of a converted app (input method module).** The router opens both input method portal names, but whether an app reaches an input method
 over the D-Bus portal path depends on the IM module the app itself carries, which a conversion takes from the AppImage unchanged. The AppImages

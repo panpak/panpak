@@ -173,6 +173,13 @@ The runtime then lets its calls to `org.gtk.vfs.*` reach the session bus of your
 the same as access to your whole home folder**: through GVfs the app can read and change any of your files, also outside its sandbox. `install` and `update` show it ("Can access network locations, shared folders and connected
 drives through your system's file services. This lets it read and modify any of your files.") and an update that adds it asks again. If GVfs is not installed (`panpak doctor` says it) the app works without those locations. Two limits: the FUSE tree is opened only if it is mounted when the app starts (a mount made later is seen at the next start of the app; if the paths of a share do not work, close the app and open it again), and a share that is stuck can stop an app that reads it. If `gvfsd-fuse` does not answer (stuck, or stopped and its mount left behind) the app starts without the tree and a line on standard error says so.
 
+## Printing (`printing`)
+
+An app that prints through CUPS (Qt apps, LibreOffice) declares `printing = true` in `[permissions]`; `panpak convert` declares it by itself
+when the AppImage uses libcups. The app prints on the printers set up on this computer and reads their options, through a filter: it cannot
+see the print queue, cancel jobs or change printers. `install` shows "Print on the printers set up on this computer". A printer found on the
+network but not set up cannot be used; `panpak doctor` names such printers. The details and the comparison with Flatpak: `docs/PRINTING.md`.
+
 ## Kept versions: going back
 
 An app that fails to start twice in a row after an update opens a window ("<app> doesn't start") that offers to go back to the last version that worked, or to try again; after "Go back" a notification says whether it worked. An app that does not start tells you why in a notification ("<app> didn't start"), at every failed start, with a button "Show details" that opens what the app wrote. A version

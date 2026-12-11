@@ -713,10 +713,16 @@ properties filter are implemented; `camera` and `remote_desktop` are not impleme
   Behind it is the router of its private bus, which passes to the cupsd of the system only the requests that print, read the printers or read
   the PPD of a printer, writes the headers that cupsd sees itself (never the app's `Authorization`), and answers every refusal before it closes
   the connection. The app never has the socket of cupsd. This is less than Flatpak's `--socket=cups`: on the test systems the default user
-  administers CUPS on its socket without a password, and the filter passes no administration request. What the app can still do: print as
-  many pages as it wants on any printer that is set up, and read the names, options and states of the printers. A request is read with
-  limits (lines, headers, chunks, 30 seconds without a byte in the middle of a request, 32 connections, 1 MiB waiting in each direction).
-  Limits: KL-44, KL-45.
+  administers CUPS on its socket without a password, and the filter passes no administration request. The attributes of a request are read
+  before anything goes up, and a subscription group is refused: with one, cupsd would send notices of the job to an address of the app's
+  choice (`rss://` connects to any host), a way to the network for an app that has none. What the app can still do: print as many pages as
+  it wants on any printer that is set up, and read the names, options and states of the printers; give its jobs another user's name (KL-46);
+  send documents of its choice to the print filters of the system (Ghostscript and others, which run as `lp` outside the sandbox), or raw
+  bytes to a printer (`application/vnd.cups-raw`), and fill the spool of cupsd up to its own limits (`MaxRequestSize`, `MaxJobs`). An app of
+  Flatpak with `--socket=cups` can do all of this too. A request is read with limits (lines, headers, chunks, 1 MiB of attributes,
+  30 seconds without a byte in the middle of a request and 30 seconds for the whole head, 32 connections, 1 MiB waiting in each direction).
+  The router now parses the app's HTTP and IPP for an app with `printing`: a flaw in that part gives the attacker the router and, through the
+  stub, connections to cupsd as the user (see KL-31). Limits: KL-44, KL-45, KL-46.
 - **GVfs** (spec §3.1.5, `permissions.gvfs`): an app that declares it can talk to the file services of the system (`org.gtk.vfs.*` on the host session bus) and reach the sockets of `gvfsd`. Through them it can read and
   change any file that the user can, **also outside its sandbox** (a file of a location mounted in the session; for the folder of the installer, KL-33), as an app of Flatpak with `--talk-name=org.gtk.vfs.*` can: GVfs does the work in a process of the session that Landlock does not confine. The permission is
   therefore shown as a high risk, the weight of the whole home folder, with that sentence on the screen of the permissions, and an update that adds it asks again. Without it nothing changes: the names are closed
@@ -797,7 +803,10 @@ Status of the project: pre-beta.
   tell the app's own name from the same name owned outside the sandbox (found with Ghostty: F22 and F23). Since 13p the names of an app are on a bus of its
   own, in a router process shared by the copies of that app, and none is on the host bus: the tests `tests/privbus.py` (A, B, C, F11, F22, F23) and
   `tests/dbus_filter.py` check that. What remains: the router reads the app's bytes and has no privileges (Landlock with no rule, seccomp allow list,
-  `RLIMIT_NPROC` 0, fuzzed parser); a flaw in it gives the attacker the router, not the user's session. The media alias of `permissions.mpris` is the one name
+  `RLIMIT_NPROC` 0, fuzzed parser); a flaw in it gives the attacker the router, not the user's session. For an app with `printing`, the
+  router also reads the app's requests to CUPS, and the stub gives it a new connection to cupsd for each `PRINT` (with the user's
+  credentials on the socket, and no limit on how many): a flaw in the print filter gives the attacker what a program of the user can do with
+  cupsd. On the test systems that includes administering CUPS without a password (`docs/PRINTING.md`), and taking every connection of cupsd. The media alias of `permissions.mpris` is the one name
   an app has on the host bus. The design is in `docs/PRIVATE-BUS.md`.
 - **KL-6 No keyring.** `org.freedesktop.secrets` is never given to an app, because it would
   expose every password of the user's keyring. In practice: apps that store a password
@@ -1080,13 +1089,20 @@ Status of the project: pre-beta.
   `XDG_ACTIVATION_TOKEN`/`DESKTOP_STARTUP_ID` from the launcher to the app and the app to use it; not done.
 - **KL-44 Printing has no queue and no discovered printers.** An app with `printing` cannot see the print queue or cancel a job, its own
   included, and cannot print on a printer that libcups finds on the network but that is not set up (that needs CUPS-Create-Local-Printer, an
-  administration operation); `panpak doctor` names those printers. The print socket is part of the router of the private bus: without a
+  administration operation); `panpak doctor` names those printers. On Ubuntu, the options of a printer that cups-browsed set up
+  (`implicitclass://`) fail for the same reason, while printing on it works (tried with the prototype). The print socket is part of the router of the private bus: without a
   private bus there is no print socket. A client that sends a request before it has read the answer to the previous one may lose that answer
   when the second request is refused (libcups waits for each answer). `docs/PRINTING.md`.
 - **KL-45 An app with the whole network reaches cupsd over TCP.** `network = true` without ports shares the network of the computer, and cupsd
-  listens on `localhost:631`: the app prints without the permission `printing` and without the filter. Over TCP cupsd believes the user name
+  listens on `localhost:631`: the app prints without the permission `printing` and without the filter. Over TCP, as on its socket (KL-46), cupsd believes the user name
   that the client claims, so the app can see and cancel the jobs of another user by claiming that user's name (tried on Ubuntu 24.04, 26.04
   and Fedora 45). A known limit of the beta. `docs/PRINTING.md`.
+- **KL-46 Through the print socket, a job carries the user name that the app writes.** The router does not authenticate to cupsd, as no
+  program that prints without a password does, and cupsd takes the owner of a job from the attribute `requesting-user-name`. An app with
+  `printing` can make jobs in another user's name (quotas, accounting) and add a document to another user's job that is still open
+  (between Create-Job and its last document). It cannot see or cancel jobs (KL-44). Any program of the computer, and an app of Flatpak with
+  `--socket=cups`, can do the same. A fix would be for the router to authenticate itself with the user's credentials (`PeerCred`); not done.
+  `docs/PRINTING.md`.
 - **KL-33 An app with `gvfs` can write the folder of the installer when a share of it is mounted.** The folder of the
   installer (`~/.local/share/panpak`: the store, the trees, the packages and the state) is not in the view of any app,
   and Landlock refuses it. But an app with the permission `gvfs` asks `gvfsd`, a process of the session that the sandbox

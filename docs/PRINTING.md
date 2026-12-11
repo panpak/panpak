@@ -2,7 +2,7 @@
 # Printing
 
 An app with the permission `printing` can print on the printers set up on this computer. The rule is in `PANPAK-FORMAT.md` §3.1.5, and the
-limits are in `THREAT-MODEL.md` (KL-44, KL-45). This page says how it works, what the app cannot do, and how it compares with Flatpak.
+limits are in `THREAT-MODEL.md` (KL-44, KL-45, KL-46). This page says how it works, what the app cannot do, and how it compares with Flatpak.
 
 ## What the app gets
 
@@ -33,15 +33,27 @@ The router reads every request as untrusted data and passes on only these:
 |---|---|
 | `POST /`, `/printers/<name>` or `/classes/<name>` with Print-Job, Validate-Job, Create-Job or Send-Document | printing |
 | the same with Get-Printer-Attributes, CUPS-Get-Default, CUPS-Get-Printers or CUPS-Get-Classes | the list of printers and their options |
-| `GET /printers/<name>.ppd` or `/classes/<name>.ppd` | the options of a printer, as the print windows of Qt and LibreOffice read them |
+| `GET /printers/<name>.ppd` or `/classes/<name>.ppd` | the options of a printer, as the print window of Qt reads them |
 
-This is the set that the print windows of Qt 6 (QOwnNotes) and LibreOffice 26.8 used on Ubuntu 24.04 and 26.04. Nothing more was needed,
-and nothing they sent was refused (tests of 2026-12-11).
+The list comes from the tests of 2026-12-11, made with a prototype of the filter in Python that the app reached through `CUPS_SERVER`.
+The print window of Qt 6 (QOwnNotes, converted, on Ubuntu 24.04 and 26.04) used CUPS-Get-Default, CUPS-Get-Printers,
+Get-Printer-Attributes, Create-Job, Send-Document and the `GET` of the PPD, and printed. LibreOffice 26.8 used the same set, but it was run
+outside Panpak (on Ubuntu 26.04, with `CUPS_SERVER` on the prototype), because the converted package does not start yet. Nothing they sent
+was refused. Print-Job, Validate-Job and CUPS-Get-Classes were not used by them; they are the other operations of IPP and CUPS for printing
+and for listing printers. The filter of this code was then tried on Ubuntu 24.04 (libcups 2.4.7) with the command-line tools of CUPS in the
+view and no setting: `lp` printed, through Get-Printer-Attributes, Create-Job and Send-Document, and the `GET` of a PPD returned it.
 
-Nothing of a request reaches cupsd before the operation is known: the router reads the request line, the headers and the first 8 bytes of
-the IPP body first. It writes the headers that go to cupsd itself (`Host`, `Content-Type`, the length or `chunked`). So `Authorization`,
-cookies and every other header of the app stay in the router. cupsd sees the router's connection, and the jobs belong to the user, as when
-the user prints from a program outside Panpak.
+Nothing of a request reaches cupsd before the operation and the attributes are read: the router reads the request line, the headers, the
+first 8 bytes of the IPP body and its attributes (at most 1 MiB) first. Only the groups of operation, job and document attributes may be
+there. A subscription group is refused: with one in Print-Job or Create-Job, cupsd would send notices of the job to an address the app
+chose (`rss://` makes cupsd connect to any host, as the user `lp`), which would give an app without the network a way out. The router writes
+the headers that go to cupsd itself (`Host`, `Content-Type`, the length or `chunked`). So `Authorization`, cookies and every other header of
+the app stay in the router.
+
+cupsd sees the router's connection with no authentication, as for any program of the computer that prints without a password. It takes the
+owner of a job from the `requesting-user-name` that the client writes: an app can give its jobs the name of another user (for quotas and
+accounting), and can add a document to a job of another user that is still open, as any program of the computer, or an app of Flatpak with
+`--socket=cups`, can (KL-46). libcups writes the name of the user.
 
 A refused request gets an answer, then the connection closes (libcups 2.4.7 reports a connection closed without an answer as a success):
 
@@ -69,13 +81,17 @@ socket of cupsd in `sockets_allow` gets that socket and no filter: the row "Talk
 - **Print on a printer that libcups finds on the network but that is not set up on this computer.** libcups makes such a printer a queue of
   cupsd when it is used (CUPS-Create-Local-Printer), which is an administration operation, and the app in its view does not see the
   printers on the network anyway. `panpak doctor` names these printers: "Printers found on the network but not set up on this computer: ...
-  To set one up, add it in your system's printer settings." On Ubuntu, cups-browsed sets them up by itself; on Fedora it is not active.
+  To set one up, add it in your system's printer settings." On Fedora, cups-browsed is not active.
+- **Change the options of a printer that cups-browsed set up.** On Ubuntu, cups-browsed makes a queue for a printer it finds
+  (`implicitclass://<name>/`). Printing on it works through the filter, but its options do not: libcups asks cupsd for
+  CUPS-Create-Local-Printer for such a queue, and the filter refuses it (tried with the prototype). Over the socket of cupsd itself, as
+  Flatpak gives it, they work. `panpak doctor` does not name these printers, since they are queues.
 - **Print without the private bus.** The print socket is part of the router of the private bus: on a system where the app gets no private
   bus (no `xdg-dbus-proxy`, no session bus, or a manifest that lists the session bus socket), the app has no print socket. `panpak doctor`
   says whether the private bus works.
 
 The Print portal of the desktop is another way, with its own rules (`PANPAK-FORMAT.md` §9.5). This permission is for the apps that talk to
-CUPS directly, such as Qt apps and LibreOffice.
+CUPS directly, such as Qt apps (and LibreOffice, tried outside Panpak).
 
 ## Compared with Flatpak
 
@@ -86,8 +102,8 @@ On Ubuntu 24.04 and Fedora, a client on the socket could also cancel the job of 
 same on these systems. A Panpak app with `printing` cannot: the filter passes only the requests of the table above, whatever groups the user
 is in.
 
-What Panpak does not do that Flatpak does: an app with `printing` cannot show the jobs or cancel them, and cannot use a printer that is only
-found on the network (above).
+What Panpak does not do that Flatpak does: an app with `printing` cannot show the jobs or cancel them, cannot use a printer that is only
+found on the network, and cannot change the options of a printer that cups-browsed set up (above).
 
 ## Apps with the whole network
 
