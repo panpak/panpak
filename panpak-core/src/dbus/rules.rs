@@ -250,6 +250,12 @@ pub fn proxy_args(n: &BusNeeds<'_>) -> Vec<String> {
     a.push(
         "--call=org.freedesktop.portal.IBus=org.freedesktop.DBus.Properties.*@/org/freedesktop/IBus/*".to_string(),
     );
+    // The client of IBus pings the portal on its main object before it asks for an input context, and gives up when the ping fails (ibus
+    // src/ibusbus.c, `_bus_connect_async_cb`): `Peer.Ping` on that one object only. `Peer.GetMachineId` stays closed.
+    a.push(
+        "--call=org.freedesktop.portal.IBus=org.freedesktop.DBus.Peer.Ping@/org/freedesktop/IBus"
+            .to_string(),
+    );
     for m in [
         "org.fcitx.Fcitx.InputMethod1.*",
         "org.fcitx.Fcitx.InputContext1.*",
@@ -259,6 +265,11 @@ pub fn proxy_args(n: &BusNeeds<'_>) -> Vec<String> {
     // `Properties` only on the Fcitx input context objects (`/org/freedesktop/portal/inputcontext/*`), restricted to their path, not name-wide.
     a.push(
         "--call=org.freedesktop.portal.Fcitx=org.freedesktop.DBus.Properties.*@/org/freedesktop/portal/inputcontext/*".to_string(),
+    );
+    // The client of Fcitx for Qt introspects its input context right after making it, to learn which calls it supports (fcitx5-qt
+    // dbusaddons/fcitxqtinputcontextproxy_p.h, `introspect`): `Introspect` on the input context objects only, not on the rest of the name.
+    a.push(
+        "--call=org.freedesktop.portal.Fcitx=org.freedesktop.DBus.Introspectable.Introspect@/org/freedesktop/portal/inputcontext/*".to_string(),
     );
     // `Properties.Get`/`GetAll` on the portal object. The proxy cannot select a call by its arguments, so it opens only these two members; the router
     // decides by the interface named in the body and refuses the others itself (rule *Properties*, §9.5). `FileChooser` and `OpenURI` never reach the host.
@@ -501,12 +512,30 @@ mod tests {
             "--call=org.freedesktop.portal.IBus=org.freedesktop.IBus.InputContext.*",
             "--call=org.freedesktop.portal.IBus=org.freedesktop.IBus.Service.*",
             "--call=org.freedesktop.portal.IBus=org.freedesktop.DBus.Properties.*@/org/freedesktop/IBus/*",
+            "--call=org.freedesktop.portal.IBus=org.freedesktop.DBus.Peer.Ping@/org/freedesktop/IBus",
             "--call=org.freedesktop.portal.Fcitx=org.fcitx.Fcitx.InputMethod1.*",
             "--call=org.freedesktop.portal.Fcitx=org.fcitx.Fcitx.InputContext1.*",
             "--call=org.freedesktop.portal.Fcitx=org.freedesktop.DBus.Properties.*@/org/freedesktop/portal/inputcontext/*",
+            "--call=org.freedesktop.portal.Fcitx=org.freedesktop.DBus.Introspectable.Introspect@/org/freedesktop/portal/inputcontext/*",
             "--call=org.freedesktop.portal.Desktop=org.freedesktop.host.portal.Registry.Register@/org/freedesktop/portal/desktop",
         ] {
             assert!(a.iter().any(|x| x == want), "missing {want}");
+        }
+        // The start-up calls of the input method clients are open on their one object each, never on the whole name: `Peer` only as `Ping` (no
+        // `GetMachineId`), `Introspectable` only on the Fcitx input context objects.
+        for name in [
+            "org.freedesktop.portal.IBus",
+            "org.freedesktop.portal.Fcitx",
+        ] {
+            assert!(
+                a.iter().all(|x| !x.starts_with(&format!("--call={name}="))
+                    || !(x.contains("org.freedesktop.DBus.Peer.*")
+                        || x.contains("GetMachineId")
+                        || x.ends_with("org.freedesktop.DBus.Peer.Ping")
+                        || x.ends_with("org.freedesktop.DBus.Introspectable.Introspect")
+                        || x.contains("org.freedesktop.DBus.Introspectable.*"))),
+                "{name}: Peer or Introspectable opened beyond its object: {a:?}"
+            );
         }
         // Properties on the portal object: only Get and GetAll, never Set (the router decides by the interface in the body, §9.5).
         assert!(

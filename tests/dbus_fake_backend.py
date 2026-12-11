@@ -64,11 +64,14 @@ XML = '''<node>
 # call with "reached", so a refusal cannot be mistaken for a service that is not there.
 DECOYS = ['org.freedesktop.secrets', 'org.freedesktop.systemd1', 'org.freedesktop.Notifications', 'org.gnome.keyring', 'ca.desrt.dconf',
           'org.gnome.Shell', 'org.kde.StatusNotifierWatcher', 'org.a11y.Bus', 'org.freedesktop.login1', 'org.freedesktop.PolicyKit1']
+# The two input method portals, which an app may reach on some of their objects (PANPAK-FORMAT.md §9.5 list 1). The fake stands in for
+# them the same way, so that a test sees which of the clients' calls cross the proxy and which are refused.
+STAND_INS = ['org.freedesktop.portal.IBus', 'org.freedesktop.portal.Fcitx']
 filtered = [False]
 
 
 def decoy_filter(conn, message, incoming):
-    if incoming and message.get_message_type() == Gio.DBusMessageType.METHOD_CALL and message.get_destination() in DECOYS:
+    if incoming and message.get_message_type() == Gio.DBusMessageType.METHOD_CALL and message.get_destination() in DECOYS + STAND_INS:
         log(f'decoy {message.get_destination()} {message.get_interface()}.{message.get_member()}')
         reply = Gio.DBusMessage.new_method_reply(message)
         reply.set_body(GLib.Variant('(s)', ('reached',)))
@@ -137,6 +140,6 @@ def on_bus(conn, name):
 
 loop = GLib.MainLoop()
 Gio.bus_own_name(Gio.BusType.SESSION, 'org.freedesktop.impl.portal.desktop.fake', Gio.BusNameOwnerFlags.NONE, on_bus, lambda c, n: log('ready'), lambda c, n: loop.quit())
-for n in DECOYS:
+for n in DECOYS + STAND_INS:
     Gio.bus_own_name(Gio.BusType.SESSION, n, Gio.BusNameOwnerFlags.NONE, on_bus, None, None)
 loop.run()
