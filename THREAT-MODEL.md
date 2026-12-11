@@ -1036,7 +1036,8 @@ Status of the project: pre-beta.
   context to the app that made it. The router of a Panpak app does: an app reaches only the input contexts it made, and only on the portal that
   made them, whatever name it addresses the call to, and the node above the Fcitx contexts is closed (§9.5 list 1). An app that talks to the
   portals directly, such as an app of Flatpak (which gets both names whole) or a program outside any sandbox, is not bound in this way: it can
-  make on the input contexts of other apps, those of Panpak apps included, the calls that the portals allow. Next: the fixes belong to the
+  make on the input contexts of other apps, those of Panpak apps included, the calls that the portals allow. Tried on Ubuntu 26.04 with IBus
+  (2026-12-11): through the router, the calls of a connection to the input context of another are refused. Next: the fixes belong to the
   portals; reports are sent privately.
 - **KL-24 The accessibility bus is filtered, not given.** The app reaches `org.a11y.Bus` only through a second proxy with the rules of Flatpak's
   `flatpak_run_add_a11y_dbus_env` minus `NotifyListenersSync` and `NotifyListenersAsync`: it registers and is read by a screen reader, and it cannot read or

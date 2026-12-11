@@ -652,8 +652,8 @@ with, and keeps the path the answer gives, when it is where that portal keeps it
 256 per connection, 16 calls waiting). A call to a path below `/org/freedesktop/IBus/`, to `/org/freedesktop/portal/inputcontext` or below it is
 refused with `AccessDenied` unless the path is a context of the connection or the call is for a name or connection of the app. A call on a context of
 the connection goes to the unique name of the portal that made it, so that after a restart of the portal an old path reaches no one. fcitx5-gtk calls
-its context by that unique name; the IBus clients call it by the portal's name, and the router changes the destination field (one copy of the message
-per call). An app outside Panpak is not bound in this way (THREAT-MODEL.md KL-43).
+its context by that unique name, and so does the IBus client of GTK; the IBus module of Qt calls it by the portal's name, and the router changes the
+destination field (one copy of the message per call); seen on Ubuntu 26.04 on 2026-12-11. An app outside Panpak is not bound in this way (THREAT-MODEL.md KL-43).
 
 **Known limit of a converted app (input method module).** The router opens both input method portal names, but whether an app reaches an input method
 over the D-Bus portal path depends on the IM module the app itself carries, which a conversion takes from the AppImage unchanged. The AppImages
