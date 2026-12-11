@@ -239,6 +239,11 @@ Programs that find their loader relative to the working folder (`.//usr/lib64/ld
 `/t/usr/lib64/...`, the tree of the app in the isolated view; `convert` says how many, and the app then starts only where bubblewrap works
 (PANPAK-FORMAT.md §7.4). A relative interpreter of another form is left as it is, and `convert` names those programs.
 
+The entry is the program that `Exec=` of the desktop file names (in the tree, or in `usr/bin` or `bin`), as the AppRun of the AppImage runs it; when that is a link inside the
+tree (`usr/bin/libreoffice26.8 -> ../../opt/libreoffice26.8/program/soffice.bin`), the entry is the file it leads to. `--entry` chooses another. When the entry is not an
+ELF program (a script such as `AppRun`), `convert` makes `bin/.panpak-run`, which sets `APPDIR` to the root of the tree and runs it; the other variables of the AppImage
+launcher (`APPIMAGE`, `ARGV0`, `OWD`) are not set, and the app starts in the folder of the person.
+
 When the entry is the `AppRun` script, the first start records the environment it prepares (in the isolated view) and the next starts run its program directly, faster (PANPAK-FORMAT.md §7.5); `panpak doctor --details` says why when that is not possible, and `panpak doctor --fix` lets it try again.
 
 A conversion has no permissions unless the converter declares them (the one guess that `convert` makes is `x11` for an app that has only the xcb plugin of Qt). To declare them, give a file with

@@ -100,6 +100,23 @@ def main():
         manifest = manifest_of(out2, tmp, env)
         assert 'Honest Name' in manifest, f'a chain of links inside the tree is no longer read:\n{p.stdout}{p.stderr}\n{manifest}'
         print('  a chain of links that stays inside the tree: read as before')
+
+        # Exec= names a relative link inside the tree (LibreOffice: usr/bin/libreoffice26.8 -> ../../opt/libreoffice26.8/program/soffice.bin): the entry is the
+        # program it leads to, as the AppRun of the AppImage runs it. Before the fix the entry was the link, and pack refused it.
+        lnk = tmp / 'link-src'
+        (lnk / 'usr/bin').mkdir(parents=True)
+        (lnk / 'opt/tool/program').mkdir(parents=True)
+        real = lnk / 'opt/tool/program/tool.bin'
+        real.write_bytes(Path('/usr/bin/true').read_bytes())
+        real.chmod(0o755)
+        os.symlink('../../opt/tool/program/tool.bin', lnk / 'usr/bin/tool')
+        (lnk / 'tool.desktop').write_text('[Desktop Entry]\nName=Tool\nExec=tool %U\nVersion=1.0\n')
+        squash(lnk, tmp / 'link.squashfs')
+        out3 = tmp / 'link.panpak'
+        p = run([BIN / 'panpak', 'convert', tmp / 'link.squashfs', '--id', ID, '--stub', BIN / 'panpak-stub', '--secret-file', tmp / 'secret.key', '-o', out3], env)
+        manifest = manifest_of(out3, tmp, env)
+        assert 'entry = "opt/tool/program/tool.bin"' in manifest, f'the entry is not the file the link leads to:\n{p.stdout}{p.stderr}\n{manifest}'
+        print('  Exec= names a relative link: the entry is the program it leads to')
         print('convert links PASS')
         subprocess.run(['chmod', '-R', 'u+w', str(tmp)], check=False)
 
