@@ -106,7 +106,7 @@ def fresh_home(tmp, name, port, log):
     home = tmp / name
     home.mkdir()
     isolation.require_isolated_home(home, tmp)
-    env = dict(os.environ, HOME=str(home), XDG_DATA_HOME=str(home / "data"), XDG_CONFIG_HOME=str(home / "config"), PANPAK_NO_BACKGROUND="1",
+    env = dict(os.environ, HOME=str(home), XDG_CACHE_HOME=str(home / 'cache'), XDG_DATA_HOME=str(home / "data"), XDG_CONFIG_HOME=str(home / "config"), PANPAK_NO_BACKGROUND="1",
                PANPAK_RANGE_LOG=str(log), PORT=str(port), LANGUAGE="eo", LANG="C.UTF-8")
     for k in ("LC_ALL", "LC_MESSAGES"):
         env.pop(k, None)
@@ -127,7 +127,7 @@ def main():
         port = sock.getsockname()[1]
         sock.close()
         log = tmp / "ranges.jsonl"
-        env = dict(os.environ, HOME=str(tmp), XDG_DATA_HOME=str(tmp / "data"), XDG_CONFIG_HOME=str(tmp / "config"), PANPAK_NO_BACKGROUND="1")
+        env = dict(os.environ, HOME=str(tmp), XDG_CACHE_HOME=str(tmp / 'cache'), XDG_DATA_HOME=str(tmp / "data"), XDG_CONFIG_HOME=str(tmp / "config"), PANPAK_NO_BACKGROUND="1")
         (tmp / "secret.key").write_text((bytes([41]) * 32).hex() + "\n")
         (tmp / "secret.key").chmod(0o600)
         v1 = package(tmp, env, "1.0", port)

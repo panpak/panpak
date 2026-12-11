@@ -31,8 +31,9 @@
 # there and what it left in /tmp outside it. A test that leaves a folder fails the run, unless the name matches a line of tests/ci-tmp-allowed.txt (a reason on the same line).
 # The folder of the run is removed with rmdir only when it is empty; when something was left it is kept and named, to be looked at and cleaned by hand.
 #
-# Home: the whole run has a home of its own, an empty folder beside the run's TMPDIR (HOME and XDG_DATA_HOME, XDG_CONFIG_HOME, XDG_CACHE_HOME,
-# XDG_STATE_HOME). Every panpak command brings a newer panpak and its runtime into the store of its home, so a test that gave panpak no home of its own
+# Home: the whole run has a home of its own, an empty folder `panpak-ci-home.XXXXXX` in the real cache folder (HOME and XDG_DATA_HOME, XDG_CONFIG_HOME,
+# XDG_CACHE_HOME, XDG_STATE_HOME). Not in /tmp: it may be in memory, and the sandbox leaves /tmp writable, so a test that checks that the sandbox hides
+# $HOME would see it. Every panpak command brings a newer panpak and its runtime into the store of its home, so a test that gave panpak no home of its own
 # replaced the real installation of the person running the checks. What the steps need from the real home is given by name: CARGO_HOME and RUSTUP_HOME,
 # PYTHONUSERBASE (the Python packages of the user), GIT_CONFIG_GLOBAL (when ~/.gitconfig exists) and, for the double build, the real cache folder (its
 # build trees are large: not in /tmp). A test that makes a panpak store in the home of the run fails the run; the empty folders of the home are removed
@@ -185,7 +186,8 @@ export PYTHONUSERBASE="${PYTHONUSERBASE:-$real_home/.local}"
 if [ -z "${GIT_CONFIG_GLOBAL:-}" ] && [ -f "$real_home/.gitconfig" ]; then
 	export GIT_CONFIG_GLOBAL="$real_home/.gitconfig"
 fi
-ci_home=$(mktemp -d "$ci_tmp_base/ci-home.XXXXXX") || { echo "Cannot make the home of the run in $ci_tmp_base (PANPAK_CI_TMP_BASE)." >&2; exit 2; }
+mkdir -p "$real_cache"
+ci_home=$(mktemp -d "$real_cache/panpak-ci-home.XXXXXX") || { echo "Cannot make the home of the run in $real_cache." >&2; exit 2; }
 export HOME="$ci_home" XDG_DATA_HOME="$ci_home/.local/share" XDG_CONFIG_HOME="$ci_home/.config" XDG_CACHE_HOME="$ci_home/.cache" XDG_STATE_HOME="$ci_home/.local/state"
 export PANPAK_CI_REAL_CACHE="$real_cache"
 trap 'rmdir "$ci_tmp" 2>/dev/null; find "$ci_home" -depth -type d -empty -delete 2>/dev/null' EXIT

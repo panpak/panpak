@@ -68,7 +68,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="panpak-incremental-") as tmp:
         tmp = Path(tmp)
         isolation.require_isolated_home(tmp, tmp)
-        env = dict(os.environ, HOME=str(tmp), XDG_DATA_HOME=str(tmp / "data"))
+        env = dict(os.environ, HOME=str(tmp), XDG_CONFIG_HOME=str(tmp / 'config'), XDG_CACHE_HOME=str(tmp / 'cache'), XDG_DATA_HOME=str(tmp / "data"))
         env['PANPAK_RANGE_LOG'] = str(tmp / 'ranges.jsonl')
         sock = socket.socket()
         sock.bind(('127.0.0.1', 0))

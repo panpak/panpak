@@ -82,8 +82,8 @@ A change adds its line at the top of `## Unreleased` in `CHANGELOG.md`. `.gitatt
 
 - A test that creates or deletes files runs in an isolated HOME inside its own work folder and uses
   `tests/isolation.py`. It never touches your real home or store.
-- `scripts/ci-local.sh` gives the whole run a home of its own (`HOME` and the `XDG_*` folders point to an empty folder `ci-home.XXXXXX` beside its
-  `TMPDIR`), so a test that forgets its own home cannot reach your installation: every panpak command brings a newer panpak and its runtime into
+- `scripts/ci-local.sh` gives the whole run a home of its own (`HOME` and the `XDG_*` folders point to an empty folder `panpak-ci-home.XXXXXX` in
+  your cache folder, on disk), so a test that forgets its own home cannot reach your installation: every panpak command brings a newer panpak and its runtime into
   the store of its home. Cargo, rustup, your Python packages, your git settings and the cache of the double build are given to the steps by name.
   A step that makes a panpak store in that home fails the run.
 - Graphical tests run on a virtual X server or a headless Sway, never on your own session. Tests of

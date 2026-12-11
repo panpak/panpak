@@ -19,7 +19,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix='panpak-cache-e2e-') as tmp:
         tmp = Path(tmp)
         isolation.require_isolated_home(tmp, tmp)
-        env = dict(os.environ, HOME=str(tmp), XDG_DATA_HOME=str(tmp / 'data'), PANPAK_ABI_TRACE='1')
+        env = dict(os.environ, HOME=str(tmp), XDG_CONFIG_HOME=str(tmp / 'config'), XDG_CACHE_HOME=str(tmp / 'cache'), XDG_DATA_HOME=str(tmp / 'data'), PANPAK_ABI_TRACE='1')
         tree = tmp / 'tree'
         tree.mkdir()
         (tree / 'go').write_text('#!/bin/sh\necho verified-app\n')

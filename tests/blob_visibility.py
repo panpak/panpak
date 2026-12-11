@@ -108,7 +108,7 @@ def case(base):
         mode = 'one syncfs per name' if whole_fs else 'an fsync of each file and folder'
         print(f'{base}: {mode}')
         isolation.require_isolated_home(tmp, tmp)
-        env = dict(os.environ, HOME=str(tmp), XDG_DATA_HOME=str(tmp / 'data'), XDG_CACHE_HOME=str(tmp / 'cache'), LC_ALL='C')
+        env = dict(os.environ, HOME=str(tmp), XDG_CONFIG_HOME=str(tmp / 'config'), XDG_DATA_HOME=str(tmp / 'data'), XDG_CACHE_HOME=str(tmp / 'cache'), LC_ALL='C')
         env.pop('WAYLAND_DISPLAY', None)
         (tmp / 'secret.key').write_text((bytes([41]) * 32).hex() + '\n')
         (tmp / 'secret.key').chmod(0o600)
