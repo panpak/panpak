@@ -5501,10 +5501,16 @@ fn lpstat_within(args: &[&str]) -> Option<String> {
         .spawn()
         .ok()?;
     let mut out = child.stdout.take()?;
+    // At most 1 MiB, and no control characters: the names come from the network (or from a server that client.conf names).
     let reader = std::thread::spawn(move || {
-        let mut s = String::new();
-        let _ = std::io::Read::read_to_string(&mut out, &mut s);
-        s
+        let mut b = Vec::new();
+        let _ = std::io::Read::read_to_end(&mut std::io::Read::take(&mut out, 1 << 20), &mut b);
+        // Read to the end, so that a long output does not stop lpstat on a full pipe before the time limit.
+        let _ = std::io::copy(&mut out, &mut std::io::sink());
+        String::from_utf8_lossy(&b)
+            .chars()
+            .filter(|c| *c == '\n' || !c.is_control())
+            .collect::<String>()
     });
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     loop {
@@ -5615,7 +5621,13 @@ fn detects_libcups(tree: &Path) -> Result<bool> {
                 .and_then(|mut f| std::io::Read::read_exact(&mut f, &mut magic))
                 .is_ok()
                 && magic == *b"\x7fELF";
-            if elf && elf_needs(&entry.path())?.iter().any(|n| is_cups(n)) {
+            // A file that does not read as an ELF file (cut, made by hand) is not a reason to stop: the guess is only about libcups.
+            if elf
+                && elf_needs(&entry.path())
+                    .unwrap_or_default()
+                    .iter()
+                    .any(|n| is_cups(n))
+            {
                 return Ok(true);
             }
         }

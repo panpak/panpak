@@ -905,7 +905,10 @@ class FakeCupsd:
                 head, buf = buf.split(b'\r\n\r\n', 1)
                 n = next((int(line.split(b':', 1)[1]) for line in head.split(b'\r\n') if line.lower().startswith(b'content-length:')), 0)
                 while len(buf) < n:
-                    buf += c.recv(65536)
+                    d = c.recv(65536)
+                    if not d:
+                        return
+                    buf += d
                 body, buf = buf[:n], buf[n:]
                 self.got.append(head + b'\r\n\r\n' + body)
                 ipp = bytes([2, 0, 0, 0]) + body[4:8] + bytes([1, 0x47, 0, 18]) + b'attributes-charset' + bytes([0, 5]) + b'utf-8' + bytes([3])

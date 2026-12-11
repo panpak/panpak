@@ -871,6 +871,22 @@ mod tests {
     }
 
     #[test]
+    fn printing_is_a_normal_row_with_the_agreed_sentence_and_an_update_that_adds_it_says_so() {
+        let m = man("[permissions]\nprinting=true\n");
+        let its = items_in(None, &m);
+        assert_eq!(
+            its.iter().map(|i| (i.id, i.level)).collect::<Vec<_>>(),
+            [("printing", Level::Normal)]
+        );
+        assert_eq!(its[0].text, "Print on the printers set up on this computer");
+        assert!(items_in(None, &man("[permissions]\nprinting=false\n")).is_empty());
+        assert_eq!(
+            added(&man(""), &m).iter().map(|i| i.id).collect::<Vec<_>>(),
+            ["printing"]
+        );
+    }
+
+    #[test]
     fn gvfs_is_a_high_row_with_the_agreed_sentence_and_the_app_is_not_told_that_it_cannot_see_files(
     ) {
         let m = man("[permissions]\ngvfs=true\n");

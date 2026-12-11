@@ -643,7 +643,7 @@ jobs:
           PANPAK_LAB_LOG: ${{ runner.temp }}/lab.log
         run: |
           export XDG_RUNTIME_DIR="/run/user/$(id -u)"
-          python3 tests/with_timeout.py 120 tests/privbus.py --only A,B,C,F,L,P,D,T || { echo '--- lab log'; cat "$PANPAK_LAB_LOG" 2>/dev/null | tail -60; exit 1; }
+          python3 tests/with_timeout.py 120 tests/privbus.py --only A,B,C,F,L,P,D,T,K || { echo '--- lab log'; cat "$PANPAK_LAB_LOG" 2>/dev/null | tail -60; exit 1; }
       # The clients of IBus and Fcitx give up when one of their start-up calls is refused (the IBus client after a refused Peer.Ping): their whole start
       # goes through a proxy with the product rules. It does not start the portal (the lab only needs it installed), so it is required here even
       # though the rest of dbus_filter.py is advisory.

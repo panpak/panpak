@@ -856,6 +856,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn printing_goes_through_the_filter_unless_the_manifest_lists_the_socket_of_cupsd() {
+        let p = |t: &str| toml::from_str::<panpak_core::Permissions>(t).unwrap();
+        assert!(printing(Some(&p("printing = true"))));
+        assert!(!printing(Some(&p("printing = false"))));
+        assert!(!printing(Some(&p(""))));
+        assert!(!printing(None));
+        for s in ["/run/cups/cups.sock", "/var/run/cups/cups.sock"] {
+            assert!(!printing(Some(&p(&format!(
+                "printing = true\nsockets_allow = [\"{s}\"]"
+            )))));
+        }
+        assert!(printing(Some(&p(
+            "printing = true\nsockets_allow = [\"/run/other.sock\"]"
+        ))));
+    }
+
+    #[test]
     fn the_watch_brings_the_app_back_only_from_a_scope_that_gives_its_id() {
         let id = "org.example.app";
         let made = "app-panpak.org.example.app-1a2b3c4d.scope";
