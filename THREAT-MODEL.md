@@ -721,7 +721,7 @@ properties filter are implemented; `camera` and `remote_desktop` are not impleme
   send documents of its choice to the print filters of the system (Ghostscript and others, which run as `lp` outside the sandbox), or raw
   bytes to a printer (`application/vnd.cups-raw`), and fill the spool of cupsd up to its own limits (`MaxRequestSize`, `MaxJobs`). An app of
   Flatpak with `--socket=cups` can do all of this too. A request is read with limits (lines, headers, chunks, 1 MiB of attributes,
-  30 seconds without a byte in the middle of a request and 30 seconds for the whole head, 32 connections, 1 MiB waiting in each direction).
+  30 seconds without a byte in the middle of a request and 30 seconds for the whole head (request line, headers and attributes), 32 connections, 1 MiB waiting in each direction).
   The router now parses the app's HTTP and IPP for an app with `printing`: a flaw in that part gives the attacker the router and, through the
   stub, connections to cupsd as the user (see KL-31). Limits: KL-44, KL-45, KL-46.
 - **GVfs** (spec §3.1.5, `permissions.gvfs`): an app that declares it can talk to the file services of the system (`org.gtk.vfs.*` on the host session bus) and reach the sockets of `gvfsd`. Through them it can read and

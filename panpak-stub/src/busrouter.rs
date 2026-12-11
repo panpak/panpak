@@ -53,7 +53,7 @@ const MAX_PRINT_CONNS: usize = 32;
 /// A print request that has started must keep coming: after this long without a byte from the app (and without a byte sent on to cupsd), it
 /// is answered and the connection ends.
 const PRINT_READ_LIMIT: Duration = Duration::from_secs(30);
-/// The request line and the headers of a print request must all come within this time of their first byte (a client that sends a byte now
+/// The request line, the headers and the IPP attributes of a print request must all come within this time of their first byte (a client that sends a byte now
 /// and then does not keep a connection open for ever).
 const PRINT_HEAD_LIMIT: Duration = Duration::from_secs(30);
 /// A print connection that is ending (a refusal, or cupsd closed it) and whose app does not read what is left.

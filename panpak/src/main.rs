@@ -5516,7 +5516,7 @@ fn lpstat_within(args: &[&str]) -> Option<String> {
         .spawn()
         .ok()?;
     let mut out = child.stdout.take()?;
-    // At most 1 MiB, and no control characters: the names come from the network (or from a server that client.conf names).
+    // At most 1 MiB, without control or direction characters: the names come from the network (or from a server that client.conf names).
     let reader = std::thread::spawn(move || {
         let mut b = Vec::new();
         let _ = std::io::Read::read_to_end(&mut std::io::Read::take(&mut out, LPSTAT_MAX), &mut b);

@@ -1042,11 +1042,6 @@ mod tests {
             attr(0x37, "abc", b""),
             attr(0x4a, "", b"member"),
             attr(0x34, "c", b"v"),
-            [
-                attr(0x34, "c", b""),
-                attr(0x34, "", b"").repeat(MAX_DEPTH as usize),
-            ]
-            .concat(),
         ] {
             let body = ipp(
                 0x0005,
@@ -1056,6 +1051,34 @@ mod tests {
             let r = f.feed(&post("/printers/p", "", &body));
             assert!(r.up.is_empty() && r.refusal.is_some());
         }
+        // The depth limit: 8 levels, opened and closed, go up; 9 do not (the depth would otherwise grow without end).
+        for (levels, ok) in [(MAX_DEPTH as usize, true), (MAX_DEPTH as usize + 1, false)] {
+            let nested = [
+                attr(0x34, "c", b""),
+                attr(0x34, "", b"").repeat(levels - 1),
+                attr(0x37, "", b"").repeat(levels),
+            ]
+            .concat();
+            let body = ipp(
+                0x0005,
+                &[op.clone(), vec![0x02], nested, vec![0x03]].concat(),
+            );
+            let mut f = Filter::new();
+            let r = f.feed(&post("/printers/p", "", &body));
+            assert_eq!(r.refusal.is_none(), ok, "{levels} levels");
+            assert_eq!(r.up.ends_with(&body), ok, "{levels} levels");
+        }
+        // More than 1 MiB of attributes with the end tag in the same piece: refused too.
+        let mut body = ipp(0x4002, b"\x01");
+        let long = attr(0x41, "x", &[b'a'; 60000]);
+        while body.len() <= MAX_ATTRS {
+            body.extend_from_slice(&long);
+        }
+        body.push(0x03);
+        let mut f = Filter::new();
+        let r = f.feed(&post("/", "", &body));
+        assert!(r.up.is_empty());
+        assert!(String::from_utf8_lossy(&r.refusal.unwrap().answer).starts_with("HTTP/1.1 413"));
         let mut f = Filter::new();
         let long = attr(0x41, "x", &[b'a'; 60000]);
         let mut req = b"POST / HTTP/1.1\r\nContent-Type: application/ipp\r\nTransfer-Encoding: chunked\r\n\r\n".to_vec();
