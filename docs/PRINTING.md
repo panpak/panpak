@@ -46,29 +46,38 @@ view and no setting: `lp` printed, through Get-Printer-Attributes, Create-Job an
 Nothing of a request reaches cupsd before the operation and the attributes are read: the router reads the request line, the headers, the
 first 8 bytes of the IPP body and its attributes (at most 1 MiB) first. Only the groups of operation, job and document attributes may be
 there. A subscription group is refused: with one in Print-Job or Create-Job, cupsd would send notices of the job to an address the app
-chose (`rss://` makes cupsd connect to any host, as the user `lp`), which would give an app without the network a way out. The router writes
+chose (`rss://` makes cupsd connect to any host, as the user `lp`; CUPS 2.4.7, `add_job_subscriptions` in `scheduler/ipp.c`; read in the
+source, not tried), which would give an app without the network a way out. The end-of-attributes tag counts only outside a collection:
+libcups, which cupsd uses to read requests, takes an end tag inside a collection as the end of that collection and goes on reading groups. The router writes
 the headers that go to cupsd itself (`Host`, `Content-Type`, the length or `chunked`). So `Authorization`, cookies and every other header of
 the app stay in the router.
 
 cupsd sees the router's connection with no authentication, as for any program of the computer that prints without a password. It takes the
 owner of a job from the `requesting-user-name` that the client writes: an app can give its jobs the name of another user (for quotas and
 accounting), and can add a document to a job of another user that is still open, as any program of the computer, or an app of Flatpak with
-`--socket=cups`, can (KL-46). libcups writes the name of the user.
+`--socket=cups`, can (KL-46; `get_username` in CUPS 2.4.7 `scheduler/ipp.c`; read in the source, not tried). libcups writes the name of the
+user.
 
 A refused request gets an answer, then the connection closes (libcups 2.4.7 reports a connection closed without an answer as a success):
 
 | Refused | Answer |
 |---|---|
 | an IPP operation that is not in the list (Get-Jobs, Cancel-Job, CUPS-Add-Modify-Printer, CUPS-Create-Local-Printer, ...) | IPP `client-error-forbidden` |
+| an attribute group other than operation, job and document attributes (a subscription group, ...) | IPP `client-error-forbidden` |
 | a method or a path that is not in the list (`/admin/`, `/jobs/`, `GET /admin/conf/cupsd.conf`) | HTTP 403 |
 | a request that is not well formed (below) | HTTP 400 |
-| a request that has started and from which nothing comes for 30 seconds | HTTP 408 |
-| no cupsd behind the socket (stopped, not installed) | HTTP 503, at once |
+| attributes longer than 1 MiB | HTTP 413 |
+| a request that has started and from which nothing comes for 30 seconds, or whose request line, headers and attributes have not all come 30 seconds after its first byte | HTTP 408 |
+| no cupsd behind the socket (stopped, not installed, or not taking connections) | HTTP 503, at once |
+| a connection beyond the 32 that an app may have open | HTTP 503 |
 
 "Not well formed": a lone CR or LF, a line longer than 1024 bytes, more than 32 headers, `Host`, `Content-Length`, `Transfer-Encoding`,
 `Expect`, `Content-Type` or `Content-Encoding` given twice, both `Content-Length` and `Transfer-Encoding`, a transfer coding other than
 `chunked`, chunk extensions, a chunk larger than 16 MiB, trailers, a `Content-Encoding` other than `identity`, a `Content-Type` other than
-`application/ipp`, an `Expect` other than `100-continue`, a body shorter than 8 bytes. The reader is fuzzed (`fuzz_print`).
+`application/ipp`, an `Expect` other than `100-continue`, a body that ends before the end-of-attributes tag, attributes that do not begin
+with the operation group, an extended value tag, and in a collection (read as libcups reads it): a tag or a group, a member with a name, an
+`endCollection` with a name or a value or with no collection open, a `begCollection` with a value, more than 8 levels. The reader is fuzzed
+(`fuzz_print`).
 
 The cupsd behind the router is the socket named by `CUPS_SERVER` when that is a path, else `/run/cups/cups.sock`. A manifest that lists the
 socket of cupsd in `sockets_allow` gets that socket and no filter: the row "Talk to the local service" says so at install.

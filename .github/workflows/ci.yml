@@ -636,7 +636,7 @@ jobs:
           ls -la "/run/user/$(id -u)/" || true
           XDG_RUNTIME_DIR="/run/user/$(id -u)" systemctl --user is-system-running || true
           xdg-desktop-portal --version || /usr/libexec/xdg-desktop-portal --version || true
-      - name: Private bus, required scenarios (A, B, C, F11, F22, F23, L, P, D, T)
+      - name: Private bus, required scenarios (A, B, C, F11, F22, F23, L, P, D, T, K)
         timeout-minutes: 3
         env:
           PANPAK_REQUIRE_LAB: "1"

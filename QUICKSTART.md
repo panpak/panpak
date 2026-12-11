@@ -175,7 +175,7 @@ drives through your system's file services. This lets it read and modify any of 
 
 ## Printing (`printing`)
 
-An app that prints through CUPS (Qt apps, LibreOffice) declares `printing = true` in `[permissions]`; `panpak convert` declares it by itself
+An app that prints through CUPS (Qt apps; LibreOffice was tried outside Panpak) declares `printing = true` in `[permissions]`; `panpak convert` declares it by itself
 when the AppImage uses libcups. The app prints on the printers set up on this computer and reads their options, through a filter: it cannot
 see the print queue, cancel jobs or change printers. `install` shows "Print on the printers set up on this computer". A printer found on the
 network but not set up cannot be used; `panpak doctor` names such printers. The details and the comparison with Flatpak: `docs/PRINTING.md`.

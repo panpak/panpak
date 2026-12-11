@@ -1090,17 +1090,20 @@ Status of the project: pre-beta.
 - **KL-44 Printing has no queue and no discovered printers.** An app with `printing` cannot see the print queue or cancel a job, its own
   included, and cannot print on a printer that libcups finds on the network but that is not set up (that needs CUPS-Create-Local-Printer, an
   administration operation); `panpak doctor` names those printers. On Ubuntu, the options of a printer that cups-browsed set up
-  (`implicitclass://`) fail for the same reason, while printing on it works (tried with the prototype). The print socket is part of the router of the private bus: without a
+  (`implicitclass://`) fail for the same reason, while printing on it works (tried with the prototype). `lpoptions -p <queue> -l` in the
+  view cannot read the options of any queue ("No printer-uri found"; it works over TCP); the print window of Qt reads them with `GET` of the
+  PPD, which passes. The print socket is part of the router of the private bus: without a
   private bus there is no print socket. A client that sends a request before it has read the answer to the previous one may lose that answer
   when the second request is refused (libcups waits for each answer). `docs/PRINTING.md`.
 - **KL-45 An app with the whole network reaches cupsd over TCP.** `network = true` without ports shares the network of the computer, and cupsd
-  listens on `localhost:631`: the app prints without the permission `printing` and without the filter. Over TCP, as on its socket (KL-46), cupsd believes the user name
+  listens on `localhost:631`: the app prints without the permission `printing` and without the filter. Over TCP, as through the print socket of the router (KL-46), cupsd believes the user name
   that the client claims, so the app can see and cancel the jobs of another user by claiming that user's name (tried on Ubuntu 24.04, 26.04
   and Fedora 45). A known limit of the beta. `docs/PRINTING.md`.
 - **KL-46 Through the print socket, a job carries the user name that the app writes.** The router does not authenticate to cupsd, as no
   program that prints without a password does, and cupsd takes the owner of a job from the attribute `requesting-user-name`. An app with
   `printing` can make jobs in another user's name (quotas, accounting) and add a document to another user's job that is still open
-  (between Create-Job and its last document). It cannot see or cancel jobs (KL-44). Any program of the computer, and an app of Flatpak with
+  (between Create-Job and its last document). It cannot see or cancel jobs (KL-44). Read in the source of CUPS 2.4.7 (`get_username`,
+  the `@OWNER` check of the default policy), not tried. Any program of the computer, and an app of Flatpak with
   `--socket=cups`, can do the same. A fix would be for the router to authenticate itself with the user's credentials (`PeerCred`); not done.
   `docs/PRINTING.md`.
 - **KL-33 An app with `gvfs` can write the folder of the installer when a share of it is mounted.** The folder of the
