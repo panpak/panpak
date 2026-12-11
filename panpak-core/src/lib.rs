@@ -4314,6 +4314,7 @@ pub mod abi {
             let plan = |loader: Option<PathBuf>| Plan {
                 loader,
                 ld_path: vec![farm.clone()],
+                own_folder_first: false,
             };
             assert_eq!(hidden_for(&plan(None), &root), all);
             // A package that includes a glibc (the plan has its loader) has no Enchant family: nothing hidden, though its farm links the
@@ -6597,6 +6598,9 @@ pub mod abi {
         /// the included loader with --library-path (spec §7).
         pub loader: Option<PathBuf>,
         pub ld_path: Vec<PathBuf>,
+        /// `/$ORIGIN` comes before the farm in the library path (PANPAK-FORMAT.md §7.1): every library in every folder of the tree that holds a
+        /// program is the copy the resolution chose for its name, so the loader may find it there, by its own path.
+        pub own_folder_first: bool,
     }
 
     /// Apply the plan: symlink farm for per-lib control + LD_LIBRARY_PATH.
@@ -6607,6 +6611,7 @@ pub mod abi {
         decisions: &[(String, Source)],
         entries: &[(String, PathBuf)],
         bundled: &HashMap<String, PathBuf>,
+        program_dirs: &[PathBuf],
     ) -> Result<Plan> {
         let farm = store.join("farms").join(root_hex);
         fs::create_dir_all(&farm)?;
@@ -6690,10 +6695,39 @@ pub mod abi {
         // Included loader? glibc in the bundle => use it for everything.
         let has_libc = bundled.keys().any(|n| n.starts_with("libc.so"));
         let loader = has_libc.then(|| find_loader(tree)).transpose()?;
+        // With an included loader the path is an argument of that loader (world B): it stays the farm alone.
+        let own_folder_first = loader.is_none()
+            && !program_dirs.is_empty()
+            && program_dirs
+                .iter()
+                .all(|d| folder_has_chosen_libraries(&tree.join(d), &farm));
         Ok(Plan {
             loader,
             ld_path: libdirs,
+            own_folder_first,
         })
+    }
+
+    /// Is every library file of `dir` (a name with `.so`) the copy that the farm links for that name? A library of the folder that the farm takes from
+    /// the system (a family that chose the system, a newer system copy) or does not link at all is a no: with `/$ORIGIN` in front, the loader would take the
+    /// folder's copy instead. A folder that cannot be read is a no.
+    pub fn folder_has_chosen_libraries(dir: &Path, farm: &Path) -> bool {
+        let Ok(entries) = fs::read_dir(dir) else {
+            return false;
+        };
+        for e in entries {
+            let Ok(e) = e else { return false };
+            let name = e.file_name();
+            let Some(n) = name.to_str() else { return false };
+            if !n.contains(".so") || e.file_type().is_ok_and(|t| t.is_dir()) {
+                continue;
+            }
+            match (fs::canonicalize(farm.join(n)), fs::canonicalize(e.path())) {
+                (Ok(a), Ok(b)) if a == b => {}
+                _ => return false,
+            }
+        }
+        true
     }
 
     /// Is `name` one plain file name: not empty, not `.` or `..`, no `/`, no NUL and no control character?

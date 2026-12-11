@@ -98,6 +98,7 @@ impl Lab {
             decisions,
             &[],
             &self.bundled(),
+            &[],
         )
         .unwrap();
         let path = std::env::join_paths(plan.ld_path.iter()).unwrap();
@@ -431,6 +432,7 @@ impl Glib {
             decisions,
             &[],
             &self.bundled(),
+            &[],
         )
         .unwrap();
         let mut dirs = plan.ld_path.clone();

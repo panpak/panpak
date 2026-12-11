@@ -3909,6 +3909,7 @@ fn library_path_env(
         tree,
         &farm,
         &plan.ld_path,
+        plan.own_folder_first,
     )?))
 }
 
@@ -6532,9 +6533,10 @@ mod tests {
         let rh = hex(&root);
         let farm = store.join("farms").join(&rh);
         fs::create_dir_all(&farm).unwrap();
-        let plan = panpak_core::abi::Plan {
+        let mut plan = panpak_core::abi::Plan {
             loader: None,
             ld_path: vec![farm.clone(), tree.join("lib")],
+            own_folder_first: false,
         };
         // No mark in the root of the tree: no value at all (there is no absolute list any more).
         assert!(library_path_env(&store, &tree, &root, &man, &plan)
@@ -6553,10 +6555,20 @@ mod tests {
             v.to_str().unwrap(),
             format!("/$ORIGIN/{name}/.farm:/$ORIGIN/{name}/lib")
         );
+        // The libraries of the folders of the programs are the chosen ones: the folder of the program comes first.
+        plan.own_folder_first = true;
+        let v = library_path_env(&store, &tree, &root, &man, &plan)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            v.to_str().unwrap(),
+            format!("/$ORIGIN:/$ORIGIN/{name}/.farm:/$ORIGIN/{name}/lib")
+        );
         // A program (an ELF entry) with no mark is refused: no absolute list to fall back on.
         let plan0 = panpak_core::abi::Plan {
             loader: None,
             ld_path: vec![farm.clone()],
+            own_folder_first: false,
         };
         let man_elf: panpak_core::Manifest = toml::from_str(
             "[app]\nid = \"org.example.elf\"\nname = \"A\"\nversion = \"1\"\nentry = \"prog\"\n",

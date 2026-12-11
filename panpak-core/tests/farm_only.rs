@@ -120,6 +120,7 @@ fn the_list_is_the_farm_alone_and_the_farm_has_every_library_of_the_tree() {
         &lab.decisions(),
         &[],
         &lab.bundled(),
+        &[],
     )
     .unwrap();
     assert_eq!(
@@ -172,6 +173,7 @@ fn the_same_call_gives_the_same_farm_and_a_stale_link_goes() {
         &lab.decisions(),
         &[],
         &lab.bundled(),
+        &[],
     )
     .unwrap();
     let before = listing(&farm_of(&lab));
@@ -182,6 +184,7 @@ fn the_same_call_gives_the_same_farm_and_a_stale_link_goes() {
         &lab.decisions(),
         &[],
         &lab.bundled(),
+        &[],
     )
     .unwrap();
     assert_eq!(first.ld_path, second.ld_path);
@@ -200,6 +203,7 @@ fn the_same_call_gives_the_same_farm_and_a_stale_link_goes() {
         &lab.decisions(),
         &[],
         &smaller,
+        &[],
     )
     .unwrap();
     assert!(
@@ -237,6 +241,7 @@ fn a_name_that_is_not_a_file_name_is_never_a_link_and_the_loader_is_not_in_the_f
         &lab.decisions(),
         &[],
         &bundled,
+        &[],
     )
     .unwrap();
     assert_eq!(plan.ld_path, vec![farm_of(&lab)]);
@@ -278,6 +283,7 @@ fn a_name_that_is_not_a_file_name_is_never_a_link_and_the_loader_is_not_in_the_f
         &decisions,
         &[],
         &lab.bundled(),
+        &[],
     )
     .err()
     .expect("a decided name that is not a file name stops the start");
@@ -302,6 +308,7 @@ fn the_entries_that_are_not_libraries_are_linked_and_keep_their_names() {
         &lab.decisions(),
         &[("loader".into(), loader.clone())],
         &bundled,
+        &[],
     )
     .unwrap();
     let farm = listing(&farm_of(&lab));
@@ -313,4 +320,87 @@ fn the_entries_that_are_not_libraries_are_linked_and_keep_their_names() {
         "{farm:?}"
     );
     assert_eq!(farm.iter().filter(|(n, _)| n == "loader").count(), 1);
+}
+
+/// PANPAK-FORMAT.md §7.1: `/$ORIGIN` comes before the farm only when every library of every folder that holds a program is the copy the farm links.
+/// A library that looks for its files next to itself (LibreOffice's `unorc`, found from the path of `libuno_cppuhelpergcc3.so.3`) needs the
+/// loader to find it by its own path; the rule must never put a copy of the tree before the system's copy that the resolution chose.
+#[test]
+fn the_folder_of_the_program_comes_first_only_when_its_libraries_are_the_chosen_ones() {
+    use panpak_core::abi::{decide, GLVND_FAMILY};
+    let lab = Lab::new("own-folder");
+    let tree = lab.dir.join("tree");
+    let prog = tree.join("opt/office/program");
+    fs::create_dir_all(&prog).unwrap();
+    for f in ["soffice.bin", "libuno.so.3", "libmerged.so"] {
+        fs::write(prog.join(f), b"x").unwrap();
+    }
+    let dirs = [PathBuf::from("opt/office/program")];
+    let mut bundled = lab.bundled();
+    for n in ["libuno.so.3", "libmerged.so"] {
+        bundled.insert(n.into(), PathBuf::from("opt/office/program").join(n));
+    }
+    let needs: Vec<String> = ["libuno.so.3", "libmerged.so"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    let host: HashMap<String, PathBuf> = HashMap::new();
+    let store = lab.dir.join("store");
+    let decisions = decide(&needs, &[], &[], &host, &bundled).unwrap();
+    let plan = apply(&store, "root", &tree, &decisions, &[], &bundled, &dirs).unwrap();
+    assert!(
+        plan.own_folder_first,
+        "all the libraries of the folder come from the tree"
+    );
+    // No folder of a program known (no report of the modules): as before.
+    let plan = apply(&store, "root", &tree, &decisions, &[], &bundled, &[]).unwrap();
+    assert!(!plan.own_folder_first);
+
+    // The folder also has the libglvnd family, and the system has all of it: the family comes from the system (it moves whole), so
+    // `/$ORIGIN` in front would give the program the tree's dispatcher. The rule does not apply.
+    let sys = lab.dir.join("sys");
+    let mut host = HashMap::new();
+    for n in GLVND_FAMILY {
+        fs::write(prog.join(n), b"x").unwrap();
+        fs::write(sys.join(n), b"x").unwrap();
+        bundled.insert(n.to_string(), PathBuf::from("opt/office/program").join(n));
+        host.insert(n.to_string(), sys.join(n));
+    }
+    let mut needs = needs.clone();
+    needs.push("libGL.so.1".into());
+    let decisions = decide(&needs, &[], &[], &host, &bundled).unwrap();
+    let gl = decisions.iter().find(|(n, _)| n == "libGL.so.1").unwrap();
+    assert!(
+        matches!(gl.1, Source::Host(_)),
+        "the family chose the system: {decisions:?}"
+    );
+    let plan = apply(&store, "root", &tree, &decisions, &[], &bundled, &dirs).unwrap();
+    assert!(
+        !plan.own_folder_first,
+        "a library of the folder comes from the system"
+    );
+    assert_eq!(plan.ld_path, vec![farm_of(&lab)]);
+
+    // A tree with its own glibc: the path is an argument of its loader, the farm alone.
+    for n in GLVND_FAMILY {
+        fs::remove_file(prog.join(n)).unwrap();
+        bundled.remove(*n);
+    }
+    let decisions = decide(&needs[..2], &[], &[], &HashMap::new(), &bundled).unwrap();
+    assert!(
+        apply(&store, "root", &tree, &decisions, &[], &bundled, &dirs)
+            .unwrap()
+            .own_folder_first
+    );
+    fs::create_dir_all(tree.join("lib64")).unwrap();
+    fs::write(tree.join("lib64/ld-linux-x86-64.so.2"), b"x").unwrap();
+    fs::write(tree.join("lib64/libc.so.6"), b"x").unwrap();
+    bundled.insert("libc.so.6".into(), PathBuf::from("lib64/libc.so.6"));
+    bundled.insert(
+        "ld-linux-x86-64.so.2".into(),
+        PathBuf::from("lib64/ld-linux-x86-64.so.2"),
+    );
+    let plan = apply(&store, "root", &tree, &decisions, &[], &bundled, &dirs).unwrap();
+    assert!(plan.loader.is_some());
+    assert!(!plan.own_folder_first);
 }

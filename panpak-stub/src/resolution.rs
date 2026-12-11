@@ -53,6 +53,7 @@ struct Cached {
     key: String,
     loader: Option<PathBuf>,
     ld_path: Vec<PathBuf>,
+    own_folder_first: bool,
     stamps: Vec<Stamp>,
 }
 
@@ -65,6 +66,9 @@ fn encode(c: &Cached) -> Option<String> {
     match &c.loader {
         Some(l) => out += &format!("loader {}\n", one_line(l)?),
         None => out += "loader -\n",
+    }
+    if c.own_folder_first {
+        out += "own-folder-first\n";
     }
     for d in &c.ld_path {
         out += &format!("ld {}\n", one_line(d)?);
@@ -95,8 +99,12 @@ fn decode(text: &str) -> Option<Cached> {
         "-" => None,
         l => Some(PathBuf::from(l)),
     };
-    let (mut ld_path, mut stamps) = (Vec::new(), Vec::new());
+    let (mut ld_path, mut stamps, mut own_folder_first) = (Vec::new(), Vec::new(), false);
     for line in lines {
+        if line == "own-folder-first" {
+            own_folder_first = true;
+            continue;
+        }
         if let Some(d) = line.strip_prefix("ld ") {
             ld_path.push(PathBuf::from(d));
             continue;
@@ -120,6 +128,7 @@ fn decode(text: &str) -> Option<Cached> {
         key,
         loader,
         ld_path,
+        own_folder_first,
         stamps,
     })
 }
@@ -181,6 +190,7 @@ fn load(path: &Path, key: &str) -> Option<abi::Plan> {
     Some(abi::Plan {
         loader: cached.loader,
         ld_path: cached.ld_path,
+        own_folder_first: cached.own_folder_first,
     })
 }
 
@@ -301,7 +311,35 @@ fn resolve_in(
         eprintln!("{line}");
     }
     let t_a = std::time::Instant::now();
-    let plan = abi::apply(store, root, tree, decisions, &resolution.farm, &bundled)?;
+    // The folders of the programs (the report of the modules lists the programs): `/$ORIGIN` goes in front only when their libraries are the chosen ones.
+    let program_dirs: Vec<PathBuf> = panpak_core::modules::load_from_tree(tree, man)
+        .ok()
+        .flatten()
+        .map(|r| {
+            let mut d: Vec<PathBuf> = r
+                .programs
+                .iter()
+                .map(|p| {
+                    Path::new(p)
+                        .parent()
+                        .map(Path::to_path_buf)
+                        .unwrap_or_default()
+                })
+                .collect();
+            d.sort();
+            d.dedup();
+            d
+        })
+        .unwrap_or_default();
+    let plan = abi::apply(
+        store,
+        root,
+        tree,
+        decisions,
+        &resolution.farm,
+        &bundled,
+        &program_dirs,
+    )?;
     trace(&format!("farm made: {} us", t_a.elapsed().as_micros()));
     if let (Some(key), Some(path)) = (key, cache_path) {
         // Every file the decision depends on, plus the farm links and the folders of the plan:
@@ -337,6 +375,7 @@ fn resolve_in(
             key,
             loader: plan.loader.clone(),
             ld_path: plan.ld_path.clone(),
+            own_folder_first: plan.own_folder_first,
             stamps,
         };
         // Optional cache: full/RO disk must not block a valid resolution.
@@ -475,6 +514,7 @@ mod tests {
             key: "k".into(),
             loader: Some(lib.clone()),
             ld_path: vec![dir.clone()],
+            own_folder_first: true,
             stamps: vec![Stamp::read(&lib).unwrap(), Stamp::read(&farm).unwrap()],
         };
         let text = encode(&rec).unwrap();
@@ -485,9 +525,10 @@ mod tests {
                 back.key.as_str(),
                 back.loader.as_deref(),
                 back.ld_path.len(),
+                back.own_folder_first,
                 back.stamps.len()
             ),
-            ("k", Some(lib.as_path()), 1, 2)
+            ("k", Some(lib.as_path()), 1, true, 2)
         );
         assert_eq!(back.stamps[0], rec.stamps[0]);
         fs::write(&path, &text).unwrap();
@@ -501,6 +542,7 @@ mod tests {
             key: "k".into(),
             loader: None,
             ld_path: vec![],
+            own_folder_first: false,
             stamps: vec![Stamp::read(&lib).unwrap()],
         };
         fs::write(&path, encode(&rec).unwrap()).unwrap();
@@ -524,6 +566,7 @@ mod tests {
             key: "k".into(),
             loader: Some(PathBuf::from("a\nb")),
             ld_path: vec![],
+            own_folder_first: false,
             stamps: vec![],
         };
         assert!(encode(&nl).is_none());
