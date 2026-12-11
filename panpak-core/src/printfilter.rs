@@ -174,6 +174,10 @@ fn read_attrs(b: &[u8], from: usize, depth: u8) -> Result<Attrs, Refusal> {
         if next > b.len() {
             return Ok(Attrs::More(i, depth));
         }
+        // libcups keeps a name as a C string: a NUL would make cupsd read another name than the one the filter sees.
+        if b[i + 3..i + 3 + name].contains(&0) {
+            return Err(bad("a NUL byte in an attribute name"));
+        }
         match t {
             0x34 if value > 0 => return Err(bad("begCollection with a value")),
             0x34 if depth >= MAX_DEPTH => return Err(bad("collections too deep")),
@@ -208,10 +212,11 @@ pub fn valid_user(name: &str) -> bool {
 }
 
 /// The attributes `a` (complete, read by `read_attrs`, the end tag included) without any top-level attribute named
-/// `requesting-user-name` (with its other values, also a collection), and with `requesting-user-name = user` at the end of the operation
-/// group when there is a user.
+/// `requesting-user-name` or `job-originating-user-name` (with its other values, also a collection; names compared as libcups compares
+/// them, ignoring ASCII case), and with `requesting-user-name = user` at the end of the operation group when there is a user.
 fn with_user(a: &[u8], user: Option<&[u8]>) -> Vec<u8> {
     const NAME: &[u8] = b"requesting-user-name";
+    const OWNER: [&[u8]; 2] = [NAME, b"job-originating-user-name"];
     let mut out = Vec::with_capacity(a.len() + 5 + NAME.len() + user.map_or(0, <[u8]>::len));
     let (mut i, mut depth, mut skip, mut in_op, mut done) = (0usize, 0u8, false, false, false);
     while let Some(&t) = a.get(i) {
@@ -240,7 +245,8 @@ fn with_user(a: &[u8], user: Option<&[u8]>) -> Vec<u8> {
         let value = len(i + 3 + name);
         let next = i + 5 + name + value;
         if depth == 0 && name > 0 {
-            skip = &a[i + 3..i + 3 + name] == NAME;
+            let n = &a[i + 3..i + 3 + name];
+            skip = OWNER.iter().any(|o| n.eq_ignore_ascii_case(o));
         }
         match t {
             0x34 => depth += 1,
@@ -1185,10 +1191,12 @@ mod tests {
                 vec![0x01],
                 charset.clone(),
                 attr(0x45, "printer-uri", b"ipp://localhost/printers/p"),
+                attr(0x42, "Requesting-User-Name", b"carol"),
                 attr(0x42, "requesting-user-name", b"alice"),
                 attr(0x42, "", b"bob"),
                 attr(0x42, "job-name", b"report"),
                 vec![0x02],
+                attr(0x42, "JOB-originating-user-name", b"dave"),
                 attr(0x36, "requesting-user-name", b"\x00\x02en\x00\x07mallory"),
                 attr(0x34, "requesting-user-name", b""),
                 attr(0x4a, "", b"x"),
@@ -1208,7 +1216,7 @@ mod tests {
                 charset,
                 attr(0x45, "printer-uri", b"ipp://localhost/printers/p"),
                 attr(0x42, "job-name", b"report"),
-                attr(0x42, "requesting-user-name", b"fabrizio"),
+                attr(0x42, "requesting-user-name", b"user1"),
                 vec![0x02],
                 attr(0x21, "copies", &1u32.to_be_bytes()),
                 vec![0x03],
@@ -1225,16 +1233,16 @@ mod tests {
         }
         chunked.extend_from_slice(b"0\r\n\r\n");
         for req in [fixed, chunked] {
-            let mut f = Filter::for_user(Some("fabrizio"));
+            let mut f = Filter::for_user(Some("user1"));
             let r = feed_bytewise(&mut f, &req);
             assert!(r.refusal.is_none(), "{:?}", r.refusal);
-            // The body that went up, framing taken away by a filter that adds no name.
-            let mut g = Filter::for_user(Some("fabrizio"));
+            // What went up, through the filter again: the same bytes.
+            let mut g = Filter::for_user(Some("user1"));
             let again = g.feed(&r.up);
             assert!(again.refusal.is_none());
             assert_eq!(again.up, r.up, "the filter's own form");
             let text = String::from_utf8_lossy(&r.up).to_string();
-            for name in ["alice", "bob", "mallory", "eve"] {
+            for name in ["alice", "bob", "carol", "dave", "mallory", "eve"] {
                 assert!(!text.contains(name), "{name} went up");
             }
             if let Some(cl) = text.split("Content-Length: ").nth(1) {
@@ -1243,7 +1251,7 @@ mod tests {
                 assert!(r.up.ends_with(&want));
             } else {
                 assert_eq!(text.matches("requesting-user-name").count(), 1);
-                assert!(text.contains("fabrizio"));
+                assert!(text.contains("user1"));
             }
         }
         // No user known: the app's names go, none is put in (cupsd says "anonymous"). A name with a control character is not used.
@@ -1257,6 +1265,19 @@ mod tests {
             assert!(r.refusal.is_none());
             assert!(!String::from_utf8_lossy(&r.up).contains("requesting-user-name"));
         }
+        // A name with a NUL: libcups would read "requesting-user-name" and the filter another name. Refused, nothing goes up.
+        let nul = ipp(
+            0x0005,
+            &[
+                vec![0x01],
+                attr(0x42, "requesting-user-name\0x", b"alice"),
+                vec![0x03],
+            ]
+            .concat(),
+        );
+        let r = Filter::for_user(Some("user1")).feed(&post("/printers/p", "", &nul));
+        assert!(r.up.is_empty());
+        assert!(String::from_utf8_lossy(&r.refusal.unwrap().answer).starts_with("HTTP/1.1 400"));
     }
 
     #[test]

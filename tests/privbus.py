@@ -117,7 +117,8 @@ if mode == "print":
         res["bare_lf"] = answer(c)
         c = conn()
         # A job in the name of another user (and a second value): the router puts the user's own name.
-        names = attr(0x42, b"requesting-user-name", b"alice") + attr(0x42, b"", b"bob")
+        names = (attr(0x42, b"Requesting-User-Name", b"carol") + attr(0x42, b"requesting-user-name", b"alice")
+                 + attr(0x42, b"", b"bob"))
         whole = post("/printers/office", 0x0005, "Expect: 100-continue\r\n", names)
         head, body = whole.split(b"\r\n\r\n", 1)
         c.sendall(head + b"\r\n\r\n")

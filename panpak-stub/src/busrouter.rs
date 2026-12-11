@@ -1551,8 +1551,8 @@ fn from_hex(h: &str) -> Option<String> {
     String::from_utf8(bytes).ok()
 }
 
-/// The name of the user of this process, for the print requests: the entry of the uid in the user database (`/etc/passwd`; the static
-/// build reads no other source), else `USER` or `LOGNAME`. `None` when none is a valid name.
+/// The name of the user of this process, for the print requests: the entry of the uid in the user database (musl reads `/etc/passwd`, then
+/// nscd when it runs), else `USER` or `LOGNAME`. `None` when none is a valid name.
 fn user_name() -> Option<String> {
     // SAFETY: getuid cannot fail; getpwuid_r writes into the buffers given, and the result is read only when it points at `pwd`.
     let from_db = unsafe {
