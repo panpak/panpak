@@ -336,7 +336,7 @@ set `DBUS_SESSION_BUS_ADDRESS` (a test error, fixed); now they do.
 | `org.gtk.vfs.Daemon` (`ListMountableInfo`) and volume monitors | MuseScore, Audacity, PrusaSlicer, GIMP, Bitwarden, Jitsi, Obsidian, Zulip (8); GIMP also the monitors | deny; allowed with `permissions.gvfs` (GIMP's conversion declares it: "Open Location" with `sftp://` and `https://`) |
 | `org.freedesktop.DBus.StartServiceByName` | 8 | needed by the above, deny |
 | `org.freedesktop.systemd1` (name watched) | Bitwarden, Jitsi, Obsidian, Zulip (4) | deny |
-| `org.freedesktop.IBus` (name watched) | Bitwarden, Jitsi, Zulip, Simplenote (4) | not the IBus bus directly; through `org.freedesktop.portal.IBus`, the portal made for sandboxes (to evaluate) |
+| `org.freedesktop.IBus` (name watched) | Bitwarden, Jitsi, Zulip, Simplenote (4) | not the IBus bus directly; through `org.freedesktop.portal.IBus`, the portal made for sandboxes, open to every app (`PANPAK-FORMAT.md` §9.5 list 1) |
 | `org.kde.StatusNotifierWatcher` | qBittorrent, Zulip, Bitwarden (3) | allow with a tray permission |
 | `com.canonical.AppMenu.Registrar` | MuseScore, Audacity, Kdenlive, qBittorrent (4) | deny |
 | `org.freedesktop.secrets` | Bitwarden, Obsidian (2) | NEVER, not even with a permission (it exposes every password of the keyring); these two stay without a keyring until the per-app service after the beta |

@@ -2371,12 +2371,23 @@ reaches the input method through its portal name on the bus), and
    the two input method names: `org.freedesktop.portal.IBus` (the interfaces `org.freedesktop.IBus.Portal`, `org.freedesktop.IBus.InputContext`
    and `org.freedesktop.IBus.Service` on its own objects) and `org.freedesktop.portal.Fcitx` (`org.fcitx.Fcitx.InputMethod1` and
    `org.fcitx.Fcitx.InputContext1` on its own objects), with `org.freedesktop.DBus.Properties` on the input context objects of those two
-   names (the client of IBus sets the type of the content there). In each of them the person chooses in a window of the system (and may let the system
-   remember the choice), or the app gets nothing that belongs to another app: an input context answers only the connection that made it.
+   names (the client of IBus sets the type of the content there), and two calls that the clients make when they start, each only on its own
+   object: `org.freedesktop.DBus.Peer.Ping` on `/org/freedesktop/IBus` (the IBus client pings the portal before it asks for an input context, and
+   gives up if the ping fails) and `org.freedesktop.DBus.Introspectable.Introspect` on the Fcitx input context objects (the Fcitx client for Qt
+   reads there which calls the context supports). `Peer.GetMachineId` stays closed. A rule of the proxy on the objects below a path also reaches
+   the object of the path itself: `Properties` reaches the main object `/org/freedesktop/IBus` of the IBus portal (which has no properties), and
+   the two Fcitx rules reach the node `/org/freedesktop/portal/inputcontext` above the Fcitx contexts, which the router closes. In each interface
+   of this list the person chooses in a window of the system (and may let the system remember the choice), or the app gets nothing that belongs to
+   another app. The input method portals do not fully bind an input context to the app that made it, so the router does. A connection of the app
+   reaches only the input contexts it made, and only on the portal that made them: the router learns them from the answers to its
+   `CreateInputContext`, and sends every call on them to the unique name of the portal that answered, whatever name the call was addressed to.
+   Every other call to a path below `/org/freedesktop/IBus/`, to `/org/freedesktop/portal/inputcontext` or below it is refused with
+   `org.freedesktop.DBus.Error.AccessDenied`. An app outside Panpak is not bound in this way (THREAT-MODEL.md KL-43).
 2. **Open with a permission of the manifest:** `Notification` with `notifications`; `Camera` with the category `camera` of `devices`;
    `RemoteDesktop` with `remote_desktop` (§3.1.5).
 3. **Closed:** every other interface of the portal (`Location`, `Background`, `Screenshot`, `Secret`, `Account`, `InputCapture`, `Clipboard`
-   and the rest), `org.freedesktop.portal.Documents`, `org.freedesktop.secrets`, `org.freedesktop.systemd1`, `Introspectable`, and every other
+   and the rest), `org.freedesktop.portal.Documents`, `org.freedesktop.secrets`, `org.freedesktop.systemd1`, `Introspectable` (except on the
+   input context objects of Fcitx that the app made, list 1; never on their node `/org/freedesktop/portal/inputcontext`), and every other
    interface, method and name.
 
 *Properties.* `org.freedesktop.DBus.Properties.Get` and `GetAll` on the object of the portal are answered only for an interface of list 1 or
@@ -2397,7 +2408,7 @@ No socket of PipeWire is put in the view for `Camera` or `ScreenCast`: the app r
 *What is open now:* today the proxy opens `Settings`, `Inhibit`, `Request`, `Session`, `Print`, `ScreenCast`, the two input method names
 (`org.freedesktop.portal.IBus`, `org.freedesktop.portal.Fcitx`) and `Properties.Get`/`GetAll` on the portal object, and, with `notifications`,
 `Notification`; the router serves `OpenURI` and `FileChooser` and answers their `version`, and applies the rule *Properties* (deciding by the
-interface named in the body); `IBUS_USE_PORTAL` is set. Still to come: list 2's `Camera` (with `devices` `camera`) and `RemoteDesktop` (with
+interface named in the body), and keeps the input contexts of each connection apart (list 1); `IBUS_USE_PORTAL` is set. Still to come: list 2's `Camera` (with `devices` `camera`) and `RemoteDesktop` (with
 `remote_desktop`), each with the code of its permission.
 
 *Stability.* What is open to every app (list 1) MUST NOT be put behind a permission later, and the permission that opens an interface of
@@ -2409,8 +2420,9 @@ prints them).
 *The private bus (step 13p) [NORMATIVE for the policy].* The names of the app (its `app.id` and any name it takes) MUST NOT be on the host bus.
 The app has a bus of its own: one router process per app, shared by all copies of that app, started by the first copy and ended after the last one
 (1.5 s after the last copy detached; 10 s to wait for a first copy). Each copy has its own `xdg-dbus-proxy` in front of the host bus, as above, whose
-listening socket is NOT in the view; the app's socket (`$XDG_RUNTIME_DIR/bus`) is the router's, which reads only the headers of the messages and passes each
-one on unchanged to the proxy of the copy, or answers it from the state it keeps:
+listening socket is NOT in the view; the app's socket (`$XDG_RUNTIME_DIR/bus`) is the router's, which reads the headers of the messages (and a body only for
+the calls below and the `Properties` calls on the portal object) and passes each one on unchanged, except as below, to the proxy of the copy, or answers
+it from the state it keeps:
 
 - `RequestName`, `ReleaseName`, `GetNameOwner`, `NameHasOwner`, `ListQueuedOwners`, `StartServiceByName`, `AddMatch`, `RemoveMatch` for names that are not the host's;
   delivery of calls, replies and signals between the connections of all copies (a second launch finds the first by the app's id);
@@ -2429,11 +2441,18 @@ one on unchanged to the proxy of the copy, or answers it from the state it keeps
 - `org.freedesktop.portal.OpenURI` goes to the address-opening channel (§9.3) and the router builds the method return and the `Response` (code 0 when the
   address was opened, 2 when it was refused or could not be opened, with the reason on the channel);
 - with `permissions.gvfs`, the proxy of the host bus lets the names `org.gtk.vfs` and `org.gtk.vfs.*` through (`--talk=org.gtk.vfs.*`), and nothing else of GVfs is added; the router forwards the app's calls to them as it does for any host name that the proxy allows;
-- with `permissions.mpris`, one alias on the host bus, taken with `DO_NOT_QUEUE`; the rules of the proxy allow `--own` for that one name only.
+- with `permissions.mpris`, one alias on the host bus, taken with `DO_NOT_QUEUE`; the rules of the proxy allow `--own` for that one name only;
+- the input contexts of the input method portals (list 1): the router notes each `CreateInputContext` of `org.freedesktop.IBus.Portal` and
+  `org.fcitx.Fcitx.InputMethod1` and MUST recognise its answer by the number the call had on its way to the host. It keeps the path of the answer, when it
+  is where that portal keeps its contexts, with the unique name of the portal that answered. A call to a path below `/org/freedesktop/IBus/`, to
+  `/org/freedesktop/portal/inputcontext` or below it MUST be refused (`AccessDenied`) unless the path is a context of that connection or the call is for a
+  name or connection of the app. A call on a context of the connection goes to the unique name of the portal that made it, with that name in its
+  destination field, and a call on it addressed to another unique name MUST be refused. When the app closes one of its contexts, the router forgets it.
 
 The router MUST NOT have privileges: no new privileges, no dump, `RLIMIT_NPROC` 0, Landlock with no rule, a seccomp allow list of the calls it needs
-(sockets, poll, read, write, memory, exit), limits on messages (16 MiB), names (32 per connection), rules (64) and open requests (8). It does not open or connect
-a path: the stub of each copy passes it the descriptors. The parser of the router is fuzzed (`fuzz_router`).
+(sockets, poll, read, write, memory, exit), limits on messages (16 MiB), names (32 per connection), rules (64), open requests (8), input contexts (256
+per connection) and calls that make one and wait for their answer (16). It does not open or connect a path: the stub of each copy passes it the
+descriptors. The parser of the router is fuzzed (`fuzz_router`).
 
 *Accessibility.* The runtime asks the host for the address of the accessibility bus (`org.a11y.Bus.GetAddress`) and starts a second proxy for it with
 the rules of Flatpak's `flatpak_run_add_a11y_dbus_env`, without `NotifyListenersSync` and `NotifyListenersAsync` (the app registers and is read by the screen reader but

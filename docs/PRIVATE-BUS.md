@@ -18,10 +18,10 @@ Status of the evidence, so that nothing is read as more than it is:
 (`wire.rs`), *not* as a `dbus-daemon` plus a bridge. The router:
 
 1. gives the app a bus of its own, shared by all copies of the app; the app owns its id and any other name there;
-2. does not read or filter anything it passes on: every name it does not serve itself goes, unchanged, to an
+2. does not read or filter what it passes on, except the calls of section 3.2: every name it does not serve itself goes to an
    `xdg-dbus-proxy` that the copy still has, with the same rules as today (so the portal list, the identity `panpak.<id>`
    and the closed list stay exactly as they are);
-3. reads only message headers, and the body of eight calls to the bus itself (names and match rules);
+3. reads message headers, and a body only for the calls of section 3.2;
 4. serves itself a few things that must not go to the real bus: the app's names, the accessibility address, links
    (OpenURI), and the media player name (as an alias with a fixed prefix).
 
@@ -126,9 +126,14 @@ bytes) and then:
 | signal without destination | delivers to matching rules of the other copies; passes it on | arguments only for `argN` rules |
 | `OpenURI` | answers itself (section 5.3) | yes: two strings and `handle_token` |
 | `org.a11y.Bus.GetAddress` | answers itself (section 5.2) | no |
+| `Properties` call on the portal object | decides it by the interface in the body (rule *Properties*, `PANPAK-FORMAT.md` §9.5) | yes: the interface name |
+| call to a portal interface that needs the identity, from an app without it | refuses it with `NotAllowed` | no |
+| `CreateInputContext` of the IBus or Fcitx portal, and its answer | keeps the path of the answer with the unique name of the portal that answered | yes: the answer |
+| call to a path of the input contexts | passes it on to the portal that made the context if the connection made it; else refuses it with `AccessDenied` | no |
 | everything else | passes it on unchanged (bytes and file descriptors) | no |
 
-It never decides whether a call is allowed. A name that is not the app's goes to the proxy, which decides with the rules of
+It decides whether a call is allowed only for the identity of the portals, the properties of the portal object and the input contexts (`PANPAK-FORMAT.md` §9.5).
+Every other name that is not the app's goes to the proxy, which decides with the rules of
 today (`proxy_args`). The router has no list of names to keep: an app owns any name on its own bus, because it is its own bus.
 The only list is in the proxy, where it already is. (One exception on purpose: the alias of the media player, section 5.1.)
 
@@ -637,8 +642,18 @@ follow the theme of the desktop. `PANPAK-FORMAT.md` §9.5 now says that the rout
 permission opens are forwarded to the host; every other interface, `Set`, an empty interface name, a wrong signature, an unreadable body and a call with
 no interface field are refused with `NotAllowed` and never pass on; while the answer to `Register` is pending, a call for an interface that needs the
 identity waits. The proxy opens `Properties.Get`/`GetAll` on the portal object so the forwarded ones reach the host. `Print` and `ScreenCast` (open to
-every app) and the two input method names (`org.freedesktop.portal.IBus`, `org.freedesktop.portal.Fcitx`) are added to the proxy rules, and the runtime
-sets `IBUS_USE_PORTAL=1`. Still to come: `Camera` and `RemoteDesktop` (list 2).
+every app) and the two input method names (`org.freedesktop.portal.IBus`, `org.freedesktop.portal.Fcitx`) are added to the proxy rules, with the two
+calls their clients make when they start (`Peer.Ping` on `/org/freedesktop/IBus`, `Introspect` on the Fcitx input context objects; `PANPAK-FORMAT.md`
+§9.5), and the runtime sets `IBUS_USE_PORTAL=1`. Still to come: `Camera` and `RemoteDesktop` (list 2).
+
+**Update of 2026-12-11 (code).** The input method portals do not fully bind an input context to the app that made it, and the router now does. It
+notes each `CreateInputContext` of `org.freedesktop.IBus.Portal` and `org.fcitx.Fcitx.InputMethod1`, knows its answer by the number the call went up
+with, and keeps the path the answer gives, when it is where that portal keeps its contexts, with the unique name of the portal that answered (at most
+256 per connection, 16 calls waiting). A call to a path below `/org/freedesktop/IBus/`, to `/org/freedesktop/portal/inputcontext` or below it is
+refused with `AccessDenied` unless the path is a context of the connection or the call is for a name or connection of the app. A call on a context of
+the connection goes to the unique name of the portal that made it, so that after a restart of the portal an old path reaches no one. fcitx5-gtk calls
+its context by that unique name; the IBus clients call it by the portal's name, and the router changes the destination field (one copy of the message
+per call). An app outside Panpak is not bound in this way (THREAT-MODEL.md KL-43).
 
 **Known limit of a converted app (input method module).** The router opens both input method portal names, but whether an app reaches an input method
 over the D-Bus portal path depends on the IM module the app itself carries, which a conversion takes from the AppImage unchanged. The AppImages

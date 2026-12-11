@@ -395,7 +395,11 @@ properties filter are implemented; `camera` and `remote_desktop` are not impleme
 - Every app, with no key: printing (`Print`: the person chooses the printer in a window of the system; with the token of that choice the app
   can print again without a window), screen sharing (`ScreenCast`: the person chooses what to share in a window of the system; if the person
   lets the system remember the choice, the app can capture the same screen or window at later starts with no window, as an app of Flatpak
-  can), and the input method portals of IBus and Fcitx (a context answers only the app that made it; the buses of IBus and Fcitx stay closed).
+  can), and the input method portals of IBus and Fcitx (the input method portals do not fully bind an input context to the app that made it, and
+  the router does: an app reaches only the input contexts it made, on the portal that made them, and the node above the Fcitx contexts is closed;
+  an app outside Panpak is not bound in this way, KL-43; the buses of IBus and Fcitx stay closed; of the generic D-Bus interfaces only
+  `Properties` on the input context objects and the two calls the clients make when they start are open: `Peer.Ping` on the IBus portal object and
+  `Introspect` on the Fcitx input context objects; the `Properties` rule also reaches the IBus portal object, which has no properties).
 - With `remote_desktop` (not implemented yet): the remote desktop portal, which sends keys and pointer events to every app; with a remembered
   choice the app can start a session with no one at the computer. A remote desktop session can also carry a capture of the screen.
 - With the category `camera` (not implemented yet): the camera portal, and the V4L2 nodes that only capture video, in the view with their ioctls
@@ -1020,13 +1024,20 @@ Status of the project: pre-beta.
   `docs/COMPATIBILITY.md` (Defects). A symbolic link that points outside the AppImage is left out of the package and listed (it would point at the machine that
   made the AppImage, and the runtime refuses it).
 
-- **KL-23 No input methods through the bus.** `org.freedesktop.portal.IBus`, `org.ibus` and `org.fcitx` are not given. In
-  practice: apps in the view cannot use IBus or Fcitx, so typing Chinese, Japanese or Korean (and other languages
-  that need an input method) does not work in them, except through what the toolkit does without the bus. The specification
-  now gives the portals of IBus and Fcitx (`org.freedesktop.portal.IBus` with `IBUS_USE_PORTAL=1`, `org.freedesktop.portal.Fcitx`) to every
-  app (`PANPAK-FORMAT.md` §9.5); the code is not written yet, and it was not tried because the test setup has no input method engine.
-  The buses of IBus and Fcitx themselves (`org.ibus`, `org.fcitx`, which see the keys of every app) stay closed: an input context of a
-  portal answers only the connection that made it.
+- **KL-23 Input methods only through the portals of IBus and Fcitx.** The app reaches IBus and Fcitx only through
+  `org.freedesktop.portal.IBus` (the runtime sets `IBUS_USE_PORTAL=1`) and `org.freedesktop.portal.Fcitx` (`PANPAK-FORMAT.md` §9.5); the buses
+  of IBus and Fcitx themselves (`org.ibus`, `org.fcitx`, which see the keys of every app) stay closed. In practice an input method module that
+  talks only to those buses, and not to the portals, does not work over the bus; a GTK or Qt app on Wayland can still use the input method
+  through the compositor (`text-input`), which does not go through the bus. A converted app uses the modules its AppImage carries: those
+  converted so far carry the IBus module and not the Fcitx one, so Fcitx does not engage for them (`docs/PRIVATE-BUS.md`). Tried on Ubuntu
+  26.04 with GNOME on Wayland and IBus with Mozc (2026-12-10): Japanese typed through the IBus portal in GIMP (GTK 3) and in QOwnNotes (Qt 6),
+  and in QOwnNotes through Wayland as well; Fcitx not tried yet. What an app outside Panpak can do to an input context: KL-43.
+- **KL-43 Apps outside Panpak can reach the input contexts of Panpak apps.** The input method portals of IBus and Fcitx do not fully bind an input
+  context to the app that made it. The router of a Panpak app does: an app reaches only the input contexts it made, and only on the portal that
+  made them, whatever name it addresses the call to, and the node above the Fcitx contexts is closed (§9.5 list 1). An app that talks to the
+  portals directly, such as an app of Flatpak (which gets both names whole) or a program outside any sandbox, is not bound in this way: it can
+  make on the input contexts of other apps, those of Panpak apps included, the calls that the portals allow. Next: the fixes belong to the
+  portals; reports are sent privately.
 - **KL-24 The accessibility bus is filtered, not given.** The app reaches `org.a11y.Bus` only through a second proxy with the rules of Flatpak's
   `flatpak_run_add_a11y_dbus_env` minus `NotifyListenersSync` and `NotifyListenersAsync`: it registers and is read by a screen reader, and it cannot read or
   command other applications (test X: `GetChildren` on the root and `RegisterEvent` are refused). Orca on GNOME lists and reads a sandboxed Text Editor as it reads the Flatpak one (5 rounds each, same tree). Without `xdg-dbus-proxy` or without the accessibility bus the variable `AT_SPI_BUS_ADDRESS` is removed and the app is not visible to
