@@ -361,6 +361,14 @@ def run_report(lab, launcher_args, mask):
     return p, rep
 
 
+def cmdline(pid):
+    """The command line of a process, or '' when it has ended: a process can end between the listing of /proc and the read."""
+    try:
+        return Path(f'/proc/{pid}/cmdline').read_text(errors='ignore')
+    except OSError:
+        return ''
+
+
 def stub_memory(launcher_pid):
     """Memory of the outer stub (the resident process of a start in the view) below the launcher."""
     pids, stack = [], [launcher_pid]
@@ -797,7 +805,7 @@ def main():
             first.kill()
             first.wait()
             for _ in range(100):
-                if not any(str(h) in Path(f'/proc/{d}/cmdline').read_text(errors='ignore') for d in os.listdir('/proc') if d.isdigit() and os.path.exists(f'/proc/{d}/cmdline') and d != str(os.getpid())):
+                if not any(str(h) in cmdline(d) for d in os.listdir('/proc') if d.isdigit() and d != str(os.getpid())):
                     break
                 time.sleep(0.1)
             assert marker.exists(), 'a killed run must leave the mark'
