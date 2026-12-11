@@ -55,12 +55,15 @@ the app stay in the router.
 
 cupsd sees the router's connection with no authentication, as for any program of the computer that prints without a password, and takes the
 owner of a job from the first attribute `requesting-user-name` of the request, in whatever group (`get_username` and `add_job` in CUPS 2.4.7
-`scheduler/ipp.c`). So the router takes out every `requesting-user-name` that the app wrote, with all its values, and puts the user's own name
-at the end of the operation attributes. An app cannot give its jobs the name of another user, or add a document to a job of another user that
+`scheduler/ipp.c`; libcups compares attribute names ignoring letter case, and reads a name only up to a NUL byte). So the router takes out every
+`requesting-user-name` and `job-originating-user-name` that the app wrote, in any letter case and with all their values, refuses a request with a
+NUL byte in an attribute name, and puts the user's own name at the end of the operation attributes. An app cannot give its jobs the name of another user, or add a document to a job of another user that
 is still open; any program of the computer, or an app of Flatpak with `--socket=cups`, can. The name comes from the stub, outside the sandbox:
-the entry of the user in `/etc/passwd`, else `USER` or `LOGNAME`. With no name (an account that `/etc/passwd` does not list and no `USER`),
+the entry of the user in `/etc/passwd`, else `USER` or `LOGNAME`. With no name (an account that `/etc/passwd` does not list and no `USER` or `LOGNAME`),
 the router puts none, and cupsd gives the jobs to "anonymous". The name is replaced, not checked: a name that libcups in the view gets wrong
-(an account the view does not know, `CUPS_USER`) does not stop the app from printing.
+(an account the view does not know, `CUPS_USER`) does not stop the app from printing. Tried on Ubuntu 24.04 with its cupsd: before the
+change, jobs that the app made in the names of others (also in capitals, with a NUL byte, only in the job group) belonged to those names;
+after it, to the user, and the name with a NUL got 400. Adding a document to an open job of another user was read in the source, not tried.
 
 A refused request gets an answer, then the connection closes (libcups 2.4.7 reports a connection closed without an answer as a success):
 

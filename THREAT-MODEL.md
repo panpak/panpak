@@ -1102,8 +1102,10 @@ Status of the project: pre-beta.
   the app can see and cancel the jobs of another user by claiming that user's name (tried on Ubuntu 24.04, 26.04 and Fedora 45). A known limit of the beta. `docs/PRINTING.md`.
 - **KL-46 Through the print socket, a job carried the user name that the app wrote (closed on 2026-12-11).** The router does not authenticate
   to cupsd, and cupsd takes the owner of a job from the attribute `requesting-user-name`: an app with `printing` could make jobs in another
-  user's name and add a document to another user's open job. Now the router takes out every `requesting-user-name`
-  of the app and puts the user's own name, from the stub (unit test of `printfilter`, scenario K of `tests/privbus.py`). What remains: with
+  user's name (tried on Ubuntu 24.04, also with the name in capitals, with a NUL byte after it, and only in the job group) and add a document to
+  another user's open job (read in the source of CUPS 2.4.7, not tried). Now the router takes out
+  every `requesting-user-name` and `job-originating-user-name` of the app, in any letter case, refuses an attribute name with a NUL byte, and puts
+  the user's own name, from the stub (unit test of `printfilter`, scenario K of `tests/privbus.py`, tried on Ubuntu 24.04 with its cupsd). What remains: with
   no name for the user (an account missing from `/etc/passwd` and no `USER` or `LOGNAME`), the jobs belong to "anonymous". Any program of
   the computer, and an app of Flatpak with `--socket=cups`, can still claim any name. `docs/PRINTING.md`.
 - **KL-33 An app with `gvfs` can write the folder of the installer when a share of it is mounted.** The folder of the
