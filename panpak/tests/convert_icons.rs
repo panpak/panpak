@@ -924,6 +924,7 @@ fn convert_without_a_key_makes_none_and_says_which_command_makes_one() {
         .args(["key", "new"])
         .env("HOME", &l.home)
         .env("XDG_CONFIG_HOME", l.home.join(".config"))
+        .env("XDG_DATA_HOME", l.home.join(".local/share"))
         .stdin(std::process::Stdio::null())
         .output()
         .unwrap();
@@ -966,6 +967,7 @@ fn convert_without_a_key_makes_none_and_says_which_command_makes_one() {
         .args(["key", "new"])
         .env("HOME", &l.home)
         .env("XDG_CONFIG_HOME", l.home.join(".config"))
+        .env("XDG_DATA_HOME", l.home.join(".local/share"))
         .stdin(std::process::Stdio::null())
         .output()
         .unwrap();

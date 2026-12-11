@@ -1,5 +1,5 @@
 target/
-# Fuzzing artifacts: regenerable profdata and grown corpus (40 hex chars).
+# Fuzzing artifacts: inputs of a failure (artifacts), regenerable profdata and grown corpus (40 hex chars).
 # Curated seeds (meaningful names) stay tracked explicitly.
 fuzz/artifacts/
 fuzz/coverage/

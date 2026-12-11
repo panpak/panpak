@@ -21,6 +21,7 @@ fn cli(dir: &Path, args: &[&str]) -> Output {
         .current_dir(dir)
         .env("HOME", &home)
         .env("XDG_CACHE_HOME", home.join("cache"))
+        .env("XDG_DATA_HOME", home.join(".local/share"))
         .env_remove("PANPAK_SECRET_FILE")
         .stdin(std::process::Stdio::null())
         .output()
