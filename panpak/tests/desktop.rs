@@ -35,6 +35,7 @@ fn cmd_with(bin: &Path, home: &Path, args: &[&str]) -> Command {
             "unix:path=/nonexistent/panpak-test-no-bus",
         )
         .env_remove("PANPAK_SECRET_FILE")
+        .env_remove("PANPAK_REFRESH_STORE")
         .env("PANPAK_OWN_RUNTIME", "off") // the test programs have stand-in runtimes; the real one beside `panpak` must not replace them
         .stdin(std::process::Stdio::null());
     c
@@ -421,6 +422,11 @@ fn a_command_that_only_reads_leaves_an_older_stable_panpak_alone() {
     fs::set_permissions(&mine, fs::Permissions::from_mode(0o755)).unwrap();
     fs::write(&version, "0.0.1 \n").unwrap();
     let copy = fs::read(&mine).unwrap();
+    // A launcher that differs from the one this panpak writes (a store moved to another path, a newer template): `list` writes it again, and the
+    // copy that its entry runs stays as it is.
+    let launcher = e.home.join(".local/bin").join(ID);
+    let written = fs::read_to_string(&launcher).unwrap();
+    fs::write(&launcher, format!("{written}# changed\n")).unwrap();
     let out = |n: &str| e.home.join(n).to_str().unwrap().to_string();
     let (p, raw, toml) = (
         pkg.to_str().unwrap(),
@@ -463,6 +469,11 @@ fn a_command_that_only_reads_leaves_an_older_stable_panpak_alone() {
             "{args:?}"
         );
     }
+    assert_eq!(
+        fs::read_to_string(&launcher).unwrap(),
+        written,
+        "the launcher was not written again"
+    );
     // `build.sh` asks for it on purpose, with a command that only reads.
     let o = cmd_with(
         Path::new(env!("CARGO_BIN_EXE_panpak")),

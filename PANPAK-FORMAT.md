@@ -1157,14 +1157,15 @@ Outside the store: launcher `~/.local/bin/<id>` (`exec <store>/bin/panpak-stub r
 from a release tarball, replaces `bin/panpak` with the `panpak` of the release; every file is written through a temporary file and
 `rename`, so an app that is running keeps its old file and the next start uses the new one. From a single stub it only moves the
 link. `install`, `apply` and the rewrite of a launcher copy the running `panpak` to `bin/panpak` when there is none; they, and the check
-at every command below, replace one that is older (a higher version, or the same version with a later date of its code); a newer one, a link and a copy that does not say
+at every command that changes something below, replace one that is older (a higher version, or the same version with a later date of its code); a newer one, a link and a copy that does not say
 its version stay. `bin/panpak.version` says the version and the date of the copy (`<version> <date>`), so that every command except
 `--version` and `--build-epoch` and the commands that only read compares itself with the copy by reading one small file: a newer `panpak` (a new build
 from the sources, a package of the system) replaces the copy and installs its own runtime at its first command that changes something, with the code and the
 lock of `install`, and the background jobs (§6.7) run it from then on; an older one touches nothing, and `panpak doctor` says so. The commands that only read
 (`list`, `inspect`, `permissions`, `verify`, `licenses`, `sbom`, `dbus-rules`, `dump-index`, `dump-manifest`, `protected`, `doctor` without `--fix`, `gc --dry-run`,
-`data path`, `config` and `config show`) MUST NOT replace the copy or install a runtime: a build run from a test folder against the person's installation
-must leave it as it was. With the environment variable `PANPAK_REFRESH_STORE=1` they do (`build.sh` runs `config` so after a build from the sources). Nothing in a launcher or an entry names the folder from which `panpak` was
+`data path`, `config` and `config show`) MUST NOT replace the copy or install a runtime, also when they write a launcher again (they make the copy only when there is none): a build run
+from a test folder against the person's installation must not change them. With the environment variable `PANPAK_REFRESH_STORE=1` they do: `build.sh`
+runs `config` with it after a build from the sources. Nothing in a launcher or an entry names the folder from which `panpak` was
 run. The folders `runtimes/<abi>` stay: launchers written before the link existed point into them.
 
 ### 6.1 Launcher/runtime contract [NORMATIVE]

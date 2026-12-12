@@ -5778,8 +5778,9 @@ fn split_num(s: &str) -> (u64, &str) {
 
 /// A store that was copied or moved to another path (another home): the launcher in `~/.local/bin` and the menu entry name the old path of the store, because
 /// they cannot be relative. Every command that opens the store reads the launcher of each installed app (one small file) and, when it names another place,
-/// writes the launcher and the entry again. Only files that panpak wrote are touched; a failure is told and never stops the command.
-fn reconcile_integration() {
+/// writes the launcher and the entry again. Only files that panpak wrote are touched; a failure is told and never stops the command. A command that only reads
+/// (`only_reads`) puts a copy of panpak in the store when none is there, and never replaces one.
+fn reconcile_integration(only_reads: bool) {
     let Ok(store) = dsk::store_dir() else { return };
     let Ok(rd) = fs::read_dir(store.join("apps")) else {
         return;
@@ -5792,13 +5793,13 @@ fn reconcile_integration() {
         if panpak_core::validate_app_id(&id).is_err() {
             continue;
         }
-        if let Err(err) = reconcile_app(&store, &stub, &id) {
+        if let Err(err) = reconcile_app(&store, &stub, &id, only_reads) {
             eprintln!("panpak: {id}: the launcher and the menu entry could not be brought to this store: {}", panpak_core::err_text(&err));
         }
     }
 }
 
-fn reconcile_app(store: &Path, stub: &Path, id: &str) -> Result<()> {
+fn reconcile_app(store: &Path, stub: &Path, id: &str, only_reads: bool) -> Result<()> {
     let current_link = store.join("apps").join(id).join("current");
     let Ok(rec_path) = panpak_core::durable::resolve_link(&current_link) else {
         return Ok(());
@@ -5830,7 +5831,10 @@ fn reconcile_app(store: &Path, stub: &Path, id: &str) -> Result<()> {
     let Some(dir) = dirs::data_dir().map(|d| d.join("applications")) else {
         return Ok(());
     };
-    ensure_stable_panpak(store)?;
+    // The entry runs the copy (the menu action "Uninstall"). A command that only reads makes it when it is missing and leaves an older one as it is.
+    if !only_reads || fs::symlink_metadata(dsk::stable_panpak(store)).is_err() {
+        ensure_stable_panpak(store)?;
+    }
     let icon = current_icon(store, id);
     let done = dsk::refresh_entry_with(
         store,
@@ -6587,7 +6591,7 @@ fn store_copy_state(store: &Path) -> StoreCopy {
     }
 }
 
-/// A newer panpak (a new build from the sources, or a package of the system) brings itself and its runtime into the store at its first command,
+/// A newer panpak (a new build from the sources, or a package of the system) brings itself and its runtime into the store at its first command that changes something,
 /// with the code and the lock of `install`: the background jobs and the updates that needed it run with it from then on. An older one touches nothing
 /// (`panpak doctor` says it). A failure here is said and does not stop the command.
 fn refresh_store_copy() {
@@ -9544,7 +9548,7 @@ fn real_main() -> Result<()> {
         refresh_store_copy();
     }
     if opens_store {
-        reconcile_integration();
+        reconcile_integration(only_reads(&args) && !asked);
     }
     match args.get(1).map(|s| s.as_str()) {
         Some("--version") if args.len() == 2 => {

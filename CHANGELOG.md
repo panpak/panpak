@@ -2,10 +2,11 @@
 
 ## Unreleased
 
-- **A command that only reads no longer changes the installation.** Every command brought a newer `panpak` into the store (the copy that the
+- **A command that only reads no longer replaces the panpak and the runtime of the installation.** Every command brought a newer `panpak` into the store (the copy that the
   background jobs run, and its runtime), so a build run from a test folder replaced them with `inspect` or `permissions`. Now only the commands that
   change something do; `list`, `inspect`, `permissions`, `verify`, `licenses`, `sbom`, `dbus-rules`, `dump-index`, `dump-manifest`, `protected`,
-  `doctor` without `--fix`, `gc --dry-run`, `data path`, `config` and `config show` leave the store as it was. `build.sh` asks for the update on purpose
+  `doctor` without `--fix`, `gc --dry-run`, `data path`, `config` and `config show` do not replace the copy or install a runtime, also when they write
+  a launcher again for a store moved to another path (they make the copy only when it is missing). `build.sh` asks for the update on purpose
   (`PANPAK_REFRESH_STORE=1`), so a build from the sources still reaches the background jobs at once.
 - **LibreOffice converted from its AppImage installs and runs: four causes fixed.** (1) `convert` took the program that `Exec=` names in `usr/bin` and kept the
   name of the link (`usr/bin/libreoffice26.8 -> ../../opt/libreoffice26.8/program/soffice.bin`), which `pack` refuses as an entry; the entry is now the file the link
