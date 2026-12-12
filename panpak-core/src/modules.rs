@@ -239,7 +239,7 @@ impl Report {
         let clean = |s: &str| -> Result<String> {
             ensure!(
                 !s.is_empty() && !s.chars().any(crate::validate::is_unsafe_char),
-                "a field of the modules report is empty or has a control character"
+                "a field of the modules report is empty or has a control, bidirectional or line separator character"
             );
             Ok(s.to_string())
         };
@@ -778,7 +778,7 @@ mod tests {
             |p: &str| -> Option<Vec<u8>> { scripts.get(p).map(|t| t.as_bytes().to_vec()) };
         let main = main_programs("bin/.panpak-run", &programs, &files, &links, &mut read);
         // `tool` is named through a link by a fragment without `#!` that `start` sources; `file_picker` (a name with `_`) by a script `SCRIPT_DEPTH` levels
-        // below the entry; `picker` only by a script one level deeper.
+        // below the entry; `picker` only by a script two levels deeper, which is not read.
         assert_eq!(
             main,
             [

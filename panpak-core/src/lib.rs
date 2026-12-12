@@ -4265,6 +4265,35 @@ pub mod abi {
     }
 
     #[cfg(test)]
+    mod own_folder_tests {
+        use super::*;
+
+        /// Links to the folder itself make the walk read 4 + 3*4 + 9*4 + 27*4 = 160 entries three levels down: the cap of entries is what bounds it.
+        #[test]
+        fn the_walk_of_the_folders_of_a_program_stops_at_its_cap_of_entries() {
+            let d =
+                std::env::temp_dir().join(format!("panpak-ownfolder-cap-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&d);
+            let (prog, farm) = (d.join("prog"), d.join("farm"));
+            fs::create_dir_all(&prog).unwrap();
+            fs::create_dir_all(&farm).unwrap();
+            fs::write(prog.join("libx.so.1"), b"x").unwrap();
+            std::os::unix::fs::symlink(prog.join("libx.so.1"), farm.join("libx.so.1")).unwrap();
+            for n in ["a", "b", "c"] {
+                std::os::unix::fs::symlink(".", prog.join(n)).unwrap();
+            }
+            let walk = |cap: usize| {
+                let mut budget = cap;
+                chosen_below(&prog, &farm, OWN_FOLDER_DEPTH, &mut budget)
+            };
+            assert!(walk(160), "160 entries are enough");
+            assert!(!walk(159), "past the cap the answer is no");
+            assert!(folder_has_chosen_libraries(&prog, &farm));
+            let _ = fs::remove_dir_all(&d);
+        }
+    }
+
+    #[cfg(test)]
     mod inventory_tests {
         use super::*;
 

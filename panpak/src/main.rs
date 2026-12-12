@@ -3647,6 +3647,9 @@ fn cmd_pack(
             let bundled = panpak_core::abi::bundled_libs_from_entries(&entries);
             let main = main_programs_of(&payload, &elfs, &man.app.entry);
             let text = panpak_core::modules::make(&elfs, &bundled, &main).render();
+            // A name that the reader refuses is refused here, not at the install (PANPAK-FORMAT.md §7.2).
+            panpak_core::modules::Report::parse(&text)
+                .context("the report of the modules cannot hold a path or a library name of the tree: rename the file")?;
             let hash = panpak_core::modules::hash(text.as_bytes());
             payload.push(PayloadEntry {
                 entry: Entry {

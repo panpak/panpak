@@ -772,3 +772,23 @@ fn pack_refuses_a_program_without_the_links_of_the_library_path() {
         text(&o)
     );
 }
+
+#[test]
+fn pack_refuses_a_name_that_the_report_of_the_modules_cannot_hold() {
+    // A bidirectional control is not a control character for the index, but the report of the modules refuses it: refused when packed, not at the install.
+    let l = lab("bidi");
+    let (o, _) = l.pack(
+        "bidi",
+        &[
+            ("bin/app", elf_needing("libc.so.6")),
+            ("lib/plug\u{202e}in.so", elf_needing("libnowhere.so.1")),
+        ],
+        "",
+    );
+    let t = text(&o);
+    assert!(!o.status.success(), "{t}");
+    assert!(
+        t.contains("the report of the modules cannot hold a path or a library name of the tree"),
+        "{t}"
+    );
+}

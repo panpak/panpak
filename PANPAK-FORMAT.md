@@ -1630,7 +1630,9 @@ secondary = "program" TAB field *(TAB field) LF     ; a secondary program, then 
 needs     = "needs" TAB field LF                    ; a library name (a file name or a SONAME)
 module    = "module" TAB field TAB count 1*3(TAB field) LF
 count     = %x31-39 *DIGIT                          ; how many modules ask for the library
-field     = 1*(%x20-7E / %x80-FF)                   ; UTF-8, no control character, no TAB
+field     = 1*(%x20-7E / %x80-FF)                   ; UTF-8, no TAB, no control character (C0, DEL, C1), no line or paragraph
+                                                    ; separator (U+2028, U+2029), no bidirectional control (U+200E, U+200F,
+                                                    ; U+202A to U+202E, U+2066 to U+2069)
 ```
 
 The first line is the version of the form (`"panpak modules " version`, with `version = %x31-39 *DIGIT`). A Reader that knows the form MUST refuse a file whose first
@@ -1640,7 +1642,8 @@ a `secondary` line the libraries after the path are in ascending byte order with
 after the count are in ascending byte order without a repeat, `count` is at least their number, and they are paths of the index. A Reader MUST refuse a report that breaks
 any of these, and a file whose BLAKE3 hash is not the one in the manifest. A Reader MUST read the form 1 as a report whose programs are all main. A package that has an
 ELF file MUST have the report; one that has none has neither the file nor `[abi].modules`. A Writer MUST give the same bytes for the same tree, and MUST write the form 1
-when every program is main, the form 2 otherwise. In the form 2, the libraries that only secondary programs reach are not counted for the `module` lines.
+when every program is main, the form 2 otherwise; a tree with a path or a library name that a `field` cannot hold MUST be refused when it is packed (a
+report that its Reader refuses would make the package impossible to install). In the form 2, the libraries that only secondary programs reach are not counted for the `module` lines.
 
 Resolution (§7) uses it: a library that is not required and that neither the system nor the tree provides is left out, and the app starts. The modules that ask for it do
 not load, and `panpak inspect` lists the library as "not available on this system". A secondary program that needs it does not start, as with the original file:
