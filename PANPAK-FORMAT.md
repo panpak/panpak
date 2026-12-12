@@ -1602,10 +1602,14 @@ file name or SONAME), of every file that they reach. A library that is not requi
 **The main programs.** `pack` finds them from the entry, and never runs a file of the tree to do it:
 
 - an entry that is a program is the only main program;
-- an entry that is a script (a file that starts with `#!`) is read as text, at most 1 MiB: every program whose file name is a whole word of it is main. A word is a
-  run of ASCII letters, digits and `._+-`; a word that is the name of a link of the tree counts for the file the link leads to, inside the tree. A script of the tree
-  that it names is read the same way, down to three levels below the entry;
-- when that finds no program (a script that makes the name of the program when it runs, or an entry that is neither), every program is main, as in the form 1.
+- an entry that is not an ELF file (a start script) is read as text, at most 1 MiB: every program whose file name is a whole word of it is main. A word is a run
+  of ASCII letters, digits and `_.+-`; a word that is the name of a link of the tree counts for the file the link leads to, inside the tree. A file of the tree that
+  it names and that is not an ELF file (another script, or a fragment that it sources, with or without `#!`) is read the same way, down to three levels below the
+  entry;
+- when that finds no program (a script that makes the name of the program when it runs, or an entry that is neither), every program is main, as in the form 1;
+- the reading is bounded, since a converted tree comes from anywhere: past 1,000,000 files that the words lead to, or 64 MiB read, every program is main. The
+  closures of the secondary programs visit at most 4,000,000 library names in all; past that, every program is main too. These are counts, so the same tree gives
+  the same report.
 
 A script that names one program and runs another that it computes makes that other one secondary: a library that it lacks is said at install as a program that will
 not work (below), and the loader stops it when it is started. A library of the wrong side is never loaded; the error moves from the install to the start of that
@@ -1621,7 +1625,8 @@ header1   = "panpak modules 1" LF
 header2   = "panpak modules 2" LF
 program   = "program" TAB field LF                  ; a path of the index
 main      = "main" TAB field LF                     ; a path of the index: a main program
-secondary = "program" TAB field *(TAB field) LF     ; a secondary program, then the libraries it needs that the tree does not provide and that are not required
+secondary = "program" TAB field *(TAB field) LF     ; a secondary program, then the libraries it needs (directly or through the libraries of the tree)
+                                                    ; that the tree does not provide, that are not required and that are not the loader
 needs     = "needs" TAB field LF                    ; a library name (a file name or a SONAME)
 module    = "module" TAB field TAB count 1*3(TAB field) LF
 count     = %x31-39 *DIGIT                          ; how many modules ask for the library
@@ -1683,13 +1688,17 @@ LD_LIBRARY_PATH=/$ORIGIN/.panpak-lib-<h>/.farm
 - **For a program of the host** the folder is `/usr/bin` or alike, where `.panpak-lib-<h>` does not exist, and the loader skips
   the entry: the program uses its own libraries. The cost is a failed `stat` and `open` for each entry and library
   (measured when the value held a folder of the tree for each folder with a library: +0.1 to +0.3 ms for a start of `grep` or `zenity` with 11 entries; the value is one entry now).
-- **The folder of the program first.** When every library file (a name with `.so`) in every folder of the tree that holds a program is the copy that the farm
-  links for its name, and the tree has no glibc of its own, the value is `LD_LIBRARY_PATH=/$ORIGIN:/$ORIGIN/.panpak-lib-<h>/.farm`. The loader then finds those
+- **The folder of the program first.** When every library file (a name with `.so`) in every folder of the tree that holds a program, and in its subfolders
+  three levels down (the loader also searches `glibc-hwcaps/<level>/` and, before glibc 2.37, `tls/` and the folders of the hardware, before the folder
+  itself), is the copy that the farm links for its name, and the tree has no glibc of its own, the value is `LD_LIBRARY_PATH=/$ORIGIN:/$ORIGIN/.panpak-lib-<h>/.farm`. The loader then finds those
   libraries by their own path, as the `RUNPATH` `$ORIGIN` of the files would: a library that looks for its files next to itself finds them (LibreOffice finds
   `unorc` from the path of `libuno_cppuhelpergcc3.so.3`; through the farm it looks in the farm). When one library of such a folder comes from the system (a family
   that chose the system, a newer copy of the system) or is not in the farm, the value MUST stay the farm alone: `/$ORIGIN` would put the tree's copy before the
   chosen one. For a program of the host that the app starts, `/$ORIGIN` is its own folder (`/usr/bin`), where the loader finds no library: one more failed open
-  per library (measured: +0.05 to +0.14 ms per start, medians of 300 starts of `grep`, `zenity` and `python3`).
+  per library (measured: +0.05 to +0.14 ms per start, medians of 300 starts of `grep`, `zenity` and `python3`). A program of the host that sits next to its own
+  libraries (`/usr/lib/libreoffice/program/uno.bin`) finds them there, before its `RUNPATH`: they are files of the system. A program of the tree pays one
+  failed open for each library that is not in its folder (not measured; the same mechanism as above). The reading of the folders (at most 100,000 entries, else
+  the farm alone) happens when the resolution is computed, not at a start that the cache answers.
 - **musl** does not expand `$ORIGIN` and takes a relative entry as a path under the current folder: a value without the slash in
   front loads a library from `./$ORIGIN/.panpak-lib-<h>/` when the folder holds one (measured). With the slash the entry is an
   absolute path in the root of the file system, where only the administrator writes, and the current folder does not matter.

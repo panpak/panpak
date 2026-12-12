@@ -9,10 +9,11 @@
   that a start script names, PANPAK-FORMAT.md §7.2) make a library required. A library that only another program needs and that the system lacks stops that program,
   as with the AppImage: `install`, `doctor` and `inspect` name the program and the libraries (`inspect --json`: `programs_not_working`), and when the library is
   installed later the program works without installing the app again. `.panpak/modules` has a form 2 for this (`main` lines, and `program` lines with the libraries
-  of a secondary program); a package whose programs are all main keeps the form 1. (3) LibreOffice found no `unorc` (and crashed at its start): glibc gives
-  `dladdr` the path through the farm, and the library looks for its files next to that path. When every library of the folders of the programs is the copy that the
+  of a secondary program); a package whose programs are all main keeps the form 1, and a package with the form 2 needs this version of panpak (an older one says
+  "update panpak"). The reading of the scripts is bounded (1 MiB per file, 64 MiB and 1,000,000 lookups in all; past them every program is main). (3) LibreOffice found no `unorc` (and crashed at its start): glibc gives
+  `dladdr` the path through the farm, and the library looks for its files next to that path. When every library of the folders of the programs (and of their subfolders, where the loader also looks: `glibc-hwcaps`) is the copy that the
   farm links, `LD_LIBRARY_PATH` now has `/$ORIGIN` before the farm (PANPAK-FORMAT.md §7.1; +0.05 to +0.14 ms per start for a program of the system). (4)
-  `bin/.panpak-run`, the wrapper of a script entry, exported `APPIMAGE`, `ARGV0` and `OWD` and changed folder, against the rule that a converted app gets `APPDIR`
+  `bin/.panpak-run`, the wrapper of a script entry, exported `APPIMAGE`, `ARGV0` and `OWD`, against the rule that a converted app gets `APPDIR`
   only (the root of the tree); it now sets `APPDIR` and nothing else. "Failed to open display" at a headless start comes from `oosplash` (X11 only) and is harmless.
   Tests: `tests/convert_links.py` (an entry through a link), `tests/secondary_programs.py` (install, doctor, inspect, a library that arrives later, a main program
   without its library), unit tests of the report, the main programs, the resolution (the farm link once `/etc/ld.so.cache` changes) and the library path.
