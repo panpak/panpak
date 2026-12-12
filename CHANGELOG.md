@@ -6,7 +6,8 @@
   that the background jobs run, and its runtime), so a build run from a test folder replaced them with `inspect` or `permissions`. Now only the commands
   that change the installation do (`install`, `update`, `apply`, `rollback`, `repair`, `remove`, `hide`, `show`, `open`, `install-runtime`, `desktop-integration`, `keep-previous`, `allow-internet`, `protected-action`, `background`, `doctor --fix`, `gc` without `--dry-run`, `data clear`, `data unlock` and `config set`). The commands that only read, those of an author (`pack`, `convert`, `build`,
   `resign`, `release`, `init`, `key`, `keygen`) and a command that is not known do not, also when they write a launcher again for a store moved to another
-  path (they make the copy only when it is missing). `build.sh` asks for the update on purpose
+  path (they make the copy only when it is missing). One exception stays: `build` without `--stub` still installs the runtime that comes with it, which it
+  embeds, as before. `build.sh` asks for the update on purpose
   (`PANPAK_REFRESH_STORE=1`), so a build from the sources still reaches the background jobs at once.
 - **LibreOffice converted from its AppImage installs and runs: four causes fixed.** (1) `convert` took the program that `Exec=` names in `usr/bin` and kept the
   name of the link (`usr/bin/libreoffice26.8 -> ../../opt/libreoffice26.8/program/soffice.bin`), which `pack` refuses as an entry; the entry is now the file the link

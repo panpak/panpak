@@ -168,7 +168,8 @@ Three fixed paths in the per-user store, written by `install-runtime`:
   (`install`, `update`, `apply`, `rollback`, `repair`, `remove`, `hide`, `show`, `open`, `install-runtime`, `desktop-integration`, `keep-previous`, `allow-internet`, `protected-action`, `background`, `doctor --fix`, `gc` without `--dry-run`, `data clear`, `data unlock` and `config set`), and `doctor` reads it to say when the copy is newer: a `panpak` that is newer replaces the copy
   as above and then installs its own runtime; an older one touches nothing and `panpak doctor` says so. Every other command does not:
   those that only read, those of an author (`pack`, `convert`, `build`, `resign`, `release`, `init`, `key`, `keygen`) and a command
-  that is not known. A build run from a test folder against your installation does not replace the copy or install its runtime. When
+  that is not known. A build run from a test folder against your installation does not replace the copy or install its runtime, with one
+  exception: `build` without `--stub` still installs the runtime that comes with it, which it embeds, as before. When
   such a command writes a launcher again (a store moved to another path), it makes the copy only when it is missing. The background jobs run
   the copy, so a new build from the sources is used by them from its first command that changes the installation; `build.sh` asks for it at its end
   (`PANPAK_REFRESH_STORE=1 panpak config`). Without the file (a store of an
