@@ -258,8 +258,7 @@ fn build_without_stub_from_the_store_copy_takes_the_installed_runtime_only_of_th
     let t = text(&o);
     assert!(
         !o.status.success()
-            && t.contains("comes from another build (0.0.1 1;")
-            && t.contains("--stub <file>"),
+            && t.contains(&format!("PANPAK-E5002: build needs the runtime to embed: the panpak-stub beside this program is a runtime installed in the store, and it comes from another build (0.0.1 1; this program is {mine}); give it with --stub <file>")),
         "{t}"
     );
     // A program outside the store whose panpak-stub is a link into the store: checked the same way.
@@ -291,7 +290,9 @@ fn build_without_stub_from_the_store_copy_takes_the_installed_runtime_only_of_th
     let t = text(&o);
     assert!(
         !o.status.success()
-            && t.contains("its version is not known")
+            && t.contains(&format!(
+                "(its version is not known; this program is {mine}); give it with --stub <file>"
+            ))
             && t.contains("--stub <file>"),
         "{t}"
     );

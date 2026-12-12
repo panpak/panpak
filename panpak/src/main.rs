@@ -4488,7 +4488,7 @@ fn own_stub_for_build() -> Result<PathBuf> {
         if theirs.as_deref() != Some(mine.as_str()) {
             bail_code!(
                 ErrorCode::E5002,
-                "build needs the runtime to embed: the panpak-stub beside this program is the runtime installed in the store, and it comes from another build ({}; this program is {mine}); give it with --stub <file>",
+                "build needs the runtime to embed: the panpak-stub beside this program is a runtime installed in the store, and it comes from another build ({}; this program is {mine}); give it with --stub <file>",
                 theirs.as_deref().unwrap_or("its version is not known")
             );
         }
