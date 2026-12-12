@@ -746,4 +746,167 @@ mod tests {
         assert_eq!(entries(), 3);
         let _ = fs::remove_dir_all(&dir);
     }
+
+    /// A program that the entry does not run (a secondary program, PANPAK-FORMAT.md §7.2) may lack a library: the app starts. When the library arrives on the
+    /// system (a package manager runs `ldconfig`, which changes `/etc/ld.so.cache`), the next start resolves again and the farm links it, without installing the app
+    /// again. A library copied by hand, with the same `ld.so.cache`, is seen only at the next change of the cache. A main program that lacks a library stops the
+    /// start, as before.
+    #[test]
+    fn a_library_of_a_secondary_program_may_be_missing_and_is_linked_when_it_arrives() {
+        let dir = std::env::temp_dir().join(format!("panpak-secondary-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        for d in [
+            "later",
+            "tree/bin",
+            "tree/.panpak",
+            "main/bin",
+            "main/.panpak",
+            "store",
+        ] {
+            fs::create_dir_all(dir.join(d)).unwrap();
+        }
+        fs::write(dir.join("extra.c"), "int extra(void) { return 1; }\n").unwrap();
+        fs::write(dir.join("app.c"), "int main(void) { return 0; }\n").unwrap();
+        fs::write(
+            dir.join("helper.c"),
+            "int extra(void);\nint main(void) { return extra() == 0; }\n",
+        )
+        .unwrap();
+        let built = zig_cc(
+            &dir,
+            &[
+                "-shared",
+                "-fPIC",
+                "-Wl,-soname,libextra.so.1",
+                "-o",
+                "later/libextra.so.1",
+                "extra.c",
+            ],
+        ) && zig_cc(&dir, &["-o", "tree/bin/app", "app.c"])
+            && zig_cc(
+                &dir,
+                &["-o", "tree/bin/helper", "helper.c", "later/libextra.so.1"],
+            );
+        if !built || !Path::new("/lib64/ld-linux-x86-64.so.2").exists() {
+            crate::testutil::skip(
+                "Zig cannot be run (set PANPAK_ZIG) or no glibc at the usual place",
+            );
+            let _ = fs::remove_dir_all(&dir);
+            return;
+        }
+        for f in ["bin/app", "bin/helper"] {
+            fs::copy(dir.join("tree").join(f), dir.join("main").join(f)).unwrap();
+        }
+        let elfs = |helper_main: bool| {
+            let files = vec![
+                panpak_core::modules::ElfFile {
+                    path: "bin/app".into(),
+                    is_program: true,
+                    needs: vec!["libc.so.6".into()],
+                },
+                panpak_core::modules::ElfFile {
+                    path: "bin/helper".into(),
+                    is_program: true,
+                    needs: vec!["libc.so.6".into(), "libextra.so.1".into()],
+                },
+            ];
+            let main: Vec<String> = if helper_main {
+                vec![]
+            } else {
+                vec!["bin/app".into()]
+            };
+            panpak_core::modules::make(&files, &HashMap::new(), &main).render()
+        };
+        // The tree whose entry runs `bin/app` only (form 2), and one where every program is main (form 1).
+        let manifest = |tree: &str, report: String| -> Manifest {
+            fs::write(dir.join(tree).join(".panpak/modules"), &report).unwrap();
+            toml::from_str(&format!(
+                "[app]\nid=\"org.example.s\"\nname=\"S\"\nversion=\"1\"\nentry=\"bin/app\"\n[abi]\nneeds=[\"libc.so.6\",\"libextra.so.1\"]\nmodules=\"{}\"\n[update]\nkey=\"ed25519:{}\"\n",
+                panpak_core::modules::hash(report.as_bytes()),
+                "0".repeat(64)
+            ))
+            .unwrap()
+        };
+        let report = elfs(false);
+        assert!(report.starts_with("panpak modules 2\n"), "{report}");
+        let man = manifest("tree", report);
+        let man_all = manifest("main", elfs(true));
+        let inventory = |with_extra: bool| {
+            let dir = dir.clone();
+            move || -> Option<HashMap<String, PathBuf>> {
+                let mut map: HashMap<String, PathBuf> = abi::host_libs()
+                    .into_iter()
+                    .filter(|(n, _)| n.starts_with("libc.so") || n.starts_with("ld-linux"))
+                    .collect();
+                if with_extra {
+                    map.insert("libextra.so.1".into(), dir.join("later/libextra.so.1"));
+                }
+                Some(map)
+            }
+        };
+        let store = dir.join("store");
+        let tree = dir.join("tree");
+        let link = store.join("farms/root/libextra.so.1");
+        // The library is nowhere: the app starts, and the farm has no link for it.
+        resolve_in(
+            &store,
+            "root",
+            &tree,
+            &man,
+            b"6.0",
+            "stub",
+            "cache1",
+            inventory(false),
+        )
+        .unwrap();
+        assert!(fs::symlink_metadata(&link).is_err());
+        // The library is copied to the system by hand, without `ldconfig`: the same cache, the same decision (the limit that PANPAK-FORMAT.md §7.2 writes).
+        resolve_in(
+            &store,
+            "root",
+            &tree,
+            &man,
+            b"6.0",
+            "stub",
+            "cache1",
+            inventory(true),
+        )
+        .unwrap();
+        assert!(fs::symlink_metadata(&link).is_err());
+        // A package manager installs it and runs `ldconfig`: the cache changes, and the next start links it.
+        resolve_in(
+            &store,
+            "root",
+            &tree,
+            &man,
+            b"6.0",
+            "stub",
+            "cache2",
+            inventory(true),
+        )
+        .unwrap();
+        assert_eq!(
+            fs::read_link(&link).unwrap(),
+            dir.join("later/libextra.so.1")
+        );
+        // A main program that lacks the library: the start stops, with the library named.
+        let Err(e) = resolve_in(
+            &store,
+            "root2",
+            &dir.join("main"),
+            &man_all,
+            b"6.0",
+            "stub",
+            "cache1",
+            inventory(false),
+        ) else {
+            panic!("a main program without its library was resolved");
+        };
+        let e = format!("{e:#}");
+        assert!(
+            e.contains("libextra.so.1 missing on the host and not included in the tree"),
+            "{e}"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

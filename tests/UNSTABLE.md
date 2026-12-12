@@ -20,6 +20,7 @@ A job that fails because of the machine or the network (apt locked, a download t
 | private-bus (pull request 95, and main run 317) | 2026-11-23 | `E: Could not get lock /var/lib/dpkg/lock` while installing packages; `apt-install.sh` tried 3 times, the last for 900 s | green | 2 |
 | fuzz-smoke (fuzz_path), main run of 499b8b7 | 2026-11-24 | `actions/checkout` failed twice: `Failed to connect to github.com port 443 after 135911 ms`; `gate` red because it needs that job | main run of b08ff0c green (the check-out is not repeated by hand: a later push ran the same jobs) | 1 |
 | private-bus (pull request 179, run 48092144002) | 2026-12-08 | `apt-install.sh` could not install the packages: three attempts timed out (180 s, 180 s, 900 s; status 124); `gate` red because it needs that job | green (the two failed jobs run again) | 1 |
+| rust-tests (points) (pull request 202, run 48854808512) | 2026-12-11 | `apt-install.sh`: `packages.microsoft.com/ubuntu/24.04/prod noble InRelease 403 Forbidden`, "no longer signed", on all three attempts (the runner image's own source; archive.ubuntu.com fallback replaces only the Ubuntu sources); `gate` red because it needs that job | green (failed jobs run again) | 1 |
 
 Cause of the first row (two failures): the first attempt of `apt-install.sh` stopped `apt-get install` after 180 s while dpkg was at its last triggers; dpkg went on with its lock and the other attempts failed on it. Fixed: only the update and the download have a limit, the installation is not stopped (`scripts/apt-install.sh`, `tests/apt_install_test.py`).
 

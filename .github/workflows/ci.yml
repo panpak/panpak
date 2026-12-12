@@ -483,6 +483,9 @@ jobs:
       - name: the environment of a start script is recorded once and used at the next starts
         timeout-minutes: 3
         run: python3 tests/with_timeout.py 120 tests/env_record.py
+      - name: a program that the entry does not run may lack a library of the system, as with the AppImage
+        timeout-minutes: 3
+        run: python3 tests/with_timeout.py 120 tests/secondary_programs.py
       - name: Install and update stopped by a kill at many moments
         timeout-minutes: 4
         run: python3 tests/with_timeout.py 150 tests/interrupt_8a.py

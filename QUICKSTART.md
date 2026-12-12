@@ -244,6 +244,11 @@ tree (`usr/bin/libreoffice26.8 -> ../../opt/libreoffice26.8/program/soffice.bin`
 ELF program (a script such as `AppRun`), `convert` makes `bin/.panpak-run`, which sets `APPDIR` to the root of the tree and runs it; the other variables of the AppImage
 launcher (`APPIMAGE`, `ARGV0`, `OWD`) are not set, and the app starts in the folder of the person.
 
+The libraries that the entry needs must be in the AppImage or on the system, or install stops and names them. A program of the AppImage that the entry does not run
+(LibreOffice's file picker for KDE, which only its KDE plug-in starts) may need libraries that the system lacks: as with the AppImage, that program does not work and
+the rest of the app does. `panpak install`, `panpak doctor` and `panpak inspect` name those programs and the libraries; once the libraries are installed, the programs
+work without installing the app again (PANPAK-FORMAT.md §7.2).
+
 When the entry is the `AppRun` script, the first start records the environment it prepares (in the isolated view) and the next starts run its program directly, faster (PANPAK-FORMAT.md §7.5); `panpak doctor --details` says why when that is not possible, and `panpak doctor --fix` lets it try again.
 
 A conversion has no permissions unless the converter declares them (the one guess that `convert` makes is `x11` for an app that has only the xcb plugin of Qt). To declare them, give a file with

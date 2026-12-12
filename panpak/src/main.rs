@@ -3127,6 +3127,60 @@ fn check_reserved_folders(payload: &[PayloadEntry]) -> Result<()> {
     Ok(())
 }
 
+/// The main programs of a package (PANPAK-FORMAT.md §7.2): the ones that its entry runs, read from the files of the payload (a start script is read as
+/// text, never run).
+fn main_programs_of(
+    payload: &[PayloadEntry],
+    elfs: &[panpak_core::modules::ElfFile],
+    entry: &str,
+) -> Vec<String> {
+    let programs: Vec<String> = elfs
+        .iter()
+        .filter(|e| e.is_program)
+        .map(|e| e.path.clone())
+        .collect();
+    let mut files: Vec<&str> = Vec::new();
+    let mut links: HashMap<String, String> = HashMap::new();
+    let mut by_path: HashMap<&str, &PayloadEntry> = HashMap::new();
+    for p in payload {
+        let Some(path) = p.entry.path.to_str() else {
+            continue;
+        };
+        match &p.entry.kind {
+            Kind::File { .. } => {
+                files.push(path);
+                by_path.insert(path, p);
+            }
+            Kind::Link(t) => {
+                files.push(path);
+                links.insert(path.to_string(), t.clone());
+            }
+            Kind::Dir => {}
+        }
+    }
+    let mut read_script = |path: &str| -> Option<Vec<u8>> {
+        let p = by_path.get(path)?;
+        let mut head = match (&p.data, p.embedded, &p.source) {
+            (Some(d), _, _) => d.clone(),
+            (None, Some(e), _) => e.as_bytes().to_vec(),
+            (None, None, Some(src)) => {
+                use std::io::Read;
+                let mut buf = Vec::new();
+                File::open(src)
+                    .ok()?
+                    .take(panpak_core::modules::MAX_SCRIPT as u64)
+                    .read_to_end(&mut buf)
+                    .ok()?;
+                buf
+            }
+            _ => return None,
+        };
+        head.truncate(panpak_core::modules::MAX_SCRIPT);
+        head.starts_with(b"#!").then_some(head)
+    };
+    panpak_core::modules::main_programs(entry, &programs, &files, &links, &mut read_script)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn cmd_pack(
     dir: &Path,
@@ -3586,7 +3640,8 @@ fn cmd_pack(
         } else {
             let entries: Vec<Entry> = payload.iter().map(|p| p.entry.clone()).collect();
             let bundled = panpak_core::abi::bundled_libs_from_entries(&entries);
-            let text = panpak_core::modules::make(&elfs, &bundled).render();
+            let main = main_programs_of(&payload, &elfs, &man.app.entry);
+            let text = panpak_core::modules::make(&elfs, &bundled, &main).render();
             let hash = panpak_core::modules::hash(text.as_bytes());
             payload.push(PayloadEntry {
                 entry: Entry {
@@ -7119,9 +7174,9 @@ fn modules_report_of(o: &mut panpak_core::record::Opened) -> Option<panpak_core:
 /// The libraries that only modules ask for and that neither the package nor this system has: the modules that ask for them will not load. From the signed report; no
 /// file of the tree is read.
 fn modules_not_available(
-    o: &mut panpak_core::record::Opened,
+    report: Option<&panpak_core::modules::Report>,
 ) -> Vec<panpak_core::modules::Unbundled> {
-    let Some(report) = modules_report_of(o) else {
+    let Some(report) = report else {
         return Vec::new();
     };
     if report.unbundled.is_empty() {
@@ -7130,9 +7185,37 @@ fn modules_not_available(
     let host = panpak_core::abi::host_libs();
     report
         .unbundled
-        .into_iter()
+        .iter()
         .filter(|u| !host.contains_key(&u.lib))
+        .cloned()
         .collect()
+}
+
+/// The secondary programs of an app that will not work on this system (PANPAK-FORMAT.md §7.2), each with the libraries it lacks: neither the package nor the
+/// system has them. From the signed report and the libraries of the system now: a library installed later takes the program off the list.
+fn programs_not_working(report: &panpak_core::modules::Report) -> Vec<(String, Vec<String>)> {
+    if report.secondary.iter().all(|s| s.libs.is_empty()) {
+        return Vec::new();
+    }
+    let host = panpak_core::abi::host_libs();
+    report.programs_missing(|l| host.contains_key(l))
+}
+
+/// What `install` says when some programs of the app will not work here (`programs_not_working`); the comparison with the original file is for a converted app.
+fn install_not_working_text(
+    name: &str,
+    converted: bool,
+    missing: &[(String, Vec<String>)],
+) -> String {
+    let mut t = format!(
+        "panpak install: {} program(s) of {name} will not work on this computer: libraries of the system that they need are missing{}. {name} itself starts normally. If the libraries are installed later, these programs work too, without installing {name} again.",
+        missing.len(),
+        if converted { ", as with the original AppImage" } else { "" }
+    );
+    for (program, libs) in missing {
+        t.push_str(&format!("\n  {program}: missing {}", libs.join(", ")));
+    }
+    t
 }
 
 fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
@@ -7150,7 +7233,12 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
     );
     let mut opened = panpak_core::record::open_verified(&path)?;
     let man = opened.manifest.clone();
-    let unavailable = modules_not_available(&mut opened);
+    let report = modules_report_of(&mut opened);
+    let unavailable = modules_not_available(report.as_ref());
+    let not_working = report
+        .as_ref()
+        .map(programs_not_working)
+        .unwrap_or_default();
     let key = man
         .trust
         .as_ref()
@@ -7189,7 +7277,7 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
         let q = |s: &str| format!("{s:?}");
         let (glibc, wayland, glib, enchant) = families::json(&families);
         println!(
-            "{{\"id\":{},\"name\":{},\"version\":{},\"key_fingerprint\":{},\"isolation\":{},\"permissions\":{},\"modules_not_available\":[{}],\"sbom_coverage\":{},\"menu_hidden\":{},\"identity_problem\":{},\"glibc\":{glibc},\"wayland\":{wayland},\"glib\":{glib},\"enchant\":{enchant}}}",
+            "{{\"id\":{},\"name\":{},\"version\":{},\"key_fingerprint\":{},\"isolation\":{},\"permissions\":{},\"modules_not_available\":[{}],\"programs_not_working\":[{}],\"sbom_coverage\":{},\"menu_hidden\":{},\"identity_problem\":{},\"glibc\":{glibc},\"wayland\":{wayland},\"glib\":{glib},\"enchant\":{enchant}}}",
             q(&man.app.id),
             q(&man.app.name),
             q(&man.app.version),
@@ -7197,6 +7285,15 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
             q(perms::isolation_word(&items, perms::Enforced::detect())),
             perms::items_json(&items),
             unavailable.iter().map(|u| q(&u.lib)).collect::<Vec<_>>().join(","),
+            not_working
+                .iter()
+                .map(|(p, libs)| format!(
+                    "{{\"program\":{},\"missing\":[{}]}}",
+                    q(p),
+                    libs.iter().map(|l| q(l)).collect::<Vec<_>>().join(",")
+                ))
+                .collect::<Vec<_>>()
+                .join(","),
             man.sbom.as_ref().map_or("null".to_string(), |s| q(&s.coverage)),
             menu_hidden,
             identity.map_or("null".to_string(), |w| q(match w {
@@ -7278,6 +7375,13 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
     }
     println!();
     print_isolation(&man);
+    if !not_working.is_empty() {
+        println!();
+        println!("programs that will not work on this system (libraries of the system that they need are missing; the app starts, and these programs do not):");
+        for (program, libs) in &not_working {
+            println!("  {program}: missing {}", libs.join(", "));
+        }
+    }
     if !unavailable.is_empty() {
         println!();
         println!("not available on this system (only modules of the app ask for them; the app starts, and these modules do not load):");
@@ -8068,6 +8172,17 @@ fn cmd_install(
     mark("links, launcher, entry and icons written");
     println!("installed: {} (runtime {best_abi})", man.app.id);
     println!("launcher: {}", launcher.display());
+    // The programs of the app that will not work here, from the signed report of the tree that `prepare` made (PANPAK-FORMAT.md §7.2).
+    let tree = store.join("trees").join(panpak_core::hex(&ft.root));
+    if let Ok(Some(report)) = panpak_core::modules::load_from_tree(&tree, &man) {
+        let missing = programs_not_working(&report);
+        if !missing.is_empty() {
+            eprintln!(
+                "{}",
+                install_not_working_text(&man.app.name, man.origin.is_some(), &missing)
+            );
+        }
+    }
     warn_if_built_without_view(&man);
     Ok(launcher)
 }
@@ -8698,8 +8813,22 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
                                     .as_ref()
                                     .map(|r| r.unbundled.as_slice())
                                     .unwrap_or_default();
-                                line(true, &not_available_line(n, unbundled));
+                                // A library that only secondary programs ask for is said with them, below.
+                                let of_programs_only = !unbundled.iter().any(|u| u.lib == *n)
+                                    && report.as_ref().is_some_and(|r| {
+                                        r.secondary.iter().any(|s| s.libs.contains(n))
+                                    });
+                                if !of_programs_only {
+                                    line(true, &not_available_line(n, unbundled));
+                                }
                             }
+                        }
+                        for (program, libs) in report
+                            .as_ref()
+                            .map(programs_not_working)
+                            .unwrap_or_default()
+                        {
+                            println!("NOTE program {program}: will not work here; missing libraries: {} (installing them is enough: the app need not be installed again)", libs.join(", "));
                         }
                         if need.is_empty() {
                             line(true, "no dynamic dependencies (static or script)");

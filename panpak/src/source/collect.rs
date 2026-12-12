@@ -900,7 +900,9 @@ pub fn collect(i: &Inputs) -> Result<Collected> {
                 needs: panpak_core::elf_needs(p).unwrap_or_default(),
             });
         }
-        let report = panpak_core::modules::make(&elfs, &panpak_core::abi::bundled_libs(i.tree));
+        // Every program counts as main here: a library that the build image lacks is added to it (build.packages), whichever program asks for it.
+        let report =
+            panpak_core::modules::make(&elfs, &panpak_core::abi::bundled_libs(i.tree), &[]);
         for (n, by) in &unfound {
             if report.required.contains(n) {
                 bail!("{} needs {n}, which is not in the build image: add the package that has it to build.packages, or list it in collect.prefer_host", by.display());

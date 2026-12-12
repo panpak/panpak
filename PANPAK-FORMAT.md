@@ -1561,8 +1561,8 @@ plug-in or a module; the link goes to the copy the inventory keeps, in name orde
 as the entry `loader` below). A library name is one plain file name: an
 empty name, `.`, `..`, and a name with `/` or a control character are never used (a name that the resolution decided stops the start; one that nothing asked for is left out), because the runtime removes what is at the path of a link
 before it makes it. The runtime launches with that
-`LD_LIBRARY_PATH`, which is the farm alone (written relative to the program, section 7.1): per-lib control, one folder to search, and the same list at every
-start (earlier the value also named a folder of the tree for each folder that held a library, in an order that changed from one resolution to the next).
+`LD_LIBRARY_PATH`, which is the farm (written relative to the program, with the folder of the program in front in one case, section 7.1): per-lib control,
+one folder to search, and the same list at every start (earlier the value also named a folder of the tree for each folder that held a library, in an order that changed from one resolution to the next).
 
 **The loader is an entry of the farm.** For a package with a program, the farm has the entry `loader`, a link to the loader of the side chosen for
 the glibc family: the family's loader in `.panpak/glibc/` when the package carries the family and it wins (§7.7), the system's loader otherwise (the
@@ -1576,8 +1576,8 @@ The decision closes over the transitive closure at a fixed point: the
 or bundle) are decided with the same policy. Without this (in the time when `LD_LIBRARY_PATH` named the folders of the tree), bundle
 libdirs in `LD_LIBRARY_PATH` would shadow system libs for transitives,
 mixing versions (observed: newer host libgio + older bundle
-libmount). Never a silent fallback: a missing library that a program needs stays a hard
-error; one that only modules need is "not available" (§7.2).
+libmount). Never a silent fallback: a missing library that a main program needs stays a hard
+error; one that only modules or secondary programs need is left out, and said (§7.2).
 
 Libs in `prefer_host` MUST never be substituted: if missing on the
 host it is an error, never the bundle. `prefer_host` + included glibc
@@ -1594,33 +1594,59 @@ neither coverage is complete does it fall back to per-SONAME rules
 
 No author declares a library optional. `panpak pack` reads the ELF files of the tree and writes `.panpak/modules`, a file of the tree (so the signed index covers
 it) whose BLAKE3 hash, in 64 lowercase hex characters, is `[abi].modules`. A *program* is an executable ELF file with an interpreter whose name has no `.so`. The
-*required* libraries are the names in the `DT_NEEDED` of the programs and, going through the libraries of the tree (found by file name or SONAME), of every file
-that they reach. A library that is not required and that the tree does not provide is asked only by *modules*: plugins, extension modules and workbenches that are
-loaded on demand.
+*main* programs are the ones that the entry runs (below); the others are *secondary* programs (a helper that only a plug-in starts, such as the file picker of
+LibreOffice's KDE plug-in). The *required* libraries are the names in the `DT_NEEDED` of the main programs and, going through the libraries of the tree (found by
+file name or SONAME), of every file that they reach. A library that is not required and that the tree does not provide is asked only by secondary programs or by
+*modules*: plugins, extension modules and workbenches that are loaded on demand.
+
+**The main programs.** `pack` finds them from the entry, and never runs a file of the tree to do it:
+
+- an entry that is a program is the only main program;
+- an entry that is a script (a file that starts with `#!`) is read as text, at most 1 MiB: every program whose file name is a whole word of it is main. A word is a
+  run of ASCII letters, digits and `._+-`; a word that is the name of a link of the tree counts for the file the link leads to, inside the tree. A script of the tree
+  that it names is read the same way, down to three levels below the entry;
+- when that finds no program (a script that makes the name of the program when it runs, or an entry that is neither), every program is main, as in the form 1.
+
+A script that names one program and runs another that it computes makes that other one secondary: a library that it lacks is said at install as a program that will
+not work (below), and the loader stops it when it is started. A library of the wrong side is never loaded; the error moves from the install to the start of that
+program. An entry that is a program and starts other programs of the tree (a launcher written in C) makes them secondary in the same way.
 
 The file is UTF-8 text. Its grammar (RFC 5234; `TAB` is %x09, `LF` is %x0A):
 
 ```
-report   = header *program *needs *module
-header   = "panpak modules " version LF          ; the form of the file, not of the package
-version  = %x31-39 *DIGIT                        ; no leading zero; "1" is the only form defined
-program  = "program" TAB field LF                ; a path of the index
-needs    = "needs" TAB field LF                  ; a library name (a file name or a SONAME)
-module   = "module" TAB field TAB count 1*3(TAB field) LF
-count    = %x31-39 *DIGIT                        ; how many modules ask for the library
-field    = 1*(%x20-7E / %x80-FF)                 ; UTF-8, no control character, no TAB
+report    = report1 / report2
+report1   = header1 *program *needs *module         ; every program is main
+report2   = header2 *main 1*secondary *needs *module
+header1   = "panpak modules 1" LF
+header2   = "panpak modules 2" LF
+program   = "program" TAB field LF                  ; a path of the index
+main      = "main" TAB field LF                     ; a path of the index: a main program
+secondary = "program" TAB field *(TAB field) LF     ; a secondary program, then the libraries it needs that the tree does not provide and that are not required
+needs     = "needs" TAB field LF                    ; a library name (a file name or a SONAME)
+module    = "module" TAB field TAB count 1*3(TAB field) LF
+count     = %x31-39 *DIGIT                          ; how many modules ask for the library
+field     = 1*(%x20-7E / %x80-FF)                   ; UTF-8, no control character, no TAB
 ```
 
-The first line is the version of the form. A Reader that knows the form MUST refuse a file whose first line is not exactly of this grammar; one that finds a version above
-the ones it knows MUST refuse the package with "update panpak". A change to the grammar, for a field or a line, is a new version. Inside a group the lines are in ascending
-byte order of their first field and no first field repeats; the three groups come in the order above. For a `module` line the paths after the count are in ascending byte
-order without a repeat, `count` is at least their number, and they are paths of the index. A Reader MUST refuse a report that breaks any of these, and a file whose BLAKE3
-hash is not the one in the manifest. A package that has an ELF file MUST have the report; one that has none has neither the file nor `[abi].modules`. A Writer MUST give
-the same bytes for the same tree.
+The first line is the version of the form (`"panpak modules " version`, with `version = %x31-39 *DIGIT`). A Reader that knows the form MUST refuse a file whose first
+line is not exactly of this grammar; one that finds a version above the ones it knows MUST refuse the package with "update panpak". A change to the grammar, for a field
+or a line, is a new version. Inside a group the lines are in ascending byte order of their first field and no first field repeats; the groups come in the order above. For
+a `secondary` line the libraries after the path are in ascending byte order without a repeat, and no path is both `main` and `secondary`. For a `module` line the paths
+after the count are in ascending byte order without a repeat, `count` is at least their number, and they are paths of the index. A Reader MUST refuse a report that breaks
+any of these, and a file whose BLAKE3 hash is not the one in the manifest. A Reader MUST read the form 1 as a report whose programs are all main. A package that has an
+ELF file MUST have the report; one that has none has neither the file nor `[abi].modules`. A Writer MUST give the same bytes for the same tree, and MUST write the form 1
+when every program is main, the form 2 otherwise. In the form 2, the libraries that only secondary programs reach are not counted for the `module` lines.
 
-Resolution (§7) uses it: a library that is not required and that neither the system nor the tree provides is left out, and the app starts; the modules that ask for it do
-not load, and `panpak inspect` lists the library as "not available on this system". A required library that nothing provides is an error where the app starts, as before.
-There is no way for an author to turn this off or on.
+Resolution (§7) uses it: a library that is not required and that neither the system nor the tree provides is left out, and the app starts. The modules that ask for it do
+not load, and `panpak inspect` lists the library as "not available on this system". A secondary program that needs it does not start, as with the original file:
+`panpak install` names the programs that will not work on this computer and the libraries each lacks, and `panpak doctor` and `panpak inspect` say it too. A required
+library that nothing provides is an error where the app starts, and at install, as before. There is no way for an author to turn this off or on.
+
+A missing library is not written anywhere when the app is installed: it simply has no link in the farm. When it arrives on the system, the program works without installing
+the app again. The decision of a start is cached under a key that includes the identity of `/etc/ld.so.cache` (§7, the cached decision); a package manager runs `ldconfig`, which replaces
+that file, so the next start resolves again and the farm gets the link. `panpak doctor` and `panpak inspect` compare with the libraries of the system at the time they
+run. Known limit: a library copied into a folder of the system by hand, without `ldconfig`, does not change `/etc/ld.so.cache`, and the farm gets its link only at the
+next change of that file.
 
 NOTE v1: symbol-version comparison (`VERNEED` vs host) decides only between
 the two copies of `libstdc++.so.6` and `libgcc_s.so.1`. For every other library
@@ -1631,7 +1657,7 @@ defines, after the symbol check above. See also Appendix C.
 
 ### 7.1 The library path of the app [NORMATIVE]
 
-The runtime puts the farm, and nothing else, in `LD_LIBRARY_PATH` of the app (the farm has a link for every library of the package that has `.so` in its name, section 7). An absolute list reaches
+The runtime puts the farm, and in the case below the folder of the program first, in `LD_LIBRARY_PATH` of the app (the farm has a link for every library of the package that has `.so` in its name, section 7). An absolute list reaches
 every program that the app starts, system programs included (a shell, `zenity`, `flatpak`), and those load the package's
 libraries instead of their own: `symbol lookup error`, `no version information available`. So the value is relative to the
 program that is run:
@@ -1657,6 +1683,13 @@ LD_LIBRARY_PATH=/$ORIGIN/.panpak-lib-<h>/.farm
 - **For a program of the host** the folder is `/usr/bin` or alike, where `.panpak-lib-<h>` does not exist, and the loader skips
   the entry: the program uses its own libraries. The cost is a failed `stat` and `open` for each entry and library
   (measured when the value held a folder of the tree for each folder with a library: +0.1 to +0.3 ms for a start of `grep` or `zenity` with 11 entries; the value is one entry now).
+- **The folder of the program first.** When every library file (a name with `.so`) in every folder of the tree that holds a program is the copy that the farm
+  links for its name, and the tree has no glibc of its own, the value is `LD_LIBRARY_PATH=/$ORIGIN:/$ORIGIN/.panpak-lib-<h>/.farm`. The loader then finds those
+  libraries by their own path, as the `RUNPATH` `$ORIGIN` of the files would: a library that looks for its files next to itself finds them (LibreOffice finds
+  `unorc` from the path of `libuno_cppuhelpergcc3.so.3`; through the farm it looks in the farm). When one library of such a folder comes from the system (a family
+  that chose the system, a newer copy of the system) or is not in the farm, the value MUST stay the farm alone: `/$ORIGIN` would put the tree's copy before the
+  chosen one. For a program of the host that the app starts, `/$ORIGIN` is its own folder (`/usr/bin`), where the loader finds no library: one more failed open
+  per library (measured: +0.05 to +0.14 ms per start, medians of 300 starts of `grep`, `zenity` and `python3`).
 - **musl** does not expand `$ORIGIN` and takes a relative entry as a path under the current folder: a value without the slash in
   front loads a library from `./$ORIGIN/.panpak-lib-<h>/` when the folder holds one (measured). With the slash the entry is an
   absolute path in the root of the file system, where only the administrator writes, and the current folder does not matter.

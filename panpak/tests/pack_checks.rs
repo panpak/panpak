@@ -518,12 +518,13 @@ fn doctor_finds_a_module_that_has_no_lib_prefix() {
 
 #[test]
 fn doctor_names_every_unresolved_library_in_one_line() {
-    // Two programs of the package ask for a library each, and nothing provides either: one run says both (a packager used to need one run for each).
+    // Two programs that the entry runs ask for a library each, and nothing provides either: one run says both (a packager used to need one run for each).
     let l = lab("doctorall");
     let (o, pkg) = l.pack(
         "two",
         &[
-            ("bin/app", elf_needing("libfirst.so.1")),
+            ("bin/app", b"#!/bin/sh\nfirst\nexec tool\n".to_vec()),
+            ("bin/first", elf_needing("libfirst.so.1")),
             ("bin/tool", elf_needing("Second.so")),
         ],
         "",
