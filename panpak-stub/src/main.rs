@@ -3071,7 +3071,7 @@ fn real_main() -> Result<()> {
         println!("{}", panpak_core::RUNTIME_ABI);
         return Ok(());
     }
-    // --build-version: the version and the date of this build, for `panpak build` run from the copy of panpak in the store (works on a bare stub too).
+    // --build-version: the version and the date of this build, for `panpak build` when the stub beside it is the installed runtime (works on a bare stub too).
     if args.get(1).map(|s| s.as_str()) == Some("--build-version") {
         println!("{}", env!("PANPAK_BUILD_VERSION"));
         return Ok(());

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // Sets `PANPAK_BUILD_VERSION`, `<version> <date of this build's code>` (the date left out when it is not known), the form in which `panpak` reports its own
 // (`--version`, `--build-epoch`). The date follows the rule of panpak/build.rs: `SOURCE_DATE_EPOCH` when it is set, else what `scripts/code-epoch.sh` says,
-// else nothing. `panpak-stub --build-version` prints it, so that `panpak build` run from the copy of panpak in the store can tell whether the runtime
+// else nothing. `panpak-stub --build-version` prints it, so that `panpak build` run from the copy of panpak in the store (or with a `panpak-stub` that leads into it) can tell whether the runtime
 // installed beside it comes from the same build.
 use std::{env, path::PathBuf, process::Command};
 
