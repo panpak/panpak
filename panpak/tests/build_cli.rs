@@ -262,6 +262,29 @@ fn build_without_stub_from_the_store_copy_takes_the_installed_runtime_only_of_th
             && t.contains("--stub <file>"),
         "{t}"
     );
+    // A program outside the store whose panpak-stub is a link into the store: checked the same way.
+    let outside = d.join("outside");
+    fs::create_dir_all(&outside).unwrap();
+    let other = outside.join("panpak");
+    if fs::hard_link(env!("CARGO_BIN_EXE_panpak"), &other).is_err() {
+        fs::copy(env!("CARGO_BIN_EXE_panpak"), &other).unwrap();
+    }
+    std::os::unix::fs::symlink(&runtime, outside.join("panpak-stub")).unwrap();
+    let o = cli_with(
+        &other,
+        &d,
+        &[
+            "build",
+            proj.to_str().unwrap(),
+            "--secret-file",
+            k.to_str().unwrap(),
+        ],
+    );
+    let t = text(&o);
+    assert!(
+        !o.status.success() && t.contains("comes from another build (0.0.1 1;"),
+        "{t}"
+    );
     // An older runtime that does not know the option: the same error.
     answer("echo 'PANPAK-E0001: wrong magic: not a panpak file' >&2; exit 1");
     let o = build();
@@ -274,6 +297,18 @@ fn build_without_stub_from_the_store_copy_takes_the_installed_runtime_only_of_th
     );
     let _ = Command::new("chmod").args(["-R", "u+w"]).arg(&d).output();
     let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn panpak_and_its_stub_carry_one_version() {
+    // `panpak build` compares `panpak-stub --build-version` with its own version: a version moved in one crate only would refuse every runtime.
+    let stub = include_str!("../../panpak-stub/Cargo.toml");
+    assert!(
+        stub.lines()
+            .any(|l| l == format!("version = \"{}\"", env!("CARGO_PKG_VERSION"))),
+        "panpak-stub/Cargo.toml does not carry the version of panpak ({})",
+        env!("CARGO_PKG_VERSION")
+    );
 }
 
 fn recipe(extra_source: &str) -> String {

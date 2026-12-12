@@ -169,8 +169,8 @@ Three fixed paths in the per-user store, written by `install-runtime`:
   as above and then installs its own runtime; an older one touches nothing and `panpak doctor` says so. Every other command does not:
   those that only read, those of an author (`pack`, `convert`, `build`, `resign`, `release`, `init`, `key`, `keygen`) and a command
   that is not known. A build run from a test folder against your installation does not replace the copy or install its runtime
-  (`build` without `--stub` embeds the `panpak-stub` next to the running `panpak` and installs nothing; run from the copy in the store, it
-  takes the installed runtime only when it comes from the same build, else it asks for `--stub`). When
+  (`build` without `--stub` embeds the `panpak-stub` next to the running `panpak` and installs nothing; run from the copy in the store (or with a
+  `panpak-stub` that leads into the store), it takes the installed runtime only when it comes from the same build, else it asks for `--stub`). When
   such a command writes a launcher again (a store moved to another path), it makes the copy only when it is missing. The background jobs run
   the copy, so a new build from the sources is used by them from its first command that changes the installation; `build.sh` asks for it at its end
   (`PANPAK_REFRESH_STORE=1 panpak config`). Without the file (a store of an

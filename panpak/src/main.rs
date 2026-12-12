@@ -4462,6 +4462,7 @@ fn stub_build_version(stub: &Path) -> Option<String> {
 
 /// The runtime that `build` embeds without `--stub`: the file `panpak-stub` next to the running program. When the program is the copy of panpak in the store,
 /// that file is the link to the installed runtime, which may come from another build: it is taken only when it reports the version and the date of this program.
+/// The same for any program whose `panpak-stub` leads into the store.
 fn own_stub_for_build() -> Result<PathBuf> {
     let exe = std::env::current_exe().and_then(|p| p.canonicalize()).ok();
     let Some(own) = exe
@@ -4471,10 +4472,16 @@ fn own_stub_for_build() -> Result<PathBuf> {
     else {
         bail_code!(ErrorCode::E5002, "build needs the runtime to embed: the file panpak-stub is not next to this panpak program; give it with --stub <file>");
     };
-    let from_store = store_dir()
-        .ok()
-        .and_then(|s| fs::canonicalize(dsk::stable_panpak(&s)).ok())
-        .is_some_and(|copy| Some(copy) == exe);
+    let store = store_dir().ok();
+    let from_store = store
+        .as_ref()
+        .and_then(|s| fs::canonicalize(dsk::stable_panpak(s)).ok())
+        .is_some_and(|copy| Some(copy) == exe)
+        || store
+            .as_ref()
+            .and_then(|s| fs::canonicalize(s).ok())
+            .zip(fs::canonicalize(&own).ok())
+            .is_some_and(|(s, o)| o.starts_with(s));
     if from_store {
         let mine = own_build_version();
         let theirs = stub_build_version(&own);

@@ -26,6 +26,7 @@ fn main() {
             (o.status.success() && t.bytes().all(|b| b.is_ascii_digit())).then_some(t)
         })
         .unwrap_or_default();
+    // panpak compares it with its own `CARGO_PKG_VERSION`: the two crates carry one version (a test of panpak/tests/build_cli.rs checks it).
     let version = format!(
         "{} {epoch}",
         env::var("CARGO_PKG_VERSION").unwrap_or_default()

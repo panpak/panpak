@@ -8,7 +8,8 @@
   `resign`, `release`, `init`, `key`, `keygen`) and a command that is not known do not, also when they write a launcher again for a store moved to another
   path (they make the copy only when it is missing). `build` without `--stub` no longer installs a runtime: it embeds the `panpak-stub` next to the
   running `panpak`, read where it is, and without it stops and says to give one with `--stub`. Run from the copy of panpak in the store, it takes the
-  installed runtime only when it comes from the same build: the stub says it with the new `panpak-stub --build-version`. `build.sh` asks for the update on purpose
+  installed runtime only when it comes from the same build (so for any `panpak` whose `panpak-stub` leads into the store): the stub says it with the new
+  `panpak-stub --build-version`, which carries the date of the code, so the stub's bytes now change with every commit of code, as those of `panpak` do. `build.sh` asks for the update on purpose
   (`PANPAK_REFRESH_STORE=1`), so a build from the sources still reaches the background jobs at once.
 - **LibreOffice converted from its AppImage installs and runs: four causes fixed.** (1) `convert` took the program that `Exec=` names in `usr/bin` and kept the
   name of the link (`usr/bin/libreoffice26.8 -> ../../opt/libreoffice26.8/program/soffice.bin`), which `pack` refuses as an entry; the entry is now the file the link
