@@ -268,7 +268,8 @@ fn an_older_stable_panpak_is_updated_and_a_newer_or_other_one_is_never_replaced(
         fs::set_permissions(&mine, fs::Permissions::from_mode(0o755)).unwrap();
     };
     let say = |v: &str| say_at(v, None);
-    // Every command of a newer panpak replaces an older copy (`pack` too): the package is made first, then the copy is put in place, then `install` runs.
+    // A command that changes the installation of a newer panpak replaces an older copy (`pack` does not): the package is made first, then the copy is put in
+    // place, then `install` runs.
     let install = |version: &str, set: &dyn Fn()| {
         let t = e.tree(version, "", &[]);
         let (o, pkg) = e.pack(&t, &format!("{version}.panpak"));
@@ -405,7 +406,7 @@ fn an_older_stable_panpak_is_updated_and_a_newer_or_other_one_is_never_replaced(
 }
 
 #[test]
-fn a_command_that_only_reads_leaves_an_older_stable_panpak_alone() {
+fn only_a_command_that_changes_the_installation_replaces_an_older_stable_panpak() {
     let e = env("reads");
     let o = e.install("1", "", &[]);
     assert!(o.status.success(), "{}", text(&o));
@@ -433,6 +434,20 @@ fn a_command_that_only_reads_leaves_an_older_stable_panpak_alone() {
         out("index.raw"),
         out("manifest.toml"),
     );
+    let tree = e.tree("2", "", &[]);
+    let (t, stub, key) = (
+        tree.to_str().unwrap().to_string(),
+        out("stub"),
+        e.key.to_str().unwrap().to_string(),
+    );
+    let (pkg2, pkg3, key2, init) = (
+        out("2.panpak"),
+        out("3.panpak"),
+        out("key2"),
+        out("new-app"),
+    );
+    let image = out("none.AppImage");
+    // The commands that only read, the commands of an author, a command that is not known, and no command at all.
     let reads: &[&[&str]] = &[
         &["list"],
         &["list", "--json"],
@@ -453,6 +468,40 @@ fn a_command_that_only_reads_leaves_an_older_stable_panpak_alone() {
         &["config"],
         &["config", "show"],
         &["gc", "--dry-run"],
+        &[
+            "pack",
+            &t,
+            "--stub",
+            &stub,
+            "--secret-file",
+            &key,
+            "-o",
+            &pkg2,
+        ],
+        &[
+            "resign",
+            p,
+            "--secret-file",
+            &key,
+            "--version",
+            "9",
+            "-o",
+            &pkg3,
+        ],
+        &[
+            "convert",
+            &image,
+            "--id",
+            "org.example.none",
+            "--stub",
+            &stub,
+            "--secret-file",
+            &key,
+        ],
+        &["init", &init],
+        &["keygen", "-o", &key2],
+        &["lsit"],
+        &[],
     ];
     for args in reads {
         let o = cli(&e.home, args);

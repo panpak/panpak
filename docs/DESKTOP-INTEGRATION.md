@@ -144,7 +144,7 @@ start). Cost at install: the validation of a file of at most 256 KiB, below 5 ms
 Three fixed paths in the per-user store, written by `install-runtime`:
 
 ```
-<store>/bin/panpak            the CLI (copy), used by the menu action and the background jobs; a newer panpak replaces it at its first command that changes something
+<store>/bin/panpak            the CLI (copy), used by the menu action and the background jobs; a newer panpak replaces it at its first command that changes the installation
 <store>/bin/panpak.version    the version and the date of the code of that copy
 <store>/bin/panpak-stub       a symbolic link to runtimes/<abi>/panpak-stub, the best ABI installed
 <store>/runtimes/<abi>/       as today, one folder per ABI
@@ -164,13 +164,13 @@ Three fixed paths in the per-user store, written by `install-runtime`:
   must not overwrite a newer installed CLI), and never when it is a link or does not say its version: the user is told. A build from a
   tree with uncommitted changes has the date of the last commit, so it is not told apart from the committed one. `install-runtime` replaces it too, from a release.
 - `<store>/bin/panpak.version` says the version and the date of that copy (`<version> <date>`, or `?` for a copy that does not say
-  its version); it is written when it changes. Every command that changes something reads it (and `doctor`, to say when the copy is newer): a `panpak` that is newer replaces the copy
-  as above and then installs its own runtime; an older one touches nothing and `panpak doctor` says so. `--help`, `--version`,
-  `--build-epoch` and the commands that only read (`list`, `inspect`, `permissions`, `verify`, `licenses`, `sbom`, `dbus-rules`,
-  `dump-index`, `dump-manifest`, `protected`, `doctor` without `--fix`, `gc --dry-run`, `data path`, `config`, `config show`) do not:
-  a build run from a test folder against your installation does not replace the copy or install its runtime. When they write a launcher
-  again (a store moved to another path), they make the copy only when it is missing. The background jobs run the copy, so a new build from
-  the sources is used by them from its first command that changes something; `build.sh` asks for it at its end
+  its version); it is written when it changes. The commands that change the installation read it
+  (`install`, `update`, `apply`, `rollback`, `repair`, `remove`, `hide`, `show`, `open`, `install-runtime`, `desktop-integration`, `keep-previous`, `allow-internet`, `protected-action`, `background`, `doctor --fix`, `gc` without `--dry-run`, `data clear`, `data unlock` and `config set`), and `doctor` reads it to say when the copy is newer: a `panpak` that is newer replaces the copy
+  as above and then installs its own runtime; an older one touches nothing and `panpak doctor` says so. Every other command does not:
+  those that only read, those of an author (`pack`, `convert`, `build`, `resign`, `release`, `init`, `key`, `keygen`) and a command
+  that is not known. A build run from a test folder against your installation does not replace the copy or install its runtime. When
+  such a command writes a launcher again (a store moved to another path), it makes the copy only when it is missing. The background jobs run
+  the copy, so a new build from the sources is used by them from its first command that changes the installation; `build.sh` asks for it at its end
   (`PANPAK_REFRESH_STORE=1 panpak config`). Without the file (a store of an
   older panpak) the copy is asked once. `install-runtime` removes the file when it replaces the copy.
 - The launcher and the entry use only these paths: `Exec=... <store>/bin/panpak-stub run <store>/apps/<id>/current`

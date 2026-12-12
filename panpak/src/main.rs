@@ -5778,9 +5778,9 @@ fn split_num(s: &str) -> (u64, &str) {
 
 /// A store that was copied or moved to another path (another home): the launcher in `~/.local/bin` and the menu entry name the old path of the store, because
 /// they cannot be relative. Every command that opens the store reads the launcher of each installed app (one small file) and, when it names another place,
-/// writes the launcher and the entry again. Only files that panpak wrote are touched; a failure is told and never stops the command. A command that only reads
-/// (`only_reads`) puts a copy of panpak in the store when none is there, and never replaces one.
-fn reconcile_integration(only_reads: bool) {
+/// writes the launcher and the entry again. Only files that panpak wrote are touched; a failure is told and never stops the command. A command that does not
+/// change the installation (`may_update_store`) puts a copy of panpak in the store when none is there, and never replaces one.
+fn reconcile_integration(keep_copy: bool) {
     let Ok(store) = dsk::store_dir() else { return };
     let Ok(rd) = fs::read_dir(store.join("apps")) else {
         return;
@@ -5793,13 +5793,13 @@ fn reconcile_integration(only_reads: bool) {
         if panpak_core::validate_app_id(&id).is_err() {
             continue;
         }
-        if let Err(err) = reconcile_app(&store, &stub, &id, only_reads) {
+        if let Err(err) = reconcile_app(&store, &stub, &id, keep_copy) {
             eprintln!("panpak: {id}: the launcher and the menu entry could not be brought to this store: {}", panpak_core::err_text(&err));
         }
     }
 }
 
-fn reconcile_app(store: &Path, stub: &Path, id: &str, only_reads: bool) -> Result<()> {
+fn reconcile_app(store: &Path, stub: &Path, id: &str, keep_copy: bool) -> Result<()> {
     let current_link = store.join("apps").join(id).join("current");
     let Ok(rec_path) = panpak_core::durable::resolve_link(&current_link) else {
         return Ok(());
@@ -5831,8 +5831,8 @@ fn reconcile_app(store: &Path, stub: &Path, id: &str, only_reads: bool) -> Resul
     let Some(dir) = dirs::data_dir().map(|d| d.join("applications")) else {
         return Ok(());
     };
-    // The entry runs the copy (the menu action "Uninstall"). A command that only reads makes it when it is missing and leaves an older one as it is.
-    if !only_reads || fs::symlink_metadata(dsk::stable_panpak(store)).is_err() {
+    // The entry runs the copy (the menu action "Uninstall"). A command that does not change the installation makes it when it is missing and leaves an older one as it is.
+    if !keep_copy || fs::symlink_metadata(dsk::stable_panpak(store)).is_err() {
         ensure_stable_panpak(store)?;
     }
     let icon = current_icon(store, id);
@@ -9486,19 +9486,34 @@ fn main() {
     }
 }
 
-/// The commands that only read the store, the packages and the configuration: they do not bring a newer panpak (and its runtime) into the store.
-/// `doctor --fix`, `config set` and `gc` without `--dry-run` change things, and do.
-fn only_reads(args: &[String]) -> bool {
+/// The commands that change the installation (the apps, the store, the menu, the configuration): only they bring a newer panpak (and its runtime) into
+/// the store. Every other command does not: those that only read, those of an author (`pack`, `convert`, `build`, `resign`, `release`, `init`,
+/// `key`, `keygen`), the ones that the stub starts with the copy in the store, and a command that is not known. A command added later does not either,
+/// until it is named here.
+fn may_update_store(args: &[String]) -> bool {
     let has = |flag: &str| args.iter().skip(2).any(|a| a == flag);
     match args.get(1).map(String::as_str) {
         Some(
-            "list" | "inspect" | "permissions" | "verify" | "licenses" | "sbom" | "dbus-rules"
-            | "dump-index" | "dump-manifest" | "protected",
+            "install"
+            | "update"
+            | "apply"
+            | "rollback"
+            | "repair"
+            | "remove"
+            | "hide"
+            | "show"
+            | "open"
+            | "install-runtime"
+            | "desktop-integration"
+            | "keep-previous"
+            | "allow-internet"
+            | "protected-action"
+            | "background",
         ) => true,
-        Some("doctor") => !has("--fix"),
-        Some("gc") => has("--dry-run"),
-        Some("data") => args.get(2).map(String::as_str) == Some("path"),
-        Some("config") => matches!(args.get(2).map(String::as_str), None | Some("show")),
+        Some("doctor") => has("--fix"),
+        Some("gc") => !has("--dry-run"),
+        Some("data") => matches!(args.get(2).map(String::as_str), Some("clear" | "unlock")),
+        Some("config") => args.get(2).map(String::as_str) == Some("set"),
         _ => false,
     }
 }
@@ -9536,19 +9551,19 @@ fn real_main() -> Result<()> {
         )
     ) || (args.get(1).map(String::as_str) == Some("apply")
         && !args.iter().any(|a| a == "--at-start"));
-    // Every command that changes something brings a newer panpak into the store. Not `--version` and `--build-epoch` (which the copy in the store is
-    // asked), and not the commands that only read: a build from a test folder must not replace the copy and the runtime of the person's installation.
+    // Only a command that changes the installation brings a newer panpak into the store (`may_update_store`): a build from a test folder, run to read
+    // or to make a package, must not replace the copy and the runtime of the person's installation.
     // `build.sh` asks for it on purpose (PANPAK_REFRESH_STORE=1 with `config`) after a build from the sources.
     let asked = std::env::var_os("PANPAK_REFRESH_STORE").is_some_and(|v| v == "1");
     if !matches!(
         args.get(1).map(String::as_str),
         Some("--version" | "--build-epoch")
-    ) && (asked || !only_reads(&args))
+    ) && (asked || may_update_store(&args))
     {
         refresh_store_copy();
     }
     if opens_store {
-        reconcile_integration(only_reads(&args) && !asked);
+        reconcile_integration(!asked && !may_update_store(&args));
     }
     match args.get(1).map(|s| s.as_str()) {
         Some("--version") if args.len() == 2 => {
