@@ -117,6 +117,85 @@ fn init_writes_a_recipe_and_a_lock_and_build_refuses_the_holes() {
     let _ = fs::remove_dir_all(&d);
 }
 
+/// `cli` with another `panpak` program (a link to the one under test in another folder).
+fn cli_with(bin: &Path, dir: &Path, args: &[&str]) -> Output {
+    let home = dir.join("home");
+    fs::create_dir_all(home.join("cache")).unwrap();
+    Command::new(bin)
+        .env(
+            "DBUS_SESSION_BUS_ADDRESS",
+            "unix:path=/nonexistent/panpak-test-no-bus",
+        )
+        .args(args)
+        .current_dir(dir)
+        .env("HOME", &home)
+        .env("XDG_CONFIG_HOME", home.join(".config"))
+        .env("XDG_CACHE_HOME", home.join("cache"))
+        .env("XDG_DATA_HOME", home.join(".local/share"))
+        .env_remove("PANPAK_SECRET_FILE")
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn build_without_stub_embeds_the_runtime_next_to_the_program_and_installs_nothing() {
+    let d = lab("own-stub");
+    let proj = d.join("proj");
+    let o = cli(&d, &["init", proj.to_str().unwrap()]);
+    assert!(o.status.success(), "{}", text(&o));
+    let k = key(&d);
+    // The program in a folder of its own: a hard link keeps the folder that `current_exe` gives (a copy would be 100 MB).
+    let place = |name: &str| {
+        let dir = d.join(name);
+        fs::create_dir_all(&dir).unwrap();
+        let bin = dir.join("panpak");
+        if fs::hard_link(env!("CARGO_BIN_EXE_panpak"), &bin).is_err() {
+            fs::copy(env!("CARGO_BIN_EXE_panpak"), &bin).unwrap();
+        }
+        bin
+    };
+    let build = |bin: &Path| {
+        cli_with(
+            bin,
+            &d,
+            &[
+                "build",
+                proj.to_str().unwrap(),
+                "--secret-file",
+                k.to_str().unwrap(),
+            ],
+        )
+    };
+    let store = d.join("home/.local/share/panpak");
+    // No panpak-stub next to the program: an error that says to give one, and nothing in the store.
+    let o = build(&place("alone"));
+    let t = text(&o);
+    assert!(
+        !o.status.success()
+            && t.contains("is not next to this panpak program")
+            && t.contains("--stub <file>"),
+        "{t}"
+    );
+    assert!(!store.join("runtimes").exists(), "a runtime was installed");
+    // With one next to it, build goes on to the recipe (it stops at its holes), and still installs no runtime.
+    let bin = place("with-stub");
+    fs::write(bin.with_file_name("panpak-stub"), "x").unwrap();
+    let o = build(&bin);
+    let t = text(&o);
+    assert!(
+        !o.status.success() && t.contains("PANPAK-E6000") && !t.contains("is not next to"),
+        "{t}"
+    );
+    assert!(!store.join("runtimes").exists(), "a runtime was installed");
+    assert!(
+        !store.join("bin/panpak-stub").exists(),
+        "a runtime was installed"
+    );
+    let _ = Command::new("chmod").args(["-R", "u+w"]).arg(&d).output();
+    let _ = fs::remove_dir_all(&d);
+}
+
 fn recipe(extra_source: &str) -> String {
     format!("[app]\nid = \"org.example.Demo\"\nname = \"Demo\"\nversion = \"1\"\nentry = \"bin/demo\"\n[source]\n{extra_source}\n[build]\nsystem = \"meson\"\n")
 }

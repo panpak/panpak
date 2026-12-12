@@ -1165,7 +1165,8 @@ lock of `install`, and the background jobs (§6.7) run it from then on; an older
 that only read, those of an author such as `pack`, `convert`, `build`, `resign`, `release`, `init`, `key` and `keygen`, and a command that is not known) MUST NOT
 replace the copy or install a runtime, also when it writes a launcher again (it makes the copy only when there is none): a build run from a test folder against
 the person's installation must not change them. With the environment variable `PANPAK_REFRESH_STORE=1` it does: `build.sh` runs `config` with it after a build
-from the sources. (`build` without `--stub` still installs the runtime that comes with it, as `install` does, because it embeds the runtime of the store.) Nothing in a launcher or an entry names the folder from which `panpak` was
+from the sources. `build` without `--stub` embeds the runtime that comes with the running `panpak` (the file `panpak-stub` next to it), read where it is: it
+does not install it and does not take the one of the store; without that file it stops and says to give one with `--stub`. Nothing in a launcher or an entry names the folder from which `panpak` was
 run. The folders `runtimes/<abi>` stay: launchers written before the link existed point into them.
 
 ### 6.1 Launcher/runtime contract [NORMATIVE]
