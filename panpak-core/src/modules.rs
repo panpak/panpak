@@ -67,14 +67,30 @@ fn is_loader(n: &str) -> bool {
     n.starts_with("ld-linux") || n == "ld.so"
 }
 
+/// How many `DT_NEEDED` names the closures of the secondary programs may visit in all; past it every program is main (`make`).
+pub const MAX_CLOSURE_STEPS: usize = 4_000_000;
+/// How many files the names of the start scripts may lead to in all; past it every program is main (`main_programs`).
+pub const MAX_SCRIPT_LOOKUPS: usize = 1_000_000;
+
 /// The report of `files`. `bundled` maps a library name (a file name or a SONAME) to the path of the file of the tree that provides it. `main` names the main
-/// programs (`main_programs`); a program that it does not name is secondary, and an empty `main` makes every program main.
+/// programs (`main_programs`); a program that it does not name is secondary, and an empty `main` makes every program main. The closures of the secondary
+/// programs visit at most `MAX_CLOSURE_STEPS` names in all (a tree made to cost more gets every program main, the side that refuses a missing library).
 pub fn make(files: &[ElfFile], bundled: &HashMap<String, PathBuf>, main: &[String]) -> Report {
+    make_within(files, bundled, main, MAX_CLOSURE_STEPS)
+}
+
+fn make_within(
+    files: &[ElfFile],
+    bundled: &HashMap<String, PathBuf>,
+    main: &[String],
+    max_steps: usize,
+) -> Report {
     let by_path: HashMap<&str, usize> = files
         .iter()
         .enumerate()
         .map(|(i, f)| (f.path.as_str(), i))
         .collect();
+    let main_set: HashSet<&str> = main.iter().map(String::as_str).collect();
     let mut report = Report::default();
     let all_main = main.is_empty();
     let mut main_idx = Vec::new();
@@ -82,45 +98,52 @@ pub fn make(files: &[ElfFile], bundled: &HashMap<String, PathBuf>, main: &[Strin
     for (i, f) in files.iter().enumerate() {
         if f.is_program {
             report.programs.push(f.path.clone());
-            if all_main || main.contains(&f.path) {
+            if all_main || main_set.contains(f.path.as_str()) {
                 main_idx.push(i);
             } else {
                 secondary_idx.push(i);
             }
         }
     }
-    // The files that `seeds` reach through the libraries of the tree, and the names that they need.
-    let closure = |seeds: &[usize], seen: &mut Vec<bool>| -> BTreeSet<String> {
+    // The names that `seeds` need, directly or through the libraries of the tree; the files reached are marked in `reached`. `steps` counts the names visited;
+    // `None` when they pass `limit`.
+    let closure = |seeds: &[usize],
+                   reached: &mut Vec<bool>,
+                   steps: &mut usize,
+                   limit: usize|
+     -> Option<BTreeSet<String>> {
         let mut names = BTreeSet::new();
+        let mut seen: HashSet<usize> = seeds.iter().copied().collect();
         let mut queue: Vec<usize> = seeds.to_vec();
-        for &i in seeds {
-            seen[i] = true;
-        }
         while let Some(i) = queue.pop() {
+            reached[i] = true;
             for n in &files[i].needs {
+                *steps += 1;
+                if *steps > limit {
+                    return None;
+                }
                 names.insert(n.clone());
                 let next = bundled
                     .get(n)
                     .and_then(|p| p.to_str())
                     .and_then(|p| by_path.get(p));
                 if let Some(&j) = next {
-                    if !seen[j] {
-                        seen[j] = true;
+                    if seen.insert(j) {
                         queue.push(j);
                     }
                 }
             }
         }
-        names
+        Some(names)
     };
     let mut reached = vec![false; files.len()];
-    report.required = closure(&main_idx, &mut reached);
+    let mut steps = 0;
+    report.required = closure(&main_idx, &mut reached, &mut steps, usize::MAX).unwrap_or_default();
+    steps = 0;
     for &i in &secondary_idx {
-        let mut seen = vec![false; files.len()];
-        let names = closure(&[i], &mut seen);
-        for (r, s) in reached.iter_mut().zip(&seen) {
-            *r |= *s;
-        }
+        let Some(names) = closure(&[i], &mut reached, &mut steps, max_steps) else {
+            return make_within(files, bundled, &[], max_steps);
+        };
         report.secondary.push(Secondary {
             program: files[i].path.clone(),
             libs: names
@@ -215,7 +238,7 @@ impl Report {
         let mut r = Report::default();
         let clean = |s: &str| -> Result<String> {
             ensure!(
-                !s.is_empty() && !s.chars().any(char::is_control),
+                !s.is_empty() && !s.chars().any(crate::validate::is_unsafe_char),
                 "a field of the modules report is empty or has a control character"
             );
             Ok(s.to_string())
@@ -328,19 +351,44 @@ impl Report {
     }
 }
 
-/// The main programs of a tree: the ones that the entry runs. A program entry is the only one. A start script is read as text and never run: the programs whose
-/// file name is a whole word of it are main, and the scripts of the tree that it names are read the same way, `SCRIPT_DEPTH` levels down. A word is a run of
-/// letters, digits and `._+-`; a name that is a link of the tree counts for the file it leads to. When nothing is found (a script that makes the name when it
-/// runs, an entry that is neither), every program is main, as in the form 1.
+/// How many bytes of start scripts are read in all; past it every program is main (`main_programs`).
+pub const MAX_SCRIPT_BYTES: usize = 64 << 20;
+
+/// The main programs of a tree: the ones that the entry runs. A program entry is the only one. An entry that is not an ELF file (a start script) is read as text and
+/// never run: the programs whose file name is a whole word of it are main, and the other files of the tree that it names and that are not ELF files (scripts, and
+/// fragments that a script sources) are read the same way, `SCRIPT_DEPTH` levels down. A word is a run of ASCII letters, digits and `_.+-`; a name that is a link
+/// of the tree counts for the file it leads to. When nothing is found (a script that makes the name when it runs, an entry that is neither), every program is main,
+/// as in the form 1. So is it when the scripts name more than `MAX_SCRIPT_LOOKUPS` files in all or are longer than `MAX_SCRIPT_BYTES` in all: a tree made to cost
+/// more gets the side that refuses a missing library.
 ///
-/// `files` are the paths of the regular files and links of the tree, `links` maps a link to its target, and `read_script` gives the text of a file of the tree that
-/// is a script (it starts with `#!`), at most `MAX_SCRIPT` bytes, and `None` for any other file.
+/// `files` are the paths of the regular files and links of the tree, `links` maps a link to its target, and `read_text` gives the bytes of a regular file of the
+/// tree that is not an ELF file, at most `MAX_SCRIPT` of them, and `None` for any other path.
 pub fn main_programs(
     entry: &str,
     programs: &[String],
     files: &[&str],
     links: &HashMap<String, String>,
-    read_script: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    read_text: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+) -> Vec<String> {
+    main_programs_within(
+        entry,
+        programs,
+        files,
+        links,
+        read_text,
+        MAX_SCRIPT_LOOKUPS,
+        MAX_SCRIPT_BYTES,
+    )
+}
+
+fn main_programs_within(
+    entry: &str,
+    programs: &[String],
+    files: &[&str],
+    links: &HashMap<String, String>,
+    read_text: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    max_lookups: usize,
+    max_bytes: usize,
 ) -> Vec<String> {
     if programs.iter().any(|p| p == entry) {
         return vec![entry.to_string()];
@@ -354,15 +402,27 @@ pub fn main_programs(
     let mut found: BTreeSet<String> = BTreeSet::new();
     let mut visited: HashSet<String> = HashSet::from([entry.to_string()]);
     let mut level = vec![entry.to_string()];
+    let (mut lookups, mut bytes) = (0usize, 0usize);
     for depth in 0..=SCRIPT_DEPTH {
         let mut next = Vec::new();
         for script in &level {
-            let Some(text) = read_script(script) else {
+            let Some(text) = read_text(script) else {
                 continue;
             };
-            let words = text.split(|b| !(b.is_ascii_alphanumeric() || b"._+-".contains(b)));
-            for w in words.filter(|w| !w.is_empty()) {
+            bytes += text.len();
+            if bytes > max_bytes {
+                return programs.to_vec();
+            }
+            let words: HashSet<&[u8]> = text
+                .split(|b| !(b.is_ascii_alphanumeric() || b"_.+-".contains(b)))
+                .filter(|w| !w.is_empty())
+                .collect();
+            for w in words {
                 for f in by_name.get(w).into_iter().flatten() {
+                    lookups += 1;
+                    if lookups > max_lookups {
+                        return programs.to_vec();
+                    }
                     let Some(target) = follow(f, links) else {
                         continue;
                     };
@@ -374,6 +434,8 @@ pub fn main_programs(
                 }
             }
         }
+        // The same order at every run, whatever the order of the words.
+        next.sort();
         level = next;
     }
     if found.is_empty() {
@@ -679,6 +741,7 @@ mod tests {
             "opt/app/program/app.bin",
             "opt/app/program/splash",
             "opt/app/program/picker",
+            "opt/app/program/file_picker",
             "bin/tool",
         ]
         .iter()
@@ -690,6 +753,7 @@ mod tests {
             "opt/app/program/app.bin",
             "opt/app/program/splash",
             "opt/app/program/picker",
+            "opt/app/program/file_picker",
             "bin/tool",
             "bin/tool-link",
             "opt/app/program/helper.sh",
@@ -701,7 +765,7 @@ mod tests {
             ("bin/.panpak-run", "#!/bin/sh\nexec \"$TREE\"/opt/app/program/start \"$@\"\n"),
             ("opt/app/program/start", "#!/bin/sh\n\"$sd_prog/splash\" \"$@\"\nexec \"$sd_prog/app.bin\" \"$@\"\n. helper.sh\n"),
             ("opt/app/program/helper.sh", "# sourced\nTOOL=tool-link\nexec deep1\n"),
-            ("opt/app/program/deep1", "#!/bin/sh\nexec deep2\n"),
+            ("opt/app/program/deep1", "#!/bin/sh\n\"$here\"/file_picker\nexec deep2\n"),
             ("opt/app/program/deep2", "#!/bin/sh\nexec deep3\n"),
             ("opt/app/program/deep3", "#!/bin/sh\nexec picker\n"),
         ]
@@ -713,14 +777,62 @@ mod tests {
         let mut read =
             |p: &str| -> Option<Vec<u8>> { scripts.get(p).map(|t| t.as_bytes().to_vec()) };
         let main = main_programs("bin/.panpak-run", &programs, &files, &links, &mut read);
-        // `tool` is named through a link by a script that `start` names; `picker` only by a script more than `SCRIPT_DEPTH` levels below the entry.
+        // `tool` is named through a link by a fragment without `#!` that `start` sources; `file_picker` (a name with `_`) by a script `SCRIPT_DEPTH` levels
+        // below the entry; `picker` only by a script one level deeper.
         assert_eq!(
             main,
             [
                 "bin/tool",
                 "opt/app/program/app.bin",
+                "opt/app/program/file_picker",
                 "opt/app/program/splash"
             ]
+        );
+        // Past the budgets every program is main: the names that the scripts lead to, and the bytes read.
+        let mut all = programs.clone();
+        all.sort();
+        let sorted = |v: Vec<String>| {
+            let mut v = v;
+            v.sort();
+            v
+        };
+        assert_eq!(
+            sorted(main_programs_within(
+                "bin/.panpak-run",
+                &programs,
+                &files,
+                &links,
+                &mut read,
+                7,
+                MAX_SCRIPT_BYTES
+            )),
+            all
+        );
+        assert_eq!(
+            sorted(main_programs_within(
+                "bin/.panpak-run",
+                &programs,
+                &files,
+                &links,
+                &mut read,
+                MAX_SCRIPT_LOOKUPS,
+                100
+            )),
+            all
+        );
+        assert_eq!(
+            main_programs_within(
+                "bin/.panpak-run",
+                &programs,
+                &files,
+                &links,
+                &mut read,
+                8,
+                MAX_SCRIPT_BYTES
+            )
+            .len(),
+            4,
+            "eight lookups are enough for this tree"
         );
         // A program entry is the only main program.
         assert_eq!(
@@ -760,5 +872,30 @@ mod tests {
         assert!(follow("usr/bin/out", &links).is_none());
         assert!(follow("usr/bin/abs", &links).is_none());
         assert!(follow("usr/bin/loop", &links).is_none());
+    }
+
+    #[test]
+    fn the_closures_of_the_secondary_programs_have_a_budget_past_which_every_program_is_main() {
+        let (mut files, mut bundled) = tree();
+        files.push(file("bin/picker", true, &["libkit.so.5", "libc.so.6"]));
+        files.push(file("lib/libkit.so.5", false, &["libkf.so.5", "libc.so.6"]));
+        bundled.insert("libkit.so.5".into(), PathBuf::from("lib/libkit.so.5"));
+        let main = ["bin/app".to_string()];
+        // The picker visits four names (two of its own, two of libkit).
+        assert_eq!(make_within(&files, &bundled, &main, 4).secondary.len(), 1);
+        let over = make_within(&files, &bundled, &main, 3);
+        assert!(
+            over.secondary.is_empty() && over.required.contains("libkf.so.5"),
+            "{over:?}"
+        );
+        assert_eq!(over, make(&files, &bundled, &[]));
+    }
+
+    #[test]
+    fn a_field_with_a_bidirectional_control_is_refused() {
+        for c in ['\u{202e}', '\u{2066}', '\u{2028}', '\u{200f}'] {
+            let text = format!("panpak modules 2\nmain\tbin/a\nprogram\tbin/b\tlib{c}x.so.1\n");
+            assert!(Report::parse(&text).is_err(), "{c:?}");
+        }
     }
 }

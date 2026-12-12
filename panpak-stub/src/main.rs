@@ -3752,12 +3752,14 @@ fn recorded_environment(r: &EnvStart, cmd: &Command) -> Option<panpak_core::envr
         .first()
         .and_then(|o| er::script_library_path(o, &start))
     {
-        let checked = er::check_libraries(
-            &real_tree.join(&acc.program),
-            &real_tree,
-            &r.plan.ld_path,
-            &path,
-        );
+        // The library path of the runtime as the program gets it: its own folder first when the plan says so (PANPAK-FORMAT.md §7.1), then the farm.
+        let program = real_tree.join(&acc.program);
+        let mut runtime_dirs: Vec<PathBuf> = Vec::new();
+        if r.plan.own_folder_first {
+            runtime_dirs.extend(program.parent().map(Path::to_path_buf));
+        }
+        runtime_dirs.extend(r.plan.ld_path.iter().cloned());
+        let checked = er::check_libraries(&program, &real_tree, &runtime_dirs, &path);
         stage("libraries checked without the library path of the start script");
         if let Err(why) = checked {
             return refuse(why);

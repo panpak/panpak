@@ -392,6 +392,30 @@ fn the_folder_of_the_program_comes_first_only_when_its_libraries_are_the_chosen_
             .unwrap()
             .own_folder_first
     );
+    // A plug-in in a subfolder that the farm links (its name is the only one in the tree): still the chosen copy.
+    fs::create_dir_all(prog.join("intl")).unwrap();
+    fs::write(prog.join("intl/libfbintl.so"), b"x").unwrap();
+    bundled.insert(
+        "libfbintl.so".into(),
+        PathBuf::from("opt/office/program/intl/libfbintl.so"),
+    );
+    assert!(
+        apply(&store, "root", &tree, &decisions, &[], &bundled, &dirs)
+            .unwrap()
+            .own_folder_first
+    );
+    // Another copy of a library of the folder in `glibc-hwcaps/x86-64-v3/`, which the loader searches before the folder itself: the farm links the other
+    // copy, so the rule does not apply.
+    let hw = prog.join("glibc-hwcaps/x86-64-v3");
+    fs::create_dir_all(&hw).unwrap();
+    fs::write(hw.join("libuno.so.3"), b"y").unwrap();
+    assert!(
+        !apply(&store, "root", &tree, &decisions, &[], &bundled, &dirs)
+            .unwrap()
+            .own_folder_first,
+        "a copy in glibc-hwcaps is not the chosen one"
+    );
+    fs::remove_dir_all(prog.join("glibc-hwcaps")).unwrap();
     fs::create_dir_all(tree.join("lib64")).unwrap();
     fs::write(tree.join("lib64/ld-linux-x86-64.so.2"), b"x").unwrap();
     fs::write(tree.join("lib64/libc.so.6"), b"x").unwrap();

@@ -226,7 +226,7 @@ pub fn validate_app_id(id: &str) -> Result<()> {
 
 /// Characters that must never reach a terminal, a file name or a .desktop file:
 /// controls (C0, DEL, C1), line and paragraph separators, bidirectional controls.
-fn is_unsafe_char(c: char) -> bool {
+pub(crate) fn is_unsafe_char(c: char) -> bool {
     c.is_control()
         || matches!(c, '\u{2028}' | '\u{2029}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }

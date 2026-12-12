@@ -3127,8 +3127,8 @@ fn check_reserved_folders(payload: &[PayloadEntry]) -> Result<()> {
     Ok(())
 }
 
-/// The main programs of a package (PANPAK-FORMAT.md §7.2): the ones that its entry runs, read from the files of the payload (a start script is read as
-/// text, never run).
+/// The main programs of a package (PANPAK-FORMAT.md §7.2): the ones that its entry runs, read from the files of the payload (a start script, and the files
+/// that are not ELF files it names, are read as text, never run).
 fn main_programs_of(
     payload: &[PayloadEntry],
     elfs: &[panpak_core::modules::ElfFile],
@@ -3158,27 +3158,32 @@ fn main_programs_of(
             Kind::Dir => {}
         }
     }
-    let mut read_script = |path: &str| -> Option<Vec<u8>> {
+    let mut read_text = |path: &str| -> Option<Vec<u8>> {
         let p = by_path.get(path)?;
         let mut head = match (&p.data, p.embedded, &p.source) {
             (Some(d), _, _) => d.clone(),
             (None, Some(e), _) => e.as_bytes().to_vec(),
             (None, None, Some(src)) => {
                 use std::io::Read;
-                let mut buf = Vec::new();
-                File::open(src)
+                // An ELF file is known by its first bytes and not read further.
+                let mut f = File::open(src)
                     .ok()?
-                    .take(panpak_core::modules::MAX_SCRIPT as u64)
-                    .read_to_end(&mut buf)
-                    .ok()?;
+                    .take(panpak_core::modules::MAX_SCRIPT as u64);
+                let mut buf = vec![0u8; 4];
+                let n = f.read(&mut buf).ok()?;
+                buf.truncate(n);
+                if buf.starts_with(b"\x7fELF") {
+                    return None;
+                }
+                f.read_to_end(&mut buf).ok()?;
                 buf
             }
             _ => return None,
         };
         head.truncate(panpak_core::modules::MAX_SCRIPT);
-        head.starts_with(b"#!").then_some(head)
+        (!head.starts_with(b"\x7fELF")).then_some(head)
     };
-    panpak_core::modules::main_programs(entry, &programs, &files, &links, &mut read_script)
+    panpak_core::modules::main_programs(entry, &programs, &files, &links, &mut read_text)
 }
 
 #[allow(clippy::too_many_arguments)]

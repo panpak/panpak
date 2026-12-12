@@ -6708,18 +6708,40 @@ pub mod abi {
         })
     }
 
-    /// Is every library file of `dir` (a name with `.so`) the copy that the farm links for that name? A library of the folder that the farm takes from
-    /// the system (a family that chose the system, a newer system copy) or does not link at all is a no: with `/$ORIGIN` in front, the loader would take the
-    /// folder's copy instead. A folder that cannot be read is a no.
+    /// How many levels of subfolders of a folder of a program `folder_has_chosen_libraries` reads: the loader also searches `glibc-hwcaps/<level>/` and, before
+    /// glibc 2.37, `tls/` and the folders of the hardware (`tls/haswell/x86_64/`).
+    const OWN_FOLDER_DEPTH: usize = 3;
+    /// How many entries `folder_has_chosen_libraries` reads in all before it says no.
+    const OWN_FOLDER_ENTRIES: usize = 100_000;
+
+    /// Is every library file of `dir` and of its subfolders, `OWN_FOLDER_DEPTH` levels down (a name with `.so`), the copy that the farm links for that name? A
+    /// library there that the farm takes from the system (a family that chose the system, a newer system copy) or does not link at all is a no: with `/$ORIGIN`
+    /// in front, the loader would take that copy instead. A folder that cannot be read, or more than `OWN_FOLDER_ENTRIES` entries, is a no.
     pub fn folder_has_chosen_libraries(dir: &Path, farm: &Path) -> bool {
+        let mut budget = OWN_FOLDER_ENTRIES;
+        chosen_below(dir, farm, OWN_FOLDER_DEPTH, &mut budget)
+    }
+
+    fn chosen_below(dir: &Path, farm: &Path, depth: usize, budget: &mut usize) -> bool {
         let Ok(entries) = fs::read_dir(dir) else {
             return false;
         };
         for e in entries {
             let Ok(e) = e else { return false };
+            if *budget == 0 {
+                return false;
+            }
+            *budget -= 1;
             let name = e.file_name();
             let Some(n) = name.to_str() else { return false };
-            if !n.contains(".so") || e.file_type().is_ok_and(|t| t.is_dir()) {
+            // A link to a folder counts as the folder: the loader follows it.
+            if fs::metadata(e.path()).is_ok_and(|m| m.is_dir()) {
+                if depth > 0 && !chosen_below(&e.path(), farm, depth - 1, budget) {
+                    return false;
+                }
+                continue;
+            }
+            if !n.contains(".so") {
                 continue;
             }
             match (fs::canonicalize(farm.join(n)), fs::canonicalize(e.path())) {
