@@ -3071,6 +3071,11 @@ fn real_main() -> Result<()> {
         println!("{}", panpak_core::RUNTIME_ABI);
         return Ok(());
     }
+    // --build-version: the version and the date of this build, for `panpak build` run from the copy of panpak in the store (works on a bare stub too).
+    if args.get(1).map(|s| s.as_str()) == Some("--build-version") {
+        println!("{}", env!("PANPAK_BUILD_VERSION"));
+        return Ok(());
+    }
     // The receiver of the open channel (see receiver.rs): started by the outer stub with its two sockets.
     if args.get(1).map(|s| s.as_str()) == Some(receiver::FLAG) {
         return receiver::main_receiver();

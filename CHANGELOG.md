@@ -7,7 +7,8 @@
   that change the installation do (`install`, `update`, `apply`, `rollback`, `repair`, `remove`, `hide`, `show`, `open`, `install-runtime`, `desktop-integration`, `keep-previous`, `allow-internet`, `protected-action`, `background`, `doctor --fix`, `gc` without `--dry-run`, `data clear`, `data unlock` and `config set`). The commands that only read, those of an author (`pack`, `convert`, `build`,
   `resign`, `release`, `init`, `key`, `keygen`) and a command that is not known do not, also when they write a launcher again for a store moved to another
   path (they make the copy only when it is missing). `build` without `--stub` no longer installs a runtime: it embeds the `panpak-stub` next to the
-  running `panpak`, read where it is, and without it stops and says to give one with `--stub`. `build.sh` asks for the update on purpose
+  running `panpak`, read where it is, and without it stops and says to give one with `--stub`. Run from the copy of panpak in the store, it takes the
+  installed runtime only when it comes from the same build: the stub says it with the new `panpak-stub --build-version`. `build.sh` asks for the update on purpose
   (`PANPAK_REFRESH_STORE=1`), so a build from the sources still reaches the background jobs at once.
 - **LibreOffice converted from its AppImage installs and runs: four causes fixed.** (1) `convert` took the program that `Exec=` names in `usr/bin` and kept the
   name of the link (`usr/bin/libreoffice26.8 -> ../../opt/libreoffice26.8/program/soffice.bin`), which `pack` refuses as an entry; the entry is now the file the link

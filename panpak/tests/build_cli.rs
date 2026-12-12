@@ -199,6 +199,83 @@ fn build_without_stub_embeds_the_runtime_next_to_the_program_and_installs_nothin
     let _ = fs::remove_dir_all(&d);
 }
 
+#[test]
+fn build_without_stub_from_the_store_copy_takes_the_installed_runtime_only_of_the_same_build() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = lab("store-copy");
+    let proj = d.join("proj");
+    let o = cli(&d, &["init", proj.to_str().unwrap()]);
+    assert!(o.status.success(), "{}", text(&o));
+    let k = key(&d);
+    // The program as the copy of panpak in the store, and the link beside it to an installed runtime (here a script that answers --build-version).
+    let store = d.join("home/.local/share/panpak");
+    fs::create_dir_all(store.join("bin")).unwrap();
+    fs::create_dir_all(store.join("runtimes/1")).unwrap();
+    let copy = store.join("bin/panpak");
+    if fs::hard_link(env!("CARGO_BIN_EXE_panpak"), &copy).is_err() {
+        fs::copy(env!("CARGO_BIN_EXE_panpak"), &copy).unwrap();
+    }
+    std::os::unix::fs::symlink("../runtimes/1/panpak-stub", store.join("bin/panpak-stub")).unwrap();
+    let runtime = store.join("runtimes/1/panpak-stub");
+    let answer = |body: &str| {
+        fs::write(&runtime, format!("#!/bin/sh\n{body}\n")).unwrap();
+        fs::set_permissions(&runtime, fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    let out = |args: &[&str]| {
+        String::from_utf8_lossy(&cli(&d, args).stdout)
+            .trim()
+            .to_string()
+    };
+    let version = out(&["--version"])
+        .trim_start_matches("panpak ")
+        .to_string();
+    let mine = format!("{version} {}", out(&["--build-epoch"]))
+        .trim()
+        .to_string();
+    let build = || {
+        cli_with(
+            &copy,
+            &d,
+            &[
+                "build",
+                proj.to_str().unwrap(),
+                "--secret-file",
+                k.to_str().unwrap(),
+            ],
+        )
+    };
+    // The same build: taken (build goes on to the recipe, which stops at its holes).
+    answer(&format!("[ \"$1\" = --build-version ] && echo '{mine}'"));
+    let o = build();
+    let t = text(&o);
+    assert!(
+        !o.status.success() && t.contains("PANPAK-E6000") && !t.contains("another build"),
+        "{t}"
+    );
+    // Another build: an error that says to give --stub.
+    answer("[ \"$1\" = --build-version ] && echo '0.0.1 1'");
+    let o = build();
+    let t = text(&o);
+    assert!(
+        !o.status.success()
+            && t.contains("comes from another build (0.0.1 1;")
+            && t.contains("--stub <file>"),
+        "{t}"
+    );
+    // An older runtime that does not know the option: the same error.
+    answer("echo 'PANPAK-E0001: wrong magic: not a panpak file' >&2; exit 1");
+    let o = build();
+    let t = text(&o);
+    assert!(
+        !o.status.success()
+            && t.contains("its version is not known")
+            && t.contains("--stub <file>"),
+        "{t}"
+    );
+    let _ = Command::new("chmod").args(["-R", "u+w"]).arg(&d).output();
+    let _ = fs::remove_dir_all(&d);
+}
+
 fn recipe(extra_source: &str) -> String {
     format!("[app]\nid = \"org.example.Demo\"\nname = \"Demo\"\nversion = \"1\"\nentry = \"bin/demo\"\n[source]\n{extra_source}\n[build]\nsystem = \"meson\"\n")
 }

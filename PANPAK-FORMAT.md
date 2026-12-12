@@ -1166,7 +1166,9 @@ that only read, those of an author such as `pack`, `convert`, `build`, `resign`,
 replace the copy or install a runtime, also when it writes a launcher again (it makes the copy only when there is none): a build run from a test folder against
 the person's installation must not change them. With the environment variable `PANPAK_REFRESH_STORE=1` it does: `build.sh` runs `config` with it after a build
 from the sources. `build` without `--stub` embeds the runtime that comes with the running `panpak` (the file `panpak-stub` next to it), read where it is: it
-does not install it and does not take the one of the store; without that file it stops and says to give one with `--stub`. Nothing in a launcher or an entry names the folder from which `panpak` was
+does not install it; without that file it stops and says to give one with `--stub`. Run from the copy in the store, the file next to it is the link to the
+installed runtime: `build` takes it only when it comes from the same build (`panpak-stub --build-version` prints `<version> <date of the code>`, the
+form of `panpak --version` and `--build-epoch`), else it stops the same way. Nothing in a launcher or an entry names the folder from which `panpak` was
 run. The folders `runtimes/<abi>` stay: launchers written before the link existed point into them.
 
 ### 6.1 Launcher/runtime contract [NORMATIVE]

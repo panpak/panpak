@@ -4434,6 +4434,61 @@ fn ensure_own_runtime() -> Result<()> {
     Ok(())
 }
 
+/// `<version> <date of the code>` of this program, in the form of `panpak-stub --build-version`.
+fn own_build_version() -> String {
+    format!(
+        "{} {}",
+        env!("CARGO_PKG_VERSION"),
+        env!("PANPAK_BUILD_EPOCH")
+    )
+    .trim()
+    .to_string()
+}
+
+/// What `<stub> --build-version` says: `None` for a stub that does not know the option (an older build).
+fn stub_build_version(stub: &Path) -> Option<String> {
+    let out = std::process::Command::new(stub)
+        .arg("--build-version")
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    out.status
+        .success()
+        .then(|| String::from_utf8(out.stdout).ok())
+        .flatten()
+        .map(|t| t.trim().to_string())
+}
+
+/// The runtime that `build` embeds without `--stub`: the file `panpak-stub` next to the running program. When the program is the copy of panpak in the store,
+/// that file is the link to the installed runtime, which may come from another build: it is taken only when it reports the version and the date of this program.
+fn own_stub_for_build() -> Result<PathBuf> {
+    let exe = std::env::current_exe().and_then(|p| p.canonicalize()).ok();
+    let Some(own) = exe
+        .as_ref()
+        .map(|p| p.with_file_name("panpak-stub"))
+        .filter(|p| p.is_file())
+    else {
+        bail_code!(ErrorCode::E5002, "build needs the runtime to embed: the file panpak-stub is not next to this panpak program; give it with --stub <file>");
+    };
+    let from_store = store_dir()
+        .ok()
+        .and_then(|s| fs::canonicalize(dsk::stable_panpak(&s)).ok())
+        .is_some_and(|copy| Some(copy) == exe);
+    if from_store {
+        let mine = own_build_version();
+        let theirs = stub_build_version(&own);
+        if theirs.as_deref() != Some(mine.as_str()) {
+            bail_code!(
+                ErrorCode::E5002,
+                "build needs the runtime to embed: this is the copy of panpak in the store, and the runtime installed beside it comes from another build ({}; this program is {mine}); give it with --stub <file>",
+                theirs.as_deref().unwrap_or("its version is not known")
+            );
+        }
+    }
+    Ok(own)
+}
+
 /// Install a runtime. Two forms: release tarball
 /// (`panpak-X.Y.Z-<target>.tar.gz` + sidecar .sha256 + .sig), with
 /// SHA-256 and Ed25519 signature with the release key (argument or
@@ -9831,20 +9886,10 @@ fn real_main() -> Result<()> {
             let (secret, secret_path) = load_personal_secret(secret_file.as_deref())?;
             let trust = trust_args(&secret_path, None, None, None)?;
             // The stub to embed: the one given, or the runtime that comes with this program (the file panpak-stub next to it), read where it is: `build`
-            // does not install it and does not take the one of the store, so that a build from a test folder leaves the installation alone.
+            // does not install it, so that a build from a test folder leaves the installation alone.
             let stub = match stub {
                 Some(s) => s,
-                None => {
-                    let own = std::env::current_exe()
-                        .and_then(|p| p.canonicalize())
-                        .ok()
-                        .map(|p| p.with_file_name("panpak-stub"))
-                        .filter(|p| p.is_file());
-                    match own {
-                        Some(p) => p,
-                        None => bail_code!(ErrorCode::E5002, "build needs the runtime to embed: the file panpak-stub is not next to this panpak program; give it with --stub <file>"),
-                    }
-                }
+                None => own_stub_for_build()?,
             };
             source::build::cmd_build(source::build::BuildArgs { dir: &dir, secret: &secret, trust: &trust, stub: &stub, out: out.as_deref(), update_lock, source_file: source_file.as_deref() })?;
             Ok(())
