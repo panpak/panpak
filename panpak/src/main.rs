@@ -8685,7 +8685,7 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
             true,
             &format!("installed runtime: ABI {abi} ({})", p.display()),
         ),
-        // No runtime on a fresh machine is not a fault: the first `panpak install` or `panpak build` installs the one that comes with this program.
+        // No runtime on a fresh machine is not a fault: the first `panpak install` installs the one that comes with this program.
         Err(_) => {
             println!("NOTE no runtime is installed yet: the first `panpak install` installs it")
         }

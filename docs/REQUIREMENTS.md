@@ -9,8 +9,9 @@ The tests and the distributions behind these statements are in [COMPATIBILITY.md
 
 ## To run apps
 
-- The runtime (`panpak-stub`) comes with `panpak`: the release tarball and `target/<triple>/release` hold both files. `panpak build` and `panpak install` put the one
-  beside the running `panpak` in `~/.local/share/panpak/runtimes/` when there is none or the installed one has an older ABI, and say so in one line. Nothing is
+- The runtime (`panpak-stub`) comes with `panpak`: the release tarball and `target/<triple>/release` hold both files. `panpak install` puts the one
+  beside the running `panpak` in `~/.local/share/panpak/runtimes/` when there is none or the installed one has an older ABI, and says so in one line;
+  `panpak build` puts it in the package and installs nothing. Nothing is
   installed as root.
 
 - **Architecture:** x86-64 Linux. The runtime is a static musl binary built for `x86_64-unknown-linux-musl`; other

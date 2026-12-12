@@ -168,7 +168,9 @@ fn build_without_stub_embeds_the_runtime_next_to_the_program_and_installs_nothin
         )
     };
     let store = d.join("home/.local/share/panpak");
-    // No panpak-stub next to the program: an error that says to give one, and nothing in the store.
+    // No panpak-stub next to the program: an error that says to give one, also when the store has a runtime (it is not taken).
+    fs::create_dir_all(store.join("bin")).unwrap();
+    fs::write(store.join("bin/panpak-stub"), "x").unwrap();
     let o = build(&place("alone"));
     let t = text(&o);
     assert!(
@@ -178,6 +180,7 @@ fn build_without_stub_embeds_the_runtime_next_to_the_program_and_installs_nothin
         "{t}"
     );
     assert!(!store.join("runtimes").exists(), "a runtime was installed");
+    fs::remove_file(store.join("bin/panpak-stub")).unwrap();
     // With one next to it, build goes on to the recipe (it stops at its holes), and still installs no runtime.
     let bin = place("with-stub");
     fs::write(bin.with_file_name("panpak-stub"), "x").unwrap();
