@@ -9482,6 +9482,23 @@ fn main() {
     }
 }
 
+/// The commands that only read the store, the packages and the configuration: they do not bring a newer panpak (and its runtime) into the store.
+/// `doctor --fix`, `config set` and `gc` without `--dry-run` change things, and do.
+fn only_reads(args: &[String]) -> bool {
+    let has = |flag: &str| args.iter().skip(2).any(|a| a == flag);
+    match args.get(1).map(String::as_str) {
+        Some(
+            "list" | "inspect" | "permissions" | "verify" | "licenses" | "sbom" | "dbus-rules"
+            | "dump-index" | "dump-manifest" | "protected",
+        ) => true,
+        Some("doctor") => !has("--fix"),
+        Some("gc") => has("--dry-run"),
+        Some("data") => args.get(2).map(String::as_str) == Some("path"),
+        Some("config") => matches!(args.get(2).map(String::as_str), None | Some("show")),
+        _ => false,
+    }
+}
+
 fn real_main() -> Result<()> {
     let args: Vec<String> = std::env::args().collect();
     // Help does nothing else: before anything is read from or written to the store, the configuration or the home (`convert --help` used to make the personal key).
@@ -9515,11 +9532,15 @@ fn real_main() -> Result<()> {
         )
     ) || (args.get(1).map(String::as_str) == Some("apply")
         && !args.iter().any(|a| a == "--at-start"));
-    // Every command but `--version` and `--build-epoch` (which the copy in the store is asked) brings a newer panpak into the store.
+    // Every command that changes something brings a newer panpak into the store. Not `--version` and `--build-epoch` (which the copy in the store is
+    // asked), and not the commands that only read: a build from a test folder must not replace the copy and the runtime of the person's installation.
+    // `build.sh` asks for it on purpose (PANPAK_REFRESH_STORE=1 with `config`) after a build from the sources.
+    let asked = std::env::var_os("PANPAK_REFRESH_STORE").is_some_and(|v| v == "1");
     if !matches!(
         args.get(1).map(String::as_str),
         Some("--version" | "--build-epoch")
-    ) {
+    ) && (asked || !only_reads(&args))
+    {
         refresh_store_copy();
     }
     if opens_store {

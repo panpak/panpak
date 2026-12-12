@@ -404,6 +404,94 @@ fn an_older_stable_panpak_is_updated_and_a_newer_or_other_one_is_never_replaced(
 }
 
 #[test]
+fn a_command_that_only_reads_leaves_an_older_stable_panpak_alone() {
+    let e = env("reads");
+    let o = e.install("1", "", &[]);
+    assert!(o.status.success(), "{}", text(&o));
+    let pkg = e.home.join("1.panpak");
+    // The copy in the store is older than the running panpak, as with a build from a test folder run against the person's installation.
+    let mine = e.store().join("bin/panpak");
+    let version = e.store().join("bin/panpak.version");
+    fs::remove_file(&mine).unwrap();
+    fs::write(
+        &mine,
+        "#!/bin/sh\n[ \"$1\" = --version ] && echo 'panpak 0.0.1'\nexit 0\n",
+    )
+    .unwrap();
+    fs::set_permissions(&mine, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::write(&version, "0.0.1 \n").unwrap();
+    let copy = fs::read(&mine).unwrap();
+    let out = |n: &str| e.home.join(n).to_str().unwrap().to_string();
+    let (p, raw, toml) = (
+        pkg.to_str().unwrap(),
+        out("index.raw"),
+        out("manifest.toml"),
+    );
+    let reads: &[&[&str]] = &[
+        &["list"],
+        &["list", "--json"],
+        &["inspect", p],
+        &["inspect", ID],
+        &["inspect", "--json", ID],
+        &["permissions"],
+        &["doctor"],
+        &["doctor", ID],
+        &["verify", ID],
+        &["licenses", ID],
+        &["sbom", p],
+        &["dbus-rules", p],
+        &["dump-index", p, &raw],
+        &["dump-manifest", p, &toml],
+        &["protected"],
+        &["data", "path", ID],
+        &["config"],
+        &["config", "show"],
+        &["gc", "--dry-run"],
+    ];
+    for args in reads {
+        let o = cli(&e.home, args);
+        let t = text(&o);
+        assert!(!t.contains("updated panpak in"), "{args:?}: {t}");
+        assert_eq!(
+            fs::read(&mine).unwrap(),
+            copy,
+            "{args:?} replaced the copy in the store"
+        );
+        assert_eq!(
+            fs::read_to_string(&version).unwrap(),
+            "0.0.1 \n",
+            "{args:?}"
+        );
+    }
+    // `build.sh` asks for it on purpose, with a command that only reads.
+    let o = cmd_with(
+        Path::new(env!("CARGO_BIN_EXE_panpak")),
+        &e.home,
+        &["config"],
+    )
+    .env("PANPAK_REFRESH_STORE", "1")
+    .output()
+    .unwrap();
+    assert!(text(&o).contains("updated panpak in"), "{}", text(&o));
+    assert_eq!(
+        fs::read(&mine).unwrap(),
+        fs::read(env!("CARGO_BIN_EXE_panpak")).unwrap()
+    );
+    // A command that changes something still brings the newer panpak in.
+    fs::remove_file(&mine).unwrap();
+    fs::write(&mine, &copy).unwrap();
+    fs::set_permissions(&mine, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::write(&version, "0.0.1 \n").unwrap();
+    let o = cli(&e.home, &["hide", ID]);
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(text(&o).contains("updated panpak in"), "{}", text(&o));
+    assert_eq!(
+        fs::read(&mine).unwrap(),
+        fs::read(env!("CARGO_BIN_EXE_panpak")).unwrap()
+    );
+}
+
+#[test]
 fn a_new_runtime_reaches_the_launcher_through_the_link() {
     let e = env("link");
     assert!(e.install("1", "", &[]).status.success());
