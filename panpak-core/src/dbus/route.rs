@@ -68,6 +68,7 @@ const SESSION_IFACE: &str = "org.freedesktop.portal.Session";
 pub const PRINT_IFACE: &str = "org.freedesktop.portal.Print";
 pub const SCREENCAST_IFACE: &str = "org.freedesktop.portal.ScreenCast";
 pub const NOTIFICATION_IFACE: &str = "org.freedesktop.portal.Notification";
+pub const CAMERA_IFACE: &str = "org.freedesktop.portal.Camera";
 const PROPERTIES_IFACE: &str = "org.freedesktop.DBus.Properties";
 /// The interfaces whose `CreateInputContext` makes an input context, on the IBus and the Fcitx portal (§9.5 list 1).
 const IBUS_PORTAL_IFACE: &str = "org.freedesktop.IBus.Portal";
@@ -82,7 +83,7 @@ const PORTAL_IFACE_PREFIX: &str = "org.freedesktop.portal.";
 /// The portal that keeps its own list of callers by their app id (documents), not by `Register`: not part of the identity rule.
 const DOCUMENTS: &str = "org.freedesktop.portal.Documents";
 /// The portal interfaces that stay open when the portal did not give the app an identity: appearance, the inhibit calls, the two the router serves,
-/// and the requests and sessions of those. Every other `org.freedesktop.portal.*` interface (notifications, and the portals of tomorrow) is closed.
+/// and the requests and sessions of those. Every other `org.freedesktop.portal.*` interface (notifications, the camera, and the portals of tomorrow) is closed.
 const OPEN_WITHOUT_IDENTITY: [&str; 6] = [
     SETTINGS_IFACE,
     INHIBIT_IFACE,
@@ -133,7 +134,7 @@ pub struct Config {
     /// where the rules refuse it.
     pub file_chooser: Option<u32>,
     /// Portal interfaces whose `Properties.Get`/`GetAll` the router forwards to the host only when the app has identity: the interfaces of lists 1 and 2
-    /// of §9.5 that need it (`Print`, `ScreenCast`, and, with the manifest permission, `Notification`). `Settings` and `Inhibit` are open without identity
+    /// of §9.5 that need it (`Print`, `ScreenCast`, and, with the manifest permission, `Notification` and `Camera`). `Settings` and `Inhibit` are open without identity
     /// and are not listed here; `OpenURI` and `FileChooser` are answered by the router itself. The set keeps the router's view of what is open in step with
     /// the `--call` rules of the proxy (`rules::proxy_args`).
     pub portal_open: std::collections::BTreeSet<String>,
@@ -3207,6 +3208,57 @@ mod tests {
         let outs = r.from_app(c, msg(prop_get(31, SCREENCAST_IFACE)));
         assert!(
             !ups(&outs, c).is_empty() && !not_allowed(&outs, c, 31),
+            "{outs:?}"
+        );
+    }
+
+    #[test]
+    fn the_camera_is_open_only_when_the_config_lists_it_and_needs_the_identity() {
+        let with_camera = || {
+            let mut cfg = config();
+            cfg.portal_open.insert(CAMERA_IFACE.into());
+            cfg
+        };
+        // With the category: the properties and the calls reach the host once the portal knows the app.
+        let mut r = R::new(with_camera());
+        let c = registered(&mut r, 5);
+        let outs = r.from_app(c, msg(prop_get(30, CAMERA_IFACE)));
+        assert!(
+            !ups(&outs, c).is_empty() && !not_allowed(&outs, c, 30),
+            "{outs:?}"
+        );
+        // Without it (the config of every other app): the router refuses the properties itself.
+        let mut r = R::new(config());
+        let c = registered(&mut r, 5);
+        let outs = r.from_app(c, msg(prop_get(31, CAMERA_IFACE)));
+        assert!(
+            ups(&outs, c).is_empty() && not_allowed(&outs, c, 31),
+            "{outs:?}"
+        );
+        // With the category but an identity the portal refused: closed, as for every portal outside OPEN_WITHOUT_IDENTITY.
+        let mut r = R::new(with_camera());
+        let (c, reg) = hello_pending(&mut r, 5);
+        r.from_up(
+            c,
+            msg(error_to(reg, ":1.5", "org.freedesktop.portal.Error.Failed")),
+        );
+        let outs = r.from_app(c, msg(prop_get(32, CAMERA_IFACE)));
+        assert!(
+            ups(&outs, c).is_empty() && not_allowed(&outs, c, 32),
+            "{outs:?}"
+        );
+        let access = call(
+            33,
+            PORTAL,
+            PORTAL_PATH,
+            CAMERA_IFACE,
+            "AccessCamera",
+            "a{sv}",
+            vec![Value::Array("{sv}".into(), vec![])],
+        );
+        let outs = r.from_app(c, msg(access));
+        assert!(
+            ups(&outs, c).is_empty() && not_allowed(&outs, c, 33),
             "{outs:?}"
         );
     }
