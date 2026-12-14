@@ -243,7 +243,7 @@ coverage = "best-effort"       # "build" or "best-effort"
 
 [permissions]                  # static, applied by Landlock
 x11 = false                    # opt-in: X11 access, default false
-audio = false                  # opt-in: the PipeWire and PulseAudio sockets of the session (playing and recording), default false
+audio = false                  # opt-in: the PulseAudio socket of the session (playing and recording), default false; §9.2
 network = false                # master switch; false+ABI>=4 => TCP denied; true with no port below => the whole network, no filter
 network_allow_tcp = [80, 443]  # outbound ports (connect); only with network=true; with any port the filter stays
 network_bind_tcp = []          # listen ports (bind); only with network=true; with any port the filter stays
@@ -565,12 +565,13 @@ cards too), whatever the category, so they are shown at the level Attention, wit
   plugged in after the start is not in the view until the next start. With such nodes the `/dev` of the view (its own minimal one, §9) can be
   listed: programs find the cameras by listing it.
 
-**Known limit:** the PipeWire socket of `audio` also gives the cameras that the session shows as PipeWire nodes, without this category
-(measured: THREAT-MODEL.md, KL-30).
+`audio` does not give the cameras: it gives only the socket of the PulseAudio protocol, which carries sound and no video (§9.2). The native
+socket of PipeWire does give them, without this category; an app gets it only by naming it in `sockets_allow`, with a permission of its own
+at the level High risk (§9.2, THREAT-MODEL.md KL-30).
 
 The person is not always asked before the camera is used: a program that opens the device is never asked, and xdg-desktop-portal before 1.21
-gives the camera to an app outside Flatpak and Snap without a question. So the permission is the consent (except for the way through
-`audio` of KL-30, which is open): `install` and `update` MUST show it
+gives the camera to an app outside Flatpak and Snap without a question. So the permission is the consent (the native socket of PipeWire,
+which also gives the cameras, is a permission of its own, §9.2): `install` and `update` MUST show it
 as its own permission, at the level Attention (the level of the microphone of `audio`), with the sentence "Can access the camera without
 requiring additional confirmation each time it is used.", and MUST count it as new when an update adds it. The microphone stays with
 `audio`. A way to reach the camera that is added later (another kind of device file, another service) belongs to this category and is a new
@@ -2335,6 +2336,7 @@ cache is `$XDG_CACHE_HOME/panpak/<id>`, and the rules of the earlier format appl
 | `XDG_CONFIG_DIRS`, `XDG_DATA_DIRS` | the existing value, or the XDG default (`/etc/xdg`; `/usr/local/share:/usr/share`); without the view then the user's real config or data folder. `XDG_DATA_DIRS` also gets the tree's `usr/share` first when it is a real folder of the tree, with neither `usr` nor `usr/share` a link (the layout of an AppImage; as Flatpak puts `/app/share` first); an equal entry of the existing value is dropped. The `[env]` list of the manifest (§3.1.6) goes in front of that, and a record of a start script (§7.5) puts its own entries in front at the starts that use it; the same folder can then appear twice, which changes nothing |
 | `GTK_THEME` | see below |
 | `CUPS_SERVER` | `/run/cups/cups.sock` in the view with `permissions.printing` when the user's environment names a path (the print socket, §3.1.5); unchanged otherwise |
+| `PULSE_SERVER` | `unix:$XDG_RUNTIME_DIR/pulse/native` in the view with `audio = true` when that socket exists, in place of any value of the user's environment (a client configuration that names another server would send the app past the view, as Flatpak also sets it); unchanged otherwise. A value of `[launch]` `env` comes after it |
 | `GIO_USE_VFS` | `local` in the view when the app cannot reach GVfs: no `permissions.gvfs` and no session bus in `sockets_allow` (§3.1.5), in place of any value of the user's environment; a value of `[launch]` `env` replaces it; unchanged otherwise |
 | `SSH_AUTH_SOCK`, `GPG_AGENT_INFO`, `SSH_AGENT_PID` | removed |
 | `DBUS_SESSION_BUS_ADDRESS`, `DBUS_SYSTEM_BUS_ADDRESS` | `disabled:`, an address no D-Bus library can use, unless `sockets_allow` lists that bus (a socket named `system_bus_socket` is the system bus, any other D-Bus socket the session bus); then unchanged |
@@ -2426,8 +2428,18 @@ has no session bus, as before.
 The sockets of the policy are the `sockets_allow` entries and these, when they exist: the Wayland
 socket named by `WAYLAND_DISPLAY`, the journal sockets `/run/systemd/journal/socket` and
 `/run/systemd/journal/dev-log`, the resolver socket `/run/systemd/resolve/io.systemd.Resolve`, and, with
-`audio = true`, `$XDG_RUNTIME_DIR/pipewire-0` and `$XDG_RUNTIME_DIR/pulse/native`.
+`audio = true`, `$XDG_RUNTIME_DIR/pulse/native`, the socket of the PulseAudio protocol (served by pipewire-pulse or by PulseAudio).
+That protocol carries sound only: pipewire-pulse makes no object for a video node, so `audio` gives no camera and no stream of screen
+sharing. In the view the runtime sets `PULSE_SERVER` to `unix:` and the path of that socket (§9.1).
 `sockets_allow` is accepted when at least one of Landlock V9 and the view is available.
+
+The native socket of PipeWire (`$XDG_RUNTIME_DIR/pipewire-0`) is not part of `audio`: PipeWire takes an app of Panpak for a program of the
+host and shows it every node of the session, the cameras and the streams of other apps included (THREAT-MODEL.md, KL-30). An app that needs
+it (one that uses libpipewire or JACK directly) names it in `sockets_allow`, as an app of Flatpak names `xdg-run/pipewire-0`. An entry of
+`sockets_allow` whose file name starts with `pipewire-` is such a socket (`pipewire-0`, `pipewire-0-manager`, or another name that
+`PIPEWIRE_REMOTE` gives). `install` and `update` MUST show it as a permission of its own, at the level High risk, with the sentence "Use the
+sound and video system of your session directly", once however many such entries there are, and not as a plain local service; an update
+that adds it counts it as new.
 The runtime reports the active layers (`panpak doctor`, `install`, `update`). Abstract Unix sockets are
 not hidden by the view; they are blocked only by the Landlock scope, which `x11 = true` turns off.
 The outer runtime verifies the package; the inner one, which Landlock then restricts, receives the
@@ -2850,10 +2862,9 @@ Without kernel support for seccomp filters, or on an architecture the filter doe
 - If the compositor does not offer the protocol (GNOME's Mutter does not, in the versions checked), the app gets the
   compositor's own socket as before, and `panpak doctor` says so. If it offers the protocol and the exchange fails,
   the app gets the normal socket and the runtime prints a warning.
-- The audio permission gives the PipeWire and PulseAudio sockets of the session. Both servers
-  treat playing and recording as the same client, so an app with `audio = true` can record from the microphone.
-  `install` says so. The PipeWire socket also gives the cameras that the session shows as PipeWire nodes (KL-30 of THREAT-MODEL.md, open);
-  `install` does not say so yet.
+- The audio permission gives the PulseAudio socket of the session. The server treats playing and recording as the same client, so an app
+  with `audio = true` can record from the microphone and record what other apps play (the monitors of the outputs). `install` says so.
+  The native socket of PipeWire is a permission of its own (§9.2).
 
 ### 9.10 Apps with their own sandbox [NORMATIVE for the policy; the program is INFORMATIVE]
 

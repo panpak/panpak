@@ -500,7 +500,7 @@ properties filter and the category `camera` are implemented; `remote_desktop` is
 
   The policy is the same for the two path layers: the sockets in `sockets_allow`, plus the
   sockets every app gets (the Wayland compositor, the journal, the resolver of systemd-resolved,
-  and with `audio = true` PipeWire and PulseAudio). On Landlock V8 and below the view is the
+  and with `audio = true` the PulseAudio socket). On Landlock V8 and below the view is the
   only layer for path sockets. The V9 rules were tested on Fedora 44 (Bluefin, kernel 7.2.7,
   SELinux enforcing): `tests/view.py` passes there, and the test on that kernel found that the
   rules for the sockets every app may reach were dropped on the musl build (fixed; the stub now
@@ -913,16 +913,19 @@ Status of the project: pre-beta.
   2026-12-09 (decision 0010, Q2). Measured 2026-12-14 on Ubuntu 26.04 with v4l2loopback in the mode of OBS (`exclusive_caps=1`) and ffmpeg as
   the producer (not OBS itself): the app started with the producer attached, the producer was stopped, the node showed its output side, the
   app wrote to it for 20 s, and a reader outside the app got 10 frames that only the app could have written.
-- **KL-30 `audio` includes the microphone.** The PipeWire and PulseAudio sockets give an app both playback and
-  capture; their permission models do not split the two for a client that connects to the socket (only the camera has a
-  portal), and a split would need a second socket and rules in the user's own configuration. The permission text of
-  `install` says "play sounds and record from the microphone". PipeWire gives a client that is not a Flatpak the access "default", which
-  WirePlumber maps to every permission (read in their source, PipeWire 1.2.7 and WirePlumber 0.5.6), so the PipeWire socket also shows the
-  camera to such a client when the session has the camera as a PipeWire node. Whether it also shows the streams of screen sharing is not
-  measured. Measured 2026-12-14 on Ubuntu 26.04 (PipeWire 1.6.2, WirePlumber 0.5.13): an app with
-  `audio` and without the category lists the camera node (`Video/Source`, permissions `rwxm`) and reads its frames through the PipeWire
-  socket (GStreamer `pipewiresrc`). So today `audio` also gives the cameras that the session shows as PipeWire nodes. Open; the remedy is
-  a decision of the maintainer.
+- **KL-30 `audio` includes the microphone.** The PulseAudio socket gives an app both playback and capture, and the recording
+  of what other apps play (the monitors of the outputs): the protocol does not split them for a client that connects to the socket, and a
+  split would need rules in the user's own configuration. The permission text of `install` says so. The `pulseaudio` socket of Flatpak
+  gives the same.
+  Until 2026-12 `audio` also gave the native socket of PipeWire. PipeWire gives a client that is not a Flatpak the access "default", which
+  WirePlumber maps to every permission (read in their source, PipeWire 1.2.7 and WirePlumber 0.5.6), and that socket showed the cameras of
+  the session to an app with `audio` and without the category `camera` (measured 2026-12-14 on Ubuntu 26.04, PipeWire 1.6.2, WirePlumber
+  0.5.13: the camera node `Video/Source`, permissions `rwxm`, frames read with GStreamer `pipewiresrc`). Now `audio` gives only the
+  PulseAudio socket, and pipewire-pulse makes no object for a video node (read in its source, `module-protocol-pulse/manager.c`), so it
+  shows no camera. The native socket is a permission of its own, at the level High risk, named in `sockets_allow` (PANPAK-FORMAT.md §9.2):
+  an app with it still sees every node of the session, the cameras included, without the portal, and its row says so. Whether it also
+  shows the streams of screen sharing is not measured. Without the view and below Landlock V9 path sockets are not blocked at all (the
+  warning of §9.2), so there the split does not hold.
 - **KL-11 `/proc`, `/sys` and `/run` are readable without the view.** The app can list
   processes and read the system bus socket directory. With the view `/proc` shows only the
   app, and `/run` holds only the allowed sockets. In the view `/proc/sys` is also a

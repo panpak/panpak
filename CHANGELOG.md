@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **`audio` gives only the PulseAudio socket; the native socket of PipeWire is a permission of its own** (PANPAK-FORMAT.md §9.2,
+  THREAT-MODEL.md KL-30). The native socket showed the cameras of the session to an app with `audio`; the PulseAudio protocol carries sound
+  only. An app that needs PipeWire itself (libpipewire, JACK) names `$XDG_RUNTIME_DIR/pipewire-0` in `sockets_allow`, as on Flathub;
+  `install` and `update` show it at the level High risk ("Use the sound and video system of your session directly"). In the view the
+  runtime sets `PULSE_SERVER` to the PulseAudio socket. The detail of `audio` now says that the app can also record what other apps play
+  (it always could). An app already installed with `audio` loses the native socket when the runtime is updated.
 - **The category `camera` of `devices` gives the camera** (PANPAK-FORMAT.md §3.1.5, §9.5). It opens the camera portal: the proxy rule for
   `org.freedesktop.portal.Camera`, and its properties under the identity rule. At each start of such an app the stub asks every
   `/dev/video*` node of the host for its capabilities and puts in the view only the nodes that capture video and do nothing else, with read,
