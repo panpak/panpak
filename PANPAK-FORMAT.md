@@ -867,9 +867,7 @@ shapes (§9.10) and a test for each shape; a value never opens more than its sha
 `install` and `update` MUST show it at the level Attention with the sentence "Can protect the web pages it opens, isolating them from the
 rest of the app and of the computer.", followed by the detail "To do this, the app needs to create separate spaces for users, processes and
 network connections, and keep its processes confined to a limited part of the system. To allow this, Panpak enables certain system features
-that it normally keeps disabled.", and MUST count it as new when an update adds it or changes its value. `panpak convert` MUST NOT write it
-for an app that turns its own sandbox off (`--no-sandbox` in its start, `sandbox: false` in an Electron app); it never writes the key, which
-the person who converts declares in the permissions file.
+that it normally keeps disabled.", and MUST count it as new when an update adds it or changes its value. For a converted package, §7.9.
 
 ### 3.2 Keys, trust on first use, and successions [NORMATIVE]
 
@@ -2227,6 +2225,10 @@ here, so that they can go together with `convert`:
 - **A Qt that the package keeps (§7, rule 3).** A conversion keeps its own Qt only when a file of its tree asks the private API of that Qt; a
   Qt name that a main program needs and the conversion lacks comes from the system, as the original file gets it. A built package keeps its
   Qt whenever it carries the core, and the same lack is an error.
+- **The app's own sandbox (§3.1.13).** `panpak convert` never writes `permissions.inner_sandbox`: the person who converts declares it in the
+  permissions file (`--permissions`), and checks that the app does not turn its own sandbox off (`--no-sandbox` in its start, `sandbox:
+  false` in an Electron app), which a conversion in one pass cannot read. For an app that does, the key opens its shapes for nothing, the
+  app starts with no question, and `inspect` says "off, turned off by the app" (§9.10).
 - **The start of the original file.** When the entry of the AppImage is not an ELF program (a script such as `AppRun`), `convert` makes
   `bin/.panpak-run`, which sets `APPDIR` to the root of the tree and runs it; nothing else of the AppImage launcher is kept (QUICKSTART.md).
 - **The script that starts the program.** When the program that `Exec=` names (through links inside the tree) is `<name>.bin` and its folder
