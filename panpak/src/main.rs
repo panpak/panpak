@@ -385,6 +385,10 @@ fn fetch_patches(
         .map(|e| e.path.as_path())
         .collect();
     let old_names = patch::libraries_by_name(old_files.iter().copied());
+    // The installed tree is read below its root, whatever its links are (`treefs`); without it no patch is used.
+    let Ok(old_tree) = panpak_core::treefs::Tree::open(old_tree) else {
+        return none;
+    };
     for (i, e) in entries.iter().enumerate() {
         let (Some(p), Kind::File { chunks: ids }) = (e.info.patch, &e.kind) else {
             continue;
@@ -400,8 +404,7 @@ fn fetch_patches(
         else {
             continue;
         };
-        let base_path = old_tree.join(base_rel);
-        let Ok(meta) = fs::symlink_metadata(&base_path) else {
+        let Ok(meta) = old_tree.symlink_metadata(&base_rel) else {
             continue;
         };
         if !meta.file_type().is_file()
@@ -410,13 +413,13 @@ fn fetch_patches(
         {
             continue;
         }
-        candidates.push((i, p, base_path, meta.len()));
+        candidates.push((i, p, base_rel, meta.len()));
     }
     let wanted: Vec<(&Path, u64, [u8; 32])> = candidates
         .iter()
         .map(|(_, p, b, len)| (b.as_path(), *len, p.base))
         .collect();
-    let matches = bases_that_match(&wanted, panpak_core::work_threads());
+    let matches = bases_that_match(&old_tree, &wanted, panpak_core::work_threads());
     let plan: Vec<(usize, patch::PatchRef)> = candidates
         .into_iter()
         .zip(matches)
@@ -519,20 +522,19 @@ fn in_pieces(
     Some(whole)
 }
 
-/// For each (file, length, BLAKE3), whether the file has that hash: read in pieces (never whole in memory) on `threads` threads, in the order
-/// given. The file is opened without following a link and without blocking, must still be a regular file of the length seen before, and no
+/// For each (file of `tree`, length, BLAKE3), whether the file has that hash: read in pieces (never whole in memory) on `threads` threads, in the
+/// order given. The file is opened below the root of the tree (`treefs`), without following a link at its last name and without blocking, must still be a regular file of the length seen before, and no
 /// more than that length is read; a file that cannot be read, or that changed, does not match. An update checks with it the installed files
 /// that its patches start from: one after the other they cost 1.4-1.9 s for the 661 patches of Kdenlive on a cold disk (measured 2026-12-01).
-fn bases_that_match(files: &[(&Path, u64, [u8; 32])], threads: usize) -> Vec<bool> {
+fn bases_that_match(
+    tree: &panpak_core::treefs::Tree,
+    files: &[(&Path, u64, [u8; 32])],
+    threads: usize,
+) -> Vec<bool> {
     use std::io::Read;
-    use std::os::unix::fs::OpenOptionsExt;
     use std::sync::atomic::{AtomicUsize, Ordering};
     let hash_is = |path: &Path, len: u64, want: &[u8; 32]| -> bool {
-        let Ok(f) = fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(path)
-        else {
+        let Ok(f) = tree.open_regular_nofollow(path) else {
             return false;
         };
         if !f
@@ -972,7 +974,7 @@ fn cmd_update(
             let _ = fs::remove_dir_all(store.join("staging").join(app_id));
             // If the installed files themselves are damaged, say so: that is `repair`, not another update.
             let (installed_idx, installed_entries) = panpak_core::parse_index(&old_raw)?;
-            let (bad, _) = verify_tree(&old_tree, &installed_idx, &installed_entries);
+            let (bad, _) = verify_tree(&old_tree, &installed_idx, &installed_entries)?;
             if !bad.is_empty() {
                 bail_code!(ErrorCode::E2007, "the files of the installed version are damaged ({} file(s) do not match the signed index, for example {}): run `panpak repair {app_id}`, then update again", bad.len(), bad[0].display());
             }
@@ -1430,14 +1432,32 @@ fn verify_tree(
     tree: &Path,
     chunks: &[panpak_core::Chunk],
     entries: &[panpak_core::Entry],
-) -> (Vec<PathBuf>, std::collections::HashSet<[u8; 32]>) {
+) -> Result<(Vec<PathBuf>, std::collections::HashSet<[u8; 32]>)> {
     verify_tree_with(tree, chunks, entries, false)
 }
 
 /// `verify_tree`; `gently` leaves the page cache as it found it (the daily verification of the background job, PANPAK-FORMAT.md §6.7): the pages of a
 /// file that were not in the cache before the read are dropped after it, and those that were (an app may use them) stay.
+/// The tree is opened through `treefs` (`PANPAK-E2010` when the system refuses `openat2`: the check stops, it does not call every file bad).
 fn verify_tree_with(
     tree: &Path,
+    chunks: &[panpak_core::Chunk],
+    entries: &[panpak_core::Entry],
+    gently: bool,
+) -> Result<(Vec<PathBuf>, std::collections::HashSet<[u8; 32]>)> {
+    let tree_fs = panpak_core::treefs::Tree::open(tree)?;
+    // The groups of translations that the tree left out are not downloaded, not missing (PANPAK-FORMAT.md §7.8).
+    let langs = tree_langs(tree);
+    Ok(verify_entries(
+        tree, &tree_fs, &langs, chunks, entries, gently,
+    ))
+}
+
+/// `verify_tree_with` on a tree already open: every file is read below the root of the tree, whatever its links are (`treefs`).
+fn verify_entries(
+    tree: &Path,
+    tree_fs: &panpak_core::treefs::Tree,
+    langs: &panpak_core::langs::Langs,
     chunks: &[panpak_core::Chunk],
     entries: &[panpak_core::Entry],
     gently: bool,
@@ -1446,10 +1466,6 @@ fn verify_tree_with(
     use std::io::Read;
     let mut bad = Vec::new();
     let mut good = std::collections::HashSet::new();
-    // The groups of translations that the tree left out are not downloaded, not missing (PANPAK-FORMAT.md §7.8).
-    let langs = tree_langs(tree);
-    // Every file is read below the root of the tree, whatever its links are (`treefs`): a tree that cannot be opened has every entry bad.
-    let tree_fs = panpak_core::treefs::Tree::open(tree).ok();
     for e in entries {
         let path = tree.join(&e.path);
         // A file of a group that the list does not name is skipped only when it is not there: a file that is there is checked like any other, so a
@@ -1471,10 +1487,7 @@ fn verify_tree_with(
                 if !meta.file_type().is_file() {
                     return Ok(false);
                 }
-                let mut f = tree_fs
-                    .as_ref()
-                    .context("the tree cannot be opened")?
-                    .open_regular_nofollow(&e.path)?;
+                let mut f = tree_fs.open_regular_nofollow(&e.path)?;
                 let cached = if gently {
                     pages_in_cache(&f, meta.len())
                 } else {
@@ -1662,7 +1675,7 @@ fn cmd_verify(app_id: &str, json: bool) -> Result<()> {
         ErrorCode::E2007,
         "the files of the app are missing from the store: run `panpak repair {app_id}`"
     );
-    let (bad, _) = verify_tree(&tree, &chunks, &entries);
+    let (bad, _) = verify_tree(&tree, &chunks, &entries)?;
     let extra = extras_in_tree(&tree, &entries);
     let files = entries
         .iter()
@@ -1769,7 +1782,7 @@ fn cmd_repair(
     let had = tree_langs(&tree);
     let langs = had.union(&panpak_core::langs::current_user_langs());
     let (bad, good) = if complete {
-        verify_tree(&tree, &chunks, &entries)
+        verify_tree(&tree, &chunks, &entries)?
     } else {
         (Vec::new(), good_from_tree(&tree, &chunks, &entries))
     };
@@ -2950,8 +2963,8 @@ struct Prev {
 enum PrevSource {
     /// The package file (`pack --previous`): the chunks are decoded.
     Package(File),
-    /// The tree of the installed version.
-    Tree(PathBuf),
+    /// The tree of the installed version, read below its root whatever its links are (`treefs`).
+    Tree(panpak_core::treefs::Tree),
 }
 
 /// The files of the earlier release, for patches: every file is read and checked against the chunk hashes of that release's index.
@@ -2990,7 +3003,8 @@ impl PrevFiles {
         let ids = self.ids.get(path)?;
         let mut out = Vec::new();
         let tree_file = match &self.source {
-            PrevSource::Tree(root) => Some(File::open(root.join(path)).ok()?),
+            // Below the root of the tree, whatever its links are (`treefs`), never through a link at its last name.
+            PrevSource::Tree(tree) => Some(tree.open_regular_nofollow(path).ok()?),
             PrevSource::Package(_) => None,
         };
         let mut dec = panpak_core::ChunkDecoder::new().ok()?;
@@ -3064,7 +3078,10 @@ fn previous_from_installed(app_id: &str, key: &str) -> Option<Prev> {
         channel: rel.channel.clone(),
         signed: panpak_core::record::signed_hash_of(&rec).ok()?,
         history: panpak_core::release::read_tree_history(&tree, rel).ok()?,
-        files: PrevFiles::new(PrevSource::Tree(tree), &o.raw_index),
+        files: PrevFiles::new(
+            PrevSource::Tree(panpak_core::treefs::Tree::open(&tree).ok()?),
+            &o.raw_index,
+        ),
     })
 }
 
@@ -8800,7 +8817,7 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
             if o.is_record {
                 let tree = store.join("trees").join(panpak_core::hex(&o.footer.root));
                 ensure_code!(tree.join(".complete").exists(), ErrorCode::E2007, "the files of the app are missing from the store: run `panpak repair {}`", o.manifest.app.id);
-                let (bad, _) = verify_tree(&tree, &chunks, &entries);
+                let (bad, _) = verify_tree(&tree, &chunks, &entries)?;
                 ensure_code!(
                     bad.is_empty(),
                     ErrorCode::E2007,
@@ -10759,19 +10776,20 @@ mod tests {
         fs::write(dir.join("shrank"), b"same").unwrap();
         files.push((dir.join("shrank"), same.len() as u64, h, false));
         files.push((dir.join("target"), same.len() as u64, h, true));
+        let tree = panpak_core::treefs::Tree::open(&dir).unwrap();
         let asked: Vec<(&Path, u64, [u8; 32])> = files
             .iter()
-            .map(|(p, l, h, _)| (p.as_path(), *l, *h))
+            .map(|(p, l, h, _)| (p.strip_prefix(&dir).unwrap(), *l, *h))
             .collect();
         let expected: Vec<bool> = files.iter().map(|(_, _, _, ok)| *ok).collect();
         for threads in [1, 3, 8, 64] {
             assert_eq!(
-                bases_that_match(&asked, threads),
+                bases_that_match(&tree, &asked, threads),
                 expected,
                 "{threads} threads"
             );
         }
-        assert!(bases_that_match(&[], 8).is_empty());
+        assert!(bases_that_match(&tree, &[], 8).is_empty());
         fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -38,7 +38,10 @@ pub fn verify_slice(
     cursor: u64,
     budget: u64,
     until: std::time::Instant,
-) -> Slice {
+) -> Result<Slice> {
+    // Opened once for the slice; `PANPAK-E2010` stops the check instead of calling every file bad.
+    let tree_fs = panpak_core::treefs::Tree::open(tree)?;
+    let langs = tree_langs(tree);
     let start = if (cursor as usize) < entries.len() {
         cursor as usize
     } else {
@@ -53,19 +56,29 @@ pub fn verify_slice(
                 .map(|&c| chunks[c as usize].raw as u64)
                 .sum::<u64>();
         }
-        bad.extend(verify_tree_with(tree, chunks, std::slice::from_ref(e), true).0);
+        bad.extend(
+            verify_entries(
+                tree,
+                &tree_fs,
+                &langs,
+                chunks,
+                std::slice::from_ref(e),
+                true,
+            )
+            .0,
+        );
         i += 1;
         if i > start && (bytes >= budget || std::time::Instant::now() >= until) {
             break;
         }
     }
     let wrapped = i >= entries.len();
-    Slice {
+    Ok(Slice {
         next_cursor: if wrapped { 0 } else { i as u64 },
         bytes,
         bad,
         wrapped,
-    }
+    })
 }
 
 /// The arguments of `org.freedesktop.portal.Notification.AddNotification (s id, a{sv} notification)`: the id that replaces an older notice of the same app, and the
@@ -356,7 +369,13 @@ fn verify_step(
         return;
     }
     let until = std::time::Instant::now() + std::time::Duration::from_secs(VERIFY_SECONDS);
-    let slice = verify_slice(&tree, &chunks, &entries, st.cursor, budget, until);
+    let slice = match verify_slice(&tree, &chunks, &entries, st.cursor, budget, until) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("panpak: {app_id}: {}", panpak_core::err_text(&e));
+            return;
+        }
+    };
     st.cursor = slice.next_cursor;
     st.verified_bytes += slice.bytes;
     if slice.wrapped {

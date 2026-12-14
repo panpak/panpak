@@ -463,10 +463,11 @@ fn command(c: &Compile) -> Result<(Command, OwnedFd)> {
             rw: false,
         },
     ];
+    // A path below the tree is in the view with the tree, and is not resolved on the host (a link on its way could lead out of it).
     binds.extend(
         c.store_paths
             .iter()
-            .filter(|q| q.exists())
+            .filter(|q| !q.starts_with(c.tree) && q.exists())
             .map(|q| view::Bind {
                 path: canon(q),
                 rw: false,

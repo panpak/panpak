@@ -234,7 +234,11 @@ fn repair_makes_right_a_tree_whose_entry_was_replaced_by_a_link_out_of_it() {
     writable(&tree.join("bin"));
     fs::remove_file(tree.join("bin/hello")).unwrap();
     // As many `..` as `bin` is deep, then the path of the file outside: a relative link that leads out.
-    let ups = tree.join("bin").components().count() - 1;
+    let ups = fs::canonicalize(tree.join("bin"))
+        .unwrap()
+        .components()
+        .count()
+        - 1;
     std::os::unix::fs::symlink(
         "../".repeat(ups)
             + home
@@ -267,4 +271,29 @@ fn repair_makes_right_a_tree_whose_entry_was_replaced_by_a_link_out_of_it() {
         .unwrap()
         .file_type()
         .is_symlink());
+}
+
+/// A folder of the tree replaced by hand with a link to a copy of it outside the tree: `verify` reads the files below the root of the tree only
+/// (`treefs`), so the file under the link is damaged, not the good copy outside.
+#[test]
+fn verify_does_not_read_a_file_through_a_folder_that_leads_out_of_the_tree() {
+    let (l, _pkg) = lab_with_app("folder-out");
+    let home = &l.home;
+    let tree = tree_of(home);
+    let copy = home.join("copy-of-bin");
+    fs::create_dir_all(&copy).unwrap();
+    fs::copy(tree.join("bin/hello"), copy.join("hello")).unwrap();
+    writable(&tree);
+    writable(&tree.join("bin"));
+    fs::remove_file(tree.join("bin/hello")).unwrap();
+    fs::remove_dir(tree.join("bin")).unwrap();
+    std::os::unix::fs::symlink(&copy, tree.join("bin")).unwrap();
+    // By path, the copy is the same file.
+    assert_eq!(
+        fs::read(tree.join("bin/hello")).unwrap(),
+        fs::read(copy.join("hello")).unwrap()
+    );
+    let o = cli(home, &["verify", ID]);
+    let t = text(&o);
+    assert!(!o.status.success() && t.contains("bin/hello"), "{t}");
 }

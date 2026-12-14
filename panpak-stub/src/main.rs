@@ -1193,6 +1193,11 @@ fn materialize_from(
         panpak_core::libpath::FARM_LINK
     );
     std::os::unix::fs::symlink(panpak_core::libpath::farm_target(&hex(root)), &farm_link)?;
+    // The mark of a complete tree is the runtime's too: a package that has the name is refused, so the mark is always a file made here.
+    ensure!(
+        fs::symlink_metadata(tmp.join(".complete")).is_err(),
+        "the package has a path that the runtime keeps for its mark of a complete tree: .complete"
+    );
     // Pass 3: every link is followed by the kernel, below the root of the tree (`openat2` with `RESOLVE_BENEATH`): two links
     // that are each inside can lead out together (`x/b -> ..` and `x/a -> b/../y`: the kernel follows `b` before the `..`),
     // which no check of the names can see. A link that leads to a name that does not exist stays: `.farm` is already made, and the runtime adds
@@ -1217,7 +1222,14 @@ fn materialize_from(
 
     let t_links_only = t_after.elapsed();
     let t_links = std::time::Instant::now();
-    File::create(tmp.join(".complete"))?;
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(tmp.join(".complete"))?;
+    }
     // One time for everything, and nothing writable, before the tree is published (defense in depth).
     let mut all: Vec<PathBuf> = made_dirs.iter().cloned().collect();
     all.extend(
@@ -6752,6 +6764,14 @@ mod tests {
             format!("{e:#}").contains("symlink chain too long or cyclic"),
             "{e:#}"
         );
+        let _ = fs::remove_dir_all(&dir);
+        // A link named `.complete` (the runtime's mark), even one to a name that does not exist: refused, nothing made through it.
+        let dir = tmpdir("link-complete");
+        let (path, root, chunks, entries) =
+            fake_panpak_with_links(&dir, "c.panpak", &[(".complete", "made")]);
+        let mut f = File::open(&path).unwrap();
+        let e = materialize(&mut f, &dir.join("store"), &root, &chunks, &entries).unwrap_err();
+        assert!(format!("{e:#}").contains("keeps for its mark"), "{e:#}");
         let _ = fs::remove_dir_all(&dir);
         // A link that only leads to the root, and one through it that stays inside, are kept.
         let dir = tmpdir("link-pair-ok");

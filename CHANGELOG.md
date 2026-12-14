@@ -11,16 +11,20 @@
   no published package is known to use it. Two changes. (1) `install` and `pack` now follow every link with the kernel, below the root of the
   tree (`openat2(2)` with `RESOLVE_BENEATH`), and refuse a link that leads out (`symlink chain escapes root`; `pack` names the link and says how
   to fix it) or that is part of a loop. `install` makes the `.farm` link of the tree (which leads to the runtime's farm, out of the tree) before
-  this check, so a link through it is followed as it will be, and refused; `pack` refuses a link whose way goes through `.farm`. (2) Every read of
+  this check, so a link through it is followed as it will be, and refused; `pack` refuses a link whose way goes through `.farm`. A package that has
+  the name `.complete` (the mark of a complete tree) is refused too, and the mark is made without following a link. (2) Every read of
   an installed tree outside the sandbox that could follow a link goes through `panpak_core::treefs::Tree`, which opens the root once and every path
   below it with `openat2` and `RESOLVE_BENEATH | RESOLVE_NO_MAGICLINKS`: a path that leads out is refused by the open itself, whatever was checked
   before, so a check that misses a case can no longer lead a read out. That covers the resolution of the libraries, the entry and the program of
-  a start script, `verify`, `doctor` and the daily check, the reuse of the files of the installed version by `update` and `repair` (chunks and
-  patches), the list of the first Python files, the icons, the modules, the SBOM, the licenses and the history. The few reads that stay on paths
-  never follow a link (each name is looked at with `lstat` or opened with `O_NOFOLLOW`): the icon of the menu, the data folder of the tree, the
-  files that are not in the index and the marks of the store. The paths of the store below the tree that a start shows in its view (the
-  program, an included loader, a folder of libraries) are no longer resolved on the host: the tree is in the view, and they are in it with the
-  tree. The inventory of the libraries keeps the real path of the target of a link (the folders on the way resolved as the file system does),
+  a start script, `verify`, `doctor` and the daily check, the reuse of the files of the installed version by `update` and `repair` (chunks,
+  the files that patches start from, and the check of their hashes), the files of the installed version that `pack` makes patches from, the list
+  of the first Python files, the icons, the modules, the SBOM, the licenses and the history. The few looks that stay on paths never follow a
+  link at their last name (`lstat`, `readlink`, `O_NOFOLLOW`), and the folders on their way are the real folders that install made: the icon of
+  the menu, the data folder of the tree, the kind of each entry in `verify`, the files that are not in the index and the mark `.complete`. When
+  the system refuses `openat2`, `verify`, `repair`, `doctor`, `update` and the daily check stop with `PANPAK-E2010` instead of calling every file
+  damaged. The paths of the store below the tree that a start shows in its views (the view of the app, the probe and the view that compiles the
+  Python files: the program, an included loader, a folder of libraries) are no longer resolved on the host: the tree is in the view, and they are
+  in it with the tree. The inventory of the libraries keeps the real path of the target of a link (the folders on the way resolved as the file system does),
   never a path with `..`; an included loader is kept by its real path, resolved through the tree; the search for it no longer follows links to
   folders (a link to a folder above made it endless). The cache of the resolution no longer stamps files of the tree and does not use a record
   that stamps one: a file of the tree changed by hand after install is outside the threat model (KL-18), as it was for every file of the tree but
@@ -28,13 +32,14 @@
   calls around panpak such as an old container runtime), panpak stops with `PANPAK-E2010`. Linux 5.6 has `openat2`; the runtime already needs
   5.13. `convert` and `floor-check` already checked their trees again (`resolves_inside`); they move to the same reads in the next pull request.
   Tests: `materialize_rejects_links_that_leave_together` (the pair, the deep pair, a pair to a folder, a pair through `.farm` and a loop; the
-  pair failed before the fix), `pack_refuses_a_link_that_points_outside_the_tree_and_says_which_and_how_to_fix_it` (the pair, through `.farm`
+  pair failed before the fix; also a link named `.complete`), `pack_refuses_a_link_that_points_outside_the_tree_and_says_which_and_how_to_fix_it` (the pair, through `.farm`
   and a loop), the unit tests of `treefs` (no read, look or listing leaves the tree, a link to nothing, a loop, the walk that stops after 40
   links, the first missing name, the real path, and a real seccomp filter that answers `ENOSYS` or `EPERM` to `openat2` gives `PANPAK-E2010`),
   `no_read_of_the_cache_leaves_the_tree`, `the_real_path_outside_the_tree_ends_on_a_loop`, `a_link_to_nothing_in_the_folder_of_a_program`,
   `an_entry_that_leads_out_of_the_tree_is_not_started` (the message of the start says to run `panpak repair`),
   `repair_makes_right_a_tree_whose_entry_was_replaced_by_a_link_out_of_it` (`verify` sees the link and `repair` makes the tree again, with
-  `--from` when the app has no update URL), and a record of the resolution that names a file of the tree is not used. Documents:
+  `--from` when the app has no update URL), `verify_does_not_read_a_file_through_a_folder_that_leads_out_of_the_tree`,
+  `the_base_files_of_patches_are_checked_on_several_threads_in_order` (now through the tree), and a record of the resolution that names a file of the tree is not used. Documents:
   PANPAK-FORMAT.md §5 point 6, THREAT-MODEL.md §2.1, `docs/REQUIREMENTS.md`, `docs/ERRORS.md` (`PANPAK-E2010`).
 - **Only a command that changes the installation replaces its panpak and its runtime.** Every command brought a newer `panpak` into the store (the copy
   that the background jobs run, and its runtime), so a build run from a test folder replaced them with `inspect` or `permissions`. Now only the commands
