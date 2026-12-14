@@ -2036,11 +2036,12 @@ The farm has an entry for every member that the chosen side has. The symbol chec
 `libgthread-2.0.so.0` among its libraries, built or not, has its GLib decided by the rules of the Wayland family, with three differences:
 - the members that the package carries decide together: rules 1, 2 and 3 read the exported symbols of all of them, on each side;
 - rule 5: the package's copies win when the system lacks one of the members that the package carries;
-- the package's copies win only when the package carries every member that a main program needs (the required names of §7.2). When it lacks
-  one, that member could come only from the system, next to the package's copies of the others: the family then does not apply, and the
-  atomic rule of §7 (rule 3) decides as before the family (the whole family from the system when the system has every member that the main
-  programs need). Where the package's copies win, a member that only modules ask and the package lacks is not available, never the
-  system's.
+- the package's copies win only when the package carries every member that the app needs: the names that count in rule 3 of §7 (the
+  required names of §7.2, the names that a library of the system asks when that library counts, and, for a built package, the libraries of
+  its secondary programs). When it lacks one, that member could come only from the system, next to the package's copies of the others: the
+  family then does not apply, and the atomic rule of §7 (rule 3) decides as before the family (the whole family from the system when the
+  system has every member that counts). Where the package's copies win, a member that only modules ask (or, in a conversion, only a
+  secondary program) and the package lacks is not available, never the system's.
 
 A package that includes a glibc (§7) has no GLib family: all its libraries come from the package. The members of the side that loses are not
 used, and the symbol check never moves them. Reason: GIO loads the modules of its folder (GVfs, dconf, TLS, proxies) lazily, so a module built

@@ -6566,6 +6566,8 @@ pub mod abi {
         pub glibc_family: Option<bool>,
         /// The entries of the farm that are not libraries (`LOADER_ENTRY`, `GCONV_ENTRY`): name -> path.
         pub farm: Vec<(String, PathBuf)>,
+        /// The names that may be missing (§7.2): the ones that no main program needs, with the rule of the package (built or converted).
+        pub optional: Vec<String>,
     }
 
     /// The dynamic loader in use: the bundled one (glibc in the bundle) or the system's.
@@ -6734,6 +6736,7 @@ pub mod abi {
             enchant: None,
             glibc_family: None,
             farm: Vec::new(),
+            optional: optional.to_vec(),
         })
     }
 
@@ -6834,9 +6837,6 @@ pub mod abi {
             .unwrap_or_default();
         let (mut host2, mut bundled2) = (host.clone(), bundled.clone());
         let mut members = Vec::new();
-        // The names that a main program needs (the report of the modules); without a report, every name.
-        let report = crate::modules::load_from_tree(tree, man).ok().flatten();
-        let counts = |n: &str| report.as_ref().is_none_or(|r| r.required.contains(n));
         // The ELF files of the process with the system's copies as today, for rule 3 (made once, only when a family needs it).
         let mut modules: Option<Vec<PathBuf>> = None;
         let mut decide_family =
@@ -6898,15 +6898,6 @@ pub mod abi {
         // The GLib family: the members that the package carries come from the side chosen (the others, as any library the package lacks, from
         // the system). Its copies are in the package's inventory already.
         if let Some(side) = glib_side {
-            // A member that only modules ask and the package lacks: not available, never the system's next to the package's GLib.
-            if side.package {
-                for n in GLIB_FAMILY
-                    .iter()
-                    .filter(|n| !glib.contains_key(**n) && !counts(n))
-                {
-                    host2.remove(*n);
-                }
-            }
             for n in glib.keys() {
                 if side.package {
                     host2.remove(n);
@@ -6969,11 +6960,38 @@ pub mod abi {
         // The package's GLib wins only when it carries every member that the files need: a member that it lacks would come from the system,
         // next to the package's copies of the others (two GLib in one process). Then the family does not apply, and the atomic rule decides as
         // before it (§7, rule 3): the whole family from the system when the system has every member.
-        // Only a member that a main program needs counts (§7.1, rule 3): one that only modules ask is not the reason for two GLib.
-        if glib_side.is_some_and(|s| s.package)
-            && res.decisions.iter().any(|(n, src)| {
-                GLIB_FAMILY.contains(&n.as_str()) && matches!(src, Source::Host(_)) && counts(n)
-            })
+        // Only a member that the app needs counts (§7, rule 3; the names of the resolution that may not be missing): one that only modules
+        // ask is not the reason for two GLib. It is not available instead, never the system's next to the package's GLib.
+        let glib_host: Vec<String> = res
+            .decisions
+            .iter()
+            .filter(|(n, src)| GLIB_FAMILY.contains(&n.as_str()) && matches!(src, Source::Host(_)))
+            .map(|(n, _)| n.clone())
+            .collect();
+        let package_glib = glib_side.is_some_and(|s| s.package);
+        if package_glib
+            && !glib_host.is_empty()
+            && glib_host.iter().all(|n| res.optional.contains(n))
+        {
+            for n in &glib_host {
+                host2.remove(n);
+            }
+            res = resolve_tree_with(
+                files,
+                root,
+                tree,
+                man,
+                &host2,
+                &bundled2,
+                also_optional,
+                &members,
+            )?;
+        }
+        if package_glib
+            && res
+                .decisions
+                .iter()
+                .any(|(n, src)| GLIB_FAMILY.contains(&n.as_str()) && matches!(src, Source::Host(_)))
         {
             return resolve_families(
                 files,
