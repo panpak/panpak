@@ -33,6 +33,7 @@ on:
     paths:
       - ".github/workflows/apps-harness.yml"
       - "tests/apps/**"
+      - "scripts/apt-install.sh"
       - "panpak/src/source/image.rs"
       - "panpak/src/source/sandbox.rs"
       - "panpak/data/patches/**"
@@ -40,6 +41,7 @@ on:
     paths:
       - ".github/workflows/apps-harness.yml"
       - "tests/apps/**"
+      - "scripts/apt-install.sh"
       - "panpak/src/source/image.rs"
       - "panpak/src/source/sandbox.rs"
       - "panpak/data/patches/**"
