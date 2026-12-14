@@ -804,6 +804,21 @@ fn pack_refuses_a_program_without_the_links_of_the_library_path() {
         "{}",
         text(&o)
     );
+    // So does `.complete`, its mark of a complete tree (install refuses it too).
+    let (o, _) = l.pack_with(
+        "complete",
+        &[
+            ("bin/app", b"#!/bin/sh\n".to_vec()),
+            (".complete", b"".to_vec()),
+        ],
+        "",
+        false,
+    );
+    assert!(
+        !o.status.success() && text(&o).contains(".complete"),
+        "{}",
+        text(&o)
+    );
 }
 
 #[test]

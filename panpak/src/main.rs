@@ -974,7 +974,9 @@ fn cmd_update(
             let _ = fs::remove_dir_all(store.join("staging").join(app_id));
             // If the installed files themselves are damaged, say so: that is `repair`, not another update.
             let (installed_idx, installed_entries) = panpak_core::parse_index(&old_raw)?;
-            let (bad, _) = verify_tree(&old_tree, &installed_idx, &installed_entries)?;
+            // A check that cannot run (`PANPAK-E2010`) leaves the error of the prepare as it is.
+            let (bad, _) =
+                verify_tree(&old_tree, &installed_idx, &installed_entries).unwrap_or_default();
             if !bad.is_empty() {
                 bail_code!(ErrorCode::E2007, "the files of the installed version are damaged ({} file(s) do not match the signed index, for example {}): run `panpak repair {app_id}`, then update again", bad.len(), bad[0].display());
             }
@@ -2902,12 +2904,16 @@ fn walk_tree(root: &Path) -> Result<Vec<PayloadEntry>> {
 
 /// The library path of the app is valid only for its own programs because each folder with a program has a link to the root
 /// of the tree (`panpak_core::libpath`). A package with a program and a folder without the link is refused, with the commands
-/// that make it. `.farm` in the root is kept by the runtime.
+/// that make it. `.farm` and `.complete` in the root are kept by the runtime.
 fn check_library_path_links(app_id: &str, payload: &[PayloadEntry]) -> Result<()> {
     ensure!(
         !payload.iter().any(|p| p.entry.path == Path::new(panpak_core::libpath::FARM_LINK)),
         "`{}` in the root of the tree is kept by the runtime (the link to the farm of the app): rename it",
         panpak_core::libpath::FARM_LINK
+    );
+    ensure!(
+        !payload.iter().any(|p| p.entry.path == Path::new(".complete")),
+        "`.complete` in the root of the tree is kept by the runtime (its mark of a complete tree): rename it"
     );
     let dirs: std::collections::BTreeSet<PathBuf> = payload
         .iter()
