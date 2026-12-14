@@ -1707,6 +1707,22 @@ fn rule_fd(path: &Path) -> Option<std::os::fd::OwnedFd> {
     }
 }
 
+/// The Landlock rights on `/proc`: reading, as for every app. An app with its own sandbox writes the maps of its user namespaces and `oom_score_adj` of
+/// its children (PANPAK-FORMAT.md §9.10), so in the view, and only there, its profile adds the right to write and truncate files, never to make them.
+/// `/proc/sys` stays read-only by mount.
+fn proc_rights(
+    abi: landlock::ABI,
+    in_view: bool,
+    man: &panpak_core::Manifest,
+) -> landlock::BitFlags<landlock::AccessFs> {
+    use landlock::{Access, AccessFs};
+    let mut rights = AccessFs::from_read(abi);
+    if in_view && panpak_core::inner_sandbox::of(man).is_some_and(|p| p.proc_write) {
+        rights |= AccessFs::from_all(abi) & (AccessFs::WriteFile | AccessFs::Truncate);
+    }
+    rights
+}
+
 /// Network (V4+), scope (V6+), Unix sockets (V9): only if the ABI offers them,
 /// otherwise error only if the manifest really requires them.
 fn build_ruleset(
@@ -1818,7 +1834,12 @@ fn build_ruleset(
     }
     for p in ["/usr", "/lib", "/lib64", "/etc", "/proc", "/sys", "/run"] {
         if let Some(fd) = rule_fd(Path::new(p)) {
-            rs = rs.add_rule(PathBeneath::new(fd, AccessFs::from_read(abi)))?;
+            let rights = if p == "/proc" {
+                proc_rights(abi, access.in_view, man)
+            } else {
+                AccessFs::from_read(abi)
+            };
+            rs = rs.add_rule(PathBeneath::new(fd, rights))?;
         }
     }
     // Rights on /dev: every right but `Refer`, and the device ioctl right (Landlock V5) only where it is named.
@@ -3315,6 +3336,7 @@ fn real_main() -> Result<()> {
     let in_view =
         view_usable && !std::env::var_os("PANPAK_SOCKET_PROBE").is_some_and(|v| !v.is_empty());
     without_view_refused(&man, &tree, &entries, in_view)?;
+    own_sandbox_without_view_refused(&man, in_view)?;
 
     // On cache hit, no bundle inventory or transitive parsing when warm.
     // Signature/pin/stub/index verified above; Landlock applied below.
@@ -3667,7 +3689,7 @@ fn real_main() -> Result<()> {
     }
     // Without the view there is no network namespace to take the network away with, and Landlock only covers TCP: an app in protected mode (internet not
     // turned back on) gets no IP socket at all, so no datagram, no name lookup and no connection leaves it (its loopback goes too).
-    exec_filtered(&mut cmd, &man, protected != Some(false))
+    exec_filtered(&mut cmd, &man, protected != Some(false), None)
 }
 
 /// Is the entry a script (not an ELF program)? From the signed index when the entry is a file of it (no system call); a link is followed on the disk.
@@ -3909,26 +3931,46 @@ fn without_view_refused(
     if n == 0 {
         return Ok(());
     }
+    Err(needs_view(man))
+}
+
+/// The refusal of a start that needs the isolated view (`PANPAK-E2009`, PANPAK-FORMAT.md §7.4), in the words of the person.
+fn needs_view(man: &panpak_core::Manifest) -> anyhow::Error {
     use panpak_core::{
         i18n::{fill, tr},
         messages as m,
     };
     let name: String = man.app.name.chars().filter(|c| !c.is_control()).collect();
-    Err(coded(
+    coded(
         ErrorCode::E2009,
         fill(&tr(m::START_NEEDS_VIEW), &[("name", name)]),
-    ))
+    )
+}
+
+/// An app with its own sandbox (`inner_sandbox`, PANPAK-FORMAT.md §9.10) never starts without the isolated view: there the permission would open
+/// nothing, and the filter and the Landlock rules would be those of every app.
+fn own_sandbox_without_view_refused(man: &panpak_core::Manifest, in_view: bool) -> Result<()> {
+    if in_view || panpak_core::inner_sandbox::of(man).is_none() {
+        return Ok(());
+    }
+    Err(needs_view(man))
 }
 
 /// The last step before the app: the seccomp filter, then the exec. Nothing may come between the two, and every
 /// path that starts an app goes through here, so the filter (and `no_new_privs`) is in place for the app and
-/// for everything it runs. Does not return on success.
-fn exec_filtered(cmd: &mut Command, man: &panpak_core::Manifest, inet: bool) -> Result<()> {
-    panpak_core::seccomp::install_options(
+/// for everything it runs. `profile` (the shapes of the app's own sandbox) is given only by the inner stub, in the view. Does not return on success.
+fn exec_filtered(
+    cmd: &mut Command,
+    man: &panpak_core::Manifest,
+    inet: bool,
+    profile: Option<&'static panpak_core::inner_sandbox::Profile>,
+) -> Result<()> {
+    panpak_core::seccomp::install_for(
         man.permissions
             .as_ref()
             .is_some_and(|p| p.devices.as_ref().is_some_and(|d| !d.is_empty())),
         inet,
+        profile,
     )?;
     stage("seccomp installed, executing the app");
     let err = cmd.exec(); // Replaces the process.
@@ -4725,7 +4767,59 @@ fn run_inner(fd: i32) -> Result<()> {
         // SAFETY: a write of a buffer of this length on a descriptor the outer stub gave for it; a failed write only leaves the mark out.
         let _ = unsafe { libc::write(fd, mark.as_ptr().cast(), mark.len()) };
     }
-    exec_filtered(&mut job.to_command(), &job.manifest, true)
+    // An app with its own sandbox (PANPAK-FORMAT.md §9.10): a test child makes a user namespace in the view before the app starts. The cause of a
+    // failure is a permission of the system, and the person is told as for a package that needs the view.
+    let profile = panpak_core::inner_sandbox::of(&job.manifest);
+    if let Some(p) = profile {
+        if !user_namespace_in_view(p.probe) {
+            return Err(needs_view(&job.manifest));
+        }
+        stage("inner: a user namespace can be made in the view");
+    }
+    exec_filtered(&mut job.to_command(), &job.manifest, true, profile)
+}
+
+/// The test child of an app with its own sandbox: `clone` with `CLONE_NEWUSER`, as the sandbox of the app will, and in the child the namespaces of
+/// `probe` (`Profile::probe`), which need the capabilities that the child has in its user namespace (a system that lets the namespace be made but
+/// takes those capabilities away is caught here, not inside the app). True when the child was made and both steps passed. Run before the filter of
+/// the app, so it answers what the system allows in the view, not what the filter does.
+fn user_namespace_in_view(probe: u32) -> bool {
+    // SAFETY: a clone without a new stack, as fork: the child makes one system call and `_exit`, which are safe after a fork of a process with threads.
+    let pid = unsafe {
+        libc::syscall(
+            libc::SYS_clone,
+            (libc::CLONE_NEWUSER | libc::SIGCHLD) as libc::c_ulong,
+            0 as libc::c_ulong,
+            0 as libc::c_ulong,
+            0 as libc::c_ulong,
+            0 as libc::c_ulong,
+        )
+    };
+    if pid == 0 {
+        // SAFETY: the child of the clone above makes one system call and leaves.
+        unsafe {
+            libc::_exit(if libc::unshare(probe as libc::c_int) == 0 {
+                0
+            } else {
+                1
+            })
+        };
+    }
+    if pid < 0 {
+        return false;
+    }
+    let mut status = 0;
+    // SAFETY: wait for the child made above; EINTR is retried.
+    loop {
+        let r = unsafe { libc::waitpid(pid as libc::pid_t, &mut status, 0) };
+        if r == pid as libc::pid_t {
+            break;
+        }
+        if r < 0 && std::io::Error::last_os_error().raw_os_error() != Some(libc::EINTR) {
+            return false;
+        }
+    }
+    libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0
 }
 
 #[cfg(test)]
@@ -4956,6 +5050,120 @@ mod tests {
             "a package with no program under /t starts without the view as before"
         );
         let _ = fs::remove_dir_all(&tree);
+    }
+
+    #[test]
+    fn an_app_with_its_own_sandbox_starts_only_in_the_view() {
+        let (_, key) = test_keypair();
+        let mut man: panpak_core::Manifest =
+            toml::from_str(std::str::from_utf8(&fake_toml(&key, "")).unwrap()).unwrap();
+        assert!(
+            own_sandbox_without_view_refused(&man, false).is_ok(),
+            "no inner_sandbox: as before"
+        );
+        man.permissions = Some(panpak_core::Permissions {
+            inner_sandbox: Some("chromium".into()),
+            ..Default::default()
+        });
+        assert!(own_sandbox_without_view_refused(&man, true).is_ok());
+        let e = own_sandbox_without_view_refused(&man, false).unwrap_err();
+        assert_eq!(
+            panpak_core::code_of(&e, ErrorCode::E0000),
+            ErrorCode::E2009,
+            "{e:#}"
+        );
+        assert!(format!("{e:#}").contains("panpak doctor"), "{e:#}");
+        // A value that this panpak does not know has no profile: the validation refuses it before (`update panpak`), and nothing is opened.
+        man.permissions = Some(panpak_core::Permissions {
+            inner_sandbox: Some("unknown".into()),
+            ..Default::default()
+        });
+        assert!(panpak_core::inner_sandbox::of(&man).is_none());
+    }
+
+    #[test]
+    fn proc_is_writable_only_in_the_view_and_only_with_a_profile() {
+        use landlock::AccessFs;
+        let (_, key) = test_keypair();
+        let plain: panpak_core::Manifest =
+            toml::from_str(std::str::from_utf8(&fake_toml(&key, "")).unwrap()).unwrap();
+        let mut own = plain.clone();
+        own.permissions = Some(panpak_core::Permissions {
+            inner_sandbox: Some("chromium".into()),
+            ..Default::default()
+        });
+        for abi in [
+            landlock::ABI::V1,
+            landlock::ABI::V3,
+            landlock::ABI::V6,
+            landlock::ABI::V9,
+        ] {
+            let read = AccessFs::from_read(abi);
+            assert_eq!(
+                proc_rights(abi, true, &plain),
+                read,
+                "no profile, in the view"
+            );
+            assert_eq!(proc_rights(abi, false, &plain), read, "no profile, no view");
+            assert_eq!(
+                proc_rights(abi, false, &own),
+                read,
+                "a profile without the view opens nothing"
+            );
+            let r = proc_rights(abi, true, &own);
+            assert!(r.contains(AccessFs::WriteFile), "{abi:?}");
+            assert_eq!(
+                r.contains(AccessFs::Truncate),
+                abi >= landlock::ABI::V3,
+                "{abi:?}: Truncate exists from V3"
+            );
+            // Never the right to make, remove or link files, nor to run them.
+            assert_eq!(
+                r & !(read | AccessFs::WriteFile | AccessFs::Truncate),
+                landlock::BitFlags::empty(),
+                "{abi:?}"
+            );
+        }
+    }
+
+    const CHROMIUM_PROBE: u32 = panpak_core::inner_sandbox::CHROMIUM.probe;
+
+    /// The shapes are named in the profiles and nowhere else (the owner's requirement of 2026-12-14): the code of the filter and of the stub names
+    /// no namespace kind, except the user namespace of the test child, which every profile starts with.
+    #[test]
+    fn no_shape_is_named_outside_the_profiles() {
+        let code = |text: &'static str| text.split("\n#[cfg(test)]\nmod tests").next().unwrap();
+        let stub = code(include_str!("main.rs"));
+        let filter = code(include_str!("../../panpak-core/src/seccomp.rs"));
+        for kind in [
+            "CLONE_NEWPID",
+            "CLONE_NEWNET",
+            "CLONE_NEWIPC",
+            "CLONE_NEWUTS",
+            "CLONE_NEWCGROUP",
+            "CLONE_NEWNS",
+        ] {
+            assert!(!stub.contains(kind), "the stub names {kind}");
+            assert!(!filter.contains(kind), "the filter names {kind}");
+        }
+        assert!(
+            !filter.contains("CLONE_NEWUSER"),
+            "the filter names CLONE_NEWUSER"
+        );
+        assert_eq!(
+            stub.matches("CLONE_NEWUSER").count(),
+            2,
+            "the stub names CLONE_NEWUSER only for the test child (its comment and its call)"
+        );
+    }
+
+    #[test]
+    fn the_test_child_of_a_user_namespace_ends_with_an_answer() {
+        // The answer depends on the system (user namespaces, the restrictions of the security module); it must come, and be the same twice.
+        assert_eq!(
+            user_namespace_in_view(CHROMIUM_PROBE),
+            user_namespace_in_view(CHROMIUM_PROBE)
+        );
     }
 
     /// Input for `sign_and_assemble` (struct instead of 8 positional params).
@@ -8580,6 +8788,7 @@ mod tests {
             gvfs: None,
             printing: None,
             exec_written: None,
+            inner_sandbox: None,
         });
         let access = Access {
             rw: vec![appdata.clone()],
