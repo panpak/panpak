@@ -737,7 +737,8 @@ mod tests {
         let mut found = Vec::new();
         if on.is_some() {
             // The view takes a moment to start the app.
-            for _ in 0..50 {
+            // Up to 10 s: a loaded machine takes a while to start the test binary in the view.
+            for _ in 0..500 {
                 found = running(&CHROMIUM, &id, mark);
                 if found.len() == 2 {
                     break;

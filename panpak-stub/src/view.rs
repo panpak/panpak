@@ -717,7 +717,7 @@ pub fn run_bwrap<K>(
     CHILD.store(child.id() as i32, std::sync::atomic::Ordering::Relaxed);
     let ended_flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let closed = std::sync::Arc::new(std::sync::Mutex::new(None::<String>));
-    if let Some(o) = &own {
+    let verifier = own.as_ref().map(|o| {
         let (profile, pid, ended_flag, closed) = (
             o.profile,
             child.id() as i32,
@@ -728,8 +728,8 @@ pub fn run_bwrap<K>(
         let target = Target::of(pid);
         std::thread::spawn(move || {
             verify_own_sandbox(profile, &target, OWN_SANDBOX_LIMIT, &ended_flag, &closed)
-        });
-    }
+        })
+    });
     if let Some(app) = &plan.watch_tmp {
         watch_tmp(child.id() as i32, app.clone(), plan.tmp_size);
     }
@@ -744,8 +744,17 @@ pub fn run_bwrap<K>(
     }
     let status = child.wait()?;
     ended_flag.store(true, std::sync::atomic::Ordering::SeqCst);
-    // Closed by the verification: a decision of Panpak, not a failed start (it does not count towards going back to an earlier version).
-    let closed = closed.lock().map(|c| c.clone()).unwrap_or(None);
+    // The verification ends at its next look (at most 100 ms and one read of `/proc`): it may have sent its signal and not yet written why.
+    if let Some(v) = verifier {
+        let _ = v.join();
+    }
+    // Closed by the verification: a decision of Panpak, not a failed start (it does not count towards going back to an earlier version). Only
+    // a view that its signal ended: one that ended by itself just before has its own end.
+    let closed = closed
+        .lock()
+        .map(|c| c.clone())
+        .unwrap_or(None)
+        .filter(|_| status.signal() == Some(libc::SIGKILL));
     let forwarded = FORWARDED.load(std::sync::atomic::Ordering::Relaxed) || closed.is_some();
     let info = EndInfo {
         code: status.code(),
