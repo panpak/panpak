@@ -2926,7 +2926,8 @@ The time is 20 seconds from the start of the view; a process that cannot be plac
 (a child between its `clone` and its `exec` still has the arguments of its parent), or when the time runs out; a state that cannot be read
 is "not on" at once. The check reads the processes every 100 ms, from the outer stub, which stays next to
 `bwrap` for such an app, and closes the app by ending the view. With `"chromium"`, a renderer is a process with `--type=renderer`; below
-the browser's PID namespace only renderers and zygotes (`--type=zygote`) are placed, and the browser is placed by the structure of the
+the browser's PID namespace only renderers, zygotes (`--type=zygote`) and the utility processes that the zygote starts with their own
+sandbox (`--type=utility`, which MUST have a seccomp filter more than the browser, as a renderer) are placed, and the browser is placed by the structure of the
 view, not by what it writes: process 2 of the view, the child of the init of `bwrap`, with a seccomp filter more than that init (a process
 that leaves its parent goes to the init and is never taken for the browser). The app turned its own sandbox off when the browser or a renderer has `--no-sandbox`. `inspect` reads the same
 state from the running copies of the app; nothing is saved. It shows one line, and for two states a detail under it:

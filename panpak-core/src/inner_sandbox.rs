@@ -42,6 +42,9 @@ pub struct Profile {
 pub struct Pages {
     /// The argument of a page process: each one MUST be in a PID namespace below the main process's and have a seccomp filter more than it.
     pub page: &'static str,
+    /// The arguments of the other sandboxed processes that may live below the main process: each one MUST have a seccomp filter more than
+    /// the main process, as a page, but none of them is needed for "on".
+    pub sandboxed_below: &'static [&'static str],
     /// The arguments of the processes that may live in a PID namespace below the view without being pages. Any other process there counts
     /// against "on".
     pub helpers_below: &'static [&'static str],
@@ -65,6 +68,9 @@ pub const CHROMIUM: Profile = Profile {
     pages: Pages {
         // The renderers show the web pages: Chromium puts each one in a PID namespace of its own and engages its seccomp-bpf in it.
         page: "--type=renderer",
+        // The zygote also starts sandboxed utility processes (a PID namespace of their own, Chromium's filter); those with no sandbox
+        // live in the view itself and are not looked at (measured on 2026-12-14 with Brave 1.101.63 and ungoogled-chromium 159).
+        sandboxed_below: &["--type=utility"],
         // The zygote that starts them lives in the first PID namespace below the view, with no filter of its own (measured on 2026-11-27,
         // docs/bench-data/0010/h1h2-20261127: zygotes with one filter, renderers with two and three levels of NSpid).
         helpers_below: &["--type=zygote"],
@@ -221,6 +227,15 @@ pub fn judge(profile: &Profile, main: i32, procs: &[Proc]) -> Verdict {
         .iter()
         .filter(|p| p.pid != main && p.depth > m.depth && !has(p, rules.page))
     {
+        if rules.sandboxed_below.iter().any(|h| has(p, h)) {
+            if p.filters <= m.filters {
+                return Verdict::NotOn(format!(
+                    "the sandboxed process {} has {} seccomp filters, not more than the {} of the main process",
+                    p.pid, p.filters, m.filters
+                ));
+            }
+            continue;
+        }
         if !rules.helpers_below.iter().any(|h| has(p, h)) {
             return Verdict::NotOn(format!(
                 "the process {} lives in a PID namespace below the app and is neither a page nor a helper of the profile",
@@ -612,9 +627,26 @@ mod tests {
         let mut bare = t.clone();
         bare.iter_mut().find(|x| x.pid == 101).unwrap().filters = 1;
         assert!(matches!(judge(p, 11, &bare), Verdict::NotOn(w) if w.contains("101")));
-        // A process below the view that is neither a renderer nor a zygote counts against.
+        // A sandboxed utility process below the view, as the zygote starts it (with Chromium's filter): it does not count against.
+        let mut util = t.clone();
+        util.push(ns(
+            proc(
+                43,
+                15,
+                4,
+                2,
+                &["/t/brave", "--type=utility", "--utility-sub-type=x"],
+            ),
+            1,
+        ));
+        assert_eq!(judge(p, 11, &util), Verdict::On);
+        // The same without Chromium's filter: not on, naming it.
+        let mut bare_util = t.clone();
+        bare_util.push(ns(proc(44, 15, 4, 1, &["/t/brave", "--type=utility"]), 1));
+        assert!(matches!(judge(p, 11, &bare_util), Verdict::NotOn(w) if w.contains("44")));
+        // A process below the view that is neither a renderer, a sandboxed utility nor a zygote counts against.
         let mut odd = t.clone();
-        odd.push(proc(40, 15, 3, 1, &["/t/brave", "--type=utility"]));
+        odd.push(proc(40, 15, 3, 2, &["/t/brave", "--type=gpu-process"]));
         assert!(matches!(judge(p, 11, &odd), Verdict::NotOn(w) if w.contains("40")));
         // Other processes in the view itself are not looked at (a utility process, a helper the app runs).
         let mut busy = t.clone();
