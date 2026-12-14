@@ -2432,9 +2432,10 @@ socket named by `WAYLAND_DISPLAY`, the journal sockets `/run/systemd/journal/soc
 That protocol carries sound only: pipewire-pulse makes no object for a video node, so `audio` gives no camera and no stream of screen
 sharing. In the view, when that socket exists, the runtime sets `PULSE_SERVER` to `unix:` and its path (§9.1).
 `sockets_allow` is accepted when at least one of Landlock V9 and the view is available. An entry of `sockets_allow` MUST name a socket
-itself: the runtime puts an entry in the view and gives it a Landlock rule only when the path, not followed if it is a link, is a socket.
-A folder (which would open every socket under it), a link or a file is left out with a warning, and the app does not get it. An entry
-that names the PulseAudio socket (`.../pulse/native`) is shown with the row of `audio`, once.
+itself: the runtime puts an entry in the view and gives it a Landlock rule only when its last part, not followed if it is a link, is a
+socket. A folder (which would open every socket under it), a link or a file is left out with a warning, and the app does not get it.
+Links in earlier parts of the path are followed (`/var/run` is a link on most systems), so the rows go by the file name, which is the
+socket's own: an entry whose last part is `native`, the name of the PulseAudio socket, is shown with the row of `audio`, once.
 
 The native socket of PipeWire (`$XDG_RUNTIME_DIR/pipewire-0`) is not part of `audio`: PipeWire takes an app of Panpak for a program of the
 host and shows it every node of the session, the cameras and the streams of other apps included (THREAT-MODEL.md, KL-30). An app that needs

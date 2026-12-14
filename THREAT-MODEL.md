@@ -930,8 +930,11 @@ Status of the project: pre-beta.
   lists the camera node and, while a screen cast of GNOME runs, its stream (`Stream/Output/Video`, `gnome-shell`), both with permissions
   `rwxm`. An entry of `sockets_allow` counts only when it is a socket itself (not a folder, a link or a file, PANPAK-FORMAT.md §9.2); before
   2026-12 an entry that named a folder, such as the runtime folder, opened every socket under it, PipeWire's among them, while `install`
-  showed one local service. A link swapped in between the check and the mount of bubblewrap by another running copy of the same app is
-  not covered by the view (Landlock V9 opens the socket without following a link). Without the view and below Landlock V9 path sockets
+  showed one local service. Links in earlier parts of an entry are followed, so the rows go by the file name of the socket (`bus`,
+  `pipewire-*`, `native`); another socket reached that way through a folder the app can write is shown as a local service with the path
+  the manifest gives. A link swapped in at the end of an entry between the check and the mount of bubblewrap, by another running copy of the
+  same app that can write that folder, is not covered: bubblewrap follows it, and in the view Landlock is applied after the mount, on the
+  socket it then finds. Without the view and below Landlock V9 path sockets
   are not blocked at all (the warning of §9.2), so there the split does not hold.
 - **KL-11 `/proc`, `/sys` and `/run` are readable without the view.** The app can list
   processes and read the system bus socket directory. With the view `/proc` shows only the

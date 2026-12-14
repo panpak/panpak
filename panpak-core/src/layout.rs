@@ -568,18 +568,30 @@ pub fn is_pipewire_socket(path: &str) -> bool {
         .is_some_and(|n| n.starts_with("pipewire-"))
 }
 
-/// True if a `sockets_allow` entry names the socket of the PulseAudio protocol (`.../pulse/native`): it gives what `audio` gives, and is shown
-/// with the row of `audio`.
+/// True if a `sockets_allow` entry may name the socket of the PulseAudio protocol: its last part is `native`, the name of that socket. Such an
+/// entry gives what `audio` gives and is shown with the row of `audio`. The last part is the socket itself (a link there is refused at the
+/// start), so neither `pulse//native`, `pulse/./native` nor a link in an earlier part of the path can hide it; a socket of another service with
+/// that name is shown as sound too, which says more, not less.
 pub fn is_pulse_socket(path: &str) -> bool {
-    path.ends_with("/pulse/native")
+    std::path::Path::new(path)
+        .components()
+        .next_back()
+        .is_some_and(|c| c.as_os_str() == "native")
 }
 
 #[cfg(test)]
 mod tests {
     #[test]
     fn the_pulse_socket_is_known_by_its_path() {
-        assert!(super::is_pulse_socket("$XDG_RUNTIME_DIR/pulse/native"));
-        assert!(super::is_pulse_socket("/run/user/1000/pulse/native"));
+        for p in [
+            "$XDG_RUNTIME_DIR/pulse/native",
+            "/run/user/1000/pulse/native",
+            "$XDG_RUNTIME_DIR/pulse//native",
+            "$XDG_RUNTIME_DIR/pulse/./native",
+            "$HOME/a-link-to-pulse/native",
+        ] {
+            assert!(super::is_pulse_socket(p), "{p}");
+        }
         assert!(!super::is_pulse_socket("$XDG_RUNTIME_DIR/pulse/native2"));
         assert!(!super::is_pulse_socket("$XDG_RUNTIME_DIR/pipewire-0"));
     }
