@@ -6191,7 +6191,8 @@ pub mod abi {
         pub max_steps: Option<usize>,
         #[doc(hidden)]
         pub max_bytes: Option<usize>,
-        /// The most names that one `list_at_most` has read (tests: the symbol check reads a folder only up to its bound).
+        /// The most names that one `list_at_most` has read (tests: the symbol check reads a folder only up to its bound). A listing cut past
+        /// its bound below a tree or a copy counts as `max + 1`, the most that `safefs::Dir::list_at_most` reads.
         #[doc(hidden)]
         pub most_names_listed: std::cell::Cell<usize>,
         /// The bytes of paths and names that the symbol checks of this cache have kept (`MAX_UNLOADABLE_BYTES`).
