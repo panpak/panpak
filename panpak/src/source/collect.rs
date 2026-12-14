@@ -333,7 +333,7 @@ fn walk_files(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 /// The folders where the image's loader looks for libraries: `ld.so.conf` and what it includes, then the standard ones.
-/// `collect` opens the image with `open_in_root` before it calls this, so a refused openat2 is PANPAK-E2010 there and a failure here means a missing file.
+/// `collect` opens the image with `open_in_root` before it calls this, so a refused openat2 is PANPAK-E2010 there; any other failure here (a file that is not there, or that cannot be read) is taken as a missing file.
 pub fn lib_dirs(root: &Path) -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = Vec::new();
     // The files of the image are read through it (`treefs`, `RESOLVE_IN_ROOT`): an absolute link or an `include` stays in the image.
@@ -448,7 +448,7 @@ fn glvnd_package(soname: &str) -> &'static str {
 
 /// Find a library by SONAME in the folders of the image: the real file, with its links followed inside the image by the kernel (`treefs`,
 /// `RESOLVE_IN_ROOT`: an absolute link starts again at the root of the image, a `..` stops at it), so the path found has no link and is in the image.
-/// `collect` opens the image with `open_in_root` before it calls this, so a refused openat2 is PANPAK-E2010 there and a failure here means a missing file.
+/// `collect` opens the image with `open_in_root` before it calls this, so a refused openat2 is PANPAK-E2010 there; any other failure here (a file that is not there, or that cannot be read) is taken as a missing file.
 pub fn find_lib(root: &Path, dirs: &[PathBuf], soname: &str) -> Option<PathBuf> {
     let image = panpak_core::treefs::Tree::open_in_root(root).ok()?;
     dirs.iter().find_map(|d| {
@@ -794,7 +794,7 @@ pub fn collect(i: &Inputs) -> Result<Collected> {
     }
     // 2. The toolkit: plugins and data from the image, read through it (`treefs`, `RESOLVE_IN_ROOT`): an absolute link of the image starts again
     // at its root and a `..` stops there, so no file of the machine that builds goes into the package. The image is opened here once: a system
-    // call filter that refuses openat2 is PANPAK-E2010 now, and a file that the later steps (`lib_dirs`, `find_lib`) cannot open is really missing.
+    // call filter that refuses openat2 is PANPAK-E2010 now, not "missing" in the later steps (`lib_dirs`, `find_lib`), which take any failure as a missing file.
     let image = panpak_core::treefs::Tree::open_in_root(i.root)?;
     let mut seeds_extra: Vec<PathBuf> = Vec::new();
     for (from, to, pats) in tk.plugins {

@@ -4375,7 +4375,7 @@ pub mod abi {
 
     /// `host_libs` of the system at `root` (`/` for this one; `panpak floor-check` gives the copy of another system): its library cache
     /// (`etc/ld.so.cache`), else the scan of its library folders. The paths are paths of this machine (`in_root`). `panpak floor-check` opens the
-    /// copy with `open_in_root` before, so a refused openat2 is PANPAK-E2010 there, and an empty map here means a copy without libraries.
+    /// copy with `open_in_root` before, so a refused openat2 is PANPAK-E2010 there; any other failure here gives an empty map, taken as a copy without libraries.
     pub fn host_libs_in(root: &Path) -> HashMap<String, PathBuf> {
         let sys = if root == Path::new("/") {
             None

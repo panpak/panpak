@@ -241,7 +241,7 @@ pub fn glibc_of_system() -> Option<String> {
 }
 
 /// `glibc_of_system` of the system at `root` (`panpak floor-check` gives the copy of another system, and opens it with `open_in_root` before: a
-/// refused openat2 is PANPAK-E2010 there, not `None` here).
+/// refused openat2 is PANPAK-E2010 there; any other failure is `None` here).
 pub fn glibc_of(root: &std::path::Path) -> Option<String> {
     let libc = crate::abi::host_libs_in(root).remove("libc.so.6")?;
     if root == std::path::Path::new("/") {
