@@ -468,30 +468,37 @@ fn main_programs_within(
 }
 
 /// The path of the tree that `path` leads to through the links of the tree (`links`: a link and its target, relative to the link's folder); `None` when it leaves
-/// the tree, is absolute, or goes through more than 8 links.
+/// the tree, is absolute, or goes through more than 8 links. Each folder on the way is followed too, as the kernel does: with `usr/lib/app -> ../../opt/app`,
+/// `usr/lib/app/helper` leads to `opt/app/helper`, and a `..` after a link goes up from where the link leads.
 fn follow(path: &str, links: &HashMap<String, String>) -> Option<String> {
-    let mut cur = path.to_string();
-    for _ in 0..8 {
-        let Some(target) = links.get(&cur) else {
-            return Some(cur);
-        };
-        if target.starts_with('/') {
-            return None;
-        }
-        let mut parts: Vec<&str> = cur.split('/').collect();
-        parts.pop();
-        for c in target.split('/') {
-            match c {
-                "" | "." => {}
-                ".." => {
-                    parts.pop()?;
+    let mut todo: std::collections::VecDeque<String> =
+        path.split('/').map(str::to_string).collect();
+    let mut done: Vec<String> = Vec::new();
+    let mut hops = 0;
+    while let Some(c) = todo.pop_front() {
+        match c.as_str() {
+            "" | "." => {}
+            ".." => {
+                done.pop()?;
+            }
+            _ => {
+                done.push(c);
+                let Some(target) = links.get(&done.join("/")) else {
+                    continue;
+                };
+                hops += 1;
+                if hops > 8 || target.starts_with('/') {
+                    return None;
                 }
-                c => parts.push(c),
+                // The link is replaced by its target, read from the link's folder; the rest of the path comes after it.
+                done.pop();
+                for t in target.split('/').rev() {
+                    todo.push_front(t.to_string());
+                }
             }
         }
-        cur = parts.join("/");
     }
-    None
+    Some(done.join("/"))
 }
 
 /// The hash that `[abi].modules` holds: BLAKE3 of the text, in hex.
@@ -897,6 +904,37 @@ mod tests {
         assert!(follow("usr/bin/out", &links).is_none());
         assert!(follow("usr/bin/abs", &links).is_none());
         assert!(follow("usr/bin/loop", &links).is_none());
+    }
+
+    #[test]
+    fn a_link_to_a_folder_on_the_way_is_followed_too() {
+        let links: HashMap<String, String> = [
+            ("usr/lib/app", "../../opt/app"),
+            ("opt/app/helper", "helper.bin"),
+            ("usr/lib/out", "../../.."),
+            ("a/b", "../c"),
+            ("c/d", "../a/b/d"),
+        ]
+        .into_iter()
+        .map(|(a, b)| (a.to_string(), b.to_string()))
+        .collect();
+        // A folder that is a link, then a file that is a link.
+        assert_eq!(
+            follow("usr/lib/app/helper", &links).as_deref(),
+            Some("opt/app/helper.bin")
+        );
+        assert_eq!(
+            follow("usr/lib/app/plugins/x.so", &links).as_deref(),
+            Some("opt/app/plugins/x.so")
+        );
+        // `..` after a link goes up from where the link leads (opt/app/.. is opt).
+        assert_eq!(
+            follow("usr/lib/app/../other", &links).as_deref(),
+            Some("opt/other")
+        );
+        // A folder link that leaves the tree, and a loop through folders.
+        assert!(follow("usr/lib/out/etc/passwd", &links).is_none());
+        assert!(follow("a/b/d", &links).is_none());
     }
 
     #[test]
