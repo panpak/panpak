@@ -127,6 +127,9 @@ msgstr ""
 msgid "High risk"
 msgstr ""
 
+msgid "If a virtual camera (such as OBS's) stops while this app is open, this app can take its place for the other apps."
+msgstr ""
+
 msgid "If you do not accept, you stay on the current version."
 msgstr ""
 

@@ -153,7 +153,10 @@ msgid "Play sound and use the microphone"
 msgstr "Riprodurre l'audio e usare il microfono"
 
 msgid "Can access the camera without requiring additional confirmation each time it is used."
-msgstr "Può usare la fotocamera senza chiedere ogni volta una conferma."
+msgstr "Può accedere alla fotocamera senza che venga richiesta un'ulteriore conferma a ogni utilizzo."
+
+msgid "If a virtual camera (such as OBS's) stops while this app is open, this app can take its place for the other apps."
+msgstr "Se una fotocamera virtuale (come quella di OBS) si ferma mentre questa app è aperta, questa app può prendere il suo posto per le altre app."
 
 msgid "Print on the printers set up on this computer"
 msgstr "Stampare sulle stampanti configurate su questo computer"

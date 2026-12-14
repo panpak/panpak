@@ -118,7 +118,7 @@ pub static ROWS: &[Row] = &[
     row("devices", Level::Attention, "input-gaming-symbolic", "\u{2328}", "Be told when devices are plugged in or removed ({subject})",
         "It receives the notices that the system sends about devices that come and go, with their names and numbers.", ""),
     row("camera", Level::Attention, "camera-web-symbolic", "\u{25c9}", "Can access the camera without requiring additional confirmation each time it is used.",
-        "", ""),
+        "If a virtual camera (such as OBS's) stops while this app is open, this app can take its place for the other apps.", ""),
     row("exec-written", Level::Attention, "system-run-symbolic", "\u{2699}", "Run programs that it downloads",
         "Programs that the app writes into its own folders (downloaded, unpacked or built) can be run. Without this, nothing it can write can be executed.", ""),
     row("files-chosen", Level::Normal, "document-open-symbolic", "\u{25a4}", "Open and save the files you choose in the file window of your desktop",
@@ -963,6 +963,10 @@ mod tests {
         assert_eq!(
             its[1].text,
             "Can access the camera without requiring additional confirmation each time it is used."
+        );
+        assert_eq!(
+            its[1].detail,
+            "If a virtual camera (such as OBS's) stops while this app is open, this app can take its place for the other apps."
         );
         let pad = items_in(None, &man("[permissions]\ndevices=[\"gamepad\"]\n"));
         assert_eq!(
