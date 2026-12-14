@@ -117,6 +117,23 @@ def main():
         manifest = manifest_of(out3, tmp, env)
         assert 'entry = "opt/tool/program/tool.bin"' in manifest, f'the entry is not the file the link leads to:\n{p.stdout}{p.stderr}\n{manifest}'
         print('  Exec= names a relative link: the entry is the program it leads to')
+
+        # The program is <name>.bin and the authors put the script that starts it next to it (LibreOffice: soffice next to soffice.bin): the
+        # script is the entry, through bin/.panpak-run since it is not an ELF program; --entry still chooses another.
+        script = lnk / 'opt/tool/program/tool'
+        script.write_text('#!/bin/sh\nexec "$(dirname "$0")/tool.bin" "$@"\n')
+        script.chmod(0o755)
+        squash(lnk, tmp / 'script.squashfs')
+        out4 = tmp / 'script.panpak'
+        p = run([BIN / 'panpak', 'convert', tmp / 'script.squashfs', '--id', ID, '--stub', BIN / 'panpak-stub', '--secret-file', tmp / 'secret.key', '-o', out4], env)
+        manifest = manifest_of(out4, tmp, env)
+        assert 'entry = "bin/.panpak-run"' in manifest, f'the script next to tool.bin is not the entry:\n{p.stdout}{p.stderr}\n{manifest}'
+        assert 'the script next to opt/tool/program/tool.bin that starts it' in p.stdout, f'convert does not say which script it took:\n{p.stdout}{p.stderr}'
+        out5 = tmp / 'script-entry.panpak'
+        p = run([BIN / 'panpak', 'convert', tmp / 'script.squashfs', '--id', ID, '--stub', BIN / 'panpak-stub', '--secret-file', tmp / 'secret.key', '--entry', 'opt/tool/program/tool.bin', '-o', out5], env)
+        manifest = manifest_of(out5, tmp, env)
+        assert 'entry = "opt/tool/program/tool.bin"' in manifest, f'--entry no longer wins over the script:\n{p.stdout}{p.stderr}\n{manifest}'
+        print('  a script next to <name>.bin: it is the entry, and --entry still chooses another')
         print('convert links PASS')
         subprocess.run(['chmod', '-R', 'u+w', str(tmp)], check=False)
 

@@ -2223,6 +2223,10 @@ here, so that they can go together with `convert`:
   Qt whenever it carries the core, and the same lack is an error.
 - **The start of the original file.** When the entry of the AppImage is not an ELF program (a script such as `AppRun`), `convert` makes
   `bin/.panpak-run`, which sets `APPDIR` to the root of the tree and runs it; nothing else of the AppImage launcher is kept (QUICKSTART.md).
+- **The script that starts the program.** When the program that `Exec=` names (through links inside the tree) is `<name>.bin` and its folder
+  has a regular executable file `<name>` that starts with `#!`, `convert` takes that script as the entry: it is how the authors of the app
+  start it, while an AppImage may name the binary itself. Being a script, it gets `bin/.panpak-run` (the rule above) and the record of the
+  environment at the first start (§7.5). `--entry` chooses another. A built package names its entry itself.
 
 No field of the format exists only for conversions beyond `[origin]`, and a Reader tells a conversion by `[origin]` alone.
 

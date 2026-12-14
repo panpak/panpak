@@ -4,6 +4,14 @@
 
 - **`./build.sh --no-install`** builds and stops there: the panpak and the runtime installed for this user are left as they are. Without the
   option `build.sh` updates them at its end, as before. A build for tests uses it; `tests/build-no-install-test.sh` checks it.
+- **A converted LibreOffice opens its window at the first start.** Its AppImage names `soffice.bin`, which with a new profile creates it, exits with the code 81
+  ("start me again") and opens no window; Panpak then said that the app did not start. `convert` now takes as the entry the script that the authors of an app
+  put next to a `<name>.bin` program (`<name>`, executable, starting with `#!`): LibreOffice's `soffice`, which runs `oosplash`, which starts LibreOffice again
+  after the code 81, as on Flathub (PANPAK-FORMAT.md §7.9, a rule of converted packages only). The script must be a regular file, not a link. Checked on
+  Ubuntu 24.04: the first start opens Writer, with no warning; of the 27 test AppImages that can be listed, only LibreOffice has such a pair. What changes with it:
+  the entry of the package is `bin/.panpak-run`, so the first start of each version records the environment of the script (§7.5), and `oosplash` stays
+  alive while LibreOffice runs; the choice of every library copy is the same, but the symbol check reads 210 files instead of 406, because it takes the
+  folder of the entry (`bin/`) and the plug-ins of `program/` that no main program needs are no longer read, as for every app whose entry is a script.
 - **The symbol check leaves out the files that cannot load here.** A plug-in or a program in the folder of the entry whose library is found nowhere (LibreOffice's
   KDE and Java plug-ins on a system without KF5 or Java) made `install` say that the app may stop and `doctor` say KO, while the app worked: the loader refuses such
   a file before it looks for any symbol. Now such a file, and one that needs it, is left out: its missing symbols do not count, and its symbols are not offered

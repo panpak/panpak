@@ -5229,7 +5229,14 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
             }
         }
         let found = found.with_context(|| format!("entry not found for Exec={e} (use --entry)"))?;
-        entry_through_links(&tree_fs, &found)?
+        let program = entry_through_links(&tree_fs, &found)?;
+        match launcher_script_of(&tree_fs, &program) {
+            Some(script) => {
+                println!("convert: NOTE: the entry is {script}, the script next to {program} that starts it (use --entry to choose another)");
+                script
+            }
+            None => program,
+        }
     } else {
         anyhow::bail!("Exec not found in .desktop (use --entry)");
     };
@@ -5667,6 +5674,29 @@ fn entry_through_links(tree: &panpak_core::treefs::Tree, rel: &str) -> Result<St
         .filter(|p| !p.is_empty())
         .map(str::to_string)
         .ok_or_else(leads_out)
+}
+
+/// The script that starts `program` (a path of the tree), when the authors of the app made one: `program` is `<dir>/<name>.bin` and
+/// `<dir>/<name>` is an executable regular file that starts with `#!`. It is the program the app is meant to be started with (it sets up
+/// what the binary needs, as LibreOffice's `soffice` runs `oosplash`, which starts `soffice.bin` again when it asks so with the code 81),
+/// while an AppImage may name the binary itself. A rule of converted packages only (PANPAK-FORMAT.md §7.9); `--entry` overrides it.
+fn launcher_script_of(tree: &panpak_core::treefs::Tree, program: &str) -> Option<String> {
+    use std::io::Read;
+    use std::os::unix::fs::PermissionsExt;
+    let script = program.strip_suffix(".bin")?;
+    if script.is_empty() || script.ends_with('/') {
+        return None;
+    }
+    let md = tree.symlink_metadata(Path::new(script)).ok()?;
+    if !md.file_type().is_file() || md.permissions().mode() & 0o111 == 0 {
+        return None;
+    }
+    let mut head = [0u8; 2];
+    tree.open_regular(Path::new(script))
+        .ok()?
+        .read_exact(&mut head)
+        .ok()?;
+    (head == *b"#!").then(|| script.to_string())
 }
 
 fn indispensable_dropped_link(
@@ -10737,6 +10767,48 @@ mod tests {
             format!("{e:#}").contains("leads out of the AppImage"),
             "{e:#}"
         );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_script_next_to_a_dot_bin_program_is_the_entry_only_when_it_is_an_executable_script() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = scratch("launcher-script");
+        let t = d.join("tree");
+        std::fs::create_dir_all(t.join("p")).unwrap();
+        let put = |name: &str, body: &[u8], mode: u32| {
+            std::fs::write(t.join(name), body).unwrap();
+            std::fs::set_permissions(t.join(name), std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        put("p/soffice.bin", b"\x7fELF", 0o755);
+        put("p/soffice", b"#!/bin/sh\nexec oosplash \"$@\"\n", 0o755);
+        put("p/notexec.bin", b"\x7fELF", 0o755);
+        put("p/notexec", b"#!/bin/sh\n", 0o644);
+        put("p/elf.bin", b"\x7fELF", 0o755);
+        put("p/elf", b"\x7fELF", 0o755);
+        put("p/alone.bin", b"\x7fELF", 0o755);
+        put("p/plain", b"\x7fELF", 0o755);
+        put("p/link.bin", b"\x7fELF", 0o755);
+        put("p/target", b"#!/bin/sh\n", 0o755);
+        std::os::unix::fs::symlink("target", t.join("p/link")).unwrap();
+        put(".bin", b"\x7fELF", 0o755);
+        let tf = panpak_core::treefs::Tree::open(&t).unwrap();
+        assert_eq!(
+            super::launcher_script_of(&tf, "p/soffice.bin").as_deref(),
+            Some("p/soffice")
+        );
+        // Not executable, not a script, missing, a link, no `.bin`, nothing before `.bin`: the program stays the entry.
+        for program in [
+            "p/notexec.bin",
+            "p/elf.bin",
+            "p/alone.bin",
+            "p/link.bin",
+            "p/plain",
+            ".bin",
+            "p/.bin",
+        ] {
+            assert_eq!(super::launcher_script_of(&tf, program), None, "{program}");
+        }
         let _ = std::fs::remove_dir_all(&d);
     }
 
