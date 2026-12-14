@@ -10,7 +10,7 @@ and `apps.example.toml`, which has the three recipes of step 13a and nothing of 
     id = "org.example.App"          # AppImage: the id of the package (convert --id)
     url = "https://..."             # AppImage: where to download it
     sha256 = "<64 hex>"             # AppImage: the hash that the download must have (without it the run says it was not checked)
-    convert_opts = ["--entry", "usr/bin/app"]
+    convert_opts = ["--version", "1.2.3", "--entry", "usr/bin/app"]   # --version when the AppImage has no X-AppImage-Version=
     conversion = "gimp"             # AppImage: the options of a conversion of bench/silverblue/conversions/conversions.toml (entry, appended text, window class,
                                     # permissions; the SHA-256 and the version of the file that `url` names). No convert_opts, sha256 or permissions with it.
     permissions = "[permissions]\\nx11 = true\\n"   # AppImage: the [permissions] block added to the converted package

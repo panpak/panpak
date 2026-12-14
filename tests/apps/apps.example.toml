@@ -13,7 +13,7 @@
 #   id = "org.example.MyApp"
 #   url = "https://example.invalid/MyApp-x86_64.AppImage"
 #   sha256 = "<64 hex digits>"
-#   convert_opts = ["--entry", "usr/bin/myapp"]
+#   convert_opts = ["--version", "1.2.3", "--entry", "usr/bin/myapp"]   (--version when the AppImage has no X-AppImage-Version=)
 #   (or conversion = "gimp": the options of bench/silverblue/conversions/conversions.toml, see docs/APP-HARNESS.md)
 #   permissions = "[permissions]\nx11 = true\n"
 

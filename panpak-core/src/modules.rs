@@ -425,6 +425,8 @@ fn main_programs_within(
     let mut visited: HashSet<String> = HashSet::from([entry.to_string()]);
     let mut level = vec![entry.to_string()];
     let (mut lookups, mut bytes) = (0usize, 0usize);
+    // Each file of the tree is followed once: `follow` walks the path a component at a time, and a name may be met many times.
+    let mut followed: HashMap<&str, Option<String>> = HashMap::new();
     for depth in 0..=SCRIPT_DEPTH {
         let mut next = Vec::new();
         for script in &level {
@@ -445,7 +447,11 @@ fn main_programs_within(
                     if lookups > max_lookups {
                         return programs.to_vec();
                     }
-                    let Some(target) = follow(f, links) else {
+                    let Some(target) = followed
+                        .entry(f)
+                        .or_insert_with(|| follow(f, links))
+                        .clone()
+                    else {
                         continue;
                     };
                     if is_program.contains(target.as_str()) {
@@ -473,17 +479,25 @@ fn main_programs_within(
 fn follow(path: &str, links: &HashMap<String, String>) -> Option<String> {
     let mut todo: std::collections::VecDeque<String> =
         path.split('/').map(str::to_string).collect();
-    let mut done: Vec<String> = Vec::new();
+    // The path so far, kept as it grows (`ends`: where each component ends in it), so that each step costs one lookup and no new string.
+    let mut done = String::new();
+    let mut ends: Vec<usize> = Vec::new();
     let mut hops = 0;
     while let Some(c) = todo.pop_front() {
         match c.as_str() {
             "" | "." => {}
             ".." => {
-                done.pop()?;
+                ends.pop()?;
+                done.truncate(ends.last().copied().unwrap_or(0));
             }
             _ => {
-                done.push(c);
-                let Some(target) = links.get(&done.join("/")) else {
+                let before = done.len();
+                if before > 0 {
+                    done.push('/');
+                }
+                done.push_str(&c);
+                let Some(target) = links.get(&done) else {
+                    ends.push(done.len());
                     continue;
                 };
                 hops += 1;
@@ -491,14 +505,14 @@ fn follow(path: &str, links: &HashMap<String, String>) -> Option<String> {
                     return None;
                 }
                 // The link is replaced by its target, read from the link's folder; the rest of the path comes after it.
-                done.pop();
+                done.truncate(before);
                 for t in target.split('/').rev() {
                     todo.push_front(t.to_string());
                 }
             }
         }
     }
-    Some(done.join("/"))
+    Some(done)
 }
 
 /// The hash that `[abi].modules` holds: BLAKE3 of the text, in hex.

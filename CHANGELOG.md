@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **A program reached through a folder that is a link is found as a main program.** `pack` follows the links of the tree to tell which programs
+  the start scripts run (PANPAK-FORMAT.md §7.2); it looked up only the whole path as a link, so `usr/lib/app/helper` with `usr/lib/app ->
+  ../../opt/app` was not found. It now goes a component at a time, as the kernel does, with the same limits (8 links, nothing absolute or out of
+  the tree), and follows each file once. A program found this way becomes a main program, so a library it needs and nobody has stops the install.
 - **`build` copies the plugins and data of its image through the image.** It read them by path, so a link of the image (`usr/share/glib-2.0 ->
   /usr/share/x`, a plugin that is a link to `/etc/passwd`) was followed on the machine that builds and a file of that machine could go into the
   package. Each plugin is now opened in the image and each data folder taken by its real path in the image (THREAT-MODEL.md, the row of
