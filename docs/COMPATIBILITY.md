@@ -180,6 +180,28 @@ the system's providers from `/usr/lib/x86_64-linux-gnu/enchant-2`. Text Editor 5
   and finds none there. With the system's copy, the system's providers are found. Not measured on Fedora.
 - The raw data are not in the repository.
 
+## The Qt of a converted app on a system with a complete Qt (measured 2026-12-14)
+
+QOwnNotes 26.10.9 converted from its AppImage aborted on Fedora 45 KDE ("Could not find the Qt platform plugin wayland/xcb"), and the AppImage
+started. Cause: 26 of the 45 Qt names of its `[abi].needs` are asked only by modules that the AppImage does not carry; the package did not cover
+its Qt, KDE's Qt 6.11.2 did, and the whole family came from the system while the platform plug-ins of the tree, built for Qt 6.10.2, stayed.
+Same start on Ubuntu 24.04 and Fedora (the program is run by its `PT_INTERP`; `/proc/self/exe` is the program, not the loader). It did not
+happen on Fedora 45 Silverblue GNOME (its Qt lacks `libQt6WebSockets`) nor on Ubuntu 24.04 (no Qt): a system with a complete Qt 6 is the
+condition, not Fedora. Files that ask the private API of Qt (`Qt_5_PRIVATE_API`, `Qt_6_PRIVATE_API`) were found in 16 of 16 trees with Qt
+among 28 packages, 5 to 163 files each, and not only plug-ins: the programs of Shotcut, Audacity, PCSX2, Nextcloud and MuseScore ask it too.
+
+`doctor --details` of 28 packages with the previous rule and with the rule of §7 (rule 3), Qt names from the system, before and after:
+
+| system | QOwnNotes | Shotcut | FreeCAD | other packages |
+|---|---|---|---|---|
+| Ubuntu 26.04.1, partial Qt 6 | 2 -> 0 | 1 -> 0 | 0 -> 0 | unchanged |
+| Fedora 45 KDE, Qt 6.11.2 | 47 -> 0 | 66 -> 0 | 16 -> 0 | unchanged |
+
+The names that are not available after the change are asked only by modules: QOwnNotes `libQt6EglFSDeviceIntegration` (eglfs) and
+`libQt6WlShellIntegration` (the old wl-shell plug-in), Shotcut `libQt6WlShellIntegration`, FreeCAD on KDE 14 PySide6 modules (Qt3D, Charts,
+DataVisualization, Graphs, Multimedia, Quick3D, SpatialAudio), whose KDE copies ask `Qt_6.11` of `libQt6Core` while FreeCAD carries Qt 6.8:
+they load neither in the AppImage nor with the previous rule.
+
 ## The floor systems of the CI (2026-12-06)
 
 The `floor` job (docs/CI.md, decision 0011 D3) checks a test package built on debian-13 against three systems with the libraries that Panpak takes

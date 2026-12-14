@@ -7363,9 +7363,13 @@ fn modules_not_available(
 }
 
 /// The secondary programs of an app that will not work on this system (PANPAK-FORMAT.md §7.2), each with the libraries it lacks: neither the package nor the
-/// system has them. From the signed report and the libraries of the system now: a library installed later takes the program off the list.
-fn programs_not_working(report: &panpak_core::modules::Report) -> Vec<(String, Vec<String>)> {
-    if report.secondary.iter().all(|s| s.libs.is_empty()) {
+/// system has them. From the signed report and the libraries of the system now: a library installed later takes the program off the list. Only for a converted
+/// package (§7.8): for a built one such a library is an error where the app is made ready.
+fn programs_not_working(
+    report: &panpak_core::modules::Report,
+    converted: bool,
+) -> Vec<(String, Vec<String>)> {
+    if !converted || report.secondary.iter().all(|s| s.libs.is_empty()) {
         return Vec::new();
     }
     let host = panpak_core::abi::host_libs();
@@ -7408,7 +7412,7 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
     let unavailable = modules_not_available(report.as_ref());
     let not_working = report
         .as_ref()
-        .map(programs_not_working)
+        .map(|r| programs_not_working(r, man.origin.is_some()))
         .unwrap_or_default();
     let key = man
         .trust
@@ -8346,7 +8350,7 @@ fn cmd_install(
     // The programs of the app that will not work here, from the signed report of the tree that `prepare` made (PANPAK-FORMAT.md §7.2).
     let tree = store.join("trees").join(panpak_core::hex(&ft.root));
     if let Ok(Some(report)) = panpak_core::modules::load_from_tree(&tree, &man) {
-        let missing = programs_not_working(&report);
+        let missing = programs_not_working(&report, man.origin.is_some());
         if !missing.is_empty() {
             eprintln!(
                 "{}",
@@ -8935,7 +8939,7 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
                 // The libraries that no program asks for (only modules do): left out when nothing provides them.
                 let allowed: Vec<String> = report
                     .as_ref()
-                    .map(|r| r.optional_of(&need))
+                    .map(|r| r.optional_of(&need, man.origin.is_some()))
                     .unwrap_or_else(|| need.clone());
                 let tree = store.join("trees").join(panpak_core::hex(&ft.root));
                 // The files of the tree are read through `treefs` (never out of the tree).
@@ -9007,7 +9011,7 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
                         }
                         for (program, libs) in report
                             .as_ref()
-                            .map(programs_not_working)
+                            .map(|r| programs_not_working(r, man.origin.is_some()))
                             .unwrap_or_default()
                         {
                             println!("NOTE program {program}: will not work here; missing libraries: {} (installing them is enough: the app need not be installed again)", libs.join(", "));

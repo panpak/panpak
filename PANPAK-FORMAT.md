@@ -1491,7 +1491,9 @@ only: it takes `lib*.so*`, the loader and any file with `.so` in its name. The r
      `prefer_host` names the whole family or none of it: a package whose `prefer_host` names a part of it while it carries a member is refused
      at the start, and `panpak build` refuses such a `collect.prefer_host`.
      A name that only a module asks for (§7.2) and that neither side has is not a member: that module is not available, the app starts,
-     and `panpak doctor` names the library and the modules that will not load. When
+     and `panpak doctor` names the library and the modules that will not load. A name that only modules ask does not count for "complete"
+     either (rule 3): it comes from the side chosen when that side has it, and otherwise it is not available. When every name that the app
+     asks is one that only modules ask, every member counts. When
      `prefer_host` names the whole family, all the members come from the system, and one that the system lacks stops the start.
      When neither side has all the members, the start is refused: a member that neither has is named as a missing library, and otherwise the
      message says that the family is incomplete on both sides. A package that has none of the family (built before this rule) follows the same
@@ -1524,10 +1526,16 @@ only: it takes `lib*.so*`, the loader and any file with `.so` in its name. The r
      host, never a mix, because the libraries of a family are built against
      each other and a mix dies with missing symbols (observed: a bundled GLib
      older than the system `libgobject`, `g_free_sized` not found). If the
-     bundle has every library of the family that the package needs, the bundle
-     is used; otherwise, if the host has them all, the host; otherwise each
-     library follows the general rule. The families are: Qt (`libQt5*`,
-     `libQt6*`, `libKF5*`, `libKF6*`, with the core library in the bundle); GLib
+     bundle has every library of the family that a main program needs (the
+     *required* names of §7.2), the bundle is used; otherwise, if the host has
+     them all, the host; otherwise each library follows the general rule. A name
+     of the family that only modules or secondary programs ask does not count:
+     it comes from the side chosen when that side has it, and otherwise it is
+     not available (the modules that ask for it do not load, §7.2), never from
+     the other side. A family that no main program uses counts every name, and
+     so does a package without the report of the modules. The families are: Qt (`libQt5*`,
+     `libQt6*`, `libKF5*`, `libKF6*`, with the core library in the bundle, and
+     the rule below for a package that keeps its own Qt); GLib
      (`libglib-2.0`, `libgobject-2.0`, `libgio-2.0`, `libgmodule-2.0`,
      `libgthread-2.0`), whose side is chosen by the rules of the GLib family
      (§7.7) before this rule when the family applies, so that only that side is left to it; GTK with the libraries whose types it shares (`libgtk-*`,
@@ -1536,6 +1544,20 @@ only: it takes `lib*.so*`, the loader and any file with `.so` in its name. The r
      `libcairo`, `libcairo-gobject`, `libepoxy`, `libgraphene-1.0`); GStreamer
      (`libgst*`); FFmpeg (`libavcodec`, `libavformat`, `libavutil`,
      `libswresample`, `libswscale`, `libavfilter`, `libavdevice`, `libpostproc`).
+     *A package that keeps its own Qt.* A package that carries the core of Qt
+     (`libQt5Core.so.5`, `libQt6Core.so.6`) and is built from source keeps
+     that Qt whole: its copy for every Qt name it carries, never one of the
+     system's; a Qt name that a main program needs and the package lacks is
+     an error when the app is made ready. A conversion (§7.9) keeps its Qt when
+     a file of its tree asks the private API of it (`Qt_5_PRIVATE_API`,
+     `Qt_6_PRIVATE_API` in its version needs): such a file (a platform plug-in,
+     often the program itself) runs only with the Qt release it was built with
+     (a platform plug-in of Qt 6.10 does not load with Qt 6.11, and the app
+     aborts). The runtime reads the entry, then the ELF files of the inventory
+     that are not Qt libraries, in name order, at most 4,096 of them; past
+     that a conversion keeps its Qt. A name that only modules ask and the
+     package lacks is not available. `prefer_host` still wins, and the symbol
+     check never moves a Qt that the package keeps.
   4. *Symbol check*: after these rules the runtime reads the ELF files of the
      entry, the executables next to it, the chosen libraries, the loader and the
      system libraries that those need in turn, and looks for non-weak undefined
@@ -1548,7 +1570,7 @@ only: it takes `lib*.so*`, the loader and any file with `.so` in its name. The r
      libraries are not tried again. It stops when nothing is undefined, when no
      library can move, or after 8 steps. It never moves a library of exception 1,
      `libstdc++` or `libgcc_s` (exception 2), a library named in `prefer_host`,
-     nor anything in world B. If symbols remain undefined,
+     a Qt that the package keeps (rule 3), nor anything in world B. If symbols remain undefined,
      the app still installs and starts, the runtime prints a warning with the
      files and symbols when the resolution is computed (by `install`, `update`
      and `repair`, or at a start whose cached decision no longer holds), and
@@ -1599,18 +1621,19 @@ or bundle) are decided with the same policy. Without this (in the time when `LD_
 libdirs in `LD_LIBRARY_PATH` would shadow system libs for transitives,
 mixing versions (observed: newer host libgio + older bundle
 libmount). Never a silent fallback: a missing library that a main program needs stays a hard
-error; one that only modules or secondary programs need is left out, and said (§7.2).
+error; one that only modules need is left out, and said (§7.2). One that only secondary programs need is left out for a conversion (§7.9), and is an
+error for a package built from source.
 
 Libs in `prefer_host` MUST never be substituted: if missing on the
 host it is an error, never the bundle. `prefer_host` + included glibc
 is a combination rejected by `panpak pack`.
 
 The Qt/KF families (`libQt5*`, `libQt6*`, `libKF5*`, `libKF6*`) follow
-the same atomicity as glibc: if the bundle covers ALL needs of the
+the same atomicity as glibc: if the bundle covers ALL the required names of the
 family, the whole family comes from the bundle; otherwise, if the host
 covers all of them, the whole family comes from the host. Only if
 neither coverage is complete does it fall back to per-SONAME rules
-(known mix risk: see NOTE v1 below).
+(known mix risk: see NOTE v1 below). A package that keeps its own Qt follows rule 3 instead.
 
 ### 7.2 The report of the modules [NORMATIVE]
 
@@ -1668,8 +1691,9 @@ when every program is main, the form 2 otherwise; a tree with a path or a librar
 report that its Reader refuses would make the package impossible to install). In the form 2, the libraries that only secondary programs reach are not counted for the `module` lines.
 
 Resolution (§7) uses it: a library that is not required and that neither the system nor the tree provides is left out, and the app starts. The modules that ask for it do
-not load, and `panpak inspect` lists the library as "not available on this system". A secondary program that needs it does not start, as with the original file:
-`panpak install` names the programs that will not work on this computer and the libraries each lacks, and `panpak doctor` and `panpak inspect` say it too. A required
+not load, and `panpak inspect` lists the library as "not available on this system". For a conversion (§7.9), a library that only secondary programs need is left out
+in the same way: a secondary program that needs it does not start, as with the original file; `panpak install` names the programs that will not work on this computer
+and the libraries each lacks, and `panpak doctor` and `panpak inspect` say it too. For a package built from source such a library is required. A required
 library that nothing provides is an error where the app starts, and at install, as before. There is no way for an author to turn this off or on.
 
 A missing library is not written anywhere when the app is installed: it simply has no link in the farm. When it arrives on the system, the program works without installing
@@ -2010,9 +2034,11 @@ The farm has an entry for every member that the chosen side has. The symbol chec
 `libgthread-2.0.so.0` among its libraries, built or not, has its GLib decided by the rules of the Wayland family, with three differences:
 - the members that the package carries decide together: rules 1, 2 and 3 read the exported symbols of all of them, on each side;
 - rule 5: the package's copies win when the system lacks one of the members that the package carries;
-- the package's copies win only when the package carries every member that the files need. When it lacks one, that member could come only
-  from the system, next to the package's copies of the others: the family then does not apply, and the atomic rule of §7 (rule 3) decides as
-  before the family (the whole family from the system when the system has every member that the files need).
+- the package's copies win only when the package carries every member that a main program needs (the required names of §7.2). When it lacks
+  one, that member could come only from the system, next to the package's copies of the others: the family then does not apply, and the
+  atomic rule of §7 (rule 3) decides as before the family (the whole family from the system when the system has every member that the main
+  programs need). Where the package's copies win, a member that only modules ask and the package lacks is not available, never the
+  system's.
 
 A package that includes a glibc (§7) has no GLib family: all its libraries come from the package. The members of the side that loses are not
 used, and the symbol check never moves them. Reason: GIO loads the modules of its folder (GVfs, dconf, TLS, proxies) lazily, so a module built
@@ -2139,6 +2165,24 @@ The setting `translations.languages` (`it;de`, or `*` for every group) replaces 
 
 A runtime that does not know this rule sees a complete tree and starts it: the groups that are not written are only English text. `min_runtime` does
 not change.
+
+### 7.9 Rules that hold only for converted packages [NORMATIVE]
+
+A *converted* package is one whose signed manifest has `[origin]` (§3.1, written by `panpak convert`); every other package, built from source
+or packed by hand, is not. Conversion from an AppImage is a help for the first phase of Panpak, not its model: the model is the package built
+from source. For a conversion, "as the original file does" is the measure, so a few rules are softer than for a built package. They are all
+here, so that they can go together with `convert`:
+
+- **Secondary programs (§7.2).** A library that only a secondary program needs and that neither the system nor the tree has is left out: that
+  program does not start, as with the original file, and `install`, `doctor` and `inspect` name it. For a built package it is an error when
+  the app is made ready.
+- **A Qt that the package keeps (§7, rule 3).** A conversion keeps its own Qt only when a file of its tree asks the private API of that Qt; a
+  Qt name that a main program needs and the conversion lacks comes from the system, as the original file gets it. A built package keeps its
+  Qt whenever it carries the core, and the same lack is an error.
+- **The start of the original file.** When the entry of the AppImage is not an ELF program (a script such as `AppRun`), `convert` makes
+  `bin/.panpak-run`, which sets `APPDIR` to the root of the tree and runs it; nothing else of the AppImage launcher is kept (QUICKSTART.md).
+
+No field of the format exists only for conversions beyond `[origin]`, and a Reader tells a conversion by `[origin]` alone.
 
 ## 8. Out of scope of v1 [INFORMATIVE]
 

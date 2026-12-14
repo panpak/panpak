@@ -3030,6 +3030,95 @@ mod tests {
         );
     }
 
+    /// The side of a family counts only the names that a main program needs (PANPAK-FORMAT.md §7.1, rule 3): a name that only modules ask comes from
+    /// the side chosen when it has it, and is otherwise not available, never from the other side.
+    #[test]
+    fn the_side_of_a_family_counts_only_what_the_main_programs_need() {
+        use crate::abi::{decide, Source, GLVND_FAMILY};
+        use std::collections::HashMap;
+        use std::path::PathBuf;
+        let map = |names: &[&str], dir: &str| -> HashMap<String, PathBuf> {
+            names
+                .iter()
+                .map(|n| (n.to_string(), PathBuf::from(format!("{dir}/{n}"))))
+                .collect()
+        };
+        let strings =
+            |names: &[&str]| -> Vec<String> { names.iter().map(|n| n.to_string()).collect() };
+        // The source of each name of `show`: 'H', 'B', '-' (not decided), or "error".
+        let sources = |needs: &[&str],
+                       optional: &[&str],
+                       host: &[&str],
+                       bund: &[&str],
+                       show: &[&str]|
+         -> String {
+            match decide(
+                &strings(needs),
+                &[],
+                &strings(optional),
+                &map(host, "/usr/lib"),
+                &map(bund, "lib"),
+            ) {
+                Err(_) => "error".into(),
+                Ok(d) => show
+                    .iter()
+                    .map(|g| match d.iter().find(|(n, _)| n == g) {
+                        Some((_, Source::Host(_))) => 'H',
+                        Some((_, Source::Bundled(_))) => 'B',
+                        None => '-',
+                    })
+                    .collect(),
+            }
+        };
+        let (core, gui, quick) = ("libQt6Core.so.6", "libQt6Gui.so.6", "libQt6Quick.so.6");
+        let qt = [core, gui, quick];
+        // QOwnNotes on KDE: the package has what its program needs; a module asks a Qt name that only the system has. Before, the whole family came
+        // from the system (the platform plug-ins of the package did not load); now the package's, and the module's name is not available.
+        assert_eq!(sources(&qt, &[quick], &qt, &[core, gui], &qt), "BB-");
+        // The package lacks a name that its program needs and the system has them: the whole family from the system; the module's name that only
+        // the package has is not available, never the package's copy next to the system's Qt.
+        assert_eq!(
+            sources(&qt, &[quick], &[core, gui], &[core, quick], &qt),
+            "HH-"
+        );
+        // A family that only modules ask (LibreOffice's KF5 plug-in): every name counts, as before.
+        assert_eq!(sources(&qt, &qt, &[core, gui], &[], &qt), "HH-");
+        // Without a report (every name optional) and with every name required: as before.
+        assert_eq!(sources(&qt, &[], &qt, &[core, gui], &qt), "HHH");
+        // GTK, a family of globs: the same rule.
+        let gtk = ["libgtk-3.so.0", "libgdk-3.so.0", "libgtk-4.so.1"];
+        assert_eq!(sources(&gtk, &[gtk[2]], &gtk, &gtk[..2], &gtk), "BB-");
+        // libglvnd: the app needs libGL, a module asks libOpenGL that the system lacks. The system has what the app needs: all from the system, and
+        // libOpenGL is not available. Before, the missing libOpenGL sent the whole family to the package.
+        let all: Vec<&str> = GLVND_FAMILY.to_vec();
+        let no_opengl: Vec<&str> = all
+            .iter()
+            .copied()
+            .filter(|n| *n != "libOpenGL.so.0")
+            .collect();
+        assert_eq!(
+            sources(
+                &["libGL.so.1", "libOpenGL.so.0"],
+                &["libOpenGL.so.0"],
+                &no_opengl,
+                &all,
+                &all
+            ),
+            "HHH-HHH"
+        );
+        // The same, libOpenGL asked by the app: the system does not cover it, all from the package, as before.
+        assert_eq!(
+            sources(
+                &["libGL.so.1", "libOpenGL.so.0"],
+                &[],
+                &no_opengl,
+                &all,
+                &all
+            ),
+            "BBBBBBB"
+        );
+    }
+
     #[test]
     fn the_inventory_finds_a_module_whose_name_has_no_lib_prefix() {
         // FreeCAD: `usr/lib/Mesh.so`, asked for as `Mesh.so` by ten modules.
@@ -5542,9 +5631,33 @@ pub mod abi {
             .copied()
             .filter(|n| prefer_host.iter().any(|g| glob_match(g, n)))
             .collect();
-        let host_ok = members.iter().all(|n| host.contains_key(*n));
-        let bundle_ok = members.iter().all(|n| bundled.contains_key(*n));
+        // The coverage leaves out the names that only modules ask (§7.1, rule 3): they do not decide the side. libGLdispatch and the names that the
+        // package carries and nothing asks (a `dlopen`) stay in it. A family that only modules ask keeps every member. A name left out that the side
+        // chosen lacks is not linked: the modules that ask for it will not load.
+        let module_only =
+            |n: &str| needs.iter().any(|x| x == n) && optional.iter().any(|g| glob_match(g, n));
+        let mut cover: Vec<&'static str> = members
+            .iter()
+            .copied()
+            .filter(|n| *n == "libGLdispatch.so.0" || !module_only(n))
+            .collect();
+        if !needs
+            .iter()
+            .any(|x| is_glvnd(x) && x != "libGLdispatch.so.0" && !module_only(x))
+        {
+            cover = members.clone();
+        }
+        let host_ok = cover.iter().all(|n| host.contains_key(*n));
+        let bundle_ok = cover.iter().all(|n| bundled.contains_key(*n));
         let bundle_any = GLVND_FAMILY.iter().any(|n| bundled.contains_key(*n));
+        let on_side = |from_host: bool| -> Vec<&'static str> {
+            let side = if from_host { host } else { bundled };
+            members
+                .iter()
+                .copied()
+                .filter(|n| cover.contains(n) || side.contains_key(*n))
+                .collect()
+        };
         if !preferred.is_empty() {
             ensure!(preferred.len() == GLVND_FAMILY.len() || !bundle_any, "prefer_host of the package names a part of the libglvnd family ({}): it moves whole", preferred.join(", "));
             if preferred.len() < GLVND_FAMILY.len() {
@@ -5559,13 +5672,13 @@ pub mod abi {
         }
         // A package with its own glibc keeps everything of its own: its dispatchers when it has all the members, otherwise the rule of that kind of package.
         if bundle_libc {
-            return Ok(bundle_ok.then_some((false, members)));
+            return Ok(bundle_ok.then_some((false, on_side(false))));
         }
         if host_ok {
-            return Ok(Some((true, members)));
+            return Ok(Some((true, on_side(true))));
         }
         if bundle_ok {
-            return Ok(Some((false, members)));
+            return Ok(Some((false, on_side(false))));
         }
         if !bundle_any {
             return Ok(None);
@@ -5648,6 +5761,72 @@ pub mod abi {
         }
     }
 
+    /// How many files `own_qt` reads at most to find one that asks the private API of Qt; past it a conversion keeps its Qt, as the original file does.
+    pub const MAX_PRIVATE_API_FILES: usize = 4096;
+
+    /// The Qt families that a package keeps whole (PANPAK-FORMAT.md §7.1, rule 3): it carries the core (`libQt6Core.so.6`, `libQt5Core.so.5`), and it
+    /// is built from source, or it is a conversion (`[origin]`) with a file that asks the private API of that Qt (`Qt_6_PRIVATE_API`, `Qt_5_PRIVATE_API`):
+    /// the entry, a plug-in, a module. Such a file runs only with the Qt release it was built with, so the system's Qt cannot serve it (a platform plug-in
+    /// of Qt 6.10 does not load with Qt 6.11, and the app aborts). The files read: the entry, then the ELF files of the inventory that are not Qt libraries,
+    /// in the order of their names, at most `MAX_PRIVATE_API_FILES`.
+    pub fn own_qt(
+        files: &mut InfoCache,
+        tree: &Path,
+        man: &crate::Manifest,
+        needs: &[String],
+        bundled: &HashMap<String, PathBuf>,
+    ) -> Vec<&'static str> {
+        let mut carried: Vec<&'static str> = ["Qt6", "Qt5"]
+            .into_iter()
+            .filter(|f| bundled.contains_key(qt_core(f)))
+            .filter(|f| needs.iter().any(|n| qt_family(n) == Some(*f)))
+            .collect();
+        if man.origin.is_none() || carried.is_empty() {
+            return carried;
+        }
+        let mut names: Vec<&String> = bundled.keys().filter(|n| qt_family(n).is_none()).collect();
+        names.sort();
+        let mut paths: Vec<PathBuf> = vec![tree.join(&man.app.entry)];
+        for n in names {
+            let p = tree.join(&bundled[n]);
+            if !paths.contains(&p) {
+                paths.push(p);
+            }
+        }
+        let capped = paths.len() > MAX_PRIVATE_API_FILES;
+        paths.truncate(MAX_PRIVATE_API_FILES);
+        let mut found: Vec<&'static str> = Vec::new();
+        for batch in paths.chunks(64) {
+            files.prefetch(batch);
+            for p in batch {
+                let Some(info) = files.get(p) else { continue };
+                for fam in &carried {
+                    let private = if *fam == "Qt6" {
+                        "Qt_6_PRIVATE_API"
+                    } else {
+                        "Qt_5_PRIVATE_API"
+                    };
+                    if !found.contains(fam)
+                        && info
+                            .syms
+                            .undefined
+                            .iter()
+                            .any(|u| u.version.as_ref().is_some_and(|(v, _)| v == private))
+                    {
+                        found.push(fam);
+                    }
+                }
+            }
+            if found.len() == carried.len() {
+                return carried;
+            }
+        }
+        if !capped {
+            carried.retain(|f| found.contains(f));
+        }
+        carried
+    }
+
     /// The library whose presence in the bundle shows that the bundle carries the family (Qt only).
     fn family_core(fam: &str) -> Option<&'static str> {
         match fam {
@@ -5676,6 +5855,37 @@ pub mod abi {
         bundled: &HashMap<String, PathBuf>,
         prefs: &HashMap<String, bool>,
     ) -> Result<Vec<(String, Source)>> {
+        decide_policy(
+            needs,
+            prefer_host,
+            optional,
+            host,
+            bundled,
+            prefs,
+            &Policy::default(),
+        )
+    }
+
+    /// What the package is and which of its families it keeps whole, for `decide_policy` (PANPAK-FORMAT.md §7.1, rule 3, and §7.8).
+    #[derive(Debug, Clone, Default)]
+    pub struct Policy {
+        /// The Qt families (`Qt5`, `Qt6`) whose copy in the package serves every name it carries (`own_qt`). The symbol check never moves them.
+        pub own_qt: Vec<&'static str>,
+        /// The package is a conversion (its signed manifest has `[origin]`): a name of an own family that a main program needs and the package lacks
+        /// comes from the system, as with the original file (§7.8). A built package gets an error instead.
+        pub converted: bool,
+    }
+
+    /// `decide_with` for a package whose `policy` is known (`resolve_tree` reads it from the manifest and the files).
+    pub fn decide_policy(
+        needs: &[String],
+        prefer_host: &[String],
+        optional: &[String],
+        host: &HashMap<String, PathBuf>,
+        bundled: &HashMap<String, PathBuf>,
+        prefs: &HashMap<String, bool>,
+        policy: &Policy,
+    ) -> Result<Vec<(String, Source)>> {
         let mut out = Vec::new();
         let mut unresolved: Vec<&str> = Vec::new();
         let bundle_libc = bundled.contains_key("libc.so.6")
@@ -5700,13 +5910,35 @@ pub mod abi {
                 out.push((n.to_string(), src.expect("glvnd_source checked the side")));
             }
         }
+        let is_optional = |n: &str| optional.iter().any(|g| glob_match(g, n));
         let mut bundle_fam_ok: HashMap<&str, bool> = Default::default();
         let mut host_fam_ok: HashMap<&str, bool> = Default::default();
         for fam in FAMILIES {
-            let fam_needs: Vec<&String> = needs
+            let all_needs: Vec<&String> = needs
                 .iter()
                 .filter(|n| family_of(n.as_str()) == Some(*fam))
                 .collect();
+            // The coverage counts the names that a main program needs (the core of Qt among them, when it is asked); the names that only modules
+            // ask do not decide the side. A family that only modules use counts every name.
+            let mut required: Vec<&String> = all_needs
+                .iter()
+                .copied()
+                .filter(|n| !is_optional(n.as_str()))
+                .collect();
+            if !required.is_empty() {
+                if let Some(core) = all_needs
+                    .iter()
+                    .copied()
+                    .find(|n| family_core(fam) == Some(n.as_str()) && is_optional(n.as_str()))
+                {
+                    required.push(core);
+                }
+            }
+            let fam_needs = if required.is_empty() {
+                all_needs
+            } else {
+                required
+            };
             if fam_needs.is_empty() {
                 continue;
             }
@@ -5747,6 +5979,25 @@ pub mod abi {
                     None => bail!("incomplete glibc family in the bundle: missing {n}"),
                 }
             }
+            // A Qt that the package keeps whole (`own_qt`): its copy of every name it carries. A name that only modules ask and it lacks is not
+            // available; one that a main program needs comes from the system for a conversion (as with the original file, §7.8) and is an error for
+            // a built package (it never mixes its Qt with the system's).
+            if let Some(fam) = family_of(n).filter(|f| policy.own_qt.contains(f)) {
+                if let Some(bp) = bundled.get(n) {
+                    out.push((n.clone(), Source::Bundled(bp.clone())));
+                } else if is_optional(n) {
+                    if crate::debug_enabled() {
+                        eprintln!("panpak: {n} is not available here; the modules that ask for it will not load");
+                    }
+                } else if !policy.converted {
+                    bail!("{n} is needed by the app and missing from its own {fam}: a package built from source uses its {fam} whole, never a part of the system's (report it to the package author)");
+                } else if let Some(hp) = host.get(n) {
+                    out.push((n.clone(), Source::Host(hp.clone())));
+                } else {
+                    unresolved.push(n.as_str());
+                }
+                continue;
+            }
             // A choice made by the symbol check (see `resolve_consistent`) for a library that has two
             // copies. Not in the B-world, and never for the libraries the system must win.
             if !bundle_libc && !system_first(n) {
@@ -5772,6 +6023,13 @@ pub mod abi {
                             out.push((n.clone(), Source::Bundled(bp.clone())));
                             continue;
                         }
+                        // A name that only modules ask, and the side chosen lacks: not available, never the other side's copy.
+                        None if is_optional(n) => {
+                            if crate::debug_enabled() {
+                                eprintln!("panpak: {n} is not available here; the modules that ask for it will not load");
+                            }
+                            continue;
+                        }
                         None => bail!("incomplete {fam} family in the bundle: missing {n}"),
                     }
                 }
@@ -5779,6 +6037,12 @@ pub mod abi {
                     match host.get(n) {
                         Some(hp) => {
                             out.push((n.clone(), Source::Host(hp.clone())));
+                            continue;
+                        }
+                        None if is_optional(n) => {
+                            if crate::debug_enabled() {
+                                eprintln!("panpak: {n} is not available here; the modules that ask for it will not load");
+                            }
                             continue;
                         }
                         None => bail!("incomplete {fam} family on the host: missing {n}"),
@@ -6363,13 +6627,44 @@ pub mod abi {
         host: &HashMap<String, PathBuf>,
         bundled: &HashMap<String, PathBuf>,
     ) -> Result<Resolution> {
+        resolve_consistent_with(
+            cache,
+            root,
+            tree,
+            entry,
+            needs,
+            prefer_host,
+            optional,
+            host,
+            bundled,
+            &Policy::default(),
+        )
+    }
+
+    /// `resolve_consistent` with the policy of the package (`decide_policy`). The symbol check never moves a Qt that the package keeps whole.
+    #[allow(clippy::too_many_arguments)]
+    pub fn resolve_consistent_with(
+        cache: &mut InfoCache,
+        root: &Path,
+        tree: &Path,
+        entry: &str,
+        needs: &[String],
+        prefer_host: &[String],
+        optional: &[String],
+        host: &HashMap<String, PathBuf>,
+        bundled: &HashMap<String, PathBuf>,
+        policy: &Policy,
+    ) -> Result<Resolution> {
         cache.use_tree(tree)?;
         cache.use_system(root)?;
         let loader = loader_path(root, tree, host, bundled);
-        let first = decide(needs, prefer_host, optional, host, bundled)?;
+        let decide_prefs = |prefs: &HashMap<String, bool>| {
+            decide_policy(needs, prefer_host, optional, host, bundled, prefs, policy)
+        };
+        let first = decide_prefs(&HashMap::new())?;
         let modules = elf_modules(cache, tree, entry, &first);
         let mut prefs = cxx_runtime_prefs(cache, &modules, host, bundled, tree);
-        let mut decisions = decide_with(needs, prefer_host, optional, host, bundled, &prefs)?;
+        let mut decisions = decide_prefs(&prefs)?;
         let mut diag = diagnose_cached(
             cache,
             tree,
@@ -6379,7 +6674,12 @@ pub mod abi {
             host,
             optional,
         );
-        let (mut changed, mut blocked, mut steps) = (Vec::new(), HashSet::<String>::new(), 0usize);
+        let (mut changed, mut steps) = (Vec::new(), 0usize);
+        let mut blocked: HashSet<String> = decisions
+            .iter()
+            .filter(|(n, _)| family_of(n).is_some_and(|f| policy.own_qt.contains(&f)))
+            .map(|(n, _)| n.clone())
+            .collect();
         while !diag.missing.is_empty() && steps < MAX_CONSISTENCY_STEPS {
             steps += 1;
             let flips = flip_candidates(
@@ -6398,7 +6698,7 @@ pub mod abi {
             let mut trial = prefs.clone();
             trial.extend(flips.iter().map(|(n, h)| (n.clone(), *h)));
             let names: Vec<String> = flips.keys().cloned().collect();
-            let next = decide_with(needs, prefer_host, optional, host, bundled, &trial).ok();
+            let next = decide_prefs(&trial).ok();
             let checked = next.map(|d| {
                 let g = diagnose_cached(cache, tree, entry, &d, loader.as_deref(), host, optional);
                 (d, g)
@@ -6534,6 +6834,9 @@ pub mod abi {
             .unwrap_or_default();
         let (mut host2, mut bundled2) = (host.clone(), bundled.clone());
         let mut members = Vec::new();
+        // The names that a main program needs (the report of the modules); without a report, every name.
+        let report = crate::modules::load_from_tree(tree, man).ok().flatten();
+        let counts = |n: &str| report.as_ref().is_none_or(|r| r.required.contains(n));
         // The ELF files of the process with the system's copies as today, for rule 3 (made once, only when a family needs it).
         let mut modules: Option<Vec<PathBuf>> = None;
         let mut decide_family =
@@ -6595,6 +6898,15 @@ pub mod abi {
         // The GLib family: the members that the package carries come from the side chosen (the others, as any library the package lacks, from
         // the system). Its copies are in the package's inventory already.
         if let Some(side) = glib_side {
+            // A member that only modules ask and the package lacks: not available, never the system's next to the package's GLib.
+            if side.package {
+                for n in GLIB_FAMILY
+                    .iter()
+                    .filter(|n| !glib.contains_key(**n) && !counts(n))
+                {
+                    host2.remove(*n);
+                }
+            }
             for n in glib.keys() {
                 if side.package {
                     host2.remove(n);
@@ -6657,11 +6969,11 @@ pub mod abi {
         // The package's GLib wins only when it carries every member that the files need: a member that it lacks would come from the system,
         // next to the package's copies of the others (two GLib in one process). Then the family does not apply, and the atomic rule decides as
         // before it (§7, rule 3): the whole family from the system when the system has every member.
+        // Only a member that a main program needs counts (§7.1, rule 3): one that only modules ask is not the reason for two GLib.
         if glib_side.is_some_and(|s| s.package)
-            && res
-                .decisions
-                .iter()
-                .any(|(n, src)| GLIB_FAMILY.contains(&n.as_str()) && matches!(src, Source::Host(_)))
+            && res.decisions.iter().any(|(n, src)| {
+                GLIB_FAMILY.contains(&n.as_str()) && matches!(src, Source::Host(_)) && counts(n)
+            })
         {
             return resolve_families(
                 files,
@@ -6716,7 +7028,7 @@ pub mod abi {
             .as_ref()
             .and_then(|v| v.prefer_host.clone())
             .unwrap_or_default();
-        resolve_consistent(
+        resolve_consistent_with(
             files,
             root,
             tree,
@@ -6726,6 +7038,7 @@ pub mod abi {
             &c.allowed,
             host,
             bundled,
+            &c.policy,
         )
         .map_err(|e| with_askers(e, &c.asked_by))
     }
@@ -6753,6 +7066,7 @@ pub mod abi {
         decisions: Vec<(String, Source)>,
         /// Each name and the library that asked for it first.
         asked_by: Vec<(String, PathBuf)>,
+        policy: Policy,
     }
 
     /// The libraries of a start: what the manifest names (and `extra`) and, level by level, what the chosen ones need (`DT_NEEDED`).
@@ -6777,19 +7091,32 @@ pub mod abi {
         // The libraries that only modules ask for are left out when nothing provides them; a library that a program asks for is an error (the signed report of the modules).
         let report =
             crate::modules::load_from_tree(tree, man).context("the report of the modules")?;
+        let converted = man.origin.is_some();
         let optional_of = |needs: &[String]| -> Vec<String> {
             let mut out = report
                 .as_ref()
-                .map_or_else(|| needs.to_vec(), |r| r.optional_of(needs));
+                .map_or_else(|| needs.to_vec(), |r| r.optional_of(needs, converted));
             out.extend(also_optional.iter().cloned());
             out
         };
         // The needs grow to the closure of DT_NEEDED of what is decided.
         let mut seen: HashSet<String> = needs.iter().cloned().collect();
         let mut asked_by: Vec<(String, PathBuf)> = Vec::new();
+        let policy = Policy {
+            own_qt: own_qt(files, tree, man, &needs, bundled),
+            converted,
+        };
         let decisions = loop {
-            let decisions = decide(&needs, &prefer, &optional_of(&needs), host, bundled)
-                .map_err(|e| with_askers(e, &asked_by))?;
+            let decisions = decide_policy(
+                &needs,
+                &prefer,
+                &optional_of(&needs),
+                host,
+                bundled,
+                &HashMap::new(),
+                &policy,
+            )
+            .map_err(|e| with_askers(e, &asked_by))?;
             let paths: Vec<PathBuf> = decisions
                 .iter()
                 .map(|(_, s)| source_path(tree, s))
@@ -6818,6 +7145,7 @@ pub mod abi {
             allowed,
             decisions,
             asked_by,
+            policy,
         })
     }
 

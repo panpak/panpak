@@ -341,11 +341,14 @@ impl Report {
             .collect()
     }
 
-    /// Of these library names, the ones that no program needs: an unresolved one is not an error.
-    pub fn optional_of(&self, needs: &[String]) -> Vec<String> {
+    /// Of these library names, the ones that no main program needs: an unresolved one is not an error. For a converted package (`converted`) a library
+    /// that only a secondary program needs is one of them (that program will not work, as with the original file); for a built package it is not (a
+    /// missing one is an error, PANPAK-FORMAT.md §7.2).
+    pub fn optional_of(&self, needs: &[String], converted: bool) -> Vec<String> {
         needs
             .iter()
             .filter(|n| !self.required.contains(n.as_str()))
+            .filter(|n| converted || !self.secondary.iter().any(|s| s.libs.contains(n)))
             .cloned()
             .collect()
     }
@@ -568,7 +571,7 @@ mod tests {
         assert_eq!(names, ["libother.so.1", "libplug.so.5"]);
         assert_eq!(r.unbundled[1].count, 2);
         assert_eq!(r.unbundled[1].by, ["plugins/a.so", "plugins/b.so"]);
-        let optional = r.optional_of(&["libplug.so.5".into(), "libgl.so.1".into()]);
+        let optional = r.optional_of(&["libplug.so.5".into(), "libgl.so.1".into()], false);
         assert_eq!(
             optional,
             ["libplug.so.5"],
@@ -631,7 +634,7 @@ mod tests {
         let files = vec![file("lib/a.so", false, &["libx.so.1"])];
         let r = make(&files, &HashMap::new(), &[]);
         assert!(r.programs.is_empty() && r.required.is_empty());
-        assert_eq!(r.optional_of(&["libx.so.1".into()]), ["libx.so.1"]);
+        assert_eq!(r.optional_of(&["libx.so.1".into()], false), ["libx.so.1"]);
     }
 
     #[test]
@@ -662,7 +665,9 @@ mod tests {
             .unbundled
             .iter()
             .all(|u| u.by.iter().all(|b| b != "lib/libkit.so.5")));
-        assert_eq!(r.optional_of(&["libkf.so.5".into()]), ["libkf.so.5"]);
+        // Converted: the library of the secondary program may be missing (that program will not work); built: it is required.
+        assert_eq!(r.optional_of(&["libkf.so.5".into()], true), ["libkf.so.5"]);
+        assert!(r.optional_of(&["libkf.so.5".into()], false).is_empty());
         // The form 2, which parses back to the same report.
         let text = r.render();
         assert!(

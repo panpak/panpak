@@ -765,7 +765,8 @@ mod tests {
     /// again. A library copied by hand, with the same `ld.so.cache`, is seen only at the next change of the cache. A main program that lacks a library stops the
     /// start, as before.
     #[test]
-    fn a_library_of_a_secondary_program_may_be_missing_and_is_linked_when_it_arrives() {
+    fn a_library_of_a_secondary_program_of_a_conversion_may_be_missing_and_is_linked_when_it_arrives(
+    ) {
         let dir = std::env::temp_dir().join(format!("panpak-secondary-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         for d in [
@@ -830,11 +831,17 @@ mod tests {
             };
             panpak_core::modules::make(&files, &HashMap::new(), &main).render()
         };
-        // The tree whose entry runs `bin/app` only (form 2), and one where every program is main (form 1).
-        let manifest = |tree: &str, report: String| -> Manifest {
+        // The tree whose entry runs `bin/app` only (form 2), and one where every program is main (form 1). A conversion has `[origin]`
+        // (PANPAK-FORMAT.md §7.8); a package built from source has not.
+        let manifest = |tree: &str, report: String, converted: bool| -> Manifest {
             fs::write(dir.join(tree).join(".panpak/modules"), &report).unwrap();
+            let origin = if converted {
+                format!("[origin]\nconverted_from=\"S.AppImage\"\nversion=\"1\"\nsha256=\"{}\"\nsigned_by_upstream=false\n", "ab".repeat(32))
+            } else {
+                String::new()
+            };
             toml::from_str(&format!(
-                "[app]\nid=\"org.example.s\"\nname=\"S\"\nversion=\"1\"\nentry=\"bin/app\"\n[abi]\nneeds=[\"libc.so.6\",\"libextra.so.1\"]\nmodules=\"{}\"\n[update]\nkey=\"ed25519:{}\"\n",
+                "[app]\nid=\"org.example.s\"\nname=\"S\"\nversion=\"1\"\nentry=\"bin/app\"\n[abi]\nneeds=[\"libc.so.6\",\"libextra.so.1\"]\nmodules=\"{}\"\n[update]\nkey=\"ed25519:{}\"\n{origin}",
                 panpak_core::modules::hash(report.as_bytes()),
                 "0".repeat(64)
             ))
@@ -842,8 +849,9 @@ mod tests {
         };
         let report = elfs(false);
         assert!(report.starts_with("panpak modules 2\n"), "{report}");
-        let man = manifest("tree", report);
-        let man_all = manifest("main", elfs(true));
+        let man = manifest("tree", report.clone(), true);
+        let man_built = manifest("tree", report, false);
+        let man_all = manifest("main", elfs(true), true);
         let inventory = |with_extra: bool| {
             let dir = dir.clone();
             move || -> Option<HashMap<String, PathBuf>> {
@@ -860,6 +868,24 @@ mod tests {
         let store = dir.join("store");
         let tree = dir.join("tree");
         let link = store.join("farms/root/libextra.so.1");
+        // A package built from source: the library of the secondary program is required, and the start stops with it named.
+        let Err(e) = resolve_in(
+            &store,
+            "root-built",
+            &tree,
+            &man_built,
+            b"6.0",
+            "stub",
+            "cache1",
+            inventory(false),
+        ) else {
+            panic!("a built package without the library of its secondary program was resolved");
+        };
+        let e = format!("{e:#}");
+        assert!(
+            e.contains("libextra.so.1 missing on the host and not included in the tree"),
+            "{e}"
+        );
         // The library is nowhere: the app starts, and the farm has no link for it.
         resolve_in(
             &store,

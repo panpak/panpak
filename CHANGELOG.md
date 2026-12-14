@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+- **A converted Qt app starts on a system with a complete Qt (KDE): the side of a library family counts only what the main programs need.**
+  QOwnNotes converted from its AppImage aborted on Fedora 45 KDE ("Could not find the Qt platform plugin"), while the AppImage starts. Its
+  `[abi].needs` lists 45 Qt names; 26 of them are asked only by modules of the tree (QML plug-ins, the eglfs and wl-shell plug-ins) and the
+  AppImage does not carry them. So the package did not "cover" its Qt, the system did, and the whole family came from the system (Qt 6.11)
+  while the platform plug-ins of the tree, built for Qt 6.10 with its private API, stayed: Qt refused them. Now (PANPAK-FORMAT.md §7, rule 3):
+  - the coverage of an atomic family (Qt5, Qt6, GTK, GStreamer, FFmpeg, GLib), the check of the GLib family (§7.7) and the "complete" of
+    libglvnd count only the names that a main program needs (the required names of the report of the modules, §7.2); a name that only modules
+    ask comes from the side chosen when it has it, and is otherwise not available, never from the other side. A family that only modules use,
+    and a package without the report, count every name as before;
+  - a package that carries the core of Qt keeps that Qt whole when it is built from source (a Qt name that its program needs and it lacks is an
+    error when the app is made ready), or when it is a conversion with a file that asks the private API of that Qt (`Qt_6_PRIVATE_API`): then a
+    required name it lacks comes from the system, as the AppImage gets it. The symbol check never moves a Qt that the package keeps;
+    `prefer_host` still wins;
+  - the "not available" secondary programs of the previous change (LibreOffice's KDE file picker) hold only for converted packages; for a
+    package built from source a library that a secondary program needs is required.
+  A conversion is a package whose signed manifest has `[origin]`; no field is added. The rules that hold only for conversions are collected in
+  the new §7.9, so that they can go together with `convert`. Measured before the code on 28 packages (`doctor --details` with and without the
+  rule): on Ubuntu 26.04 (a partial Qt 6) QOwnNotes and Shotcut no longer mix 2 and 1 system Qt names into their own Qt; on Fedora 45 KDE
+  QOwnNotes (47 Qt names from the system before), Shotcut (66: it had the same defect) and FreeCAD (16 names asked only by PySide6 modules,
+  which ask `Qt_6.11` of a QtCore 6.8 and so load neither in the AppImage nor before) get their own Qt; no side of GLib, Wayland, Enchant or
+  libglvnd changed. Tests: `panpak-core/tests/qt_family.rs` (built, error; converted, the name from the system; converted without a
+  private-API file, the whole family from the system; the first two fail with the previous rule),
+  `the_side_of_a_family_counts_only_what_the_main_programs_need`, the secondary-program test of the stub split into a converted and a built
+  package. Documents: PANPAK-FORMAT.md §7 (rules 3 and 4, libglvnd, the closure), §7.2, §7.7, §7.9; docs/COMPATIBILITY.md.
 - **`convert` and `floor-check` read their folders as the runtime reads an installed tree; `build` looks for libraries in its image the same
   way.** The second part of the fix of the links (the entry below). `convert` takes out the links of an AppImage that lead out of its folder,
   or that are part of a loop, with the kernel check of `Tree::link_leaves` (it replaces `resolves_inside`, which walked the links by hand), and
