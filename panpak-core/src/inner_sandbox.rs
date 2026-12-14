@@ -220,9 +220,42 @@ pub fn judge(profile: &Profile, main: i32, procs: &[Proc]) -> Verdict {
     }
 }
 
+/// The most processes below the view that the verification reads, and the most bytes of the arguments of one of them: what the app writes is
+/// read with a bound, and more is an error (so "not on").
+pub const MAX_PROCESSES: usize = 4096;
+pub const MAX_ARGS_BYTES: u64 = 64 * 1024;
+
+/// The parent in the text of `/proc/<pid>/stat`. The name between the parentheses is chosen by the process and may hold any byte, `)` and
+/// spaces too: the fields after the last `)` are "state ppid ...".
+fn ppid_of(stat: &str) -> Option<i32> {
+    stat.rsplit_once(')')?
+        .1
+        .split_whitespace()
+        .nth(1)?
+        .parse()
+        .ok()
+}
+
+/// At most `max` bytes of a file of `/proc`; more is an error of kind `InvalidData`.
+fn read_bounded(path: &str, max: u64) -> std::io::Result<Vec<u8>> {
+    use std::io::Read as _;
+    let mut buf = Vec::new();
+    std::fs::File::open(path)?
+        .take(max + 1)
+        .read_to_end(&mut buf)?;
+    if buf.len() as u64 > max {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("{path}: more than {max} bytes"),
+        ));
+    }
+    Ok(buf)
+}
+
 /// The processes below `root` (its descendants, not `root` itself), read from `/proc`: `stat` for the parent, `status` for `NSpid` and
 /// `Seccomp_filters`, `cmdline` for the arguments. A process that ends while it is read is left out. A process whose state cannot be read is an
-/// error: the verification then fails closed. `/proc/<pid>/root` is never read.
+/// error, and so are more than `MAX_PROCESSES` processes and arguments of more than `MAX_ARGS_BYTES`: the verification then fails closed.
+/// `/proc/<pid>/root` is never read.
 pub fn read_tree(root: i32) -> std::io::Result<Vec<Proc>> {
     use std::io::{Error, ErrorKind};
     let gone = |e: &Error| matches!(e.raw_os_error(), Some(libc::ENOENT) | Some(libc::ESRCH));
@@ -237,22 +270,29 @@ pub fn read_tree(root: i32) -> std::io::Result<Vec<Proc>> {
             Err(e) if gone(&e) => continue,
             Err(e) => return Err(e),
         };
-        // The name between the parentheses may hold any byte: the fields after the last ')' are "state ppid ...".
-        let ppid = stat
-            .rsplit_once(')')
-            .and_then(|(_, rest)| rest.split_whitespace().nth(1))
-            .and_then(|f| f.parse::<i32>().ok())
+        let ppid = ppid_of(&stat)
             .ok_or_else(|| Error::new(ErrorKind::InvalidData, format!("/proc/{pid}/stat")))?;
         parents.push((pid, ppid));
     }
+    let mut children: std::collections::HashMap<i32, Vec<i32>> = std::collections::HashMap::new();
+    for (pid, ppid) in &parents {
+        children.entry(*ppid).or_default().push(*pid);
+    }
+    let mut seen = std::collections::HashSet::new();
     let mut below: Vec<(i32, i32)> = Vec::new();
     let mut frontier = vec![root];
     while let Some(up) = frontier.pop() {
-        for (pid, ppid) in parents.iter().filter(|(_, pp)| *pp == up) {
-            if !below.iter().any(|(p, _)| p == pid) {
-                below.push((*pid, *ppid));
+        for pid in children.get(&up).into_iter().flatten() {
+            if *pid != root && seen.insert(*pid) {
+                below.push((*pid, up));
                 frontier.push(*pid);
             }
+        }
+        if below.len() > MAX_PROCESSES {
+            return Err(Error::new(
+                ErrorKind::InvalidData,
+                format!("more than {MAX_PROCESSES} processes in the view"),
+            ));
         }
     }
     let mut out = Vec::new();
@@ -281,7 +321,7 @@ pub fn read_tree(root: i32) -> std::io::Result<Vec<Proc>> {
         let filters = field("Seccomp_filters:")
             .and_then(|v| v.parse::<u32>().ok())
             .ok_or_else(|| bad("Seccomp_filters"))?;
-        let args = match std::fs::read(format!("/proc/{pid}/cmdline")) {
+        let args = match read_bounded(&format!("/proc/{pid}/cmdline"), MAX_ARGS_BYTES) {
             Ok(b) => b
                 .split(|c| *c == 0)
                 .filter(|a| !a.is_empty())
@@ -339,7 +379,8 @@ pub fn running(profile: &Profile, id: &str, mark: (&str, &str)) -> Vec<Running> 
         else {
             continue;
         };
-        let Ok(env) = std::fs::read(format!("/proc/{pid}/environ")) else {
+        // A larger environment is not one that the stub gave (the line of that copy is left out).
+        let Ok(env) = read_bounded(&format!("/proc/{pid}/environ"), 1024 * 1024) else {
             continue;
         };
         let vars: Vec<&[u8]> = env.split(|b| *b == 0).collect();
@@ -348,11 +389,7 @@ pub fn running(profile: &Profile, id: &str, mark: (&str, &str)) -> Vec<Running> 
         }
         let Some(ppid) = std::fs::read_to_string(format!("/proc/{pid}/stat"))
             .ok()
-            .and_then(|s| {
-                s.rsplit_once(')')
-                    .and_then(|(_, r)| r.split_whitespace().nth(1))
-                    .and_then(|f| f.parse::<i32>().ok())
-            })
+            .and_then(|s| ppid_of(&s))
         else {
             continue;
         };
@@ -531,6 +568,24 @@ mod tests {
         assert_eq!(judge(p, 11, &page_off), Verdict::OffByApp);
         // The main process is gone.
         assert!(matches!(judge(p, 99, &t), Verdict::NotOn(_)));
+    }
+
+    #[test]
+    fn what_the_app_writes_in_proc_is_read_with_a_bound() {
+        // A name with ')' and spaces does not move the parent.
+        assert_eq!(ppid_of("12 (a) S 99 (b) S 7 12 12 0"), Some(7));
+        assert_eq!(ppid_of("12 (sh) S 1 12"), Some(1));
+        assert_eq!(ppid_of("12 (sh"), None);
+        let dir = std::env::temp_dir().join(format!("panpak-bounded-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("args");
+        std::fs::write(&f, vec![b'a'; 10]).unwrap();
+        let path = f.to_str().unwrap();
+        assert_eq!(read_bounded(path, 10).unwrap().len(), 10);
+        let e = read_bounded(path, 9).unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::InvalidData);
+        let _ = std::fs::remove_file(&f);
+        let _ = std::fs::remove_dir(&dir);
     }
 
     #[test]
