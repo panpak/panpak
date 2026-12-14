@@ -914,10 +914,10 @@ Status of the project: pre-beta.
 - **KL-30 `audio` includes the microphone.** The PipeWire and PulseAudio sockets give an app both playback and
   capture; their permission models do not split the two for a client that connects to the socket (only the camera has a
   portal), and a split would need a second socket and rules in the user's own configuration. The permission text of
-  `install` says "play sounds and record from the microphone". Not verified: whether the PipeWire socket also shows the camera (and streams
-  of screen sharing) to such a client. PipeWire gives a client that is not a Flatpak the access "default", which WirePlumber maps to every
-  permission (read in their source, PipeWire 1.2.7 and WirePlumber 0.5.6, not run); if the session has the camera as a PipeWire node, an app
-  with `audio` reaches it without `devices = ["camera"]`. Measured 2026-12-14 on Ubuntu 26.04 (PipeWire 1.6.2, WirePlumber 0.5.13): an app with
+  `install` says "play sounds and record from the microphone". PipeWire gives a client that is not a Flatpak the access "default", which
+  WirePlumber maps to every permission (read in their source, PipeWire 1.2.7 and WirePlumber 0.5.6), so the PipeWire socket also shows the
+  camera to such a client when the session has the camera as a PipeWire node. Whether it also shows the streams of screen sharing is not
+  measured. Measured 2026-12-14 on Ubuntu 26.04 (PipeWire 1.6.2, WirePlumber 0.5.13): an app with
   `audio` and without the category lists the camera node (`Video/Source`, permissions `rwxm`) and reads its frames through the PipeWire
   socket (GStreamer `pipewiresrc`). So today `audio` also gives the cameras that the session shows as PipeWire nodes. Open; the remedy is
   a decision of the maintainer.

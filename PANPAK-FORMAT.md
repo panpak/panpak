@@ -547,8 +547,8 @@ cards too), whatever the category, so they are shown at the level Attention, wit
 
 `gamepad` gives nothing more: no device file of a game pad is in the view.
 
-`camera` means **the camera of the computer**. In this version it gives two ways to it more (whether the PipeWire socket of `audio` also
-shows the camera is not measured: THREAT-MODEL.md, KL-30):
+`camera` means **the camera of the computer**. In this version it gives two ways to it more. **Known limit:** the PipeWire socket of `audio`
+also gives the cameras that the session shows as PipeWire nodes, without this category (measured: THREAT-MODEL.md, KL-30):
 - the camera portal, `org.freedesktop.portal.Camera` (§9.5);
 - the video capture devices of the host, as programs that use V4L2 open them (Chromium does by default). At each start the runtime asks
   every `/dev/video*` character device for its capabilities (`VIDIOC_QUERYCAP`, the device capabilities when the driver gives them) and puts
@@ -565,7 +565,8 @@ shows the camera is not measured: THREAT-MODEL.md, KL-30):
   listed: programs find the cameras by listing it.
 
 The person is not always asked before the camera is used: a program that opens the device is never asked, and xdg-desktop-portal before 1.21
-gives the camera to an app outside Flatpak and Snap without a question. So the permission is the consent: `install` and `update` MUST show it
+gives the camera to an app outside Flatpak and Snap without a question. So the permission is the consent (except for the way through
+`audio` of KL-30, which is open): `install` and `update` MUST show it
 as its own permission, at the level Attention (the level of the microphone of `audio`), with the sentence "Can access the camera without
 requiring additional confirmation each time it is used.", and MUST count it as new when an update adds it. The microphone stays with
 `audio`. A way to reach the camera that is added later (another kind of device file, another service) belongs to this category and is a new
