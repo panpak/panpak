@@ -40,7 +40,8 @@ field) and §9.10 (the policy); this record keeps the reasons and the measures. 
 
 With the permission the filter also refuses two things that it allows today, because the app owns a network namespace of its own: raw IPv4 and IPv6
 sockets (`SOCK_RAW`; since 2026-12-09 also `SOCK_PACKET` of `AF_INET`, which the kernel turns into a packet socket, with the type compared
-without `SOCK_NONBLOCK` and `SOCK_CLOEXEC`), and the administration options of netfilter at `setsockopt` (level IP: 64, 65, 96, 97, 128, 129; level IPv6: 64, 65; the list is the one of the code of dd43c93, and the measure tried IP 64, IP 128
+without `SOCK_NONBLOCK` and `SOCK_CLOEXEC`), and the administration options of netfilter at `setsockopt` (level IP: 64, 65, 96, 97, 128, 129; level IPv6: 64, 65; the list is the one of the code of dd43c93; the options of IPVS at level IP, 1152 to 1167, were added
+to the refused list on 2026-12-14, maintainer decision: a browser uses none of them, and they are reopened only with a reason; and the measure tried IP 64, IP 128
 and IPv6 64, `docs/bench-data/0010/h3h7-20261127/README.md:17-18`). Both were in the measured build dd43c93 (the refusal of `SOCK_PACKET` was not: it was added to the text on 2026-12-09, after the security review, and is not measured), as were the other rules of this list (WriteFile on `/proc`; `Truncate` came in 9080f9d).
 Mounts, `pivot_root`, `setns`, `CLONE_NEWNS` and the other namespaces stay refused, and `clone3` stays refused with `ENOSYS` (its flags are in
 memory that a filter cannot read; `ENOSYS` makes the C library use `clone`, which is filtered): without that rule the check of `clone` means nothing.

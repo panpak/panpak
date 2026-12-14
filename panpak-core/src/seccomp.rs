@@ -61,7 +61,14 @@ const SOCK_PACKET: u32 = 10; // `SOCK_PACKET` of the kernel headers (deprecated 
 /// The administration options of netfilter that `setsockopt` takes at the level IP (0): iptables 64 and 65, arptables 96 and 97, ebtables 128 and 129
 /// (`IPT_SO_SET_REPLACE`, `IPT_SO_SET_ADD_COUNTERS`, `ARPT_SO_SET_*`, `EBT_SO_SET_ENTRIES`, `EBT_SO_SET_COUNTERS` of the kernel headers). Not "every number
 /// from 64": at the level IPv6 that would refuse `IPV6_RECVTCLASS` (66), `IPV6_TCLASS` (67) and `IPV6_TRANSPARENT` (75), which programs use.
-const NETFILTER_SET_IP: &[u32] = &[64, 65, 96, 97, 128, 129];
+/// IPVS, the load balancer of netfilter, has its own options at the same level: `IP_VS_SO_SET_*`, from `IP_VS_BASE_CTL` (64 + 1024 + 64 = 1152) to
+/// `IP_VS_SO_SET_MAX` (1167) in `linux/ip_vs.h`. A browser uses none of them (owner decision of 2026-12-14: refused with the others, reopened only with a
+/// reason).
+const NETFILTER_SET_IP: &[u32] = &[
+    64, 65, 96, 97, 128, 129, // iptables, arptables, ebtables
+    1152, 1153, 1154, 1155, 1156, 1157, 1158, 1159, 1160, 1161, 1162, 1163, 1164, 1165, 1166,
+    1167, // IPVS
+];
 /// The same at the level IPv6 (41): ip6tables 64 and 65.
 const NETFILTER_SET_IPV6: &[u32] = &[64, 65];
 
@@ -903,7 +910,7 @@ mod tests {
                     prof.name
                 );
             }
-            for name in [1u64, 49, 51, 63, 66, 67, 75, 98, 127, 130] {
+            for name in [1u64, 49, 51, 63, 66, 67, 75, 98, 127, 130, 1151, 1168] {
                 if !NETFILTER_SET_IP.contains(&(name as u32)) {
                     assert_eq!(
                         opt(&p, libc::IPPROTO_IP, name),

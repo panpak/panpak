@@ -2910,7 +2910,7 @@ The filter reads the low 32 bits of the flags, as the kernel does. Everything el
 without `CLONE_NEWPID`, for example), and `clone3` with `ENOSYS`. Because the app owns a network namespace of its own, the filter of such an
 app also refuses what it allows to the others: raw IPv4 and IPv6 sockets (`SOCK_RAW`), the packet sockets that the kernel makes from
 `AF_INET` with the type `SOCK_PACKET` (they would open the packet family that §9.8 refuses), and the administration options of netfilter at
-`setsockopt` (level IP: 64, 65, 96, 97, 128, 129; level IPv6: 64, 65). The type of a socket is compared after the flags `SOCK_NONBLOCK` and
+`setsockopt` (level IP: 64, 65, 96, 97, 128, 129, and 1152 to 1167, the options of IPVS; level IPv6: 64, 65). The type of a socket is compared after the flags `SOCK_NONBLOCK` and
 `SOCK_CLOEXEC` are taken away, so that `SOCK_RAW|SOCK_CLOEXEC` is refused too. Chromium's sandbox needs none of these. Each shape and each refused neighbour has a test of the filter: the
 shape passes with the permission and is refused without it.
 
