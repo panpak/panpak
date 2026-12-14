@@ -173,7 +173,7 @@ Three fixed paths in the per-user store, written by `install-runtime`:
   `panpak-stub` that leads into the store), it takes the installed runtime only when it comes from the same build, else it asks for `--stub`). When
   such a command writes a launcher again (a store moved to another path), it makes the copy only when it is missing. The background jobs run
   the copy, so a new build from the sources is used by them from its first command that changes the installation; `build.sh` asks for it at its end
-  (`PANPAK_REFRESH_STORE=1 panpak config`). Without the file (a store of an
+  (`PANPAK_REFRESH_STORE=1 panpak config`), except with `--no-install`, which builds and leaves the installation as it is. Without the file (a store of an
   older panpak) the copy is asked once. `install-runtime` removes the file when it replaces the copy.
 - The launcher and the entry use only these paths: `Exec=... <store>/bin/panpak-stub run <store>/apps/<id>/current`
   in the launcher and `<store>/bin/panpak remove --ask <id>` in the action. Nothing refers to the folder

@@ -66,6 +66,7 @@ The tests and the distributions behind these statements are in [COMPATIBILITY.md
   `static.rust-lang.org` for the toolchain, crates.io). It prepares Zig 0.17.0, the C compiler and linker, from the pinned wheel in `target/zig-venv`
   (`pip install --require-hashes -r ../tools/requirements-zig.txt`). `scripts/repro-build.sh` builds twice and compares the bytes; the
   reference hashes are in [../REPRODUCIBLE-HASHES.md](../REPRODUCIBLE-HASHES.md).
+  At its end `build.sh` updates the panpak and the runtime installed for the user; `./build.sh --no-install` builds and leaves them as they are.
 
 ## To build an app from source (`panpak build`)
 
