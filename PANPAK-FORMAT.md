@@ -1556,7 +1556,7 @@ only: it takes `lib*.so*`, the loader and any file with `.so` in its name. The r
      often the program itself) runs only with the Qt release it was built with
      (a platform plug-in of Qt 6.10 does not load with Qt 6.11, and the app
      aborts). The runtime reads the entry, then the ELF files of the inventory
-     that are not Qt libraries, in name order, at most 4,096 of them; past
+     that are not Qt libraries, in name order, at most 4,096 files with the entry; past
      that a conversion keeps its Qt. A name that only modules ask and the
      package lacks is not available. `prefer_host` still wins, and the symbol
      check never moves a Qt that the package keeps.

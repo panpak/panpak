@@ -355,3 +355,35 @@ fn a_name_that_a_library_of_the_system_needs_counts_as_the_program_s_own() {
     assert_eq!(sides(&d), "BBHH", "{d:?}");
     assert_eq!(side(&d, "libpop.so.1"), 'H', "{d:?}");
 }
+
+#[test]
+fn a_conversion_with_more_files_than_the_cap_keeps_its_qt() {
+    let dir = std::env::temp_dir().join(format!("panpak-qt-cap-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let lab = Lab { dir: dir.clone() };
+    let man: panpak_core::Manifest = toml::from_str(&format!(
+        "[app]\nid=\"org.example.qt\"\nname=\"Q\"\nversion=\"1\"\nentry=\"bin/app\"\n[origin]\nconverted_from=\"A.AppImage\"\nversion=\"1\"\nsha256=\"{}\"\nsigned_by_upstream=false\n",
+        "ab".repeat(32)
+    ))
+    .unwrap();
+    let needs = vec!["libQt6Core.so.6".to_string()];
+    // No file is there: none asks the private API. Below the cap the conversion does not keep its Qt; past it, it does.
+    for (count, kept) in [(10, false), (panpak_core::abi::MAX_PRIVATE_API_FILES, true)] {
+        let mut bundled = HashMap::from([(
+            "libQt6Core.so.6".to_string(),
+            PathBuf::from("lib/libQt6Core.so.6"),
+        )]);
+        for i in 0..count {
+            bundled.insert(
+                format!("libx{i}.so"),
+                PathBuf::from(format!("lib/libx{i}.so")),
+            );
+        }
+        let tree = panpak_core::treefs::Tree::open(&dir).unwrap();
+        let mut files = InfoCache::for_tree(tree);
+        let own = panpak_core::abi::own_qt(&mut files, &dir, &man, &needs, &bundled);
+        assert_eq!(own == vec!["Qt6"], kept, "{count} files: {own:?}");
+    }
+    drop(lab);
+}

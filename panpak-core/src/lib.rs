@@ -5766,9 +5766,10 @@ pub mod abi {
 
     /// The Qt families that a package keeps whole (PANPAK-FORMAT.md §7.1, rule 3): it carries the core (`libQt6Core.so.6`, `libQt5Core.so.5`), and it
     /// is built from source, or it is a conversion (`[origin]`) with a file that asks the private API of that Qt (`Qt_6_PRIVATE_API`, `Qt_5_PRIVATE_API`):
-    /// the entry, a plug-in, a module. Such a file runs only with the Qt release it was built with, so the system's Qt cannot serve it (a platform plug-in
-    /// of Qt 6.10 does not load with Qt 6.11, and the app aborts). The files read: the entry, then the ELF files of the inventory that are not Qt libraries,
-    /// in the order of their names, at most `MAX_PRIVATE_API_FILES`.
+    /// in its version needs (`.gnu.version_r`): the entry, a plug-in, a module. Such a file runs only with the Qt release it was built with, so the
+    /// system's Qt cannot serve it (a platform plug-in of Qt 6.10 does not load with Qt 6.11, and the app aborts). The files read: the entry, then the
+    /// ELF files of the inventory that are not Qt libraries, in the order of their names, at most `MAX_PRIVATE_API_FILES` with the entry; past
+    /// that a conversion keeps its Qt.
     pub fn own_qt(
         files: &mut InfoCache,
         tree: &Path,
@@ -5787,14 +5788,20 @@ pub mod abi {
         let mut names: Vec<&String> = bundled.keys().filter(|n| qt_family(n).is_none()).collect();
         names.sort();
         let mut paths: Vec<PathBuf> = vec![tree.join(&man.app.entry)];
+        let mut taken: HashSet<PathBuf> = paths.iter().cloned().collect();
+        let mut capped = false;
         for n in names {
             let p = tree.join(&bundled[n]);
-            if !paths.contains(&p) {
-                paths.push(p);
+            if taken.contains(&p) {
+                continue;
             }
+            if paths.len() == MAX_PRIVATE_API_FILES {
+                capped = true;
+                break;
+            }
+            taken.insert(p.clone());
+            paths.push(p);
         }
-        let capped = paths.len() > MAX_PRIVATE_API_FILES;
-        paths.truncate(MAX_PRIVATE_API_FILES);
         let mut found: Vec<&'static str> = Vec::new();
         for batch in paths.chunks(64) {
             files.prefetch(batch);
@@ -5806,13 +5813,7 @@ pub mod abi {
                     } else {
                         "Qt_5_PRIVATE_API"
                     };
-                    if !found.contains(fam)
-                        && info
-                            .syms
-                            .undefined
-                            .iter()
-                            .any(|u| u.version.as_ref().is_some_and(|(v, _)| v == private))
-                    {
+                    if !found.contains(fam) && info.syms.verneed.iter().any(|(_, v)| v == private) {
                         found.push(fam);
                     }
                 }
