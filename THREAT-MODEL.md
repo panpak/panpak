@@ -315,8 +315,8 @@ then call `PermissionStore.DeletePermission` for the app and revoke its document
   the program against an interpreter for every entry; the filter loaded in a child process of the real kernel; the same calls from an app
   started by the real launcher (ENOSYS or EPERM as documented, threads, fork and exec still work). Costs about 0.1 ms
   at start and tens of nanoseconds a call. `panpak doctor` reports kernel support; without it the app does not start.
-- **Device ioctl.** From Landlock V5 the app can do an ioctl only on `/dev/tty`, `/dev/dri` and the pseudo-terminals `ptmx` and `pts` (and on descriptors it
-  inherited, such as its terminal). `/dev/null`, `/dev/zero`, `/dev/urandom` and the other nodes refuse it with `EACCES`
+- **Device ioctl.** From Landlock V5 the app can do an ioctl only on `/dev/tty`, `/dev/dri`, the pseudo-terminals `ptmx` and `pts` and, with the
+  category `camera` of `devices`, the capture nodes of the camera (and on descriptors it inherited, such as its terminal). `/dev/null`, `/dev/zero`, `/dev/urandom` and the other nodes refuse it with `EACCES`
   (tested per device).
 - **Variables that point at the tree (`[env]`).** The manifest can set a short list of variables, with values made of `${PANPAK_ROOT}` and a relative path inside the tree
   (PANPAK-FORMAT.md §3.1.6). The list leaves out everything that changes how code is loaded from outside the tree (`LD_*`) or that the runtime protects; `pack`, `install` and the runtime check
@@ -411,7 +411,9 @@ properties filter and the category `camera` are implemented; `remote_desktop` is
 - With `remote_desktop` (not implemented yet): the remote desktop portal, which sends keys and pointer events to every app; with a remembered
   choice the app can start a session with no one at the computer. A remote desktop session can also carry a capture of the screen.
 - With the category `camera`: the camera portal, and the V4L2 nodes that only capture video, in the view with their ioctls
-  (the kernel surface of the camera drivers) and the listing of the view's own `/dev`; a node that can also output video at the start (a virtual
+  (the kernel surface of the camera drivers, and through it commands to the camera itself: the ioctls of a node are not filtered one by one,
+  and a driver such as uvcvideo passes the controls that the maker of the camera defines; whether one of them can change the camera for good is
+  not checked) and the listing of the view's own `/dev` and of the folders below it (its own devpts among them); a node that can also output video at the start (a virtual
   camera that shows both sides) is not given; a virtual camera that shows only its capture side is, and the app can feed it once its producer
   detaches (KL-40). The stub asks each `/dev/video*` node for its capabilities at each start, only for an app with the category.
   Measured 2026-12-14 on Ubuntu 26.04 with v4l2loopback (the notes of the run are not in the repository): the capture-only node is in the view and gives frames,

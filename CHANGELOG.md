@@ -7,7 +7,9 @@
   `/dev/video*` node of the host for its capabilities and puts in the view only the nodes that capture video and do nothing else, with read,
   write and the device ioctl right; with them the view's own `/dev` can be listed, where programs look for cameras. `install` and `update`
   show the camera as a permission of its own (level Attention). Tested on Ubuntu 26.04 with v4l2loopback. Measured with it: an app with
-  `audio` alone reads the cameras that PipeWire shows (THREAT-MODEL.md KL-30), and KL-40 is as written.
+  `audio` alone reads the cameras that PipeWire shows (THREAT-MODEL.md KL-30), and KL-40 is as written. An app already installed with the
+  category gets the camera when the runtime is updated, without a new question: the comparison of permissions is made with the rows of the new
+  code on both sides. Until now the row of `devices` said that the app does not open the devices.
 - **An update no longer lists the categories of `devices` as new on a system in another language.** The old and the new permissions were
   compared in two languages, and the categories are translated words.
 - The row of `devices` no longer says that the app does not open the devices.
