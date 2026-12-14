@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **`inner_sandbox`: the filter and the start in the view (no visible change yet).** The shapes of `"chromium"` (PANPAK-FORMAT.md §9.10)
+  are in the seccomp filter, with the refused neighbours (raw sockets, `SOCK_PACKET`, the netfilter options), as are the right to write the
+  files of `/proc` in Landlock, the refusal to start without the view, and a test child that makes a user namespace and a PID namespace in the
+  view before the app. The values are profiles, so a new browser is a new profile. A package with the key is still refused with "update
+  panpak" until the verification of the processes is in.
 - **`audio` gives only the PulseAudio socket; the native socket of PipeWire is a permission of its own** (PANPAK-FORMAT.md §9.2,
   THREAT-MODEL.md KL-30). The native socket showed the cameras of the session to an app with `audio`; the PulseAudio protocol carries sound
   only. An app that needs PipeWire itself (libpipewire, JACK) names `$XDG_RUNTIME_DIR/pipewire-0` in `sockets_allow`, as on Flathub;

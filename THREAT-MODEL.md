@@ -865,7 +865,8 @@ Status of the project: pre-beta.
   namespaces, uses `chroot`, and writes to `/proc` of the view). In practice: it can administer the network of its own namespace (all of
   `net/sched` and the interface types of the distribution, except raw and packet sockets and the netfilter options), and the parent of a
   process can write its `/proc/<pid>/mem`. An app that turns its own sandbox off keeps these rights with no question (they are then open for
-  nothing; `inspect` says so). The code is not written yet, so this limit holds until it is merged.
+  nothing; `inspect` says so). The filter of the shapes, the right on `/proc` and the start in the view are in the code, but the key is still
+  refused until the verification of the processes is in, so no package gets these rights yet and this limit holds until then.
   The libraries of the host that start their own programs in bubblewrap fail for the same reason: the filter of
   Panpak refuses the namespace flags that bubblewrap needs (`clone` and `unshare`, `EPERM`), and a process that Landlock has
   closed could not `mount` or `pivot_root` either (kernel documentation, Landlock), so bubblewrap cannot nest in the view.

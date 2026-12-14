@@ -578,6 +578,14 @@ pub fn validate_manifest(man: &Manifest) -> Result<()> {
         }
     }
     if let Some(p) = &man.permissions {
+        // PANPAK-FORMAT.md §3.1.13: the filter and the start are in the code, the verification of the processes (§9.10) is not yet. Until it
+        // is, no value starts: a package that asks for its own sandbox needs a newer panpak.
+        if p.inner_sandbox.is_some() {
+            return Err(coded(
+                ErrorCode::E0002,
+                "this package uses `permissions.inner_sandbox`, which this panpak does not support yet: update panpak to the latest version",
+            ));
+        }
         for s in p.sockets_allow.iter().flatten() {
             if s.is_empty() || s.len() > MAX_PATH_LEN || s.chars().any(char::is_control) {
                 return Err(bad_field(
@@ -665,6 +673,18 @@ mod tests {
         // And `pack` says why before it gets there.
         let e = crate::check_panpak_toml_schema("[app]\nid = \"org.example.a\"\nname = \"A\"\nversion = \"1\"\nentry = \"bin/a\"\n[permissions]\ndevices = true\n").unwrap_err().to_string();
         assert!(e.contains("list of categories"), "{e}");
+    }
+
+    #[test]
+    fn inner_sandbox_is_refused_with_update_panpak_until_the_verification_is_in() {
+        let man = |v: &str| -> Manifest {
+            toml::from_str(&format!("[app]\nid = \"org.example.a\"\nname = \"A\"\nversion = \"1\"\nentry = \"bin/a\"\n[permissions]\ninner_sandbox = {v}\n")).unwrap()
+        };
+        for v in ["\"chromium\"", "\"firefox\"", "\"\""] {
+            let e = validate_manifest(&man(v)).unwrap_err();
+            assert_eq!(code_of(&e, ErrorCode::E0001), ErrorCode::E0002, "{v}");
+            assert!(e.to_string().contains("update panpak"), "{v}: {e}");
+        }
     }
 
     use super::*;

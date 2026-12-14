@@ -22,6 +22,7 @@ pub mod frames;
 pub mod host;
 pub mod i18n;
 pub mod iconcache;
+pub mod inner_sandbox;
 pub mod interp;
 pub mod langs;
 mod layout;
@@ -544,6 +545,9 @@ pub struct Permissions {
     /// Extra names for the app on its private bus (at most 8, no wildcards). Since step 13p every name is the app's own on its private bus, so the list has no effect;
     /// it is still checked, so that an old package stays valid.
     pub dbus_own: Option<Vec<String>>,
+    /// The app keeps its own sandbox inside the view (PANPAK-FORMAT.md §3.1.13, §9.10): the name of a profile of `inner_sandbox::PROFILES`.
+    /// Still refused by the validation ("update panpak") until the verification of the processes is in the code.
+    pub inner_sandbox: Option<String>,
 }
 
 impl Permissions {

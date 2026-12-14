@@ -868,8 +868,10 @@ shapes (§9.10) and a test for each shape; a value never opens more than its sha
 rest of the app and of the computer.", followed by the detail "To do this, the app needs to create separate spaces for users, processes and
 network connections, and keep its processes confined to a limited part of the system. To allow this, Panpak enables certain system features
 that it normally keeps disabled.", and MUST count it as new when an update adds it or changes its value. `panpak convert` MUST NOT write it
-for an app that turns its own sandbox off (`--no-sandbox` in its start, `sandbox: false` in an Electron app). *Not implemented yet:* a Reader
-of today does not know the key and refuses a package that has it with "update panpak" (§3.1.9).
+for an app that turns its own sandbox off (`--no-sandbox` in its start, `sandbox: false` in an Electron app); it never writes the key, which
+the person who converts declares in the permissions file. *Not implemented yet:* the shapes of the filter, the right on `/proc` and the start
+in the view (§9.10) are in the code, the verification of the processes is not; until it is, a Reader refuses a package that has the key with
+"update panpak" (`PANPAK-E0002`), whatever its value.
 
 ### 3.2 Keys, trust on first use, and successions [NORMATIVE]
 
@@ -2872,7 +2874,10 @@ Without kernel support for seccomp filters, or on an architecture the filter doe
 
 ### 9.10 Apps with their own sandbox [NORMATIVE for the policy; the program is INFORMATIVE]
 
-Not implemented yet: this section is the rule that the code of `permissions.inner_sandbox` (§3.1.13) follows. The decision, its measures
+Partly implemented: this section is the rule that the code of `permissions.inner_sandbox` (§3.1.13) follows. The view first, the shapes of
+`"chromium"`, the right on `/proc` and the test child are in the code; the verification, the window and the lines of `inspect` are not, and
+until they are, the key is refused (§3.1.13). In the code the values are *profiles*: each one names its shapes, its right on `/proc` and
+(with the verification) the processes it checks, and the mechanism is the same for all of them, so a new value is a new profile. The decision, its measures
 and its costs are in `docs/decisions/0010-chromium-keeps-its-own-sandbox-in-the-view.md`.
 
 *The view first.* An app with `inner_sandbox` MUST NOT start without the isolated view (§9.2): without it the permission opens nothing, and
@@ -2880,7 +2885,9 @@ the filter and the Landlock rules would be those of every app. It also does not 
 (on Ubuntu, the restriction of unprivileged user namespaces by AppArmor, `kernel.apparmor_restrict_unprivileged_userns = 1`, without the
 AppArmor profile of Panpak's system package). In both cases the cause is a permission of the system, and the person is told as for a
 package that needs the view (§7.4): `PANPAK-E2009` at the start, and the dialog that asks for the permission of the system (Panpak's system
-package), approved on 2026-12-06 for the apps that need the view and not written in this specification. The runtime finds the cause before the app starts: the view is missing, or a test child in the view cannot make a user namespace.
+package), approved on 2026-12-06 for the apps that need the view and not written in this specification. The runtime finds the cause before the app starts: the view is missing, or a test child in the view cannot make a user namespace and, in it,
+a PID namespace (the second step needs the capabilities that the child has in its own user namespace, which a security module can take away
+after letting the namespace be made).
 
 *The view of such an app* MUST keep `/proc/sys` read-only (a read-only bind mount over the `/proc` of the view, as the view of every app has today): the rights on `/proc` below do
 not reach the settings of the kernel.
