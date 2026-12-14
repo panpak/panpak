@@ -871,7 +871,7 @@ Status of the project: pre-beta.
   the check finds (it writes the arguments that the check reads, adds filters to itself and makes PID namespaces with the shapes), and it
   is made once, at the start. The rights rest on the signed key and the row of `install` alone. For the check the outer stub stays next to
   `bwrap` and reads `stat`, `status` and `cmdline` of the processes of the view, with bounds (4096 processes, 64 KiB of arguments each; more
-  is "not on"); `inspect` reads `environ` of the processes of the user (1 MiB each) to find the copies. Nothing of it is written, and no file
+  is "not on"); `inspect` reads `environ` of the init of each view of the user (1 MiB each), never the browser's, to find the copies. Nothing of it is written, and no file
   is opened through `/proc/<pid>/root`. The limit above
   still holds for a package without the key, and for an app whose sandbox is not one of the profiles (today only `"chromium"`).
   The libraries of the host that start their own programs in bubblewrap fail for the same reason: the filter of
