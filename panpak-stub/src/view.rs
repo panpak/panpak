@@ -724,7 +724,11 @@ pub fn run_bwrap<K>(
             ended_flag.clone(),
             closed.clone(),
         );
-        std::thread::spawn(move || verify_own_sandbox(profile, pid, &ended_flag, &closed));
+        // Taken before the wait, so it names this child and no later process with the same number.
+        let target = Target::of(pid);
+        std::thread::spawn(move || {
+            verify_own_sandbox(profile, &target, OWN_SANDBOX_LIMIT, &ended_flag, &closed)
+        });
     }
     if let Some(app) = &plan.watch_tmp {
         watch_tmp(child.id() as i32, app.clone(), plan.tmp_size);
@@ -781,13 +785,54 @@ pub struct OwnSandbox {
 /// The time the sandbox of the app has to come on (§9.10; owner decision of 2026-12-14).
 pub const OWN_SANDBOX_LIMIT: std::time::Duration = std::time::Duration::from_secs(20);
 
-/// The verification, on a thread next to `bwrap` (`child`): the processes of the view are read every 100 ms until the protection is on, the app turned
-/// its own sandbox off, the view ended, or the time runs out. When it is not on (fail closed: a state that cannot be read, a process that cannot be
-/// placed, no page in time), the reason goes into `closed` and the view is ended with SIGKILL to `bwrap`, by its PID (`--die-with-parent` takes the app
-/// with it).
-fn verify_own_sandbox(
+/// The child that the verification may end: its number, for `/proc`, and a pidfd taken before the wait, so that the signal never reaches a
+/// later process with the same number.
+pub(crate) struct Target {
+    pid: i32,
+    pidfd: Option<std::os::fd::OwnedFd>,
+}
+
+impl Target {
+    pub(crate) fn of(pid: i32) -> Self {
+        use std::os::fd::FromRawFd;
+        // SAFETY: pidfd_open (Linux 5.3) takes plain integers; a descriptor it returns is ours alone.
+        let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) };
+        let pidfd = (fd >= 0).then(|| unsafe { std::os::fd::OwnedFd::from_raw_fd(fd as i32) });
+        Target { pid, pidfd }
+    }
+
+    /// SIGKILL to the child; true when it was sent (the child had not been waited for yet).
+    fn kill(&self, ended: &std::sync::atomic::AtomicBool) -> bool {
+        use std::os::fd::AsRawFd;
+        match &self.pidfd {
+            // SAFETY: pidfd_send_signal on a descriptor that this process owns, with no siginfo.
+            Some(fd) => unsafe {
+                libc::syscall(
+                    libc::SYS_pidfd_send_signal,
+                    fd.as_raw_fd(),
+                    libc::SIGKILL,
+                    0usize,
+                    0u32,
+                ) == 0
+            },
+            // Without a pidfd (it could not be taken): by number, only while the child was not waited for (`ended` is set right after the wait).
+            None => {
+                !ended.load(std::sync::atomic::Ordering::SeqCst)
+                    // SAFETY: kill with plain integers.
+                    && unsafe { libc::kill(self.pid, libc::SIGKILL) } == 0
+            }
+        }
+    }
+}
+
+/// The verification, on a thread next to `bwrap` (`target`): the processes of the view are read every 100 ms until the protection is on, the app
+/// turned its own sandbox off, the view ended, or `limit` runs out. When it is not on (fail closed: a state that cannot be read, a process that
+/// cannot be placed, no page in time), the view is ended with SIGKILL to `bwrap` (`--die-with-parent` takes the app with it) and the reason goes
+/// into `closed`; a view that had already ended by itself is left as it is, with no reason, so no window follows.
+pub(crate) fn verify_own_sandbox(
     profile: &'static panpak_core::inner_sandbox::Profile,
-    child: i32,
+    target: &Target,
+    limit: std::time::Duration,
     ended: &std::sync::atomic::AtomicBool,
     closed: &std::sync::Mutex<Option<String>>,
 ) {
@@ -797,7 +842,7 @@ fn verify_own_sandbox(
         if ended.load(std::sync::atomic::Ordering::SeqCst) {
             return;
         }
-        let v = match read_tree(child) {
+        let v = match read_tree(target.pid) {
             Err(e) => Verdict::NotOn(format!(
                 "the state of the processes of the app cannot be read: {e}"
             )),
@@ -810,14 +855,11 @@ fn verify_own_sandbox(
             },
         };
         match v {
-            Verdict::Wait if began.elapsed() < OWN_SANDBOX_LIMIT => {
+            Verdict::Wait if began.elapsed() < limit => {
                 std::thread::sleep(std::time::Duration::from_millis(100))
             }
             Verdict::Wait => {
-                break Verdict::NotOn(format!(
-                    "no page process came in {} s",
-                    OWN_SANDBOX_LIMIT.as_secs()
-                ))
+                break Verdict::NotOn(format!("no page process came in {} ms", limit.as_millis()))
             }
             v => break v,
         }
@@ -829,12 +871,10 @@ fn verify_own_sandbox(
         );
     }
     if let Verdict::NotOn(why) = verdict {
-        if let Ok(mut c) = closed.lock() {
-            *c = Some(why);
-        }
-        if !ended.load(std::sync::atomic::Ordering::SeqCst) {
-            // SAFETY: a signal to the child that this process started and has not waited for yet (`ended` is set right after the wait).
-            unsafe { libc::kill(child, libc::SIGKILL) };
+        if target.kill(ended) {
+            if let Ok(mut c) = closed.lock() {
+                *c = Some(why);
+            }
         }
     }
 }
@@ -962,6 +1002,70 @@ pub fn existing_parent(p: &Path) -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
+    use super::{verify_own_sandbox, Target};
+    use panpak_core::inner_sandbox::CHROMIUM;
+    use std::os::unix::process::ExitStatusExt;
+    use std::sync::{atomic::AtomicBool, Mutex};
+    use std::time::Duration;
+
+    /// The closing of the view: a child whose app never makes a page is ended when the time runs out, with the reason; a view that ended by
+    /// itself is left alone and gets no reason (so no window); a child already waited for is never signalled.
+    #[test]
+    fn a_view_whose_sandbox_does_not_come_on_is_ended() {
+        let mut child = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        let (ended, closed) = (AtomicBool::new(false), Mutex::new(None));
+        let target = Target::of(child.id() as i32);
+        assert!(target.pidfd.is_some());
+        let t0 = std::time::Instant::now();
+        verify_own_sandbox(
+            &CHROMIUM,
+            &target,
+            Duration::from_millis(300),
+            &ended,
+            &closed,
+        );
+        let status = child.wait().unwrap();
+        assert_eq!(status.signal(), Some(libc::SIGKILL), "the view is ended");
+        assert!(t0.elapsed() < Duration::from_secs(5));
+        let why = closed.lock().unwrap().clone().expect("the reason");
+        assert!(why.contains("no page process"), "{why}");
+
+        // Ended by itself first: nothing is done.
+        let mut child = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        let (ended, closed) = (AtomicBool::new(true), Mutex::new(None));
+        verify_own_sandbox(
+            &CHROMIUM,
+            &Target::of(child.id() as i32),
+            Duration::from_millis(300),
+            &ended,
+            &closed,
+        );
+        assert!(closed.lock().unwrap().is_none());
+        assert_eq!(child.try_wait().unwrap(), None, "still running");
+        let _ = child.kill();
+        let _ = child.wait();
+
+        // Waited for already: the pidfd names that process, which is gone, so no signal and no reason.
+        let mut child = std::process::Command::new("true").spawn().unwrap();
+        let target = Target::of(child.id() as i32);
+        child.wait().unwrap();
+        let (ended, closed) = (AtomicBool::new(false), Mutex::new(None));
+        verify_own_sandbox(
+            &CHROMIUM,
+            &target,
+            Duration::from_millis(100),
+            &ended,
+            &closed,
+        );
+        assert!(closed.lock().unwrap().is_none());
+    }
+
     #[test]
     fn the_standard_error_is_copied_at_once_and_only_the_last_bytes_are_kept() {
         struct Bad;
