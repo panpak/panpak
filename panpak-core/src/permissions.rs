@@ -105,7 +105,7 @@ pub static ROWS: &[Row] = &[
     row("network-any", Level::Attention, "network-wireless-symbolic", "\u{21c4}", "Use the network",
         "Can use the network without limits.", ""),
     row("audio", Level::Attention, "audio-input-microphone-symbolic", "\u{266a}", "Play sound and use the microphone",
-        "It can use the sound system of your session: play sounds, record from the microphone and record what other apps play.", ""),
+        "It can use the sound system of your session: play sounds, record from the microphone, and capture what other apps are playing.", ""),
     row("folder-write", Level::Attention, "folder-symbolic", "\u{25a3}", "Read, change and delete the files in your {subject} folder",
         "The folder is the one of your user-dirs.dirs, not a copy.", ""),
     row("folder-read", Level::Attention, "folder-symbolic", "\u{25a3}", "Read the files in your {subject} folder",
@@ -313,6 +313,8 @@ fn from_permissions(lang: Option<&Catalog>, p: &Permissions) -> Vec<Item> {
             "desktop-bus"
         } else if crate::is_pipewire_socket(s) {
             "pipewire"
+        } else if crate::is_pulse_socket(s) {
+            "audio"
         } else {
             "socket"
         };
@@ -326,11 +328,12 @@ fn from_permissions(lang: Option<&Catalog>, p: &Permissions) -> Vec<Item> {
             },
         ));
     }
-    // One line for the bus and one for PipeWire, however many of their sockets are listed.
-    let (mut seen_bus, mut seen_pipewire) = (false, false);
+    // One line for the bus, one for PipeWire and one for sound, however many of their sockets are listed (with `audio` too).
+    let (mut seen_bus, mut seen_pipewire, mut seen_audio) = (false, false, false);
     out.retain(|i| match i.id {
         "desktop-bus" => !std::mem::replace(&mut seen_bus, true),
         "pipewire" => !std::mem::replace(&mut seen_pipewire, true),
+        "audio" => !std::mem::replace(&mut seen_audio, true),
         _ => true,
     });
     for d in p.xdg_dirs.iter().flatten() {
@@ -620,14 +623,22 @@ pub fn cannot(lang: Option<&Catalog>, man: &Manifest, enf: Enforced) -> Vec<Stri
             .any(|s| crate::is_bus_socket(s))
     });
     let x11 = has(&|p| p.x11 == Some(true));
-    // The native socket of PipeWire records sound too.
-    let audio = has(&|p| {
-        p.audio == Some(true)
-            || p.sockets_allow
-                .iter()
-                .flatten()
-                .any(|s| crate::is_pipewire_socket(s))
+    // The native socket of PipeWire shows every stream of the session, the screens that other apps share among them.
+    let pipewire = has(&|p| {
+        p.sockets_allow
+            .iter()
+            .flatten()
+            .any(|s| crate::is_pipewire_socket(s))
     });
+    // The PulseAudio socket named in `sockets_allow` and the native socket of PipeWire record sound too.
+    let audio = pipewire
+        || has(&|p| {
+            p.audio == Some(true)
+                || p.sockets_allow
+                    .iter()
+                    .flatten()
+                    .any(|s| crate::is_pulse_socket(s))
+        });
     // Path sockets and abstract sockets both closed: the session bus, the X server and the agents are out of reach.
     let sockets_closed = enf.paths_blocked() && enf.abstract_blocked(x11);
     let mut out = Vec::new();
@@ -647,7 +658,7 @@ pub fn cannot(lang: Option<&Catalog>, man: &Manifest, enf: Enforced) -> Vec<Stri
             "It cannot see your documents, photos or other personal files."
         });
     }
-    if !x11 && sockets_closed {
+    if !x11 && !pipewire && sockets_closed {
         out.push("It cannot watch other apps or read what you type in them.");
     }
     if !bus && sockets_closed {
@@ -1306,6 +1317,33 @@ mod tests {
             !its.iter().any(|i| i.text.contains("pipewire-0")),
             "the path is not shown as a plain socket"
         );
+        // The PulseAudio socket named in sockets_allow is the row of audio, once.
+        let both =
+            man("[permissions]\naudio = true\nsockets_allow=[\"$XDG_RUNTIME_DIR/pulse/native\"]\n");
+        assert_eq!(
+            items_in(None, &both)
+                .iter()
+                .map(|i| i.id)
+                .collect::<Vec<_>>(),
+            ["audio"]
+        );
+        let alone = man("[permissions]\nsockets_allow=[\"$XDG_RUNTIME_DIR/pulse/native\"]\n");
+        assert_eq!(
+            items_in(None, &alone)
+                .iter()
+                .map(|i| i.id)
+                .collect::<Vec<_>>(),
+            ["audio"]
+        );
+        // An update that adds the native socket of PipeWire counts it as new.
+        let old = man("[permissions]\naudio = true\n");
+        let new =
+            man("[permissions]\naudio = true\nsockets_allow=[\"$XDG_RUNTIME_DIR/pipewire-0\"]\n");
+        assert_eq!(
+            added(&old, &new).iter().map(|i| i.id).collect::<Vec<_>>(),
+            ["pipewire"]
+        );
+        assert!(added(&new, &new).is_empty());
     }
 
     use landlock::ABI;
@@ -1382,12 +1420,13 @@ mod tests {
             without(&[NET])
         );
         assert_eq!(full("[permissions]\naudio=true\n"), without(&[MIC]));
-        // The native socket of PipeWire records sound as well.
-        assert!(
-            !full("[permissions]\nsockets_allow=[\"$XDG_RUNTIME_DIR/pipewire-0\"]\n")
-                .iter()
-                .any(|l| l == MIC)
-        );
+        // The native socket of PipeWire records sound and shows the screens that other apps share; the PulseAudio socket named in
+        // sockets_allow records sound.
+        let pw = full("[permissions]\nsockets_allow=[\"$XDG_RUNTIME_DIR/pipewire-0\"]\n");
+        assert!(!pw.iter().any(|l| l == MIC || l == APPS), "{pw:?}");
+        let pulse = full("[permissions]\nsockets_allow=[\"$XDG_RUNTIME_DIR/pulse/native\"]\n");
+        assert!(!pulse.iter().any(|l| l == MIC), "{pulse:?}");
+        assert!(pulse.iter().any(|l| l == APPS), "{pulse:?}");
         // X11 turns the abstract-socket scope off: no claim about other apps, the desktop or the secrets any more.
         assert_eq!(
             full("[permissions]\nx11=true\n"),

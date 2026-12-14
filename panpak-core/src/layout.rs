@@ -568,8 +568,22 @@ pub fn is_pipewire_socket(path: &str) -> bool {
         .is_some_and(|n| n.starts_with("pipewire-"))
 }
 
+/// True if a `sockets_allow` entry names the socket of the PulseAudio protocol (`.../pulse/native`): it gives what `audio` gives, and is shown
+/// with the row of `audio`.
+pub fn is_pulse_socket(path: &str) -> bool {
+    path.ends_with("/pulse/native")
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_pulse_socket_is_known_by_its_path() {
+        assert!(super::is_pulse_socket("$XDG_RUNTIME_DIR/pulse/native"));
+        assert!(super::is_pulse_socket("/run/user/1000/pulse/native"));
+        assert!(!super::is_pulse_socket("$XDG_RUNTIME_DIR/pulse/native2"));
+        assert!(!super::is_pulse_socket("$XDG_RUNTIME_DIR/pipewire-0"));
+    }
+
     #[test]
     fn the_pipewire_socket_is_known_by_its_file_name() {
         for p in [
