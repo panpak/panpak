@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **A converted LibreOffice opens its window at the first start.** Its AppImage names `soffice.bin`, which with a new profile creates it, exits with the code 81
+  ("start me again") and opens no window; Panpak then said that the app did not start. `convert` now takes as the entry the script that the authors of an app
+  put next to a `<name>.bin` program (`<name>`, executable, starting with `#!`): LibreOffice's `soffice`, which runs `oosplash`, which starts LibreOffice again
+  after the code 81, as on Flathub (PANPAK-FORMAT.md §7.9, a rule of converted packages only). Checked on Ubuntu 24.04: the first start opens Writer, with no
+  warning; of the 27 test AppImages that can be read, only LibreOffice has such a pair.
 - **The symbol check leaves out the files that cannot load here.** A plug-in or a program in the folder of the entry whose library is found nowhere (LibreOffice's
   KDE and Java plug-ins on a system without KF5 or Java) made `install` say that the app may stop and `doctor` say KO, while the app worked: the loader refuses such
   a file before it looks for any symbol. Now such a file, and one that needs it, is left out: its missing symbols do not count, and its symbols are not offered
