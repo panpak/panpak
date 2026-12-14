@@ -394,9 +394,10 @@ pub enum Running {
     Unknown,
 }
 
-/// The states of the running copies of the app `id` with the profile `profile`: one per copy. Each main process is found by the environment that the stub
-/// gives the app (`PANPAK_APP_ID`, and `mark` after "Start without protection") and by the place of `main_of` (process 2 of its view, child of the
-/// init, with a filter more than it); its view is read below the init. The environment is the app's own, so this is for `inspect` only.
+/// The states of the running copies of the app `id` with the profile `profile`: one per copy. Each main process is found by the place of `main_of`
+/// (process 2 of its view, child of the init, with a filter more than it) and by the environment that the stub gives the view (`PANPAK_APP_ID`, and
+/// `mark` after "Start without protection"), read in the init: bwrap keeps the area of its environment as it was given, while Chromium rewrites
+/// the area of its own for its process title (measured on 2026-12-14). Its view is read below the init. This is for `inspect` only.
 /// Empty when no copy is open (or none can be read). Nothing is saved: the state is read each time.
 pub fn running(profile: &Profile, id: &str, mark: (&str, &str)) -> Vec<Running> {
     let want = format!("PANPAK_APP_ID={id}");
@@ -423,14 +424,6 @@ pub fn running(profile: &Profile, id: &str, mark: (&str, &str)) -> Vec<Running> 
         else {
             continue;
         };
-        // A larger environment is not one that the stub gave (the line of that copy is left out).
-        let Ok(env) = read_bounded(&format!("/proc/{pid}/environ"), 1024 * 1024) else {
-            continue;
-        };
-        let vars: Vec<&[u8]> = env.split(|b| *b == 0).collect();
-        if !vars.contains(&want.as_bytes()) {
-            continue;
-        }
         let Some(ppid) = std::fs::read_to_string(format!("/proc/{pid}/stat"))
             .ok()
             .and_then(|s| ppid_of(&s))
@@ -442,6 +435,14 @@ pub fn running(profile: &Profile, id: &str, mark: (&str, &str)) -> Vec<Running> 
             continue;
         };
         if me.last() != Some(&2) || up.last() != Some(&1) || me.len() != up.len() || mf <= uf {
+            continue;
+        }
+        // A larger environment is not one that the stub gave (the line of that copy is left out).
+        let Ok(env) = read_bounded(&format!("/proc/{ppid}/environ"), 1024 * 1024) else {
+            continue;
+        };
+        let vars: Vec<&[u8]> = env.split(|b| *b == 0).collect();
+        if !vars.contains(&want.as_bytes()) {
             continue;
         }
         if vars.contains(&marked.as_bytes()) {
@@ -747,8 +748,9 @@ mod tests {
     }
 
     /// A real view: `bwrap` with its init, and the app as process 2 with a filter that it installs itself (`app_in_view`), as the stub's view
-    /// has. None when this system cannot make one (the test then checks only that a filtered process outside a view is never a copy).
-    fn start_in_view(id: &str, marked: bool) -> Option<std::process::Child> {
+    /// has. The environment is given to bwrap, as the stub gives it; with `inner_only`, only to the app (`--setenv`), so the init does not have
+    /// it. None when this system cannot make one (the test then checks only that a filtered process outside a view is never a copy).
+    fn start_in_view(id: &str, marked: bool, inner_only: bool) -> Option<std::process::Child> {
         if !matches!(crate::view_status_fresh(), crate::ViewStatus::Usable) {
             return None;
         }
@@ -766,16 +768,14 @@ mod tests {
             "--proc",
             "/proc",
         ])
-        .args([
-            "--setenv",
-            "PANPAK_APP_ID",
-            id,
-            "--setenv",
-            "PANPAK_TEST_APP",
-            "1",
-        ]);
+        .args(["--setenv", "PANPAK_TEST_APP", "1"]);
+        if inner_only {
+            c.args(["--setenv", "PANPAK_APP_ID", id]);
+        } else {
+            c.env("PANPAK_APP_ID", id);
+        }
         if marked {
-            c.args(["--setenv", "PANPAK_OWN_SANDBOX", "off-by-you"]);
+            c.env("PANPAK_OWN_SANDBOX", "off-by-you");
         }
         c.arg("--").arg(me).args([
             "--exact",
@@ -804,8 +804,11 @@ mod tests {
         }
         let mut outside = outside.spawn().unwrap();
         let alone = running(&CHROMIUM, &id, mark);
-        let on = start_in_view(&id, false);
-        let off = start_in_view(&id, true);
+        let on = start_in_view(&id, false, false);
+        let off = start_in_view(&id, true, false);
+        // The id only in the environment of the app (as when the init does not have it): not a copy. Chromium rewrites the area of its own
+        // environment, so the id is read in the init.
+        let inner = start_in_view(&id, false, true);
         let mut found = Vec::new();
         if on.is_some() {
             // The view takes a moment to start the app.
@@ -817,10 +820,13 @@ mod tests {
                 }
                 std::thread::sleep(std::time::Duration::from_millis(20));
             }
+            // The copy with the id only in the app may start after the other two: read again once it has had the time to.
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            found = running(&CHROMIUM, &id, mark);
         }
         let _ = outside.kill();
         let _ = outside.wait();
-        for mut c in [on, off].into_iter().flatten() {
+        for mut c in [on, off, inner].into_iter().flatten() {
             let _ = c.kill();
             let _ = c.wait();
         }

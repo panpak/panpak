@@ -2931,7 +2931,9 @@ the browser's PID namespace only renderers, zygotes (`--type=zygote`) and the ut
 sandbox (`--type=utility`, which MUST have a seccomp filter more than the browser, as a renderer) are placed, and the browser is placed by the structure of the
 view, not by what it writes: process 2 of the view, the child of the init of `bwrap`, with a seccomp filter more than that init (a process
 that leaves its parent goes to the init and is never taken for the browser). The app turned its own sandbox off when the browser or a renderer has `--no-sandbox`. `inspect` reads the same
-state from the running copies of the app; nothing is saved. It shows one line, and for two states a detail under it:
+state from the running copies of the app; nothing is saved. A copy is the browser placed as above whose init has, in the environment that
+the stub gave `bwrap`, the id of the app (`PANPAK_APP_ID`): the environment of the browser is not read, since Chromium rewrites its area
+for its process title. It shows one line, and for two states a detail under it:
 
 | State | Line | Detail |
 |---|---|---|
