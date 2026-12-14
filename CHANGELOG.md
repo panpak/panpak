@@ -17,6 +17,9 @@
   the Desktop Entry specification (1.0 or 1.5 in every test AppImage), else "1.0": `list`, the line of the origin, the notifications and the SBOM showed it,
   and an update said "1.0 -> 1.0". Updates were not affected (they compare the signed revision). Now `--version` wins, else `X-AppImage-Version=` (with a
   `v` before the first digit accepted, cut after the numbers), else `convert` asks for `--version` (PANPAK-E5002). PANPAK-FORMAT.md §7.9.
+- **CI: apt reads only the sources of Ubuntu.** `scripts/apt-install.sh` gives apt a folder of sources with only those of Ubuntu, so a source that the image
+  of the runner adds (`packages.microsoft.com` answered 403 on 2026-12-11 and 2026-12-14, and every attempt failed) no longer stops a job; the apps
+  workflow uses the same script (tests/UNSTABLE.md, docs/CI.md).
 - **A converted LibreOffice opens its window at the first start.** Its AppImage names `soffice.bin`, which with a new profile creates it, exits with the code 81
   ("start me again") and opens no window; Panpak then said that the app did not start. `convert` now takes as the entry the script that the authors of an app
   put next to a `<name>.bin` program (`<name>`, executable, starting with `#!`): LibreOffice's `soffice`, which runs `oosplash`, which starts LibreOffice again
