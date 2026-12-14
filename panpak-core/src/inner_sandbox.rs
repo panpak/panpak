@@ -150,6 +150,10 @@ pub struct Proc {
     pub filters: u32,
     /// Its arguments (`cmdline`), to place it.
     pub args: Vec<String>,
+    /// Its `cmdline` was one string with spaces (no NUL but the last), as Chromium rewrites it, and was split at the spaces: the parts may come
+    /// from arguments that had spaces in them (a file name of the person), so the switch that turns the sandbox off is not looked for there in the
+    /// main process, whose arguments include the person's.
+    pub rewritten: bool,
 }
 
 /// The answer of the verification at one moment.
@@ -206,7 +210,9 @@ pub fn judge(profile: &Profile, main: i32, procs: &[Proc]) -> Verdict {
         .iter()
         .filter(|p| p.pid != main && has(p, rules.page))
         .collect();
-    if has(m, rules.off) || pages.iter().any(|p| has(p, rules.off)) {
+    // In a rewritten main process the parts may come from the person's arguments: there the switch counts only from the pages, which get it
+    // from the browser when it is on.
+    if (!m.rewritten && has(m, rules.off)) || pages.iter().any(|p| has(p, rules.off)) {
         return Verdict::OffByApp;
     }
     for p in &pages {
@@ -266,14 +272,18 @@ fn ppid_of(stat: &str) -> Option<i32> {
         .ok()
 }
 
-/// The arguments in the text of `/proc/<pid>/cmdline`. Chromium rewrites the arguments of its children into one string separated by spaces
-/// (measured on 2026-12-14), so the text is split at spaces too: only whole arguments without spaces (the types) are compared.
-fn args_of(cmdline: &[u8]) -> Vec<String> {
-    cmdline
-        .split(|c| *c == 0 || c.is_ascii_whitespace())
+/// The arguments in the text of `/proc/<pid>/cmdline`, and whether it was rewritten. Chromium rewrites the arguments of its children into one
+/// string separated by spaces (measured on 2026-12-14): a text with no NUL but the last one and with whitespace in it is split at the
+/// whitespace; any other text only at NUL, so that an argument with spaces stays whole.
+fn args_of(cmdline: &[u8]) -> (Vec<String>, bool) {
+    let body = cmdline.strip_suffix(b"\0").unwrap_or(cmdline);
+    let rewritten = !body.contains(&0) && body.iter().any(u8::is_ascii_whitespace);
+    let args = body
+        .split(|c| *c == 0 || (rewritten && c.is_ascii_whitespace()))
         .filter(|a| !a.is_empty())
         .map(|a| String::from_utf8_lossy(a).into_owned())
-        .collect()
+        .collect();
+    (args, rewritten)
 }
 
 /// At most `max` bytes of a file of `/proc`; more is an error of kind `InvalidData`.
@@ -362,7 +372,8 @@ pub fn read_tree(root: i32) -> std::io::Result<Vec<Proc>> {
         let filters = field("Seccomp_filters:")
             .and_then(|v| v.parse::<u32>().ok())
             .ok_or_else(|| bad("Seccomp_filters"))?;
-        let args = match read_bounded(&format!("/proc/{pid}/cmdline"), MAX_ARGS_BYTES) {
+        let (args, rewritten) = match read_bounded(&format!("/proc/{pid}/cmdline"), MAX_ARGS_BYTES)
+        {
             Ok(b) => args_of(&b),
             Err(e) if gone(&e) => continue,
             Err(e) => return Err(e),
@@ -378,6 +389,7 @@ pub fn read_tree(root: i32) -> std::io::Result<Vec<Proc>> {
             ns_pid,
             filters,
             args,
+            rewritten,
         });
     }
     Ok(out)
@@ -539,6 +551,7 @@ mod tests {
             ns_pid: pid,
             filters,
             args: args.iter().map(|a| a.to_string()).collect(),
+            rewritten: false,
         }
     }
 
@@ -684,7 +697,9 @@ mod tests {
     #[test]
     fn the_arguments_rewritten_into_one_string_are_split() {
         // As Chromium leaves them in its children (measured on 2026-12-14): one string, a NUL at the end.
-        let a = args_of(b"/t/brave --type=zygote --change-stack-guard-on-fork=enable\0");
+        let (a, rewritten) =
+            args_of(b"/t/brave --type=zygote --change-stack-guard-on-fork=enable\0");
+        assert!(rewritten);
         assert_eq!(
             a,
             [
@@ -693,26 +708,79 @@ mod tests {
                 "--change-stack-guard-on-fork=enable"
             ]
         );
-        assert_eq!(args_of(b"sh\0-c\0sleep 30\0"), ["sh", "-c", "sleep", "30"]);
+        // Arguments separated by NUL stay whole, spaces and all.
+        let (a, rewritten) = args_of(b"sh\0-c\0sleep 30\0");
+        assert!(!rewritten);
+        assert_eq!(a, ["sh", "-c", "sleep 30"]);
+        assert_eq!(
+            args_of(b"/t/brave\0"),
+            (vec!["/t/brave".to_string()], false)
+        );
+        let of = |b: &[u8]| {
+            let (args, rewritten) = args_of(b);
+            Proc {
+                args,
+                rewritten,
+                ..proc(0, 0, 0, 0, &[])
+            }
+        };
         let t = vec![
             ns(proc(10, 9, 2, 0, &["bwrap"]), 1),
             ns(proc(11, 10, 2, 1, &["/t/brave"]), 2),
             ns(
                 Proc {
-                    args: args_of(b"/t/brave --type=zygote\0"),
-                    ..proc(13, 11, 3, 1, &[])
+                    pid: 13,
+                    ppid: 11,
+                    depth: 3,
+                    filters: 1,
+                    ..of(b"/t/brave --type=zygote\0")
                 },
                 1,
             ),
             ns(
                 Proc {
-                    args: args_of(b"/t/brave --type=renderer --lang=en\0"),
-                    ..proc(100, 13, 4, 2, &[])
+                    pid: 100,
+                    ppid: 13,
+                    depth: 4,
+                    filters: 2,
+                    ..of(b"/t/brave --type=renderer --lang=en\0")
                 },
                 1,
             ),
         ];
         assert_eq!(judge(&CHROMIUM, 11, &t), Verdict::On);
+        // A file of the person with " --no-sandbox" in its name: as a whole argument, or in a rewritten main process, it does not turn the
+        // sandbox off.
+        let mut named = t.clone();
+        named[1].args.push("/home/u/a --no-sandbox b.html".into());
+        assert_eq!(judge(&CHROMIUM, 11, &named), Verdict::On);
+        let mut rewritten_main = t.clone();
+        rewritten_main[1] = Proc {
+            pid: 11,
+            ppid: 10,
+            depth: 2,
+            filters: 1,
+            ..of(b"/t/brave /home/u/a --no-sandbox b.html\0")
+        };
+        let rewritten_main = rewritten_main
+            .into_iter()
+            .map(|p| if p.pid == 11 { ns(p, 2) } else { p })
+            .collect::<Vec<_>>();
+        assert_eq!(judge(&CHROMIUM, 11, &rewritten_main), Verdict::On);
+        // The switch in a page still counts, rewritten or not.
+        let mut off = t.clone();
+        off[3] = Proc {
+            pid: 100,
+            ppid: 13,
+            depth: 4,
+            filters: 2,
+            ..of(b"/t/brave --type=renderer --no-sandbox\0")
+        };
+        let off = off
+            .into_iter()
+            .map(|p| if p.pid == 100 { ns(p, 1) } else { p })
+            .collect::<Vec<_>>();
+        assert_eq!(judge(&CHROMIUM, 11, &off), Verdict::OffByApp);
     }
 
     #[test]
@@ -858,7 +926,7 @@ mod tests {
             .expect("the child is below this process");
         assert_eq!(c.ppid, me);
         assert!(c.depth >= 1);
-        assert_eq!(c.args, ["sh", "-c", "sleep", "30", "sh", "--type=renderer"]);
+        assert_eq!(c.args, ["sh", "-c", "sleep 30", "sh", "--type=renderer"]);
         assert!(
             t.iter().all(|p| p.pid != me),
             "the root itself is not in the list"
