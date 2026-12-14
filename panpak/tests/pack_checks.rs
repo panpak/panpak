@@ -815,7 +815,10 @@ fn pack_refuses_a_program_without_the_links_of_the_library_path() {
         false,
     );
     assert!(
-        !o.status.success() && text(&o).contains(".complete"),
+        !o.status.success()
+            && text(&o).contains(
+                "`.complete` in the root of the tree is kept by the runtime (its mark of a complete tree): rename it"
+            ),
         "{}",
         text(&o)
     );

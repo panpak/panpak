@@ -4121,22 +4121,23 @@ pub mod abi {
     /// The library folders of a system, scanned to `depth` folders below them. `root` is where the system is (`/` for this one): the folders
     /// and the paths found are followed with `in_root`.
     fn scan_dirs(root: &Path, dirs: &[&str], depth: usize) -> HashMap<String, PathBuf> {
+        if root != Path::new("/") {
+            return crate::treefs::Tree::open_in_root(root)
+                .map(|sys| scan_dirs_of(&sys, dirs, depth))
+                .unwrap_or_default();
+        }
         let mut map = HashMap::new();
         // (the path as the system sees it, the path on this machine, depth)
         let mut stack: Vec<(PathBuf, PathBuf, usize)> = dirs
             .iter()
-            .map(|d| (PathBuf::from(d), in_root(root, Path::new(d)), 0))
+            .map(|d| (PathBuf::from(d), PathBuf::from(d), 0))
             .collect();
         while let Some((seen, dir, d)) = stack.pop() {
             let Ok(rd) = fs::read_dir(&dir) else { continue };
             for e in rd.flatten() {
                 let name = e.file_name().to_string_lossy().into_owned();
                 let view = seen.join(e.file_name());
-                let p = if root == Path::new("/") {
-                    e.path()
-                } else {
-                    in_root(root, &view)
-                };
+                let p = e.path();
                 if p.is_dir() && d < depth {
                     stack.push((view, p, d + 1));
                 } else if (name.starts_with("lib") && name.contains(".so")) || is_loader_name(&name)
@@ -4148,57 +4149,55 @@ pub mod abi {
         map
     }
 
-    /// The path `path` of the system that is at `root`, as a path of this machine: every link on the way is followed inside `root` (an absolute
-    /// target starts again at `root`, and `..` never goes above it), so nothing outside `root` is read. For `root` = `/` it is `path` itself. A loop
-    /// (more than 40 links) stops where it is; a part that is not there is kept as it is.
-    pub fn in_root(root: &Path, path: &Path) -> PathBuf {
-        use std::path::Component;
-        if root == Path::new("/") {
-            return path.to_path_buf();
-        }
-        let mut todo: Vec<std::ffi::OsString> = path
-            .components()
-            .filter_map(|c| match c {
-                Component::Normal(n) => Some(n.to_os_string()),
-                Component::ParentDir => Some("..".into()),
-                _ => None,
-            })
-            .collect();
-        todo.reverse();
-        let mut at = PathBuf::new();
-        let mut links = 0;
-        while let Some(n) = todo.pop() {
-            if n == ".." {
-                at.pop();
+    /// `scan_dirs` of the copy of a system: every folder and file is looked at through it (`RESOLVE_IN_ROOT`), and the paths kept are real
+    /// paths of this machine inside the copy.
+    fn scan_dirs_of(
+        sys: &crate::treefs::Tree,
+        dirs: &[&str],
+        depth: usize,
+    ) -> HashMap<String, PathBuf> {
+        let mut map = HashMap::new();
+        let mut stack: Vec<(PathBuf, usize)> = dirs.iter().map(|d| (PathBuf::from(d), 0)).collect();
+        while let Some((seen, d)) = stack.pop() {
+            let Ok(names) = sys.read_dir(&seen) else {
                 continue;
-            }
-            let next = at.join(&n);
-            let here = root.join(&next);
-            match fs::symlink_metadata(&here) {
-                Ok(m) if m.file_type().is_symlink() && links < 40 => {
-                    links += 1;
-                    let Ok(target) = fs::read_link(&here) else {
-                        at = next;
-                        continue;
-                    };
-                    if target.is_absolute() {
-                        at = PathBuf::new();
+            };
+            for n in names {
+                let name = n.to_string_lossy().into_owned();
+                let view = seen.join(&n);
+                if d < depth && sys.is_dir(&view) {
+                    stack.push((view, d + 1));
+                } else if (name.starts_with("lib") && name.contains(".so")) || is_loader_name(&name)
+                {
+                    if let Some(p) = in_root_of(sys, &view) {
+                        map.entry(name).or_insert(p);
                     }
-                    let mut parts: Vec<std::ffi::OsString> = target
-                        .components()
-                        .filter_map(|c| match c {
-                            Component::Normal(n) => Some(n.to_os_string()),
-                            Component::ParentDir => Some("..".into()),
-                            _ => None,
-                        })
-                        .collect();
-                    parts.reverse();
-                    todo.extend(parts);
                 }
-                _ => at = next,
             }
         }
-        root.join(at)
+        map
+    }
+
+    /// The path `path` of the system that is at `root`, as a path of this machine: every link on the way is followed inside `root` by the kernel
+    /// (`treefs::Tree::open_in_root`, `RESOLVE_IN_ROOT`: an absolute target starts again at `root`, and `..` never goes above it), so nothing
+    /// outside `root` is read. For `root` = `/` it is `path` itself. `None` when a part is not there, on a loop (more than 40 links), or when
+    /// `root` cannot be opened.
+    pub fn in_root(root: &Path, path: &Path) -> Option<PathBuf> {
+        if root == Path::new("/") {
+            return Some(path.to_path_buf());
+        }
+        in_root_of(&crate::treefs::Tree::open_in_root(root).ok()?, path)
+    }
+
+    /// The ELF file at `p`, a path of this machine below the root of `t` (a tree, or the copy of a system), read through `t`.
+    pub fn read_elf_info_below(t: &crate::treefs::Tree, p: &Path) -> Option<crate::ElfInfo> {
+        let f = t.open_file(t.below(p)?).ok()?;
+        crate::elfsym::elf_info_of(crate::elfsym::FileSource::of(f).ok()?).ok()
+    }
+
+    /// `in_root` in the copy of a system already open.
+    pub fn in_root_of(sys: &crate::treefs::Tree, path: &Path) -> Option<PathBuf> {
+        sys.real_path(path).ok().map(|r| sys.root().join(r))
     }
 
     /// The name of a dynamic loader (`ld-linux-x86-64.so.2`, `ld.so`). It defines symbols that the
@@ -4240,12 +4239,30 @@ pub mod abi {
     /// `host_libs` of the system at `root` (`/` for this one; `panpak floor-check` gives the copy of another system): its library cache
     /// (`etc/ld.so.cache`), else the scan of its library folders. The paths are paths of this machine (`in_root`).
     pub fn host_libs_in(root: &Path) -> HashMap<String, PathBuf> {
-        let cache = (root != Path::new("/")).then(|| in_root(root, Path::new("/etc/ld.so.cache")));
-        if cache.as_ref().is_none_or(|c| c.is_file()) {
+        let sys = if root == Path::new("/") {
+            None
+        } else {
+            let Ok(sys) = crate::treefs::Tree::open_in_root(root) else {
+                return HashMap::new();
+            };
+            Some(sys)
+        };
+        // The cache of the copy, by its real path (no link in it), and only when it is a regular file of the copy.
+        let cache = match &sys {
+            Some(sys) => match in_root_of(sys, Path::new("/etc/ld.so.cache")) {
+                Some(c) if sys.is_file(Path::new("/etc/ld.so.cache")) => Some(Some(c)),
+                _ => None,
+            },
+            None => Some(None),
+        };
+        if let Some(cache) = cache {
             if let Some(text) = ldconfig_output_of(cache.as_deref()) {
                 let map: HashMap<String, PathBuf> = parse_ldconfig(&text)
                     .into_iter()
-                    .map(|(n, p)| (n, in_root(root, &p)))
+                    .filter_map(|(n, p)| match &sys {
+                        Some(sys) => in_root_of(sys, &p).map(|p| (n, p)),
+                        None => Some((n, p)),
+                    })
                     .collect();
                 if !map.is_empty() {
                     return map;
@@ -4574,19 +4591,23 @@ pub mod abi {
             symlink("usr/lib", r.join("lib")).unwrap();
             symlink("../../../../../etc", r.join("usr/lib/up")).unwrap();
             symlink("loop", r.join("usr/lib/loop")).unwrap();
+            fs::create_dir_all(r.join("etc")).unwrap();
+            fs::write(r.join("etc/passwd"), b"the copy's").unwrap();
             assert_eq!(
                 in_root(&r, Path::new("/lib/x86_64-linux-gnu/libz.so.1")),
-                r.join("usr/lib/x86_64-linux-gnu/libz.so.1.3")
+                Some(r.join("usr/lib/x86_64-linux-gnu/libz.so.1.3"))
             );
+            // The way up stops at the top of the copy: its own etc/passwd.
             assert_eq!(
                 in_root(&r, Path::new("/usr/lib/up/passwd")),
-                r.join("etc/passwd")
+                Some(r.join("etc/passwd"))
             );
-            assert!(in_root(&r, Path::new("/usr/lib/loop")).starts_with(&r));
+            assert_eq!(in_root(&r, Path::new("/usr/lib/loop")), None);
+            assert_eq!(in_root(&r, Path::new("/usr/lib/missing")), None);
             // This system: the path itself.
             assert_eq!(
                 in_root(Path::new("/"), Path::new("/lib/x")),
-                Path::new("/lib/x")
+                Some(PathBuf::from("/lib/x"))
             );
             let _ = fs::remove_dir_all(&r);
         }
@@ -5776,14 +5797,27 @@ pub mod abi {
     pub struct InfoCache {
         map: HashMap<PathBuf, Option<std::sync::Arc<crate::ElfInfo>>>,
         tree: Option<crate::treefs::Tree>,
+        /// The copy of another system whose libraries are read (`floor-check`), opened with `RESOLVE_IN_ROOT`; `None` for this system.
+        system: Option<crate::treefs::Tree>,
     }
 
-    /// One ELF file, read through the tree when it is below its root.
+    /// The tree or the copy of a system that `p` is below, with the part of `p` below it.
+    fn below_any<'a>(
+        tree: Option<&'a crate::treefs::Tree>,
+        system: Option<&'a crate::treefs::Tree>,
+        p: &'a Path,
+    ) -> Option<(&'a crate::treefs::Tree, &'a Path)> {
+        tree.and_then(|t| t.below(p).map(|rel| (t, rel)))
+            .or_else(|| system.and_then(|t| t.below(p).map(|rel| (t, rel))))
+    }
+
+    /// One ELF file, read through the tree or the copy of a system when it is below its root.
     fn read_info(
         tree: Option<&crate::treefs::Tree>,
+        system: Option<&crate::treefs::Tree>,
         p: &Path,
     ) -> Option<std::sync::Arc<crate::ElfInfo>> {
-        let info = match tree.and_then(|t| t.below(p).map(|rel| (t, rel))) {
+        let info = match below_any(tree, system, p) {
             Some((t, rel)) => t
                 .open_file(rel)
                 .ok()
@@ -5800,7 +5834,18 @@ pub mod abi {
             Self {
                 map: HashMap::new(),
                 tree: Some(tree),
+                system: None,
             }
+        }
+
+        /// Read the files below `root`, the copy of another system, through it (`RESOLVE_IN_ROOT`). Nothing for this system (`/`).
+        pub fn use_system(&mut self, root: &Path) -> Result<()> {
+            if root == Path::new("/") {
+                self.system = None;
+            } else if self.system.as_ref().map(|t| t.root()) != Some(root) {
+                self.system = Some(crate::treefs::Tree::open_in_root(root)?);
+            }
+            Ok(())
         }
 
         /// Read the files below `root` through the tree at `root`: the one the cache has, or a new one (`PANPAK-E2010` when
@@ -5818,8 +5863,7 @@ pub mod abi {
         }
 
         fn below<'a>(&'a self, p: &'a Path) -> Option<(&'a crate::treefs::Tree, &'a Path)> {
-            let t = self.tree.as_ref()?;
-            t.below(p).map(|rel| (t, rel))
+            below_any(self.tree.as_ref(), self.system.as_ref(), p)
         }
 
         /// What `p` is, following links (below the tree: only those that stay inside).
@@ -5832,6 +5876,24 @@ pub mod abi {
 
         pub fn is_file(&self, p: &Path) -> bool {
             self.metadata(p).is_ok_and(|m| m.is_file())
+        }
+
+        /// `p` with every link resolved: below the tree or the copy of a system, through it; any other path as `fs::canonicalize` does. `p` itself
+        /// when it cannot be resolved.
+        pub fn real_path(&self, p: &Path) -> PathBuf {
+            match self.below(p) {
+                Some((t, rel)) => t.real_path(rel).map(|r| t.root().join(r)).ok(),
+                None => fs::canonicalize(p).ok(),
+            }
+            .unwrap_or_else(|| p.to_path_buf())
+        }
+
+        /// The ELF file at `p`, read as `get` reads it, without keeping it.
+        pub fn elf_info(&self, p: &Path) -> Option<std::sync::Arc<crate::ElfInfo>> {
+            self.map
+                .get(p)
+                .cloned()
+                .unwrap_or_else(|| read_info(self.tree.as_ref(), self.system.as_ref(), p))
         }
 
         pub fn is_dir(&self, p: &Path) -> bool {
@@ -5861,7 +5923,7 @@ pub mod abi {
             if let Some(i) = self.map.get(p) {
                 return i.clone();
             }
-            let info = read_info(self.tree.as_ref(), p);
+            let info = read_info(self.tree.as_ref(), self.system.as_ref(), p);
             self.map.insert(p.to_path_buf(), info.clone());
             info
         }
@@ -5888,6 +5950,7 @@ pub mod abi {
                 .min(todo.len());
             let next = std::sync::atomic::AtomicUsize::new(0);
             let tree = self.tree.as_ref();
+            let system = self.system.as_ref();
             let found: Vec<(usize, Option<std::sync::Arc<crate::ElfInfo>>)> =
                 std::thread::scope(|sc| {
                     let handles: Vec<_> = (0..threads)
@@ -5897,7 +5960,7 @@ pub mod abi {
                                 loop {
                                     let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                                     let Some(p) = todo.get(i) else { break };
-                                    mine.push((i, read_info(tree, p)));
+                                    mine.push((i, read_info(tree, system, p)));
                                 }
                                 mine
                             })
@@ -6215,13 +6278,16 @@ pub mod abi {
                     "/usr/lib/x86_64-linux-gnu",
                     "/usr/lib/aarch64-linux-gnu",
                 ];
+                let sys = (root != Path::new("/"))
+                    .then(|| crate::treefs::Tree::open_in_root(root).ok())
+                    .flatten();
                 dirs.iter()
-                    .flat_map(|d| {
-                        NAMES
-                            .iter()
-                            .map(move |n| in_root(root, &Path::new(d).join(n)))
+                    .flat_map(|d| NAMES.iter().map(move |n| Path::new(d).join(n)))
+                    .find_map(|p| match &sys {
+                        Some(sys) => in_root_of(sys, &p).filter(|_| sys.is_file(&p)),
+                        None if root == Path::new("/") => Some(p).filter(|p| p.is_file()),
+                        None => None,
                     })
-                    .find(|p| p.is_file())
             })
     }
 
@@ -6245,6 +6311,7 @@ pub mod abi {
         bundled: &HashMap<String, PathBuf>,
     ) -> Result<Resolution> {
         cache.use_tree(tree)?;
+        cache.use_system(root)?;
         let loader = loader_path(root, tree, host, bundled);
         let first = decide(needs, prefer_host, optional, host, bundled)?;
         let modules = elf_modules(cache, tree, entry, &first);
@@ -6339,6 +6406,7 @@ pub mod abi {
         also_optional: &[String],
     ) -> Result<Resolution> {
         files.use_tree(tree)?;
+        files.use_system(root)?;
         let tree_fs = files.tree().expect("opened above").clone();
         let carried = wayland_carried(&tree_fs);
         let glibc = glibc_carried(&tree_fs);

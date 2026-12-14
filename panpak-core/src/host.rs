@@ -243,12 +243,21 @@ pub fn glibc_of_system() -> Option<String> {
 /// `glibc_of_system` of the system at `root` (`panpak floor-check` gives the copy of another system).
 pub fn glibc_of(root: &std::path::Path) -> Option<String> {
     let libc = crate::abi::host_libs_in(root).remove("libc.so.6")?;
-    glibc_of_file(&libc)
+    if root == std::path::Path::new("/") {
+        return glibc_of_file(&libc);
+    }
+    // The copy of another system is read through it (`RESOLVE_IN_ROOT`), never by path.
+    let sys = crate::treefs::Tree::open_in_root(root).ok()?;
+    glibc_of_info(&crate::abi::read_elf_info_below(&sys, &libc)?)
 }
 
 /// The highest `GLIBC_x.y` that the `libc.so.6` at `path` defines.
 pub fn glibc_of_file(path: &std::path::Path) -> Option<String> {
-    let info = crate::read_elf_info(path).ok()?;
+    glibc_of_info(&crate::read_elf_info(path).ok()?)
+}
+
+/// The highest `GLIBC_x.y` that a `libc.so.6` defines.
+pub fn glibc_of_info(info: &crate::ElfInfo) -> Option<String> {
     let best = info
         .syms
         .verdef

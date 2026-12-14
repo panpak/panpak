@@ -294,29 +294,28 @@ fn walk_files(dir: &Path, out: &mut Vec<PathBuf>) {
 /// The folders where the image's loader looks for libraries: `ld.so.conf` and what it includes, then the standard ones.
 pub fn lib_dirs(root: &Path) -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = Vec::new();
-    fn read(root: &Path, file: &Path, dirs: &mut Vec<PathBuf>, depth: u8) {
-        let Ok(t) = std::fs::read_to_string(file) else {
+    // The files of the image are read through it (`treefs`, `RESOLVE_IN_ROOT`): an absolute link or an `include` stays in the image.
+    fn read(image: &panpak_core::treefs::Tree, file: &Path, dirs: &mut Vec<PathBuf>, depth: u8) {
+        let Ok(t) = image.read(file) else {
             return;
         };
+        let t = String::from_utf8_lossy(&t);
         for l in t.lines().map(|l| l.split('#').next().unwrap_or("").trim()) {
             if let Some(g) = l.strip_prefix("include ") {
                 if depth < 3 {
                     let g = g.trim().trim_start_matches('/');
                     let (d, pat) = g.rsplit_once('/').unwrap_or((".", g));
-                    let mut files: Vec<PathBuf> = std::fs::read_dir(root.join(d))
+                    let d = Path::new("/").join(d);
+                    let mut files: Vec<PathBuf> = image
+                        .read_dir(&d)
                         .into_iter()
                         .flatten()
-                        .flatten()
-                        .map(|e| e.path())
-                        .filter(|p| {
-                            p.file_name()
-                                .and_then(|n| n.to_str())
-                                .is_some_and(|n| glob(pat, n))
-                        })
+                        .filter(|n| n.to_str().is_some_and(|n| glob(pat, n)))
+                        .map(|n| d.join(n))
                         .collect();
                     files.sort();
                     for f in files {
-                        read(root, &f, dirs, depth + 1);
+                        read(image, &f, dirs, depth + 1);
                     }
                 }
             } else if l.starts_with('/') {
@@ -324,7 +323,9 @@ pub fn lib_dirs(root: &Path) -> Vec<PathBuf> {
             }
         }
     }
-    read(root, &root.join("etc/ld.so.conf"), &mut dirs, 0);
+    if let Ok(image) = panpak_core::treefs::Tree::open_in_root(root) {
+        read(&image, Path::new("/etc/ld.so.conf"), &mut dirs, 0);
+    }
     for d in [
         "/lib/x86_64-linux-gnu",
         "/usr/lib/x86_64-linux-gnu",
@@ -403,17 +404,19 @@ fn glvnd_package(soname: &str) -> &'static str {
     }
 }
 
-/// Find a library by SONAME in the folders of the image: the real file (links followed inside the image).
+/// Find a library by SONAME in the folders of the image: the real file, with its links followed inside the image by the kernel (`treefs`,
+/// `RESOLVE_IN_ROOT`: an absolute link starts again at the root of the image, a `..` stops at it), so the path found has no link and is in the image.
 pub fn find_lib(root: &Path, dirs: &[PathBuf], soname: &str) -> Option<PathBuf> {
-    for d in dirs {
-        let p = root.join(d.strip_prefix("/").unwrap_or(d)).join(soname);
-        if let Ok(real) = std::fs::canonicalize(&p) {
-            if real.starts_with(root) && real.is_file() {
-                return Some(real);
-            }
-        }
-    }
-    None
+    let image = panpak_core::treefs::Tree::open_in_root(root).ok()?;
+    dirs.iter().find_map(|d| {
+        let p = Path::new("/")
+            .join(d.strip_prefix("/").unwrap_or(d))
+            .join(soname);
+        image
+            .is_file(&p)
+            .then(|| panpak_core::abi::in_root_of(&image, &p))
+            .flatten()
+    })
 }
 
 /// Copy `libwayland-client.so.0` and the other members of the Wayland family that the image has into `.panpak/wayland/`, as regular files with

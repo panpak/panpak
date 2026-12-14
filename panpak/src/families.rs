@@ -57,11 +57,10 @@ pub struct Families {
     pub enchant: Option<Family>,
 }
 
-/// The tail of the name of the real file of `library` at `path` (`0.22.0` of `libwayland-client.so.0.22.0`), if it has one. It is not always
-/// the version of the library (libwayland 1.22.0 is `libwayland-client.so.0.22.0`): `inspect` and `doctor` do not show it; `floor-check` does.
-pub fn version_in_name(path: &Path, library: &str) -> Option<String> {
-    let real = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    let name = real.file_name()?.to_string_lossy().into_owned();
+/// The tail of the name of the real file of `library` (`0.22.0` of `libwayland-client.so.0.22.0`), if it has one: `name` is the name of the
+/// file once its links are resolved (`floor-check` resolves them inside the copy of the system). It is not always the version of the library
+/// (libwayland 1.22.0 is `libwayland-client.so.0.22.0`): `inspect` and `doctor` do not show it; `floor-check` does.
+pub fn version_in_file_name(name: &str, library: &str) -> Option<String> {
     let i = library.find(".so.")?;
     let rest = name.strip_prefix(&library[..i + 4])?;
     (name != library && !rest.is_empty()).then(|| rest.to_string())
@@ -527,27 +526,14 @@ mod tests {
 
     #[test]
     fn the_version_comes_from_the_name_of_the_real_file() {
-        let d = std::env::temp_dir().join(format!("families-version-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        let real = d.join("libwayland-client.so.0.22.0");
-        std::fs::write(&real, b"x").unwrap();
-        let link = d.join("libwayland-client.so.0");
-        std::os::unix::fs::symlink(&real, &link).unwrap();
         assert_eq!(
-            version_in_name(&link, "libwayland-client.so.0").as_deref(),
+            version_in_file_name("libwayland-client.so.0.22.0", "libwayland-client.so.0")
+                .as_deref(),
             Some("0.22.0")
         );
-        let plain = d.join("p");
-        std::fs::create_dir_all(&plain).unwrap();
-        std::fs::write(plain.join("libwayland-client.so.0"), b"x").unwrap();
         assert_eq!(
-            version_in_name(
-                &plain.join("libwayland-client.so.0"),
-                "libwayland-client.so.0"
-            ),
+            version_in_file_name("libwayland-client.so.0", "libwayland-client.so.0"),
             None
         );
-        let _ = std::fs::remove_dir_all(&d);
     }
 }

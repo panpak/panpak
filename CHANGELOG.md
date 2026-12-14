@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **`convert`, `floor-check` and `build` read their folders as the runtime reads an installed tree.** The second part of the fix of the links
+  (the entry below). `convert` takes out the links of an AppImage that lead out of its folder, or that are part of a loop, with the kernel
+  check of `Tree::link_leaves` (it replaces `resolves_inside`, which walked the links by hand), and reads the folder through
+  `panpak_core::treefs::Tree` afterwards: the desktop file, the entry and the link it is, the icons. `floor-check` takes out the links of the
+  package tree the same way. The copy of another system that `floor-check` reads, and the image of a build where `build` looks for the
+  libraries to carry, are opened with the new `Tree::open_in_root` (`openat2(2)` with `RESOLVE_IN_ROOT`): the folder is `/` for every path,
+  so an absolute link of that system starts again at the folder and a `..` stops there, by the kernel instead of the hand-made walk of
+  `abi::in_root` (which now asks the kernel too). The resolution reads the libraries of the copy through it (`InfoCache::use_system`), and
+  so do the glibc of the copy, its gconv modules, its loader, its `ld.so.cache` and the version in the name of a library. Also from the review
+  of the first part: `pack` refuses `.complete` too (written there now), the texts name the `.farm` link and the `.panpak-lib-*` marks among
+  the looks that stay on paths, and the patch test has a folder link that leads out. Tests: `a_copy_of_a_system_is_its_own_root` (an absolute
+  link stays in the copy, a `..` stops at its root, an absolute path is a path of the copy), `a_path_of_another_system_never_leads_out_of_its_folder`,
+  `a_chain_of_links_is_followed_the_way_the_file_system_does` (the kernel check), `tests/convert_links.py`, `tests/floor_check.py`.
+  Documents: THREAT-MODEL.md §2.1 (the rows on links, `convert` and `floor-check`).
 - **Security: two links of a package could lead a read of the runtime out of the tree, to any file of the host. Fixed by construction.**
   `install` checked each link of a package, then the chains of links, but it resolved `..` on the names: in `x/b -> ..` and `x/a -> b/../y`
   it took `x/a` as `x/y`, while the file system follows `b` first and `x/a` leads to `<store>/trees/y`, outside the tree; with deeper folders
@@ -12,7 +26,7 @@
   tree (`openat2(2)` with `RESOLVE_BENEATH`), and refuse a link that leads out (`symlink chain escapes root`; `pack` names the link and says how
   to fix it) or that is part of a loop. `install` makes the `.farm` link of the tree (which leads to the runtime's farm, out of the tree) before
   this check, so a link through it is followed as it will be, and refused; `pack` refuses a link whose way goes through `.farm`. A package that has
-  the name `.complete` (the mark of a complete tree) is refused too, and the mark is made without following a link. (2) Every read of
+  the name `.complete` (the mark of a complete tree) is refused too, by `install` and by `pack`, and the mark is made without following a link. (2) Every read of
   an installed tree outside the sandbox that could follow a link goes through `panpak_core::treefs::Tree`, which opens the root once and every path
   below it with `openat2` and `RESOLVE_BENEATH | RESOLVE_NO_MAGICLINKS`: a path that leads out is refused by the open itself, whatever was checked
   before, so a check that misses a case can no longer lead a read out. That covers the resolution of the libraries, the entry and the program of
@@ -20,7 +34,7 @@
   the files that patches start from, and the check of their hashes), the files of the installed version that `pack` makes patches from, the list
   of the first Python files, the icons, the modules, the SBOM, the licenses and the history. The few looks that stay on paths never follow a
   link at their last name (`lstat`, `readlink`, `O_NOFOLLOW`), and the folders on their way are the real folders that install made: the icon of
-  the menu, the data folder of the tree, the kind of each entry in `verify`, the files that are not in the index and the mark `.complete`. When
+  the menu, the data folder of the tree, the kind of each entry in `verify`, the files that are not in the index, the mark `.complete`, the `.farm` link and the `.panpak-lib-*` marks. When
   the system refuses `openat2`, `verify`, `repair`, `doctor`, `update` and the daily check stop with `PANPAK-E2010` instead of calling every file
   damaged. The paths of the store below the tree that a start shows in its views (the view of the app, the probe and the view that compiles the
   Python files: the program, an included loader, a folder of libraries) are no longer resolved on the host: the tree is in the view, and they are
@@ -30,7 +44,7 @@
   that stamps one: a file of the tree changed by hand after install is outside the threat model (KL-18), as it was for every file of the tree but
   the included loader. There is no fallback to reads by path: when the system refuses `openat2` itself (`ENOSYS` or `EPERM`, a filter of system
   calls around panpak such as an old container runtime), panpak stops with `PANPAK-E2010`. Linux 5.6 has `openat2`; the runtime already needs
-  5.13. `convert` and `floor-check` already checked their trees again (`resolves_inside`); they move to the same reads in the next pull request.
+  5.13. `convert` and `floor-check` already checked their trees again (`resolves_inside`); they moved to the same reads in the entry above.
   Tests: `materialize_rejects_links_that_leave_together` (the pair, the deep pair, a pair to a folder, a pair through `.farm` and a loop; the
   pair failed before the fix; also a link named `.complete`), `pack_refuses_a_link_that_points_outside_the_tree_and_says_which_and_how_to_fix_it` (the pair, through `.farm`
   and a loop), the unit tests of `treefs` (no read, look or listing leaves the tree, a link to nothing, a loop, the walk that stops after 40

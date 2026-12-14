@@ -6,6 +6,10 @@
 //! or two links that are each inside but lead out together, is refused by the open itself (`EXDEV`), whatever was checked
 //! before. Links that stay inside are followed as usual. There is no fallback to calls that resolve a path from `/`: when the
 //! system refuses `openat2` itself, `Tree::open` fails with `PANPAK-E2010`.
+//!
+//! A copy of a whole system (the root of another distribution that `floor-check` reads, the image of a build) is opened with
+//! `Tree::open_in_root` instead: there `RESOLVE_IN_ROOT` makes an absolute link start again at the root of the copy and a `..` stop at
+//! it, as if the copy were `/`, so a read never leaves the copy either and the links of the system still lead where they should.
 use crate::errors::{coded, ErrorCode};
 use std::{
     ffi::{CString, OsString},
@@ -21,6 +25,9 @@ use std::{
 
 /// How a path below the root is resolved: never out of the tree, never through a link of `/proc`.
 const RESOLVE: u64 = libc::RESOLVE_BENEATH | libc::RESOLVE_NO_MAGICLINKS;
+
+/// How a path of a copy of a system is resolved: the root of the copy is `/` (absolute links and `..` stay in it).
+const RESOLVE_ROOT: u64 = libc::RESOLVE_IN_ROOT | libc::RESOLVE_NO_MAGICLINKS;
 
 /// How many times an open is tried again when the kernel answers `EAGAIN` (a rename or a mount elsewhere on the system
 /// happened while the path was resolved; the kernel cannot then tell that the walk stayed below the root).
@@ -72,6 +79,8 @@ pub fn openat2(
 pub struct Tree {
     fd: Arc<OwnedFd>,
     root: PathBuf,
+    /// Opened with `open_in_root`: the root is `/` of a copy of a system.
+    in_root: bool,
 }
 
 impl Tree {
@@ -79,6 +88,25 @@ impl Tree {
     /// user gave). Fails with `PANPAK-E2010` when the system refuses `openat2` itself (`ENOSYS` or `EPERM` on the open of the
     /// root, which can only come from a filter of system calls around panpak).
     pub fn open(root: &Path) -> anyhow::Result<Tree> {
+        Self::open_with(root, false)
+    }
+
+    /// Open the copy of a system at `root`: a path is resolved as if `root` were `/` (`RESOLVE_IN_ROOT`), so an absolute link of the system
+    /// starts again at `root` and a `..` never goes above it; a path given to the methods may then be absolute (`/usr/lib`), it is a path
+    /// of the copy. The same errors as `open`.
+    pub fn open_in_root(root: &Path) -> anyhow::Result<Tree> {
+        Self::open_with(root, true)
+    }
+
+    fn resolve(&self) -> u64 {
+        if self.in_root {
+            RESOLVE_ROOT
+        } else {
+            RESOLVE
+        }
+    }
+
+    fn open_with(root: &Path, in_root: bool) -> anyhow::Result<Tree> {
         let c = CString::new(root.as_os_str().as_bytes())
             .map_err(|_| anyhow::anyhow!("a NUL byte in the path {}", root.display()))?;
         // SAFETY: plain open(2) with a NUL-terminated path.
@@ -99,7 +127,7 @@ impl Tree {
             fd.as_raw_fd(),
             Path::new("."),
             libc::O_PATH | libc::O_DIRECTORY,
-            RESOLVE,
+            if in_root { RESOLVE_ROOT } else { RESOLVE },
         ) {
             Ok(_) => {}
             Err(e) if matches!(e.raw_os_error(), Some(libc::ENOSYS) | Some(libc::EPERM)) => {
@@ -114,6 +142,7 @@ impl Tree {
         Ok(Tree {
             fd: Arc::new(fd),
             root: root.to_path_buf(),
+            in_root,
         })
     }
 
@@ -128,7 +157,7 @@ impl Tree {
     }
 
     fn at(&self, rel: &Path, flags: libc::c_int) -> io::Result<OwnedFd> {
-        openat2(self.fd.as_raw_fd(), rel, flags, RESOLVE)
+        openat2(self.fd.as_raw_fd(), rel, flags, self.resolve())
     }
 
     /// Open the file `rel` for reading, following the links on the way that stay inside. A FIFO does not block (`O_NONBLOCK`).
@@ -262,14 +291,17 @@ impl Tree {
     /// `Ok(Ok(path))` when every name exists, `Ok(Err(path))` with the first name that does not (or that is below a file).
     fn walk_to(&self, comps: Vec<std::path::Component>) -> io::Result<Result<PathBuf, PathBuf>> {
         use std::path::Component;
-        fn names(comps: impl IntoIterator<Item = impl AsRef<Path>>) -> io::Result<Vec<OsString>> {
+        // `/` stands for the root: out of the tree below a tree, the root of the copy in a copy of a system.
+        let in_root = self.in_root;
+        let names = |comps: &mut dyn Iterator<Item = &Path>| -> io::Result<Vec<OsString>> {
             let mut out = Vec::new();
             for c in comps {
-                for c in c.as_ref().components() {
+                for c in c.components() {
                     match c {
                         Component::Normal(n) => out.push(n.to_os_string()),
                         Component::ParentDir => out.push(OsString::from("..")),
                         Component::CurDir => {}
+                        Component::RootDir if in_root => out.push(OsString::from("/")),
                         Component::RootDir | Component::Prefix(_) => {
                             return Err(io::Error::from_raw_os_error(libc::EXDEV))
                         }
@@ -277,14 +309,19 @@ impl Tree {
                 }
             }
             Ok(out)
-        }
+        };
         let mut todo: std::collections::VecDeque<OsString> =
-            names(comps.iter().map(|c| Path::new(c.as_os_str())))?.into();
+            names(&mut comps.iter().map(|c| Path::new(c.as_os_str())))?.into();
         let mut at = PathBuf::new();
         let mut hops = 0;
         while let Some(n) = todo.pop_front() {
+            if n == "/" {
+                at = PathBuf::new();
+                continue;
+            }
             if n == ".." {
-                if !at.pop() {
+                // Above the root: out of a tree; in a copy of a system the root is its own parent, as `/` is.
+                if !at.pop() && !in_root {
                     return Err(io::Error::from_raw_os_error(libc::EXDEV));
                 }
                 continue;
@@ -306,7 +343,10 @@ impl Tree {
                 return Err(io::Error::from_raw_os_error(libc::ELOOP));
             }
             let target = self.read_link(&next)?;
-            for x in names([target])?.into_iter().rev() {
+            for x in names(&mut std::iter::once(target.as_path()))?
+                .into_iter()
+                .rev()
+            {
                 todo.push_front(x);
             }
         }
@@ -362,6 +402,7 @@ mod tests {
         names.sort();
         assert_eq!(names, ["libx.so.1", "libx.so.1.2"]);
         assert!(!t.link_leaves(Path::new("lib")).unwrap());
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     /// Two links that are each inside lead out together; a deeper pair climbs any number of levels; an absolute link and a
@@ -402,6 +443,7 @@ mod tests {
         assert!(!t.link_leaves(Path::new("d1/d2/d3/b")).unwrap());
         // What the kernel does without the tree: the pair does lead out (this is what the tree stops).
         assert_eq!(std::fs::read(d.join("x/a")).unwrap(), b"s");
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]
@@ -442,6 +484,7 @@ mod tests {
                 "{out}"
             );
         }
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     /// A filter of system calls around panpak that refuses `openat2` (`ENOSYS`, or `EPERM` as old container runtimes answer) stops the open of
@@ -506,6 +549,56 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    /// A copy of a system: an absolute link starts again at the root of the copy, a `..` stops at it, an absolute path is a path of the copy;
+    /// nothing leads out of it.
+    #[test]
+    fn a_copy_of_a_system_is_its_own_root() {
+        let d = tmp("in-root");
+        let root = d.join("sys");
+        std::fs::create_dir_all(root.join("usr/lib")).unwrap();
+        std::fs::create_dir_all(root.join("etc")).unwrap();
+        std::fs::write(root.join("usr/lib/libz.so.1.3"), b"inside").unwrap();
+        std::fs::write(root.join("etc/passwd"), b"copy").unwrap();
+        std::fs::write(d.join("outside"), b"host").unwrap();
+        symlink("/usr/lib", root.join("lib")).unwrap();
+        symlink("libz.so.1.3", root.join("usr/lib/libz.so.1")).unwrap();
+        symlink("/etc/passwd", root.join("usr/lib/abs")).unwrap();
+        symlink("../../../../../../outside", root.join("usr/lib/up")).unwrap();
+        let t = Tree::open_in_root(&root).unwrap();
+        assert_eq!(t.read(Path::new("/lib/libz.so.1")).unwrap(), b"inside");
+        assert_eq!(t.read(Path::new("lib/libz.so.1")).unwrap(), b"inside");
+        // The absolute link leads to the copy's file, not the host's.
+        assert_eq!(t.read(Path::new("/usr/lib/abs")).unwrap(), b"copy");
+        // `..` stops at the root of the copy: `outside` is looked for in it, and is not there.
+        assert_eq!(
+            t.read(Path::new("/usr/lib/up")).unwrap_err().raw_os_error(),
+            Some(libc::ENOENT)
+        );
+        assert_eq!(
+            t.real_path(Path::new("/lib/libz.so.1")).unwrap(),
+            Path::new("usr/lib/libz.so.1.3")
+        );
+        assert_eq!(
+            t.real_path(Path::new("/usr/lib/abs")).unwrap(),
+            Path::new("etc/passwd")
+        );
+        assert_eq!(
+            t.first_missing(Path::new("/usr/lib/up")).unwrap(),
+            Some(PathBuf::from("outside"))
+        );
+        // The same copy opened as a tree: the absolute link and the `..` lead out, and are refused.
+        let b = Tree::open(&root).unwrap();
+        assert_eq!(
+            b.read(Path::new("usr/lib/abs")).unwrap_err().raw_os_error(),
+            Some(libc::EXDEV)
+        );
+        assert_eq!(
+            b.read(Path::new("usr/lib/up")).unwrap_err().raw_os_error(),
+            Some(libc::EXDEV)
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     #[test]
     fn a_link_to_nothing_and_a_loop() {
         let d = tmp("dangling");
@@ -517,5 +610,6 @@ mod tests {
             t.link_leaves(Path::new("loop")).unwrap_err().raw_os_error(),
             Some(libc::ELOOP)
         );
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

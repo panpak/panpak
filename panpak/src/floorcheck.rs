@@ -144,8 +144,10 @@ fn unpack(path: &Path, tree: &Path) -> Result<panpak_core::Manifest> {
             links.push(e.path.clone());
         }
     }
+    // Every link is followed by the kernel below the root of the tree (`treefs`); one that leads out, or a loop, is taken out.
+    let tree_fs = panpak_core::treefs::Tree::open(tree)?;
     for rel in links {
-        if !treewriter::resolves_inside(tree, &rel) {
+        if !matches!(tree_fs.link_leaves(&rel), Ok(false)) {
             fs::remove_file(tree.join(&rel))?;
         }
     }
@@ -228,7 +230,9 @@ fn check_root(
         let (line, lib) = match library {
             Some(lib) => {
                 let path = chosen.get(lib.as_str()).cloned().or_else(|| host.get(lib).cloned());
-                let have = path.as_deref().map_or_else(|| "-".to_string(), |p| have(p, lib));
+                let have = path
+                    .as_deref()
+                    .map_or_else(|| "-".to_string(), |p| have(&files, p, lib));
                 let (name, version) = sym.split_once('@').unwrap_or((sym, ""));
                 let defines = path
                     .as_deref()
@@ -309,13 +313,19 @@ fn check_root(
         );
     }
     if let Some(side) = resolution.wayland {
-        println!("{}", family_line("Wayland", &abi::WAYLAND, side, &host));
+        println!(
+            "{}",
+            family_line("Wayland", &abi::WAYLAND, side, &host, &files)
+        );
     }
     if let Some(side) = resolution.glib {
-        println!("{}", family_line("GLib", &abi::GLIB, side, &host));
+        println!("{}", family_line("GLib", &abi::GLIB, side, &host, &files));
     }
     if let Some(side) = resolution.enchant {
-        println!("{}", family_line("Enchant", &abi::ENCHANT, side, &host));
+        println!(
+            "{}",
+            family_line("Enchant", &abi::ENCHANT, side, &host, &files)
+        );
     }
     for p in &problems {
         let list: Vec<&String> = p.askers.iter().take(MAX_ASKERS).collect();
@@ -355,6 +365,7 @@ fn family_line(
     fam: &abi::LibFamily,
     side: abi::FamilySide,
     host: &HashMap<String, PathBuf>,
+    files: &abi::InfoCache,
 ) -> String {
     use abi::FamilyWhy as W;
     let client = fam.deciders[0];
@@ -389,23 +400,30 @@ fn family_line(
     } else {
         let have = host
             .get(client)
-            .map_or_else(|| "-".to_string(), |p| have(p, client));
+            .map_or_else(|| "-".to_string(), |p| have(files, p, client));
         format!("{name}: the system's ({have}); {reason}")
     }
 }
 
 /// What the floor system has of `library` at `path`: the version in the name of the real file (`0.22.0` of `libwayland-client.so.0.22.0`), else
 /// the glibc version it defines, else the name of the file.
-fn have(path: &Path, library: &str) -> String {
-    if let Some(v) = crate::families::version_in_name(path, library) {
+/// A file of the package or of the floor system is resolved and read through it (`files`: `treefs`, `RESOLVE_IN_ROOT` for the floor system).
+fn have(files: &abi::InfoCache, path: &Path, library: &str) -> String {
+    let real = files.real_path(path);
+    if let Some(v) = real
+        .file_name()
+        .and_then(|n| crate::families::version_in_file_name(&n.to_string_lossy(), library))
+    {
         return v;
     }
-    let real = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    panpak_core::host::glibc_of_file(&real).unwrap_or_else(|| {
-        real.file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default()
-    })
+    files
+        .elf_info(&real)
+        .and_then(|i| panpak_core::host::glibc_of_info(&i))
+        .unwrap_or_else(|| {
+            real.file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        })
 }
 
 /// The files of the tree whose `DT_NEEDED` names `library`.
@@ -439,17 +457,20 @@ fn gconv_problems(root: &Path, floor: &str, libc: &Path) -> Result<Vec<Problem>>
         .with_context(|| format!("{}: not a glibc libc.so.6", libc.display()))?;
     let defined: std::collections::HashSet<u64> = family.syms.defined.iter().copied().collect();
     let mut wanted: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    // The floor system is read through it (`RESOLVE_IN_ROOT`): its links lead where they lead on that system, never out of its folder.
+    let sys = panpak_core::treefs::Tree::open_in_root(root)?;
     for dir in GCONV_DIRS {
-        let Ok(rd) = fs::read_dir(abi::in_root(root, Path::new(dir))) else {
+        let Ok(names) = sys.read_dir(Path::new(dir)) else {
             continue;
         };
-        for e in rd.flatten() {
-            let name = e.file_name().to_string_lossy().into_owned();
+        for n in names {
+            let name = n.to_string_lossy().into_owned();
             if !name.ends_with(".so") {
                 continue;
             }
-            let path = abi::in_root(root, &Path::new(dir).join(&name));
-            let Ok(info) = panpak_core::read_elf_info(&path) else {
+            let Some(info) = abi::in_root_of(&sys, &Path::new(dir).join(&name))
+                .and_then(|p| abi::read_elf_info_below(&sys, &p))
+            else {
                 continue;
             };
             for u in &info.syms.undefined {

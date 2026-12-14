@@ -201,49 +201,6 @@ fn io_context(e: std::io::Error, what: String) -> anyhow::Error {
     anyhow::Error::new(e).context(what)
 }
 
-/// Does the path `rel` of the tree `root` lead to a place inside the tree when the links on the way are followed, one after the other, as the file system does?
-/// `link_escapes` looks at one link by itself and counts a `..` after a link as a step back of the link's own folder; the file system steps back from where the link
-/// leads, so two links that are each inside can leave together. A link that is not there, or a name that does not exist, is not a way out. Absolute targets, and
-/// a chain of more than 40 links (a loop), are.
-pub fn resolves_inside(root: &Path, rel: &Path) -> bool {
-    use std::collections::VecDeque;
-    let mut todo: VecDeque<std::ffi::OsString> = rel
-        .components()
-        .map(|c| c.as_os_str().to_os_string())
-        .collect();
-    let mut at: Vec<std::ffi::OsString> = Vec::new();
-    let mut hops = 0;
-    while let Some(n) = todo.pop_front() {
-        if n == ".." {
-            if at.pop().is_none() {
-                return false;
-            }
-            continue;
-        }
-        if n == "." || n.is_empty() {
-            continue;
-        }
-        at.push(n);
-        let here = at.iter().fold(root.to_path_buf(), |p, c| p.join(c));
-        if let Ok(m) = std::fs::symlink_metadata(&here) {
-            if m.file_type().is_symlink() {
-                hops += 1;
-                let Ok(target) = std::fs::read_link(&here) else {
-                    return false;
-                };
-                if hops > 40 || target.is_absolute() {
-                    return false;
-                }
-                at.pop();
-                for c in target.components().rev() {
-                    todo.push_front(c.as_os_str().to_os_string());
-                }
-            }
-        }
-    }
-    true
-}
-
 /// The components of a relative path of the AppImage, refusing everything but plain names.
 fn plain(rel: &Path) -> Result<Vec<&OsStr>> {
     let mut out = Vec::new();
@@ -289,11 +246,15 @@ impl TreeWriter {
     }
 
     /// Take out of the tree the links of `links` (paths of the tree, made by `symlink`) that lead out of it once the links on the way are followed
-    /// (`resolves_inside`). Returns them with their targets. What reads the tree by path afterwards cannot be led out by them.
+    /// (`Tree::link_leaves`: the kernel follows them below the root). Returns them with their targets. `convert` then reads the tree through
+    /// `treefs` anyway.
     pub fn drop_escaping_links(&mut self, links: &[PathBuf]) -> Result<Vec<(PathBuf, String)>> {
         let mut dropped = Vec::new();
+        // Each link is followed by the kernel below the root (`treefs`), in the order given: a link taken out cannot be on the way of a later one.
+        let tree = panpak_core::treefs::Tree::open(&self.root_path)?;
         for rel in links {
-            if resolves_inside(&self.root_path, rel) {
+            // Leads out, or a loop (`ELOOP`) or any other link that cannot be followed: not taken.
+            if let Ok(false) = tree.link_leaves(rel) {
                 continue;
             }
             let target = std::fs::read_link(self.root_path.join(rel))
@@ -727,15 +688,22 @@ mod tests {
         w.symlink(Path::new("loop2"), Path::new("loop1")).unwrap();
         w.symlink(Path::new("dangling"), Path::new("not/there"))
             .unwrap();
-        let inside = |r: &str| resolves_inside(t.path(), Path::new(r));
-        assert!(!inside("out") && !inside("out2") && !inside("abs") && !inside("loop1"));
-        assert!(
-            inside("in")
-                && inside("in2")
-                && inside("dangling")
-                && inside("d/e/l")
-                && inside("d/real")
-        );
+        // Followed by the kernel (`treefs`): the pair that leaves, the absolute link and the loop are taken out; the rest stays (a link to
+        // nothing too, and `loop2` once `loop1` is gone, since it then leads to nothing).
+        let names = [
+            "out", "out2", "in", "in2", "abs", "loop1", "loop2", "dangling", "d/e/l",
+        ];
+        let links: Vec<PathBuf> = names.iter().map(PathBuf::from).collect();
+        let dropped: Vec<String> = w
+            .drop_escaping_links(&links)
+            .unwrap()
+            .into_iter()
+            .map(|(p, _)| p.display().to_string())
+            .collect();
+        assert_eq!(dropped, ["out", "out2", "abs", "loop1"]);
+        for kept in ["in", "in2", "loop2", "dangling", "d/e/l"] {
+            assert!(fs::symlink_metadata(t.path().join(kept)).is_ok(), "{kept}");
+        }
     }
 
     #[test]

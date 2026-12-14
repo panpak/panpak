@@ -974,7 +974,7 @@ fn cmd_update(
             let _ = fs::remove_dir_all(store.join("staging").join(app_id));
             // If the installed files themselves are damaged, say so: that is `repair`, not another update.
             let (installed_idx, installed_entries) = panpak_core::parse_index(&old_raw)?;
-            // A check that cannot run (`PANPAK-E2010`) leaves the error of the prepare as it is.
+            // A check that cannot run (the tree cannot be opened: `PANPAK-E2010`, or the folder itself) leaves the error of the prepare as it is.
             let (bad, _) =
                 verify_tree(&old_tree, &installed_idx, &installed_entries).unwrap_or_default();
             if !bad.is_empty() {
@@ -5122,6 +5122,8 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
     // `link_escapes` looks at one link by itself. Two links that are each inside can lead out together (`d/e/l -> ..` and `x -> d/e/l/../../secret`), and what
     // is read from the tree by path below (the desktop file, the icons, the entry) would follow them. Every link is checked again as the file system follows it.
     dropped_links.extend(tw.drop_escaping_links(&made_links)?);
+    // From here every read of the tree goes through it (`treefs`): a path that leads out of it is refused by the open itself.
+    let tree_fs = panpak_core::treefs::Tree::open(&tree)?;
     if !interp_rewritten.is_empty() {
         println!(
             "convert: the interpreter of {} program(s) was relative to the working folder (.//...) and now names the tree at {}/... (the app starts only in the isolated view)",
@@ -5151,7 +5153,12 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
     let mut dicon: Option<String> = None;
     let mut dmime = String::new();
     if let Some(d) = &desktop {
-        let txt = fs::read_to_string(d).unwrap_or_default();
+        let txt = d
+            .strip_prefix(&tree)
+            .ok()
+            .and_then(|r| tree_fs.read(r).ok())
+            .map(|b| String::from_utf8_lossy(&b).into_owned())
+            .unwrap_or_default();
         let mut in_entry = false;
         for line in txt.lines() {
             let line = line.trim();
@@ -5196,7 +5203,7 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
             format!("usr/bin/{cand}"),
             format!("bin/{cand}"),
         ] {
-            if tree.join(&c).is_file() {
+            if tree_fs.is_file(Path::new(&c)) {
                 found = Some(c);
                 break;
             }
@@ -5211,7 +5218,7 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
             }
         }
         let found = found.with_context(|| format!("entry not found for Exec={e} (use --entry)"))?;
-        entry_through_links(&tree, &found)?
+        entry_through_links(&tree_fs, &found)?
     } else {
         anyhow::bail!("Exec not found in .desktop (use --entry)");
     };
@@ -5240,9 +5247,9 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
     // (the same rule as for the recorded environment, PANPAK-FORMAT.md §7.5). No cd: the app starts in the folder of the person.
     // Exec with fixed arguments (e.g. `python3.8 -m mu`): wrapper passing them.
     {
-        let ep = tree.join(&entry);
         let mut magic = [0u8; 4];
-        let is_elf = std::fs::File::open(&ep)
+        let is_elf = tree_fs
+            .open_regular(Path::new(&entry))
             .and_then(|mut f| {
                 use std::io::Read;
                 f.read_exact(&mut magic).map(|_| magic == *b"\x7fELF")
@@ -5367,7 +5374,7 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
             data: read_icon_input(f).with_context(|| format!("--icon {}", f.display()))?,
         }],
         None => {
-            let (found, notes) = find_appimage_icons(&tree, dicon.as_deref());
+            let (found, notes) = find_appimage_icons(&tree_fs, dicon.as_deref());
             if found.is_empty() {
                 let svg_only = dicon.as_deref().is_some_and(|n| {
                     tree.join(format!("{n}.svg")).exists()
@@ -5455,8 +5462,12 @@ fn build_icons(sources: Vec<IconInput>) -> Result<Vec<(u32, Vec<u8>)>> {
 /// Read an icon file that is going to be normalized, refusing one that is too large before it is read (a link is
 /// resolved by the callers).
 fn read_icon_input(path: &Path) -> Result<Vec<u8>> {
+    read_icon_from(File::open(path)?)
+}
+
+/// `read_icon_input` of a file already open.
+fn read_icon_from(f: File) -> Result<Vec<u8>> {
     use std::io::Read;
-    let f = File::open(path)?;
     ensure!(f.metadata()?.is_file(), "not a regular file");
     let mut data = Vec::new();
     f.take(panpak_icon::MAX_INPUT as u64 + 1)
@@ -5502,22 +5513,25 @@ fn dropped_note(dropped: &[(String, usize)]) -> String {
 /// that leaves it is not read. Each candidate is cleaned and checked here only to know whether `pack` can use it; of two with
 /// the same side the first stays. Returns the files as they are (`pack` cleans them) for at most 6 sizes, the largest first,
 /// and the reasons for the ones left out.
-fn find_appimage_icons(tree: &Path, icon_name: Option<&str>) -> (Vec<IconInput>, Vec<String>) {
+/// The tree is read through `treefs`: an icon behind a link that leads out of it is not read.
+fn find_appimage_icons(
+    tree: &panpak_core::treefs::Tree,
+    icon_name: Option<&str>,
+) -> (Vec<IconInput>, Vec<String>) {
     let mut cands: Vec<PathBuf> = vec![PathBuf::from(".DirIcon")];
     if let Some(n) = icon_name.filter(|n| !n.is_empty() && !n.contains('/')) {
         cands.push(PathBuf::from(format!("{n}.png")));
         // In name order, so that the same AppImage always gives the same package.
         let hicolor = ["usr/share/icons/hicolor", "share/icons/hicolor"]
             .into_iter()
-            .find(|h| tree.join(h).is_dir());
+            .find(|h| tree.is_dir(Path::new(h)));
         let mut sizes: Vec<_> = hicolor
             .into_iter()
             .flat_map(|h| {
-                fs::read_dir(tree.join(h))
+                tree.read_dir(Path::new(h))
                     .into_iter()
                     .flatten()
-                    .flatten()
-                    .map(move |d| (h, d.file_name()))
+                    .map(move |d| (h, d))
             })
             .collect();
         sizes.sort();
@@ -5526,20 +5540,22 @@ fn find_appimage_icons(tree: &Path, icon_name: Option<&str>) -> (Vec<IconInput>,
         }
     }
     let (mut found, mut notes): (Vec<(u32, IconInput)>, Vec<String>) = (Vec::new(), Vec::new());
-    let root = fs::canonicalize(tree).ok();
     for rel in cands {
-        let full = tree.join(&rel);
-        if fs::symlink_metadata(&full).is_err() {
+        if tree.symlink_metadata(&rel).is_err() {
             continue;
         }
-        let real = match fs::canonicalize(&full) {
-            Ok(r) if root.as_ref().is_some_and(|t| r.starts_with(t)) => r,
-            _ => {
+        let f = match tree.open_file(&rel) {
+            Ok(f) => f,
+            Err(e) if e.raw_os_error() == Some(libc::EXDEV) => {
                 notes.push(format!("{}: points outside the tree", rel.display()));
                 continue;
             }
+            Err(e) => {
+                notes.push(format!("{}: {e}", rel.display()));
+                continue;
+            }
         };
-        let data = match read_icon_input(&real) {
+        let data = match read_icon_from(f) {
             Ok(d) => d,
             Err(e) => {
                 notes.push(format!("{}: {e:#}", rel.display()));
@@ -5594,22 +5610,28 @@ fn appdir_wrapper(entry: &str) -> String {
 /// The entry that `Exec=` names, as a regular file of the tree: when `rel` is a symbolic link (`usr/bin/libreoffice26.8 ->
 /// ../../opt/libreoffice26.8/program/soffice.bin`), the file it leads to, which is what the AppRun of the AppImage runs. The links that
 /// lead out of the tree were not taken, so the end is inside it; a path that is not is an error, not a guess.
-fn entry_through_links(tree: &Path, rel: &str) -> Result<String> {
-    let path = tree.join(rel);
-    if !fs::symlink_metadata(&path)?.file_type().is_symlink() {
+fn entry_through_links(tree: &panpak_core::treefs::Tree, rel: &str) -> Result<String> {
+    if !tree
+        .symlink_metadata(Path::new(rel))?
+        .file_type()
+        .is_symlink()
+    {
         return Ok(rel.to_string());
     }
-    let real = fs::canonicalize(&path).with_context(|| format!("the entry {rel}"))?;
-    let base = fs::canonicalize(tree)?;
-    let inside = real
-        .strip_prefix(&base)
-        .ok()
-        .and_then(|p| p.to_str())
+    let leads_out = || {
+        anyhow::anyhow!(
+            "the entry {rel} leads out of the AppImage: use --entry with the real program"
+        )
+    };
+    let real = match tree.real_path(Path::new(rel)) {
+        Ok(r) => r,
+        Err(e) if e.raw_os_error() == Some(libc::EXDEV) => return Err(leads_out()),
+        Err(e) => return Err(anyhow::Error::new(e).context(format!("the entry {rel}"))),
+    };
+    real.to_str()
         .filter(|p| !p.is_empty())
-        .with_context(|| {
-            format!("the entry {rel} leads out of the AppImage: use --entry with the real program")
-        })?;
-    Ok(inside.to_string())
+        .map(str::to_string)
+        .ok_or_else(leads_out)
 }
 
 fn indispensable_dropped_link(
@@ -10574,22 +10596,23 @@ mod tests {
         std::os::unix::fs::symlink("../../opt/lo/program/soffice.bin", t.join("usr/bin/lo"))
             .unwrap();
         std::os::unix::fs::symlink("lo", t.join("usr/bin/lo-again")).unwrap();
+        let tf = panpak_core::treefs::Tree::open(&t).unwrap();
         assert_eq!(
-            super::entry_through_links(&t, "usr/bin/lo").unwrap(),
+            super::entry_through_links(&tf, "usr/bin/lo").unwrap(),
             "opt/lo/program/soffice.bin"
         );
         assert_eq!(
-            super::entry_through_links(&t, "usr/bin/lo-again").unwrap(),
+            super::entry_through_links(&tf, "usr/bin/lo-again").unwrap(),
             "opt/lo/program/soffice.bin"
         );
         assert_eq!(
-            super::entry_through_links(&t, "opt/lo/program/soffice.bin").unwrap(),
+            super::entry_through_links(&tf, "opt/lo/program/soffice.bin").unwrap(),
             "opt/lo/program/soffice.bin"
         );
         // A link that leads out of the tree (convert does not take those; here made by hand) is an error.
         std::fs::write(d.join("outside"), b"x").unwrap();
         std::os::unix::fs::symlink("../../../outside", t.join("usr/bin/out")).unwrap();
-        let e = super::entry_through_links(&t, "usr/bin/out").unwrap_err();
+        let e = super::entry_through_links(&tf, "usr/bin/out").unwrap_err();
         assert!(
             format!("{e:#}").contains("leads out of the AppImage"),
             "{e:#}"
@@ -10782,6 +10805,16 @@ mod tests {
         fs::write(dir.join("shrank"), b"same").unwrap();
         files.push((dir.join("shrank"), same.len() as u64, h, false));
         files.push((dir.join("target"), same.len() as u64, h, true));
+        // A folder of the tree that is a link to a folder outside it, with the same bytes there: not read (the tree is read through `treefs`).
+        let outside = dir.with_file_name(format!(
+            "{}-outside",
+            dir.file_name().unwrap().to_string_lossy()
+        ));
+        let _ = fs::remove_dir_all(&outside);
+        fs::create_dir_all(&outside).unwrap();
+        fs::write(outside.join("same"), &same).unwrap();
+        std::os::unix::fs::symlink(&outside, dir.join("away")).unwrap();
+        files.push((dir.join("away/same"), same.len() as u64, h, false));
         let tree = panpak_core::treefs::Tree::open(&dir).unwrap();
         let asked: Vec<(&Path, u64, [u8; 32])> = files
             .iter()
@@ -10797,6 +10830,7 @@ mod tests {
         }
         assert!(bases_that_match(&tree, &[], 8).is_empty());
         fs::remove_dir_all(&dir).unwrap();
+        fs::remove_dir_all(&outside).unwrap();
     }
 
     #[test]
@@ -11814,7 +11848,8 @@ mod tests {
             v
         };
         let before = listing(&t);
-        let (found, notes) = find_appimage_icons(&t, Some("app"));
+        let (found, notes) =
+            find_appimage_icons(&panpak_core::treefs::Tree::open(&t).unwrap(), Some("app"));
         // The largest first; the sources in the fixed order (the root link and `.DirIcon` are the 256 file, found first).
         let sides: Vec<_> = found
             .iter()
@@ -11859,8 +11894,9 @@ mod tests {
         );
         // No icon name and no .DirIcon: nothing, without an error.
         let empty = scratch("appimage-no-icons");
-        assert_eq!(find_appimage_icons(&empty, None).0.len(), 0);
-        assert_eq!(find_appimage_icons(&empty, Some("../x")).0.len(), 0);
+        let empty_fs = panpak_core::treefs::Tree::open(&empty).unwrap();
+        assert_eq!(find_appimage_icons(&empty_fs, None).0.len(), 0);
+        assert_eq!(find_appimage_icons(&empty_fs, Some("../x")).0.len(), 0);
         let _ = fs::remove_dir_all(&t);
         let _ = fs::remove_dir_all(&empty);
     }
