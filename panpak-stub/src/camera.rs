@@ -14,6 +14,26 @@ const CAP_VIDEO_CAPTURE_MPLANE: u32 = 0x0000_1000;
 const CAP_VIDEO_OUTPUT_MPLANE: u32 = 0x0000_2000;
 const CAP_VIDEO_M2M_MPLANE: u32 = 0x0000_4000;
 const CAP_VIDEO_M2M: u32 = 0x0000_8000;
+const CAP_VBI_OUTPUT: u32 = 0x0000_0020;
+const CAP_SLICED_VBI_OUTPUT: u32 = 0x0000_0080;
+const CAP_VIDEO_OUTPUT_OVERLAY: u32 = 0x0000_0200;
+const CAP_RDS_OUTPUT: u32 = 0x0000_0800;
+const CAP_MODULATOR: u32 = 0x0008_0000;
+const CAP_SDR_OUTPUT: u32 = 0x0040_0000;
+const CAP_META_OUTPUT: u32 = 0x0800_0000;
+/// Every side through which a node sends something out (linux/videodev2.h): video, VBI, overlay, RDS, a modulator, SDR, metadata, and the
+/// memory-to-memory devices (encoders and decoders).
+const CAP_ANY_OUTPUT: u32 = CAP_VIDEO_OUTPUT
+    | CAP_VIDEO_OUTPUT_MPLANE
+    | CAP_VIDEO_M2M
+    | CAP_VIDEO_M2M_MPLANE
+    | CAP_VBI_OUTPUT
+    | CAP_SLICED_VBI_OUTPUT
+    | CAP_VIDEO_OUTPUT_OVERLAY
+    | CAP_RDS_OUTPUT
+    | CAP_MODULATOR
+    | CAP_SDR_OUTPUT
+    | CAP_META_OUTPUT;
 /// The driver fills `device_caps`, the capabilities of this node (the others are those of the whole device).
 const CAP_DEVICE_CAPS: u32 = 0x8000_0000;
 
@@ -41,10 +61,7 @@ fn node_caps(capabilities: u32, device_caps: u32) -> u32 {
 /// A node that captures video and does nothing else: no output side (through which the app could become the source of a camera that other
 /// apps read), no memory-to-memory device (an encoder or a decoder).
 fn captures_only(caps: u32) -> bool {
-    caps & (CAP_VIDEO_CAPTURE | CAP_VIDEO_CAPTURE_MPLANE) != 0
-        && caps
-            & (CAP_VIDEO_OUTPUT | CAP_VIDEO_OUTPUT_MPLANE | CAP_VIDEO_M2M | CAP_VIDEO_M2M_MPLANE)
-            == 0
+    caps & (CAP_VIDEO_CAPTURE | CAP_VIDEO_CAPTURE_MPLANE) != 0 && caps & CAP_ANY_OUTPUT == 0
 }
 
 /// `video` followed by a number: the names that V4L2 gives its nodes.

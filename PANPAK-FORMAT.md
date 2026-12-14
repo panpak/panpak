@@ -553,7 +553,9 @@ also gives the cameras that the session shows as PipeWire nodes, without this ca
 - the video capture devices of the host, as programs that use V4L2 open them (Chromium does by default). At each start the runtime asks
   every `/dev/video*` character device for its capabilities (`VIDIOC_QUERYCAP`, the device capabilities when the driver gives them) and puts
   in the isolated view only the nodes that capture video and do nothing else: `V4L2_CAP_VIDEO_CAPTURE` or `V4L2_CAP_VIDEO_CAPTURE_MPLANE`,
-  and none of `V4L2_CAP_VIDEO_OUTPUT`, `V4L2_CAP_VIDEO_OUTPUT_MPLANE`, `V4L2_CAP_VIDEO_M2M` and `V4L2_CAP_VIDEO_M2M_MPLANE`; they get the
+  and none of the bits of a side that sends out: `V4L2_CAP_VIDEO_OUTPUT`, `V4L2_CAP_VIDEO_OUTPUT_MPLANE`, `V4L2_CAP_VIDEO_M2M`,
+  `V4L2_CAP_VIDEO_M2M_MPLANE`, `V4L2_CAP_VBI_OUTPUT`, `V4L2_CAP_SLICED_VBI_OUTPUT`, `V4L2_CAP_VIDEO_OUTPUT_OVERLAY`, `V4L2_CAP_RDS_OUTPUT`,
+  `V4L2_CAP_MODULATOR`, `V4L2_CAP_SDR_OUTPUT` and `V4L2_CAP_META_OUTPUT`; they get the
   Landlock rights to read and write them and, from Landlock V5, the device ioctl right (§9). Nodes that output video (also those that both
   capture and output, through which the app could become the source of a camera that other apps read), the encoders and decoders, the
   `/dev/media*` nodes, a link, and a node that cannot be opened or asked are left out. A virtual camera that shows only its capture side (as
