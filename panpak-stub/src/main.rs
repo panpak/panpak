@@ -2562,6 +2562,12 @@ fn stage(what: &str) {
 
 fn main() {
     let _ = STARTED.set(std::time::Instant::now());
+    // Read once and taken out of the environment of this process, so that nothing it starts (the opener's `xdg-open`, `panpak rollback --ask`,
+    // another app) inherits the choice: it is for this start only.
+    let _ = ASKED_WITHOUT_OWN_SANDBOX
+        .set(std::env::var_os(WITHOUT_OWN_SANDBOX).is_some_and(|v| v == "1"));
+    // SAFETY: the first thing of `main`, before any thread of this process exists.
+    unsafe { std::env::remove_var(WITHOUT_OWN_SANDBOX) };
     if let Err(e) = real_main() {
         if panpak_core::is_storage_full(&e) {
             eprintln!("out of space: free disk space and retry");
@@ -3246,7 +3252,6 @@ fn real_main() -> Result<()> {
     } else {
         None
     };
-    let own_sandbox_off = without_own_sandbox(&mut man);
     {
         use panpak_core::{
             i18n::{fill, tr},
@@ -3338,6 +3343,8 @@ fn real_main() -> Result<()> {
         view_usable && !std::env::var_os("PANPAK_SOCKET_PROBE").is_some_and(|v| !v.is_empty());
     without_view_refused(&man, &tree, &entries, in_view)?;
     own_sandbox_without_view_refused(&man, in_view)?;
+    // After the refusal, which reads the manifest as it was signed: a start without protection is still a start in the view.
+    let own_sandbox_off = without_own_sandbox(&mut man);
 
     // On cache hit, no bundle inventory or transitive parsing when warm.
     // Signature/pin/stub/index verified above; Landlock applied below.
@@ -3957,6 +3964,8 @@ fn needs_view(man: &panpak_core::Manifest) -> anyhow::Error {
 
 /// The variable with which the outer stub starts itself again after "Start without protection" (PANPAK-FORMAT.md §9.10). It is never passed to the app.
 const WITHOUT_OWN_SANDBOX: &str = "PANPAK_WITHOUT_OWN_SANDBOX";
+/// Whether this start came with `WITHOUT_OWN_SANDBOX`, read by `main` before anything else.
+static ASKED_WITHOUT_OWN_SANDBOX: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 /// The mark in the environment of an app started without its own sandbox by the person, for `inspect`.
 const OWN_SANDBOX_MARK: (&str, &str) = ("PANPAK_OWN_SANDBOX", "off-by-you");
 
@@ -4008,7 +4017,7 @@ fn own_sandbox_not_on(
 /// a start as usual (the variable is ignored for an app without a profile).
 fn without_own_sandbox(man: &mut panpak_core::Manifest) -> Option<&'static str> {
     without_own_sandbox_if(
-        std::env::var_os(WITHOUT_OWN_SANDBOX).is_some_and(|v| v == "1"),
+        ASKED_WITHOUT_OWN_SANDBOX.get().copied().unwrap_or(false),
         man,
     )
 }
