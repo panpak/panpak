@@ -1880,6 +1880,13 @@ fn build_ruleset(
             &access.cameras,
             AccessFs::ReadFile | AccessFs::WriteFile | dev_ioctl,
         )?;
+        // Programs find the cameras by listing `/dev` (Chromium looks for `video*` there; opening by name works without it). Only in the view, whose
+        // `/dev` is its own minimal one: the listing of the host's `/dev` would name every device of the machine.
+        if access.in_view && !access.cameras.is_empty() {
+            if let Some(fd) = rule_fd(Path::new("/dev")) {
+                rs = rs.add_rule(PathBeneath::new(fd, AccessFs::ReadDir))?;
+            }
+        }
     } else if let Some(fd) = rule_fd(Path::new("/dev")) {
         // Whole /dev (the kernel refused the single nodes): no device ioctls, except the GPU and the ptys below.
         rs = rs.add_rule(PathBeneath::new(fd, dev_rw))?;
@@ -8111,8 +8118,8 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
-    /// A capture device of the category `camera` gets read, write and the device ioctl right; the other plain nodes keep none. `/dev/zero` stands
-    /// for the camera: the test machine has none, and the right is given by path.
+    /// A capture device of the category `camera` gets read, write and the device ioctl right; the other plain nodes keep none; in the view `/dev`
+    /// can be listed. `/dev/zero` stands for the camera: the test machine has none, and the right is given by path.
     #[test]
     fn sandbox_camera_nodes_get_the_device_ioctl() {
         if !crate::testutil::alone() {
@@ -8130,6 +8137,7 @@ mod tests {
             let access = Access {
                 rw: vec![appdata.to_path_buf()],
                 cameras: vec![PathBuf::from("/dev/zero")],
+                in_view: true,
                 ..Access::default()
             };
             let st = apply_landlock(&tree, &access, &man, false, None).map_err(|_| "apply")?;
@@ -8154,8 +8162,13 @@ mod tests {
                     }
                 ));
             }
+            res.push(format!("list={}\n", fs::read_dir("/dev").is_ok()));
             Ok(())
         });
+        assert!(
+            res.contains("list=true"),
+            "the view's /dev can be listed:\n{res}"
+        );
         assert!(
             res.contains("/dev/zero=allow"),
             "the camera node keeps its ioctls:\n{res}"
