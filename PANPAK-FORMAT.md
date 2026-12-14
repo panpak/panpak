@@ -547,8 +547,7 @@ cards too), whatever the category, so they are shown at the level Attention, wit
 
 `gamepad` gives nothing more: no device file of a game pad is in the view.
 
-`camera` means **the camera of the computer**. In this version it gives two ways to it more. **Known limit:** the PipeWire socket of `audio`
-also gives the cameras that the session shows as PipeWire nodes, without this category (measured: THREAT-MODEL.md, KL-30):
+`camera` means **the camera of the computer**. In this version it gives two ways to it more:
 - the camera portal, `org.freedesktop.portal.Camera` (§9.5);
 - the video capture devices of the host, as programs that use V4L2 open them (Chromium does by default). At each start the runtime asks
   every `/dev/video*` character device for its capabilities (`VIDIOC_QUERYCAP`, the device capabilities when the driver gives them) and puts
@@ -565,6 +564,9 @@ also gives the cameras that the session shows as PipeWire nodes, without this ca
   app with `--device=all` has the same node, and every other node of `/dev`. A camera
   plugged in after the start is not in the view until the next start. With such nodes the `/dev` of the view (its own minimal one, §9) can be
   listed: programs find the cameras by listing it.
+
+**Known limit:** the PipeWire socket of `audio` also gives the cameras that the session shows as PipeWire nodes, without this category
+(measured: THREAT-MODEL.md, KL-30).
 
 The person is not always asked before the camera is used: a program that opens the device is never asked, and xdg-desktop-portal before 1.21
 gives the camera to an app outside Flatpak and Snap without a question. So the permission is the consent (except for the way through
@@ -2850,7 +2852,8 @@ Without kernel support for seccomp filters, or on an architecture the filter doe
   the app gets the normal socket and the runtime prints a warning.
 - The audio permission gives the PipeWire and PulseAudio sockets of the session. Both servers
   treat playing and recording as the same client, so an app with `audio = true` can record from the microphone.
-  `install` says so.
+  `install` says so. The PipeWire socket also gives the cameras that the session shows as PipeWire nodes (KL-30 of THREAT-MODEL.md, open);
+  `install` does not say so yet.
 
 ### 9.10 Apps with their own sandbox [NORMATIVE for the policy; the program is INFORMATIVE]
 
