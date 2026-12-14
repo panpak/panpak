@@ -6302,7 +6302,6 @@ pub mod abi {
             }
         }
 
-        /// The paths of the entries of the folder `p`, in no particular order; none when it cannot be read.
         /// The paths of the entries of the folder `p`, as `list`, or `None` as soon as there are more than `max`: the rest is not read. An empty
         /// list when it cannot be read.
         pub fn list_at_most(&self, p: &Path, max: usize) -> Option<Vec<PathBuf>> {
@@ -6329,6 +6328,7 @@ pub mod abi {
             Some(names.into_iter().map(|n| p.join(n)).collect())
         }
 
+        /// The paths of the entries of the folder `p`, in no particular order; none when it cannot be read.
         pub fn list(&self, p: &Path) -> Vec<PathBuf> {
             let names = match self.below(p) {
                 Some((t, rel)) => t.read_dir(rel).unwrap_or_default(),
