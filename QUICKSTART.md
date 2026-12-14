@@ -241,7 +241,7 @@ Programs that find their loader relative to the working folder (`.//usr/lib64/ld
 
 The entry is the program that `Exec=` of the desktop file names (in the tree, or in `usr/bin` or `bin`), as the AppRun of the AppImage runs it; when that is a link inside the
 tree (`usr/bin/libreoffice26.8 -> ../../opt/libreoffice26.8/program/soffice.bin`), the entry is the file it leads to. When that file is `<name>.bin` and the folder
-has an executable script `<name>` (it starts with `#!`), the script is the entry: it is how the authors of the app start it (LibreOffice's `soffice` runs `oosplash`,
+has an executable script `<name>` (a regular file, not a link, that starts with `#!`), the script is the entry, through `bin/.panpak-run` as below: it is how the authors of the app start it (LibreOffice's `soffice` runs `oosplash`,
 which starts LibreOffice again when it asks so, with the code 81, at the first start of a new profile; started directly, `soffice.bin` exits and opens no window).
 `--entry` chooses another. When the entry is not an
 ELF program (a script such as `AppRun`), `convert` makes `bin/.panpak-run`, which sets `APPDIR` to the root of the tree and runs it; the other variables of the AppImage

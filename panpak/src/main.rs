@@ -5232,7 +5232,7 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
         let program = entry_through_links(&tree_fs, &found)?;
         match launcher_script_of(&tree_fs, &program) {
             Some(script) => {
-                println!("convert: entry {script}: the script next to {program} that starts it (use --entry to choose another)");
+                println!("convert: NOTE: the entry is {script}, the script next to {program} that starts it (use --entry to choose another)");
                 script
             }
             None => program,

@@ -2225,7 +2225,8 @@ here, so that they can go together with `convert`:
   `bin/.panpak-run`, which sets `APPDIR` to the root of the tree and runs it; nothing else of the AppImage launcher is kept (QUICKSTART.md).
 - **The script that starts the program.** When the program that `Exec=` names (through links inside the tree) is `<name>.bin` and its folder
   has a regular executable file `<name>` that starts with `#!`, `convert` takes that script as the entry: it is how the authors of the app
-  start it, while an AppImage may name the binary itself. `--entry` chooses another. A built package names its entry itself.
+  start it, while an AppImage may name the binary itself. Being a script, it gets `bin/.panpak-run` (the rule above) and the record of the
+  environment at the first start (§7.5). `--entry` chooses another. A built package names its entry itself.
 
 No field of the format exists only for conversions beyond `[origin]`, and a Reader tells a conversion by `[origin]` alone.
 
