@@ -644,7 +644,13 @@ no interface field are refused with `NotAllowed` and never pass on; while the an
 identity waits. The proxy opens `Properties.Get`/`GetAll` on the portal object so the forwarded ones reach the host. `Print` and `ScreenCast` (open to
 every app) and the two input method names (`org.freedesktop.portal.IBus`, `org.freedesktop.portal.Fcitx`) are added to the proxy rules, with the two
 calls their clients make when they start (`Peer.Ping` on `/org/freedesktop/IBus`, `Introspect` on the Fcitx input context objects; `PANPAK-FORMAT.md`
-§9.5), and the runtime sets `IBUS_USE_PORTAL=1`. Still to come: `Camera` and `RemoteDesktop` (list 2).
+§9.5), and the runtime sets `IBUS_USE_PORTAL=1`. Still to come: `RemoteDesktop` (list 2).
+
+**Update of 2026-12-14 (code).** `Camera` (list 2) is open with the category `camera` of `devices`: the proxy has the `--call` rule for
+`org.freedesktop.portal.Camera.*` and the router lists the interface among those whose properties reach the host with the identity. Without the
+category nothing changes. On GNOME the window of the system that asks for the camera appears only when the focused window belongs to
+`panpak.<id>.desktop` (GNOME Shell 50 refuses the request of another app, and of an app with no window); with another desktop the portal
+asks without that condition.
 
 **Update of 2026-12-11 (code).** The input method portals do not fully bind an input context to the app that made it, and the router now does. It
 notes each `CreateInputContext` of `org.freedesktop.IBus.Portal` and `org.fcitx.Fcitx.InputMethod1`, knows its answer by the number the call went up

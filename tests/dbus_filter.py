@@ -495,7 +495,9 @@ def report(lab, args=()):
 def run_all(lab, sess, work):
     # --- 1. the closed list, with and without the optional permissions
     plain = lab.pack('')
-    both = lab.pack('[permissions]\nnotifications = true\ntray = true\ndbus_own = ["org.example.dirs.Second"]\n')
+    # With every optional permission that opens a portal interface: notifications, and the camera (its rule is checked when the portal of this
+    # machine exports Camera).
+    both = lab.pack('[permissions]\nnotifications = true\ntray = true\ndevices = ["camera"]\ndbus_own = ["org.example.dirs.Second"]\n')
     closed_list(sess, lab, plain)
     closed_list(sess, lab, both)
     direct_checks(sess, lab, plain)

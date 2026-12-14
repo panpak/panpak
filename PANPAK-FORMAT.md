@@ -561,7 +561,8 @@ shows the camera is not measured: THREAT-MODEL.md, KL-30):
   such a node shows what it is at the moment of the start; if its producer detaches while the app runs, the node shows its output side again,
   and the app, which keeps the node, can become the producer of the virtual camera that other apps read (THREAT-MODEL.md, KL-40). A Flatpak
   app with `--device=all` has the same node, and every other node of `/dev`. A camera
-  plugged in after the start is not in the view until the next start.
+  plugged in after the start is not in the view until the next start. With such nodes the `/dev` of the view (its own minimal one, §9) can be
+  listed: programs find the cameras by listing it.
 
 The person is not always asked before the camera is used: a program that opens the device is never asked, and xdg-desktop-portal before 1.21
 gives the camera to an app outside Flatpak and Snap without a question. So the permission is the consent: `install` and `update` MUST show it
@@ -569,8 +570,7 @@ as its own permission, at the level Attention (the level of the microphone of `a
 requiring additional confirmation each time it is used.", and MUST count it as new when an update adds it. The microphone stays with
 `audio`. A way to reach the camera that is added later (another kind of device file, another service) belongs to this category and is a new
 runtime policy, not a new meaning (§2.1). Access to the device files of another kind is added only with a category of its own and an app of
-the harness that uses it (`input` and `usb` are reserved for that). *Not implemented yet:* today the category `camera` gives the uevent
-socket only; the portal and the device files come with the code that follows this text.
+the harness that uses it (`input` and `usb` are reserved for that).
 
 **`permissions.dbus_own`** (list of strings, at most 8, each at most once). Before step 13p: names the app may own
 on the session bus besides its own `app.id`. Since 13p every name the app takes is on its private bus (§9.5) and none is on the host bus, so the
@@ -2268,7 +2268,7 @@ before distributing the converted package.
   under `/run`, including the D-Bus session bus (THREAT-MODEL.md §3).
 - `/dev`: only nodes `null`, `zero`, `full`, `urandom`, `random`, `tty`
   + dirs `dri`, `shm`, and the pseudo-terminals: `ptmx` and `pts` (see below); with the category `camera` of `devices`, the capture
-  nodes of §3.1.5 (read and write). Explicit fallback (with warning) to whole
+  nodes of §3.1.5 (read and write), and inside the view the listing of `/dev`. Explicit fallback (with warning) to whole
   `/dev` if the kernel rejects per-file rules; privileged nodes stay
   protected by DAC/capabilities. From Landlock V5 the device ioctl right
   (`IoctlDev`) is granted only on `tty` (termios, window size), on `dri` (the GPU) and, with the category `camera`, on the capture nodes of §3.1.5;
@@ -2599,10 +2599,10 @@ The calls and their options pass unchanged: a request to remember a choice (`per
 No socket of PipeWire is put in the view for `Camera` or `ScreenCast`: the app receives a descriptor from `OpenPipeWireRemote`.
 
 *What is open now:* today the proxy opens `Settings`, `Inhibit`, `Request`, `Session`, `Print`, `ScreenCast`, the two input method names
-(`org.freedesktop.portal.IBus`, `org.freedesktop.portal.Fcitx`) and `Properties.Get`/`GetAll` on the portal object, and, with `notifications`,
-`Notification`; the router serves `OpenURI` and `FileChooser` and answers their `version`, and applies the rule *Properties* (deciding by the
-interface named in the body), and keeps the input contexts of each connection apart (list 1); `IBUS_USE_PORTAL` is set. Still to come: list 2's `Camera` (with `devices` `camera`) and `RemoteDesktop` (with
-`remote_desktop`), each with the code of its permission.
+(`org.freedesktop.portal.IBus`, `org.freedesktop.portal.Fcitx`) and `Properties.Get`/`GetAll` on the portal object, with `notifications`
+`Notification`, and with the category `camera` of `devices` `Camera`; the router serves `OpenURI` and `FileChooser` and answers their `version`, and applies the rule *Properties* (deciding by the
+interface named in the body), and keeps the input contexts of each connection apart (list 1); `IBUS_USE_PORTAL` is set. Still to come: list 2's `RemoteDesktop` (with `remote_desktop`), with the code of its
+permission.
 
 *Stability.* What is open to every app (list 1) MUST NOT be put behind a permission later, and the permission that opens an interface of
 list 2 MUST NOT change. An interface of list 3 MAY be opened later, to every app or with a new permission: that is a new runtime policy or a

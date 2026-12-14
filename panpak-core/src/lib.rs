@@ -531,7 +531,7 @@ pub struct Permissions {
     /// A media player the shell and the media keys can see (MPRIS): the app's `org.mpris.MediaPlayer2.*` name gets an alias with its id on the session bus.
     pub mpris: Option<bool>,
     /// Categories of devices (`gamepad`, `camera`; PANPAK-FORMAT.md §3.1.5): the app may open the uevent socket of netlink and hear of them (PANPAK-FORMAT.md §3.1.6).
-    /// It does not open the devices themselves. Default false.
+    /// `camera` also opens the camera portal and puts the capture devices of the host in the view. Absent: none.
     pub devices: Option<Vec<String>>,
     /// The app may run programs that it wrote itself (downloaded, unpacked, built) in the folders it can write. Default false: nothing the app can write can be executed (PANPAK-FORMAT.md §3.1.8).
     pub exec_written: Option<bool>,

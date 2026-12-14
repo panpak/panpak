@@ -399,7 +399,7 @@ proxy with the product rules and checks that the proxy allows exactly what the r
 portal: `--talk` would open every interface. The same checks give the same result with the proxy 0.1.5 of
 Ubuntu 24.04 (closed list and direct checks; the stub itself was run only with the system proxy, 0.1.7).
 *What grew with the specification of 2026-12-09* (PANPAK-FORMAT.md §9.5, §3.1.5). Printing, screen sharing, the input methods and the
-properties filter are implemented; `camera` and `remote_desktop` are not implemented yet (each comes with the code of its permission).
+properties filter and the category `camera` are implemented; `remote_desktop` is not implemented yet (it comes with the code of its permission).
 - Every app, with no key: printing (`Print`: the person chooses the printer in a window of the system; with the token of that choice the app
   can print again without a window), screen sharing (`ScreenCast`: the person chooses what to share in a window of the system; if the person
   lets the system remember the choice, the app can capture the same screen or window at later starts with no window, as an app of Flatpak
@@ -410,9 +410,13 @@ properties filter are implemented; `camera` and `remote_desktop` are not impleme
   `Introspect` on the Fcitx input context objects; the `Properties` rule also reaches the IBus portal object, which has no properties).
 - With `remote_desktop` (not implemented yet): the remote desktop portal, which sends keys and pointer events to every app; with a remembered
   choice the app can start a session with no one at the computer. A remote desktop session can also carry a capture of the screen.
-- With the category `camera` (not implemented yet): the camera portal, and the V4L2 nodes that only capture video, in the view with their ioctls
-  (the kernel surface of the camera drivers); a node that can also output video at the start (a virtual camera that shows both sides) is not given;
-  a virtual camera that shows only its capture side is, and the app can feed it once its producer detaches (KL-40).
+- With the category `camera`: the camera portal, and the V4L2 nodes that only capture video, in the view with their ioctls
+  (the kernel surface of the camera drivers) and the listing of the view's own `/dev`; a node that can also output video at the start (a virtual
+  camera that shows both sides) is not given; a virtual camera that shows only its capture side is, and the app can feed it once its producer
+  detaches (KL-40). The stub asks each `/dev/video*` node for its capabilities at each start, only for an app with the category.
+  Measured 2026-12-14 on Ubuntu 26.04 with v4l2loopback (the notes of the run are not in the repository): the capture-only node is in the view and gives frames,
+  the node with both sides is not, an app without the category gets no node and is refused the portal; the portal passes through the router to
+  the window of the system and hands over the PipeWire descriptor.
 - The properties of the portal (`Properties.Get`, `GetAll`) for the interfaces open to the app: the proxy cannot select a call by its
   arguments, so the router is the only layer that decides by interface. It answers `OpenURI` and `FileChooser` itself (their properties never
   reach the host), forwards the open interfaces, and refuses the rest, `Set`, an empty interface name, a wrong signature, an unreadable body and
@@ -898,21 +902,25 @@ Status of the project: pre-beta.
   Wayland socket, with the powers of any Wayland client of the session. KWin 6.7 and the wlroots family (Sway, Hyprland,
   labwc, river, niri) offer it. The protocol names the application but the compositor chooses what to refuse.
   `panpak doctor` says which case the session is.
-- **KL-40 An app with the camera can feed a virtual camera whose producer detaches** (specification, not implemented yet; `PANPAK-FORMAT.md`
-  §3.1.5). The category `camera` gives the V4L2 nodes that only capture video, as each node says at the start of the app. A virtual camera of
+- **KL-40 An app with the camera can feed a virtual camera whose producer detaches** (`PANPAK-FORMAT.md` §3.1.5). The category `camera` gives the V4L2 nodes that only capture video, as each node says at the start of the app. A virtual camera of
   v4l2loopback with `exclusive_caps=1` (the mode of OBS) says "capture only" while its producer is attached, so it is given; the node stays in
   the view for the whole run. If the producer detaches while the app runs, the node shows its output side again, and the app can take it and
   become the source of the camera that other apps (a video call) read. The check at the start cannot see a change after the start. Leaving
   such nodes out would remove the virtual camera from apps that use V4L2 (Chromium), which Flatpak gives them: a Flatpak app with
   `--device=all` (Chrome of Flathub has it) has the same node, in both modes, and every other node of `/dev`. Decision of the maintainer of
-  2026-12-09 (decision 0010, Q2). To be measured with OBS in the pull request of the camera.
+  2026-12-09 (decision 0010, Q2). Measured 2026-12-14 on Ubuntu 26.04 with v4l2loopback in the mode of OBS (`exclusive_caps=1`) and ffmpeg as
+  the producer (not OBS itself): the app started with the producer attached, the producer was stopped, the node showed its output side, the
+  app wrote to it for 20 s, and a reader outside the app got 10 frames that only the app could have written.
 - **KL-30 `audio` includes the microphone.** The PipeWire and PulseAudio sockets give an app both playback and
   capture; their permission models do not split the two for a client that connects to the socket (only the camera has a
   portal), and a split would need a second socket and rules in the user's own configuration. The permission text of
   `install` says "play sounds and record from the microphone". Not verified: whether the PipeWire socket also shows the camera (and streams
   of screen sharing) to such a client. PipeWire gives a client that is not a Flatpak the access "default", which WirePlumber maps to every
   permission (read in their source, PipeWire 1.2.7 and WirePlumber 0.5.6, not run); if the session has the camera as a PipeWire node, an app
-  with `audio` reaches it without `devices = ["camera"]`. To be measured before the code of the camera.
+  with `audio` reaches it without `devices = ["camera"]`. Measured 2026-12-14 on Ubuntu 26.04 (PipeWire 1.6.2, WirePlumber 0.5.13): an app with
+  `audio` and without the category lists the camera node (`Video/Source`, permissions `rwxm`) and reads its frames through the PipeWire
+  socket (GStreamer `pipewiresrc`). So today `audio` also gives the cameras that the session shows as PipeWire nodes. Open; the remedy is
+  a decision of the maintainer.
 - **KL-11 `/proc`, `/sys` and `/run` are readable without the view.** The app can list
   processes and read the system bus socket directory. With the view `/proc` shows only the
   app, and `/run` holds only the allowed sockets. In the view `/proc/sys` is also a

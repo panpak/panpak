@@ -135,7 +135,7 @@ fn shown(s: &str) -> String {
     format!("{t:?}")
 }
 
-/// The categories of `permissions.devices` that this panpak implements (each gives the hot-plug notices of §3.1.5 and nothing else yet), and the names that are
+/// The categories of `permissions.devices` that this panpak implements (each gives the hot-plug notices of §3.1.5; `camera` also the camera), and the names that are
 /// reserved for categories that give access to device files and are not implemented: a reader that finds one of them, or a name it does not know, says "update panpak".
 pub const DEVICE_CATEGORIES: &[&str] = &["gamepad", "camera"];
 pub const DEVICE_CATEGORIES_RESERVED: &[&str] = &["input", "usb"];

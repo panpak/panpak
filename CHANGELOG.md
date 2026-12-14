@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **The category `camera` of `devices` gives the camera** (PANPAK-FORMAT.md §3.1.5, §9.5). It opens the camera portal: the proxy rule for
+  `org.freedesktop.portal.Camera`, and its properties under the identity rule. At each start of such an app the stub asks every
+  `/dev/video*` node of the host for its capabilities and puts in the view only the nodes that capture video and do nothing else, with read,
+  write and the device ioctl right; with them the view's own `/dev` can be listed, where programs look for cameras. `install` and `update`
+  show the camera as a permission of its own (level Attention). Tested on Ubuntu 26.04 with v4l2loopback. Measured with it: an app with
+  `audio` alone reads the cameras that PipeWire shows (THREAT-MODEL.md KL-30), and KL-40 is as written.
+- **An update no longer lists the categories of `devices` as new on a system in another language.** The old and the new permissions were
+  compared in two languages, and the categories are translated words.
+- The row of `devices` no longer says that the app does not open the devices.
 - **A program reached through a folder that is a link is found as a main program.** `pack` follows the links of the tree to tell which programs
   the start scripts run (PANPAK-FORMAT.md §7.2); it looked up only the whole path as a link, so `usr/lib/app/helper` with `usr/lib/app ->
   ../../opt/app` was not found. It now goes a component at a time, as the kernel does, with the same limits (8 links, nothing absolute or out of

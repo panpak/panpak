@@ -89,7 +89,8 @@ window); `display` in the entry says otherwise.
 
 An app that listens for devices that come and go (Chromium and Electron apps, SDL games and emulators, video editors: libudev, `NETLINK_KOBJECT_UEVENT`) starts without
 it, with no hot-plug notices. To give it the notices put the category in its block: `permissions = "[permissions]\nx11 = true\ndevices = [\"gamepad\"]\n"` (`gamepad` or `camera`; the boolean `devices = true` of earlier versions is refused). It is a permission that
-the user sees at install (level Attention) and it opens no device file.
+the user sees at install (level Attention). `gamepad` opens no device file; `camera` also gives the camera (its portal and the capture devices,
+PANPAK-FORMAT.md §3.1.5), shown as a permission of its own.
 
 ## How to read the numbers
 
