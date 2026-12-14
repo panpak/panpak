@@ -151,6 +151,9 @@ msgstr ""
 msgid "It can reach any computer on these TCP ports, also on the internet. The filter is by port, not by address."
 msgstr ""
 
+msgid "It can see and record every sound and video stream of your session, including the cameras, without asking."
+msgstr ""
+
 msgid "It can show an icon and a menu there, and it sees which icons are there."
 msgstr ""
 
@@ -160,7 +163,7 @@ msgstr ""
 msgid "It can talk to every service of your session, also to start programs and to read what other apps publish. The sandbox does not isolate it any more."
 msgstr ""
 
-msgid "It can use the sound system of your session: play sounds and record from the microphone."
+msgid "It can use the sound system of your session: play sounds, record from the microphone and record what other apps play."
 msgstr ""
 
 msgid "It cannot control your other apps or the services of your desktop."
@@ -514,6 +517,9 @@ msgstr ""
 msgid "Use the network"
 msgstr ""
 
+msgid "Use the sound and video system of your session directly"
+msgstr ""
+
 msgid "Wayland: the app's copy: {reason}"
 msgstr ""
 
@@ -569,6 +575,9 @@ msgid "in its source folder, run git pull and then ./build.sh"
 msgstr ""
 
 msgid "install the bubblewrap package (for example `apt install bubblewrap`, `dnf install bubblewrap` or `pacman -S bubblewrap`)"
+msgstr ""
+
+msgid "it can see and record every sound and video stream of your session"
 msgstr ""
 
 msgid "it can talk to every service of your desktop"

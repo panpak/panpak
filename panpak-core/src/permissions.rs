@@ -85,6 +85,9 @@ pub static ROWS: &[Row] = &[
     row("desktop-bus", Level::High, "dialog-warning-symbolic", "\u{26a0}", "Use the message bus of your whole desktop",
         "It can talk to every service of your session, also to start programs and to read what other apps publish. The sandbox does not isolate it any more.",
         "it can talk to every service of your desktop"),
+    row("pipewire", Level::High, "audio-card-symbolic", "\u{266b}", "Use the sound and video system of your session directly",
+        "It can see and record every sound and video stream of your session, including the cameras, without asking.",
+        "it can see and record every sound and video stream of your session"),
     row("home-all-write", Level::High, "user-home-symbolic", "\u{2302}", "Read, change and delete everything in your home folder",
         "The whole home folder is open to it, with your documents, settings and everything other programs keep there.", "it reaches your whole home folder"),
     row("home-all-read", Level::High, "user-home-symbolic", "\u{2302}", "Read everything in your home folder",
@@ -102,7 +105,7 @@ pub static ROWS: &[Row] = &[
     row("network-any", Level::Attention, "network-wireless-symbolic", "\u{21c4}", "Use the network",
         "Can use the network without limits.", ""),
     row("audio", Level::Attention, "audio-input-microphone-symbolic", "\u{266a}", "Play sound and use the microphone",
-        "It can use the sound system of your session: play sounds and record from the microphone.", ""),
+        "It can use the sound system of your session: play sounds, record from the microphone and record what other apps play.", ""),
     row("folder-write", Level::Attention, "folder-symbolic", "\u{25a3}", "Read, change and delete the files in your {subject} folder",
         "The folder is the one of your user-dirs.dirs, not a copy.", ""),
     row("folder-read", Level::Attention, "folder-symbolic", "\u{25a3}", "Read the files in your {subject} folder",
@@ -306,23 +309,30 @@ fn from_permissions(lang: Option<&Catalog>, p: &Permissions) -> Vec<Item> {
     // `dbus_own` is not a permission: since the private bus it has no effect.
     let socks: Vec<&String> = p.sockets_allow.iter().flatten().collect();
     for s in &socks {
+        let id = if crate::is_bus_socket(s) {
+            "desktop-bus"
+        } else if crate::is_pipewire_socket(s) {
+            "pipewire"
+        } else {
+            "socket"
+        };
         out.push(item(
             lang,
-            if crate::is_bus_socket(s) {
-                "desktop-bus"
-            } else {
-                "socket"
-            },
-            if crate::is_bus_socket(s) {
-                vec![]
-            } else {
+            id,
+            if id == "socket" {
                 vec![(*s).clone()]
+            } else {
+                vec![]
             },
         ));
     }
-    // One line for the bus, however many bus sockets are listed.
-    let mut seen_bus = false;
-    out.retain(|i| i.id != "desktop-bus" || !std::mem::replace(&mut seen_bus, true));
+    // One line for the bus and one for PipeWire, however many of their sockets are listed.
+    let (mut seen_bus, mut seen_pipewire) = (false, false);
+    out.retain(|i| match i.id {
+        "desktop-bus" => !std::mem::replace(&mut seen_bus, true),
+        "pipewire" => !std::mem::replace(&mut seen_pipewire, true),
+        _ => true,
+    });
     for d in p.xdg_dirs.iter().flatten() {
         let id = if d.access == "rw" {
             "folder-write"
@@ -610,7 +620,14 @@ pub fn cannot(lang: Option<&Catalog>, man: &Manifest, enf: Enforced) -> Vec<Stri
             .any(|s| crate::is_bus_socket(s))
     });
     let x11 = has(&|p| p.x11 == Some(true));
-    let audio = has(&|p| p.audio == Some(true));
+    // The native socket of PipeWire records sound too.
+    let audio = has(&|p| {
+        p.audio == Some(true)
+            || p.sockets_allow
+                .iter()
+                .flatten()
+                .any(|s| crate::is_pipewire_socket(s))
+    });
     // Path sockets and abstract sockets both closed: the session bus, the X server and the agents are out of reach.
     let sockets_closed = enf.paths_blocked() && enf.abstract_blocked(x11);
     let mut out = Vec::new();
@@ -1269,6 +1286,28 @@ mod tests {
         assert_eq!(ids, ["desktop-bus", "socket"]);
     }
 
+    #[test]
+    fn the_pipewire_socket_is_one_high_line_of_its_own() {
+        let m = man("[permissions]\naudio = true\nsockets_allow=[\"$XDG_RUNTIME_DIR/pipewire-0\", \"$XDG_RUNTIME_DIR/pipewire-0-manager\", \"/run/x/y.sock\"]\n");
+        let its = items_in(None, &m);
+        let ids: Vec<_> = its.iter().map(|i| i.id).collect();
+        assert_eq!(ids, ["pipewire", "audio", "socket"]);
+        let pw = its.iter().find(|i| i.id == "pipewire").unwrap();
+        assert_eq!(pw.level, Level::High);
+        assert_eq!(
+            pw.text,
+            "Use the sound and video system of your session directly"
+        );
+        assert_eq!(
+            pw.detail,
+            "It can see and record every sound and video stream of your session, including the cameras, without asking."
+        );
+        assert!(
+            !its.iter().any(|i| i.text.contains("pipewire-0")),
+            "the path is not shown as a plain socket"
+        );
+    }
+
     use landlock::ABI;
 
     const NET: &str = "It cannot use the internet or the network.";
@@ -1343,6 +1382,12 @@ mod tests {
             without(&[NET])
         );
         assert_eq!(full("[permissions]\naudio=true\n"), without(&[MIC]));
+        // The native socket of PipeWire records sound as well.
+        assert!(
+            !full("[permissions]\nsockets_allow=[\"$XDG_RUNTIME_DIR/pipewire-0\"]\n")
+                .iter()
+                .any(|l| l == MIC)
+        );
         // X11 turns the abstract-socket scope off: no claim about other apps, the desktop or the secrets any more.
         assert_eq!(
             full("[permissions]\nx11=true\n"),

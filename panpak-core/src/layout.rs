@@ -560,8 +560,34 @@ pub fn is_bus_socket(path: &str) -> bool {
         .any(|p| matches!(p, "bus" | "dbus" | "dbus-1" | "system_bus_socket"))
 }
 
+/// True if a `sockets_allow` entry names a native socket of PipeWire: its file name starts with `pipewire-` (`pipewire-0`, the socket of the manager tools
+/// `pipewire-0-manager`, or another one that `PIPEWIRE_REMOTE` names). A heuristic, like `is_bus_socket`. Such an entry has a permission row of its own.
+pub fn is_pipewire_socket(path: &str) -> bool {
+    path.rsplit('/')
+        .next()
+        .is_some_and(|n| n.starts_with("pipewire-"))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_pipewire_socket_is_known_by_its_file_name() {
+        for p in [
+            "$XDG_RUNTIME_DIR/pipewire-0",
+            "${XDG_RUNTIME_DIR}/pipewire-0-manager",
+            "/run/user/1000/pipewire-1",
+        ] {
+            assert!(super::is_pipewire_socket(p), "{p}");
+        }
+        for p in [
+            "$XDG_RUNTIME_DIR/pulse/native",
+            "/run/pipewire/other",
+            "$XDG_RUNTIME_DIR/my-pipewire-0",
+        ] {
+            assert!(!super::is_pipewire_socket(p), "{p}");
+        }
+    }
+
     #[test]
     fn the_user_hicolor_theme_stays_out_of_the_view_and_the_other_themes_in() {
         let t = std::env::temp_dir().join(format!("panpak-layout-icons-{}", std::process::id()));

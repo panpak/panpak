@@ -65,8 +65,8 @@ msgstr "Può mostrare messaggi nell'area di notifica del tuo desktop, anche ment
 msgid "It can talk to every service of your session, also to start programs and to read what other apps publish. The sandbox does not isolate it any more."
 msgstr "Può parlare con ogni servizio della tua sessione, anche per avviare programmi e leggere ciò che le altre app pubblicano. Il sandbox non la isola più."
 
-msgid "It can use the sound system of your session: play sounds and record from the microphone."
-msgstr "Può usare il sistema audio della tua sessione: riprodurre suoni e registrare dal microfono."
+msgid "It can use the sound system of your session: play sounds, record from the microphone and record what other apps play."
+msgstr "Può usare il sistema audio della tua sessione: riprodurre suoni, registrare dal microfono e registrare ciò che riproducono le altre app."
 
 msgid "It cannot control your other apps or the services of your desktop."
 msgstr "Non può controllare le altre app né i servizi del tuo desktop."
@@ -274,6 +274,15 @@ msgstr "nella cartella dei sorgenti, git pull e poi ./build.sh"
 
 msgid "it can talk to every service of your desktop"
 msgstr "può parlare con ogni servizio del tuo desktop"
+
+msgid "Use the sound and video system of your session directly"
+msgstr "Usare direttamente il sistema audio e video della sessione"
+
+msgid "It can see and record every sound and video stream of your session, including the cameras, without asking."
+msgstr "Può vedere e registrare ogni flusso audio e video della sessione, comprese le fotocamere, senza chiedere."
+
+msgid "it can see and record every sound and video stream of your session"
+msgstr "può vedere e registrare ogni flusso audio e video della sessione"
 
 msgid "it can watch other apps (X11)"
 msgstr "può osservare le altre app (X11)"
