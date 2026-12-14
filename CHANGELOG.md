@@ -3,7 +3,7 @@
 ## Unreleased
 
 - **`./build.sh --no-install`** builds and stops there: the panpak and the runtime installed for this user are left as they are. Without the
-  option `build.sh` updates them at its end, as before. A build for tests uses it (`tests/build-no-install-test.sh`).
+  option `build.sh` updates them at its end, as before. A build for tests uses it; `tests/build-no-install-test.sh` checks it.
 - **The symbol check leaves out the files that cannot load here.** A plug-in or a program in the folder of the entry whose library is found nowhere (LibreOffice's
   KDE and Java plug-ins on a system without KF5 or Java) made `install` say that the app may stop and `doctor` say KO, while the app worked: the loader refuses such
   a file before it looks for any symbol. Now such a file, and one that needs it, is left out: its missing symbols do not count, and its symbols are not offered
