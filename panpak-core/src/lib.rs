@@ -3030,6 +3030,54 @@ mod tests {
         );
     }
 
+    /// A Qt that the package keeps whole (PANPAK-FORMAT.md §7, rule 3): `prefer_host` of the author still wins; without it a built package uses its
+    /// copy and refuses a needed name it lacks, and a conversion takes that name from the system.
+    #[test]
+    fn prefer_host_wins_over_a_qt_that_the_package_keeps() {
+        use crate::abi::{decide_policy, Policy, Source};
+        use std::collections::HashMap;
+        use std::path::PathBuf;
+        let names = |v: &[&str]| -> Vec<String> { v.iter().map(|n| n.to_string()).collect() };
+        let map = |v: &[&str], dir: &str| -> HashMap<String, PathBuf> {
+            v.iter()
+                .map(|n| (n.to_string(), PathBuf::from(format!("{dir}/{n}"))))
+                .collect()
+        };
+        let (core, gui, widgets) = ("libQt6Core.so.6", "libQt6Gui.so.6", "libQt6Widgets.so.6");
+        let needs = names(&[core, gui, widgets]);
+        let host = map(&[core, gui, widgets], "/usr/lib");
+        let bundled = map(&[core, gui], "lib");
+        let run = |prefer: &[&str], converted: bool| -> String {
+            let policy = Policy {
+                own_qt: vec!["Qt6"],
+                converted,
+            };
+            match decide_policy(
+                &needs,
+                &names(prefer),
+                &[],
+                &host,
+                &bundled,
+                &HashMap::new(),
+                &policy,
+            ) {
+                Err(_) => "error".into(),
+                Ok(d) => [core, gui, widgets]
+                    .iter()
+                    .map(|g| match d.iter().find(|(n, _)| n == g) {
+                        Some((_, Source::Host(_))) => 'H',
+                        Some((_, Source::Bundled(_))) => 'B',
+                        None => '-',
+                    })
+                    .collect(),
+            }
+        };
+        assert_eq!(run(&["libQt6*"], false), "HHH");
+        assert_eq!(run(&["libQt6*"], true), "HHH");
+        assert_eq!(run(&[], false), "error");
+        assert_eq!(run(&[], true), "BBH");
+    }
+
     /// The side of a family counts only the names that a main program needs (PANPAK-FORMAT.md §7, rule 3): a name that only modules ask comes from
     /// the side chosen when it has it, and is otherwise not available, never from the other side.
     #[test]
@@ -5163,10 +5211,11 @@ pub mod abi {
         }
     }
     /// The libglvnd dispatchers. They are one atomic family with the system first: its members (libGLdispatch and every name that the package carries
-    /// or asks for) all from the system if the system has all of them, otherwise all from the package, never a mix (`glvnd_source`). `libGL`, `libOpenGL` and `libGLESv*` jump into `libGLdispatch` by fixed slot numbers with no version check, so a
+    /// or asks for) all from the system if the system has all of them, otherwise all from the package, never a mix (`glvnd_source`). "All" leaves out
+    /// the names that only modules ask (§7, rule 3): such a name comes from the side chosen when it has it, else it is not available. `libGL`, `libOpenGL` and `libGLESv*` jump into `libGLdispatch` by fixed slot numbers with no version check, so a
     /// dispatcher of one release with `libGLdispatch` of another can crash (measured: `libOpenGL` 1.5.0 with `libGLdispatch` 1.7.0, SIGSEGV). The build
-    /// puts all of them in the package when the tree asks for one, and the farm links all of them from the side chosen, for the programs that open one
-    /// with `dlopen`. The symbol check never moves one of them (`system_first`).
+    /// puts all of them in the package when the tree asks for one, and the farm links every member that the side chosen has, for the programs that
+    /// open one with `dlopen`. The symbol check never moves one of them (`system_first`).
     pub const GLVND_FAMILY: &[&str] = &[
         "libGLdispatch.so.0",
         "libGL.so.1",
@@ -5594,9 +5643,10 @@ pub mod abi {
     }
 
     /// Where the libglvnd family comes from, and which of its names are decided: the members are `libGLdispatch` and every name of the family that the
-    /// package carries or asks for. `Some((true, members))`: the system has all of them, so all come from the system; `Some((false, members))`: the
-    /// package has all of them, so all come from the package; never a mix (the real rule is "never dispatchers of two different libglvnd", and
-    /// "complete" is measured on what the app uses). `None` when the family is not used, or when the package has none of it and the system misses
+    /// package carries or asks for. `Some((true, members))`: the system has all of them, so they come from the system; `Some((false, members))`: the
+    /// package has all of them, so they come from the package; never a mix (the real rule is "never dispatchers of two different libglvnd", and
+    /// "complete" is measured on what the app uses). "All" leaves out the names that only modules ask (§7, rule 3); the members returned are the ones
+    /// that count and, of the others, those that the side chosen has. `None` when the family is not used, or when the package has none of it and the system misses
     /// some: then the rule of each name holds (a package built before the family rule). An error when a member is on neither side (the message of a
     /// missing library), when each side misses some members, and when the author prefers the system for a part of it.
     fn glvnd_source(
@@ -5893,11 +5943,12 @@ pub mod abi {
             && needs.iter().any(|n| GLIBC_FAMILY.iter().any(|g| g == n));
         // Atomic families (like glibc): the libraries of a family are built against each other, and
         // mixing the package's copy of one with the system's copy of another dies with missing
-        // symbols (Qt: `Qt_PRIVATE_API`; GLib: `g_free_sized`). If the bundle covers ALL the needs
-        // of a family (and its core library, for Qt), the whole family comes from the bundle (vendor
-        // configuration). Otherwise, if the host covers all of them, it comes whole from the host.
-        // Otherwise the normal rules stand (mix only if unavoidable).
-        // libglvnd: decided first, all seven names from one side (also the ones nothing asked for: the farm must not offer the other side's copy to a
+        // symbols (Qt: `Qt_PRIVATE_API`; GLib: `g_free_sized`). If the bundle covers every name of a
+        // family that counts (§7, rule 3: not the ones only modules ask; and its core library, for Qt),
+        // the whole family comes from the bundle (vendor configuration). Otherwise, if the host covers
+        // them, it comes whole from the host. Otherwise the normal rules stand (mix only if unavoidable).
+        // A name that does not count comes from the side chosen, or is not available.
+        // libglvnd: decided first, its members from one side (also the ones nothing asked for: the farm must not offer the other side's copy to a
         // `dlopen`).
         let glvnd = glvnd_source(needs, prefer_host, optional, host, bundled, bundle_libc)?;
         if let Some((from_host, members)) = &glvnd {
@@ -7127,8 +7178,13 @@ pub mod abi {
         // The needs grow to the closure of DT_NEEDED of what is decided.
         let mut seen: HashSet<String> = needs.iter().cloned().collect();
         let mut asked_by: Vec<(String, PathBuf)> = Vec::new();
+        // A package without the report keeps the rules of before (§7, rule 3): no Qt kept whole.
         let policy = Policy {
-            own_qt: own_qt(files, tree, man, &needs, bundled),
+            own_qt: if report.is_some() {
+                own_qt(files, tree, man, &needs, bundled)
+            } else {
+                Vec::new()
+            },
             converted,
         };
         let decisions = loop {

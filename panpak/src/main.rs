@@ -8980,8 +8980,35 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
                 };
                 let chosen = match resolved {
                     Ok(Some(r)) => Ok((r.decisions.clone(), Some(r))),
-                    Ok(None) => panpak_core::abi::decide(&need, &prefer, &allowed, &host, &bundled)
-                        .map(|d| (d, None)),
+                    Ok(None) => {
+                        // Before the tree is there, only the rules. A built package keeps its Qt whole as at install (no file is read for
+                        // it); a conversion needs its files for that, so it gets the rules without a kept Qt.
+                        let own_qt = if man.origin.is_none() && report.is_some() {
+                            panpak_core::abi::own_qt(
+                                &mut panpak_core::abi::InfoCache::default(),
+                                &tree,
+                                &man,
+                                &need,
+                                &bundled,
+                            )
+                        } else {
+                            Vec::new()
+                        };
+                        let policy = panpak_core::abi::Policy {
+                            own_qt,
+                            converted: man.origin.is_some(),
+                        };
+                        panpak_core::abi::decide_policy(
+                            &need,
+                            &prefer,
+                            &allowed,
+                            &host,
+                            &bundled,
+                            &std::collections::HashMap::new(),
+                            &policy,
+                        )
+                        .map(|d| (d, None))
+                    }
                     Err(e) => Err(e),
                 };
                 match chosen {
@@ -10596,6 +10623,36 @@ fn real_main() -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    /// Only a conversion has secondary programs that "will not work here" (PANPAK-FORMAT.md §7.9): for a built package their libraries are
+    /// required, and a missing one is an error of the resolution, not a note of `install`.
+    #[test]
+    fn only_a_conversion_lists_the_programs_that_will_not_work() {
+        use panpak_core::modules::ElfFile;
+        let lib = "libpanpak-test-not-on-any-system.so.9";
+        let files = vec![
+            ElfFile {
+                path: "bin/a".into(),
+                is_program: true,
+                needs: vec!["libc.so.6".into()],
+            },
+            ElfFile {
+                path: "bin/b".into(),
+                is_program: true,
+                needs: vec![lib.into()],
+            },
+        ];
+        let report = panpak_core::modules::make(
+            &files,
+            &std::collections::HashMap::new(),
+            &["bin/a".into()],
+        );
+        assert_eq!(
+            super::programs_not_working(&report, true),
+            vec![("bin/b".to_string(), vec![lib.to_string()])]
+        );
+        assert!(super::programs_not_working(&report, false).is_empty());
+    }
+
     #[test]
     fn the_appimage_wrapper_sets_appdir_and_nothing_else_of_the_launcher() {
         let w = super::appdir_wrapper("opt/my app/run.sh");
