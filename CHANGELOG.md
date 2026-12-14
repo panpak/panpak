@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **`build` copies the plugins and data of its image through the image.** It read them by path, so a link of the image (`usr/share/glib-2.0 ->
+  /usr/share/x`, a plugin that is a link to `/etc/passwd`) was followed on the machine that builds and a file of that machine could go into the
+  package. Each plugin is now opened in the image and each data folder taken by its real path in the image (THREAT-MODEL.md, the row of
+  `floor-check` and `build`). A system call filter that refuses `openat2` is now `PANPAK-E2010` when `build` and `floor-check` open the image or
+  the copy of a system, instead of libraries reported missing or a glibc reported as "none". Test: `the_plugins_and_data_of_the_image_are_read_through_it`.
 - **`./build.sh --no-install`** builds and stops there: the panpak and the runtime installed for this user are left as they are. Without the
   option `build.sh` updates them at its end, as before. A build for tests uses it; `tests/build-no-install-test.sh` checks it.
 - **A converted app has its own version, no longer "1.0".** `convert` took the version from `Version=` of the desktop file, which is the version of
@@ -69,8 +74,8 @@
   `ld.so.cache` and the version in the name of a library. Changes of behaviour: `build` now carries a library of the image reached through an
   absolute link (`libz.so.1 -> /usr/lib/libz.so.1.3`), which it used to skip because the link was resolved on the host; an entry of the
   copy's `ld.so.cache`, or a link of its library folders, that leads to nothing inside the copy is dropped (`abi::in_root` gives nothing),
-  so `floor-check` reports the library as missing instead of keeping a path that cannot be read. The plugins and data that `build` copies from
-  its image are still read by path (the build sandbox is not a security boundary against a malicious build script, THREAT-MODEL.md §2.5). Also from the review of the first part: `pack`
+  so `floor-check` reports the library as missing instead of keeping a path that cannot be read. (The plugins and data that `build` copies from
+  its image were still read by path then; see the entry on `build` above.) Also from the review of the first part: `pack`
   refuses `.complete` too (written there now), the texts name the `.farm` link and the `.panpak-lib-*` marks among the looks that stay on
   paths, and the patch test has a folder link that leads out. Tests: `a_copy_of_a_system_is_its_own_root` (an absolute link stays in the copy,
   a `..` stops at its root, an absolute path is a path of the copy), `a_path_of_another_system_never_leads_out_of_its_folder`,
