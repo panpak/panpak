@@ -129,9 +129,10 @@ fn run_inner(p: &Probe) -> Result<Result<Outcome, String>> {
         },
     ];
     binds.extend(
+        // A path below the tree is in the view with the tree, and is not resolved on the host (a link on its way could lead out of it).
         p.store_paths
             .iter()
-            .filter(|q| q.exists())
+            .filter(|q| !q.starts_with(p.tree) && q.exists())
             .map(|q| view::Bind {
                 path: canon(q),
                 rw: false,

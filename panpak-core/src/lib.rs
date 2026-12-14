@@ -4266,6 +4266,37 @@ pub mod abi {
     }
 
     #[cfg(test)]
+    mod info_cache_tests {
+        use super::InfoCache;
+
+        /// The cache reads a path below the tree through it: two links that each stay inside but lead out together (`x/b -> ..`, `x/a ->
+        /// b/../outside/libx.so`) give nothing, where a read by path would reach the ELF file outside.
+        #[test]
+        fn no_read_of_the_cache_leaves_the_tree() {
+            let d = std::env::temp_dir().join(format!("panpak-infocache-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&d);
+            std::fs::create_dir_all(d.join("tree/x")).unwrap();
+            std::fs::create_dir_all(d.join("outside")).unwrap();
+            // An ELF file outside the tree (this test program, by a link: nothing is copied).
+            std::os::unix::fs::symlink(std::env::current_exe().unwrap(), d.join("outside/libx.so"))
+                .unwrap();
+            std::os::unix::fs::symlink("..", d.join("tree/x/b")).unwrap();
+            std::os::unix::fs::symlink("b/../outside/libx.so", d.join("tree/x/a")).unwrap();
+            let root = std::fs::canonicalize(d.join("tree")).unwrap();
+            let p = root.join("x/a");
+            // By path, the file is there and is an ELF file.
+            assert!(crate::read_elf_info(&p).is_ok());
+            let mut files = InfoCache::for_tree(crate::treefs::Tree::open(&root).unwrap());
+            assert!(files.get(&p).is_none());
+            assert!(files.metadata(&p).is_err());
+            assert!(!files.is_file(&p));
+            assert!(files.open(&p).is_err());
+            assert!(files.list(&root.join("x/b/../outside")).is_empty());
+            let _ = std::fs::remove_dir_all(&d);
+        }
+    }
+
+    #[cfg(test)]
     mod own_folder_tests {
         use super::*;
 
@@ -4291,6 +4322,25 @@ pub mod abi {
             assert!(walk(160), "160 entries are enough");
             assert!(!walk(159), "past the cap the answer is no");
             assert!(folder_has_chosen_libraries(&tree, Path::new(""), &farm));
+            let _ = fs::remove_dir_all(&d);
+        }
+
+        /// A link to nothing (a broken link to a document, legal in a package) does not turn the rule off; one named like a library does.
+        #[test]
+        fn a_link_to_nothing_in_the_folder_of_a_program() {
+            let d = std::env::temp_dir()
+                .join(format!("panpak-ownfolder-dangling-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&d);
+            let (prog, farm) = (d.join("prog"), d.join("farm"));
+            fs::create_dir_all(&prog).unwrap();
+            fs::create_dir_all(&farm).unwrap();
+            fs::write(prog.join("libx.so.1"), b"x").unwrap();
+            std::os::unix::fs::symlink(prog.join("libx.so.1"), farm.join("libx.so.1")).unwrap();
+            std::os::unix::fs::symlink("missing.txt", prog.join("README")).unwrap();
+            let tree = crate::treefs::Tree::open(&prog).unwrap();
+            assert!(folder_has_chosen_libraries(&tree, Path::new(""), &farm));
+            std::os::unix::fs::symlink("missing.so.1", prog.join("liby.so.1")).unwrap();
+            assert!(!folder_has_chosen_libraries(&tree, Path::new(""), &farm));
             let _ = fs::remove_dir_all(&d);
         }
     }
@@ -6833,10 +6883,17 @@ pub mod abi {
         let libdirs = vec![farm.clone()];
         // Included loader? glibc in the bundle => use it for everything.
         let has_libc = bundled.keys().any(|n| n.starts_with("libc.so"));
-        let loader = has_libc
-            .then(|| find_loader(tree_fs))
-            .transpose()?
-            .map(|rel| tree.join(rel));
+        // The loader by its real path, resolved through the tree: the start mounts and runs it by path, outside the tree's reads.
+        let loader = match has_libc.then(|| find_loader(tree_fs)).transpose()? {
+            Some(rel) => Some(
+                tree.join(
+                    tree_fs
+                        .real_path(&rel)
+                        .with_context(|| format!("the included loader {}", rel.display()))?,
+                ),
+            ),
+            None => None,
+        };
         // With an included loader the path is an argument of that loader (world B): it stays the farm alone.
         let own_folder_first = loader.is_none()
             && !program_dirs.is_empty()
@@ -6908,9 +6965,12 @@ pub mod abi {
             *budget -= 1;
             let Some(n) = name.to_str() else { return false };
             let rel = dir.join(n);
-            // A link to a folder counts as the folder: the loader follows it (inside the tree only).
-            let Ok(m) = tree.metadata(&rel) else {
-                return false;
+            // A link to a folder counts as the folder: the loader follows it (inside the tree only). A name that cannot be looked at (a link to
+            // nothing) is no library unless it has `.so` in its name, as before.
+            let m = match tree.metadata(&rel) {
+                Ok(m) => m,
+                Err(_) if !n.contains(".so") => continue,
+                Err(_) => return false,
             };
             if m.is_dir() {
                 if depth > 0 && !chosen_below(tree, &rel, farm, depth - 1, budget) {

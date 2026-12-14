@@ -1448,6 +1448,8 @@ fn verify_tree_with(
     let mut good = std::collections::HashSet::new();
     // The groups of translations that the tree left out are not downloaded, not missing (PANPAK-FORMAT.md §7.8).
     let langs = tree_langs(tree);
+    // Every file is read below the root of the tree, whatever its links are (`treefs`): a tree that cannot be opened has every entry bad.
+    let tree_fs = panpak_core::treefs::Tree::open(tree).ok();
     for e in entries {
         let path = tree.join(&e.path);
         // A file of a group that the list does not name is skipped only when it is not there: a file that is there is checked like any other, so a
@@ -1469,7 +1471,10 @@ fn verify_tree_with(
                 if !meta.file_type().is_file() {
                     return Ok(false);
                 }
-                let mut f = File::open(&path)?;
+                let mut f = tree_fs
+                    .as_ref()
+                    .context("the tree cannot be opened")?
+                    .open_regular_nofollow(&e.path)?;
                 let cached = if gently {
                     pages_in_cache(&f, meta.len())
                 } else {
@@ -2855,14 +2860,21 @@ fn walk_tree(root: &Path) -> Result<Vec<PayloadEntry>> {
     // Deterministic order for a reproducible index.
     out.sort_by(|a, b| a.entry.path.cmp(&b.entry.path));
     // Each link again, as the kernel follows it below the root: two links that are each inside can lead out together
-    // (`x/b -> ..` and `x/a -> b/../y`), and the runtime refuses such a package (PANPAK-FORMAT.md §5.5).
+    // (`x/b -> ..` and `x/a -> b/../y`), and the runtime refuses such a package (PANPAK-FORMAT.md §5 point 6).
     let tree = panpak_core::treefs::Tree::open(root)?;
     for p in &out {
         if let Kind::Link(t) = &p.entry.kind {
             let rel_s = p.entry.path.display();
+            // `.farm` is added to the root of every tree at install, and leads out of it: a link through it leads out too.
+            let through_farm = || {
+                tree.first_missing(&p.entry.path)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|m| m == Path::new(panpak_core::libpath::FARM_LINK))
+            };
             match tree.link_leaves(&p.entry.path) {
-                Ok(false) => {}
-                Ok(true) => bail!(
+                Ok(false) if !through_farm() => {}
+                Ok(_) => bail!(
                     "the link {rel_s} points to {t:?}, outside the package, and the runtime refuses such a link: replace it with a copy of the file or with a relative link inside the tree (for example `ln -sfn ../lib/x {rel_s}`), or delete it"
                 ),
                 Err(e) if e.raw_os_error() == Some(libc::ELOOP) => {

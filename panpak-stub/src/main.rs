@@ -117,7 +117,7 @@ trait ChunkSource: Sync {
 /// installed version, which holds the file that the patch starts from.
 struct PatchSource<'a> {
     dir: &'a Path,
-    old_tree: &'a Path,
+    old_tree: &'a panpak_core::treefs::Tree,
     /// The files of the installed version, and its shared libraries by their name without version (where a renamed library's patch starts from).
     old_files: &'a std::collections::HashSet<PathBuf>,
     old_names: &'a std::collections::HashMap<String, Vec<PathBuf>>,
@@ -150,19 +150,22 @@ impl ChunkSource for PackageChunks<'_> {
 /// its hash wherever it comes from; one that is in neither is an error that says which.
 struct StagedChunks {
     dir: Option<PathBuf>,
-    /// The tree of the installed version (the files that patches start from).
-    old_tree: Option<PathBuf>,
+    /// The tree of the installed version (the files that patches start from), read so that no link leads out of it.
+    old_tree: Option<panpak_core::treefs::Tree>,
     old_files: std::collections::HashSet<PathBuf>,
     old_names: std::collections::HashMap<String, Vec<PathBuf>>,
-    /// hash -> (file of the old tree, offset in it, raw length)
+    /// hash -> (file of the old tree, relative to it, offset in it, raw length)
     old: std::collections::HashMap<[u8; 32], (PathBuf, u64, u32)>,
 }
 
 impl StagedChunks {
     /// `old_tree` and the index of its version (`old_chunks`, `old_entries`): where each of its chunks is in its files.
+    /// Nothing of the old tree is used when it cannot be opened.
     fn new(dir: Option<PathBuf>, old: Option<(&Path, &[Chunk], &[Entry])>) -> Self {
+        let old_tree = old.and_then(|(t, _, _)| panpak_core::treefs::Tree::open(t).ok());
+        let old = old.filter(|_| old_tree.is_some());
         let mut map = std::collections::HashMap::new();
-        if let Some((tree, chunks, entries)) = old {
+        if let Some((_, chunks, entries)) = old {
             for e in entries {
                 let Kind::File { chunks: ids } = &e.kind else {
                     continue;
@@ -171,7 +174,7 @@ impl StagedChunks {
                 for &id in ids {
                     let c = &chunks[id as usize];
                     map.entry(c.hash)
-                        .or_insert_with(|| (tree.join(&e.path), off, c.raw));
+                        .or_insert_with(|| (e.path.clone(), off, c.raw));
                     off += c.raw as u64;
                 }
             }
@@ -188,7 +191,7 @@ impl StagedChunks {
             panpak_core::patch::libraries_by_name(old_files.iter().map(|p| p.as_path()));
         Self {
             dir,
-            old_tree: old.map(|(t, _, _)| t.to_path_buf()),
+            old_tree,
             old_files,
             old_names,
             old: map,
@@ -209,7 +212,7 @@ impl ChunkSource for StagedChunks {
     fn patches(&self) -> Option<PatchSource<'_>> {
         Some(PatchSource {
             dir: self.dir.as_deref()?,
-            old_tree: self.old_tree.as_deref()?,
+            old_tree: self.old_tree.as_ref()?,
             old_files: &self.old_files,
             old_names: &self.old_names,
         })
@@ -222,11 +225,12 @@ impl ChunkSource for StagedChunks {
         scratch: &'a mut Vec<u8>,
     ) -> Result<&'a [u8]> {
         use std::os::unix::fs::FileExt;
-        if let Some((path, off, len)) = self.old.get(&c.hash) {
+        if let (Some((path, off, len)), Some(tree)) = (self.old.get(&c.hash), &self.old_tree) {
             if *len == c.raw {
                 // A damaged file of the old tree is not an error here: the chunk is looked for in the download next.
                 let mut bytes = vec![0u8; *len as usize];
-                if File::open(path)
+                if tree
+                    .open_regular(path)
                     .and_then(|f| f.read_exact_at(&mut bytes, *off))
                     .is_ok()
                     && panpak_core::verify_chunk(c, &bytes).is_ok()
@@ -652,8 +656,10 @@ fn rebuild_by_patch(
         .sum();
     let base_rel = patch::locate_base(job.rel, &|q| ps.old_files.contains(q), ps.old_names)
         .context("no file of the installed version for the patch to start from")?;
-    let base_path = ps.old_tree.join(base_rel);
-    let meta = fs::symlink_metadata(&base_path).context("the file of the installed version")?;
+    let meta = ps
+        .old_tree
+        .symlink_metadata(&base_rel)
+        .context("the file of the installed version")?;
     ensure!(
         meta.file_type().is_file(),
         "the file of the installed version is not a file"
@@ -666,7 +672,10 @@ fn rebuild_by_patch(
         patch::enough_memory(meta.len(), size, patch::available_memory()),
         "not enough free memory for a patch"
     );
-    let base = fs::read(&base_path).context("read the file of the installed version")?;
+    let base = ps
+        .old_tree
+        .read(&base_rel)
+        .context("read the file of the installed version")?;
     ensure!(
         blake3::hash(&base).as_bytes() == &p.base,
         "the installed file is not the one the patch starts from"
@@ -1174,9 +1183,20 @@ fn materialize_from(
         }
     }
 
+    // The link to the farm of this tree: the library path of the app leads through it (`panpak_core::libpath`). It is not part of
+    // the package, so it does not change the root hash; it goes in before the tree is made read-only, and before
+    // pass 3, so that a link of the package that leads through it is followed as it will be (out of the tree, and refused).
+    let farm_link = tmp.join(panpak_core::libpath::FARM_LINK);
+    ensure!(
+        fs::symlink_metadata(&farm_link).is_err(),
+        "the package has a path that the runtime keeps for the farm: {}",
+        panpak_core::libpath::FARM_LINK
+    );
+    std::os::unix::fs::symlink(panpak_core::libpath::farm_target(&hex(root)), &farm_link)?;
     // Pass 3: every link is followed by the kernel, below the root of the tree (`openat2` with `RESOLVE_BENEATH`): two links
     // that are each inside can lead out together (`x/b -> ..` and `x/a -> b/../y`: the kernel follows `b` before the `..`),
-    // which no check of the names can see. A link that leads to a name that does not exist stays (the tree never changes).
+    // which no check of the names can see. A link that leads to a name that does not exist stays: `.farm` is already made, and the runtime adds
+    // nothing else to the tree that a link could lead through.
     let tree_fs = panpak_core::treefs::Tree::open(&tmp)?;
     let mut link_paths: Vec<&PathBuf> = links.keys().collect();
     link_paths.sort();
@@ -1195,15 +1215,6 @@ fn materialize_from(
         }
     }
 
-    // The link to the farm of this tree: the library path of the app leads through it (`panpak_core::libpath`). It is not part of
-    // the package, so it does not change the root hash; it goes in before the tree is made read-only.
-    let farm_link = tmp.join(panpak_core::libpath::FARM_LINK);
-    ensure!(
-        fs::symlink_metadata(&farm_link).is_err(),
-        "the package has a path that the runtime keeps for the farm: {}",
-        panpak_core::libpath::FARM_LINK
-    );
-    std::os::unix::fs::symlink(panpak_core::libpath::farm_target(&hex(root)), &farm_link)?;
     let t_links_only = t_after.elapsed();
     let t_links = std::time::Instant::now();
     File::create(tmp.join(".complete"))?;
@@ -2172,7 +2183,7 @@ fn is_elf(tree: &Path, rel: &Path, app_id: &str) -> Result<bool> {
                 rel.display()
             )
         }
-        Err(e) => return Err(e.into()),
+        Err(e) => return Err(anyhow::Error::new(e).context(format!("open {}", rel.display()))),
     };
     let n = f.read(&mut magic)?;
     Ok(n == 4 && magic == *b"\x7fELF")
@@ -4029,7 +4040,14 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
     };
     let stub = std::env::current_exe().context("path of the stub")?;
     let mut ro_wanted: Vec<PathBuf> = vec![ctx.tree.to_path_buf(), stub.clone()];
-    ro_wanted.extend(ctx.store_paths.iter().cloned());
+    // A path of the store below the tree (the program, an included loader, a folder of libraries) is already in the view with the tree. It is
+    // not resolved on the host: a link on its way that led out of the tree would make the view show a path of the host.
+    ro_wanted.extend(
+        ctx.store_paths
+            .iter()
+            .filter(|p| !p.starts_with(ctx.tree))
+            .cloned(),
+    );
     ro_wanted.extend(ctx.access.ro.iter().cloned());
     let mut xauthority = None;
     if x11 {
@@ -6052,9 +6070,10 @@ mod tests {
                 .collect();
         let old_names =
             panpak_core::patch::libraries_by_name(old_files.iter().map(|p| p.as_path()));
+        let old_tree_fs = panpak_core::treefs::Tree::open(&old_tree).unwrap();
         let ps = PatchSource {
             dir: &dl,
-            old_tree: &old_tree,
+            old_tree: &old_tree_fs,
             old_files: &old_files,
             old_names: &old_names,
         };
@@ -6708,6 +6727,8 @@ mod tests {
                 vec![("d1/d2/d3/b", "../../.."), ("d1/d2/d3/a", "b/../../../y")],
             ),
             ("dir", vec![("x/b", ".."), ("x/a", "b/../outside/f")]),
+            // Through `.farm`, which install adds to the root and which leads out of the tree.
+            ("farm", vec![("x/b", ".."), ("x/a", "b/.farm/../../..")]),
         ] {
             let dir = tmpdir(&format!("link-pair-{tag}"));
             let (path, root, chunks, entries) = fake_panpak_with_links(&dir, "p.panpak", &links);
@@ -6721,6 +6742,17 @@ mod tests {
             assert!(!dir.join("store/trees").join(hex(&root)).exists(), "{tag}");
             let _ = fs::remove_dir_all(&dir);
         }
+        // A loop of links.
+        let dir = tmpdir("link-pair-loop");
+        let (path, root, chunks, entries) =
+            fake_panpak_with_links(&dir, "l.panpak", &[("l1", "l2"), ("l2", "l1")]);
+        let mut f = File::open(&path).unwrap();
+        let e = materialize(&mut f, &dir.join("store"), &root, &chunks, &entries).unwrap_err();
+        assert!(
+            format!("{e:#}").contains("symlink chain too long or cyclic"),
+            "{e:#}"
+        );
+        let _ = fs::remove_dir_all(&dir);
         // A link that only leads to the root, and one through it that stays inside, are kept.
         let dir = tmpdir("link-pair-ok");
         let (path, root, chunks, entries) =

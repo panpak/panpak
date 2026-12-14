@@ -175,8 +175,8 @@ fn cache_key(p: &KeyParts) -> String {
 }
 
 /// The plan of a cached decision, when the key matches and no file it depends on changed. No file of the tree is looked at: a record that
-/// names one below `tree` (other than the tree itself) is not used (the files of the tree are read only through `treefs`, and they cannot
-/// change: the tree is read-only and named by its root).
+/// names one below `tree` (other than the tree itself) is not used. The files of the tree are read only through `treefs`; the tree is read-only
+/// and named by its root, and a change made to it by hand after install is outside the threat model (THREAT-MODEL.md, KL-18).
 fn load(path: &Path, key: &str, tree: &Path) -> Option<abi::Plan> {
     if fs::metadata(path).ok()?.len() > MAX_CACHE {
         return None;
@@ -355,8 +355,8 @@ fn resolve_in(
     if let (Some(key), Some(path)) = (key, cache_path) {
         // Every file the decision depends on, plus the farm links and the folders of the plan:
         // a replaced or deleted link, or a system library updated in place, is a miss.
-        // The files of the tree cannot change (it is read-only and named by its root), so only the system
-        // files count, with the tree and the farm folder (a replaced or deleted link changes the folder).
+        // The tree is read-only and named by its root (a change made to it by hand is outside the threat model, KL-18), so only the
+        // system files count, with the tree and the farm folder (a replaced or deleted link changes the folder).
         let mut paths: HashSet<PathBuf> = resolution
             .inputs
             .iter()

@@ -8,12 +8,7 @@
 //! fixed path `/t` (a link made by the runtime), so `convert` rewrites such an interpreter, in place, to `/t/usr/lib64/...`:
 //! the two bytes `./` become `/t`, and the length, the layout and the rest of the file stay as they are. Any other relative
 //! form would need a longer path and is left as it is.
-use std::{
-    fs::File,
-    io,
-    os::unix::fs::{FileExt, OpenOptionsExt},
-    path::Path,
-};
+use std::{fs::File, io, os::unix::fs::FileExt, path::Path};
 
 /// Where the tree of the app is reachable in the isolated view (a link to the tree that the runtime makes for every app).
 pub const TREE_LINK: &str = "/t";
@@ -132,14 +127,14 @@ pub fn in_tree(path: &[u8]) -> bool {
 /// runtime asks it only where `/t` is missing (a start without the isolated view, `doctor` on a machine without it), so a start in the view pays
 /// nothing; a file that cannot be read is not counted.
 pub fn programs_in_tree(tree: &Path, entries: &[crate::Entry]) -> usize {
+    let Ok(tree) = crate::treefs::Tree::open(tree) else {
+        return 0;
+    };
     entries
         .iter()
         .filter(|e| matches!(e.kind, crate::Kind::File { .. }) && e.info.is_elf())
         .filter(|e| {
-            std::fs::OpenOptions::new()
-                .read(true)
-                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-                .open(tree.join(&e.path))
+            tree.open_regular_nofollow(&e.path)
                 .ok()
                 .and_then(|f| read(&f).ok().flatten())
                 .is_some_and(|i| in_tree(&i.path))

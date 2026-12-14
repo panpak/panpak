@@ -442,6 +442,15 @@ fn pack_refuses_a_link_that_points_outside_the_tree_and_says_which_and_how_to_fi
         "{t}"
     );
     fs::remove_file(tree.join("bin/a")).unwrap();
+    // Through `.farm`, which install adds to the root and which leads out of the tree.
+    std::os::unix::fs::symlink("b/.farm/../../..", tree.join("bin/a")).unwrap();
+    let o = pack();
+    let t = text(&o);
+    assert!(
+        !o.status.success() && t.contains("bin/a") && t.contains("outside the package"),
+        "{t}"
+    );
+    fs::remove_file(tree.join("bin/a")).unwrap();
     // `bin/b` alone stays inside.
     assert!(pack().status.success());
     fs::remove_file(tree.join("bin/b")).unwrap();

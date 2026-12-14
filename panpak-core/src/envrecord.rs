@@ -945,6 +945,31 @@ mod tests {
     use super::*;
     use std::fs;
 
+    /// `Places::real` follows links outside the tree one at a time (the farm, a folder that a start script names): a chain into the tree is
+    /// followed, and a loop ends after 40 steps instead of going round for ever.
+    #[test]
+    fn the_real_path_outside_the_tree_ends_on_a_loop() {
+        let d = std::env::temp_dir().join(format!("panpak-envrecord-real-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(d.join("tree/lib")).unwrap();
+        fs::create_dir_all(d.join("out")).unwrap();
+        // out/c0 -> c1 -> ... -> c30 -> ../tree/lib
+        std::os::unix::fs::symlink("../tree/lib", d.join("out/c30")).unwrap();
+        for i in (0..30).rev() {
+            std::os::unix::fs::symlink(format!("c{}", i + 1), d.join(format!("out/c{i}"))).unwrap();
+        }
+        std::os::unix::fs::symlink("l2", d.join("out/l1")).unwrap();
+        std::os::unix::fs::symlink("l1", d.join("out/l2")).unwrap();
+        let root = fs::canonicalize(d.join("tree")).unwrap();
+        let places = Places {
+            tree: crate::treefs::Tree::open(&root).unwrap(),
+        };
+        let out = fs::canonicalize(d.join("out")).unwrap();
+        assert_eq!(places.real(&out.join("c0")), Some(root.join("lib")));
+        assert_eq!(places.real(&out.join("l1")), None);
+        let _ = fs::remove_dir_all(&d);
+    }
+
     const T: &str = "/s/trees/abc";
 
     fn tree() -> PathBuf {

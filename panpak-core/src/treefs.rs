@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Reading the file tree of an app without ever leaving it. Rules: THREAT-MODEL.md, "Reads of the tree of an app".
+//! Reading the file tree of an app without ever leaving it. Rules: THREAT-MODEL.md §2.1, the row on links that lead a read out of the tree.
 //!
 //! The root of the tree is opened once; every path below it is opened by the kernel with `openat2(2)` and
 //! `RESOLVE_BENEATH | RESOLVE_NO_MAGICLINKS`. A path that leads out of the tree, through an absolute link, a `..` above the root,
@@ -148,6 +148,18 @@ impl Tree {
         Ok(f)
     }
 
+    /// Open the regular file `rel` for reading without following a link at its last name (the folders on the way are followed below the root).
+    pub fn open_regular_nofollow(&self, rel: &Path) -> io::Result<File> {
+        let f = File::from(self.at(rel, libc::O_RDONLY | libc::O_NONBLOCK | libc::O_NOFOLLOW)?);
+        if !f.metadata()?.is_file() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "not a regular file",
+            ));
+        }
+        Ok(f)
+    }
+
     /// The whole content of the file `rel`.
     pub fn read(&self, rel: &Path) -> io::Result<Vec<u8>> {
         use std::io::Read as _;
@@ -198,6 +210,10 @@ impl Tree {
         if n < 0 {
             return Err(io::Error::last_os_error());
         }
+        // A target as long as the buffer may have been cut: refused rather than read short.
+        if n as usize >= buf.len() {
+            return Err(io::Error::from_raw_os_error(libc::ENAMETOOLONG));
+        }
         buf.truncate(n as usize);
         Ok(PathBuf::from(OsString::from_vec(buf)))
     }
@@ -231,8 +247,20 @@ impl Tree {
         self.walk(rel.components().collect())
     }
 
-    /// Every name of `comps` resolved, links included.
+    /// The first name on the way of `rel` (links resolved as in `real_path`) that does not exist, relative to the root, or `None` when every
+    /// name exists. `pack` uses it for `.farm`, which the runtime adds to the root of every tree at install.
+    pub fn first_missing(&self, rel: &Path) -> io::Result<Option<PathBuf>> {
+        self.walk_to(rel.components().collect()).map(|r| r.err())
+    }
+
+    /// Every name of `comps` resolved, links included; a name that does not exist is the error `ENOENT`.
     fn walk(&self, comps: Vec<std::path::Component>) -> io::Result<PathBuf> {
+        self.walk_to(comps)?
+            .map_err(|_| io::Error::from_raw_os_error(libc::ENOENT))
+    }
+
+    /// `Ok(Ok(path))` when every name exists, `Ok(Err(path))` with the first name that does not (or that is below a file).
+    fn walk_to(&self, comps: Vec<std::path::Component>) -> io::Result<Result<PathBuf, PathBuf>> {
         use std::path::Component;
         fn names(comps: impl IntoIterator<Item = impl AsRef<Path>>) -> io::Result<Vec<OsString>> {
             let mut out = Vec::new();
@@ -262,7 +290,14 @@ impl Tree {
                 continue;
             }
             let next = at.join(&n);
-            if !self.symlink_metadata(&next)?.file_type().is_symlink() {
+            let m = match self.symlink_metadata(&next) {
+                Ok(m) => m,
+                Err(e) if matches!(e.raw_os_error(), Some(libc::ENOENT) | Some(libc::ENOTDIR)) => {
+                    return Ok(Err(next))
+                }
+                Err(e) => return Err(e),
+            };
+            if !m.file_type().is_symlink() {
                 at = next;
                 continue;
             }
@@ -275,12 +310,13 @@ impl Tree {
                 todo.push_front(x);
             }
         }
-        Ok(at)
+        Ok(Ok(at))
     }
 
     /// Is the link `rel` (made in this tree) one that leads out of it, as the kernel follows it? `Ok(false)` for a link that
-    /// stays inside and for one that leads to nothing (a name that does not exist: the tree does not change once it is made,
-    /// so it never will). A loop, or more than 40 links on the way, is the error `ELOOP`.
+    /// stays inside and for one that leads to nothing (a name that does not exist). That is final only once every name that will
+    /// ever be in the tree is there: install makes `.farm` before it asks, and `pack` asks `first_missing` too. A loop, or more
+    /// than 40 links on the way, is the error `ELOOP`.
     pub fn link_leaves(&self, rel: &Path) -> io::Result<bool> {
         match self.at(rel, libc::O_PATH) {
             Ok(_) => Ok(false),
@@ -433,6 +469,41 @@ mod tests {
     #[test]
     fn a_filter_that_answers_eperm_to_openat2_is_e2010() {
         blocked_openat2_is_e2010(libc::EPERM);
+    }
+
+    /// The walk of `real_path` follows at most 40 links, as the kernel does: a chain of 40 is followed, one of 41 is `ELOOP`.
+    #[test]
+    fn the_walk_follows_at_most_40_links() {
+        let d = tmp("chain");
+        std::fs::write(d.join("end"), b"x").unwrap();
+        // l0 -> l1 -> ... -> l40 -> end: 41 links from l0, 40 from l1.
+        symlink("end", d.join("l40")).unwrap();
+        for i in (0..40).rev() {
+            symlink(format!("l{}", i + 1), d.join(format!("l{i}"))).unwrap();
+        }
+        let t = Tree::open(&d).unwrap();
+        assert_eq!(t.real_path(Path::new("l1")).unwrap(), Path::new("end"));
+        assert_eq!(
+            t.real_path(Path::new("l0")).unwrap_err().raw_os_error(),
+            Some(libc::ELOOP)
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_first_missing_name_on_the_way() {
+        let d = tmp("missing");
+        std::fs::create_dir(d.join("x")).unwrap();
+        symlink("..", d.join("x/b")).unwrap();
+        symlink("b/.farm/../../..", d.join("x/a")).unwrap();
+        symlink("b/x", d.join("x/c")).unwrap();
+        let t = Tree::open(&d).unwrap();
+        assert_eq!(
+            t.first_missing(Path::new("x/a")).unwrap(),
+            Some(PathBuf::from(".farm"))
+        );
+        assert_eq!(t.first_missing(Path::new("x/c")).unwrap(), None);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

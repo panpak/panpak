@@ -222,8 +222,9 @@ fn verify_of_an_app_that_is_not_installed_says_so() {
     );
 }
 
-/// The entry replaced by hand with a link that leads out of the tree: the start refuses it (through `treefs`) and says to repair the app; `verify`
-/// names it and `repair`, as that message says it, makes the tree right again.
+/// The entry replaced by hand with a link that leads out of the tree (the start refuses such an entry and says to repair the app: the unit test
+/// `an_entry_that_leads_out_of_the_tree_is_not_started` of the stub): `verify` names it and `repair`, as that message says it, makes the tree right
+/// again.
 #[test]
 fn repair_makes_right_a_tree_whose_entry_was_replaced_by_a_link_out_of_it() {
     let (l, pkg) = lab_with_app("link-out");
@@ -232,9 +233,15 @@ fn repair_makes_right_a_tree_whose_entry_was_replaced_by_a_link_out_of_it() {
     fs::write(home.join("outside"), "#!/bin/sh\necho outside\n").unwrap();
     writable(&tree.join("bin"));
     fs::remove_file(tree.join("bin/hello")).unwrap();
+    // As many `..` as `bin` is deep, then the path of the file outside: a relative link that leads out.
+    let ups = tree.join("bin").components().count() - 1;
     std::os::unix::fs::symlink(
-        "../../../../../../../../../../../../../../../../../..".to_string()
-            + home.join("outside").to_str().unwrap(),
+        "../".repeat(ups)
+            + home
+                .join("outside")
+                .to_str()
+                .unwrap()
+                .trim_start_matches('/'),
         tree.join("bin/hello"),
     )
     .unwrap();
