@@ -3947,7 +3947,7 @@ fn needs_view(man: &panpak_core::Manifest) -> anyhow::Error {
     )
 }
 
-/// An app with its own sandbox (`inner_sandbox`, PANPAK-FORMAT.md §9.10) MUST NOT start without the isolated view: there the permission would open
+/// An app with its own sandbox (`inner_sandbox`, PANPAK-FORMAT.md §9.10) never starts without the isolated view: there the permission would open
 /// nothing, and the filter and the Landlock rules would be those of every app.
 fn own_sandbox_without_view_refused(man: &panpak_core::Manifest, in_view: bool) -> Result<()> {
     if in_view || panpak_core::inner_sandbox::of(man).is_none() {

@@ -273,6 +273,10 @@ pub fn build_options(uevent: bool, inet: bool) -> Result<Vec<Insn>> {
 /// the profile, `chroot` if the profile has it, and an app with network namespaces of its own loses raw sockets, `SOCK_PACKET` and the administration of
 /// netfilter. Everything else is the program of `build_options`, which is this one without a profile. Only for an app in the isolated view.
 pub fn build_for(uevent: bool, inet: bool, profile: Option<&'static Profile>) -> Result<Vec<Insn>> {
+    // The jumps of a block of shapes are one byte long.
+    if profile.is_some_and(|p| p.clone.len().max(p.unshare.len()) > 64) {
+        return Err(coded(ErrorCode::E3002, "too many shapes in a profile"));
+    }
     if NATIVE_ARCH == 0 {
         return Err(coded(
             ErrorCode::E3002,
@@ -678,12 +682,21 @@ mod tests {
     }
 
     #[test]
-    fn without_a_profile_the_program_is_the_one_of_every_app() {
+    fn without_a_profile_no_piece_of_a_profile_is_in_the_program() {
+        // `build_options` is `build_for` without a profile; what it must not hold is checked here, what it refuses by the tests of every app.
         for (uevent, inet) in [(false, false), (false, true), (true, false), (true, true)] {
-            assert_eq!(
-                build_for(uevent, inet, None).unwrap(),
-                build_options(uevent, inet).unwrap()
+            let p = build_for(uevent, inet, None).unwrap();
+            assert!(
+                p.iter().all(|i| i.code != BPF_ALU_AND_K),
+                "no masked compare (shapes, socket types)"
             );
+            assert!(
+                !p.iter()
+                    .any(|i| i.code == BPF_JEQ_K && i.k == libc::SYS_setsockopt as u32),
+                "no rule for setsockopt"
+            );
+            let with = build_for(uevent, inet, Some(&crate::inner_sandbox::CHROMIUM)).unwrap();
+            assert!(with.iter().any(|i| i.code == BPF_ALU_AND_K) && with.len() > p.len());
         }
     }
 

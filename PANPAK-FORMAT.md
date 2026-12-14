@@ -870,8 +870,9 @@ network connections, and keep its processes confined to a limited part of the sy
 that it normally keeps disabled.", and MUST count it as new when an update adds it or changes its value. `panpak convert` MUST NOT write it
 for an app that turns its own sandbox off (`--no-sandbox` in its start, `sandbox: false` in an Electron app); it never writes the key, which
 the person who converts declares in the permissions file. *Not implemented yet:* the shapes of the filter, the right on `/proc` and the start
-in the view (§9.10) are in the code, the verification of the processes is not; until it is, a Reader refuses a package that has the key with
-"update panpak" (`PANPAK-E0002`), whatever its value.
+in the view (§9.10) are in the code, the verification of the processes is not; until it is, a Reader refuses a package that has the key,
+whatever its value: with "update panpak" (`PANPAK-E0002`) when `[format].critical` names it, and as malformed (`PANPAK-E0012`) when it
+does not. `pack` refuses it as an unknown key (`PANPAK-E0008`).
 
 ### 3.2 Keys, trust on first use, and successions [NORMATIVE]
 
