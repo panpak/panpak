@@ -116,7 +116,9 @@ pub static ROWS: &[Row] = &[
     row("gvfs", Level::High, "folder-remote-symbolic", "\u{2601}", "Can access network locations, shared folders and connected drives through your system's file services. This lets it read and modify any of your files.",
         "The file services of your system (GVfs) open network locations, shared folders and drives for the app, outside its sandbox: what they can reach, the app can reach.", "it reaches your files through the file services of your system"),
     row("devices", Level::Attention, "input-gaming-symbolic", "\u{2328}", "Be told when devices are plugged in or removed ({subject})",
-        "It receives the notices that the system sends about devices that come and go, with their names and numbers. It does not open the devices.", ""),
+        "It receives the notices that the system sends about devices that come and go, with their names and numbers.", ""),
+    row("camera", Level::Attention, "camera-web-symbolic", "\u{25c9}", "Can access the camera without requiring additional confirmation each time it is used.",
+        "", ""),
     row("exec-written", Level::Attention, "system-run-symbolic", "\u{2699}", "Run programs that it downloads",
         "Programs that the app writes into its own folders (downloaded, unpacked or built) can be run. Without this, nothing it can write can be executed.", ""),
     row("files-chosen", Level::Normal, "document-open-symbolic", "\u{25a4}", "Open and save the files you choose in the file window of your desktop",
@@ -278,6 +280,10 @@ fn from_permissions(lang: Option<&Catalog>, p: &Permissions) -> Vec<Item> {
             })
             .collect();
         out.push(item(lang, "devices", words));
+        // The camera is its own permission (§3.1.5): the portal and the capture devices, at the level of the microphone of `audio`.
+        if d.iter().any(|c| c == "camera") {
+            out.push(item(lang, "camera", vec![]));
+        }
     }
     if p.gvfs == Some(true) {
         out.push(item(lang, "gvfs", vec![]));
@@ -374,11 +380,21 @@ fn covered_by(id: &str) -> Option<&'static str> {
 /// The items of `new` that `old` did not have: a permission turned on, a new subject (a port, a folder, a path, a socket, a scheme), or a read
 /// raised to a write. An item that only goes away, or goes down, is not listed.
 pub fn added(old: &Manifest, new: &Manifest) -> Vec<Item> {
-    let (o, n) = (items_in(None, old), items_in(i18n::current(), new));
+    added_in(i18n::current(), old, new)
+}
+
+/// `added`, shown in `lang`. The two manifests are compared in English: the subjects of some rows are words that the catalog translates (the
+/// categories of `devices`), and an old list in English never matches a new one in another language.
+fn added_in(lang: Option<&Catalog>, old: &Manifest, new: &Manifest) -> Vec<Item> {
+    let (o, n, shown) = (
+        items_in(None, old),
+        items_in(None, new),
+        items_in(lang, new),
+    );
     let mut out = Vec::new();
     // The whole network covers any list of ports, and the note about the other traffic: going from it to ports takes nothing away.
     let had_whole_network = o.iter().any(|x| x.id == "network-any");
-    for mut it in n {
+    for (it, mut show) in n.into_iter().zip(shown) {
         if had_whole_network
             && matches!(
                 it.id,
@@ -393,24 +409,25 @@ pub fn added(old: &Manifest, new: &Manifest) -> Vec<Item> {
         };
         if it.subjects.is_empty() {
             if !has(it.id, "") {
-                out.push(it);
+                out.push(show);
             }
             continue;
         }
-        // A list of subjects (ports, or one name): keep only the subjects that are new.
+        // A list of subjects (ports, or one name): keep only the subjects that are new, in the words of `lang`.
         let fresh: Vec<String> = it
             .subjects
             .iter()
-            .filter(|s| !has(it.id, s) && !covered_by(it.id).is_some_and(|c| has(c, s)))
-            .cloned()
+            .zip(&show.subjects)
+            .filter(|(s, _)| !has(it.id, s) && !covered_by(it.id).is_some_and(|c| has(c, s)))
+            .map(|(_, w)| w.clone())
             .collect();
         if fresh.is_empty() {
             continue;
         }
-        if fresh.len() != it.subjects.len() {
-            it = item(i18n::current(), it.id, fresh);
+        if fresh.len() != show.subjects.len() {
+            show = item(lang, show.id, fresh);
         }
-        out.push(it);
+        out.push(show);
     }
     out
 }
@@ -923,19 +940,56 @@ mod tests {
         assert!(s.contains("file services"), "{s}");
     }
 
+    fn pad_man() -> Manifest {
+        man("[permissions]\ndevices=[\"gamepad\"]\n")
+    }
+
     #[test]
     fn devices_is_a_row_with_its_own_sentence() {
         let m = man("[permissions]\ndevices=[\"gamepad\", \"camera\"]\n");
         let its = items_in(None, &m);
         assert_eq!(
             its.iter().map(|i| (i.id, i.level)).collect::<Vec<_>>(),
-            [("devices", Level::Attention)]
+            [("devices", Level::Attention), ("camera", Level::Attention)]
+        );
+        assert_eq!(
+            its[1].text,
+            "Can access the camera without requiring additional confirmation each time it is used."
+        );
+        let pad = items_in(None, &man("[permissions]\ndevices=[\"gamepad\"]\n"));
+        assert_eq!(
+            pad.iter().map(|i| i.id).collect::<Vec<_>>(),
+            ["devices"],
+            "a game pad alone gives no camera"
         );
         assert!(
             its[0].text.contains("plugged in") && its[0].text.contains("game pads, cameras"),
             "{}",
             its[0].text
         );
+        // An update that adds the camera to a game pad counts it as new: the category in the row and the row of the camera.
+        let new = added_in(None, &pad_man(), &m);
+        assert_eq!(
+            new.iter().map(|i| i.id).collect::<Vec<_>>(),
+            ["devices", "camera"],
+            "{new:?}"
+        );
+        assert!(added_in(None, &m, &m).is_empty());
+        // In another language too: the categories are translated words, and the comparison is made in English.
+        let it = i18n::catalogs().iter().find(|c| c.name == "it");
+        assert!(it.is_some());
+        assert!(
+            added_in(it, &m, &m).is_empty(),
+            "{:?}",
+            added_in(it, &m, &m)
+        );
+        let more = added_in(it, &pad_man(), &m);
+        assert_eq!(
+            more.iter().map(|i| i.id).collect::<Vec<_>>(),
+            ["devices", "camera"],
+            "{more:?}"
+        );
+        assert_eq!(more[0].subjects.len(), 1, "only the new category: {more:?}");
         assert!(
             items_in(None, &man("[permissions]\ndevices=[]\n")).is_empty(),
             "an empty list asks for nothing"

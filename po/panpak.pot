@@ -64,6 +64,9 @@ msgstr ""
 msgid "Can access network locations, shared folders and connected drives through your system's file services. This lets it read and modify any of your files."
 msgstr ""
 
+msgid "Can access the camera without requiring additional confirmation each time it is used."
+msgstr ""
+
 msgid "Can use the network without limits."
 msgstr ""
 
@@ -187,7 +190,7 @@ msgstr ""
 msgid "It has no settings or data."
 msgstr ""
 
-msgid "It receives the notices that the system sends about devices that come and go, with their names and numbers. It does not open the devices."
+msgid "It receives the notices that the system sends about devices that come and go, with their names and numbers."
 msgstr ""
 
 msgid "Landlock ABI {version}"

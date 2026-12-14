@@ -95,8 +95,8 @@ msgstr "Non può osservare le altre app né leggere ciò che scrivi in esse."
 msgid "It has no settings or data."
 msgstr "Non ha impostazioni né dati."
 
-msgid "It receives the notices that the system sends about devices that come and go, with their names and numbers. It does not open the devices."
-msgstr "Riceve gli avvisi che il sistema manda sui dispositivi che vanno e vengono, con i loro nomi e numeri. Non apre i dispositivi."
+msgid "It receives the notices that the system sends about devices that come and go, with their names and numbers."
+msgstr "Riceve gli avvisi che il sistema manda sui dispositivi che vanno e vengono, con i loro nomi e numeri."
 
 msgid "Normal"
 msgstr "Normale"
@@ -151,6 +151,9 @@ msgstr "L'app può leggere i file in {folders}."
 
 msgid "Play sound and use the microphone"
 msgstr "Riprodurre l'audio e usare il microfono"
+
+msgid "Can access the camera without requiring additional confirmation each time it is used."
+msgstr "Può usare la fotocamera senza chiedere ogni volta una conferma."
 
 msgid "Print on the printers set up on this computer"
 msgstr "Stampare sulle stampanti configurate su questo computer"
