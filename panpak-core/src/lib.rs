@@ -6618,7 +6618,8 @@ pub mod abi {
         pub glibc_family: Option<bool>,
         /// The entries of the farm that are not libraries (`LOADER_ENTRY`, `GCONV_ENTRY`): name -> path.
         pub farm: Vec<(String, PathBuf)>,
-        /// The names that may be missing (§7.2): the ones that no main program needs, with the rule of the package (built or converted).
+        /// The names that may be missing, as the caller gave them (patterns included): from `resolve_tree`, the ones that the app does not need
+        /// (§7.2, with the rule of the package, built or converted, and the names that the system's libraries ask), compared by exact name.
         pub optional: Vec<String>,
     }
 
