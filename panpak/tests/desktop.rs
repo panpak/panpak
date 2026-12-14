@@ -491,6 +491,8 @@ fn only_a_command_that_changes_the_installation_replaces_an_older_stable_panpak(
         &[
             "convert",
             &image,
+            "--version",
+            "1.0",
             "--id",
             "org.example.none",
             "--stub",

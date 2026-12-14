@@ -94,7 +94,7 @@ def main():
         image = make_appimage(tmp, 'secprog', APPRUN, build)
         pkg = tmp / 'secprog.panpak'
         app_id = 'org.example.secprog'
-        run([BIN / 'panpak', 'convert', image, '--id', app_id, '--stub', BIN / 'panpak-stub', '--secret-file', key, '--entry', 'AppRun', '-o', pkg], env)
+        run([BIN / 'panpak', 'convert', image, '--version', '1.0', '--id', app_id, '--stub', BIN / 'panpak-stub', '--secret-file', key, '--entry', 'AppRun', '-o', pkg], env)
         i = run([BIN / 'panpak', 'install', '--yes', '--trust-first-key', '--runtime', BIN / 'panpak-stub', pkg], env)
         said = ('panpak install: 1 program(s) of secprog will not work on this computer: libraries of the system that they need are missing, as with the '
                 'original AppImage. secprog itself starts normally. If the libraries are installed later, these programs work too, without installing '
@@ -124,7 +124,7 @@ def main():
         # The script runs the helper: it is a main program, and install fails with the library named.
         image = make_appimage(tmp, 'mainprog', APPRUN_HELPER, build)
         pkg = tmp / 'mainprog.panpak'
-        run([BIN / 'panpak', 'convert', image, '--id', 'org.example.mainprog', '--stub', BIN / 'panpak-stub', '--secret-file', key, '--entry', 'AppRun',
+        run([BIN / 'panpak', 'convert', image, '--version', '1.0', '--id', 'org.example.mainprog', '--stub', BIN / 'panpak-stub', '--secret-file', key, '--entry', 'AppRun',
              '-o', pkg], env)
         i = run([BIN / 'panpak', 'install', '--yes', '--trust-first-key', '--runtime', BIN / 'panpak-stub', pkg], env, ok=False)
         assert i.returncode != 0, i.stdout + i.stderr
@@ -134,7 +134,7 @@ def main():
         # The program as the entry, with the helper and a plug-in next to it that cannot load: left out of the symbol check.
         image = make_appimage(tmp, 'plugprog', APPRUN, build, extra=('libplug.so',))
         pkg = tmp / 'plugprog.panpak'
-        run([BIN / 'panpak', 'convert', image, '--id', 'org.example.plugprog', '--stub', BIN / 'panpak-stub', '--secret-file', key, '--entry',
+        run([BIN / 'panpak', 'convert', image, '--version', '1.0', '--id', 'org.example.plugprog', '--stub', BIN / 'panpak-stub', '--secret-file', key, '--entry',
              'usr/bin/app', '-o', pkg], env)
         i = run([BIN / 'panpak', 'install', '--yes', '--trust-first-key', '--runtime', BIN / 'panpak-stub', pkg], env)
         assert 'may stop on this system' not in i.stderr, i.stdout + i.stderr

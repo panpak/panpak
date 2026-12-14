@@ -78,7 +78,7 @@ def main():
         os.symlink('d/e/l/../../secret', evil / 'app.desktop')
         squash(evil, tmp / 'evil.squashfs')
         out = tmp / 'evil.panpak'
-        p = run([BIN / 'panpak', 'convert', tmp / 'evil.squashfs', '--id', ID, '--stub', BIN / 'panpak-stub', '--secret-file', tmp / 'secret.key', '--entry', 'usr/bin/app', '-o', out], env)
+        p = run([BIN / 'panpak', 'convert', tmp / 'evil.squashfs', '--version', '1.0', '--id', ID, '--stub', BIN / 'panpak-stub', '--secret-file', tmp / 'secret.key', '--entry', 'usr/bin/app', '-o', out], env)
         said = p.stdout + p.stderr
         manifest = manifest_of(out, tmp, env)
         assert 'LEAKED' not in said and 'LEAKED' not in manifest, f'a line of a file outside the tree reached the output:\n{said}\n{manifest}'
@@ -96,7 +96,7 @@ def main():
         os.symlink('mid.desktop', fine / 'app.desktop')
         squash(fine, tmp / 'fine.squashfs')
         out2 = tmp / 'fine.panpak'
-        p = run([BIN / 'panpak', 'convert', tmp / 'fine.squashfs', '--id', ID, '--stub', BIN / 'panpak-stub', '--secret-file', tmp / 'secret.key', '-o', out2], env)
+        p = run([BIN / 'panpak', 'convert', tmp / 'fine.squashfs', '--version', '1.0', '--id', ID, '--stub', BIN / 'panpak-stub', '--secret-file', tmp / 'secret.key', '-o', out2], env)
         manifest = manifest_of(out2, tmp, env)
         assert 'Honest Name' in manifest, f'a chain of links inside the tree is no longer read:\n{p.stdout}{p.stderr}\n{manifest}'
         print('  a chain of links that stays inside the tree: read as before')
@@ -113,7 +113,7 @@ def main():
         (lnk / 'tool.desktop').write_text('[Desktop Entry]\nName=Tool\nExec=tool %U\nVersion=1.0\n')
         squash(lnk, tmp / 'link.squashfs')
         out3 = tmp / 'link.panpak'
-        p = run([BIN / 'panpak', 'convert', tmp / 'link.squashfs', '--id', ID, '--stub', BIN / 'panpak-stub', '--secret-file', tmp / 'secret.key', '-o', out3], env)
+        p = run([BIN / 'panpak', 'convert', tmp / 'link.squashfs', '--version', '1.0', '--id', ID, '--stub', BIN / 'panpak-stub', '--secret-file', tmp / 'secret.key', '-o', out3], env)
         manifest = manifest_of(out3, tmp, env)
         assert 'entry = "opt/tool/program/tool.bin"' in manifest, f'the entry is not the file the link leads to:\n{p.stdout}{p.stderr}\n{manifest}'
         print('  Exec= names a relative link: the entry is the program it leads to')
@@ -125,15 +125,43 @@ def main():
         script.chmod(0o755)
         squash(lnk, tmp / 'script.squashfs')
         out4 = tmp / 'script.panpak'
-        p = run([BIN / 'panpak', 'convert', tmp / 'script.squashfs', '--id', ID, '--stub', BIN / 'panpak-stub', '--secret-file', tmp / 'secret.key', '-o', out4], env)
+        p = run([BIN / 'panpak', 'convert', tmp / 'script.squashfs', '--version', '1.0', '--id', ID, '--stub', BIN / 'panpak-stub', '--secret-file', tmp / 'secret.key', '-o', out4], env)
         manifest = manifest_of(out4, tmp, env)
         assert 'entry = "bin/.panpak-run"' in manifest, f'the script next to tool.bin is not the entry:\n{p.stdout}{p.stderr}\n{manifest}'
         assert 'the script next to opt/tool/program/tool.bin that starts it' in p.stdout, f'convert does not say which script it took:\n{p.stdout}{p.stderr}'
         out5 = tmp / 'script-entry.panpak'
-        p = run([BIN / 'panpak', 'convert', tmp / 'script.squashfs', '--id', ID, '--stub', BIN / 'panpak-stub', '--secret-file', tmp / 'secret.key', '--entry', 'opt/tool/program/tool.bin', '-o', out5], env)
+        p = run([BIN / 'panpak', 'convert', tmp / 'script.squashfs', '--version', '1.0', '--id', ID, '--stub', BIN / 'panpak-stub', '--secret-file', tmp / 'secret.key', '--entry', 'opt/tool/program/tool.bin', '-o', out5], env)
         manifest = manifest_of(out5, tmp, env)
         assert 'entry = "opt/tool/program/tool.bin"' in manifest, f'--entry no longer wins over the script:\n{p.stdout}{p.stderr}\n{manifest}'
         print('  a script next to <name>.bin: it is the entry, and --entry still chooses another')
+        # The version: from X-AppImage-Version= (cut after the numbers), never from Version= (the version of the Desktop Entry specification).
+        cases = iter(range(100))
+
+        def converted_version(desktop, *extra):
+            n = next(cases)
+            src = tmp / f'ver-src-{n}'
+            (src / 'usr/bin').mkdir(parents=True)
+            (src / 'usr/bin/app').write_bytes(Path('/usr/bin/true').read_bytes())
+            (src / 'usr/bin/app').chmod(0o755)
+            (src / 'app.desktop').write_text('[Desktop Entry]\nName=Ver\nExec=app\n' + desktop)
+            squash(src, tmp / f'ver-{n}.squashfs')
+            out = tmp / f'ver-{n}.panpak'
+            p = run([BIN / 'panpak', 'convert', tmp / f'ver-{n}.squashfs', '--id', ID, '--stub', BIN / 'panpak-stub', '--secret-file', tmp / 'secret.key', *extra,
+                     '-o', out], env, ok=False)
+            if p.returncode != 0:
+                return None, p.stdout + p.stderr
+            return [l for l in manifest_of(out, tmp, env).splitlines() if l.startswith('version = ')][0], p.stdout
+        v, said = converted_version('Version=1.0\nX-AppImage-Version=26.8.3.1.basic\n')
+        assert v == 'version = "26.8.3.1"', (v, said)
+        v, said = converted_version('X-AppImage-Version=v0.12.6\n')
+        assert v == 'version = "0.12.6"', (v, said)
+        v, said = converted_version('X-AppImage-Version=26.8.3.1.basic\n', '--version', '7.1')
+        assert v == 'version = "7.1"', (v, said)
+        v, said = converted_version('Version=1.5\n')
+        assert v is None and 'PANPAK-E5002: the AppImage does not say the version of the app (its desktop file has no X-AppImage-Version=): give it with --version <version>' in said, (v, said)
+        v, said = converted_version('X-AppImage-Version=autoUpdateMode.glibc2.17\n')
+        assert v is None and 'its desktop file says X-AppImage-Version=autoUpdateMode.glibc2.17, and a version starts with a digit' in said, (v, said)
+        print('  the version: from X-AppImage-Version= (26.8.3.1.basic gives 26.8.3.1, v0.12.6 gives 0.12.6), never from Version=; else --version is asked')
         print('convert links PASS')
         subprocess.run(['chmod', '-R', 'u+w', str(tmp)], check=False)
 

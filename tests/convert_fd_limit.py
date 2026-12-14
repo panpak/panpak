@@ -60,7 +60,7 @@ def main():
         assert p.returncode == 0, p.stdout + p.stderr
 
         def convert(limit, out):
-            return run([BIN / 'panpak', 'convert', image, '--id', ID, '--stub', BIN / 'panpak-stub', '--secret-file', tmp / 'secret.key', '--entry', 'usr/bin/app', '-o', out],
+            return run([BIN / 'panpak', 'convert', image, '--version', '1.0', '--id', ID, '--stub', BIN / 'panpak-stub', '--secret-file', tmp / 'secret.key', '--entry', 'usr/bin/app', '-o', out],
                        env, limit)
 
         # (1) 3000 folders under a limit of 256 open files.
@@ -97,7 +97,7 @@ def main():
         before = set((tmp / 'cache').rglob('unpack-*'))
         p = subprocess.run(['mksquashfs', deep, deep_image, '-noappend', '-no-progress', '-quiet', '-all-root'], capture_output=True, text=True)
         assert p.returncode == 0, p.stdout + p.stderr
-        p = run([BIN / 'panpak', 'convert', deep_image, '--id', ID, '--stub', BIN / 'panpak-stub', '--secret-file', tmp / 'secret.key', '--entry', 'usr/bin/app',
+        p = run([BIN / 'panpak', 'convert', deep_image, '--version', '1.0', '--id', ID, '--stub', BIN / 'panpak-stub', '--secret-file', tmp / 'secret.key', '--entry', 'usr/bin/app',
                  '-o', tmp / 'deep.panpak'], env)
         text = p.stdout + p.stderr
         assert p.returncode != 0 and 'more than the 128' in text, f'a path of 130 names was not refused:\n{text[-1500:]}'

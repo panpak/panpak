@@ -64,7 +64,7 @@ def main(big=True):
                         TMPDIR=str(tmp / 'no-such-tmp'), LC_ALL='C')
 
         def convert(src, cache, out):
-            return run([BIN / 'panpak', 'convert', src, '--id', ID, '--stub', BIN / 'panpak-stub', '--secret-file', tmp / 'secret.key', '--entry', 'usr/bin/app', '-o', out],
+            return run([BIN / 'panpak', 'convert', src, '--version', '1.0', '--id', ID, '--stub', BIN / 'panpak-stub', '--secret-file', tmp / 'secret.key', '--entry', 'usr/bin/app', '-o', out],
                        env_for(cache), ok=False)
 
         small = tmp / 'small-src'

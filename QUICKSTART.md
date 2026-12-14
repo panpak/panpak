@@ -229,6 +229,7 @@ limits), `distro-matrix.md` (multi-distro tests).
 panpak convert Etcher.AppImage --id io.example.app -o app.panpak
 # the key is the personal one of ~/.config/panpak/secret.key, made before with `panpak key new` (--secret-file uses another)
 # the chunks are compressed at zstd level 3, to be quick; `--level 19` makes the package as small as `pack` does, for a conversion that you publish
+# the version comes from X-AppImage-Version= of the desktop file (26.8.3.1.basic gives 26.8.3.1); when the AppImage has none, give it: --version 4.0.1
 ```
 
 The manifest declares `[origin]` (file, version, SHA-256, never signed

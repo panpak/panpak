@@ -4,6 +4,10 @@
 
 - **`./build.sh --no-install`** builds and stops there: the panpak and the runtime installed for this user are left as they are. Without the
   option `build.sh` updates them at its end, as before. A build for tests uses it; `tests/build-no-install-test.sh` checks it.
+- **A converted app has its own version, no longer "1.0".** `convert` took the version from `Version=` of the desktop file, which is the version of
+  the Desktop Entry specification (1.0 or 1.5 in every test AppImage), else "1.0": `list`, the line of the origin, the notifications and the SBOM showed it,
+  and an update said "1.0 -> 1.0". Updates were not affected (they compare the signed revision). Now `--version` wins, else `X-AppImage-Version=` (with a
+  `v` before the first digit accepted, cut after the numbers), else `convert` asks for `--version` (PANPAK-E5002). PANPAK-FORMAT.md §7.9.
 - **A converted LibreOffice opens its window at the first start.** Its AppImage names `soffice.bin`, which with a new profile creates it, exits with the code 81
   ("start me again") and opens no window; Panpak then said that the app did not start. `convert` now takes as the entry the script that the authors of an app
   put next to a `<name>.bin` program (`<name>`, executable, starting with `#!`): LibreOffice's `soffice`, which runs `oosplash`, which starts LibreOffice again

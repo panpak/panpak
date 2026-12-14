@@ -5157,7 +5157,7 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
             if interp_left.len() > 10 { ", ..." } else { "" }
         );
     }
-    // Parse .desktop: Name, Exec, Version.
+    // Parse .desktop: Name, Exec, X-AppImage-Version (not Version=: that is the version of the Desktop Entry specification).
     let mut dname: Option<String> = None;
     let mut dexec: Option<String> = None;
     let mut dexec_args: Vec<String> = Vec::new();
@@ -5192,7 +5192,7 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
                     .filter(|s| !s.is_empty() && !s.starts_with('%'));
                 dexec = Some(parts.next().unwrap_or("").to_string());
                 dexec_args = parts.map(|s| s.to_string()).collect();
-            } else if let Some(v) = line.strip_prefix("Version=") {
+            } else if let Some(v) = line.strip_prefix("X-AppImage-Version=") {
                 dver = Some(v.to_string());
             } else if let Some(v) = line.strip_prefix("StartupWMClass=") {
                 dwm = Some(v.trim().to_string());
@@ -5297,10 +5297,24 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
         .map(|s| s.to_string())
         .or(dname)
         .unwrap_or_else(|| id.to_string());
-    let version = version_ov
-        .map(|s| s.to_string())
-        .or(dver)
-        .unwrap_or_else(|| "1.0".to_string());
+    let version = match (version_ov, dver.as_deref()) {
+        (Some(v), _) => v.to_string(),
+        (None, Some(v)) => version_of_appimage_key(v).ok_or_else(|| {
+            coded(
+                ErrorCode::E5002,
+                format!(
+                    "the AppImage does not say the version of the app in a form that convert reads (its desktop file says X-AppImage-Version={}, and a version starts with a digit): give it with --version <version>",
+                    clean_note(v)
+                ),
+            )
+        })?,
+        (None, None) => {
+            return Err(coded(
+                ErrorCode::E5002,
+                "the AppImage does not say the version of the app (its desktop file has no X-AppImage-Version=): give it with --version <version>",
+            ))
+        }
+    };
     println!("convert: entry={entry} name={name} version={version}");
     let sk = parse_secret(secret)?;
     let key = format!(
@@ -5680,6 +5694,25 @@ fn entry_through_links(tree: &panpak_core::treefs::Tree, rel: &str) -> Result<St
 /// `<dir>/<name>` is an executable regular file that starts with `#!`. It is the program the app is meant to be started with (it sets up
 /// what the binary needs, as LibreOffice's `soffice` runs `oosplash`, which starts `soffice.bin` again when it asks so with the code 81),
 /// while an AppImage may name the binary itself. A rule of converted packages only (PANPAK-FORMAT.md §7.9); `--entry` overrides it.
+/// The version of a converted app from `X-AppImage-Version=` of its desktop file (PANPAK-FORMAT.md §7.9): a value that starts with a digit, or with
+/// `v` and a digit (the `v` is dropped), up to the first character that is not a digit or a dot, without dots at the end. `26.8.3.1.basic` gives
+/// `26.8.3.1`, `v0.12.6` gives `0.12.6`; `autoUpdateMode.glibc2.17` gives nothing, and `convert` then asks for `--version`.
+fn version_of_appimage_key(value: &str) -> Option<String> {
+    let v = value.trim();
+    let digit = |s: &str| s.starts_with(|c: char| c.is_ascii_digit());
+    let v = match v.strip_prefix('v') {
+        Some(rest) if digit(rest) => rest,
+        _ => v,
+    };
+    if !digit(v) {
+        return None;
+    }
+    let end = v
+        .find(|c: char| !(c.is_ascii_digit() || c == '.'))
+        .unwrap_or(v.len());
+    Some(v[..end].trim_end_matches('.').to_string())
+}
+
 fn launcher_script_of(tree: &panpak_core::treefs::Tree, program: &str) -> Option<String> {
     use std::io::Read;
     use std::os::unix::fs::PermissionsExt;
@@ -10768,6 +10801,28 @@ mod tests {
             "{e:#}"
         );
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_version_of_a_converted_app_comes_from_x_appimage_version() {
+        for (key, want) in [
+            ("26.8.3.1.basic", Some("26.8.3.1")),
+            ("9.4.0.glibc2.17", Some("9.4.0")),
+            ("2.8.1+linux.x64.GTK3.glibc2.36", Some("2.8.1")),
+            ("2.2.0-travis995~0f91801", Some("2.2.0")),
+            ("v0.12.6", Some("0.12.6")),
+            (" 5.13.0 ", Some("5.13.0")),
+            ("2026.10.2", Some("2026.10.2")),
+            ("7", Some("7")),
+            ("autoUpdateMode.glibc2.17", None),
+            ("v", None),
+            ("vx1", None),
+            ("V1.0", None),
+            ("", None),
+            (".1", None),
+        ] {
+            assert_eq!(version_of_appimage_key(key).as_deref(), want, "{key}");
+        }
     }
 
     #[test]

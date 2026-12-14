@@ -154,6 +154,10 @@ impl Lab {
             "-o",
             out.to_str().unwrap(),
         ];
+        // The test images have no X-AppImage-Version=: a version is given unless the test gives its own.
+        if !extra.contains(&"--version") {
+            args.extend_from_slice(&["--version", "1.0"]);
+        }
         args.extend_from_slice(extra);
         (cli(&self.home, &args), out)
     }
@@ -886,6 +890,8 @@ fn convert_without_a_key_makes_none_and_says_which_command_makes_one() {
             .args([
                 "convert",
                 src.to_str().unwrap(),
+                "--version",
+                "1.0",
                 "--id",
                 ID,
                 "--stub",

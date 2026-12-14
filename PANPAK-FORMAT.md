@@ -2227,6 +2227,12 @@ here, so that they can go together with `convert`:
   has a regular executable file `<name>` that starts with `#!`, `convert` takes that script as the entry: it is how the authors of the app
   start it, while an AppImage may name the binary itself. Being a script, it gets `bin/.panpak-run` (the rule above) and the record of the
   environment at the first start (§7.5). `--entry` chooses another. A built package names its entry itself.
+- **The version of the app.** `--version` gives it. Else `convert` reads `X-AppImage-Version=` of the desktop file: a value that starts with a
+  digit, or with `v` and a digit (the `v` is dropped), up to the first character that is neither a digit nor a dot, without dots at the end
+  (`26.8.3.1.basic` gives `26.8.3.1`, `v0.12.6` gives `0.12.6`). Without such a value `convert` stops and asks for `--version`
+  (`PANPAK-E5002`). `Version=` is the version of the Desktop Entry specification, never of the app, and is not read; AppStream releases are not
+  read either (in the test AppImages they were missing or old in most cases), and the program is never run to ask its version. A built package
+  writes its version in `[app]` itself.
 
 No field of the format exists only for conversions beyond `[origin]`, and a Reader tells a conversion by `[origin]` alone.
 
