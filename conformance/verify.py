@@ -325,7 +325,7 @@ FORMAT_LEVEL = 1
 KNOWN_CRITICAL = {
     "release": {"revision", "floor", "security", "channel", "history"},
     "permissions": {"x11", "audio", "network", "network_allow_tcp", "network_bind_tcp", "sockets_allow", "home_paths", "xdg_dirs",
-                    "notifications", "tray", "mpris", "devices", "exec_written", "gvfs", "printing", "dbus_own"},
+                    "notifications", "tray", "mpris", "devices", "exec_written", "gvfs", "printing", "dbus_own", "inner_sandbox"},
     "launch": {"args", "env"},
     "abi": {"needs", "prefer_host", "modules"},
     "runtime": {"min_runtime", "stub_hash"},
@@ -358,6 +358,21 @@ def check_devices(man):
     for x in d:
         if x not in DEVICE_CATEGORIES:
             raise Fail(f"permissions.devices {x!r} is not implemented by this reader: update panpak")
+
+
+INNER_SANDBOX_PROFILES = {"chromium"}
+
+
+def check_inner_sandbox(man):
+    """`permissions.inner_sandbox` (section 3.1.13): 1 to 32 characters of a-z 0-9 -; a value that this reader does not implement is "update panpak"."""
+    p = man.get("permissions", {})
+    if "inner_sandbox" not in p:
+        return
+    v = p["inner_sandbox"]
+    if not (isinstance(v, str) and 1 <= len(v) <= 32 and all(c in "abcdefghijklmnopqrstuvwxyz0123456789-" for c in v)):
+        raise Fail("invalid manifest field permissions.inner_sandbox")
+    if v not in INNER_SANDBOX_PROFILES:
+        raise Fail(f"permissions.inner_sandbox {v!r} is not implemented by this reader: update panpak")
 
 
 HOST_ARCHS = {"x86_64", "aarch64"}
@@ -531,6 +546,7 @@ def check_fields(man):
     check_sbom(man)
     check_host(man)
     check_devices(man)
+    check_inner_sandbox(man)
     check_home_paths(man)
     check_xdg_dirs(man)
     check_desktop(man)

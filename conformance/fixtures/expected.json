@@ -483,6 +483,18 @@
   ],
   "ok": false
  },
+ "invalid-inner-sandbox-malformed.panpak": {
+  "err": [
+   "inner_sandbox"
+  ],
+  "ok": false
+ },
+ "invalid-inner-sandbox-unknown.panpak": {
+  "err": [
+   "update panpak"
+  ],
+  "ok": false
+ },
  "invalid-launch-env-ld-preload.panpak": {
   "code": "PANPAK-E0007",
   "err": [
@@ -962,6 +974,10 @@
   "ok": true
  },
  "valid-id-underscore.panpak": {
+  "err": [],
+  "ok": true
+ },
+ "valid-inner-sandbox-chromium.panpak": {
   "err": [],
   "ok": true
  },

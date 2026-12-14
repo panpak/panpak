@@ -395,6 +395,13 @@ def main():
     bad_devices("invalid-devices-empty.panpak", "[]", "devices")
     bad_devices("invalid-devices-repeat.panpak", '["gamepad", "gamepad"]', "devices")
 
+    # ---- permissions.inner_sandbox, a closed list of profiles (section 3.1.13) ----
+    def inner(name, value, ok, err=None):
+        put(name, assemble(STUB, encode_index(*std_index()[:2]), manifest(extra=f"[permissions]\ninner_sandbox = {value}\n"), blobs=std_index()[2]), ok, [err] if err else [])
+    inner("valid-inner-sandbox-chromium.panpak", '"chromium"', True)
+    inner("invalid-inner-sandbox-unknown.panpak", '"firefox"', False, "update panpak")
+    inner("invalid-inner-sandbox-malformed.panpak", '"Chromium"', False, "inner_sandbox")
+
     # ---- the [host] table (section 3.1.11) ----
     def bad_host(name, man, err):
         put(name, assemble(STUB, encode_index(*std_index()[:2]), man, blobs=std_index()[2]), False, [err])
