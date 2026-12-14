@@ -529,10 +529,10 @@ fn view_args(plan: &ViewPlan) -> Vec<OsString> {
     // cannot write the sysctl files of that namespace (an unprivileged bubblewrap does not cover it by itself), and it cannot remount.
     a.extend(["--ro-bind", "/proc/sys", "/proc/sys"].map(os));
     // The capture devices of the category `camera`, by name: never the rest of the host's `/dev`. Bubblewrap runs its arguments in order, and
-    // its own `/dev` is made by then.
+    // its own `/dev` is made by then. `-try`: a camera unplugged since the stub asked it is left out, and the app starts without it.
     for node in &plan.cameras {
         a.extend([
-            os("--dev-bind"),
+            os("--dev-bind-try"),
             node.as_os_str().into(),
             node.as_os_str().into(),
         ]);
@@ -1106,10 +1106,10 @@ mod tests {
         let c = strings(&p);
         let dev = pos(&c, &["--dev", "/dev"]).unwrap();
         for n in ["/dev/video0", "/dev/video2"] {
-            let at = pos(&c, &["--dev-bind", n, n]).unwrap_or_else(|| panic!("{n}: {c:?}"));
+            let at = pos(&c, &["--dev-bind-try", n, n]).unwrap_or_else(|| panic!("{n}: {c:?}"));
             assert!(at > dev, "{n} after /dev is made");
         }
-        assert!(pos(&c, &["--dev-bind", "/dev/video1", "/dev/video1"]).is_none());
+        assert!(pos(&c, &["--dev-bind-try", "/dev/video1", "/dev/video1"]).is_none());
         assert!(pos(&c, &["--dev-bind", "/dev", "/dev"]).is_none());
         // The host root is never mounted whole, and /var is a new tmpfs with the two links.
         assert!(
