@@ -11836,12 +11836,17 @@ mod tests {
             vec![b'#'; (super::DESKTOP_FILE_MAX + 1) as usize],
         )
         .unwrap();
-        std::fs::write(
-            d.parent().unwrap().join("desktop-cap-outside"),
-            b"[Desktop Entry]\n",
+        // A file next to the folder (its name has the process id, as the folder has), reached by a link that leads out.
+        let outside = d.with_file_name(format!(
+            "{}-outside",
+            d.file_name().unwrap().to_string_lossy()
+        ));
+        std::fs::write(&outside, b"[Desktop Entry]\n").unwrap();
+        std::os::unix::fs::symlink(
+            Path::new("..").join(outside.file_name().unwrap()),
+            d.join("out.desktop"),
         )
         .unwrap();
-        std::os::unix::fs::symlink("../desktop-cap-outside", d.join("out.desktop")).unwrap();
         let t = panpak_core::treefs::Tree::open(&d).unwrap();
         assert!(super::read_desktop_file(&t, Path::new("small.desktop"))
             .unwrap()
@@ -11853,7 +11858,7 @@ mod tests {
             super::read_desktop_file(&t, Path::new("out.desktop")).unwrap(),
             ""
         );
-        let _ = std::fs::remove_file(d.parent().unwrap().join("desktop-cap-outside"));
+        let _ = std::fs::remove_file(&outside);
         let _ = std::fs::remove_dir_all(&d);
     }
 

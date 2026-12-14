@@ -16,7 +16,7 @@
   absolute link (`libz.so.1 -> /usr/lib/libz.so.1.3`), which it used to skip because the link was resolved on the host; an entry of the
   copy's `ld.so.cache`, or a link of its library folders, that leads to nothing inside the copy is dropped (`abi::in_root` gives nothing),
   so `floor-check` reports the library as missing instead of keeping a path that cannot be read. The plugins and data that `build` copies from
-  its image are still read by path (the build is not a boundary against its own image, §2.1). Also from the review of the first part: `pack`
+  its image are still read by path (the build sandbox is not a security boundary against a malicious build script, THREAT-MODEL.md §2.5). Also from the review of the first part: `pack`
   refuses `.complete` too (written there now), the texts name the `.farm` link and the `.panpak-lib-*` marks among the looks that stay on
   paths, and the patch test has a folder link that leads out. Tests: `a_copy_of_a_system_is_its_own_root` (an absolute link stays in the copy,
   a `..` stops at its root, an absolute path is a path of the copy), `a_path_of_another_system_never_leads_out_of_its_folder`,
