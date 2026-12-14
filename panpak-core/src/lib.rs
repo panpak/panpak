@@ -7212,11 +7212,15 @@ pub mod abi {
             files.prefetch(&paths);
             let mut extra = Vec::new();
             let mut grew = false;
+            let optional_set: HashSet<&String> = optional.iter().collect();
             for ((name, src), path) in decisions.iter().zip(&paths) {
                 let info = files
                     .get(path)
                     .with_context(|| format!("DT_NEEDED of {}", path.display()))?;
-                let counts = matches!(src, Source::Host(_)) && !optional.contains(name);
+                // A system library that counts, and a library of the tree that counts only through one (the report follows the tree from
+                // the main programs, not from the system's libraries).
+                let counts = !optional_set.contains(name)
+                    && (matches!(src, Source::Host(_)) || counted.contains(name));
                 for n in &info.needs {
                     if seen.insert(n.clone()) {
                         extra.push(n.clone());

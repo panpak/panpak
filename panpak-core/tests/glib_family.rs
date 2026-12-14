@@ -56,6 +56,8 @@ enum Asker {
     SystemLib,
     /// A library of the tree that no program needs, and that asks GLib and GObject too: the program needs no member.
     OnlyModules,
+    /// `libpy.so.1` of the system, that the program needs, asks `libpkg.so.1` of the tree, which asks GThread.
+    SystemThenTree,
 }
 
 struct Lab {
@@ -93,6 +95,20 @@ impl Lab {
                 "int g_one(void);\nint g_obj(void);\nint g_thr(void);\nint m2(void) { return g_one() + g_obj() + g_thr(); }\n",
                 &[&format!("tree/lib/{GLIB}"), &format!("tree/lib/{GOBJECT}"), &format!("sys/{GTHREAD}")],
             )
+            && build(
+                &dir,
+                "tree/lib/libpkg.so.1",
+                Some("libpkg.so.1"),
+                "int g_thr(void);\nint pkg(void) { return g_thr(); }\n",
+                &[&format!("sys/{GTHREAD}")],
+            )
+            && build(
+                &dir,
+                "sys/libpy.so.1",
+                Some("libpy.so.1"),
+                "int pkg(void);\nint py(void) { return pkg(); }\n",
+                &["tree/lib/libpkg.so.1"],
+            )
             && build(&dir, "tree/bin/tool", None, "int g_thr(void);\nint main(void) { return g_thr() == 0; }\n", &[&format!("sys/{GTHREAD}")])
             && build(
                 &dir,
@@ -114,7 +130,7 @@ impl Lab {
             .into_iter()
             .filter(|(n, _)| n.starts_with("libc.so") || n.starts_with("ld-linux"))
             .collect();
-        for n in [GLIB, GOBJECT, GTHREAD, "libpx.so.1"] {
+        for n in [GLIB, GOBJECT, GTHREAD, "libpx.so.1", "libpy.so.1"] {
             map.insert(n.into(), self.dir.join("sys").join(n));
         }
         map
@@ -130,6 +146,9 @@ impl Lab {
         }
         if asker == Asker::OnlyModules {
             map.insert("libmod2.so".into(), PathBuf::from("lib/libmod2.so"));
+        }
+        if asker == Asker::SystemThenTree {
+            map.insert("libpkg.so.1".into(), PathBuf::from("lib/libpkg.so.1"));
         }
         map
     }
@@ -171,6 +190,16 @@ impl Lab {
             Asker::SystemLib => {
                 app.push(s("libpx.so.1"));
                 needs.push(s("libpx.so.1"));
+            }
+            Asker::SystemThenTree => {
+                app.push(s("libpy.so.1"));
+                needs.push(s("libpy.so.1"));
+                files.push(ElfFile {
+                    path: "lib/libpkg.so.1".into(),
+                    is_program: false,
+                    needs: vec![s(GTHREAD), s("libc.so.6")],
+                });
+                needs.push(s(GTHREAD));
             }
             Asker::OnlyModules => {
                 app = vec![s("libc.so.6")];
@@ -282,4 +311,12 @@ fn a_family_that_only_modules_use_counts_every_member() {
         // No program needs GLib: every member counts, the package lacks GThread, and the whole family comes from the system (as before).
         assert_eq!(sides(&d), "HHH", "converted {converted}: {d:?}");
     }
+}
+
+#[test]
+fn a_member_that_a_library_of_the_tree_asks_through_a_library_of_the_system_counts() {
+    let Some(lab) = Lab::new() else { return skip() };
+    let d = lab.resolve(true, Asker::SystemThenTree).unwrap();
+    // libpy of the system needs libpkg of the tree, which needs GThread: GThread counts, and the family comes from the system.
+    assert_eq!(sides(&d), "HHH", "{d:?}");
 }
