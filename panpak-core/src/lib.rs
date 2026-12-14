@@ -6168,6 +6168,16 @@ pub mod abi {
         tree: Option<crate::treefs::Tree>,
         /// The copy of another system whose libraries are read (`floor-check`), opened with `RESOLVE_IN_ROOT`; `None` for this system.
         system: Option<crate::treefs::Tree>,
+        /// For the symbol check (`unloadable_files`): whether a path is a file, and the folders directly below a folder, asked once each.
+        file_known: HashMap<PathBuf, bool>,
+        subdirs: HashMap<PathBuf, std::sync::Arc<Vec<PathBuf>>>,
+        /// The bounds of the symbol check, when not `MAX_UNLOADABLE_STEPS` and `MAX_UNLOADABLE_BYTES` (tests).
+        #[doc(hidden)]
+        pub max_steps: Option<usize>,
+        #[doc(hidden)]
+        pub max_bytes: Option<usize>,
+        /// The bytes of paths and names that the symbol checks of this cache have kept (`MAX_UNLOADABLE_BYTES`).
+        kept_bytes: usize,
     }
 
     /// The tree or the copy of a system that `p` is below, with the part of `p` below it.
@@ -6203,7 +6213,7 @@ pub mod abi {
             Self {
                 map: HashMap::new(),
                 tree: Some(tree),
-                system: None,
+                ..Self::default()
             }
         }
 
@@ -6460,6 +6470,9 @@ pub mod abi {
         /// `(module, symbol, library)` that no chosen library defines: the symbol with the version, if any, and the library it is asked of, known
         /// only for a versioned symbol.
         pub missing: Vec<(String, String, Option<String>)>,
+        /// `(file, library, cannot load)`: the files that cannot load here and were left out of the check, in order, with the first library they
+        /// need that is found nowhere (`false`), else the first that is itself such a file (`true`).
+        pub unloadable: Vec<(String, String, bool)>,
     }
 
     /// A set of hashes that are already hashes: no second hashing.
@@ -6480,10 +6493,12 @@ pub mod abi {
     }
     type KeySet = HashSet<u64, std::hash::BuildHasherDefault<KeyHasher>>;
 
-    /// Read-only check: for the entry, the executables next to it and every chosen library, each
+    /// Read-only check: for the entry, the ELF files next to it and every chosen library, each
     /// non-weak undefined symbol must be defined by one of them (same version name when the
     /// symbol is versioned; symbols asked of a library that only modules ask for (`optional`) are left out). `loader` is the
-    /// dynamic loader in use. A report, not a decision: the loader has the last word.
+    /// dynamic loader in use. A file that cannot load (a library it needs is found nowhere, or is itself such a file) is left out: its
+    /// undefined symbols do not count and its symbols are not offered to the others; the entry and the loader are never left out
+    /// (PANPAK-FORMAT.md §7, rule 4). A report, not a decision: the loader has the last word.
     pub fn diagnose(
         tree: &Path,
         entry: &str,
@@ -6495,27 +6510,379 @@ pub mod abi {
         let mut files = InfoCache::default();
         files.use_tree(tree)?;
         Ok(diagnose_cached(
-            &mut files, tree, entry, decisions, loader, host, optional,
+            &mut files,
+            Path::new("/"),
+            tree,
+            entry,
+            decisions,
+            loader,
+            host,
+            optional,
         ))
     }
 
-    /// `name` in the folder of `module` or in a folder directly below it.
-    fn sibling_lib(files: &InfoCache, module: &Path, name: &str) -> Option<PathBuf> {
-        let dir = module.parent()?;
-        let here = dir.join(name);
-        if files.is_file(&here) {
-            return Some(here);
-        }
-        files
-            .list(dir)
-            .into_iter()
-            .filter(|p| files.is_dir(p))
-            .map(|p| p.join(name))
-            .find(|p| files.is_file(p))
+    /// The steps that one symbol check spends, and the bytes that the checks of one cache keep, against their bounds (`MAX_UNLOADABLE_STEPS`,
+    /// `MAX_UNLOADABLE_BYTES`, or those in the cache). Each answer is `false` past a bound.
+    struct Spend {
+        steps: usize,
+        bytes: usize,
+        max_steps: usize,
+        max_bytes: usize,
     }
 
-    fn diagnose_cached(
+    impl Spend {
+        fn new(cache: &InfoCache) -> Self {
+            Spend {
+                steps: 0,
+                bytes: cache.kept_bytes,
+                max_steps: cache.max_steps.unwrap_or(MAX_UNLOADABLE_STEPS),
+                max_bytes: cache.max_bytes.unwrap_or(MAX_UNLOADABLE_BYTES),
+            }
+        }
+        fn step(&mut self) -> bool {
+            self.steps += 1;
+            self.steps <= self.max_steps
+        }
+        fn keep(&mut self, bytes: usize) -> bool {
+            self.bytes += bytes;
+            self.bytes <= self.max_bytes
+        }
+    }
+
+    /// The folders directly below `dir`, listed once per cache; `None` past a bound.
+    fn subdirs_of(
         cache: &mut InfoCache,
+        dir: &Path,
+        spend: &mut Spend,
+    ) -> Option<std::sync::Arc<Vec<PathBuf>>> {
+        if let Some(known) = cache.subdirs.get(dir) {
+            return Some(known.clone());
+        }
+        let mut below = Vec::new();
+        for p in cache.list(dir) {
+            if !spend.step() {
+                return None;
+            }
+            if cache.is_dir(&p) {
+                if !spend.keep(p.as_os_str().len()) {
+                    return None;
+                }
+                below.push(p);
+            }
+        }
+        let below = std::sync::Arc::new(below);
+        cache.subdirs.insert(dir.to_path_buf(), below.clone());
+        Some(below)
+    }
+
+    /// Whether `p` is a file, asked once per cache; `None` past a bound.
+    fn is_file_kept(cache: &mut InfoCache, p: PathBuf, spend: &mut Spend) -> Option<bool> {
+        if !spend.step() {
+            return None;
+        }
+        if let Some(&b) = cache.file_known.get(&p) {
+            return Some(b);
+        }
+        if !spend.keep(p.as_os_str().len()) {
+            return None;
+        }
+        let b = cache.is_file(&p);
+        cache.file_known.insert(p, b);
+        Some(b)
+    }
+
+    /// `name` in the folder of `module` or in a folder directly below it: `Some(None)` when it is not there, `None` past a bound.
+    fn sibling_lib(
+        cache: &mut InfoCache,
+        module: &Path,
+        name: &str,
+        spend: &mut Spend,
+    ) -> Option<Option<PathBuf>> {
+        let Some(dir) = module.parent() else {
+            return Some(None);
+        };
+        let here = dir.join(name);
+        if is_file_kept(cache, here.clone(), spend)? {
+            return Some(Some(here));
+        }
+        let below = subdirs_of(cache, dir, spend)?;
+        for d in below.iter() {
+            let p = d.join(name);
+            if is_file_kept(cache, p.clone(), spend)? {
+                return Some(Some(p));
+            }
+        }
+        Some(None)
+    }
+
+    /// The folders where the loader looks after its cache (PANPAK-FORMAT.md §7, rule 4), inside `root`.
+    pub const STANDARD_LIB_DIRS: [&str; 8] = [
+        "/lib64",
+        "/usr/lib64",
+        "/lib/x86_64-linux-gnu",
+        "/usr/lib/x86_64-linux-gnu",
+        "/lib/aarch64-linux-gnu",
+        "/usr/lib/aarch64-linux-gnu",
+        "/lib",
+        "/usr/lib",
+    ];
+
+    /// The most steps of one symbol check (`diagnose_cached`) when it looks for libraries on the file system: one for each `(file, library)` pair
+    /// of `unloadable_files`, each folder of a `RUNPATH` read, each place a library is looked for, and each entry of a folder that is listed; and
+    /// the most bytes of paths and names kept by all the checks that share one `InfoCache` (one resolution). Past either, the check stops looking:
+    /// no file is left out, and no more libraries are looked for next to the files. A resolution runs the check at most
+    /// `3 * (MAX_CONSISTENCY_STEPS + 1)` times (`resolve_families` may resolve three times: again without the GLib members that only modules
+    /// ask, and again by the atomic rule).
+    pub const MAX_UNLOADABLE_STEPS: usize = 1_000_000;
+    /// The most bytes of paths and names that the symbol checks of one cache keep (see `MAX_UNLOADABLE_STEPS`).
+    pub const MAX_UNLOADABLE_BYTES: usize = 16 << 20;
+
+    /// Where a library of one file was found, for `leave_out`.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Target {
+        /// Found nowhere.
+        Missing,
+        /// Found, outside the files looked at.
+        Elsewhere,
+        /// Found: the file at this index of the files looked at.
+        File(usize),
+    }
+
+    /// Which files cannot load: those with a `Missing` library, and those with a library that is such a file. Linear in the number of targets (one
+    /// queue, the reverse links). For each file left out, the index of the reason among its targets: the first `Missing`, else the first `File` that
+    /// is left out.
+    pub fn leave_out(targets: &[Vec<Target>]) -> Vec<Option<usize>> {
+        let n = targets.len();
+        let mut out = vec![false; n];
+        let mut users: Vec<Vec<usize>> = vec![Vec::new(); n];
+        let mut queue = Vec::new();
+        for (i, ts) in targets.iter().enumerate() {
+            for t in ts {
+                match t {
+                    Target::Missing if !out[i] => {
+                        out[i] = true;
+                        queue.push(i);
+                    }
+                    Target::File(j) if *j < n && *j != i => users[*j].push(i),
+                    _ => {}
+                }
+            }
+        }
+        while let Some(j) = queue.pop() {
+            for &i in &users[j] {
+                if !out[i] {
+                    out[i] = true;
+                    queue.push(i);
+                }
+            }
+        }
+        targets
+            .iter()
+            .enumerate()
+            .map(|(i, ts)| {
+                if !out[i] {
+                    return None;
+                }
+                ts.iter().position(|t| *t == Target::Missing).or_else(|| {
+                    ts.iter()
+                        .position(|t| matches!(t, Target::File(j) if *j != i && out[*j]))
+                })
+            })
+            .collect()
+    }
+
+    /// The absolute path `abs` of the system at `root`, as a path of this machine, without following anything: the reads of `InfoCache` below
+    /// `root` then go through the copy of the system (`use_system`, `RESOLVE_IN_ROOT`), so a link or a `..` of it stays inside `root`.
+    fn under_root(root: &Path, abs: &Path) -> PathBuf {
+        if root == Path::new("/") {
+            abs.to_path_buf()
+        } else {
+            root.join(abs.strip_prefix("/").unwrap_or(abs))
+        }
+    }
+
+    /// `a` joined with `b`, with `.` and `..` resolved on the names alone (no link is followed).
+    fn join_plain(a: &Path, b: &str) -> PathBuf {
+        let mut out = PathBuf::new();
+        for c in a.join(b).components() {
+            match c {
+                std::path::Component::ParentDir => {
+                    out.pop();
+                }
+                std::path::Component::CurDir => {}
+                other => out.push(other),
+            }
+        }
+        out
+    }
+
+    /// The files among `modules` that cannot load here (PANPAK-FORMAT.md §7, rule 4): one of their libraries is found nowhere, or is itself such a
+    /// file. A library is found when it is chosen, in the inventory of the system, next to the file or in a folder directly below it, in a folder of
+    /// the file's `RUNPATH`, or in `STANDARD_LIB_DIRS` (inside `root`). Counted as found with no question to the file system, so that a package never
+    /// makes the runtime look at a path that it chooses: a loader name (`ld-linux*`, `ld.so`), a name that is not a plain file name
+    /// (`valid_farm_name`), and a `RUNPATH` folder of a file of the tree that is not written from `$ORIGIN` or leaves the tree. Every place is looked
+    /// at through `cache` (the tree and the copy of a system through the kernel, never out of them). The answer for one name is the same for every file of a folder with the same `RUNPATH`, and is kept. The
+    /// entry and the loader are never in the result. For each file, the first library in sorted order that is found nowhere (`false`), else the first
+    /// that cannot load (`true`). Every place is made only when it is looked at, and every place looked at and every entry of a listed folder is
+    /// paid for in `spend`; past a bound, nothing is left out.
+    #[allow(clippy::too_many_arguments)]
+    fn unloadable_files(
+        cache: &mut InfoCache,
+        spend: &mut Spend,
+        root: &Path,
+        tree: &Path,
+        entry: &str,
+        decisions: &[(String, Source)],
+        loader: Option<&Path>,
+        host: &HashMap<String, PathBuf>,
+        modules: &[PathBuf],
+    ) -> Vec<(PathBuf, String, bool)> {
+        unloadable_within(
+            cache, spend, root, tree, entry, decisions, loader, host, modules,
+        )
+        .unwrap_or_default()
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn unloadable_within(
+        cache: &mut InfoCache,
+        spend: &mut Spend,
+        root: &Path,
+        tree: &Path,
+        entry: &str,
+        decisions: &[(String, Source)],
+        loader: Option<&Path>,
+        host: &HashMap<String, PathBuf>,
+        modules: &[PathBuf],
+    ) -> Option<Vec<(PathBuf, String, bool)>> {
+        let exe = tree.join(entry);
+        let chosen: HashMap<&str, PathBuf> = decisions
+            .iter()
+            .map(|(n, s)| (n.as_str(), source_path(tree, s)))
+            .collect();
+        let mut files: Vec<PathBuf> = Vec::new();
+        let mut index: HashMap<PathBuf, usize> = HashMap::new();
+        for m in modules {
+            if *m == exe || loader.is_some_and(|l| l == m.as_path()) || index.contains_key(m) {
+                continue;
+            }
+            index.insert(m.clone(), files.len());
+            files.push(m.clone());
+        }
+        // The answer for (folder, RUNPATH, name).
+        let mut runpaths: HashMap<Vec<String>, usize> = HashMap::new();
+        let mut known: HashMap<(PathBuf, usize, String), Target> = HashMap::new();
+        let mut infos: Vec<Option<std::sync::Arc<crate::ElfInfo>>> =
+            Vec::with_capacity(files.len());
+        let mut targets: Vec<Vec<Target>> = Vec::with_capacity(files.len());
+        for m in &files {
+            let Some(info) = cache.get(m) else {
+                infos.push(None);
+                targets.push(Vec::new());
+                continue;
+            };
+            let in_tree = m.starts_with(tree);
+            let dir = m.parent().unwrap_or(Path::new("/")).to_path_buf();
+            let next = runpaths.len();
+            let rid = *runpaths.entry(info.runpath.clone()).or_insert(next);
+            let mut ts = Vec::with_capacity(info.needs.len());
+            for n in &info.needs {
+                if !spend.step() {
+                    return None;
+                }
+                if n.starts_with("ld-linux") || n == "ld.so" || !valid_farm_name(n) {
+                    ts.push(Target::Elsewhere);
+                    continue;
+                }
+                if let Some(p) = chosen.get(n.as_str()).or_else(|| host.get(n)) {
+                    ts.push(index.get(p).map_or(Target::Elsewhere, |&j| Target::File(j)));
+                    continue;
+                }
+                let key = (dir.clone(), rid, n.clone());
+                if let Some(t) = known.get(&key) {
+                    ts.push(*t);
+                    continue;
+                }
+                // Next to the file, in a folder of its RUNPATH, in a folder directly below its own, in the standard folders.
+                let mut folders: Vec<PathBuf> = Vec::new();
+                let mut unknown = false;
+                for r in &info.runpath {
+                    if !spend.step() {
+                        return None;
+                    }
+                    let origin = ["$ORIGIN", "${ORIGIN}"].iter().find_map(|o| {
+                        r.strip_prefix(o)
+                            .filter(|rest| rest.is_empty() || rest.starts_with('/'))
+                    });
+                    let d = if let Some(rest) = origin {
+                        join_plain(&dir, rest.trim_start_matches('/'))
+                    } else if in_tree {
+                        unknown = true;
+                        continue;
+                    } else if r.starts_with('/') {
+                        under_root(root, &join_plain(Path::new("/"), r))
+                    } else {
+                        continue;
+                    };
+                    if in_tree && !d.starts_with(tree) {
+                        unknown = true;
+                        continue;
+                    }
+                    folders.push(d);
+                }
+                let below = subdirs_of(cache, &dir, spend)?;
+                let places = std::iter::once(dir.join(n))
+                    .chain(folders.iter().map(|d| d.join(n)))
+                    .chain(below.iter().map(|d| d.join(n)))
+                    .chain(
+                        STANDARD_LIB_DIRS
+                            .iter()
+                            .map(|d| under_root(root, &Path::new(d).join(n))),
+                    );
+                let mut found = None;
+                for p in places {
+                    if let Some(j) = index.get(&p) {
+                        found = Some(Target::File(*j));
+                        break;
+                    }
+                    if is_file_kept(cache, p, spend)? {
+                        found = Some(Target::Elsewhere);
+                        break;
+                    }
+                }
+                let t = found.unwrap_or(if unknown {
+                    Target::Elsewhere
+                } else {
+                    Target::Missing
+                });
+                if !spend.keep(key.0.as_os_str().len() + key.2.len()) {
+                    return None;
+                }
+                known.insert(key, t);
+                ts.push(t);
+            }
+            infos.push(Some(info));
+            targets.push(ts);
+        }
+        Some(
+            leave_out(&targets)
+                .into_iter()
+                .enumerate()
+                .filter_map(|(i, why)| {
+                    let k = why?;
+                    let cannot = targets[i][k] != Target::Missing;
+                    let name = infos[i].as_ref()?.needs[k].clone();
+                    Some((files[i].clone(), name, cannot))
+                })
+                .collect(),
+        )
+    }
+
+    /// `diagnose` with a shared cache and the root of the system (`/`, or a copy of a system for floor-check).
+    #[allow(clippy::too_many_arguments)]
+    pub fn diagnose_cached(
+        cache: &mut InfoCache,
+        root: &Path,
         tree: &Path,
         entry: &str,
         decisions: &[(String, Source)],
@@ -6530,6 +6897,8 @@ pub mod abi {
         // the loader finds them on its own, so they are not in the decisions. Level by level, each
         // level read on several threads.
         let mut known: HashSet<String> = decisions.iter().map(|(n, _)| n.clone()).collect();
+        let mut spend = Spend::new(cache);
+        let mut looking = true;
         let mut done = 0;
         while done < modules.len() && modules.len() < 4096 {
             let level: Vec<PathBuf> = modules[done..].to_vec();
@@ -6540,7 +6909,16 @@ pub mod abi {
                     if known.insert(need.clone()) {
                         if let Some(p) = host.get(&need) {
                             modules.push(p.clone());
-                        } else if let Some(p) = sibling_lib(cache, m, &need) {
+                        } else if let Some(p) = (looking && valid_farm_name(&need))
+                            // A name with a path in it is never looked for: a package does not choose what the runtime asks about. Past a
+                            // bound of the check, no more names are looked for.
+                            .then(|| {
+                                let found = sibling_lib(cache, m, &need, &mut spend);
+                                looking = found.is_some();
+                                found.flatten()
+                            })
+                            .flatten()
+                        {
                             // A library next to the one that needs it, or in a folder below it (a RUNPATH
                             // such as /usr/lib/x86_64-linux-gnu/libproxy), which the inventory does not list.
                             modules.push(p);
@@ -6549,9 +6927,17 @@ pub mod abi {
                 }
             }
         }
+        let unloadable = unloadable_files(
+            cache, &mut spend, root, tree, entry, decisions, loader, host, &modules,
+        );
+        cache.kept_bytes = spend.bytes;
+        let left_out: HashSet<&Path> = unloadable.iter().map(|(p, _, _)| p.as_path()).collect();
         let mut parsed = Vec::new();
         let mut defined = KeySet::default();
         for m in &modules {
+            if left_out.contains(m.as_path()) {
+                continue;
+            }
             let Some(info) = cache.get(m) else { continue };
             defined.extend(info.syms.defined.iter().copied());
             parsed.push((m.clone(), info));
@@ -6560,7 +6946,15 @@ pub mod abi {
             modules: parsed.len(),
             system_modules: parsed.iter().filter(|(p, _)| !p.starts_with(tree)).count(),
             missing: Vec::new(),
+            unloadable: unloadable
+                .into_iter()
+                .map(|(p, lib, cannot)| {
+                    let shown = p.strip_prefix(tree).unwrap_or(&p).display().to_string();
+                    (shown, lib, cannot)
+                })
+                .collect(),
         };
+        d.unloadable.sort();
         for (path, info) in &parsed {
             let shown = path
                 .strip_prefix(tree)
@@ -6722,6 +7116,7 @@ pub mod abi {
         let mut decisions = decide_prefs(&prefs)?;
         let mut diag = diagnose_cached(
             cache,
+            root,
             tree,
             entry,
             &decisions,
@@ -6755,7 +7150,16 @@ pub mod abi {
             let names: Vec<String> = flips.keys().cloned().collect();
             let next = decide_prefs(&trial).ok();
             let checked = next.map(|d| {
-                let g = diagnose_cached(cache, tree, entry, &d, loader.as_deref(), host, optional);
+                let g = diagnose_cached(
+                    cache,
+                    root,
+                    tree,
+                    entry,
+                    &d,
+                    loader.as_deref(),
+                    host,
+                    optional,
+                );
                 (d, g)
             });
             match checked {

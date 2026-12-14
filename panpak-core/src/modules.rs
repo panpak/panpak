@@ -22,6 +22,25 @@ pub const SCRIPT_DEPTH: usize = 3;
 /// How much of a start script is read.
 pub const MAX_SCRIPT: usize = 1 << 20;
 
+/// Whether a field of the report can hold `s`: not empty, and no control, bidirectional or line separator character.
+pub fn holds(s: &str) -> bool {
+    !s.is_empty() && !s.chars().any(crate::validate::is_unsafe_char)
+}
+
+/// `s` with every character that the report cannot hold written as `\u{hex}`: an invisible character becomes visible, and a bidirectional one
+/// no longer turns the line around, so a person sees what to rename.
+pub fn escaped(s: &str) -> String {
+    s.chars()
+        .map(|c| {
+            if crate::validate::is_unsafe_char(c) {
+                format!("\\u{{{:x}}}", c as u32)
+            } else {
+                c.to_string()
+            }
+        })
+        .collect()
+}
+
 /// One ELF file of the tree, as `pack` reads it.
 pub struct ElfFile {
     pub path: String,
@@ -895,6 +914,21 @@ mod tests {
             "{over:?}"
         );
         assert_eq!(over, make(&files, &bundled, &[]));
+    }
+
+    #[test]
+    fn a_name_is_written_with_its_unsafe_characters_escaped() {
+        assert!(super::holds("lib/libx.so.1"));
+        assert!(!super::holds(""));
+        assert_eq!(super::escaped("doc\u{202e}fdp.exe"), "doc\\u{202e}fdp.exe");
+        assert_eq!(super::escaped("notes\n.txt"), "notes\\u{a}.txt");
+        assert_eq!(super::escaped("caf\u{e9}"), "caf\u{e9}");
+        for c in ['\u{202e}', '\u{2066}', '\u{2028}', '\u{200f}', '\u{7f}'] {
+            assert!(!super::holds(&format!("a{c}b")));
+            assert!(super::escaped(&format!("a{c}b"))
+                .chars()
+                .all(|c| c.is_ascii_graphic()));
+        }
     }
 
     #[test]

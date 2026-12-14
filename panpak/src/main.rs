@@ -3699,6 +3699,19 @@ fn cmd_pack(
             let entries: Vec<Entry> = payload.iter().map(|p| p.entry.clone()).collect();
             let bundled = panpak_core::abi::bundled_libs_from_entries(&entries);
             let main = main_programs_of(&payload, &elfs, &man.app.entry);
+            // Each name that would go into the report, checked here so that the error names the file and says why (PANPAK-FORMAT.md §7.2).
+            for f in &elfs {
+                let path = panpak_core::modules::escaped(&f.path);
+                if !panpak_core::modules::holds(&f.path) {
+                    bail!("{path}: the name has a control, bidirectional or line separator character, which the modules report cannot hold; rename the file");
+                }
+                if let Some(name) = f.needs.iter().find(|n| !panpak_core::modules::holds(n)) {
+                    bail!(
+                        "{path}: the library name {} inside this file has a control, bidirectional or line separator character, which the modules report cannot hold; rebuild the file or leave it out of the tree",
+                        panpak_core::modules::escaped(name)
+                    );
+                }
+            }
             let text = panpak_core::modules::make(&elfs, &bundled, &main).render();
             // A name that the reader refuses is refused here, not at the install (PANPAK-FORMAT.md §7.2).
             panpak_core::modules::Report::parse(&text)
@@ -9076,6 +9089,30 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
                                 }
                                 if by_file.len() > 8 {
                                     println!("       ... and {} more files", by_file.len() - 8);
+                                }
+                            }
+                            // The files left out of the check because they cannot load here (PANPAK-FORMAT.md §7, rule 4): why the count is what it is.
+                            if details && !d.unloadable.is_empty() {
+                                let n = d.unloadable.len();
+                                if n == 1 {
+                                    println!("NOTE symbols: 1 file cannot load on this system and was left out of the check (a library it needs is not found or cannot load):");
+                                } else {
+                                    println!("NOTE symbols: {n} files cannot load on this system and were left out of the check (a library they need is not found or cannot load):");
+                                }
+                                for (file, lib, cannot) in d.unloadable.iter().take(8) {
+                                    let why = if *cannot {
+                                        "cannot load"
+                                    } else {
+                                        "is not found"
+                                    };
+                                    println!(
+                                        "       {}: {} {why}",
+                                        panpak_core::modules::escaped(file),
+                                        panpak_core::modules::escaped(lib)
+                                    );
+                                }
+                                if n > 8 {
+                                    println!("       and {} more", n - 8);
                                 }
                             }
                         } else {

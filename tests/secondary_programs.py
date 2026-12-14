@@ -9,7 +9,10 @@ Checked, with the real `panpak` and `panpak-stub`:
 - the converted app installs, and install names the program that will not work and the library it lacks;
 - doctor and inspect (text and JSON) say the same, and doctor does not call the library one that only modules ask for;
 - when the library arrives on the system (an `ldconfig` of the test lists it), doctor and inspect no longer name the program: nothing is installed again;
-- an `AppRun` that runs the helper makes it a main program: install fails and names the library, as before.
+- an `AppRun` that runs the helper makes it a main program: install fails and names the library, as before;
+- with the program as the entry, the files next to it that need the missing library (the helper and a plug-in) cannot load, so they are left out of the
+  symbol check (PANPAK-FORMAT.md §7, rule 4): install does not say the app may stop, doctor says every symbol is defined and, with `--details`, names
+  them; when the library arrives, they are checked again and the plug-in's own missing symbol counts.
 The farm link that the runtime makes for the library once `/etc/ld.so.cache` changes is checked by a unit test of the stub (the test cannot change that file).
 """
 import json
@@ -44,9 +47,11 @@ def run(args, env, ok=True):
     return p
 
 
-def make_appimage(tmp, name, apprun, build):
+def make_appimage(tmp, name, apprun, build, extra=()):
     src = tmp / f'src-{name}'
     (src / 'usr/bin').mkdir(parents=True)
+    for f in extra:
+        shutil.copyfile(build / f, src / 'usr/bin' / f)
     shutil.copyfile(Path(shutil.which('true')).resolve(), src / 'usr/bin/app')
     shutil.copyfile(build / 'helper', src / 'usr/bin/helper')
     for p in ('app', 'helper'):
@@ -74,6 +79,9 @@ def main():
         (build / 'helper.c').write_text('int absent(void);\nint main(void) { return absent() == 0; }\n')
         run(['gcc', '-shared', '-fPIC', f'-Wl,-soname,{LIB}', '-o', build / LIB, build / 'absent.c'], os.environ)
         run(['gcc', '-o', build / 'helper', build / 'helper.c', '-L', build, f'-l:{LIB}'], os.environ)
+        # A plug-in that needs the library (kept even though no symbol of it is used) and calls a function that nothing defines.
+        (build / 'plug.c').write_text('int absent(void);\nint nowhere_fn(void);\nint plug(void) { return absent() + nowhere_fn(); }\n')
+        run(['gcc', '-shared', '-fPIC', '-o', build / 'libplug.so', build / 'plug.c', '-L', build, '-Wl,--no-as-needed', f'-l:{LIB}'], os.environ)
         # An `ldconfig` of the test: the system's inventory, and later the library too.
         inventory = subprocess.run(['ldconfig', '-p'], capture_output=True, check=True).stdout
         (tmp / 'inventory').write_bytes(inventory)
@@ -122,7 +130,30 @@ def main():
         assert i.returncode != 0, i.stdout + i.stderr
         assert f'{LIB} missing on the host and not included in the tree: the app cannot start here' in i.stderr, i.stdout + i.stderr
         assert not (tmp / 'data/panpak/apps/org.example.mainprog/current').exists()
-        print('secondary programs: install, doctor, inspect, a library that arrives later, a main program PASS')
+
+        # The program as the entry, with the helper and a plug-in next to it that cannot load: left out of the symbol check.
+        image = make_appimage(tmp, 'plugprog', APPRUN, build, extra=('libplug.so',))
+        pkg = tmp / 'plugprog.panpak'
+        run([BIN / 'panpak', 'convert', image, '--id', 'org.example.plugprog', '--stub', BIN / 'panpak-stub', '--secret-file', key, '--entry',
+             'usr/bin/app', '-o', pkg], env)
+        i = run([BIN / 'panpak', 'install', '--yes', '--trust-first-key', '--runtime', BIN / 'panpak-stub', pkg], env)
+        assert 'may stop on this system' not in i.stderr, i.stdout + i.stderr
+        record = tmp / 'data/panpak/apps/org.example.plugprog/current'
+        every = 'symbols: every symbol that the app and the chosen libraries need is defined'
+        left_out = ('NOTE symbols: 2 files cannot load on this system and were left out of the check (a library they need is not found or cannot load):\n'
+                    f'       usr/bin/helper: {LIB} is not found\n       usr/bin/libplug.so: {LIB} is not found\n')
+        d = run([BIN / 'panpak', 'doctor', record], env, ok=False).stdout
+        assert every in d and 'NOTE symbols: 2 files' not in d, d
+        d = run([BIN / 'panpak', 'doctor', '--details', record], env, ok=False).stdout
+        assert every in d and left_out in d, d
+        # The library arrives: the plug-in loads, so it is checked, and the function that nothing defines counts.
+        with (tmp / 'inventory').open('ab') as f:
+            f.write(f'\t{LIB} (libc6,x86-64) => {build / LIB}\n'.encode())
+        d = run([BIN / 'panpak', 'doctor', '--details', record], env, ok=False).stdout
+        assert 'symbols: 1 needed by the app or the chosen libraries are defined by none of them' in d, d
+        assert 'usr/bin/libplug.so: 1 symbols, for example nowhere_fn' in d and 'NOTE symbols:' not in d, d
+        (tmp / 'inventory').write_bytes(inventory)
+        print('secondary programs: install, doctor, inspect, a library that arrives later, a main program, a plug-in that cannot load PASS')
 
 
 if __name__ == '__main__':

@@ -838,8 +838,40 @@ fn pack_refuses_a_name_that_the_report_of_the_modules_cannot_hold() {
     );
     let t = text(&o);
     assert!(!o.status.success(), "{t}");
+    // The error names the file, with the invisible character written out, and says why.
     assert!(
-        t.contains("the report of the modules cannot hold a path or a library name of the tree"),
+        t.contains(": lib/plug\\u{202e}in.so: the name has a control, bidirectional or line separator character, which the modules report cannot hold; rename the file"),
         "{t}"
+    );
+    assert!(
+        !t.contains('\u{202e}'),
+        "the character itself is not printed: {t}"
+    );
+    assert!(
+        !t.contains("panpak pack: lib/"),
+        "the code of the error is the only prefix: {t}"
+    );
+    // A library name inside a file: the file and the name, both written out.
+    let (o, _) = l.pack(
+        "bidi-needed",
+        &[
+            ("bin/app", elf_needing("libc.so.6")),
+            ("lib/libplug.so", elf_needing("libno\u{2066}where.so.1")),
+        ],
+        "",
+    );
+    let t = text(&o);
+    assert!(!o.status.success(), "{t}");
+    assert!(
+        t.contains(": lib/libplug.so: the library name libno\\u{2066}where.so.1 inside this file has a control, bidirectional or line separator character, which the modules report cannot hold; rebuild the file or leave it out of the tree"),
+        "{t}"
+    );
+    assert!(
+        !t.contains('\u{2066}'),
+        "the character itself is not printed: {t}"
+    );
+    assert!(
+        !t.contains("panpak pack: lib/"),
+        "the code of the error is the only prefix: {t}"
     );
 }

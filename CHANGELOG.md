@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **The symbol check leaves out the files that cannot load here.** A plug-in or a program in the folder of the entry whose library is found nowhere (LibreOffice's
+  KDE and Java plug-ins on a system without KF5 or Java) made `install` say that the app may stop and `doctor` say KO, while the app worked: the loader refuses such
+  a file before it looks for any symbol. Now such a file, and one that needs it, is left out: its missing symbols do not count, and its symbols are not offered
+  to the others (PANPAK-FORMAT.md §7, rule 4). The entry and the loader are never left out. `panpak doctor --details` names the files left out and the first
+  library each one lacks. Measured on 25 converted apps: no choice of a library copy changes; LibreOffice goes from 18 missing symbols to none, LMMS from 3.
+- **`pack` names the file whose name the report of the modules cannot hold, and says why**, with the invisible character written out (`\u{202e}`); for a library
+  name written inside an ELF file, it names the file and the library name.
 - **A converted Qt app starts on a system with a complete Qt (KDE): the side of a library family counts only what the main programs need.**
   QOwnNotes converted from its AppImage aborted on Fedora 45 KDE ("Could not find the Qt platform plugin"), while the AppImage starts. Its
   `[abi].needs` lists 45 Qt names; 26 of them are asked only by modules of the tree (QML plug-ins, the eglfs and wl-shell plug-ins) and the

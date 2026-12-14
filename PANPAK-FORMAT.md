@@ -1564,11 +1564,38 @@ only: it takes `lib*.so*`, the loader and any file with `.so` in its name. The r
      package lacks is not available. `prefer_host` still wins, and the symbol
      check never moves a Qt that the package keeps.
   4. *Symbol check*: after these rules the runtime reads the ELF files of the
-     entry, the executables next to it, the chosen libraries, the loader and the
-     system libraries that those need in turn, and looks for non-weak undefined
+     entry, the ELF files in the folder of the entry, the chosen libraries, the loader and the
+     system libraries that those need in turn (in the inventory, or next to the file that
+     needs them or in a folder directly below it), and looks for non-weak undefined
      symbols (with their version names) that none of them defines; symbols asked
      of a library that does not count in rule 3 (one that only modules need,
-     §7.2) do not count. If there are some, it moves to
+     §7.2) do not count. A file cannot load, and is left
+     out, when one of its libraries is found nowhere, or when one of its libraries is itself
+     such a file: its undefined symbols do not count and its symbols are not offered to the
+     others. The entry and the loader are never left out. A library is found when it is
+     chosen, in the inventory of the system, next to the file or in a folder directly below
+     it, in a folder of the file's `DT_RUNPATH` (or `DT_RPATH`), or in one of `/lib64`,
+     `/usr/lib64`, `/lib/x86_64-linux-gnu`, `/usr/lib/x86_64-linux-gnu`,
+     `/lib/aarch64-linux-gnu`, `/usr/lib/aarch64-linux-gnu`, `/lib`, `/usr/lib` (inside the
+     root of the system that is checked). A place in the tree is looked at as every read of
+     the tree (§5, point 6: a link that leads out of it finds nothing); a place of the copy of
+     a system that `floor-check` checks is looked at inside its folder (a link or a `..` of
+     it never leads out). A relative `RUNPATH` folder of a system file that is
+     not written from `$ORIGIN` is not looked at. So that the runtime never looks at a path
+     that a package names, these count as found with no question to the file system: a name
+     that begins with `ld-linux` or is `ld.so`; a name that is not a plain file name (empty,
+     with `/`, a control character, or `.` or `..`); a `RUNPATH` folder of a file of the tree
+     that is not written from `$ORIGIN` (or `${ORIGIN}`), or that leaves the tree. The answer for one name is the
+     same for every file of a folder with the same `RUNPATH`, and is found once. Each check is
+     bounded, together with the search for the system libraries next to the files: at
+     most 1,000,000 steps (one for each pair of a file and a library, each folder of a
+     `RUNPATH`, each place looked at, and each entry of a folder that is listed), and the checks
+     of one resolution keep at most 16 MiB of paths and names; past a bound the check stops
+     looking, and no file is left out. A place that is one of the files read asks nothing and
+     costs only the step of its pair. A resolution runs the check at most 27 times (once and
+     once after each step below, for each of at most three passes: the package's GLib family
+     may be resolved again without the members that only modules ask, and again by the
+     atomic rule when it does not apply, §7.7). If undefined symbols remain, it moves to
      its other copy (bundle to host, or host to bundle) every library whose other
      copy defines one of them, together with the rest of its atomic family (only
      if every member has that other copy), and checks again. A step counts only if
@@ -1580,13 +1607,17 @@ only: it takes `lib*.so*`, the loader and any file with `.so` in its name. The r
      the app still installs and starts, the runtime prints a warning with the
      files and symbols when the resolution is computed (by `install`, `update`
      and `repair`, or at a start whose cached decision no longer holds), and
-     `panpak doctor` shows the same detail.
+     `panpak doctor` shows the same detail; `panpak doctor --details` also names the files
+     that were left out and, for each, the first library in sorted order that is found
+     nowhere (else the first that cannot load).
   The cached decision is valid while these are unchanged: the verified root and
   the `[abi]` fields, `[host].glibc` (which chooses the side of a glibc family, §7.7) and entry of the package, the stub that runs, the kernel
   release, `/etc/ld.so.cache` (which `ldconfig` rewrites when a package manager
   updates a library), and every system file the decision looked at, also the
   libraries it did not choose and the loader (path, device, inode, size,
-  modification and change time). For a package with a family of §7.7 these
+  modification and change time); the files that the lookups of the check above find, without
+  reading them, are not among them, so a library added to one of those folders without a
+  change of `/etc/ld.so.cache` counts from the next resolution. For a package with a family of §7.7 these
   files include the system's `libc.so.6` and `libwayland-client.so.0`, whose
   versions and symbols choose the side, also when the family wins and the
   system copy is not linked. A hit costs the key and one `stat` per system
@@ -1694,7 +1725,8 @@ after the count are in ascending byte order without a repeat, `count` is at leas
 any of these, and a file whose BLAKE3 hash is not the one in the manifest. A Reader MUST read the form 1 as a report whose programs are all main. A package that has an
 ELF file MUST have the report; one that has none has neither the file nor `[abi].modules`. A Writer MUST give the same bytes for the same tree, and MUST write the form 1
 when every program is main, the form 2 otherwise; a tree with a path or a library name that a `field` cannot hold MUST be refused when it is packed (a
-report that its Reader refuses would make the package impossible to install). In the form 2, the libraries that only secondary programs reach are not counted for the `module` lines.
+report that its Reader refuses would make the package impossible to install). The Writer SHOULD name the file in the error, and the library name when it is one written inside
+the file, with every character that a `field` cannot hold written as `\u{<hex>}`, so that the author sees what to rename. In the form 2, the libraries that only secondary programs reach are not counted for the `module` lines.
 
 Resolution (§7) uses it: a library that is not required and that neither the system nor the tree provides is left out, and the app starts. The modules that ask for it do
 not load, and `panpak inspect` lists the library as "not available on this system". For a conversion (§7.9), a library that only secondary programs need is left out
