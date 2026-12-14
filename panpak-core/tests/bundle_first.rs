@@ -1173,3 +1173,77 @@ fn the_symbol_check_looks_for_a_name_once_per_folder() {
     }
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// A file of the copy of a system (floor-check) whose `RUNPATH` is `$ORIGIN` with more `..` than the copy has folders: the folder is looked at
+/// inside the copy, never on this machine. `libsys.so.1` of the copy needs `libout.so.1`, which is only in a folder next to the copy that its
+/// `RUNPATH` names when it is read as a path of this machine: it is not found, so `libsys.so.1` is left out.
+#[test]
+fn a_runpath_of_a_copied_system_stays_inside_the_copy() {
+    use panpak_core::abi::{diagnose_cached, InfoCache};
+    let Some(lab) = Lab::new() else {
+        return skip("Zig cannot be run (set PANPAK_ZIG)");
+    };
+    let dir = lab.dir.clone();
+    for d in ["outside", "copy/usr/lib", "tree/bin"] {
+        fs::create_dir_all(dir.join(d)).unwrap();
+    }
+    fs::write(dir.join("lib.c"), "int lib_fn(void) { return 0; }\n").unwrap();
+    fs::write(dir.join("main.c"), "int main(void) { return 0; }\n").unwrap();
+    let steps: [&[&str]; 3] = [
+        &[
+            "-shared",
+            "-fPIC",
+            "-Wl,-soname,libout.so.1",
+            "-o",
+            "outside/libout.so.1",
+            "lib.c",
+        ],
+        &[
+            "-shared",
+            "-fPIC",
+            "-Wl,-soname,libsys.so.1",
+            "-o",
+            "copy/usr/lib/libsys.so.1",
+            "lib.c",
+            "-Wl,--no-as-needed",
+            "outside/libout.so.1",
+            "-Wl,-rpath,$ORIGIN/../../../outside",
+        ],
+        &[
+            "-o",
+            "tree/bin/app",
+            "main.c",
+            "-Wl,--no-as-needed",
+            "copy/usr/lib/libsys.so.1",
+        ],
+    ];
+    for args in steps {
+        assert!(zig_cc(&dir, args), "zig cc {args:?}");
+    }
+    // As a path of this machine, the RUNPATH of libsys.so.1 is the folder that has libout.so.1.
+    assert!(dir
+        .join("copy/usr/lib/../../../outside/libout.so.1")
+        .is_file());
+    let Some(libc) = panpak_core::abi::host_libs().get("libc.so.6").cloned() else {
+        return skip("no glibc on this machine");
+    };
+    let copy = dir.join("copy");
+    let tree = dir.join("tree");
+    let host: HashMap<String, PathBuf> = [
+        ("libc.so.6".to_string(), libc),
+        ("libsys.so.1".to_string(), copy.join("usr/lib/libsys.so.1")),
+    ]
+    .into();
+    let mut cache = InfoCache::default();
+    cache.use_tree(&tree).unwrap();
+    cache.use_system(&copy).unwrap();
+    let d = diagnose_cached(&mut cache, &copy, &tree, "bin/app", &[], None, &host, &[]);
+    assert!(
+        d.unloadable
+            .iter()
+            .any(|(f, lib, cannot)| f.ends_with("usr/lib/libsys.so.1")
+                && lib == "libout.so.1"
+                && !cannot),
+        "{d:?}"
+    );
+}

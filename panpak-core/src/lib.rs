@@ -6815,7 +6815,16 @@ pub mod abi {
                             .filter(|rest| rest.is_empty() || rest.starts_with('/'))
                     });
                     let d = if let Some(rest) = origin {
-                        join_plain(&dir, rest.trim_start_matches('/'))
+                        let rest = rest.trim_start_matches('/');
+                        if in_tree || root == Path::new("/") {
+                            join_plain(&dir, rest)
+                        } else if let Ok(inside) = dir.strip_prefix(root) {
+                            // A file of a copy of a system: its `$ORIGIN` is a folder of that system, and a `..` stops at its root.
+                            under_root(root, &join_plain(&Path::new("/").join(inside), rest))
+                        } else {
+                            unknown = true;
+                            continue;
+                        }
                     } else if in_tree {
                         unknown = true;
                         continue;
