@@ -5499,7 +5499,7 @@ fn read_icon_input(path: &Path) -> Result<Vec<u8>> {
     read_icon_from(File::open(path)?)
 }
 
-/// The most of a desktop file of an AppImage that `convert` reads (a real one is a few KiB).
+/// The most of a desktop file of an AppImage that `convert` reads (a real one is a few KiB): 1 MiB, the size the error names.
 const DESKTOP_FILE_MAX: u64 = 1 << 20;
 
 /// The desktop file at `rel`, read through the tree and at most `DESKTOP_FILE_MAX` bytes: a larger one is an error. One that cannot be
@@ -5512,11 +5512,7 @@ fn read_desktop_file(tree: &panpak_core::treefs::Tree, rel: &Path) -> Result<Str
     let mut b = Vec::new();
     f.take(DESKTOP_FILE_MAX + 1).read_to_end(&mut b)?;
     if b.len() as u64 > DESKTOP_FILE_MAX {
-        anyhow::bail!(
-            "{}: the desktop file is larger than {} KiB",
-            rel.display(),
-            DESKTOP_FILE_MAX / 1024
-        );
+        anyhow::bail!("{}: the desktop file is larger than 1 MiB", rel.display());
     }
     Ok(String::from_utf8_lossy(&b).into_owned())
 }
