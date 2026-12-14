@@ -203,6 +203,7 @@ fn run_inner(p: &Probe) -> Result<Result<Outcome, String>> {
         no_network: true,
         tree_link: Some(p.tree.to_path_buf()),
         cameras: Vec::new(),
+        env: Vec::new(),
         stub,
         fd: job_fd.as_raw_fd(),
     };

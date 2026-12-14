@@ -3969,6 +3969,16 @@ static ASKED_WITHOUT_OWN_SANDBOX: std::sync::OnceLock<bool> = std::sync::OnceLoc
 /// The mark in the environment of an app started without its own sandbox by the person, for `inspect`.
 const OWN_SANDBOX_MARK: (&str, &str) = ("PANPAK_OWN_SANDBOX", "off-by-you");
 
+/// The variables of the app that go to `bwrap` too: the id of the app and the mark of a start without protection. `inspect` reads them in the
+/// init of the view, since an app may rewrite the area of its own environment (Chromium does, for its process title).
+fn view_env(app_env: &[(String, String)]) -> Vec<(String, String)> {
+    app_env
+        .iter()
+        .filter(|(k, _)| k == "PANPAK_APP_ID" || k == OWN_SANDBOX_MARK.0)
+        .cloned()
+        .collect()
+}
+
 /// What the outer stub does after the verification closed the view: the window ("Cancel", the default, and "Start without protection") through the `panpak`
 /// of the store; on the second button, this stub again with the same arguments and `WITHOUT_OWN_SANDBOX`, for that start only. Without the `panpak` of the
 /// store (a package that is not installed) only the text of the window, on the terminal, and the start ends.
@@ -4443,6 +4453,7 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         no_network: !panpak_core::network_requested(ctx.man.permissions.as_ref()),
         tree_link: Some(ctx.tree.to_path_buf()),
         cameras: ctx.access.cameras.clone(),
+        env: Vec::new(),
         stub,
         fd: -1,
     };
@@ -4522,7 +4533,11 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         }
     });
     let fd = view::job_memfd(&job)?;
-    let plan = view::ViewPlan { fd, ..plan };
+    let plan = view::ViewPlan {
+        fd,
+        env: view_env(&job.env_set),
+        ..plan
+    };
     let exit = ctx.exit_job.clone();
     let watch = ctx.watch.clone();
     // The log is the one of the last start only: the one of the start before is gone now.
@@ -5212,6 +5227,25 @@ mod tests {
             !stub.contains("CLONE_NEWUSER"),
             "the stub names CLONE_NEWUSER (the test child is inner_sandbox::test_child)"
         );
+    }
+
+    #[test]
+    fn the_id_and_the_mark_go_to_bwrap_and_nothing_else_of_the_app() {
+        let e = |k: &str, v: &str| (k.to_string(), v.to_string());
+        let app = [
+            e("PANPAK_APP_ID", "org.x"),
+            e("LD_LIBRARY_PATH", "/t/lib"),
+            e("PANPAK_OWN_SANDBOX", "off-by-you"),
+            e("GTK_THEME", "Adwaita:dark"),
+        ];
+        assert_eq!(
+            super::view_env(&app),
+            [
+                e("PANPAK_APP_ID", "org.x"),
+                e("PANPAK_OWN_SANDBOX", "off-by-you")
+            ]
+        );
+        assert_eq!(super::view_env(&app[1..2]), []);
     }
 
     #[test]

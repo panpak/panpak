@@ -420,6 +420,9 @@ pub struct ViewPlan {
     pub tree_link: Option<PathBuf>,
     /// The capture devices of the host asked at this start (category `camera`, PANPAK-FORMAT.md §3.1.5), each mounted at its own path in `/dev`.
     pub cameras: Vec<PathBuf>,
+    /// Variables given to `bwrap` itself, and so to the init of the view: the id of the app and the mark of a start without protection, which
+    /// `inspect` reads there (PANPAK-FORMAT.md §9.10). The app gets the same values from the job.
+    pub env: Vec<(String, String)>,
     pub stub: PathBuf,
     pub fd: i32,
 }
@@ -650,7 +653,10 @@ pub fn exec_bwrap(plan: &ViewPlan) -> Result<std::convert::Infallible> {
         args.iter().all(|a| !a.as_bytes().contains(&0)),
         "NUL in a bubblewrap argument"
     );
-    let err = Command::new(panpak_core::BWRAP).args(&args).exec();
+    let err = Command::new(panpak_core::BWRAP)
+        .args(&args)
+        .envs(plan.env.iter().map(|(k, v)| (k, v)))
+        .exec();
     bail!("cannot run {}: {err}", panpak_core::BWRAP)
 }
 
@@ -698,7 +704,7 @@ pub fn run_bwrap<K>(
     // real terminal: isatty, colours): every byte is copied to our own standard error at once (the journal gets what it got) and the last `TAIL_MAX` are kept.
     let capturing = capture && !stderr_is_terminal();
     let mut cmd = Command::new(panpak_core::BWRAP);
-    cmd.args(&args);
+    cmd.args(&args).envs(plan.env.iter().map(|(k, v)| (k, v)));
     if capturing {
         cmd.stderr(std::process::Stdio::piped());
     }
@@ -1177,6 +1183,7 @@ mod tests {
             no_network: false,
             tree_link: Some("/home/u/.local/share/panpak/trees/abc".into()),
             cameras: Vec::new(),
+            env: Vec::new(),
             stub: "/home/u/.local/share/panpak/runtimes/1/panpak-stub".into(),
             fd: 7,
         }

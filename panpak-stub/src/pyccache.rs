@@ -539,6 +539,7 @@ fn command(c: &Compile) -> Result<(Command, OwnedFd)> {
         no_network: true,
         tree_link: Some(c.tree.to_path_buf()),
         cameras: Vec::new(),
+        env: Vec::new(),
         stub,
         fd: job_fd.as_raw_fd(),
     };
