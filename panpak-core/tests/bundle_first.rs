@@ -1192,8 +1192,8 @@ fn a_runpath_of_a_copied_system_stays_inside_the_copy() {
     for d in ["outside", "copy/usr/lib", "tree/bin"] {
         fs::create_dir_all(dir.join(d)).unwrap();
     }
-    // Each file calls a function of the library it links, so the name stays in its DT_NEEDED without `--no-as-needed` (with that option Zig
-    // starts LLD as a process of its own, which failed now and then when the tests of this file ran Zig at once).
+    // Each file calls a function of the library it links, so the name stays in its DT_NEEDED without `--no-as-needed`. Links with that
+    // option failed now and then when the tests of this file ran Zig at once (tests/UNSTABLE.md; the cause is not proven).
     fs::write(dir.join("out.c"), "int out_fn(void) { return 0; }\n").unwrap();
     fs::write(
         dir.join("sys.c"),
@@ -1286,10 +1286,7 @@ fn a_folder_is_read_only_up_to_the_steps_left() {
         &["-o", "tree/bin/app", "main.c", "side/libmissing.so.1"],
     ];
     for args in steps {
-        if !zig_cc(&dir, args) {
-            let _ = fs::remove_dir_all(&dir);
-            return skip("Zig cannot be run (set PANPAK_ZIG)");
-        }
+        assert!(zig_cc(&dir, args), "zig cc {args:?}");
     }
     for i in 0..300 {
         fs::write(dir.join(format!("tree/bin/n{i}")), "").unwrap();
