@@ -4446,6 +4446,21 @@ pub mod abi {
             assert!(!files.is_file(&p));
             assert!(files.open(&p).is_err());
             assert!(files.list(&root.join("x/b/../outside")).is_empty());
+            assert_eq!(
+                files.list_at_most(&root.join("x/b/../outside"), 10),
+                Some(vec![])
+            );
+            // Below the tree and on the system, a folder with more names than the bound gives `None`.
+            assert_eq!(
+                files.list_at_most(&root.join("x"), 2).map(|v| v.len()),
+                Some(2)
+            );
+            assert_eq!(files.list_at_most(&root.join("x"), 1), None);
+            assert_eq!(
+                files.list_at_most(&d.join("outside"), 1).map(|v| v.len()),
+                Some(1)
+            );
+            assert_eq!(files.list_at_most(&d.join("outside"), 0), None);
             let _ = std::fs::remove_dir_all(&d);
         }
     }
@@ -6288,6 +6303,32 @@ pub mod abi {
         }
 
         /// The paths of the entries of the folder `p`, in no particular order; none when it cannot be read.
+        /// The paths of the entries of the folder `p`, as `list`, or `None` as soon as there are more than `max`: the rest is not read. An empty
+        /// list when it cannot be read.
+        pub fn list_at_most(&self, p: &Path, max: usize) -> Option<Vec<PathBuf>> {
+            let names = match self.below(p) {
+                Some((t, rel)) => match t.read_dir_at_most(rel, max) {
+                    Ok(names) => names?,
+                    Err(_) => Vec::new(),
+                },
+                None => match fs::read_dir(p) {
+                    Ok(rd) => {
+                        let names: Vec<std::ffi::OsString> = rd
+                            .flatten()
+                            .map(|e| e.file_name())
+                            .take(max.saturating_add(1))
+                            .collect();
+                        if names.len() > max {
+                            return None;
+                        }
+                        names
+                    }
+                    Err(_) => Vec::new(),
+                },
+            };
+            Some(names.into_iter().map(|n| p.join(n)).collect())
+        }
+
         pub fn list(&self, p: &Path) -> Vec<PathBuf> {
             let names = match self.below(p) {
                 Some((t, rel)) => t.read_dir(rel).unwrap_or_default(),
@@ -6559,7 +6600,8 @@ pub mod abi {
             return Some(known.clone());
         }
         let mut below = Vec::new();
-        for p in cache.list(dir) {
+        // The folder is read only up to the steps that are left: a folder with more entries is past the bound, and the rest is not read.
+        for p in cache.list_at_most(dir, spend.max_steps.saturating_sub(spend.steps))? {
             if !spend.step() {
                 return None;
             }

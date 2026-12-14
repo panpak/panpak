@@ -1589,7 +1589,8 @@ only: it takes `lib*.so*`, the loader and any file with `.so` in its name. The r
      same for every file of a folder with the same `RUNPATH`, and is found once. Each check is
      bounded, together with the search for the system libraries next to the files: at
      most 1,000,000 steps (one for each pair of a file and a library, each folder of a
-     `RUNPATH`, each place looked at, and each entry of a folder that is listed), and the checks
+     `RUNPATH`, each place looked at, and each entry of a folder that is listed; a folder is
+     read only up to the steps that are left), and the checks
      of one resolution keep at most 16 MiB of paths and names; past a bound the check stops
      looking, and no file is left out. A place that is one of the files read asks nothing and
      costs only the step of its pair. A resolution runs the check at most 27 times (once and

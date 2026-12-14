@@ -24,7 +24,12 @@ fn zig_cc(dir: &Path, args: &[&str]) -> bool {
         .current_dir(dir)
         .args(args)
         .output()
-        .is_ok_and(|o| o.status.success())
+        .is_ok_and(|o| {
+            if !o.status.success() {
+                eprintln!("zig cc {args:?}: {}", String::from_utf8_lossy(&o.stderr));
+            }
+            o.status.success()
+        })
 }
 
 struct Lab {

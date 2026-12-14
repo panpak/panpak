@@ -253,6 +253,12 @@ impl Tree {
         crate::safefs::Dir::from_fd(fd).list()
     }
 
+    /// The names in the folder `rel`, as `read_dir`, or `None` as soon as there are more than `max`: the rest is not read.
+    pub fn read_dir_at_most(&self, rel: &Path, max: usize) -> io::Result<Option<Vec<OsString>>> {
+        let fd = self.at(rel, libc::O_RDONLY | libc::O_DIRECTORY)?;
+        crate::safefs::Dir::from_fd(fd).list_at_most(max)
+    }
+
     /// `rel` with every folder on the way resolved one name at a time, as the kernel follows them below the root: the links are
     /// replaced by their targets and each `..` steps back from where the path really is, so the result holds no link before its
     /// last name and no `..`. The last name is kept as written (a link there is not followed), unless it is `.` or `..`.
@@ -401,6 +407,13 @@ mod tests {
         let mut names = t.read_dir(Path::new("lib")).unwrap();
         names.sort();
         assert_eq!(names, ["libx.so.1", "libx.so.1.2"]);
+        assert_eq!(
+            t.read_dir_at_most(Path::new("lib"), 2)
+                .unwrap()
+                .map(|n| n.len()),
+            Some(2)
+        );
+        assert_eq!(t.read_dir_at_most(Path::new("lib"), 1).unwrap(), None);
         assert!(!t.link_leaves(Path::new("lib")).unwrap());
         let _ = std::fs::remove_dir_all(&d);
     }

@@ -307,6 +307,12 @@ impl Dir {
 
     /// The names in this folder (not `.` and `..`), in no particular order.
     pub fn list(&self) -> io::Result<Vec<OsString>> {
+        self.list_at_most(usize::MAX)
+            .map(|names| names.unwrap_or_default())
+    }
+
+    /// The names in this folder, as `list`, or `None` as soon as there are more than `max`: the rest is not read.
+    pub fn list_at_most(&self, max: usize) -> io::Result<Option<Vec<OsString>>> {
         // SAFETY: dup(2) of a descriptor this value owns; fdopendir takes over the copy.
         let dup = cvt(unsafe { libc::fcntl(self.fd.as_raw_fd(), libc::F_DUPFD_CLOEXEC, 3) })?;
         // SAFETY: `dup` is a valid directory descriptor; on success the DIR owns it.
@@ -328,7 +334,7 @@ impl Dir {
             if ent.is_null() {
                 let e = io::Error::last_os_error();
                 break if e.raw_os_error() == Some(0) {
-                    Ok(())
+                    Ok(true)
                 } else {
                     Err(e)
                 };
@@ -336,12 +342,15 @@ impl Dir {
             // SAFETY: readdir returned a valid entry whose name is NUL-terminated.
             let name = unsafe { CStr::from_ptr((*ent).d_name.as_ptr()) }.to_bytes();
             if name != b"." && name != b".." {
+                if out.len() == max {
+                    break Ok(false);
+                }
                 out.push(OsString::from_vec(name.to_vec()));
             }
         };
         // SAFETY: `dir` is valid and closed exactly once.
         unsafe { libc::closedir(dir) };
-        result.map(|()| out)
+        result.map(|all| all.then_some(out))
     }
 
     pub fn unlink(&self, name: &OsStr) -> io::Result<()> {
@@ -828,6 +837,29 @@ mod tests {
         assert!(a
             .rename_to(OsStr::new("../b"), &b, OsStr::new("q"))
             .is_err());
+    }
+
+    /// A folder of 5 names: up to 5 they are all given, past that nothing (and the rest is not read).
+    #[test]
+    fn a_list_stops_past_its_bound() {
+        let d = scratch("listmax");
+        for n in ["a", "b", "c", "d", "e"] {
+            fs::write(d.join(n), "").unwrap();
+        }
+        let dir = Dir::open_path(&d).unwrap();
+        let mut all = dir.list_at_most(5).unwrap().unwrap();
+        all.sort();
+        assert_eq!(all, ["a", "b", "c", "d", "e"]);
+        assert_eq!(dir.list_at_most(4).unwrap(), None);
+        assert_eq!(dir.list_at_most(0).unwrap(), None);
+        assert_eq!(dir.list().unwrap().len(), 5);
+        let empty = scratch("listmax-empty");
+        assert_eq!(
+            Dir::open_path(&empty).unwrap().list_at_most(0).unwrap(),
+            Some(vec![])
+        );
+        let _ = fs::remove_dir_all(&d);
+        let _ = fs::remove_dir_all(&empty);
     }
 
     #[test]
