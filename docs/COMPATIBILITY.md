@@ -190,7 +190,9 @@ happen on Fedora 45 Silverblue GNOME (its Qt lacks `libQt6WebSockets`) nor on Ub
 condition, not Fedora. Files that ask the private API of Qt (`Qt_5_PRIVATE_API`, `Qt_6_PRIVATE_API`) were found in 16 of 16 trees with Qt
 among 28 packages, 5 to 163 files each, and not only plug-ins: the programs of Shotcut, Audacity, PCSX2, Nextcloud and MuseScore ask it too.
 
-`doctor --details` of 28 packages with the previous rule and with the rule of §7 (rule 3), Qt names from the system, before and after:
+`doctor --details` of 28 packages, all conversions, with the previous rule and with the rule of §7 (rule 3), Qt names from the system, before
+and after. Measured before the code with a prototype that had only the rule of the coverage (not the kept Qt, the secondary programs or the
+names asked by system libraries); the raw data are not in the repository:
 
 | system | QOwnNotes | Shotcut | FreeCAD | other packages |
 |---|---|---|---|---|
@@ -200,7 +202,18 @@ among 28 packages, 5 to 163 files each, and not only plug-ins: the programs of S
 The names that are not available after the change are asked only by modules: QOwnNotes `libQt6EglFSDeviceIntegration` (eglfs) and
 `libQt6WlShellIntegration` (the old wl-shell plug-in), Shotcut `libQt6WlShellIntegration`, FreeCAD on KDE 14 PySide6 modules (Qt3D, Charts,
 DataVisualization, Graphs, Multimedia, Quick3D, SpatialAudio), whose KDE copies ask `Qt_6.11` of `libQt6Core` while FreeCAD carries Qt 6.8:
-they load neither in the AppImage nor with the previous rule.
+they load neither in the AppImage nor with the previous rule. Shotcut took 66 Qt names from KDE with the previous rule and started anyway (it
+carries Qt 6.10); why its plug-ins accepted Qt 6.11 was not studied.
+
+With the code of this change (commit 4a9457b, release build, each VM from its clean snapshot, the stub under test installed with
+`install-runtime` and its sha256 checked): on Fedora 45 KDE Krita, Audacity, MuseScore, QOwnNotes, qBittorrent and Shotcut open their window
+and run 20 s with no error, with no Qt name from the system in their farms; on Fedora 45 Silverblue GNOME and on Ubuntu 24.04 QOwnNotes and
+qBittorrent run 20 s with no error with their own Qt. With the first commit of the change (acf5cc6) QOwnNotes printed on KDE through the
+router to a test queue (IPP Everywhere) from Qt's print window. `doctor --details` with the final code gives the same choices as the
+prototype on Ubuntu 26.04; on Fedora 45 KDE it also takes `libpcre2-8.so.0` from the system for Krita, Audacity and MuseScore: the system's
+`libglib-2.0` asks the versions `PCRE2_10.47` of it, which the packages' copies do not define, and a name that a counted system library asks
+now counts, so the symbol check sees it (before, a name only system libraries asked was checked as one only modules ask). The results are
+kept outside the repository.
 
 ## The floor systems of the CI (2026-12-06)
 

@@ -25,7 +25,10 @@
   26.04 (a partial Qt 6) QOwnNotes and Shotcut no longer mix 2 and 1 system Qt names into their own Qt; on Fedora 45 KDE QOwnNotes (47 Qt
   names from the system before), Shotcut (66 before; it started with them, its Qt 6.10 against the system's 6.11) and FreeCAD (16 names
   asked only by PySide6 modules, which ask `Qt_6.11` of a QtCore 6.8 and so load neither in the AppImage nor before) get their own Qt; no
-  side of GLib, Wayland, Enchant or libglvnd changed. Tests: `panpak-core/tests/qt_family.rs` (built, error; converted, the name from the
+  side of GLib, Wayland, Enchant or libglvnd changed. The final code gives the same choices on Ubuntu 26.04; on Fedora 45 KDE it also
+  takes `libpcre2-8.so.0` from the system for Krita, Audacity and MuseScore, because the system's GLib asks versions of it that their
+  copies lack, and a name that a counted system library asks is now checked by the symbol check. Krita, Audacity, MuseScore, QOwnNotes,
+  qBittorrent and Shotcut start on Fedora 45 KDE; QOwnNotes and qBittorrent on Fedora 45 Silverblue and Ubuntu 24.04. Tests: `panpak-core/tests/qt_family.rs` (built, error; converted, the name from the
   system; converted without a private-API file, the whole family from the system; a Qt name that a library of the system asks; the cap of
   the files read), `panpak-core/tests/glib_family.rs` (a member asked by a secondary program of a built and of a converted package, by a
   module, by a library of the system, by a library of the tree that a library of the system asks; a family that only modules use), `the_side_of_a_family_counts_only_what_the_main_programs_need`, the secondary-program test of the
