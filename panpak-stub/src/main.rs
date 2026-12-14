@@ -23,6 +23,7 @@ use std::{
 
 #[cfg(target_arch = "x86_64")]
 mod busrouter;
+mod camera;
 mod chooser;
 mod dbus_layer;
 mod envprobe;
@@ -1395,6 +1396,8 @@ struct Access {
     /// Paths of `rw` that are the root of a FUSE mount (the tree of GVfs): they are already canonical and nothing may `stat` them or resolve them before the app starts, because
     /// the stat of the root of a stuck FUSE mount waits for its daemon and cannot be ended (docs/COMPATIBILITY.md, "Network locations with the permission gvfs").
     mount_roots: Vec<PathBuf>,
+    /// The capture devices of the category `camera` (PANPAK-FORMAT.md §3.1.5), asked at this start: read, write and the device ioctl right.
+    cameras: Vec<PathBuf>,
 }
 
 /// The writable roots that may be resolved (`canonicalize`) before the app starts: all but the roots of FUSE mounts (the stat of a stuck one cannot be ended).
@@ -1448,6 +1451,14 @@ fn access_for(
     access
         .rw
         .extend(dirs.roots().iter().map(|p| p.to_path_buf()));
+    // Only an app with the category asks the devices: opening a camera can wake it.
+    if man
+        .permissions
+        .as_ref()
+        .is_some_and(panpak_core::Permissions::has_camera)
+    {
+        access.cameras = camera::capture_nodes();
+    }
     if layered {
         access.env = panpak_core::env_layers();
     } else {
@@ -1660,6 +1671,22 @@ fn apply_landlock(
     Ok(st)
 }
 
+/// The capture devices of the category `camera`, each with `rights` (read, write and the device ioctl right; §3.1.5). A node that is gone since it was
+/// asked is skipped, as the other nodes of `/dev` are.
+fn add_camera_rules(
+    mut rs: landlock::RulesetCreated,
+    cameras: &[PathBuf],
+    rights: landlock::BitFlags<landlock::AccessFs>,
+) -> Result<landlock::RulesetCreated> {
+    use landlock::{PathBeneath, RulesetCreatedAttr};
+    for node in cameras {
+        if let Some(fd) = rule_fd(node) {
+            rs = rs.add_rule(PathBeneath::new(fd, rights))?;
+        }
+    }
+    Ok(rs)
+}
+
 /// Build the ruleset. With `fine_dev` try per-single-node rules
 /// on /dev (null, zero, full, urandom, random, tty) + dri/shm dirs;
 /// otherwise whole /dev in RW (privileged nodes DAC-protected).
@@ -1848,6 +1875,11 @@ fn build_ruleset(
         if let Some(fd) = rule_fd(Path::new("/dev/shm")) {
             rs = rs.add_rule(PathBeneath::new(fd, dev_rw))?;
         }
+        rs = add_camera_rules(
+            rs,
+            &access.cameras,
+            AccessFs::ReadFile | AccessFs::WriteFile | dev_ioctl,
+        )?;
     } else if let Some(fd) = rule_fd(Path::new("/dev")) {
         // Whole /dev (the kernel refused the single nodes): no device ioctls, except the GPU and the ptys below.
         rs = rs.add_rule(PathBeneath::new(fd, dev_rw))?;
@@ -1859,6 +1891,7 @@ fn build_ruleset(
         if let Some(fd) = rule_fd(Path::new("/dev/dri")) {
             rs = rs.add_rule(PathBeneath::new(fd, dev_rw | dev_ioctl))?;
         }
+        rs = add_camera_rules(rs, &access.cameras, dev_rw | dev_ioctl)?;
     }
     // Tree: read + execute, NEVER write (blobs are shared
     // across trees and apps: a write would alter them everywhere).
@@ -4245,6 +4278,7 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         x11_access: x11,
         no_network: !panpak_core::network_requested(ctx.man.permissions.as_ref()),
         tree_link: Some(ctx.tree.to_path_buf()),
+        cameras: ctx.access.cameras.clone(),
         stub,
         fd: -1,
     };
@@ -4290,6 +4324,7 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
             .collect(),
         allow_unfiltered: ctx.allow_unfiltered,
         home_list: ctx.access.home_list.clone(),
+        cameras: ctx.access.cameras.clone(),
         exec: ctx
             .runtime_dir
             .map(|rt| vec![rt.join(opener::BIN_DIR)])
@@ -4630,6 +4665,7 @@ fn run_inner(fd: i32) -> Result<()> {
         in_view: true,
         home_list: job.home_list.clone(),
         exec: job.exec.clone(),
+        cameras: job.cameras.clone(),
         ..Access::default()
     };
     let open = job.open.as_ref().map(|o| {
@@ -8071,6 +8107,62 @@ mod tests {
         assert!(
             !res.contains("dri=DENY"),
             "ioctl on the render node refused:\n{res}"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A capture device of the category `camera` gets read, write and the device ioctl right; the other plain nodes keep none. `/dev/zero` stands
+    /// for the camera: the test machine has none, and the right is given by path.
+    #[test]
+    fn sandbox_camera_nodes_get_the_device_ioctl() {
+        if !crate::testutil::alone() {
+            return;
+        }
+        if !require_abi(landlock::ABI::V5, "device ioctl") {
+            return;
+        }
+        let (dir, panpak, tree, appdata) = fixture_tree("camera-ioctl", "");
+        let results = appdata.join("results.txt");
+        let res = fork_lines(&results, |res| {
+            let mut f = File::open(&panpak).map_err(|_| "open panpak")?;
+            let ft = read_footer(&mut f).map_err(|_| "footer")?;
+            let (man, _) = verify(&mut f, &ft).map_err(|_| "verify")?;
+            let access = Access {
+                rw: vec![appdata.to_path_buf()],
+                cameras: vec![PathBuf::from("/dev/zero")],
+                ..Access::default()
+            };
+            let st = apply_landlock(&tree, &access, &man, false, None).map_err(|_| "apply")?;
+            if st.ruleset == landlock::RulesetStatus::NotEnforced {
+                return Err("notenforced");
+            }
+            for node in ["/dev/zero", "/dev/null"] {
+                let Ok(f) = fs::OpenOptions::new().read(true).write(true).open(node) else {
+                    res.push(format!("{node}=noopen\n"));
+                    continue;
+                };
+                let mut buf = [0u8; 64];
+                // SAFETY: TCGETS writes at most a `struct termios` (60 bytes) into the buffer.
+                let r = unsafe { libc::ioctl(f.as_raw_fd(), libc::TCGETS as _, buf.as_mut_ptr()) };
+                let e = std::io::Error::last_os_error().raw_os_error().unwrap_or(-1);
+                res.push(format!(
+                    "{node}={}\n",
+                    if r != 0 && e == libc::EACCES {
+                        "deny"
+                    } else {
+                        "allow"
+                    }
+                ));
+            }
+            Ok(())
+        });
+        assert!(
+            res.contains("/dev/zero=allow"),
+            "the camera node keeps its ioctls:\n{res}"
+        );
+        assert!(
+            res.contains("/dev/null=deny"),
+            "another node does not:\n{res}"
         );
         let _ = fs::remove_dir_all(&dir);
     }

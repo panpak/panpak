@@ -281,7 +281,7 @@ fn from_permissions(lang: Option<&Catalog>, p: &Permissions) -> Vec<Item> {
             .collect();
         out.push(item(lang, "devices", words));
         // The camera is its own permission (§3.1.5): the portal and the capture devices, at the level of the microphone of `audio`.
-        if d.iter().any(|c| c == "camera") {
+        if p.has_camera() {
             out.push(item(lang, "camera", vec![]));
         }
     }

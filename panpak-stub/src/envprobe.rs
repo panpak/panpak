@@ -168,6 +168,7 @@ fn run_inner(p: &Probe) -> Result<Result<Outcome, String>> {
         sockets: Vec::new(),
         allow_unfiltered: false,
         home_list: None,
+        cameras: Vec::new(),
         exec: Vec::new(),
         open: None,
         program: p.entry.to_path_buf(),
@@ -201,6 +202,7 @@ fn run_inner(p: &Probe) -> Result<Result<Outcome, String>> {
         x11_access: false,
         no_network: true,
         tree_link: Some(p.tree.to_path_buf()),
+        cameras: Vec::new(),
         stub,
         fd: job_fd.as_raw_fd(),
     };

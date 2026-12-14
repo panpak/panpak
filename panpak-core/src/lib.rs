@@ -545,6 +545,16 @@ pub struct Permissions {
     /// it is still checked, so that an old package stays valid.
     pub dbus_own: Option<Vec<String>>,
 }
+
+impl Permissions {
+    /// The category `camera` of `devices` (PANPAK-FORMAT.md §3.1.5): the camera portal (§9.5, list 2) and the capture devices of the host.
+    pub fn has_camera(&self) -> bool {
+        self.devices
+            .as_ref()
+            .is_some_and(|d| d.iter().any(|c| c == "camera"))
+    }
+}
+
 /// A user folder the app asks for (PANPAK-FORMAT.md §3.1.4).
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct XdgDir {

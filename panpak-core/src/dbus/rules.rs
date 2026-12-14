@@ -141,13 +141,6 @@ pub fn mpris_alias_for(app_id: &str) -> String {
     super::route::mpris_alias(app_id)
 }
 
-/// The category `camera` of `devices` (PANPAK-FORMAT.md §3.1.5): it opens the camera portal (§9.5, list 2).
-pub fn has_camera(p: &Permissions) -> bool {
-    p.devices
-        .as_ref()
-        .is_some_and(|d| d.iter().any(|c| c == "camera"))
-}
-
 /// What the router of the app is told about it (see `route`): the identity for the portal, the alias if the app may have one, and links.
 pub fn router_config(app_id: &str, perms: Option<&Permissions>) -> super::route::Config {
     // The portal interfaces whose properties the router forwards only with identity: `Print` and `ScreenCast` (open to every app, list 1) and, with the
@@ -158,7 +151,7 @@ pub fn router_config(app_id: &str, perms: Option<&Permissions>) -> super::route:
     if perms.is_some_and(|p| p.notifications == Some(true)) {
         portal_open.insert(crate::dbus::route::NOTIFICATION_IFACE.to_string());
     }
-    if perms.is_some_and(has_camera) {
+    if perms.is_some_and(Permissions::has_camera) {
         portal_open.insert(crate::dbus::route::CAMERA_IFACE.to_string());
     }
     super::route::Config {
@@ -322,7 +315,7 @@ pub fn proxy_args(n: &BusNeeds<'_>) -> Vec<String> {
     }
     // The camera portal, with the category `camera` of `devices` (§3.1.5, §9.5 list 2). `AccessCamera` answers on a `Request` (open to every app)
     // and `OpenPipeWireRemote` hands over a descriptor: no socket of PipeWire is put in the view for it.
-    if n.perms.is_some_and(has_camera) {
+    if n.perms.is_some_and(Permissions::has_camera) {
         call(
             &mut a,
             PORTAL,

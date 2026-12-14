@@ -28,6 +28,9 @@ pub struct Job {
     /// The home folder may be listed inside the view (see `Access::home_list`).
     #[serde(default)]
     pub home_list: Option<PathBuf>,
+    /// The capture devices that the view mounts (category `camera`, PANPAK-FORMAT.md §3.1.5): Landlock gives them read, write and the device ioctl right.
+    #[serde(default)]
+    pub cameras: Vec<PathBuf>,
     /// Places inside a writable folder where the app may still execute: the names of the opener (`xdg-open`, the stub mounted read-only in the runtime folder).
     #[serde(default)]
     pub exec: Vec<PathBuf>,
@@ -415,6 +418,8 @@ pub struct ViewPlan {
     pub no_network: bool,
     /// The tree of the app: the view has the link `/t` to it, a fixed path for every version (PANPAK-FORMAT.md §7.4). None: no link.
     pub tree_link: Option<PathBuf>,
+    /// The capture devices of the host asked at this start (category `camera`, PANPAK-FORMAT.md §3.1.5), each mounted at its own path in `/dev`.
+    pub cameras: Vec<PathBuf>,
     pub stub: PathBuf,
     pub fd: i32,
 }
@@ -523,6 +528,15 @@ fn view_args(plan: &ViewPlan) -> Vec<OsString> {
     // `/proc/sys` is read-only by mount, for every app: a process that is the administrator of a network namespace of its own
     // cannot write the sysctl files of that namespace (an unprivileged bubblewrap does not cover it by itself), and it cannot remount.
     a.extend(["--ro-bind", "/proc/sys", "/proc/sys"].map(os));
+    // The capture devices of the category `camera`, by name: never the rest of the host's `/dev`. Bubblewrap runs its arguments in order, and
+    // its own `/dev` is made by then.
+    for node in &plan.cameras {
+        a.extend([
+            os("--dev-bind"),
+            node.as_os_str().into(),
+            node.as_os_str().into(),
+        ]);
+    }
     a.extend([
         os("--size"),
         plan.tmp_size.to_string().into(),
@@ -949,6 +963,7 @@ mod tests {
             x11_access: false,
             no_network: false,
             tree_link: Some("/home/u/.local/share/panpak/trees/abc".into()),
+            cameras: Vec::new(),
             stub: "/home/u/.local/share/panpak/runtimes/1/panpak-stub".into(),
             fd: 7,
         }
@@ -1081,6 +1096,21 @@ mod tests {
             pos(&a, &["--dev-bind", "/dev", "/dev"]).is_none(),
             "the host /dev is never mounted whole"
         );
+        assert!(
+            a.iter().all(|x| !x.starts_with("/dev/video")),
+            "no camera without the category"
+        );
+        // With the category: each capture node that was asked, by its name, after the view's own /dev.
+        let mut p = plan();
+        p.cameras = vec!["/dev/video0".into(), "/dev/video2".into()];
+        let c = strings(&p);
+        let dev = pos(&c, &["--dev", "/dev"]).unwrap();
+        for n in ["/dev/video0", "/dev/video2"] {
+            let at = pos(&c, &["--dev-bind", n, n]).unwrap_or_else(|| panic!("{n}: {c:?}"));
+            assert!(at > dev, "{n} after /dev is made");
+        }
+        assert!(pos(&c, &["--dev-bind", "/dev/video1", "/dev/video1"]).is_none());
+        assert!(pos(&c, &["--dev-bind", "/dev", "/dev"]).is_none());
         // The host root is never mounted whole, and /var is a new tmpfs with the two links.
         assert!(
             pos(&a, &["--ro-bind", "/", "/"]).is_none() && pos(&a, &["--bind", "/", "/"]).is_none()
@@ -1834,6 +1864,7 @@ mod tests {
             sockets: vec!["/s".into()],
             allow_unfiltered: true,
             home_list: None,
+            cameras: Vec::new(),
             exec: vec![],
             open: Some(JobOpen {
                 path: "/f".into(),

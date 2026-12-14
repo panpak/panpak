@@ -493,6 +493,7 @@ fn command(c: &Compile) -> Result<(Command, OwnedFd)> {
         sockets: Vec::new(),
         allow_unfiltered: false,
         home_list: None,
+        cameras: Vec::new(),
         exec: Vec::new(),
         open: None,
         program: c.python.clone(),
@@ -537,6 +538,7 @@ fn command(c: &Compile) -> Result<(Command, OwnedFd)> {
         x11_access: false,
         no_network: true,
         tree_link: Some(c.tree.to_path_buf()),
+        cameras: Vec::new(),
         stub,
         fd: job_fd.as_raw_fd(),
     };
