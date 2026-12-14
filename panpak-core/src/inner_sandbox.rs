@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Apps with their own sandbox (`permissions.inner_sandbox`, PANPAK-FORMAT.md §3.1.13 and §9.10): the profiles of the browsers.
 //!
 //! A profile is all that differs from one browser to another: its name, the shapes that the filter of the app lets through, and the

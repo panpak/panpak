@@ -5083,7 +5083,7 @@ mod tests {
 
     #[test]
     fn proc_is_writable_only_in_the_view_and_only_with_a_profile() {
-        use landlock::{Access, AccessFs};
+        use landlock::AccessFs;
         let (_, key) = test_keypair();
         let plain: panpak_core::Manifest =
             toml::from_str(std::str::from_utf8(&fake_toml(&key, "")).unwrap()).unwrap();
