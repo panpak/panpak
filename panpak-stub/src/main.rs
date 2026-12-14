@@ -1888,7 +1888,7 @@ fn build_ruleset(
             }
         }
     } else if let Some(fd) = rule_fd(Path::new("/dev")) {
-        // Whole /dev (the kernel refused the single nodes): no device ioctls, except the GPU and the ptys below.
+        // Whole /dev (the kernel refused the single nodes): no device ioctls, except the ptys, the GPU and the cameras below.
         rs = rs.add_rule(PathBeneath::new(fd, dev_rw))?;
         for node in ["/dev/ptmx", "/dev/pts"] {
             if let Some(fd) = rule_fd(Path::new(node)) {
@@ -8115,6 +8115,44 @@ mod tests {
             !res.contains("dri=DENY"),
             "ioctl on the render node refused:\n{res}"
         );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// `/dev` can be listed only in the view and only with camera nodes: the host's `/dev` would name every device of the machine.
+    #[test]
+    fn sandbox_dev_is_listed_only_in_the_view_with_cameras() {
+        if !crate::testutil::alone() {
+            return;
+        }
+        let (dir, panpak, tree, appdata) = fixture_tree("dev-list", "");
+        for (tag, in_view, cameras) in [("noview", false, true), ("nocam", true, false)] {
+            let results = appdata.join(format!("results-{tag}.txt"));
+            let res = fork_lines(&results, |res| {
+                let mut f = File::open(&panpak).map_err(|_| "open panpak")?;
+                let ft = read_footer(&mut f).map_err(|_| "footer")?;
+                let (man, _) = verify(&mut f, &ft).map_err(|_| "verify")?;
+                let access = Access {
+                    rw: vec![appdata.to_path_buf()],
+                    cameras: if cameras {
+                        vec![PathBuf::from("/dev/zero")]
+                    } else {
+                        Vec::new()
+                    },
+                    in_view,
+                    ..Access::default()
+                };
+                let st = apply_landlock(&tree, &access, &man, false, None).map_err(|_| "apply")?;
+                if st.ruleset == landlock::RulesetStatus::NotEnforced {
+                    return Err("notenforced");
+                }
+                res.push(format!("list={}\n", fs::read_dir("/dev").is_ok()));
+                Ok(())
+            });
+            assert!(
+                res.contains("list=false"),
+                "{tag}: /dev must not be listed:\n{res}"
+            );
+        }
         let _ = fs::remove_dir_all(&dir);
     }
 
