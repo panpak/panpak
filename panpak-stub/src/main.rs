@@ -1707,8 +1707,6 @@ fn rule_fd(path: &Path) -> Option<std::os::fd::OwnedFd> {
     }
 }
 
-/// Network (V4+), scope (V6+), Unix sockets (V9): only if the ABI offers them,
-/// otherwise error only if the manifest really requires them.
 /// The Landlock rights on `/proc`: reading, as for every app. An app with its own sandbox writes the maps of its user namespaces and `oom_score_adj` of
 /// its children (PANPAK-FORMAT.md §9.10), so in the view, and only there, its profile adds the right to write and truncate files, never to make them.
 /// `/proc/sys` stays read-only by mount.
@@ -1725,6 +1723,8 @@ fn proc_rights(
     rights
 }
 
+/// Network (V4+), scope (V6+), Unix sockets (V9): only if the ABI offers them,
+/// otherwise error only if the manifest really requires them.
 fn build_ruleset(
     tree: &Path,
     access: &Access,

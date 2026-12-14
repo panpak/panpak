@@ -123,6 +123,11 @@ mod tests {
                 p.name
             );
             assert_eq!(p.probe & CLONE_NEWUSER, 0, "{}", p.name);
+            assert!(
+                p.probe != 0,
+                "{}: a probe of nothing tests only the user namespace",
+                p.name
+            );
         }
         assert_eq!(profile("firefox"), None);
         assert_eq!(profile(""), None);
