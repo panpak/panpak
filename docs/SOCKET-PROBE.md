@@ -109,7 +109,7 @@ told apart).
 ## Socket isolation levels
 
 The policy comes from the manifest (`sockets_allow` and the permissions that imply a socket:
-Wayland always, X11, PulseAudio and PipeWire when asked). Four levels apply it, the first that
+Wayland always, X11, PulseAudio with `audio`; since 2026-12 PipeWire only through `sockets_allow`). Four levels apply it, the first that
 works on the machine is used:
 
 1. **Landlock ABI 9** (kernel with `LANDLOCK_ACCESS_FS_RESOLVE_UNIX`): rules on the listed

@@ -1902,7 +1902,7 @@ ran. A probe that does not end within 20 seconds is ended. Then the start goes o
 - never taken: every `LD_*` and `PANPAK_*` variable; every variable the runtime gives the app a value of its own for: the private folders (`HOME`,
   `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME`, `XDG_RUNTIME_DIR`, `XDG_CONFIG_DIRS`, `TMPDIR`, `SQLITE_TMPDIR`), the portal switches of the
   toolkits (`GTK_USE_PORTAL`, `IBUS_USE_PORTAL` (§9.5), `QT_QPA_PLATFORMTHEME`: the hook of linuxdeploy-plugin-qt in a Qt AppImage sets `gtk2` or `gtk3`, which would take the portal
-  away at every start with the record, also over `[launch]` `env`), `GIO_USE_VFS` and `CUPS_SERVER` (§3.1.5), `GTK_THEME` and `PYTHONPYCACHEPREFIX` (§7.6); the variables of the AppImage launcher (`OWD`,
+  away at every start with the record, also over `[launch]` `env`), `GIO_USE_VFS` and `CUPS_SERVER` (§3.1.5), `PULSE_SERVER` (§9.1), `GTK_THEME` and `PYTHONPYCACHEPREFIX` (§7.6); the variables of the AppImage launcher (`OWD`,
   `APPIMAGE`, `ARGV0`) and of the shell (`PWD`, `OLDPWD`, `SHLVL`, `_`); the working folder is not taken either (the program starts in the folder of the person,
   §7.4). The list of the names the runtime sets is one table of the implementation, and a test of the runtime fails when the runtime sets a name that is
   not in it;
@@ -2430,14 +2430,17 @@ socket named by `WAYLAND_DISPLAY`, the journal sockets `/run/systemd/journal/soc
 `/run/systemd/journal/dev-log`, the resolver socket `/run/systemd/resolve/io.systemd.Resolve`, and, with
 `audio = true`, `$XDG_RUNTIME_DIR/pulse/native`, the socket of the PulseAudio protocol (served by pipewire-pulse or by PulseAudio).
 That protocol carries sound only: pipewire-pulse makes no object for a video node, so `audio` gives no camera and no stream of screen
-sharing. In the view the runtime sets `PULSE_SERVER` to `unix:` and the path of that socket (§9.1).
-`sockets_allow` is accepted when at least one of Landlock V9 and the view is available.
+sharing. In the view, when that socket exists, the runtime sets `PULSE_SERVER` to `unix:` and its path (§9.1).
+`sockets_allow` is accepted when at least one of Landlock V9 and the view is available. An entry of `sockets_allow` MUST name a socket
+itself: the runtime puts an entry in the view and gives it a Landlock rule only when the path, not followed if it is a link, is a socket.
+A folder (which would open every socket under it), a link or a file is left out with a warning, and the app does not get it. An entry
+that names the PulseAudio socket (`.../pulse/native`) is shown with the row of `audio`, once.
 
 The native socket of PipeWire (`$XDG_RUNTIME_DIR/pipewire-0`) is not part of `audio`: PipeWire takes an app of Panpak for a program of the
 host and shows it every node of the session, the cameras and the streams of other apps included (THREAT-MODEL.md, KL-30). An app that needs
 it (one that uses libpipewire or JACK directly) names it in `sockets_allow`, as an app of Flatpak names `xdg-run/pipewire-0`. An entry of
-`sockets_allow` whose file name starts with `pipewire-` is such a socket (`pipewire-0`, `pipewire-0-manager`, or another name that
-`PIPEWIRE_REMOTE` gives). `install` and `update` MUST show it as a permission of its own, at the level High risk, with the sentence "Use the
+`sockets_allow` whose file name starts with `pipewire-` is such a socket (`pipewire-0`, `pipewire-0-manager`, or another name with that
+start that `PIPEWIRE_REMOTE` gives; a name without it is a plain local service). `install` and `update` MUST show it as a permission of its own, at the level High risk, with the sentence "Use the
 sound and video system of your session directly", once however many such entries there are, and not as a plain local service; an update
 that adds it counts it as new.
 The runtime reports the active layers (`panpak doctor`, `install`, `update`). Abstract Unix sockets are
@@ -2863,7 +2866,7 @@ Without kernel support for seccomp filters, or on an architecture the filter doe
   compositor's own socket as before, and `panpak doctor` says so. If it offers the protocol and the exchange fails,
   the app gets the normal socket and the runtime prints a warning.
 - The audio permission gives the PulseAudio socket of the session. The server treats playing and recording as the same client, so an app
-  with `audio = true` can record from the microphone and record what other apps play (the monitors of the outputs). `install` says so.
+  with `audio = true` can record from the microphone and capture what other apps are playing (the monitors of the outputs). `install` says so.
   The native socket of PipeWire is a permission of its own (§9.2).
 
 ### 9.10 Apps with their own sandbox [NORMATIVE for the policy; the program is INFORMATIVE]

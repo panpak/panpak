@@ -925,10 +925,14 @@ Status of the project: pre-beta.
   shows no camera. The native socket is a permission of its own, at the level High risk, named in `sockets_allow` (PANPAK-FORMAT.md §9.2):
   an app with it still sees every node of the session, the cameras and the streams of screen sharing included, without the portal, and its
   row says so. Measured 2026-12-14 on the same machine, by listing the objects only (no stream was read): an app with `audio` alone has no
-  PipeWire socket and its pulse lists hold no video object, and it plays and records from the microphone; an app with the PipeWire row
+  PipeWire socket, its pulse lists name no video node (the word appears only in the properties of clients), and it plays and records from
+  the microphone; an app with the PipeWire row
   lists the camera node and, while a screen cast of GNOME runs, its stream (`Stream/Output/Video`, `gnome-shell`), both with permissions
-  `rwxm`. Without the view and below Landlock V9 path sockets are not blocked at all (the warning of §9.2), so there the split does not
-  hold.
+  `rwxm`. An entry of `sockets_allow` counts only when it is a socket itself (not a folder, a link or a file, PANPAK-FORMAT.md §9.2); before
+  2026-12 an entry that named a folder, such as the runtime folder, opened every socket under it, PipeWire's among them, while `install`
+  showed one local service. A link swapped in between the check and the mount of bubblewrap by another running copy of the same app is
+  not covered by the view (Landlock V9 opens the socket without following a link). Without the view and below Landlock V9 path sockets
+  are not blocked at all (the warning of §9.2), so there the split does not hold.
 - **KL-11 `/proc`, `/sys` and `/run` are readable without the view.** The app can list
   processes and read the system bus socket directory. With the view `/proc` shows only the
   app, and `/run` holds only the allowed sockets. In the view `/proc/sys` is also a
