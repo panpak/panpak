@@ -2968,14 +2968,15 @@ remembered: the window comes back at every start while the sandbox does not come
 `sandbox: false` or `--no-sandbox`) starts with no question, and its shapes are then open for nothing.
 
 *Ubuntu.* The way is the same code as on every system, with one program in front of bubblewrap. Panpak's system package installs the
-sandbox helper, `/usr/libexec/panpak/sandbox-helper`, and the AppArmor profiles of `/etc/apparmor.d/panpak-sandbox-helper`:
+sandbox helper, `/usr/libexec/panpak/sandbox-helper` (the program `panpak-sandbox-helper` of the build), and the AppArmor profiles of
+`/etc/apparmor.d/panpak-sandbox-helper` (the file `data/apparmor/panpak-sandbox-helper` of the sources, the text of decision 0010):
 `panpak-sandbox-helper` (the sandbox helper), `panpak-bwrap` (bubblewrap started by it) and `panpak-inner` (every program that bubblewrap
 starts: the stub, the app; only the capabilities `sys_admin` and `sys_chroot`, no mount rule, `sys_ptrace` refused). Every rule that
 changes the profile at `exec` names the whole label, so that a profile that the system attaches to a path never joins it. The sandbox
 helper sets `no_new_privs`, installs a seccomp filter and executes `/usr/bin/bwrap` (a path fixed in the program) with its own arguments and
 environment. Its filter returns `ENOSYS` for the eight calls of the new mount API (§9.8) and for the same numbers with the x32 bit, `EPERM`
 for a call of another architecture, and lets every other call pass. The filter stays on every process below it, bubblewrap and the app
-included, before the filter of the app is added. The sandbox helper is needed because AppArmor does not mediate the new mount API
+included, before the filter of the app is added. The sandbox helper first checks that it runs from its own path (the profile attaches by path) and fails otherwise. The sandbox helper is needed because AppArmor does not mediate the new mount API
 (`fsopen`, `fsconfig`, `fsmount`, `fspick`, `open_tree`, `open_tree_attr`, `mount_setattr`): with `sys_admin` in `panpak-inner` these calls
 would make file systems and change mounts. bubblewrap MUST fall back to `mount(2)` when `mount_setattr` returns `ENOSYS`: releases before 0.13 do
 not call `mount_setattr`, and 0.13 or later falls back unless it is built with `-Dassume_kernel` 5.12 or higher (bubblewrap `NEWS.md`,

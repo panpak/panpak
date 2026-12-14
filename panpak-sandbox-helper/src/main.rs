@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! Panpak's sandbox helper (PANPAK-FORMAT.md §9.10, decision 0010): `/usr/libexec/panpak/sandbox-helper`, owned by root; only root and
+//! the accounts with an entry in the ACL of the file and of its folder may run it. It is the only program to which the AppArmor profile
+//! `panpak-sandbox-helper` attaches (`data/apparmor/`). The runtime runs it instead of `/usr/bin/bwrap` for the view of an app with
+//! `inner_sandbox`, on a system where AppArmor restricts user namespaces.
+//!
+//! In this order, and with exit status 1 and one line on standard error when a step fails:
+//! 1. it checks that it runs from its own path (the profile attaches by path; a copy elsewhere would run without it);
+//! 2. it sets `no_new_privs` and installs the filter of `panpak_core::seccomp::build_sandbox_helper` (the new mount API returns `ENOSYS`, a
+//!    call of another architecture `EPERM`), which stays on bubblewrap and on every process below it;
+//! 3. it executes `/usr/bin/bwrap`, a path fixed here, with its own arguments and environment.
+//!
+//! It takes no option, reads no variable and opens no file of its own: everything it is given goes to bubblewrap as it is.
+use std::os::unix::process::CommandExt;
+use std::path::Path;
+use std::process::Command;
+
+/// Where the sandbox helper is installed, and where the profile `panpak-sandbox-helper` attaches.
+const SELF: &str = "/usr/libexec/panpak/sandbox-helper";
+/// The only program it executes.
+const BWRAP: &str = "/usr/bin/bwrap";
+
+fn fail(what: &str, why: impl std::fmt::Display) -> ! {
+    eprintln!("panpak sandbox-helper: {what}: {why}");
+    std::process::exit(1)
+}
+
+fn main() {
+    match std::fs::read_link("/proc/self/exe") {
+        Ok(p) if p == Path::new(SELF) => {}
+        Ok(p) => fail(
+            "not at its place",
+            format!(
+                "it runs from {}, and only {SELF} has the AppArmor profile",
+                p.display()
+            ),
+        ),
+        Err(e) => fail("cannot read /proc/self/exe", e),
+    }
+    if let Err(e) = panpak_core::seccomp::install_sandbox_helper() {
+        fail("cannot install the seccomp filter", e);
+    }
+    let err = Command::new(BWRAP).args(std::env::args_os().skip(1)).exec();
+    fail(&format!("cannot run {BWRAP}"), err)
+}

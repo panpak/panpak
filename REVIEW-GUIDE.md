@@ -18,8 +18,8 @@ live in `docs/BENCHMARKS.md`, `PILOT.md`, `INCREMENTAL-RESULTS.md`,
 
 ## 1. Architecture in one page
 
-Four crates, one file, two phases (`panpak-icon` is the small check that an icon file passes before it is installed;
-it is used by the CLI only, never by the stub):
+Five crates, one file, two phases (`panpak-icon` is the small check that an icon file passes before it is installed;
+it is used by the CLI only, never by the stub; `panpak-sandbox-helper` is the sandbox helper of Ubuntu, below):
 
 - `panpak` (CLI, `panpak/src/main.rs`, ~1900 lines): `pack` (signs),
   `install` (verify + TOFU/pin + launcher), `update`/`rollback`,
@@ -34,6 +34,11 @@ it is used by the CLI only, never by the stub):
   `.panpak`; at every start it re-verifies everything, materializes the
   tree, applies Landlock, then `exec`s the entry. No execution before
   verification; no silent fallback.
+- `panpak-sandbox-helper` (`panpak-sandbox-helper/src/main.rs`, ~40 lines): the
+  sandbox helper of Ubuntu (`PANPAK-FORMAT.md` §9.10), installed by root as
+  `/usr/libexec/panpak/sandbox-helper` with the AppArmor profiles of
+  `data/apparmor/panpak-sandbox-helper`; it sets `no_new_privs`, installs
+  the filter of `seccomp::build_sandbox_helper` and executes `/usr/bin/bwrap`.
 
 A `.panpak` = ELF stub + zstd chunks + index + signed manifest +
 80-byte footer (`PANP\0\1\0\0`). Flow: `pack` → `install`
