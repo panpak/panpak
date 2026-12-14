@@ -782,6 +782,9 @@ pub struct OwnSandbox {
     pub not_on: Box<dyn FnOnce(&str)>,
 }
 
+/// How long a process that cannot be placed must stay so before the verification takes it as "not on" (§9.10).
+pub const SETTLE: std::time::Duration = std::time::Duration::from_secs(1);
+
 /// The time the sandbox of the app has to come on (§9.10; owner decision of 2026-12-14).
 pub const OWN_SANDBOX_LIMIT: std::time::Duration = std::time::Duration::from_secs(20);
 
@@ -838,14 +841,19 @@ pub(crate) fn verify_own_sandbox(
 ) {
     use panpak_core::inner_sandbox::{judge, main_of, read_tree, Verdict};
     let began = std::time::Instant::now();
+    // A process that cannot be placed may be passing through a state that the check cannot tell apart (a child between its clone and its
+    // exec still has the arguments of its parent): such a "not on" is final only when it stays for `SETTLE`, or when the time runs out.
+    let mut since: Option<std::time::Instant> = None;
     let verdict = loop {
         if ended.load(std::sync::atomic::Ordering::SeqCst) {
             return;
         }
         let v = match read_tree(target.pid) {
-            Err(e) => Verdict::NotOn(format!(
-                "the state of the processes of the app cannot be read: {e}"
-            )),
+            Err(e) => {
+                break Verdict::NotOn(format!(
+                    "the state of the processes of the app cannot be read: {e}"
+                ))
+            }
             Ok(t) => match main_of(&t) {
                 Ok(None) => Verdict::Wait, // the inner stub has not become the app yet
                 Ok(Some(main)) => judge(profile, main, &t),
@@ -854,15 +862,21 @@ pub(crate) fn verify_own_sandbox(
                 )),
             },
         };
+        let out_of_time = began.elapsed() >= limit;
         match v {
-            Verdict::Wait if began.elapsed() < limit => {
-                std::thread::sleep(std::time::Duration::from_millis(100))
+            Verdict::NotOn(why) => {
+                let first = *since.get_or_insert_with(std::time::Instant::now);
+                if first.elapsed() >= SETTLE || out_of_time {
+                    break Verdict::NotOn(why);
+                }
             }
-            Verdict::Wait => {
+            Verdict::Wait if out_of_time => {
                 break Verdict::NotOn(format!("no page process came in {} ms", limit.as_millis()))
             }
+            Verdict::Wait => since = None,
             v => break v,
         }
+        std::thread::sleep(std::time::Duration::from_millis(100));
     };
     if panpak_core::debug_enabled() {
         eprintln!(

@@ -280,9 +280,10 @@ pub fn read_tree(root: i32) -> std::io::Result<Vec<Proc>> {
         let Some(pid) = e.file_name().to_str().and_then(|n| n.parse::<i32>().ok()) else {
             continue;
         };
+        // A process of another user that `/proc` hides (`hidepid`) is not one of the app's, which are all of this user: it is left out.
         let stat = match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
             Ok(s) => s,
-            Err(e) if gone(&e) => continue,
+            Err(e) if gone(&e) || e.kind() == std::io::ErrorKind::PermissionDenied => continue,
             Err(e) => return Err(e),
         };
         let ppid = ppid_of(&stat)

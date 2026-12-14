@@ -2919,7 +2919,9 @@ filters and `NSpid`), never from what the app says. With `"chromium"` the protec
 time runs out, and every renderer has a PID namespace of its own below the view's and at least one seccomp filter more than the browser. The
 code says which processes it takes as renderers and why; a process that it cannot place counts against "on". When the check cannot read the
 state, runs out of time, or finds a case it cannot place, the protection is **not on** (fail closed): the app is closed and the window below is shown; it never starts as "on".
-The time is 20 seconds from the start of the view; the check reads the processes every 100 ms, from the outer stub, which stays next to
+The time is 20 seconds from the start of the view; a process that cannot be placed counts as "not on" when it stays so for one second
+(a child between its `clone` and its `exec` still has the arguments of its parent), or when the time runs out; a state that cannot be read
+is "not on" at once. The check reads the processes every 100 ms, from the outer stub, which stays next to
 `bwrap` for such an app, and closes the app by ending the view. With `"chromium"`, a renderer is a process with `--type=renderer`; below
 the browser's PID namespace only renderers and zygotes (`--type=zygote`) are placed, and the browser is placed by the structure of the
 view, not by what it writes: process 2 of the view, the child of the init of `bwrap`, with a seccomp filter more than that init (a process
