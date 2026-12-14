@@ -212,6 +212,47 @@ fn ensure_dir(d: &Path) -> Result<()> {
 }
 
 /// Where a file is going to be written: a link that is there is taken away (the link itself, never what it points to).
+/// Copy into `dst` (a folder of the tree `tree`) the plugins of the image folder `from` whose names match `pats`: each read through the image, so
+/// a link of the image is followed inside it and never to a file of the machine that builds. Returns the copies.
+fn copy_plugins(
+    image: &panpak_core::treefs::Tree,
+    from: &str,
+    pats: &[&str],
+    tree: &Path,
+    dst: &Path,
+) -> Result<Vec<PathBuf>> {
+    let folder = Path::new("/").join(from.trim_start_matches('/'));
+    let Ok(names) = image.read_dir(&folder) else {
+        return Ok(Vec::new());
+    };
+    let mut files: Vec<PathBuf> = names
+        .into_iter()
+        .filter(|n| n.to_str().is_some_and(|n| pats.iter().any(|g| glob(g, n))))
+        .map(|n| folder.join(n))
+        .filter(|p| image.is_file(p))
+        .collect();
+    files.sort();
+    let mut copies = Vec::new();
+    for f in files {
+        ensure_dirs(tree, dst)?;
+        let d = dst.join(f.file_name().unwrap());
+        let mut from_image = image
+            .open_regular(&f)
+            .with_context(|| format!("read {} of the build image", f.display()))?;
+        clear_link(&d)?;
+        std::io::copy(&mut from_image, &mut std::fs::File::create(&d)?)?;
+        std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o755))?;
+        copies.push(d);
+    }
+    Ok(copies)
+}
+
+/// The real folder `/usr/share/<from>` of the image, its links followed inside the image (`None` when the image has no such folder). It is copied as
+/// it is, and its own links stay links.
+fn image_data_folder(image: &panpak_core::treefs::Tree, from: &str) -> Option<PathBuf> {
+    panpak_core::abi::in_root_of(image, &Path::new("/usr/share").join(from)).filter(|p| p.is_dir())
+}
+
 fn clear_link(to: &Path) -> Result<()> {
     if to
         .symlink_metadata()
@@ -292,6 +333,7 @@ fn walk_files(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 /// The folders where the image's loader looks for libraries: `ld.so.conf` and what it includes, then the standard ones.
+/// `collect` opens the image with `open_in_root` before it calls this, so a refused openat2 is PANPAK-E2010 there and a failure here means a missing file.
 pub fn lib_dirs(root: &Path) -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = Vec::new();
     // The files of the image are read through it (`treefs`, `RESOLVE_IN_ROOT`): an absolute link or an `include` stays in the image.
@@ -406,6 +448,7 @@ fn glvnd_package(soname: &str) -> &'static str {
 
 /// Find a library by SONAME in the folders of the image: the real file, with its links followed inside the image by the kernel (`treefs`,
 /// `RESOLVE_IN_ROOT`: an absolute link starts again at the root of the image, a `..` stops at it), so the path found has no link and is in the image.
+/// `collect` opens the image with `open_in_root` before it calls this, so a refused openat2 is PANPAK-E2010 there and a failure here means a missing file.
 pub fn find_lib(root: &Path, dirs: &[PathBuf], soname: &str) -> Option<PathBuf> {
     let image = panpak_core::treefs::Tree::open_in_root(root).ok()?;
     dirs.iter().find_map(|d| {
@@ -749,32 +792,13 @@ pub fn collect(i: &Inputs) -> Result<Collected> {
             }
         }
     }
-    // 2. The toolkit: plugins and data from the image.
+    // 2. The toolkit: plugins and data from the image, read through it (`treefs`, `RESOLVE_IN_ROOT`): an absolute link of the image starts again
+    // at its root and a `..` stops there, so no file of the machine that builds goes into the package. The image is opened here once: a system
+    // call filter that refuses openat2 is PANPAK-E2010 now, and a file that the later steps (`lib_dirs`, `find_lib`) cannot open is really missing.
+    let image = panpak_core::treefs::Tree::open_in_root(i.root)?;
     let mut seeds_extra: Vec<PathBuf> = Vec::new();
     for (from, to, pats) in tk.plugins {
-        let src = i.root.join(from.trim_start_matches('/'));
-        let Ok(rd) = std::fs::read_dir(&src) else {
-            continue;
-        };
-        let mut files: Vec<PathBuf> = rd
-            .flatten()
-            .map(|e| e.path())
-            .filter(|p| {
-                p.is_file()
-                    && p.file_name()
-                        .and_then(|n| n.to_str())
-                        .is_some_and(|n| pats.iter().any(|g| glob(g, n)))
-            })
-            .collect();
-        files.sort();
-        let dst = i.tree.join(to);
-        for f in files {
-            ensure_dirs(i.tree, &dst)?;
-            let d = dst.join(f.file_name().unwrap());
-            copy_file(&f, &d)?;
-            std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o755))?;
-            seeds_extra.push(d);
-        }
+        seeds_extra.extend(copy_plugins(&image, from, pats, i.tree, &i.tree.join(to))?);
     }
     let collect_data = r
         .collect
@@ -791,8 +815,7 @@ pub fn collect(i: &Inputs) -> Result<Collected> {
                 .map(|d| (d.trim_start_matches("share/").to_string(), d.clone())),
         )
     {
-        let src = i.root.join("usr/share").join(&from);
-        if src.is_dir() {
+        if let Some(src) = image_data_folder(&image, &from) {
             let dst = i.tree.join(&to);
             ensure_dirs(i.tree, dst.parent().unwrap_or(i.tree))?;
             copy_tree(&src, &dst)?;
@@ -1504,6 +1527,58 @@ mod tests {
         assert!(find_lib(&root, &dirs, "libup.so.3").is_none());
         assert!(find_lib(&root, &dirs, "libnothing.so.0").is_none());
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_plugins_and_data_of_the_image_are_read_through_it() {
+        let base = d("plugins");
+        let root = base.join("image");
+        let plug = root.join("usr/lib/plugins");
+        std::fs::create_dir_all(&plug).unwrap();
+        std::fs::create_dir_all(root.join("etc")).unwrap();
+        std::fs::write(plug.join("real.so"), b"plugin").unwrap();
+        // An absolute link: in the image it is the image's /etc/passwd, never the machine's.
+        std::fs::write(root.join("etc/passwd"), b"the image's").unwrap();
+        std::os::unix::fs::symlink("/etc/passwd", plug.join("abs.so")).unwrap();
+        // A way up past the top stops at the top of the image, which has no such file.
+        std::os::unix::fs::symlink("../../../../../../../../etc/hostname", plug.join("up.so"))
+            .unwrap();
+        std::fs::write(plug.join("notes.txt"), b"not a plugin").unwrap();
+        let image = panpak_core::treefs::Tree::open_in_root(&root).unwrap();
+        let tree = base.join("tree");
+        std::fs::create_dir_all(&tree).unwrap();
+        let copies = copy_plugins(
+            &image,
+            "/usr/lib/plugins",
+            &["*.so"],
+            &tree,
+            &tree.join("lib/plugins"),
+        )
+        .unwrap();
+        let names: Vec<_> = copies
+            .iter()
+            .map(|p| p.file_name().unwrap().to_str().unwrap().to_string())
+            .collect();
+        assert_eq!(names, ["abs.so", "real.so"]);
+        assert_eq!(
+            std::fs::read(tree.join("lib/plugins/abs.so")).unwrap(),
+            b"the image's"
+        );
+        assert_eq!(
+            std::fs::read(tree.join("lib/plugins/real.so")).unwrap(),
+            b"plugin"
+        );
+        // The data folder: an absolute link to a folder of the image is followed in the image; one to a folder only the machine has is not.
+        std::fs::create_dir_all(root.join("usr/share/real-glib/schemas")).unwrap();
+        std::os::unix::fs::symlink("/usr/share/real-glib", root.join("usr/share/glib-2.0"))
+            .unwrap();
+        std::os::unix::fs::symlink("/usr/share/doc", root.join("usr/share/hostdoc")).unwrap();
+        assert_eq!(
+            image_data_folder(&image, "glib-2.0"),
+            Some(root.join("usr/share/real-glib"))
+        );
+        assert_eq!(image_data_folder(&image, "hostdoc"), None);
+        assert_eq!(image_data_folder(&image, "missing"), None);
     }
 
     #[test]

@@ -59,6 +59,10 @@ fn run(args: &[String]) -> Result<bool> {
         // The glibc of a system, as install reads it: the CI compares it with `ldd --version`.
         ensure!(package.is_none() && roots.len() <= 1, "{USAGE}");
         let root = roots.pop().unwrap_or_else(|| PathBuf::from("/"));
+        // The copy of another system is read through it: opened here once, so that a filter that refuses openat2 is PANPAK-E2010, not "none".
+        if root != Path::new("/") {
+            panpak_core::treefs::Tree::open_in_root(&root)?;
+        }
         println!(
             "{}",
             panpak_core::host::glibc_of(&root).unwrap_or_else(|| "none".into())
@@ -69,6 +73,9 @@ fn run(args: &[String]) -> Result<bool> {
     ensure!(!roots.is_empty(), "{USAGE}");
     for r in &roots {
         ensure!(r.is_dir(), "{}: not a folder", r.display());
+        // Each floor system is read through it (`host_libs_in`, `glibc_of`): opened here once, so that a filter that refuses openat2 is
+        // PANPAK-E2010, not "no libraries found".
+        panpak_core::treefs::Tree::open_in_root(r)?;
     }
     let work = treewriter::work_dir(dirs::cache_dir().as_deref(), "floor-check")?;
     let tmp = treewriter::TempTree::new_in(&work, "floor-check")?;
