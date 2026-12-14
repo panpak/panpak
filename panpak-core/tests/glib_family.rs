@@ -54,6 +54,8 @@ enum Asker {
     Module,
     /// `libpx.so.1`, a library of the system that the program needs.
     SystemLib,
+    /// A library of the tree that no program needs, and that asks GLib and GObject too: the program needs no member.
+    OnlyModules,
 }
 
 struct Lab {
@@ -84,6 +86,13 @@ impl Lab {
             && build(&dir, &format!("sys/{GTHREAD}"), Some(GTHREAD), "int g_one(void);\nint g_thr(void) { return g_one(); }\n", &[&format!("sys/{GLIB}")])
             && build(&dir, "sys/libpx.so.1", Some("libpx.so.1"), "int g_thr(void);\nint px(void) { return g_thr(); }\n", &[&format!("sys/{GTHREAD}")])
             && build(&dir, "tree/lib/libmod.so", Some("libmod.so"), "int g_thr(void);\nint m(void) { return g_thr(); }\n", &[&format!("sys/{GTHREAD}")])
+            && build(
+                &dir,
+                "tree/lib/libmod2.so",
+                Some("libmod2.so"),
+                "int g_one(void);\nint g_obj(void);\nint g_thr(void);\nint m2(void) { return g_one() + g_obj() + g_thr(); }\n",
+                &[&format!("tree/lib/{GLIB}"), &format!("tree/lib/{GOBJECT}"), &format!("sys/{GTHREAD}")],
+            )
             && build(&dir, "tree/bin/tool", None, "int g_thr(void);\nint main(void) { return g_thr() == 0; }\n", &[&format!("sys/{GTHREAD}")])
             && build(
                 &dir,
@@ -118,6 +127,9 @@ impl Lab {
         ]);
         if asker == Asker::Module {
             map.insert("libmod.so".into(), PathBuf::from("lib/libmod.so"));
+        }
+        if asker == Asker::OnlyModules {
+            map.insert("libmod2.so".into(), PathBuf::from("lib/libmod2.so"));
         }
         map
     }
@@ -159,6 +171,15 @@ impl Lab {
             Asker::SystemLib => {
                 app.push(s("libpx.so.1"));
                 needs.push(s("libpx.so.1"));
+            }
+            Asker::OnlyModules => {
+                app = vec![s("libc.so.6")];
+                files.push(ElfFile {
+                    path: "lib/libmod2.so".into(),
+                    is_program: false,
+                    needs: vec![s(GLIB), s(GOBJECT), s(GTHREAD), s("libc.so.6")],
+                });
+                needs.push(s(GTHREAD));
             }
         }
         files.push(ElfFile {
@@ -251,4 +272,14 @@ fn a_member_that_a_library_of_the_system_needs_counts() {
     // libpx of the system needs GThread: it is needed as much as libpx, so the package's GLib would be mixed with it, and the family comes
     // from the system.
     assert_eq!(sides(&d), "HHH", "{d:?}");
+}
+
+#[test]
+fn a_family_that_only_modules_use_counts_every_member() {
+    let Some(lab) = Lab::new() else { return skip() };
+    for converted in [false, true] {
+        let d = lab.resolve(converted, Asker::OnlyModules).unwrap();
+        // No program needs GLib: every member counts, the package lacks GThread, and the whole family comes from the system (as before).
+        assert_eq!(sides(&d), "HHH", "converted {converted}: {d:?}");
+    }
 }

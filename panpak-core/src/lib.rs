@@ -7021,7 +7021,13 @@ pub mod abi {
             .map(|(n, _)| n.clone())
             .collect();
         let package_glib = glib_side.is_some_and(|s| s.package);
+        // A family that only modules use counts every member (§7, rule 3): then a member that the package lacks sends it to the atomic rule below.
+        let glib_counts = res
+            .decisions
+            .iter()
+            .any(|(n, _)| GLIB_FAMILY.contains(&n.as_str()) && !res.optional.contains(n));
         if package_glib
+            && glib_counts
             && !glib_host.is_empty()
             && glib_host.iter().all(|n| res.optional.contains(n))
         {
