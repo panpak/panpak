@@ -2981,8 +2981,12 @@ would make file systems and change mounts. bubblewrap MUST fall back to `mount(2
 not call `mount_setattr`, and 0.13 or later falls back unless it is built with `-Dassume_kernel` 5.12 or higher (bubblewrap `NEWS.md`,
 0.13.0, #756 and #785; measured with bubblewrap main 10041dc, decision 0010, F10).
 
-The sandbox helper is a file of root that every account of the machine can run, not only Panpak: what this gives them is in
-THREAT-MODEL.md, KL-41. The runtime starts the view of an app with `inner_sandbox` through the sandbox helper only when the three profiles are loaded in enforce
+The sandbox helper is a file of root that MUST be executable only by root and the accounts of the group `panpak`: owner root, group
+`panpak`, mode 0750. The
+system package makes the group; the person who gives the permission is added to it (from the dialog of the system permission, or with the
+command that `panpak doctor` gives). A new member of a group gets it at the next login, so until then the dialog says that the session has
+to be opened again. What the sandbox helper gives to an account of the group, and what the group does not close, is in THREAT-MODEL.md,
+KL-41. The runtime starts the view of an app with `inner_sandbox` through the sandbox helper only when the three profiles are loaded in enforce
 mode (read from `/sys/kernel/security/apparmor/policy/profiles/`). Every other app, and that app without them, uses `/usr/bin/bwrap`. The
 system package is the recommended way. Without it, the dialog of the system permission installs the same files after one password
 request (`pkexec`). The step that runs as root runs no program of Panpak, only programs of the system (`install`, `apparmor_parser`); how

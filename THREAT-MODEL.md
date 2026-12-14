@@ -928,24 +928,25 @@ Status of the project: pre-beta.
   2026-12-09 (decision 0010, Q2). Measured 2026-12-14 on Ubuntu 26.04 with v4l2loopback in the mode of OBS (`exclusive_caps=1`) and ffmpeg as
   the producer (not OBS itself): the app started with the producer attached, the producer was stopped, the node showed its output side, the
   app wrote to it for 20 s, and a reader outside the app got 10 frames that only the app could have written.
-- **KL-41 What the sandbox helper gives to every account of the machine** (Ubuntu 24.04 and later, with Panpak's system package or the
+- **KL-41 What the sandbox helper gives to the accounts of the group `panpak`** (Ubuntu 24.04 and later, with Panpak's system package or the
   permission given from its dialog; specification, not implemented yet: `PANPAK-FORMAT.md` §9.10, decision 0010).
-  `/usr/libexec/panpak/sandbox-helper` is a file of root that every account of the machine can run, with arguments of its own: not only
-  Panpak, and not only the person who gave the permission (service accounts and other people too). Through it a program gets what bubblewrap
+  `/usr/libexec/panpak/sandbox-helper` is a file of root that only the accounts of the group `panpak` can run (owner root, group `panpak`,
+  mode 0750): Panpak's system package makes the group, and the person who gives the permission is added to it. An account outside the group
+  (a service account, another person of the machine) cannot run it, and none of what follows is open to it. An account of the group can run
+  it with arguments of its own: not only Panpak, any program of that account. Through it a program gets what bubblewrap
   gives on a system without the AppArmor restriction of user namespaces, with less. bubblewrap itself (profile `panpak-bwrap`) has every
   capability in its user namespace and builds any view that its arguments ask for, overlay mounts included with bubblewrap 0.11 or later
   (`--overlay`). With `--uid 0 --cap-add ALL` its children get every capability, which AppArmor then cuts (measured). Every program that it
   starts runs in `panpak-inner`: only `sys_admin` and `sys_chroot` in a user namespace of its own; no mount, umount or pivot_root
   (AppArmor); none of the eight calls of the new mount API (the filter of the sandbox helper, once it is installed); `no_new_privs` set;
-  `sys_ptrace` refused. Against Ubuntu's own profile for bubblewrap (`unpriv_bwrap`, no capability), the children gain `sys_admin` and
-  `sys_chroot`, and bubblewrap and the children lose the new mount API. What stays open is what `sys_admin` or `sys_chroot` in a user
+  `sys_ptrace` refused. What stays open is what `sys_admin` or `sys_chroot` in a user
   namespace of its own reaches in the kernel: the paths that check the capability against that namespace (`ns_capable`). Among them, not a
   complete list: new mount, IPC, UTS, PID, network, cgroup and time namespaces; nested user namespaces with their maps; `setns` into the
   namespaces that its own user namespace owns; the host name of its own UTS namespace; `chroot`; the checkpoint and restore powers that fall
   back to `CAP_SYS_ADMIN` in the namespace (`ns_last_pid`, `set_tid` of `clone3`, `map_files`). Only the UTS name and `chroot` were measured.
   `bpf` and `perf` check the capability in the first user namespace (`bpf_capable` and `perfmon_capable` call `capable()`,
   `include/linux/capability.h`) and stay closed. This is the attack surface that Ubuntu's restriction
-  removes for programs without a profile. So, on a system with the sandbox helper, that restriction is narrower for every account: a program
+  removes for programs without a profile. So, on a system with the sandbox helper, that restriction is narrower for every account of the group: a program
   that wants these rights can have them through it. The administration of a network namespace needs `net_admin`, which `panpak-inner`
   refuses (measured: `ip link add` refused with a DENIED line). Measured on Ubuntu 24.04 and 26.04
   (`docs/bench-data/0010/sandbox-helper-2026-12-10/`). The sandbox helper executes only `/usr/bin/bwrap` (a fixed path) and is static;
@@ -954,14 +955,14 @@ Status of the project: pre-beta.
   user namespaces do not already give. Panpak's profiles have no `deny mount` rule: with AppArmor parser 4.0.1 (Ubuntu 24.04) such a rule
   lets every mount through; the profiles refuse mounts by having no mount rule (measured, decision 0010).
 
-  **Not solved: a tracer without a profile.** The class: a process without an AppArmor profile that traces the sandbox helper or
+  **Accepted: a tracer without a profile.** The class: a process without an AppArmor profile that traces the sandbox helper or
   bubblewrap, because it starts them or because it is their ancestor and Yama allows it, can hold a process in the label with the
   capabilities: at the stop after the `exec` of the sandbox helper (`panpak-sandbox-helper`: every capability, `userns`, `mount`, no
   `no_new_privs`, no filter), at the stop after the `exec` of bubblewrap (`panpak-bwrap//&panpak-sandbox-helper`: the same capabilities
   allowed, with `no_new_privs` and the filter, which removes the new mount API and calls of another architecture), or at any time during
   the life of bubblewrap's monitor, which stays in that label for the whole run of the app. On the test VMs
   the shell and `gnome-shell` have no profile. Code run there by the tracer would get a user namespace with every capability
-  (and, before the filter, the whole mount API), as on a system without Ubuntu's restriction, for every account.
+  (and, before the filter, the whole mount API), as on a system without that restriction, for the accounts of the group.
   - Measured (Ubuntu 24.04 and 26.04, `docs/bench-data/0010/sandbox-helper-2026-12-10/ptrace/`): the two stops. A parent without a profile
     that uses `PTRACE_TRACEME` gets its child stopped after the `exec` in `panpak-sandbox-helper` with `NoNewPrivs` 0 and no filter, and
     stopped again after the `exec` of bubblewrap in `panpak-bwrap//&panpak-sandbox-helper` with the tracer still attached; AppArmor
@@ -977,8 +978,11 @@ Status of the project: pre-beta.
     `__ptrace_may_access`), so an ancestor could attach with `PTRACE_ATTACH` during the life of the monitor; a file that the user can
     read leaves the process dumpable after `exec` (`fs/exec.c`, `would_dump`), and a tracer attached before the `exec` keeps the
     registers even of a process that is not dumpable (`kernel/ptrace.c`: the dumpable check covers memory, not `PTRACE_SETREGSET`).
-  - The mitigation is to be designed, and it depends also on the outcome of the comparison with Ubuntu's own profile for `/usr/bin/bwrap`,
-    which the maintainer handles outside this document. Until the maintainer decides, the code of the sandbox helper MUST NOT be written.
+  - No profile closes it: AppArmor leaves a tracer without a profile unchecked (above), and the first stop comes before any code of the
+    sandbox helper runs, so a check made by the sandbox helper itself can be skipped by the tracer. The group closes the case for the
+    accounts outside it: they cannot run the sandbox helper at all. It does not close it for an account of the group, whose own programs can
+    be the tracer. Accepted by the maintainer on 2026-12-14 (decision 0010), until a question that the maintainer handles outside this
+    document is answered; the case is then decided again.
 
   **Explained: one line of `chrome://sandbox`.** Through the sandbox helper Chrome says "Ptrace Protection with Yama LSM (Non-broker): No";
   the Chrome of Flathub on the same VM says "Yes". Chromium computes that line as "Yama enforcing and the renderers not in a user namespace

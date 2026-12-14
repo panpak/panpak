@@ -2,7 +2,7 @@
 
 - Status: accepted (2026-12-09)
 - Date: 2026-11-30 (decisions D1-D7), 2026-12-01 (text, and the part on Ubuntu), 2026-12-09 (Q1-Q5, D4, the way for Ubuntu), 2026-12-10
-  (the sandbox helper on Ubuntu)
+  (the sandbox helper on Ubuntu), 2026-12-14 (the case of a tracer without a profile, and the group of the sandbox helper)
 - Pull requests: this record; the normative text in `PANPAK-FORMAT.md` §3.1.13 and §9.10 (2026-12-09); the filter and the start in the view
   (#215, 2026-12-14); the key accepted, with the verification of the processes, the window and the lines of `inspect` and `doctor` (#217,
   2026-12-14); the sandbox helper on Ubuntu (specification 2026-12-10, code in later pull requests)
@@ -292,11 +292,12 @@ profile panpak-inner flags=(attach_disconnected,mediate_deleted) {
   Paths are under `docs/bench-data/0010/sandbox-helper-2026-12-10/`.
 - **Costs.** One more seccomp filter on every process of such an app (the browser has 2, the pages 2 or 3). A program of Panpak, run as the
   user, whose profile allows every capability, and children with `sys_admin` and `sys_chroot` in their own user namespace: what any program of
-  every account of the machine gets through it is written in THREAT-MODEL.md, KL-41. Measured on 2026-12-10: a parent without a profile
+  an account of the group `panpak` gets through it is written in THREAT-MODEL.md, KL-41 (only that group may run it). Measured on 2026-12-10: a parent without a profile
   that traces the sandbox helper from its start gets it stopped in `panpak-sandbox-helper` before the filter, and stays attached to
   bubblewrap after it (every capability allowed by `panpak-bwrap`, the new mount API closed); by the source, an ancestor without a profile
-  could also attach to bubblewrap's monitor at any time. The ptrace rules do not change that. The sandbox helper is not written until
-  the maintainer decides how to close it for the whole life of these processes (KL-41). bubblewrap 0.13 or later built with `-Dassume_kernel` 5.12 or higher has
+  could also attach to bubblewrap's monitor at any time. The ptrace rules do not change that. Decision of the maintainer of 2026-12-14: the limit
+  is written in KL-41 and accepted, and only the accounts of the group `panpak` may run the sandbox helper, which closes the case for every
+  other account of the machine and not for the person's own programs. bubblewrap 0.13 or later built with `-Dassume_kernel` 5.12 or higher has
   no fallback for `ENOSYS` and cannot build the view under the sandbox helper (F10); the weekly CI test runs every supported bubblewrap
   under it.
 - **Without the system package.** The dialog of the system permission installs the same two files after one password (`pkexec`); the
