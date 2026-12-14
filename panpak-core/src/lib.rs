@@ -6191,6 +6191,9 @@ pub mod abi {
         pub max_steps: Option<usize>,
         #[doc(hidden)]
         pub max_bytes: Option<usize>,
+        /// The most names that one `list_at_most` has read (tests: the symbol check reads a folder only up to its bound).
+        #[doc(hidden)]
+        pub most_names_listed: std::cell::Cell<usize>,
         /// The bytes of paths and names that the symbol checks of this cache have kept (`MAX_UNLOADABLE_BYTES`).
         kept_bytes: usize,
     }
@@ -6307,7 +6310,11 @@ pub mod abi {
         pub fn list_at_most(&self, p: &Path, max: usize) -> Option<Vec<PathBuf>> {
             let names = match self.below(p) {
                 Some((t, rel)) => match t.read_dir_at_most(rel, max) {
-                    Ok(names) => names?,
+                    Ok(Some(names)) => names,
+                    Ok(None) => {
+                        self.listed(max.saturating_add(1));
+                        return None;
+                    }
                     Err(_) => Vec::new(),
                 },
                 None => match fs::read_dir(p) {
@@ -6318,6 +6325,7 @@ pub mod abi {
                             .take(max.saturating_add(1))
                             .collect();
                         if names.len() > max {
+                            self.listed(names.len());
                             return None;
                         }
                         names
@@ -6325,7 +6333,13 @@ pub mod abi {
                     Err(_) => Vec::new(),
                 },
             };
+            self.listed(names.len());
             Some(names.into_iter().map(|n| p.join(n)).collect())
+        }
+
+        fn listed(&self, n: usize) {
+            self.most_names_listed
+                .set(self.most_names_listed.get().max(n));
         }
 
         /// The paths of the entries of the folder `p`, in no particular order; none when it cannot be read.

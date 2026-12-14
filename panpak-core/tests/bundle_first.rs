@@ -1252,3 +1252,35 @@ fn a_runpath_of_a_copied_system_stays_inside_the_copy() {
         "{d:?}"
     );
 }
+
+/// The folder of a file is read only up to the steps that are left when a library is looked for in it: with a bound of 50 steps and 300 names
+/// next to the entry, no listing made by the check reads more than 51 names (one past the bound says that the folder is too large).
+#[test]
+fn a_folder_is_read_only_up_to_the_steps_left() {
+    use panpak_core::abi::{diagnose_cached, InfoCache};
+    let dir = std::env::temp_dir().join(format!("panpak-listing-bound-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("tree/bin")).unwrap();
+    // An ELF entry that needs libraries (this test program); no library is chosen or in the inventory, so they are looked for next to it.
+    fs::copy(std::env::current_exe().unwrap(), dir.join("tree/bin/app")).unwrap();
+    for i in 0..300 {
+        fs::write(dir.join(format!("tree/bin/n{i}")), "").unwrap();
+    }
+    let tree = dir.join("tree");
+    let mut cache = InfoCache::default();
+    cache.use_tree(&tree).unwrap();
+    cache.max_steps = Some(50);
+    let _ = diagnose_cached(
+        &mut cache,
+        Path::new("/"),
+        &tree,
+        "bin/app",
+        &[],
+        None,
+        &HashMap::new(),
+        &[],
+    );
+    let most = cache.most_names_listed.get();
+    assert!(most > 0 && most <= 51, "{most} names read in one listing");
+    let _ = fs::remove_dir_all(&dir);
+}
