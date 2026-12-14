@@ -423,6 +423,8 @@ pub struct ViewPlan {
     /// Variables given to `bwrap` itself, and so to the init of the view: the id of the app and the mark of a start without protection, which
     /// `inspect` reads there (PANPAK-FORMAT.md §9.10). The app gets the same values from the job.
     pub env: Vec<(String, String)>,
+    /// The program that builds the view: `/usr/bin/bwrap`, or the sandbox helper for an app with its own sandbox (`panpak_core::bwrap_for`).
+    pub bwrap: &'static str,
     pub stub: PathBuf,
     pub fd: i32,
 }
@@ -653,11 +655,11 @@ pub fn exec_bwrap(plan: &ViewPlan) -> Result<std::convert::Infallible> {
         args.iter().all(|a| !a.as_bytes().contains(&0)),
         "NUL in a bubblewrap argument"
     );
-    let err = Command::new(panpak_core::BWRAP)
+    let err = Command::new(plan.bwrap)
         .args(&args)
         .envs(plan.env.iter().map(|(k, v)| (k, v)))
         .exec();
-    bail!("cannot run {}: {err}", panpak_core::BWRAP)
+    bail!("cannot run {}: {err}", plan.bwrap)
 }
 
 static CHILD: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
@@ -703,14 +705,14 @@ pub fn run_bwrap<K>(
     // The standard error of the app goes through a pipe to this process only when `capture` is asked and it is not a terminal (an app that writes to a terminal keeps its
     // real terminal: isatty, colours): every byte is copied to our own standard error at once (the journal gets what it got) and the last `TAIL_MAX` are kept.
     let capturing = capture && !stderr_is_terminal();
-    let mut cmd = Command::new(panpak_core::BWRAP);
+    let mut cmd = Command::new(plan.bwrap);
     cmd.args(&args).envs(plan.env.iter().map(|(k, v)| (k, v)));
     if capturing {
         cmd.stderr(std::process::Stdio::piped());
     }
     let mut child = cmd
         .spawn()
-        .with_context(|| format!("cannot run {}", panpak_core::BWRAP))?;
+        .with_context(|| format!("cannot run {}", plan.bwrap))?;
     let tail = std::sync::Arc::new(std::sync::Mutex::new(Vec::<u8>::new()));
     let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
     if let Some(pipe) = child.stderr.take() {
@@ -1184,6 +1186,7 @@ mod tests {
             tree_link: Some("/home/u/.local/share/panpak/trees/abc".into()),
             cameras: Vec::new(),
             env: Vec::new(),
+            bwrap: panpak_core::BWRAP,
             stub: "/home/u/.local/share/panpak/runtimes/1/panpak-stub".into(),
             fd: 7,
         }

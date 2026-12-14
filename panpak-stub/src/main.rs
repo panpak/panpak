@@ -4454,6 +4454,9 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         tree_link: Some(ctx.tree.to_path_buf()),
         cameras: ctx.access.cameras.clone(),
         env: Vec::new(),
+        // An app with its own sandbox goes through the sandbox helper where it is usable (PANPAK-FORMAT.md §9.10); every other app, and that app
+        // started without its own sandbox (the key is taken out of the manifest), through /usr/bin/bwrap.
+        bwrap: panpak_core::bwrap_for(panpak_core::inner_sandbox::of(ctx.man).is_some()),
         stub,
         fd: -1,
     };

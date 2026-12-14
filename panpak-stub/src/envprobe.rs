@@ -204,6 +204,7 @@ fn run_inner(p: &Probe) -> Result<Result<Outcome, String>> {
         tree_link: Some(p.tree.to_path_buf()),
         cameras: Vec::new(),
         env: Vec::new(),
+        bwrap: panpak_core::BWRAP,
         stub,
         fd: job_fd.as_raw_fd(),
     };

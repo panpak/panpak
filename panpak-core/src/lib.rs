@@ -86,6 +86,7 @@ pub use validate::{
     validate_app_id, validate_manifest, BROAD_HOME_PATHS, FORBIDDEN_ENV, FORBIDDEN_ENV_PREFIXES,
     FORBIDDEN_HOME_PATHS, MAX_APP_ID_LEN, PLACEHOLDERS,
 };
+pub use view::{bwrap_for, helper_state, HelperState, SANDBOX_HELPER};
 pub use view::{
     bwrap_version, gio_local_vfs, gvfs_fuse_state, gvfs_installed, implied_sockets, is_socket_path,
     network_requested, open_o_path, open_socket_o_path, prepare_gvfsd_dir, pulse_server,

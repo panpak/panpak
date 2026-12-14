@@ -7513,11 +7513,12 @@ fn own_sandbox_doctor_line(view: bool) {
 }
 
 /// The test child in a view of its own: the user and PID namespaces of the view, the system read-only, and this program run in it with `own-sandbox-probe`.
+/// The view is built as the one of such an app: through the sandbox helper where it is usable.
 fn own_sandbox_probe_in_view() -> bool {
     let Ok(me) = std::env::current_exe() else {
         return false;
     };
-    std::process::Command::new(panpak_core::BWRAP)
+    std::process::Command::new(panpak_core::bwrap_for(true))
         .args([
             "--unshare-user",
             "--unshare-pid",
