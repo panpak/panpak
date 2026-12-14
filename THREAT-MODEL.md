@@ -923,9 +923,12 @@ Status of the project: pre-beta.
   0.5.13: the camera node `Video/Source`, permissions `rwxm`, frames read with GStreamer `pipewiresrc`). Now `audio` gives only the
   PulseAudio socket, and pipewire-pulse makes no object for a video node (read in its source, `module-protocol-pulse/manager.c`), so it
   shows no camera. The native socket is a permission of its own, at the level High risk, named in `sockets_allow` (PANPAK-FORMAT.md §9.2):
-  an app with it still sees every node of the session, the cameras included, without the portal, and its row says so. Whether it also
-  shows the streams of screen sharing is not measured. Without the view and below Landlock V9 path sockets are not blocked at all (the
-  warning of §9.2), so there the split does not hold.
+  an app with it still sees every node of the session, the cameras and the streams of screen sharing included, without the portal, and its
+  row says so. Measured 2026-12-14 on the same machine, by listing the objects only (no stream was read): an app with `audio` alone has no
+  PipeWire socket and its pulse lists hold no video object, and it plays and records from the microphone; an app with the PipeWire row
+  lists the camera node and, while a screen cast of GNOME runs, its stream (`Stream/Output/Video`, `gnome-shell`), both with permissions
+  `rwxm`. Without the view and below Landlock V9 path sockets are not blocked at all (the warning of §9.2), so there the split does not
+  hold.
 - **KL-11 `/proc`, `/sys` and `/run` are readable without the view.** The app can list
   processes and read the system bus socket directory. With the view `/proc` shows only the
   app, and `/run` holds only the allowed sockets. In the view `/proc/sys` is also a

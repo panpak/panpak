@@ -278,8 +278,8 @@ msgstr "può parlare con ogni servizio del tuo desktop"
 msgid "Use the sound and video system of your session directly"
 msgstr "Usare direttamente il sistema audio e video della sessione"
 
-msgid "It can see and record every sound and video stream of your session, including the cameras, without asking."
-msgstr "Può vedere e registrare ogni flusso audio e video della sessione, comprese le fotocamere, senza chiedere."
+msgid "It can see and record every sound and video stream of your session, including the cameras and the screens that other apps share, without asking."
+msgstr "Può vedere e registrare ogni flusso audio e video della sessione, comprese le fotocamere e gli schermi che altre app condividono, senza chiedere."
 
 msgid "it can see and record every sound and video stream of your session"
 msgstr "può vedere e registrare ogni flusso audio e video della sessione"

@@ -86,7 +86,7 @@ pub static ROWS: &[Row] = &[
         "It can talk to every service of your session, also to start programs and to read what other apps publish. The sandbox does not isolate it any more.",
         "it can talk to every service of your desktop"),
     row("pipewire", Level::High, "audio-card-symbolic", "\u{266b}", "Use the sound and video system of your session directly",
-        "It can see and record every sound and video stream of your session, including the cameras, without asking.",
+        "It can see and record every sound and video stream of your session, including the cameras and the screens that other apps share, without asking.",
         "it can see and record every sound and video stream of your session"),
     row("home-all-write", Level::High, "user-home-symbolic", "\u{2302}", "Read, change and delete everything in your home folder",
         "The whole home folder is open to it, with your documents, settings and everything other programs keep there.", "it reaches your whole home folder"),
@@ -1300,7 +1300,7 @@ mod tests {
         );
         assert_eq!(
             pw.detail,
-            "It can see and record every sound and video stream of your session, including the cameras, without asking."
+            "It can see and record every sound and video stream of your session, including the cameras and the screens that other apps share, without asking."
         );
         assert!(
             !its.iter().any(|i| i.text.contains("pipewire-0")),

@@ -151,7 +151,7 @@ msgstr ""
 msgid "It can reach any computer on these TCP ports, also on the internet. The filter is by port, not by address."
 msgstr ""
 
-msgid "It can see and record every sound and video stream of your session, including the cameras, without asking."
+msgid "It can see and record every sound and video stream of your session, including the cameras and the screens that other apps share, without asking."
 msgstr ""
 
 msgid "It can show an icon and a menu there, and it sees which icons are there."
