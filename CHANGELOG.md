@@ -4,6 +4,9 @@
 
 - **`./build.sh --no-install`** builds and stops there: the panpak and the runtime installed for this user are left as they are. Without the
   option `build.sh` updates them at its end, as before. A build for tests uses it; `tests/build-no-install-test.sh` checks it.
+- **CI: apt reads only the sources of Ubuntu.** `scripts/apt-install.sh` gives apt a folder of sources with only those of Ubuntu, so a source that the image
+  of the runner adds (`packages.microsoft.com` answered 403 on 2026-12-11 and 2026-12-14, and every attempt failed) no longer stops a job; the apps
+  workflow uses the same script (tests/UNSTABLE.md, docs/CI.md).
 - **A converted LibreOffice opens its window at the first start.** Its AppImage names `soffice.bin`, which with a new profile creates it, exits with the code 81
   ("start me again") and opens no window; Panpak then said that the app did not start. `convert` now takes as the entry the script that the authors of an app
   put next to a `<name>.bin` program (`<name>`, executable, starting with `#!`): LibreOffice's `soffice`, which runs `oosplash`, which starts LibreOffice again

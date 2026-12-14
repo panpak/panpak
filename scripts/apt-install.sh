@@ -13,6 +13,9 @@
 # packages): when it already holds the packages of this list, they are installed from it with dpkg and no mirror is asked. When that fails, or the folder holds
 # another list, the steps above run as without it, never worse. The packages in the folder were downloaded by apt in an earlier run of this repository, checked then
 # against the signing keys; the folder is trusted as the cache of the workflow is.
+# Only the sources of Ubuntu (the files of APT_SOURCES) are read: apt is given a folder of its own with a link to each of them, and no other source of the runner
+# image is updated or installed from. A source of the image that is not of Ubuntu failed every attempt twice (packages.microsoft.com answered 403 on
+# 2026-12-11 and 2026-12-14, tests/UNSTABLE.md), and no job needs one.
 # Test hooks: APT_GET (the command, `sudo apt-get` by default), APT_SOURCES (the files that name the mirror), APT_SUDO (`sudo` by default), DPKG (`sudo dpkg`), DPKG_QUERY (`dpkg-query`).
 set -u
 limit="${APT_LIMIT:-180}"
@@ -26,6 +29,21 @@ cache="${APT_DEB_CACHE:-}"
 update=1
 if [ "${1:-}" = "--no-update" ]; then update=0; shift; fi
 [ "$#" -gt 0 ] || { echo "usage: apt-install.sh [--no-update] <package>..." >&2; exit 2; }
+
+parts=$(mktemp -d) || exit 1
+trap 'rm -rf "$parts"' EXIT
+chmod 755 "$parts"
+n_sources=0
+for f in $sources; do
+  case "$f" in
+    *.list | *.sources) [ -f "$f" ] && ln -s "$f" "$parts/$(basename "$f")" && n_sources=$((n_sources + 1)) ;;
+  esac
+done
+if [ "$n_sources" = 0 ]; then
+  echo "apt-install: none of the sources of Ubuntu is there ($sources): nothing to install from" >&2
+  exit 1
+fi
+apt_get="$apt_get -o Dir::Etc::sourcelist=/dev/null -o Dir::Etc::sourceparts=$parts"
 
 if [ -n "$cache" ]; then
   # The list of the packages is kept with them: a folder made for another list is not used.

@@ -89,8 +89,7 @@ jobs:
         run: cargo build --locked --release --target x86_64-unknown-linux-musl
       - name: Bubblewrap, Sway and user namespaces
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq bubblewrap sway
+          ./scripts/apt-install.sh bubblewrap sway
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Restore the cache of the patched packages
         id: restore
