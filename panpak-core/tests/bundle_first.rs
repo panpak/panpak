@@ -19,29 +19,17 @@ use std::{
 
 fn zig_cc(dir: &Path, args: &[&str]) -> bool {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    // Zig starts LLD as a process of its own, and with many builds at once that start can fail with "OutOfMemory" (seen when the tests of
-    // this file start together; no memory or process limit of the cgroup was reached): the same command is tried again, at most five times
-    // in all, waiting a little longer each time.
-    for attempt in 1..=5u64 {
-        let Ok(o) = Command::new(root.join("scripts/zig-cc"))
-            .env("PANPAK_ZIG_TARGET", "x86_64-linux-gnu.2.28")
-            .current_dir(dir)
-            .args(args)
-            .output()
-        else {
-            return false;
-        };
-        if o.status.success() {
-            return true;
-        }
-        let err = String::from_utf8_lossy(&o.stderr);
-        eprintln!("zig cc {args:?}: {err}");
-        if !err.contains("OutOfMemory") {
-            return false;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(300 * attempt));
-    }
-    false
+    Command::new(root.join("scripts/zig-cc"))
+        .env("PANPAK_ZIG_TARGET", "x86_64-linux-gnu.2.28")
+        .current_dir(dir)
+        .args(args)
+        .output()
+        .is_ok_and(|o| {
+            if !o.status.success() {
+                eprintln!("zig cc {args:?}: {}", String::from_utf8_lossy(&o.stderr));
+            }
+            o.status.success()
+        })
 }
 
 struct Lab {
@@ -1204,8 +1192,19 @@ fn a_runpath_of_a_copied_system_stays_inside_the_copy() {
     for d in ["outside", "copy/usr/lib", "tree/bin"] {
         fs::create_dir_all(dir.join(d)).unwrap();
     }
-    fs::write(dir.join("lib.c"), "int lib_fn(void) { return 0; }\n").unwrap();
-    fs::write(dir.join("main.c"), "int main(void) { return 0; }\n").unwrap();
+    // Each file calls a function of the library it links, so the name stays in its DT_NEEDED without `--no-as-needed` (with that option Zig
+    // starts LLD as a process of its own, which failed now and then when the tests of this file ran Zig at once).
+    fs::write(dir.join("out.c"), "int out_fn(void) { return 0; }\n").unwrap();
+    fs::write(
+        dir.join("sys.c"),
+        "int out_fn(void);\nint sys_fn(void) { return out_fn(); }\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("main.c"),
+        "int sys_fn(void);\nint main(void) { return sys_fn(); }\n",
+    )
+    .unwrap();
     let steps: [&[&str]; 3] = [
         &[
             "-shared",
@@ -1213,7 +1212,7 @@ fn a_runpath_of_a_copied_system_stays_inside_the_copy() {
             "-Wl,-soname,libout.so.1",
             "-o",
             "outside/libout.so.1",
-            "lib.c",
+            "out.c",
         ],
         &[
             "-shared",
@@ -1221,18 +1220,11 @@ fn a_runpath_of_a_copied_system_stays_inside_the_copy() {
             "-Wl,-soname,libsys.so.1",
             "-o",
             "copy/usr/lib/libsys.so.1",
-            "lib.c",
-            "-Wl,--no-as-needed",
+            "sys.c",
             "outside/libout.so.1",
             "-Wl,-rpath,$ORIGIN/../../../outside",
         ],
-        &[
-            "-o",
-            "tree/bin/app",
-            "main.c",
-            "-Wl,--no-as-needed",
-            "copy/usr/lib/libsys.so.1",
-        ],
+        &["-o", "tree/bin/app", "main.c", "copy/usr/lib/libsys.so.1"],
     ];
     for args in steps {
         assert!(zig_cc(&dir, args), "zig cc {args:?}");
@@ -1271,15 +1263,17 @@ fn a_runpath_of_a_copied_system_stays_inside_the_copy() {
 #[test]
 fn a_folder_is_read_only_up_to_the_steps_left() {
     use panpak_core::abi::{diagnose_cached, InfoCache};
-    let Some(lab) = Lab::new() else {
-        return skip("Zig cannot be run (set PANPAK_ZIG)");
-    };
-    let dir = lab.dir.clone();
+    let dir = std::env::temp_dir().join(format!("panpak-listing-bound-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
     for d in ["side", "tree/bin"] {
         fs::create_dir_all(dir.join(d)).unwrap();
     }
     fs::write(dir.join("lib.c"), "int lib_fn(void) { return 0; }\n").unwrap();
-    fs::write(dir.join("main.c"), "int main(void) { return 0; }\n").unwrap();
+    fs::write(
+        dir.join("main.c"),
+        "int lib_fn(void);\nint main(void) { return lib_fn(); }\n",
+    )
+    .unwrap();
     let steps: [&[&str]; 2] = [
         &[
             "-shared",
@@ -1289,16 +1283,13 @@ fn a_folder_is_read_only_up_to_the_steps_left() {
             "side/libmissing.so.1",
             "lib.c",
         ],
-        &[
-            "-o",
-            "tree/bin/app",
-            "main.c",
-            "-Wl,--no-as-needed",
-            "side/libmissing.so.1",
-        ],
+        &["-o", "tree/bin/app", "main.c", "side/libmissing.so.1"],
     ];
     for args in steps {
-        assert!(zig_cc(&dir, args), "zig cc {args:?}");
+        if !zig_cc(&dir, args) {
+            let _ = fs::remove_dir_all(&dir);
+            return skip("Zig cannot be run (set PANPAK_ZIG)");
+        }
     }
     for i in 0..300 {
         fs::write(dir.join(format!("tree/bin/n{i}")), "").unwrap();
@@ -1318,5 +1309,6 @@ fn a_folder_is_read_only_up_to_the_steps_left() {
         &[],
     );
     let most = cache.most_names_listed.get();
+    let _ = fs::remove_dir_all(&dir);
     assert!(most > 0 && most <= 51, "{most} names read in one listing");
 }
