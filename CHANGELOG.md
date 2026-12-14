@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A succession signature of the wrong length is an error of `trust::follow`, not a panic.** `check` already refused such a signature
+  before `follow` runs, so no package reached it; the fuzz target `fuzz_rotation`, which calls `follow` directly, found it on 2026-12-14.
 - **`audio` gives only the PulseAudio socket; the native socket of PipeWire is a permission of its own** (PANPAK-FORMAT.md §9.2,
   THREAT-MODEL.md KL-30). The native socket showed the cameras of the session to an app with `audio`; the PulseAudio protocol carries sound
   only. An app that needs PipeWire itself (libpipewire, JACK) names `$XDG_RUNTIME_DIR/pipewire-0` in `sockets_allow`, as on Flathub;
