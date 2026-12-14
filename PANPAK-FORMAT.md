@@ -1529,8 +1529,8 @@ only: it takes `lib*.so*`, the loader and any file with `.so` in its name. The r
      bundle has every library of the family that a main program needs (the
      *required* names of §7.2), the bundle is used; otherwise, if the host has
      them all, the host; otherwise each library follows the general rule. A name
-     of the family that only modules ask (or, in a conversion, only secondary
-     programs, §7.9) does not count:
+     of the family that only modules ask (or only secondary programs, except a
+     name that a built package needs for them and does not carry, §7.9) does not count:
      it comes from the side chosen when that side has it, and otherwise it is
      not available (the modules that ask for it do not load, §7.2), never from
      the other side. A name that a library of the system asks counts when that
@@ -2038,8 +2038,8 @@ The farm has an entry for every member that the chosen side has. The symbol chec
 - the members that the package carries decide together: rules 1, 2 and 3 read the exported symbols of all of them, on each side;
 - rule 5: the package's copies win when the system lacks one of the members that the package carries;
 - the package's copies win only when the package carries every member that the app needs: the names that count in rule 3 of §7 (the
-  required names of §7.2, the names that a library of the system asks when that library counts, and, for a built package, the libraries of
-  its secondary programs). When it lacks one, that member could come only from the system, next to the package's copies of the others: the
+  required names of §7.2, the names that a library of the system asks when that library counts, and, for a built package, the libraries
+  that its secondary programs need and that it does not carry). When it lacks one, that member could come only from the system, next to the package's copies of the others: the
   family then does not apply, and the atomic rule of §7 (rule 3) decides as before the family (the whole family from the system when the
   system has every member that counts). Where the package's copies win, a member that only modules ask (or, in a conversion, only a
   secondary program) and the package lacks is not available, never the system's.

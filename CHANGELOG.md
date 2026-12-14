@@ -9,7 +9,7 @@
   while the platform plug-ins of the tree, built for Qt 6.10 with its private API, stayed: Qt refused them. Now (PANPAK-FORMAT.md §7, rule 3):
   - the coverage of an atomic family (Qt5, Qt6, GTK, GStreamer, FFmpeg, GLib), the check of the GLib family (§7.7) and the "complete" of
     libglvnd count only the names that the app needs: the required names of the report of the modules (§7.2), the names that a library of the
-    system asks when that library counts, and, for a built package, the libraries of its secondary programs. A name that only modules ask
+    system asks when that library counts, and, for a built package, the libraries that its secondary programs need and that it does not carry. A name that only modules ask
     comes from the side chosen when it has it, and is otherwise not available, never from the other side. A family that only modules use,
     and a package without the report, count every name as before;
   - a package that carries the core of Qt keeps that Qt whole when it is built from source (a Qt name that its program needs and it lacks is an
@@ -28,7 +28,7 @@
   side of GLib, Wayland, Enchant or libglvnd changed. Tests: `panpak-core/tests/qt_family.rs` (built, error; converted, the name from the
   system; converted without a private-API file, the whole family from the system; a Qt name that a library of the system asks; the cap of
   the files read), `panpak-core/tests/glib_family.rs` (a member asked by a secondary program of a built and of a converted package, by a
-  module, by a library of the system), `the_side_of_a_family_counts_only_what_the_main_programs_need`, the secondary-program test of the
+  module, by a library of the system, by a library of the tree that a library of the system asks; a family that only modules use), `the_side_of_a_family_counts_only_what_the_main_programs_need`, the secondary-program test of the
   stub split into a converted and a built package. Documents: PANPAK-FORMAT.md §7 (rules 3 and 4, libglvnd, the closure), §7.2, §7.7,
   §7.9; THREAT-MODEL.md (the table of `pack`); docs/COMPATIBILITY.md.
 - **`convert` and `floor-check` read their folders as the runtime reads an installed tree; `build` looks for libraries in its image the same
