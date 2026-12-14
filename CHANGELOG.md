@@ -6,12 +6,12 @@
   THREAT-MODEL.md KL-30). The native socket showed the cameras of the session to an app with `audio`; the PulseAudio protocol carries sound
   only. An app that needs PipeWire itself (libpipewire, JACK) names `$XDG_RUNTIME_DIR/pipewire-0` in `sockets_allow`, as on Flathub;
   `install` and `update` show it at the level High risk ("Use the sound and video system of your session directly"). In the view the
-  runtime sets `PULSE_SERVER` to the PulseAudio socket. The detail of `audio` now says that the app can also record what other apps play
-  (it always could). An app already installed with `audio` loses the native socket when the runtime is updated.
+  runtime sets `PULSE_SERVER` to the PulseAudio socket. The detail of `audio` now says that the app can also capture what other apps are
+  playing (it always could). An app already installed with `audio` loses the native socket when the runtime is updated.
 - **An entry of `sockets_allow` counts only when it is a socket itself.** A folder (which opened every socket under it, while `install`
   showed one local service), a link or a file is left out of the view and of the Landlock rules, with a warning. An entry that names the
-  PulseAudio socket is shown with the row of `audio`. The summary no longer says that such an app cannot record sound, nor that an app
-  with the PipeWire socket cannot record sound or watch other apps.
+  PulseAudio socket is shown with the row of `audio`, and the summary no longer says that such an app cannot record sound. With the
+  PipeWire socket the summary does not say that the app cannot record sound or watch other apps.
 - **The category `camera` of `devices` gives the camera** (PANPAK-FORMAT.md §3.1.5, §9.5). It opens the camera portal: the proxy rule for
   `org.freedesktop.portal.Camera`, and its properties under the identity rule. At each start of such an app the stub asks every
   `/dev/video*` node of the host for its capabilities and puts in the view only the nodes that capture video and do nothing else, with read,
