@@ -135,7 +135,7 @@ fn shown(s: &str) -> String {
     format!("{t:?}")
 }
 
-/// The categories of `permissions.devices` that this panpak implements (each gives the hot-plug notices of §3.1.5 and nothing else yet), and the names that are
+/// The categories of `permissions.devices` that this panpak implements (each gives the hot-plug notices of §3.1.5; `camera` also the camera), and the names that are
 /// reserved for categories that give access to device files and are not implemented: a reader that finds one of them, or a name it does not know, says "update panpak".
 pub const DEVICE_CATEGORIES: &[&str] = &["gamepad", "camera"];
 pub const DEVICE_CATEGORIES_RESERVED: &[&str] = &["input", "usb"];
@@ -226,7 +226,7 @@ pub fn validate_app_id(id: &str) -> Result<()> {
 
 /// Characters that must never reach a terminal, a file name or a .desktop file:
 /// controls (C0, DEL, C1), line and paragraph separators, bidirectional controls.
-fn is_unsafe_char(c: char) -> bool {
+pub(crate) fn is_unsafe_char(c: char) -> bool {
     c.is_control()
         || matches!(c, '\u{2028}' | '\u{2029}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
@@ -578,6 +578,27 @@ pub fn validate_manifest(man: &Manifest) -> Result<()> {
         }
     }
     if let Some(p) = &man.permissions {
+        // PANPAK-FORMAT.md §3.1.13: a closed list of values (the profiles of `inner_sandbox`); a value of the right form that this panpak does not know
+        // needs a newer one.
+        if let Some(v) = &p.inner_sandbox {
+            if v.is_empty()
+                || v.len() > 32
+                || !v
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+            {
+                return Err(bad_field(
+                    "permissions.inner_sandbox",
+                    "must be 1 to 32 characters of a-z, 0-9 and -",
+                ));
+            }
+            if crate::inner_sandbox::profile(v).is_none() {
+                return Err(coded(
+                    ErrorCode::E0002,
+                    format!("this package keeps its own sandbox of the kind {v:?}, which this panpak does not know: update panpak to the latest version"),
+                ));
+            }
+        }
         for s in p.sockets_allow.iter().flatten() {
             if s.is_empty() || s.len() > MAX_PATH_LEN || s.chars().any(char::is_control) {
                 return Err(bad_field(
@@ -665,6 +686,36 @@ mod tests {
         // And `pack` says why before it gets there.
         let e = crate::check_panpak_toml_schema("[app]\nid = \"org.example.a\"\nname = \"A\"\nversion = \"1\"\nentry = \"bin/a\"\n[permissions]\ndevices = true\n").unwrap_err().to_string();
         assert!(e.contains("list of categories"), "{e}");
+    }
+
+    #[test]
+    fn inner_sandbox_takes_the_known_profiles_and_a_newer_one_needs_update_panpak() {
+        let man = |v: &str| -> Manifest {
+            toml::from_str(&format!("[app]\nid = \"org.example.a\"\nname = \"A\"\nversion = \"1\"\nentry = \"bin/a\"\n[permissions]\ninner_sandbox = {v}\n")).unwrap()
+        };
+        for p in crate::inner_sandbox::PROFILES {
+            assert!(
+                validate_manifest(&man(&format!("{:?}", p.name))).is_ok(),
+                "{}",
+                p.name
+            );
+        }
+        // A value of the right form that this panpak does not know: a newer one may.
+        for v in ["\"firefox\"", "\"webkit-2\""] {
+            let e = validate_manifest(&man(v)).unwrap_err();
+            assert_eq!(code_of(&e, ErrorCode::E0001), ErrorCode::E0002, "{v}");
+            assert!(e.to_string().contains("update panpak"), "{v}: {e}");
+        }
+        // A value of the wrong form is malformed.
+        for v in [
+            "\"\"",
+            "\"Chromium\"",
+            "\"a b\"",
+            &format!("\"{}\"", "a".repeat(33)),
+        ] {
+            let e = validate_manifest(&man(v)).unwrap_err();
+            assert_eq!(code_of(&e, ErrorCode::E0001), ErrorCode::E0007, "{v}");
+        }
     }
 
     use super::*;

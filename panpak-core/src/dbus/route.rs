@@ -10,10 +10,14 @@
 //! - messages for a name of the app or for the unique name of another connection of the app: delivered here, with the sender field set;
 //! - `org.freedesktop.portal.OpenURI` calls: not passed on, handed to the opener (`Out::Open`);
 //! - calls to `org.freedesktop.host.portal.Registry` from the app: refused (only the router registers the app's identity with the portal);
-//! - the first thing after `Hello`: the router registers the identity `panpak.<id>` and, for a name `org.mpris.MediaPlayer2.*`, asks the host for an alias.
+//! - the first thing after `Hello`: the router registers the identity `panpak.<id>` and, for a name `org.mpris.MediaPlayer2.*`, asks the host for an alias;
+//! - calls to the input contexts of the input method portals (IBus, Fcitx): a connection reaches only the contexts it made, which the router learns
+//!   from the answers to its `CreateInputContext` (§9.5 list 1), whatever name the call is addressed to, and only on the portal that made them
+//!   (the call goes to the unique name of the portal that answered).
 //!
-//! The router never decides what the app may do on the host bus: whatever it does not serve goes to the proxy, which filters. It never
-//! reads a body except for the calls above, so that a message it does not understand is a message it passes on.
+//! The router decides what the app may do on the host bus only for the calls above, for the portal interfaces that need the identity of the app, and for
+//! the `Properties` of the portal object (§9.5): whatever else it does not serve goes to the proxy, which filters. It reads a body only for those calls,
+//! so that a message it does not understand is a message it passes on.
 
 use super::wire::{
     encode_message, encode_with_body, parse_head, parse_message, reply_serial_offset,
@@ -61,11 +65,25 @@ const MAX_HELD_BYTES: usize = 1 << 20;
 const SETTINGS_IFACE: &str = "org.freedesktop.portal.Settings";
 const INHIBIT_IFACE: &str = "org.freedesktop.portal.Inhibit";
 const SESSION_IFACE: &str = "org.freedesktop.portal.Session";
+pub const PRINT_IFACE: &str = "org.freedesktop.portal.Print";
+pub const SCREENCAST_IFACE: &str = "org.freedesktop.portal.ScreenCast";
+pub const NOTIFICATION_IFACE: &str = "org.freedesktop.portal.Notification";
+pub const CAMERA_IFACE: &str = "org.freedesktop.portal.Camera";
+const PROPERTIES_IFACE: &str = "org.freedesktop.DBus.Properties";
+/// The interfaces whose `CreateInputContext` makes an input context, on the IBus and the Fcitx portal (§9.5 list 1).
+const IBUS_PORTAL_IFACE: &str = "org.freedesktop.IBus.Portal";
+const FCITX_IM_IFACE: &str = "org.fcitx.Fcitx.InputMethod1";
+/// Where the input contexts are: below the main object of IBus (not the object itself), and the node of the Fcitx contexts with every path below it.
+const IBUS_CONTEXTS: &str = "/org/freedesktop/IBus/";
+const FCITX_CONTEXTS: &str = "/org/freedesktop/portal/inputcontext";
+/// The most input contexts one connection keeps, and the most `CreateInputContext` calls of one connection that wait for their answer.
+const MAX_CONTEXTS: usize = 256;
+const MAX_CREATING: usize = 16;
 const PORTAL_IFACE_PREFIX: &str = "org.freedesktop.portal.";
 /// The portal that keeps its own list of callers by their app id (documents), not by `Register`: not part of the identity rule.
 const DOCUMENTS: &str = "org.freedesktop.portal.Documents";
 /// The portal interfaces that stay open when the portal did not give the app an identity: appearance, the inhibit calls, the two the router serves,
-/// and the requests and sessions of those. Every other `org.freedesktop.portal.*` interface (notifications, and the portals of tomorrow) is closed.
+/// and the requests and sessions of those. Every other `org.freedesktop.portal.*` interface (notifications, the camera, and the portals of tomorrow) is closed.
 const OPEN_WITHOUT_IDENTITY: [&str; 6] = [
     SETTINGS_IFACE,
     INHIBIT_IFACE,
@@ -115,6 +133,11 @@ pub struct Config {
     /// Serve `FileChooser` here and answer its `version` property with this number (hand the dialog to the actor); `None` leaves the interface to the host,
     /// where the rules refuse it.
     pub file_chooser: Option<u32>,
+    /// Portal interfaces whose `Properties.Get`/`GetAll` the router forwards to the host only when the app has identity: the interfaces of lists 1 and 2
+    /// of §9.5 that need it (`Print`, `ScreenCast`, and, with the manifest permission, `Notification` and `Camera`). `Settings` and `Inhibit` are open without identity
+    /// and are not listed here; `OpenURI` and `FileChooser` are answered by the router itself. The set keeps the router's view of what is open in step with
+    /// the `--call` rules of the proxy (`rules::proxy_args`).
+    pub portal_open: std::collections::BTreeSet<String>,
 }
 
 /// `org.mpris.MediaPlayer2.panpak.<id>` with dots and dashes of the id turned into `_`.
@@ -279,11 +302,33 @@ fn parse_rule(s: &str) -> Option<Rule> {
     Some(r)
 }
 
+/// The answer of [`Router::input_context_call`].
+enum ContextCall {
+    /// Not a call to an input context, or one of the app itself: the ordinary way.
+    Pass,
+    /// Refused, and the app has its answer.
+    Refused,
+    /// A context of this connection: the call goes up as this, addressed to the portal that made the context.
+    To(Vec<u8>),
+}
+
 /// The answer of [`Router::identity_gate`].
 enum Gate {
     Pass,
     Hold,
     Deny,
+}
+
+/// The answer of [`Router::portal_prop_decide`] for a `Properties` call on the portal object (rule *Properties*, §9.5).
+enum PropDecide {
+    /// The router answers the call itself (the `version` of `OpenURI` or `FileChooser`); it never reaches the host.
+    Answer(Vec<u8>),
+    /// The interface is open to this app: pass the call to the host, which answers it.
+    Forward,
+    /// The interface needs the identity and the answer to `Register` has not arrived: wait.
+    Hold,
+    /// Refuse with `NotAllowed` and do not pass it on.
+    Refuse,
 }
 
 const NOT_ALLOWED_TEXT: &str = "this app has no identity for the portals";
@@ -323,6 +368,20 @@ struct Client {
     /// no call of the app and no other call of the router can pass for it, and it does not depend on the table of `calls`.
     register_up: Option<u32>,
     identity: Identity,
+    /// The input contexts this connection made, with the unique name of the portal that made each: the only paths of the input method portals it
+    /// may call, and only there.
+    contexts: HashMap<String, String>,
+    /// Calls of `CreateInputContext` that wait for their answer, with `true` for IBus: by the number of the app until the call goes to the host
+    /// (`creating_app`), then by the number it went up with (`creating`), so that no other answer can pass for theirs.
+    creating_app: std::collections::BTreeMap<u32, bool>,
+    creating: std::collections::BTreeMap<u32, bool>,
+}
+
+/// A path where the input method portals keep their input contexts.
+fn context_path(p: &str) -> bool {
+    p.starts_with(IBUS_CONTEXTS)
+        || p.strip_prefix(FCITX_CONTEXTS)
+            .is_some_and(|r| r.is_empty() || r.starts_with('/'))
 }
 
 /// The most calls waiting for a reply whose numbers are remembered for a connection.
@@ -791,9 +850,44 @@ impl<F> Router<F> {
         if let Some(outs) = self.register_answer(c, &msg) {
             return self.number_up(outs);
         }
+        let made = self.context_made(c, &msg);
         let msg = self.give_back_serial(c, msg);
-        let outs = self.handle_up(c, msg);
+        let mut outs = self.handle_up(c, msg);
+        outs.extend(made.map(Out::Log));
         self.number_up(outs)
+    }
+
+    /// If `msg` answers a `CreateInputContext` of this connection (by the number the call went up with), the path it gives becomes one of the
+    /// connection's input contexts, when it is where that portal keeps them. A line for the log when it is not kept.
+    fn context_made(&mut self, c: ClientId, msg: &Msg<F>) -> Option<String> {
+        if !matches!(msg.raw.get(1), Some(&RETURN) | Some(&ERROR)) || msg.raw.first() != Some(&b'l')
+        {
+            return None;
+        }
+        let at = reply_serial_offset(&msg.raw)?;
+        let now = u32::from_le_bytes(msg.raw.get(at..at + 4)?.try_into().ok()?);
+        let ibus = self.clients.get_mut(&c)?.creating.remove(&now)?;
+        if msg.raw[1] != RETURN {
+            return None;
+        }
+        let full = parse_message(&msg.raw, msg.fds.len(), &self.lim).ok()?;
+        let (Some(Value::Path(p)), Some(owner)) = (full.body.first(), full.sender.clone()) else {
+            return Some("an answer to CreateInputContext without a path or a sender".into());
+        };
+        let fits = if ibus {
+            p.starts_with(IBUS_CONTEXTS)
+        } else {
+            p.strip_prefix(FCITX_CONTEXTS)
+                .is_some_and(|r| r.starts_with('/'))
+        };
+        let cl = self.clients.get_mut(&c)?;
+        if !fits || !valid_unique(&owner) || cl.contexts.len() >= MAX_CONTEXTS {
+            return Some(format!(
+                "the input context {p} is not kept: not where the portal keeps them, or too many"
+            ));
+        }
+        cl.contexts.insert(p.clone(), owner);
+        None
     }
 
     /// The answer to the router's own `Register`, if `msg` is it (by the number the call went up with): what the portal said decides the identity of the
@@ -856,6 +950,7 @@ impl<F> Router<F> {
 
     /// Give the messages that go to the host side their numbers, in the order they go.
     fn number_up(&mut self, mut outs: Vec<Out<F>>) -> Vec<Out<F>> {
+        let lim = &self.lim;
         for o in outs.iter_mut() {
             let Out::Up(c, m) = o else { continue };
             let Some(cl) = self.clients.get_mut(c) else {
@@ -870,6 +965,21 @@ impl<F> Router<F> {
             m.raw[8..12].copy_from_slice(&new.to_le_bytes());
             if m.raw[1] == CALL && cl.register == Some(old) && cl.register_up.is_none() {
                 cl.register_up = Some(new);
+            }
+            // A `CreateInputContext` gets its answer known by the new number; another call of the app with the same number is not it.
+            if m.raw[1] == CALL && cl.creating_app.contains_key(&old) {
+                if let Ok(h) = parse_head(&m.raw, m.fds.len(), lim) {
+                    let iface = h.msg.interface.as_deref();
+                    if h.msg.member.as_deref() == Some("CreateInputContext")
+                        && matches!(iface, Some(IBUS_PORTAL_IFACE | FCITX_IM_IFACE))
+                    {
+                        cl.creating_app.remove(&old);
+                        cl.creating.insert(new, iface == Some(IBUS_PORTAL_IFACE));
+                        if cl.creating.len() > MAX_CREATING {
+                            cl.creating.pop_first();
+                        }
+                    }
+                }
             }
             if m.raw[1] == CALL && m.raw[2] & 1 == 0 {
                 cl.calls.insert(new, old);
@@ -1043,6 +1153,13 @@ impl<F> Router<F> {
                     outs.push(Out::Log("the app called the host registry: refused".into()));
                     return outs;
                 }
+                // A call to the `Properties` of the portal object (named, or with no interface field and the member `Get`, `GetAll` or `Set`): the router
+                // decides it by the interface in the body (rule *Properties*, §9.5), the proxy cannot. Every other `Properties` call goes its ordinary way.
+                let prop_on_portal = self.is_portal(c, dest.as_deref())
+                    && m.path.as_deref() == Some(PORTAL_PATH)
+                    && (iface == PROPERTIES_IFACE
+                        || (iface.is_empty()
+                            && matches!(m.member.as_deref(), Some("Get" | "GetAll" | "Set"))));
                 // The order of the calls of one connection is kept: while an earlier call waits, the ones after it wait behind it.
                 let behind = self
                     .clients
@@ -1051,6 +1168,16 @@ impl<F> Router<F> {
                     && self.held.get(&c).is_some_and(|q| !q.is_empty());
                 let gate = if behind {
                     Gate::Hold
+                } else if prop_on_portal {
+                    match self.portal_prop_decide(c, &m, &msg) {
+                        PropDecide::Answer(raw) => {
+                            outs.push(app(c, raw));
+                            return outs;
+                        }
+                        PropDecide::Forward => Gate::Pass,
+                        PropDecide::Hold => Gate::Hold,
+                        PropDecide::Refuse => Gate::Deny,
+                    }
                 } else {
                     self.identity_gate(c, dest.as_deref(), &iface)
                 };
@@ -1092,6 +1219,14 @@ impl<F> Router<F> {
                         return outs;
                     }
                 }
+                match self.input_context_call(c, &h, &msg.raw, &iface, &mut outs) {
+                    ContextCall::Pass => {}
+                    ContextCall::Refused => return outs,
+                    ContextCall::To(raw) => {
+                        outs.push(Out::Up(c, Msg { raw, fds: msg.fds }));
+                        return outs;
+                    }
+                }
                 if iface == OPENURI_IFACE && self.cfg.open_uri {
                     self.open_uri(c, &h, &msg, &mut outs);
                     return outs;
@@ -1105,18 +1240,6 @@ impl<F> Router<F> {
                         if self.close_chooser(c, &m, path, &mut outs) {
                             return outs;
                         }
-                    }
-                }
-                // GTK reads the version of the OpenURI interface before it uses the portal (without it, a click on a link does nothing). The router answers
-                // for that one interface; every other interface stays with the host (where the rules refuse it), so the file chooser is not reached.
-                if iface == "org.freedesktop.DBus.Properties"
-                    && (self.cfg.open_uri || self.cfg.file_chooser.is_some())
-                    && self.is_portal(c, dest.as_deref())
-                    && m.path.as_deref() == Some(PORTAL_PATH)
-                {
-                    if let Some(raw) = self.portal_properties(c, &m, &msg) {
-                        outs.push(app(c, raw));
-                        return outs;
                     }
                 }
                 if dest.as_deref() == Some(BUS) {
@@ -1463,6 +1586,76 @@ impl<F> Router<F> {
         }
     }
 
+    /// The input contexts of the input method portals (§9.5 list 1). A call to a path where the portals keep their contexts is refused, whatever name it
+    /// is addressed to (the portal's name, the unique name of its owner, another, none), unless the path is a context this connection made or the call is
+    /// for a name or connection of this app. The node of the Fcitx contexts is never one. A call to a context of this connection goes to the unique name
+    /// of the portal that made it, and only there: after a restart of the portal the old name is gone, so an old path cannot reach a context of the new
+    /// portal. `CreateInputContext` is noted so that its answer gives the connection its context; when the app closes one of its contexts, the router
+    /// forgets it.
+    fn input_context_call(
+        &mut self,
+        c: ClientId,
+        h: &Head,
+        raw: &[u8],
+        iface: &str,
+        outs: &mut Vec<Out<F>>,
+    ) -> ContextCall {
+        let m = &h.msg;
+        let dest = m.destination.as_deref();
+        if dest.is_some_and(|d| self.names.contains_key(d) || self.by_unique.contains_key(d)) {
+            return ContextCall::Pass;
+        }
+        let member = m.member.as_deref().unwrap_or_default();
+        let Some(cl) = self.clients.get_mut(&c) else {
+            return ContextCall::Pass;
+        };
+        if member == "CreateInputContext"
+            && matches!(iface, IBUS_PORTAL_IFACE | FCITX_IM_IFACE)
+            && m.flags & FLAG_NO_REPLY == 0
+        {
+            cl.creating_app.insert(m.serial, iface == IBUS_PORTAL_IFACE);
+            if cl.creating_app.len() > MAX_CREATING {
+                cl.creating_app.pop_first();
+            }
+        }
+        let Some(path) = m.path.as_deref().filter(|p| context_path(p)) else {
+            return ContextCall::Pass;
+        };
+        let owner = cl.contexts.get(path).cloned();
+        // A context of this connection, addressed to its owner, to a well-known name or to no name; a call addressed to another unique name is refused.
+        let to = owner.filter(|o| dest.is_none_or(|d| d == o || !d.starts_with(':')));
+        if let Some(o) = to {
+            if matches!(
+                (iface, member),
+                ("org.freedesktop.IBus.Service", "Destroy")
+                    | ("org.freedesktop.IBus.InputContext", "Destroy")
+                    | ("org.fcitx.Fcitx.InputContext1", "DestroyIC")
+            ) {
+                cl.contexts.remove(path);
+            }
+            if dest == Some(o.as_str()) {
+                return ContextCall::Pass;
+            }
+            let mut to = m.clone();
+            to.destination = Some(o);
+            if let Ok(raw) = encode_with_body(&to, &raw[h.body_start..h.body_start + h.body_len]) {
+                return ContextCall::To(raw);
+            }
+        }
+        if let Some(raw) = self.error_msg(
+            c,
+            m,
+            "org.freedesktop.DBus.Error.AccessDenied",
+            "this connection did not make this input context on this portal",
+        ) {
+            outs.push(app(c, raw));
+        }
+        outs.push(Out::Log(format!(
+            "a call to {path}, an input context this connection did not make on the portal called, refused"
+        )));
+        ContextCall::Refused
+    }
+
     /// The opener answered. `Ok` means the address was handed to the system; `Err(text)` says why not.
     /// The destination is the portal: its well-known name, or the unique name of its owner (a GDBusProxy resolves the name once and then uses the owner).
     fn is_portal(&self, c: ClientId, dest: Option<&str>) -> bool {
@@ -1478,18 +1671,68 @@ impl<F> Router<F> {
         }
     }
 
-    /// `Properties.Get` and `GetAll` of the portal interfaces this router serves: `version` is 3 for `OpenURI` and the number in the configuration for
-    /// `FileChooser`. None for anything else (the call then goes to the host, where the rules refuse it).
-    fn portal_properties(&mut self, c: ClientId, m: &Message, msg: &Msg<F>) -> Option<Vec<u8>> {
-        let member = m.member.as_deref()?;
-        if member != "Get" && member != "GetAll" {
-            return None;
+    /// What to do with a `Properties.Get`/`GetAll`/`Set` call on the portal object (rule *Properties*, §9.5). The router decides by the interface named in
+    /// the body, because the proxy cannot select a call by its arguments. It refuses, and never passes on, a call whose body it cannot read, whose signature
+    /// is not the one of the method, whose interface name is empty, a call with no interface field, and `Set`. `OpenURI` and `FileChooser` are answered here
+    /// and never reach the host. `Settings` and `Inhibit` are open without identity. `Print`, `ScreenCast` and the interfaces a permission opens
+    /// (`portal_open`) are forwarded only when the app has identity; while the answer to `Register` is pending they wait.
+    fn portal_prop_decide(&mut self, c: ClientId, m: &Message, msg: &Msg<F>) -> PropDecide {
+        let member = m.member.as_deref().unwrap_or_default();
+        // A call with no interface field and the member Get/GetAll/Set is refused outright; Set is refused; nothing else is a property read.
+        if m.interface.as_deref().unwrap_or_default().is_empty()
+            || (member != "Get" && member != "GetAll")
+        {
+            return PropDecide::Refuse;
         }
-        let full = parse_message(&msg.raw, msg.fds.len(), &self.lim).ok()?;
-        let Some(Value::Str(i)) = full.body.first() else {
-            return None;
+        let want_sig = if member == "Get" { "ss" } else { "s" };
+        if m.signature != want_sig {
+            return PropDecide::Refuse;
+        }
+        let Ok(full) = parse_message(&msg.raw, msg.fds.len(), &self.lim) else {
+            return PropDecide::Refuse;
         };
-        let number = match i.as_str() {
+        let Some(Value::Str(iface)) = full.body.first() else {
+            return PropDecide::Refuse;
+        };
+        if iface.is_empty() {
+            return PropDecide::Refuse;
+        }
+        let iface = iface.clone();
+        // OpenURI and FileChooser: answered here, their properties never reach the host.
+        if (iface == OPENURI_IFACE && self.cfg.open_uri)
+            || (iface == crate::filechooser::IFACE && self.cfg.file_chooser.is_some())
+        {
+            return match self.prop_version_reply(c, m, member, &iface, &full) {
+                Some(raw) => PropDecide::Answer(raw),
+                None => PropDecide::Refuse,
+            };
+        }
+        // Settings and Inhibit are open without identity; their properties go to the host.
+        if iface == SETTINGS_IFACE || iface == INHIBIT_IFACE {
+            return PropDecide::Forward;
+        }
+        // Print, ScreenCast and the interfaces a permission opens: open only with identity.
+        if self.cfg.portal_open.contains(&iface) {
+            return match self.clients.get(&c).map(|cl| cl.identity) {
+                Some(Identity::Open | Identity::Registered) => PropDecide::Forward,
+                Some(Identity::Pending) => PropDecide::Hold,
+                _ => PropDecide::Refuse,
+            };
+        }
+        PropDecide::Refuse
+    }
+
+    /// The reply for `Properties.Get(iface, "version")` or `GetAll(iface)` of an interface the router serves: `version` is 3 for `OpenURI` and the number in
+    /// the configuration for `FileChooser`. `None` for a property other than `version` (the caller then refuses: these properties never reach the host).
+    fn prop_version_reply(
+        &mut self,
+        c: ClientId,
+        m: &Message,
+        member: &str,
+        iface: &str,
+        full: &Message,
+    ) -> Option<Vec<u8>> {
+        let number = match iface {
             OPENURI_IFACE if self.cfg.open_uri => 3,
             crate::filechooser::IFACE => self.cfg.file_chooser?,
             _ => return None,
@@ -1938,6 +2181,10 @@ mod tests {
             mpris_alias: Some(mpris_alias("org.example.App")),
             open_uri: true,
             file_chooser: Some(4),
+            portal_open: [PRINT_IFACE, SCREENCAST_IFACE]
+                .into_iter()
+                .map(String::from)
+                .collect(),
         }
     }
 
@@ -2079,6 +2326,30 @@ mod tests {
         )
     }
 
+    /// A connection whose identity the portal accepted (`Registered`).
+    fn registered(r: &mut R, n: u32) -> ClientId {
+        let (c, reg) = hello_pending(r, n);
+        let outs = r.from_up(c, msg(reply_to(reg, &format!(":1.{n}"), "", vec![])));
+        assert!(
+            apps(&outs, c).is_empty(),
+            "the Register reply is not for the app"
+        );
+        c
+    }
+
+    /// A `Properties.Get(iface, "version")` on the portal object.
+    fn prop_get(serial: u32, iface: &str) -> Vec<u8> {
+        call(
+            serial,
+            PORTAL,
+            PORTAL_PATH,
+            "org.freedesktop.DBus.Properties",
+            "Get",
+            "ss",
+            vec![Value::str(iface), Value::str("version")],
+        )
+    }
+
     fn not_allowed(outs: &[Out<()>], c: ClientId, serial: u32) -> bool {
         apps(outs, c).iter().any(|m| {
             m.kind == ERROR
@@ -2146,13 +2417,12 @@ mod tests {
             ups(&outs, c).is_empty() && apps(&outs, c).is_empty(),
             "{outs:?}"
         );
-        // Open: appearance, the inhibit calls, the requests; and the properties of any object.
+        // Open: appearance, the inhibit calls, the requests and sessions.
         for (iface, member) in [
             ("org.freedesktop.portal.Settings", "ReadOne"),
             ("org.freedesktop.portal.Inhibit", "Inhibit"),
             ("org.freedesktop.portal.Request", "Close"),
             ("org.freedesktop.portal.Session", "Close"),
-            ("org.freedesktop.DBus.Properties", "Get"),
         ] {
             let raw = call(20, PORTAL, PORTAL_PATH, iface, member, "", vec![]);
             let outs = r.from_app(c, msg(raw.clone()));
@@ -2162,6 +2432,38 @@ mod tests {
             );
             assert!(!not_allowed(&outs, c, 20), "{iface}");
         }
+        // Properties of an open interface (Settings) reach the host; of a closed one (Camera) the router refuses them itself.
+        let settings_props = call(
+            22,
+            PORTAL,
+            PORTAL_PATH,
+            "org.freedesktop.DBus.Properties",
+            "Get",
+            "ss",
+            vec![Value::str(SETTINGS_IFACE), Value::str("version")],
+        );
+        let outs = r.from_app(c, msg(settings_props));
+        assert!(
+            !ups(&outs, c).is_empty() && !not_allowed(&outs, c, 22),
+            "{outs:?}"
+        );
+        let camera_props = call(
+            23,
+            PORTAL,
+            PORTAL_PATH,
+            "org.freedesktop.DBus.Properties",
+            "Get",
+            "ss",
+            vec![
+                Value::str("org.freedesktop.portal.Camera"),
+                Value::str("version"),
+            ],
+        );
+        let outs = r.from_app(c, msg(camera_props));
+        assert!(
+            ups(&outs, c).is_empty() && not_allowed(&outs, c, 23),
+            "{outs:?}"
+        );
         // The documents portal is not part of this rule.
         let outs = r.from_app(
             c,
@@ -2836,26 +3138,198 @@ mod tests {
             );
             assert_eq!(apps(&outs, c).len(), 1, "{member}");
         }
-        // Another interface, or another property: to the host (where it is refused).
-        for args in [
-            vec![
-                Value::str("org.freedesktop.portal.Settings"),
-                Value::str("version"),
-            ],
+        // An open interface (Settings): the properties go to the host, which answers them.
+        let raw = call(
+            31,
+            PORTAL,
+            PORTAL_PATH,
+            "org.freedesktop.DBus.Properties",
+            "Get",
+            "ss",
+            vec![Value::str(SETTINGS_IFACE), Value::str("version")],
+        );
+        let outs = r.from_app(c, msg(raw));
+        assert!(outs.iter().any(|o| matches!(o, Out::Up(..))), "{outs:?}");
+        assert!(!not_allowed(&outs, c, 31), "{outs:?}");
+        // A property of OpenURI other than version: the router refuses it and it never reaches the host (OpenURI properties are answered here).
+        let raw = call(
+            32,
+            PORTAL,
+            PORTAL_PATH,
+            "org.freedesktop.DBus.Properties",
+            "Get",
+            "ss",
             vec![Value::str(OPENURI_IFACE), Value::str("other")],
-        ] {
+        );
+        let outs = r.from_app(c, msg(raw));
+        assert!(ups(&outs, c).is_empty(), "{outs:?}");
+        assert!(not_allowed(&outs, c, 32), "{outs:?}");
+    }
+
+    #[test]
+    fn print_and_screencast_reach_the_host_for_an_app_with_identity() {
+        let mut r = R::new(config());
+        let c = registered(&mut r, 5);
+        for iface in [PRINT_IFACE, SCREENCAST_IFACE] {
             let raw = call(
-                31,
+                10,
                 PORTAL,
                 PORTAL_PATH,
-                "org.freedesktop.DBus.Properties",
-                "Get",
-                "ss",
-                args,
+                iface,
+                "CreateSession",
+                "a{sv}",
+                vec![Value::Array("{sv}".into(), vec![])],
             );
             let outs = r.from_app(c, msg(raw));
-            assert!(outs.iter().any(|o| matches!(o, Out::Up(..))), "{outs:?}");
+            assert!(!ups(&outs, c).is_empty(), "{iface}: forwarded to the host");
+            assert!(!not_allowed(&outs, c, 10), "{iface}");
         }
+    }
+
+    #[test]
+    fn the_properties_of_print_and_screencast_need_the_identity() {
+        // Pending: the call waits for the answer to Register.
+        let mut r = R::new(config());
+        let (c, reg) = hello_pending(&mut r, 5);
+        let outs = r.from_app(c, msg(prop_get(30, PRINT_IFACE)));
+        assert!(
+            ups(&outs, c).is_empty() && apps(&outs, c).is_empty(),
+            "held: {outs:?}"
+        );
+        // The portal accepts the identity: the held call then goes to the host.
+        let outs = r.from_up(c, msg(reply_to(reg, ":1.5", "", vec![])));
+        assert!(
+            ups(&outs, c)
+                .iter()
+                .any(|raw| parsed(raw).member.as_deref() == Some("Get")),
+            "the held properties call is sent on: {outs:?}"
+        );
+        // Registered: ScreenCast properties go straight to the host.
+        let outs = r.from_app(c, msg(prop_get(31, SCREENCAST_IFACE)));
+        assert!(
+            !ups(&outs, c).is_empty() && !not_allowed(&outs, c, 31),
+            "{outs:?}"
+        );
+    }
+
+    #[test]
+    fn the_camera_is_open_only_when_the_config_lists_it_and_needs_the_identity() {
+        let with_camera = || {
+            let mut cfg = config();
+            cfg.portal_open.insert(CAMERA_IFACE.into());
+            cfg
+        };
+        // With the category: the properties and the calls reach the host once the portal knows the app.
+        let mut r = R::new(with_camera());
+        let c = registered(&mut r, 5);
+        let outs = r.from_app(c, msg(prop_get(30, CAMERA_IFACE)));
+        assert!(
+            !ups(&outs, c).is_empty() && !not_allowed(&outs, c, 30),
+            "{outs:?}"
+        );
+        // Without it (the config of every other app): the router refuses the properties itself.
+        let mut r = R::new(config());
+        let c = registered(&mut r, 5);
+        let outs = r.from_app(c, msg(prop_get(31, CAMERA_IFACE)));
+        assert!(
+            ups(&outs, c).is_empty() && not_allowed(&outs, c, 31),
+            "{outs:?}"
+        );
+        // With the category but an identity the portal refused: closed, as for every portal outside OPEN_WITHOUT_IDENTITY.
+        let mut r = R::new(with_camera());
+        let (c, reg) = hello_pending(&mut r, 5);
+        r.from_up(
+            c,
+            msg(error_to(reg, ":1.5", "org.freedesktop.portal.Error.Failed")),
+        );
+        let outs = r.from_app(c, msg(prop_get(32, CAMERA_IFACE)));
+        assert!(
+            ups(&outs, c).is_empty() && not_allowed(&outs, c, 32),
+            "{outs:?}"
+        );
+        let access = call(
+            33,
+            PORTAL,
+            PORTAL_PATH,
+            CAMERA_IFACE,
+            "AccessCamera",
+            "a{sv}",
+            vec![Value::Array("{sv}".into(), vec![])],
+        );
+        let outs = r.from_app(c, msg(access));
+        assert!(
+            ups(&outs, c).is_empty() && not_allowed(&outs, c, 33),
+            "{outs:?}"
+        );
+    }
+
+    #[test]
+    fn a_refused_identity_refuses_the_properties_of_print() {
+        let mut r = R::new(config());
+        let (c, reg) = hello_pending(&mut r, 5);
+        r.from_up(
+            c,
+            msg(error_to(reg, ":1.5", "org.freedesktop.portal.Error.Failed")),
+        );
+        let outs = r.from_app(c, msg(prop_get(30, PRINT_IFACE)));
+        assert!(
+            ups(&outs, c).is_empty() && not_allowed(&outs, c, 30),
+            "{outs:?}"
+        );
+    }
+
+    #[test]
+    fn set_and_malformed_properties_on_the_portal_are_refused() {
+        let mut r = R::new(config());
+        let c = registered(&mut r, 5);
+        // Set is never answered.
+        let set = call(
+            30,
+            PORTAL,
+            PORTAL_PATH,
+            "org.freedesktop.DBus.Properties",
+            "Set",
+            "ssv",
+            vec![
+                Value::str(SETTINGS_IFACE),
+                Value::str("x"),
+                Value::variant(Value::U32(1)),
+            ],
+        );
+        let outs = r.from_app(c, msg(set));
+        assert!(
+            ups(&outs, c).is_empty() && not_allowed(&outs, c, 30),
+            "set: {outs:?}"
+        );
+        // A signature that is not the one of Get.
+        let bad_sig = call(
+            31,
+            PORTAL,
+            PORTAL_PATH,
+            "org.freedesktop.DBus.Properties",
+            "Get",
+            "s",
+            vec![Value::str(SETTINGS_IFACE)],
+        );
+        let outs = r.from_app(c, msg(bad_sig));
+        assert!(
+            ups(&outs, c).is_empty() && not_allowed(&outs, c, 31),
+            "signature: {outs:?}"
+        );
+        // An empty interface name.
+        let outs = r.from_app(c, msg(prop_get(32, "")));
+        assert!(
+            ups(&outs, c).is_empty() && not_allowed(&outs, c, 32),
+            "empty interface: {outs:?}"
+        );
+        // No interface field, member Get.
+        let mut m = parsed(&prop_get(33, SETTINGS_IFACE));
+        m.interface = None;
+        let outs = r.from_app(c, msg(encode_message(&m).unwrap()));
+        assert!(
+            ups(&outs, c).is_empty() && not_allowed(&outs, c, 33),
+            "no interface field: {outs:?}"
+        );
     }
 
     #[test]
@@ -3053,31 +3527,26 @@ mod tests {
             .len(),
             1
         );
-        // Not served: the call goes to the host, which refuses it.
+        // Not served: the router refuses the call, and it never reaches the host (so GTK cannot be steered to the host's file chooser, KL-7).
         let mut r2 = R::new(Config {
             file_chooser: None,
             ..config()
         });
         let c2 = connect(&mut r2, 5);
-        assert_eq!(
-            ups(
-                &r2.from_app(
-                    c2,
-                    msg(call(
-                        32,
-                        PORTAL,
-                        PORTAL_PATH,
-                        "org.freedesktop.DBus.Properties",
-                        "Get",
-                        "ss",
-                        args
-                    ))
-                ),
-                c2
-            )
-            .len(),
-            1
+        let outs = r2.from_app(
+            c2,
+            msg(call(
+                32,
+                PORTAL,
+                PORTAL_PATH,
+                "org.freedesktop.DBus.Properties",
+                "Get",
+                "ss",
+                args,
+            )),
         );
+        assert!(ups(&outs, c2).is_empty(), "{outs:?}");
+        assert!(not_allowed(&outs, c2, 32), "{outs:?}");
     }
 
     #[test]
@@ -3498,5 +3967,350 @@ mod tests {
             unnumbered(ups(&r.from_app(c, msg(raw.clone())), c)),
             unnumbered(vec![raw])
         );
+    }
+
+    const IBUS: &str = "org.freedesktop.portal.IBus";
+    const FCITX: &str = "org.freedesktop.portal.Fcitx";
+    const IBUS_IC: &str = "/org/freedesktop/IBus/InputContext_3";
+    const FCITX_IC: &str = "/org/freedesktop/portal/inputcontext/7";
+
+    /// The unique name of the owner of the IBus (or Fcitx) portal.
+    fn owner_of(ibus: bool) -> &'static str {
+        if ibus {
+            ":1.40"
+        } else {
+            ":1.41"
+        }
+    }
+
+    fn create_call(serial: u32, ibus: bool, dest: &str) -> Vec<u8> {
+        if ibus {
+            let body = vec![Value::str("gtk")];
+            call(
+                serial,
+                dest,
+                "/org/freedesktop/IBus",
+                IBUS_PORTAL_IFACE,
+                "CreateInputContext",
+                "s",
+                body,
+            )
+        } else {
+            let body = vec![Value::Array("(ss)".into(), vec![])];
+            let path = "/org/freedesktop/portal/inputmethod";
+            call(
+                serial,
+                dest,
+                path,
+                FCITX_IM_IFACE,
+                "CreateInputContext",
+                "a(ss)",
+                body,
+            )
+        }
+    }
+
+    /// The portal's answer to the call that went up with `up`, from its owner: the path of a context (with the uuid for Fcitx).
+    fn context_answer(r: &mut R, c: ClientId, up: u32, ibus: bool, path: &str) -> Vec<Out<()>> {
+        let mut m = new_message(RETURN, 79);
+        m.reply_serial = Some(up);
+        m.destination = r.unique_of(c).map(String::from);
+        m.sender = Some(owner_of(ibus).into());
+        m.signature = if ibus { "o" } else { "oay" }.into();
+        m.body = vec![Value::Path(path.into())];
+        if !ibus {
+            m.body.push(Value::Array("y".into(), vec![]));
+        }
+        r.from_up(c, msg(encode_message(&m).unwrap()))
+    }
+
+    /// `c` makes an input context, addressed to `dest`; the portal answers with `path`.
+    fn make_context(r: &mut R, c: ClientId, serial: u32, ibus: bool, dest: &str, path: &str) {
+        let up = parsed(&ups(&r.from_app(c, msg(create_call(serial, ibus, dest))), c)[0]).serial;
+        let outs = context_answer(r, c, up, ibus, path);
+        assert!(apps(&outs, c)
+            .iter()
+            .any(|m| m.reply_serial == Some(serial)));
+    }
+
+    /// Calls of an input method client on its context, the last one its end.
+    fn context_calls(ibus: bool, dest: &str, path: &str) -> Vec<Vec<u8>> {
+        let c = |s, iface, member, sig, body| call(s, dest, path, iface, member, sig, body);
+        let props = |s, member, sig, body| c(s, PROPERTIES_IFACE, member, sig, body);
+        if ibus {
+            let ctx = "org.freedesktop.IBus.InputContext";
+            vec![
+                props(20, "Get", "ss", vec![Value::str(ctx), Value::str("x")]),
+                props(
+                    21,
+                    "Set",
+                    "ssv",
+                    vec![
+                        Value::str(ctx),
+                        Value::str("y"),
+                        Value::variant(Value::U32(0)),
+                    ],
+                ),
+                c(22, ctx, "FocusIn", "", vec![]),
+                c(23, "org.freedesktop.IBus.Service", "Destroy", "", vec![]),
+            ]
+        } else {
+            let ctx = "org.fcitx.Fcitx.InputContext1";
+            vec![
+                c(
+                    20,
+                    "org.freedesktop.DBus.Introspectable",
+                    "Introspect",
+                    "",
+                    vec![],
+                ),
+                c(21, ctx, "FocusIn", "", vec![]),
+                c(22, ctx, "FocusOut", "", vec![]),
+                c(23, ctx, "DestroyIC", "", vec![]),
+            ]
+        }
+    }
+
+    fn access_denied(outs: &[Out<()>], c: ClientId, serial: u32) -> bool {
+        apps(outs, c).iter().any(|m| {
+            m.reply_serial == Some(serial)
+                && m.error_name.as_deref() == Some("org.freedesktop.DBus.Error.AccessDenied")
+        })
+    }
+
+    #[test]
+    fn an_input_context_answers_only_the_connection_that_made_it() {
+        // Addressed to the portal's name, and to the unique name of its owner (fcitx5-gtk calls its contexts so).
+        for (ibus, name, path) in [(true, IBUS, IBUS_IC), (false, FCITX, FCITX_IC)] {
+            for dest in [name, owner_of(ibus)] {
+                let mut r = R::new(config());
+                let a = registered(&mut r, 5);
+                let b = registered(&mut r, 6);
+                make_context(&mut r, a, 9, ibus, dest, path);
+                let calls = context_calls(ibus, dest, path);
+                let end = calls.len() - 1;
+                for (i, raw) in calls.into_iter().enumerate() {
+                    let serial = parsed(&raw).serial;
+                    // The other connection, before the maker ends the context.
+                    if i < end {
+                        let outs = r.from_app(b, msg(raw.clone()));
+                        assert!(
+                            ups(&outs, b).is_empty(),
+                            "{dest} {serial}: another connection reached the context"
+                        );
+                        assert!(access_denied(&outs, b, serial), "{dest} {serial}");
+                    }
+                    // The call of the maker goes to the portal that made the context, whatever name it was addressed to.
+                    let up = ups(&r.from_app(a, msg(raw.clone())), a);
+                    assert_eq!(
+                        up.len(),
+                        1,
+                        "{dest} {serial}: the maker of the context did not reach it"
+                    );
+                    assert_eq!(parsed(&up[0]).destination.as_deref(), Some(owner_of(ibus)));
+                    let (sent, went) = (parsed(&raw), parsed(&up[0]));
+                    assert_eq!(
+                        (went.path, went.member, went.body),
+                        (sent.path, sent.member, sent.body)
+                    );
+                }
+                // Its end takes the context away from its maker too.
+                let again = context_calls(ibus, dest, path).remove(0);
+                assert!(access_denied(&r.from_app(a, msg(again)), a, 20));
+                // The main objects stay open: the other connection makes a context of its own.
+                make_context(&mut r, b, 30, ibus, dest, &format!("{path}0"));
+            }
+        }
+    }
+
+    #[test]
+    fn a_context_is_reached_only_on_the_portal_that_made_it() {
+        // The portal starts again under a new unique name. Addressed to the portal's name, the call of `a` on its old path still goes to the
+        // old owner, which is gone; addressed to the new one, it is refused.
+        let mut r = R::new(config());
+        let a = registered(&mut r, 5);
+        make_context(&mut r, a, 9, true, IBUS, IBUS_IC);
+        let focus = |s, dest| {
+            call(
+                s,
+                dest,
+                IBUS_IC,
+                "org.freedesktop.IBus.InputContext",
+                "FocusIn",
+                "",
+                vec![],
+            )
+        };
+        let up = ups(&r.from_app(a, msg(focus(10, IBUS))), a);
+        assert_eq!(parsed(&up[0]).destination.as_deref(), Some(":1.40"));
+        let outs = r.from_app(a, msg(focus(11, ":1.50")));
+        assert!(ups(&outs, a).is_empty() && access_denied(&outs, a, 11));
+        // A call with no destination goes to the owner too.
+        let mut m = parsed(&focus(12, IBUS));
+        m.destination = None;
+        let up = ups(&r.from_app(a, msg(encode_message(&m).unwrap())), a);
+        assert_eq!(parsed(&up[0]).destination.as_deref(), Some(":1.40"));
+        // The IBus module of Qt ends its context with the Destroy of the input context interface: the context is gone after it.
+        let end = call(
+            13,
+            IBUS,
+            IBUS_IC,
+            "org.freedesktop.IBus.InputContext",
+            "Destroy",
+            "",
+            vec![],
+        );
+        assert_eq!(ups(&r.from_app(a, msg(end)), a).len(), 1);
+        assert!(access_denied(&r.from_app(a, msg(focus(14, IBUS))), a, 14));
+    }
+
+    #[test]
+    fn only_the_answer_to_create_input_context_gives_a_context() {
+        let mut r = R::new(config());
+        let (a, reg) = hello_pending(&mut r, 5);
+        // While the identity is pending, a ping and a CreateInputContext with the same number wait behind a call to the portal and go up together:
+        // the answer to the ping, with a path, is not taken for a context.
+        r.from_app(a, msg(notify(10)));
+        let ping = call(
+            11,
+            IBUS,
+            "/org/freedesktop/IBus",
+            "org.freedesktop.DBus.Peer",
+            "Ping",
+            "",
+            vec![],
+        );
+        r.from_app(a, msg(ping));
+        r.from_app(a, msg(create_call(11, true, IBUS)));
+        let outs = r.from_up(a, msg(reply_to(reg, ":1.5", "", vec![])));
+        let up: Vec<u32> = ups(&outs, a).iter().map(|raw| parsed(raw).serial).collect();
+        assert_eq!(up.len(), 3);
+        context_answer(
+            &mut r,
+            a,
+            up[1],
+            true,
+            "/org/freedesktop/IBus/InputContext_1",
+        );
+        context_answer(
+            &mut r,
+            a,
+            up[2],
+            true,
+            "/org/freedesktop/IBus/InputContext_2",
+        );
+        let get = |s, path| {
+            call(
+                s,
+                IBUS,
+                path,
+                PROPERTIES_IFACE,
+                "GetAll",
+                "s",
+                vec![Value::str("x")],
+            )
+        };
+        let refused = |r: &mut R, s, path| access_denied(&r.from_app(a, msg(get(s, path))), a, s);
+        assert!(refused(&mut r, 12, "/org/freedesktop/IBus/InputContext_1"));
+        assert_eq!(
+            ups(
+                &r.from_app(a, msg(get(13, "/org/freedesktop/IBus/InputContext_2"))),
+                a
+            )
+            .len(),
+            1
+        );
+        // An answer with a path where that portal does not keep its contexts, the node of the Fcitx contexts, and an error, give nothing.
+        for (s, path) in [
+            (14, "/org/freedesktop/IBus/InputContext_4"),
+            (15, FCITX_CONTEXTS),
+        ] {
+            let up = parsed(&ups(&r.from_app(a, msg(create_call(s, false, FCITX))), a)[0]).serial;
+            context_answer(&mut r, a, up, false, path);
+            assert!(refused(&mut r, s + 10, path), "{path}");
+        }
+        let up = parsed(&ups(&r.from_app(a, msg(create_call(16, true, IBUS))), a)[0]).serial;
+        let mut e = parsed(&error_to(up, ":1.5", "org.example.Error.Failed"));
+        (e.sender, e.signature, e.body) = (
+            Some(":1.40".into()),
+            "o".into(),
+            vec![Value::Path("/org/freedesktop/IBus/InputContext_5".into())],
+        );
+        r.from_up(a, msg(encode_message(&e).unwrap()));
+        assert!(refused(&mut r, 26, "/org/freedesktop/IBus/InputContext_5"));
+        // An answer whose sender is not a unique name gives nothing either.
+        let up = parsed(&ups(&r.from_app(a, msg(create_call(27, true, IBUS))), a)[0]).serial;
+        let path = Value::Path("/org/freedesktop/IBus/InputContext_6".into());
+        r.from_up(a, msg(reply_to(up, ":1.5", "o", vec![path])));
+        assert!(refused(&mut r, 28, "/org/freedesktop/IBus/InputContext_6"));
+        // The node of the Fcitx contexts is never a context.
+        make_context(&mut r, a, 17, false, FCITX, FCITX_IC);
+        let node = call(
+            18,
+            FCITX,
+            FCITX_CONTEXTS,
+            "org.freedesktop.DBus.Introspectable",
+            "Introspect",
+            "",
+            vec![],
+        );
+        assert!(access_denied(&r.from_app(a, msg(node)), a, 18));
+        // A call to a name of the app is the app's own business, whatever its path.
+        let (code, _) = request(&mut r, a, 19, "org.example.App", 0);
+        assert_eq!(code, 1);
+        let local = call(
+            20,
+            "org.example.App",
+            IBUS_IC,
+            PROPERTIES_IFACE,
+            "GetAll",
+            "s",
+            vec![Value::str("x")],
+        );
+        assert!(!access_denied(&r.from_app(a, msg(local)), a, 20));
+    }
+
+    #[test]
+    fn the_contexts_and_the_calls_that_make_them_are_bounded() {
+        let mut r = R::new(config());
+        let a = registered(&mut r, 5);
+        let path = |n: usize| format!("/org/freedesktop/IBus/InputContext_{n}");
+        let get = |s: u32, p: &str| {
+            call(
+                s,
+                IBUS,
+                p,
+                PROPERTIES_IFACE,
+                "GetAll",
+                "s",
+                vec![Value::str("x")],
+            )
+        };
+        // MAX_CONTEXTS are kept; the next one is not, and its maker cannot reach it (closed, not open).
+        for n in 0..MAX_CONTEXTS {
+            make_context(&mut r, a, 100 + n as u32, true, IBUS, &path(n));
+        }
+        make_context(&mut r, a, 1000, true, IBUS, &path(MAX_CONTEXTS));
+        assert!(access_denied(
+            &r.from_app(a, msg(get(1001, &path(MAX_CONTEXTS)))),
+            a,
+            1001
+        ));
+        assert_eq!(ups(&r.from_app(a, msg(get(1002, &path(0)))), a).len(), 1);
+        // MAX_CREATING calls wait for their answer; one more pushes out the oldest, whose late answer gives no context.
+        let b = registered(&mut r, 6);
+        let ups_of: Vec<u32> = (0..=MAX_CREATING as u32)
+            .map(|n| {
+                parsed(&ups(&r.from_app(b, msg(create_call(10 + n, true, IBUS))), b)[0]).serial
+            })
+            .collect();
+        context_answer(&mut r, b, ups_of[0], true, &path(500));
+        context_answer(&mut r, b, ups_of[MAX_CREATING], true, &path(501));
+        assert!(access_denied(
+            &r.from_app(b, msg(get(40, &path(500)))),
+            b,
+            40
+        ));
+        assert_eq!(ups(&r.from_app(b, msg(get(41, &path(501)))), b).len(), 1);
     }
 }

@@ -91,6 +91,11 @@ pub struct FileSource {
 impl FileSource {
     pub fn open(path: &Path) -> Result<Self> {
         let file = File::open(path).with_context(|| format!("open {}", path.display()))?;
+        Self::of(file)
+    }
+
+    /// A file already opened by the caller (for a file of a tree: `treefs::Tree::open_file`).
+    pub fn of(file: File) -> Result<Self> {
         let size = usize::try_from(file.metadata()?.len()).unwrap_or(usize::MAX);
         Ok(Self { file, size })
     }
@@ -447,9 +452,8 @@ pub struct DynamicLinks {
     pub runpath: Vec<String>,
 }
 
-/// The `DynamicLinks` of a file: `None` when it is not a little-endian ELF64 with section headers and a dynamic section that can be read.
-pub fn read_dynamic_links(path: &Path) -> Option<DynamicLinks> {
-    let src = FileSource::open(path).ok()?;
+/// The `DynamicLinks` of a file already opened: `None` when it is not a little-endian ELF64 with section headers and a dynamic section that can be read.
+pub fn dynamic_links_of(src: FileSource) -> Option<DynamicLinks> {
     if !is_elf64(&src) {
         return None;
     }
@@ -489,13 +493,18 @@ pub fn read_dynamic_links(path: &Path) -> Option<DynamicLinks> {
 }
 
 pub fn read_elf_info(path: &Path) -> Result<ElfInfo> {
-    let src = FileSource::open(path)?;
+    elf_info_of(FileSource::open(path)?).with_context(|| format!("read {}", path.display()))
+}
+
+/// `read_elf_info` of a file already opened.
+pub fn elf_info_of(src: FileSource) -> Result<ElfInfo> {
     if !is_elf64(&src) {
         return Ok(ElfInfo::default());
     }
     let secs = sections(&src)?;
     if secs.is_empty() {
-        let bytes = std::fs::read(path).with_context(|| format!("read {}", path.display()))?;
+        let mut bytes = Vec::new();
+        std::io::Read::read_to_end(&mut &src.file, &mut bytes)?;
         return Ok(ElfInfo {
             needs: crate::elf_needs_bytes(&bytes).unwrap_or_default(),
             runpath: Vec::new(),
@@ -513,7 +522,11 @@ pub fn read_elf_info(path: &Path) -> Result<ElfInfo> {
 /// SONAME, or one whose section headers are gone (stripped by `sstrip`): it is a library by its name only. Reads the first bytes, the section headers, the dynamic section
 /// and its string table, never the whole file.
 pub fn elf_soname(path: &Path) -> Option<Option<String>> {
-    let src = FileSource::open(path).ok()?;
+    soname_of(FileSource::open(path).ok()?)
+}
+
+/// `elf_soname` of a file already opened.
+pub fn soname_of(src: FileSource) -> Option<Option<String>> {
     if !is_elf64(&src) {
         return None;
     }

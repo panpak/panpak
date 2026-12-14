@@ -20,7 +20,9 @@ fn cli(dir: &Path, args: &[&str]) -> Output {
         .args(args)
         .current_dir(dir)
         .env("HOME", &home)
+        .env("XDG_CONFIG_HOME", home.join(".config"))
         .env("XDG_CACHE_HOME", home.join("cache"))
+        .env("XDG_DATA_HOME", home.join(".local/share"))
         .env_remove("PANPAK_SECRET_FILE")
         .stdin(std::process::Stdio::null())
         .output()
@@ -113,6 +115,201 @@ fn init_writes_a_recipe_and_a_lock_and_build_refuses_the_holes() {
     );
     let _ = Command::new("chmod").args(["-R", "u+w"]).arg(&d).output();
     let _ = fs::remove_dir_all(&d);
+}
+
+/// `cli` with another `panpak` program (a link to the one under test in another folder).
+fn cli_with(bin: &Path, dir: &Path, args: &[&str]) -> Output {
+    let home = dir.join("home");
+    fs::create_dir_all(home.join("cache")).unwrap();
+    Command::new(bin)
+        .env(
+            "DBUS_SESSION_BUS_ADDRESS",
+            "unix:path=/nonexistent/panpak-test-no-bus",
+        )
+        .args(args)
+        .current_dir(dir)
+        .env("HOME", &home)
+        .env("XDG_CONFIG_HOME", home.join(".config"))
+        .env("XDG_CACHE_HOME", home.join("cache"))
+        .env("XDG_DATA_HOME", home.join(".local/share"))
+        .env_remove("PANPAK_SECRET_FILE")
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn build_without_stub_embeds_the_runtime_next_to_the_program_and_installs_nothing() {
+    let d = lab("own-stub");
+    let proj = d.join("proj");
+    let o = cli(&d, &["init", proj.to_str().unwrap()]);
+    assert!(o.status.success(), "{}", text(&o));
+    let k = key(&d);
+    // The program in a folder of its own: a hard link keeps the folder that `current_exe` gives (a copy would be 100 MB).
+    let place = |name: &str| {
+        let dir = d.join(name);
+        fs::create_dir_all(&dir).unwrap();
+        let bin = dir.join("panpak");
+        if fs::hard_link(env!("CARGO_BIN_EXE_panpak"), &bin).is_err() {
+            fs::copy(env!("CARGO_BIN_EXE_panpak"), &bin).unwrap();
+        }
+        bin
+    };
+    let build = |bin: &Path| {
+        cli_with(
+            bin,
+            &d,
+            &[
+                "build",
+                proj.to_str().unwrap(),
+                "--secret-file",
+                k.to_str().unwrap(),
+            ],
+        )
+    };
+    let store = d.join("home/.local/share/panpak");
+    // No panpak-stub next to the program: an error that says to give one, also when the store has a runtime (it is not taken).
+    fs::create_dir_all(store.join("bin")).unwrap();
+    fs::write(store.join("bin/panpak-stub"), "x").unwrap();
+    let o = build(&place("alone"));
+    let t = text(&o);
+    assert!(
+        !o.status.success()
+            && t.contains("is not next to this panpak program")
+            && t.contains("--stub <file>"),
+        "{t}"
+    );
+    assert!(!store.join("runtimes").exists(), "a runtime was installed");
+    fs::remove_file(store.join("bin/panpak-stub")).unwrap();
+    // With one next to it, build goes on to the recipe (it stops at its holes), and still installs no runtime.
+    let bin = place("with-stub");
+    fs::write(bin.with_file_name("panpak-stub"), "x").unwrap();
+    let o = build(&bin);
+    let t = text(&o);
+    assert!(
+        !o.status.success() && t.contains("PANPAK-E6000") && !t.contains("is not next to"),
+        "{t}"
+    );
+    assert!(!store.join("runtimes").exists(), "a runtime was installed");
+    assert!(
+        !store.join("bin/panpak-stub").exists(),
+        "a runtime was installed"
+    );
+    let _ = Command::new("chmod").args(["-R", "u+w"]).arg(&d).output();
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn build_without_stub_from_the_store_copy_takes_the_installed_runtime_only_of_the_same_build() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = lab("store-copy");
+    let proj = d.join("proj");
+    let o = cli(&d, &["init", proj.to_str().unwrap()]);
+    assert!(o.status.success(), "{}", text(&o));
+    let k = key(&d);
+    // The program as the copy of panpak in the store, and the link beside it to an installed runtime (here a script that answers --build-version).
+    let store = d.join("home/.local/share/panpak");
+    fs::create_dir_all(store.join("bin")).unwrap();
+    fs::create_dir_all(store.join("runtimes/1")).unwrap();
+    let copy = store.join("bin/panpak");
+    if fs::hard_link(env!("CARGO_BIN_EXE_panpak"), &copy).is_err() {
+        fs::copy(env!("CARGO_BIN_EXE_panpak"), &copy).unwrap();
+    }
+    std::os::unix::fs::symlink("../runtimes/1/panpak-stub", store.join("bin/panpak-stub")).unwrap();
+    let runtime = store.join("runtimes/1/panpak-stub");
+    let answer = |body: &str| {
+        fs::write(&runtime, format!("#!/bin/sh\n{body}\n")).unwrap();
+        fs::set_permissions(&runtime, fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    let out = |args: &[&str]| {
+        String::from_utf8_lossy(&cli(&d, args).stdout)
+            .trim()
+            .to_string()
+    };
+    let version = out(&["--version"])
+        .trim_start_matches("panpak ")
+        .to_string();
+    let mine = format!("{version} {}", out(&["--build-epoch"]))
+        .trim()
+        .to_string();
+    let build = || {
+        cli_with(
+            &copy,
+            &d,
+            &[
+                "build",
+                proj.to_str().unwrap(),
+                "--secret-file",
+                k.to_str().unwrap(),
+            ],
+        )
+    };
+    // The same build: taken (build goes on to the recipe, which stops at its holes).
+    answer(&format!("[ \"$1\" = --build-version ] && echo '{mine}'"));
+    let o = build();
+    let t = text(&o);
+    assert!(
+        !o.status.success() && t.contains("PANPAK-E6000") && !t.contains("another build"),
+        "{t}"
+    );
+    // Another build: an error that says to give --stub.
+    answer("[ \"$1\" = --build-version ] && echo '0.0.1 1'");
+    let o = build();
+    let t = text(&o);
+    assert!(
+        !o.status.success()
+            && t.contains(&format!("PANPAK-E5002: build needs the runtime to embed: the panpak-stub beside this program is a runtime installed in the store, and it comes from another build (0.0.1 1; this program is {mine}); give it with --stub <file>")),
+        "{t}"
+    );
+    // A program outside the store whose panpak-stub is a link into the store: checked the same way.
+    let outside = d.join("outside");
+    fs::create_dir_all(&outside).unwrap();
+    let other = outside.join("panpak");
+    if fs::hard_link(env!("CARGO_BIN_EXE_panpak"), &other).is_err() {
+        fs::copy(env!("CARGO_BIN_EXE_panpak"), &other).unwrap();
+    }
+    std::os::unix::fs::symlink(&runtime, outside.join("panpak-stub")).unwrap();
+    let o = cli_with(
+        &other,
+        &d,
+        &[
+            "build",
+            proj.to_str().unwrap(),
+            "--secret-file",
+            k.to_str().unwrap(),
+        ],
+    );
+    let t = text(&o);
+    assert!(
+        !o.status.success() && t.contains("comes from another build (0.0.1 1;"),
+        "{t}"
+    );
+    // An older runtime that does not know the option: the same error.
+    answer("echo 'PANPAK-E0001: wrong magic: not a panpak file' >&2; exit 1");
+    let o = build();
+    let t = text(&o);
+    assert!(
+        !o.status.success()
+            && t.contains(&format!(
+                "(its version is not known; this program is {mine}); give it with --stub <file>"
+            ))
+            && t.contains("--stub <file>"),
+        "{t}"
+    );
+    let _ = Command::new("chmod").args(["-R", "u+w"]).arg(&d).output();
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn panpak_and_its_stub_carry_one_version() {
+    // `panpak build` compares `panpak-stub --build-version` with its own version: a version moved in one crate only would refuse every runtime.
+    let stub = include_str!("../../panpak-stub/Cargo.toml");
+    assert!(
+        stub.lines()
+            .any(|l| l == format!("version = \"{}\"", env!("CARGO_PKG_VERSION"))),
+        "panpak-stub/Cargo.toml does not carry the version of panpak ({})",
+        env!("CARGO_PKG_VERSION")
+    );
 }
 
 fn recipe(extra_source: &str) -> String {

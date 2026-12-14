@@ -110,7 +110,7 @@ def check(tmp, runtime, host, off, host_interp, loader, rel_loader, with_interp)
     run(['mksquashfs', src, image, '-noappend', '-no-progress', '-quiet', '-all-root'], os.environ)
 
     def convert(out):
-        return run([BIN / 'panpak', 'convert', image, '--id', ID, '--stub', BIN / 'panpak-stub', '--secret-file', key, '--entry', 'usr/bin/pwd', '-o', out], env)
+        return run([BIN / 'panpak', 'convert', image, '--version', '1.0', '--id', ID, '--stub', BIN / 'panpak-stub', '--secret-file', key, '--entry', 'usr/bin/pwd', '-o', out], env)
 
     pkg = tmp / 'where.panpak'
     p = convert(pkg)

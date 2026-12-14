@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 """The filtered session bus (PANPAK-FORMAT.md §9.5), end to end.
 
-Usage: python3 tests/dbus_filter.py [work-directory]
+Usage: python3 tests/dbus_filter.py [--input-methods] [work-directory]
 Build release first. Everything runs in a private session (tests/dbus_lab.py): a bus of its own,
 the real xdg-desktop-portal, a fake backend, an isolated HOME. The only thing outside is the
 transient systemd scope of each start, which ends with the process.
@@ -13,6 +13,10 @@ transient systemd scope of each start, which ends with the process.
 2. An app in the isolated view: portal settings and their change, the identity the portal sees
    (`panpak.<id>`), the notification permission, the names it may own, a second copy that finds
    the first by D-Bus (single instance), the document folder, what the app is told in its environment.
+3. The start of the input method clients (IBus and Fcitx): the calls they make to start cross the
+   proxy, and the names stay closed around them. With `--input-methods` only this part runs (it
+   does not start the portal, though the lab still needs xdg-desktop-portal installed, so it is a
+   required step of the CI, where the portal is too old for the rest).
 """
 import fnmatch
 from pathlib import Path
@@ -46,6 +50,7 @@ PORTAL = ['--dest', 'org.freedesktop.portal.Desktop', '--object-path', '/org/fre
 BUS = ['--dest', 'org.freedesktop.DBus', '--object-path', '/org/freedesktop/DBus', '--method']
 out['env_bus'] = os.environ.get('DBUS_SESSION_BUS_ADDRESS', 'UNSET')
 out['env_gtk_portal'] = os.environ.get('GTK_USE_PORTAL', 'UNSET')
+out['env_ibus_portal'] = os.environ.get('IBUS_USE_PORTAL', 'UNSET')
 out['env_qt_theme'] = os.environ.get('QT_QPA_PLATFORMTHEME', 'UNSET')
 out['bus_socket'] = 'yes' if os.path.exists(rt + '/bus') else 'no'
 out['pid'] = os.getpid()
@@ -275,6 +280,60 @@ def closed_list(sess, lab, pkg, extra_allowed=()):
     return len(objects), len(allowed), len(denied)
 
 
+IBUS, FCITX = 'org.freedesktop.portal.IBus', 'org.freedesktop.portal.Fcitx'
+IBUS_IC = '/org/freedesktop/IBus/InputContext_1'
+FCITX_IC = '/org/freedesktop/portal/inputcontext/1'
+# The calls the clients of the two input method portals make to start, in their order (PANPAK-FORMAT.md §9.5 list 1). Each must cross the
+# proxy: the clients give up, or lose a function, when one is refused.
+# IBus, GTK module and libibus (ibus src/ibusbus.c, src/ibusinputcontext.c): `Peer.Ping` on the main object (the client closes its connection
+# when the ping fails and never makes a context), `CreateInputContext`, `Properties.GetAll` of the new context (its GDBusProxy loads them),
+# `Properties.Set` of the content type, then the context's own calls. The IBus module of Qt makes the same calls without the ping.
+# Fcitx (fcitx5-gtk fcitx-gclient/fcitxgclient.c, fcitx5-qt dbusaddons/fcitxqtinputcontextproxy_p.h): `InputMethod1.Version`,
+# `CreateInputContext`, `Introspect` of the new context (Qt, to learn which calls it supports), then the context's own calls.
+IM_START = [
+    (IBUS, '/org/freedesktop/IBus', 'org.freedesktop.DBus.Peer.Ping'),
+    (IBUS, '/org/freedesktop/IBus', 'org.freedesktop.IBus.Portal.CreateInputContext'),
+    (IBUS, IBUS_IC, 'org.freedesktop.DBus.Properties.GetAll'),
+    (IBUS, IBUS_IC, 'org.freedesktop.DBus.Properties.Set'),
+    (IBUS, IBUS_IC, 'org.freedesktop.IBus.InputContext.SetCapabilities'),
+    (IBUS, IBUS_IC, 'org.freedesktop.IBus.InputContext.FocusIn'),
+    (IBUS, IBUS_IC, 'org.freedesktop.IBus.InputContext.ProcessKeyEvent'),
+    (IBUS, IBUS_IC, 'org.freedesktop.IBus.Service.Destroy'),
+    (FCITX, '/org/freedesktop/portal/inputmethod', 'org.fcitx.Fcitx.InputMethod1.Version'),
+    (FCITX, '/org/freedesktop/portal/inputmethod', 'org.fcitx.Fcitx.InputMethod1.CreateInputContext'),
+    (FCITX, FCITX_IC, 'org.freedesktop.DBus.Introspectable.Introspect'),
+    (FCITX, FCITX_IC, 'org.fcitx.Fcitx.InputContext1.FocusIn'),
+    (FCITX, FCITX_IC, 'org.fcitx.Fcitx.InputContext1.ProcessKeyEvent'),
+]
+# Around them the names stay closed: `Peer` only as `Ping` and only on the IBus main object, `Introspect` only on the Fcitx input contexts.
+IM_CLOSED = [
+    (IBUS, '/org/freedesktop/IBus', 'org.freedesktop.DBus.Peer.GetMachineId'),
+    (IBUS, '/', 'org.freedesktop.DBus.Peer.Ping'),
+    (IBUS, IBUS_IC, 'org.freedesktop.DBus.Peer.Ping'),
+    (IBUS, '/org/freedesktop/IBus', 'org.freedesktop.DBus.Introspectable.Introspect'),
+    (IBUS, '/org/freedesktop/IBus', 'org.freedesktop.IBus.GetAddress'),
+    (FCITX, '/org/freedesktop/portal/inputmethod', 'org.freedesktop.DBus.Introspectable.Introspect'),
+    (FCITX, '/', 'org.freedesktop.DBus.Peer.Ping'),
+    (FCITX, FCITX_IC, 'org.freedesktop.DBus.Peer.GetMachineId'),
+]
+
+
+def input_method_start(sess, lab, pkg):
+    """The start of the input method clients through a proxy with the product rules: every call of IM_START reaches the portal, every call
+    of IM_CLOSED is refused. The portals are stand-ins of the fake backend that answer anything, so a refusal is the proxy's."""
+    bus = proxy_for(sess, rules_of(lab, pkg), None, 'im')
+    for dest, path, method in IM_START + IM_CLOSED:
+        rc, direct = sess.call(dest, path, method)
+        need(rc == 0 and 'reached' in direct, f'control: the stand-in of {dest} does not answer on the bus itself: {direct}')
+    for dest, path, method in IM_START:
+        rc, text = sess.call(dest, path, method, bus=bus)
+        need(rc == 0 and 'reached' in text, f'the input method client cannot start: {dest} {path} {method} is refused: {text}')
+    for dest, path, method in IM_CLOSED:
+        rc, text = sess.call(dest, path, method, bus=bus)
+        need(rc != 0 and 'reached' not in text and 'AccessDenied' in text, f'{dest} {path} {method} got through the proxy: {text}')
+    print(f'input method start: {len(IM_START)} calls of the IBus and Fcitx clients reached the portals, {len(IM_CLOSED)} around them refused')
+
+
 def main():
     why = dbus_lab.missing()
     if why:
@@ -283,7 +342,12 @@ def main():
             print('FAIL: the lab is required here (PANPAK_REQUIRE_LAB=1)')
             sys.exit(1)
         return
-    work = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / 'target/dbus-filter-test'
+    # `--input-methods`: only the start of the input method clients (input_method_start). It does not start the portal (the lab still
+    # needs it installed), so it also runs where the portal of the machine is too old for the rest of this test (the CI runners), and
+    # there it is a required step.
+    only_im = '--input-methods' in sys.argv[1:]
+    args = [a for a in sys.argv[1:] if a != '--input-methods']
+    work = Path(args[0]).resolve() if args else ROOT / ('target/dbus-filter-im-test' if only_im else 'target/dbus-filter-test')
     if work.exists():
         isolation.require_inside(work, work.parent, 'work')
         subprocess.run(['chmod', '-R', 'u+w', str(work)], check=True)
@@ -292,11 +356,14 @@ def main():
     app_dirs.PROBE = PROBE
     lab = app_dirs.Lab(work)
     # The portal looks for `panpak.<id>.desktop` in the data folder of the app's user: the lab's home.
-    sess = dbus_lab.Session(ROOT / 'tests', portal=True, data_home=lab.home / '.local/share')
+    sess = dbus_lab.Session(ROOT / 'tests', portal=not only_im, data_home=lab.home / '.local/share')
     try:
         # The lab's own buses are not used; its commands run in the private session.
         lab.env.update({k: sess.env[k] for k in ('XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS', 'XDG_CURRENT_DESKTOP')})
-        run_all(lab, sess, work)
+        if only_im:
+            input_method_start(sess, lab, lab.pack(''))
+        else:
+            run_all(lab, sess, work)
     finally:
         sess.close()
         for p in (lab.bus, lab.sysbus):
@@ -428,27 +495,33 @@ def report(lab, args=()):
 def run_all(lab, sess, work):
     # --- 1. the closed list, with and without the optional permissions
     plain = lab.pack('')
-    both = lab.pack('[permissions]\nnotifications = true\ntray = true\ndbus_own = ["org.example.dirs.Second"]\n')
+    # With every optional permission that opens a portal interface: notifications, and the camera (its rule is checked when the portal of this
+    # machine exports Camera).
+    both = lab.pack('[permissions]\nnotifications = true\ntray = true\ndevices = ["camera"]\ndbus_own = ["org.example.dirs.Second"]\n')
     closed_list(sess, lab, plain)
     closed_list(sess, lab, both)
     direct_checks(sess, lab, plain)
+    input_method_start(sess, lab, plain)
     # --- 2. an app in the view
     need(lab.install('[permissions]\nnotifications = true\ndbus_own = ["org.example.dirs.Second"]\n').returncode == 0, 'install failed')
     sess.log.write_text('')
     rep = report(lab)
     pid = f'panpak.{app_dirs.ID}'
     env_bus = f'unix:path={sess.rt}/bus'
-    for k, want in {'env_bus': env_bus, 'env_gtk_portal': '1', 'env_qt_theme': 'xdgdesktopportal', 'bus_socket': 'yes'}.items():
+    for k, want in {'env_bus': env_bus, 'env_gtk_portal': '1', 'env_ibus_portal': '1', 'env_qt_theme': 'xdgdesktopportal', 'bus_socket': 'yes'}.items():
         need(rep.get(k) == want, f'{k}: {rep.get(k)!r}, wanted {want!r}')
     # Slow path: started from here (not in a scope that names the app), the stub makes its own scope and the app is in it.
     need(re.fullmatch(r'app-panpak\.org\.example\.dirs-[0-9a-f]{8}\.scope', rep.get('cgroup', '')), f'the app is not in its own scope: {rep.get("cgroup")}')
     need('uint32 1' in rep['settings'], f'portal settings: {rep["settings"]}')
+    # The properties of an open interface (Settings) now reach the host (§9.5 rule *Properties*): the router forwards them and the portal answers the
+    # version. Before, the proxy had no Properties rule and the call was refused.
+    need(rep['properties'].startswith('ok'), f'portal properties of Settings should reach the host: {rep["properties"]}')
     names = rep['names']
     for bad in ('secrets', 'systemd1', 'gnome', 'kde', 'dconf', 'Documents'):
         need(bad not in names, f'ListNames shows {bad}: {names}')
     need('org.freedesktop.portal.Desktop' in names and 'org.freedesktop.Notifications' in names, f'ListNames: {names}')
     # 'registry': the app cannot register an identity (the router does, and refuses the app's own call). 'introspect': not in the rules.
-    for k in ('location', 'registry', 'documents', 'introspect', 'properties', 'secrets', 'systemd', 'talk_tray'):
+    for k in ('location', 'registry', 'documents', 'introspect', 'secrets', 'systemd', 'talk_tray'):
         need(rep[k] == 'denied', f'{k}: {rep[k]}')
     for k in ('portal_notify', 'inhibit', 'old_notify'):
         need(rep[k].startswith('ok'), f'{k}: {rep[k]}')

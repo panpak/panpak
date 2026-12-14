@@ -9,8 +9,9 @@ The tests and the distributions behind these statements are in [COMPATIBILITY.md
 
 ## To run apps
 
-- The runtime (`panpak-stub`) comes with `panpak`: the release tarball and `target/<triple>/release` hold both files. `panpak build` and `panpak install` put the one
-  beside the running `panpak` in `~/.local/share/panpak/runtimes/` when there is none or the installed one has an older ABI, and say so in one line. Nothing is
+- The runtime (`panpak-stub`) comes with `panpak`: the release tarball and `target/<triple>/release` hold both files. `panpak install` puts the one
+  beside the running `panpak` in `~/.local/share/panpak/runtimes/` when there is none or the installed one has an older ABI, and says so in one line;
+  `panpak build` puts it in the package and installs nothing. Nothing is
   installed as root.
 
 - **Architecture:** x86-64 Linux. The runtime is a static musl binary built for `x86_64-unknown-linux-musl`; other
@@ -23,6 +24,10 @@ The tests and the distributions behind these statements are in [COMPATIBILITY.md
   - Linux 7.1 (Landlock 9): rules for Unix sockets by path.
 
   The table with the effect of each version is in [../THREAT-MODEL.md](../THREAT-MODEL.md).
+
+  `openat2(2)` (Linux 5.6, below that minimum): every read of the files of an app outside the sandbox that could follow a link goes through
+  it, so that no link of a package can lead a read out of its tree. There is no other way: where a filter of system calls around panpak refuses it (an old container
+  runtime answers `EPERM`), panpak stops with `PANPAK-E2010`.
 - **glibc:** an app uses the glibc of the system unless its package carries its own. A package built from source carries the glibc family of
   its build image (`debian-13`: 2.41, `debian-14`: 2.43) and uses it only where the system's glibc is lower than what its files ask
   (`[host].glibc`); it needs glibc 2.39 or later (the floor of the runtime: Ubuntu 24.04, Linux Mint 22, Debian 13), and `install` and `update`
@@ -66,6 +71,7 @@ The tests and the distributions behind these statements are in [COMPATIBILITY.md
   `static.rust-lang.org` for the toolchain, crates.io). It prepares Zig 0.17.0, the C compiler and linker, from the pinned wheel in `target/zig-venv`
   (`pip install --require-hashes -r ../tools/requirements-zig.txt`). `scripts/repro-build.sh` builds twice and compares the bytes; the
   reference hashes are in [../REPRODUCIBLE-HASHES.md](../REPRODUCIBLE-HASHES.md).
+  At its end `build.sh` updates the panpak and the runtime installed for the user; `./build.sh --no-install` builds and leaves them as they are.
 
 ## To build an app from source (`panpak build`)
 

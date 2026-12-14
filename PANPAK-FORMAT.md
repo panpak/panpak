@@ -243,7 +243,7 @@ coverage = "best-effort"       # "build" or "best-effort"
 
 [permissions]                  # static, applied by Landlock
 x11 = false                    # opt-in: X11 access, default false
-audio = false                  # opt-in: the PipeWire and PulseAudio sockets of the session (playing and recording), default false
+audio = false                  # opt-in: the PulseAudio socket of the session (playing and recording), default false; §9.2
 network = false                # master switch; false+ABI>=4 => TCP denied; true with no port below => the whole network, no filter
 network_allow_tcp = [80, 443]  # outbound ports (connect); only with network=true; with any port the filter stays
 network_bind_tcp = []          # listen ports (bind); only with network=true; with any port the filter stays
@@ -256,6 +256,7 @@ mpris = false                  # §3.1.5: a media player: one alias org.mpris.Me
 devices = ["gamepad"]          # §3.1.5: categories of devices: "gamepad" (hot-plug notices), "camera" (the camera of the computer)
 exec_written = false           # §3.1.8: the app may run programs that it wrote itself (downloaded, unpacked, built)
 gvfs = false                   # §3.1.5: the file services of the system (GVfs): network locations, shared folders, drives; weighs as the whole home
+printing = false               # §3.1.5: print on the printers set up on this computer, through the print filter of the router
 remote_desktop = false         # §3.1.5: control the keyboard and mouse of the computer through the remote desktop portal
 inner_sandbox = "chromium"     # §3.1.13: the app keeps its own sandbox inside the view; a closed list of values
 
@@ -497,6 +498,34 @@ outside its sandbox (`file://`), so `install` and `update` MUST show it as a hig
 read and modify any of your files.", MUST count it as a new permission when an update adds it, and MUST NOT tell the person that the app cannot see their personal files. A system without GVfs gives the app nothing
 more and nothing less than before; `panpak doctor` says whether GVfs is installed. An app without the permission (and without a session bus of its own in `sockets_allow`, which is not filtered) cannot reach GVfs, so in the view the runtime MUST set `GIO_USE_VFS=local` for it (§9.1), unless `[launch]` `env` sets the name: GIO then uses the local files only and its GVfs module does not open the session bus in every process of the app for a conversation that the proxy refuses (measured in `docs/COMPATIBILITY.md`). Local files and the trash of the private data folder (`g_file_trash`) work with it, and so do the answers of the file chooser of the portal; an app with the permission does not get the variable.
 
+**`permissions.printing`** (boolean, default false; a critical field). The app may print on the printers that are set up on this computer (the queues of
+the cupsd of the system) and read them and their options. The runtime MUST put a socket of the router of the private bus (§9.5) at `/run/cups/cups.sock` in the
+view, where libcups looks first, and MUST NOT give the app the socket of cupsd itself. The router MUST read every request on it as untrusted data and MUST pass on to
+cupsd only these: a `POST` to `/`, `/printers/<name>` or `/classes/<name>` whose IPP operation is Print-Job, Validate-Job, Create-Job, Send-Document,
+Get-Printer-Attributes, CUPS-Get-Default, CUPS-Get-Printers or CUPS-Get-Classes, and a `GET` of `/printers/<name>.ppd` or `/classes/<name>.ppd`. Nothing of a request
+MUST reach cupsd before the operation and the attributes are read (the request line, the headers, the first 8 bytes of the body and its attributes up to the
+end-of-attributes tag, at most 1 MiB, else HTTP 413). The attributes MUST be read as libcups reads them: the end-of-attributes tag counts only outside a
+collection, and a tag or a group inside a collection, a member with a name, a `memberAttrName` outside a collection, an `endCollection` with a name or a value or outside a
+collection, a `begCollection` with a value, more than 8 levels of collections, an extended value tag (`0x7f`) and an attribute name with a NUL byte (libcups would read the name only up to it) MUST be refused. The attributes MUST begin with the operation group, and the router MUST refuse any group other than operation, job
+and document attributes, a subscription group included (with one, cupsd would send notices of the job to an address chosen by the app, over the network for
+`rss://`). cupsd takes the owner of a job from the first attribute `requesting-user-name` of a request that has no authentication, in whatever group:
+the router MUST take out every attribute outside a collection named `requesting-user-name` or `job-originating-user-name`, names compared ignoring ASCII
+case as libcups compares them (with all its values), and MUST put one, `requesting-user-name` with the name of the user, at the end of the operation attributes. The name is the stub's: the entry of its uid in the user database, else `USER` or `LOGNAME`, 1 to 255 bytes
+without control characters; with none, the router puts no name (cupsd then says "anonymous"). The headers that reach cupsd MUST be the router's own
+(`Host`, `Content-Type`, `Content-Length` or `Transfer-Encoding: chunked`), so `Authorization` and every other header of the app stay in the router, and the router answers
+`Expect: 100-continue` itself. A refused request MUST be answered before the connection is closed, because libcups 2.4.7 reports a closed connection as a success (2.4.16 and 2.4.19 say "Broken pipe"): an
+operation that is not in the list with the IPP status `client-error-forbidden`, a request that is not well formed with HTTP 400, a method or a path that is not in
+the list with HTTP 403, a refused attribute group with `client-error-forbidden`. The router MUST refuse a lone CR or LF, a line longer than 1024 bytes, more than 32 headers, a header that matters given twice, both
+`Content-Length` and `Transfer-Encoding`, a transfer coding other than `chunked`, a chunk with extensions or larger than 16 MiB, trailers, and a `Content-Encoding`
+other than `identity`. A request that has started and from which nothing comes for 30 seconds, or whose request line, headers and attributes have not all come 30 seconds
+after their first byte, MUST be answered with HTTP 408 and closed; when cupsd cannot be reached
+the app MUST be answered at once with HTTP 503. The cupsd is the socket named by `CUPS_SERVER` in the environment of the stub when it is a path, else
+`/run/cups/cups.sock`; when `CUPS_SERVER` is a path, the app gets `CUPS_SERVER=/run/cups/cups.sock`. A manifest that lists the socket of cupsd in `sockets_allow`
+gets that socket and no filter. The app cannot see the print queue, cancel a job (its own included), or add, change or remove a printer; a printer that libcups finds on
+the network but that is not set up is not one it can use (`panpak doctor` names them). `install` shows the permission as normal, with the sentence "Print on the printers
+set up on this computer", and asks nothing for it; an update that adds it counts it as a new permission. `convert` declares it when a file of the tree is libcups or an
+ELF file of the tree needs it. The reasons and the comparison with Flatpak are in `docs/PRINTING.md`.
+
 **`permissions.remote_desktop`** (boolean, default false; a critical field). The app may control the keyboard and the mouse (pointer and
 touch) of the computer, in every app, through the remote desktop portal (`org.freedesktop.portal.RemoteDesktop`, §9.5). It is for apps that
 let this computer be controlled: remote assistance (RustDesk, for example) and automation. A client that connects to another computer does
@@ -518,13 +547,14 @@ cards too), whatever the category, so they are shown at the level Attention, wit
 
 `gamepad` gives nothing more: no device file of a game pad is in the view.
 
-`camera` means **the camera of the computer**. In this version it gives two ways to it more (whether the PipeWire socket of `audio` also
-shows the camera is not measured: THREAT-MODEL.md, KL-30):
+`camera` means **the camera of the computer**. In this version it gives two ways to it more:
 - the camera portal, `org.freedesktop.portal.Camera` (§9.5);
 - the video capture devices of the host, as programs that use V4L2 open them (Chromium does by default). At each start the runtime asks
   every `/dev/video*` character device for its capabilities (`VIDIOC_QUERYCAP`, the device capabilities when the driver gives them) and puts
   in the isolated view only the nodes that capture video and do nothing else: `V4L2_CAP_VIDEO_CAPTURE` or `V4L2_CAP_VIDEO_CAPTURE_MPLANE`,
-  and none of `V4L2_CAP_VIDEO_OUTPUT`, `V4L2_CAP_VIDEO_OUTPUT_MPLANE`, `V4L2_CAP_VIDEO_M2M` and `V4L2_CAP_VIDEO_M2M_MPLANE`; they get the
+  and none of the bits of a side that sends out: `V4L2_CAP_VIDEO_OUTPUT`, `V4L2_CAP_VIDEO_OUTPUT_MPLANE`, `V4L2_CAP_VIDEO_M2M`,
+  `V4L2_CAP_VIDEO_M2M_MPLANE`, `V4L2_CAP_VBI_OUTPUT`, `V4L2_CAP_SLICED_VBI_OUTPUT`, `V4L2_CAP_VIDEO_OUTPUT_OVERLAY`, `V4L2_CAP_RDS_OUTPUT`,
+  `V4L2_CAP_MODULATOR`, `V4L2_CAP_SDR_OUTPUT` and `V4L2_CAP_META_OUTPUT`; they get the
   Landlock rights to read and write them and, from Landlock V5, the device ioctl right (§9). Nodes that output video (also those that both
   capture and output, through which the app could become the source of a camera that other apps read), the encoders and decoders, the
   `/dev/media*` nodes, a link, and a node that cannot be opened or asked are left out. A virtual camera that shows only its capture side (as
@@ -532,16 +562,21 @@ shows the camera is not measured: THREAT-MODEL.md, KL-30):
   such a node shows what it is at the moment of the start; if its producer detaches while the app runs, the node shows its output side again,
   and the app, which keeps the node, can become the producer of the virtual camera that other apps read (THREAT-MODEL.md, KL-40). A Flatpak
   app with `--device=all` has the same node, and every other node of `/dev`. A camera
-  plugged in after the start is not in the view until the next start.
+  plugged in after the start is not in the view until the next start. With such nodes the `/dev` of the view (its own minimal one, §9) can be
+  listed: programs find the cameras by listing it.
+
+`audio` does not give the cameras: it gives only the socket of the PulseAudio protocol, which carries sound and no video (§9.2). The native
+socket of PipeWire does give them, without this category; an app gets it only by naming it in `sockets_allow`, with a permission of its own
+at the level High risk (§9.2, THREAT-MODEL.md KL-30).
 
 The person is not always asked before the camera is used: a program that opens the device is never asked, and xdg-desktop-portal before 1.21
-gives the camera to an app outside Flatpak and Snap without a question. So the permission is the consent: `install` and `update` MUST show it
+gives the camera to an app outside Flatpak and Snap without a question. So the permission is the consent (the native socket of PipeWire,
+which also gives the cameras, is a permission of its own, §9.2): `install` and `update` MUST show it
 as its own permission, at the level Attention (the level of the microphone of `audio`), with the sentence "Can access the camera without
 requiring additional confirmation each time it is used.", and MUST count it as new when an update adds it. The microphone stays with
 `audio`. A way to reach the camera that is added later (another kind of device file, another service) belongs to this category and is a new
 runtime policy, not a new meaning (§2.1). Access to the device files of another kind is added only with a category of its own and an app of
-the harness that uses it (`input` and `usb` are reserved for that). *Not implemented yet:* today the category `camera` gives the uevent
-socket only; the portal and the device files come with the code that follows this text.
+the harness that uses it (`input` and `usb` are reserved for that).
 
 **`permissions.dbus_own`** (list of strings, at most 8, each at most once). Before step 13p: names the app may own
 on the session bus besides its own `app.id`. Since 13p every name the app takes is on its private bus (§9.5) and none is on the host bus, so the
@@ -832,9 +867,7 @@ shapes (§9.10) and a test for each shape; a value never opens more than its sha
 `install` and `update` MUST show it at the level Attention with the sentence "Can protect the web pages it opens, isolating them from the
 rest of the app and of the computer.", followed by the detail "To do this, the app needs to create separate spaces for users, processes and
 network connections, and keep its processes confined to a limited part of the system. To allow this, Panpak enables certain system features
-that it normally keeps disabled.", and MUST count it as new when an update adds it or changes its value. `panpak convert` MUST NOT write it
-for an app that turns its own sandbox off (`--no-sandbox` in its start, `sandbox: false` in an Electron app). *Not implemented yet:* a Reader
-of today does not know the key and refuses a package that has it with "update panpak" (§3.1.9).
+that it normally keeps disabled.", and MUST count it as new when an update adds it or changes its value. For a converted package, §7.9.
 
 ### 3.2 Keys, trust on first use, and successions [NORMATIVE]
 
@@ -1073,7 +1106,22 @@ package at the first failure:
    resolved against the directory containing the link — escapes the
    root. Absolute symlinks are always rejected; `..` staying inside
    the root is legal (e.g. `usr/translations/x -> ../share/...`,
-   which means `usr/share/...`).
+   which means `usr/share/...`). A target is resolved as the kernel
+   follows it: a link on the way is followed before a `..` after it,
+   so two links that each stay inside can lead out together
+   (`x/b -> ..` and `x/a -> b/../y`: `x/a` leads to the parent of the
+   root), and such a package MUST be rejected; a loop of links, or a
+   chain of more than 40, MUST be rejected too. A link that leads to a
+   name that does not exist is legal, unless the Reader adds a name on
+   its way to the tree: the reference runtime adds `.farm` to the root
+   (a link out of the tree) and checks the links after it, `pack`
+   rejects a link whose way goes through `.farm`, and a package that
+   has `.farm` or `.complete` at its root is rejected. A Reader MUST read the files of
+   an installed tree outside the sandbox in a way that cannot leave the
+   tree whatever its links are (the reference runtime opens every path
+   below the root of the tree with `openat2(2)` and `RESOLVE_BENEATH`,
+   or looks at each name without following a link, and `pack` checks
+   the links the same way).
 7. A client MUST NOT run app code before point 4. (Note: on direct
    execution it is the kernel that launches the stub before any
    verification; trust comes from the §5.3 check, which precedes any
@@ -1128,11 +1176,18 @@ Outside the store: launcher `~/.local/bin/<id>` (`exec <store>/bin/panpak-stub r
 from a release tarball, replaces `bin/panpak` with the `panpak` of the release; every file is written through a temporary file and
 `rename`, so an app that is running keeps its old file and the next start uses the new one. From a single stub it only moves the
 link. `install`, `apply` and the rewrite of a launcher copy the running `panpak` to `bin/panpak` when there is none; they, and the check
-at every command below, replace one that is older (a higher version, or the same version with a later date of its code); a newer one, a link and a copy that does not say
-its version stay. `bin/panpak.version` says the version and the date of the copy (`<version> <date>`), so that every command except
-`--version` and `--build-epoch` compares itself with the copy by reading one small file: a newer `panpak` (a new build from the sources,
-a package of the system) replaces the copy and installs its own runtime at its first command, with the code and the lock of `install`,
-and the background jobs (§6.7) run it from then on; an older one touches nothing, and `panpak doctor` says so. Nothing in a launcher or an entry names the folder from which `panpak` was
+at every command that changes the installation below, replace one that is older (a higher version, or the same version with a later date of its code); a newer one, a link and a copy that does not say
+its version stay. `bin/panpak.version` says the version and the date of the copy (`<version> <date>`), so that the commands that change the installation
+(`install`, `update`, `apply`, `rollback`, `repair`, `remove`, `hide`, `show`, `open`, `install-runtime`, `desktop-integration`, `keep-previous`, `allow-internet`, `protected-action`, `background`, `doctor --fix`, `gc` without `--dry-run`, `data clear`, `data unlock` and `config set`) compare themselves with the copy by reading one small file: a newer `panpak` (a new build
+from the sources, a package of the system) replaces the copy and installs its own runtime at its first such command, with the code and the
+lock of `install`, and the background jobs (§6.7) run it from then on; an older one touches nothing, and `panpak doctor` says so. Every other command (those
+that only read, those of an author such as `pack`, `convert`, `build`, `resign`, `release`, `init`, `key` and `keygen`, and a command that is not known) MUST NOT
+replace the copy or install a runtime, also when it writes a launcher again (it makes the copy only when there is none): a build run from a test folder against
+the person's installation must not change them. With the environment variable `PANPAK_REFRESH_STORE=1` it does: `build.sh` runs `config` with it after a build
+from the sources, except with `--no-install`. `build` without `--stub` embeds the runtime that comes with the running `panpak` (the file `panpak-stub` next to it), read where it is: it
+does not install it; without that file it stops and says to give one with `--stub`. Run from the copy in the store, the file next to it is the link to the
+installed runtime (and so for any `panpak` whose `panpak-stub` leads into the store): `build` takes it only when it comes from the same build (`panpak-stub --build-version` prints `<version> <date of the code>`, the
+form of `panpak --version` and `--build-epoch`), else it stops the same way. Nothing in a launcher or an entry names the folder from which `panpak` was
 run. The folders `runtimes/<abi>` stay: launchers written before the link existed point into them.
 
 ### 6.1 Launcher/runtime contract [NORMATIVE]
@@ -1440,7 +1495,9 @@ only: it takes `lib*.so*`, the loader and any file with `.so` in its name. The r
      `prefer_host` names the whole family or none of it: a package whose `prefer_host` names a part of it while it carries a member is refused
      at the start, and `panpak build` refuses such a `collect.prefer_host`.
      A name that only a module asks for (§7.2) and that neither side has is not a member: that module is not available, the app starts,
-     and `panpak doctor` names the library and the modules that will not load. When
+     and `panpak doctor` names the library and the modules that will not load. A name that only modules ask does not count for "complete"
+     either (rule 3): it comes from the side chosen when that side has it, and otherwise it is not available. When every name that the app
+     asks is one that only modules ask, every member counts. When
      `prefer_host` names the whole family, all the members come from the system, and one that the system lacks stops the start.
      When neither side has all the members, the start is refused: a member that neither has is named as a missing library, and otherwise the
      message says that the family is incomplete on both sides. A package that has none of the family (built before this rule) follows the same
@@ -1473,10 +1530,21 @@ only: it takes `lib*.so*`, the loader and any file with `.so` in its name. The r
      host, never a mix, because the libraries of a family are built against
      each other and a mix dies with missing symbols (observed: a bundled GLib
      older than the system `libgobject`, `g_free_sized` not found). If the
-     bundle has every library of the family that the package needs, the bundle
-     is used; otherwise, if the host has them all, the host; otherwise each
-     library follows the general rule. The families are: Qt (`libQt5*`,
-     `libQt6*`, `libKF5*`, `libKF6*`, with the core library in the bundle); GLib
+     bundle has every library of the family that a main program needs (the
+     *required* names of §7.2), the bundle is used; otherwise, if the host has
+     them all, the host; otherwise each library follows the general rule. A name
+     of the family that only modules ask (or only secondary programs, except a
+     name that a built package needs for them and does not carry, §7.9) does not count:
+     it comes from the side chosen when that side has it, and otherwise it is
+     not available (the modules that ask for it do not load, §7.2), never from
+     the other side. A name that a library of the system asks counts when that
+     library counts (a main program needs it, directly or through other
+     libraries that count), and so does a name that a library of the tree asks
+     when that library counts only through a library of the system: the report
+     knows only the files of the tree, followed from the main programs. A family that no main program uses counts every name, and
+     so does a package without the report of the modules. The families are: Qt (`libQt5*`,
+     `libQt6*`, `libKF5*`, `libKF6*`, with the core library in the bundle, and
+     the rule below for a package that keeps its own Qt); GLib
      (`libglib-2.0`, `libgobject-2.0`, `libgio-2.0`, `libgmodule-2.0`,
      `libgthread-2.0`), whose side is chosen by the rules of the GLib family
      (§7.7) before this rule when the family applies, so that only that side is left to it; GTK with the libraries whose types it shares (`libgtk-*`,
@@ -1485,11 +1553,55 @@ only: it takes `lib*.so*`, the loader and any file with `.so` in its name. The r
      `libcairo`, `libcairo-gobject`, `libepoxy`, `libgraphene-1.0`); GStreamer
      (`libgst*`); FFmpeg (`libavcodec`, `libavformat`, `libavutil`,
      `libswresample`, `libswscale`, `libavfilter`, `libavdevice`, `libpostproc`).
+     *A package that keeps its own Qt.* A package that carries the core of Qt
+     (`libQt5Core.so.5`, `libQt6Core.so.6`) and is built from source keeps
+     that Qt whole: its copy for every Qt name it carries, never one of the
+     system's; a Qt name that a main program needs and the package lacks is
+     an error when the app is made ready. A conversion (§7.9) keeps its Qt when
+     a file of its tree asks the private API of it (`Qt_5_PRIVATE_API`,
+     `Qt_6_PRIVATE_API` in its version needs): such a file (a platform plug-in,
+     often the program itself) runs only with the Qt release it was built with
+     (a platform plug-in of Qt 6.10 does not load with Qt 6.11, and the app
+     aborts). The runtime reads the entry, then the ELF files of the inventory
+     that are not Qt libraries, in name order, at most 4,096 files with the entry; past
+     that a conversion keeps its Qt. A name that only modules ask and the
+     package lacks is not available. `prefer_host` still wins, and the symbol
+     check never moves a Qt that the package keeps.
   4. *Symbol check*: after these rules the runtime reads the ELF files of the
-     entry, the executables next to it, the chosen libraries, the loader and the
-     system libraries that those need in turn, and looks for non-weak undefined
+     entry, the ELF files in the folder of the entry, the chosen libraries, the loader and the
+     system libraries that those need in turn (in the inventory, or next to the file that
+     needs them or in a folder directly below it), and looks for non-weak undefined
      symbols (with their version names) that none of them defines; symbols asked
-     of a library that only modules need (§7.2) do not count. If there are some, it moves to
+     of a library that does not count in rule 3 (one that only modules need,
+     §7.2) do not count. A file cannot load, and is left
+     out, when one of its libraries is found nowhere, or when one of its libraries is itself
+     such a file: its undefined symbols do not count and its symbols are not offered to the
+     others. The entry and the loader are never left out. A library is found when it is
+     chosen, in the inventory of the system, next to the file or in a folder directly below
+     it, in a folder of the file's `DT_RUNPATH` (or `DT_RPATH`), or in one of `/lib64`,
+     `/usr/lib64`, `/lib/x86_64-linux-gnu`, `/usr/lib/x86_64-linux-gnu`,
+     `/lib/aarch64-linux-gnu`, `/usr/lib/aarch64-linux-gnu`, `/lib`, `/usr/lib` (inside the
+     root of the system that is checked). A place in the tree is looked at as every read of
+     the tree (§5, point 6: a link that leads out of it finds nothing); a place of the copy of
+     a system that `floor-check` checks is looked at inside its folder (a link or a `..` of
+     it never leads out). A relative `RUNPATH` folder of a system file that is
+     not written from `$ORIGIN` is not looked at. So that the runtime never looks at a path
+     that a package names, these count as found with no question to the file system: a name
+     that begins with `ld-linux` or is `ld.so`; a name that is not a plain file name (empty,
+     with `/`, a control character, or `.` or `..`); a `RUNPATH` folder of a file of the tree
+     that is not written from `$ORIGIN` (or `${ORIGIN}`), or that leaves the tree. The answer for one name is the
+     same for every file of a folder with the same `RUNPATH`, and is found once. Each check is
+     bounded, together with the search for the system libraries next to the files: at
+     most 1,000,000 steps (one for each pair of a file and a library, each folder of a
+     `RUNPATH`, each place looked at, and each entry of a folder that is listed; a folder where
+     a library is looked for is read only up to the steps that are left, while the folder of
+     the entry, whose files the check reads, is read whole), and the checks
+     of one resolution keep at most 16 MiB of paths and names; past a bound the check stops
+     looking, and no file is left out. A place that is one of the files read asks nothing and
+     costs only the step of its pair. A resolution runs the check at most 27 times (once and
+     once after each step below, for each of at most three passes: the package's GLib family
+     may be resolved again without the members that only modules ask, and again by the
+     atomic rule when it does not apply, §7.7). If undefined symbols remain, it moves to
      its other copy (bundle to host, or host to bundle) every library whose other
      copy defines one of them, together with the rest of its atomic family (only
      if every member has that other copy), and checks again. A step counts only if
@@ -1497,17 +1609,21 @@ only: it takes `lib*.so*`, the loader and any file with `.so` in its name. The r
      libraries are not tried again. It stops when nothing is undefined, when no
      library can move, or after 8 steps. It never moves a library of exception 1,
      `libstdc++` or `libgcc_s` (exception 2), a library named in `prefer_host`,
-     nor anything in world B. If symbols remain undefined,
+     a Qt that the package keeps (rule 3), nor anything in world B. If symbols remain undefined,
      the app still installs and starts, the runtime prints a warning with the
      files and symbols when the resolution is computed (by `install`, `update`
      and `repair`, or at a start whose cached decision no longer holds), and
-     `panpak doctor` shows the same detail.
+     `panpak doctor` shows the same detail; `panpak doctor --details` also names the files
+     that were left out and, for each, the first library in sorted order that is found
+     nowhere (else the first that cannot load).
   The cached decision is valid while these are unchanged: the verified root and
   the `[abi]` fields, `[host].glibc` (which chooses the side of a glibc family, §7.7) and entry of the package, the stub that runs, the kernel
   release, `/etc/ld.so.cache` (which `ldconfig` rewrites when a package manager
   updates a library), and every system file the decision looked at, also the
   libraries it did not choose and the loader (path, device, inode, size,
-  modification and change time). For a package with a family of §7.7 these
+  modification and change time); the files that the lookups of the check above find, without
+  reading them, are not among them, so a library added to one of those folders without a
+  change of `/etc/ld.so.cache` counts from the next resolution. For a package with a family of §7.7 these
   files include the system's `libc.so.6` and `libwayland-client.so.0`, whose
   versions and symbols choose the side, also when the family wins and the
   system copy is not linked. A hit costs the key and one `stat` per system
@@ -1532,8 +1648,8 @@ plug-in or a module; the link goes to the copy the inventory keeps, in name orde
 as the entry `loader` below). A library name is one plain file name: an
 empty name, `.`, `..`, and a name with `/` or a control character are never used (a name that the resolution decided stops the start; one that nothing asked for is left out), because the runtime removes what is at the path of a link
 before it makes it. The runtime launches with that
-`LD_LIBRARY_PATH`, which is the farm alone (written relative to the program, section 7.1): per-lib control, one folder to search, and the same list at every
-start (earlier the value also named a folder of the tree for each folder that held a library, in an order that changed from one resolution to the next).
+`LD_LIBRARY_PATH`, which is the farm (written relative to the program, with the folder of the program in front in one case, section 7.1): per-lib control,
+one folder to search, and the same list at every start (earlier the value also named a folder of the tree for each folder that held a library, in an order that changed from one resolution to the next).
 
 **The loader is an entry of the farm.** For a package with a program, the farm has the entry `loader`, a link to the loader of the side chosen for
 the glibc family: the family's loader in `.panpak/glibc/` when the package carries the family and it wins (§7.7), the system's loader otherwise (the
@@ -1547,51 +1663,88 @@ The decision closes over the transitive closure at a fixed point: the
 or bundle) are decided with the same policy. Without this (in the time when `LD_LIBRARY_PATH` named the folders of the tree), bundle
 libdirs in `LD_LIBRARY_PATH` would shadow system libs for transitives,
 mixing versions (observed: newer host libgio + older bundle
-libmount). Never a silent fallback: a missing library that a program needs stays a hard
-error; one that only modules need is "not available" (§7.2).
+libmount). Never a silent fallback: a missing library that a main program needs stays a hard
+error; one that only modules need is left out, and said (§7.2). One that only secondary programs need is left out for a conversion (§7.9), and is an
+error for a package built from source.
 
 Libs in `prefer_host` MUST never be substituted: if missing on the
 host it is an error, never the bundle. `prefer_host` + included glibc
 is a combination rejected by `panpak pack`.
 
 The Qt/KF families (`libQt5*`, `libQt6*`, `libKF5*`, `libKF6*`) follow
-the same atomicity as glibc: if the bundle covers ALL needs of the
+the same atomicity as glibc: if the bundle covers ALL the required names of the
 family, the whole family comes from the bundle; otherwise, if the host
 covers all of them, the whole family comes from the host. Only if
 neither coverage is complete does it fall back to per-SONAME rules
-(known mix risk: see NOTE v1 below).
+(known mix risk: see NOTE v1 below). A package that keeps its own Qt follows rule 3 instead.
 
 ### 7.2 The report of the modules [NORMATIVE]
 
 No author declares a library optional. `panpak pack` reads the ELF files of the tree and writes `.panpak/modules`, a file of the tree (so the signed index covers
 it) whose BLAKE3 hash, in 64 lowercase hex characters, is `[abi].modules`. A *program* is an executable ELF file with an interpreter whose name has no `.so`. The
-*required* libraries are the names in the `DT_NEEDED` of the programs and, going through the libraries of the tree (found by file name or SONAME), of every file
-that they reach. A library that is not required and that the tree does not provide is asked only by *modules*: plugins, extension modules and workbenches that are
-loaded on demand.
+*main* programs are the ones that the entry runs (below); the others are *secondary* programs (a helper that only a plug-in starts, such as the file picker of
+LibreOffice's KDE plug-in). The *required* libraries are the names in the `DT_NEEDED` of the main programs and, going through the libraries of the tree (found by
+file name or SONAME), of every file that they reach. A library that is not required and that the tree does not provide is asked only by secondary programs or by
+*modules*: plugins, extension modules and workbenches that are loaded on demand.
+
+**The main programs.** `pack` finds them from the entry, and never runs a file of the tree to do it:
+
+- an entry that is a program is the only main program;
+- an entry that is not an ELF file (a start script) is read as text, at most 1 MiB: every program whose file name is a whole word of it is main. A word is a run
+  of ASCII letters, digits and `_.+-`; a word that is the name of a link of the tree counts for the file the link leads to, inside the tree. A file of the tree that
+  it names and that is not an ELF file (another script, or a fragment that it sources, with or without `#!`) is read the same way, down to three levels below the
+  entry;
+- when that finds no program (a script that makes the name of the program when it runs, or an entry that is neither), every program is main, as in the form 1;
+- the reading is bounded, since a converted tree comes from anywhere: past 1,000,000 files that the words lead to, or 64 MiB read, every program is main. The
+  closures of the secondary programs visit at most 4,000,000 library names in all; past that, every program is main too. These are counts, so the same tree gives
+  the same report.
+
+A script that names one program and runs another that it computes makes that other one secondary: a library that it lacks is said at install as a program that will
+not work (below), and the loader stops it when it is started. A library of the wrong side is never loaded; the error moves from the install to the start of that
+program. An entry that is a program and starts other programs of the tree (a launcher written in C) makes them secondary in the same way.
 
 The file is UTF-8 text. Its grammar (RFC 5234; `TAB` is %x09, `LF` is %x0A):
 
 ```
-report   = header *program *needs *module
-header   = "panpak modules " version LF          ; the form of the file, not of the package
-version  = %x31-39 *DIGIT                        ; no leading zero; "1" is the only form defined
-program  = "program" TAB field LF                ; a path of the index
-needs    = "needs" TAB field LF                  ; a library name (a file name or a SONAME)
-module   = "module" TAB field TAB count 1*3(TAB field) LF
-count    = %x31-39 *DIGIT                        ; how many modules ask for the library
-field    = 1*(%x20-7E / %x80-FF)                 ; UTF-8, no control character, no TAB
+report    = report1 / report2
+report1   = header1 *program *needs *module         ; every program is main
+report2   = header2 *main 1*secondary *needs *module
+header1   = "panpak modules 1" LF
+header2   = "panpak modules 2" LF
+program   = "program" TAB field LF                  ; a path of the index
+main      = "main" TAB field LF                     ; a path of the index: a main program
+secondary = "program" TAB field *(TAB field) LF     ; a secondary program, then the libraries it needs (directly or through the libraries of the tree)
+                                                    ; that the tree does not provide, that are not required and that are not the loader
+needs     = "needs" TAB field LF                    ; a library name (a file name or a SONAME)
+module    = "module" TAB field TAB count 1*3(TAB field) LF
+count     = %x31-39 *DIGIT                          ; how many modules ask for the library
+field     = 1*(%x20-7E / %x80-FF)                   ; UTF-8, no TAB, no control character (C0, DEL, C1), no line or paragraph
+                                                    ; separator (U+2028, U+2029), no bidirectional control (U+200E, U+200F,
+                                                    ; U+202A to U+202E, U+2066 to U+2069)
 ```
 
-The first line is the version of the form. A Reader that knows the form MUST refuse a file whose first line is not exactly of this grammar; one that finds a version above
-the ones it knows MUST refuse the package with "update panpak". A change to the grammar, for a field or a line, is a new version. Inside a group the lines are in ascending
-byte order of their first field and no first field repeats; the three groups come in the order above. For a `module` line the paths after the count are in ascending byte
-order without a repeat, `count` is at least their number, and they are paths of the index. A Reader MUST refuse a report that breaks any of these, and a file whose BLAKE3
-hash is not the one in the manifest. A package that has an ELF file MUST have the report; one that has none has neither the file nor `[abi].modules`. A Writer MUST give
-the same bytes for the same tree.
+The first line is the version of the form (`"panpak modules " version`, with `version = %x31-39 *DIGIT`). A Reader that knows the form MUST refuse a file whose first
+line is not exactly of this grammar; one that finds a version above the ones it knows MUST refuse the package with "update panpak". A change to the grammar, for a field
+or a line, is a new version. Inside a group the lines are in ascending byte order of their first field and no first field repeats; the groups come in the order above. For
+a `secondary` line the libraries after the path are in ascending byte order without a repeat, and no path is both `main` and `secondary`. For a `module` line the paths
+after the count are in ascending byte order without a repeat, `count` is at least their number, and they are paths of the index. A Reader MUST refuse a report that breaks
+any of these, and a file whose BLAKE3 hash is not the one in the manifest. A Reader MUST read the form 1 as a report whose programs are all main. A package that has an
+ELF file MUST have the report; one that has none has neither the file nor `[abi].modules`. A Writer MUST give the same bytes for the same tree, and MUST write the form 1
+when every program is main, the form 2 otherwise; a tree with a path or a library name that a `field` cannot hold MUST be refused when it is packed (a
+report that its Reader refuses would make the package impossible to install). The Writer SHOULD name the file in the error, and the library name when it is one written inside
+the file, with every character that a `field` cannot hold written as `\u{<hex>}`, so that the author sees what to rename. In the form 2, the libraries that only secondary programs reach are not counted for the `module` lines.
 
-Resolution (§7) uses it: a library that is not required and that neither the system nor the tree provides is left out, and the app starts; the modules that ask for it do
-not load, and `panpak inspect` lists the library as "not available on this system". A required library that nothing provides is an error where the app starts, as before.
-There is no way for an author to turn this off or on.
+Resolution (§7) uses it: a library that is not required and that neither the system nor the tree provides is left out, and the app starts. The modules that ask for it do
+not load, and `panpak inspect` lists the library as "not available on this system". For a conversion (§7.9), a library that only secondary programs need is left out
+in the same way: a secondary program that needs it does not start, as with the original file; `panpak install` names the programs that will not work on this computer
+and the libraries each lacks, and `panpak doctor` and `panpak inspect` say it too. For a package built from source such a library is required. A required
+library that nothing provides is an error where the app starts, and at install, as before. There is no way for an author to turn this off or on.
+
+A missing library is not written anywhere when the app is installed: it simply has no link in the farm. When it arrives on the system, the program works without installing
+the app again. The decision of a start is cached under a key that includes the identity of `/etc/ld.so.cache` (§7, the cached decision); a package manager runs `ldconfig`, which replaces
+that file, so the next start resolves again and the farm gets the link. `panpak doctor` and `panpak inspect` compare with the libraries of the system at the time they
+run. Known limit: a library copied into a folder of the system by hand, without `ldconfig`, does not change `/etc/ld.so.cache`, and the farm gets its link only at the
+next change of that file.
 
 NOTE v1: symbol-version comparison (`VERNEED` vs host) decides only between
 the two copies of `libstdc++.so.6` and `libgcc_s.so.1`. For every other library
@@ -1602,7 +1755,7 @@ defines, after the symbol check above. See also Appendix C.
 
 ### 7.1 The library path of the app [NORMATIVE]
 
-The runtime puts the farm, and nothing else, in `LD_LIBRARY_PATH` of the app (the farm has a link for every library of the package that has `.so` in its name, section 7). An absolute list reaches
+The runtime puts the farm, and in the case below the folder of the program first, in `LD_LIBRARY_PATH` of the app (the farm has a link for every library of the package that has `.so` in its name, section 7). An absolute list reaches
 every program that the app starts, system programs included (a shell, `zenity`, `flatpak`), and those load the package's
 libraries instead of their own: `symbol lookup error`, `no version information available`. So the value is relative to the
 program that is run:
@@ -1628,6 +1781,17 @@ LD_LIBRARY_PATH=/$ORIGIN/.panpak-lib-<h>/.farm
 - **For a program of the host** the folder is `/usr/bin` or alike, where `.panpak-lib-<h>` does not exist, and the loader skips
   the entry: the program uses its own libraries. The cost is a failed `stat` and `open` for each entry and library
   (measured when the value held a folder of the tree for each folder with a library: +0.1 to +0.3 ms for a start of `grep` or `zenity` with 11 entries; the value is one entry now).
+- **The folder of the program first.** When every library file (a name with `.so`) in every folder of the tree that holds a program, and in its subfolders
+  three levels down (the loader also searches `glibc-hwcaps/<level>/` and, before glibc 2.37, `tls/` and the folders of the hardware, before the folder
+  itself), is the copy that the farm links for its name, and the tree has no glibc of its own, the value is `LD_LIBRARY_PATH=/$ORIGIN:/$ORIGIN/.panpak-lib-<h>/.farm`. The loader then finds those
+  libraries by their own path, as the `RUNPATH` `$ORIGIN` of the files would: a library that looks for its files next to itself finds them (LibreOffice finds
+  `unorc` from the path of `libuno_cppuhelpergcc3.so.3`; through the farm it looks in the farm). When one library of such a folder comes from the system (a family
+  that chose the system, a newer copy of the system) or is not in the farm, the value MUST stay the farm alone: `/$ORIGIN` would put the tree's copy before the
+  chosen one. For a program of the host that the app starts, `/$ORIGIN` is its own folder (`/usr/bin`), where the loader finds no library: one more failed open
+  per library (measured: +0.05 to +0.14 ms per start, medians of 300 starts of `grep`, `zenity` and `python3`). A program of the host that sits next to its own
+  libraries (`/usr/lib/libreoffice/program/uno.bin`) finds them there, before its `RUNPATH`: they are files of the system. A program of the tree pays one
+  failed open for each library that is not in its folder (not measured; the same mechanism as above). The reading of the folders (at most 100,000 entries, else
+  the farm alone) happens when the resolution is computed, not at a start that the cache answers.
 - **musl** does not expand `$ORIGIN` and takes a relative entry as a path under the current folder: a value without the slash in
   front loads a library from `./$ORIGIN/.panpak-lib-<h>/` when the folder holds one (measured). With the slash the entry is an
   absolute path in the root of the file system, where only the administrator writes, and the current folder does not matter.
@@ -1735,8 +1899,8 @@ ran. A probe that does not end within 20 seconds is ended. Then the start goes o
 - the arguments the script was given come last; the ones it put in front are kept, and an argument with a `/` must be a path of the tree;
 - never taken: every `LD_*` and `PANPAK_*` variable; every variable the runtime gives the app a value of its own for: the private folders (`HOME`,
   `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME`, `XDG_RUNTIME_DIR`, `XDG_CONFIG_DIRS`, `TMPDIR`, `SQLITE_TMPDIR`), the portal switches of the
-  toolkits (`GTK_USE_PORTAL`, `QT_QPA_PLATFORMTHEME`: the hook of linuxdeploy-plugin-qt in a Qt AppImage sets `gtk2` or `gtk3`, which would take the portal
-  away at every start with the record, also over `[launch]` `env`), `GIO_USE_VFS` (§3.1.5), `GTK_THEME` and `PYTHONPYCACHEPREFIX` (§7.6); the variables of the AppImage launcher (`OWD`,
+  toolkits (`GTK_USE_PORTAL`, `IBUS_USE_PORTAL` (§9.5), `QT_QPA_PLATFORMTHEME`: the hook of linuxdeploy-plugin-qt in a Qt AppImage sets `gtk2` or `gtk3`, which would take the portal
+  away at every start with the record, also over `[launch]` `env`), `GIO_USE_VFS` and `CUPS_SERVER` (§3.1.5), `PULSE_SERVER` (§9.1), `GTK_THEME` and `PYTHONPYCACHEPREFIX` (§7.6); the variables of the AppImage launcher (`OWD`,
   `APPIMAGE`, `ARGV0`) and of the shell (`PWD`, `OLDPWD`, `SHLVL`, `_`); the working folder is not taken either (the program starts in the folder of the person,
   §7.4). The list of the names the runtime sets is one table of the implementation, and a test of the runtime fails when the runtime sets a name that is
   not in it;
@@ -1914,9 +2078,13 @@ The farm has an entry for every member that the chosen side has. The symbol chec
 `libgthread-2.0.so.0` among its libraries, built or not, has its GLib decided by the rules of the Wayland family, with three differences:
 - the members that the package carries decide together: rules 1, 2 and 3 read the exported symbols of all of them, on each side;
 - rule 5: the package's copies win when the system lacks one of the members that the package carries;
-- the package's copies win only when the package carries every member that the files need. When it lacks one, that member could come only
-  from the system, next to the package's copies of the others: the family then does not apply, and the atomic rule of §7 (rule 3) decides as
-  before the family (the whole family from the system when the system has every member that the files need).
+- the package's copies win only when the package carries every member that the app needs: the names that count in rule 3 of §7 (the
+  required names of §7.2, the names that a library of the system asks when that library counts, the names that a library of the tree
+  asks when it counts through such a library, and, for a built package, the libraries that its secondary programs need and that it does
+  not carry). When it lacks one, that member could come only from the system, next to the package's copies of the others: the
+  family then does not apply, and the atomic rule of §7 (rule 3) decides as before the family (the whole family from the system when the
+  system has every member that counts). Where the package's copies win, a member that only modules ask (or, in a conversion, only a
+  secondary program) and the package lacks is not available, never the system's.
 
 A package that includes a glibc (§7) has no GLib family: all its libraries come from the package. The members of the side that loses are not
 used, and the symbol check never moves them. Reason: GIO loads the modules of its folder (GVfs, dconf, TLS, proxies) lazily, so a module built
@@ -2044,6 +2212,38 @@ The setting `translations.languages` (`it;de`, or `*` for every group) replaces 
 A runtime that does not know this rule sees a complete tree and starts it: the groups that are not written are only English text. `min_runtime` does
 not change.
 
+### 7.9 Rules that hold only for converted packages [NORMATIVE]
+
+A *converted* package is one whose signed manifest has `[origin]` (§3.1, written by `panpak convert`); every other package, built from source
+or packed by hand, is not. Conversion from an AppImage is a help for the first phase of Panpak, not its model: the model is the package built
+from source. For a conversion, "as the original file does" is the measure, so a few rules are softer than for a built package. They are all
+here, so that they can go together with `convert`:
+
+- **Secondary programs (§7.2).** A library that only a secondary program needs and that neither the system nor the tree has is left out: that
+  program does not start, as with the original file, and `install`, `doctor` and `inspect` name it. For a built package it is an error when
+  the app is made ready.
+- **A Qt that the package keeps (§7, rule 3).** A conversion keeps its own Qt only when a file of its tree asks the private API of that Qt; a
+  Qt name that a main program needs and the conversion lacks comes from the system, as the original file gets it. A built package keeps its
+  Qt whenever it carries the core, and the same lack is an error.
+- **The app's own sandbox (§3.1.13).** `panpak convert` never writes `permissions.inner_sandbox`: the person who converts declares it in the
+  permissions file (`--permissions`), and checks that the app does not turn its own sandbox off (`--no-sandbox` in its start, `sandbox:
+  false` in an Electron app), which a conversion in one pass cannot read. For an app that does, the key opens its shapes for nothing, the
+  app starts with no question, and `inspect` says "off, turned off by the app" (§9.10).
+- **The start of the original file.** When the entry of the AppImage is not an ELF program (a script such as `AppRun`), `convert` makes
+  `bin/.panpak-run`, which sets `APPDIR` to the root of the tree and runs it; nothing else of the AppImage launcher is kept (QUICKSTART.md).
+- **The script that starts the program.** When the program that `Exec=` names (through links inside the tree) is `<name>.bin` and its folder
+  has a regular executable file `<name>` that starts with `#!`, `convert` takes that script as the entry: it is how the authors of the app
+  start it, while an AppImage may name the binary itself. Being a script, it gets `bin/.panpak-run` (the rule above) and the record of the
+  environment at the first start (§7.5). `--entry` chooses another. A built package names its entry itself.
+- **The version of the app.** `--version` gives it. Else `convert` reads `X-AppImage-Version=` of the desktop file: a value that starts with a
+  digit, or with `v` and a digit (the `v` is dropped), up to the first character that is neither a digit nor a dot, without dots at the end
+  (`26.8.3.1.basic` gives `26.8.3.1`, `v0.12.6` gives `0.12.6`). Without such a value `convert` stops and asks for `--version`
+  (`PANPAK-E5002`). `Version=` is the version of the Desktop Entry specification, never of the app, and is not read; AppStream releases are not
+  read either (in the test AppImages they were missing or old in most cases), and the program is never run to ask its version. A built package
+  writes its version in `[app]` itself.
+
+No field of the format exists only for conversions beyond `[origin]`, and a Reader tells a conversion by `[origin]` alone.
+
 ## 8. Out of scope of v1 [INFORMATIVE]
 
 zstd dictionaries, Landlock-filtered networking (requires ABI >= 4,
@@ -2076,7 +2276,7 @@ before distributing the converted package.
   under `/run`, including the D-Bus session bus (THREAT-MODEL.md §3).
 - `/dev`: only nodes `null`, `zero`, `full`, `urandom`, `random`, `tty`
   + dirs `dri`, `shm`, and the pseudo-terminals: `ptmx` and `pts` (see below); with the category `camera` of `devices`, the capture
-  nodes of §3.1.5 (read and write). Explicit fallback (with warning) to whole
+  nodes of §3.1.5 (read and write), and inside the view the listing of `/dev`. Explicit fallback (with warning) to whole
   `/dev` if the kernel rejects per-file rules; privileged nodes stay
   protected by DAC/capabilities. From Landlock V5 the device ioctl right
   (`IoctlDev`) is granted only on `tty` (termios, window size), on `dri` (the GPU) and, with the category `camera`, on the capture nodes of §3.1.5;
@@ -2137,6 +2337,8 @@ cache is `$XDG_CACHE_HOME/panpak/<id>`, and the rules of the earlier format appl
 | `TMPDIR`, `SQLITE_TMPDIR` | the folder `tmp` of the cache of the app, on disk, emptied when the last copy ends; in the view it is mounted at `/var/tmp` and `TMPDIR` is `/var/tmp`, a short path whatever the home is; without the view it is the folder itself; `/tmp` of the view is a small tmpfs (§9.2); the placeholder `${TMPDIR}` in `[launch]` means the same |
 | `XDG_CONFIG_DIRS`, `XDG_DATA_DIRS` | the existing value, or the XDG default (`/etc/xdg`; `/usr/local/share:/usr/share`); without the view then the user's real config or data folder. `XDG_DATA_DIRS` also gets the tree's `usr/share` first when it is a real folder of the tree, with neither `usr` nor `usr/share` a link (the layout of an AppImage; as Flatpak puts `/app/share` first); an equal entry of the existing value is dropped. The `[env]` list of the manifest (§3.1.6) goes in front of that, and a record of a start script (§7.5) puts its own entries in front at the starts that use it; the same folder can then appear twice, which changes nothing |
 | `GTK_THEME` | see below |
+| `CUPS_SERVER` | `/run/cups/cups.sock` in the view with `permissions.printing` when the user's environment names a path (the print socket, §3.1.5); unchanged otherwise |
+| `PULSE_SERVER` | `unix:$XDG_RUNTIME_DIR/pulse/native` in the view with `audio = true` when that socket exists, in place of any value of the user's environment (a client configuration that names another server would send the app past the view, as Flatpak also sets it); unchanged otherwise. A value of `[launch]` `env` comes after it |
 | `GIO_USE_VFS` | `local` in the view when the app cannot reach GVfs: no `permissions.gvfs` and no session bus in `sockets_allow` (§3.1.5), in place of any value of the user's environment; a value of `[launch]` `env` replaces it; unchanged otherwise |
 | `SSH_AUTH_SOCK`, `GPG_AGENT_INFO`, `SSH_AGENT_PID` | removed |
 | `DBUS_SESSION_BUS_ADDRESS`, `DBUS_SYSTEM_BUS_ADDRESS` | `disabled:`, an address no D-Bus library can use, unless `sockets_allow` lists that bus (a socket named `system_bus_socket` is the system bus, any other D-Bus socket the session bus); then unchanged |
@@ -2205,7 +2407,7 @@ ssh-agent, audio servers) with independent layers, and uses every layer the mach
    with the cache of the app as `~/.cache`, the `home_paths` as declared, the environment of the user listed in §9.1 (read-only), the Xauthority file with `x11 = true`, a file opened with
    `panpak open` as granted, and from the store the tree, the library folder `farms/<root>`, the loader and
    the stub (read-only); the link `/t` to the tree of the app, for every app (§7.4; a link of the host's `/` with that name is not put in the view); a new tmpfs for `$XDG_RUNTIME_DIR`
-   with only the sockets of the policy below and, with `permissions.gvfs`, the FUSE tree of GVfs (§3.1.5) as a bind mount; the folder in `/run` that holds the target of `/etc/resolv.conf` read-only (name resolution);
+   with only the sockets of the policy below and, with `permissions.gvfs`, the FUSE tree of GVfs (§3.1.5) as a bind mount; with `permissions.printing`, the folder of the print socket of the router at `/run/cups` (read-only, §3.1.5); the folder in `/run` that holds the target of `/etc/resolv.conf` read-only (name resolution);
    the X11 socket of `$DISPLAY` only with `x11 = true`. A folder of the system is hidden (an empty read-only tmpfs over it) only by this closed
    rule: where the farm of the app links the package's `libenchant-2.so.2` (§7.7) and the package does not include a glibc (§7), the folders of the providers of Enchant,
    `/usr/lib/x86_64-linux-gnu/enchant-2`, `/usr/lib64/enchant-2` and `/usr/lib/enchant-2`. Each is resolved on the system first and hidden at
@@ -2228,8 +2430,22 @@ has no session bus, as before.
 The sockets of the policy are the `sockets_allow` entries and these, when they exist: the Wayland
 socket named by `WAYLAND_DISPLAY`, the journal sockets `/run/systemd/journal/socket` and
 `/run/systemd/journal/dev-log`, the resolver socket `/run/systemd/resolve/io.systemd.Resolve`, and, with
-`audio = true`, `$XDG_RUNTIME_DIR/pipewire-0` and `$XDG_RUNTIME_DIR/pulse/native`.
-`sockets_allow` is accepted when at least one of Landlock V9 and the view is available.
+`audio = true`, `$XDG_RUNTIME_DIR/pulse/native`, the socket of the PulseAudio protocol (served by pipewire-pulse or by PulseAudio).
+That protocol carries sound only: pipewire-pulse makes no object for a video node, so `audio` gives no camera and no stream of screen
+sharing. In the view, when that socket exists, the runtime sets `PULSE_SERVER` to `unix:` and its path (§9.1).
+`sockets_allow` is accepted when at least one of Landlock V9 and the view is available. An entry of `sockets_allow` MUST name a socket
+itself: the runtime puts an entry in the view and gives it a Landlock rule only when its last part, not followed if it is a link, is a
+socket. A folder (which would open every socket under it), a link or a file is left out with a warning, and the app does not get it.
+Links in earlier parts of the path are followed (`/var/run` is a link on most systems), so the rows go by the file name, which is the
+socket's own: an entry whose last part is `native`, the name of the PulseAudio socket, is shown with the row of `audio`, once.
+
+The native socket of PipeWire (`$XDG_RUNTIME_DIR/pipewire-0`) is not part of `audio`: PipeWire takes an app of Panpak for a program of the
+host and shows it every node of the session, the cameras and the streams of other apps included (THREAT-MODEL.md, KL-30). An app that needs
+it (one that uses libpipewire or JACK directly) names it in `sockets_allow`, as an app of Flatpak names `xdg-run/pipewire-0`. An entry of
+`sockets_allow` whose file name starts with `pipewire-` is such a socket (`pipewire-0`, `pipewire-0-manager`, or another name with that
+start that `PIPEWIRE_REMOTE` gives; a name without it is a plain local service). `install` and `update` MUST show it as a permission of its own, at the level High risk, with the sentence "Use the
+sound and video system of your session directly", once however many such entries there are, and not as a plain local service; an update
+that adds it counts it as new.
 The runtime reports the active layers (`panpak doctor`, `install`, `update`). Abstract Unix sockets are
 not hidden by the view; they are blocked only by the Landlock scope, which `x11 = true` turns off.
 The outer runtime verifies the package; the inner one, which Landlock then restricts, receives the
@@ -2360,7 +2576,7 @@ the link and the app gets no bus (`DBUS_SESSION_BUS_ADDRESS=disabled:`), as when
 `$XDG_RUNTIME_DIR/bus`; `DBUS_SESSION_BUS_ADDRESS` points there. With Landlock V9 the socket has a `ResolveUnix` rule. The proxy ends when the
 outer runtime ends (the runtime holds the read end of the pipe given with `--fd`, and the proxy is killed
 when the runtime stops waiting for the app). The runtime also sets `GTK_USE_PORTAL=1`, `IBUS_USE_PORTAL=1` (so that the client of IBus
-uses its portal; not implemented yet), and
+reaches the input method through its portal name on the bus), and
 `QT_QPA_PLATFORMTHEME=xdgdesktopportal` unless the manifest sets it in `[launch.env]`.
 
 *Rules.* The portal is reached only through `--call` rules for named interfaces, never `--talk`. The interfaces are in three closed lists.
@@ -2371,12 +2587,23 @@ uses its portal; not implemented yet), and
    the two input method names: `org.freedesktop.portal.IBus` (the interfaces `org.freedesktop.IBus.Portal`, `org.freedesktop.IBus.InputContext`
    and `org.freedesktop.IBus.Service` on its own objects) and `org.freedesktop.portal.Fcitx` (`org.fcitx.Fcitx.InputMethod1` and
    `org.fcitx.Fcitx.InputContext1` on its own objects), with `org.freedesktop.DBus.Properties` on the input context objects of those two
-   names (the client of IBus sets the type of the content there). In each of them the person chooses in a window of the system (and may let the system
-   remember the choice), or the app gets nothing that belongs to another app: an input context answers only the connection that made it.
+   names (the client of IBus sets the type of the content there), and two calls that the clients make when they start, each only on its own
+   object: `org.freedesktop.DBus.Peer.Ping` on `/org/freedesktop/IBus` (the IBus client pings the portal before it asks for an input context, and
+   gives up if the ping fails) and `org.freedesktop.DBus.Introspectable.Introspect` on the Fcitx input context objects (the Fcitx client for Qt
+   reads there which calls the context supports). `Peer.GetMachineId` stays closed. A rule of the proxy on the objects below a path also reaches
+   the object of the path itself: `Properties` reaches the main object `/org/freedesktop/IBus` of the IBus portal (which has no properties), and
+   the two Fcitx rules reach the node `/org/freedesktop/portal/inputcontext` above the Fcitx contexts, which the router closes. In each interface
+   of this list the person chooses in a window of the system (and may let the system remember the choice), or the app gets nothing that belongs to
+   another app. The input method portals do not fully bind an input context to the app that made it, so the router does. A connection of the app
+   reaches only the input contexts it made, and only on the portal that made them: the router learns them from the answers to its
+   `CreateInputContext`, and sends every call on them to the unique name of the portal that answered, whatever name the call was addressed to.
+   Every other call to a path below `/org/freedesktop/IBus/`, to `/org/freedesktop/portal/inputcontext` or below it is refused with
+   `org.freedesktop.DBus.Error.AccessDenied`. An app outside Panpak is not bound in this way (THREAT-MODEL.md KL-43).
 2. **Open with a permission of the manifest:** `Notification` with `notifications`; `Camera` with the category `camera` of `devices`;
    `RemoteDesktop` with `remote_desktop` (§3.1.5).
 3. **Closed:** every other interface of the portal (`Location`, `Background`, `Screenshot`, `Secret`, `Account`, `InputCapture`, `Clipboard`
-   and the rest), `org.freedesktop.portal.Documents`, `org.freedesktop.secrets`, `org.freedesktop.systemd1`, `Introspectable`, and every other
+   and the rest), `org.freedesktop.portal.Documents`, `org.freedesktop.secrets`, `org.freedesktop.systemd1`, `Introspectable` (except on the
+   input context objects of Fcitx that the app made, list 1; never on their node `/org/freedesktop/portal/inputcontext`), and every other
    interface, method and name.
 
 *Properties.* `org.freedesktop.DBus.Properties.Get` and `GetAll` on the object of the portal are answered only for an interface of list 1 or
@@ -2394,9 +2621,11 @@ The calls and their options pass unchanged: a request to remember a choice (`per
 
 No socket of PipeWire is put in the view for `Camera` or `ScreenCast`: the app receives a descriptor from `OpenPipeWireRemote`.
 
-*Not implemented yet:* today the proxy opens `Settings`, `Inhibit`, `Request`, `Session` and, with `notifications`, `Notification`; the
-router serves `OpenURI` and `FileChooser` and answers their `version`; the proxy refuses every other property. The rest of lists 1 and 2, the
-rule *Properties* and `IBUS_USE_PORTAL` come with the code that follows this text.
+*What is open now:* today the proxy opens `Settings`, `Inhibit`, `Request`, `Session`, `Print`, `ScreenCast`, the two input method names
+(`org.freedesktop.portal.IBus`, `org.freedesktop.portal.Fcitx`) and `Properties.Get`/`GetAll` on the portal object, with `notifications`
+`Notification`, and with the category `camera` of `devices` `Camera`; the router serves `OpenURI` and `FileChooser` and answers their `version`, and applies the rule *Properties* (deciding by the
+interface named in the body), and keeps the input contexts of each connection apart (list 1); `IBUS_USE_PORTAL` is set. Still to come: list 2's `RemoteDesktop` (with `remote_desktop`), with the code of its
+permission.
 
 *Stability.* What is open to every app (list 1) MUST NOT be put behind a permission later, and the permission that opens an interface of
 list 2 MUST NOT change. An interface of list 3 MAY be opened later, to every app or with a new permission: that is a new runtime policy or a
@@ -2407,8 +2636,9 @@ prints them).
 *The private bus (step 13p) [NORMATIVE for the policy].* The names of the app (its `app.id` and any name it takes) MUST NOT be on the host bus.
 The app has a bus of its own: one router process per app, shared by all copies of that app, started by the first copy and ended after the last one
 (1.5 s after the last copy detached; 10 s to wait for a first copy). Each copy has its own `xdg-dbus-proxy` in front of the host bus, as above, whose
-listening socket is NOT in the view; the app's socket (`$XDG_RUNTIME_DIR/bus`) is the router's, which reads only the headers of the messages and passes each
-one on unchanged to the proxy of the copy, or answers it from the state it keeps:
+listening socket is NOT in the view; the app's socket (`$XDG_RUNTIME_DIR/bus`) is the router's, which reads the headers of the messages (and a body only for
+the calls below and the `Properties` calls on the portal object) and passes each one on unchanged, except as below, to the proxy of the copy, or answers
+it from the state it keeps:
 
 - `RequestName`, `ReleaseName`, `GetNameOwner`, `NameHasOwner`, `ListQueuedOwners`, `StartServiceByName`, `AddMatch`, `RemoveMatch` for names that are not the host's;
   delivery of calls, replies and signals between the connections of all copies (a second launch finds the first by the app's id);
@@ -2427,11 +2657,23 @@ one on unchanged to the proxy of the copy, or answers it from the state it keeps
 - `org.freedesktop.portal.OpenURI` goes to the address-opening channel (§9.3) and the router builds the method return and the `Response` (code 0 when the
   address was opened, 2 when it was refused or could not be opened, with the reason on the channel);
 - with `permissions.gvfs`, the proxy of the host bus lets the names `org.gtk.vfs` and `org.gtk.vfs.*` through (`--talk=org.gtk.vfs.*`), and nothing else of GVfs is added; the router forwards the app's calls to them as it does for any host name that the proxy allows;
-- with `permissions.mpris`, one alias on the host bus, taken with `DO_NOT_QUEUE`; the rules of the proxy allow `--own` for that one name only.
+- with `permissions.mpris`, one alias on the host bus, taken with `DO_NOT_QUEUE`; the rules of the proxy allow `--own` for that one name only;
+- the input contexts of the input method portals (list 1): the router notes each `CreateInputContext` of `org.freedesktop.IBus.Portal` and
+  `org.fcitx.Fcitx.InputMethod1` and MUST recognise its answer by the number the call had on its way to the host. It keeps the path of the answer, when it
+  is where that portal keeps its contexts, with the unique name of the portal that answered. A call to a path below `/org/freedesktop/IBus/`, to
+  `/org/freedesktop/portal/inputcontext` or below it MUST be refused (`AccessDenied`) unless the path is a context of that connection or the call is for a
+  name or connection of the app. A call on a context of the connection goes to the unique name of the portal that made it, with that name in its
+  destination field, and a call on it addressed to another unique name MUST be refused. When the app closes one of its contexts, the router forgets it.
 
 The router MUST NOT have privileges: no new privileges, no dump, `RLIMIT_NPROC` 0, Landlock with no rule, a seccomp allow list of the calls it needs
-(sockets, poll, read, write, memory, exit), limits on messages (16 MiB), names (32 per connection), rules (64) and open requests (8). It does not open or connect
-a path: the stub of each copy passes it the descriptors. The parser of the router is fuzzed (`fuzz_router`).
+(sockets, poll, read, write, memory, exit), limits on messages (16 MiB), names (32 per connection), rules (64), open requests (8), input contexts (256
+per connection) and calls that make one and wait for their answer (16). It does not open or connect a path: the stub of each copy passes it the
+descriptors. The parser of the router is fuzzed (`fuzz_router`).
+
+*Printing.* With `permissions.printing` the stub of the copy also passes the router the listening socket of the print socket of the view (§3.1.5). For each
+connection of the app there, the router asks the stub for a connection to cupsd, and the filter of §3.1.5 stands between them; the router connects to nothing
+itself. At most 32 print connections are open at once for an app (one more is answered with HTTP 503 and closed); bytes waiting in one direction (1 MiB) stop the reading of the other side until they are written. The
+reader of the requests is fuzzed (`fuzz_print`).
 
 *Accessibility.* The runtime asks the host for the address of the accessibility bus (`org.a11y.Bus.GetAddress`) and starts a second proxy for it with
 the rules of Flatpak's `flatpak_run_add_a11y_dbus_env`, without `NotifyListenersSync` and `NotifyListenersAsync` (the app registers and is read by the screen reader but
@@ -2626,13 +2868,15 @@ Without kernel support for seccomp filters, or on an architecture the filter doe
 - If the compositor does not offer the protocol (GNOME's Mutter does not, in the versions checked), the app gets the
   compositor's own socket as before, and `panpak doctor` says so. If it offers the protocol and the exchange fails,
   the app gets the normal socket and the runtime prints a warning.
-- The audio permission gives the PipeWire and PulseAudio sockets of the session. Both servers
-  treat playing and recording as the same client, so an app with `audio = true` can record from the microphone.
-  `install` says so.
+- The audio permission gives the PulseAudio socket of the session. The server treats playing and recording as the same client, so an app
+  with `audio = true` can record from the microphone and capture what other apps are playing (the monitors of the outputs). `install` says so.
+  The native socket of PipeWire is a permission of its own (§9.2).
 
 ### 9.10 Apps with their own sandbox [NORMATIVE for the policy; the program is INFORMATIVE]
 
-Not implemented yet: this section is the rule that the code of `permissions.inner_sandbox` (§3.1.13) follows. The decision, its measures
+In the code the values of `permissions.inner_sandbox` (§3.1.13) are *profiles*: each one names its shapes, its right on `/proc`, the
+namespaces of its test child and the processes that the verification checks, and the mechanism is the same for all of them, so a new value
+is a new profile. The decision, its measures
 and its costs are in `docs/decisions/0010-chromium-keeps-its-own-sandbox-in-the-view.md`.
 
 *The view first.* An app with `inner_sandbox` MUST NOT start without the isolated view (§9.2): without it the permission opens nothing, and
@@ -2641,10 +2885,11 @@ needs: on Ubuntu 24.04 and later (the restriction of unprivileged user namespace
 = 1`) without the sandbox helper and its profiles (below). There the user namespace is made, but the capabilities in it are refused. In both
 cases the cause is a permission of the system, and the person is told as for a package that needs the view (§7.4): `PANPAK-E2009` at the
 start, and a dialog that asks for the permission of the system (below, *Ubuntu*). The runtime finds the cause before the app starts: the view
-is missing, or a test child in the view, run with the filter of the app, cannot use the shapes below. The child makes a user namespace with
-`CLONE_NEWUSER|CLONE_NEWPID|CLONE_NEWNET`, writes its `uid_map` and `gid_map`, and calls `chroot` in it. Making the namespace is not enough:
-under the AppArmor restriction of Ubuntu the namespace is made, and then `setgroups` (EACCES), `uid_map`, `gid_map` and `chroot` (EPERM) are
-refused, and so is `clone` with `CLONE_NEWUSER|CLONE_NEWPID|CLONE_NEWNET` (EPERM; measured on 24.04 and 26.04, decision 0010).
+is missing, or a test child in the view cannot make a user namespace and, in it, the kinds of namespace that the sandbox of the app makes
+there (for `"chromium"` a PID and a network namespace; the second step needs the capabilities that the child has in its own user namespace,
+which a security module can take away after letting the namespace be made: under the AppArmor restriction of Ubuntu the namespace is made,
+and then `setgroups` (EACCES), `uid_map`, `gid_map` and `chroot` (EPERM) are refused, and so is `clone` with
+`CLONE_NEWUSER|CLONE_NEWPID|CLONE_NEWNET` (EPERM; measured on 24.04 and 26.04, decision 0010)).
 
 *The view of such an app* MUST keep `/proc/sys` read-only (a read-only bind mount over the `/proc` of the view, as the view of every app has today): the rights on `/proc` below do
 not reach the settings of the kernel.
@@ -2666,7 +2911,7 @@ The filter reads the low 32 bits of the flags, as the kernel does. Everything el
 without `CLONE_NEWPID`, for example), and `clone3` with `ENOSYS`. Because the app owns a network namespace of its own, the filter of such an
 app also refuses what it allows to the others: raw IPv4 and IPv6 sockets (`SOCK_RAW`), the packet sockets that the kernel makes from
 `AF_INET` with the type `SOCK_PACKET` (they would open the packet family that §9.8 refuses), and the administration options of netfilter at
-`setsockopt` (level IP: 64, 65, 96, 97, 128, 129; level IPv6: 64, 65). The type of a socket is compared after the flags `SOCK_NONBLOCK` and
+`setsockopt` (level IP: 64, 65, 96, 97, 128, 129, and 1152 to 1167, the options of IPVS; level IPv6: 64, 65). The type of a socket is compared after the flags `SOCK_NONBLOCK` and
 `SOCK_CLOEXEC` are taken away, so that `SOCK_RAW|SOCK_CLOEXEC` is refused too. Chromium's sandbox needs none of these. Each shape and each refused neighbour has a test of the filter: the
 shape passes with the permission and is refused without it.
 
@@ -2674,12 +2919,26 @@ shape passes with the permission and is refused without it.
 of a process of the app: no decision about security is taken from it, and no file is opened for reading or writing through it, nor through
 a path resolved under it.
 
-*Verification.* Whether the sandbox is on is read from the real state of the processes of the app (`/proc/<pid>/status`: the seccomp
-filters and `NSpid`), never from what the app says. With `"chromium"` the protection is **on** when at least one renderer is seen before the
-time runs out, and every renderer has a PID namespace of its own below the view's and at least one seccomp filter more than the browser. The
+*Verification.* Whether the sandbox is on is read by Panpak from `/proc` (the seccomp filters and `NSpid` that the kernel reports in
+`/proc/<pid>/status`, the place of each process in the tree, and its arguments), never from a message of the app. With `"chromium"` the
+protection is **on** when at least one renderer is seen before the time runs out, and every renderer is in a PID namespace below the
+browser's and has at least one seccomp filter more than the browser. The
 code says which processes it takes as renderers and why; a process that it cannot place counts against "on". When the check cannot read the
-state, runs out of time, or finds a case it cannot place, the protection is **not on** (fail closed): the app is closed and the window below is shown; it never starts as "on". `inspect` reads the same
-state from the running copies of the app; nothing is saved. It shows one line, and for two states a detail under it:
+state, runs out of time, or finds a case it cannot place, the protection is **not on** (fail closed): the app is closed and the window below is shown; it never starts as "on".
+The time is 20 seconds from the start of the view; a process that cannot be placed counts as "not on" when it stays so for one second
+(a child between its `clone` and its `exec` still has the arguments of its parent), or when the time runs out; a state that cannot be read
+is "not on" at once. The check reads the processes every 100 ms, from the outer stub, which stays next to
+`bwrap` for such an app, and closes the app by ending the view. With `"chromium"`, a renderer is a process with the argument `--type=renderer` (the arguments are
+split at NUL; a `cmdline` with no NUL but the last and with whitespace in it is also split at the whitespace, since Chromium rewrites the
+arguments of its children into one string); below
+the browser's PID namespace only renderers, zygotes (`--type=zygote`) and the utility processes with their own
+sandbox (`--type=utility`, started by the zygote; each MUST have a seccomp filter more than the browser, as a renderer) are placed, and the browser is placed by the structure of the
+view, not by what it writes: process 2 of the view, the child of the init of `bwrap`, with a seccomp filter more than that init (a process
+that leaves its parent goes to the init and is never taken for the browser). The app turned its own sandbox off when the browser or a renderer has `--no-sandbox`; in a browser whose `cmdline` was split at the
+whitespace the parts may come from the person's arguments (a file name with spaces), so there only a renderer counts. `inspect` reads the same
+state from the running copies of the app; nothing is saved. A copy is the browser placed as above whose init has, in the environment that
+the stub gave `bwrap`, the id of the app (`PANPAK_APP_ID`): the environment of the browser is not read, since Chromium rewrites its area
+for its process title. It shows one line, and for two states a detail under it:
 
 | State | Line | Detail |
 |---|---|---|
@@ -2688,11 +2947,23 @@ state from the running copies of the app; nothing is saved. It shows one line, a
 | the person chose "Start without protection" | "Web page protection: off, turned off by you" | "You started it without its own sandbox. The question comes back at the next start." |
 | no copy of the app is open | "Web page protection: cannot be checked while the app is closed. Open the app and run this command again." | none |
 
+With several copies open, each state found has its line; a copy whose state is neither on nor off (no renderer yet, or a process that
+cannot be placed) adds no line. `panpak doctor` says whether the protection can be on here: "Web page
+protection for apps that have their own sandbox: available", or "not available" with the cause (no isolated view, or the system does not
+allow a user namespace in the view, found by the test child in a view of its own).
+
+*What the verification is, and is not.* The rights of the profile come from the signed key and from the row that the person accepted at
+install; the verification does not take them away from an app that runs. It finds an app whose own sandbox did not come on (the system
+stopped it, a flag of its authors or of the person turned part of it off) and closes it before its pages run without that protection. It is no
+boundary against a hostile package: the arguments are written by the processes themselves, a process can add seccomp filters to itself, and
+the shapes let it make PID namespaces, so such a package can make the check say "on", or "off" with one argument. It is one check at the
+start, not a watch over the whole run. What `inspect` shows is read the same way, from the processes of the app, and is as much the app's own.
+
 *When the sandbox does not come on.* If the view and the system permission are there but the sandbox of the app does not come on, the app
 does not start: a window says "Web page protection for {name} is not active. To turn it on, Panpak needs an update.", with the buttons
 "Cancel" (the default) and "Start without protection". The second one is valid for that start only: the app is started again with
 `--no-sandbox` and with the filter and the Landlock rules of an app without `inner_sandbox` (no shape, no right to write `/proc`; the view
-stays whole and the app gets nothing more). The choice is not
+stays whole and the app gets nothing more). The terminal says "{name} started without its web page protection, for this start only." The choice is not
 remembered: the window comes back at every start while the sandbox does not come on. An app that turns its own sandbox off (its authors set
 `sandbox: false` or `--no-sandbox`) starts with no question, and its shapes are then open for nothing.
 

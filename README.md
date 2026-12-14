@@ -186,6 +186,7 @@ below is printed by `panpak permissions --markdown`, and a test fails when it is
 |---|---|---|
 | \[!!\] High risk | See what other apps show and what you type in them (X11) | X11 has no walls between apps: this app can read the windows and the keyboard input of the others. |
 | \[!!\] High risk | Use the message bus of your whole desktop | It can talk to every service of your session, also to start programs and to read what other apps publish. The sandbox does not isolate it any more. |
+| \[!!\] High risk | Use the sound and video system of your session directly | It can see and record every sound and video stream of your session, including the cameras and the screens that other apps share, without asking. |
 | \[!!\] High risk | Read, change and delete everything in your home folder | The whole home folder is open to it, with your documents, settings and everything other programs keep there. |
 | \[!!\] High risk | Read everything in your home folder | The whole home folder is open to it for reading: your documents, settings and everything other programs keep there. |
 | \[!!\] High risk | Read, change and delete *x* in your home folder, a place of passwords, keys or startup files | This place holds passwords, keys, browser data or files that run at login. Changing it can give the app control of your account. |
@@ -194,18 +195,21 @@ below is printed by `panpak permissions --markdown`, and a test fails when it is
 | \[!\] Attention | Accept connections from the network on the ports *x* | Other computers can connect to this app on these TCP ports. |
 | \[!\] Attention | Other network traffic, such as UDP, is not limited. |  |
 | \[!\] Attention | Use the network | Can use the network without limits. |
-| \[!\] Attention | Play sound and use the microphone | It can use the sound system of your session: play sounds and record from the microphone. |
+| \[!\] Attention | Play sound and use the microphone | It can use the sound system of your session: play sounds, record from the microphone, and capture what other apps are playing. |
 | \[!\] Attention | Read, change and delete the files in your *x* folder | The folder is the one of your user-dirs.dirs, not a copy. |
 | \[!\] Attention | Read the files in your *x* folder | The folder is the one of your user-dirs.dirs. The app cannot change it. |
 | \[!\] Attention | Read, change and delete *x* in your home folder | A place in your home folder that belongs to you, not to the app, is open to it for reading and writing. |
 | \[!\] Attention | Read *x* in your home folder | A place in your home folder that belongs to you, not to the app, is open to it for reading. The app cannot change it. |
 | \[!\] Attention | Talk to the local service *x* | It can connect to this Unix socket, and so to the program that listens on it. |
 | \[!!\] High risk | Can access network locations, shared folders and connected drives through your system's file services. This lets it read and modify any of your files. | The file services of your system (GVfs) open network locations, shared folders and drives for the app, outside its sandbox: what they can reach, the app can reach. |
-| \[!\] Attention | Be told when devices are plugged in or removed (*x*) | It receives the notices that the system sends about devices that come and go, with their names and numbers. It does not open the devices. |
+| \[!\] Attention | Be told when devices are plugged in or removed (*x*) | It receives the notices that the system sends about devices that come and go, with their names and numbers. |
+| \[!\] Attention | Can access the camera without requiring additional confirmation each time it is used. | If a virtual camera (such as OBS's) stops while this app is open, this app can take its place for the other apps. |
+| \[!\] Attention | Can protect the web pages it opens, isolating them from the rest of the app and of the computer. | To do this, the app needs to create separate spaces for users, processes and network connections, and keep its processes confined to a limited part of the system. To allow this, Panpak enables certain system features that it normally keeps disabled. |
 | \[!\] Attention | Run programs that it downloads | Programs that the app writes into its own folders (downloaded, unpacked or built) can be run. Without this, nothing it can write can be executed. |
 | \[ \] Normal | Open and save the files you choose in the file window of your desktop | When the app asks to open or save a file, your desktop shows its own window. The app gets only the files and folders you pick there, and keeps them until it is removed. |
 | \[ \] Normal | Open the files you start it with | A file you open with this app (Open with, a double click, the command line) is given to it, and only that file. |
 | \[ \] Normal | Open the links that start with *x*: | The links of this kind, in your browser or in other apps, are given to this app. |
+| \[ \] Normal | Print on the printers set up on this computer |  |
 | \[ \] Normal | Show notifications | It can show messages in the notification area of your desktop, also while it works in the background. |
 | \[ \] Normal | Put an icon in the notification area | It can show an icon and a menu there, and it sees which icons are there. |
 | \[ \] Normal | Be controlled by the media keys | The shell of your desktop and the media keys of your keyboard can play, pause and skip in it. |
@@ -346,6 +350,9 @@ Build Panpak (it prepares Zig and the Rust target by itself, and says what is mi
 export PATH="$PWD/target/x86_64-unknown-linux-musl/release:$PATH"
 ```
 
+At its end `build.sh` updates the panpak and the runtime installed for you, when there are some and the build is newer. `./build.sh --no-install`
+builds and leaves them as they are (a build to try something, or for tests).
+
 When an update of an app needs a newer Panpak, Panpak says how to update itself: by default "in its source folder, run git pull and then ./build.sh". A
 distribution that packages Panpak builds it with `PANPAK_UPDATED_BY=system`, and the text becomes "with your system's software updates".
 
@@ -361,8 +368,8 @@ panpak remove org.gnome.TextEditor
 ```
 
 Make your key first, once: `panpak key new` (the signing key goes to `~/.config/panpak/secret.key`; it also shows 24 words, the recovery key, to keep on paper; a key is
-never made by itself). Then nothing else is needed: `build` and `install` put the runtime that comes with `panpak` (the file
-`panpak-stub` beside it) in your home, one line each time. The first build also makes the build image (a few minutes and about
+never made by itself). Then nothing else is needed: `build` puts the runtime that comes with `panpak` (the file `panpak-stub`
+beside it) in the package, and `install` puts it in your home, one line each time. The first build also makes the build image (a few minutes and about
 1 GB; it needs network access to the registry and to the Debian snapshot service). `panpak install` shows the key and the permissions and asks;
 in a script, a first install says whom it trusts: `--expect-key <key>` (the key the author published) or `--trust-first-key`; `--yes` alone does not, unless the domain of the author confirms the key. `panpak doctor` shows
 what the system lacks.

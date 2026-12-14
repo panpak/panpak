@@ -204,9 +204,20 @@ pub fn make_links(
 
 /// The value of `LD_LIBRARY_PATH` of an app of this kind: `ld_path` is the list the runtime resolved (the farm first, then
 /// the folders of the tree), as absolute paths; each becomes an entry under `/$ORIGIN/<link>`.
-pub fn env_value(app_id: &str, tree: &Path, farm: &Path, ld_path: &[PathBuf]) -> Result<OsString> {
+pub fn env_value(
+    app_id: &str,
+    tree: &Path,
+    farm: &Path,
+    ld_path: &[PathBuf],
+    own_folder_first: bool,
+) -> Result<OsString> {
     let base = format!("/$ORIGIN/{}", link_name(app_id));
-    let mut out: Vec<u8> = Vec::new();
+    // The folder of the program first, when its libraries are the chosen ones (PANPAK-FORMAT.md §7.1).
+    let mut out: Vec<u8> = if own_folder_first && !ld_path.is_empty() {
+        b"/$ORIGIN:".to_vec()
+    } else {
+        Vec::new()
+    };
     for (i, p) in ld_path.iter().enumerate() {
         if i > 0 {
             out.push(b':');
@@ -447,7 +458,7 @@ mod tests {
             tree.join("lib/gdk-pixbuf/loaders"),
             tree.to_path_buf(),
         ];
-        let v = env_value("org.example.app", tree, farm, &ld).unwrap();
+        let v = env_value("org.example.app", tree, farm, &ld, false).unwrap();
         let n = link_name("org.example.app");
         assert_eq!(
             v.to_str().unwrap(),
@@ -457,7 +468,14 @@ mod tests {
         // that does not exist.
         assert!(!v.to_str().unwrap().contains("/home/"));
         // A folder that is neither the farm nor in the tree is a bug of the caller: refused.
-        assert!(env_value("org.example.app", tree, farm, &[PathBuf::from("/usr/lib")]).is_err());
+        assert!(env_value(
+            "org.example.app",
+            tree,
+            farm,
+            &[PathBuf::from("/usr/lib")],
+            false
+        )
+        .is_err());
     }
 
     #[test]

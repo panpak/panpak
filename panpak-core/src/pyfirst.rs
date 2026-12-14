@@ -14,7 +14,6 @@
 use std::collections::HashSet;
 use std::fs::File;
 use std::io::Read;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -129,24 +128,20 @@ fn under(f: &str, dirs: &[String]) -> bool {
         .any(|d| f.len() > d.len() && f.starts_with(d.as_str()) && f.as_bytes()[d.len()] == b'/')
 }
 
-/// Open a regular file of the tree for reading: its type is checked before it is opened (a device is never opened) and again on the descriptor; never
-/// through a link at its last component, never waiting on a pipe.
-fn open(tree: &Path, rel: &str) -> Option<File> {
-    let path = tree.join(rel);
-    std::fs::symlink_metadata(&path)
-        .ok()
-        .filter(|m| m.is_file())?;
-    let f = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
-        .open(&path)
-        .ok()?;
-    f.metadata().ok().filter(|m| m.is_file()).map(|_| f)
+/// Open a regular file of the tree for reading, below its root whatever its links are (`treefs`): never through a link at its last component, never a
+/// device, never waiting on a pipe.
+fn open(tree: &crate::treefs::Tree, rel: &str) -> Option<File> {
+    tree.open_regular_nofollow(Path::new(rel)).ok()
 }
 
 /// The programs: the `.py` files outside the folders of `sys.path` whose first line is a Python shebang. Only the first line of each is read (256 bytes,
 /// one file of the index at most once), until `deadline`.
-pub fn programs(tree: &Path, files: &[&str], paths: &[String], deadline: Instant) -> Vec<String> {
+pub fn programs(
+    tree: &crate::treefs::Tree,
+    files: &[&str],
+    paths: &[String],
+    deadline: Instant,
+) -> Vec<String> {
     let mut out = Vec::new();
     let mut buf = [0u8; 256];
     for (i, f) in files.iter().enumerate() {
@@ -355,7 +350,7 @@ fn resolve(name: &str, bases: &[&str], files: &HashSet<&str>, lookups: &AtomicU6
 
 /// What the files of the tree share while they are worked.
 struct Scan<'a> {
-    tree: &'a Path,
+    tree: &'a crate::treefs::Tree,
     set: HashSet<&'a str>,
     paths: Vec<&'a str>,
     bytes: AtomicU64,
@@ -447,6 +442,10 @@ pub fn first_files(tree: &Path, files: &[&str]) -> Vec<String> {
 }
 
 fn first_files_until(tree: &Path, files: &[&str], deadline: Instant) -> Vec<String> {
+    let Ok(tree) = crate::treefs::Tree::open(tree) else {
+        return Vec::new();
+    };
+    let tree = &tree;
     let set: HashSet<&str> = files.iter().copied().collect();
     let paths = sys_path(&set);
     let lookups = AtomicU64::new(0);
@@ -668,8 +667,9 @@ mod tests {
         }
         std::fs::write(t.join("m.py"), &src).unwrap();
         let set: HashSet<&str> = names.iter().map(String::as_str).collect();
+        let tf = crate::treefs::Tree::open(&t).unwrap();
         let scan = Scan {
-            tree: &t,
+            tree: &tf,
             set,
             paths: Vec::new(),
             bytes: AtomicU64::new(0),
@@ -751,8 +751,9 @@ mod tests {
         }
         std::fs::write(t.join(format!("{own}/main.py")), &src).unwrap();
         let set: HashSet<&str> = names.iter().map(String::as_str).collect();
+        let tf = crate::treefs::Tree::open(&t).unwrap();
         let scan = Scan {
-            tree: &t,
+            tree: &tf,
             set,
             paths: Vec::new(),
             bytes: AtomicU64::new(0),
@@ -804,8 +805,9 @@ mod tests {
         // the deadline inside a file: the reading of its lines, and the resolving of its names
         assert!(imports_until("import a\nimport b\n", Instant::now()).is_empty());
         let set: HashSet<&str> = names.into_iter().collect();
+        let tf = crate::treefs::Tree::open(&t).unwrap();
         let scan = Scan {
-            tree: &t,
+            tree: &tf,
             set,
             paths: Vec::new(),
             bytes: AtomicU64::new(0),
@@ -916,8 +918,9 @@ mod tests {
         std::fs::write(t.join("a/m.py"), "import n\n").unwrap();
         std::fs::write(t.join("a/n.py"), "").unwrap();
         let set: HashSet<&str> = ["a/m.py", "a/n.py"].into_iter().collect();
+        let tf = crate::treefs::Tree::open(&t).unwrap();
         let scan = Scan {
-            tree: &t,
+            tree: &tf,
             set,
             paths: Vec::new(),
             bytes: AtomicU64::new(MAX_TOTAL),

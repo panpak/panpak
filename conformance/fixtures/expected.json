@@ -483,6 +483,18 @@
   ],
   "ok": false
  },
+ "invalid-inner-sandbox-malformed.panpak": {
+  "err": [
+   "inner_sandbox"
+  ],
+  "ok": false
+ },
+ "invalid-inner-sandbox-unknown.panpak": {
+  "err": [
+   "update panpak"
+  ],
+  "ok": false
+ },
  "invalid-launch-env-ld-preload.panpak": {
   "code": "PANPAK-E0007",
   "err": [
@@ -552,6 +564,12 @@
  "invalid-notifications-type.panpak": {
   "err": [
    "notifications"
+  ],
+  "ok": false
+ },
+ "invalid-printing-type.panpak": {
+  "err": [
+   "printing"
   ],
   "ok": false
  },
@@ -959,6 +977,10 @@
   "err": [],
   "ok": true
  },
+ "valid-inner-sandbox-chromium.panpak": {
+  "err": [],
+  "ok": true
+ },
  "valid-launch-home.panpak": {
   "err": [],
   "ok": true
@@ -968,6 +990,10 @@
   "ok": true
  },
  "valid-multi.panpak": {
+  "err": [],
+  "ok": true
+ },
+ "valid-printing.panpak": {
   "err": [],
   "ok": true
  },

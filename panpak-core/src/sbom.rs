@@ -361,7 +361,8 @@ pub fn load_from_tree(
     if manifest.sbom.is_none() {
         return Ok(None);
     }
-    let bytes = std::fs::read(tree.join(PATH))
+    let bytes = crate::treefs::Tree::open(tree)?
+        .read(std::path::Path::new(PATH))
         .with_context(|| format!("read {}", tree.join(PATH).display()))?;
     check(&bytes, manifest)?;
     Ok(Some(bytes))

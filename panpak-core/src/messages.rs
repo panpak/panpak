@@ -60,6 +60,28 @@ pub const DOCTOR_SCOPE_SPLIT_WHY_REFUSED: &str = "systemd did not allow it ({err
 pub const DOCTOR_SCOPE_SPLIT_WHY_OTHER: &str = "the reason is not known";
 // A start refused because the programs of the app need the isolated view (their loader is at /t, PANPAK-FORMAT.md 7.4) and it is not available.
 pub const START_NEEDS_VIEW: &str = "{name} does not start on this system: it needs Panpak's protection, which is not available here. To see why: panpak doctor";
+// Apps with their own sandbox (`inner_sandbox`, PANPAK-FORMAT.md §9.10): the window when the sandbox of the app does not come on (the cancel button is
+// REMOVE_CANCEL_LABEL), the line on the terminal after "Start without protection", the lines of `inspect` and of `doctor`.
+pub const OWN_SANDBOX_NOT_ACTIVE: &str =
+    "Web page protection for {name} is not active. To turn it on, Panpak needs an update.";
+pub const OWN_SANDBOX_START_WITHOUT: &str = "Start without protection";
+pub const OWN_SANDBOX_STARTED_WITHOUT: &str =
+    "{name} started without its web page protection, for this start only.";
+pub const OWN_SANDBOX_ON: &str = "Web page protection: on";
+pub const OWN_SANDBOX_OFF_BY_APP: &str = "Web page protection: off, turned off by the app";
+pub const OWN_SANDBOX_OFF_BY_APP_DETAIL: &str =
+    "The app turned its own sandbox off: its web pages have only Panpak's protection.";
+pub const OWN_SANDBOX_OFF_BY_YOU: &str = "Web page protection: off, turned off by you";
+pub const OWN_SANDBOX_OFF_BY_YOU_DETAIL: &str =
+    "You started it without its own sandbox. The question comes back at the next start.";
+pub const OWN_SANDBOX_CLOSED: &str = "Web page protection: cannot be checked while the app is closed. Open the app and run this command again.";
+pub const DOCTOR_OWN_SANDBOX_AVAILABLE: &str =
+    "Web page protection for apps that have their own sandbox: available";
+pub const DOCTOR_OWN_SANDBOX_NOT_AVAILABLE: &str =
+    "Web page protection for apps that have their own sandbox: not available ({cause})";
+pub const DOCTOR_OWN_SANDBOX_NO_VIEW: &str = "the isolated view is missing";
+pub const DOCTOR_OWN_SANDBOX_NO_USERNS: &str =
+    "the system does not allow a user namespace in the view";
 pub const UPDATE_NOW: &str = "Update now";
 pub const PROTECTED_LIST: &str =
     "protected mode: no internet and no downloaded programs until updated";
@@ -330,6 +352,19 @@ pub const ALL: &[&str] = &[
     PROTECTED_WAITS,
     LINKS_BLOCKED,
     START_NEEDS_VIEW,
+    OWN_SANDBOX_NOT_ACTIVE,
+    OWN_SANDBOX_START_WITHOUT,
+    OWN_SANDBOX_STARTED_WITHOUT,
+    OWN_SANDBOX_ON,
+    OWN_SANDBOX_OFF_BY_APP,
+    OWN_SANDBOX_OFF_BY_APP_DETAIL,
+    OWN_SANDBOX_OFF_BY_YOU,
+    OWN_SANDBOX_OFF_BY_YOU_DETAIL,
+    OWN_SANDBOX_CLOSED,
+    DOCTOR_OWN_SANDBOX_AVAILABLE,
+    DOCTOR_OWN_SANDBOX_NOT_AVAILABLE,
+    DOCTOR_OWN_SANDBOX_NO_VIEW,
+    DOCTOR_OWN_SANDBOX_NO_USERNS,
     FAST_START_OFF,
     INSPECT_START_LINE,
     FAST_START_FORGOTTEN,

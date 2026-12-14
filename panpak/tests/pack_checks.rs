@@ -18,6 +18,8 @@ fn cli(home: &Path, args: &[&str]) -> Output {
         .args(args)
         .current_dir(home)
         .env("HOME", home)
+        .env("XDG_CONFIG_HOME", home.join(".config"))
+        .env("XDG_CACHE_HOME", home.join(".cache"))
         .env("PANPAK_TEST_LINK_STORE", "1")
         .env("XDG_DATA_HOME", home.join(".local/share"))
         .env("XDG_RUNTIME_DIR", home.join("run"))
@@ -428,6 +430,39 @@ fn pack_refuses_a_link_that_points_outside_the_tree_and_says_which_and_how_to_fi
         );
         fs::remove_file(tree.join("bin").join(name)).unwrap();
     }
+    // Two links that are each inside lead out together: `bin/b` leads to the root, and the `..` after it in `bin/a` steps
+    // above it (the kernel follows `b` first). A check of the names alone accepted them.
+    std::os::unix::fs::symlink("..", tree.join("bin/b")).unwrap();
+    std::os::unix::fs::symlink("b/../elsewhere", tree.join("bin/a")).unwrap();
+    let o = pack();
+    let t = text(&o);
+    assert!(!o.status.success(), "{t}");
+    assert!(
+        t.contains("bin/a") && t.contains("b/../elsewhere") && t.contains("outside the package"),
+        "{t}"
+    );
+    fs::remove_file(tree.join("bin/a")).unwrap();
+    // Through `.farm`, which install adds to the root and which leads out of the tree.
+    std::os::unix::fs::symlink("b/.farm/../../..", tree.join("bin/a")).unwrap();
+    let o = pack();
+    let t = text(&o);
+    assert!(
+        !o.status.success() && t.contains("bin/a") && t.contains("outside the package"),
+        "{t}"
+    );
+    fs::remove_file(tree.join("bin/a")).unwrap();
+    // `bin/b` alone stays inside.
+    assert!(pack().status.success());
+    fs::remove_file(tree.join("bin/b")).unwrap();
+    // A loop of links.
+    std::os::unix::fs::symlink("loop2", tree.join("bin/loop1")).unwrap();
+    std::os::unix::fs::symlink("loop1", tree.join("bin/loop2")).unwrap();
+    let o = pack();
+    let t = text(&o);
+    assert!(
+        !o.status.success() && t.contains("bin/loop1") && t.contains("loop of links"),
+        "{t}"
+    );
 }
 
 #[test]
@@ -516,12 +551,13 @@ fn doctor_finds_a_module_that_has_no_lib_prefix() {
 
 #[test]
 fn doctor_names_every_unresolved_library_in_one_line() {
-    // Two programs of the package ask for a library each, and nothing provides either: one run says both (a packager used to need one run for each).
+    // Two programs that the entry runs ask for a library each, and nothing provides either: one run says both (a packager used to need one run for each).
     let l = lab("doctorall");
     let (o, pkg) = l.pack(
         "two",
         &[
-            ("bin/app", elf_needing("libfirst.so.1")),
+            ("bin/app", b"#!/bin/sh\nfirst\nexec tool\n".to_vec()),
+            ("bin/first", elf_needing("libfirst.so.1")),
             ("bin/tool", elf_needing("Second.so")),
         ],
         "",
@@ -767,5 +803,75 @@ fn pack_refuses_a_program_without_the_links_of_the_library_path() {
         !o.status.success() && text(&o).contains(".farm"),
         "{}",
         text(&o)
+    );
+    // So does `.complete`, its mark of a complete tree (install refuses it too).
+    let (o, _) = l.pack_with(
+        "complete",
+        &[
+            ("bin/app", b"#!/bin/sh\n".to_vec()),
+            (".complete", b"".to_vec()),
+        ],
+        "",
+        false,
+    );
+    assert!(
+        !o.status.success()
+            && text(&o).contains(
+                "`.complete` in the root of the tree is kept by the runtime (its mark of a complete tree): rename it"
+            ),
+        "{}",
+        text(&o)
+    );
+}
+
+#[test]
+fn pack_refuses_a_name_that_the_report_of_the_modules_cannot_hold() {
+    // A bidirectional control is not a control character for the index, but the report of the modules refuses it: refused when packed, not at the install.
+    let l = lab("bidi");
+    let (o, _) = l.pack(
+        "bidi",
+        &[
+            ("bin/app", elf_needing("libc.so.6")),
+            ("lib/plug\u{202e}in.so", elf_needing("libnowhere.so.1")),
+        ],
+        "",
+    );
+    let t = text(&o);
+    assert!(!o.status.success(), "{t}");
+    // The error names the file, with the invisible character written out, and says why.
+    assert!(
+        t.contains(": lib/plug\\u{202e}in.so: the name has a control, bidirectional or line separator character, which the modules report cannot hold; rename the file"),
+        "{t}"
+    );
+    assert!(
+        !t.contains('\u{202e}'),
+        "the character itself is not printed: {t}"
+    );
+    assert!(
+        !t.contains("panpak pack: lib/"),
+        "the code of the error is the only prefix: {t}"
+    );
+    // A library name inside a file: the file and the name, both written out.
+    let (o, _) = l.pack(
+        "bidi-needed",
+        &[
+            ("bin/app", elf_needing("libc.so.6")),
+            ("lib/libplug.so", elf_needing("libno\u{2066}where.so.1")),
+        ],
+        "",
+    );
+    let t = text(&o);
+    assert!(!o.status.success(), "{t}");
+    assert!(
+        t.contains(": lib/libplug.so: the library name libno\\u{2066}where.so.1 inside this file has a control, bidirectional or line separator character, which the modules report cannot hold; rebuild the file or leave it out of the tree"),
+        "{t}"
+    );
+    assert!(
+        !t.contains('\u{2066}'),
+        "the character itself is not printed: {t}"
+    );
+    assert!(
+        !t.contains("panpak pack: lib/"),
+        "the code of the error is the only prefix: {t}"
     );
 }

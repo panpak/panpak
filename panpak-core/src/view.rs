@@ -437,7 +437,7 @@ pub fn network_requested(perms: Option<&Permissions>) -> bool {
 }
 
 /// Path sockets every app may reach without listing them: the Wayland compositor, the
-/// audio servers when `audio = true`, the journal (logs) and, when the manifest asks for network, the
+/// PulseAudio socket when `audio = true`, the journal (logs) and, when the manifest asks for network, the
 /// resolver of systemd.
 /// Only the ones that exist matter; the caller filters. The same list feeds the view
 /// (what is mounted into it) and Landlock V9 (`ResolveUnix` rules).
@@ -456,9 +456,10 @@ pub fn implied_sockets(
                 rt.join(p)
             });
         }
+        // Only the socket of the PulseAudio protocol: it carries sound and nothing else. The native socket of PipeWire also shows the
+        // cameras and the other video streams of the session (THREAT-MODEL.md, KL-30), so it is given only when `sockets_allow` names it.
         if perms.is_some_and(|p| p.audio == Some(true)) {
-            out.push(rt.join("pipewire-0"));
-            out.push(rt.join("pulse/native"));
+            out.push(rt.join(PULSE_SOCKET));
         }
     }
     out.push(PathBuf::from("/run/systemd/journal/socket"));
@@ -469,6 +470,22 @@ pub fn implied_sockets(
         out.push(PathBuf::from("/run/systemd/resolve/io.systemd.Resolve"));
     }
     out
+}
+
+/// The socket of the PulseAudio protocol under the runtime folder of the user (served by pipewire-pulse or by PulseAudio).
+pub const PULSE_SOCKET: &str = "pulse/native";
+
+/// The value of `PULSE_SERVER` in the view: the socket of the PulseAudio protocol, when the app has `audio` and the socket is among
+/// `sockets`, the ones the runtime found at the start (so it is not looked up again). A client configuration of the user that names another
+/// server (a TCP address, another path) would send the app past what the view holds.
+pub fn pulse_server(
+    perms: Option<&Permissions>,
+    runtime_dir: Option<&Path>,
+    sockets: &[PathBuf],
+) -> Option<String> {
+    let sock = runtime_dir?.join(PULSE_SOCKET);
+    (perms.is_some_and(|p| p.audio == Some(true)) && sockets.contains(&sock))
+        .then(|| format!("unix:{}", sock.display()))
 }
 
 /// The folder of the sockets that `gvfsd` makes for each mount, in the runtime folder of the user. An app with the `gvfs` permission may use what is in it.
@@ -677,6 +694,47 @@ pub fn resolv_conf_run_dir() -> Option<PathBuf> {
 /// Host folders the sandbox opens read-only, one Landlock rule each.
 pub const SYSTEM_RULE_PATHS: [&str; 7] =
     ["/usr", "/lib", "/lib64", "/etc", "/proc", "/sys", "/run"];
+
+/// True if the path itself is a socket, without following a link at its end (`lstat`). An entry of `sockets_allow` counts only then: a folder
+/// would open every socket under it, and a link could point anywhere, while the person was shown one local service.
+pub fn is_socket_path(path: &Path) -> bool {
+    use std::os::unix::fs::FileTypeExt;
+    std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_socket())
+}
+
+/// `open_o_path` for a socket of `sockets_allow`: a link at the end is not followed, and what is opened must be a socket (else
+/// `InvalidInput`), so that the Landlock rule covers that socket and nothing else.
+pub fn open_socket_o_path(path: &Path) -> std::io::Result<std::os::fd::OwnedFd> {
+    use std::os::fd::{AsRawFd, FromRawFd};
+    use std::os::unix::ffi::OsStrExt;
+    let c = std::ffi::CString::new(path.as_os_str().as_bytes())
+        .map_err(|_| std::io::ErrorKind::InvalidInput)?;
+    // SAFETY: valid C string; the descriptor, if any, is owned by the OwnedFd.
+    let fd = unsafe {
+        libc::open(
+            c.as_ptr(),
+            libc::O_PATH | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+        )
+    };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    // SAFETY: fd is a new descriptor that nothing else owns.
+    let fd = unsafe { std::os::fd::OwnedFd::from_raw_fd(fd) };
+    // SAFETY: an all-zero stat is a valid value for fstat to fill.
+    let mut st: libc::stat = unsafe { std::mem::zeroed() };
+    // SAFETY: fd is open and st is a valid out pointer.
+    if unsafe { libc::fstat(fd.as_raw_fd(), &mut st) } != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    if st.st_mode & libc::S_IFMT != libc::S_IFSOCK {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "not a socket",
+        ));
+    }
+    Ok(fd)
+}
 
 /// Open `path` with `O_PATH` for a Landlock rule. `landlock::PathFd` cannot be used on the musl build:
 /// the standard library drops `O_PATH` from the custom flags there (musl's `O_ACCMODE` contains it), so the
@@ -1208,6 +1266,49 @@ mod tests {
     }
 
     #[test]
+    fn only_a_socket_itself_is_a_socket_of_sockets_allow() {
+        use std::os::unix::net::UnixListener;
+        let t = std::env::temp_dir().join(format!("panpak-socket-only-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&t);
+        std::fs::create_dir_all(t.join("dir")).unwrap();
+        let sock = t.join("s.sock");
+        let _l = UnixListener::bind(&sock).unwrap();
+        std::fs::write(t.join("file"), b"").unwrap();
+        std::os::unix::fs::symlink(&sock, t.join("link")).unwrap();
+        assert!(is_socket_path(&sock) && open_socket_o_path(&sock).is_ok());
+        for p in [t.join("dir"), t.join("file"), t.join("link")] {
+            assert!(!is_socket_path(&p), "{}", p.display());
+            assert_eq!(
+                open_socket_o_path(&p).unwrap_err().kind(),
+                std::io::ErrorKind::InvalidInput,
+                "{}",
+                p.display()
+            );
+        }
+        assert_eq!(
+            open_socket_o_path(&t.join("none")).unwrap_err().kind(),
+            std::io::ErrorKind::NotFound
+        );
+        let _ = std::fs::remove_dir_all(&t);
+    }
+
+    #[test]
+    fn pulse_server_names_the_socket_only_with_audio_and_when_it_exists() {
+        let t = Path::new("/run/user/1000");
+        let audio: Permissions = toml::from_str("audio = true").unwrap();
+        let none: Permissions = toml::from_str("x11 = true").unwrap();
+        assert_eq!(pulse_server(Some(&audio), Some(t), &[]), None, "no socket");
+        let found = [t.join("wayland-0"), t.join(PULSE_SOCKET)];
+        assert_eq!(
+            pulse_server(Some(&audio), Some(t), &found),
+            Some("unix:/run/user/1000/pulse/native".to_string())
+        );
+        assert_eq!(pulse_server(Some(&none), Some(t), &found), None);
+        assert_eq!(pulse_server(None, Some(t), &found), None);
+        assert_eq!(pulse_server(Some(&audio), None, &found), None);
+    }
+
+    #[test]
     fn implied_sockets_follow_the_permissions() {
         let rt = Path::new("/run/user/1000");
         let none = implied_sockets(None, Some(rt), Some("wayland-0"));
@@ -1218,7 +1319,7 @@ mod tests {
         assert!(none.contains(&PathBuf::from("/run/systemd/journal/socket")));
         let audio: Permissions = toml::from_str("audio = true").unwrap();
         let with = implied_sockets(Some(&audio), Some(rt), None);
-        assert!(with.contains(&PathBuf::from("/run/user/1000/pipewire-0")));
+        assert!(!with.iter().any(|p| p.ends_with("pipewire-0")), "{with:?}");
         assert!(with.contains(&PathBuf::from("/run/user/1000/pulse/native")));
         assert!(!with.iter().any(|p| p.ends_with("wayland-0")));
         let abs = implied_sockets(None, Some(rt), Some("/tmp/wl"));

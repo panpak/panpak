@@ -395,6 +395,13 @@ def main():
     bad_devices("invalid-devices-empty.panpak", "[]", "devices")
     bad_devices("invalid-devices-repeat.panpak", '["gamepad", "gamepad"]', "devices")
 
+    # ---- permissions.inner_sandbox, a closed list of profiles (section 3.1.13) ----
+    def inner(name, value, ok, err=None):
+        put(name, assemble(STUB, encode_index(*std_index()[:2]), manifest(extra=f"[permissions]\ninner_sandbox = {value}\n"), blobs=std_index()[2]), ok, [err] if err else [])
+    inner("valid-inner-sandbox-chromium.panpak", '"chromium"', True)
+    inner("invalid-inner-sandbox-unknown.panpak", '"firefox"', False, "update panpak")
+    inner("invalid-inner-sandbox-malformed.panpak", '"Chromium"', False, "inner_sandbox")
+
     # ---- the [host] table (section 3.1.11) ----
     def bad_host(name, man, err):
         put(name, assemble(STUB, encode_index(*std_index()[:2]), man, blobs=std_index()[2]), False, [err])
@@ -520,6 +527,7 @@ def main():
         '[desktop]\nwm_class = "Example-App"\n')),
         blobs=std_index()[2]), True)
     put("valid-gvfs.panpak", assemble(STUB, encode_index(*std_index()[:2]), manifest(extra='[permissions]\ngvfs = true\n'), blobs=std_index()[2]), True)
+    put("valid-printing.panpak", assemble(STUB, encode_index(*std_index()[:2]), manifest(extra='[permissions]\nprinting = true\n'), blobs=std_index()[2]), True)
     for fname, extra, field in [
         ("dbus-own-freedesktop", '[permissions]\ndbus_own = ["org.freedesktop.Notifications"]\n', "dbus_own"),
         ("dbus-own-portal", '[permissions]\ndbus_own = ["org.freedesktop.portal.Desktop"]\n', "dbus_own"),
@@ -543,6 +551,7 @@ def main():
         ("dbus-own-type", '[permissions]\ndbus_own = "org.example.app.X"\n', "dbus_own"),
         ("notifications-type", '[permissions]\nnotifications = "yes"\n', "notifications"),
         ("gvfs-type", '[permissions]\ngvfs = "yes"\n', "gvfs"),
+        ("printing-type", '[permissions]\nprinting = "yes"\n', "printing"),
     ]:
         put(f"invalid-{fname}.panpak", assemble(STUB, encode_index(*std_index()[:2]), manifest(extra=extra), blobs=std_index()[2]), False, [field])
     # index path with a control character

@@ -144,7 +144,7 @@ start). Cost at install: the validation of a file of at most 256 KiB, below 5 ms
 Three fixed paths in the per-user store, written by `install-runtime`:
 
 ```
-<store>/bin/panpak            the CLI (copy), used by the menu action and the background jobs; a newer panpak replaces it at its first command
+<store>/bin/panpak            the CLI (copy), used by the menu action and the background jobs; a newer panpak replaces it at its first command that changes the installation
 <store>/bin/panpak.version    the version and the date of the code of that copy
 <store>/bin/panpak-stub       a symbolic link to runtimes/<abi>/panpak-stub, the best ABI installed
 <store>/runtimes/<abi>/       as today, one folder per ABI
@@ -153,8 +153,8 @@ Three fixed paths in the per-user store, written by `install-runtime`:
 - `install-runtime` from a release tarball already has both binaries; it installs them with
   `install_file_atomically`. From a bare stub (`install-runtime <stub> --allow-unsigned`) there is no `panpak`
   to copy, so it installs the stub only and `<store>/bin/panpak` stays as it was. `install`, `apply` and the rewrite of a launcher then
-  copy the running `panpak` into `<store>/bin/panpak` when that file is missing; they, and any other command of a newer `panpak` (through
-  `<store>/bin/panpak.version`, below), replace it when it says
+  copy the running `panpak` into `<store>/bin/panpak` when that file is missing; they, and any other command of a newer `panpak` that changes
+  something (through `<store>/bin/panpak.version`, below), replace it when it says
   an older version than the running one (`--version`; one rename, under a lock of the folder, so that two
   installs at once cannot end with the older one). At the same version the date of the build decides: `panpak --build-epoch`
   prints it (`SOURCE_DATE_EPOCH` when it is set at build time, else the date of the last commit that touched the code, so a commit
@@ -164,10 +164,16 @@ Three fixed paths in the per-user store, written by `install-runtime`:
   must not overwrite a newer installed CLI), and never when it is a link or does not say its version: the user is told. A build from a
   tree with uncommitted changes has the date of the last commit, so it is not told apart from the committed one. `install-runtime` replaces it too, from a release.
 - `<store>/bin/panpak.version` says the version and the date of that copy (`<version> <date>`, or `?` for a copy that does not say
-  its version); it is written when it changes. Every command except `--help`, `--version` and `--build-epoch` reads it: a `panpak` that
-  is newer replaces the copy as above and then installs its own runtime; an older one touches nothing and `panpak doctor` says so. The
-  background jobs run the copy, so a new build from the sources is used by them from its first command; `build.sh` runs one
-  (`panpak config`) at its end. Without the file (a store of an
+  its version); it is written when it changes. The commands that change the installation read it
+  (`install`, `update`, `apply`, `rollback`, `repair`, `remove`, `hide`, `show`, `open`, `install-runtime`, `desktop-integration`, `keep-previous`, `allow-internet`, `protected-action`, `background`, `doctor --fix`, `gc` without `--dry-run`, `data clear`, `data unlock` and `config set`), and `doctor` reads it to say when the copy is newer: a `panpak` that is newer replaces the copy
+  as above and then installs its own runtime; an older one touches nothing and `panpak doctor` says so. Every other command does not:
+  those that only read, those of an author (`pack`, `convert`, `build`, `resign`, `release`, `init`, `key`, `keygen`) and a command
+  that is not known. A build run from a test folder against your installation does not replace the copy or install its runtime
+  (`build` without `--stub` embeds the `panpak-stub` next to the running `panpak` and installs nothing; run from the copy in the store (or with a
+  `panpak-stub` that leads into the store), it takes the installed runtime only when it comes from the same build, else it asks for `--stub`). When
+  such a command writes a launcher again (a store moved to another path), it makes the copy only when it is missing. The background jobs run
+  the copy, so a new build from the sources is used by them from its first command that changes the installation; `build.sh` asks for it at its end
+  (`PANPAK_REFRESH_STORE=1 panpak config`), except with `--no-install`, which builds and leaves the installation as it is. Without the file (a store of an
   older panpak) the copy is asked once. `install-runtime` removes the file when it replaces the copy.
 - The launcher and the entry use only these paths: `Exec=... <store>/bin/panpak-stub run <store>/apps/<id>/current`
   in the launcher and `<store>/bin/panpak remove --ask <id>` in the action. Nothing refers to the folder
@@ -647,7 +653,8 @@ The first run of the harness with the desktop binaries showed two defects of the
 | Removal of the tree | `remove_dir_all` at the end of the success path only | the guard, always; it does not follow links |
 
 What `convert` only reads: the existence check of the entry (`is_file`, follows links, no effect), the first 4 bytes of the entry (ELF or not), the walk of `detects_xcb_only`
-(skips links), the `.desktop` file that it just wrote itself, and the icons (read inside the tree only). `pack` reads the tree with `lstat` and opens regular files only.
+(skips links), the walk of `detects_libcups` (skips links; the first 4 bytes of every regular file, and the whole of each ELF file for its
+`DT_NEEDED` names), the `.desktop` file that it just wrote itself, and the icons (read inside the tree only). `pack` reads the tree with `lstat` and opens regular files only.
 
 `install` and `update` also print a non-blocking warning when the manifest of a signed package has keys this panpak does not know
 (`unknown_manifest_keys`), since an older panpak would otherwise just show no icon. The critical fields with a minimum version are for step 9.

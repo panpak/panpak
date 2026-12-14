@@ -58,7 +58,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix='panpak-menu-hide-') as tmp:
         tmp = Path(tmp)
         isolation.require_isolated_home(tmp, tmp)
-        env = dict(os.environ, HOME=str(tmp), XDG_DATA_HOME=str(tmp / 'data'), XDG_RUNTIME_DIR=str(tmp / 'run'), LC_ALL='C')
+        env = dict(os.environ, HOME=str(tmp), XDG_CONFIG_HOME=str(tmp / 'config'), XDG_CACHE_HOME=str(tmp / 'cache'), XDG_DATA_HOME=str(tmp / 'data'), XDG_RUNTIME_DIR=str(tmp / 'run'), LC_ALL='C')
         for k in ('WAYLAND_DISPLAY', 'DISPLAY', 'DBUS_SESSION_BUS_ADDRESS', 'XDG_CURRENT_DESKTOP'):
             env.pop(k, None)
         (tmp / 'run').mkdir(mode=0o700)

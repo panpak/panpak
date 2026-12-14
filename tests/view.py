@@ -171,6 +171,7 @@ out['tmp_copy'] = ','.join(sorted(n for n in os.listdir(os.environ['TMPDIR']) if
 out['shm_copy'] = ','.join(sorted(n for n in os.listdir('/dev/shm') if n.startswith('copy-')))
 out['tmp_entries'] = len(os.listdir('/tmp'))
 out['env_TMPDIR'] = os.environ.get('TMPDIR', 'UNSET')
+out['env_PULSE_SERVER'] = os.environ.get('PULSE_SERVER', 'UNSET')
 out['env_SQLITE_TMPDIR'] = os.environ.get('SQLITE_TMPDIR', 'UNSET')
 try:
     open(os.environ['TMPDIR'] + '/w', 'w').write('x')
@@ -359,6 +360,14 @@ def run_report(lab, launcher_args, mask):
                            timeout=120, stdin=subprocess.DEVNULL)
     rep = dict(l.partition('=')[::2] for l in report.read_text().splitlines()) if report.exists() else {}
     return p, rep
+
+
+def cmdline(pid):
+    """The command line of a process, or '' when it has ended: a process can end between the listing of /proc and the read."""
+    try:
+        return Path(f'/proc/{pid}/cmdline').read_text(errors='ignore')
+    except OSError:
+        return ''
 
 
 def stub_memory(launcher_pid):
@@ -575,13 +584,22 @@ def main():
         landlock_v9 = 'Landlock path sockets (V9)' in installed
         assert (warn in installed) != landlock_v9, installed
 
-        # 3. Audio only with the permission.
+        # 3. Audio only with the permission, and only the socket of the PulseAudio protocol: the native socket of PipeWire also shows the
+        # cameras (KL-30), so it needs its own line in sockets_allow.
         p = lab.install('[permissions]\naudio = true\n')
         assert 'Play sound and use the microphone' in p.stdout, p.stdout
         if view_here:
             _, rep = run_report(lab, [], mask=False)
-            check(rep, sock_pipewire='ok', sock_pulse='ok', sock_bus='absent', sock_wayland='ok')
-            print('audio with the permission: ok')
+            check(rep, sock_pipewire='absent', sock_pulse='ok', sock_bus='absent', sock_wayland='ok',
+                  env_PULSE_SERVER=f'unix:{lab.runtime}/pulse/native')
+            print('audio with the permission, the PulseAudio socket only: ok')
+        p = lab.install('[permissions]\naudio = true\nsockets_allow = ["$XDG_RUNTIME_DIR/pipewire-0"]\n')
+        assert 'Use the sound and video system of your session directly' in p.stdout and 'High risk' in p.stdout, p.stdout
+        assert 'Talk to the local service' not in p.stdout, p.stdout
+        if view_here:
+            _, rep = run_report(lab, [], mask=False)
+            check(rep, sock_pipewire='ok', sock_pulse='ok', sock_bus='absent')
+            print('the native PipeWire socket with its own line: ok')
 
         # 3b. Home paths come back into the empty home, as declared.
         p = lab.install('[permissions]\n[[permissions.home_paths]]\npath = "Notes"\naccess = "rw"\n'
@@ -602,6 +620,13 @@ def main():
             _, rep = run_report(lab, [], mask=False)
             check(rep, sock_bus='ok', sock_pipewire='absent', sock_ssh_agent='absent', sock_systemd_private='absent')
             print('a listed bus is visible, nothing else is: ok')
+
+        # 4b. An entry that names a folder is not a socket: nothing under it comes into the view (or gets a Landlock rule).
+        p = lab.install('[permissions]\nsockets_allow = ["$XDG_RUNTIME_DIR/gnupg"]\n')
+        if view_here:
+            _, rep = run_report(lab, [], mask=False)
+            check(rep, sock_gpg_agent='absent', sock_gpg_agent_ssh='absent', sock_pipewire='absent')
+            print('a folder in sockets_allow opens nothing: ok')
 
         # 5. X11 only with the permission, and the IPC namespace is shared then.
         x = start_xvfb(97)
@@ -797,7 +822,7 @@ def main():
             first.kill()
             first.wait()
             for _ in range(100):
-                if not any(str(h) in Path(f'/proc/{d}/cmdline').read_text(errors='ignore') for d in os.listdir('/proc') if d.isdigit() and os.path.exists(f'/proc/{d}/cmdline') and d != str(os.getpid())):
+                if not any(str(h) in cmdline(d) for d in os.listdir('/proc') if d.isdigit() and d != str(os.getpid())):
                     break
                 time.sleep(0.1)
             assert marker.exists(), 'a killed run must leave the mark'

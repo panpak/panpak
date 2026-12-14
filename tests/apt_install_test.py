@@ -43,7 +43,7 @@ def main():
         assert r.returncode == 0 and "trying" not in r.stderr and "azure" in text, (r.stderr, text)
     with tempfile.TemporaryDirectory() as t:
         # A slow mirror that works must not become a failure: both limited attempts hang, the last one (a longer limit) finishes.
-        slow = 'n=$(grep -c "^update" CALLS); if [ "$1" = update ] && [ "$n" -le 2 ]; then sleep 300; fi; exit 0'.replace('CALLS', str(Path(t) / 'calls'))
+        slow = 'n=$(grep -c "update -qq" CALLS); case "$*" in *"update -qq"*) [ "$n" -le 2 ] && sleep 300;; esac; exit 0'.replace('CALLS', str(Path(t) / 'calls'))
         r, took, _ = run(Path(t), "azure.archive.ubuntu.com", slow)
         assert r.returncode == 0 and "one more, with 60 s" in r.stderr and took < 40, (r.stderr, took)
     with tempfile.TemporaryDirectory() as t:
@@ -52,10 +52,30 @@ def main():
         assert r.returncode == 1 and "could not be installed" in r.stderr and "status 100" in r.stderr, r
     with tempfile.TemporaryDirectory() as t:
         # The installation itself is not stopped by the limit: a slow install (longer than the limit) ends well, with one install call and no second attempt.
-        slow_install = 'if [ "$1" = -o ]; then sleep 4; fi; exit 0'
+        slow_install = 'case "$*" in *DPkg::Lock::Timeout*) sleep 4;; esac; exit 0'
         r, took, _ = run(Path(t), "azure.archive.ubuntu.com", slow_install, limit=2)
         calls = (Path(t) / "calls").read_text()
         assert r.returncode == 0 and "trying" not in r.stderr and calls.count("-o DPkg::Lock::Timeout=300 install") == 1, (r.stderr, calls)
+    with tempfile.TemporaryDirectory() as t:
+        # Only the sources of Ubuntu: another source of the runner image (one that answers 403) is never read. The fake apt-get fails unless it is given a
+        # folder of sources that holds exactly a link to the file of APT_SOURCES.
+        tmp = Path(t)
+        (tmp / "microsoft-prod.list").write_text("deb https://packages.microsoft.com/ubuntu/24.04/prod noble main\n")
+        only_ubuntu = ('for a in "$@"; do case "$a" in Dir::Etc::sourceparts=*) d=${a#Dir::Etc::sourceparts=};; esac; done; '
+                       '[ -n "$d" ] && [ "$(ls "$d")" = ubuntu.sources ] && [ "$(readlink "$d/ubuntu.sources")" = SRC ] || exit 100; '
+                       'case "$*" in *Dir::Etc::sourcelist=/dev/null*) echo "$d" > PARTS; exit 0;; esac; exit 100').replace('PARTS', str(tmp / 'parts'))
+        r, _, _ = run(tmp, "azure.archive.ubuntu.com", only_ubuntu)
+        assert r.returncode == 0 and "trying" not in r.stderr, r
+        calls = (tmp / "calls").read_text()
+        assert calls.count("Dir::Etc::sourceparts=") == 3 and "microsoft" not in calls, calls
+        assert not Path((tmp / "parts").read_text().strip()).exists(), "the folder of the sources is left behind"
+    with tempfile.TemporaryDirectory() as t:
+        # No source of Ubuntu at all: a clear failure, apt is not run.
+        tmp = Path(t)
+        fake_apt = fake(tmp / "apt-get", f"echo \"$@\" >> '{tmp}/calls'; exit 0")
+        env = dict(os.environ, APT_GET=fake_apt, APT_SOURCES=str(tmp / "missing.sources"), APT_SUDO="")
+        r = subprocess.run([str(SCRIPT), "pkg-a"], env=env, capture_output=True, text=True, timeout=60)
+        assert r.returncode == 1 and "none of the sources of Ubuntu" in r.stderr and not (tmp / "calls").exists(), r
     cache_cases()
     print("apt_install PASS")
 

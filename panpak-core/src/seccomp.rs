@@ -16,6 +16,7 @@
 //!   `clone3` (glibc and musl go back to `clone` only on `ENOSYS`) and the families that a program may
 //!   not have at all (`io_uring`, the new mount API);
 //! - `EPERM` for the rest.
+use crate::inner_sandbox::Profile;
 use crate::{coded, ErrorCode};
 use anyhow::Result;
 
@@ -24,6 +25,7 @@ const BPF_LD_W_ABS: u16 = 0x20;
 const BPF_JEQ_K: u16 = 0x15;
 const BPF_JSET_K: u16 = 0x45;
 const BPF_RET_K: u16 = 0x06;
+const BPF_ALU_AND_K: u16 = 0x54;
 
 const SECCOMP_RET_ALLOW: u32 = 0x7fff_0000;
 const SECCOMP_RET_ERRNO: u32 = 0x0005_0000;
@@ -51,6 +53,24 @@ const X32_BIT: u32 = 0x4000_0000;
 const NEW_NAMESPACES: u32 =
     0x0002_0000 | 0x0200_0000 | 0x0400_0000 | 0x0800_0000 | 0x1000_0000 | 0x2000_0000 | 0x4000_0000;
 const CLONE_NEWTIME: u32 = 0x0000_0080;
+/// The type of a socket without the flags `SOCK_NONBLOCK` and `SOCK_CLOEXEC` (`SOCK_TYPE_MASK` of the kernel), and the two types that an app with a
+/// network namespace of its own does not get on IPv4 and IPv6: `SOCK_RAW`, and `SOCK_PACKET`, which the kernel turns into a packet socket.
+const SOCK_TYPE_MASK: u32 = 0xf;
+const SOCK_RAW: u32 = libc::SOCK_RAW as u32;
+const SOCK_PACKET: u32 = 10; // `SOCK_PACKET` of the kernel headers (deprecated in libc, still taken by the kernel)
+/// The administration options of netfilter that `setsockopt` takes at the level IP (0): iptables 64 and 65, arptables 96 and 97, ebtables 128 and 129
+/// (`IPT_SO_SET_REPLACE`, `IPT_SO_SET_ADD_COUNTERS`, `ARPT_SO_SET_*`, `EBT_SO_SET_ENTRIES`, `EBT_SO_SET_COUNTERS` of the kernel headers). Not "every number
+/// from 64": at the level IPv6 that would refuse `IPV6_RECVTCLASS` (66), `IPV6_TCLASS` (67) and `IPV6_TRANSPARENT` (75), which programs use.
+/// IPVS, the load balancer of netfilter, has its own options at the same level: `IP_VS_SO_SET_*`, from `IP_VS_BASE_CTL` (64 + 1024 + 64 = 1152) to
+/// `IP_VS_SO_SET_MAX` (1167) in `linux/ip_vs.h`. A browser uses none of them (owner decision of 2026-12-14: refused with the others, reopened only with a
+/// reason).
+const NETFILTER_SET_IP: &[u32] = &[
+    64, 65, 96, 97, 128, 129, // iptables, arptables, ebtables
+    1152, 1153, 1154, 1155, 1156, 1157, 1158, 1159, 1160, 1161, 1162, 1163, 1164, 1165, 1166,
+    1167, // IPVS
+];
+/// The same at the level IPv6 (41): ip6tables 64 and 65.
+const NETFILTER_SET_IPV6: &[u32] = &[64, 65];
 
 const TIOCSTI: u32 = 0x5412;
 const TIOCLINUX: u32 = 0x541C;
@@ -90,8 +110,16 @@ enum Check {
     /// `socket` and `socketpair`: refused with `EAFNOSUPPORT` unless the family (the first argument) is in `SOCKET_FAMILIES_OK`, and for netlink with
     /// `EPROTONOSUPPORT` unless the protocol (the third argument) is `NETLINK_ROUTE`.
     SocketFamily,
+    /// `clone` and `unshare` of an app with its own sandbox: the bits of `mask` taken from the flags must be none, or exactly one of `allowed` (the shapes of
+    /// its profile, `inner_sandbox::Profile`).
+    Shapes { mask: u32, allowed: &'static [u32] },
+    /// `socket` and `socketpair` of an app with a network namespace of its own: no raw IPv4 or IPv6 socket and no `SOCK_PACKET` (EPERM), then `SocketFamily`.
+    SocketNoRaw,
+    /// `setsockopt` of an app with a network namespace of its own: the administration options of netfilter are refused.
+    SetsockoptNetfilter,
 }
 
+#[derive(Clone, Copy)]
 struct Rule {
     nr: i64,
     name: &'static str,
@@ -245,6 +273,17 @@ pub fn build_with(uevent: bool) -> Result<Vec<Insn>> {
 /// app that makes one gets `EAFNOSUPPORT`, so no datagram, no name lookup and no connection leaves the process, the loopback included). `inet` is
 /// false only for an app in protected mode that has no view of its own with an empty network namespace (see `PANPAK-FORMAT.md` 3.1.10).
 pub fn build_options(uevent: bool, inet: bool) -> Result<Vec<Insn>> {
+    build_for(uevent, inet, None)
+}
+
+/// The program for an app, and with `profile` the shapes of its own sandbox (PANPAK-FORMAT.md §9.10): `clone` and `unshare` pass with the namespace bits of
+/// the profile, `chroot` if the profile has it, and an app with network namespaces of its own loses raw sockets, `SOCK_PACKET` and the administration of
+/// netfilter. Everything else is the program of `build_options`, which is this one without a profile. Only for an app in the isolated view.
+pub fn build_for(uevent: bool, inet: bool, profile: Option<&'static Profile>) -> Result<Vec<Insn>> {
+    // The jumps of a block of shapes are one byte long.
+    if profile.is_some_and(|p| p.clone.len().max(p.unshare.len()) > 64) {
+        return Err(coded(ErrorCode::E3002, "too many shapes in a profile"));
+    }
     if NATIVE_ARCH == 0 {
         return Err(coded(
             ErrorCode::E3002,
@@ -263,7 +302,35 @@ pub fn build_options(uevent: bool, inet: bool) -> Result<Vec<Insn>> {
         p.push(jump(BPF_JSET_K, X32_BIT, 0, 1));
         p.push(ret_errno(EPERM));
     }
+    let mut rules: Vec<Rule> = Vec::new();
     for r in all_rules() {
+        let check = match (profile, r.nr) {
+            (Some(p), n) if n == libc::SYS_chroot && p.chroot => continue, // passes: the view and Landlock bound what it can see
+            (Some(p), n) if n == libc::SYS_clone => Check::Shapes {
+                mask: NEW_NAMESPACES,
+                allowed: p.clone,
+            },
+            (Some(p), n) if n == libc::SYS_unshare => Check::Shapes {
+                mask: NEW_NAMESPACES | CLONE_NEWTIME,
+                allowed: p.unshare,
+            },
+            (Some(p), n)
+                if p.own_network && (n == libc::SYS_socket || n == libc::SYS_socketpair) =>
+            {
+                Check::SocketNoRaw
+            }
+            _ => r.check,
+        };
+        rules.push(Rule { check, ..*r });
+    }
+    if profile.is_some_and(|p| p.own_network) {
+        rules.push(rule!(
+            SYS_setsockopt,
+            Check::SetsockoptNetfilter,
+            "the administration of netfilter, for an app that owns a network namespace"
+        ));
+    }
+    for r in &rules {
         let nr = u32::try_from(r.nr).map_err(|_| {
             coded(
                 ErrorCode::E3002,
@@ -344,6 +411,64 @@ fn block_of(c: Check, uevent: bool, inet: bool) -> Vec<Insn> {
             v.push(stmt(BPF_RET_K, SECCOMP_RET_ALLOW));
             v
         }
+        Check::Shapes { mask, allowed } => {
+            // Load the flags, keep the namespace bits; none or exactly one of the shapes -> allow; anything else -> refuse.
+            let n = allowed.len();
+            let mut v = vec![
+                stmt(BPF_LD_W_ABS, off_arg(0)),
+                stmt(BPF_ALU_AND_K, mask),
+                jump(BPF_JEQ_K, 0, n as u8 + 1, 0),
+            ];
+            for (i, k) in allowed.iter().enumerate() {
+                v.push(jump(BPF_JEQ_K, *k, (n - i) as u8, 0));
+            }
+            v.push(ret_errno(EPERM));
+            v.push(stmt(BPF_RET_K, SECCOMP_RET_ALLOW));
+            v
+        }
+        Check::SocketNoRaw => {
+            // IPv4 or IPv6, and the type without its flags is SOCK_RAW or SOCK_PACKET -> refuse; then the families of every app.
+            let mut v = vec![
+                stmt(BPF_LD_W_ABS, off_arg(0)),
+                jump(BPF_JEQ_K, libc::AF_INET as u32, 1, 0),
+                jump(BPF_JEQ_K, libc::AF_INET6 as u32, 0, 5),
+                stmt(BPF_LD_W_ABS, off_arg(1)),
+                stmt(BPF_ALU_AND_K, SOCK_TYPE_MASK),
+                jump(BPF_JEQ_K, SOCK_RAW, 1, 0),
+                jump(BPF_JEQ_K, SOCK_PACKET, 0, 1),
+                ret_errno(EPERM),
+            ];
+            v.extend(block_of(Check::SocketFamily, uevent, inet));
+            v
+        }
+        Check::SetsockoptNetfilter => {
+            // Level IP (0) -> the options of NETFILTER_SET_IP; level IPv6 (41) -> NETFILTER_SET_IPV6; any other level or option passes.
+            let options = |list: &[u32]| -> Vec<Insn> {
+                let n = list.len();
+                let mut o = vec![stmt(BPF_LD_W_ABS, off_arg(2))];
+                for (i, k) in list.iter().enumerate() {
+                    o.push(jump(BPF_JEQ_K, *k, (n - i) as u8, 0));
+                }
+                o.push(stmt(BPF_RET_K, SECCOMP_RET_ALLOW));
+                o.push(ret_errno(EPERM));
+                o
+            };
+            let (ip, ip6) = (options(NETFILTER_SET_IP), options(NETFILTER_SET_IPV6));
+            let mut v = vec![
+                stmt(BPF_LD_W_ABS, off_arg(1)),
+                jump(BPF_JEQ_K, libc::IPPROTO_IP as u32, 2, 0),
+                jump(
+                    BPF_JEQ_K,
+                    libc::IPPROTO_IPV6 as u32,
+                    (1 + ip.len()) as u8,
+                    0,
+                ),
+                stmt(BPF_RET_K, SECCOMP_RET_ALLOW),
+            ];
+            v.extend(ip);
+            v.extend(ip6);
+            v
+        }
         Check::Namespaces { time } => {
             let mask = NEW_NAMESPACES | if time { CLONE_NEWTIME } else { 0 };
             vec![
@@ -367,6 +492,7 @@ pub fn describe() -> Vec<String> {
                 Check::Personality => "EPERM unless the value is a plain Linux one",
                 Check::Namespaces { .. } => "EPERM when a new namespace is asked",
                 Check::SocketFamily => "EAFNOSUPPORT unless the family is local, IPv4, IPv6 or netlink (EPROTONOSUPPORT unless NETLINK_ROUTE)",
+                Check::Shapes { .. } | Check::SocketNoRaw | Check::SetsockoptNetfilter => "only for an app with its own sandbox",
             };
             format!("{:<22} {:<10} {}", r.name.trim_start_matches("SYS_"), how, r.why)
         })
@@ -426,10 +552,28 @@ pub fn install_with(uevent: bool) -> Result<()> {
 
 /// The same with the choice of `build_options`.
 pub fn install_options(uevent: bool, inet: bool) -> Result<()> {
-    install_program(&build_options(uevent, inet)?)
+    install_for(uevent, inet, None)
 }
 
-fn install_program(prog: &[Insn]) -> Result<()> {
+/// The same with the shapes of a profile (`build_for`).
+pub fn install_for(uevent: bool, inet: bool, profile: Option<&'static Profile>) -> Result<()> {
+    install_program(&build_for(uevent, inet, profile)?)
+}
+
+/// Install on this process a filter that answers `errno` to the system call `nr` and allows every other one (tests of what a filter around
+/// panpak does to it; run them alone, see `testutil::alone`).
+#[cfg(test)]
+pub(crate) fn install_errno_for(nr: i64, errno: i32) -> Result<()> {
+    let prog = vec![
+        stmt(BPF_LD_W_ABS, OFF_NR),
+        jump(BPF_JEQ_K, nr as u32, 0, 1),
+        ret_errno(errno as u32),
+        stmt(BPF_RET_K, SECCOMP_RET_ALLOW),
+    ];
+    install_program(&prog)
+}
+
+pub(crate) fn install_program(prog: &[Insn]) -> Result<()> {
     #[repr(C)]
     struct Fprog {
         len: u16,
@@ -512,6 +656,7 @@ mod tests {
                 BPF_JEQ_K => pc += if a == i.k { i.jt } else { i.jf } as usize,
                 BPF_JSET_K => pc += if a & i.k != 0 { i.jt } else { i.jf } as usize,
                 BPF_RET_K => return i.k,
+                BPF_ALU_AND_K => a &= i.k,
                 c => panic!("unexpected instruction {c:#x}"),
             }
         }
@@ -524,6 +669,331 @@ mod tests {
 
     fn errno(e: u32) -> u32 {
         SECCOMP_RET_ERRNO | e
+    }
+
+    /// Every combination of the seven `CLONE_NEW*` bits of `clone` (and `CLONE_NEWTIME` for `unshare`).
+    fn every_namespace_set(time: bool) -> Vec<u32> {
+        let bits: Vec<u32> = (0..32)
+            .map(|i| 1u32 << i)
+            .filter(|b| b & (NEW_NAMESPACES | if time { CLONE_NEWTIME } else { 0 }) != 0)
+            .collect();
+        (0u32..(1 << bits.len()))
+            .map(|m| {
+                bits.iter()
+                    .enumerate()
+                    .filter(|(i, _)| m & (1 << i) != 0)
+                    .map(|(_, b)| b)
+                    .fold(0, |a, b| a | b)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn without_a_profile_no_piece_of_a_profile_is_in_the_program() {
+        // `build_options` is `build_for` without a profile; what it must not hold is checked here, what it refuses by the tests of every app.
+        for (uevent, inet) in [(false, false), (false, true), (true, false), (true, true)] {
+            let p = build_for(uevent, inet, None).unwrap();
+            assert!(
+                p.iter().all(|i| i.code != BPF_ALU_AND_K),
+                "no masked compare (shapes, socket types)"
+            );
+            assert!(
+                !p.iter()
+                    .any(|i| i.code == BPF_JEQ_K && i.k == libc::SYS_setsockopt as u32),
+                "no rule for setsockopt"
+            );
+            let with = build_for(uevent, inet, Some(&crate::inner_sandbox::CHROMIUM)).unwrap();
+            assert!(with.iter().any(|i| i.code == BPF_ALU_AND_K) && with.len() > p.len());
+        }
+    }
+
+    #[test]
+    fn a_profile_opens_its_shapes_and_nothing_more() {
+        let plain = build_options(false, true).unwrap();
+        let sigchld = 17u64; // the low byte of the flags of clone is the exit signal
+        for prof in crate::inner_sandbox::PROFILES {
+            let p = build_for(false, true, Some(prof)).unwrap();
+            let call = |prog: &[Insn], nr: i64, a: [u64; 3]| {
+                run(prog, NATIVE_ARCH, nr as u32, [a[0], a[1], a[2], 0, 0, 0])
+            };
+            // clone: exactly the shapes of the profile, every other set of namespace bits refused; without the profile, none.
+            for f in every_namespace_set(false) {
+                let want = if f == 0 || prof.clone.contains(&f) {
+                    SECCOMP_RET_ALLOW
+                } else {
+                    errno(EPERM)
+                };
+                for extra in [
+                    sigchld,
+                    sigchld | libc::CLONE_FS as u64,
+                    (libc::CLONE_VM | libc::CLONE_THREAD | libc::CLONE_SETTLS) as u64,
+                ] {
+                    assert_eq!(
+                        call(&p, libc::SYS_clone, [f as u64 | extra, 0, 0]),
+                        want,
+                        "{} clone {f:#x} {extra:#x}",
+                        prof.name
+                    );
+                }
+                let today = if f == 0 {
+                    SECCOMP_RET_ALLOW
+                } else {
+                    errno(EPERM)
+                };
+                assert_eq!(
+                    call(&plain, libc::SYS_clone, [f as u64 | sigchld, 0, 0]),
+                    today,
+                    "clone {f:#x} without a profile"
+                );
+                // Only the low 32 bits are read, as the kernel does: a high bit does not hide a refused set.
+                assert_eq!(
+                    call(&p, libc::SYS_clone, [(1u64 << 40) | f as u64, 0, 0]),
+                    want,
+                    "{} clone {f:#x} with a high bit",
+                    prof.name
+                );
+            }
+            // unshare: the same with its own list, CLONE_NEWTIME included in the bits looked at.
+            for f in every_namespace_set(true) {
+                let want = if f == 0 || prof.unshare.contains(&f) {
+                    SECCOMP_RET_ALLOW
+                } else {
+                    errno(EPERM)
+                };
+                assert_eq!(
+                    call(&p, libc::SYS_unshare, [f as u64, 0, 0]),
+                    want,
+                    "{} unshare {f:#x}",
+                    prof.name
+                );
+                assert_eq!(
+                    call(
+                        &p,
+                        libc::SYS_unshare,
+                        [(f | libc::CLONE_FS as u32) as u64, 0, 0]
+                    ),
+                    want,
+                    "{} unshare {f:#x}|CLONE_FS",
+                    prof.name
+                );
+                let today = if f == 0 {
+                    SECCOMP_RET_ALLOW
+                } else {
+                    errno(EPERM)
+                };
+                assert_eq!(
+                    call(&plain, libc::SYS_unshare, [f as u64, 0, 0]),
+                    today,
+                    "unshare {f:#x} without a profile"
+                );
+            }
+            // chroot as the profile says; without it, refused.
+            let chroot = if prof.chroot {
+                SECCOMP_RET_ALLOW
+            } else {
+                errno(EPERM)
+            };
+            assert_eq!(call(&p, libc::SYS_chroot, [0; 3]), chroot, "{}", prof.name);
+            assert_eq!(call(&plain, libc::SYS_chroot, [0; 3]), errno(EPERM));
+            // What stays refused for every profile.
+            for nr in [
+                libc::SYS_mount,
+                libc::SYS_umount2,
+                libc::SYS_pivot_root,
+                libc::SYS_setns,
+                libc::SYS_ptrace,
+                libc::SYS_bpf,
+                libc::SYS_open_by_handle_at,
+            ] {
+                assert_eq!(call(&p, nr, [0; 3]), errno(EPERM), "{} {nr}", prof.name);
+            }
+            for nr in [
+                libc::SYS_clone3,
+                libc::SYS_fsopen,
+                libc::SYS_open_tree,
+                libc::SYS_io_uring_setup,
+            ] {
+                assert_eq!(call(&p, nr, [0; 3]), errno(ENOSYS), "{} {nr}", prof.name);
+            }
+            if !prof.own_network {
+                continue;
+            }
+            // Sockets: no raw IPv4 or IPv6 socket and no SOCK_PACKET, with or without the flags of the type; everything else as for every app.
+            let (cloexec, nonblock) = (libc::SOCK_CLOEXEC as u64, libc::SOCK_NONBLOCK as u64);
+            for fam in [libc::AF_INET as u64, libc::AF_INET6 as u64] {
+                for ty in [SOCK_RAW as u64, SOCK_PACKET as u64] {
+                    for flags in [0, cloexec, cloexec | nonblock] {
+                        for nr in [libc::SYS_socket, libc::SYS_socketpair] {
+                            assert_eq!(
+                                call(&p, nr, [fam, ty | flags, 0]),
+                                errno(EPERM),
+                                "{} family {fam} type {:#x}",
+                                prof.name,
+                                ty | flags
+                            );
+                        }
+                    }
+                    assert_eq!(
+                        call(&plain, libc::SYS_socket, [fam, ty, 0]),
+                        SECCOMP_RET_ALLOW,
+                        "without a profile the type is not looked at"
+                    );
+                }
+                for ty in [
+                    libc::SOCK_STREAM as u64,
+                    libc::SOCK_DGRAM as u64,
+                    libc::SOCK_SEQPACKET as u64,
+                    libc::SOCK_STREAM as u64 | cloexec | nonblock,
+                ] {
+                    assert_eq!(
+                        call(&p, libc::SYS_socket, [fam, ty, 0]),
+                        SECCOMP_RET_ALLOW,
+                        "{} family {fam} type {ty:#x}",
+                        prof.name
+                    );
+                }
+            }
+            assert_eq!(
+                call(
+                    &p,
+                    libc::SYS_socket,
+                    [libc::AF_UNIX as u64, SOCK_RAW as u64, 0]
+                ),
+                call(
+                    &plain,
+                    libc::SYS_socket,
+                    [libc::AF_UNIX as u64, SOCK_RAW as u64, 0]
+                )
+            );
+            assert_eq!(
+                call(
+                    &p,
+                    libc::SYS_socket,
+                    [
+                        libc::AF_NETLINK as u64,
+                        SOCK_RAW as u64,
+                        libc::NETLINK_ROUTE as u64
+                    ]
+                ),
+                SECCOMP_RET_ALLOW
+            );
+            assert_eq!(
+                call(
+                    &p,
+                    libc::SYS_socket,
+                    [libc::AF_PACKET as u64, SOCK_RAW as u64, 0]
+                ),
+                errno(EAFNOSUPPORT)
+            );
+            // setsockopt: the administration options of netfilter at the levels IP and IPv6; the options that programs use pass.
+            let opt = |prog: &[Insn], level: i32, name: u64| {
+                call(prog, libc::SYS_setsockopt, [0, level as u64, name])
+            };
+            for name in NETFILTER_SET_IP {
+                assert_eq!(
+                    opt(&p, libc::IPPROTO_IP, *name as u64),
+                    errno(EPERM),
+                    "{} IP {name}",
+                    prof.name
+                );
+                assert_eq!(
+                    opt(&plain, libc::IPPROTO_IP, *name as u64),
+                    SECCOMP_RET_ALLOW,
+                    "IP {name} without a profile"
+                );
+            }
+            for name in NETFILTER_SET_IPV6 {
+                assert_eq!(
+                    opt(&p, libc::IPPROTO_IPV6, *name as u64),
+                    errno(EPERM),
+                    "{} IPv6 {name}",
+                    prof.name
+                );
+            }
+            for name in [1u64, 49, 51, 63, 66, 67, 75, 98, 127, 130, 1151, 1168] {
+                if !NETFILTER_SET_IP.contains(&(name as u32)) {
+                    assert_eq!(
+                        opt(&p, libc::IPPROTO_IP, name),
+                        SECCOMP_RET_ALLOW,
+                        "{} IP {name}",
+                        prof.name
+                    );
+                }
+                if !NETFILTER_SET_IPV6.contains(&(name as u32)) {
+                    assert_eq!(
+                        opt(&p, libc::IPPROTO_IPV6, name),
+                        SECCOMP_RET_ALLOW,
+                        "{} IPv6 {name}",
+                        prof.name
+                    );
+                }
+            }
+            for level in [libc::SOL_SOCKET, libc::IPPROTO_TCP] {
+                assert_eq!(
+                    opt(&p, level, 64),
+                    SECCOMP_RET_ALLOW,
+                    "{} level {level}",
+                    prof.name
+                );
+            }
+        }
+    }
+
+    /// The real filter of the profile, installed in a child process: the kernel agrees with the interpreter on the shapes that need no privilege to
+    /// be judged (the call is refused by the filter with EPERM, or reaches the kernel and fails there for another reason or passes).
+    #[test]
+    fn the_installed_filter_of_a_profile_refuses_the_neighbours() {
+        if !kernel_supports() {
+            return;
+        }
+        // Built before the fork: the child allocates nothing.
+        let prog = build_for(false, true, Some(&crate::inner_sandbox::CHROMIUM)).unwrap();
+        // SAFETY: fork in a test; the child makes system calls only and leaves with _exit.
+        let pid = unsafe { libc::fork() };
+        assert!(pid >= 0);
+        if pid == 0 {
+            let code = (|| -> i32 {
+                if install_program(&prog).is_err() {
+                    return 10;
+                }
+                let errno = || std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
+                // SAFETY: system calls with integer arguments; none of them succeeds or changes anything outside this child.
+                unsafe {
+                    if libc::unshare(libc::CLONE_NEWNS) != -1 || errno() != libc::EPERM {
+                        return 11;
+                    }
+                    if libc::unshare(libc::CLONE_NEWUSER | libc::CLONE_NEWNET) != -1
+                        || errno() != libc::EPERM
+                    {
+                        return 12;
+                    }
+                    if libc::socket(libc::AF_INET, libc::SOCK_RAW | libc::SOCK_CLOEXEC, 1) != -1
+                        || errno() != libc::EPERM
+                    {
+                        return 13;
+                    }
+                    if libc::socket(libc::AF_INET, SOCK_PACKET as i32, 0) != -1
+                        || errno() != libc::EPERM
+                    {
+                        return 14;
+                    }
+                    if libc::syscall(libc::SYS_clone3, 0, 0) != -1 || errno() != libc::ENOSYS {
+                        return 15;
+                    }
+                    if libc::setns(0, 0) != -1 || errno() != libc::EPERM {
+                        return 16;
+                    }
+                }
+                0
+            })();
+            // SAFETY: leave the child without running the destructors of the test harness.
+            unsafe { libc::_exit(code) };
+        }
+        let mut status = 0;
+        // SAFETY: wait for the child made above.
+        unsafe { libc::waitpid(pid, &mut status, 0) };
+        assert!(libc::WIFEXITED(status), "status {status}");
+        assert_eq!(libc::WEXITSTATUS(status), 0, "the step that failed");
     }
 
     #[test]

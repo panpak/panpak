@@ -2,7 +2,9 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # Build Panpak: the programs `panpak` and `panpak-stub` in target/x86_64-unknown-linux-musl/release/.
 #
-#   ./build.sh [extra options for cargo build]
+#   ./build.sh [--no-install] [extra options for cargo build]
+#
+# --no-install builds and stops there: the panpak and the runtime installed for this user are left as they are (a build for tests).
 #
 # What it does, in order: checks that the tools it needs are there (and says which are missing); prepares Zig, the C compiler and linker of the
 # build, from the wheel pinned in tools/requirements-zig.txt (a Python environment in target/zig-venv, installed with the hashes checked); adds the Rust
@@ -12,6 +14,11 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 TARGET=x86_64-unknown-linux-musl
+install=1
+args=()
+for a in "$@"; do
+  if [ "$a" = --no-install ]; then install=0; else args+=("$a"); fi
+done
 VENV=target/zig-venv
 
 fail() {
@@ -55,12 +62,17 @@ rustup target add "$TARGET" >/dev/null 2>&1 || rustup target add "$TARGET" || fa
 
 # 4. The build.
 echo "build.sh: building (the first time takes a few minutes)"
-cargo build --locked --release --target "$TARGET" -p panpak -p panpak-stub "$@"
+cargo build --locked --release --target "$TARGET" -p panpak -p panpak-stub ${args[@]+"${args[@]}"}
 bin="$PWD/target/$TARGET/release"
 echo
 echo "built: $bin/panpak and $bin/panpak-stub"
 echo "put them on the PATH to use them:  export PATH=\"$bin:\$PATH\""
+if [ "$install" = 0 ]; then
+  echo "build.sh: --no-install: the panpak and the runtime installed for this user were left as they are"
+  exit 0
+fi
 # One cheap command: when a store exists and this build is newer than its copy, the copy that the background jobs run and the runtime are updated now
-# (the check that every command does; nothing is written when there is no store or the build is not newer).
-"$bin/panpak" config >/dev/null || echo "build.sh: note: 'panpak config' failed; the copy in the store is updated by the next panpak command"
+# (the check that every command that changes the installation does; `config` only reads, so it is asked for by PANPAK_REFRESH_STORE=1; nothing is written
+# when there is no store or the build is not newer).
+PANPAK_REFRESH_STORE=1 "$bin/panpak" config >/dev/null || echo "build.sh: note: 'panpak config' failed; the copy in the store is updated by the next panpak command that changes the installation"
 echo "(the runtime that comes with panpak, and the copy that the background jobs run, are updated now when a store exists, else by the first install)"

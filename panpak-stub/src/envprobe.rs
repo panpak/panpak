@@ -129,9 +129,10 @@ fn run_inner(p: &Probe) -> Result<Result<Outcome, String>> {
         },
     ];
     binds.extend(
+        // A path below the tree is in the view with the tree, and is not resolved on the host (a link on its way could lead out of it).
         p.store_paths
             .iter()
-            .filter(|q| q.exists())
+            .filter(|q| !q.starts_with(p.tree) && q.exists())
             .map(|q| view::Bind {
                 path: canon(q),
                 rw: false,
@@ -167,6 +168,7 @@ fn run_inner(p: &Probe) -> Result<Result<Outcome, String>> {
         sockets: Vec::new(),
         allow_unfiltered: false,
         home_list: None,
+        cameras: Vec::new(),
         exec: Vec::new(),
         open: None,
         program: p.entry.to_path_buf(),
@@ -200,6 +202,8 @@ fn run_inner(p: &Probe) -> Result<Result<Outcome, String>> {
         x11_access: false,
         no_network: true,
         tree_link: Some(p.tree.to_path_buf()),
+        cameras: Vec::new(),
+        env: Vec::new(),
         stub,
         fd: job_fd.as_raw_fd(),
     };

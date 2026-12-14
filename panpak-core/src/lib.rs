@@ -22,6 +22,7 @@ pub mod frames;
 pub mod host;
 pub mod i18n;
 pub mod iconcache;
+pub mod inner_sandbox;
 pub mod interp;
 pub mod langs;
 mod layout;
@@ -34,6 +35,7 @@ pub mod patch;
 pub mod pending;
 pub mod permissions;
 pub mod pkgenv;
+pub mod printfilter;
 pub mod pyfirst;
 pub mod record;
 pub mod release;
@@ -49,6 +51,7 @@ pub mod starts;
 mod testtmp;
 #[cfg(test)]
 mod testutil;
+pub mod treefs;
 pub mod trust;
 pub mod unitname;
 mod userdirs;
@@ -62,10 +65,10 @@ pub use elfsym::{
 pub use errors::{code_of, coded, render, ErrorCode, PanpakError};
 pub use layout::{
     allows_desktop_bus, allows_session_bus, allows_system_bus, app_dirs, env_layers, env_layers_in,
-    fonts_conf, is_bus_socket, is_system_bus_socket, readonly_user_paths, socket_isolation,
-    system_cache_paths, with_tree_share, xdg_search_dirs, AppDirs, EnvLayers, IsolationReport,
-    SocketIsolation, ABSTRACT_SOCKETS_WARNING, FONTS_CONF_MARKER, PARTIAL_ISOLATION_WARNING,
-    VIEW_TMP,
+    fonts_conf, is_bus_socket, is_pipewire_socket, is_pulse_socket, is_system_bus_socket,
+    readonly_user_paths, socket_isolation, system_cache_paths, with_tree_share, xdg_search_dirs,
+    AppDirs, EnvLayers, IsolationReport, SocketIsolation, ABSTRACT_SOCKETS_WARNING,
+    FONTS_CONF_MARKER, PARTIAL_ISOLATION_WARNING, VIEW_TMP,
 };
 pub use openchan::{
     handle as handle_open_request, RateLimit, Target as OpenTarget, BURST, MAX_REQUEST,
@@ -84,10 +87,10 @@ pub use validate::{
     FORBIDDEN_HOME_PATHS, MAX_APP_ID_LEN, PLACEHOLDERS,
 };
 pub use view::{
-    bwrap_version, gio_local_vfs, gvfs_fuse_state, gvfs_installed, implied_sockets,
-    network_requested, open_o_path, prepare_gvfsd_dir, resolv_conf_run_dir, unopenable_rule_paths,
-    view_status, view_status_at, view_status_fresh, GvfsFuse, ViewProblem, ViewStatus, BWRAP,
-    GVFSD_DIR, GVFS_FUSE_DIR, SYSTEM_RULE_PATHS,
+    bwrap_version, gio_local_vfs, gvfs_fuse_state, gvfs_installed, implied_sockets, is_socket_path,
+    network_requested, open_o_path, open_socket_o_path, prepare_gvfsd_dir, pulse_server,
+    resolv_conf_run_dir, unopenable_rule_paths, view_status, view_status_at, view_status_fresh,
+    GvfsFuse, ViewProblem, ViewStatus, BWRAP, GVFSD_DIR, GVFS_FUSE_DIR, SYSTEM_RULE_PATHS,
 };
 
 use anyhow::{anyhow, bail, ensure, Context, Result};
@@ -512,7 +515,7 @@ pub struct Permissions {
     pub network_allow_tcp: Option<Vec<u16>>,
     /// Allowed listen TCP ports (bind). Only with network=true.
     pub network_bind_tcp: Option<Vec<u16>>,
-    /// Audio: the PipeWire and PulseAudio sockets of the user's session.
+    /// Audio: the PulseAudio socket of the user's session (not the native socket of PipeWire, PANPAK-FORMAT.md §9.2).
     pub audio: Option<bool>,
     /// Unix sockets (absolute paths) to connect to (requires ABI V9).
     /// Leading `$XDG_RUNTIME_DIR` and `$HOME` are expanded.
@@ -529,17 +532,32 @@ pub struct Permissions {
     /// A media player the shell and the media keys can see (MPRIS): the app's `org.mpris.MediaPlayer2.*` name gets an alias with its id on the session bus.
     pub mpris: Option<bool>,
     /// Categories of devices (`gamepad`, `camera`; PANPAK-FORMAT.md §3.1.5): the app may open the uevent socket of netlink and hear of them (PANPAK-FORMAT.md §3.1.6).
-    /// It does not open the devices themselves. Default false.
+    /// `camera` also opens the camera portal and puts the capture devices of the host in the view. Absent: none.
     pub devices: Option<Vec<String>>,
     /// The app may run programs that it wrote itself (downloaded, unpacked, built) in the folders it can write. Default false: nothing the app can write can be executed (PANPAK-FORMAT.md §3.1.8).
     pub exec_written: Option<bool>,
     /// The file services of the system (GVfs): network locations, shared folders and connected drives. The app may talk to `org.gtk.vfs.*` on the session bus and reach the sockets of `gvfsd`,
     /// as an app of Flatpak with `--talk-name=org.gtk.vfs.*` does; through them it can read and change any file that the user can (PANPAK-FORMAT.md §3.1.5). Default false.
     pub gvfs: Option<bool>,
+    /// Printing on the printers set up on this computer: the CUPS socket of the view goes to the print filter of the router, which passes only the
+    /// requests that print or read the printers (PANPAK-FORMAT.md §3.1.5, docs/PRINTING.md). Default false.
+    pub printing: Option<bool>,
     /// Extra names for the app on its private bus (at most 8, no wildcards). Since step 13p every name is the app's own on its private bus, so the list has no effect;
     /// it is still checked, so that an old package stays valid.
     pub dbus_own: Option<Vec<String>>,
+    /// The app keeps its own sandbox inside the view (PANPAK-FORMAT.md §3.1.13, §9.10): the name of a profile of `inner_sandbox::PROFILES`.
+    pub inner_sandbox: Option<String>,
 }
+
+impl Permissions {
+    /// The category `camera` of `devices` (PANPAK-FORMAT.md §3.1.5): the camera portal (§9.5, list 2) and the capture devices of the host.
+    pub fn has_camera(&self) -> bool {
+        self.devices
+            .as_ref()
+            .is_some_and(|d| d.iter().any(|c| c == "camera"))
+    }
+}
+
 /// A user folder the app asks for (PANPAK-FORMAT.md §3.1.4).
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct XdgDir {
@@ -919,7 +937,9 @@ const PERM_KEYS: &[&str] = &[
     "devices",
     "exec_written",
     "gvfs",
+    "printing",
     "dbus_own",
+    "inner_sandbox",
 ];
 const LAUNCH_KEYS: &[&str] = &["args", "env"];
 const RUNTIME_KEYS: &[&str] = &["min_runtime", "stub_hash"];
@@ -2945,7 +2965,7 @@ mod tests {
         std::fs::write(lib.join("libfoo.so.1.2.3"), b"x").unwrap();
         std::os::unix::fs::symlink("libfoo.so.1.2.3", lib.join("libfoo.so.1")).unwrap();
         std::os::unix::fs::symlink("/etc/passwd", lib.join("libevil.so.9")).unwrap();
-        let m = crate::abi::bundled_libs(&dir);
+        let m = crate::abi::bundled_libs(&crate::treefs::Tree::open(&dir).unwrap());
         assert_eq!(
             m.get("libfoo.so.1"),
             Some(&std::path::PathBuf::from("lib/libfoo.so.1.2.3"))
@@ -3024,6 +3044,143 @@ mod tests {
         );
     }
 
+    /// A Qt that the package keeps whole (PANPAK-FORMAT.md §7, rule 3): `prefer_host` of the author still wins; without it a built package uses its
+    /// copy and refuses a needed name it lacks, and a conversion takes that name from the system.
+    #[test]
+    fn prefer_host_wins_over_a_qt_that_the_package_keeps() {
+        use crate::abi::{decide_policy, Policy, Source};
+        use std::collections::HashMap;
+        use std::path::PathBuf;
+        let names = |v: &[&str]| -> Vec<String> { v.iter().map(|n| n.to_string()).collect() };
+        let map = |v: &[&str], dir: &str| -> HashMap<String, PathBuf> {
+            v.iter()
+                .map(|n| (n.to_string(), PathBuf::from(format!("{dir}/{n}"))))
+                .collect()
+        };
+        let (core, gui, widgets) = ("libQt6Core.so.6", "libQt6Gui.so.6", "libQt6Widgets.so.6");
+        let needs = names(&[core, gui, widgets]);
+        let host = map(&[core, gui, widgets], "/usr/lib");
+        let bundled = map(&[core, gui], "lib");
+        let run = |prefer: &[&str], converted: bool| -> String {
+            let policy = Policy {
+                own_qt: vec!["Qt6"],
+                converted,
+            };
+            match decide_policy(
+                &needs,
+                &names(prefer),
+                &[],
+                &host,
+                &bundled,
+                &HashMap::new(),
+                &policy,
+            ) {
+                Err(_) => "error".into(),
+                Ok(d) => [core, gui, widgets]
+                    .iter()
+                    .map(|g| match d.iter().find(|(n, _)| n == g) {
+                        Some((_, Source::Host(_))) => 'H',
+                        Some((_, Source::Bundled(_))) => 'B',
+                        None => '-',
+                    })
+                    .collect(),
+            }
+        };
+        assert_eq!(run(&["libQt6*"], false), "HHH");
+        assert_eq!(run(&["libQt6*"], true), "HHH");
+        assert_eq!(run(&[], false), "error");
+        assert_eq!(run(&[], true), "BBH");
+    }
+
+    /// The side of a family counts only the names that a main program needs (PANPAK-FORMAT.md §7, rule 3): a name that only modules ask comes from
+    /// the side chosen when it has it, and is otherwise not available, never from the other side.
+    #[test]
+    fn the_side_of_a_family_counts_only_what_the_main_programs_need() {
+        use crate::abi::{decide, Source, GLVND_FAMILY};
+        use std::collections::HashMap;
+        use std::path::PathBuf;
+        let map = |names: &[&str], dir: &str| -> HashMap<String, PathBuf> {
+            names
+                .iter()
+                .map(|n| (n.to_string(), PathBuf::from(format!("{dir}/{n}"))))
+                .collect()
+        };
+        let strings =
+            |names: &[&str]| -> Vec<String> { names.iter().map(|n| n.to_string()).collect() };
+        // The source of each name of `show`: 'H', 'B', '-' (not decided), or "error".
+        let sources = |needs: &[&str],
+                       optional: &[&str],
+                       host: &[&str],
+                       bund: &[&str],
+                       show: &[&str]|
+         -> String {
+            match decide(
+                &strings(needs),
+                &[],
+                &strings(optional),
+                &map(host, "/usr/lib"),
+                &map(bund, "lib"),
+            ) {
+                Err(_) => "error".into(),
+                Ok(d) => show
+                    .iter()
+                    .map(|g| match d.iter().find(|(n, _)| n == g) {
+                        Some((_, Source::Host(_))) => 'H',
+                        Some((_, Source::Bundled(_))) => 'B',
+                        None => '-',
+                    })
+                    .collect(),
+            }
+        };
+        let (core, gui, quick) = ("libQt6Core.so.6", "libQt6Gui.so.6", "libQt6Quick.so.6");
+        let qt = [core, gui, quick];
+        // QOwnNotes on KDE: the package has what its program needs; a module asks a Qt name that only the system has. Before, the whole family came
+        // from the system (the platform plug-ins of the package did not load); now the package's, and the module's name is not available.
+        assert_eq!(sources(&qt, &[quick], &qt, &[core, gui], &qt), "BB-");
+        // The package lacks a name that its program needs and the system has them: the whole family from the system; the module's name that only
+        // the package has is not available, never the package's copy next to the system's Qt.
+        assert_eq!(
+            sources(&qt, &[quick], &[core, gui], &[core, quick], &qt),
+            "HH-"
+        );
+        // A family that only modules ask (LibreOffice's KF5 plug-in): every name counts, as before.
+        assert_eq!(sources(&qt, &qt, &[core, gui], &[], &qt), "HH-");
+        // Without a report (every name optional) and with every name required: as before.
+        assert_eq!(sources(&qt, &[], &qt, &[core, gui], &qt), "HHH");
+        // GTK, a family of globs: the same rule.
+        let gtk = ["libgtk-3.so.0", "libgdk-3.so.0", "libgtk-4.so.1"];
+        assert_eq!(sources(&gtk, &[gtk[2]], &gtk, &gtk[..2], &gtk), "BB-");
+        // libglvnd: the app needs libGL, a module asks libOpenGL that the system lacks. The system has what the app needs: all from the system, and
+        // libOpenGL is not available. Before, the missing libOpenGL sent the whole family to the package.
+        let all: Vec<&str> = GLVND_FAMILY.to_vec();
+        let no_opengl: Vec<&str> = all
+            .iter()
+            .copied()
+            .filter(|n| *n != "libOpenGL.so.0")
+            .collect();
+        assert_eq!(
+            sources(
+                &["libGL.so.1", "libOpenGL.so.0"],
+                &["libOpenGL.so.0"],
+                &no_opengl,
+                &all,
+                &all
+            ),
+            "HHH-HHH"
+        );
+        // The same, libOpenGL asked by the app: the system does not cover it, all from the package, as before.
+        assert_eq!(
+            sources(
+                &["libGL.so.1", "libOpenGL.so.0"],
+                &[],
+                &no_opengl,
+                &all,
+                &all
+            ),
+            "BBBBBBB"
+        );
+    }
+
     #[test]
     fn the_inventory_finds_a_module_whose_name_has_no_lib_prefix() {
         // FreeCAD: `usr/lib/Mesh.so`, asked for as `Mesh.so` by ten modules.
@@ -3037,7 +3194,7 @@ mod tests {
         .unwrap();
         // Not an ELF file: a data file with a name like a module is not a library.
         std::fs::write(d.join("usr/lib/notes.so.txt"), b"text").unwrap();
-        let m = crate::abi::bundled_libs(&d);
+        let m = crate::abi::bundled_libs(&crate::treefs::Tree::open(&d).unwrap());
         assert_eq!(
             m.get("Mesh.so"),
             Some(&std::path::PathBuf::from("usr/lib/Mesh.so"))
@@ -3060,7 +3217,7 @@ mod tests {
         std::fs::write(d.join("plugins/mymodule.node"), elf_named("mymodule.node")).unwrap();
         // A file that is not ELF is not registered under the name of another library.
         std::fs::write(d.join("lib/readme"), b"libbar.so.2").unwrap();
-        let m = crate::abi::bundled_libs(&d);
+        let m = crate::abi::bundled_libs(&crate::treefs::Tree::open(&d).unwrap());
         assert_eq!(
             m.get("libfoo.so.1"),
             Some(&std::path::PathBuf::from("lib/libfoo.so.1.2.3")),
@@ -3088,7 +3245,7 @@ mod tests {
         std::fs::write(d.join("b/other.so"), elf_named("libx.so.1")).unwrap();
         // A lib-named file that is not ELF is registered as before.
         std::fs::write(d.join("a/libtext.so.9"), b"not elf").unwrap();
-        let m = crate::abi::bundled_libs(&d);
+        let m = crate::abi::bundled_libs(&crate::treefs::Tree::open(&d).unwrap());
         assert_eq!(
             m.get("libx.so.1"),
             Some(&std::path::PathBuf::from("a/libx.so.1"))
@@ -3110,7 +3267,7 @@ mod tests {
         std::fs::write(d.join("usr/lib/Part.so.1"), elf_named("Part.so")).unwrap();
         std::os::unix::fs::symlink("Part.so.1", d.join("usr/lib/Part.so")).unwrap();
         std::os::unix::fs::symlink("/etc/passwd", d.join("usr/lib/Evil.so")).unwrap();
-        let m = crate::abi::bundled_libs(&d);
+        let m = crate::abi::bundled_libs(&crate::treefs::Tree::open(&d).unwrap());
         assert_eq!(
             m.get("Part.so"),
             Some(&std::path::PathBuf::from("usr/lib/Part.so.1"))
@@ -3241,14 +3398,14 @@ mod tests {
         };
         let (files, w) = walk();
         let t = std::time::Instant::now();
-        let m = crate::abi::bundled_libs(&tree);
+        let m = crate::abi::bundled_libs(&crate::treefs::Tree::open(&tree).unwrap());
         eprintln!(
             "walk of {files} entries: {w:?}; bundled_libs: {:?}, {} names",
             t.elapsed(),
             m.len()
         );
         let t = std::time::Instant::now();
-        let m2 = crate::abi::bundled_libs(&tree);
+        let m2 = crate::abi::bundled_libs(&crate::treefs::Tree::open(&tree).unwrap());
         eprintln!("second time: {:?}, {} names", t.elapsed(), m2.len());
     }
 
@@ -4115,22 +4272,23 @@ pub mod abi {
     /// The library folders of a system, scanned to `depth` folders below them. `root` is where the system is (`/` for this one): the folders
     /// and the paths found are followed with `in_root`.
     fn scan_dirs(root: &Path, dirs: &[&str], depth: usize) -> HashMap<String, PathBuf> {
+        if root != Path::new("/") {
+            return crate::treefs::Tree::open_in_root(root)
+                .map(|sys| scan_dirs_of(&sys, dirs, depth))
+                .unwrap_or_default();
+        }
         let mut map = HashMap::new();
         // (the path as the system sees it, the path on this machine, depth)
         let mut stack: Vec<(PathBuf, PathBuf, usize)> = dirs
             .iter()
-            .map(|d| (PathBuf::from(d), in_root(root, Path::new(d)), 0))
+            .map(|d| (PathBuf::from(d), PathBuf::from(d), 0))
             .collect();
         while let Some((seen, dir, d)) = stack.pop() {
             let Ok(rd) = fs::read_dir(&dir) else { continue };
             for e in rd.flatten() {
                 let name = e.file_name().to_string_lossy().into_owned();
                 let view = seen.join(e.file_name());
-                let p = if root == Path::new("/") {
-                    e.path()
-                } else {
-                    in_root(root, &view)
-                };
+                let p = e.path();
                 if p.is_dir() && d < depth {
                     stack.push((view, p, d + 1));
                 } else if (name.starts_with("lib") && name.contains(".so")) || is_loader_name(&name)
@@ -4142,57 +4300,55 @@ pub mod abi {
         map
     }
 
-    /// The path `path` of the system that is at `root`, as a path of this machine: every link on the way is followed inside `root` (an absolute
-    /// target starts again at `root`, and `..` never goes above it), so nothing outside `root` is read. For `root` = `/` it is `path` itself. A loop
-    /// (more than 40 links) stops where it is; a part that is not there is kept as it is.
-    pub fn in_root(root: &Path, path: &Path) -> PathBuf {
-        use std::path::Component;
-        if root == Path::new("/") {
-            return path.to_path_buf();
-        }
-        let mut todo: Vec<std::ffi::OsString> = path
-            .components()
-            .filter_map(|c| match c {
-                Component::Normal(n) => Some(n.to_os_string()),
-                Component::ParentDir => Some("..".into()),
-                _ => None,
-            })
-            .collect();
-        todo.reverse();
-        let mut at = PathBuf::new();
-        let mut links = 0;
-        while let Some(n) = todo.pop() {
-            if n == ".." {
-                at.pop();
+    /// `scan_dirs` of the copy of a system: every folder and file is looked at through it (`RESOLVE_IN_ROOT`), and the paths kept are real
+    /// paths of this machine inside the copy.
+    fn scan_dirs_of(
+        sys: &crate::treefs::Tree,
+        dirs: &[&str],
+        depth: usize,
+    ) -> HashMap<String, PathBuf> {
+        let mut map = HashMap::new();
+        let mut stack: Vec<(PathBuf, usize)> = dirs.iter().map(|d| (PathBuf::from(d), 0)).collect();
+        while let Some((seen, d)) = stack.pop() {
+            let Ok(names) = sys.read_dir(&seen) else {
                 continue;
-            }
-            let next = at.join(&n);
-            let here = root.join(&next);
-            match fs::symlink_metadata(&here) {
-                Ok(m) if m.file_type().is_symlink() && links < 40 => {
-                    links += 1;
-                    let Ok(target) = fs::read_link(&here) else {
-                        at = next;
-                        continue;
-                    };
-                    if target.is_absolute() {
-                        at = PathBuf::new();
+            };
+            for n in names {
+                let name = n.to_string_lossy().into_owned();
+                let view = seen.join(&n);
+                if d < depth && sys.is_dir(&view) {
+                    stack.push((view, d + 1));
+                } else if (name.starts_with("lib") && name.contains(".so")) || is_loader_name(&name)
+                {
+                    if let Some(p) = in_root_of(sys, &view) {
+                        map.entry(name).or_insert(p);
                     }
-                    let mut parts: Vec<std::ffi::OsString> = target
-                        .components()
-                        .filter_map(|c| match c {
-                            Component::Normal(n) => Some(n.to_os_string()),
-                            Component::ParentDir => Some("..".into()),
-                            _ => None,
-                        })
-                        .collect();
-                    parts.reverse();
-                    todo.extend(parts);
                 }
-                _ => at = next,
             }
         }
-        root.join(at)
+        map
+    }
+
+    /// The path `path` of the system that is at `root`, as a path of this machine: every link on the way is followed inside `root` by the kernel
+    /// (`treefs::Tree::open_in_root`, `RESOLVE_IN_ROOT`: an absolute target starts again at `root`, and `..` never goes above it), so nothing
+    /// outside `root` is read. For `root` = `/` it is `path` itself. `None` when a part is not there, on a loop (more than 40 links), or when
+    /// `root` cannot be opened.
+    pub fn in_root(root: &Path, path: &Path) -> Option<PathBuf> {
+        if root == Path::new("/") {
+            return Some(path.to_path_buf());
+        }
+        in_root_of(&crate::treefs::Tree::open_in_root(root).ok()?, path)
+    }
+
+    /// The ELF file at `p`, a path of this machine below the root of `t` (a tree, or the copy of a system), read through `t`.
+    pub fn read_elf_info_below(t: &crate::treefs::Tree, p: &Path) -> Option<crate::ElfInfo> {
+        let f = t.open_file(t.below(p)?).ok()?;
+        crate::elfsym::elf_info_of(crate::elfsym::FileSource::of(f).ok()?).ok()
+    }
+
+    /// `in_root` in the copy of a system already open.
+    pub fn in_root_of(sys: &crate::treefs::Tree, path: &Path) -> Option<PathBuf> {
+        sys.real_path(path).ok().map(|r| sys.root().join(r))
     }
 
     /// The name of a dynamic loader (`ld-linux-x86-64.so.2`, `ld.so`). It defines symbols that the
@@ -4232,14 +4388,33 @@ pub mod abi {
     }
 
     /// `host_libs` of the system at `root` (`/` for this one; `panpak floor-check` gives the copy of another system): its library cache
-    /// (`etc/ld.so.cache`), else the scan of its library folders. The paths are paths of this machine (`in_root`).
+    /// (`etc/ld.so.cache`), else the scan of its library folders. The paths are paths of this machine (`in_root`). `panpak floor-check` opens the
+    /// copy with `open_in_root` before, so a refused openat2 is PANPAK-E2010 there; any other failure here gives an empty map, taken as a copy without libraries.
     pub fn host_libs_in(root: &Path) -> HashMap<String, PathBuf> {
-        let cache = (root != Path::new("/")).then(|| in_root(root, Path::new("/etc/ld.so.cache")));
-        if cache.as_ref().is_none_or(|c| c.is_file()) {
+        let sys = if root == Path::new("/") {
+            None
+        } else {
+            let Ok(sys) = crate::treefs::Tree::open_in_root(root) else {
+                return HashMap::new();
+            };
+            Some(sys)
+        };
+        // The cache of the copy, by its real path (no link in it), and only when it is a regular file of the copy.
+        let cache = match &sys {
+            Some(sys) => match in_root_of(sys, Path::new("/etc/ld.so.cache")) {
+                Some(c) if sys.is_file(Path::new("/etc/ld.so.cache")) => Some(Some(c)),
+                _ => None,
+            },
+            None => Some(None),
+        };
+        if let Some(cache) = cache {
             if let Some(text) = ldconfig_output_of(cache.as_deref()) {
                 let map: HashMap<String, PathBuf> = parse_ldconfig(&text)
                     .into_iter()
-                    .map(|(n, p)| (n, in_root(root, &p)))
+                    .filter_map(|(n, p)| match &sys {
+                        Some(sys) => in_root_of(sys, &p).map(|p| (n, p)),
+                        None => Some((n, p)),
+                    })
                     .collect();
                 if !map.is_empty() {
                     return map;
@@ -4257,6 +4432,101 @@ pub mod abi {
             ],
             2,
         )
+    }
+
+    #[cfg(test)]
+    mod info_cache_tests {
+        use super::InfoCache;
+
+        /// The cache reads a path below the tree through it: two links that each stay inside but lead out together (`x/b -> ..`, `x/a ->
+        /// b/../outside/libx.so`) give nothing, where a read by path would reach the ELF file outside.
+        #[test]
+        fn no_read_of_the_cache_leaves_the_tree() {
+            let d = std::env::temp_dir().join(format!("panpak-infocache-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&d);
+            std::fs::create_dir_all(d.join("tree/x")).unwrap();
+            std::fs::create_dir_all(d.join("outside")).unwrap();
+            // An ELF file outside the tree (this test program, by a link: nothing is copied).
+            std::os::unix::fs::symlink(std::env::current_exe().unwrap(), d.join("outside/libx.so"))
+                .unwrap();
+            std::os::unix::fs::symlink("..", d.join("tree/x/b")).unwrap();
+            std::os::unix::fs::symlink("b/../outside/libx.so", d.join("tree/x/a")).unwrap();
+            let root = std::fs::canonicalize(d.join("tree")).unwrap();
+            let p = root.join("x/a");
+            // By path, the file is there and is an ELF file.
+            assert!(crate::read_elf_info(&p).is_ok());
+            let mut files = InfoCache::for_tree(crate::treefs::Tree::open(&root).unwrap());
+            assert!(files.get(&p).is_none());
+            assert!(files.metadata(&p).is_err());
+            assert!(!files.is_file(&p));
+            assert!(files.open(&p).is_err());
+            assert!(files.list(&root.join("x/b/../outside")).is_empty());
+            assert_eq!(
+                files.list_at_most(&root.join("x/b/../outside"), 10),
+                Some(vec![])
+            );
+            // Below the tree and on the system, a folder with more names than the bound gives `None`.
+            assert_eq!(
+                files.list_at_most(&root.join("x"), 2).map(|v| v.len()),
+                Some(2)
+            );
+            assert_eq!(files.list_at_most(&root.join("x"), 1), None);
+            assert_eq!(
+                files.list_at_most(&d.join("outside"), 1).map(|v| v.len()),
+                Some(1)
+            );
+            assert_eq!(files.list_at_most(&d.join("outside"), 0), None);
+            let _ = std::fs::remove_dir_all(&d);
+        }
+    }
+
+    #[cfg(test)]
+    mod own_folder_tests {
+        use super::*;
+
+        /// Links to the folder itself make the walk read 4 + 3*4 + 9*4 + 27*4 = 160 entries three levels down: the cap of entries is what bounds it.
+        #[test]
+        fn the_walk_of_the_folders_of_a_program_stops_at_its_cap_of_entries() {
+            let d =
+                std::env::temp_dir().join(format!("panpak-ownfolder-cap-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&d);
+            let (prog, farm) = (d.join("prog"), d.join("farm"));
+            fs::create_dir_all(&prog).unwrap();
+            fs::create_dir_all(&farm).unwrap();
+            fs::write(prog.join("libx.so.1"), b"x").unwrap();
+            std::os::unix::fs::symlink(prog.join("libx.so.1"), farm.join("libx.so.1")).unwrap();
+            for n in ["a", "b", "c"] {
+                std::os::unix::fs::symlink(".", prog.join(n)).unwrap();
+            }
+            let tree = crate::treefs::Tree::open(&prog).unwrap();
+            let walk = |cap: usize| {
+                let mut budget = cap;
+                chosen_below(&tree, Path::new(""), &farm, OWN_FOLDER_DEPTH, &mut budget)
+            };
+            assert!(walk(160), "160 entries are enough");
+            assert!(!walk(159), "past the cap the answer is no");
+            assert!(folder_has_chosen_libraries(&tree, Path::new(""), &farm));
+            let _ = fs::remove_dir_all(&d);
+        }
+
+        /// A link to nothing (a broken link to a document, legal in a package) does not turn the rule off; one named like a library does.
+        #[test]
+        fn a_link_to_nothing_in_the_folder_of_a_program() {
+            let d = std::env::temp_dir()
+                .join(format!("panpak-ownfolder-dangling-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&d);
+            let (prog, farm) = (d.join("prog"), d.join("farm"));
+            fs::create_dir_all(&prog).unwrap();
+            fs::create_dir_all(&farm).unwrap();
+            fs::write(prog.join("libx.so.1"), b"x").unwrap();
+            std::os::unix::fs::symlink(prog.join("libx.so.1"), farm.join("libx.so.1")).unwrap();
+            std::os::unix::fs::symlink("missing.txt", prog.join("README")).unwrap();
+            let tree = crate::treefs::Tree::open(&prog).unwrap();
+            assert!(folder_has_chosen_libraries(&tree, Path::new(""), &farm));
+            std::os::unix::fs::symlink("missing.so.1", prog.join("liby.so.1")).unwrap();
+            assert!(!folder_has_chosen_libraries(&tree, Path::new(""), &farm));
+            let _ = fs::remove_dir_all(&d);
+        }
     }
 
     #[cfg(test)]
@@ -4309,6 +4579,7 @@ pub mod abi {
             let plan = |loader: Option<PathBuf>| Plan {
                 loader,
                 ld_path: vec![farm.clone()],
+                own_folder_first: false,
             };
             assert_eq!(hidden_for(&plan(None), &root), all);
             // A package that includes a glibc (the plan has its loader) has no Enchant family: nothing hidden, though its farm links the
@@ -4399,11 +4670,12 @@ pub mod abi {
                 t.join("lib/libwayland-client.so.0"),
             )
             .unwrap();
-            let map = bundled_libs(&t);
+            let map = bundled_libs(&crate::treefs::Tree::open(&t).unwrap());
             assert!(map.contains_key("libfoo.so.1"));
             assert!(!map.contains_key("libwayland-client.so.0"), "{map:?}");
             assert_eq!(
-                wayland_carried(&t).get("libwayland-client.so.0"),
+                wayland_carried(&crate::treefs::Tree::open(&t).unwrap())
+                    .get("libwayland-client.so.0"),
                 Some(&Path::new(WAYLAND_DIR).join("libwayland-client.so.0"))
             );
             let entry = |p: &str, kind: crate::Kind| crate::Entry {
@@ -4434,7 +4706,7 @@ pub mod abi {
             fs::write(l.join("other/libwayland-client.so.0"), b"x").unwrap();
             fs::create_dir_all(l.join(".panpak")).unwrap();
             std::os::unix::fs::symlink("../other", l.join(WAYLAND_DIR)).unwrap();
-            assert!(wayland_carried(&l).is_empty());
+            assert!(wayland_carried(&crate::treefs::Tree::open(&l).unwrap()).is_empty());
             // The glibc family: only regular files with a name of the family, and not through a link.
             let g = scratch("glibc-family");
             fs::create_dir_all(g.join(GLIBC_DIR)).unwrap();
@@ -4448,18 +4720,24 @@ pub mod abi {
             ] {
                 fs::write(g.join(GLIBC_DIR).join(n), b"x").unwrap();
             }
-            let mut names: Vec<String> = glibc_carried(&g).into_keys().collect();
+            let mut names: Vec<String> = glibc_carried(&crate::treefs::Tree::open(&g).unwrap())
+                .into_keys()
+                .collect();
             names.sort();
             assert_eq!(
                 names,
                 ["ld-linux-x86-64.so.2", "libc.so.6", "libnss_files.so.2"]
             );
-            assert!(bundled_libs(&g).is_empty(), "{:?}", bundled_libs(&g));
+            assert!(
+                bundled_libs(&crate::treefs::Tree::open(&g).unwrap()).is_empty(),
+                "{:?}",
+                bundled_libs(&crate::treefs::Tree::open(&g).unwrap())
+            );
             assert!(in_reserved(Path::new(".panpak/glibc/libc.so.6")));
             fs::create_dir_all(l.join("libs")).unwrap();
             fs::write(l.join("libs/libc.so.6"), b"x").unwrap();
             std::os::unix::fs::symlink("../libs", l.join(GLIBC_DIR)).unwrap();
-            assert!(glibc_carried(&l).is_empty());
+            assert!(glibc_carried(&crate::treefs::Tree::open(&l).unwrap()).is_empty());
             let _ = fs::remove_dir_all(&g);
             let _ = fs::remove_dir_all(&l);
             let _ = fs::remove_dir_all(&t);
@@ -4480,19 +4758,23 @@ pub mod abi {
             symlink("usr/lib", r.join("lib")).unwrap();
             symlink("../../../../../etc", r.join("usr/lib/up")).unwrap();
             symlink("loop", r.join("usr/lib/loop")).unwrap();
+            fs::create_dir_all(r.join("etc")).unwrap();
+            fs::write(r.join("etc/passwd"), b"the copy's").unwrap();
             assert_eq!(
                 in_root(&r, Path::new("/lib/x86_64-linux-gnu/libz.so.1")),
-                r.join("usr/lib/x86_64-linux-gnu/libz.so.1.3")
+                Some(r.join("usr/lib/x86_64-linux-gnu/libz.so.1.3"))
             );
+            // The way up stops at the top of the copy: its own etc/passwd.
             assert_eq!(
                 in_root(&r, Path::new("/usr/lib/up/passwd")),
-                r.join("etc/passwd")
+                Some(r.join("etc/passwd"))
             );
-            assert!(in_root(&r, Path::new("/usr/lib/loop")).starts_with(&r));
+            assert_eq!(in_root(&r, Path::new("/usr/lib/loop")), None);
+            assert_eq!(in_root(&r, Path::new("/usr/lib/missing")), None);
             // This system: the path itself.
             assert_eq!(
                 in_root(Path::new("/"), Path::new("/lib/x")),
-                Path::new("/lib/x")
+                Some(PathBuf::from("/lib/x"))
             );
             let _ = fs::remove_dir_all(&r);
         }
@@ -4515,6 +4797,59 @@ pub mod abi {
             );
             assert!(m.values().all(|p| p.starts_with(&r)), "{m:?}");
             let _ = fs::remove_dir_all(&r);
+        }
+
+        #[test]
+        fn the_library_cache_of_another_system_is_read_inside_its_folder() {
+            use std::os::unix::fs::symlink;
+            // Two real libraries of this machine, in a folder `lib` here; `ldconfig -C` writes a cache with their paths, which the copy reads
+            // as paths of its own.
+            let host = host_libs();
+            let (Some(z), Some(m)) = (host.get("libz.so.1"), host.get("libm.so.6")) else {
+                return; // No libz or libm here (musl).
+            };
+            let d = scratch("cache-in-root");
+            let lib = d.join("lib");
+            let r = d.join("root");
+            fs::create_dir_all(&lib).unwrap();
+            fs::copy(z, lib.join("libz.so.1")).unwrap();
+            fs::copy(m, lib.join("libm.so.6")).unwrap();
+            fs::create_dir_all(r.join("etc")).unwrap();
+            fs::write(d.join("empty.conf"), "").unwrap();
+            let made = ["ldconfig", "/sbin/ldconfig", "/usr/sbin/ldconfig"]
+                .iter()
+                .any(|c| {
+                    std::process::Command::new(c)
+                        // -X: no links made in `lib`; the cache also lists the folders of this machine, which the copy does not have.
+                        .arg("-X")
+                        .arg("-C")
+                        .arg(r.join("etc/ld.so.cache"))
+                        .arg("-f")
+                        .arg(d.join("empty.conf"))
+                        .arg(&lib)
+                        .output()
+                        .is_ok_and(|o| o.status.success())
+                });
+            if !made {
+                let _ = fs::remove_dir_all(&d);
+                return; // No ldconfig here.
+            }
+            // In the copy, the folder of the cache has libz as an absolute link to a file of the copy; libm is not there.
+            let in_copy = r.join(lib.strip_prefix("/").unwrap());
+            fs::create_dir_all(&in_copy).unwrap();
+            fs::create_dir_all(r.join("elsewhere")).unwrap();
+            fs::write(r.join("elsewhere/libz.so.1.3"), b"the copy's").unwrap();
+            symlink("/elsewhere/libz.so.1.3", in_copy.join("libz.so.1")).unwrap();
+            let got = host_libs_in(&r);
+            assert_eq!(
+                got.get("libz.so.1"),
+                Some(&r.join("elsewhere/libz.so.1.3")),
+                "{got:?}"
+            );
+            // An entry of the cache that the copy does not have is not kept (the file of this machine at that path is never taken).
+            assert!(!got.contains_key("libm.so.6"), "{got:?}");
+            assert!(got.values().all(|p| p.starts_with(&r)), "{got:?}");
+            let _ = fs::remove_dir_all(&d);
         }
 
         #[test]
@@ -4567,41 +4902,43 @@ pub mod abi {
     ///
     /// Kinds 2 and 3 are chosen by the path in alphabetical order, so the result does not depend on the order of the folder. A file is read (the first
     /// bytes, the dynamic section) only when it is a regular file of 64 bytes or more.
-    pub fn bundled_libs(tree: &Path) -> HashMap<String, PathBuf> {
+    ///
+    /// Every file is read through `tree` (`treefs`): a link that leads out of the tree is not followed. The path of a link is the path of its
+    /// target with the folders on the way resolved as the file system does (`Tree::real_parent`), so it never holds `..`.
+    pub fn bundled_libs(tree: &crate::treefs::Tree) -> HashMap<String, PathBuf> {
         let mut map = HashMap::new();
         // Kinds 2 and 3: collected, then added in path order.
         let mut elfs: Vec<(PathBuf, Option<String>)> = Vec::new();
         let mut other_links: Vec<(String, PathBuf)> = Vec::new();
-        let mut stack = vec![tree.to_path_buf()];
+        let mut stack = vec![PathBuf::new()];
         while let Some(dir) = stack.pop() {
-            let Ok(rd) = fs::read_dir(&dir) else { continue };
-            for e in rd.flatten() {
-                let p = e.path();
+            let Ok(names) = tree.read_dir(&dir) else {
+                continue;
+            };
+            for n in names {
+                let rel = dir.join(&n);
                 // Do not follow symlinks in dirs: inventory, not execution.
                 // But SONAMEs (lib*.so*) are almost always symlinks to the
                 // versioned file: registered under the link name (what
                 // DT_NEEDED asks for), pointing at the real target.
-                let Ok(m) = fs::symlink_metadata(&p) else {
+                let Ok(m) = tree.symlink_metadata(&rel) else {
                     continue;
                 };
+                let name = n.to_string_lossy().into_owned();
                 if m.file_type().is_symlink() {
-                    let name = e.file_name().to_string_lossy().into_owned();
                     let is_lib = name.starts_with("lib") && name.contains(".so");
                     let is_loader = name.starts_with("ld-linux") || name == "ld.so";
                     if is_lib || is_loader || name.contains(".so") {
-                        if let Ok(tgt) = fs::read_link(&p) {
-                            let abs = if tgt.is_absolute() {
-                                tgt
-                            } else {
-                                p.parent().unwrap_or(tree).join(tgt)
-                            };
-                            if let Ok(rel) = abs.strip_prefix(tree) {
-                                if tree.join(rel).exists() && !in_reserved(rel) {
-                                    if is_lib || is_loader {
-                                        map.entry(name).or_insert_with(|| rel.to_path_buf());
-                                    } else {
-                                        other_links.push((name, rel.to_path_buf()));
-                                    }
+                        if let Ok(tgt) = tree.read_link(&rel) {
+                            if let Some(real) = tree
+                                .real_parent(&dir.join(tgt))
+                                .ok()
+                                .filter(|r| tree.exists(r) && !in_reserved(r))
+                            {
+                                if is_lib || is_loader {
+                                    map.entry(name).or_insert(real);
+                                } else {
+                                    other_links.push((name, real));
                                 }
                             }
                         }
@@ -4610,7 +4947,7 @@ pub mod abi {
                 }
                 if m.is_dir() {
                     // The folder of a family: not libraries of the app (PANPAK-FORMAT.md §7.7).
-                    if p.strip_prefix(tree).is_ok_and(in_reserved) {
+                    if in_reserved(&rel) {
                         continue;
                     }
                     // Descends everywhere (symlinks are not followed: no cycles).
@@ -4618,21 +4955,24 @@ pub mod abi {
                     // bundled in non-standard paths (e.g. PyQt5's Qt under
                     // usr/lib/python3.8/...): incomplete inventory = false
                     // "missing" and wrong host/bundle mixes.
-                    stack.push(p);
+                    stack.push(rel);
                     continue;
                 }
-                let name = e.file_name().to_string_lossy().into_owned();
                 // Inventory: lib*.so* and the loader (ld-*). The loader never enters
                 // the farm (decide() skips it): it is the plan's `loader`.
                 let is_lib = name.starts_with("lib") && name.contains(".so");
                 let is_loader = name.starts_with("ld-linux") || name == "ld.so";
-                let rel = p.strip_prefix(tree).unwrap().to_path_buf();
                 if is_lib || is_loader {
                     map.entry(name.clone()).or_insert_with(|| rel.clone());
                 }
                 // Any regular file may be a module or a library under another name: ELF files are found by what they say they are.
                 if m.is_file() && m.len() >= 64 {
-                    if let Some(soname) = crate::elfsym::elf_soname(&p) {
+                    let soname = tree
+                        .open_file(&rel)
+                        .ok()
+                        .and_then(|f| crate::elfsym::FileSource::of(f).ok())
+                        .and_then(crate::elfsym::soname_of);
+                    if let Some(soname) = soname {
                         elfs.push((rel, soname));
                     }
                 }
@@ -4901,10 +5241,11 @@ pub mod abi {
         }
     }
     /// The libglvnd dispatchers. They are one atomic family with the system first: its members (libGLdispatch and every name that the package carries
-    /// or asks for) all from the system if the system has all of them, otherwise all from the package, never a mix (`glvnd_source`). `libGL`, `libOpenGL` and `libGLESv*` jump into `libGLdispatch` by fixed slot numbers with no version check, so a
+    /// or asks for) all from the system if the system has all of them, otherwise all from the package, never a mix (`glvnd_source`). "All" leaves out
+    /// the names that only modules ask (§7, rule 3): such a name comes from the side chosen when it has it, else it is not available. `libGL`, `libOpenGL` and `libGLESv*` jump into `libGLdispatch` by fixed slot numbers with no version check, so a
     /// dispatcher of one release with `libGLdispatch` of another can crash (measured: `libOpenGL` 1.5.0 with `libGLdispatch` 1.7.0, SIGSEGV). The build
-    /// puts all of them in the package when the tree asks for one, and the farm links all of them from the side chosen, for the programs that open one
-    /// with `dlopen`. The symbol check never moves one of them (`system_first`).
+    /// puts all of them in the package when the tree asks for one, and the farm links every member that the side chosen has, for the programs that
+    /// open one with `dlopen`. The symbol check never moves one of them (`system_first`).
     pub const GLVND_FAMILY: &[&str] = &[
         "libGLdispatch.so.0",
         "libGL.so.1",
@@ -5064,21 +5405,24 @@ pub mod abi {
     }
 
     /// True when `.panpak` and the folder `dir` of `tree` are folders, not links (a package made by hand).
-    fn real_folders(tree: &Path, dir: &str) -> bool {
-        let real_dir = |p: &Path| fs::symlink_metadata(tree.join(p)).is_ok_and(|m| m.is_dir());
+    fn real_folders(tree: &crate::treefs::Tree, dir: &str) -> bool {
+        let real_dir = |p: &Path| tree.symlink_metadata(p).is_ok_and(|m| m.is_dir());
         real_dir(Path::new(crate::RESERVED_TOP)) && real_dir(Path::new(dir))
     }
 
     /// The members of the Wayland family that the tree carries: name -> path relative to the tree. Only regular files count (`pack` refuses
     /// anything else there).
-    pub fn wayland_carried(tree: &Path) -> HashMap<String, PathBuf> {
+    pub fn wayland_carried(tree: &crate::treefs::Tree) -> HashMap<String, PathBuf> {
         if !real_folders(tree, WAYLAND_DIR) {
             return HashMap::new();
         }
         WAYLAND_FAMILY
             .iter()
             .map(|n| Path::new(WAYLAND_DIR).join(n))
-            .filter(|r| fs::symlink_metadata(tree.join(r)).is_ok_and(|m| m.file_type().is_file()))
+            .filter(|r| {
+                tree.symlink_metadata(r)
+                    .is_ok_and(|m| m.file_type().is_file())
+            })
             .map(|r| (r.file_name().unwrap().to_string_lossy().into_owned(), r))
             .collect()
     }
@@ -5107,16 +5451,20 @@ pub mod abi {
 
     /// The members of the glibc family that the tree carries: name -> path relative to the tree. Only regular files with a name of
     /// `GLIBC_CARRIED_NAMES` (at most that many).
-    pub fn glibc_carried(tree: &Path) -> HashMap<String, PathBuf> {
+    pub fn glibc_carried(tree: &crate::treefs::Tree) -> HashMap<String, PathBuf> {
         if !real_folders(tree, GLIBC_DIR) {
             return HashMap::new();
         }
-        let Ok(rd) = fs::read_dir(tree.join(GLIBC_DIR)) else {
+        let Ok(names) = tree.read_dir(Path::new(GLIBC_DIR)) else {
             return HashMap::new();
         };
-        rd.flatten()
-            .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
-            .filter_map(|e| e.file_name().into_string().ok())
+        names
+            .into_iter()
+            .filter(|n| {
+                tree.symlink_metadata(&Path::new(GLIBC_DIR).join(n))
+                    .is_ok_and(|m| m.file_type().is_file())
+            })
+            .filter_map(|n| n.into_string().ok())
             .filter(|n| is_carried_glibc_name(n))
             .map(|n| {
                 let r = Path::new(GLIBC_DIR).join(&n);
@@ -5325,9 +5673,10 @@ pub mod abi {
     }
 
     /// Where the libglvnd family comes from, and which of its names are decided: the members are `libGLdispatch` and every name of the family that the
-    /// package carries or asks for. `Some((true, members))`: the system has all of them, so all come from the system; `Some((false, members))`: the
-    /// package has all of them, so all come from the package; never a mix (the real rule is "never dispatchers of two different libglvnd", and
-    /// "complete" is measured on what the app uses). `None` when the family is not used, or when the package has none of it and the system misses
+    /// package carries or asks for. `Some((true, members))`: the system has all of them, so they come from the system; `Some((false, members))`: the
+    /// package has all of them, so they come from the package; never a mix (the real rule is "never dispatchers of two different libglvnd", and
+    /// "complete" is measured on what the app uses). "All" leaves out the names that only modules ask (§7, rule 3); the members returned are the ones
+    /// that count and, of the others, those that the side chosen has. `None` when the family is not used, or when the package has none of it and the system misses
     /// some: then the rule of each name holds (a package built before the family rule). An error when a member is on neither side (the message of a
     /// missing library), when each side misses some members, and when the author prefers the system for a part of it.
     fn glvnd_source(
@@ -5362,9 +5711,33 @@ pub mod abi {
             .copied()
             .filter(|n| prefer_host.iter().any(|g| glob_match(g, n)))
             .collect();
-        let host_ok = members.iter().all(|n| host.contains_key(*n));
-        let bundle_ok = members.iter().all(|n| bundled.contains_key(*n));
+        // The coverage leaves out the names that only modules ask (§7, rule 3): they do not decide the side. libGLdispatch and the names that the
+        // package carries and nothing asks (a `dlopen`) stay in it. A family that only modules ask keeps every member. A name left out that the side
+        // chosen lacks is not linked: the modules that ask for it will not load.
+        let module_only =
+            |n: &str| needs.iter().any(|x| x == n) && optional.iter().any(|g| glob_match(g, n));
+        let mut cover: Vec<&'static str> = members
+            .iter()
+            .copied()
+            .filter(|n| *n == "libGLdispatch.so.0" || !module_only(n))
+            .collect();
+        if !needs
+            .iter()
+            .any(|x| is_glvnd(x) && x != "libGLdispatch.so.0" && !module_only(x))
+        {
+            cover = members.clone();
+        }
+        let host_ok = cover.iter().all(|n| host.contains_key(*n));
+        let bundle_ok = cover.iter().all(|n| bundled.contains_key(*n));
         let bundle_any = GLVND_FAMILY.iter().any(|n| bundled.contains_key(*n));
+        let on_side = |from_host: bool| -> Vec<&'static str> {
+            let side = if from_host { host } else { bundled };
+            members
+                .iter()
+                .copied()
+                .filter(|n| cover.contains(n) || side.contains_key(*n))
+                .collect()
+        };
         if !preferred.is_empty() {
             ensure!(preferred.len() == GLVND_FAMILY.len() || !bundle_any, "prefer_host of the package names a part of the libglvnd family ({}): it moves whole", preferred.join(", "));
             if preferred.len() < GLVND_FAMILY.len() {
@@ -5379,13 +5752,13 @@ pub mod abi {
         }
         // A package with its own glibc keeps everything of its own: its dispatchers when it has all the members, otherwise the rule of that kind of package.
         if bundle_libc {
-            return Ok(bundle_ok.then_some((false, members)));
+            return Ok(bundle_ok.then_some((false, on_side(false))));
         }
         if host_ok {
-            return Ok(Some((true, members)));
+            return Ok(Some((true, on_side(true))));
         }
         if bundle_ok {
-            return Ok(Some((false, members)));
+            return Ok(Some((false, on_side(false))));
         }
         if !bundle_any {
             return Ok(None);
@@ -5468,6 +5841,73 @@ pub mod abi {
         }
     }
 
+    /// How many files `own_qt` reads at most to find one that asks the private API of Qt; past it a conversion keeps its Qt, as the original file does.
+    pub const MAX_PRIVATE_API_FILES: usize = 4096;
+
+    /// The Qt families that a package keeps whole (PANPAK-FORMAT.md §7, rule 3): it carries the core (`libQt6Core.so.6`, `libQt5Core.so.5`), and it
+    /// is built from source, or it is a conversion (`[origin]`) with a file that asks the private API of that Qt (`Qt_6_PRIVATE_API`, `Qt_5_PRIVATE_API`):
+    /// in its version needs (`.gnu.version_r`): the entry, a plug-in, a module. Such a file runs only with the Qt release it was built with, so the
+    /// system's Qt cannot serve it (a platform plug-in of Qt 6.10 does not load with Qt 6.11, and the app aborts). The files read: the entry, then the
+    /// ELF files of the inventory that are not Qt libraries, in the order of their names, at most `MAX_PRIVATE_API_FILES` with the entry; past
+    /// that a conversion keeps its Qt.
+    pub fn own_qt(
+        files: &mut InfoCache,
+        tree: &Path,
+        man: &crate::Manifest,
+        needs: &[String],
+        bundled: &HashMap<String, PathBuf>,
+    ) -> Vec<&'static str> {
+        let mut carried: Vec<&'static str> = ["Qt6", "Qt5"]
+            .into_iter()
+            .filter(|f| bundled.contains_key(qt_core(f)))
+            .filter(|f| needs.iter().any(|n| qt_family(n) == Some(*f)))
+            .collect();
+        if man.origin.is_none() || carried.is_empty() {
+            return carried;
+        }
+        let mut names: Vec<&String> = bundled.keys().filter(|n| qt_family(n).is_none()).collect();
+        names.sort();
+        let mut paths: Vec<PathBuf> = vec![tree.join(&man.app.entry)];
+        let mut taken: HashSet<PathBuf> = paths.iter().cloned().collect();
+        let mut capped = false;
+        for n in names {
+            let p = tree.join(&bundled[n]);
+            if taken.contains(&p) {
+                continue;
+            }
+            if paths.len() == MAX_PRIVATE_API_FILES {
+                capped = true;
+                break;
+            }
+            taken.insert(p.clone());
+            paths.push(p);
+        }
+        let mut found: Vec<&'static str> = Vec::new();
+        for batch in paths.chunks(64) {
+            files.prefetch(batch);
+            for p in batch {
+                let Some(info) = files.get(p) else { continue };
+                for fam in &carried {
+                    let private = if *fam == "Qt6" {
+                        "Qt_6_PRIVATE_API"
+                    } else {
+                        "Qt_5_PRIVATE_API"
+                    };
+                    if !found.contains(fam) && info.syms.verneed.iter().any(|(_, v)| v == private) {
+                        found.push(fam);
+                    }
+                }
+            }
+            if found.len() == carried.len() {
+                return carried;
+            }
+        }
+        if !capped {
+            carried.retain(|f| found.contains(f));
+        }
+        carried
+    }
+
     /// The library whose presence in the bundle shows that the bundle carries the family (Qt only).
     fn family_core(fam: &str) -> Option<&'static str> {
         match fam {
@@ -5496,17 +5936,49 @@ pub mod abi {
         bundled: &HashMap<String, PathBuf>,
         prefs: &HashMap<String, bool>,
     ) -> Result<Vec<(String, Source)>> {
+        decide_policy(
+            needs,
+            prefer_host,
+            optional,
+            host,
+            bundled,
+            prefs,
+            &Policy::default(),
+        )
+    }
+
+    /// What the package is and which of its families it keeps whole, for `decide_policy` (PANPAK-FORMAT.md §7, rule 3, and §7.9).
+    #[derive(Debug, Clone, Default)]
+    pub struct Policy {
+        /// The Qt families (`Qt5`, `Qt6`) whose copy in the package serves every name it carries (`own_qt`). The symbol check never moves them.
+        pub own_qt: Vec<&'static str>,
+        /// The package is a conversion (its signed manifest has `[origin]`): a name of an own family that a main program needs and the package lacks
+        /// comes from the system, as with the original file (§7.9). A built package gets an error instead.
+        pub converted: bool,
+    }
+
+    /// `decide_with` for a package whose `policy` is known (`resolve_tree` reads it from the manifest and the files).
+    pub fn decide_policy(
+        needs: &[String],
+        prefer_host: &[String],
+        optional: &[String],
+        host: &HashMap<String, PathBuf>,
+        bundled: &HashMap<String, PathBuf>,
+        prefs: &HashMap<String, bool>,
+        policy: &Policy,
+    ) -> Result<Vec<(String, Source)>> {
         let mut out = Vec::new();
         let mut unresolved: Vec<&str> = Vec::new();
         let bundle_libc = bundled.contains_key("libc.so.6")
             && needs.iter().any(|n| GLIBC_FAMILY.iter().any(|g| g == n));
         // Atomic families (like glibc): the libraries of a family are built against each other, and
         // mixing the package's copy of one with the system's copy of another dies with missing
-        // symbols (Qt: `Qt_PRIVATE_API`; GLib: `g_free_sized`). If the bundle covers ALL the needs
-        // of a family (and its core library, for Qt), the whole family comes from the bundle (vendor
-        // configuration). Otherwise, if the host covers all of them, it comes whole from the host.
-        // Otherwise the normal rules stand (mix only if unavoidable).
-        // libglvnd: decided first, all seven names from one side (also the ones nothing asked for: the farm must not offer the other side's copy to a
+        // symbols (Qt: `Qt_PRIVATE_API`; GLib: `g_free_sized`). If the bundle covers every name of a
+        // family that counts (§7, rule 3: not the ones only modules ask; and its core library, for Qt),
+        // the whole family comes from the bundle (vendor configuration). Otherwise, if the host covers
+        // them, it comes whole from the host. Otherwise the normal rules stand (mix only if unavoidable).
+        // A name that does not count comes from the side chosen, or is not available.
+        // libglvnd: decided first, its members from one side (also the ones nothing asked for: the farm must not offer the other side's copy to a
         // `dlopen`).
         let glvnd = glvnd_source(needs, prefer_host, optional, host, bundled, bundle_libc)?;
         if let Some((from_host, members)) = &glvnd {
@@ -5520,13 +5992,35 @@ pub mod abi {
                 out.push((n.to_string(), src.expect("glvnd_source checked the side")));
             }
         }
+        let is_optional = |n: &str| optional.iter().any(|g| glob_match(g, n));
         let mut bundle_fam_ok: HashMap<&str, bool> = Default::default();
         let mut host_fam_ok: HashMap<&str, bool> = Default::default();
         for fam in FAMILIES {
-            let fam_needs: Vec<&String> = needs
+            let all_needs: Vec<&String> = needs
                 .iter()
                 .filter(|n| family_of(n.as_str()) == Some(*fam))
                 .collect();
+            // The coverage counts the names that a main program needs (the core of Qt among them, when it is asked); the names that only modules
+            // ask do not decide the side. A family that only modules use counts every name.
+            let mut required: Vec<&String> = all_needs
+                .iter()
+                .copied()
+                .filter(|n| !is_optional(n.as_str()))
+                .collect();
+            if !required.is_empty() {
+                if let Some(core) = all_needs
+                    .iter()
+                    .copied()
+                    .find(|n| family_core(fam) == Some(n.as_str()) && is_optional(n.as_str()))
+                {
+                    required.push(core);
+                }
+            }
+            let fam_needs = if required.is_empty() {
+                all_needs
+            } else {
+                required
+            };
             if fam_needs.is_empty() {
                 continue;
             }
@@ -5567,6 +6061,25 @@ pub mod abi {
                     None => bail!("incomplete glibc family in the bundle: missing {n}"),
                 }
             }
+            // A Qt that the package keeps whole (`own_qt`): its copy of every name it carries. A name that only modules ask and it lacks is not
+            // available; one that a main program needs comes from the system for a conversion (as with the original file, §7.9) and is an error for
+            // a built package (it never mixes its Qt with the system's).
+            if let Some(fam) = family_of(n).filter(|f| policy.own_qt.contains(f)) {
+                if let Some(bp) = bundled.get(n) {
+                    out.push((n.clone(), Source::Bundled(bp.clone())));
+                } else if is_optional(n) {
+                    if crate::debug_enabled() {
+                        eprintln!("panpak: {n} is not available here; the modules that ask for it will not load");
+                    }
+                } else if !policy.converted {
+                    bail!("{n} is needed by the app and missing from its own {fam}: a package built from source uses its {fam} whole, never a part of the system's (report it to the package author)");
+                } else if let Some(hp) = host.get(n) {
+                    out.push((n.clone(), Source::Host(hp.clone())));
+                } else {
+                    unresolved.push(n.as_str());
+                }
+                continue;
+            }
             // A choice made by the symbol check (see `resolve_consistent`) for a library that has two
             // copies. Not in the B-world, and never for the libraries the system must win.
             if !bundle_libc && !system_first(n) {
@@ -5592,6 +6105,13 @@ pub mod abi {
                             out.push((n.clone(), Source::Bundled(bp.clone())));
                             continue;
                         }
+                        // A name that only modules ask, and the side chosen lacks: not available, never the other side's copy.
+                        None if is_optional(n) => {
+                            if crate::debug_enabled() {
+                                eprintln!("panpak: {n} is not available here; the modules that ask for it will not load");
+                            }
+                            continue;
+                        }
                         None => bail!("incomplete {fam} family in the bundle: missing {n}"),
                     }
                 }
@@ -5599,6 +6119,12 @@ pub mod abi {
                     match host.get(n) {
                         Some(hp) => {
                             out.push((n.clone(), Source::Host(hp.clone())));
+                            continue;
+                        }
+                        None if is_optional(n) => {
+                            if crate::debug_enabled() {
+                                eprintln!("panpak: {n} is not available here; the modules that ask for it will not load");
+                            }
                             continue;
                         }
                         None => bail!("incomplete {fam} family on the host: missing {n}"),
@@ -5663,17 +6189,193 @@ pub mod abi {
     /// ELF files read once each, with `pread` and only the sections that matter, many at a time.
     /// Shared by the whole resolution: the closure of `DT_NEEDED`, the choice of the C++ runtime,
     /// the symbol check and the search for a library to move.
+    ///
+    /// It is also the one way the resolution reads the files of the tree: a path below the root of `tree` is opened through it
+    /// (`treefs`, never out of the tree), any other path (a library of the system) as usual.
     #[derive(Default)]
     pub struct InfoCache {
         map: HashMap<PathBuf, Option<std::sync::Arc<crate::ElfInfo>>>,
+        tree: Option<crate::treefs::Tree>,
+        /// The copy of another system whose libraries are read (`floor-check`), opened with `RESOLVE_IN_ROOT`; `None` for this system.
+        system: Option<crate::treefs::Tree>,
+        /// For the symbol check (`unloadable_files`): whether a path is a file, and the folders directly below a folder, asked once each.
+        file_known: HashMap<PathBuf, bool>,
+        subdirs: HashMap<PathBuf, std::sync::Arc<Vec<PathBuf>>>,
+        /// The bounds of the symbol check, when not `MAX_UNLOADABLE_STEPS` and `MAX_UNLOADABLE_BYTES` (tests).
+        #[doc(hidden)]
+        pub max_steps: Option<usize>,
+        #[doc(hidden)]
+        pub max_bytes: Option<usize>,
+        /// The most names that one `list_at_most` has read (tests: the symbol check reads a folder only up to its bound). A listing cut past
+        /// its bound below a tree or a copy counts as `max + 1`, the most that `safefs::Dir::list_at_most` reads.
+        #[doc(hidden)]
+        pub most_names_listed: std::cell::Cell<usize>,
+        /// The bytes of paths and names that the symbol checks of this cache have kept (`MAX_UNLOADABLE_BYTES`).
+        kept_bytes: usize,
+    }
+
+    /// The tree or the copy of a system that `p` is below, with the part of `p` below it.
+    fn below_any<'a>(
+        tree: Option<&'a crate::treefs::Tree>,
+        system: Option<&'a crate::treefs::Tree>,
+        p: &'a Path,
+    ) -> Option<(&'a crate::treefs::Tree, &'a Path)> {
+        tree.and_then(|t| t.below(p).map(|rel| (t, rel)))
+            .or_else(|| system.and_then(|t| t.below(p).map(|rel| (t, rel))))
+    }
+
+    /// One ELF file, read through the tree or the copy of a system when it is below its root.
+    fn read_info(
+        tree: Option<&crate::treefs::Tree>,
+        system: Option<&crate::treefs::Tree>,
+        p: &Path,
+    ) -> Option<std::sync::Arc<crate::ElfInfo>> {
+        let info = match below_any(tree, system, p) {
+            Some((t, rel)) => t
+                .open_file(rel)
+                .ok()
+                .and_then(|f| crate::elfsym::FileSource::of(f).ok())
+                .and_then(|src| crate::elfsym::elf_info_of(src).ok()),
+            None => crate::read_elf_info(p).ok(),
+        };
+        info.map(std::sync::Arc::new)
     }
 
     impl InfoCache {
-        pub fn get(&mut self, p: &Path) -> Option<std::sync::Arc<crate::ElfInfo>> {
+        /// A cache whose files below `tree` are read through it.
+        pub fn for_tree(tree: crate::treefs::Tree) -> Self {
+            Self {
+                map: HashMap::new(),
+                tree: Some(tree),
+                ..Self::default()
+            }
+        }
+
+        /// Read the files below `root`, the copy of another system, through it (`RESOLVE_IN_ROOT`). Nothing for this system (`/`).
+        pub fn use_system(&mut self, root: &Path) -> Result<()> {
+            if root == Path::new("/") {
+                self.system = None;
+            } else if self.system.as_ref().map(|t| t.root()) != Some(root) {
+                self.system = Some(crate::treefs::Tree::open_in_root(root)?);
+            }
+            Ok(())
+        }
+
+        /// Read the files below `root` through the tree at `root`: the one the cache has, or a new one (`PANPAK-E2010` when
+        /// the system refuses `openat2`).
+        pub fn use_tree(&mut self, root: &Path) -> Result<()> {
+            if self.tree.as_ref().map(|t| t.root()) != Some(root) {
+                self.tree = Some(crate::treefs::Tree::open(root)?);
+            }
+            Ok(())
+        }
+
+        /// The tree the files below whose root are read through.
+        pub fn tree(&self) -> Option<&crate::treefs::Tree> {
+            self.tree.as_ref()
+        }
+
+        fn below<'a>(&'a self, p: &'a Path) -> Option<(&'a crate::treefs::Tree, &'a Path)> {
+            below_any(self.tree.as_ref(), self.system.as_ref(), p)
+        }
+
+        /// What `p` is, following links (below the tree: only those that stay inside).
+        pub fn metadata(&self, p: &Path) -> std::io::Result<fs::Metadata> {
+            match self.below(p) {
+                Some((t, rel)) => t.metadata(rel),
+                None => fs::metadata(p),
+            }
+        }
+
+        pub fn is_file(&self, p: &Path) -> bool {
+            self.metadata(p).is_ok_and(|m| m.is_file())
+        }
+
+        /// `p` with every link resolved: below the tree or the copy of a system, through it; any other path as `fs::canonicalize` does. `p` itself
+        /// when it cannot be resolved.
+        pub fn real_path(&self, p: &Path) -> PathBuf {
+            match self.below(p) {
+                Some((t, rel)) => t.real_path(rel).map(|r| t.root().join(r)).ok(),
+                None => fs::canonicalize(p).ok(),
+            }
+            .unwrap_or_else(|| p.to_path_buf())
+        }
+
+        /// The ELF file at `p`, read as `get` reads it, without keeping it.
+        pub fn elf_info(&self, p: &Path) -> Option<std::sync::Arc<crate::ElfInfo>> {
             self.map
-                .entry(p.to_path_buf())
-                .or_insert_with(|| crate::read_elf_info(p).ok().map(std::sync::Arc::new))
-                .clone()
+                .get(p)
+                .cloned()
+                .unwrap_or_else(|| read_info(self.tree.as_ref(), self.system.as_ref(), p))
+        }
+
+        pub fn is_dir(&self, p: &Path) -> bool {
+            self.metadata(p).is_ok_and(|m| m.is_dir())
+        }
+
+        /// Open `p` for reading.
+        pub fn open(&self, p: &Path) -> std::io::Result<fs::File> {
+            match self.below(p) {
+                Some((t, rel)) => t.open_file(rel),
+                None => fs::File::open(p),
+            }
+        }
+
+        /// The paths of the entries of the folder `p`, as `list`, or `None` as soon as there are more than `max`: the rest is not read. An empty
+        /// list when it cannot be read.
+        pub fn list_at_most(&self, p: &Path, max: usize) -> Option<Vec<PathBuf>> {
+            let names = match self.below(p) {
+                Some((t, rel)) => match t.read_dir_at_most(rel, max) {
+                    Ok(Some(names)) => names,
+                    Ok(None) => {
+                        self.listed(max.saturating_add(1));
+                        return None;
+                    }
+                    Err(_) => Vec::new(),
+                },
+                None => match fs::read_dir(p) {
+                    Ok(rd) => {
+                        let names: Vec<std::ffi::OsString> = rd
+                            .flatten()
+                            .map(|e| e.file_name())
+                            .take(max.saturating_add(1))
+                            .collect();
+                        if names.len() > max {
+                            self.listed(names.len());
+                            return None;
+                        }
+                        names
+                    }
+                    Err(_) => Vec::new(),
+                },
+            };
+            self.listed(names.len());
+            Some(names.into_iter().map(|n| p.join(n)).collect())
+        }
+
+        fn listed(&self, n: usize) {
+            self.most_names_listed
+                .set(self.most_names_listed.get().max(n));
+        }
+
+        /// The paths of the entries of the folder `p`, in no particular order; none when it cannot be read.
+        pub fn list(&self, p: &Path) -> Vec<PathBuf> {
+            let names = match self.below(p) {
+                Some((t, rel)) => t.read_dir(rel).unwrap_or_default(),
+                None => fs::read_dir(p)
+                    .map(|rd| rd.flatten().map(|e| e.file_name()).collect())
+                    .unwrap_or_default(),
+            };
+            names.into_iter().map(|n| p.join(n)).collect()
+        }
+
+        pub fn get(&mut self, p: &Path) -> Option<std::sync::Arc<crate::ElfInfo>> {
+            if let Some(i) = self.map.get(p) {
+                return i.clone();
+            }
+            let info = read_info(self.tree.as_ref(), self.system.as_ref(), p);
+            self.map.insert(p.to_path_buf(), info.clone());
+            info
         }
 
         /// The `DT_NEEDED` names of a file (none if it cannot be read or is not an ELF).
@@ -5697,6 +6399,8 @@ pub mod abi {
                 .clamp(1, 16)
                 .min(todo.len());
             let next = std::sync::atomic::AtomicUsize::new(0);
+            let tree = self.tree.as_ref();
+            let system = self.system.as_ref();
             let found: Vec<(usize, Option<std::sync::Arc<crate::ElfInfo>>)> =
                 std::thread::scope(|sc| {
                     let handles: Vec<_> = (0..threads)
@@ -5706,10 +6410,7 @@ pub mod abi {
                                 loop {
                                     let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                                     let Some(p) = todo.get(i) else { break };
-                                    mine.push((
-                                        i,
-                                        crate::read_elf_info(p).ok().map(std::sync::Arc::new),
-                                    ));
+                                    mine.push((i, read_info(tree, system, p)));
                                 }
                                 mine
                             })
@@ -5740,32 +6441,40 @@ pub mod abi {
     }
 
     /// Whether the file starts with the ELF magic (reads four bytes).
-    fn looks_like_elf(p: &Path) -> bool {
+    fn looks_like_elf(files: &InfoCache, p: &Path) -> bool {
         use std::io::Read as _;
         let mut magic = [0u8; 4];
-        fs::File::open(p)
+        files
+            .open(p)
             .and_then(|mut f| f.read_exact(&mut magic))
             .is_ok()
             && &magic == b"\x7fELF"
     }
 
     /// The ELF files whose needs count for the choices: the entry of the app and the other
-    /// executables next to it, and the libraries already decided.
-    pub fn elf_modules(tree: &Path, entry: &str, decisions: &[(String, Source)]) -> Vec<PathBuf> {
+    /// executables next to it, and the libraries already decided. The files of the tree are read through `files`.
+    pub fn elf_modules(
+        files: &InfoCache,
+        tree: &Path,
+        entry: &str,
+        decisions: &[(String, Source)],
+    ) -> Vec<PathBuf> {
         let mut out = Vec::new();
         let exe = tree.join(entry);
         if let Some(dir) = exe.parent() {
-            if let Ok(rd) = fs::read_dir(dir) {
-                let mut names: Vec<PathBuf> = rd
-                    .flatten()
-                    .map(|e| e.path())
-                    .filter(|p| p.is_file())
-                    .collect();
-                names.sort();
-                out.extend(names.into_iter().filter(|p| *p == exe || looks_like_elf(p)));
-            }
+            let mut names: Vec<PathBuf> = files
+                .list(dir)
+                .into_iter()
+                .filter(|p| files.is_file(p))
+                .collect();
+            names.sort();
+            out.extend(
+                names
+                    .into_iter()
+                    .filter(|p| *p == exe || looks_like_elf(files, p)),
+            );
         }
-        if !out.contains(&exe) && exe.is_file() {
+        if !out.contains(&exe) && files.is_file(&exe) {
             out.push(exe);
         }
         out.extend(decisions.iter().map(|(_, s)| source_path(tree, s)));
@@ -5832,6 +6541,9 @@ pub mod abi {
         /// `(module, symbol, library)` that no chosen library defines: the symbol with the version, if any, and the library it is asked of, known
         /// only for a versioned symbol.
         pub missing: Vec<(String, String, Option<String>)>,
+        /// `(file, library, cannot load)`: the files that cannot load here and were left out of the check, in order, with the first library they
+        /// need that is found nowhere (`false`), else the first that is itself such a file (`true`).
+        pub unloadable: Vec<(String, String, bool)>,
     }
 
     /// A set of hashes that are already hashes: no second hashing.
@@ -5852,10 +6564,12 @@ pub mod abi {
     }
     type KeySet = HashSet<u64, std::hash::BuildHasherDefault<KeyHasher>>;
 
-    /// Read-only check: for the entry, the executables next to it and every chosen library, each
+    /// Read-only check: for the entry, the ELF files next to it and every chosen library, each
     /// non-weak undefined symbol must be defined by one of them (same version name when the
     /// symbol is versioned; symbols asked of a library that only modules ask for (`optional`) are left out). `loader` is the
-    /// dynamic loader in use. A report, not a decision: the loader has the last word.
+    /// dynamic loader in use. A file that cannot load (a library it needs is found nowhere, or is itself such a file) is left out: its
+    /// undefined symbols do not count and its symbols are not offered to the others; the entry and the loader are never left out
+    /// (PANPAK-FORMAT.md §7, rule 4). A report, not a decision: the loader has the last word.
     pub fn diagnose(
         tree: &Path,
         entry: &str,
@@ -5863,36 +6577,393 @@ pub mod abi {
         loader: Option<&Path>,
         host: &HashMap<String, PathBuf>,
         optional: &[String],
-    ) -> Diagnosis {
-        diagnose_cached(
-            &mut InfoCache::default(),
+    ) -> Result<Diagnosis> {
+        let mut files = InfoCache::default();
+        files.use_tree(tree)?;
+        Ok(diagnose_cached(
+            &mut files,
+            Path::new("/"),
             tree,
             entry,
             decisions,
             loader,
             host,
             optional,
+        ))
+    }
+
+    /// The steps that one symbol check spends, and the bytes that the checks of one cache keep, against their bounds (`MAX_UNLOADABLE_STEPS`,
+    /// `MAX_UNLOADABLE_BYTES`, or those in the cache). Each answer is `false` past a bound.
+    struct Spend {
+        steps: usize,
+        bytes: usize,
+        max_steps: usize,
+        max_bytes: usize,
+    }
+
+    impl Spend {
+        fn new(cache: &InfoCache) -> Self {
+            Spend {
+                steps: 0,
+                bytes: cache.kept_bytes,
+                max_steps: cache.max_steps.unwrap_or(MAX_UNLOADABLE_STEPS),
+                max_bytes: cache.max_bytes.unwrap_or(MAX_UNLOADABLE_BYTES),
+            }
+        }
+        fn step(&mut self) -> bool {
+            self.steps += 1;
+            self.steps <= self.max_steps
+        }
+        fn keep(&mut self, bytes: usize) -> bool {
+            self.bytes += bytes;
+            self.bytes <= self.max_bytes
+        }
+    }
+
+    /// The folders directly below `dir`, listed once per cache; `None` past a bound.
+    fn subdirs_of(
+        cache: &mut InfoCache,
+        dir: &Path,
+        spend: &mut Spend,
+    ) -> Option<std::sync::Arc<Vec<PathBuf>>> {
+        if let Some(known) = cache.subdirs.get(dir) {
+            return Some(known.clone());
+        }
+        let mut below = Vec::new();
+        // The folder is read only up to the steps that are left: a folder with more entries is past the bound, and the rest is not read.
+        for p in cache.list_at_most(dir, spend.max_steps.saturating_sub(spend.steps))? {
+            if !spend.step() {
+                return None;
+            }
+            if cache.is_dir(&p) {
+                if !spend.keep(p.as_os_str().len()) {
+                    return None;
+                }
+                below.push(p);
+            }
+        }
+        let below = std::sync::Arc::new(below);
+        cache.subdirs.insert(dir.to_path_buf(), below.clone());
+        Some(below)
+    }
+
+    /// Whether `p` is a file, asked once per cache; `None` past a bound.
+    fn is_file_kept(cache: &mut InfoCache, p: PathBuf, spend: &mut Spend) -> Option<bool> {
+        if !spend.step() {
+            return None;
+        }
+        if let Some(&b) = cache.file_known.get(&p) {
+            return Some(b);
+        }
+        if !spend.keep(p.as_os_str().len()) {
+            return None;
+        }
+        let b = cache.is_file(&p);
+        cache.file_known.insert(p, b);
+        Some(b)
+    }
+
+    /// `name` in the folder of `module` or in a folder directly below it: `Some(None)` when it is not there, `None` past a bound.
+    fn sibling_lib(
+        cache: &mut InfoCache,
+        module: &Path,
+        name: &str,
+        spend: &mut Spend,
+    ) -> Option<Option<PathBuf>> {
+        let Some(dir) = module.parent() else {
+            return Some(None);
+        };
+        let here = dir.join(name);
+        if is_file_kept(cache, here.clone(), spend)? {
+            return Some(Some(here));
+        }
+        let below = subdirs_of(cache, dir, spend)?;
+        for d in below.iter() {
+            let p = d.join(name);
+            if is_file_kept(cache, p.clone(), spend)? {
+                return Some(Some(p));
+            }
+        }
+        Some(None)
+    }
+
+    /// The folders where the loader looks after its cache (PANPAK-FORMAT.md §7, rule 4), inside `root`.
+    pub const STANDARD_LIB_DIRS: [&str; 8] = [
+        "/lib64",
+        "/usr/lib64",
+        "/lib/x86_64-linux-gnu",
+        "/usr/lib/x86_64-linux-gnu",
+        "/lib/aarch64-linux-gnu",
+        "/usr/lib/aarch64-linux-gnu",
+        "/lib",
+        "/usr/lib",
+    ];
+
+    /// The most steps of one symbol check (`diagnose_cached`) when it looks for libraries on the file system: one for each `(file, library)` pair
+    /// of `unloadable_files`, each folder of a `RUNPATH` read, each place a library is looked for, and each entry of a folder that is listed; and
+    /// the most bytes of paths and names kept by all the checks that share one `InfoCache` (one resolution). Past either, the check stops looking:
+    /// no file is left out, and no more libraries are looked for next to the files. A resolution runs the check at most
+    /// `3 * (MAX_CONSISTENCY_STEPS + 1)` times (`resolve_families` may resolve three times: again without the GLib members that only modules
+    /// ask, and again by the atomic rule).
+    pub const MAX_UNLOADABLE_STEPS: usize = 1_000_000;
+    /// The most bytes of paths and names that the symbol checks of one cache keep (see `MAX_UNLOADABLE_STEPS`).
+    pub const MAX_UNLOADABLE_BYTES: usize = 16 << 20;
+
+    /// Where a library of one file was found, for `leave_out`.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Target {
+        /// Found nowhere.
+        Missing,
+        /// Found, outside the files looked at.
+        Elsewhere,
+        /// Found: the file at this index of the files looked at.
+        File(usize),
+    }
+
+    /// Which files cannot load: those with a `Missing` library, and those with a library that is such a file. Linear in the number of targets (one
+    /// queue, the reverse links). For each file left out, the index of the reason among its targets: the first `Missing`, else the first `File` that
+    /// is left out.
+    pub fn leave_out(targets: &[Vec<Target>]) -> Vec<Option<usize>> {
+        let n = targets.len();
+        let mut out = vec![false; n];
+        let mut users: Vec<Vec<usize>> = vec![Vec::new(); n];
+        let mut queue = Vec::new();
+        for (i, ts) in targets.iter().enumerate() {
+            for t in ts {
+                match t {
+                    Target::Missing if !out[i] => {
+                        out[i] = true;
+                        queue.push(i);
+                    }
+                    Target::File(j) if *j < n && *j != i => users[*j].push(i),
+                    _ => {}
+                }
+            }
+        }
+        while let Some(j) = queue.pop() {
+            for &i in &users[j] {
+                if !out[i] {
+                    out[i] = true;
+                    queue.push(i);
+                }
+            }
+        }
+        targets
+            .iter()
+            .enumerate()
+            .map(|(i, ts)| {
+                if !out[i] {
+                    return None;
+                }
+                ts.iter().position(|t| *t == Target::Missing).or_else(|| {
+                    ts.iter()
+                        .position(|t| matches!(t, Target::File(j) if *j != i && out[*j]))
+                })
+            })
+            .collect()
+    }
+
+    /// The absolute path `abs` of the system at `root`, as a path of this machine, without following anything: the reads of `InfoCache` below
+    /// `root` then go through the copy of the system (`use_system`, `RESOLVE_IN_ROOT`), so a link or a `..` of it stays inside `root`.
+    fn under_root(root: &Path, abs: &Path) -> PathBuf {
+        if root == Path::new("/") {
+            abs.to_path_buf()
+        } else {
+            root.join(abs.strip_prefix("/").unwrap_or(abs))
+        }
+    }
+
+    /// `a` joined with `b`, with `.` and `..` resolved on the names alone (no link is followed).
+    fn join_plain(a: &Path, b: &str) -> PathBuf {
+        let mut out = PathBuf::new();
+        for c in a.join(b).components() {
+            match c {
+                std::path::Component::ParentDir => {
+                    out.pop();
+                }
+                std::path::Component::CurDir => {}
+                other => out.push(other),
+            }
+        }
+        out
+    }
+
+    /// The files among `modules` that cannot load here (PANPAK-FORMAT.md §7, rule 4): one of their libraries is found nowhere, or is itself such a
+    /// file. A library is found when it is chosen, in the inventory of the system, next to the file or in a folder directly below it, in a folder of
+    /// the file's `RUNPATH`, or in `STANDARD_LIB_DIRS` (inside `root`). Counted as found with no question to the file system, so that a package never
+    /// makes the runtime look at a path that it chooses: a loader name (`ld-linux*`, `ld.so`), a name that is not a plain file name
+    /// (`valid_farm_name`), and a `RUNPATH` folder of a file of the tree that is not written from `$ORIGIN` or leaves the tree. Every place is looked
+    /// at through `cache` (the tree and the copy of a system through the kernel, never out of them). The answer for one name is the same for every file of a folder with the same `RUNPATH`, and is kept. The
+    /// entry and the loader are never in the result. For each file, the first library in sorted order that is found nowhere (`false`), else the first
+    /// that cannot load (`true`). Every place is made only when it is looked at, and every place looked at and every entry of a listed folder is
+    /// paid for in `spend`; past a bound, nothing is left out.
+    #[allow(clippy::too_many_arguments)]
+    fn unloadable_files(
+        cache: &mut InfoCache,
+        spend: &mut Spend,
+        root: &Path,
+        tree: &Path,
+        entry: &str,
+        decisions: &[(String, Source)],
+        loader: Option<&Path>,
+        host: &HashMap<String, PathBuf>,
+        modules: &[PathBuf],
+    ) -> Vec<(PathBuf, String, bool)> {
+        unloadable_within(
+            cache, spend, root, tree, entry, decisions, loader, host, modules,
+        )
+        .unwrap_or_default()
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn unloadable_within(
+        cache: &mut InfoCache,
+        spend: &mut Spend,
+        root: &Path,
+        tree: &Path,
+        entry: &str,
+        decisions: &[(String, Source)],
+        loader: Option<&Path>,
+        host: &HashMap<String, PathBuf>,
+        modules: &[PathBuf],
+    ) -> Option<Vec<(PathBuf, String, bool)>> {
+        let exe = tree.join(entry);
+        let chosen: HashMap<&str, PathBuf> = decisions
+            .iter()
+            .map(|(n, s)| (n.as_str(), source_path(tree, s)))
+            .collect();
+        let mut files: Vec<PathBuf> = Vec::new();
+        let mut index: HashMap<PathBuf, usize> = HashMap::new();
+        for m in modules {
+            if *m == exe || loader.is_some_and(|l| l == m.as_path()) || index.contains_key(m) {
+                continue;
+            }
+            index.insert(m.clone(), files.len());
+            files.push(m.clone());
+        }
+        // The answer for (folder, RUNPATH, name).
+        let mut runpaths: HashMap<Vec<String>, usize> = HashMap::new();
+        let mut known: HashMap<(PathBuf, usize, String), Target> = HashMap::new();
+        let mut infos: Vec<Option<std::sync::Arc<crate::ElfInfo>>> =
+            Vec::with_capacity(files.len());
+        let mut targets: Vec<Vec<Target>> = Vec::with_capacity(files.len());
+        for m in &files {
+            let Some(info) = cache.get(m) else {
+                infos.push(None);
+                targets.push(Vec::new());
+                continue;
+            };
+            let in_tree = m.starts_with(tree);
+            let dir = m.parent().unwrap_or(Path::new("/")).to_path_buf();
+            let next = runpaths.len();
+            let rid = *runpaths.entry(info.runpath.clone()).or_insert(next);
+            let mut ts = Vec::with_capacity(info.needs.len());
+            for n in &info.needs {
+                if !spend.step() {
+                    return None;
+                }
+                if n.starts_with("ld-linux") || n == "ld.so" || !valid_farm_name(n) {
+                    ts.push(Target::Elsewhere);
+                    continue;
+                }
+                if let Some(p) = chosen.get(n.as_str()).or_else(|| host.get(n)) {
+                    ts.push(index.get(p).map_or(Target::Elsewhere, |&j| Target::File(j)));
+                    continue;
+                }
+                let key = (dir.clone(), rid, n.clone());
+                if let Some(t) = known.get(&key) {
+                    ts.push(*t);
+                    continue;
+                }
+                // Next to the file, in a folder of its RUNPATH, in a folder directly below its own, in the standard folders.
+                let mut folders: Vec<PathBuf> = Vec::new();
+                let mut unknown = false;
+                for r in &info.runpath {
+                    if !spend.step() {
+                        return None;
+                    }
+                    let origin = ["$ORIGIN", "${ORIGIN}"].iter().find_map(|o| {
+                        r.strip_prefix(o)
+                            .filter(|rest| rest.is_empty() || rest.starts_with('/'))
+                    });
+                    let d = if let Some(rest) = origin {
+                        let rest = rest.trim_start_matches('/');
+                        if in_tree || root == Path::new("/") {
+                            join_plain(&dir, rest)
+                        } else if let Ok(inside) = dir.strip_prefix(root) {
+                            // A file of a copy of a system: its `$ORIGIN` is a folder of that system, and a `..` stops at its root.
+                            under_root(root, &join_plain(&Path::new("/").join(inside), rest))
+                        } else {
+                            unknown = true;
+                            continue;
+                        }
+                    } else if in_tree {
+                        unknown = true;
+                        continue;
+                    } else if r.starts_with('/') {
+                        under_root(root, &join_plain(Path::new("/"), r))
+                    } else {
+                        continue;
+                    };
+                    if in_tree && !d.starts_with(tree) {
+                        unknown = true;
+                        continue;
+                    }
+                    folders.push(d);
+                }
+                let below = subdirs_of(cache, &dir, spend)?;
+                let places = std::iter::once(dir.join(n))
+                    .chain(folders.iter().map(|d| d.join(n)))
+                    .chain(below.iter().map(|d| d.join(n)))
+                    .chain(
+                        STANDARD_LIB_DIRS
+                            .iter()
+                            .map(|d| under_root(root, &Path::new(d).join(n))),
+                    );
+                let mut found = None;
+                for p in places {
+                    if let Some(j) = index.get(&p) {
+                        found = Some(Target::File(*j));
+                        break;
+                    }
+                    if is_file_kept(cache, p, spend)? {
+                        found = Some(Target::Elsewhere);
+                        break;
+                    }
+                }
+                let t = found.unwrap_or(if unknown {
+                    Target::Elsewhere
+                } else {
+                    Target::Missing
+                });
+                if !spend.keep(key.0.as_os_str().len() + key.2.len()) {
+                    return None;
+                }
+                known.insert(key, t);
+                ts.push(t);
+            }
+            infos.push(Some(info));
+            targets.push(ts);
+        }
+        Some(
+            leave_out(&targets)
+                .into_iter()
+                .enumerate()
+                .filter_map(|(i, why)| {
+                    let k = why?;
+                    let cannot = targets[i][k] != Target::Missing;
+                    let name = infos[i].as_ref()?.needs[k].clone();
+                    Some((files[i].clone(), name, cannot))
+                })
+                .collect(),
         )
     }
 
-    /// `name` in the folder of `module` or in a folder directly below it.
-    fn sibling_lib(module: &Path, name: &str) -> Option<PathBuf> {
-        let dir = module.parent()?;
-        let here = dir.join(name);
-        if here.is_file() {
-            return Some(here);
-        }
-        fs::read_dir(dir)
-            .ok()?
-            .flatten()
-            .map(|e| e.path())
-            .filter(|p| p.is_dir())
-            .map(|p| p.join(name))
-            .find(|p| p.is_file())
-    }
-
-    fn diagnose_cached(
+    /// `diagnose` with a shared cache and the root of the system (`/`, or a copy of a system for floor-check).
+    #[allow(clippy::too_many_arguments)]
+    pub fn diagnose_cached(
         cache: &mut InfoCache,
+        root: &Path,
         tree: &Path,
         entry: &str,
         decisions: &[(String, Source)],
@@ -5901,12 +6972,14 @@ pub mod abi {
         optional: &[String],
     ) -> Diagnosis {
         // The dynamic loader defines symbols too (`__tls_get_addr`, `_dl_*`): it is not in the decisions.
-        let mut modules = elf_modules(tree, entry, decisions);
+        let mut modules = elf_modules(cache, tree, entry, decisions);
         modules.extend(loader.map(Path::to_path_buf));
         // The libraries of the system that the chosen ones need in turn (libcairo asks for libXrender):
         // the loader finds them on its own, so they are not in the decisions. Level by level, each
         // level read on several threads.
         let mut known: HashSet<String> = decisions.iter().map(|(n, _)| n.clone()).collect();
+        let mut spend = Spend::new(cache);
+        let mut looking = true;
         let mut done = 0;
         while done < modules.len() && modules.len() < 4096 {
             let level: Vec<PathBuf> = modules[done..].to_vec();
@@ -5917,7 +6990,16 @@ pub mod abi {
                     if known.insert(need.clone()) {
                         if let Some(p) = host.get(&need) {
                             modules.push(p.clone());
-                        } else if let Some(p) = sibling_lib(m, &need) {
+                        } else if let Some(p) = (looking && valid_farm_name(&need))
+                            // A name with a path in it is never looked for: a package does not choose what the runtime asks about. Past a
+                            // bound of the check, no more names are looked for.
+                            .then(|| {
+                                let found = sibling_lib(cache, m, &need, &mut spend);
+                                looking = found.is_some();
+                                found.flatten()
+                            })
+                            .flatten()
+                        {
                             // A library next to the one that needs it, or in a folder below it (a RUNPATH
                             // such as /usr/lib/x86_64-linux-gnu/libproxy), which the inventory does not list.
                             modules.push(p);
@@ -5926,9 +7008,17 @@ pub mod abi {
                 }
             }
         }
+        let unloadable = unloadable_files(
+            cache, &mut spend, root, tree, entry, decisions, loader, host, &modules,
+        );
+        cache.kept_bytes = spend.bytes;
+        let left_out: HashSet<&Path> = unloadable.iter().map(|(p, _, _)| p.as_path()).collect();
         let mut parsed = Vec::new();
         let mut defined = KeySet::default();
         for m in &modules {
+            if left_out.contains(m.as_path()) {
+                continue;
+            }
             let Some(info) = cache.get(m) else { continue };
             defined.extend(info.syms.defined.iter().copied());
             parsed.push((m.clone(), info));
@@ -5937,7 +7027,15 @@ pub mod abi {
             modules: parsed.len(),
             system_modules: parsed.iter().filter(|(p, _)| !p.starts_with(tree)).count(),
             missing: Vec::new(),
+            unloadable: unloadable
+                .into_iter()
+                .map(|(p, lib, cannot)| {
+                    let shown = p.strip_prefix(tree).unwrap_or(&p).display().to_string();
+                    (shown, lib, cannot)
+                })
+                .collect(),
         };
+        d.unloadable.sort();
         for (path, info) in &parsed {
             let shown = path
                 .strip_prefix(tree)
@@ -5995,6 +7093,9 @@ pub mod abi {
         pub glibc_family: Option<bool>,
         /// The entries of the farm that are not libraries (`LOADER_ENTRY`, `GCONV_ENTRY`): name -> path.
         pub farm: Vec<(String, PathBuf)>,
+        /// The names that may be missing, as the caller gave them (patterns included): from `resolve_tree`, the ones that the app does not need
+        /// (§7.2, with the rule of the package, built or converted, and the names that the system's libraries ask), compared by exact name.
+        pub optional: Vec<String>,
     }
 
     /// The dynamic loader in use: the bundled one (glibc in the bundle) or the system's.
@@ -6024,13 +7125,16 @@ pub mod abi {
                     "/usr/lib/x86_64-linux-gnu",
                     "/usr/lib/aarch64-linux-gnu",
                 ];
+                let sys = (root != Path::new("/"))
+                    .then(|| crate::treefs::Tree::open_in_root(root).ok())
+                    .flatten();
                 dirs.iter()
-                    .flat_map(|d| {
-                        NAMES
-                            .iter()
-                            .map(move |n| in_root(root, &Path::new(d).join(n)))
+                    .flat_map(|d| NAMES.iter().map(move |n| Path::new(d).join(n)))
+                    .find_map(|p| match &sys {
+                        Some(sys) => in_root_of(sys, &p).filter(|_| sys.is_file(&p)),
+                        None if root == Path::new("/") => Some(p).filter(|p| p.is_file()),
+                        None => None,
                     })
-                    .find(|p| p.is_file())
             })
     }
 
@@ -6053,13 +7157,47 @@ pub mod abi {
         host: &HashMap<String, PathBuf>,
         bundled: &HashMap<String, PathBuf>,
     ) -> Result<Resolution> {
+        resolve_consistent_with(
+            cache,
+            root,
+            tree,
+            entry,
+            needs,
+            prefer_host,
+            optional,
+            host,
+            bundled,
+            &Policy::default(),
+        )
+    }
+
+    /// `resolve_consistent` with the policy of the package (`decide_policy`). The symbol check never moves a Qt that the package keeps whole.
+    #[allow(clippy::too_many_arguments)]
+    pub fn resolve_consistent_with(
+        cache: &mut InfoCache,
+        root: &Path,
+        tree: &Path,
+        entry: &str,
+        needs: &[String],
+        prefer_host: &[String],
+        optional: &[String],
+        host: &HashMap<String, PathBuf>,
+        bundled: &HashMap<String, PathBuf>,
+        policy: &Policy,
+    ) -> Result<Resolution> {
+        cache.use_tree(tree)?;
+        cache.use_system(root)?;
         let loader = loader_path(root, tree, host, bundled);
-        let first = decide(needs, prefer_host, optional, host, bundled)?;
-        let modules = elf_modules(tree, entry, &first);
+        let decide_prefs = |prefs: &HashMap<String, bool>| {
+            decide_policy(needs, prefer_host, optional, host, bundled, prefs, policy)
+        };
+        let first = decide_prefs(&HashMap::new())?;
+        let modules = elf_modules(cache, tree, entry, &first);
         let mut prefs = cxx_runtime_prefs(cache, &modules, host, bundled, tree);
-        let mut decisions = decide_with(needs, prefer_host, optional, host, bundled, &prefs)?;
+        let mut decisions = decide_prefs(&prefs)?;
         let mut diag = diagnose_cached(
             cache,
+            root,
             tree,
             entry,
             &decisions,
@@ -6067,7 +7205,12 @@ pub mod abi {
             host,
             optional,
         );
-        let (mut changed, mut blocked, mut steps) = (Vec::new(), HashSet::<String>::new(), 0usize);
+        let (mut changed, mut steps) = (Vec::new(), 0usize);
+        let mut blocked: HashSet<String> = decisions
+            .iter()
+            .filter(|(n, _)| family_of(n).is_some_and(|f| policy.own_qt.contains(&f)))
+            .map(|(n, _)| n.clone())
+            .collect();
         while !diag.missing.is_empty() && steps < MAX_CONSISTENCY_STEPS {
             steps += 1;
             let flips = flip_candidates(
@@ -6086,9 +7229,18 @@ pub mod abi {
             let mut trial = prefs.clone();
             trial.extend(flips.iter().map(|(n, h)| (n.clone(), *h)));
             let names: Vec<String> = flips.keys().cloned().collect();
-            let next = decide_with(needs, prefer_host, optional, host, bundled, &trial).ok();
+            let next = decide_prefs(&trial).ok();
             let checked = next.map(|d| {
-                let g = diagnose_cached(cache, tree, entry, &d, loader.as_deref(), host, optional);
+                let g = diagnose_cached(
+                    cache,
+                    root,
+                    tree,
+                    entry,
+                    &d,
+                    loader.as_deref(),
+                    host,
+                    optional,
+                );
                 (d, g)
             });
             match checked {
@@ -6122,6 +7274,7 @@ pub mod abi {
             enchant: None,
             glibc_family: None,
             farm: Vec::new(),
+            optional: optional.to_vec(),
         })
     }
 
@@ -6146,8 +7299,11 @@ pub mod abi {
         bundled: &HashMap<String, PathBuf>,
         also_optional: &[String],
     ) -> Result<Resolution> {
-        let carried = wayland_carried(tree);
-        let glibc = glibc_carried(tree);
+        files.use_tree(tree)?;
+        files.use_system(root)?;
+        let tree_fs = files.tree().expect("opened above").clone();
+        let carried = wayland_carried(&tree_fs);
+        let glibc = glibc_carried(&tree_fs);
         let glib = glib_carried(bundled);
         let enchant = enchant_carried(bundled);
         let mut res = if !carried.contains_key(WAYLAND_FAMILY[0])
@@ -6238,8 +7394,8 @@ pub mod abi {
                             also_optional,
                             &[],
                         ) {
-                            Ok(c) => elf_modules(tree, &man.app.entry, &c.decisions),
-                            Err(_) => elf_modules(tree, &man.app.entry, &[]),
+                            Ok(c) => elf_modules(files, tree, &man.app.entry, &c.decisions),
+                            Err(_) => elf_modules(files, tree, &man.app.entry, &[]),
                         };
                         modules = Some(m.clone());
                         m
@@ -6342,7 +7498,40 @@ pub mod abi {
         // The package's GLib wins only when it carries every member that the files need: a member that it lacks would come from the system,
         // next to the package's copies of the others (two GLib in one process). Then the family does not apply, and the atomic rule decides as
         // before it (§7, rule 3): the whole family from the system when the system has every member.
-        if glib_side.is_some_and(|s| s.package)
+        // Only a member that the app needs counts (§7, rule 3; the names of the resolution that may not be missing): one that only modules
+        // ask is not the reason for two GLib. It is not available instead, never the system's next to the package's GLib.
+        let glib_host: Vec<String> = res
+            .decisions
+            .iter()
+            .filter(|(n, src)| GLIB_FAMILY.contains(&n.as_str()) && matches!(src, Source::Host(_)))
+            .map(|(n, _)| n.clone())
+            .collect();
+        let package_glib = glib_side.is_some_and(|s| s.package);
+        // A family that only modules use counts every member (§7, rule 3): then a member that the package lacks sends it to the atomic rule below.
+        let glib_counts = res
+            .decisions
+            .iter()
+            .any(|(n, _)| GLIB_FAMILY.contains(&n.as_str()) && !res.optional.contains(n));
+        if package_glib
+            && glib_counts
+            && !glib_host.is_empty()
+            && glib_host.iter().all(|n| res.optional.contains(n))
+        {
+            for n in &glib_host {
+                host2.remove(n);
+            }
+            res = resolve_tree_with(
+                files,
+                root,
+                tree,
+                man,
+                &host2,
+                &bundled2,
+                also_optional,
+                &members,
+            )?;
+        }
+        if package_glib
             && res
                 .decisions
                 .iter()
@@ -6401,7 +7590,7 @@ pub mod abi {
             .as_ref()
             .and_then(|v| v.prefer_host.clone())
             .unwrap_or_default();
-        resolve_consistent(
+        resolve_consistent_with(
             files,
             root,
             tree,
@@ -6411,6 +7600,7 @@ pub mod abi {
             &c.allowed,
             host,
             bundled,
+            &c.policy,
         )
         .map_err(|e| with_askers(e, &c.asked_by))
     }
@@ -6438,6 +7628,7 @@ pub mod abi {
         decisions: Vec<(String, Source)>,
         /// Each name and the library that asked for it first.
         asked_by: Vec<(String, PathBuf)>,
+        policy: Policy,
     }
 
     /// The libraries of a start: what the manifest names (and `extra`) and, level by level, what the chosen ones need (`DT_NEEDED`).
@@ -6462,47 +7653,82 @@ pub mod abi {
         // The libraries that only modules ask for are left out when nothing provides them; a library that a program asks for is an error (the signed report of the modules).
         let report =
             crate::modules::load_from_tree(tree, man).context("the report of the modules")?;
-        let optional_of = |needs: &[String]| -> Vec<String> {
-            let mut out = report
+        let converted = man.origin.is_some();
+        // The names that a system library asks, when that library counts itself: the report knows only the files of the tree, and such a
+        // name is needed as much as the library that asks it (§7, rule 3).
+        let mut counted: HashSet<String> = HashSet::new();
+        let optional_of = |needs: &[String], counted: &HashSet<String>| -> Vec<String> {
+            let mut out: Vec<String> = report
                 .as_ref()
-                .map_or_else(|| needs.to_vec(), |r| r.optional_of(needs));
+                .map_or_else(|| needs.to_vec(), |r| r.optional_of(needs, converted))
+                .into_iter()
+                .filter(|n| !counted.contains(n))
+                .collect();
             out.extend(also_optional.iter().cloned());
             out
         };
         // The needs grow to the closure of DT_NEEDED of what is decided.
         let mut seen: HashSet<String> = needs.iter().cloned().collect();
         let mut asked_by: Vec<(String, PathBuf)> = Vec::new();
+        // A package without the report keeps the rules of before (§7, rule 3): no Qt kept whole.
+        let policy = Policy {
+            own_qt: if report.is_some() {
+                own_qt(files, tree, man, &needs, bundled)
+            } else {
+                Vec::new()
+            },
+            converted,
+        };
         let decisions = loop {
-            let decisions = decide(&needs, &prefer, &optional_of(&needs), host, bundled)
-                .map_err(|e| with_askers(e, &asked_by))?;
+            let optional = optional_of(&needs, &counted);
+            let decisions = decide_policy(
+                &needs,
+                &prefer,
+                &optional,
+                host,
+                bundled,
+                &HashMap::new(),
+                &policy,
+            )
+            .map_err(|e| with_askers(e, &asked_by))?;
             let paths: Vec<PathBuf> = decisions
                 .iter()
                 .map(|(_, s)| source_path(tree, s))
                 .collect();
             files.prefetch(&paths);
             let mut extra = Vec::new();
-            for path in &paths {
+            let mut grew = false;
+            let optional_set: HashSet<&String> = optional.iter().collect();
+            for ((name, src), path) in decisions.iter().zip(&paths) {
                 let info = files
                     .get(path)
                     .with_context(|| format!("DT_NEEDED of {}", path.display()))?;
-                for name in &info.needs {
-                    if seen.insert(name.clone()) {
-                        extra.push(name.clone());
-                        asked_by.push((name.clone(), path.clone()));
+                // A system library that counts, and a library of the tree that counts only through one (the report follows the tree from
+                // the main programs, not from the system's libraries).
+                let counts = !optional_set.contains(name)
+                    && (matches!(src, Source::Host(_)) || counted.contains(name));
+                for n in &info.needs {
+                    if seen.insert(n.clone()) {
+                        extra.push(n.clone());
+                        asked_by.push((n.clone(), path.clone()));
+                    }
+                    if counts && counted.insert(n.clone()) {
+                        grew = true;
                     }
                 }
             }
-            if extra.is_empty() {
+            if extra.is_empty() && !grew {
                 break decisions;
             }
             needs.extend(extra);
         };
-        let allowed = optional_of(&needs);
+        let allowed = optional_of(&needs, &counted);
         Ok(Closure {
             needs,
             allowed,
             decisions,
             asked_by,
+            policy,
         })
     }
 
@@ -6592,17 +7818,22 @@ pub mod abi {
         /// the included loader with --library-path (spec §7).
         pub loader: Option<PathBuf>,
         pub ld_path: Vec<PathBuf>,
+        /// `/$ORIGIN` comes before the farm in the library path (PANPAK-FORMAT.md §7.1): every library in every folder of the tree that holds a
+        /// program is the copy the resolution chose for its name, so the loader may find it there, by its own path.
+        pub own_folder_first: bool,
     }
 
     /// Apply the plan: symlink farm for per-lib control + LD_LIBRARY_PATH.
     pub fn apply(
         store: &Path,
         root_hex: &str,
-        tree: &Path,
+        tree_fs: &crate::treefs::Tree,
         decisions: &[(String, Source)],
         entries: &[(String, PathBuf)],
         bundled: &HashMap<String, PathBuf>,
+        program_dirs: &[PathBuf],
     ) -> Result<Plan> {
+        let tree = tree_fs.root();
         let farm = store.join("farms").join(root_hex);
         fs::create_dir_all(&farm)?;
         // The farm holds a link for every decided name, and for every other library of the tree (a plug-in library, a module's own library): the list the
@@ -6684,11 +7915,109 @@ pub mod abi {
         let libdirs = vec![farm.clone()];
         // Included loader? glibc in the bundle => use it for everything.
         let has_libc = bundled.keys().any(|n| n.starts_with("libc.so"));
-        let loader = has_libc.then(|| find_loader(tree)).transpose()?;
+        // The loader by its real path, resolved through the tree: the start mounts and runs it by path, outside the tree's reads.
+        let loader = match has_libc.then(|| find_loader(tree_fs)).transpose()? {
+            Some(rel) => Some(
+                tree.join(
+                    tree_fs
+                        .real_path(&rel)
+                        .with_context(|| format!("the included loader {}", rel.display()))?,
+                ),
+            ),
+            None => None,
+        };
+        // With an included loader the path is an argument of that loader (world B): it stays the farm alone.
+        let own_folder_first = loader.is_none()
+            && !program_dirs.is_empty()
+            && program_dirs
+                .iter()
+                .all(|d| folder_has_chosen_libraries(tree_fs, d, &farm));
         Ok(Plan {
             loader,
             ld_path: libdirs,
+            own_folder_first,
         })
+    }
+
+    /// How many levels of subfolders of a folder of a program `folder_has_chosen_libraries` reads: the loader also searches `glibc-hwcaps/<level>/` and, before
+    /// glibc 2.37, `tls/` and the folders of the hardware (`tls/haswell/x86_64/`).
+    const OWN_FOLDER_DEPTH: usize = 3;
+    /// How many entries `folder_has_chosen_libraries` reads in all before it says no.
+    const OWN_FOLDER_ENTRIES: usize = 100_000;
+
+    /// Is every library file of `dir` and of its subfolders, `OWN_FOLDER_DEPTH` levels down (a name with `.so`), the copy that the farm links for that name? A
+    /// library there that the farm takes from the system (a family that chose the system, a newer system copy) or does not link at all is a no: with `/$ORIGIN`
+    /// in front, the loader would take that copy instead. A folder that cannot be read, or more than `OWN_FOLDER_ENTRIES` entries, is a no.
+    pub fn folder_has_chosen_libraries(
+        tree: &crate::treefs::Tree,
+        dir: &Path,
+        farm: &Path,
+    ) -> bool {
+        let mut budget = OWN_FOLDER_ENTRIES;
+        chosen_below(tree, dir, farm, OWN_FOLDER_DEPTH, &mut budget)
+    }
+
+    /// The file that the entry `name` of the farm leads to, as (device, inode): a library of the tree is looked at through the tree, one of
+    /// the system as usual. The farm is the runtime's own folder; its links to the tree are relative (`../../trees/<root>/...`, see `apply`).
+    fn farm_target_id(tree: &crate::treefs::Tree, farm: &Path, name: &str) -> Option<(u64, u64)> {
+        use std::os::unix::fs::MetadataExt as _;
+        let target = fs::read_link(farm.join(name)).ok()?;
+        let mut abs = farm.to_path_buf();
+        for c in target.components() {
+            match c {
+                std::path::Component::ParentDir => {
+                    abs.pop();
+                }
+                std::path::Component::CurDir => {}
+                other => abs.push(other.as_os_str()),
+            }
+        }
+        let m = match tree.below(&abs) {
+            Some(rel) => tree.metadata(rel).ok()?,
+            None => fs::metadata(&abs).ok()?,
+        };
+        Some((m.dev(), m.ino()))
+    }
+
+    fn chosen_below(
+        tree: &crate::treefs::Tree,
+        dir: &Path,
+        farm: &Path,
+        depth: usize,
+        budget: &mut usize,
+    ) -> bool {
+        use std::os::unix::fs::MetadataExt as _;
+        let Ok(names) = tree.read_dir(dir) else {
+            return false;
+        };
+        for name in names {
+            if *budget == 0 {
+                return false;
+            }
+            *budget -= 1;
+            let Some(n) = name.to_str() else { return false };
+            let rel = dir.join(n);
+            // A link to a folder counts as the folder: the loader follows it (inside the tree only). A name that cannot be looked at (a link to
+            // nothing) is no library unless it has `.so` in its name, as before.
+            let m = match tree.metadata(&rel) {
+                Ok(m) => m,
+                Err(_) if !n.contains(".so") => continue,
+                Err(_) => return false,
+            };
+            if m.is_dir() {
+                if depth > 0 && !chosen_below(tree, &rel, farm, depth - 1, budget) {
+                    return false;
+                }
+                continue;
+            }
+            if !n.contains(".so") {
+                continue;
+            }
+            if farm_target_id(tree, farm, n) != Some((m.dev(), m.ino())) {
+                return false;
+            }
+        }
+        true
     }
 
     /// Is `name` one plain file name: not empty, not `.` or `..`, no `/`, no NUL and no control character?
@@ -6699,19 +8028,26 @@ pub mod abi {
             && !name.chars().any(|c| c == '/' || c.is_control())
     }
 
-    fn find_loader(tree: &Path) -> Result<PathBuf> {
-        let mut stack = vec![tree.to_path_buf()];
+    /// The loader that the tree carries (a file named `ld-linux*` or `ld.so`), relative to the tree. Links to folders are not followed (a link
+    /// back to a folder above would make the walk endless), as in `bundled_libs`.
+    fn find_loader(tree: &crate::treefs::Tree) -> Result<PathBuf> {
+        let mut stack = vec![PathBuf::new()];
         while let Some(dir) = stack.pop() {
-            let Ok(rd) = fs::read_dir(&dir) else { continue };
-            for e in rd.flatten() {
-                let p = e.path();
-                if p.is_dir() {
-                    stack.push(p);
+            let Ok(names) = tree.read_dir(&dir) else {
+                continue;
+            };
+            for n in names {
+                let rel = dir.join(&n);
+                let Ok(m) = tree.symlink_metadata(&rel) else {
+                    continue;
+                };
+                if m.is_dir() {
+                    stack.push(rel);
                     continue;
                 }
-                let n = e.file_name().to_string_lossy().into_owned();
+                let n = n.to_string_lossy();
                 if n.starts_with("ld-linux") || n == "ld.so" {
-                    return Ok(p);
+                    return Ok(rel);
                 }
             }
         }

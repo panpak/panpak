@@ -3,7 +3,9 @@
 - Status: accepted (2026-12-09)
 - Date: 2026-11-30 (decisions D1-D7), 2026-12-01 (text, and the part on Ubuntu), 2026-12-09 (Q1-Q5, D4, the way for Ubuntu), 2026-12-10
   (the sandbox helper on Ubuntu)
-- Pull requests: this record; the normative text in `PANPAK-FORMAT.md` §3.1.13 and §9.10 (2026-12-09); code in later pull requests
+- Pull requests: this record; the normative text in `PANPAK-FORMAT.md` §3.1.13 and §9.10 (2026-12-09); the filter and the start in the view
+  (#215, 2026-12-14); the key accepted, with the verification of the processes, the window and the lines of `inspect` and `doctor` (#217,
+  2026-12-14); the sandbox helper on Ubuntu (specification 2026-12-10, code in later pull requests)
 
 Decisions of the maintainer of 2026-11-30 (D1-D7) and 2026-12-01 (Ubuntu). The measures are on the maintainer's test machines; each number below names its file, and the files cited are in
 `docs/bench-data/0010/` (`docs/bench-data/0010/X` below is `docs/bench-data/0010/X`; the user name, the host name and the private folders are replaced, on the same
@@ -41,7 +43,8 @@ field) and §9.10 (the policy); this record keeps the reasons and the measures. 
 
 With the permission the filter also refuses two things that it allows today, because the app owns a network namespace of its own: raw IPv4 and IPv6
 sockets (`SOCK_RAW`; since 2026-12-09 also `SOCK_PACKET` of `AF_INET`, which the kernel turns into a packet socket, with the type compared
-without `SOCK_NONBLOCK` and `SOCK_CLOEXEC`), and the administration options of netfilter at `setsockopt` (level IP: 64, 65, 96, 97, 128, 129; level IPv6: 64, 65; the list is the one of the code of dd43c93, and the measure tried IP 64, IP 128
+without `SOCK_NONBLOCK` and `SOCK_CLOEXEC`), and the administration options of netfilter at `setsockopt` (level IP: 64, 65, 96, 97, 128, 129; level IPv6: 64, 65; the list is the one of the code of dd43c93; the options of IPVS at level IP, 1152 to 1167, were added
+to the refused list on 2026-12-14, maintainer decision: a browser uses none of them, and they are reopened only with a reason; and the measure tried IP 64, IP 128
 and IPv6 64, `docs/bench-data/0010/h3h7-20261127/README.md:17-18`). Both were in the measured build dd43c93 (the refusal of `SOCK_PACKET` was not: it was added to the text on 2026-12-09, after the security review, and is not measured), as were the other rules of this list (WriteFile on `/proc`; `Truncate` came in 9080f9d).
 Mounts, `pivot_root`, `setns`, `CLONE_NEWNS` and the other namespaces stay refused, and `clone3` stays refused with `ENOSYS` (its flags are in
 memory that a filter cannot read; `ENOSYS` makes the C library use `clone`, which is filtered): without that rule the check of `clone` means nothing.

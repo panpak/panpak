@@ -161,7 +161,7 @@ def main():
         sock.bind(('127.0.0.1', 0))
         port = sock.getsockname()[1]
         sock.close()
-        base = dict(env, XDG_DATA_HOME=str(tmp / 'pack-data'), HOME=str(tmp))
+        base = dict(env, XDG_DATA_HOME=str(tmp / 'pack-data'), HOME=str(tmp), XDG_CONFIG_HOME=str(tmp / 'config'), XDG_CACHE_HOME=str(tmp / 'cache'))
         v1 = resign(pack(tmp, base, '1'), '1.0', port)
         v2 = resign(pack(tmp, base, '2'), '1.1', port)
         (tmp / 'v1.panpak').write_bytes(v1)

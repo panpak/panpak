@@ -1,6 +1,6 @@
 # Compatibility tests with real AppImages
 
-> Since Step 9 PR 5 there is no `allow_missing`: `pack` works out which libraries only modules ask for (PANPAK-FORMAT.md §7.2). The rows below were measured before, with the list of libraries that the harness allowed by name; they are kept as they were measured.
+> Since Step 9 PR 5 there is no `allow_missing`: `pack` works out which libraries only modules, or programs that the entry does not run, ask for (PANPAK-FORMAT.md §7.2). The rows below were measured before, with the list of libraries that the harness allowed by name; they are kept as they were measured.
 
 Status: second round of tests. The build under test has the fixes listed under Defects (string table limit, loader symbols, reachable sockets, stale lock files, a library name with a path); the first round was made before them. X11 on Xvfb only
 (no headless Wayland compositor was available), isolated HOME, one app at a time. Converted
@@ -101,7 +101,7 @@ Open, in the converter unless noted:
 - Medium: DwarFS AppImages unsupported; entry taken from `usr/bin` only, symlinks not followed.
 - Medium: `AppRun` as entry loses `APPDIR` (Bitwarden, Simplenote).
 - Medium: AppImages that rely on system libraries that are absent (LMMS, OpenShot, Shotcut, OrcaSlicer, Nextcloud with KF6) must be told clearly at convert and at install, not crash at start.
-- Low: default name and version (`1.0`); `doctor` reports only the first unresolved library, which makes the loop that allows missing libraries one by one take 29 to 39 rounds for Audacity, Kdenlive, QOwnNotes, GIMP, Nextcloud and Cura.
+- Low: default name (the id; until 2026-12-14 also the version `1.0`, which `convert` no longer gives: it takes `X-AppImage-Version=` or asks for `--version`); `doctor` reports only the first unresolved library, which makes the loop that allows missing libraries one by one take 29 to 39 rounds for Audacity, Kdenlive, QOwnNotes, GIMP, Nextcloud and Cura.
 - Medium, resolution (defect 26, not the converter): Cura (PyInstaller) gets `libc.so.6` from the farm and fails with `GLIBC_2.38 not found`: a libc of the bundle is chosen next to libraries that need a newer one.
 - Medium, launch (defect 27): Etcher aborts on the Chromium SUID sandbox (`chrome-sandbox` found, not setuid; user namespaces cannot be nested in the view). Other Electron apps ran without `--no-sandbox`. Needs a launch option or a documented flag.
 
@@ -179,6 +179,41 @@ the system's providers from `/usr/lib/x86_64-linux-gnu/enchant-2`. Text Editor 5
 - On Fedora the providers of the system are in `/usr/lib64/enchant-2`. A copy built on Debian looks in `/usr/lib/x86_64-linux-gnu/enchant-2`
   and finds none there. With the system's copy, the system's providers are found. Not measured on Fedora.
 - The raw data are not in the repository.
+
+## The Qt of a converted app on a system with a complete Qt (measured 2026-12-14)
+
+QOwnNotes 26.10.9 converted from its AppImage aborted on Fedora 45 KDE ("Could not find the Qt platform plugin wayland/xcb"), and the AppImage
+started. Cause: 26 of the 45 Qt names of its `[abi].needs` are asked only by modules that the AppImage does not carry; the package did not cover
+its Qt, KDE's Qt 6.11.2 did, and the whole family came from the system while the platform plug-ins of the tree, built for Qt 6.10.2, stayed.
+Same start on Ubuntu 24.04 and Fedora (the program is run by its `PT_INTERP`; `/proc/self/exe` is the program, not the loader). It did not
+happen on Fedora 45 Silverblue GNOME (its Qt lacks `libQt6WebSockets`) nor on Ubuntu 24.04 (no Qt): a system with a complete Qt 6 is the
+condition, not Fedora. Files that ask the private API of Qt (`Qt_5_PRIVATE_API`, `Qt_6_PRIVATE_API`) were found in 16 of 16 trees with Qt
+among 28 packages, 5 to 163 files each, and not only plug-ins: the programs of Shotcut, Audacity, PCSX2, Nextcloud and MuseScore ask it too.
+
+`doctor --details` of 28 packages, all conversions, with the previous rule and with the rule of §7 (rule 3), Qt names from the system, before
+and after. Measured before the code with a prototype that had only the rule of the coverage (not the kept Qt, the secondary programs or the
+names asked by system libraries); the raw data are not in the repository:
+
+| system | QOwnNotes | Shotcut | FreeCAD | other packages |
+|---|---|---|---|---|
+| Ubuntu 26.04.1, partial Qt 6 | 2 -> 0 | 1 -> 0 | 0 -> 0 | unchanged |
+| Fedora 45 KDE, Qt 6.11.2 | 47 -> 0 | 66 -> 0 | 16 -> 0 | unchanged |
+
+The names that are not available after the change are asked only by modules: QOwnNotes `libQt6EglFSDeviceIntegration` (eglfs) and
+`libQt6WlShellIntegration` (the old wl-shell plug-in), Shotcut `libQt6WlShellIntegration`, FreeCAD on KDE 14 PySide6 modules (Qt3D, Charts,
+DataVisualization, Graphs, Multimedia, Quick3D, SpatialAudio), whose KDE copies ask `Qt_6.11` of `libQt6Core` while FreeCAD carries Qt 6.8:
+they load neither in the AppImage nor with the previous rule. Shotcut took 66 Qt names from KDE with the previous rule and started anyway (it
+carries Qt 6.10); why its plug-ins accepted Qt 6.11 was not studied.
+
+With the code of this change (commit 4a9457b, release build, each VM from its clean snapshot, the stub under test installed with
+`install-runtime` and its sha256 checked): on Fedora 45 KDE Krita, Audacity, MuseScore, QOwnNotes, qBittorrent and Shotcut open their window
+and run 20 s with no error, with no Qt name from the system in their farms; on Fedora 45 Silverblue GNOME and on Ubuntu 24.04 QOwnNotes and
+qBittorrent run 20 s with no error with their own Qt. With the first commit of the change (acf5cc6) QOwnNotes printed on KDE through the
+router to a test queue (IPP Everywhere) from Qt's print window. `doctor --details` with the final code gives the same choices as the
+prototype on Ubuntu 26.04; on Fedora 45 KDE it also takes `libpcre2-8.so.0` from the system for Krita, Audacity and MuseScore: the system's
+`libglib-2.0` asks the versions `PCRE2_10.47` of it, which the packages' copies do not define, and a name that a counted system library asks
+now counts, so the symbol check sees it (before, a name only system libraries asked was checked as one only modules ask). The results are
+kept outside the repository.
 
 ## The floor systems of the CI (2026-12-06)
 
@@ -336,7 +371,7 @@ set `DBUS_SESSION_BUS_ADDRESS` (a test error, fixed); now they do.
 | `org.gtk.vfs.Daemon` (`ListMountableInfo`) and volume monitors | MuseScore, Audacity, PrusaSlicer, GIMP, Bitwarden, Jitsi, Obsidian, Zulip (8); GIMP also the monitors | deny; allowed with `permissions.gvfs` (GIMP's conversion declares it: "Open Location" with `sftp://` and `https://`) |
 | `org.freedesktop.DBus.StartServiceByName` | 8 | needed by the above, deny |
 | `org.freedesktop.systemd1` (name watched) | Bitwarden, Jitsi, Obsidian, Zulip (4) | deny |
-| `org.freedesktop.IBus` (name watched) | Bitwarden, Jitsi, Zulip, Simplenote (4) | not the IBus bus directly; through `org.freedesktop.portal.IBus`, the portal made for sandboxes (to evaluate) |
+| `org.freedesktop.IBus` (name watched) | Bitwarden, Jitsi, Zulip, Simplenote (4) | not the IBus bus directly; through `org.freedesktop.portal.IBus`, the portal made for sandboxes, open to every app (`PANPAK-FORMAT.md` §9.5 list 1) |
 | `org.kde.StatusNotifierWatcher` | qBittorrent, Zulip, Bitwarden (3) | allow with a tray permission |
 | `com.canonical.AppMenu.Registrar` | MuseScore, Audacity, Kdenlive, qBittorrent (4) | deny |
 | `org.freedesktop.secrets` | Bitwarden, Obsidian (2) | NEVER, not even with a permission (it exposes every password of the keyring); these two stay without a keyring until the per-app service after the beta |

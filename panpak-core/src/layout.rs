@@ -560,8 +560,60 @@ pub fn is_bus_socket(path: &str) -> bool {
         .any(|p| matches!(p, "bus" | "dbus" | "dbus-1" | "system_bus_socket"))
 }
 
+/// True if a `sockets_allow` entry names a native socket of PipeWire: its file name starts with `pipewire-` (`pipewire-0`, the socket of the manager tools
+/// `pipewire-0-manager`, or another one that `PIPEWIRE_REMOTE` names). A heuristic, like `is_bus_socket`. Such an entry has a permission row of its own.
+pub fn is_pipewire_socket(path: &str) -> bool {
+    path.rsplit('/')
+        .next()
+        .is_some_and(|n| n.starts_with("pipewire-"))
+}
+
+/// True if a `sockets_allow` entry may name the socket of the PulseAudio protocol: its last part is `native`, the name of that socket. Such an
+/// entry gives what `audio` gives and is shown with the row of `audio`. The last part is the socket itself (a link there is refused at the
+/// start), so neither `pulse//native`, `pulse/./native` nor a link in an earlier part of the path can hide it; a socket of another service with
+/// that name is shown as sound too, which says more, not less.
+pub fn is_pulse_socket(path: &str) -> bool {
+    std::path::Path::new(path)
+        .components()
+        .next_back()
+        .is_some_and(|c| c.as_os_str() == "native")
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_pulse_socket_is_known_by_its_path() {
+        for p in [
+            "$XDG_RUNTIME_DIR/pulse/native",
+            "/run/user/1000/pulse/native",
+            "$XDG_RUNTIME_DIR/pulse//native",
+            "$XDG_RUNTIME_DIR/pulse/./native",
+            "$HOME/a-link-to-pulse/native",
+        ] {
+            assert!(super::is_pulse_socket(p), "{p}");
+        }
+        assert!(!super::is_pulse_socket("$XDG_RUNTIME_DIR/pulse/native2"));
+        assert!(!super::is_pulse_socket("$XDG_RUNTIME_DIR/pipewire-0"));
+    }
+
+    #[test]
+    fn the_pipewire_socket_is_known_by_its_file_name() {
+        for p in [
+            "$XDG_RUNTIME_DIR/pipewire-0",
+            "${XDG_RUNTIME_DIR}/pipewire-0-manager",
+            "/run/user/1000/pipewire-1",
+        ] {
+            assert!(super::is_pipewire_socket(p), "{p}");
+        }
+        for p in [
+            "$XDG_RUNTIME_DIR/pulse/native",
+            "/run/pipewire/other",
+            "$XDG_RUNTIME_DIR/my-pipewire-0",
+        ] {
+            assert!(!super::is_pipewire_socket(p), "{p}");
+        }
+    }
+
     #[test]
     fn the_user_hicolor_theme_stays_out_of_the_view_and_the_other_themes_in() {
         let t = std::env::temp_dir().join(format!("panpak-layout-icons-{}", std::process::id()));

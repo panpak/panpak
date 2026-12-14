@@ -463,10 +463,11 @@ fn command(c: &Compile) -> Result<(Command, OwnedFd)> {
             rw: false,
         },
     ];
+    // A path below the tree is in the view with the tree, and is not resolved on the host (a link on its way could lead out of it).
     binds.extend(
         c.store_paths
             .iter()
-            .filter(|q| q.exists())
+            .filter(|q| !q.starts_with(c.tree) && q.exists())
             .map(|q| view::Bind {
                 path: canon(q),
                 rw: false,
@@ -492,6 +493,7 @@ fn command(c: &Compile) -> Result<(Command, OwnedFd)> {
         sockets: Vec::new(),
         allow_unfiltered: false,
         home_list: None,
+        cameras: Vec::new(),
         exec: Vec::new(),
         open: None,
         program: c.python.clone(),
@@ -536,6 +538,8 @@ fn command(c: &Compile) -> Result<(Command, OwnedFd)> {
         x11_access: false,
         no_network: true,
         tree_link: Some(c.tree.to_path_buf()),
+        cameras: Vec::new(),
+        env: Vec::new(),
         stub,
         fd: job_fd.as_raw_fd(),
     };

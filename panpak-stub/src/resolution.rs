@@ -53,6 +53,7 @@ struct Cached {
     key: String,
     loader: Option<PathBuf>,
     ld_path: Vec<PathBuf>,
+    own_folder_first: bool,
     stamps: Vec<Stamp>,
 }
 
@@ -65,6 +66,9 @@ fn encode(c: &Cached) -> Option<String> {
     match &c.loader {
         Some(l) => out += &format!("loader {}\n", one_line(l)?),
         None => out += "loader -\n",
+    }
+    if c.own_folder_first {
+        out += "own-folder-first\n";
     }
     for d in &c.ld_path {
         out += &format!("ld {}\n", one_line(d)?);
@@ -95,8 +99,12 @@ fn decode(text: &str) -> Option<Cached> {
         "-" => None,
         l => Some(PathBuf::from(l)),
     };
-    let (mut ld_path, mut stamps) = (Vec::new(), Vec::new());
+    let (mut ld_path, mut stamps, mut own_folder_first) = (Vec::new(), Vec::new(), false);
     for line in lines {
+        if line == "own-folder-first" {
+            own_folder_first = true;
+            continue;
+        }
         if let Some(d) = line.strip_prefix("ld ") {
             ld_path.push(PathBuf::from(d));
             continue;
@@ -120,6 +128,7 @@ fn decode(text: &str) -> Option<Cached> {
         key,
         loader,
         ld_path,
+        own_folder_first,
         stamps,
     })
 }
@@ -165,12 +174,22 @@ fn cache_key(p: &KeyParts) -> String {
     h.finalize().to_hex().to_string()
 }
 
-fn load(path: &Path, key: &str) -> Option<abi::Plan> {
+/// The plan of a cached decision, when the key matches and no file it depends on changed. No file of the tree is looked at: a record that
+/// names one below `tree` (other than the tree itself) is not used. The files of the tree are read only through `treefs`; the tree is read-only
+/// and named by its root, and a change made to it by hand after install is outside the threat model (THREAT-MODEL.md, KL-18).
+fn load(path: &Path, key: &str, tree: &Path) -> Option<abi::Plan> {
     if fs::metadata(path).ok()?.len() > MAX_CACHE {
         return None;
     }
     let cached = decode(&fs::read_to_string(path).ok()?)?;
     if cached.key != key || cached.stamps.is_empty() {
+        return None;
+    }
+    if cached
+        .stamps
+        .iter()
+        .any(|s| s.path != tree && s.path.starts_with(tree))
+    {
         return None;
     }
     for stamp in &cached.stamps {
@@ -181,6 +200,7 @@ fn load(path: &Path, key: &str) -> Option<abi::Plan> {
     Some(abi::Plan {
         loader: cached.loader,
         ld_path: cached.ld_path,
+        own_folder_first: cached.own_folder_first,
     })
 }
 
@@ -252,7 +272,7 @@ fn resolve_in(
         .map(|key| cache_dir.join(format!("{key}.toml")));
     let checked = std::time::Instant::now();
     if let (Some(key), Some(path)) = (&key, &cache_path) {
-        if let Some(plan) = load(path, key) {
+        if let Some(plan) = load(path, key, tree) {
             trace(&format!(
                 "hit (key and files checked in {} us)",
                 checked.elapsed().as_micros()
@@ -262,7 +282,8 @@ fn resolve_in(
     }
     trace("miss");
     let t_b = std::time::Instant::now();
-    let bundled = abi::bundled_libs(tree);
+    let tree_fs = panpak_core::treefs::Tree::open(tree)?;
+    let bundled = abi::bundled_libs(&tree_fs);
     trace(&format!(
         "bundled inventory of the tree: {} us",
         t_b.elapsed().as_micros()
@@ -276,7 +297,7 @@ fn resolve_in(
     let key = key.filter(|_| cacheable);
     let cache_path = cache_path.filter(|_| cacheable);
     let started = std::time::Instant::now();
-    let mut files = abi::InfoCache::default();
+    let mut files = abi::InfoCache::for_tree(tree_fs.clone());
     // The libraries the manifest names and those the chosen ones need, the rules with the C++ runtime choice, then the symbol check: a
     // library whose other copy defines a symbol that nothing defines changes source, with its family, until a fixed point. The result is
     // cached below, so this runs once per package, kernel and library inventory.
@@ -301,13 +322,41 @@ fn resolve_in(
         eprintln!("{line}");
     }
     let t_a = std::time::Instant::now();
-    let plan = abi::apply(store, root, tree, decisions, &resolution.farm, &bundled)?;
+    // The folders of the programs (the report of the modules lists the programs): `/$ORIGIN` goes in front only when their libraries are the chosen ones.
+    let program_dirs: Vec<PathBuf> = panpak_core::modules::load_from_tree(tree, man)
+        .ok()
+        .flatten()
+        .map(|r| {
+            let mut d: Vec<PathBuf> = r
+                .programs
+                .iter()
+                .map(|p| {
+                    Path::new(p)
+                        .parent()
+                        .map(Path::to_path_buf)
+                        .unwrap_or_default()
+                })
+                .collect();
+            d.sort();
+            d.dedup();
+            d
+        })
+        .unwrap_or_default();
+    let plan = abi::apply(
+        store,
+        root,
+        &tree_fs,
+        decisions,
+        &resolution.farm,
+        &bundled,
+        &program_dirs,
+    )?;
     trace(&format!("farm made: {} us", t_a.elapsed().as_micros()));
     if let (Some(key), Some(path)) = (key, cache_path) {
         // Every file the decision depends on, plus the farm links and the folders of the plan:
         // a replaced or deleted link, or a system library updated in place, is a miss.
-        // The files of the tree cannot change (it is read-only and named by its root), so only the system
-        // files count, with the tree and the farm folder (a replaced or deleted link changes the folder).
+        // The tree is read-only and named by its root (a change made to it by hand is outside the threat model, KL-18), so only the
+        // system files count, with the tree and the farm folder (a replaced or deleted link changes the folder).
         let mut paths: HashSet<PathBuf> = resolution
             .inputs
             .iter()
@@ -322,7 +371,7 @@ fn resolve_in(
                 paths.insert(p);
             }
         }
-        if let Some(loader) = &plan.loader {
+        if let Some(loader) = plan.loader.as_ref().filter(|l| !l.starts_with(tree)) {
             paths.insert(loader.clone());
         }
         let mut list: Vec<&PathBuf> = paths.iter().collect();
@@ -337,6 +386,7 @@ fn resolve_in(
             key,
             loader: plan.loader.clone(),
             ld_path: plan.ld_path.clone(),
+            own_folder_first: plan.own_folder_first,
             stamps,
         };
         // Optional cache: full/RO disk must not block a valid resolution.
@@ -475,6 +525,7 @@ mod tests {
             key: "k".into(),
             loader: Some(lib.clone()),
             ld_path: vec![dir.clone()],
+            own_folder_first: true,
             stamps: vec![Stamp::read(&lib).unwrap(), Stamp::read(&farm).unwrap()],
         };
         let text = encode(&rec).unwrap();
@@ -485,28 +536,32 @@ mod tests {
                 back.key.as_str(),
                 back.loader.as_deref(),
                 back.ld_path.len(),
+                back.own_folder_first,
                 back.stamps.len()
             ),
-            ("k", Some(lib.as_path()), 1, 2)
+            ("k", Some(lib.as_path()), 1, true, 2)
         );
         assert_eq!(back.stamps[0], rec.stamps[0]);
         fs::write(&path, &text).unwrap();
-        assert!(load(&path, "k").is_some());
-        assert!(load(&path, "other").is_none());
+        assert!(load(&path, "k", Path::new("/nonexistent-tree")).is_some());
+        assert!(load(&path, "other", Path::new("/nonexistent-tree")).is_none());
         // A change to the farm folder (a link replaced or deleted) is a miss.
         std::thread::sleep(std::time::Duration::from_millis(20));
         fs::write(farm.join("libx.so"), b"x").unwrap();
-        assert!(load(&path, "k").is_none());
+        assert!(load(&path, "k", Path::new("/nonexistent-tree")).is_none());
         let rec = Cached {
             key: "k".into(),
             loader: None,
             ld_path: vec![],
+            own_folder_first: false,
             stamps: vec![Stamp::read(&lib).unwrap()],
         };
         fs::write(&path, encode(&rec).unwrap()).unwrap();
-        assert!(load(&path, "k").is_some());
+        assert!(load(&path, "k", Path::new("/nonexistent-tree")).is_some());
+        // A record that names a file of the tree is not used: no file of the tree is looked at outside `treefs`.
+        assert!(load(&path, "k", &dir).is_none());
         fs::write(&lib, b"changed").unwrap();
-        assert!(load(&path, "k").is_none());
+        assert!(load(&path, "k", Path::new("/nonexistent-tree")).is_none());
         // Garbage and a path with a newline are not entries.
         for bad in [
             "",
@@ -524,6 +579,7 @@ mod tests {
             key: "k".into(),
             loader: Some(PathBuf::from("a\nb")),
             ld_path: vec![],
+            own_folder_first: false,
             stamps: vec![],
         };
         assert!(encode(&nl).is_none());
@@ -701,6 +757,195 @@ mod tests {
         )
         .unwrap();
         assert_eq!(entries(), 3);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A program that the entry does not run (a secondary program, PANPAK-FORMAT.md §7.2) may lack a library: the app starts. When the library arrives on the
+    /// system (a package manager runs `ldconfig`, which changes `/etc/ld.so.cache`), the next start resolves again and the farm links it, without installing the app
+    /// again. A library copied by hand, with the same `ld.so.cache`, is seen only at the next change of the cache. A main program that lacks a library stops the
+    /// start, as before.
+    #[test]
+    fn a_library_of_a_secondary_program_of_a_conversion_may_be_missing_and_is_linked_when_it_arrives(
+    ) {
+        let dir = std::env::temp_dir().join(format!("panpak-secondary-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        for d in [
+            "later",
+            "tree/bin",
+            "tree/.panpak",
+            "main/bin",
+            "main/.panpak",
+            "store",
+        ] {
+            fs::create_dir_all(dir.join(d)).unwrap();
+        }
+        fs::write(dir.join("extra.c"), "int extra(void) { return 1; }\n").unwrap();
+        fs::write(dir.join("app.c"), "int main(void) { return 0; }\n").unwrap();
+        fs::write(
+            dir.join("helper.c"),
+            "int extra(void);\nint main(void) { return extra() == 0; }\n",
+        )
+        .unwrap();
+        let built = zig_cc(
+            &dir,
+            &[
+                "-shared",
+                "-fPIC",
+                "-Wl,-soname,libextra.so.1",
+                "-o",
+                "later/libextra.so.1",
+                "extra.c",
+            ],
+        ) && zig_cc(&dir, &["-o", "tree/bin/app", "app.c"])
+            && zig_cc(
+                &dir,
+                &["-o", "tree/bin/helper", "helper.c", "later/libextra.so.1"],
+            );
+        if !built || !Path::new("/lib64/ld-linux-x86-64.so.2").exists() {
+            crate::testutil::skip(
+                "Zig cannot be run (set PANPAK_ZIG) or no glibc at the usual place",
+            );
+            let _ = fs::remove_dir_all(&dir);
+            return;
+        }
+        for f in ["bin/app", "bin/helper"] {
+            fs::copy(dir.join("tree").join(f), dir.join("main").join(f)).unwrap();
+        }
+        let elfs = |helper_main: bool| {
+            let files = vec![
+                panpak_core::modules::ElfFile {
+                    path: "bin/app".into(),
+                    is_program: true,
+                    needs: vec!["libc.so.6".into()],
+                },
+                panpak_core::modules::ElfFile {
+                    path: "bin/helper".into(),
+                    is_program: true,
+                    needs: vec!["libc.so.6".into(), "libextra.so.1".into()],
+                },
+            ];
+            let main: Vec<String> = if helper_main {
+                vec![]
+            } else {
+                vec!["bin/app".into()]
+            };
+            panpak_core::modules::make(&files, &HashMap::new(), &main).render()
+        };
+        // The tree whose entry runs `bin/app` only (form 2), and one where every program is main (form 1). A conversion has `[origin]`
+        // (PANPAK-FORMAT.md §7.9); a package built from source has not.
+        let manifest = |tree: &str, report: String, converted: bool| -> Manifest {
+            fs::write(dir.join(tree).join(".panpak/modules"), &report).unwrap();
+            let origin = if converted {
+                format!("[origin]\nconverted_from=\"S.AppImage\"\nversion=\"1\"\nsha256=\"{}\"\nsigned_by_upstream=false\n", "ab".repeat(32))
+            } else {
+                String::new()
+            };
+            toml::from_str(&format!(
+                "[app]\nid=\"org.example.s\"\nname=\"S\"\nversion=\"1\"\nentry=\"bin/app\"\n[abi]\nneeds=[\"libc.so.6\",\"libextra.so.1\"]\nmodules=\"{}\"\n[update]\nkey=\"ed25519:{}\"\n{origin}",
+                panpak_core::modules::hash(report.as_bytes()),
+                "0".repeat(64)
+            ))
+            .unwrap()
+        };
+        let report = elfs(false);
+        assert!(report.starts_with("panpak modules 2\n"), "{report}");
+        let man = manifest("tree", report.clone(), true);
+        let man_built = manifest("tree", report, false);
+        let man_all = manifest("main", elfs(true), true);
+        let inventory = |with_extra: bool| {
+            let dir = dir.clone();
+            move || -> Option<HashMap<String, PathBuf>> {
+                let mut map: HashMap<String, PathBuf> = abi::host_libs()
+                    .into_iter()
+                    .filter(|(n, _)| n.starts_with("libc.so") || n.starts_with("ld-linux"))
+                    .collect();
+                if with_extra {
+                    map.insert("libextra.so.1".into(), dir.join("later/libextra.so.1"));
+                }
+                Some(map)
+            }
+        };
+        let store = dir.join("store");
+        let tree = dir.join("tree");
+        let link = store.join("farms/root/libextra.so.1");
+        // A package built from source: the library of the secondary program is required, and the start stops with it named.
+        let Err(e) = resolve_in(
+            &store,
+            "root-built",
+            &tree,
+            &man_built,
+            b"6.0",
+            "stub",
+            "cache1",
+            inventory(false),
+        ) else {
+            panic!("a built package without the library of its secondary program was resolved");
+        };
+        let e = format!("{e:#}");
+        assert!(
+            e.contains("libextra.so.1 missing on the host and not included in the tree"),
+            "{e}"
+        );
+        // The library is nowhere: the app starts, and the farm has no link for it.
+        resolve_in(
+            &store,
+            "root",
+            &tree,
+            &man,
+            b"6.0",
+            "stub",
+            "cache1",
+            inventory(false),
+        )
+        .unwrap();
+        assert!(fs::symlink_metadata(&link).is_err());
+        // The library is copied to the system by hand, without `ldconfig`: the same cache, the same decision (the limit that PANPAK-FORMAT.md §7.2 writes).
+        resolve_in(
+            &store,
+            "root",
+            &tree,
+            &man,
+            b"6.0",
+            "stub",
+            "cache1",
+            inventory(true),
+        )
+        .unwrap();
+        assert!(fs::symlink_metadata(&link).is_err());
+        // A package manager installs it and runs `ldconfig`: the cache changes, and the next start links it.
+        resolve_in(
+            &store,
+            "root",
+            &tree,
+            &man,
+            b"6.0",
+            "stub",
+            "cache2",
+            inventory(true),
+        )
+        .unwrap();
+        assert_eq!(
+            fs::read_link(&link).unwrap(),
+            dir.join("later/libextra.so.1")
+        );
+        // A main program that lacks the library: the start stops, with the library named.
+        let Err(e) = resolve_in(
+            &store,
+            "root2",
+            &dir.join("main"),
+            &man_all,
+            b"6.0",
+            "stub",
+            "cache1",
+            inventory(false),
+        ) else {
+            panic!("a main program without its library was resolved");
+        };
+        let e = format!("{e:#}");
+        assert!(
+            e.contains("libextra.so.1 missing on the host and not included in the tree"),
+            "{e}"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 }

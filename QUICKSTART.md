@@ -2,8 +2,8 @@
 
 Prerequisites: `panpak` + `panpak-stub` built (`./build.sh`; both are in
 `target/x86_64-unknown-linux-musl/release/`, which is best put on the `PATH`).
-`panpak build`, `convert` and `install` use the `panpak-stub` that is beside `panpak`; `--stub` names another one, and `pack`
-always needs `--stub` (below).
+`panpak build` and `install` use the `panpak-stub` that is beside `panpak`; `--stub` names another one. `pack` and `convert`
+always need `--stub` (below).
 
 ## 1. Prepare the tree
 
@@ -173,6 +173,13 @@ The runtime then lets its calls to `org.gtk.vfs.*` reach the session bus of your
 the same as access to your whole home folder**: through GVfs the app can read and change any of your files, also outside its sandbox. `install` and `update` show it ("Can access network locations, shared folders and connected
 drives through your system's file services. This lets it read and modify any of your files.") and an update that adds it asks again. If GVfs is not installed (`panpak doctor` says it) the app works without those locations. Two limits: the FUSE tree is opened only if it is mounted when the app starts (a mount made later is seen at the next start of the app; if the paths of a share do not work, close the app and open it again), and a share that is stuck can stop an app that reads it. If `gvfsd-fuse` does not answer (stuck, or stopped and its mount left behind) the app starts without the tree and a line on standard error says so.
 
+## Printing (`printing`)
+
+An app that prints through CUPS (Qt apps; LibreOffice was tried outside Panpak) declares `printing = true` in `[permissions]`; `panpak convert` declares it by itself
+when the AppImage uses libcups. The app prints on the printers set up on this computer and reads their options, through a filter: it cannot
+see the print queue, cancel jobs or change printers. `install` shows "Print on the printers set up on this computer". A printer found on the
+network but not set up cannot be used; `panpak doctor` names such printers. The details and the comparison with Flatpak: `docs/PRINTING.md`.
+
 ## Kept versions: going back
 
 An app that fails to start twice in a row after an update opens a window ("<app> doesn't start") that offers to go back to the last version that worked, or to try again; after "Go back" a notification says whether it worked. An app that does not start tells you why in a notification ("<app> didn't start"), at every failed start, with a button "Show details" that opens what the app wrote. A version
@@ -219,9 +226,10 @@ limits), `distro-matrix.md` (multi-distro tests).
 ## Convert an AppImage (notes)
 
 ```sh
-panpak convert Etcher.AppImage --id io.example.app -o app.panpak
+panpak convert Etcher.AppImage --id io.example.app --stub ./target/x86_64-unknown-linux-musl/release/panpak-stub -o app.panpak
 # the key is the personal one of ~/.config/panpak/secret.key, made before with `panpak key new` (--secret-file uses another)
 # the chunks are compressed at zstd level 3, to be quick; `--level 19` makes the package as small as `pack` does, for a conversion that you publish
+# the version comes from X-AppImage-Version= of the desktop file (26.8.3.1.basic gives 26.8.3.1); when the AppImage has none, give it: --version 4.0.1
 ```
 
 The manifest declares `[origin]` (file, version, SHA-256, never signed
@@ -231,6 +239,19 @@ doctor` shows it. See `distro-matrix.md` for the real cases tried.
 Programs that find their loader relative to the working folder (`.//usr/lib64/ld-linux-x86-64.so.2`, as in GIMP 3.2) are rewritten to find it at
 `/t/usr/lib64/...`, the tree of the app in the isolated view; `convert` says how many, and the app then starts only where bubblewrap works
 (PANPAK-FORMAT.md §7.4). A relative interpreter of another form is left as it is, and `convert` names those programs.
+
+The entry is the program that `Exec=` of the desktop file names (in the tree, or in `usr/bin` or `bin`), as the AppRun of the AppImage runs it; when that is a link inside the
+tree (`usr/bin/libreoffice26.8 -> ../../opt/libreoffice26.8/program/soffice.bin`), the entry is the file it leads to. When that file is `<name>.bin` and the folder
+has an executable script `<name>` (a regular file, not a link, that starts with `#!`), the script is the entry, through `bin/.panpak-run` as below: it is how the authors of the app start it (LibreOffice's `soffice` runs `oosplash`,
+which starts LibreOffice again when it asks so, with the code 81, at the first start of a new profile; started directly, `soffice.bin` exits and opens no window).
+`--entry` chooses another. When the entry is not an
+ELF program (a script such as `AppRun`), `convert` makes `bin/.panpak-run`, which sets `APPDIR` to the root of the tree and runs it; the other variables of the AppImage
+launcher (`APPIMAGE`, `ARGV0`, `OWD`) are not set, and the app starts in the folder of the person.
+
+The libraries that the entry needs must be in the AppImage or on the system, or install stops and names them. A program of the AppImage that the entry does not run
+(LibreOffice's file picker for KDE, which only its KDE plug-in starts) may need libraries that the system lacks: as with the AppImage, that program does not work and
+the rest of the app does. `panpak install`, `panpak doctor` and `panpak inspect` name those programs and the libraries; once the libraries are installed, the programs
+work without installing the app again (PANPAK-FORMAT.md §7.2).
 
 When the entry is the `AppRun` script, the first start records the environment it prepares (in the isolated view) and the next starts run its program directly, faster (PANPAK-FORMAT.md §7.5); `panpak doctor --details` says why when that is not possible, and `panpak doctor --fix` lets it try again.
 

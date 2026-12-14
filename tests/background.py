@@ -240,7 +240,9 @@ def main():
             assert st['needs_version'] == '' and st['failures'] == '0', st
             print('an update that needs a newer panpak: not a failure, a week or a new panpak before the next check, told once, said by doctor PASS')
 
-            # 4c. a newer panpak brings itself into the store at its first command (the job runs that copy); an older one touches nothing
+            # 4c. a newer panpak brings itself into the store at its first command that changes something (the job runs that copy); an older one touches nothing
+            # (a command that only reads, such as `config`, leaves the copy alone: panpak/tests/desktop.rs); this one writes the value it already has
+            change = [panpak, 'config', 'set', 'background.verify_mb', '100']
             copy = store / 'bin/panpak'
             stamp = store / 'bin/panpak.version'
             assert copy.read_bytes() == panpak.read_bytes() and stamp.read_text().split()[0] == run([panpak, '--version'], env).stdout.split()[1], stamp.read_text()
@@ -248,13 +250,13 @@ def main():
             copy.write_text('#!/bin/sh\ncase "$1" in --version) echo "panpak 0.0.1";; --build-epoch) echo 1;; esac\n')
             copy.chmod(0o755)
             stamp.unlink()
-            p = run([panpak, 'config'], env)
+            p = run(change, env)
             assert copy.read_bytes() == panpak.read_bytes(), 'an older copy is replaced'
             assert 'updated panpak in' in p.stderr and 'updated panpak in' not in p.stdout, p
             assert stamp.read_text().split()[0] != '0.0.1', stamp.read_text()
             mine = stamp.read_text()
             stamp.write_text('99.0.0 1\n')
-            p = run([panpak, 'config'], env)
+            p = run(change, env)
             assert copy.read_bytes() == panpak.read_bytes() and stamp.read_text() == '99.0.0 1\n' and 'updated' not in p.stderr, 'a newer copy is not touched'
             d = run([panpak, 'doctor'], env, ok=None).stdout
             assert 'NOTE This Panpak (' in d and ') is older than the one the background updates use (99.0.0). Update it: in its source folder, run git pull and then ./build.sh.' in d, d
@@ -266,7 +268,7 @@ def main():
             stub_link.write_bytes(real_stub + b'\0')
             stub_before = stub_link.read_bytes()
             stamp.write_text('0.0.1 1\n')
-            p = run([panpak, 'config'], env)
+            p = run(change, env)
             assert copy.read_bytes() == panpak.read_bytes() and stamp.read_text() == mine and 'updated' not in p.stderr and 'runtime' not in p.stderr, (p.stderr, stamp.read_text())
             assert stub_link.read_bytes() == stub_before, 'the runtime is not touched when the copy was not replaced'
             stub_link.write_bytes(real_stub)
@@ -282,8 +284,8 @@ def main():
             # A copy that does not say its version is asked once, then not again, and not replaced.
             calls = tmp / 'calls'
             copy.write_text(f'#!/bin/sh\necho x >> {calls}\nexit 1\n')
-            run([panpak, 'config'], env)
-            run([panpak, 'config'], env)
+            run(change, env)
+            run(change, env)
             assert calls.read_text().count('x') == 1 and stamp.read_text() == '?\n' and 'exit 1' in copy.read_text(), (calls.read_text(), stamp.read_text())
             # A link is the user's own: not replaced, not asked.
             copy.unlink()
@@ -292,13 +294,13 @@ def main():
             mine_link.write_text(old)
             mine_link.chmod(0o755)
             copy.symlink_to(mine_link)
-            run([panpak, 'config'], env)
+            run(change, env)
             assert copy.is_symlink() and mine_link.read_text() == old and not stamp.exists()
             copy.unlink()
             copy.write_bytes(panpak.read_bytes())
             copy.chmod(0o755)
             stamp.write_text(mine)
-            print('a newer panpak replaces the copy in the store at its first command; an older one, a link, a copy without a version, and a file that says too little do not PASS')
+            print('a newer panpak replaces the copy in the store at its first command that changes something; an older one, a link, a copy without a version, and a file that says too little do not PASS')
 
             # 5. the settings off: no check, no reading
             run([panpak, 'config', 'set', 'background.updates', 'off'], env)

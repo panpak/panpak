@@ -29,6 +29,8 @@ fn cli(home: &Path, args: &[&str]) -> Output {
         .args(args)
         .current_dir(home)
         .env("HOME", home)
+        .env("XDG_CONFIG_HOME", home.join(".config"))
+        .env("XDG_CACHE_HOME", home.join(".cache"))
         .env("PANPAK_TEST_LINK_STORE", "1")
         .env("XDG_DATA_HOME", home.join(".local/share"))
         .env("XDG_RUNTIME_DIR", home.join("run"))
@@ -152,6 +154,10 @@ impl Lab {
             "-o",
             out.to_str().unwrap(),
         ];
+        // The test images have no X-AppImage-Version=: a version is given unless the test gives its own.
+        if !extra.contains(&"--version") {
+            args.extend_from_slice(&["--version", "1.0"]);
+        }
         args.extend_from_slice(extra);
         (cli(&self.home, &args), out)
     }
@@ -884,6 +890,8 @@ fn convert_without_a_key_makes_none_and_says_which_command_makes_one() {
             .args([
                 "convert",
                 src.to_str().unwrap(),
+                "--version",
+                "1.0",
                 "--id",
                 ID,
                 "--stub",
@@ -894,6 +902,7 @@ fn convert_without_a_key_makes_none_and_says_which_command_makes_one() {
             .args(extra)
             .current_dir(&l.home)
             .env("HOME", &l.home)
+            .env("XDG_CACHE_HOME", l.home.join(".cache"))
             .env("PANPAK_TEST_LINK_STORE", "1")
             .env("XDG_CONFIG_HOME", l.home.join(".config"))
             .env("XDG_DATA_HOME", l.home.join(".local/share"))
@@ -923,7 +932,9 @@ fn convert_without_a_key_makes_none_and_says_which_command_makes_one() {
         )
         .args(["key", "new"])
         .env("HOME", &l.home)
+        .env("XDG_CACHE_HOME", l.home.join(".cache"))
         .env("XDG_CONFIG_HOME", l.home.join(".config"))
+        .env("XDG_DATA_HOME", l.home.join(".local/share"))
         .stdin(std::process::Stdio::null())
         .output()
         .unwrap();
@@ -965,7 +976,9 @@ fn convert_without_a_key_makes_none_and_says_which_command_makes_one() {
         )
         .args(["key", "new"])
         .env("HOME", &l.home)
+        .env("XDG_CACHE_HOME", l.home.join(".cache"))
         .env("XDG_CONFIG_HOME", l.home.join(".config"))
+        .env("XDG_DATA_HOME", l.home.join(".local/share"))
         .stdin(std::process::Stdio::null())
         .output()
         .unwrap();

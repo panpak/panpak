@@ -4,8 +4,9 @@ use libfuzzer_sys::fuzz_target;
 use panpak_core::dbus::{check_dbus_own, own_name_problem, proxy_args, BusNeeds};
 
 // A `dbus_own` name comes from a manifest. Whatever the text, a name that is accepted is a plain
-// D-Bus name of at least three elements, has no wildcard, is not in a service family, and the proxy
-// arguments built from it never contain a wildcard, a `--talk` to a portal, or a name of a family.
+// D-Bus name of at least three elements, has no wildcard and is not in a service family, and it does
+// not change the proxy arguments: they are the same with the name and without it (the names of the
+// app live on its private bus, never on the host bus), and never `--talk` to a portal.
 fuzz_target!(|data: &[u8]| {
     let Ok(text) = std::str::from_utf8(data) else {
         return;
@@ -40,21 +41,18 @@ fuzz_target!(|data: &[u8]| {
         }
         let names = vec![name.to_string()];
         assert!(check_dbus_own(&names, app, app_name, "bin/app").is_ok());
-        let toml = format!("[app]\nid = \"a.b\"\nname = \"x\"\nversion = \"1\"\nentry = \"x\"\n[permissions]\ndbus_own = [{name:?}]\n");
-        let man: panpak_core::Manifest = toml::from_str(&toml).unwrap();
-        let args = proxy_args(&BusNeeds {
-            app_id: "a.b",
-            app_name: "x",
-            entry: "x",
-            perms: man.permissions.as_ref(),
-        });
-        assert!(
-            args.iter().all(|a| !a.contains('*')
-                || a.contains("@/org/freedesktop/portal/desktop")
-                || a.contains(".*=")
-                || a.contains(".*@")),
-            "{args:?}"
-        );
+        let with = |own: &str| {
+            let toml = format!("[app]\nid = \"a.b\"\nname = \"x\"\nversion = \"1\"\nentry = \"x\"\n[permissions]\n{own}");
+            let man: panpak_core::Manifest = toml::from_str(&toml).unwrap();
+            proxy_args(&BusNeeds {
+                app_id: "a.b",
+                app_name: "x",
+                entry: "x",
+                perms: man.permissions.as_ref(),
+            })
+        };
+        let args = with(&format!("dbus_own = [{name:?}]\n"));
+        assert_eq!(args, with(""), "{name:?}");
         assert!(
             args.iter()
                 .all(|a| !a.starts_with("--talk=org.freedesktop.portal")),

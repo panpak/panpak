@@ -85,6 +85,9 @@ pub static ROWS: &[Row] = &[
     row("desktop-bus", Level::High, "dialog-warning-symbolic", "\u{26a0}", "Use the message bus of your whole desktop",
         "It can talk to every service of your session, also to start programs and to read what other apps publish. The sandbox does not isolate it any more.",
         "it can talk to every service of your desktop"),
+    row("pipewire", Level::High, "audio-card-symbolic", "\u{266b}", "Use the sound and video system of your session directly",
+        "It can see and record every sound and video stream of your session, including the cameras and the screens that other apps share, without asking.",
+        "it can see and record every sound and video stream of your session"),
     row("home-all-write", Level::High, "user-home-symbolic", "\u{2302}", "Read, change and delete everything in your home folder",
         "The whole home folder is open to it, with your documents, settings and everything other programs keep there.", "it reaches your whole home folder"),
     row("home-all-read", Level::High, "user-home-symbolic", "\u{2302}", "Read everything in your home folder",
@@ -102,7 +105,7 @@ pub static ROWS: &[Row] = &[
     row("network-any", Level::Attention, "network-wireless-symbolic", "\u{21c4}", "Use the network",
         "Can use the network without limits.", ""),
     row("audio", Level::Attention, "audio-input-microphone-symbolic", "\u{266a}", "Play sound and use the microphone",
-        "It can use the sound system of your session: play sounds and record from the microphone.", ""),
+        "It can use the sound system of your session: play sounds, record from the microphone, and capture what other apps are playing.", ""),
     row("folder-write", Level::Attention, "folder-symbolic", "\u{25a3}", "Read, change and delete the files in your {subject} folder",
         "The folder is the one of your user-dirs.dirs, not a copy.", ""),
     row("folder-read", Level::Attention, "folder-symbolic", "\u{25a3}", "Read the files in your {subject} folder",
@@ -116,7 +119,11 @@ pub static ROWS: &[Row] = &[
     row("gvfs", Level::High, "folder-remote-symbolic", "\u{2601}", "Can access network locations, shared folders and connected drives through your system's file services. This lets it read and modify any of your files.",
         "The file services of your system (GVfs) open network locations, shared folders and drives for the app, outside its sandbox: what they can reach, the app can reach.", "it reaches your files through the file services of your system"),
     row("devices", Level::Attention, "input-gaming-symbolic", "\u{2328}", "Be told when devices are plugged in or removed ({subject})",
-        "It receives the notices that the system sends about devices that come and go, with their names and numbers. It does not open the devices.", ""),
+        "It receives the notices that the system sends about devices that come and go, with their names and numbers.", ""),
+    row("camera", Level::Attention, "camera-web-symbolic", "\u{25c9}", "Can access the camera without requiring additional confirmation each time it is used.",
+        "If a virtual camera (such as OBS's) stops while this app is open, this app can take its place for the other apps.", ""),
+    row("inner-sandbox", Level::Attention, "security-high-symbolic", "\u{25c8}", "Can protect the web pages it opens, isolating them from the rest of the app and of the computer.",
+        "To do this, the app needs to create separate spaces for users, processes and network connections, and keep its processes confined to a limited part of the system. To allow this, Panpak enables certain system features that it normally keeps disabled.", ""),
     row("exec-written", Level::Attention, "system-run-symbolic", "\u{2699}", "Run programs that it downloads",
         "Programs that the app writes into its own folders (downloaded, unpacked or built) can be run. Without this, nothing it can write can be executed.", ""),
     row("files-chosen", Level::Normal, "document-open-symbolic", "\u{25a4}", "Open and save the files you choose in the file window of your desktop",
@@ -125,6 +132,8 @@ pub static ROWS: &[Row] = &[
         "A file you open with this app (Open with, a double click, the command line) is given to it, and only that file.", ""),
     row("url-scheme", Level::Normal, "emblem-symbolic-link", "\u{2197}", "Open the links that start with {subject}:",
         "The links of this kind, in your browser or in other apps, are given to this app.", ""),
+    row("printing", Level::Normal, "printer-symbolic", "\u{2399}", "Print on the printers set up on this computer",
+        "", ""),
     row("notifications", Level::Normal, "preferences-system-notifications-symbolic", "\u{25d4}", "Show notifications",
         "It can show messages in the notification area of your desktop, also while it works in the background.", ""),
     row("tray", Level::Normal, "view-pin-symbolic", "\u{25c6}", "Put an icon in the notification area",
@@ -276,12 +285,23 @@ fn from_permissions(lang: Option<&Catalog>, p: &Permissions) -> Vec<Item> {
             })
             .collect();
         out.push(item(lang, "devices", words));
+        // The camera is its own permission (§3.1.5): the portal and the capture devices, at the level of the microphone of `audio`.
+        if p.has_camera() {
+            out.push(item(lang, "camera", vec![]));
+        }
     }
     if p.gvfs == Some(true) {
         out.push(item(lang, "gvfs", vec![]));
     }
+    // The value is the subject, not shown (the sentence has none): an update that changes it counts as new, as one that adds the key (§3.1.13).
+    if let Some(v) = &p.inner_sandbox {
+        out.push(item(lang, "inner-sandbox", vec![v.clone()]));
+    }
     if p.exec_written == Some(true) {
         out.push(item(lang, "exec-written", vec![]));
+    }
+    if p.printing == Some(true) {
+        out.push(item(lang, "printing", vec![]));
     }
     if p.notifications == Some(true) {
         out.push(item(lang, "notifications", vec![]));
@@ -295,23 +315,33 @@ fn from_permissions(lang: Option<&Catalog>, p: &Permissions) -> Vec<Item> {
     // `dbus_own` is not a permission: since the private bus it has no effect.
     let socks: Vec<&String> = p.sockets_allow.iter().flatten().collect();
     for s in &socks {
+        let id = if crate::is_bus_socket(s) {
+            "desktop-bus"
+        } else if crate::is_pipewire_socket(s) {
+            "pipewire"
+        } else if crate::is_pulse_socket(s) {
+            "audio"
+        } else {
+            "socket"
+        };
         out.push(item(
             lang,
-            if crate::is_bus_socket(s) {
-                "desktop-bus"
-            } else {
-                "socket"
-            },
-            if crate::is_bus_socket(s) {
-                vec![]
-            } else {
+            id,
+            if id == "socket" {
                 vec![(*s).clone()]
+            } else {
+                vec![]
             },
         ));
     }
-    // One line for the bus, however many bus sockets are listed.
-    let mut seen_bus = false;
-    out.retain(|i| i.id != "desktop-bus" || !std::mem::replace(&mut seen_bus, true));
+    // One line for the bus, one for PipeWire and one for sound, however many of their sockets are listed (with `audio` too).
+    let (mut seen_bus, mut seen_pipewire, mut seen_audio) = (false, false, false);
+    out.retain(|i| match i.id {
+        "desktop-bus" => !std::mem::replace(&mut seen_bus, true),
+        "pipewire" => !std::mem::replace(&mut seen_pipewire, true),
+        "audio" => !std::mem::replace(&mut seen_audio, true),
+        _ => true,
+    });
     for d in p.xdg_dirs.iter().flatten() {
         let id = if d.access == "rw" {
             "folder-write"
@@ -369,11 +399,29 @@ fn covered_by(id: &str) -> Option<&'static str> {
 /// The items of `new` that `old` did not have: a permission turned on, a new subject (a port, a folder, a path, a socket, a scheme), or a read
 /// raised to a write. An item that only goes away, or goes down, is not listed.
 pub fn added(old: &Manifest, new: &Manifest) -> Vec<Item> {
-    let (o, n) = (items_in(None, old), items_in(i18n::current(), new));
+    added_in(i18n::current(), old, new)
+}
+
+/// `added`, shown in `lang`. The two manifests are compared in English: the subjects of some rows are words that the catalog translates (the
+/// categories of `devices`), and an old list in English never matches a new one in another language.
+fn added_in(lang: Option<&Catalog>, old: &Manifest, new: &Manifest) -> Vec<Item> {
+    let (o, n, shown) = (
+        items_in(None, old),
+        items_in(None, new),
+        items_in(lang, new),
+    );
     let mut out = Vec::new();
     // The whole network covers any list of ports, and the note about the other traffic: going from it to ports takes nothing away.
     let had_whole_network = o.iter().any(|x| x.id == "network-any");
-    for mut it in n {
+    // The two lists come from the same manifest, so they have the same rows in the same order; a row that sorted or merged translated subjects would break that.
+    debug_assert!(
+        n.len() == shown.len()
+            && n.iter()
+                .zip(&shown)
+                .all(|(a, b)| a.id == b.id && a.subjects.len() == b.subjects.len()),
+        "the rows of one manifest differ between two languages"
+    );
+    for (it, mut show) in n.into_iter().zip(shown) {
         if had_whole_network
             && matches!(
                 it.id,
@@ -388,24 +436,25 @@ pub fn added(old: &Manifest, new: &Manifest) -> Vec<Item> {
         };
         if it.subjects.is_empty() {
             if !has(it.id, "") {
-                out.push(it);
+                out.push(show);
             }
             continue;
         }
-        // A list of subjects (ports, or one name): keep only the subjects that are new.
+        // A list of subjects (ports, or one name): keep only the subjects that are new, in the words of `lang`.
         let fresh: Vec<String> = it
             .subjects
             .iter()
-            .filter(|s| !has(it.id, s) && !covered_by(it.id).is_some_and(|c| has(c, s)))
-            .cloned()
+            .zip(&show.subjects)
+            .filter(|(s, _)| !has(it.id, s) && !covered_by(it.id).is_some_and(|c| has(c, s)))
+            .map(|(_, w)| w.clone())
             .collect();
         if fresh.is_empty() {
             continue;
         }
-        if fresh.len() != it.subjects.len() {
-            it = item(i18n::current(), it.id, fresh);
+        if fresh.len() != show.subjects.len() {
+            show = item(lang, show.id, fresh);
         }
-        out.push(it);
+        out.push(show);
     }
     out
 }
@@ -580,7 +629,22 @@ pub fn cannot(lang: Option<&Catalog>, man: &Manifest, enf: Enforced) -> Vec<Stri
             .any(|s| crate::is_bus_socket(s))
     });
     let x11 = has(&|p| p.x11 == Some(true));
-    let audio = has(&|p| p.audio == Some(true));
+    // The native socket of PipeWire shows every stream of the session, the screens that other apps share among them.
+    let pipewire = has(&|p| {
+        p.sockets_allow
+            .iter()
+            .flatten()
+            .any(|s| crate::is_pipewire_socket(s))
+    });
+    // The PulseAudio socket named in `sockets_allow` and the native socket of PipeWire record sound too.
+    let audio = pipewire
+        || has(&|p| {
+            p.audio == Some(true)
+                || p.sockets_allow
+                    .iter()
+                    .flatten()
+                    .any(|s| crate::is_pulse_socket(s))
+        });
     // Path sockets and abstract sockets both closed: the session bus, the X server and the agents are out of reach.
     let sockets_closed = enf.paths_blocked() && enf.abstract_blocked(x11);
     let mut out = Vec::new();
@@ -600,7 +664,7 @@ pub fn cannot(lang: Option<&Catalog>, man: &Manifest, enf: Enforced) -> Vec<Stri
             "It cannot see your documents, photos or other personal files."
         });
     }
-    if !x11 && sockets_closed {
+    if !x11 && !pipewire && sockets_closed {
         out.push("It cannot watch other apps or read what you type in them.");
     }
     if !bus && sockets_closed {
@@ -866,6 +930,53 @@ mod tests {
     }
 
     #[test]
+    fn printing_is_a_normal_row_with_the_agreed_sentence_and_an_update_that_adds_it_says_so() {
+        let m = man("[permissions]\nprinting=true\n");
+        let its = items_in(None, &m);
+        assert_eq!(
+            its.iter().map(|i| (i.id, i.level)).collect::<Vec<_>>(),
+            [("printing", Level::Normal)]
+        );
+        assert_eq!(its[0].text, "Print on the printers set up on this computer");
+        assert!(items_in(None, &man("[permissions]\nprinting=false\n")).is_empty());
+        assert_eq!(
+            added(&man(""), &m).iter().map(|i| i.id).collect::<Vec<_>>(),
+            ["printing"]
+        );
+    }
+
+    #[test]
+    fn inner_sandbox_is_an_attention_row_and_a_new_or_changed_value_counts_as_new() {
+        let m = man("[permissions]\ninner_sandbox=\"chromium\"\n");
+        let its = items_in(None, &m);
+        assert_eq!(
+            its.iter().map(|i| (i.id, i.level)).collect::<Vec<_>>(),
+            [("inner-sandbox", Level::Attention)]
+        );
+        assert_eq!(its[0].text, "Can protect the web pages it opens, isolating them from the rest of the app and of the computer.");
+        assert!(its[0].detail.starts_with("To do this, the app needs to create separate spaces for users, processes and network connections"));
+        let ids = |old: &str| {
+            added_in(None, &man(old), &m)
+                .iter()
+                .map(|i| i.id)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ids(""), ["inner-sandbox"], "an update that adds it");
+        assert_eq!(
+            ids("[permissions]\ninner_sandbox=\"webkit\"\n"),
+            ["inner-sandbox"],
+            "an update that changes its value"
+        );
+        assert!(
+            ids("[permissions]\ninner_sandbox=\"chromium\"\n").is_empty(),
+            "the same value is not new"
+        );
+        // The value is compared, never shown: the sentence stays the approved one.
+        let changed = added_in(None, &man("[permissions]\ninner_sandbox=\"webkit\"\n"), &m);
+        assert_eq!(changed[0].text, its[0].text);
+    }
+
+    #[test]
     fn gvfs_is_a_high_row_with_the_agreed_sentence_and_the_app_is_not_told_that_it_cannot_see_files(
     ) {
         let m = man("[permissions]\ngvfs=true\n");
@@ -902,19 +1013,60 @@ mod tests {
         assert!(s.contains("file services"), "{s}");
     }
 
+    fn pad_man() -> Manifest {
+        man("[permissions]\ndevices=[\"gamepad\"]\n")
+    }
+
     #[test]
     fn devices_is_a_row_with_its_own_sentence() {
         let m = man("[permissions]\ndevices=[\"gamepad\", \"camera\"]\n");
         let its = items_in(None, &m);
         assert_eq!(
             its.iter().map(|i| (i.id, i.level)).collect::<Vec<_>>(),
-            [("devices", Level::Attention)]
+            [("devices", Level::Attention), ("camera", Level::Attention)]
+        );
+        assert_eq!(
+            its[1].text,
+            "Can access the camera without requiring additional confirmation each time it is used."
+        );
+        assert_eq!(
+            its[1].detail,
+            "If a virtual camera (such as OBS's) stops while this app is open, this app can take its place for the other apps."
+        );
+        let pad = items_in(None, &man("[permissions]\ndevices=[\"gamepad\"]\n"));
+        assert_eq!(
+            pad.iter().map(|i| i.id).collect::<Vec<_>>(),
+            ["devices"],
+            "a game pad alone gives no camera"
         );
         assert!(
             its[0].text.contains("plugged in") && its[0].text.contains("game pads, cameras"),
             "{}",
             its[0].text
         );
+        // An update that adds the camera to a game pad counts it as new: the category in the row and the row of the camera.
+        let new = added_in(None, &pad_man(), &m);
+        assert_eq!(
+            new.iter().map(|i| i.id).collect::<Vec<_>>(),
+            ["devices", "camera"],
+            "{new:?}"
+        );
+        assert!(added_in(None, &m, &m).is_empty());
+        // In another language too: the categories are translated words, and the comparison is made in English.
+        let it = i18n::catalogs().iter().find(|c| c.name == "it");
+        assert!(it.is_some());
+        assert!(
+            added_in(it, &m, &m).is_empty(),
+            "{:?}",
+            added_in(it, &m, &m)
+        );
+        let more = added_in(it, &pad_man(), &m);
+        assert_eq!(
+            more.iter().map(|i| i.id).collect::<Vec<_>>(),
+            ["devices", "camera"],
+            "{more:?}"
+        );
+        assert_eq!(more[0].subjects.len(), 1, "only the new category: {more:?}");
         assert!(
             items_in(None, &man("[permissions]\ndevices=[]\n")).is_empty(),
             "an empty list asks for nothing"
@@ -1182,6 +1334,55 @@ mod tests {
         assert_eq!(ids, ["desktop-bus", "socket"]);
     }
 
+    #[test]
+    fn the_pipewire_socket_is_one_high_line_of_its_own() {
+        let m = man("[permissions]\naudio = true\nsockets_allow=[\"$XDG_RUNTIME_DIR/pipewire-0\", \"$XDG_RUNTIME_DIR/pipewire-0-manager\", \"/run/x/y.sock\"]\n");
+        let its = items_in(None, &m);
+        let ids: Vec<_> = its.iter().map(|i| i.id).collect();
+        assert_eq!(ids, ["pipewire", "audio", "socket"]);
+        let pw = its.iter().find(|i| i.id == "pipewire").unwrap();
+        assert_eq!(pw.level, Level::High);
+        assert_eq!(
+            pw.text,
+            "Use the sound and video system of your session directly"
+        );
+        assert_eq!(
+            pw.detail,
+            "It can see and record every sound and video stream of your session, including the cameras and the screens that other apps share, without asking."
+        );
+        assert!(
+            !its.iter().any(|i| i.text.contains("pipewire-0")),
+            "the path is not shown as a plain socket"
+        );
+        // The PulseAudio socket named in sockets_allow is the row of audio, once.
+        let both =
+            man("[permissions]\naudio = true\nsockets_allow=[\"$XDG_RUNTIME_DIR/pulse/native\"]\n");
+        assert_eq!(
+            items_in(None, &both)
+                .iter()
+                .map(|i| i.id)
+                .collect::<Vec<_>>(),
+            ["audio"]
+        );
+        let alone = man("[permissions]\nsockets_allow=[\"$XDG_RUNTIME_DIR/pulse/native\"]\n");
+        assert_eq!(
+            items_in(None, &alone)
+                .iter()
+                .map(|i| i.id)
+                .collect::<Vec<_>>(),
+            ["audio"]
+        );
+        // An update that adds the native socket of PipeWire counts it as new.
+        let old = man("[permissions]\naudio = true\n");
+        let new =
+            man("[permissions]\naudio = true\nsockets_allow=[\"$XDG_RUNTIME_DIR/pipewire-0\"]\n");
+        assert_eq!(
+            added(&old, &new).iter().map(|i| i.id).collect::<Vec<_>>(),
+            ["pipewire"]
+        );
+        assert!(added(&new, &new).is_empty());
+    }
+
     use landlock::ABI;
 
     const NET: &str = "It cannot use the internet or the network.";
@@ -1256,6 +1457,13 @@ mod tests {
             without(&[NET])
         );
         assert_eq!(full("[permissions]\naudio=true\n"), without(&[MIC]));
+        // The native socket of PipeWire records sound and shows the screens that other apps share; the PulseAudio socket named in
+        // sockets_allow records sound.
+        let pw = full("[permissions]\nsockets_allow=[\"$XDG_RUNTIME_DIR/pipewire-0\"]\n");
+        assert!(!pw.iter().any(|l| l == MIC || l == APPS), "{pw:?}");
+        let pulse = full("[permissions]\nsockets_allow=[\"$XDG_RUNTIME_DIR/pulse/native\"]\n");
+        assert!(!pulse.iter().any(|l| l == MIC), "{pulse:?}");
+        assert!(pulse.iter().any(|l| l == APPS), "{pulse:?}");
         // X11 turns the abstract-socket scope off: no claim about other apps, the desktop or the secrets any more.
         assert_eq!(
             full("[permissions]\nx11=true\n"),

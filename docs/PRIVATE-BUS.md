@@ -18,10 +18,10 @@ Status of the evidence, so that nothing is read as more than it is:
 (`wire.rs`), *not* as a `dbus-daemon` plus a bridge. The router:
 
 1. gives the app a bus of its own, shared by all copies of the app; the app owns its id and any other name there;
-2. does not read or filter anything it passes on: every name it does not serve itself goes, unchanged, to an
+2. does not read or filter what it passes on, except the calls of section 3.2: every name it does not serve itself goes to an
    `xdg-dbus-proxy` that the copy still has, with the same rules as today (so the portal list, the identity `panpak.<id>`
    and the closed list stay exactly as they are);
-3. reads only message headers, and the body of eight calls to the bus itself (names and match rules);
+3. reads message headers, and a body only for the calls of section 3.2;
 4. serves itself a few things that must not go to the real bus: the app's names, the accessibility address, links
    (OpenURI), and the media player name (as an alias with a fixed prefix).
 
@@ -126,9 +126,14 @@ bytes) and then:
 | signal without destination | delivers to matching rules of the other copies; passes it on | arguments only for `argN` rules |
 | `OpenURI` | answers itself (section 5.3) | yes: two strings and `handle_token` |
 | `org.a11y.Bus.GetAddress` | answers itself (section 5.2) | no |
+| `Properties` call on the portal object | decides it by the interface in the body (rule *Properties*, `PANPAK-FORMAT.md` §9.5) | yes: the interface name |
+| call to a portal interface that needs the identity, from an app without it | refuses it with `NotAllowed` | no |
+| `CreateInputContext` of the IBus or Fcitx portal, and its answer | keeps the path of the answer with the unique name of the portal that answered | yes: the answer |
+| call to a path of the input contexts | passes it on to the portal that made the context if the connection made it; else refuses it with `AccessDenied` | no |
 | everything else | passes it on unchanged (bytes and file descriptors) | no |
 
-It never decides whether a call is allowed. A name that is not the app's goes to the proxy, which decides with the rules of
+It decides whether a call is allowed only for the identity of the portals, the properties of the portal object and the input contexts (`PANPAK-FORMAT.md` §9.5).
+Every other name that is not the app's goes to the proxy, which decides with the rules of
 today (`proxy_args`). The router has no list of names to keep: an app owns any name on its own bus, because it is its own bus.
 The only list is in the proxy, where it already is. (One exception on purpose: the alias of the media player, section 5.1.)
 
@@ -632,6 +637,48 @@ any portal, `Settings` included (GTK 4.24.2, `gdk/gdk.c`, `check_portal_interfac
 follow the theme of the desktop. `PANPAK-FORMAT.md` §9.5 now says that the router answers the properties only for an interface that is open to the app
 (rule *Properties*) and refuses the others itself; `FileChooser` and `OpenURI` stay answered by the router, never by the host.
 
+**Update of 2026-12-10 (code).** The rule *Properties* is implemented in the router (`panpak-core::dbus::route`, `portal_prop_decide`): `OpenURI` and
+`FileChooser` are answered here; `Settings` and `Inhibit` (open without identity) and, with identity, `Print`, `ScreenCast` and the interfaces a
+permission opens are forwarded to the host; every other interface, `Set`, an empty interface name, a wrong signature, an unreadable body and a call with
+no interface field are refused with `NotAllowed` and never pass on; while the answer to `Register` is pending, a call for an interface that needs the
+identity waits. The proxy opens `Properties.Get`/`GetAll` on the portal object so the forwarded ones reach the host. `Print` and `ScreenCast` (open to
+every app) and the two input method names (`org.freedesktop.portal.IBus`, `org.freedesktop.portal.Fcitx`) are added to the proxy rules, with the two
+calls their clients make when they start (`Peer.Ping` on `/org/freedesktop/IBus`, `Introspect` on the Fcitx input context objects; `PANPAK-FORMAT.md`
+§9.5), and the runtime sets `IBUS_USE_PORTAL=1`. Still to come: `RemoteDesktop` (list 2).
+
+**Update of 2026-12-14 (code).** `Camera` (list 2) is open with the category `camera` of `devices`: the proxy has the `--call` rule for
+`org.freedesktop.portal.Camera.*` and the router lists the interface among those whose properties reach the host with the identity. Without the
+category nothing changes. On GNOME the window of the system that asks for the camera appears only when the focused window belongs to
+`panpak.<id>.desktop` (GNOME Shell 50 refuses the request of another app, and of an app with no window); with another desktop the portal
+asks without that condition.
+
+**Update of 2026-12-11 (code).** The input method portals do not fully bind an input context to the app that made it, and the router now does. It
+notes each `CreateInputContext` of `org.freedesktop.IBus.Portal` and `org.fcitx.Fcitx.InputMethod1`, knows its answer by the number the call went up
+with, and keeps the path the answer gives, when it is where that portal keeps its contexts, with the unique name of the portal that answered (at most
+256 per connection, 16 calls waiting). A call to a path below `/org/freedesktop/IBus/`, to `/org/freedesktop/portal/inputcontext` or below it is
+refused with `AccessDenied` unless the path is a context of the connection or the call is for a name or connection of the app. A call on a context of
+the connection goes to the unique name of the portal that made it, so that after a restart of the portal an old path reaches no one. fcitx5-gtk calls
+its context by that unique name, and so does the IBus client of GTK; the IBus module of Qt calls it by the portal's name, and the router changes the
+destination field (one copy of the message per call); seen on Ubuntu 26.04 on 2026-12-11. An app outside Panpak is not bound in this way (THREAT-MODEL.md KL-43).
+
+**Update of 2026-12-11 (code): printing.** The router also carries the print socket of an app with the permission `printing`
+(`PANPAK-FORMAT.md` §3.1.5, `docs/PRINTING.md`). The stub of the copy makes a folder `cups-<n>` in the app's folder, which is `/run/cups` in the view, and
+binds the listening socket there; it passes it with the others when it attaches. The control words of a copy are now `ATTACH [opener] [print[=USER]]` (one
+descriptor for each word, in that order, after the listener of the bus; USER is the user's name in hexadecimal, which the router puts in every print
+request as `requesting-user-name`); for each connection of the app on the print socket the router writes
+`PRINT <n>`, and the stub answers `PFD <n>` with a connection to cupsd or `PNOUP <n>`, and the router then answers the app with HTTP 503. Since the words
+changed, the control socket and the lock of the router are now `router-2.sock` and `router-2.lock`: a copy of an older Panpak that is still running
+keeps its own router. While both run, the copies of the two versions are on two private buses: a second start of the new version does not
+find a first copy of the old one through the bus (single instance), until the old copy ends. The filter is `panpak-core::printfilter`, a reader without I/O; the router only moves bytes and keeps the time limits.
+
+**Known limit of a converted app (input method module).** The router opens both input method portal names, but whether an app reaches an input method
+over the D-Bus portal path depends on the IM module the app itself carries, which a conversion takes from the AppImage unchanged. The AppImages
+converted here bundle the IBus module (and compose/Wayland), not the Fcitx one: with `GTK_IM_MODULE`/`QT_IM_MODULE=ibus` such an app uses the IBus
+portal through the router, while Fcitx does not engage for it, because the Fcitx module is not in the package. This is a limit of the converted app's
+bundled modules, not of the router, and an app built with the Fcitx module would use the `org.freedesktop.portal.Fcitx` name the router already opens.
+Independently of the bundled module, a GTK 4 app on Wayland reaches the input method through the compositor's `text-input` protocol, which does not go
+through the bus and works regardless.
+
 ## 13. Results of the code phase (step 13p)
 
 What runs (tests in `tests/privbus.py`, `tests/dbus_filter.py`, unit tests of `panpak-core::dbus`, `fuzz_router`):
@@ -642,7 +689,9 @@ What runs (tests in `tests/privbus.py`, `tests/dbus_filter.py`, unit tests of `p
   (accessibility: the app is read by a screen reader, `GetChildren` on the root and `RegisterEvent` are refused); R1 to R4 (copies started together share one
   router, a copy killed with SIGKILL does not take it down, it ends with the last copy, also when that one is killed); E (a copy that starts while the router
   decides to end gets a bus: the router ends only under the lock of the app's folder and the test holds that window open for 1.5 s; the same test fails with
-  `may_end` always true).
+  `may_end` always true); K (printing: an allowed request reaches a stand-in for cupsd with only the router's headers, Cancel-Job gets the IPP answer
+  `client-error-forbidden` and the connection closes, `/admin/` gets 403, bare line feeds 400, `Expect: 100-continue` is answered by the router, no cupsd
+  gives 503 at once, and an app without the permission has no print socket).
 - Real desktops. Bluefin (GNOME): the file dialog is GTK's own and opens and saves in the granted folder; links from Ghostty and from the About dialog of Text
   Editor open Firefox (a Flatpak: `xdg-open` needs `XDG_DATA_DIRS`, which the opener now supplies, defect 55); Orca, 5 rounds with Orca restarted each time, lists the
   sandboxed Text Editor in 0.00 to 0.02 s with 6 nodes and the window title, the same numbers as the Flatpak Text Editor read directly (5 of 5 rounds each; speech was not

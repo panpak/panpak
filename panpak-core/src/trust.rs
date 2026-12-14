@@ -202,7 +202,15 @@ pub struct Pin {
     pub recovery: String,
 }
 
+/// The signature of a step, from its 128 hex characters. `check` refuses any other form before `follow` runs, but `follow` does not rely on it: a
+/// shorter text or one with a character of more than one byte is an error here, not a slice out of bounds.
 fn sig_of(hex: &str) -> Result<ed25519_dalek::Signature> {
+    if hex.len() != 128 || !hex.is_ascii() {
+        return Err(coded(
+            ErrorCode::E1005,
+            "succession signature is not 128 hex characters",
+        ));
+    }
     let mut raw = [0u8; 64];
     for (i, d) in raw.iter_mut().enumerate() {
         *d = u8::from_str_radix(&hex[2 * i..2 * i + 2], 16)
@@ -710,6 +718,17 @@ mod tests {
         let mut wrong = step("org.x.app", false, &a, &b, &rec);
         wrong.by = "recovery".into();
         assert!(follow("org.x.app", &pin, &trust(&b, &rec, vec![wrong])).is_err());
+        // A signature that `check` would refuse is an error of `follow` too, never a panic: too short (the fuzz finding of 2026-12-14: 22
+        // bytes), too long, and of 128 bytes with a character of two bytes (a slice in the middle of it would panic).
+        for sig in [
+            "0".repeat(22),
+            "0".repeat(130),
+            format!("\u{e9}{}", "0".repeat(126)),
+        ] {
+            let mut bad = step("org.x.app", false, &a, &b, &rec);
+            bad.sig = sig;
+            assert!(follow("org.x.app", &pin, &trust(&b, &rec, vec![bad])).is_err());
+        }
     }
 
     #[test]

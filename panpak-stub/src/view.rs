@@ -28,6 +28,9 @@ pub struct Job {
     /// The home folder may be listed inside the view (see `Access::home_list`).
     #[serde(default)]
     pub home_list: Option<PathBuf>,
+    /// The capture devices that the view mounts (category `camera`, PANPAK-FORMAT.md §3.1.5): Landlock gives them read, write and the device ioctl right.
+    #[serde(default)]
+    pub cameras: Vec<PathBuf>,
     /// Places inside a writable folder where the app may still execute: the names of the opener (`xdg-open`, the stub mounted read-only in the runtime folder).
     #[serde(default)]
     pub exec: Vec<PathBuf>,
@@ -415,6 +418,11 @@ pub struct ViewPlan {
     pub no_network: bool,
     /// The tree of the app: the view has the link `/t` to it, a fixed path for every version (PANPAK-FORMAT.md §7.4). None: no link.
     pub tree_link: Option<PathBuf>,
+    /// The capture devices of the host asked at this start (category `camera`, PANPAK-FORMAT.md §3.1.5), each mounted at its own path in `/dev`.
+    pub cameras: Vec<PathBuf>,
+    /// Variables given to `bwrap` itself, and so to the init of the view: the id of the app and the mark of a start without protection, which
+    /// `inspect` reads there (PANPAK-FORMAT.md §9.10). The app gets the same values from the job.
+    pub env: Vec<(String, String)>,
     pub stub: PathBuf,
     pub fd: i32,
 }
@@ -523,6 +531,15 @@ fn view_args(plan: &ViewPlan) -> Vec<OsString> {
     // `/proc/sys` is read-only by mount, for every app: a process that is the administrator of a network namespace of its own
     // cannot write the sysctl files of that namespace (an unprivileged bubblewrap does not cover it by itself), and it cannot remount.
     a.extend(["--ro-bind", "/proc/sys", "/proc/sys"].map(os));
+    // The capture devices of the category `camera`, by name: never the rest of the host's `/dev`. Bubblewrap runs its arguments in order, and
+    // its own `/dev` is made by then. `-try`: a camera unplugged since the stub asked it is left out, and the app starts without it.
+    for node in &plan.cameras {
+        a.extend([
+            os("--dev-bind-try"),
+            node.as_os_str().into(),
+            node.as_os_str().into(),
+        ]);
+    }
     a.extend([
         os("--size"),
         plan.tmp_size.to_string().into(),
@@ -636,7 +653,10 @@ pub fn exec_bwrap(plan: &ViewPlan) -> Result<std::convert::Infallible> {
         args.iter().all(|a| !a.as_bytes().contains(&0)),
         "NUL in a bubblewrap argument"
     );
-    let err = Command::new(panpak_core::BWRAP).args(&args).exec();
+    let err = Command::new(panpak_core::BWRAP)
+        .args(&args)
+        .envs(plan.env.iter().map(|(k, v)| (k, v)))
+        .exec();
     bail!("cannot run {}: {err}", panpak_core::BWRAP)
 }
 
@@ -671,6 +691,7 @@ pub fn run_bwrap<K>(
     keep: K,
     capture: bool,
     ended: impl FnOnce(&K, bool, EndInfo, &[u8]),
+    own: Option<OwnSandbox>,
 ) -> Result<std::convert::Infallible> {
     use std::os::unix::process::ExitStatusExt;
     let args = bwrap_args(plan);
@@ -683,7 +704,7 @@ pub fn run_bwrap<K>(
     // real terminal: isatty, colours): every byte is copied to our own standard error at once (the journal gets what it got) and the last `TAIL_MAX` are kept.
     let capturing = capture && !stderr_is_terminal();
     let mut cmd = Command::new(panpak_core::BWRAP);
-    cmd.args(&args);
+    cmd.args(&args).envs(plan.env.iter().map(|(k, v)| (k, v)));
     if capturing {
         cmd.stderr(std::process::Stdio::piped());
     }
@@ -700,6 +721,21 @@ pub fn run_bwrap<K>(
         });
     }
     CHILD.store(child.id() as i32, std::sync::atomic::Ordering::Relaxed);
+    let ended_flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let closed = std::sync::Arc::new(std::sync::Mutex::new(None::<String>));
+    let verifier = own.as_ref().map(|o| {
+        let (profile, pid, ended_flag, closed) = (
+            o.profile,
+            child.id() as i32,
+            ended_flag.clone(),
+            closed.clone(),
+        );
+        // Taken before the wait, so it names this child and no later process with the same number.
+        let target = Target::of(pid);
+        std::thread::spawn(move || {
+            verify_own_sandbox(profile, &target, OWN_SANDBOX_LIMIT, &ended_flag, &closed)
+        })
+    });
     if let Some(app) = &plan.watch_tmp {
         watch_tmp(child.id() as i32, app.clone(), plan.tmp_size);
     }
@@ -713,7 +749,19 @@ pub fn run_bwrap<K>(
         };
     }
     let status = child.wait()?;
-    let forwarded = FORWARDED.load(std::sync::atomic::Ordering::Relaxed);
+    ended_flag.store(true, std::sync::atomic::Ordering::SeqCst);
+    // The verification ends at its next look (at most 100 ms and one read of `/proc`): it may have sent its signal and not yet written why.
+    if let Some(v) = verifier {
+        let _ = v.join();
+    }
+    // Closed by the verification: a decision of Panpak, not a failed start (it does not count towards going back to an earlier version). Only
+    // a view that its signal ended: one that ended by itself just before has its own end.
+    let closed = closed
+        .lock()
+        .map(|c| c.clone())
+        .unwrap_or(None)
+        .filter(|_| status.signal() == Some(libc::SIGKILL));
+    let forwarded = FORWARDED.load(std::sync::atomic::Ordering::Relaxed) || closed.is_some();
     let info = EndInfo {
         code: status.code(),
         signal: status.signal(),
@@ -732,11 +780,132 @@ pub fn run_bwrap<K>(
         &kept,
     );
     drop(keep);
+    if let (Some(why), Some(o)) = (closed, own) {
+        (o.not_on)(&why);
+    }
     std::process::exit(
         status
             .code()
             .unwrap_or_else(|| 128 + status.signal().unwrap_or(0)),
     )
+}
+
+/// An app with its own sandbox (PANPAK-FORMAT.md §9.10): the profile that the verification follows, and what to do after the view was closed because the
+/// protection was not on (the window, and maybe a start without protection).
+pub struct OwnSandbox {
+    pub profile: &'static panpak_core::inner_sandbox::Profile,
+    pub not_on: Box<dyn FnOnce(&str)>,
+}
+
+/// How long a process that cannot be placed must stay so before the verification takes it as "not on" (§9.10).
+pub const SETTLE: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// The time the sandbox of the app has to come on (§9.10; owner decision of 2026-12-14).
+pub const OWN_SANDBOX_LIMIT: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// The child that the verification may end: its number, for `/proc`, and a pidfd taken before the wait, so that the signal never reaches a
+/// later process with the same number.
+pub(crate) struct Target {
+    pid: i32,
+    pidfd: Option<std::os::fd::OwnedFd>,
+}
+
+impl Target {
+    pub(crate) fn of(pid: i32) -> Self {
+        use std::os::fd::FromRawFd;
+        // SAFETY: pidfd_open (Linux 5.3) takes plain integers; a descriptor it returns is ours alone.
+        let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) };
+        let pidfd = (fd >= 0).then(|| unsafe { std::os::fd::OwnedFd::from_raw_fd(fd as i32) });
+        Target { pid, pidfd }
+    }
+
+    /// SIGKILL to the child; true when it was sent (the child had not been waited for yet).
+    fn kill(&self, ended: &std::sync::atomic::AtomicBool) -> bool {
+        use std::os::fd::AsRawFd;
+        match &self.pidfd {
+            // SAFETY: pidfd_send_signal on a descriptor that this process owns, with no siginfo.
+            Some(fd) => unsafe {
+                libc::syscall(
+                    libc::SYS_pidfd_send_signal,
+                    fd.as_raw_fd(),
+                    libc::SIGKILL,
+                    0usize,
+                    0u32,
+                ) == 0
+            },
+            // Without a pidfd (it could not be taken): by number, only while the child was not waited for (`ended` is set right after the wait).
+            None => {
+                !ended.load(std::sync::atomic::Ordering::SeqCst)
+                    // SAFETY: kill with plain integers.
+                    && unsafe { libc::kill(self.pid, libc::SIGKILL) } == 0
+            }
+        }
+    }
+}
+
+/// The verification, on a thread next to `bwrap` (`target`): the processes of the view are read every 100 ms until the protection is on, the app
+/// turned its own sandbox off, the view ended, or `limit` runs out. When it is not on (fail closed: a state that cannot be read, a process that
+/// cannot be placed, no page in time), the view is ended with SIGKILL to `bwrap` (`--die-with-parent` takes the app with it) and the reason goes
+/// into `closed`; a view that had already ended by itself is left as it is, with no reason, so no window follows.
+pub(crate) fn verify_own_sandbox(
+    profile: &'static panpak_core::inner_sandbox::Profile,
+    target: &Target,
+    limit: std::time::Duration,
+    ended: &std::sync::atomic::AtomicBool,
+    closed: &std::sync::Mutex<Option<String>>,
+) {
+    use panpak_core::inner_sandbox::{judge, main_of, read_tree, Verdict};
+    let began = std::time::Instant::now();
+    // A process that cannot be placed may be passing through a state that the check cannot tell apart (a child between its clone and its
+    // exec still has the arguments of its parent): such a "not on" is final only when it stays for `SETTLE`, or when the time runs out.
+    let mut since: Option<std::time::Instant> = None;
+    let verdict = loop {
+        if ended.load(std::sync::atomic::Ordering::SeqCst) {
+            return;
+        }
+        let v = match read_tree(target.pid) {
+            Err(e) => {
+                break Verdict::NotOn(format!(
+                    "the state of the processes of the app cannot be read: {e}"
+                ))
+            }
+            Ok(t) => match main_of(&t) {
+                Ok(None) => Verdict::Wait, // the inner stub has not become the app yet
+                Ok(Some(main)) => judge(profile, main, &t),
+                Err(n) => Verdict::NotOn(format!(
+                    "{n} processes of the view could be the main process of the app"
+                )),
+            },
+        };
+        let out_of_time = began.elapsed() >= limit;
+        match v {
+            Verdict::NotOn(why) => {
+                let first = *since.get_or_insert_with(std::time::Instant::now);
+                if first.elapsed() >= SETTLE || out_of_time {
+                    break Verdict::NotOn(why);
+                }
+            }
+            Verdict::Wait if out_of_time => {
+                break Verdict::NotOn(format!("no page process came in {} ms", limit.as_millis()))
+            }
+            Verdict::Wait => since = None,
+            v => break v,
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    };
+    if panpak_core::debug_enabled() {
+        eprintln!(
+            "panpak: debug: own sandbox: {verdict:?} after {:.0} ms",
+            began.elapsed().as_secs_f64() * 1000.0
+        );
+    }
+    if let Verdict::NotOn(why) = verdict {
+        if target.kill(ended) {
+            if let Ok(mut c) = closed.lock() {
+                *c = Some(why);
+            }
+        }
+    }
 }
 
 /// The most bytes of the standard error of an app that are kept (the last ones).
@@ -862,6 +1031,70 @@ pub fn existing_parent(p: &Path) -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
+    use super::{verify_own_sandbox, Target};
+    use panpak_core::inner_sandbox::CHROMIUM;
+    use std::os::unix::process::ExitStatusExt;
+    use std::sync::{atomic::AtomicBool, Mutex};
+    use std::time::Duration;
+
+    /// The closing of the view: a child whose app never makes a page is ended when the time runs out, with the reason; a view that ended by
+    /// itself is left alone and gets no reason (so no window); a child already waited for is never signalled.
+    #[test]
+    fn a_view_whose_sandbox_does_not_come_on_is_ended() {
+        let mut child = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        let (ended, closed) = (AtomicBool::new(false), Mutex::new(None));
+        let target = Target::of(child.id() as i32);
+        assert!(target.pidfd.is_some());
+        let t0 = std::time::Instant::now();
+        verify_own_sandbox(
+            &CHROMIUM,
+            &target,
+            Duration::from_millis(300),
+            &ended,
+            &closed,
+        );
+        let status = child.wait().unwrap();
+        assert_eq!(status.signal(), Some(libc::SIGKILL), "the view is ended");
+        assert!(t0.elapsed() < Duration::from_secs(5));
+        let why = closed.lock().unwrap().clone().expect("the reason");
+        assert!(why.contains("no page process"), "{why}");
+
+        // Ended by itself first: nothing is done.
+        let mut child = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        let (ended, closed) = (AtomicBool::new(true), Mutex::new(None));
+        verify_own_sandbox(
+            &CHROMIUM,
+            &Target::of(child.id() as i32),
+            Duration::from_millis(300),
+            &ended,
+            &closed,
+        );
+        assert!(closed.lock().unwrap().is_none());
+        assert_eq!(child.try_wait().unwrap(), None, "still running");
+        let _ = child.kill();
+        let _ = child.wait();
+
+        // Waited for already: the pidfd names that process, which is gone, so no signal and no reason.
+        let mut child = std::process::Command::new("true").spawn().unwrap();
+        let target = Target::of(child.id() as i32);
+        child.wait().unwrap();
+        let (ended, closed) = (AtomicBool::new(false), Mutex::new(None));
+        verify_own_sandbox(
+            &CHROMIUM,
+            &target,
+            Duration::from_millis(100),
+            &ended,
+            &closed,
+        );
+        assert!(closed.lock().unwrap().is_none());
+    }
+
     #[test]
     fn the_standard_error_is_copied_at_once_and_only_the_last_bytes_are_kept() {
         struct Bad;
@@ -949,6 +1182,8 @@ mod tests {
             x11_access: false,
             no_network: false,
             tree_link: Some("/home/u/.local/share/panpak/trees/abc".into()),
+            cameras: Vec::new(),
+            env: Vec::new(),
             stub: "/home/u/.local/share/panpak/runtimes/1/panpak-stub".into(),
             fd: 7,
         }
@@ -1081,6 +1316,22 @@ mod tests {
             pos(&a, &["--dev-bind", "/dev", "/dev"]).is_none(),
             "the host /dev is never mounted whole"
         );
+        assert!(
+            a.iter().all(|x| !x.starts_with("/dev/video")),
+            "no camera without the category"
+        );
+        // With the category: each capture node that was asked, by its name, after the view's own /dev.
+        let mut p = plan();
+        p.cameras = vec!["/dev/video0".into(), "/dev/video2".into()];
+        let c = strings(&p);
+        let dev = pos(&c, &["--dev", "/dev"]).unwrap();
+        for n in ["/dev/video0", "/dev/video2"] {
+            let at = pos(&c, &["--dev-bind-try", n, n]).unwrap_or_else(|| panic!("{n}: {c:?}"));
+            assert!(at > dev, "{n} after /dev is made");
+        }
+        assert!(pos(&c, &["--dev-bind-try", "/dev/video1", "/dev/video1"]).is_none());
+        assert!(pos(&c, &["--dev-bind", "/dev", "/dev"]).is_none());
+        assert!(pos(&c, &["--dev-bind-try", "/dev", "/dev"]).is_none());
         // The host root is never mounted whole, and /var is a new tmpfs with the two links.
         assert!(
             pos(&a, &["--ro-bind", "/", "/"]).is_none() && pos(&a, &["--bind", "/", "/"]).is_none()
@@ -1834,6 +2085,7 @@ mod tests {
             sockets: vec!["/s".into()],
             allow_unfiltered: true,
             home_list: None,
+            cameras: Vec::new(),
             exec: vec![],
             open: Some(JobOpen {
                 path: "/f".into(),

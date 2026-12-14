@@ -36,7 +36,7 @@ def main():
                 time.sleep(0.1)
             assert text, 'Xvfb did not start'
             original = dict(os.environ)
-            env = dict(original, HOME=str(tmp), XDG_DATA_HOME=str(tmp / 'data'), DISPLAY=':' + text)
+            env = dict(original, HOME=str(tmp), XDG_CONFIG_HOME=str(tmp / 'config'), XDG_CACHE_HOME=str(tmp / 'cache'), XDG_DATA_HOME=str(tmp / 'data'), DISPLAY=':' + text)
             env.pop('XAUTHORITY', None)
             tree = tmp / 'tree'
             tree.mkdir()

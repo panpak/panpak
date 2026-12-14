@@ -19,6 +19,18 @@ fn work(name: &str) -> PathBuf {
     d
 }
 
+/// A home of its own for every run of panpak: a command brings a newer panpak and its runtime into the store of the home it runs in, and the
+/// store of the person who runs the tests must not be touched.
+fn own_home(c: &mut Command) {
+    let home = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("secret-cli-home-{}", std::process::id()));
+    fs::create_dir_all(&home).unwrap();
+    c.env("HOME", &home)
+        .env("XDG_CONFIG_HOME", home.join(".config"))
+        .env("XDG_DATA_HOME", home.join(".local/share"))
+        .env("XDG_CACHE_HOME", home.join(".cache"));
+}
+
 fn key_file(dir: &Path, mode: u32) -> PathBuf {
     let p = dir.join("key");
     fs::write(&p, format!("{KEY}\n")).unwrap();
@@ -28,6 +40,7 @@ fn key_file(dir: &Path, mode: u32) -> PathBuf {
 
 fn cli(args: &[&str], env: &[(&str, &str)]) -> Output {
     let mut c = Command::new(env!("CARGO_BIN_EXE_panpak"));
+    own_home(&mut c);
     c.env(
         "DBUS_SESSION_BUS_ADDRESS",
         "unix:path=/nonexistent/panpak-test-no-bus",
@@ -58,6 +71,7 @@ fn release(key: &Path, env: &[(&str, &str)], dir: &Path) -> Output {
         a.push(key.to_str().unwrap());
     }
     let mut c = Command::new(env!("CARGO_BIN_EXE_panpak"));
+    own_home(&mut c);
     c.env(
         "DBUS_SESSION_BUS_ADDRESS",
         "unix:path=/nonexistent/panpak-test-no-bus",

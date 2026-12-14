@@ -57,11 +57,10 @@ pub struct Families {
     pub enchant: Option<Family>,
 }
 
-/// The tail of the name of the real file of `library` at `path` (`0.22.0` of `libwayland-client.so.0.22.0`), if it has one. It is not always
-/// the version of the library (libwayland 1.22.0 is `libwayland-client.so.0.22.0`): `inspect` and `doctor` do not show it; `floor-check` does.
-pub fn version_in_name(path: &Path, library: &str) -> Option<String> {
-    let real = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    let name = real.file_name()?.to_string_lossy().into_owned();
+/// The tail of the name of the real file of `library` (`0.22.0` of `libwayland-client.so.0.22.0`), if it has one: `name` is the name of the
+/// file once its links are resolved (`floor-check` resolves them inside the copy of the system). It is not always the version of the library
+/// (libwayland 1.22.0 is `libwayland-client.so.0.22.0`): `inspect` and `doctor` do not show it; `floor-check` does.
+pub fn version_in_file_name(name: &str, library: &str) -> Option<String> {
     let i = library.find(".so.")?;
     let rest = name.strip_prefix(&library[..i + 4])?;
     (name != library && !rest.is_empty()).then(|| rest.to_string())
@@ -86,13 +85,17 @@ pub fn from_manifest(man: &panpak_core::Manifest) -> Families {
 
 /// The families of the installed app whose tree is `tree`: the resolution of the start, with this system's libraries.
 pub fn of_tree(tree: &Path, man: &panpak_core::Manifest) -> Families {
-    if !tree.join(&man.app.entry).exists() {
+    // The files of the tree are read through `treefs` (never out of the tree); a tree that cannot be opened so is read as one that is not there.
+    let Ok(tree_fs) = panpak_core::treefs::Tree::open(tree) else {
+        return from_manifest(man);
+    };
+    if !tree_fs.exists(Path::new(&man.app.entry)) {
         return from_manifest(man);
     }
     let host = abi::host_libs();
-    let bundled = abi::bundled_libs(tree);
+    let bundled = abi::bundled_libs(&tree_fs);
     match abi::resolve_tree(
-        &mut abi::InfoCache::default(),
+        &mut abi::InfoCache::for_tree(tree_fs.clone()),
         Path::new("/"),
         tree,
         man,
@@ -152,14 +155,17 @@ fn side_of(f: abi::FamilySide) -> Family {
 /// Whether the tree carries a family (glibc; Wayland, GLib or Enchant): the only apps whose families `doctor` reads. GLib and Enchant are
 /// looked for only when `others` is true (they read the libraries of the whole tree).
 pub fn carries(tree: &Path, others: bool) -> (bool, bool) {
-    let glibc = !abi::glibc_carried(tree).is_empty();
+    let Ok(tree) = panpak_core::treefs::Tree::open(tree) else {
+        return (false, false);
+    };
+    let glibc = !abi::glibc_carried(&tree).is_empty();
     if !others {
         return (glibc, false);
     }
-    if abi::wayland_carried(tree).contains_key(abi::WAYLAND_FAMILY[0]) {
+    if abi::wayland_carried(&tree).contains_key(abi::WAYLAND_FAMILY[0]) {
         return (glibc, true);
     }
-    let bundled = abi::bundled_libs(tree);
+    let bundled = abi::bundled_libs(&tree);
     (
         glibc,
         !abi::glib_carried(&bundled).is_empty() || !abi::enchant_carried(&bundled).is_empty(),
@@ -520,27 +526,14 @@ mod tests {
 
     #[test]
     fn the_version_comes_from_the_name_of_the_real_file() {
-        let d = std::env::temp_dir().join(format!("families-version-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        let real = d.join("libwayland-client.so.0.22.0");
-        std::fs::write(&real, b"x").unwrap();
-        let link = d.join("libwayland-client.so.0");
-        std::os::unix::fs::symlink(&real, &link).unwrap();
         assert_eq!(
-            version_in_name(&link, "libwayland-client.so.0").as_deref(),
+            version_in_file_name("libwayland-client.so.0.22.0", "libwayland-client.so.0")
+                .as_deref(),
             Some("0.22.0")
         );
-        let plain = d.join("p");
-        std::fs::create_dir_all(&plain).unwrap();
-        std::fs::write(plain.join("libwayland-client.so.0"), b"x").unwrap();
         assert_eq!(
-            version_in_name(
-                &plain.join("libwayland-client.so.0"),
-                "libwayland-client.so.0"
-            ),
+            version_in_file_name("libwayland-client.so.0", "libwayland-client.so.0"),
             None
         );
-        let _ = std::fs::remove_dir_all(&d);
     }
 }

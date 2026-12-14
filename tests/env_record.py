@@ -134,7 +134,7 @@ def make_app(tmp, env, key, name, apprun, extra=None):
     run(['mksquashfs', src, image, '-noappend', '-no-progress', '-quiet', '-all-root'], os.environ)
     pkg = tmp / f'{name}.panpak'
     app_id = f'org.example.envrec{name}'
-    run([BIN / 'panpak', 'convert', image, '--id', app_id, '--stub', BIN / 'panpak-stub', '--secret-file', key, '--entry', 'AppRun', '-o', pkg], env)
+    run([BIN / 'panpak', 'convert', image, '--version', '1.0', '--id', app_id, '--stub', BIN / 'panpak-stub', '--secret-file', key, '--entry', 'AppRun', '-o', pkg], env)
     run([BIN / 'panpak', 'install', '--yes', '--trust-first-key', '--runtime', BIN / 'panpak-stub', pkg], env)
     return app_id
 

@@ -23,6 +23,7 @@ use std::{
 
 #[cfg(target_arch = "x86_64")]
 mod busrouter;
+mod camera;
 mod chooser;
 mod dbus_layer;
 mod envprobe;
@@ -117,7 +118,7 @@ trait ChunkSource: Sync {
 /// installed version, which holds the file that the patch starts from.
 struct PatchSource<'a> {
     dir: &'a Path,
-    old_tree: &'a Path,
+    old_tree: &'a panpak_core::treefs::Tree,
     /// The files of the installed version, and its shared libraries by their name without version (where a renamed library's patch starts from).
     old_files: &'a std::collections::HashSet<PathBuf>,
     old_names: &'a std::collections::HashMap<String, Vec<PathBuf>>,
@@ -150,19 +151,22 @@ impl ChunkSource for PackageChunks<'_> {
 /// its hash wherever it comes from; one that is in neither is an error that says which.
 struct StagedChunks {
     dir: Option<PathBuf>,
-    /// The tree of the installed version (the files that patches start from).
-    old_tree: Option<PathBuf>,
+    /// The tree of the installed version (the files that patches start from), read so that no link leads out of it.
+    old_tree: Option<panpak_core::treefs::Tree>,
     old_files: std::collections::HashSet<PathBuf>,
     old_names: std::collections::HashMap<String, Vec<PathBuf>>,
-    /// hash -> (file of the old tree, offset in it, raw length)
+    /// hash -> (file of the old tree, relative to it, offset in it, raw length)
     old: std::collections::HashMap<[u8; 32], (PathBuf, u64, u32)>,
 }
 
 impl StagedChunks {
     /// `old_tree` and the index of its version (`old_chunks`, `old_entries`): where each of its chunks is in its files.
+    /// Nothing of the old tree is used when it cannot be opened.
     fn new(dir: Option<PathBuf>, old: Option<(&Path, &[Chunk], &[Entry])>) -> Self {
+        let old_tree = old.and_then(|(t, _, _)| panpak_core::treefs::Tree::open(t).ok());
+        let old = old.filter(|_| old_tree.is_some());
         let mut map = std::collections::HashMap::new();
-        if let Some((tree, chunks, entries)) = old {
+        if let Some((_, chunks, entries)) = old {
             for e in entries {
                 let Kind::File { chunks: ids } = &e.kind else {
                     continue;
@@ -171,7 +175,7 @@ impl StagedChunks {
                 for &id in ids {
                     let c = &chunks[id as usize];
                     map.entry(c.hash)
-                        .or_insert_with(|| (tree.join(&e.path), off, c.raw));
+                        .or_insert_with(|| (e.path.clone(), off, c.raw));
                     off += c.raw as u64;
                 }
             }
@@ -188,7 +192,7 @@ impl StagedChunks {
             panpak_core::patch::libraries_by_name(old_files.iter().map(|p| p.as_path()));
         Self {
             dir,
-            old_tree: old.map(|(t, _, _)| t.to_path_buf()),
+            old_tree,
             old_files,
             old_names,
             old: map,
@@ -209,7 +213,7 @@ impl ChunkSource for StagedChunks {
     fn patches(&self) -> Option<PatchSource<'_>> {
         Some(PatchSource {
             dir: self.dir.as_deref()?,
-            old_tree: self.old_tree.as_deref()?,
+            old_tree: self.old_tree.as_ref()?,
             old_files: &self.old_files,
             old_names: &self.old_names,
         })
@@ -222,11 +226,12 @@ impl ChunkSource for StagedChunks {
         scratch: &'a mut Vec<u8>,
     ) -> Result<&'a [u8]> {
         use std::os::unix::fs::FileExt;
-        if let Some((path, off, len)) = self.old.get(&c.hash) {
+        if let (Some((path, off, len)), Some(tree)) = (self.old.get(&c.hash), &self.old_tree) {
             if *len == c.raw {
                 // A damaged file of the old tree is not an error here: the chunk is looked for in the download next.
                 let mut bytes = vec![0u8; *len as usize];
-                if File::open(path)
+                if tree
+                    .open_regular(path)
                     .and_then(|f| f.read_exact_at(&mut bytes, *off))
                     .is_ok()
                     && panpak_core::verify_chunk(c, &bytes).is_ok()
@@ -652,8 +657,10 @@ fn rebuild_by_patch(
         .sum();
     let base_rel = patch::locate_base(job.rel, &|q| ps.old_files.contains(q), ps.old_names)
         .context("no file of the installed version for the patch to start from")?;
-    let base_path = ps.old_tree.join(base_rel);
-    let meta = fs::symlink_metadata(&base_path).context("the file of the installed version")?;
+    let meta = ps
+        .old_tree
+        .symlink_metadata(&base_rel)
+        .context("the file of the installed version")?;
     ensure!(
         meta.file_type().is_file(),
         "the file of the installed version is not a file"
@@ -666,7 +673,10 @@ fn rebuild_by_patch(
         patch::enough_memory(meta.len(), size, patch::available_memory()),
         "not enough free memory for a patch"
     );
-    let base = fs::read(&base_path).context("read the file of the installed version")?;
+    let base = ps
+        .old_tree
+        .read(&base_rel)
+        .context("read the file of the installed version")?;
     ensure!(
         blake3::hash(&base).as_bytes() == &p.base,
         "the installed file is not the one the patch starts from"
@@ -1174,56 +1184,9 @@ fn materialize_from(
         }
     }
 
-    // Pass 3: resolve symlink chains per prefix (max 40 iterations)
-    // and refuse composed escapes (e.g. a -> b/passwd with b -> ..), which the
-    // single-target check cannot see. Pure lexical normalization.
-    fn resolve(links: &HashMap<PathBuf, String>, start: &Path) -> Result<()> {
-        use std::path::Component::*;
-        let mut cur = start.to_path_buf();
-        for _ in 0..40 {
-            // Longest prefix of cur that is a symlink (cur itself included).
-            let mut node: Option<PathBuf> = None;
-            let mut anc = cur.as_path();
-            loop {
-                if links.contains_key(anc) {
-                    node = Some(anc.to_path_buf());
-                    break;
-                }
-                match anc.parent() {
-                    Some(p) if !p.as_os_str().is_empty() => anc = p,
-                    _ => break,
-                }
-            }
-            let node = match node {
-                Some(n) => n,
-                None => return Ok(()), // Only real files/dirs: inside tmp.
-            };
-            let t = links[&node].clone();
-            ensure!(
-                !PathBuf::from(&t).is_absolute(),
-                "absolute symlink in chain"
-            );
-            let rest = cur.strip_prefix(&node).unwrap().to_path_buf();
-            let base = node.parent().unwrap_or(Path::new("")).to_path_buf();
-            let mut norm = base;
-            for c in PathBuf::from(&t).components().chain(rest.components()) {
-                match c {
-                    Normal(x) => norm.push(x),
-                    ParentDir => ensure!(norm.pop(), "symlink chain escapes root"),
-                    CurDir => {}
-                    _ => bail!("invalid component in chain"),
-                }
-            }
-            cur = norm;
-        }
-        bail!("symlink chain too long or cyclic");
-    }
-    for path in links.keys() {
-        resolve(&links, path)?;
-    }
-
     // The link to the farm of this tree: the library path of the app leads through it (`panpak_core::libpath`). It is not part of
-    // the package, so it does not change the root hash; it goes in before the tree is made read-only.
+    // the package, so it does not change the root hash; it goes in before the tree is made read-only, and before
+    // pass 3, so that a link of the package that leads through it is followed as it will be (out of the tree, and refused).
     let farm_link = tmp.join(panpak_core::libpath::FARM_LINK);
     ensure!(
         fs::symlink_metadata(&farm_link).is_err(),
@@ -1231,9 +1194,43 @@ fn materialize_from(
         panpak_core::libpath::FARM_LINK
     );
     std::os::unix::fs::symlink(panpak_core::libpath::farm_target(&hex(root)), &farm_link)?;
+    // The mark of a complete tree is the runtime's too: a package that has the name is refused, so the mark is always a file made here.
+    ensure!(
+        fs::symlink_metadata(tmp.join(".complete")).is_err(),
+        "the package has a path that the runtime keeps for its mark of a complete tree: .complete"
+    );
+    // Pass 3: every link is followed by the kernel, below the root of the tree (`openat2` with `RESOLVE_BENEATH`): two links
+    // that are each inside can lead out together (`x/b -> ..` and `x/a -> b/../y`: the kernel follows `b` before the `..`),
+    // which no check of the names can see. A link that leads to a name that does not exist stays: `.farm` is already made, and the runtime adds
+    // nothing else to the tree that a link could lead through.
+    let tree_fs = panpak_core::treefs::Tree::open(&tmp)?;
+    let mut link_paths: Vec<&PathBuf> = links.keys().collect();
+    link_paths.sort();
+    for path in link_paths {
+        match tree_fs.link_leaves(path) {
+            Ok(false) => {}
+            Ok(true) => bail!("symlink chain escapes root: {}", path.display()),
+            Err(e) if e.raw_os_error() == Some(libc::ELOOP) => {
+                bail!("symlink chain too long or cyclic: {}", path.display())
+            }
+            Err(e) => {
+                return Err(
+                    anyhow::Error::new(e).context(format!("follow the link {}", path.display()))
+                )
+            }
+        }
+    }
+
     let t_links_only = t_after.elapsed();
     let t_links = std::time::Instant::now();
-    File::create(tmp.join(".complete"))?;
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(tmp.join(".complete"))?;
+    }
     // One time for everything, and nothing writable, before the tree is published (defense in depth).
     let mut all: Vec<PathBuf> = made_dirs.iter().cloned().collect();
     all.extend(
@@ -1399,6 +1396,8 @@ struct Access {
     /// Paths of `rw` that are the root of a FUSE mount (the tree of GVfs): they are already canonical and nothing may `stat` them or resolve them before the app starts, because
     /// the stat of the root of a stuck FUSE mount waits for its daemon and cannot be ended (docs/COMPATIBILITY.md, "Network locations with the permission gvfs").
     mount_roots: Vec<PathBuf>,
+    /// The capture devices of the category `camera` (PANPAK-FORMAT.md §3.1.5), asked at this start: read, write and the device ioctl right.
+    cameras: Vec<PathBuf>,
 }
 
 /// The writable roots that may be resolved (`canonicalize`) before the app starts: all but the roots of FUSE mounts (the stat of a stuck one cannot be ended).
@@ -1452,6 +1451,14 @@ fn access_for(
     access
         .rw
         .extend(dirs.roots().iter().map(|p| p.to_path_buf()));
+    // Only an app with the category asks the devices: opening a camera can wake it.
+    if man
+        .permissions
+        .as_ref()
+        .is_some_and(panpak_core::Permissions::has_camera)
+    {
+        access.cameras = camera::capture_nodes();
+    }
     if layered {
         access.env = panpak_core::env_layers();
     } else {
@@ -1664,6 +1671,22 @@ fn apply_landlock(
     Ok(st)
 }
 
+/// The capture devices of the category `camera`, each with `rights` (read, write and the device ioctl right; §3.1.5). A node that is gone since it was
+/// asked is skipped, as the other nodes of `/dev` are.
+fn add_camera_rules(
+    mut rs: landlock::RulesetCreated,
+    cameras: &[PathBuf],
+    rights: landlock::BitFlags<landlock::AccessFs>,
+) -> Result<landlock::RulesetCreated> {
+    use landlock::{PathBeneath, RulesetCreatedAttr};
+    for node in cameras {
+        if let Some(fd) = rule_fd(node) {
+            rs = rs.add_rule(PathBeneath::new(fd, rights))?;
+        }
+    }
+    Ok(rs)
+}
+
 /// Build the ruleset. With `fine_dev` try per-single-node rules
 /// on /dev (null, zero, full, urandom, random, tty) + dri/shm dirs;
 /// otherwise whole /dev in RW (privileged nodes DAC-protected).
@@ -1682,6 +1705,22 @@ fn rule_fd(path: &Path) -> Option<std::os::fd::OwnedFd> {
             None
         }
     }
+}
+
+/// The Landlock rights on `/proc`: reading, as for every app. An app with its own sandbox writes the maps of its user namespaces and `oom_score_adj` of
+/// its children (PANPAK-FORMAT.md §9.10), so in the view, and only there, its profile adds the right to write and truncate files, never to make them.
+/// `/proc/sys` stays read-only by mount.
+fn proc_rights(
+    abi: landlock::ABI,
+    in_view: bool,
+    man: &panpak_core::Manifest,
+) -> landlock::BitFlags<landlock::AccessFs> {
+    use landlock::{Access, AccessFs};
+    let mut rights = AccessFs::from_read(abi);
+    if in_view && panpak_core::inner_sandbox::of(man).is_some_and(|p| p.proc_write) {
+        rights |= AccessFs::from_all(abi) & (AccessFs::WriteFile | AccessFs::Truncate);
+    }
+    rights
 }
 
 /// Network (V4+), scope (V6+), Unix sockets (V9): only if the ABI offers them,
@@ -1795,7 +1834,12 @@ fn build_ruleset(
     }
     for p in ["/usr", "/lib", "/lib64", "/etc", "/proc", "/sys", "/run"] {
         if let Some(fd) = rule_fd(Path::new(p)) {
-            rs = rs.add_rule(PathBeneath::new(fd, AccessFs::from_read(abi)))?;
+            let rights = if p == "/proc" {
+                proc_rights(abi, access.in_view, man)
+            } else {
+                AccessFs::from_read(abi)
+            };
+            rs = rs.add_rule(PathBeneath::new(fd, rights))?;
         }
     }
     // Rights on /dev: every right but `Refer`, and the device ioctl right (Landlock V5) only where it is named.
@@ -1852,8 +1896,20 @@ fn build_ruleset(
         if let Some(fd) = rule_fd(Path::new("/dev/shm")) {
             rs = rs.add_rule(PathBeneath::new(fd, dev_rw))?;
         }
+        rs = add_camera_rules(
+            rs,
+            &access.cameras,
+            AccessFs::ReadFile | AccessFs::WriteFile | dev_ioctl,
+        )?;
+        // Programs find the cameras by listing `/dev` (Chromium looks for `video*` there; opening by name works without it). Only in the view, whose
+        // `/dev` is its own minimal one: the listing of the host's `/dev` would name every device of the machine.
+        if access.in_view && !access.cameras.is_empty() {
+            if let Some(fd) = rule_fd(Path::new("/dev")) {
+                rs = rs.add_rule(PathBeneath::new(fd, AccessFs::ReadDir))?;
+            }
+        }
     } else if let Some(fd) = rule_fd(Path::new("/dev")) {
-        // Whole /dev (the kernel refused the single nodes): no device ioctls, except the GPU and the ptys below.
+        // Whole /dev (the kernel refused the single nodes): no device ioctls, except the ptys, the GPU and the cameras below.
         rs = rs.add_rule(PathBeneath::new(fd, dev_rw))?;
         for node in ["/dev/ptmx", "/dev/pts"] {
             if let Some(fd) = rule_fd(Path::new(node)) {
@@ -1863,6 +1919,7 @@ fn build_ruleset(
         if let Some(fd) = rule_fd(Path::new("/dev/dri")) {
             rs = rs.add_rule(PathBeneath::new(fd, dev_rw | dev_ioctl))?;
         }
+        rs = add_camera_rules(rs, &access.cameras, dev_rw | dev_ioctl)?;
     }
     // Tree: read + execute, NEVER write (blobs are shared
     // across trees and apps: a write would alter them everywhere).
@@ -1990,13 +2047,17 @@ fn build_ruleset(
     }
     for s in socks.iter().filter(|_| new_unix) {
         let path = panpak_core::expand_socket_path(s)?;
-        match panpak_core::open_o_path(&path) {
+        // The socket itself: a folder would cover every socket under it, a link anything (PANPAK-FORMAT.md §9.2).
+        match panpak_core::open_socket_o_path(&path) {
             Ok(fd) => {
                 let access = AccessFs::ReadFile | AccessFs::WriteFile | AccessFs::ResolveUnix;
                 rs = rs.add_rule(PathBeneath::new(fd, access))?;
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 eprintln!("panpak: socket {s} absent, rule omitted (access remains denied)")
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::InvalidInput => {
+                eprintln!("panpak: {s} is not a socket (a folder, a link or a file), rule omitted (access remains denied)")
             }
             Err(e) => {
                 eprintln!("panpak: WARNING: socket {s}: rule omitted ({e}); access remains denied")
@@ -2185,11 +2246,22 @@ fn gtk_dark_theme(query: Option<InterfaceQuery>) -> Option<String> {
     ok.then(|| format!("{theme}:dark"))
 }
 
-/// True if the file starts with the ELF magic. Decides whether to use the included loader.
-fn is_elf(path: &Path) -> Result<bool> {
+/// True if the file `rel` of the tree is a regular file that starts with the ELF magic. Decides whether to use the included loader. The file is
+/// opened through the tree (`treefs`): a path that leads out of it is an error. The program is started by its path afterwards; the tree is
+/// read-only, so the file checked here is the one that runs.
+fn is_elf(tree: &Path, rel: &Path, app_id: &str) -> Result<bool> {
     use std::io::Read;
     let mut magic = [0u8; 4];
-    let mut f = File::open(path)?;
+    let mut f = match panpak_core::treefs::Tree::open(tree)?.open_regular(rel) {
+        Ok(f) => f,
+        Err(e) if e.raw_os_error() == Some(libc::EXDEV) => {
+            bail!(
+                "{}: a link on the way leads out of the tree of the app, so the program is not started; repair the app with: panpak repair {app_id}",
+                rel.display()
+            )
+        }
+        Err(e) => return Err(anyhow::Error::new(e).context(format!("open {}", rel.display()))),
+    };
     let n = f.read(&mut magic)?;
     Ok(n == 4 && magic == *b"\x7fELF")
 }
@@ -2490,6 +2562,12 @@ fn stage(what: &str) {
 
 fn main() {
     let _ = STARTED.set(std::time::Instant::now());
+    // Read once and taken out of the environment of this process, so that nothing it starts (the opener's `xdg-open`, `panpak rollback --ask`,
+    // another app) inherits the choice: it is for this start only.
+    let _ = ASKED_WITHOUT_OWN_SANDBOX
+        .set(std::env::var_os(WITHOUT_OWN_SANDBOX).is_some_and(|v| v == "1"));
+    // SAFETY: the first thing of `main`, before any thread of this process exists.
+    unsafe { std::env::remove_var(WITHOUT_OWN_SANDBOX) };
     if let Err(e) = real_main() {
         if panpak_core::is_storage_full(&e) {
             eprintln!("out of space: free disk space and retry");
@@ -2559,6 +2637,7 @@ fn existing_tree(store: &Path, root: &[u8; 32]) -> Result<PathBuf> {
 fn read_tree_licenses(tree: &Path, raw_index: &[u8]) -> Result<Vec<(String, Vec<u8>)>> {
     const MAX_TOTAL: usize = 16 << 20;
     let (_chunks, entries) = parse_index(raw_index)?;
+    let tree_fs = panpak_core::treefs::Tree::open(tree)?;
     let mut out = Vec::new();
     let mut total = 0usize;
     for e in &entries {
@@ -2568,8 +2647,9 @@ fn read_tree_licenses(tree: &Path, raw_index: &[u8]) -> Result<Vec<(String, Vec<
         let Ok(rest) = e.path.strip_prefix(panpak_core::LICENSES_DIR) else {
             continue;
         };
-        let data =
-            fs::read(tree.join(&e.path)).with_context(|| format!("read {}", e.path.display()))?;
+        let data = tree_fs
+            .read(&e.path)
+            .with_context(|| format!("read {}", e.path.display()))?;
         total += data.len();
         ensure!(total <= MAX_TOTAL, "embedded licenses too large");
         out.push((rest.to_string_lossy().into_owned(), data));
@@ -3071,6 +3151,11 @@ fn real_main() -> Result<()> {
         println!("{}", panpak_core::RUNTIME_ABI);
         return Ok(());
     }
+    // --build-version: the version and the date of this build, for `panpak build` when the stub beside it is the installed runtime (works on a bare stub too).
+    if args.get(1).map(|s| s.as_str()) == Some("--build-version") {
+        println!("{}", env!("PANPAK_BUILD_VERSION"));
+        return Ok(());
+    }
     // The receiver of the open channel (see receiver.rs): started by the outer stub with its two sockets.
     if args.get(1).map(|s| s.as_str()) == Some(receiver::FLAG) {
         return receiver::main_receiver();
@@ -3257,6 +3342,9 @@ fn real_main() -> Result<()> {
     let in_view =
         view_usable && !std::env::var_os("PANPAK_SOCKET_PROBE").is_some_and(|v| !v.is_empty());
     without_view_refused(&man, &tree, &entries, in_view)?;
+    own_sandbox_without_view_refused(&man, in_view)?;
+    // After the refusal, which reads the manifest as it was signed: a start without protection is still a start in the view.
+    let own_sandbox_off = without_own_sandbox(&mut man);
 
     // On cache hit, no bundle inventory or transitive parsing when warm.
     // Signature/pin/stub/index verified above; Landlock applied below.
@@ -3373,12 +3461,13 @@ fn real_main() -> Result<()> {
         stage("theme answered");
     }
     let launch = man.launch.as_ref();
-    let launch_args = launch
+    let mut launch_args = launch
         .and_then(|l| l.args.as_deref())
         .unwrap_or_default()
         .iter()
         .map(|a| app_dirs.expand(a))
         .collect::<Result<Vec<_>>>()?;
+    launch_args.extend(own_sandbox_off.map(String::from));
     let launch_env = launch
         .and_then(|l| l.env.as_ref())
         .into_iter()
@@ -3400,11 +3489,13 @@ fn real_main() -> Result<()> {
         Some((_, v, _)) => format!("{v}:{data_dirs}"),
         None => data_dirs,
     };
+    // The entry is checked through the tree before it is started (`is_elf`), whether the included loader runs it or not.
+    let entry_elf = is_elf(&tree, Path::new(&man.app.entry), &man.app.id)?;
     let mut cmd = match &plan.loader {
         // Included glibc: all of user-space uses it, loader included.
         // BUT only if the entry is an ELF: a script passed to ld.so would die
         // with "invalid ELF header" (found with the GTK test: entry was a wrapper).
-        Some(loader) if is_elf(&tree.join(&man.app.entry))? => {
+        Some(loader) if entry_elf => {
             let mut c = Command::new(loader);
             c.arg("--library-path").arg(&ld_path);
             c.arg(tree.join(&man.app.entry));
@@ -3422,6 +3513,17 @@ fn real_main() -> Result<()> {
     // the manifest's `[launch]` `env`, which may set the name itself (the `[env]` table cannot: its list does not hold it).
     if view_usable && panpak_core::gio_local_vfs(man.permissions.as_ref()) {
         cmd.env("GIO_USE_VFS", "local");
+    }
+    // With `audio` the view holds only the socket of the PulseAudio protocol: a client configuration of the user that names another server
+    // would send the app past it (PANPAK-FORMAT.md §9.1). Set before `[launch]` `env`, like the name above.
+    if view_usable {
+        if let Some(v) = panpak_core::pulse_server(
+            man.permissions.as_ref(),
+            runtime_dir.as_deref(),
+            &access.sockets,
+        ) {
+            cmd.env("PULSE_SERVER", v);
+        }
     }
     cmd.env("XDG_CONFIG_HOME", &app_dirs.config)
         .env("XDG_DATA_HOME", &app_dirs.data)
@@ -3470,7 +3572,13 @@ fn real_main() -> Result<()> {
     cmd.args(&launch_args)
         .args(&app_args)
         .env("PANPAK_APP_ID", &man.app.id)
-        .env_remove("PANPAK_SOCKET_PROBE");
+        .env_remove("PANPAK_SOCKET_PROBE")
+        .env_remove(WITHOUT_OWN_SANDBOX);
+    if own_sandbox_off.is_some() {
+        cmd.env(OWN_SANDBOX_MARK.0, OWN_SANDBOX_MARK.1);
+    } else {
+        cmd.env_remove(OWN_SANDBOX_MARK.0);
+    }
     match &ld_env {
         Some(v) => cmd.env("LD_LIBRARY_PATH", v),
         None => cmd.env_remove("LD_LIBRARY_PATH"),
@@ -3596,14 +3704,14 @@ fn real_main() -> Result<()> {
     }
     // Without the view there is no network namespace to take the network away with, and Landlock only covers TCP: an app in protected mode (internet not
     // turned back on) gets no IP socket at all, so no datagram, no name lookup and no connection leaves it (its loopback goes too).
-    exec_filtered(&mut cmd, &man, protected != Some(false))
+    exec_filtered(&mut cmd, &man, protected != Some(false), None)
 }
 
 /// Is the entry a script (not an ELF program)? From the signed index when the entry is a file of it (no system call); a link is followed on the disk.
 fn entry_is_script(entries: &[Entry], entry: &str, tree: &Path) -> bool {
     match entries.iter().find(|e| e.path == Path::new(entry)) {
         Some(e) if matches!(e.kind, Kind::File { .. }) => !e.info.is_elf(),
-        _ => !is_elf(&tree.join(entry)).unwrap_or(true),
+        _ => !is_elf(tree, Path::new(entry), "").unwrap_or(true),
     }
 }
 
@@ -3629,16 +3737,17 @@ struct EnvStart<'a> {
 /// `MAX_FAILURES` in a row no new probe is made. `panpak doctor --fix` forgets both.
 fn recorded_environment(r: &EnvStart, cmd: &Command) -> Option<panpak_core::envrecord::Accepted> {
     use panpak_core::envrecord::{self as er, Failures, Key, Record};
-    let entry = r.tree.join(&r.man.app.entry);
-    let key = Key::of(r.root, r.man, &entry, &|k| std::env::var(k).ok()).ok()?;
+    let key = Key::of(r.root, r.man, r.tree, &|k| std::env::var(k).ok()).ok()?;
     let earlier = er::read(r.store, r.root).filter(|rec| rec.key == key);
     if let Some(rec) = &earlier {
         if rec.stops_probes() {
             return None;
         }
         if let Some(acc) = &rec.accepted {
-            return Some(acc.clone())
-                .filter(|a| fs::metadata(r.tree.join(&a.program)).is_ok_and(|m| m.is_file()));
+            return Some(acc.clone()).filter(|a| {
+                panpak_core::treefs::Tree::open(r.tree)
+                    .is_ok_and(|t| t.is_file(Path::new(&a.program)))
+            });
         }
     }
     let failed_before = earlier.and_then(|rec| rec.failed).map_or(0, |f| f.count);
@@ -3705,6 +3814,7 @@ fn recorded_environment(r: &EnvStart, cmd: &Command) -> Option<panpak_core::envr
     let mut store_paths = r.plan.ld_path.clone();
     store_paths.extend(r.plan.loader.clone());
     stage("probe of the start script");
+    let entry = r.tree.join(&r.man.app.entry);
     let probe = envprobe::Probe {
         tree: r.tree,
         man: r.man,
@@ -3752,12 +3862,14 @@ fn recorded_environment(r: &EnvStart, cmd: &Command) -> Option<panpak_core::envr
         .first()
         .and_then(|o| er::script_library_path(o, &start))
     {
-        let checked = er::check_libraries(
-            &real_tree.join(&acc.program),
-            &real_tree,
-            &r.plan.ld_path,
-            &path,
-        );
+        // The library path of the runtime as the program gets it: its own folder first when the plan says so (PANPAK-FORMAT.md §7.1), then the farm.
+        let program = real_tree.join(&acc.program);
+        let mut runtime_dirs: Vec<PathBuf> = Vec::new();
+        if r.plan.own_folder_first {
+            runtime_dirs.extend(program.parent().map(Path::to_path_buf));
+        }
+        runtime_dirs.extend(r.plan.ld_path.iter().cloned());
+        let checked = er::check_libraries(&program, &real_tree, &runtime_dirs, &path);
         stage("libraries checked without the library path of the start script");
         if let Err(why) = checked {
             return refuse(why);
@@ -3834,26 +3946,136 @@ fn without_view_refused(
     if n == 0 {
         return Ok(());
     }
+    Err(needs_view(man))
+}
+
+/// The refusal of a start that needs the isolated view (`PANPAK-E2009`, PANPAK-FORMAT.md §7.4), in the words of the person.
+fn needs_view(man: &panpak_core::Manifest) -> anyhow::Error {
     use panpak_core::{
         i18n::{fill, tr},
         messages as m,
     };
     let name: String = man.app.name.chars().filter(|c| !c.is_control()).collect();
-    Err(coded(
+    coded(
         ErrorCode::E2009,
         fill(&tr(m::START_NEEDS_VIEW), &[("name", name)]),
-    ))
+    )
+}
+
+/// The variable with which the outer stub starts itself again after "Start without protection" (PANPAK-FORMAT.md §9.10). It is never passed to the app.
+const WITHOUT_OWN_SANDBOX: &str = "PANPAK_WITHOUT_OWN_SANDBOX";
+/// Whether this start came with `WITHOUT_OWN_SANDBOX`, read by `main` before anything else.
+static ASKED_WITHOUT_OWN_SANDBOX: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+/// The mark in the environment of an app started without its own sandbox by the person, for `inspect`.
+const OWN_SANDBOX_MARK: (&str, &str) = ("PANPAK_OWN_SANDBOX", "off-by-you");
+
+/// The variables of the app that go to `bwrap` too: the id of the app and the mark of a start without protection. `inspect` reads them in the
+/// init of the view, since an app may rewrite the area of its own environment (Chromium does, for its process title).
+fn view_env(app_env: &[(String, String)]) -> Vec<(String, String)> {
+    app_env
+        .iter()
+        .filter(|(k, _)| k == "PANPAK_APP_ID" || k == OWN_SANDBOX_MARK.0)
+        .cloned()
+        .collect()
+}
+
+/// What the outer stub does after the verification closed the view: the window ("Cancel", the default, and "Start without protection") through the `panpak`
+/// of the store; on the second button, this stub again with the same arguments and `WITHOUT_OWN_SANDBOX`, for that start only. Without the `panpak` of the
+/// store (a package that is not installed) only the text of the window, on the terminal, and the start ends.
+fn own_sandbox_not_on(
+    man: &panpak_core::Manifest,
+    watch: Option<(PathBuf, String)>,
+) -> Box<dyn FnOnce(&str)> {
+    let name: String = man.app.name.chars().filter(|c| !c.is_control()).collect();
+    Box::new(move |why: &str| {
+        use panpak_core::{
+            i18n::{fill, tr},
+            messages as m,
+        };
+        if panpak_core::debug_enabled() {
+            eprintln!("panpak: debug: own sandbox not on: {why}");
+        }
+        // The terminal says it too: without a window (no display, no tool) the start ends with this line.
+        eprintln!(
+            "panpak: {}",
+            fill(&tr(m::OWN_SANDBOX_NOT_ACTIVE), &[("name", name)])
+        );
+        let again = watch.as_ref().is_some_and(|(panpak, id)| {
+            Command::new(panpak)
+                .args(["own-sandbox-ask", id])
+                .stdin(std::process::Stdio::null())
+                .status()
+                .is_ok_and(|s| s.code() == Some(0))
+        });
+        if !again {
+            std::process::exit(1);
+        }
+        let mut args = std::env::args_os();
+        let arg0 = args.next().unwrap_or_default();
+        let err = Command::new("/proc/self/exe")
+            .arg0(arg0)
+            .args(args)
+            .env(WITHOUT_OWN_SANDBOX, "1")
+            .exec();
+        eprintln!("panpak: cannot start again: {err}");
+        std::process::exit(1);
+    })
+}
+
+/// A start after "Start without protection" (`WITHOUT_OWN_SANDBOX` is 1): for this start the app has no profile (no shape, no right on `/proc`: the filter and the
+/// Landlock rules of an app without `inner_sandbox`, the view whole), and it gets the argument that turns its own sandbox off. Returns that argument, or None for
+/// a start as usual (the variable is ignored for an app without a profile).
+fn without_own_sandbox(man: &mut panpak_core::Manifest) -> Option<&'static str> {
+    without_own_sandbox_if(
+        ASKED_WITHOUT_OWN_SANDBOX.get().copied().unwrap_or(false),
+        man,
+    )
+}
+
+fn without_own_sandbox_if(asked: bool, man: &mut panpak_core::Manifest) -> Option<&'static str> {
+    let profile = panpak_core::inner_sandbox::of(man)?;
+    if !asked {
+        return None;
+    }
+    if let Some(p) = man.permissions.as_mut() {
+        p.inner_sandbox = None;
+    }
+    use panpak_core::{
+        i18n::{fill, tr},
+        messages as m,
+    };
+    let name: String = man.app.name.chars().filter(|c| !c.is_control()).collect();
+    eprintln!(
+        "panpak: {}",
+        fill(&tr(m::OWN_SANDBOX_STARTED_WITHOUT), &[("name", name)])
+    );
+    Some(profile.pages.off)
+}
+
+/// An app with its own sandbox (`inner_sandbox`, PANPAK-FORMAT.md §9.10) never starts without the isolated view: there the permission would open
+/// nothing, and the filter and the Landlock rules would be those of every app.
+fn own_sandbox_without_view_refused(man: &panpak_core::Manifest, in_view: bool) -> Result<()> {
+    if in_view || panpak_core::inner_sandbox::of(man).is_none() {
+        return Ok(());
+    }
+    Err(needs_view(man))
 }
 
 /// The last step before the app: the seccomp filter, then the exec. Nothing may come between the two, and every
 /// path that starts an app goes through here, so the filter (and `no_new_privs`) is in place for the app and
-/// for everything it runs. Does not return on success.
-fn exec_filtered(cmd: &mut Command, man: &panpak_core::Manifest, inet: bool) -> Result<()> {
-    panpak_core::seccomp::install_options(
+/// for everything it runs. `profile` (the shapes of the app's own sandbox) is given only by the inner stub, in the view. Does not return on success.
+fn exec_filtered(
+    cmd: &mut Command,
+    man: &panpak_core::Manifest,
+    inet: bool,
+    profile: Option<&'static panpak_core::inner_sandbox::Profile>,
+) -> Result<()> {
+    panpak_core::seccomp::install_for(
         man.permissions
             .as_ref()
             .is_some_and(|p| p.devices.as_ref().is_some_and(|d| !d.is_empty())),
         inet,
+        profile,
     )?;
     stage("seccomp installed, executing the app");
     let err = cmd.exec(); // Replaces the process.
@@ -3909,6 +4131,7 @@ fn library_path_env(
         tree,
         &farm,
         &plan.ld_path,
+        plan.own_folder_first,
     )?))
 }
 
@@ -3922,7 +4145,7 @@ fn library_path_env_or_refuse(
     plan: &panpak_core::abi::Plan,
 ) -> Result<Option<std::ffi::OsString>> {
     let v = library_path_env(store, tree, root, man, plan)?;
-    if v.is_none() && is_elf(&tree.join(&man.app.entry))? {
+    if v.is_none() && is_elf(tree, Path::new(&man.app.entry), &man.app.id)? {
         return Err(panpak_core::libpath::no_links_error());
     }
     Ok(v)
@@ -3963,8 +4186,13 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         .flatten()
     {
         let path = panpak_core::expand_socket_path(s)?;
-        if path.exists() {
+        // Only a socket itself is put in the view (PANPAK-FORMAT.md §9.2).
+        if panpak_core::is_socket_path(&path) {
             sockets.push(path);
+        } else if path.symlink_metadata().is_ok() {
+            eprintln!(
+                "panpak: {s} is not a socket (a folder, a link or a file), left out of the view"
+            );
         }
     }
     // The Wayland socket of the app: a socket of its own that the compositor knows as sandboxed, when it can.
@@ -4031,7 +4259,14 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
     };
     let stub = std::env::current_exe().context("path of the stub")?;
     let mut ro_wanted: Vec<PathBuf> = vec![ctx.tree.to_path_buf(), stub.clone()];
-    ro_wanted.extend(ctx.store_paths.iter().cloned());
+    // A path of the store below the tree (the program, an included loader, a folder of libraries) is already in the view with the tree. It is
+    // not resolved on the host: a link on its way that led out of the tree would make the view show a path of the host.
+    ro_wanted.extend(
+        ctx.store_paths
+            .iter()
+            .filter(|p| !p.starts_with(ctx.tree))
+            .cloned(),
+    );
     ro_wanted.extend(ctx.access.ro.iter().cloned());
     let mut xauthority = None;
     if x11 {
@@ -4217,6 +4452,8 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         x11_access: x11,
         no_network: !panpak_core::network_requested(ctx.man.permissions.as_ref()),
         tree_link: Some(ctx.tree.to_path_buf()),
+        cameras: ctx.access.cameras.clone(),
+        env: Vec::new(),
         stub,
         fd: -1,
     };
@@ -4262,6 +4499,7 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
             .collect(),
         allow_unfiltered: ctx.allow_unfiltered,
         home_list: ctx.access.home_list.clone(),
+        cameras: ctx.access.cameras.clone(),
         exec: ctx
             .runtime_dir
             .map(|rt| vec![rt.join(opener::BIN_DIR)])
@@ -4295,7 +4533,11 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         }
     });
     let fd = view::job_memfd(&job)?;
-    let plan = view::ViewPlan { fd, ..plan };
+    let plan = view::ViewPlan {
+        fd,
+        env: view_env(&job.env_set),
+        ..plan
+    };
     let exit = ctx.exit_job.clone();
     let watch = ctx.watch.clone();
     // The log is the one of the last start only: the one of the start before is gone now.
@@ -4311,9 +4553,14 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     let exit_lock = ctx.early_lock.and_then(|f| f.try_clone().ok());
+    // An app with its own sandbox: the outer stub stays to verify it (PANPAK-FORMAT.md §9.10).
+    let own = panpak_core::inner_sandbox::of(ctx.man).map(|profile| view::OwnSandbox {
+        profile,
+        not_on: own_sandbox_not_on(ctx.man, watch.clone()),
+    });
     // The lock of the shared folders must outlive bwrap, so the outer stub stays whenever there is one, and whenever there is work for the end.
     match (opener_server, shared, dbus, wayland) {
-        (None, None, None, None) if exit.is_none() && watch.is_none() => {
+        (None, None, None, None) if exit.is_none() && watch.is_none() && own.is_none() => {
             match view::exec_bwrap(&plan)? {}
         }
         (server, shared, dbus, wayland) => match view::run_bwrap(
@@ -4354,6 +4601,7 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
                     }
                 }
             },
+            own,
         )? {},
     }
 }
@@ -4602,6 +4850,7 @@ fn run_inner(fd: i32) -> Result<()> {
         in_view: true,
         home_list: job.home_list.clone(),
         exec: job.exec.clone(),
+        cameras: job.cameras.clone(),
         ..Access::default()
     };
     let open = job.open.as_ref().map(|o| {
@@ -4634,7 +4883,16 @@ fn run_inner(fd: i32) -> Result<()> {
         // SAFETY: a write of a buffer of this length on a descriptor the outer stub gave for it; a failed write only leaves the mark out.
         let _ = unsafe { libc::write(fd, mark.as_ptr().cast(), mark.len()) };
     }
-    exec_filtered(&mut job.to_command(), &job.manifest, true)
+    // An app with its own sandbox (PANPAK-FORMAT.md §9.10): a test child makes a user namespace in the view before the app starts. The cause of a
+    // failure is a permission of the system, and the person is told as for a package that needs the view.
+    let profile = panpak_core::inner_sandbox::of(&job.manifest);
+    if let Some(p) = profile {
+        if !panpak_core::inner_sandbox::test_child(p.probe) {
+            return Err(needs_view(&job.manifest));
+        }
+        stage("inner: a user namespace can be made in the view");
+    }
+    exec_filtered(&mut job.to_command(), &job.manifest, true, profile)
 }
 
 #[cfg(test)]
@@ -4687,6 +4945,7 @@ mod tests {
             "QT_QPA_PLATFORMTHEME",
             "GIO_USE_VFS",
             "GTK_USE_PORTAL",
+            "IBUS_USE_PORTAL",
             "AT_SPI_BUS_ADDRESS",
             "PATH",
             "XDG_DATA_DIRS",
@@ -4864,6 +5123,170 @@ mod tests {
             "a package with no program under /t starts without the view as before"
         );
         let _ = fs::remove_dir_all(&tree);
+    }
+
+    #[test]
+    fn an_app_with_its_own_sandbox_starts_only_in_the_view() {
+        let (_, key) = test_keypair();
+        let mut man: panpak_core::Manifest =
+            toml::from_str(std::str::from_utf8(&fake_toml(&key, "")).unwrap()).unwrap();
+        assert!(
+            own_sandbox_without_view_refused(&man, false).is_ok(),
+            "no inner_sandbox: as before"
+        );
+        man.permissions = Some(panpak_core::Permissions {
+            inner_sandbox: Some("chromium".into()),
+            ..Default::default()
+        });
+        assert!(own_sandbox_without_view_refused(&man, true).is_ok());
+        let e = own_sandbox_without_view_refused(&man, false).unwrap_err();
+        assert_eq!(
+            panpak_core::code_of(&e, ErrorCode::E0000),
+            ErrorCode::E2009,
+            "{e:#}"
+        );
+        assert!(format!("{e:#}").contains("panpak doctor"), "{e:#}");
+        // A value that this panpak does not know has no profile: the validation refuses it before (`update panpak`), and nothing is opened.
+        man.permissions = Some(panpak_core::Permissions {
+            inner_sandbox: Some("unknown".into()),
+            ..Default::default()
+        });
+        assert!(panpak_core::inner_sandbox::of(&man).is_none());
+    }
+
+    #[test]
+    fn proc_is_writable_only_in_the_view_and_only_with_a_profile() {
+        use landlock::AccessFs;
+        let (_, key) = test_keypair();
+        let plain: panpak_core::Manifest =
+            toml::from_str(std::str::from_utf8(&fake_toml(&key, "")).unwrap()).unwrap();
+        let mut own = plain.clone();
+        own.permissions = Some(panpak_core::Permissions {
+            inner_sandbox: Some("chromium".into()),
+            ..Default::default()
+        });
+        for abi in [
+            landlock::ABI::V1,
+            landlock::ABI::V3,
+            landlock::ABI::V6,
+            landlock::ABI::V9,
+        ] {
+            let read = AccessFs::from_read(abi);
+            assert_eq!(
+                proc_rights(abi, true, &plain),
+                read,
+                "no profile, in the view"
+            );
+            assert_eq!(proc_rights(abi, false, &plain), read, "no profile, no view");
+            assert_eq!(
+                proc_rights(abi, false, &own),
+                read,
+                "a profile without the view opens nothing"
+            );
+            let r = proc_rights(abi, true, &own);
+            assert!(r.contains(AccessFs::WriteFile), "{abi:?}");
+            assert_eq!(
+                r.contains(AccessFs::Truncate),
+                abi >= landlock::ABI::V3,
+                "{abi:?}: Truncate exists from V3"
+            );
+            // Never the right to make, remove or link files, nor to run them.
+            assert_eq!(
+                r & !(read | AccessFs::WriteFile | AccessFs::Truncate),
+                landlock::BitFlags::empty(),
+                "{abi:?}"
+            );
+        }
+    }
+
+    const CHROMIUM_PROBE: u32 = panpak_core::inner_sandbox::CHROMIUM.probe;
+
+    /// The shapes are named in the profiles and nowhere else (the owner's requirement of 2026-12-14): the code of the filter and of the stub names
+    /// no namespace kind.
+    #[test]
+    fn no_shape_is_named_outside_the_profiles() {
+        let code = |text: &'static str| text.split("\n#[cfg(test)]\nmod tests").next().unwrap();
+        let stub = code(include_str!("main.rs"));
+        let filter = code(include_str!("../../panpak-core/src/seccomp.rs"));
+        for kind in [
+            "CLONE_NEWPID",
+            "CLONE_NEWNET",
+            "CLONE_NEWIPC",
+            "CLONE_NEWUTS",
+            "CLONE_NEWCGROUP",
+            "CLONE_NEWNS",
+        ] {
+            assert!(!stub.contains(kind), "the stub names {kind}");
+            assert!(!filter.contains(kind), "the filter names {kind}");
+        }
+        assert!(
+            !filter.contains("CLONE_NEWUSER"),
+            "the filter names CLONE_NEWUSER"
+        );
+        assert!(
+            !stub.contains("CLONE_NEWUSER"),
+            "the stub names CLONE_NEWUSER (the test child is inner_sandbox::test_child)"
+        );
+    }
+
+    #[test]
+    fn the_id_and_the_mark_go_to_bwrap_and_nothing_else_of_the_app() {
+        let e = |k: &str, v: &str| (k.to_string(), v.to_string());
+        let app = [
+            e("PANPAK_APP_ID", "org.x"),
+            e("LD_LIBRARY_PATH", "/t/lib"),
+            e("PANPAK_OWN_SANDBOX", "off-by-you"),
+            e("GTK_THEME", "Adwaita:dark"),
+        ];
+        assert_eq!(
+            super::view_env(&app),
+            [
+                e("PANPAK_APP_ID", "org.x"),
+                e("PANPAK_OWN_SANDBOX", "off-by-you")
+            ]
+        );
+        assert_eq!(super::view_env(&app[1..2]), []);
+    }
+
+    #[test]
+    fn a_start_without_protection_drops_the_profile_and_turns_the_sandbox_of_the_app_off() {
+        let (_, key) = test_keypair();
+        let plain: panpak_core::Manifest =
+            toml::from_str(std::str::from_utf8(&fake_toml(&key, "")).unwrap()).unwrap();
+        let mut own = plain.clone();
+        own.permissions = Some(panpak_core::Permissions {
+            inner_sandbox: Some("chromium".into()),
+            ..Default::default()
+        });
+        // Not asked: as usual.
+        let mut m = own.clone();
+        assert_eq!(without_own_sandbox_if(false, &mut m), None);
+        assert!(panpak_core::inner_sandbox::of(&m).is_some());
+        // Asked: no profile for this start (so no shape, no right on /proc, no verification), and the argument of the profile.
+        let mut m = own.clone();
+        assert_eq!(without_own_sandbox_if(true, &mut m), Some("--no-sandbox"));
+        assert!(panpak_core::inner_sandbox::of(&m).is_none());
+        assert_eq!(
+            seccomp_program_of(&m),
+            seccomp_program_of(&plain),
+            "the filter of an app without inner_sandbox"
+        );
+        // An app without a profile ignores the variable.
+        let mut m = plain.clone();
+        assert_eq!(without_own_sandbox_if(true, &mut m), None);
+    }
+
+    fn seccomp_program_of(m: &panpak_core::Manifest) -> Vec<panpak_core::seccomp::Insn> {
+        panpak_core::seccomp::build_for(false, true, panpak_core::inner_sandbox::of(m)).unwrap()
+    }
+
+    #[test]
+    fn the_test_child_of_a_user_namespace_ends_with_an_answer() {
+        // The answer depends on the system (user namespaces, the restrictions of the security module); it must come, and be the same twice.
+        assert_eq!(
+            panpak_core::inner_sandbox::test_child(CHROMIUM_PROBE),
+            panpak_core::inner_sandbox::test_child(CHROMIUM_PROBE)
+        );
     }
 
     /// Input for `sign_and_assemble` (struct instead of 8 positional params).
@@ -6053,9 +6476,10 @@ mod tests {
                 .collect();
         let old_names =
             panpak_core::patch::libraries_by_name(old_files.iter().map(|p| p.as_path()));
+        let old_tree_fs = panpak_core::treefs::Tree::open(&old_tree).unwrap();
         let ps = PatchSource {
             dir: &dl,
-            old_tree: &old_tree,
+            old_tree: &old_tree_fs,
             old_files: &old_files,
             old_names: &old_names,
         };
@@ -6531,9 +6955,10 @@ mod tests {
         let rh = hex(&root);
         let farm = store.join("farms").join(&rh);
         fs::create_dir_all(&farm).unwrap();
-        let plan = panpak_core::abi::Plan {
+        let mut plan = panpak_core::abi::Plan {
             loader: None,
             ld_path: vec![farm.clone(), tree.join("lib")],
+            own_folder_first: false,
         };
         // No mark in the root of the tree: no value at all (there is no absolute list any more).
         assert!(library_path_env(&store, &tree, &root, &man, &plan)
@@ -6552,10 +6977,20 @@ mod tests {
             v.to_str().unwrap(),
             format!("/$ORIGIN/{name}/.farm:/$ORIGIN/{name}/lib")
         );
+        // The libraries of the folders of the programs are the chosen ones: the folder of the program comes first.
+        plan.own_folder_first = true;
+        let v = library_path_env(&store, &tree, &root, &man, &plan)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            v.to_str().unwrap(),
+            format!("/$ORIGIN:/$ORIGIN/{name}/.farm:/$ORIGIN/{name}/lib")
+        );
         // A program (an ELF entry) with no mark is refused: no absolute list to fall back on.
         let plan0 = panpak_core::abi::Plan {
             loader: None,
             ld_path: vec![farm.clone()],
+            own_folder_first: false,
         };
         let man_elf: panpak_core::Manifest = toml::from_str(
             "[app]\nid = \"org.example.elf\"\nname = \"A\"\nversion = \"1\"\nentry = \"prog\"\n",
@@ -6683,6 +7118,79 @@ mod tests {
             fake_panpak_with_links(&dir, "c.panpak", &[("a", "b/passwd"), ("b", "..")]);
         let mut f = File::open(&path).unwrap();
         assert!(materialize(&mut f, &dir.join("store"), &root, &chunks, &entries).is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Two links that are each inside lead out together: `x/b` leads to the root, and the `..` after it in `x/a` steps above
+    /// it. A check that resolves `..` on the names (`x/b/../y` = `x/y`) accepted them; the kernel follows `b` first. The deeper
+    /// pair climbs any number of levels. Each is refused, and nothing is left in the store's trees.
+    #[test]
+    fn materialize_rejects_links_that_leave_together() {
+        for (tag, links) in [
+            ("pair", vec![("x/b", ".."), ("x/a", "b/../y")]),
+            (
+                "deep",
+                vec![("d1/d2/d3/b", "../../.."), ("d1/d2/d3/a", "b/../../../y")],
+            ),
+            ("dir", vec![("x/b", ".."), ("x/a", "b/../outside/f")]),
+            // Through `.farm`, which install adds to the root and which leads out of the tree.
+            ("farm", vec![("x/b", ".."), ("x/a", "b/.farm/../../..")]),
+        ] {
+            let dir = tmpdir(&format!("link-pair-{tag}"));
+            let (path, root, chunks, entries) = fake_panpak_with_links(&dir, "p.panpak", &links);
+            let mut f = File::open(&path).unwrap();
+            let e =
+                materialize(&mut f, &dir.join("store"), &root, &chunks, &entries).expect_err(tag);
+            assert!(
+                format!("{e:#}").contains("symlink chain escapes root"),
+                "{tag}: {e:#}"
+            );
+            assert!(!dir.join("store/trees").join(hex(&root)).exists(), "{tag}");
+            let _ = fs::remove_dir_all(&dir);
+        }
+        // A loop of links.
+        let dir = tmpdir("link-pair-loop");
+        let (path, root, chunks, entries) =
+            fake_panpak_with_links(&dir, "l.panpak", &[("l1", "l2"), ("l2", "l1")]);
+        let mut f = File::open(&path).unwrap();
+        let e = materialize(&mut f, &dir.join("store"), &root, &chunks, &entries).unwrap_err();
+        assert!(
+            format!("{e:#}").contains("symlink chain too long or cyclic"),
+            "{e:#}"
+        );
+        let _ = fs::remove_dir_all(&dir);
+        // A link named `.complete` (the runtime's mark), even one to a name that does not exist: refused, nothing made through it.
+        let dir = tmpdir("link-complete");
+        let (path, root, chunks, entries) =
+            fake_panpak_with_links(&dir, "c.panpak", &[(".complete", "made")]);
+        let mut f = File::open(&path).unwrap();
+        let e = materialize(&mut f, &dir.join("store"), &root, &chunks, &entries).unwrap_err();
+        assert!(format!("{e:#}").contains("keeps for its mark"), "{e:#}");
+        let _ = fs::remove_dir_all(&dir);
+        // A link that only leads to the root, and one through it that stays inside, are kept.
+        let dir = tmpdir("link-pair-ok");
+        let (path, root, chunks, entries) =
+            fake_panpak_with_links(&dir, "k.panpak", &[("x/b", ".."), ("x/a", "b/x/b")]);
+        let mut f = File::open(&path).unwrap();
+        materialize(&mut f, &dir.join("store"), &root, &chunks, &entries).unwrap();
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// The entry of an installed tree changed by hand into a link out of the tree is not opened, and the start says how to repair the app.
+    #[test]
+    fn an_entry_that_leads_out_of_the_tree_is_not_started() {
+        let dir = tmpdir("entry-out");
+        let tree = dir.join("tree");
+        fs::create_dir_all(tree.join("bin")).unwrap();
+        fs::write(dir.join("outside"), b"\x7fELF and more").unwrap();
+        std::os::unix::fs::symlink("../../outside", tree.join("bin/app")).unwrap();
+        let e = is_elf(&tree, Path::new("bin/app"), "org.example.app").unwrap_err();
+        assert_eq!(
+            e.to_string(),
+            "bin/app: a link on the way leads out of the tree of the app, so the program is not started; repair the app with: panpak repair org.example.app"
+        );
+        fs::write(tree.join("bin/real"), b"\x7fELF and more").unwrap();
+        assert!(is_elf(&tree, Path::new("bin/real"), "org.example.app").unwrap());
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -7961,6 +8469,106 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    /// `/dev` can be listed only in the view and only with camera nodes: the host's `/dev` would name every device of the machine.
+    #[test]
+    fn sandbox_dev_is_listed_only_in_the_view_with_cameras() {
+        if !crate::testutil::alone() {
+            return;
+        }
+        let (dir, panpak, tree, appdata) = fixture_tree("dev-list", "");
+        for (tag, in_view, cameras) in [("noview", false, true), ("nocam", true, false)] {
+            let results = appdata.join(format!("results-{tag}.txt"));
+            let res = fork_lines(&results, |res| {
+                let mut f = File::open(&panpak).map_err(|_| "open panpak")?;
+                let ft = read_footer(&mut f).map_err(|_| "footer")?;
+                let (man, _) = verify(&mut f, &ft).map_err(|_| "verify")?;
+                let access = Access {
+                    rw: vec![appdata.to_path_buf()],
+                    cameras: if cameras {
+                        vec![PathBuf::from("/dev/zero")]
+                    } else {
+                        Vec::new()
+                    },
+                    in_view,
+                    ..Access::default()
+                };
+                let st = apply_landlock(&tree, &access, &man, false, None).map_err(|_| "apply")?;
+                if st.ruleset == landlock::RulesetStatus::NotEnforced {
+                    return Err("notenforced");
+                }
+                res.push(format!("list={}\n", fs::read_dir("/dev").is_ok()));
+                Ok(())
+            });
+            assert!(
+                res.contains("list=false"),
+                "{tag}: /dev must not be listed:\n{res}"
+            );
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A capture device of the category `camera` gets read, write and the device ioctl right; the other plain nodes keep none; in the view `/dev`
+    /// can be listed. `/dev/zero` stands for the camera: the test machine has none, and the right is given by path.
+    #[test]
+    fn sandbox_camera_nodes_get_the_device_ioctl() {
+        if !crate::testutil::alone() {
+            return;
+        }
+        if !require_abi(landlock::ABI::V5, "device ioctl") {
+            return;
+        }
+        let (dir, panpak, tree, appdata) = fixture_tree("camera-ioctl", "");
+        let results = appdata.join("results.txt");
+        let res = fork_lines(&results, |res| {
+            let mut f = File::open(&panpak).map_err(|_| "open panpak")?;
+            let ft = read_footer(&mut f).map_err(|_| "footer")?;
+            let (man, _) = verify(&mut f, &ft).map_err(|_| "verify")?;
+            let access = Access {
+                rw: vec![appdata.to_path_buf()],
+                cameras: vec![PathBuf::from("/dev/zero")],
+                in_view: true,
+                ..Access::default()
+            };
+            let st = apply_landlock(&tree, &access, &man, false, None).map_err(|_| "apply")?;
+            if st.ruleset == landlock::RulesetStatus::NotEnforced {
+                return Err("notenforced");
+            }
+            for node in ["/dev/zero", "/dev/null"] {
+                let Ok(f) = fs::OpenOptions::new().read(true).write(true).open(node) else {
+                    res.push(format!("{node}=noopen\n"));
+                    continue;
+                };
+                let mut buf = [0u8; 64];
+                // SAFETY: TCGETS writes at most a `struct termios` (60 bytes) into the buffer.
+                let r = unsafe { libc::ioctl(f.as_raw_fd(), libc::TCGETS as _, buf.as_mut_ptr()) };
+                let e = std::io::Error::last_os_error().raw_os_error().unwrap_or(-1);
+                res.push(format!(
+                    "{node}={}\n",
+                    if r != 0 && e == libc::EACCES {
+                        "deny"
+                    } else {
+                        "allow"
+                    }
+                ));
+            }
+            res.push(format!("list={}\n", fs::read_dir("/dev").is_ok()));
+            Ok(())
+        });
+        assert!(
+            res.contains("list=true"),
+            "the view's /dev can be listed:\n{res}"
+        );
+        assert!(
+            res.contains("/dev/zero=allow"),
+            "the camera node keeps its ioctls:\n{res}"
+        );
+        assert!(
+            res.contains("/dev/null=deny"),
+            "another node does not:\n{res}"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn sandbox_tree_readonly_app_writable() {
         if !crate::testutil::alone() {
@@ -8301,7 +8909,9 @@ mod tests {
             mpris: None,
             devices: None,
             gvfs: None,
+            printing: None,
             exec_written: None,
+            inner_sandbox: None,
         });
         let access = Access {
             rw: vec![appdata.clone()],
