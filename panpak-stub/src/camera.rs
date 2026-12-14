@@ -139,6 +139,17 @@ mod tests {
         assert!(!captures_only(
             CAP_VIDEO_CAPTURE_MPLANE | CAP_VIDEO_M2M_MPLANE
         ));
+        // Every other side that sends out, by the values of linux/videodev2.h.
+        for out in [0x20, 0x80, 0x200, 0x800, 0x8_0000, 0x40_0000, 0x0800_0000] {
+            assert!(
+                !captures_only(CAP_VIDEO_CAPTURE | out),
+                "an output side {out:#x}"
+            );
+        }
+        // Capture sides that send nothing out: the overlay of capture, VBI capture, metadata capture, streaming.
+        assert!(captures_only(
+            CAP_VIDEO_CAPTURE | 0x4 | 0x10 | 0x0080_0000 | 0x0400_0000
+        ));
     }
 
     #[test]

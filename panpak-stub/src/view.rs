@@ -1111,6 +1111,7 @@ mod tests {
         }
         assert!(pos(&c, &["--dev-bind-try", "/dev/video1", "/dev/video1"]).is_none());
         assert!(pos(&c, &["--dev-bind", "/dev", "/dev"]).is_none());
+        assert!(pos(&c, &["--dev-bind-try", "/dev", "/dev"]).is_none());
         // The host root is never mounted whole, and /var is a new tmpfs with the two links.
         assert!(
             pos(&a, &["--ro-bind", "/", "/"]).is_none() && pos(&a, &["--bind", "/", "/"]).is_none()
