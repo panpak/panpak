@@ -394,6 +394,14 @@ fn added_in(lang: Option<&Catalog>, old: &Manifest, new: &Manifest) -> Vec<Item>
     let mut out = Vec::new();
     // The whole network covers any list of ports, and the note about the other traffic: going from it to ports takes nothing away.
     let had_whole_network = o.iter().any(|x| x.id == "network-any");
+    // The two lists come from the same manifest, so they have the same rows in the same order; a row that sorted or merged translated subjects would break that.
+    debug_assert!(
+        n.len() == shown.len()
+            && n.iter()
+                .zip(&shown)
+                .all(|(a, b)| a.id == b.id && a.subjects.len() == b.subjects.len()),
+        "the rows of one manifest differ between two languages"
+    );
     for (it, mut show) in n.into_iter().zip(shown) {
         if had_whole_network
             && matches!(
