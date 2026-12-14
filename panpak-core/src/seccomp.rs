@@ -429,6 +429,19 @@ pub fn install_options(uevent: bool, inet: bool) -> Result<()> {
     install_program(&build_options(uevent, inet)?)
 }
 
+/// Install on this process a filter that answers `errno` to the system call `nr` and allows every other one (tests of what a filter around
+/// panpak does to it; run them alone, see `testutil::alone`).
+#[cfg(test)]
+pub(crate) fn install_errno_for(nr: i64, errno: i32) -> Result<()> {
+    let prog = vec![
+        stmt(BPF_LD_W_ABS, OFF_NR),
+        jump(BPF_JEQ_K, nr as u32, 0, 1),
+        ret_errno(errno as u32),
+        stmt(BPF_RET_K, SECCOMP_RET_ALLOW),
+    ];
+    install_program(&prog)
+}
+
 fn install_program(prog: &[Insn]) -> Result<()> {
     #[repr(C)]
     struct Fprog {

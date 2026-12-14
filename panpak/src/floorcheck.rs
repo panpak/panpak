@@ -74,7 +74,7 @@ fn run(args: &[String]) -> Result<bool> {
     let tmp = treewriter::TempTree::new_in(&work, "floor-check")?;
     let tree = tmp.path().join("tree");
     let man = unpack(&package, &tree)?;
-    let bundled = abi::bundled_libs(&tree);
+    let bundled = abi::bundled_libs(&panpak_core::treefs::Tree::open(&tree)?);
     let mut passed = 0;
     for root in &roots {
         if check_root(root, &tree, &man, &bundled, family_libc.as_deref())? {

@@ -338,11 +338,12 @@ pub fn validate(
     };
     // The name the script ran it by (often a link of the tree, as `org.gimp.GIMP.Stable`): kept when it is a path of the tree that leads to the same file.
     let argv0 = text(&o.argv0, "the name of the program")?;
+    // Both resolved through the tree (`treefs`): a name that leads out of the tree is not the same file.
+    let tree_fs = crate::treefs::Tree::open(tree).ok();
     let same_file = |a: &str| {
-        std::fs::canonicalize(a)
-            .ok()
-            .zip(std::fs::canonicalize(&exe).ok())
-            .is_some_and(|(x, y)| x == y)
+        let Some(t) = &tree_fs else { return false };
+        let real = |p: &str| t.below(Path::new(p)).and_then(|r| t.real_path(r).ok());
+        real(a).zip(real(&exe)).is_some_and(|(x, y)| x == y)
     };
     let program = match rel_of(&argv0) {
         Some(r) if path_in_tree(&argv0, tree) && same_file(&argv0) => r,
@@ -498,20 +499,75 @@ pub fn script_library_path(o: &Observed, start: &BTreeMap<String, String>) -> Op
     (!v.is_empty() && start.get("LD_LIBRARY_PATH") != Some(&v)).then_some(v)
 }
 
+/// Where the check looks: the files of the tree through `treefs` (never out of the tree), the farm and the rest as usual.
+struct Places {
+    tree: crate::treefs::Tree,
+}
+
+impl Places {
+    /// The real path of `p` (every link resolved), or `None` when it cannot be resolved. A path below the tree is resolved through the tree; a path
+    /// outside it (the farm) is resolved one link at a time, and from the moment it reaches the tree, through the tree.
+    fn real(&self, p: &Path) -> Option<PathBuf> {
+        let in_tree = |p: &Path| {
+            self.tree.below(p).map(|rel| {
+                self.tree
+                    .real_path(rel)
+                    .ok()
+                    .map(|r| self.tree.root().join(r))
+            })
+        };
+        let mut p = p.to_path_buf();
+        for _ in 0..40 {
+            if let Some(r) = in_tree(&p) {
+                return r;
+            }
+            let here = std::fs::canonicalize(p.parent()?)
+                .ok()?
+                .join(p.file_name()?);
+            if let Some(r) = in_tree(&here) {
+                return r;
+            }
+            match std::fs::symlink_metadata(&here) {
+                Ok(m) if m.file_type().is_symlink() => {
+                    let target = std::fs::read_link(&here).ok()?;
+                    p = here.parent()?.join(target);
+                }
+                Ok(_) => return Some(here),
+                Err(_) => return None,
+            }
+        }
+        None
+    }
+
+    fn metadata(&self, p: &Path) -> std::io::Result<std::fs::Metadata> {
+        match self.tree.below(p) {
+            Some(rel) => self.tree.metadata(rel),
+            None => std::fs::metadata(p),
+        }
+    }
+
+    fn open(&self, p: &Path) -> std::io::Result<std::fs::File> {
+        match self.tree.below(p) {
+            Some(rel) => self.tree.open_file(rel),
+            None => std::fs::File::open(p),
+        }
+    }
+}
+
 /// The folders of a list of the loader (`DT_RPATH`, `DT_RUNPATH`, `LD_LIBRARY_PATH`), with `$ORIGIN` replaced by `origin`, that are folders of the tree (by
 /// their real path). An entry that is not absolute after that, that holds another dynamic string (`$LIB`, `$PLATFORM`), or that leads outside the tree is
 /// left out: the check reads nothing of the host but the farm, and does not guess where such an entry leads.
 fn loader_dirs<'a>(
+    places: &Places,
     list: impl IntoIterator<Item = &'a str>,
     origin: &Path,
-    tree: &Path,
 ) -> Vec<PathBuf> {
     let o = origin.to_string_lossy();
     list.into_iter()
         .map(|d| d.replace("${ORIGIN}", &o).replace("$ORIGIN", &o))
         .filter(|d| d.starts_with('/') && !d.contains('$'))
-        .filter_map(|d| std::fs::canonicalize(d).ok())
-        .filter(|d| d.starts_with(tree))
+        .filter_map(|d| places.real(Path::new(&d)))
+        .filter(|d| d.starts_with(places.tree.root()))
         .collect()
 }
 
@@ -532,11 +588,16 @@ impl Budget {
 }
 
 /// Where the loader finds `name` among `dirs`: the first folder that has it.
-fn first_in(dirs: &[PathBuf], name: &str, budget: &mut Budget) -> Result<Option<PathBuf>, Refusal> {
+fn first_in(
+    places: &Places,
+    dirs: &[PathBuf],
+    name: &str,
+    budget: &mut Budget,
+) -> Result<Option<PathBuf>, Refusal> {
     for d in dirs {
         budget.spend(1)?;
         let p = d.join(name);
-        if p.is_file() {
+        if places.metadata(&p).is_ok_and(|m| m.is_file()) {
             return Ok(Some(p));
         }
     }
@@ -544,10 +605,10 @@ fn first_in(dirs: &[PathBuf], name: &str, budget: &mut Budget) -> Result<Option<
 }
 
 /// Are two files of the tree the same library: the same file, or files with the same bytes (compared piece by piece, up to `MAX_COMPARED`)?
-fn same_library(a: &Path, b: &Path) -> bool {
+fn same_library(places: &Places, a: &Path, b: &Path) -> bool {
     use std::io::Read;
     use std::os::unix::fs::MetadataExt;
-    let (Ok(x), Ok(y)) = (std::fs::metadata(a), std::fs::metadata(b)) else {
+    let (Ok(x), Ok(y)) = (places.metadata(a), places.metadata(b)) else {
         return false;
     };
     if x.dev() == y.dev() && x.ino() == y.ino() {
@@ -556,7 +617,7 @@ fn same_library(a: &Path, b: &Path) -> bool {
     if !x.is_file() || !y.is_file() || x.len() != y.len() || x.len() > MAX_COMPARED {
         return false;
     }
-    let (Ok(mut f), Ok(mut g)) = (std::fs::File::open(a), std::fs::File::open(b)) else {
+    let (Ok(mut f), Ok(mut g)) = (places.open(a), places.open(b)) else {
         return false;
     };
     let (mut p, mut q) = (vec![0u8; 1 << 16], vec![0u8; 1 << 16]);
@@ -587,8 +648,13 @@ pub fn check_libraries(
     record_dirs: &[PathBuf],
     script_path: &str,
 ) -> Result<(), Refusal> {
-    let program = std::fs::canonicalize(program)
-        .map_err(|e| Refusal::new(format!("the program cannot be read: {e}")))?;
+    let places = Places {
+        tree: crate::treefs::Tree::open(tree)
+            .map_err(|e| Refusal::new(format!("the program cannot be read: {e}")))?,
+    };
+    let program = places
+        .real(program)
+        .ok_or_else(|| Refusal::new("the program is not a file of the tree"))?;
     if !program.starts_with(tree) {
         return Err(Refusal::new("the program is not a file of the tree"));
     }
@@ -599,16 +665,12 @@ pub fn check_libraries(
             "the LD_LIBRARY_PATH of the start script has more than {MAX_SCRIPT_DIRS} folders"
         )));
     }
-    let script_dirs = loader_dirs(entries, &main_origin, tree);
+    let script_dirs = loader_dirs(&places, entries, &main_origin);
     let mut budget = Budget {
         lookups: 0,
         began: std::time::Instant::now(),
     };
-    let real_in_tree = |p: &Path| {
-        std::fs::canonicalize(p)
-            .ok()
-            .filter(|c| c.starts_with(tree))
-    };
+    let real_in_tree = |p: &Path| places.real(p).filter(|c| c.starts_with(tree));
     let mut seen: BTreeSet<PathBuf> = BTreeSet::new();
     // Each file of the tree, by its real path, with the folder its `$ORIGIN` stands for: the folder of the path the loader opened (the program's own folder for
     // the program, the farm for a library the farm gives).
@@ -620,35 +682,43 @@ pub fn check_libraries(
         if seen.len() > MAX_CHECKED {
             return Err(Refusal::new(format!("the program loads more than {MAX_CHECKED} files, too many to check without LD_LIBRARY_PATH of the start script")));
         }
-        let Some(links) = crate::elfsym::read_dynamic_links(&real) else {
+        let Some(links) = places
+            .open(&real)
+            .ok()
+            .and_then(|f| crate::elfsym::FileSource::of(f).ok())
+            .and_then(crate::elfsym::dynamic_links_of)
+        else {
             continue;
         };
         budget.spend(links.needs.len())?;
         let rpath = if links.runpath.is_empty() {
-            loader_dirs(links.rpath.iter().map(String::as_str), &origin, tree)
+            loader_dirs(&places, links.rpath.iter().map(String::as_str), &origin)
         } else {
             Vec::new()
         };
-        let runpath = loader_dirs(links.runpath.iter().map(String::as_str), &origin, tree);
+        let runpath = loader_dirs(&places, links.runpath.iter().map(String::as_str), &origin);
         for name in &links.needs {
             if name.contains('/') || name.starts_with("ld-linux") || name == "ld.so" {
                 continue;
             }
             let mut order = |path: &[PathBuf]| -> Result<Option<PathBuf>, Refusal> {
-                if let Some(p) = first_in(&rpath, name, &mut budget)? {
+                if let Some(p) = first_in(&places, &rpath, name, &mut budget)? {
                     return Ok(Some(p));
                 }
-                if let Some(p) = first_in(path, name, &mut budget)? {
+                if let Some(p) = first_in(&places, path, name, &mut budget)? {
                     return Ok(Some(p));
                 }
-                first_in(&runpath, name, &mut budget)
+                first_in(&places, &runpath, name, &mut budget)
             };
             let with_record = order(record_dirs)?;
             let with_script = order(&script_dirs)?;
             // The real path of the record's copy, when it is a file of the tree (a link of the farm to the system is not followed further).
             let record_real = with_record.as_deref().and_then(real_in_tree);
             if let Some(s) = with_script.as_deref().and_then(real_in_tree) {
-                if !record_real.as_deref().is_some_and(|r| same_library(r, &s)) {
+                if !record_real
+                    .as_deref()
+                    .is_some_and(|r| same_library(&places, r, &s))
+                {
                     let dir = s
                         .parent()
                         .map(|d| d.display().to_string())
@@ -688,11 +758,14 @@ impl Key {
     pub fn of(
         root: &str,
         man: &crate::Manifest,
-        entry: &Path,
+        tree: &Path,
         env: &dyn Fn(&str) -> Option<String>,
     ) -> std::io::Result<Key> {
         use std::os::unix::fs::MetadataExt;
-        let m = std::fs::metadata(entry)?;
+        // The entry is looked at through the tree (`treefs`): a link on its way that leads out of the tree is an error.
+        let m = crate::treefs::Tree::open(tree)
+            .map_err(std::io::Error::other)?
+            .metadata(Path::new(&man.app.entry))?;
         let session = if env("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty()) {
             "wayland"
         } else if env("DISPLAY").is_some_and(|v| !v.is_empty()) {

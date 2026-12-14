@@ -116,7 +116,7 @@ fn the_list_is_the_farm_alone_and_the_farm_has_every_library_of_the_tree() {
     let plan = apply(
         &lab.dir.join("store"),
         "root",
-        &lab.dir.join("tree"),
+        &panpak_core::treefs::Tree::open(&lab.dir.join("tree")).unwrap(),
         &lab.decisions(),
         &[],
         &lab.bundled(),
@@ -169,7 +169,7 @@ fn the_same_call_gives_the_same_farm_and_a_stale_link_goes() {
     let first = apply(
         &lab.dir.join("store"),
         "root",
-        &tree,
+        &panpak_core::treefs::Tree::open(&tree).unwrap(),
         &lab.decisions(),
         &[],
         &lab.bundled(),
@@ -180,7 +180,7 @@ fn the_same_call_gives_the_same_farm_and_a_stale_link_goes() {
     let second = apply(
         &lab.dir.join("store"),
         "root",
-        &tree,
+        &panpak_core::treefs::Tree::open(&tree).unwrap(),
         &lab.decisions(),
         &[],
         &lab.bundled(),
@@ -199,7 +199,7 @@ fn the_same_call_gives_the_same_farm_and_a_stale_link_goes() {
     apply(
         &lab.dir.join("store"),
         "root",
-        &tree,
+        &panpak_core::treefs::Tree::open(&tree).unwrap(),
         &lab.decisions(),
         &[],
         &smaller,
@@ -237,7 +237,7 @@ fn a_name_that_is_not_a_file_name_is_never_a_link_and_the_loader_is_not_in_the_f
     let plan = apply(
         &lab.dir.join("store"),
         "root",
-        &tree,
+        &panpak_core::treefs::Tree::open(&tree).unwrap(),
         &lab.decisions(),
         &[],
         &bundled,
@@ -279,7 +279,7 @@ fn a_name_that_is_not_a_file_name_is_never_a_link_and_the_loader_is_not_in_the_f
     let err = apply(
         &lab.dir.join("store"),
         "root",
-        &tree,
+        &panpak_core::treefs::Tree::open(&tree).unwrap(),
         &decisions,
         &[],
         &lab.bundled(),
@@ -304,7 +304,7 @@ fn the_entries_that_are_not_libraries_are_linked_and_keep_their_names() {
     apply(
         &lab.dir.join("store"),
         "root",
-        &lab.dir.join("tree"),
+        &panpak_core::treefs::Tree::open(&lab.dir.join("tree")).unwrap(),
         &lab.decisions(),
         &[("loader".into(), loader.clone())],
         &bundled,
@@ -347,13 +347,31 @@ fn the_folder_of_the_program_comes_first_only_when_its_libraries_are_the_chosen_
     let host: HashMap<String, PathBuf> = HashMap::new();
     let store = lab.dir.join("store");
     let decisions = decide(&needs, &[], &[], &host, &bundled).unwrap();
-    let plan = apply(&store, "root", &tree, &decisions, &[], &bundled, &dirs).unwrap();
+    let plan = apply(
+        &store,
+        "root",
+        &panpak_core::treefs::Tree::open(&tree).unwrap(),
+        &decisions,
+        &[],
+        &bundled,
+        &dirs,
+    )
+    .unwrap();
     assert!(
         plan.own_folder_first,
         "all the libraries of the folder come from the tree"
     );
     // No folder of a program known (no report of the modules): as before.
-    let plan = apply(&store, "root", &tree, &decisions, &[], &bundled, &[]).unwrap();
+    let plan = apply(
+        &store,
+        "root",
+        &panpak_core::treefs::Tree::open(&tree).unwrap(),
+        &decisions,
+        &[],
+        &bundled,
+        &[],
+    )
+    .unwrap();
     assert!(!plan.own_folder_first);
 
     // The folder also has the libglvnd family, and the system has all of it: the family comes from the system (it moves whole), so
@@ -374,7 +392,16 @@ fn the_folder_of_the_program_comes_first_only_when_its_libraries_are_the_chosen_
         matches!(gl.1, Source::Host(_)),
         "the family chose the system: {decisions:?}"
     );
-    let plan = apply(&store, "root", &tree, &decisions, &[], &bundled, &dirs).unwrap();
+    let plan = apply(
+        &store,
+        "root",
+        &panpak_core::treefs::Tree::open(&tree).unwrap(),
+        &decisions,
+        &[],
+        &bundled,
+        &dirs,
+    )
+    .unwrap();
     assert!(
         !plan.own_folder_first,
         "a library of the folder comes from the system"
@@ -388,9 +415,17 @@ fn the_folder_of_the_program_comes_first_only_when_its_libraries_are_the_chosen_
     }
     let decisions = decide(&needs[..2], &[], &[], &HashMap::new(), &bundled).unwrap();
     assert!(
-        apply(&store, "root", &tree, &decisions, &[], &bundled, &dirs)
-            .unwrap()
-            .own_folder_first
+        apply(
+            &store,
+            "root",
+            &panpak_core::treefs::Tree::open(&tree).unwrap(),
+            &decisions,
+            &[],
+            &bundled,
+            &dirs
+        )
+        .unwrap()
+        .own_folder_first
     );
     // A plug-in in a subfolder that the farm links (its name is the only one in the tree): still the chosen copy.
     fs::create_dir_all(prog.join("intl")).unwrap();
@@ -400,9 +435,17 @@ fn the_folder_of_the_program_comes_first_only_when_its_libraries_are_the_chosen_
         PathBuf::from("opt/office/program/intl/libfbintl.so"),
     );
     assert!(
-        apply(&store, "root", &tree, &decisions, &[], &bundled, &dirs)
-            .unwrap()
-            .own_folder_first
+        apply(
+            &store,
+            "root",
+            &panpak_core::treefs::Tree::open(&tree).unwrap(),
+            &decisions,
+            &[],
+            &bundled,
+            &dirs
+        )
+        .unwrap()
+        .own_folder_first
     );
     // Another copy of a library of the folder in `glibc-hwcaps/x86-64-v3/`, which the loader searches before the folder itself: the farm links the other
     // copy, so the rule does not apply.
@@ -410,9 +453,17 @@ fn the_folder_of_the_program_comes_first_only_when_its_libraries_are_the_chosen_
     fs::create_dir_all(&hw).unwrap();
     fs::write(hw.join("libuno.so.3"), b"y").unwrap();
     assert!(
-        !apply(&store, "root", &tree, &decisions, &[], &bundled, &dirs)
-            .unwrap()
-            .own_folder_first,
+        !apply(
+            &store,
+            "root",
+            &panpak_core::treefs::Tree::open(&tree).unwrap(),
+            &decisions,
+            &[],
+            &bundled,
+            &dirs
+        )
+        .unwrap()
+        .own_folder_first,
         "a copy in glibc-hwcaps is not the chosen one"
     );
     fs::remove_dir_all(prog.join("glibc-hwcaps")).unwrap();
@@ -424,7 +475,16 @@ fn the_folder_of_the_program_comes_first_only_when_its_libraries_are_the_chosen_
         "ld-linux-x86-64.so.2".into(),
         PathBuf::from("lib64/ld-linux-x86-64.so.2"),
     );
-    let plan = apply(&store, "root", &tree, &decisions, &[], &bundled, &dirs).unwrap();
+    let plan = apply(
+        &store,
+        "root",
+        &panpak_core::treefs::Tree::open(&tree).unwrap(),
+        &decisions,
+        &[],
+        &bundled,
+        &dirs,
+    )
+    .unwrap();
     assert!(plan.loader.is_some());
     assert!(!plan.own_folder_first);
 }

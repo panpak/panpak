@@ -486,7 +486,8 @@ pub fn load_from_tree(
     let Some(want) = manifest.abi.as_ref().and_then(|a| a.modules.as_deref()) else {
         return Ok(None);
     };
-    let bytes = std::fs::read(tree.join(PATH))
+    let bytes = crate::treefs::Tree::open(tree)?
+        .read(std::path::Path::new(PATH))
         .with_context(|| format!("read {}", tree.join(PATH).display()))?;
     check(&bytes, want).map(Some)
 }

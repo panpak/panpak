@@ -94,7 +94,7 @@ impl Lab {
         let plan = apply(
             &self.dir.join("store"),
             "root",
-            &self.dir.join("tree"),
+            &panpak_core::treefs::Tree::open(&self.dir.join("tree")).unwrap(),
             decisions,
             &[],
             &self.bundled(),
@@ -269,7 +269,7 @@ fn doctor_diagnosis_reports_a_symbol_that_no_chosen_library_defines() {
         eprintln!("skipped: no glibc on this machine");
         return;
     }
-    let d = diagnose(&tree, "bin/app", &system, None, &host, &[]);
+    let d = diagnose(&tree, "bin/app", &system, None, &host, &[]).unwrap();
     assert!(d.modules >= 3, "{d:?}");
     assert_eq!(
         d.missing,
@@ -280,6 +280,7 @@ fn doctor_diagnosis_reports_a_symbol_that_no_chosen_library_defines() {
         Source::Bundled(PathBuf::from("lib/libfoo.so.1")),
     )];
     assert!(diagnose(&tree, "bin/app", &included, None, &host, &[])
+        .unwrap()
         .missing
         .is_empty());
 }
@@ -428,7 +429,7 @@ impl Glib {
         let plan = apply(
             &self.dir.join("store"),
             "root",
-            &self.dir.join("tree"),
+            &panpak_core::treefs::Tree::open(&self.dir.join("tree")).unwrap(),
             decisions,
             &[],
             &self.bundled(),
@@ -614,7 +615,7 @@ fn symbols_defined_by_the_loader_are_not_reported_missing() {
     // The program does use __tls_get_addr, and nothing but the loader defines it.
     let mut inventory = full.clone();
     inventory.remove("ld-linux-x86-64.so.2");
-    let without_loader = diagnose(&tree, "bin/app", &decisions, None, &inventory, &[]);
+    let without_loader = diagnose(&tree, "bin/app", &decisions, None, &inventory, &[]).unwrap();
     assert!(
         without_loader
             .missing
@@ -626,6 +627,7 @@ fn symbols_defined_by_the_loader_are_not_reported_missing() {
     let loader = full["ld-linux-x86-64.so.2"].clone();
     assert!(
         diagnose(&tree, "bin/app", &decisions, Some(&loader), &full, &[])
+            .unwrap()
             .missing
             .is_empty()
     );

@@ -24,6 +24,10 @@ The tests and the distributions behind these statements are in [COMPATIBILITY.md
   - Linux 7.1 (Landlock 9): rules for Unix sockets by path.
 
   The table with the effect of each version is in [../THREAT-MODEL.md](../THREAT-MODEL.md).
+
+  `openat2(2)` (Linux 5.6, below that minimum): every read of the files of an app outside the sandbox goes through it, so that no link of a
+  package can lead a read out of its tree. There is no other way: where a filter of system calls around panpak refuses it (an old container
+  runtime answers `EPERM`), panpak stops with `PANPAK-E2010`.
 - **glibc:** an app uses the glibc of the system unless its package carries its own. A package built from source carries the glibc family of
   its build image (`debian-13`: 2.41, `debian-14`: 2.43) and uses it only where the system's glibc is lower than what its files ask
   (`[host].glibc`); it needs glibc 2.39 or later (the floor of the runtime: Ubuntu 24.04, Linux Mint 22, Debian 13), and `install` and `update`

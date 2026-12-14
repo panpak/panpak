@@ -86,13 +86,17 @@ pub fn from_manifest(man: &panpak_core::Manifest) -> Families {
 
 /// The families of the installed app whose tree is `tree`: the resolution of the start, with this system's libraries.
 pub fn of_tree(tree: &Path, man: &panpak_core::Manifest) -> Families {
-    if !tree.join(&man.app.entry).exists() {
+    // The files of the tree are read through `treefs` (never out of the tree); a tree that cannot be opened so is read as one that is not there.
+    let Ok(tree_fs) = panpak_core::treefs::Tree::open(tree) else {
+        return from_manifest(man);
+    };
+    if !tree_fs.exists(Path::new(&man.app.entry)) {
         return from_manifest(man);
     }
     let host = abi::host_libs();
-    let bundled = abi::bundled_libs(tree);
+    let bundled = abi::bundled_libs(&tree_fs);
     match abi::resolve_tree(
-        &mut abi::InfoCache::default(),
+        &mut abi::InfoCache::for_tree(tree_fs.clone()),
         Path::new("/"),
         tree,
         man,
@@ -152,14 +156,17 @@ fn side_of(f: abi::FamilySide) -> Family {
 /// Whether the tree carries a family (glibc; Wayland, GLib or Enchant): the only apps whose families `doctor` reads. GLib and Enchant are
 /// looked for only when `others` is true (they read the libraries of the whole tree).
 pub fn carries(tree: &Path, others: bool) -> (bool, bool) {
-    let glibc = !abi::glibc_carried(tree).is_empty();
+    let Ok(tree) = panpak_core::treefs::Tree::open(tree) else {
+        return (false, false);
+    };
+    let glibc = !abi::glibc_carried(&tree).is_empty();
     if !others {
         return (glibc, false);
     }
-    if abi::wayland_carried(tree).contains_key(abi::WAYLAND_FAMILY[0]) {
+    if abi::wayland_carried(&tree).contains_key(abi::WAYLAND_FAMILY[0]) {
         return (glibc, true);
     }
-    let bundled = abi::bundled_libs(tree);
+    let bundled = abi::bundled_libs(&tree);
     (
         glibc,
         !abi::glib_carried(&bundled).is_empty() || !abi::enchant_carried(&bundled).is_empty(),

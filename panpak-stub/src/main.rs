@@ -1174,52 +1174,25 @@ fn materialize_from(
         }
     }
 
-    // Pass 3: resolve symlink chains per prefix (max 40 iterations)
-    // and refuse composed escapes (e.g. a -> b/passwd with b -> ..), which the
-    // single-target check cannot see. Pure lexical normalization.
-    fn resolve(links: &HashMap<PathBuf, String>, start: &Path) -> Result<()> {
-        use std::path::Component::*;
-        let mut cur = start.to_path_buf();
-        for _ in 0..40 {
-            // Longest prefix of cur that is a symlink (cur itself included).
-            let mut node: Option<PathBuf> = None;
-            let mut anc = cur.as_path();
-            loop {
-                if links.contains_key(anc) {
-                    node = Some(anc.to_path_buf());
-                    break;
-                }
-                match anc.parent() {
-                    Some(p) if !p.as_os_str().is_empty() => anc = p,
-                    _ => break,
-                }
+    // Pass 3: every link is followed by the kernel, below the root of the tree (`openat2` with `RESOLVE_BENEATH`): two links
+    // that are each inside can lead out together (`x/b -> ..` and `x/a -> b/../y`: the kernel follows `b` before the `..`),
+    // which no check of the names can see. A link that leads to a name that does not exist stays (the tree never changes).
+    let tree_fs = panpak_core::treefs::Tree::open(&tmp)?;
+    let mut link_paths: Vec<&PathBuf> = links.keys().collect();
+    link_paths.sort();
+    for path in link_paths {
+        match tree_fs.link_leaves(path) {
+            Ok(false) => {}
+            Ok(true) => bail!("symlink chain escapes root: {}", path.display()),
+            Err(e) if e.raw_os_error() == Some(libc::ELOOP) => {
+                bail!("symlink chain too long or cyclic: {}", path.display())
             }
-            let node = match node {
-                Some(n) => n,
-                None => return Ok(()), // Only real files/dirs: inside tmp.
-            };
-            let t = links[&node].clone();
-            ensure!(
-                !PathBuf::from(&t).is_absolute(),
-                "absolute symlink in chain"
-            );
-            let rest = cur.strip_prefix(&node).unwrap().to_path_buf();
-            let base = node.parent().unwrap_or(Path::new("")).to_path_buf();
-            let mut norm = base;
-            for c in PathBuf::from(&t).components().chain(rest.components()) {
-                match c {
-                    Normal(x) => norm.push(x),
-                    ParentDir => ensure!(norm.pop(), "symlink chain escapes root"),
-                    CurDir => {}
-                    _ => bail!("invalid component in chain"),
-                }
+            Err(e) => {
+                return Err(
+                    anyhow::Error::new(e).context(format!("follow the link {}", path.display()))
+                )
             }
-            cur = norm;
         }
-        bail!("symlink chain too long or cyclic");
-    }
-    for path in links.keys() {
-        resolve(&links, path)?;
     }
 
     // The link to the farm of this tree: the library path of the app leads through it (`panpak_core::libpath`). It is not part of
@@ -2185,11 +2158,22 @@ fn gtk_dark_theme(query: Option<InterfaceQuery>) -> Option<String> {
     ok.then(|| format!("{theme}:dark"))
 }
 
-/// True if the file starts with the ELF magic. Decides whether to use the included loader.
-fn is_elf(path: &Path) -> Result<bool> {
+/// True if the file `rel` of the tree is a regular file that starts with the ELF magic. Decides whether to use the included loader. The file is
+/// opened through the tree (`treefs`): a path that leads out of it is an error. The program is started by its path afterwards; the tree is
+/// read-only, so the file checked here is the one that runs.
+fn is_elf(tree: &Path, rel: &Path, app_id: &str) -> Result<bool> {
     use std::io::Read;
     let mut magic = [0u8; 4];
-    let mut f = File::open(path)?;
+    let mut f = match panpak_core::treefs::Tree::open(tree)?.open_regular(rel) {
+        Ok(f) => f,
+        Err(e) if e.raw_os_error() == Some(libc::EXDEV) => {
+            bail!(
+                "{}: a link on the way leads out of the tree of the app, so the program is not started; repair the app with: panpak repair {app_id}",
+                rel.display()
+            )
+        }
+        Err(e) => return Err(e.into()),
+    };
     let n = f.read(&mut magic)?;
     Ok(n == 4 && magic == *b"\x7fELF")
 }
@@ -2559,6 +2543,7 @@ fn existing_tree(store: &Path, root: &[u8; 32]) -> Result<PathBuf> {
 fn read_tree_licenses(tree: &Path, raw_index: &[u8]) -> Result<Vec<(String, Vec<u8>)>> {
     const MAX_TOTAL: usize = 16 << 20;
     let (_chunks, entries) = parse_index(raw_index)?;
+    let tree_fs = panpak_core::treefs::Tree::open(tree)?;
     let mut out = Vec::new();
     let mut total = 0usize;
     for e in &entries {
@@ -2568,8 +2553,9 @@ fn read_tree_licenses(tree: &Path, raw_index: &[u8]) -> Result<Vec<(String, Vec<
         let Ok(rest) = e.path.strip_prefix(panpak_core::LICENSES_DIR) else {
             continue;
         };
-        let data =
-            fs::read(tree.join(&e.path)).with_context(|| format!("read {}", e.path.display()))?;
+        let data = tree_fs
+            .read(&e.path)
+            .with_context(|| format!("read {}", e.path.display()))?;
         total += data.len();
         ensure!(total <= MAX_TOTAL, "embedded licenses too large");
         out.push((rest.to_string_lossy().into_owned(), data));
@@ -3405,11 +3391,13 @@ fn real_main() -> Result<()> {
         Some((_, v, _)) => format!("{v}:{data_dirs}"),
         None => data_dirs,
     };
+    // The entry is checked through the tree before it is started (`is_elf`), whether the included loader runs it or not.
+    let entry_elf = is_elf(&tree, Path::new(&man.app.entry), &man.app.id)?;
     let mut cmd = match &plan.loader {
         // Included glibc: all of user-space uses it, loader included.
         // BUT only if the entry is an ELF: a script passed to ld.so would die
         // with "invalid ELF header" (found with the GTK test: entry was a wrapper).
-        Some(loader) if is_elf(&tree.join(&man.app.entry))? => {
+        Some(loader) if entry_elf => {
             let mut c = Command::new(loader);
             c.arg("--library-path").arg(&ld_path);
             c.arg(tree.join(&man.app.entry));
@@ -3608,7 +3596,7 @@ fn real_main() -> Result<()> {
 fn entry_is_script(entries: &[Entry], entry: &str, tree: &Path) -> bool {
     match entries.iter().find(|e| e.path == Path::new(entry)) {
         Some(e) if matches!(e.kind, Kind::File { .. }) => !e.info.is_elf(),
-        _ => !is_elf(&tree.join(entry)).unwrap_or(true),
+        _ => !is_elf(tree, Path::new(entry), "").unwrap_or(true),
     }
 }
 
@@ -3634,16 +3622,17 @@ struct EnvStart<'a> {
 /// `MAX_FAILURES` in a row no new probe is made. `panpak doctor --fix` forgets both.
 fn recorded_environment(r: &EnvStart, cmd: &Command) -> Option<panpak_core::envrecord::Accepted> {
     use panpak_core::envrecord::{self as er, Failures, Key, Record};
-    let entry = r.tree.join(&r.man.app.entry);
-    let key = Key::of(r.root, r.man, &entry, &|k| std::env::var(k).ok()).ok()?;
+    let key = Key::of(r.root, r.man, r.tree, &|k| std::env::var(k).ok()).ok()?;
     let earlier = er::read(r.store, r.root).filter(|rec| rec.key == key);
     if let Some(rec) = &earlier {
         if rec.stops_probes() {
             return None;
         }
         if let Some(acc) = &rec.accepted {
-            return Some(acc.clone())
-                .filter(|a| fs::metadata(r.tree.join(&a.program)).is_ok_and(|m| m.is_file()));
+            return Some(acc.clone()).filter(|a| {
+                panpak_core::treefs::Tree::open(r.tree)
+                    .is_ok_and(|t| t.is_file(Path::new(&a.program)))
+            });
         }
     }
     let failed_before = earlier.and_then(|rec| rec.failed).map_or(0, |f| f.count);
@@ -3710,6 +3699,7 @@ fn recorded_environment(r: &EnvStart, cmd: &Command) -> Option<panpak_core::envr
     let mut store_paths = r.plan.ld_path.clone();
     store_paths.extend(r.plan.loader.clone());
     stage("probe of the start script");
+    let entry = r.tree.join(&r.man.app.entry);
     let probe = envprobe::Probe {
         tree: r.tree,
         man: r.man,
@@ -3930,7 +3920,7 @@ fn library_path_env_or_refuse(
     plan: &panpak_core::abi::Plan,
 ) -> Result<Option<std::ffi::OsString>> {
     let v = library_path_env(store, tree, root, man, plan)?;
-    if v.is_none() && is_elf(&tree.join(&man.app.entry))? {
+    if v.is_none() && is_elf(tree, Path::new(&man.app.entry), &man.app.id)? {
         return Err(panpak_core::libpath::no_links_error());
     }
     Ok(v)
@@ -6703,6 +6693,58 @@ mod tests {
             fake_panpak_with_links(&dir, "c.panpak", &[("a", "b/passwd"), ("b", "..")]);
         let mut f = File::open(&path).unwrap();
         assert!(materialize(&mut f, &dir.join("store"), &root, &chunks, &entries).is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Two links that are each inside lead out together: `x/b` leads to the root, and the `..` after it in `x/a` steps above
+    /// it. A check that resolves `..` on the names (`x/b/../y` = `x/y`) accepted them; the kernel follows `b` first. The deeper
+    /// pair climbs any number of levels. Each is refused, and nothing is left in the store's trees.
+    #[test]
+    fn materialize_rejects_links_that_leave_together() {
+        for (tag, links) in [
+            ("pair", vec![("x/b", ".."), ("x/a", "b/../y")]),
+            (
+                "deep",
+                vec![("d1/d2/d3/b", "../../.."), ("d1/d2/d3/a", "b/../../../y")],
+            ),
+            ("dir", vec![("x/b", ".."), ("x/a", "b/../outside/f")]),
+        ] {
+            let dir = tmpdir(&format!("link-pair-{tag}"));
+            let (path, root, chunks, entries) = fake_panpak_with_links(&dir, "p.panpak", &links);
+            let mut f = File::open(&path).unwrap();
+            let e =
+                materialize(&mut f, &dir.join("store"), &root, &chunks, &entries).expect_err(tag);
+            assert!(
+                format!("{e:#}").contains("symlink chain escapes root"),
+                "{tag}: {e:#}"
+            );
+            assert!(!dir.join("store/trees").join(hex(&root)).exists(), "{tag}");
+            let _ = fs::remove_dir_all(&dir);
+        }
+        // A link that only leads to the root, and one through it that stays inside, are kept.
+        let dir = tmpdir("link-pair-ok");
+        let (path, root, chunks, entries) =
+            fake_panpak_with_links(&dir, "k.panpak", &[("x/b", ".."), ("x/a", "b/x/b")]);
+        let mut f = File::open(&path).unwrap();
+        materialize(&mut f, &dir.join("store"), &root, &chunks, &entries).unwrap();
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// The entry of an installed tree changed by hand into a link out of the tree is not opened, and the start says how to repair the app.
+    #[test]
+    fn an_entry_that_leads_out_of_the_tree_is_not_started() {
+        let dir = tmpdir("entry-out");
+        let tree = dir.join("tree");
+        fs::create_dir_all(tree.join("bin")).unwrap();
+        fs::write(dir.join("outside"), b"\x7fELF and more").unwrap();
+        std::os::unix::fs::symlink("../../outside", tree.join("bin/app")).unwrap();
+        let e = is_elf(&tree, Path::new("bin/app"), "org.example.app").unwrap_err();
+        assert_eq!(
+            e.to_string(),
+            "bin/app: a link on the way leads out of the tree of the app, so the program is not started; repair the app with: panpak repair org.example.app"
+        );
+        fs::write(tree.join("bin/real"), b"\x7fELF and more").unwrap();
+        assert!(is_elf(&tree, Path::new("bin/real"), "org.example.app").unwrap());
         let _ = fs::remove_dir_all(&dir);
     }
 

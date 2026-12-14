@@ -121,6 +121,11 @@ impl Removed {
 }
 
 impl Dir {
+    /// A folder already opened (for reading, `O_DIRECTORY`) by the caller.
+    pub(crate) fn from_fd(fd: OwnedFd) -> Dir {
+        Dir { fd }
+    }
+
     /// Open a folder by path. The last component must not be a link; the components above are the
     /// caller's to trust (a base such as the user's data folder).
     pub fn open_path(path: &Path) -> io::Result<Dir> {

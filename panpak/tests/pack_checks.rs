@@ -430,6 +430,30 @@ fn pack_refuses_a_link_that_points_outside_the_tree_and_says_which_and_how_to_fi
         );
         fs::remove_file(tree.join("bin").join(name)).unwrap();
     }
+    // Two links that are each inside lead out together: `bin/b` leads to the root, and the `..` after it in `bin/a` steps
+    // above it (the kernel follows `b` first). A check of the names alone accepted them.
+    std::os::unix::fs::symlink("..", tree.join("bin/b")).unwrap();
+    std::os::unix::fs::symlink("b/../elsewhere", tree.join("bin/a")).unwrap();
+    let o = pack();
+    let t = text(&o);
+    assert!(!o.status.success(), "{t}");
+    assert!(
+        t.contains("bin/a") && t.contains("b/../elsewhere") && t.contains("outside the package"),
+        "{t}"
+    );
+    fs::remove_file(tree.join("bin/a")).unwrap();
+    // `bin/b` alone stays inside.
+    assert!(pack().status.success());
+    fs::remove_file(tree.join("bin/b")).unwrap();
+    // A loop of links.
+    std::os::unix::fs::symlink("loop2", tree.join("bin/loop1")).unwrap();
+    std::os::unix::fs::symlink("loop1", tree.join("bin/loop2")).unwrap();
+    let o = pack();
+    let t = text(&o);
+    assert!(
+        !o.status.success() && t.contains("bin/loop1") && t.contains("loop of links"),
+        "{t}"
+    );
 }
 
 #[test]

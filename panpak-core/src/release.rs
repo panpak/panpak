@@ -237,13 +237,16 @@ pub fn read_tree_history(tree: &std::path::Path, rel: &Release) -> Result<Option
     let Some(want) = &rel.history else {
         return Ok(None);
     };
-    let path = tree.join(HISTORY_PATH);
-    let regular = std::fs::symlink_metadata(&path)
+    // Read through the tree (`treefs`): the folders on the way are followed only inside it, and the file itself must not be a link.
+    let tree_fs = crate::treefs::Tree::open(tree)?;
+    let rel = std::path::Path::new(HISTORY_PATH);
+    let regular = tree_fs
+        .symlink_metadata(rel)
         .is_ok_and(|m| m.file_type().is_file() && m.len() as usize <= MAX_HISTORY_FILE);
     if !regular {
         return Err(coded(ErrorCode::E4006, format!("the history file of the release is missing from {} or is not a regular file: `panpak repair` the app", tree.display())));
     }
-    let bytes = std::fs::read(&path)?;
+    let bytes = tree_fs.read(rel)?;
     check_history_hash(&bytes, want)?;
     Ok(Some(parse_history(&bytes)?))
 }

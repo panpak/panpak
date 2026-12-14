@@ -50,6 +50,7 @@ pub mod starts;
 mod testtmp;
 #[cfg(test)]
 mod testutil;
+pub mod treefs;
 pub mod trust;
 pub mod unitname;
 mod userdirs;
@@ -2950,7 +2951,7 @@ mod tests {
         std::fs::write(lib.join("libfoo.so.1.2.3"), b"x").unwrap();
         std::os::unix::fs::symlink("libfoo.so.1.2.3", lib.join("libfoo.so.1")).unwrap();
         std::os::unix::fs::symlink("/etc/passwd", lib.join("libevil.so.9")).unwrap();
-        let m = crate::abi::bundled_libs(&dir);
+        let m = crate::abi::bundled_libs(&crate::treefs::Tree::open(&dir).unwrap());
         assert_eq!(
             m.get("libfoo.so.1"),
             Some(&std::path::PathBuf::from("lib/libfoo.so.1.2.3"))
@@ -3042,7 +3043,7 @@ mod tests {
         .unwrap();
         // Not an ELF file: a data file with a name like a module is not a library.
         std::fs::write(d.join("usr/lib/notes.so.txt"), b"text").unwrap();
-        let m = crate::abi::bundled_libs(&d);
+        let m = crate::abi::bundled_libs(&crate::treefs::Tree::open(&d).unwrap());
         assert_eq!(
             m.get("Mesh.so"),
             Some(&std::path::PathBuf::from("usr/lib/Mesh.so"))
@@ -3065,7 +3066,7 @@ mod tests {
         std::fs::write(d.join("plugins/mymodule.node"), elf_named("mymodule.node")).unwrap();
         // A file that is not ELF is not registered under the name of another library.
         std::fs::write(d.join("lib/readme"), b"libbar.so.2").unwrap();
-        let m = crate::abi::bundled_libs(&d);
+        let m = crate::abi::bundled_libs(&crate::treefs::Tree::open(&d).unwrap());
         assert_eq!(
             m.get("libfoo.so.1"),
             Some(&std::path::PathBuf::from("lib/libfoo.so.1.2.3")),
@@ -3093,7 +3094,7 @@ mod tests {
         std::fs::write(d.join("b/other.so"), elf_named("libx.so.1")).unwrap();
         // A lib-named file that is not ELF is registered as before.
         std::fs::write(d.join("a/libtext.so.9"), b"not elf").unwrap();
-        let m = crate::abi::bundled_libs(&d);
+        let m = crate::abi::bundled_libs(&crate::treefs::Tree::open(&d).unwrap());
         assert_eq!(
             m.get("libx.so.1"),
             Some(&std::path::PathBuf::from("a/libx.so.1"))
@@ -3115,7 +3116,7 @@ mod tests {
         std::fs::write(d.join("usr/lib/Part.so.1"), elf_named("Part.so")).unwrap();
         std::os::unix::fs::symlink("Part.so.1", d.join("usr/lib/Part.so")).unwrap();
         std::os::unix::fs::symlink("/etc/passwd", d.join("usr/lib/Evil.so")).unwrap();
-        let m = crate::abi::bundled_libs(&d);
+        let m = crate::abi::bundled_libs(&crate::treefs::Tree::open(&d).unwrap());
         assert_eq!(
             m.get("Part.so"),
             Some(&std::path::PathBuf::from("usr/lib/Part.so.1"))
@@ -3246,14 +3247,14 @@ mod tests {
         };
         let (files, w) = walk();
         let t = std::time::Instant::now();
-        let m = crate::abi::bundled_libs(&tree);
+        let m = crate::abi::bundled_libs(&crate::treefs::Tree::open(&tree).unwrap());
         eprintln!(
             "walk of {files} entries: {w:?}; bundled_libs: {:?}, {} names",
             t.elapsed(),
             m.len()
         );
         let t = std::time::Instant::now();
-        let m2 = crate::abi::bundled_libs(&tree);
+        let m2 = crate::abi::bundled_libs(&crate::treefs::Tree::open(&tree).unwrap());
         eprintln!("second time: {:?}, {} names", t.elapsed(), m2.len());
     }
 
@@ -4282,13 +4283,14 @@ pub mod abi {
             for n in ["a", "b", "c"] {
                 std::os::unix::fs::symlink(".", prog.join(n)).unwrap();
             }
+            let tree = crate::treefs::Tree::open(&prog).unwrap();
             let walk = |cap: usize| {
                 let mut budget = cap;
-                chosen_below(&prog, &farm, OWN_FOLDER_DEPTH, &mut budget)
+                chosen_below(&tree, Path::new(""), &farm, OWN_FOLDER_DEPTH, &mut budget)
             };
             assert!(walk(160), "160 entries are enough");
             assert!(!walk(159), "past the cap the answer is no");
-            assert!(folder_has_chosen_libraries(&prog, &farm));
+            assert!(folder_has_chosen_libraries(&tree, Path::new(""), &farm));
             let _ = fs::remove_dir_all(&d);
         }
     }
@@ -4434,11 +4436,12 @@ pub mod abi {
                 t.join("lib/libwayland-client.so.0"),
             )
             .unwrap();
-            let map = bundled_libs(&t);
+            let map = bundled_libs(&crate::treefs::Tree::open(&t).unwrap());
             assert!(map.contains_key("libfoo.so.1"));
             assert!(!map.contains_key("libwayland-client.so.0"), "{map:?}");
             assert_eq!(
-                wayland_carried(&t).get("libwayland-client.so.0"),
+                wayland_carried(&crate::treefs::Tree::open(&t).unwrap())
+                    .get("libwayland-client.so.0"),
                 Some(&Path::new(WAYLAND_DIR).join("libwayland-client.so.0"))
             );
             let entry = |p: &str, kind: crate::Kind| crate::Entry {
@@ -4469,7 +4472,7 @@ pub mod abi {
             fs::write(l.join("other/libwayland-client.so.0"), b"x").unwrap();
             fs::create_dir_all(l.join(".panpak")).unwrap();
             std::os::unix::fs::symlink("../other", l.join(WAYLAND_DIR)).unwrap();
-            assert!(wayland_carried(&l).is_empty());
+            assert!(wayland_carried(&crate::treefs::Tree::open(&l).unwrap()).is_empty());
             // The glibc family: only regular files with a name of the family, and not through a link.
             let g = scratch("glibc-family");
             fs::create_dir_all(g.join(GLIBC_DIR)).unwrap();
@@ -4483,18 +4486,24 @@ pub mod abi {
             ] {
                 fs::write(g.join(GLIBC_DIR).join(n), b"x").unwrap();
             }
-            let mut names: Vec<String> = glibc_carried(&g).into_keys().collect();
+            let mut names: Vec<String> = glibc_carried(&crate::treefs::Tree::open(&g).unwrap())
+                .into_keys()
+                .collect();
             names.sort();
             assert_eq!(
                 names,
                 ["ld-linux-x86-64.so.2", "libc.so.6", "libnss_files.so.2"]
             );
-            assert!(bundled_libs(&g).is_empty(), "{:?}", bundled_libs(&g));
+            assert!(
+                bundled_libs(&crate::treefs::Tree::open(&g).unwrap()).is_empty(),
+                "{:?}",
+                bundled_libs(&crate::treefs::Tree::open(&g).unwrap())
+            );
             assert!(in_reserved(Path::new(".panpak/glibc/libc.so.6")));
             fs::create_dir_all(l.join("libs")).unwrap();
             fs::write(l.join("libs/libc.so.6"), b"x").unwrap();
             std::os::unix::fs::symlink("../libs", l.join(GLIBC_DIR)).unwrap();
-            assert!(glibc_carried(&l).is_empty());
+            assert!(glibc_carried(&crate::treefs::Tree::open(&l).unwrap()).is_empty());
             let _ = fs::remove_dir_all(&g);
             let _ = fs::remove_dir_all(&l);
             let _ = fs::remove_dir_all(&t);
@@ -4602,41 +4611,43 @@ pub mod abi {
     ///
     /// Kinds 2 and 3 are chosen by the path in alphabetical order, so the result does not depend on the order of the folder. A file is read (the first
     /// bytes, the dynamic section) only when it is a regular file of 64 bytes or more.
-    pub fn bundled_libs(tree: &Path) -> HashMap<String, PathBuf> {
+    ///
+    /// Every file is read through `tree` (`treefs`): a link that leads out of the tree is not followed. The path of a link is the path of its
+    /// target with the folders on the way resolved as the file system does (`Tree::real_parent`), so it never holds `..`.
+    pub fn bundled_libs(tree: &crate::treefs::Tree) -> HashMap<String, PathBuf> {
         let mut map = HashMap::new();
         // Kinds 2 and 3: collected, then added in path order.
         let mut elfs: Vec<(PathBuf, Option<String>)> = Vec::new();
         let mut other_links: Vec<(String, PathBuf)> = Vec::new();
-        let mut stack = vec![tree.to_path_buf()];
+        let mut stack = vec![PathBuf::new()];
         while let Some(dir) = stack.pop() {
-            let Ok(rd) = fs::read_dir(&dir) else { continue };
-            for e in rd.flatten() {
-                let p = e.path();
+            let Ok(names) = tree.read_dir(&dir) else {
+                continue;
+            };
+            for n in names {
+                let rel = dir.join(&n);
                 // Do not follow symlinks in dirs: inventory, not execution.
                 // But SONAMEs (lib*.so*) are almost always symlinks to the
                 // versioned file: registered under the link name (what
                 // DT_NEEDED asks for), pointing at the real target.
-                let Ok(m) = fs::symlink_metadata(&p) else {
+                let Ok(m) = tree.symlink_metadata(&rel) else {
                     continue;
                 };
+                let name = n.to_string_lossy().into_owned();
                 if m.file_type().is_symlink() {
-                    let name = e.file_name().to_string_lossy().into_owned();
                     let is_lib = name.starts_with("lib") && name.contains(".so");
                     let is_loader = name.starts_with("ld-linux") || name == "ld.so";
                     if is_lib || is_loader || name.contains(".so") {
-                        if let Ok(tgt) = fs::read_link(&p) {
-                            let abs = if tgt.is_absolute() {
-                                tgt
-                            } else {
-                                p.parent().unwrap_or(tree).join(tgt)
-                            };
-                            if let Ok(rel) = abs.strip_prefix(tree) {
-                                if tree.join(rel).exists() && !in_reserved(rel) {
-                                    if is_lib || is_loader {
-                                        map.entry(name).or_insert_with(|| rel.to_path_buf());
-                                    } else {
-                                        other_links.push((name, rel.to_path_buf()));
-                                    }
+                        if let Ok(tgt) = tree.read_link(&rel) {
+                            if let Some(real) = tree
+                                .real_parent(&dir.join(tgt))
+                                .ok()
+                                .filter(|r| tree.exists(r) && !in_reserved(r))
+                            {
+                                if is_lib || is_loader {
+                                    map.entry(name).or_insert(real);
+                                } else {
+                                    other_links.push((name, real));
                                 }
                             }
                         }
@@ -4645,7 +4656,7 @@ pub mod abi {
                 }
                 if m.is_dir() {
                     // The folder of a family: not libraries of the app (PANPAK-FORMAT.md §7.7).
-                    if p.strip_prefix(tree).is_ok_and(in_reserved) {
+                    if in_reserved(&rel) {
                         continue;
                     }
                     // Descends everywhere (symlinks are not followed: no cycles).
@@ -4653,21 +4664,24 @@ pub mod abi {
                     // bundled in non-standard paths (e.g. PyQt5's Qt under
                     // usr/lib/python3.8/...): incomplete inventory = false
                     // "missing" and wrong host/bundle mixes.
-                    stack.push(p);
+                    stack.push(rel);
                     continue;
                 }
-                let name = e.file_name().to_string_lossy().into_owned();
                 // Inventory: lib*.so* and the loader (ld-*). The loader never enters
                 // the farm (decide() skips it): it is the plan's `loader`.
                 let is_lib = name.starts_with("lib") && name.contains(".so");
                 let is_loader = name.starts_with("ld-linux") || name == "ld.so";
-                let rel = p.strip_prefix(tree).unwrap().to_path_buf();
                 if is_lib || is_loader {
                     map.entry(name.clone()).or_insert_with(|| rel.clone());
                 }
                 // Any regular file may be a module or a library under another name: ELF files are found by what they say they are.
                 if m.is_file() && m.len() >= 64 {
-                    if let Some(soname) = crate::elfsym::elf_soname(&p) {
+                    let soname = tree
+                        .open_file(&rel)
+                        .ok()
+                        .and_then(|f| crate::elfsym::FileSource::of(f).ok())
+                        .and_then(crate::elfsym::soname_of);
+                    if let Some(soname) = soname {
                         elfs.push((rel, soname));
                     }
                 }
@@ -5099,21 +5113,24 @@ pub mod abi {
     }
 
     /// True when `.panpak` and the folder `dir` of `tree` are folders, not links (a package made by hand).
-    fn real_folders(tree: &Path, dir: &str) -> bool {
-        let real_dir = |p: &Path| fs::symlink_metadata(tree.join(p)).is_ok_and(|m| m.is_dir());
+    fn real_folders(tree: &crate::treefs::Tree, dir: &str) -> bool {
+        let real_dir = |p: &Path| tree.symlink_metadata(p).is_ok_and(|m| m.is_dir());
         real_dir(Path::new(crate::RESERVED_TOP)) && real_dir(Path::new(dir))
     }
 
     /// The members of the Wayland family that the tree carries: name -> path relative to the tree. Only regular files count (`pack` refuses
     /// anything else there).
-    pub fn wayland_carried(tree: &Path) -> HashMap<String, PathBuf> {
+    pub fn wayland_carried(tree: &crate::treefs::Tree) -> HashMap<String, PathBuf> {
         if !real_folders(tree, WAYLAND_DIR) {
             return HashMap::new();
         }
         WAYLAND_FAMILY
             .iter()
             .map(|n| Path::new(WAYLAND_DIR).join(n))
-            .filter(|r| fs::symlink_metadata(tree.join(r)).is_ok_and(|m| m.file_type().is_file()))
+            .filter(|r| {
+                tree.symlink_metadata(r)
+                    .is_ok_and(|m| m.file_type().is_file())
+            })
             .map(|r| (r.file_name().unwrap().to_string_lossy().into_owned(), r))
             .collect()
     }
@@ -5142,16 +5159,20 @@ pub mod abi {
 
     /// The members of the glibc family that the tree carries: name -> path relative to the tree. Only regular files with a name of
     /// `GLIBC_CARRIED_NAMES` (at most that many).
-    pub fn glibc_carried(tree: &Path) -> HashMap<String, PathBuf> {
+    pub fn glibc_carried(tree: &crate::treefs::Tree) -> HashMap<String, PathBuf> {
         if !real_folders(tree, GLIBC_DIR) {
             return HashMap::new();
         }
-        let Ok(rd) = fs::read_dir(tree.join(GLIBC_DIR)) else {
+        let Ok(names) = tree.read_dir(Path::new(GLIBC_DIR)) else {
             return HashMap::new();
         };
-        rd.flatten()
-            .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
-            .filter_map(|e| e.file_name().into_string().ok())
+        names
+            .into_iter()
+            .filter(|n| {
+                tree.symlink_metadata(&Path::new(GLIBC_DIR).join(n))
+                    .is_ok_and(|m| m.file_type().is_file())
+            })
+            .filter_map(|n| n.into_string().ok())
             .filter(|n| is_carried_glibc_name(n))
             .map(|n| {
                 let r = Path::new(GLIBC_DIR).join(&n);
@@ -5698,17 +5719,101 @@ pub mod abi {
     /// ELF files read once each, with `pread` and only the sections that matter, many at a time.
     /// Shared by the whole resolution: the closure of `DT_NEEDED`, the choice of the C++ runtime,
     /// the symbol check and the search for a library to move.
+    ///
+    /// It is also the one way the resolution reads the files of the tree: a path below the root of `tree` is opened through it
+    /// (`treefs`, never out of the tree), any other path (a library of the system) as usual.
     #[derive(Default)]
     pub struct InfoCache {
         map: HashMap<PathBuf, Option<std::sync::Arc<crate::ElfInfo>>>,
+        tree: Option<crate::treefs::Tree>,
+    }
+
+    /// One ELF file, read through the tree when it is below its root.
+    fn read_info(
+        tree: Option<&crate::treefs::Tree>,
+        p: &Path,
+    ) -> Option<std::sync::Arc<crate::ElfInfo>> {
+        let info = match tree.and_then(|t| t.below(p).map(|rel| (t, rel))) {
+            Some((t, rel)) => t
+                .open_file(rel)
+                .ok()
+                .and_then(|f| crate::elfsym::FileSource::of(f).ok())
+                .and_then(|src| crate::elfsym::elf_info_of(src).ok()),
+            None => crate::read_elf_info(p).ok(),
+        };
+        info.map(std::sync::Arc::new)
     }
 
     impl InfoCache {
+        /// A cache whose files below `tree` are read through it.
+        pub fn for_tree(tree: crate::treefs::Tree) -> Self {
+            Self {
+                map: HashMap::new(),
+                tree: Some(tree),
+            }
+        }
+
+        /// Read the files below `root` through the tree at `root`: the one the cache has, or a new one (`PANPAK-E2010` when
+        /// the system refuses `openat2`).
+        pub fn use_tree(&mut self, root: &Path) -> Result<()> {
+            if self.tree.as_ref().map(|t| t.root()) != Some(root) {
+                self.tree = Some(crate::treefs::Tree::open(root)?);
+            }
+            Ok(())
+        }
+
+        /// The tree the files below whose root are read through.
+        pub fn tree(&self) -> Option<&crate::treefs::Tree> {
+            self.tree.as_ref()
+        }
+
+        fn below<'a>(&'a self, p: &'a Path) -> Option<(&'a crate::treefs::Tree, &'a Path)> {
+            let t = self.tree.as_ref()?;
+            t.below(p).map(|rel| (t, rel))
+        }
+
+        /// What `p` is, following links (below the tree: only those that stay inside).
+        pub fn metadata(&self, p: &Path) -> std::io::Result<fs::Metadata> {
+            match self.below(p) {
+                Some((t, rel)) => t.metadata(rel),
+                None => fs::metadata(p),
+            }
+        }
+
+        pub fn is_file(&self, p: &Path) -> bool {
+            self.metadata(p).is_ok_and(|m| m.is_file())
+        }
+
+        pub fn is_dir(&self, p: &Path) -> bool {
+            self.metadata(p).is_ok_and(|m| m.is_dir())
+        }
+
+        /// Open `p` for reading.
+        pub fn open(&self, p: &Path) -> std::io::Result<fs::File> {
+            match self.below(p) {
+                Some((t, rel)) => t.open_file(rel),
+                None => fs::File::open(p),
+            }
+        }
+
+        /// The paths of the entries of the folder `p`, in no particular order; none when it cannot be read.
+        pub fn list(&self, p: &Path) -> Vec<PathBuf> {
+            let names = match self.below(p) {
+                Some((t, rel)) => t.read_dir(rel).unwrap_or_default(),
+                None => fs::read_dir(p)
+                    .map(|rd| rd.flatten().map(|e| e.file_name()).collect())
+                    .unwrap_or_default(),
+            };
+            names.into_iter().map(|n| p.join(n)).collect()
+        }
+
         pub fn get(&mut self, p: &Path) -> Option<std::sync::Arc<crate::ElfInfo>> {
-            self.map
-                .entry(p.to_path_buf())
-                .or_insert_with(|| crate::read_elf_info(p).ok().map(std::sync::Arc::new))
-                .clone()
+            if let Some(i) = self.map.get(p) {
+                return i.clone();
+            }
+            let info = read_info(self.tree.as_ref(), p);
+            self.map.insert(p.to_path_buf(), info.clone());
+            info
         }
 
         /// The `DT_NEEDED` names of a file (none if it cannot be read or is not an ELF).
@@ -5732,6 +5837,7 @@ pub mod abi {
                 .clamp(1, 16)
                 .min(todo.len());
             let next = std::sync::atomic::AtomicUsize::new(0);
+            let tree = self.tree.as_ref();
             let found: Vec<(usize, Option<std::sync::Arc<crate::ElfInfo>>)> =
                 std::thread::scope(|sc| {
                     let handles: Vec<_> = (0..threads)
@@ -5741,10 +5847,7 @@ pub mod abi {
                                 loop {
                                     let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                                     let Some(p) = todo.get(i) else { break };
-                                    mine.push((
-                                        i,
-                                        crate::read_elf_info(p).ok().map(std::sync::Arc::new),
-                                    ));
+                                    mine.push((i, read_info(tree, p)));
                                 }
                                 mine
                             })
@@ -5775,32 +5878,40 @@ pub mod abi {
     }
 
     /// Whether the file starts with the ELF magic (reads four bytes).
-    fn looks_like_elf(p: &Path) -> bool {
+    fn looks_like_elf(files: &InfoCache, p: &Path) -> bool {
         use std::io::Read as _;
         let mut magic = [0u8; 4];
-        fs::File::open(p)
+        files
+            .open(p)
             .and_then(|mut f| f.read_exact(&mut magic))
             .is_ok()
             && &magic == b"\x7fELF"
     }
 
     /// The ELF files whose needs count for the choices: the entry of the app and the other
-    /// executables next to it, and the libraries already decided.
-    pub fn elf_modules(tree: &Path, entry: &str, decisions: &[(String, Source)]) -> Vec<PathBuf> {
+    /// executables next to it, and the libraries already decided. The files of the tree are read through `files`.
+    pub fn elf_modules(
+        files: &InfoCache,
+        tree: &Path,
+        entry: &str,
+        decisions: &[(String, Source)],
+    ) -> Vec<PathBuf> {
         let mut out = Vec::new();
         let exe = tree.join(entry);
         if let Some(dir) = exe.parent() {
-            if let Ok(rd) = fs::read_dir(dir) {
-                let mut names: Vec<PathBuf> = rd
-                    .flatten()
-                    .map(|e| e.path())
-                    .filter(|p| p.is_file())
-                    .collect();
-                names.sort();
-                out.extend(names.into_iter().filter(|p| *p == exe || looks_like_elf(p)));
-            }
+            let mut names: Vec<PathBuf> = files
+                .list(dir)
+                .into_iter()
+                .filter(|p| files.is_file(p))
+                .collect();
+            names.sort();
+            out.extend(
+                names
+                    .into_iter()
+                    .filter(|p| *p == exe || looks_like_elf(files, p)),
+            );
         }
-        if !out.contains(&exe) && exe.is_file() {
+        if !out.contains(&exe) && files.is_file(&exe) {
             out.push(exe);
         }
         out.extend(decisions.iter().map(|(_, s)| source_path(tree, s)));
@@ -5898,32 +6009,27 @@ pub mod abi {
         loader: Option<&Path>,
         host: &HashMap<String, PathBuf>,
         optional: &[String],
-    ) -> Diagnosis {
-        diagnose_cached(
-            &mut InfoCache::default(),
-            tree,
-            entry,
-            decisions,
-            loader,
-            host,
-            optional,
-        )
+    ) -> Result<Diagnosis> {
+        let mut files = InfoCache::default();
+        files.use_tree(tree)?;
+        Ok(diagnose_cached(
+            &mut files, tree, entry, decisions, loader, host, optional,
+        ))
     }
 
     /// `name` in the folder of `module` or in a folder directly below it.
-    fn sibling_lib(module: &Path, name: &str) -> Option<PathBuf> {
+    fn sibling_lib(files: &InfoCache, module: &Path, name: &str) -> Option<PathBuf> {
         let dir = module.parent()?;
         let here = dir.join(name);
-        if here.is_file() {
+        if files.is_file(&here) {
             return Some(here);
         }
-        fs::read_dir(dir)
-            .ok()?
-            .flatten()
-            .map(|e| e.path())
-            .filter(|p| p.is_dir())
+        files
+            .list(dir)
+            .into_iter()
+            .filter(|p| files.is_dir(p))
             .map(|p| p.join(name))
-            .find(|p| p.is_file())
+            .find(|p| files.is_file(p))
     }
 
     fn diagnose_cached(
@@ -5936,7 +6042,7 @@ pub mod abi {
         optional: &[String],
     ) -> Diagnosis {
         // The dynamic loader defines symbols too (`__tls_get_addr`, `_dl_*`): it is not in the decisions.
-        let mut modules = elf_modules(tree, entry, decisions);
+        let mut modules = elf_modules(cache, tree, entry, decisions);
         modules.extend(loader.map(Path::to_path_buf));
         // The libraries of the system that the chosen ones need in turn (libcairo asks for libXrender):
         // the loader finds them on its own, so they are not in the decisions. Level by level, each
@@ -5952,7 +6058,7 @@ pub mod abi {
                     if known.insert(need.clone()) {
                         if let Some(p) = host.get(&need) {
                             modules.push(p.clone());
-                        } else if let Some(p) = sibling_lib(m, &need) {
+                        } else if let Some(p) = sibling_lib(cache, m, &need) {
                             // A library next to the one that needs it, or in a folder below it (a RUNPATH
                             // such as /usr/lib/x86_64-linux-gnu/libproxy), which the inventory does not list.
                             modules.push(p);
@@ -6088,9 +6194,10 @@ pub mod abi {
         host: &HashMap<String, PathBuf>,
         bundled: &HashMap<String, PathBuf>,
     ) -> Result<Resolution> {
+        cache.use_tree(tree)?;
         let loader = loader_path(root, tree, host, bundled);
         let first = decide(needs, prefer_host, optional, host, bundled)?;
-        let modules = elf_modules(tree, entry, &first);
+        let modules = elf_modules(cache, tree, entry, &first);
         let mut prefs = cxx_runtime_prefs(cache, &modules, host, bundled, tree);
         let mut decisions = decide_with(needs, prefer_host, optional, host, bundled, &prefs)?;
         let mut diag = diagnose_cached(
@@ -6181,8 +6288,10 @@ pub mod abi {
         bundled: &HashMap<String, PathBuf>,
         also_optional: &[String],
     ) -> Result<Resolution> {
-        let carried = wayland_carried(tree);
-        let glibc = glibc_carried(tree);
+        files.use_tree(tree)?;
+        let tree_fs = files.tree().expect("opened above").clone();
+        let carried = wayland_carried(&tree_fs);
+        let glibc = glibc_carried(&tree_fs);
         let glib = glib_carried(bundled);
         let enchant = enchant_carried(bundled);
         let mut res = if !carried.contains_key(WAYLAND_FAMILY[0])
@@ -6273,8 +6382,8 @@ pub mod abi {
                             also_optional,
                             &[],
                         ) {
-                            Ok(c) => elf_modules(tree, &man.app.entry, &c.decisions),
-                            Err(_) => elf_modules(tree, &man.app.entry, &[]),
+                            Ok(c) => elf_modules(files, tree, &man.app.entry, &c.decisions),
+                            Err(_) => elf_modules(files, tree, &man.app.entry, &[]),
                         };
                         modules = Some(m.clone());
                         m
@@ -6636,12 +6745,13 @@ pub mod abi {
     pub fn apply(
         store: &Path,
         root_hex: &str,
-        tree: &Path,
+        tree_fs: &crate::treefs::Tree,
         decisions: &[(String, Source)],
         entries: &[(String, PathBuf)],
         bundled: &HashMap<String, PathBuf>,
         program_dirs: &[PathBuf],
     ) -> Result<Plan> {
+        let tree = tree_fs.root();
         let farm = store.join("farms").join(root_hex);
         fs::create_dir_all(&farm)?;
         // The farm holds a link for every decided name, and for every other library of the tree (a plug-in library, a module's own library): the list the
@@ -6723,13 +6833,16 @@ pub mod abi {
         let libdirs = vec![farm.clone()];
         // Included loader? glibc in the bundle => use it for everything.
         let has_libc = bundled.keys().any(|n| n.starts_with("libc.so"));
-        let loader = has_libc.then(|| find_loader(tree)).transpose()?;
+        let loader = has_libc
+            .then(|| find_loader(tree_fs))
+            .transpose()?
+            .map(|rel| tree.join(rel));
         // With an included loader the path is an argument of that loader (world B): it stays the farm alone.
         let own_folder_first = loader.is_none()
             && !program_dirs.is_empty()
             && program_dirs
                 .iter()
-                .all(|d| folder_has_chosen_libraries(&tree.join(d), &farm));
+                .all(|d| folder_has_chosen_libraries(tree_fs, d, &farm));
         Ok(Plan {
             loader,
             ld_path: libdirs,
@@ -6746,26 +6859,61 @@ pub mod abi {
     /// Is every library file of `dir` and of its subfolders, `OWN_FOLDER_DEPTH` levels down (a name with `.so`), the copy that the farm links for that name? A
     /// library there that the farm takes from the system (a family that chose the system, a newer system copy) or does not link at all is a no: with `/$ORIGIN`
     /// in front, the loader would take that copy instead. A folder that cannot be read, or more than `OWN_FOLDER_ENTRIES` entries, is a no.
-    pub fn folder_has_chosen_libraries(dir: &Path, farm: &Path) -> bool {
+    pub fn folder_has_chosen_libraries(
+        tree: &crate::treefs::Tree,
+        dir: &Path,
+        farm: &Path,
+    ) -> bool {
         let mut budget = OWN_FOLDER_ENTRIES;
-        chosen_below(dir, farm, OWN_FOLDER_DEPTH, &mut budget)
+        chosen_below(tree, dir, farm, OWN_FOLDER_DEPTH, &mut budget)
     }
 
-    fn chosen_below(dir: &Path, farm: &Path, depth: usize, budget: &mut usize) -> bool {
-        let Ok(entries) = fs::read_dir(dir) else {
+    /// The file that the entry `name` of the farm leads to, as (device, inode): a library of the tree is looked at through the tree, one of
+    /// the system as usual. The farm is the runtime's own folder; its links to the tree are relative (`../../trees/<root>/...`, see `apply`).
+    fn farm_target_id(tree: &crate::treefs::Tree, farm: &Path, name: &str) -> Option<(u64, u64)> {
+        use std::os::unix::fs::MetadataExt as _;
+        let target = fs::read_link(farm.join(name)).ok()?;
+        let mut abs = farm.to_path_buf();
+        for c in target.components() {
+            match c {
+                std::path::Component::ParentDir => {
+                    abs.pop();
+                }
+                std::path::Component::CurDir => {}
+                other => abs.push(other.as_os_str()),
+            }
+        }
+        let m = match tree.below(&abs) {
+            Some(rel) => tree.metadata(rel).ok()?,
+            None => fs::metadata(&abs).ok()?,
+        };
+        Some((m.dev(), m.ino()))
+    }
+
+    fn chosen_below(
+        tree: &crate::treefs::Tree,
+        dir: &Path,
+        farm: &Path,
+        depth: usize,
+        budget: &mut usize,
+    ) -> bool {
+        use std::os::unix::fs::MetadataExt as _;
+        let Ok(names) = tree.read_dir(dir) else {
             return false;
         };
-        for e in entries {
-            let Ok(e) = e else { return false };
+        for name in names {
             if *budget == 0 {
                 return false;
             }
             *budget -= 1;
-            let name = e.file_name();
             let Some(n) = name.to_str() else { return false };
-            // A link to a folder counts as the folder: the loader follows it.
-            if fs::metadata(e.path()).is_ok_and(|m| m.is_dir()) {
-                if depth > 0 && !chosen_below(&e.path(), farm, depth - 1, budget) {
+            let rel = dir.join(n);
+            // A link to a folder counts as the folder: the loader follows it (inside the tree only).
+            let Ok(m) = tree.metadata(&rel) else {
+                return false;
+            };
+            if m.is_dir() {
+                if depth > 0 && !chosen_below(tree, &rel, farm, depth - 1, budget) {
                     return false;
                 }
                 continue;
@@ -6773,9 +6921,8 @@ pub mod abi {
             if !n.contains(".so") {
                 continue;
             }
-            match (fs::canonicalize(farm.join(n)), fs::canonicalize(e.path())) {
-                (Ok(a), Ok(b)) if a == b => {}
-                _ => return false,
+            if farm_target_id(tree, farm, n) != Some((m.dev(), m.ino())) {
+                return false;
             }
         }
         true
@@ -6789,19 +6936,26 @@ pub mod abi {
             && !name.chars().any(|c| c == '/' || c.is_control())
     }
 
-    fn find_loader(tree: &Path) -> Result<PathBuf> {
-        let mut stack = vec![tree.to_path_buf()];
+    /// The loader that the tree carries (a file named `ld-linux*` or `ld.so`), relative to the tree. Links to folders are not followed (a link
+    /// back to a folder above would make the walk endless), as in `bundled_libs`.
+    fn find_loader(tree: &crate::treefs::Tree) -> Result<PathBuf> {
+        let mut stack = vec![PathBuf::new()];
         while let Some(dir) = stack.pop() {
-            let Ok(rd) = fs::read_dir(&dir) else { continue };
-            for e in rd.flatten() {
-                let p = e.path();
-                if p.is_dir() {
-                    stack.push(p);
+            let Ok(names) = tree.read_dir(&dir) else {
+                continue;
+            };
+            for n in names {
+                let rel = dir.join(&n);
+                let Ok(m) = tree.symlink_metadata(&rel) else {
+                    continue;
+                };
+                if m.is_dir() {
+                    stack.push(rel);
                     continue;
                 }
-                let n = e.file_name().to_string_lossy().into_owned();
+                let n = n.to_string_lossy();
                 if n.starts_with("ld-linux") || n == "ld.so" {
-                    return Ok(p);
+                    return Ok(rel);
                 }
             }
         }

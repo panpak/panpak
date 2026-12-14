@@ -174,12 +174,22 @@ fn cache_key(p: &KeyParts) -> String {
     h.finalize().to_hex().to_string()
 }
 
-fn load(path: &Path, key: &str) -> Option<abi::Plan> {
+/// The plan of a cached decision, when the key matches and no file it depends on changed. No file of the tree is looked at: a record that
+/// names one below `tree` (other than the tree itself) is not used (the files of the tree are read only through `treefs`, and they cannot
+/// change: the tree is read-only and named by its root).
+fn load(path: &Path, key: &str, tree: &Path) -> Option<abi::Plan> {
     if fs::metadata(path).ok()?.len() > MAX_CACHE {
         return None;
     }
     let cached = decode(&fs::read_to_string(path).ok()?)?;
     if cached.key != key || cached.stamps.is_empty() {
+        return None;
+    }
+    if cached
+        .stamps
+        .iter()
+        .any(|s| s.path != tree && s.path.starts_with(tree))
+    {
         return None;
     }
     for stamp in &cached.stamps {
@@ -262,7 +272,7 @@ fn resolve_in(
         .map(|key| cache_dir.join(format!("{key}.toml")));
     let checked = std::time::Instant::now();
     if let (Some(key), Some(path)) = (&key, &cache_path) {
-        if let Some(plan) = load(path, key) {
+        if let Some(plan) = load(path, key, tree) {
             trace(&format!(
                 "hit (key and files checked in {} us)",
                 checked.elapsed().as_micros()
@@ -272,7 +282,8 @@ fn resolve_in(
     }
     trace("miss");
     let t_b = std::time::Instant::now();
-    let bundled = abi::bundled_libs(tree);
+    let tree_fs = panpak_core::treefs::Tree::open(tree)?;
+    let bundled = abi::bundled_libs(&tree_fs);
     trace(&format!(
         "bundled inventory of the tree: {} us",
         t_b.elapsed().as_micros()
@@ -286,7 +297,7 @@ fn resolve_in(
     let key = key.filter(|_| cacheable);
     let cache_path = cache_path.filter(|_| cacheable);
     let started = std::time::Instant::now();
-    let mut files = abi::InfoCache::default();
+    let mut files = abi::InfoCache::for_tree(tree_fs.clone());
     // The libraries the manifest names and those the chosen ones need, the rules with the C++ runtime choice, then the symbol check: a
     // library whose other copy defines a symbol that nothing defines changes source, with its family, until a fixed point. The result is
     // cached below, so this runs once per package, kernel and library inventory.
@@ -334,7 +345,7 @@ fn resolve_in(
     let plan = abi::apply(
         store,
         root,
-        tree,
+        &tree_fs,
         decisions,
         &resolution.farm,
         &bundled,
@@ -360,7 +371,7 @@ fn resolve_in(
                 paths.insert(p);
             }
         }
-        if let Some(loader) = &plan.loader {
+        if let Some(loader) = plan.loader.as_ref().filter(|l| !l.starts_with(tree)) {
             paths.insert(loader.clone());
         }
         let mut list: Vec<&PathBuf> = paths.iter().collect();
@@ -532,12 +543,12 @@ mod tests {
         );
         assert_eq!(back.stamps[0], rec.stamps[0]);
         fs::write(&path, &text).unwrap();
-        assert!(load(&path, "k").is_some());
-        assert!(load(&path, "other").is_none());
+        assert!(load(&path, "k", Path::new("/nonexistent-tree")).is_some());
+        assert!(load(&path, "other", Path::new("/nonexistent-tree")).is_none());
         // A change to the farm folder (a link replaced or deleted) is a miss.
         std::thread::sleep(std::time::Duration::from_millis(20));
         fs::write(farm.join("libx.so"), b"x").unwrap();
-        assert!(load(&path, "k").is_none());
+        assert!(load(&path, "k", Path::new("/nonexistent-tree")).is_none());
         let rec = Cached {
             key: "k".into(),
             loader: None,
@@ -546,9 +557,11 @@ mod tests {
             stamps: vec![Stamp::read(&lib).unwrap()],
         };
         fs::write(&path, encode(&rec).unwrap()).unwrap();
-        assert!(load(&path, "k").is_some());
+        assert!(load(&path, "k", Path::new("/nonexistent-tree")).is_some());
+        // A record that names a file of the tree is not used: no file of the tree is looked at outside `treefs`.
+        assert!(load(&path, "k", &dir).is_none());
         fs::write(&lib, b"changed").unwrap();
-        assert!(load(&path, "k").is_none());
+        assert!(load(&path, "k", Path::new("/nonexistent-tree")).is_none());
         // Garbage and a path with a newline are not entries.
         for bad in [
             "",

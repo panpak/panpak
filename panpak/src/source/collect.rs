@@ -812,10 +812,11 @@ pub fn collect(i: &Inputs) -> Result<Collected> {
     let mut glvnd_added = false;
     let libdir = i.tree.join("lib");
     ensure_dirs(i.tree, &libdir)?;
-    let mut have: BTreeSet<String> = panpak_core::abi::bundled_libs(i.tree)
-        .keys()
-        .cloned()
-        .collect();
+    let mut have: BTreeSet<String> =
+        panpak_core::abi::bundled_libs(&panpak_core::treefs::Tree::open(i.tree)?)
+            .keys()
+            .cloned()
+            .collect();
     let mut origin: BTreeMap<String, PathBuf> = BTreeMap::new();
     let mut files = Vec::new();
     walk_files(i.tree, &mut files);
@@ -901,8 +902,11 @@ pub fn collect(i: &Inputs) -> Result<Collected> {
             });
         }
         // Every program counts as main here: a library that the build image lacks is added to it (build.packages), whichever program asks for it.
-        let report =
-            panpak_core::modules::make(&elfs, &panpak_core::abi::bundled_libs(i.tree), &[]);
+        let report = panpak_core::modules::make(
+            &elfs,
+            &panpak_core::abi::bundled_libs(&panpak_core::treefs::Tree::open(i.tree)?),
+            &[],
+        );
         for (n, by) in &unfound {
             if report.required.contains(n) {
                 bail!("{} needs {n}, which is not in the build image: add the package that has it to build.packages, or list it in collect.prefer_host", by.display());

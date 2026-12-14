@@ -221,3 +221,43 @@ fn verify_of_an_app_that_is_not_installed_says_so() {
         text(&o)
     );
 }
+
+/// The entry replaced by hand with a link that leads out of the tree: the start refuses it (through `treefs`) and says to repair the app; `verify`
+/// names it and `repair`, as that message says it, makes the tree right again.
+#[test]
+fn repair_makes_right_a_tree_whose_entry_was_replaced_by_a_link_out_of_it() {
+    let (l, pkg) = lab_with_app("link-out");
+    let home = &l.home;
+    let tree = tree_of(home);
+    fs::write(home.join("outside"), "#!/bin/sh\necho outside\n").unwrap();
+    writable(&tree.join("bin"));
+    fs::remove_file(tree.join("bin/hello")).unwrap();
+    std::os::unix::fs::symlink(
+        "../../../../../../../../../../../../../../../../../..".to_string()
+            + home.join("outside").to_str().unwrap(),
+        tree.join("bin/hello"),
+    )
+    .unwrap();
+    assert_eq!(
+        fs::read_to_string(tree.join("bin/hello")).unwrap(),
+        "#!/bin/sh\necho outside\n"
+    );
+    let o = cli(home, &["verify", ID]);
+    let t = text(&o);
+    assert!(!o.status.success() && t.contains("bin/hello"), "{t}");
+    // Without an update URL, `repair` asks for the package of the same version; with it, the tree is made again.
+    let o = cli(home, &["repair", ID]);
+    assert!(
+        !o.status.success() && text(&o).contains("--from"),
+        "{}",
+        text(&o)
+    );
+    let o = cli(home, &["repair", "--from", pkg.to_str().unwrap(), ID]);
+    assert!(o.status.success(), "{}", text(&o));
+    let o = cli(home, &["verify", "--json", ID]);
+    assert!(text(&o).contains("\"ok\":true"), "{}", text(&o));
+    assert!(!fs::symlink_metadata(tree_of(home).join("bin/hello"))
+        .unwrap()
+        .file_type()
+        .is_symlink());
+}

@@ -1102,7 +1102,17 @@ package at the first failure:
    resolved against the directory containing the link — escapes the
    root. Absolute symlinks are always rejected; `..` staying inside
    the root is legal (e.g. `usr/translations/x -> ../share/...`,
-   which means `usr/share/...`).
+   which means `usr/share/...`). A target is resolved as the kernel
+   follows it: a link on the way is followed before a `..` after it,
+   so two links that each stay inside can lead out together
+   (`x/b -> ..` and `x/a -> b/../y`: `x/a` leads to the parent of the
+   root), and such a package MUST be rejected; a loop of links, or a
+   chain of more than 40, MUST be rejected too. A link that leads to a
+   name that does not exist is legal. A Reader MUST read the files of an
+   installed tree outside the sandbox in a way that cannot leave the
+   tree whatever its links are (the reference runtime opens every path
+   below the root of the tree with `openat2(2)` and `RESOLVE_BENEATH`,
+   and `pack` checks the links the same way).
 7. A client MUST NOT run app code before point 4. (Note: on direct
    execution it is the kernel that launches the stub before any
    verification; trust comes from the §5.3 check, which precedes any

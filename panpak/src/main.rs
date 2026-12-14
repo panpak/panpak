@@ -2854,6 +2854,24 @@ fn walk_tree(root: &Path) -> Result<Vec<PayloadEntry>> {
     }
     // Deterministic order for a reproducible index.
     out.sort_by(|a, b| a.entry.path.cmp(&b.entry.path));
+    // Each link again, as the kernel follows it below the root: two links that are each inside can lead out together
+    // (`x/b -> ..` and `x/a -> b/../y`), and the runtime refuses such a package (PANPAK-FORMAT.md §5.5).
+    let tree = panpak_core::treefs::Tree::open(root)?;
+    for p in &out {
+        if let Kind::Link(t) = &p.entry.kind {
+            let rel_s = p.entry.path.display();
+            match tree.link_leaves(&p.entry.path) {
+                Ok(false) => {}
+                Ok(true) => bail!(
+                    "the link {rel_s} points to {t:?}, outside the package, and the runtime refuses such a link: replace it with a copy of the file or with a relative link inside the tree (for example `ln -sfn ../lib/x {rel_s}`), or delete it"
+                ),
+                Err(e) if e.raw_os_error() == Some(libc::ELOOP) => {
+                    bail!("the link {rel_s} is part of a loop of links (or of a chain of more than 40): the runtime refuses it; replace it with a relative link to a file, or delete it")
+                }
+                Err(e) => return Err(anyhow::Error::new(e).context(format!("follow the link {rel_s}"))),
+            }
+        }
+    }
     Ok(out)
 }
 
@@ -8841,11 +8859,19 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
                     .map(|r| r.optional_of(&need))
                     .unwrap_or_else(|| need.clone());
                 let tree = store.join("trees").join(panpak_core::hex(&ft.root));
-                let installed = tree.join(&man.app.entry).exists();
+                // The files of the tree are read through `treefs` (never out of the tree).
+                let tree_fs = if tree.is_dir() {
+                    Some(panpak_core::treefs::Tree::open(&tree)?)
+                } else {
+                    None
+                };
+                let installed = tree_fs
+                    .as_ref()
+                    .is_some_and(|t| t.exists(Path::new(&man.app.entry)));
                 // The libraries the package carries: from the tree when it is on disk (the app has been started), else from the index of the package
                 // (before the first start the tree does not exist: reading the folder would call every library of the package missing).
-                let bundled = if installed {
-                    panpak_core::abi::bundled_libs(&tree)
+                let bundled = if let Some(t) = tree_fs.as_ref().filter(|_| installed) {
+                    panpak_core::abi::bundled_libs(t)
                 } else {
                     panpak_core::abi::bundled_libs_from_entries(&entries)
                 };
@@ -8854,7 +8880,10 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
                 // tree (the app is not installed yet) only the rules can be applied.
                 let resolved = if installed {
                     panpak_core::abi::resolve_tree(
-                        &mut panpak_core::abi::InfoCache::default(),
+                        &mut tree_fs
+                            .clone()
+                            .map(panpak_core::abi::InfoCache::for_tree)
+                            .unwrap_or_default(),
                         Path::new("/"),
                         &tree,
                         &man,
