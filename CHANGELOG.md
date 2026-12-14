@@ -2,20 +2,28 @@
 
 ## Unreleased
 
-- **`convert`, `floor-check` and `build` read their folders as the runtime reads an installed tree.** The second part of the fix of the links
-  (the entry below). `convert` takes out the links of an AppImage that lead out of its folder, or that are part of a loop, with the kernel
-  check of `Tree::link_leaves` (it replaces `resolves_inside`, which walked the links by hand), and reads the folder through
-  `panpak_core::treefs::Tree` afterwards: the desktop file, the entry and the link it is, the icons. `floor-check` takes out the links of the
-  package tree the same way. The copy of another system that `floor-check` reads, and the image of a build where `build` looks for the
-  libraries to carry, are opened with the new `Tree::open_in_root` (`openat2(2)` with `RESOLVE_IN_ROOT`): the folder is `/` for every path,
-  so an absolute link of that system starts again at the folder and a `..` stops there, by the kernel instead of the hand-made walk of
-  `abi::in_root` (which now asks the kernel too). The resolution reads the libraries of the copy through it (`InfoCache::use_system`), and
-  so do the glibc of the copy, its gconv modules, its loader, its `ld.so.cache` and the version in the name of a library. Also from the review
-  of the first part: `pack` refuses `.complete` too (written there now), the texts name the `.farm` link and the `.panpak-lib-*` marks among
-  the looks that stay on paths, and the patch test has a folder link that leads out. Tests: `a_copy_of_a_system_is_its_own_root` (an absolute
-  link stays in the copy, a `..` stops at its root, an absolute path is a path of the copy), `a_path_of_another_system_never_leads_out_of_its_folder`,
-  `a_chain_of_links_is_followed_the_way_the_file_system_does` (the kernel check), `tests/convert_links.py`, `tests/floor_check.py`.
-  Documents: THREAT-MODEL.md §2.1 (the rows on links, `convert` and `floor-check`).
+- **`convert` and `floor-check` read their folders as the runtime reads an installed tree; `build` looks for libraries in its image the same
+  way.** The second part of the fix of the links (the entry below). `convert` takes out the links of an AppImage that lead out of its folder,
+  or that are part of a loop, with the kernel check of `Tree::link_leaves` (it replaces `resolves_inside`, which walked the links by hand), and
+  reads the folder through `panpak_core::treefs::Tree` afterwards: the desktop file (now at most 1 MiB), the entry and the link it is, the
+  icons, and the check for an SVG-only icon. `floor-check` takes out the links of the package tree the same way, as a second layer: its reads
+  go through `Tree` too, and `pack` refuses such links. The copy of another system that `floor-check` reads, and the image of a build where
+  `build` looks for the libraries to carry (`find_lib`, `ld.so.conf`), are opened with the new `Tree::open_in_root` (`openat2(2)` with
+  `RESOLVE_IN_ROOT`): the folder is `/` for every path, so an absolute link of that system starts again at the folder and a `..` stops there.
+  `abi::in_root` still follows the links one by one, but every step is an `openat2` in the copy, so it cannot leave it. The resolution reads
+  the libraries of the copy through it (`InfoCache::use_system`), and so do the glibc of the copy, its gconv modules, its loader, its
+  `ld.so.cache` and the version in the name of a library. Changes of behaviour: `build` now carries a library of the image reached through an
+  absolute link (`libz.so.1 -> /usr/lib/libz.so.1.3`), which it used to skip because the link was resolved on the host; an entry of the
+  copy's `ld.so.cache`, or a link of its library folders, that leads to nothing inside the copy is dropped (`abi::in_root` gives nothing),
+  so `floor-check` reports the library as missing instead of keeping a path that cannot be read. The plugins and data that `build` copies from
+  its image are still read by path (the build is not a boundary against its own image, §2.1). Also from the review of the first part: `pack`
+  refuses `.complete` too (written there now), the texts name the `.farm` link and the `.panpak-lib-*` marks among the looks that stay on
+  paths, and the patch test has a folder link that leads out. Tests: `a_copy_of_a_system_is_its_own_root` (an absolute link stays in the copy,
+  a `..` stops at its root, an absolute path is a path of the copy), `a_path_of_another_system_never_leads_out_of_its_folder`,
+  `the_library_cache_of_another_system_is_read_inside_its_folder`, `libraries_are_found_by_soname_in_the_image_folders` (an absolute link
+  leads to the image's file), `a_chain_of_links_is_followed_the_way_the_file_system_does` (the kernel check),
+  `the_desktop_file_of_an_appimage_is_read_with_a_cap`, `tests/convert_links.py`; `tests/floor_check.py` still passes with the copy read in
+  root. Documents: THREAT-MODEL.md §2.1 (the rows on links, `convert` and `floor-check`).
 - **Security: two links of a package could lead a read of the runtime out of the tree, to any file of the host. Fixed by construction.**
   `install` checked each link of a package, then the chains of links, but it resolved `..` on the names: in `x/b -> ..` and `x/a -> b/../y`
   it took `x/a` as `x/y`, while the file system follows `b` first and `x/a` leads to `<store>/trees/y`, outside the tree; with deeper folders

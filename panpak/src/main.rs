@@ -5153,12 +5153,10 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
     let mut dicon: Option<String> = None;
     let mut dmime = String::new();
     if let Some(d) = &desktop {
-        let txt = d
-            .strip_prefix(&tree)
-            .ok()
-            .and_then(|r| tree_fs.read(r).ok())
-            .map(|b| String::from_utf8_lossy(&b).into_owned())
-            .unwrap_or_default();
+        let txt = match d.strip_prefix(&tree) {
+            Ok(r) => read_desktop_file(&tree_fs, r)?,
+            Err(_) => String::new(),
+        };
         let mut in_entry = false;
         for line in txt.lines() {
             let line = line.trim();
@@ -5376,11 +5374,13 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
         None => {
             let (found, notes) = find_appimage_icons(&tree_fs, dicon.as_deref());
             if found.is_empty() {
+                // Looked at through the tree, as the icons are; a name with `/` is not an icon name (`find_appimage_icons` refuses it too).
                 let svg_only = dicon.as_deref().is_some_and(|n| {
-                    tree.join(format!("{n}.svg")).exists()
-                        || tree
-                            .join(format!("usr/share/icons/hicolor/scalable/apps/{n}.svg"))
-                            .exists()
+                    !n.contains('/')
+                        && (tree_fs.exists(Path::new(&format!("{n}.svg")))
+                            || tree_fs.exists(Path::new(&format!(
+                                "usr/share/icons/hicolor/scalable/apps/{n}.svg"
+                            ))))
                 });
                 eprintln!("panpak convert: WARNING: no usable PNG icon in the AppImage{}; the app will show the generic icon (give a PNG with --icon <file.png>)", if svg_only { " (it has an SVG only: SVG icons are not accepted)" } else { "" });
             }
@@ -5463,6 +5463,28 @@ fn build_icons(sources: Vec<IconInput>) -> Result<Vec<(u32, Vec<u8>)>> {
 /// resolved by the callers).
 fn read_icon_input(path: &Path) -> Result<Vec<u8>> {
     read_icon_from(File::open(path)?)
+}
+
+/// The most of a desktop file of an AppImage that `convert` reads (a real one is a few KiB).
+const DESKTOP_FILE_MAX: u64 = 1 << 20;
+
+/// The desktop file at `rel`, read through the tree and at most `DESKTOP_FILE_MAX` bytes: a larger one is an error. One that cannot be
+/// opened (a link that leads out, a loop) is read as empty, as a missing one.
+fn read_desktop_file(tree: &panpak_core::treefs::Tree, rel: &Path) -> Result<String> {
+    use std::io::Read;
+    let Ok(f) = tree.open_regular(rel) else {
+        return Ok(String::new());
+    };
+    let mut b = Vec::new();
+    f.take(DESKTOP_FILE_MAX + 1).read_to_end(&mut b)?;
+    if b.len() as u64 > DESKTOP_FILE_MAX {
+        anyhow::bail!(
+            "{}: the desktop file is larger than {} KiB",
+            rel.display(),
+            DESKTOP_FILE_MAX / 1024
+        );
+    }
+    Ok(String::from_utf8_lossy(&b).into_owned())
 }
 
 /// `read_icon_input` of a file already open.
@@ -11802,6 +11824,37 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn the_desktop_file_of_an_appimage_is_read_with_a_cap() {
+        let d = scratch("desktop-cap");
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("small.desktop"), b"[Desktop Entry]\nName=A\n").unwrap();
+        std::fs::write(
+            d.join("big.desktop"),
+            vec![b'#'; (super::DESKTOP_FILE_MAX + 1) as usize],
+        )
+        .unwrap();
+        std::fs::write(
+            d.parent().unwrap().join("desktop-cap-outside"),
+            b"[Desktop Entry]\n",
+        )
+        .unwrap();
+        std::os::unix::fs::symlink("../desktop-cap-outside", d.join("out.desktop")).unwrap();
+        let t = panpak_core::treefs::Tree::open(&d).unwrap();
+        assert!(super::read_desktop_file(&t, Path::new("small.desktop"))
+            .unwrap()
+            .contains("Name=A"));
+        let e = super::read_desktop_file(&t, Path::new("big.desktop")).unwrap_err();
+        assert!(format!("{e:#}").contains("larger than 1024 KiB"), "{e:#}");
+        // A link that leads out is not read.
+        assert_eq!(
+            super::read_desktop_file(&t, Path::new("out.desktop")).unwrap(),
+            ""
+        );
+        let _ = std::fs::remove_file(d.parent().unwrap().join("desktop-cap-outside"));
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

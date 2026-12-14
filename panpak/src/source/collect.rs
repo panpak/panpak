@@ -1469,10 +1469,22 @@ mod tests {
         )
         .unwrap();
         std::fs::write(root.join("opt/more/libmore.so.2"), b"x").unwrap();
-        // A link that leaves the image is not followed out.
+        // An absolute link is a path of the image: it leads to the image's file, never to the host's.
+        std::os::unix::fs::symlink(
+            "/usr/lib/x86_64-linux-gnu/libreal.so.1.2.3",
+            root.join("usr/lib/x86_64-linux-gnu/libabs.so.1"),
+        )
+        .unwrap();
+        std::fs::write(root.join("etc/passwd"), b"the image's").unwrap();
         std::os::unix::fs::symlink(
             "/etc/passwd",
             root.join("usr/lib/x86_64-linux-gnu/libevil.so.9"),
+        )
+        .unwrap();
+        // A way up past the top stops at the top of the image; a target the image does not have is not found.
+        std::os::unix::fs::symlink(
+            "../../../../../../../../etc/hostname",
+            root.join("usr/lib/x86_64-linux-gnu/libup.so.3"),
         )
         .unwrap();
         let dirs = lib_dirs(&root);
@@ -1481,7 +1493,15 @@ mod tests {
             .unwrap()
             .ends_with("libreal.so.1.2.3"));
         assert!(find_lib(&root, &dirs, "libmore.so.2").is_some());
-        assert!(find_lib(&root, &dirs, "libevil.so.9").is_none());
+        assert_eq!(
+            find_lib(&root, &dirs, "libabs.so.1"),
+            Some(root.join("usr/lib/x86_64-linux-gnu/libreal.so.1.2.3"))
+        );
+        assert_eq!(
+            find_lib(&root, &dirs, "libevil.so.9"),
+            Some(root.join("etc/passwd"))
+        );
+        assert!(find_lib(&root, &dirs, "libup.so.3").is_none());
         assert!(find_lib(&root, &dirs, "libnothing.so.0").is_none());
         let _ = std::fs::remove_dir_all(&root);
     }

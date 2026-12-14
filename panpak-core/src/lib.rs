@@ -4633,6 +4633,59 @@ pub mod abi {
         }
 
         #[test]
+        fn the_library_cache_of_another_system_is_read_inside_its_folder() {
+            use std::os::unix::fs::symlink;
+            // Two real libraries of this machine, in a folder `lib` here; `ldconfig -C` writes a cache with their paths, which the copy reads
+            // as paths of its own.
+            let host = host_libs();
+            let (Some(z), Some(m)) = (host.get("libz.so.1"), host.get("libm.so.6")) else {
+                return; // No libz or libm here (musl).
+            };
+            let d = scratch("cache-in-root");
+            let lib = d.join("lib");
+            let r = d.join("root");
+            fs::create_dir_all(&lib).unwrap();
+            fs::copy(z, lib.join("libz.so.1")).unwrap();
+            fs::copy(m, lib.join("libm.so.6")).unwrap();
+            fs::create_dir_all(r.join("etc")).unwrap();
+            fs::write(d.join("empty.conf"), "").unwrap();
+            let made = ["ldconfig", "/sbin/ldconfig", "/usr/sbin/ldconfig"]
+                .iter()
+                .any(|c| {
+                    std::process::Command::new(c)
+                        // -X: no links made in `lib`; the cache also lists the folders of this machine, which the copy does not have.
+                        .arg("-X")
+                        .arg("-C")
+                        .arg(r.join("etc/ld.so.cache"))
+                        .arg("-f")
+                        .arg(d.join("empty.conf"))
+                        .arg(&lib)
+                        .output()
+                        .is_ok_and(|o| o.status.success())
+                });
+            if !made {
+                let _ = fs::remove_dir_all(&d);
+                return; // No ldconfig here.
+            }
+            // In the copy, the folder of the cache has libz as an absolute link to a file of the copy; libm is not there.
+            let in_copy = r.join(lib.strip_prefix("/").unwrap());
+            fs::create_dir_all(&in_copy).unwrap();
+            fs::create_dir_all(r.join("elsewhere")).unwrap();
+            fs::write(r.join("elsewhere/libz.so.1.3"), b"the copy's").unwrap();
+            symlink("/elsewhere/libz.so.1.3", in_copy.join("libz.so.1")).unwrap();
+            let got = host_libs_in(&r);
+            assert_eq!(
+                got.get("libz.so.1"),
+                Some(&r.join("elsewhere/libz.so.1.3")),
+                "{got:?}"
+            );
+            // An entry of the cache that the copy does not have is not kept (the file of this machine at that path is never taken).
+            assert!(!got.contains_key("libm.so.6"), "{got:?}");
+            assert!(got.values().all(|p| p.starts_with(&r)), "{got:?}");
+            let _ = fs::remove_dir_all(&d);
+        }
+
+        #[test]
         fn the_glibc_of_another_system_is_read_from_its_libc() {
             let Some(libc) = host_libs().remove("libc.so.6") else {
                 return; // musl: no glibc to copy.
