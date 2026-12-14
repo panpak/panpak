@@ -12073,7 +12073,10 @@ mod tests {
             .unwrap()
             .contains("Name=A"));
         let e = super::read_desktop_file(&t, Path::new("big.desktop")).unwrap_err();
-        assert!(format!("{e:#}").contains("larger than 1024 KiB"), "{e:#}");
+        assert!(
+            format!("{e:#}").contains("big.desktop: the desktop file is larger than 1 MiB"),
+            "{e:#}"
+        );
         // A link that leads out is not read.
         assert_eq!(
             super::read_desktop_file(&t, Path::new("out.desktop")).unwrap(),
