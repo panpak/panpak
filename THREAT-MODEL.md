@@ -853,12 +853,12 @@ Status of the project: pre-beta.
 
 **Processes, files and the system**
 
-- **KL-9 The internal sandbox of Electron and Chromium is not available.** Chromium needs
+- **KL-9 The internal sandbox of Electron and Chromium is not available without `inner_sandbox`.** Chromium needs
   user namespaces or a setuid helper for its own sandbox, and a user namespace cannot be
   nested in the view. In practice: Electron apps run in Panpak's sandbox only. Most start
   (Jitsi, Obsidian, Zulip and others, see the compatibility table), and balenaEtcher aborts
   on its SUID helper. The seccomp filter now refuses `unshare` and `clone` with `CLONE_NEWUSER` too, so no program
-  in the view can make a user namespace, with or without the view (WebKitGTK's own bubblewrap, `flatpak` and
+  of an app without `inner_sandbox` can make a user namespace, with or without the view (WebKitGTK's own bubblewrap, `flatpak` and
   `bwrap` run by an app fail the same way). See `docs/COMPATIBILITY.md` (Defects).
   The specification now has the permission `inner_sandbox = "chromium"` (`PANPAK-FORMAT.md` §3.1.13 and §9.10, decision 0010): with it
   Chromium keeps its own sandbox in the view, at the costs written in decision 0010, D5 (the app makes its own user, PID and network
@@ -866,7 +866,13 @@ Status of the project: pre-beta.
   `net/sched` and the interface types of the distribution, except raw and packet sockets and the options of netfilter and IPVS at `setsockopt`), and the parent of a
   process can write its `/proc/<pid>/mem`. An app that turns its own sandbox off keeps these rights with no question (they are then open for
   nothing; `inspect` says so). The runtime reads from `/proc` whether the sandbox came on, within 20 seconds, and closes the app when it did
-  not (fail closed); the person may then start it once without protection, with the filter of an app without the key. The limit above
+  not (fail closed); the person may then start it once without protection, with the filter of an app without the key. That check finds a
+  sandbox that did not come on in an honest app; it is not a boundary against a hostile package, which keeps the rights of the key whatever
+  the check finds (it writes the arguments that the check reads, adds filters to itself and makes PID namespaces with the shapes), and it
+  is made once, at the start. The rights rest on the signed key and the row of `install` alone. For the check the outer stub stays next to
+  `bwrap` and reads `stat`, `status` and `cmdline` of the processes of the view, with bounds (4096 processes, 64 KiB of arguments each; more
+  is "not on"); `inspect` reads `environ` of the processes of the user (1 MiB each) to find the copies. Nothing of it is written, and no file
+  is opened through `/proc/<pid>/root`. The limit above
   still holds for a package without the key, and for an app whose sandbox is not one of the profiles (today only `"chromium"`).
   The libraries of the host that start their own programs in bubblewrap fail for the same reason: the filter of
   Panpak refuses the namespace flags that bubblewrap needs (`clone` and `unshare`, `EPERM`), and a process that Landlock has

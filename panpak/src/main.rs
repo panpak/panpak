@@ -6509,9 +6509,6 @@ fn identity_line(why: dsk::IdentityProblem, name: &str, id: &str) -> String {
     )
 }
 
-/// `panpak identity-lost <app-id>` (started detached by the stub, never by a person): the question that the person sees once for an app that the desktop no
-/// longer knows (see `panpak_core::desktop::identity_problem`): put the entry back, or keep the app out of the menu and keep all its functions. Without a
-/// window tool or a display the question is a notification with two buttons; with nothing to ask with, nothing happens, and `panpak doctor` still says it.
 /// The window of an app whose own sandbox did not come on (PANPAK-FORMAT.md §9.10): "Cancel" and "Start without protection". True only when the second button
 /// was pressed: a closed window, an ignored or expired notification and a tool that fails are "Cancel", the default.
 fn cmd_own_sandbox_ask(app_id: &str) -> Result<bool> {
@@ -6535,6 +6532,9 @@ fn cmd_own_sandbox_ask(app_id: &str) -> Result<bool> {
     ))
 }
 
+/// `panpak identity-lost <app-id>` (started detached by the stub, never by a person): the question that the person sees once for an app that the desktop no
+/// longer knows (see `panpak_core::desktop::identity_problem`): put the entry back, or keep the app out of the menu and keep all its functions. Without a
+/// window tool or a display the question is a notification with two buttons; with nothing to ask with, nothing happens, and `panpak doctor` still says it.
 fn cmd_identity_lost(app_id: &str) -> Result<()> {
     use panpak_core::i18n::{fill, tr};
     use panpak_core::messages as m;

@@ -2914,9 +2914,10 @@ shape passes with the permission and is refused without it.
 of a process of the app: no decision about security is taken from it, and no file is opened for reading or writing through it, nor through
 a path resolved under it.
 
-*Verification.* Whether the sandbox is on is read from the real state of the processes of the app (`/proc/<pid>/status`: the seccomp
-filters and `NSpid`), never from what the app says. With `"chromium"` the protection is **on** when at least one renderer is seen before the
-time runs out, and every renderer has a PID namespace of its own below the view's and at least one seccomp filter more than the browser. The
+*Verification.* Whether the sandbox is on is read by Panpak from `/proc` (the seccomp filters and `NSpid` that the kernel reports in
+`/proc/<pid>/status`, the place of each process in the tree, and its arguments), never from a message of the app. With `"chromium"` the
+protection is **on** when at least one renderer is seen before the time runs out, and every renderer is in a PID namespace below the
+browser's and has at least one seccomp filter more than the browser. The
 code says which processes it takes as renderers and why; a process that it cannot place counts against "on". When the check cannot read the
 state, runs out of time, or finds a case it cannot place, the protection is **not on** (fail closed): the app is closed and the window below is shown; it never starts as "on".
 The time is 20 seconds from the start of the view; a process that cannot be placed counts as "not on" when it stays so for one second
@@ -2935,9 +2936,17 @@ state from the running copies of the app; nothing is saved. It shows one line, a
 | the person chose "Start without protection" | "Web page protection: off, turned off by you" | "You started it without its own sandbox. The question comes back at the next start." |
 | no copy of the app is open | "Web page protection: cannot be checked while the app is closed. Open the app and run this command again." | none |
 
-With several copies open, each state found has its line. `panpak doctor` says whether the protection can be on here: "Web page
+With several copies open, each state found has its line; a copy whose state is neither on nor off (no renderer yet, or a process that
+cannot be placed) adds no line. `panpak doctor` says whether the protection can be on here: "Web page
 protection for apps that have their own sandbox: available", or "not available" with the cause (no isolated view, or the system does not
 allow a user namespace in the view, found by the test child in a view of its own).
+
+*What the verification is, and is not.* The rights of the profile come from the signed key and from the row that the person accepted at
+install; the verification does not take them away from an app that runs. It finds an app whose own sandbox did not come on (the system
+stopped it, a flag of its authors or of the person turned part of it off) and closes it before its pages run without that protection. It is no
+boundary against a hostile package: the arguments are written by the processes themselves, a process can add seccomp filters to itself, and
+the shapes let it make PID namespaces, so such a package can make the check say "on", or "off" with one argument. It is one check at the
+start, not a watch over the whole run. What `inspect` shows is read the same way, from the processes of the app, and is as much the app's own.
 
 *When the sandbox does not come on.* If the view and the system permission are there but the sandbox of the app does not come on, the app
 does not start: a window says "Web page protection for {name} is not active. To turn it on, Panpak needs an update.", with the buttons

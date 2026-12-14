@@ -40,7 +40,7 @@ pub struct Profile {
 /// The processes of a profile, by their arguments (§9.10, "The code says which processes it takes as renderers and why").
 #[derive(Debug, PartialEq, Eq)]
 pub struct Pages {
-    /// The argument of a page process: each one MUST have a PID namespace of its own below the view's and a seccomp filter more than the main process.
+    /// The argument of a page process: each one MUST be in a PID namespace below the main process's and have a seccomp filter more than it.
     pub page: &'static str,
     /// The arguments of the processes that may live in a PID namespace below the view without being pages. Any other process there counts
     /// against "on".
@@ -149,7 +149,7 @@ pub struct Proc {
 /// The answer of the verification at one moment.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Verdict {
-    /// Every page has a PID namespace of its own below the main process and a filter more than it, and at least one page was seen.
+    /// Every page is in a PID namespace below the main process and has a filter more than it, and at least one page was seen.
     On,
     /// The app turned its own sandbox off (the argument `Pages::off` in the main process or in a page): it starts with no question.
     OffByApp,
@@ -206,7 +206,7 @@ pub fn judge(profile: &Profile, main: i32, procs: &[Proc]) -> Verdict {
     for p in &pages {
         if p.depth <= m.depth {
             return Verdict::NotOn(format!(
-                "the page process {} has no PID namespace of its own",
+                "the page process {} is not in a PID namespace below the main process",
                 p.pid
             ));
         }
@@ -605,7 +605,7 @@ mod tests {
             .cloned()
             .collect();
         assert_eq!(judge(p, 11, &early), Verdict::Wait);
-        // A renderer without a PID namespace of its own, or without its own filter: not on, naming it.
+        // A renderer not in a PID namespace below the main process, or without its own filter: not on, naming it.
         let mut flat = t.clone();
         flat.iter_mut().find(|x| x.pid == 100).unwrap().depth = 2;
         assert!(matches!(judge(p, 11, &flat), Verdict::NotOn(w) if w.contains("100")));

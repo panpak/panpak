@@ -6,10 +6,11 @@
   before `follow` runs, so no package reached it; the fuzz target `fuzz_rotation`, which calls `follow` directly, found it on 2026-12-14.
 - **`inner_sandbox = "chromium"` is accepted: Chromium keeps its own sandbox in the view** (PANPAK-FORMAT.md §3.1.13 and §9.10, decision
   0010). `install` and `update` show it as an Attention row. At each start the runtime reads from `/proc` whether the browser's sandbox came
-  on (a renderer in a PID namespace of its own, with one seccomp filter more than the browser), within 20 seconds; when it did not, the app
+  on (every renderer in a PID namespace below the browser's, with one seccomp filter more than it), within 20 seconds; when it did not, the app
   is closed and a window offers "Cancel" or "Start without protection", for that start only, with `--no-sandbox` and the filter of an app
-  without the key. `inspect` shows the state of the running copies, and `doctor` whether the protection can be on here. The filter also
-  refuses the options of IPVS at `setsockopt` (THREAT-MODEL.md KL-9 and KL-10).
+  without the key. The check finds a sandbox that did not come on in an honest app; it is no boundary against a hostile package, which keeps
+  the rights of the signed key (THREAT-MODEL.md KL-9). `inspect` shows the state of the running copies, and `doctor` whether the protection
+  can be on here. The filter also refuses the options of IPVS at `setsockopt` (THREAT-MODEL.md KL-9 and KL-10).
 - **`inner_sandbox`: the filter and the start in the view (no visible change yet).** The shapes of `"chromium"` (PANPAK-FORMAT.md §9.10)
   are in the seccomp filter, with the refused neighbours (raw sockets, `SOCK_PACKET`, the netfilter options), as are the right to write the
   files of `/proc` in Landlock, the refusal to start without the view, and a test child that makes a user namespace and, in it, the namespaces
