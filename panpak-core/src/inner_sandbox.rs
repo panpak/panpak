@@ -266,6 +266,16 @@ fn ppid_of(stat: &str) -> Option<i32> {
         .ok()
 }
 
+/// The arguments in the text of `/proc/<pid>/cmdline`. Chromium rewrites the arguments of its children into one string separated by spaces
+/// (measured on 2026-12-14), so the text is split at spaces too: only whole arguments without spaces (the types) are compared.
+fn args_of(cmdline: &[u8]) -> Vec<String> {
+    cmdline
+        .split(|c| *c == 0 || c.is_ascii_whitespace())
+        .filter(|a| !a.is_empty())
+        .map(|a| String::from_utf8_lossy(a).into_owned())
+        .collect()
+}
+
 /// At most `max` bytes of a file of `/proc`; more is an error of kind `InvalidData`.
 fn read_bounded(path: &str, max: u64) -> std::io::Result<Vec<u8>> {
     use std::io::Read as _;
@@ -353,11 +363,7 @@ pub fn read_tree(root: i32) -> std::io::Result<Vec<Proc>> {
             .and_then(|v| v.parse::<u32>().ok())
             .ok_or_else(|| bad("Seccomp_filters"))?;
         let args = match read_bounded(&format!("/proc/{pid}/cmdline"), MAX_ARGS_BYTES) {
-            Ok(b) => b
-                .split(|c| *c == 0)
-                .filter(|a| !a.is_empty())
-                .map(|a| String::from_utf8_lossy(a).into_owned())
-                .collect(),
+            Ok(b) => args_of(&b),
             Err(e) if gone(&e) => continue,
             Err(e) => return Err(e),
         };
@@ -675,6 +681,40 @@ mod tests {
     }
 
     #[test]
+    fn the_arguments_rewritten_into_one_string_are_split() {
+        // As Chromium leaves them in its children (measured on 2026-12-14): one string, a NUL at the end.
+        let a = args_of(b"/t/brave --type=zygote --change-stack-guard-on-fork=enable\0");
+        assert_eq!(
+            a,
+            [
+                "/t/brave",
+                "--type=zygote",
+                "--change-stack-guard-on-fork=enable"
+            ]
+        );
+        assert_eq!(args_of(b"sh\0-c\0sleep 30\0"), ["sh", "-c", "sleep", "30"]);
+        let t = vec![
+            ns(proc(10, 9, 2, 0, &["bwrap"]), 1),
+            ns(proc(11, 10, 2, 1, &["/t/brave"]), 2),
+            ns(
+                Proc {
+                    args: args_of(b"/t/brave --type=zygote\0"),
+                    ..proc(13, 11, 3, 1, &[])
+                },
+                1,
+            ),
+            ns(
+                Proc {
+                    args: args_of(b"/t/brave --type=renderer --lang=en\0"),
+                    ..proc(100, 13, 4, 2, &[])
+                },
+                1,
+            ),
+        ];
+        assert_eq!(judge(&CHROMIUM, 11, &t), Verdict::On);
+    }
+
+    #[test]
     fn what_the_app_writes_in_proc_is_read_with_a_bound() {
         // A name with ')' and spaces does not move the parent.
         assert_eq!(ppid_of("12 (a) S 99 (b) S 7 12 12 0"), Some(7));
@@ -812,7 +852,7 @@ mod tests {
             .expect("the child is below this process");
         assert_eq!(c.ppid, me);
         assert!(c.depth >= 1);
-        assert_eq!(c.args, ["sh", "-c", "sleep 30", "sh", "--type=renderer"]);
+        assert_eq!(c.args, ["sh", "-c", "sleep", "30", "sh", "--type=renderer"]);
         assert!(
             t.iter().all(|p| p.pid != me),
             "the root itself is not in the list"
