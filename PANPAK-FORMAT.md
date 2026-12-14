@@ -1529,7 +1529,8 @@ only: it takes `lib*.so*`, the loader and any file with `.so` in its name. The r
      bundle has every library of the family that a main program needs (the
      *required* names of §7.2), the bundle is used; otherwise, if the host has
      them all, the host; otherwise each library follows the general rule. A name
-     of the family that only modules or secondary programs ask does not count:
+     of the family that only modules ask (or, in a conversion, only secondary
+     programs, §7.9) does not count:
      it comes from the side chosen when that side has it, and otherwise it is
      not available (the modules that ask for it do not load, §7.2), never from
      the other side. A name that a library of the system asks counts when that
