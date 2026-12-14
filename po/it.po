@@ -278,6 +278,51 @@ msgstr "può parlare con ogni servizio del tuo desktop"
 msgid "Use the sound and video system of your session directly"
 msgstr "Usare direttamente il sistema audio e video della sessione"
 
+msgid "Web page protection for {name} is not active. To turn it on, Panpak needs an update."
+msgstr "La protezione delle pagine web di {name} non è attiva. Per attivarla, Panpak deve essere aggiornato."
+
+msgid "Start without protection"
+msgstr "Avvia senza protezione"
+
+msgid "{name} started without its web page protection, for this start only."
+msgstr "{name} avviata senza la protezione delle pagine web, solo per questo avvio."
+
+msgid "Web page protection: on"
+msgstr "Protezione delle pagine web: attiva"
+
+msgid "Web page protection: off, turned off by the app"
+msgstr "Protezione delle pagine web: disattivata dall'app"
+
+msgid "The app turned its own sandbox off: its web pages have only Panpak's protection."
+msgstr "L'app ha disattivato la propria sandbox: le sue pagine web hanno solo la protezione di Panpak."
+
+msgid "Web page protection: off, turned off by you"
+msgstr "Protezione delle pagine web: disattivata da te"
+
+msgid "You started it without its own sandbox. The question comes back at the next start."
+msgstr "L'hai avviata senza la sua sandbox. La domanda torna al prossimo avvio."
+
+msgid "Web page protection: cannot be checked while the app is closed. Open the app and run this command again."
+msgstr "Protezione delle pagine web: non verificabile mentre l'app è chiusa. Apri l'app ed esegui di nuovo questo comando."
+
+msgid "Web page protection for apps that have their own sandbox: available"
+msgstr "Protezione delle pagine web per le app che hanno una propria sandbox: disponibile"
+
+msgid "Web page protection for apps that have their own sandbox: not available ({cause})"
+msgstr "Protezione delle pagine web per le app che hanno una propria sandbox: non disponibile ({cause})"
+
+msgid "the isolated view is missing"
+msgstr "manca la vista isolata"
+
+msgid "the system does not allow a user namespace in the view"
+msgstr "il sistema non permette uno spazio utente nella vista"
+
+msgid "Can protect the web pages it opens, isolating them from the rest of the app and of the computer."
+msgstr "Può proteggere le pagine web che apre, isolandole dal resto dell'app e del computer."
+
+msgid "To do this, the app needs to create separate spaces for users, processes and network connections, and keep its processes confined to a limited part of the system. To allow this, Panpak enables certain system features that it normally keeps disabled."
+msgstr "Per farlo, l'app deve creare spazi separati per utenti, processi e connessioni di rete, e tenere i suoi processi confinati in una parte limitata del sistema. Per permetterlo, Panpak attiva alcune funzioni del sistema che normalmente tiene disattivate."
+
 msgid "It can see and record every sound and video stream of your session, including the cameras and the screens that other apps share, without asking."
 msgstr "Può vedere e registrare ogni flusso audio e video della sessione, comprese le fotocamere e gli schermi che altre app condividono, senza chiedere."
 

@@ -5,8 +5,8 @@
 //! rights that Landlock adds. The mechanism (the filter builder in `seccomp`, the test child, the start in the view) is the same for every
 //! profile, so a new value of `inner_sandbox` is a new entry of `PROFILES` and nothing else. The shapes are named here and nowhere else.
 //!
-//! The key is still refused by `validate_manifest` ("update panpak"): no package can start with a profile until the verification of the
-//! processes (§9.10) is in the code.
+//! The verification (§9.10) reads the state of the processes of the app in `/proc` (`read_tree`) and judges it (`judge`): the seccomp filters and
+//! `NSpid` are the kernel's, never what the app says. The arguments of a process only say which processes the profile takes as pages.
 
 /// The `CLONE_NEW*` bits that the shapes use (the low 32 bits of the flags, as the kernel reads them).
 pub const CLONE_NEWUSER: u32 = libc::CLONE_NEWUSER as u32;
@@ -33,6 +33,20 @@ pub struct Profile {
     /// the sandbox of the app will make there. They need the capabilities that the child has in its user namespace, so a system that lets the
     /// user namespace be made but takes those capabilities away is found before the app starts.
     pub probe: u32,
+    /// How the verification places the processes of the app.
+    pub pages: Pages,
+}
+
+/// The processes of a profile, by their arguments (§9.10, "The code says which processes it takes as renderers and why").
+#[derive(Debug, PartialEq, Eq)]
+pub struct Pages {
+    /// The argument of a page process: each one MUST have a PID namespace of its own below the view's and a seccomp filter more than the main process.
+    pub page: &'static str,
+    /// The arguments of the processes that may live in a PID namespace below the view without being pages. Any other process there counts
+    /// against "on".
+    pub helpers_below: &'static [&'static str],
+    /// The argument by which the app turns its own sandbox off, in the main process or in a page.
+    pub off: &'static str,
 }
 
 /// `"chromium"`: the namespace sandbox and seccomp-bpf of Chromium, in browsers and Electron apps (§9.10, the table of the shapes).
@@ -48,6 +62,14 @@ pub const CHROMIUM: Profile = Profile {
     proc_write: true, // uid_map, gid_map, setgroups of the user namespaces; oom_score_adj of the children
     own_network: true,
     probe: CLONE_NEWPID | CLONE_NEWNET, // what the zygote is started with, inside its user namespace
+    pages: Pages {
+        // The renderers show the web pages: Chromium puts each one in a PID namespace of its own and engages its seccomp-bpf in it.
+        page: "--type=renderer",
+        // The zygote that starts them lives in the first PID namespace below the view, with no filter of its own (measured on 2026-11-27,
+        // docs/bench-data/0010/h1h2-20261127: zygotes with one filter, renderers with two and three levels of NSpid).
+        helpers_below: &["--type=zygote"],
+        off: "--no-sandbox",
+    },
 };
 
 /// Every profile that this panpak knows.
@@ -64,6 +86,291 @@ pub fn of(man: &crate::Manifest) -> Option<&'static Profile> {
         .as_ref()
         .and_then(|p| p.inner_sandbox.as_deref())
         .and_then(profile)
+}
+
+/// The test child of an app with its own sandbox (run by the inner stub before the app, and by `panpak doctor` in a view of its own): `clone` with `CLONE_NEWUSER`, as the sandbox of the app will, and in the child the namespaces of
+/// `probe` (`Profile::probe`), which need the capabilities that the child has in its user namespace (a system that lets the namespace be made but
+/// takes those capabilities away is caught here, not inside the app). True when the child was made and both steps passed. Run before the filter of
+/// the app, so it answers what the system allows in the view, not what the filter does.
+pub fn test_child(probe: u32) -> bool {
+    // SAFETY: a clone without a new stack, as fork: the child makes one system call and `_exit`, which are safe after a fork of a process with threads.
+    let pid = unsafe {
+        libc::syscall(
+            libc::SYS_clone,
+            (libc::CLONE_NEWUSER | libc::SIGCHLD) as libc::c_ulong,
+            0 as libc::c_ulong,
+            0 as libc::c_ulong,
+            0 as libc::c_ulong,
+            0 as libc::c_ulong,
+        )
+    };
+    if pid == 0 {
+        // SAFETY: the child of the clone above makes one system call and leaves.
+        unsafe {
+            libc::_exit(if libc::unshare(probe as libc::c_int) == 0 {
+                0
+            } else {
+                1
+            })
+        };
+    }
+    if pid < 0 {
+        return false;
+    }
+    let mut status = 0;
+    // SAFETY: wait for the child made above; EINTR is retried.
+    loop {
+        let r = unsafe { libc::waitpid(pid as libc::pid_t, &mut status, 0) };
+        if r == pid as libc::pid_t {
+            break;
+        }
+        if r < 0 && std::io::Error::last_os_error().raw_os_error() != Some(libc::EINTR) {
+            return false;
+        }
+    }
+    libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0
+}
+
+/// What the verification reads of one process of the app.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Proc {
+    pub pid: i32,
+    pub ppid: i32,
+    /// The number of PID namespaces it is in, as `NSpid` of its `status` lists them (from the namespace of the reader).
+    pub depth: usize,
+    /// `Seccomp_filters` of its `status`.
+    pub filters: u32,
+    /// Its arguments (`cmdline`), to place it.
+    pub args: Vec<String>,
+}
+
+/// The answer of the verification at one moment.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Verdict {
+    /// Every page has a PID namespace of its own below the main process and a filter more than it, and at least one page was seen.
+    On,
+    /// The app turned its own sandbox off (the argument `Pages::off` in the main process or in a page): it starts with no question.
+    OffByApp,
+    /// No page yet: look again until the time runs out.
+    Wait,
+    /// A page without its sandbox, or a process that cannot be placed: the protection is not on. The text says which process and why.
+    NotOn(String),
+}
+
+/// The main process of the app among the processes of the view: the one with a seccomp filter whose parent has none (the inner stub installs the
+/// filter right before it becomes the app). `Ok(None)` while there is none yet; `Err(n)` when `n` processes could be it, which cannot be placed.
+pub fn main_of(procs: &[Proc]) -> Result<Option<i32>, usize> {
+    let filters_of = |pid: i32| procs.iter().find(|p| p.pid == pid).map(|p| p.filters);
+    let tops: Vec<i32> = procs
+        .iter()
+        .filter(|p| p.filters > 0 && filters_of(p.ppid).unwrap_or(0) == 0)
+        .map(|p| p.pid)
+        .collect();
+    match tops[..] {
+        [] => Ok(None),
+        [one] => Ok(Some(one)),
+        _ => Err(tops.len()),
+    }
+}
+
+/// The verification of §9.10 on a snapshot of the processes of the app, with `main` its main process. Fails closed: what it cannot place counts
+/// against "on".
+pub fn judge(profile: &Profile, main: i32, procs: &[Proc]) -> Verdict {
+    let Some(m) = procs.iter().find(|p| p.pid == main) else {
+        return Verdict::NotOn("the main process of the app is not there".into());
+    };
+    let has = |p: &Proc, a: &str| p.args.iter().any(|x| x == a);
+    let rules = &profile.pages;
+    let pages: Vec<&Proc> = procs
+        .iter()
+        .filter(|p| p.pid != main && has(p, rules.page))
+        .collect();
+    if has(m, rules.off) || pages.iter().any(|p| has(p, rules.off)) {
+        return Verdict::OffByApp;
+    }
+    for p in &pages {
+        if p.depth <= m.depth {
+            return Verdict::NotOn(format!(
+                "the page process {} has no PID namespace of its own",
+                p.pid
+            ));
+        }
+        if p.filters <= m.filters {
+            return Verdict::NotOn(format!(
+                "the page process {} has {} seccomp filters, not more than the {} of the main process",
+                p.pid, p.filters, m.filters
+            ));
+        }
+    }
+    for p in procs
+        .iter()
+        .filter(|p| p.pid != main && p.depth > m.depth && !has(p, rules.page))
+    {
+        if !rules.helpers_below.iter().any(|h| has(p, h)) {
+            return Verdict::NotOn(format!(
+                "the process {} lives in a PID namespace below the app and is neither a page nor a helper of the profile",
+                p.pid
+            ));
+        }
+    }
+    if pages.is_empty() {
+        Verdict::Wait
+    } else {
+        Verdict::On
+    }
+}
+
+/// The processes below `root` (its descendants, not `root` itself), read from `/proc`: `stat` for the parent, `status` for `NSpid` and
+/// `Seccomp_filters`, `cmdline` for the arguments. A process that ends while it is read is left out. A process whose state cannot be read is an
+/// error: the verification then fails closed. `/proc/<pid>/root` is never read.
+pub fn read_tree(root: i32) -> std::io::Result<Vec<Proc>> {
+    use std::io::{Error, ErrorKind};
+    let gone = |e: &Error| matches!(e.raw_os_error(), Some(libc::ENOENT) | Some(libc::ESRCH));
+    let mut parents: Vec<(i32, i32)> = Vec::new();
+    for e in std::fs::read_dir("/proc")? {
+        let Ok(e) = e else { continue };
+        let Some(pid) = e.file_name().to_str().and_then(|n| n.parse::<i32>().ok()) else {
+            continue;
+        };
+        let stat = match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
+            Ok(s) => s,
+            Err(e) if gone(&e) => continue,
+            Err(e) => return Err(e),
+        };
+        // The name between the parentheses may hold any byte: the fields after the last ')' are "state ppid ...".
+        let ppid = stat
+            .rsplit_once(')')
+            .and_then(|(_, rest)| rest.split_whitespace().nth(1))
+            .and_then(|f| f.parse::<i32>().ok())
+            .ok_or_else(|| Error::new(ErrorKind::InvalidData, format!("/proc/{pid}/stat")))?;
+        parents.push((pid, ppid));
+    }
+    let mut below: Vec<(i32, i32)> = Vec::new();
+    let mut frontier = vec![root];
+    while let Some(up) = frontier.pop() {
+        for (pid, ppid) in parents.iter().filter(|(_, pp)| *pp == up) {
+            if !below.iter().any(|(p, _)| p == pid) {
+                below.push((*pid, *ppid));
+                frontier.push(*pid);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for (pid, ppid) in below {
+        let status = match std::fs::read_to_string(format!("/proc/{pid}/status")) {
+            Ok(s) => s,
+            Err(e) if gone(&e) => continue,
+            Err(e) => return Err(e),
+        };
+        let field = |name: &str| {
+            status
+                .lines()
+                .find_map(|l| l.strip_prefix(name))
+                .map(str::trim)
+        };
+        let bad = |what: &str| {
+            Error::new(
+                ErrorKind::InvalidData,
+                format!("/proc/{pid}/status: no {what}"),
+            )
+        };
+        let nspid: Vec<&str> = field("NSpid:")
+            .ok_or_else(|| bad("NSpid"))?
+            .split_whitespace()
+            .collect();
+        let filters = field("Seccomp_filters:")
+            .and_then(|v| v.parse::<u32>().ok())
+            .ok_or_else(|| bad("Seccomp_filters"))?;
+        let args = match std::fs::read(format!("/proc/{pid}/cmdline")) {
+            Ok(b) => b
+                .split(|c| *c == 0)
+                .filter(|a| !a.is_empty())
+                .map(|a| String::from_utf8_lossy(a).into_owned())
+                .collect(),
+            Err(e) if gone(&e) => continue,
+            Err(e) => return Err(e),
+        };
+        out.push(Proc {
+            pid,
+            ppid,
+            depth: nspid.len(),
+            filters,
+            args,
+        });
+    }
+    Ok(out)
+}
+
+/// The state of one running copy, for `inspect` (§9.10, the table of the lines).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Running {
+    On,
+    OffByApp,
+    /// Started with "Start without protection": the stub put `mark` in the environment of the app.
+    OffByYou,
+    /// No page process now, or a state that is not "on" (the start lets only "on" and "off" run): no line is shown.
+    Unknown,
+}
+
+/// The states of the running copies of the app `id` with the profile `profile`: one per copy. Each main process is found by the environment that the stub
+/// gives the app (`PANPAK_APP_ID`, and `mark` after "Start without protection"), a filter, and a parent without one; its view is read below its parent.
+/// Empty when no copy is open (or none can be read). Nothing is saved: the state is read each time.
+pub fn running(profile: &Profile, id: &str, mark: (&str, &str)) -> Vec<Running> {
+    let want = format!("PANPAK_APP_ID={id}");
+    let marked = format!("{}={}", mark.0, mark.1);
+    let Ok(dir) = std::fs::read_dir("/proc") else {
+        return Vec::new();
+    };
+    let filters = |pid: &str| -> Option<u32> {
+        std::fs::read_to_string(format!("/proc/{pid}/status"))
+            .ok()?
+            .lines()
+            .find_map(|l| l.strip_prefix("Seccomp_filters:"))?
+            .trim()
+            .parse()
+            .ok()
+    };
+    let mut out = Vec::new();
+    for e in dir.flatten() {
+        let name = e.file_name();
+        let Some(pid) = name
+            .to_str()
+            .filter(|n| n.bytes().all(|b| b.is_ascii_digit()))
+        else {
+            continue;
+        };
+        let Ok(env) = std::fs::read(format!("/proc/{pid}/environ")) else {
+            continue;
+        };
+        let vars: Vec<&[u8]> = env.split(|b| *b == 0).collect();
+        if !vars.contains(&want.as_bytes()) || filters(pid).unwrap_or(0) == 0 {
+            continue;
+        }
+        let Some(ppid) = std::fs::read_to_string(format!("/proc/{pid}/stat"))
+            .ok()
+            .and_then(|s| {
+                s.rsplit_once(')')
+                    .and_then(|(_, r)| r.split_whitespace().nth(1))
+                    .and_then(|f| f.parse::<i32>().ok())
+            })
+        else {
+            continue;
+        };
+        if filters(&ppid.to_string()).unwrap_or(0) > 0 {
+            continue; // a process that the app started, not its main process
+        }
+        if vars.contains(&marked.as_bytes()) {
+            out.push(Running::OffByYou);
+            continue;
+        }
+        let main: i32 = pid.parse().unwrap_or(0);
+        out.push(match read_tree(ppid).map(|t| judge(profile, main, &t)) {
+            Ok(Verdict::On) => Running::On,
+            Ok(Verdict::OffByApp) => Running::OffByApp,
+            _ => Running::Unknown,
+        });
+    }
+    out
 }
 
 #[cfg(test)]
@@ -131,6 +438,164 @@ mod tests {
             );
         }
         assert_eq!(profile("firefox"), None);
+        assert!(PROFILES
+            .iter()
+            .all(|p| !p.pages.page.is_empty() && !p.pages.off.is_empty()));
         assert_eq!(profile(""), None);
+    }
+
+    /// A process of a made-up tree: the view is at depth 2 as the outer stub sees it (the host, the view).
+    fn proc(pid: i32, ppid: i32, depth: usize, filters: u32, args: &[&str]) -> Proc {
+        Proc {
+            pid,
+            ppid,
+            depth,
+            filters,
+            args: args.iter().map(|a| a.to_string()).collect(),
+        }
+    }
+
+    /// The tree of Brave in the view as measured on 2026-11-27: the main process, the zygotes (one level below, Panpak's filter only), the
+    /// renderers (two levels below, Panpak's filter and Chromium's), a GPU process in the view.
+    fn chromium_tree() -> Vec<Proc> {
+        vec![
+            proc(10, 1, 2, 0, &["bwrap"]),
+            proc(11, 10, 2, 1, &["/t/brave"]),
+            proc(
+                12,
+                11,
+                2,
+                1,
+                &["/t/brave", "--type=zygote", "--no-zygote-sandbox"],
+            ),
+            proc(13, 11, 3, 1, &["/t/brave", "--type=zygote"]),
+            proc(15, 13, 3, 1, &["/t/brave", "--type=zygote"]),
+            proc(100, 15, 4, 2, &["/t/brave", "--type=renderer", "--lang=en"]),
+            proc(101, 15, 4, 2, &["/t/brave", "--type=renderer"]),
+            proc(20, 11, 2, 2, &["/t/brave", "--type=gpu-process"]),
+        ]
+    }
+
+    #[test]
+    fn the_main_process_is_the_one_filtered_process_under_an_unfiltered_parent() {
+        let t = chromium_tree();
+        assert_eq!(main_of(&t), Ok(Some(11)));
+        // Two such processes: it cannot be placed.
+        let mut two = t.clone();
+        two.push(proc(30, 10, 2, 1, &["other"]));
+        assert_eq!(main_of(&two), Err(2));
+        // Before the inner stub becomes the app: none yet.
+        assert_eq!(main_of(&[proc(10, 1, 2, 0, &["bwrap"])]), Ok(None));
+    }
+
+    #[test]
+    fn chromium_with_its_sandbox_is_on_and_every_way_of_not_being_on_is_found() {
+        let p = &CHROMIUM;
+        let t = chromium_tree();
+        assert_eq!(judge(p, 11, &t), Verdict::On);
+        // Before any renderer: wait.
+        let early: Vec<Proc> = t
+            .iter()
+            .filter(|x| !x.args.iter().any(|a| a == "--type=renderer"))
+            .cloned()
+            .collect();
+        assert_eq!(judge(p, 11, &early), Verdict::Wait);
+        // A renderer without a PID namespace of its own, or without its own filter: not on, naming it.
+        let mut flat = t.clone();
+        flat[5].depth = 2;
+        assert!(matches!(judge(p, 11, &flat), Verdict::NotOn(w) if w.contains("100")));
+        let mut bare = t.clone();
+        bare[6].filters = 1;
+        assert!(matches!(judge(p, 11, &bare), Verdict::NotOn(w) if w.contains("101")));
+        // A process below the view that is neither a renderer nor a zygote counts against.
+        let mut odd = t.clone();
+        odd.push(proc(40, 15, 3, 1, &["/t/brave", "--type=utility"]));
+        assert!(matches!(judge(p, 11, &odd), Verdict::NotOn(w) if w.contains("40")));
+        // Other processes in the view itself are not looked at (a utility process, a helper the app runs).
+        let mut busy = t.clone();
+        busy.push(proc(41, 11, 2, 1, &["/t/brave", "--type=utility"]));
+        busy.push(proc(42, 11, 2, 1, &["/usr/bin/xdg-open"]));
+        assert_eq!(judge(p, 11, &busy), Verdict::On);
+        // The app turned its own sandbox off, in the main process or in a renderer: no question.
+        let mut off = t.clone();
+        off[1].args.push("--no-sandbox".into());
+        assert_eq!(judge(p, 11, &off), Verdict::OffByApp);
+        let mut page_off = early.clone();
+        page_off.push(proc(
+            102,
+            11,
+            2,
+            1,
+            &["/t/brave", "--type=renderer", "--no-sandbox"],
+        ));
+        assert_eq!(judge(p, 11, &page_off), Verdict::OffByApp);
+        // The main process is gone.
+        assert!(matches!(judge(p, 99, &t), Verdict::NotOn(_)));
+    }
+
+    #[test]
+    fn the_running_copies_are_found_by_their_environment_and_their_filter() {
+        use std::os::unix::process::CommandExt;
+        let id = format!("org.panpak.test-running-{}", std::process::id());
+        let prog = crate::seccomp::build_for(false, true, None).unwrap();
+        let start = |marked: bool, filtered: bool| {
+            let mut c = std::process::Command::new("sleep");
+            c.arg("30").env("PANPAK_APP_ID", &id);
+            if marked {
+                c.env("PANPAK_OWN_SANDBOX", "off-by-you");
+            }
+            if filtered {
+                let prog = prog.clone();
+                // SAFETY: after the fork the child only calls prctl and seccomp on a program built before it (no allocation).
+                unsafe {
+                    c.pre_exec(move || {
+                        crate::seccomp::install_program(&prog)
+                            .map_err(|_| std::io::Error::other("seccomp"))
+                    });
+                }
+            }
+            c.spawn().unwrap()
+        };
+        let mark = ("PANPAK_OWN_SANDBOX", "off-by-you");
+        let mut plain = start(false, false);
+        // A process without a filter is not an app started by the stub.
+        let none = running(&CHROMIUM, &id, mark);
+        let mut on = start(false, true);
+        let mut off = start(true, true);
+        let found = running(&CHROMIUM, &id, mark);
+        for c in [&mut plain, &mut on, &mut off] {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+        assert_eq!(none, []);
+        let mut found = found;
+        found.sort_by_key(|r| *r as u8);
+        // No page process yet: the state is not on, and has no line; the copy started without protection has its mark.
+        assert_eq!(found, [Running::OffByYou, Running::Unknown]);
+        assert_eq!(running(&CHROMIUM, "org.panpak.no-such-app", mark), []);
+    }
+
+    #[test]
+    fn the_tree_of_a_real_child_is_read_from_proc() {
+        let mut child = std::process::Command::new("sh")
+            .args(["-c", "sleep 30", "sh", "--type=renderer"])
+            .spawn()
+            .unwrap();
+        let me = std::process::id() as i32;
+        let found = read_tree(me);
+        let _ = child.kill();
+        let _ = child.wait();
+        let t = found.unwrap();
+        let c = t
+            .iter()
+            .find(|p| p.pid == child.id() as i32)
+            .expect("the child is below this process");
+        assert_eq!(c.ppid, me);
+        assert!(c.depth >= 1);
+        assert_eq!(c.args, ["sh", "-c", "sleep 30", "sh", "--type=renderer"]);
+        assert!(
+            t.iter().all(|p| p.pid != me),
+            "the root itself is not in the list"
+        );
     }
 }

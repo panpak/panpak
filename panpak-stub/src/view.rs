@@ -685,6 +685,7 @@ pub fn run_bwrap<K>(
     keep: K,
     capture: bool,
     ended: impl FnOnce(&K, bool, EndInfo, &[u8]),
+    own: Option<OwnSandbox>,
 ) -> Result<std::convert::Infallible> {
     use std::os::unix::process::ExitStatusExt;
     let args = bwrap_args(plan);
@@ -714,6 +715,17 @@ pub fn run_bwrap<K>(
         });
     }
     CHILD.store(child.id() as i32, std::sync::atomic::Ordering::Relaxed);
+    let ended_flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let closed = std::sync::Arc::new(std::sync::Mutex::new(None::<String>));
+    if let Some(o) = &own {
+        let (profile, pid, ended_flag, closed) = (
+            o.profile,
+            child.id() as i32,
+            ended_flag.clone(),
+            closed.clone(),
+        );
+        std::thread::spawn(move || verify_own_sandbox(profile, pid, &ended_flag, &closed));
+    }
     if let Some(app) = &plan.watch_tmp {
         watch_tmp(child.id() as i32, app.clone(), plan.tmp_size);
     }
@@ -727,7 +739,10 @@ pub fn run_bwrap<K>(
         };
     }
     let status = child.wait()?;
-    let forwarded = FORWARDED.load(std::sync::atomic::Ordering::Relaxed);
+    ended_flag.store(true, std::sync::atomic::Ordering::SeqCst);
+    // Closed by the verification: a decision of Panpak, not a failed start (it does not count towards going back to an earlier version).
+    let closed = closed.lock().map(|c| c.clone()).unwrap_or(None);
+    let forwarded = FORWARDED.load(std::sync::atomic::Ordering::Relaxed) || closed.is_some();
     let info = EndInfo {
         code: status.code(),
         signal: status.signal(),
@@ -746,11 +761,82 @@ pub fn run_bwrap<K>(
         &kept,
     );
     drop(keep);
+    if let (Some(why), Some(o)) = (closed, own) {
+        (o.not_on)(&why);
+    }
     std::process::exit(
         status
             .code()
             .unwrap_or_else(|| 128 + status.signal().unwrap_or(0)),
     )
+}
+
+/// An app with its own sandbox (PANPAK-FORMAT.md §9.10): the profile that the verification follows, and what to do after the view was closed because the
+/// protection was not on (the window, and maybe a start without protection).
+pub struct OwnSandbox {
+    pub profile: &'static panpak_core::inner_sandbox::Profile,
+    pub not_on: Box<dyn FnOnce(&str)>,
+}
+
+/// The time the sandbox of the app has to come on (§9.10; owner decision of 2026-12-14).
+pub const OWN_SANDBOX_LIMIT: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// The verification, on a thread next to `bwrap` (`child`): the processes of the view are read every 100 ms until the protection is on, the app turned
+/// its own sandbox off, the view ended, or the time runs out. When it is not on (fail closed: a state that cannot be read, a process that cannot be
+/// placed, no page in time), the reason goes into `closed` and the view is ended with SIGKILL to `bwrap`, by its PID (`--die-with-parent` takes the app
+/// with it).
+fn verify_own_sandbox(
+    profile: &'static panpak_core::inner_sandbox::Profile,
+    child: i32,
+    ended: &std::sync::atomic::AtomicBool,
+    closed: &std::sync::Mutex<Option<String>>,
+) {
+    use panpak_core::inner_sandbox::{judge, main_of, read_tree, Verdict};
+    let began = std::time::Instant::now();
+    let verdict = loop {
+        if ended.load(std::sync::atomic::Ordering::SeqCst) {
+            return;
+        }
+        let v = match read_tree(child) {
+            Err(e) => Verdict::NotOn(format!(
+                "the state of the processes of the app cannot be read: {e}"
+            )),
+            Ok(t) => match main_of(&t) {
+                Ok(None) => Verdict::Wait, // the inner stub has not become the app yet
+                Ok(Some(main)) => judge(profile, main, &t),
+                Err(n) => Verdict::NotOn(format!(
+                    "{n} processes of the view could be the main process of the app"
+                )),
+            },
+        };
+        match v {
+            Verdict::Wait if began.elapsed() < OWN_SANDBOX_LIMIT => {
+                std::thread::sleep(std::time::Duration::from_millis(100))
+            }
+            Verdict::Wait => {
+                break Verdict::NotOn(format!(
+                    "no page process came in {} s",
+                    OWN_SANDBOX_LIMIT.as_secs()
+                ))
+            }
+            v => break v,
+        }
+    };
+    if panpak_core::debug_enabled() {
+        eprintln!(
+            "panpak: debug: own sandbox: {verdict:?} after {:.0} ms",
+            began.elapsed().as_secs_f64() * 1000.0
+        );
+    }
+    if let Verdict::NotOn(why) = verdict {
+        if let Ok(mut c) = closed.lock() {
+            *c = Some(why);
+        }
+        if !ended.load(std::sync::atomic::Ordering::SeqCst) {
+            // SAFETY: a signal to the child that this process started and has not waited for yet (`ended` is set right after the wait).
+            unsafe { libc::kill(child, libc::SIGKILL) };
+        }
+    }
 }
 
 /// The most bytes of the standard error of an app that are kept (the last ones).

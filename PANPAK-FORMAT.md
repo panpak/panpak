@@ -869,10 +869,7 @@ rest of the app and of the computer.", followed by the detail "To do this, the a
 network connections, and keep its processes confined to a limited part of the system. To allow this, Panpak enables certain system features
 that it normally keeps disabled.", and MUST count it as new when an update adds it or changes its value. `panpak convert` MUST NOT write it
 for an app that turns its own sandbox off (`--no-sandbox` in its start, `sandbox: false` in an Electron app); it never writes the key, which
-the person who converts declares in the permissions file. *Not implemented yet:* the shapes of the filter, the right on `/proc` and the start
-in the view (§9.10) are in the code, the verification of the processes is not; until it is, a Reader refuses a package that has the key,
-whatever its value: with "update panpak" (`PANPAK-E0002`) when `[format].critical` names it, and as malformed (`PANPAK-E0012`) when it
-does not. `pack` refuses it as an unknown key (`PANPAK-E0008`).
+the person who converts declares in the permissions file.
 
 ### 3.2 Keys, trust on first use, and successions [NORMATIVE]
 
@@ -2875,10 +2872,9 @@ Without kernel support for seccomp filters, or on an architecture the filter doe
 
 ### 9.10 Apps with their own sandbox [NORMATIVE for the policy; the program is INFORMATIVE]
 
-Partly implemented: this section is the rule that the code of `permissions.inner_sandbox` (§3.1.13) follows. The view first, the shapes of
-`"chromium"`, the right on `/proc` and the test child are in the code; the verification, the window and the lines of `inspect` are not, and
-until they are, the key is refused (§3.1.13). In the code the values are *profiles*: each one names its shapes, its right on `/proc` and
-(with the verification) the processes it checks, and the mechanism is the same for all of them, so a new value is a new profile. The decision, its measures
+In the code the values of `permissions.inner_sandbox` (§3.1.13) are *profiles*: each one names its shapes, its right on `/proc`, the
+namespaces of its test child and the processes that the verification checks, and the mechanism is the same for all of them, so a new value
+is a new profile. The decision, its measures
 and its costs are in `docs/decisions/0010-chromium-keeps-its-own-sandbox-in-the-view.md`.
 
 *The view first.* An app with `inner_sandbox` MUST NOT start without the isolated view (§9.2): without it the permission opens nothing, and
@@ -2922,7 +2918,11 @@ a path resolved under it.
 filters and `NSpid`), never from what the app says. With `"chromium"` the protection is **on** when at least one renderer is seen before the
 time runs out, and every renderer has a PID namespace of its own below the view's and at least one seccomp filter more than the browser. The
 code says which processes it takes as renderers and why; a process that it cannot place counts against "on". When the check cannot read the
-state, runs out of time, or finds a case it cannot place, the protection is **not on** (fail closed): the app is closed and the window below is shown; it never starts as "on". `inspect` reads the same
+state, runs out of time, or finds a case it cannot place, the protection is **not on** (fail closed): the app is closed and the window below is shown; it never starts as "on".
+The time is 20 seconds from the start of the view; the check reads the processes every 100 ms, from the outer stub, which stays next to
+`bwrap` for such an app, and closes the app by ending the view. With `"chromium"`, a renderer is a process with `--type=renderer`; below
+the browser's PID namespace only renderers and zygotes (`--type=zygote`) are placed, and the browser is the process with a filter whose
+parent has none. The app turned its own sandbox off when the browser or a renderer has `--no-sandbox`. `inspect` reads the same
 state from the running copies of the app; nothing is saved. It shows one line, and for two states a detail under it:
 
 | State | Line | Detail |
@@ -2932,11 +2932,15 @@ state from the running copies of the app; nothing is saved. It shows one line, a
 | the person chose "Start without protection" | "Web page protection: off, turned off by you" | "You started it without its own sandbox. The question comes back at the next start." |
 | no copy of the app is open | "Web page protection: cannot be checked while the app is closed. Open the app and run this command again." | none |
 
+With several copies open, each state found has its line. `panpak doctor` says whether the protection can be on here: "Web page
+protection for apps that have their own sandbox: available", or "not available" with the cause (no isolated view, or the system does not
+allow a user namespace in the view, found by the test child in a view of its own).
+
 *When the sandbox does not come on.* If the view and the system permission are there but the sandbox of the app does not come on, the app
 does not start: a window says "Web page protection for {name} is not active. To turn it on, Panpak needs an update.", with the buttons
 "Cancel" (the default) and "Start without protection". The second one is valid for that start only: the app is started again with
 `--no-sandbox` and with the filter and the Landlock rules of an app without `inner_sandbox` (no shape, no right to write `/proc`; the view
-stays whole and the app gets nothing more). The choice is not
+stays whole and the app gets nothing more). The terminal says "{name} started without its web page protection, for this start only." The choice is not
 remembered: the window comes back at every start while the sandbox does not come on. An app that turns its own sandbox off (its authors set
 `sandbox: false` or `--no-sandbox`) starts with no question, and its shapes are then open for nothing.
 

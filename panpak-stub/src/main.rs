@@ -3246,6 +3246,7 @@ fn real_main() -> Result<()> {
     } else {
         None
     };
+    let own_sandbox_off = without_own_sandbox(&mut man);
     {
         use panpak_core::{
             i18n::{fill, tr},
@@ -3453,12 +3454,13 @@ fn real_main() -> Result<()> {
         stage("theme answered");
     }
     let launch = man.launch.as_ref();
-    let launch_args = launch
+    let mut launch_args = launch
         .and_then(|l| l.args.as_deref())
         .unwrap_or_default()
         .iter()
         .map(|a| app_dirs.expand(a))
         .collect::<Result<Vec<_>>>()?;
+    launch_args.extend(own_sandbox_off.map(String::from));
     let launch_env = launch
         .and_then(|l| l.env.as_ref())
         .into_iter()
@@ -3563,7 +3565,13 @@ fn real_main() -> Result<()> {
     cmd.args(&launch_args)
         .args(&app_args)
         .env("PANPAK_APP_ID", &man.app.id)
-        .env_remove("PANPAK_SOCKET_PROBE");
+        .env_remove("PANPAK_SOCKET_PROBE")
+        .env_remove(WITHOUT_OWN_SANDBOX);
+    if own_sandbox_off.is_some() {
+        cmd.env(OWN_SANDBOX_MARK.0, OWN_SANDBOX_MARK.1);
+    } else {
+        cmd.env_remove(OWN_SANDBOX_MARK.0);
+    }
     match &ld_env {
         Some(v) => cmd.env("LD_LIBRARY_PATH", v),
         None => cmd.env_remove("LD_LIBRARY_PATH"),
@@ -3945,6 +3953,84 @@ fn needs_view(man: &panpak_core::Manifest) -> anyhow::Error {
         ErrorCode::E2009,
         fill(&tr(m::START_NEEDS_VIEW), &[("name", name)]),
     )
+}
+
+/// The variable with which the outer stub starts itself again after "Start without protection" (PANPAK-FORMAT.md §9.10). It is never passed to the app.
+const WITHOUT_OWN_SANDBOX: &str = "PANPAK_WITHOUT_OWN_SANDBOX";
+/// The mark in the environment of an app started without its own sandbox by the person, for `inspect`.
+const OWN_SANDBOX_MARK: (&str, &str) = ("PANPAK_OWN_SANDBOX", "off-by-you");
+
+/// What the outer stub does after the verification closed the view: the window ("Cancel", the default, and "Start without protection") through the `panpak`
+/// of the store; on the second button, this stub again with the same arguments and `WITHOUT_OWN_SANDBOX`, for that start only. Without the `panpak` of the
+/// store (a package that is not installed) only the text of the window, on the terminal, and the start ends.
+fn own_sandbox_not_on(
+    man: &panpak_core::Manifest,
+    watch: Option<(PathBuf, String)>,
+) -> Box<dyn FnOnce(&str)> {
+    let name: String = man.app.name.chars().filter(|c| !c.is_control()).collect();
+    Box::new(move |why: &str| {
+        use panpak_core::{
+            i18n::{fill, tr},
+            messages as m,
+        };
+        if panpak_core::debug_enabled() {
+            eprintln!("panpak: debug: own sandbox not on: {why}");
+        }
+        // The terminal says it too: without a window (no display, no tool) the start ends with this line.
+        eprintln!(
+            "panpak: {}",
+            fill(&tr(m::OWN_SANDBOX_NOT_ACTIVE), &[("name", name)])
+        );
+        let again = watch.as_ref().is_some_and(|(panpak, id)| {
+            Command::new(panpak)
+                .args(["own-sandbox-ask", id])
+                .stdin(std::process::Stdio::null())
+                .status()
+                .is_ok_and(|s| s.code() == Some(0))
+        });
+        if !again {
+            std::process::exit(1);
+        }
+        let mut args = std::env::args_os();
+        let arg0 = args.next().unwrap_or_default();
+        let err = Command::new("/proc/self/exe")
+            .arg0(arg0)
+            .args(args)
+            .env(WITHOUT_OWN_SANDBOX, "1")
+            .exec();
+        eprintln!("panpak: cannot start again: {err}");
+        std::process::exit(1);
+    })
+}
+
+/// A start after "Start without protection" (`WITHOUT_OWN_SANDBOX` is 1): for this start the app has no profile (no shape, no right on `/proc`: the filter and the
+/// Landlock rules of an app without `inner_sandbox`, the view whole), and it gets the argument that turns its own sandbox off. Returns that argument, or None for
+/// a start as usual (the variable is ignored for an app without a profile).
+fn without_own_sandbox(man: &mut panpak_core::Manifest) -> Option<&'static str> {
+    without_own_sandbox_if(
+        std::env::var_os(WITHOUT_OWN_SANDBOX).is_some_and(|v| v == "1"),
+        man,
+    )
+}
+
+fn without_own_sandbox_if(asked: bool, man: &mut panpak_core::Manifest) -> Option<&'static str> {
+    let profile = panpak_core::inner_sandbox::of(man)?;
+    if !asked {
+        return None;
+    }
+    if let Some(p) = man.permissions.as_mut() {
+        p.inner_sandbox = None;
+    }
+    use panpak_core::{
+        i18n::{fill, tr},
+        messages as m,
+    };
+    let name: String = man.app.name.chars().filter(|c| !c.is_control()).collect();
+    eprintln!(
+        "panpak: {}",
+        fill(&tr(m::OWN_SANDBOX_STARTED_WITHOUT), &[("name", name)])
+    );
+    Some(profile.pages.off)
 }
 
 /// An app with its own sandbox (`inner_sandbox`, PANPAK-FORMAT.md §9.10) never starts without the isolated view: there the permission would open
@@ -4443,9 +4529,14 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     let exit_lock = ctx.early_lock.and_then(|f| f.try_clone().ok());
+    // An app with its own sandbox: the outer stub stays to verify it (PANPAK-FORMAT.md §9.10).
+    let own = panpak_core::inner_sandbox::of(ctx.man).map(|profile| view::OwnSandbox {
+        profile,
+        not_on: own_sandbox_not_on(ctx.man, watch.clone()),
+    });
     // The lock of the shared folders must outlive bwrap, so the outer stub stays whenever there is one, and whenever there is work for the end.
     match (opener_server, shared, dbus, wayland) {
-        (None, None, None, None) if exit.is_none() && watch.is_none() => {
+        (None, None, None, None) if exit.is_none() && watch.is_none() && own.is_none() => {
             match view::exec_bwrap(&plan)? {}
         }
         (server, shared, dbus, wayland) => match view::run_bwrap(
@@ -4486,6 +4577,7 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
                     }
                 }
             },
+            own,
         )? {},
     }
 }
@@ -4771,55 +4863,12 @@ fn run_inner(fd: i32) -> Result<()> {
     // failure is a permission of the system, and the person is told as for a package that needs the view.
     let profile = panpak_core::inner_sandbox::of(&job.manifest);
     if let Some(p) = profile {
-        if !user_namespace_in_view(p.probe) {
+        if !panpak_core::inner_sandbox::test_child(p.probe) {
             return Err(needs_view(&job.manifest));
         }
         stage("inner: a user namespace can be made in the view");
     }
     exec_filtered(&mut job.to_command(), &job.manifest, true, profile)
-}
-
-/// The test child of an app with its own sandbox: `clone` with `CLONE_NEWUSER`, as the sandbox of the app will, and in the child the namespaces of
-/// `probe` (`Profile::probe`), which need the capabilities that the child has in its user namespace (a system that lets the namespace be made but
-/// takes those capabilities away is caught here, not inside the app). True when the child was made and both steps passed. Run before the filter of
-/// the app, so it answers what the system allows in the view, not what the filter does.
-fn user_namespace_in_view(probe: u32) -> bool {
-    // SAFETY: a clone without a new stack, as fork: the child makes one system call and `_exit`, which are safe after a fork of a process with threads.
-    let pid = unsafe {
-        libc::syscall(
-            libc::SYS_clone,
-            (libc::CLONE_NEWUSER | libc::SIGCHLD) as libc::c_ulong,
-            0 as libc::c_ulong,
-            0 as libc::c_ulong,
-            0 as libc::c_ulong,
-            0 as libc::c_ulong,
-        )
-    };
-    if pid == 0 {
-        // SAFETY: the child of the clone above makes one system call and leaves.
-        unsafe {
-            libc::_exit(if libc::unshare(probe as libc::c_int) == 0 {
-                0
-            } else {
-                1
-            })
-        };
-    }
-    if pid < 0 {
-        return false;
-    }
-    let mut status = 0;
-    // SAFETY: wait for the child made above; EINTR is retried.
-    loop {
-        let r = unsafe { libc::waitpid(pid as libc::pid_t, &mut status, 0) };
-        if r == pid as libc::pid_t {
-            break;
-        }
-        if r < 0 && std::io::Error::last_os_error().raw_os_error() != Some(libc::EINTR) {
-            return false;
-        }
-    }
-    libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0
 }
 
 #[cfg(test)]
@@ -5129,7 +5178,7 @@ mod tests {
     const CHROMIUM_PROBE: u32 = panpak_core::inner_sandbox::CHROMIUM.probe;
 
     /// The shapes are named in the profiles and nowhere else (the owner's requirement of 2026-12-14): the code of the filter and of the stub names
-    /// no namespace kind, except the user namespace of the test child, which every profile starts with.
+    /// no namespace kind.
     #[test]
     fn no_shape_is_named_outside_the_profiles() {
         let code = |text: &'static str| text.split("\n#[cfg(test)]\nmod tests").next().unwrap();
@@ -5150,19 +5199,50 @@ mod tests {
             !filter.contains("CLONE_NEWUSER"),
             "the filter names CLONE_NEWUSER"
         );
-        assert_eq!(
-            stub.matches("CLONE_NEWUSER").count(),
-            2,
-            "the stub names CLONE_NEWUSER only for the test child (its comment and its call)"
+        assert!(
+            !stub.contains("CLONE_NEWUSER"),
+            "the stub names CLONE_NEWUSER (the test child is inner_sandbox::test_child)"
         );
+    }
+
+    #[test]
+    fn a_start_without_protection_drops_the_profile_and_turns_the_sandbox_of_the_app_off() {
+        let (_, key) = test_keypair();
+        let plain: panpak_core::Manifest =
+            toml::from_str(std::str::from_utf8(&fake_toml(&key, "")).unwrap()).unwrap();
+        let mut own = plain.clone();
+        own.permissions = Some(panpak_core::Permissions {
+            inner_sandbox: Some("chromium".into()),
+            ..Default::default()
+        });
+        // Not asked: as usual.
+        let mut m = own.clone();
+        assert_eq!(without_own_sandbox_if(false, &mut m), None);
+        assert!(panpak_core::inner_sandbox::of(&m).is_some());
+        // Asked: no profile for this start (so no shape, no right on /proc, no verification), and the argument of the profile.
+        let mut m = own.clone();
+        assert_eq!(without_own_sandbox_if(true, &mut m), Some("--no-sandbox"));
+        assert!(panpak_core::inner_sandbox::of(&m).is_none());
+        assert_eq!(
+            seccomp_program_of(&m),
+            seccomp_program_of(&plain),
+            "the filter of an app without inner_sandbox"
+        );
+        // An app without a profile ignores the variable.
+        let mut m = plain.clone();
+        assert_eq!(without_own_sandbox_if(true, &mut m), None);
+    }
+
+    fn seccomp_program_of(m: &panpak_core::Manifest) -> Vec<panpak_core::seccomp::Insn> {
+        panpak_core::seccomp::build_for(false, true, panpak_core::inner_sandbox::of(m)).unwrap()
     }
 
     #[test]
     fn the_test_child_of_a_user_namespace_ends_with_an_answer() {
         // The answer depends on the system (user namespaces, the restrictions of the security module); it must come, and be the same twice.
         assert_eq!(
-            user_namespace_in_view(CHROMIUM_PROBE),
-            user_namespace_in_view(CHROMIUM_PROBE)
+            panpak_core::inner_sandbox::test_child(CHROMIUM_PROBE),
+            panpak_core::inner_sandbox::test_child(CHROMIUM_PROBE)
         );
     }
 

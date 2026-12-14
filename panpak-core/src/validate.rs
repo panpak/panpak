@@ -578,13 +578,26 @@ pub fn validate_manifest(man: &Manifest) -> Result<()> {
         }
     }
     if let Some(p) = &man.permissions {
-        // PANPAK-FORMAT.md §3.1.13: the filter and the start are in the code, the verification of the processes (§9.10) is not yet. Until it
-        // is, no value starts: a package that asks for its own sandbox needs a newer panpak.
-        if p.inner_sandbox.is_some() {
-            return Err(coded(
-                ErrorCode::E0002,
-                "this package uses `permissions.inner_sandbox`, which this panpak does not support yet: update panpak to the latest version",
-            ));
+        // PANPAK-FORMAT.md §3.1.13: a closed list of values (the profiles of `inner_sandbox`); a value of the right form that this panpak does not know
+        // needs a newer one.
+        if let Some(v) = &p.inner_sandbox {
+            if v.is_empty()
+                || v.len() > 32
+                || !v
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+            {
+                return Err(bad_field(
+                    "permissions.inner_sandbox",
+                    "must be 1 to 32 characters of a-z, 0-9 and -",
+                ));
+            }
+            if crate::inner_sandbox::profile(v).is_none() {
+                return Err(coded(
+                    ErrorCode::E0002,
+                    format!("this package keeps its own sandbox of the kind {v:?}, which this panpak does not know: update panpak to the latest version"),
+                ));
+            }
         }
         for s in p.sockets_allow.iter().flatten() {
             if s.is_empty() || s.len() > MAX_PATH_LEN || s.chars().any(char::is_control) {
@@ -676,14 +689,32 @@ mod tests {
     }
 
     #[test]
-    fn inner_sandbox_is_refused_with_update_panpak_until_the_verification_is_in() {
+    fn inner_sandbox_takes_the_known_profiles_and_a_newer_one_needs_update_panpak() {
         let man = |v: &str| -> Manifest {
             toml::from_str(&format!("[app]\nid = \"org.example.a\"\nname = \"A\"\nversion = \"1\"\nentry = \"bin/a\"\n[permissions]\ninner_sandbox = {v}\n")).unwrap()
         };
-        for v in ["\"chromium\"", "\"firefox\"", "\"\""] {
+        for p in crate::inner_sandbox::PROFILES {
+            assert!(
+                validate_manifest(&man(&format!("{:?}", p.name))).is_ok(),
+                "{}",
+                p.name
+            );
+        }
+        // A value of the right form that this panpak does not know: a newer one may.
+        for v in ["\"firefox\"", "\"webkit-2\""] {
             let e = validate_manifest(&man(v)).unwrap_err();
             assert_eq!(code_of(&e, ErrorCode::E0001), ErrorCode::E0002, "{v}");
             assert!(e.to_string().contains("update panpak"), "{v}: {e}");
+        }
+        // A value of the wrong form is malformed.
+        for v in [
+            "\"\"",
+            "\"Chromium\"",
+            "\"a b\"",
+            &format!("\"{}\"", "a".repeat(33)),
+        ] {
+            let e = validate_manifest(&man(v)).unwrap_err();
+            assert_eq!(code_of(&e, ErrorCode::E0001), ErrorCode::E0007, "{v}");
         }
     }
 

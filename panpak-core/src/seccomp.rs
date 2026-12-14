@@ -573,7 +573,7 @@ pub(crate) fn install_errno_for(nr: i64, errno: i32) -> Result<()> {
     install_program(&prog)
 }
 
-fn install_program(prog: &[Insn]) -> Result<()> {
+pub(crate) fn install_program(prog: &[Insn]) -> Result<()> {
     #[repr(C)]
     struct Fprog {
         len: u16,

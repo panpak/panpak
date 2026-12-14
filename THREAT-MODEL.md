@@ -865,8 +865,9 @@ Status of the project: pre-beta.
   namespaces, uses `chroot`, and writes to `/proc` of the view). In practice: it can administer the network of its own namespace (all of
   `net/sched` and the interface types of the distribution, except raw and packet sockets and the options of netfilter and IPVS at `setsockopt`), and the parent of a
   process can write its `/proc/<pid>/mem`. An app that turns its own sandbox off keeps these rights with no question (they are then open for
-  nothing; `inspect` says so). The filter of the shapes, the right on `/proc` and the start in the view are in the code, but the key is still
-  refused until the verification of the processes is in, so no package gets these rights yet and this limit holds until then.
+  nothing; `inspect` says so). The runtime reads from `/proc` whether the sandbox came on, within 20 seconds, and closes the app when it did
+  not (fail closed); the person may then start it once without protection, with the filter of an app without the key. The limit above
+  still holds for a package without the key, and for an app whose sandbox is not one of the profiles (today only `"chromium"`).
   The libraries of the host that start their own programs in bubblewrap fail for the same reason: the filter of
   Panpak refuses the namespace flags that bubblewrap needs (`clone` and `unshare`, `EPERM`), and a process that Landlock has
   closed could not `mount` or `pivot_root` either (kernel documentation, Landlock), so bubblewrap cannot nest in the view.
@@ -895,7 +896,7 @@ Status of the project: pre-beta.
   of glycin, not checked in Flatpak's), so on this point Panpak is weaker than Flatpak for every app that uses the host's glycin,
   not only for browsers. Not measured yet: the processes of a loader in the view; the statements about glycin and Flatpak come from
   the source of glycin.
-- **KL-10 Seccomp is a deny list.** (Except `socket` and `socketpair`: only the families local, IPv4, IPv6 and netlink pass, and of netlink only NETLINK_ROUTE; the rest return `EAFNOSUPPORT` or `EPROTONOSUPPORT`. Without the uevent socket an app does not hear of devices that come and go (a game pad plugged in while the app runs, a camera or a microphone in a call): any category of `permissions.devices` gives it that socket, and nothing else of netlink. An app with `inner_sandbox` (`PANPAK-FORMAT.md` §9.10; the filter is in the code, the key is still refused) owns a network namespace of its own, where it has the capabilities of the network; the filter refuses it raw IPv4 and IPv6 sockets, the packet sockets made from `AF_INET` with `SOCK_PACKET`, and the options of netfilter and IPVS at `setsockopt`, and the rest of the administration of that namespace stays open to it (decision 0010, D5).) System calls that are not on the list of `PANPAK-FORMAT.md` §9.8 stay
+- **KL-10 Seccomp is a deny list.** (Except `socket` and `socketpair`: only the families local, IPv4, IPv6 and netlink pass, and of netlink only NETLINK_ROUTE; the rest return `EAFNOSUPPORT` or `EPROTONOSUPPORT`. Without the uevent socket an app does not hear of devices that come and go (a game pad plugged in while the app runs, a camera or a microphone in a call): any category of `permissions.devices` gives it that socket, and nothing else of netlink. An app with `inner_sandbox` (`PANPAK-FORMAT.md` §9.10) owns a network namespace of its own, where it has the capabilities of the network; the filter refuses it raw IPv4 and IPv6 sockets, the packet sockets made from `AF_INET` with `SOCK_PACKET`, and the options of netfilter and IPVS at `setsockopt`, and the rest of the administration of that namespace stays open to it (decision 0010, D5).) System calls that are not on the list of `PANPAK-FORMAT.md` §9.8 stay
   available, and a kernel bug in one of them is not stopped. In particular `memfd_create`, `seccomp` and `landlock_*`
   are open on purpose, and `modify_ldt` (Wine) on x86-64. The view hides other processes with its own PID
   namespace; without the view Yama (ptrace scope 1) and the filter (`ptrace`, `process_vm_*`, `pidfd_getfd` refused)

@@ -546,7 +546,6 @@ pub struct Permissions {
     /// it is still checked, so that an old package stays valid.
     pub dbus_own: Option<Vec<String>>,
     /// The app keeps its own sandbox inside the view (PANPAK-FORMAT.md §3.1.13, §9.10): the name of a profile of `inner_sandbox::PROFILES`.
-    /// Still refused by the validation ("update panpak") until the verification of the processes is in the code.
     pub inner_sandbox: Option<String>,
 }
 
@@ -940,6 +939,7 @@ const PERM_KEYS: &[&str] = &[
     "gvfs",
     "printing",
     "dbus_own",
+    "inner_sandbox",
 ];
 const LAUNCH_KEYS: &[&str] = &["args", "env"];
 const RUNTIME_KEYS: &[&str] = &["min_runtime", "stub_hash"];

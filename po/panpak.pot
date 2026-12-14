@@ -67,6 +67,9 @@ msgstr ""
 msgid "Can access the camera without requiring additional confirmation each time it is used."
 msgstr ""
 
+msgid "Can protect the web pages it opens, isolating them from the rest of the app and of the computer."
+msgstr ""
+
 msgid "Can use the network without limits."
 msgstr ""
 
@@ -331,6 +334,9 @@ msgstr ""
 msgid "Start it from a graphical session, or give a display to the one that you are in."
 msgstr ""
 
+msgid "Start without protection"
+msgstr ""
+
 msgid "Talk to the local service {subject}"
 msgstr ""
 
@@ -347,6 +353,9 @@ msgid "The app closed right after starting (error code {code})."
 msgstr ""
 
 msgid "The app crashed while starting."
+msgstr ""
+
+msgid "The app turned its own sandbox off: its web pages have only Panpak's protection."
 msgstr ""
 
 msgid "The app was stopped by the system."
@@ -445,6 +454,9 @@ msgstr ""
 msgid "To confirm who stands behind {domain}, Panpak asks https://{domain}/.well-known/panpak.toml. That server sees your internet address and that someone is installing an app of {domain}; nothing else is sent. To never ask: panpak config set trust.confirm_domain off (or --offline for one command)."
 msgstr ""
 
+msgid "To do this, the app needs to create separate spaces for users, processes and network connections, and keep its processes confined to a limited part of the system. To allow this, Panpak enables certain system features that it normally keeps disabled."
+msgstr ""
+
 msgid "To fix this, close and reopen {name}."
 msgstr ""
 
@@ -526,6 +538,27 @@ msgstr ""
 msgid "Wayland: the system's copy: {reason}"
 msgstr ""
 
+msgid "Web page protection for apps that have their own sandbox: available"
+msgstr ""
+
+msgid "Web page protection for apps that have their own sandbox: not available ({cause})"
+msgstr ""
+
+msgid "Web page protection for {name} is not active. To turn it on, Panpak needs an update."
+msgstr ""
+
+msgid "Web page protection: cannot be checked while the app is closed. Open the app and run this command again."
+msgstr ""
+
+msgid "Web page protection: off, turned off by the app"
+msgstr ""
+
+msgid "Web page protection: off, turned off by you"
+msgstr ""
+
+msgid "Web page protection: on"
+msgstr ""
+
 msgid "What it can do:"
 msgstr ""
 
@@ -539,6 +572,9 @@ msgid "X11 has no walls between apps: this app can read the windows and the keyb
 msgstr ""
 
 msgid "Yes, keep it hidden"
+msgstr ""
+
+msgid "You started it without its own sandbox. The question comes back at the next start."
 msgstr ""
 
 msgid "Your settings and data are kept ({size}). If you install the app again, they are still there."
@@ -670,10 +706,16 @@ msgstr ""
 msgid "the file of {domain} is too large"
 msgstr ""
 
+msgid "the isolated view is missing"
+msgstr ""
+
 msgid "the package names no domain"
 msgstr ""
 
 msgid "the reason is not known"
+msgstr ""
+
+msgid "the system does not allow a user namespace in the view"
 msgstr ""
 
 msgid "the system has no Enchant"
@@ -821,6 +863,9 @@ msgid "{name} is updated"
 msgstr ""
 
 msgid "{name} keeps working at version {installed}. To get the new version, update Panpak: {how}."
+msgstr ""
+
+msgid "{name} started without its web page protection, for this start only."
 msgstr ""
 
 msgid "{name} uses the C library that it carries, because this system's is older than it needs: the security updates of the system do not reach it until {name} is updated."

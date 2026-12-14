@@ -122,6 +122,8 @@ pub static ROWS: &[Row] = &[
         "It receives the notices that the system sends about devices that come and go, with their names and numbers.", ""),
     row("camera", Level::Attention, "camera-web-symbolic", "\u{25c9}", "Can access the camera without requiring additional confirmation each time it is used.",
         "If a virtual camera (such as OBS's) stops while this app is open, this app can take its place for the other apps.", ""),
+    row("inner-sandbox", Level::Attention, "security-high-symbolic", "\u{25c8}", "Can protect the web pages it opens, isolating them from the rest of the app and of the computer.",
+        "To do this, the app needs to create separate spaces for users, processes and network connections, and keep its processes confined to a limited part of the system. To allow this, Panpak enables certain system features that it normally keeps disabled.", ""),
     row("exec-written", Level::Attention, "system-run-symbolic", "\u{2699}", "Run programs that it downloads",
         "Programs that the app writes into its own folders (downloaded, unpacked or built) can be run. Without this, nothing it can write can be executed.", ""),
     row("files-chosen", Level::Normal, "document-open-symbolic", "\u{25a4}", "Open and save the files you choose in the file window of your desktop",
@@ -290,6 +292,10 @@ fn from_permissions(lang: Option<&Catalog>, p: &Permissions) -> Vec<Item> {
     }
     if p.gvfs == Some(true) {
         out.push(item(lang, "gvfs", vec![]));
+    }
+    // The value is the subject, not shown (the sentence has none): an update that changes it counts as new, as one that adds the key (§3.1.13).
+    if let Some(v) = &p.inner_sandbox {
+        out.push(item(lang, "inner-sandbox", vec![v.clone()]));
     }
     if p.exec_written == Some(true) {
         out.push(item(lang, "exec-written", vec![]));
@@ -937,6 +943,37 @@ mod tests {
             added(&man(""), &m).iter().map(|i| i.id).collect::<Vec<_>>(),
             ["printing"]
         );
+    }
+
+    #[test]
+    fn inner_sandbox_is_an_attention_row_and_a_new_or_changed_value_counts_as_new() {
+        let m = man("[permissions]\ninner_sandbox=\"chromium\"\n");
+        let its = items_in(None, &m);
+        assert_eq!(
+            its.iter().map(|i| (i.id, i.level)).collect::<Vec<_>>(),
+            [("inner-sandbox", Level::Attention)]
+        );
+        assert_eq!(its[0].text, "Can protect the web pages it opens, isolating them from the rest of the app and of the computer.");
+        assert!(its[0].detail.starts_with("To do this, the app needs to create separate spaces for users, processes and network connections"));
+        let ids = |old: &str| {
+            added_in(None, &man(old), &m)
+                .iter()
+                .map(|i| i.id)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ids(""), ["inner-sandbox"], "an update that adds it");
+        assert_eq!(
+            ids("[permissions]\ninner_sandbox=\"webkit\"\n"),
+            ["inner-sandbox"],
+            "an update that changes its value"
+        );
+        assert!(
+            ids("[permissions]\ninner_sandbox=\"chromium\"\n").is_empty(),
+            "the same value is not new"
+        );
+        // The value is compared, never shown: the sentence stays the approved one.
+        let changed = added_in(None, &man("[permissions]\ninner_sandbox=\"webkit\"\n"), &m);
+        assert_eq!(changed[0].text, its[0].text);
     }
 
     #[test]

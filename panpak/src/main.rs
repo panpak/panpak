@@ -6512,6 +6512,29 @@ fn identity_line(why: dsk::IdentityProblem, name: &str, id: &str) -> String {
 /// `panpak identity-lost <app-id>` (started detached by the stub, never by a person): the question that the person sees once for an app that the desktop no
 /// longer knows (see `panpak_core::desktop::identity_problem`): put the entry back, or keep the app out of the menu and keep all its functions. Without a
 /// window tool or a display the question is a notification with two buttons; with nothing to ask with, nothing happens, and `panpak doctor` still says it.
+/// The window of an app whose own sandbox did not come on (PANPAK-FORMAT.md §9.10): "Cancel" and "Start without protection". True only when the second button
+/// was pressed: a closed window, an ignored or expired notification and a tool that fails are "Cancel", the default.
+fn cmd_own_sandbox_ask(app_id: &str) -> Result<bool> {
+    use panpak_core::i18n::{fill, tr};
+    use panpak_core::messages as m;
+    panpak_core::validate_app_id(app_id)?;
+    let store = store_dir()?;
+    let Some(man) = installed_manifest(&store.join("apps").join(app_id)) else {
+        return Ok(false);
+    };
+    let name: String = man.app.name.chars().filter(|c| !c.is_control()).collect();
+    let text = fill(&tr(m::OWN_SANDBOX_NOT_ACTIVE), &[("name", name.clone())]);
+    Ok(matches!(
+        crate::dialog::ask_choice(
+            &name,
+            &text,
+            &tr(m::REMOVE_CANCEL_LABEL),
+            &tr(m::OWN_SANDBOX_START_WITHOUT)
+        ),
+        crate::dialog::Choice::Second
+    ))
+}
+
 fn cmd_identity_lost(app_id: &str) -> Result<()> {
     use panpak_core::i18n::{fill, tr};
     use panpak_core::messages as m;
@@ -7465,6 +7488,96 @@ fn install_not_working_text(
     t
 }
 
+/// The line of `doctor` for the apps with their own sandbox (PANPAK-FORMAT.md §9.10): available when the isolated view works and, in a view, the test child
+/// of every profile can make its namespaces (this program, run in the view by bwrap with `own-sandbox-probe`).
+fn own_sandbox_doctor_line(view: bool) {
+    use panpak_core::i18n::{fill, tr};
+    use panpak_core::messages as m;
+    let cause = if !view {
+        Some(m::DOCTOR_OWN_SANDBOX_NO_VIEW)
+    } else if !own_sandbox_probe_in_view() {
+        Some(m::DOCTOR_OWN_SANDBOX_NO_USERNS)
+    } else {
+        None
+    };
+    match cause {
+        None => println!("OK   {}", tr(m::DOCTOR_OWN_SANDBOX_AVAILABLE)),
+        Some(c) => println!(
+            "NOTE {}",
+            fill(
+                &tr(m::DOCTOR_OWN_SANDBOX_NOT_AVAILABLE),
+                &[("cause", tr(c).into_owned())]
+            )
+        ),
+    }
+}
+
+/// The test child in a view of its own: the user and PID namespaces of the view, the system read-only, and this program run in it with `own-sandbox-probe`.
+fn own_sandbox_probe_in_view() -> bool {
+    let Ok(me) = std::env::current_exe() else {
+        return false;
+    };
+    std::process::Command::new(panpak_core::BWRAP)
+        .args([
+            "--unshare-user",
+            "--unshare-pid",
+            "--ro-bind",
+            "/",
+            "/",
+            "--dev",
+            "/dev",
+            "--proc",
+            "/proc",
+            "--ro-bind",
+            "/proc/sys",
+            "/proc/sys",
+            "--tmpfs",
+            "/tmp",
+            "--",
+        ])
+        .arg(&me)
+        .arg("own-sandbox-probe")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+/// The mark that the stub puts in the environment of an app started with "Start without protection" (`OWN_SANDBOX_MARK` of the stub).
+const OWN_SANDBOX_MARK: (&str, &str) = ("PANPAK_OWN_SANDBOX", "off-by-you");
+
+/// The lines of `inspect` for the states of the running copies: one line (and its detail) for each state found, in a fixed order; with no copy open, the
+/// line that says so.
+fn own_sandbox_lines(states: &[panpak_core::inner_sandbox::Running]) -> Vec<String> {
+    use panpak_core::i18n::tr;
+    use panpak_core::inner_sandbox::Running;
+    use panpak_core::messages as m;
+    if states.is_empty() {
+        return vec![tr(m::OWN_SANDBOX_CLOSED).into_owned()];
+    }
+    let mut out = Vec::new();
+    for (state, line, detail) in [
+        (Running::On, m::OWN_SANDBOX_ON, None),
+        (
+            Running::OffByApp,
+            m::OWN_SANDBOX_OFF_BY_APP,
+            Some(m::OWN_SANDBOX_OFF_BY_APP_DETAIL),
+        ),
+        (
+            Running::OffByYou,
+            m::OWN_SANDBOX_OFF_BY_YOU,
+            Some(m::OWN_SANDBOX_OFF_BY_YOU_DETAIL),
+        ),
+    ] {
+        if states.contains(&state) {
+            out.push(tr(line).into_owned());
+            out.extend(detail.map(|d| format!("  {}", tr(d))));
+        }
+    }
+    out
+}
+
 fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
     use panpak_core::permissions as perms;
     let given = Path::new(arg);
@@ -7574,6 +7687,16 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
                 &[("why", why.into_owned())]
             )
         );
+    }
+    // An app with its own sandbox: the state of the running copies (PANPAK-FORMAT.md §9.10), read now and never saved.
+    if let Some(profile) = panpak_core::inner_sandbox::of(&man) {
+        for line in own_sandbox_lines(&panpak_core::inner_sandbox::running(
+            profile,
+            &man.app.id,
+            OWN_SANDBOX_MARK,
+        )) {
+            println!("{line}");
+        }
     }
     if let Some(d) = man.trust.as_ref().and_then(|t| t.domain.as_deref()) {
         println!(
@@ -8538,9 +8661,11 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
         panpak_core::ViewStatus::Usable => {
             let v = panpak_core::bwrap_version().unwrap_or_else(|| "version unknown".to_string());
             println!("OK   isolated view: {v} at {} works (private /tmp and /run, only allowed sockets; the app has its own home, with your fonts, themes and settings in it, read-only)", panpak_core::BWRAP);
+            own_sandbox_doctor_line(true);
         }
         panpak_core::ViewStatus::Unusable(why) => {
             println!("NOTE isolated view: not available, {}", why.reason());
+            own_sandbox_doctor_line(false);
             let (remedy, detail) = why.remedy_lines(Path::new("/"));
             for l in &remedy {
                 println!("     {l}");
@@ -10464,6 +10589,16 @@ fn real_main() -> Result<()> {
             _ => bail_code!(ErrorCode::E5002, "{w} <app-id>"),
         },
         Some("identity-lost") => cmd_identity_lost(args.get(2).ok_or_else(|| coded(ErrorCode::E5002, "identity-lost <app-id>"))?),
+        // Run by `doctor` inside a view of its own (never by a person): the test child of the apps with their own sandbox; the status is the answer.
+        Some("own-sandbox-probe") => {
+            let ok = panpak_core::inner_sandbox::PROFILES.iter().all(|p| panpak_core::inner_sandbox::test_child(p.probe));
+            std::process::exit(if ok { 0 } else { 1 })
+        }
+        // Run by the stub (never by a person) when the sandbox of an app with `inner_sandbox` did not come on: the window of PANPAK-FORMAT.md §9.10.
+        Some("own-sandbox-ask") => {
+            let start_without = cmd_own_sandbox_ask(args.get(2).ok_or_else(|| coded(ErrorCode::E5002, "own-sandbox-ask <app-id>"))?)?;
+            std::process::exit(if start_without { 0 } else { 1 })
+        }
         Some("start-failed") => {
             let usage = || coded(ErrorCode::E5002, "start-failed <app-id> <reason> | start-failed <app-id> blocked <text>");
             let id = args.get(2).ok_or_else(usage)?;
@@ -10719,6 +10854,40 @@ fn real_main() -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_lines_of_inspect_for_an_app_with_its_own_sandbox() {
+        use panpak_core::inner_sandbox::Running;
+        let lines = |s: &[Running]| own_sandbox_lines(s);
+        let en = |m: &'static str| panpak_core::i18n::tr(m).into_owned();
+        use panpak_core::messages as m;
+        assert_eq!(lines(&[]), [en(m::OWN_SANDBOX_CLOSED)], "no copy open");
+        assert_eq!(lines(&[Running::On]), [en(m::OWN_SANDBOX_ON)]);
+        assert_eq!(
+            lines(&[Running::On, Running::On]),
+            [en(m::OWN_SANDBOX_ON)],
+            "one line for each state, not for each copy"
+        );
+        assert_eq!(
+            lines(&[Running::OffByApp]),
+            [
+                en(m::OWN_SANDBOX_OFF_BY_APP),
+                format!("  {}", en(m::OWN_SANDBOX_OFF_BY_APP_DETAIL))
+            ]
+        );
+        assert_eq!(
+            lines(&[Running::OffByYou, Running::On]),
+            [
+                en(m::OWN_SANDBOX_ON),
+                en(m::OWN_SANDBOX_OFF_BY_YOU),
+                format!("  {}", en(m::OWN_SANDBOX_OFF_BY_YOU_DETAIL))
+            ]
+        );
+        assert!(
+            lines(&[Running::Unknown]).is_empty(),
+            "a copy that is not on or off has no line"
+        );
+    }
+
     /// Only a conversion has secondary programs that "will not work here" (PANPAK-FORMAT.md §7.9): for a built package their libraries are
     /// required, and a missing one is an error of the resolution, not a note of `install`.
     #[test]

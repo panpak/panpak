@@ -2,7 +2,9 @@
 
 - Status: accepted (2026-12-09)
 - Date: 2026-11-30 (decisions D1-D7), 2026-12-01 (text, and the part on Ubuntu), 2026-12-09 (Q1-Q5, D4, the way for Ubuntu)
-- Pull requests: this record; the normative text in `PANPAK-FORMAT.md` §3.1.13 and §9.10 (2026-12-09); code in later pull requests
+- Pull requests: this record; the normative text in `PANPAK-FORMAT.md` §3.1.13 and §9.10 (2026-12-09); the filter and the start in the view
+  (#215, 2026-12-14); the key accepted, with the verification of the processes, the window and the lines of `inspect` and `doctor` (the pull
+  request after #215)
 
 Decisions of the maintainer of 2026-11-30 (D1-D7) and 2026-12-01 (Ubuntu). The measures are on the maintainer's test machines; each number below names its file, and the files cited are in
 `docs/bench-data/0010/` (`docs/bench-data/0010/X` below is `docs/bench-data/0010/X`; the user name, the host name and the private folders are replaced, on the same
