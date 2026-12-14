@@ -2,8 +2,8 @@
 
 Prerequisites: `panpak` + `panpak-stub` built (`./build.sh`; both are in
 `target/x86_64-unknown-linux-musl/release/`, which is best put on the `PATH`).
-`panpak build`, `convert` and `install` use the `panpak-stub` that is beside `panpak`; `--stub` names another one, and `pack`
-always needs `--stub` (below).
+`panpak build` and `install` use the `panpak-stub` that is beside `panpak`; `--stub` names another one. `pack` and `convert`
+always need `--stub` (below).
 
 ## 1. Prepare the tree
 
@@ -226,7 +226,7 @@ limits), `distro-matrix.md` (multi-distro tests).
 ## Convert an AppImage (notes)
 
 ```sh
-panpak convert Etcher.AppImage --id io.example.app -o app.panpak
+panpak convert Etcher.AppImage --id io.example.app --stub ./target/x86_64-unknown-linux-musl/release/panpak-stub -o app.panpak
 # the key is the personal one of ~/.config/panpak/secret.key, made before with `panpak key new` (--secret-file uses another)
 # the chunks are compressed at zstd level 3, to be quick; `--level 19` makes the package as small as `pack` does, for a conversion that you publish
 # the version comes from X-AppImage-Version= of the desktop file (26.8.3.1.basic gives 26.8.3.1); when the AppImage has none, give it: --version 4.0.1
