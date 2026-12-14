@@ -10,7 +10,9 @@
 //!    call of another architecture `EPERM`), which stays on bubblewrap and on every process below it;
 //! 3. it executes `/usr/bin/bwrap`, a path fixed here, with its own arguments and environment.
 //!
-//! It takes no option, reads no variable and opens no file of its own: everything it is given goes to bubblewrap as it is.
+//! It takes no option and parses nothing: its arguments and environment go to bubblewrap as they are. Before `main` the Rust runtime opens
+//! `/dev/null` for a standard descriptor that is closed (bubblewrap then gets it), and a failed write of the error line would end it with a
+//! panic (exit status 101); in both cases bubblewrap is not run without the filter.
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::Command;

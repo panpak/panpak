@@ -66,19 +66,51 @@ fn the_profiles_have_whole_labels_and_no_mount_rule_in_the_inner_profile() {
         );
     }
     assert!(p.contains("profile panpak-sandbox-helper /usr/libexec/panpak/sandbox-helper "));
-    // A target that begins with `&` would stack on the profile that the system attaches to the path (decision 0010).
-    for l in p.lines().filter(|l| l.contains("->")) {
-        let target = l.split("->").nth(1).unwrap().trim();
+    // Every rule that executes a program changes to a whole label of Panpak: a rule without a target, or with a target that begins with `&`,
+    // would take or stack on the profile that the system attaches to the path (decision 0010).
+    let exec_modes = [
+        "px", "Px", "pix", "Pix", "cx", "Cx", "cix", "Cix", "ux", "Ux", "pux", "Pux", "ix",
+    ];
+    let mut exec_rules = 0;
+    for l in p.lines() {
+        let words: Vec<&str> = l.split_whitespace().collect();
+        if !words.iter().any(|w| exec_modes.contains(w)) {
+            continue;
+        }
+        exec_rules += 1;
+        let target = l.split("->").nth(1).map(str::trim).unwrap_or("");
         assert!(target.starts_with("panpak-sandbox-helper//&panpak-"), "{l}");
     }
-    // No `deny mount` (parser 4.0.1 lets every mount through with it); the profile of the app has no mount rule at all.
-    assert!(!p.contains("deny mount"));
+    assert_eq!(exec_rules, 4);
+    // No `deny mount` (parser 4.0.1 lets every mount through with it), however it is spaced.
+    for l in p.lines() {
+        let words: Vec<&str> = l.split_whitespace().collect();
+        assert!(
+            !words
+                .windows(2)
+                .any(|w| w[0] == "deny" && w[1].starts_with("mount")),
+            "{l}"
+        );
+    }
+    // The profile of the app: no mount rule at all, and exactly two capabilities (THREAT-MODEL.md, KL-41: `net_admin` and the rest refused).
     let inner = &p[p.find("\nprofile panpak-inner ").unwrap()..];
     assert!(
         !inner.contains("mount") && !inner.contains("pivot_root"),
         "{inner}"
     );
-    assert!(inner.contains("deny capability sys_ptrace,"));
+    let caps: Vec<&str> = inner
+        .lines()
+        .map(str::trim)
+        .filter(|l| l.contains("capability"))
+        .collect();
+    assert_eq!(
+        caps,
+        [
+            "allow capability sys_admin,",
+            "allow capability sys_chroot,",
+            "deny capability sys_ptrace,"
+        ]
+    );
 }
 
 #[test]
