@@ -3479,6 +3479,14 @@ fn real_main() -> Result<()> {
     if view_usable && panpak_core::gio_local_vfs(man.permissions.as_ref()) {
         cmd.env("GIO_USE_VFS", "local");
     }
+    // With `audio` the view holds only the socket of the PulseAudio protocol: a client configuration of the user that names another server
+    // would send the app past it (PANPAK-FORMAT.md §9.1). Set before `[launch]` `env`, like the name above.
+    if view_usable {
+        if let Some(v) = panpak_core::pulse_server(man.permissions.as_ref(), runtime_dir.as_deref())
+        {
+            cmd.env("PULSE_SERVER", v);
+        }
+    }
     cmd.env("XDG_CONFIG_HOME", &app_dirs.config)
         .env("XDG_DATA_HOME", &app_dirs.data)
         .env("XDG_STATE_HOME", &app_dirs.state)

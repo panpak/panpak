@@ -171,6 +171,7 @@ out['tmp_copy'] = ','.join(sorted(n for n in os.listdir(os.environ['TMPDIR']) if
 out['shm_copy'] = ','.join(sorted(n for n in os.listdir('/dev/shm') if n.startswith('copy-')))
 out['tmp_entries'] = len(os.listdir('/tmp'))
 out['env_TMPDIR'] = os.environ.get('TMPDIR', 'UNSET')
+out['env_PULSE_SERVER'] = os.environ.get('PULSE_SERVER', 'UNSET')
 out['env_SQLITE_TMPDIR'] = os.environ.get('SQLITE_TMPDIR', 'UNSET')
 try:
     open(os.environ['TMPDIR'] + '/w', 'w').write('x')
@@ -583,13 +584,22 @@ def main():
         landlock_v9 = 'Landlock path sockets (V9)' in installed
         assert (warn in installed) != landlock_v9, installed
 
-        # 3. Audio only with the permission.
+        # 3. Audio only with the permission, and only the socket of the PulseAudio protocol: the native socket of PipeWire also shows the
+        # cameras (KL-30), so it needs its own line in sockets_allow.
         p = lab.install('[permissions]\naudio = true\n')
         assert 'Play sound and use the microphone' in p.stdout, p.stdout
         if view_here:
             _, rep = run_report(lab, [], mask=False)
-            check(rep, sock_pipewire='ok', sock_pulse='ok', sock_bus='absent', sock_wayland='ok')
-            print('audio with the permission: ok')
+            check(rep, sock_pipewire='absent', sock_pulse='ok', sock_bus='absent', sock_wayland='ok',
+                  env_PULSE_SERVER=f'unix:{lab.runtime}/pulse/native')
+            print('audio with the permission, the PulseAudio socket only: ok')
+        p = lab.install('[permissions]\naudio = true\nsockets_allow = ["$XDG_RUNTIME_DIR/pipewire-0"]\n')
+        assert 'Use the sound and video system of your session directly' in p.stdout and 'High risk' in p.stdout, p.stdout
+        assert 'Talk to the local service' not in p.stdout, p.stdout
+        if view_here:
+            _, rep = run_report(lab, [], mask=False)
+            check(rep, sock_pipewire='ok', sock_pulse='ok', sock_bus='absent')
+            print('the native PipeWire socket with its own line: ok')
 
         # 3b. Home paths come back into the empty home, as declared.
         p = lab.install('[permissions]\n[[permissions.home_paths]]\npath = "Notes"\naccess = "rw"\n'

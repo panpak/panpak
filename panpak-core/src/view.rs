@@ -456,9 +456,10 @@ pub fn implied_sockets(
                 rt.join(p)
             });
         }
+        // Only the socket of the PulseAudio protocol: it carries sound and nothing else. The native socket of PipeWire also shows the
+        // cameras and the other video streams of the session (THREAT-MODEL.md, KL-30), so it is given only when `sockets_allow` names it.
         if perms.is_some_and(|p| p.audio == Some(true)) {
-            out.push(rt.join("pipewire-0"));
-            out.push(rt.join("pulse/native"));
+            out.push(rt.join(PULSE_SOCKET));
         }
     }
     out.push(PathBuf::from("/run/systemd/journal/socket"));
@@ -469,6 +470,17 @@ pub fn implied_sockets(
         out.push(PathBuf::from("/run/systemd/resolve/io.systemd.Resolve"));
     }
     out
+}
+
+/// The socket of the PulseAudio protocol under the runtime folder of the user (served by pipewire-pulse or by PulseAudio).
+pub const PULSE_SOCKET: &str = "pulse/native";
+
+/// The value of `PULSE_SERVER` in the view: the socket of the PulseAudio protocol, when the app has `audio` and the socket exists. A client
+/// configuration of the user that names another server (a TCP address, another path) would send the app past what the view holds.
+pub fn pulse_server(perms: Option<&Permissions>, runtime_dir: Option<&Path>) -> Option<String> {
+    let sock = runtime_dir?.join(PULSE_SOCKET);
+    (perms.is_some_and(|p| p.audio == Some(true)) && sock.exists())
+        .then(|| format!("unix:{}", sock.display()))
 }
 
 /// The folder of the sockets that `gvfsd` makes for each mount, in the runtime folder of the user. An app with the `gvfs` permission may use what is in it.
@@ -1208,6 +1220,26 @@ mod tests {
     }
 
     #[test]
+    fn pulse_server_names_the_socket_only_with_audio_and_when_it_exists() {
+        let t = std::env::temp_dir().join(format!("panpak-pulse-server-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&t);
+        let audio: Permissions = toml::from_str("audio = true").unwrap();
+        let none: Permissions = toml::from_str("x11 = true").unwrap();
+        std::fs::create_dir_all(&t).unwrap();
+        assert_eq!(pulse_server(Some(&audio), Some(&t)), None, "no socket");
+        std::fs::create_dir_all(t.join("pulse")).unwrap();
+        std::fs::write(t.join(PULSE_SOCKET), b"").unwrap();
+        assert_eq!(
+            pulse_server(Some(&audio), Some(&t)),
+            Some(format!("unix:{}", t.join("pulse/native").display()))
+        );
+        assert_eq!(pulse_server(Some(&none), Some(&t)), None);
+        assert_eq!(pulse_server(None, Some(&t)), None);
+        assert_eq!(pulse_server(Some(&audio), None), None);
+        let _ = std::fs::remove_dir_all(&t);
+    }
+
+    #[test]
     fn implied_sockets_follow_the_permissions() {
         let rt = Path::new("/run/user/1000");
         let none = implied_sockets(None, Some(rt), Some("wayland-0"));
@@ -1218,7 +1250,7 @@ mod tests {
         assert!(none.contains(&PathBuf::from("/run/systemd/journal/socket")));
         let audio: Permissions = toml::from_str("audio = true").unwrap();
         let with = implied_sockets(Some(&audio), Some(rt), None);
-        assert!(with.contains(&PathBuf::from("/run/user/1000/pipewire-0")));
+        assert!(!with.iter().any(|p| p.ends_with("pipewire-0")), "{with:?}");
         assert!(with.contains(&PathBuf::from("/run/user/1000/pulse/native")));
         assert!(!with.iter().any(|p| p.ends_with("wayland-0")));
         let abs = implied_sockets(None, Some(rt), Some("/tmp/wl"));
