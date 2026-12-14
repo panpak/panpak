@@ -7364,7 +7364,7 @@ fn modules_not_available(
 
 /// The secondary programs of an app that will not work on this system (PANPAK-FORMAT.md §7.2), each with the libraries it lacks: neither the package nor the
 /// system has them. From the signed report and the libraries of the system now: a library installed later takes the program off the list. Only for a converted
-/// package (§7.8): for a built one such a library is an error where the app is made ready.
+/// package (§7.9): for a built one such a library is an error where the app is made ready.
 fn programs_not_working(
     report: &panpak_core::modules::Report,
     converted: bool,

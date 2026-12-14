@@ -832,7 +832,7 @@ mod tests {
             panpak_core::modules::make(&files, &HashMap::new(), &main).render()
         };
         // The tree whose entry runs `bin/app` only (form 2), and one where every program is main (form 1). A conversion has `[origin]`
-        // (PANPAK-FORMAT.md §7.8); a package built from source has not.
+        // (PANPAK-FORMAT.md §7.9); a package built from source has not.
         let manifest = |tree: &str, report: String, converted: bool| -> Manifest {
             fs::write(dir.join(tree).join(".panpak/modules"), &report).unwrap();
             let origin = if converted {

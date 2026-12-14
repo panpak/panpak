@@ -3030,7 +3030,7 @@ mod tests {
         );
     }
 
-    /// The side of a family counts only the names that a main program needs (PANPAK-FORMAT.md §7.1, rule 3): a name that only modules ask comes from
+    /// The side of a family counts only the names that a main program needs (PANPAK-FORMAT.md §7, rule 3): a name that only modules ask comes from
     /// the side chosen when it has it, and is otherwise not available, never from the other side.
     #[test]
     fn the_side_of_a_family_counts_only_what_the_main_programs_need() {
@@ -5631,7 +5631,7 @@ pub mod abi {
             .copied()
             .filter(|n| prefer_host.iter().any(|g| glob_match(g, n)))
             .collect();
-        // The coverage leaves out the names that only modules ask (§7.1, rule 3): they do not decide the side. libGLdispatch and the names that the
+        // The coverage leaves out the names that only modules ask (§7, rule 3): they do not decide the side. libGLdispatch and the names that the
         // package carries and nothing asks (a `dlopen`) stay in it. A family that only modules ask keeps every member. A name left out that the side
         // chosen lacks is not linked: the modules that ask for it will not load.
         let module_only =
@@ -5764,7 +5764,7 @@ pub mod abi {
     /// How many files `own_qt` reads at most to find one that asks the private API of Qt; past it a conversion keeps its Qt, as the original file does.
     pub const MAX_PRIVATE_API_FILES: usize = 4096;
 
-    /// The Qt families that a package keeps whole (PANPAK-FORMAT.md §7.1, rule 3): it carries the core (`libQt6Core.so.6`, `libQt5Core.so.5`), and it
+    /// The Qt families that a package keeps whole (PANPAK-FORMAT.md §7, rule 3): it carries the core (`libQt6Core.so.6`, `libQt5Core.so.5`), and it
     /// is built from source, or it is a conversion (`[origin]`) with a file that asks the private API of that Qt (`Qt_6_PRIVATE_API`, `Qt_5_PRIVATE_API`):
     /// in its version needs (`.gnu.version_r`): the entry, a plug-in, a module. Such a file runs only with the Qt release it was built with, so the
     /// system's Qt cannot serve it (a platform plug-in of Qt 6.10 does not load with Qt 6.11, and the app aborts). The files read: the entry, then the
@@ -5867,13 +5867,13 @@ pub mod abi {
         )
     }
 
-    /// What the package is and which of its families it keeps whole, for `decide_policy` (PANPAK-FORMAT.md §7.1, rule 3, and §7.8).
+    /// What the package is and which of its families it keeps whole, for `decide_policy` (PANPAK-FORMAT.md §7, rule 3, and §7.9).
     #[derive(Debug, Clone, Default)]
     pub struct Policy {
         /// The Qt families (`Qt5`, `Qt6`) whose copy in the package serves every name it carries (`own_qt`). The symbol check never moves them.
         pub own_qt: Vec<&'static str>,
         /// The package is a conversion (its signed manifest has `[origin]`): a name of an own family that a main program needs and the package lacks
-        /// comes from the system, as with the original file (§7.8). A built package gets an error instead.
+        /// comes from the system, as with the original file (§7.9). A built package gets an error instead.
         pub converted: bool,
     }
 
@@ -5981,7 +5981,7 @@ pub mod abi {
                 }
             }
             // A Qt that the package keeps whole (`own_qt`): its copy of every name it carries. A name that only modules ask and it lacks is not
-            // available; one that a main program needs comes from the system for a conversion (as with the original file, §7.8) and is an error for
+            // available; one that a main program needs comes from the system for a conversion (as with the original file, §7.9) and is an error for
             // a built package (it never mixes its Qt with the system's).
             if let Some(fam) = family_of(n).filter(|f| policy.own_qt.contains(f)) {
                 if let Some(bp) = bundled.get(n) {
