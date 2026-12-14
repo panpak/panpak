@@ -158,7 +158,9 @@ mod tests {
 
     #[test]
     fn files_links_and_other_devices_are_left_out() {
-        let d = std::env::temp_dir().join("panpak-camera-nodes");
+        // A folder of this process (the test binary also has its own temporary folder, removed at its end); made new at each run.
+        let d = std::env::temp_dir().join(format!("panpak-camera-nodes-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         // A plain file, a link to a character device, and a character device that is not a camera, all named as video nodes.
         std::fs::write(d.join("video0"), b"").unwrap();
@@ -169,5 +171,6 @@ mod tests {
             "a character device that does not answer"
         );
         assert!(capture_nodes_in(&d.join("missing")).is_empty());
+        let _ = std::fs::remove_dir_all(&d);
     }
 }
