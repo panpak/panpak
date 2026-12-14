@@ -1709,6 +1709,22 @@ fn rule_fd(path: &Path) -> Option<std::os::fd::OwnedFd> {
 
 /// Network (V4+), scope (V6+), Unix sockets (V9): only if the ABI offers them,
 /// otherwise error only if the manifest really requires them.
+/// The Landlock rights on `/proc`: reading, as for every app. An app with its own sandbox writes the maps of its user namespaces and `oom_score_adj` of
+/// its children (PANPAK-FORMAT.md §9.10), so in the view, and only there, its profile adds the right to write and truncate files, never to make them.
+/// `/proc/sys` stays read-only by mount.
+fn proc_rights(
+    abi: landlock::ABI,
+    in_view: bool,
+    man: &panpak_core::Manifest,
+) -> landlock::BitFlags<landlock::AccessFs> {
+    use landlock::{Access, AccessFs};
+    let mut rights = AccessFs::from_read(abi);
+    if in_view && panpak_core::inner_sandbox::of(man).is_some_and(|p| p.proc_write) {
+        rights |= AccessFs::from_all(abi) & (AccessFs::WriteFile | AccessFs::Truncate);
+    }
+    rights
+}
+
 fn build_ruleset(
     tree: &Path,
     access: &Access,
@@ -1816,16 +1832,13 @@ fn build_ruleset(
             rs = rs.add_rule(PathBeneath::new(fd, access))?;
         }
     }
-    // An app with its own sandbox writes the maps of its user namespaces and `oom_score_adj` of its children (PANPAK-FORMAT.md §9.10): in the view, the
-    // right to write and truncate the files of `/proc`, never to make them. `/proc/sys` stays read-only by mount.
-    let proc_write =
-        access.in_view && panpak_core::inner_sandbox::of(man).is_some_and(|p| p.proc_write);
     for p in ["/usr", "/lib", "/lib64", "/etc", "/proc", "/sys", "/run"] {
         if let Some(fd) = rule_fd(Path::new(p)) {
-            let mut rights = AccessFs::from_read(abi);
-            if p == "/proc" && proc_write {
-                rights |= AccessFs::from_all(abi) & (AccessFs::WriteFile | AccessFs::Truncate);
-            }
+            let rights = if p == "/proc" {
+                proc_rights(abi, access.in_view, man)
+            } else {
+                AccessFs::from_read(abi)
+            };
             rs = rs.add_rule(PathBeneath::new(fd, rights))?;
         }
     }
@@ -5066,6 +5079,51 @@ mod tests {
             ..Default::default()
         });
         assert!(panpak_core::inner_sandbox::of(&man).is_none());
+    }
+
+    #[test]
+    fn proc_is_writable_only_in_the_view_and_only_with_a_profile() {
+        use landlock::{Access, AccessFs};
+        let (_, key) = test_keypair();
+        let plain: panpak_core::Manifest =
+            toml::from_str(std::str::from_utf8(&fake_toml(&key, "")).unwrap()).unwrap();
+        let mut own = plain.clone();
+        own.permissions = Some(panpak_core::Permissions {
+            inner_sandbox: Some("chromium".into()),
+            ..Default::default()
+        });
+        for abi in [
+            landlock::ABI::V1,
+            landlock::ABI::V3,
+            landlock::ABI::V6,
+            landlock::ABI::V9,
+        ] {
+            let read = AccessFs::from_read(abi);
+            assert_eq!(
+                proc_rights(abi, true, &plain),
+                read,
+                "no profile, in the view"
+            );
+            assert_eq!(proc_rights(abi, false, &plain), read, "no profile, no view");
+            assert_eq!(
+                proc_rights(abi, false, &own),
+                read,
+                "a profile without the view opens nothing"
+            );
+            let r = proc_rights(abi, true, &own);
+            assert!(r.contains(AccessFs::WriteFile), "{abi:?}");
+            assert_eq!(
+                r.contains(AccessFs::Truncate),
+                abi >= landlock::ABI::V3,
+                "{abi:?}: Truncate exists from V3"
+            );
+            // Never the right to make, remove or link files, nor to run them.
+            assert_eq!(
+                r & !(read | AccessFs::WriteFile | AccessFs::Truncate),
+                landlock::BitFlags::empty(),
+                "{abi:?}"
+            );
+        }
     }
 
     #[test]
