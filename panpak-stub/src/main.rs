@@ -2026,13 +2026,17 @@ fn build_ruleset(
     }
     for s in socks.iter().filter(|_| new_unix) {
         let path = panpak_core::expand_socket_path(s)?;
-        match panpak_core::open_o_path(&path) {
+        // The socket itself: a folder would cover every socket under it, a link anything (PANPAK-FORMAT.md §9.2).
+        match panpak_core::open_socket_o_path(&path) {
             Ok(fd) => {
                 let access = AccessFs::ReadFile | AccessFs::WriteFile | AccessFs::ResolveUnix;
                 rs = rs.add_rule(PathBeneath::new(fd, access))?;
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 eprintln!("panpak: socket {s} absent, rule omitted (access remains denied)")
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::InvalidInput => {
+                eprintln!("panpak: {s} is not a socket (a folder, a link or a file), rule omitted (access remains denied)")
             }
             Err(e) => {
                 eprintln!("panpak: WARNING: socket {s}: rule omitted ({e}); access remains denied")
@@ -3482,8 +3486,11 @@ fn real_main() -> Result<()> {
     // With `audio` the view holds only the socket of the PulseAudio protocol: a client configuration of the user that names another server
     // would send the app past it (PANPAK-FORMAT.md §9.1). Set before `[launch]` `env`, like the name above.
     if view_usable {
-        if let Some(v) = panpak_core::pulse_server(man.permissions.as_ref(), runtime_dir.as_deref())
-        {
+        if let Some(v) = panpak_core::pulse_server(
+            man.permissions.as_ref(),
+            runtime_dir.as_deref(),
+            &access.sockets,
+        ) {
             cmd.env("PULSE_SERVER", v);
         }
     }
@@ -4032,8 +4039,13 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         .flatten()
     {
         let path = panpak_core::expand_socket_path(s)?;
-        if path.exists() {
+        // Only a socket itself is put in the view (PANPAK-FORMAT.md §9.2).
+        if panpak_core::is_socket_path(&path) {
             sockets.push(path);
+        } else if path.symlink_metadata().is_ok() {
+            eprintln!(
+                "panpak: {s} is not a socket (a folder, a link or a file), left out of the view"
+            );
         }
     }
     // The Wayland socket of the app: a socket of its own that the compositor knows as sandboxed, when it can.

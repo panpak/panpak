@@ -64,10 +64,10 @@ pub use elfsym::{
 pub use errors::{code_of, coded, render, ErrorCode, PanpakError};
 pub use layout::{
     allows_desktop_bus, allows_session_bus, allows_system_bus, app_dirs, env_layers, env_layers_in,
-    fonts_conf, is_bus_socket, is_pipewire_socket, is_system_bus_socket, readonly_user_paths,
-    socket_isolation, system_cache_paths, with_tree_share, xdg_search_dirs, AppDirs, EnvLayers,
-    IsolationReport, SocketIsolation, ABSTRACT_SOCKETS_WARNING, FONTS_CONF_MARKER,
-    PARTIAL_ISOLATION_WARNING, VIEW_TMP,
+    fonts_conf, is_bus_socket, is_pipewire_socket, is_pulse_socket, is_system_bus_socket,
+    readonly_user_paths, socket_isolation, system_cache_paths, with_tree_share, xdg_search_dirs,
+    AppDirs, EnvLayers, IsolationReport, SocketIsolation, ABSTRACT_SOCKETS_WARNING,
+    FONTS_CONF_MARKER, PARTIAL_ISOLATION_WARNING, VIEW_TMP,
 };
 pub use openchan::{
     handle as handle_open_request, RateLimit, Target as OpenTarget, BURST, MAX_REQUEST,
@@ -86,10 +86,10 @@ pub use validate::{
     FORBIDDEN_HOME_PATHS, MAX_APP_ID_LEN, PLACEHOLDERS,
 };
 pub use view::{
-    bwrap_version, gio_local_vfs, gvfs_fuse_state, gvfs_installed, implied_sockets,
-    network_requested, open_o_path, prepare_gvfsd_dir, pulse_server, resolv_conf_run_dir,
-    unopenable_rule_paths, view_status, view_status_at, view_status_fresh, GvfsFuse, ViewProblem,
-    ViewStatus, BWRAP, GVFSD_DIR, GVFS_FUSE_DIR, SYSTEM_RULE_PATHS,
+    bwrap_version, gio_local_vfs, gvfs_fuse_state, gvfs_installed, implied_sockets, is_socket_path,
+    network_requested, open_o_path, open_socket_o_path, prepare_gvfsd_dir, pulse_server,
+    resolv_conf_run_dir, unopenable_rule_paths, view_status, view_status_at, view_status_fresh,
+    GvfsFuse, ViewProblem, ViewStatus, BWRAP, GVFSD_DIR, GVFS_FUSE_DIR, SYSTEM_RULE_PATHS,
 };
 
 use anyhow::{anyhow, bail, ensure, Context, Result};
@@ -514,7 +514,7 @@ pub struct Permissions {
     pub network_allow_tcp: Option<Vec<u16>>,
     /// Allowed listen TCP ports (bind). Only with network=true.
     pub network_bind_tcp: Option<Vec<u16>>,
-    /// Audio: the PipeWire and PulseAudio sockets of the user's session.
+    /// Audio: the PulseAudio socket of the user's session (not the native socket of PipeWire, PANPAK-FORMAT.md §9.2).
     pub audio: Option<bool>,
     /// Unix sockets (absolute paths) to connect to (requires ABI V9).
     /// Leading `$XDG_RUNTIME_DIR` and `$HOME` are expanded.

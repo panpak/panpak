@@ -621,6 +621,13 @@ def main():
             check(rep, sock_bus='ok', sock_pipewire='absent', sock_ssh_agent='absent', sock_systemd_private='absent')
             print('a listed bus is visible, nothing else is: ok')
 
+        # 4b. An entry that names a folder is not a socket: nothing under it comes into the view (or gets a Landlock rule).
+        p = lab.install('[permissions]\nsockets_allow = ["$XDG_RUNTIME_DIR/gnupg"]\n')
+        if view_here:
+            _, rep = run_report(lab, [], mask=False)
+            check(rep, sock_gpg_agent='absent', sock_gpg_agent_ssh='absent', sock_pipewire='absent')
+            print('a folder in sockets_allow opens nothing: ok')
+
         # 5. X11 only with the permission, and the IPC namespace is shared then.
         x = start_xvfb(97)
         if x and view_here:
