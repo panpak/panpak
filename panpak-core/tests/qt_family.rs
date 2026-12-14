@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The Qt family of a package (PANPAK-FORMAT.md §7.1, rule 3, and §7.8), through `resolve_tree` as a start does it.
+//! The Qt family of a package (PANPAK-FORMAT.md §7, rule 3, and §7.9), through `resolve_tree` as a start does it.
 //!
 //! Small libraries are built with Zig in a temporary folder: a `libQt6Core.so.6` that exports a symbol with the version `Qt_6_PRIVATE_API`, a
 //! `libQt6Gui.so.6` and a `libQt6Widgets.so.6`, a copy of each "on the system", and a tree that carries Core and Gui but not Widgets, which its
 //! program needs. A platform plug-in of the tree asks the private symbol; a module of the tree asks `libQt6Quick.so.6`, which only the system has.
+//! A library of the system, `libpop.so.1`, asks `libQt6Quick.so.6` too.
 //! Nothing is installed and nothing outside the temporary folder is touched. The test is skipped, with a message, when Zig cannot be run
 //! (set PANPAK_ZIG).
 #[path = "../../testsupport/testtmp.rs"]
@@ -117,6 +118,13 @@ impl Lab {
                 &["sys/libQt6Core.so.6"],
             ) && lib(
                 &dir,
+                "sys/libpop.so.1",
+                "libpop.so.1",
+                "int qt_quick(void);\nint pop(void) { return qt_quick(); }\n",
+                None,
+                &["sys/libQt6Quick.so.6"],
+            ) && lib(
+                &dir,
                 "tree/plugins/platforms/libqfake.so",
                 "libqfake.so",
                 "int qt_private(void);\nint plugin(void) { return qt_private(); }\n",
@@ -165,6 +173,7 @@ impl Lab {
             "libQt6Gui.so.6",
             "libQt6Widgets.so.6",
             "libQt6Quick.so.6",
+            "libpop.so.1",
         ] {
             map.insert(n.into(), self.dir.join("sys").join(n));
         }
@@ -196,19 +205,24 @@ impl Lab {
         map
     }
 
-    /// The manifest, with the signed report of the modules written in the tree; `converted` adds `[origin]`.
-    fn manifest(&self, converted: bool, plugin: bool) -> panpak_core::Manifest {
+    /// The manifest, with the signed report of the modules written in the tree; `converted` adds `[origin]`, `pop` makes the program need
+    /// the system's `libpop.so.1`.
+    fn manifest(&self, converted: bool, plugin: bool, pop: bool) -> panpak_core::Manifest {
         let qt = |n: &str| n.to_string();
+        let mut app = vec![
+            qt("libQt6Core.so.6"),
+            qt("libQt6Gui.so.6"),
+            qt("libQt6Widgets.so.6"),
+            qt("libc.so.6"),
+        ];
+        if pop {
+            app.push(qt("libpop.so.1"));
+        }
         let mut files = vec![
             ElfFile {
                 path: "bin/app".into(),
                 is_program: true,
-                needs: vec![
-                    qt("libQt6Core.so.6"),
-                    qt("libQt6Gui.so.6"),
-                    qt("libQt6Widgets.so.6"),
-                    qt("libc.so.6"),
-                ],
+                needs: app,
             },
             ElfFile {
                 path: "lib/libQt6Gui.so.6".into(),
@@ -243,15 +257,25 @@ impl Lab {
         } else {
             String::new()
         };
+        let pop = if pop { ",\"libpop.so.1\"" } else { "" };
         toml::from_str(&format!(
-            "[app]\nid=\"org.example.qt\"\nname=\"Q\"\nversion=\"1\"\nentry=\"bin/app\"\n[abi]\nneeds=[\"libQt6Core.so.6\",\"libQt6Gui.so.6\",\"libQt6Widgets.so.6\",\"libQt6Quick.so.6\",\"libc.so.6\"]\nmodules=\"{}\"\n{origin}",
+            "[app]\nid=\"org.example.qt\"\nname=\"Q\"\nversion=\"1\"\nentry=\"bin/app\"\n[abi]\nneeds=[\"libQt6Core.so.6\",\"libQt6Gui.so.6\",\"libQt6Widgets.so.6\",\"libQt6Quick.so.6\",\"libc.so.6\"{pop}]\nmodules=\"{}\"\n{origin}",
             panpak_core::modules::hash(report.as_bytes())
         ))
         .unwrap()
     }
 
     fn resolve(&self, converted: bool, plugin: bool) -> anyhow::Result<Vec<(String, Source)>> {
-        let man = self.manifest(converted, plugin);
+        self.resolve_with(converted, plugin, false)
+    }
+
+    fn resolve_with(
+        &self,
+        converted: bool,
+        plugin: bool,
+        pop: bool,
+    ) -> anyhow::Result<Vec<(String, Source)>> {
+        let man = self.manifest(converted, plugin, pop);
         if !plugin {
             let _ = fs::remove_file(self.tree().join("plugins/platforms/libqfake.so"));
         }
@@ -320,4 +344,14 @@ fn a_conversion_without_a_file_that_asks_the_private_api_takes_the_whole_family_
     let d = lab.resolve(true, false).unwrap();
     // The package does not cover what its program needs (Widgets), the system does: the whole family from the system (rule 3), Quick with it.
     assert_eq!(sides(&d), "HHHH", "{d:?}");
+}
+
+#[test]
+fn a_name_that_a_library_of_the_system_needs_counts_as_the_program_s_own() {
+    let Some(lab) = Lab::new() else { return skip() };
+    let d = lab.resolve_with(true, true, true).unwrap();
+    // The program needs the system's libpop, which needs Quick: Quick is not asked only by a module, so it comes from the system as Widgets
+    // does, and libpop loads.
+    assert_eq!(sides(&d), "BBHH", "{d:?}");
+    assert_eq!(side(&d, "libpop.so.1"), 'H', "{d:?}");
 }

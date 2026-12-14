@@ -7092,10 +7092,16 @@ pub mod abi {
         let report =
             crate::modules::load_from_tree(tree, man).context("the report of the modules")?;
         let converted = man.origin.is_some();
-        let optional_of = |needs: &[String]| -> Vec<String> {
-            let mut out = report
+        // The names that a system library asks, when that library counts itself: the report knows only the files of the tree, and such a
+        // name is needed as much as the library that asks it (§7, rule 3).
+        let mut counted: HashSet<String> = HashSet::new();
+        let optional_of = |needs: &[String], counted: &HashSet<String>| -> Vec<String> {
+            let mut out: Vec<String> = report
                 .as_ref()
-                .map_or_else(|| needs.to_vec(), |r| r.optional_of(needs, converted));
+                .map_or_else(|| needs.to_vec(), |r| r.optional_of(needs, converted))
+                .into_iter()
+                .filter(|n| !counted.contains(n))
+                .collect();
             out.extend(also_optional.iter().cloned());
             out
         };
@@ -7107,10 +7113,11 @@ pub mod abi {
             converted,
         };
         let decisions = loop {
+            let optional = optional_of(&needs, &counted);
             let decisions = decide_policy(
                 &needs,
                 &prefer,
-                &optional_of(&needs),
+                &optional,
                 host,
                 bundled,
                 &HashMap::new(),
@@ -7123,23 +7130,28 @@ pub mod abi {
                 .collect();
             files.prefetch(&paths);
             let mut extra = Vec::new();
-            for path in &paths {
+            let mut grew = false;
+            for ((name, src), path) in decisions.iter().zip(&paths) {
                 let info = files
                     .get(path)
                     .with_context(|| format!("DT_NEEDED of {}", path.display()))?;
-                for name in &info.needs {
-                    if seen.insert(name.clone()) {
-                        extra.push(name.clone());
-                        asked_by.push((name.clone(), path.clone()));
+                let counts = matches!(src, Source::Host(_)) && !optional.contains(name);
+                for n in &info.needs {
+                    if seen.insert(n.clone()) {
+                        extra.push(n.clone());
+                        asked_by.push((n.clone(), path.clone()));
+                    }
+                    if counts && counted.insert(n.clone()) {
+                        grew = true;
                     }
                 }
             }
-            if extra.is_empty() {
+            if extra.is_empty() && !grew {
                 break decisions;
             }
             needs.extend(extra);
         };
-        let allowed = optional_of(&needs);
+        let allowed = optional_of(&needs, &counted);
         Ok(Closure {
             needs,
             allowed,

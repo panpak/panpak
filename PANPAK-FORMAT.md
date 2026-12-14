@@ -1532,7 +1532,9 @@ only: it takes `lib*.so*`, the loader and any file with `.so` in its name. The r
      of the family that only modules or secondary programs ask does not count:
      it comes from the side chosen when that side has it, and otherwise it is
      not available (the modules that ask for it do not load, §7.2), never from
-     the other side. A family that no main program uses counts every name, and
+     the other side. A name that a library of the system asks counts when that
+     library counts (a main program needs it, directly or through such
+     libraries): the report knows only the files of the tree. A family that no main program uses counts every name, and
      so does a package without the report of the modules. The families are: Qt (`libQt5*`,
      `libQt6*`, `libKF5*`, `libKF6*`, with the core library in the bundle, and
      the rule below for a package that keeps its own Qt); GLib
