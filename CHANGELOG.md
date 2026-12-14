@@ -9,7 +9,8 @@
   while the platform plug-ins of the tree, built for Qt 6.10 with its private API, stayed: Qt refused them. Now (PANPAK-FORMAT.md §7, rule 3):
   - the coverage of an atomic family (Qt5, Qt6, GTK, GStreamer, FFmpeg, GLib), the check of the GLib family (§7.7) and the "complete" of
     libglvnd count only the names that the app needs: the required names of the report of the modules (§7.2), the names that a library of the
-    system asks when that library counts, and, for a built package, the libraries that its secondary programs need and that it does not carry. A name that only modules ask
+    system asks when that library counts, the names that a library of the tree asks when it counts only through such a library, and, for a
+    built package, the libraries that its secondary programs need and that it does not carry. A name that only modules ask
     comes from the side chosen when it has it, and is otherwise not available, never from the other side. A family that only modules use,
     and a package without the report, count every name as before;
   - a package that carries the core of Qt keeps that Qt whole when it is built from source (a Qt name that its program needs and it lacks is an

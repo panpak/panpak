@@ -1534,8 +1534,10 @@ only: it takes `lib*.so*`, the loader and any file with `.so` in its name. The r
      it comes from the side chosen when that side has it, and otherwise it is
      not available (the modules that ask for it do not load, §7.2), never from
      the other side. A name that a library of the system asks counts when that
-     library counts (a main program needs it, directly or through such
-     libraries): the report knows only the files of the tree. A family that no main program uses counts every name, and
+     library counts (a main program needs it, directly or through other
+     libraries that count), and so does a name that a library of the tree asks
+     when that library counts only through a library of the system: the report
+     knows only the files of the tree, followed from the main programs. A family that no main program uses counts every name, and
      so does a package without the report of the modules. The families are: Qt (`libQt5*`,
      `libQt6*`, `libKF5*`, `libKF6*`, with the core library in the bundle, and
      the rule below for a package that keeps its own Qt); GLib
@@ -1565,7 +1567,8 @@ only: it takes `lib*.so*`, the loader and any file with `.so` in its name. The r
      entry, the executables next to it, the chosen libraries, the loader and the
      system libraries that those need in turn, and looks for non-weak undefined
      symbols (with their version names) that none of them defines; symbols asked
-     of a library that only modules need (§7.2) do not count. If there are some, it moves to
+     of a library that does not count in rule 3 (one that only modules need,
+     §7.2) do not count. If there are some, it moves to
      its other copy (bundle to host, or host to bundle) every library whose other
      copy defines one of them, together with the rest of its atomic family (only
      if every member has that other copy), and checks again. A step counts only if
@@ -2038,8 +2041,9 @@ The farm has an entry for every member that the chosen side has. The symbol chec
 - the members that the package carries decide together: rules 1, 2 and 3 read the exported symbols of all of them, on each side;
 - rule 5: the package's copies win when the system lacks one of the members that the package carries;
 - the package's copies win only when the package carries every member that the app needs: the names that count in rule 3 of §7 (the
-  required names of §7.2, the names that a library of the system asks when that library counts, and, for a built package, the libraries
-  that its secondary programs need and that it does not carry). When it lacks one, that member could come only from the system, next to the package's copies of the others: the
+  required names of §7.2, the names that a library of the system asks when that library counts, the names that a library of the tree
+  asks when it counts through such a library, and, for a built package, the libraries that its secondary programs need and that it does
+  not carry). When it lacks one, that member could come only from the system, next to the package's copies of the others: the
   family then does not apply, and the atomic rule of §7 (rule 3) decides as before the family (the whole family from the system when the
   system has every member that counts). Where the package's copies win, a member that only modules ask (or, in a conversion, only a
   secondary program) and the package lacks is not available, never the system's.
