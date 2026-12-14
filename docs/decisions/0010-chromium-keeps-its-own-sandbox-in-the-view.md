@@ -175,7 +175,8 @@ order: sets `no_new_privs`; installs a seccomp filter that returns `ENOSYS` for 
 and for the same numbers with the x32 bit, `EPERM` for every call of another architecture, and lets every other call pass; executes
 `/usr/bin/bwrap`, a path fixed in the program. It is written in Rust, static as the stub, with the filter code of `panpak-core` (one list of
 the eight calls for both filters). The runtime uses it only for the view of an app with `inner_sandbox`, and only when the three profiles
-are loaded in enforce mode; every other app uses `/usr/bin/bwrap` as before (`PANPAK-FORMAT.md` §9.10).
+are loaded in enforce mode; every other app uses `/usr/bin/bwrap` as before (`PANPAK-FORMAT.md` §9.10). Since 2026-12-14 only root and the
+group `panpak` may run it (owner root, group `panpak`, mode 0750; Costs, below).
 
 - **Why not a private copy of bubblewrap in a profile of Panpak** (measured on 2026-12-09, `docs/bench-data/0010/sandbox-helper-2026-12-10/`,
   `mount/`). Chromium's sandbox needs `sys_admin` and `sys_chroot` in its own user namespace: without `sys_chroot` the zygote stops, without
@@ -296,8 +297,9 @@ profile panpak-inner flags=(attach_disconnected,mediate_deleted) {
   that traces the sandbox helper from its start gets it stopped in `panpak-sandbox-helper` before the filter, and stays attached to
   bubblewrap after it (every capability allowed by `panpak-bwrap`, the new mount API closed); by the source, an ancestor without a profile
   could also attach to bubblewrap's monitor at any time. The ptrace rules do not change that. Decision of the maintainer of 2026-12-14: the limit
-  is written in KL-41 and accepted, and only the accounts of the group `panpak` may run the sandbox helper, which closes the case for every
-  other account of the machine and not for the person's own programs. bubblewrap 0.13 or later built with `-Dassume_kernel` 5.12 or higher has
+  is written in KL-41 and accepted until a question that the maintainer handles outside this record is answered, and then decided again;
+  and only root and the accounts of the group `panpak` may run the sandbox helper (owner root, group `panpak`, mode 0750), which closes the
+  case for every other account of the machine and not for the person's own programs. bubblewrap 0.13 or later built with `-Dassume_kernel` 5.12 or higher has
   no fallback for `ENOSYS` and cannot build the view under the sandbox helper (F10); the weekly CI test runs every supported bubblewrap
   under it.
 - **Without the system package.** The dialog of the system permission installs the same two files after one password (`pkexec`); the
@@ -405,8 +407,8 @@ own inside the view as it does on Fedora.
 ## Consequences
 
 - On Ubuntu the way is the one of the section "Ubuntu" above: way 1 (2026-12-09), with the sandbox helper (2026-12-10). Panpak gets a second
-  static program, `/usr/libexec/panpak/sandbox-helper`, and a file of AppArmor profiles, installed by the system package or by the dialog of
-  the system permission (`pkexec`); `doctor` says whether they are there and loaded. The weekly CI test runs bubblewrap under the sandbox
+  static program, `/usr/libexec/panpak/sandbox-helper` (only root and the group `panpak` may run it), and a file of AppArmor profiles,
+  installed by the system package or by the dialog of the system permission (`pkexec`); `doctor` says whether they are there and loaded. The weekly CI test runs bubblewrap under the sandbox
   helper.
 - The filter of the stub gets a second table of shapes, chosen by the permission. The text of PANPAK-FORMAT.md is written (§3.1.13, §9.10, and §9.8
   that points to them); the pull request of the code changes with it: THREAT-MODEL.md §3 (the text on seccomp) and KL-9, KL-10, KL-11 (user namespaces, writes to `/proc`), and the install text of
@@ -421,7 +423,8 @@ the outer user namespace (section "Ubuntu").
 
 ## Sources
 - Decisions: the maintainer, 2026-11-30 (D1-D7), 2026-12-01 (Ubuntu), 2026-12-09 (way 1) and 2026-12-10 (the sandbox helper, whole labels,
-  the name, the dialogs, the `pkexec` fallback).
+  the name, the dialogs, the `pkexec` fallback), 2026-12-14 (the case of a tracer without a profile accepted as a limit, the group
+  `panpak`).
 - Measures of the sandbox helper: `docs/bench-data/0010/sandbox-helper-2026-12-10/README.md`.
 - Measures: the files of the table of D7 and of the section "Ubuntu", in `docs/bench-data/0010/`. Not published: the designs of the maintainer
   (private notes in Italian: the design of P-bis, the earlier drafts of this record), and the raw files that the cited files name but the record does

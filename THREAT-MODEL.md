@@ -880,7 +880,7 @@ Status of the project: pre-beta.
   On Ubuntu 24.04 and later (AppArmor restricts user namespaces) the permission also needs the sandbox helper of
   Panpak's system package, or the same files installed from the dialog of the system permission (`PANPAK-FORMAT.md` §9.10, KL-41, KL-42):
   there the user namespace is made, but AppArmor refuses the capabilities in it. Without the sandbox helper the app does not start, or starts
-  without its own sandbox when the person chooses so for that start. The code is not written yet, so this limit holds until it is merged.
+  without its own sandbox when the person chooses so for that start. The code of the sandbox helper is not written yet, so this limit holds until it is merged.
   The libraries of the host that start their own programs in bubblewrap fail for the same reason: the filter of
   Panpak refuses the namespace flags that bubblewrap needs (`clone` and `unshare`, `EPERM`), and a process that Landlock has
   closed could not `mount` or `pivot_root` either (kernel documentation, Landlock), so bubblewrap cannot nest in the view.
