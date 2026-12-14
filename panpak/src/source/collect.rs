@@ -211,7 +211,6 @@ fn ensure_dir(d: &Path) -> Result<()> {
     }
 }
 
-/// Where a file is going to be written: a link that is there is taken away (the link itself, never what it points to).
 /// Copy into `dst` (a folder of the tree `tree`) the plugins of the image folder `from` whose names match `pats`: each read through the image, so
 /// a link of the image is followed inside it and never to a file of the machine that builds. Returns the copies.
 fn copy_plugins(
@@ -253,6 +252,7 @@ fn image_data_folder(image: &panpak_core::treefs::Tree, from: &str) -> Option<Pa
     panpak_core::abi::in_root_of(image, &Path::new("/usr/share").join(from)).filter(|p| p.is_dir())
 }
 
+/// Where a file is going to be written: a link that is there is taken away (the link itself, never what it points to).
 fn clear_link(to: &Path) -> Result<()> {
     if to
         .symlink_metadata()

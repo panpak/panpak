@@ -5686,10 +5686,6 @@ fn entry_through_links(tree: &panpak_core::treefs::Tree, rel: &str) -> Result<St
         .ok_or_else(leads_out)
 }
 
-/// The script that starts `program` (a path of the tree), when the authors of the app made one: `program` is `<dir>/<name>.bin` and
-/// `<dir>/<name>` is an executable regular file that starts with `#!`. It is the program the app is meant to be started with (it sets up
-/// what the binary needs, as LibreOffice's `soffice` runs `oosplash`, which starts `soffice.bin` again when it asks so with the code 81),
-/// while an AppImage may name the binary itself. A rule of converted packages only (PANPAK-FORMAT.md §7.9); `--entry` overrides it.
 /// The version of a converted app from `X-AppImage-Version=` of its desktop file (PANPAK-FORMAT.md §7.9): a value that starts with a digit, or with
 /// `v` and a digit (the `v` is dropped), up to the first character that is not a digit or a dot, without dots at the end. `26.8.3.1.basic` gives
 /// `26.8.3.1`, `v0.12.6` gives `0.12.6`; `autoUpdateMode.glibc2.17` gives nothing, and `convert` then asks for `--version`.
@@ -5709,6 +5705,10 @@ fn version_of_appimage_key(value: &str) -> Option<String> {
     Some(v[..end].trim_end_matches('.').to_string())
 }
 
+/// The script that starts `program` (a path of the tree), when the authors of the app made one: `program` is `<dir>/<name>.bin` and
+/// `<dir>/<name>` is an executable regular file that starts with `#!`. It is the program the app is meant to be started with (it sets up
+/// what the binary needs, as LibreOffice's `soffice` runs `oosplash`, which starts `soffice.bin` again when it asks so with the code 81),
+/// while an AppImage may name the binary itself. A rule of converted packages only (PANPAK-FORMAT.md §7.9); `--entry` overrides it.
 fn launcher_script_of(tree: &panpak_core::treefs::Tree, program: &str) -> Option<String> {
     use std::io::Read;
     use std::os::unix::fs::PermissionsExt;
