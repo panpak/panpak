@@ -28,6 +28,10 @@ pub struct Profile {
     /// The app makes network namespaces of its own, of which it is the administrator: the filter also refuses raw IPv4 and IPv6 sockets,
     /// `SOCK_PACKET`, and the administration options of netfilter.
     pub own_network: bool,
+    /// The namespaces that the test child of the start makes inside its new user namespace (with `unshare`), before the app runs: the kinds that
+    /// the sandbox of the app will make there. They need the capabilities that the child has in its user namespace, so a system that lets the
+    /// user namespace be made but takes those capabilities away is found before the app starts.
+    pub probe: u32,
 }
 
 /// `"chromium"`: the namespace sandbox and seccomp-bpf of Chromium, in browsers and Electron apps (§9.10, the table of the shapes).
@@ -42,6 +46,7 @@ pub const CHROMIUM: Profile = Profile {
     chroot: true,              // the short-lived child that changes its root to an empty folder
     proc_write: true, // uid_map, gid_map, setgroups of the user namespaces; oom_score_adj of the children
     own_network: true,
+    probe: CLONE_NEWPID | CLONE_NEWNET, // what the zygote is started with, inside its user namespace
 };
 
 /// Every profile that this panpak knows.
@@ -104,6 +109,20 @@ mod tests {
                     p.name
                 );
             }
+            // The test child makes its user namespace, then the probe: only kinds that the profile itself makes, and never a user namespace again.
+            let made = p.clone.iter().chain(p.unshare).fold(0, |a, s| a | s);
+            assert!(
+                made & CLONE_NEWUSER != 0,
+                "{}: every profile starts with a user namespace",
+                p.name
+            );
+            assert_eq!(
+                p.probe & !made,
+                0,
+                "{}: the probe makes a kind that the profile does not",
+                p.name
+            );
+            assert_eq!(p.probe & CLONE_NEWUSER, 0, "{}", p.name);
         }
         assert_eq!(profile("firefox"), None);
         assert_eq!(profile(""), None);

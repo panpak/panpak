@@ -2886,8 +2886,8 @@ the filter and the Landlock rules would be those of every app. It also does not 
 AppArmor profile of Panpak's system package). In both cases the cause is a permission of the system, and the person is told as for a
 package that needs the view (§7.4): `PANPAK-E2009` at the start, and the dialog that asks for the permission of the system (Panpak's system
 package), approved on 2026-12-06 for the apps that need the view and not written in this specification. The runtime finds the cause before the app starts: the view is missing, or a test child in the view cannot make a user namespace and, in it,
-a PID namespace (the second step needs the capabilities that the child has in its own user namespace, which a security module can take away
-after letting the namespace be made).
+the kinds of namespace that the sandbox of the app makes there (for `"chromium"` a PID and a network namespace; the second step needs the
+capabilities that the child has in its own user namespace, which a security module can take away after letting the namespace be made).
 
 *The view of such an app* MUST keep `/proc/sys` read-only (a read-only bind mount over the `/proc` of the view, as the view of every app has today): the rights on `/proc` below do
 not reach the settings of the kernel.

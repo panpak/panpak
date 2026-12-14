@@ -4770,8 +4770,8 @@ fn run_inner(fd: i32) -> Result<()> {
     // An app with its own sandbox (PANPAK-FORMAT.md §9.10): a test child makes a user namespace in the view before the app starts. The cause of a
     // failure is a permission of the system, and the person is told as for a package that needs the view.
     let profile = panpak_core::inner_sandbox::of(&job.manifest);
-    if profile.is_some() {
-        if !user_namespace_in_view() {
+    if let Some(p) = profile {
+        if !user_namespace_in_view(p.probe) {
             return Err(needs_view(&job.manifest));
         }
         stage("inner: a user namespace can be made in the view");
@@ -4779,12 +4779,12 @@ fn run_inner(fd: i32) -> Result<()> {
     exec_filtered(&mut job.to_command(), &job.manifest, true, profile)
 }
 
-/// The test child of an app with its own sandbox: `clone` with `CLONE_NEWUSER`, as the sandbox of the app will, and in the child a PID namespace, which
-/// needs the capabilities that the child has in its user namespace (a system that lets the namespace be made but takes those capabilities away is
-/// caught here, not inside the app). True when the child was made and both steps passed. Run before the filter of the app, so it answers what the system
-/// allows in the view, not what the filter does.
-fn user_namespace_in_view() -> bool {
-    // SAFETY: a clone without a new stack, as fork: the child runs only `_exit`, which is safe after a fork of a process with threads.
+/// The test child of an app with its own sandbox: `clone` with `CLONE_NEWUSER`, as the sandbox of the app will, and in the child the namespaces of
+/// `probe` (`Profile::probe`), which need the capabilities that the child has in its user namespace (a system that lets the namespace be made but
+/// takes those capabilities away is caught here, not inside the app). True when the child was made and both steps passed. Run before the filter of
+/// the app, so it answers what the system allows in the view, not what the filter does.
+fn user_namespace_in_view(probe: u32) -> bool {
+    // SAFETY: a clone without a new stack, as fork: the child makes one system call and `_exit`, which are safe after a fork of a process with threads.
     let pid = unsafe {
         libc::syscall(
             libc::SYS_clone,
@@ -4798,7 +4798,7 @@ fn user_namespace_in_view() -> bool {
     if pid == 0 {
         // SAFETY: the child of the clone above makes one system call and leaves.
         unsafe {
-            libc::_exit(if libc::unshare(libc::CLONE_NEWPID) == 0 {
+            libc::_exit(if libc::unshare(probe as libc::c_int) == 0 {
                 0
             } else {
                 1
@@ -5126,10 +5126,44 @@ mod tests {
         }
     }
 
+    const CHROMIUM_PROBE: u32 = panpak_core::inner_sandbox::CHROMIUM.probe;
+
+    /// The shapes are named in the profiles and nowhere else (the owner's requirement of 2026-12-14): the code of the filter and of the stub names
+    /// no namespace kind, except the user namespace of the test child, which every profile starts with.
+    #[test]
+    fn no_shape_is_named_outside_the_profiles() {
+        let code = |text: &'static str| text.split("\n#[cfg(test)]\nmod tests").next().unwrap();
+        let stub = code(include_str!("main.rs"));
+        let filter = code(include_str!("../../panpak-core/src/seccomp.rs"));
+        for kind in [
+            "CLONE_NEWPID",
+            "CLONE_NEWNET",
+            "CLONE_NEWIPC",
+            "CLONE_NEWUTS",
+            "CLONE_NEWCGROUP",
+            "CLONE_NEWNS",
+        ] {
+            assert!(!stub.contains(kind), "the stub names {kind}");
+            assert!(!filter.contains(kind), "the filter names {kind}");
+        }
+        assert!(
+            !filter.contains("CLONE_NEWUSER"),
+            "the filter names CLONE_NEWUSER"
+        );
+        assert_eq!(
+            stub.matches("CLONE_NEWUSER").count(),
+            2,
+            "the stub names CLONE_NEWUSER only for the test child (its comment and its call)"
+        );
+    }
+
     #[test]
     fn the_test_child_of_a_user_namespace_ends_with_an_answer() {
         // The answer depends on the system (user namespaces, the restrictions of the security module); it must come, and be the same twice.
-        assert_eq!(user_namespace_in_view(), user_namespace_in_view());
+        assert_eq!(
+            user_namespace_in_view(CHROMIUM_PROBE),
+            user_namespace_in_view(CHROMIUM_PROBE)
+        );
     }
 
     /// Input for `sign_and_assemble` (struct instead of 8 positional params).
