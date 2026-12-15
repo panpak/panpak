@@ -2314,7 +2314,8 @@ here, so that they can go together with `convert`:
   app, from the folder whose pin it checked, never from a folder next to a package file) and holds while the view is missing, through
   updates; `panpak allow <id>` gives the same consent (it refuses a package that does not start without the view, `PANPAK-E2011`), `panpak
   deny <id>` takes it away, and `panpak remove` takes it away with the app. A start
-  with no terminal (from the menu) and no consent is refused with what to do (`PANPAK-E2011`), and the person is told in a notification. A
+  with no terminal (from the menu, or a file opened with the app) and no consent is refused with what to do (`PANPAK-E2011`), and the
+  person is told in a notification. A
   package that is run from its file, not installed, asks at every start. `doctor` names each converted app with its consent and its date.
   When the view works, the consent is not read: the app runs isolated.
 - **`[origin]` is written by `convert` only.** `pack` MUST refuse a manifest with `[origin]` (`PANPAK-E0007`): a package packed by hand

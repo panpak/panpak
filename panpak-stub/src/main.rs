@@ -2574,7 +2574,9 @@ fn main() {
         }
         let text = panpak_core::render(&e, ErrorCode::E2000);
         eprintln!("{text}");
-        tell_blocked_start(&text);
+        // The refusal of a start without the view and without the consent (PANPAK-E2011) names no file, so it is told for a start that opens one too.
+        let names_no_file = panpak_core::code_of(&e, ErrorCode::E2000) == ErrorCode::E2011;
+        tell_blocked_start(&text, names_no_file);
         std::process::exit(1);
     }
 }
@@ -2582,8 +2584,9 @@ fn main() {
 /// A start of an installed app that Panpak itself stopped before the app ran (the signature does not verify, a requirement of `[host]` is not met, a permission is refused, the files are
 /// missing): the person is told in a notification, in the existing error text (the first line), as for any other app that did not start. Only for `run <installed app>` that
 /// is a start, only when the standard error is not a terminal (there the error has just been written), and best effort: any trouble is ignored. Nothing is counted: the
-/// app did not run, so it is no failed start of a version for the question of the kept versions.
-fn tell_blocked_start(text: &str) {
+/// app did not run, so it is no failed start of a version for the question of the kept versions. `names_no_file`: the text cannot carry a file that
+/// the person chose, so a start with one of the stub's own flags (a file to open) is told too.
+fn tell_blocked_start(text: &str, names_no_file: bool) {
     if stderr_is_terminal() {
         return;
     }
@@ -2598,10 +2601,11 @@ fn tell_blocked_start(text: &str) {
     }
     // A start with one of the stub's own flags (a file to open, the licenses) is not told this way: the error text of such a start can carry the name of a file that the
     // person chose, and these are not the plain start that the notice is for.
-    if args
-        .iter()
-        .skip(2)
-        .any(|a| a.to_str().is_some_and(|s| s.starts_with("--panpak-")))
+    if !names_no_file
+        && args
+            .iter()
+            .skip(2)
+            .any(|a| a.to_str().is_some_and(|s| s.starts_with("--panpak-")))
     {
         return;
     }
