@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **The format of "outside the isolation", phase A: five new critical fields and a fourth level** (PANPAK-FORMAT.md §3.1.14, decision
+  0012). `permissions.host` (`"never"` or `"always"`), `home` (`"ro"` or `"rw"`), `processes`, `host_files` (`"ro"`) and `ssh_agent` are
+  read, checked and shown by `install`, `update` and `inspect`; the runtime does not give them yet, so a package that declares them starts
+  isolated, with less access, never with more. A well formed value of `host` that this panpak does not know, and `host_files = "rw"`, are
+  refused with "update panpak" (`PANPAK-E0002`). The new level Not isolated (`[!!!]`) holds `host = "always"` and the bus of the whole
+  desktop in `sockets_allow`, which was High risk; with it the summary says "No isolation" and `inspect --json` gives `isolation: "none"`.
+  A package that goes from `home = "rw"` to `"ro"` is not counted as asking for more. A panpak older than this one refuses packages with these
+  fields with "update panpak".
+
 - **A succession signature of the wrong length is an error of `trust::follow`, not a panic.** `check` already refused such a signature
   before `follow` runs, so no package reached it; the fuzz target `fuzz_rotation`, which calls `follow` directly, found it on 2026-12-14.
 - **`inner_sandbox = "chromium"` is accepted: Chromium keeps its own sandbox in the view** (PANPAK-FORMAT.md §3.1.13 and §9.10, decision

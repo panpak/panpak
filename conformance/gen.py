@@ -395,6 +395,21 @@ def main():
     bad_devices("invalid-devices-empty.panpak", "[]", "devices")
     bad_devices("invalid-devices-repeat.panpak", '["gamepad", "gamepad"]', "devices")
 
+    # ---- outside the isolation: permissions.host, home, processes, host_files, ssh_agent (section 3.1.14) ----
+    def outside(name, body, ok, err=None, code=None):
+        put(name, assemble(STUB, encode_index(*std_index()[:2]), manifest(extra=f"[permissions]\n{body}\n"), blobs=std_index()[2]), ok, [err] if err else [])
+        if code:
+            EXPECTED[name]["code"] = code
+
+    outside("valid-outside-always.panpak", 'host = "always"\nhome = "rw"\nprocesses = true\nhost_files = "ro"\nssh_agent = true', True)
+    outside("valid-outside-never.panpak", 'host = "never"\nhome = "ro"', True)
+    outside("invalid-host-unknown.panpak", 'host = "ask"', False, "update panpak", "PANPAK-E0002")
+    outside("invalid-host-malformed.panpak", 'host = "Always"', False, "permissions.host", "PANPAK-E0007")
+    outside("invalid-home-value.panpak", 'home = "all"', False, "permissions.home", "PANPAK-E0007")
+    outside("invalid-host-files-reserved.panpak", 'host_files = "rw"', False, "update panpak", "PANPAK-E0002")
+    outside("invalid-host-files-value.panpak", 'host_files = "yes"', False, "permissions.host_files", "PANPAK-E0007")
+    outside("invalid-processes-not-boolean.panpak", 'processes = "yes"', False, "processes")
+
     # ---- permissions.inner_sandbox, a closed list of profiles (section 3.1.13) ----
     def inner(name, value, ok, err=None):
         put(name, assemble(STUB, encode_index(*std_index()[:2]), manifest(extra=f"[permissions]\ninner_sandbox = {value}\n"), blobs=std_index()[2]), ok, [err] if err else [])

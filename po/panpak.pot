@@ -34,6 +34,9 @@ msgstr ""
 msgid "After the update to {new} it failed to start twice. You can go back to {old}, which worked.\nYour documents stay as they are."
 msgstr ""
 
+msgid "Asks to run with full access to the computer, like a normally installed program. You will be asked at its first start."
+msgstr ""
+
 msgid "Attention"
 msgstr ""
 
@@ -214,6 +217,9 @@ msgstr ""
 msgid "Linux {version} or newer"
 msgstr ""
 
+msgid "No isolation:"
+msgstr ""
+
 msgid "No, put it back in the menu"
 msgstr ""
 
@@ -224,6 +230,9 @@ msgid "Not available on this system: a protection that Panpak needs is missing, 
 msgstr ""
 
 msgid "Not confirmed: {why}. The key of the package is the only proof of who made it."
+msgstr ""
+
+msgid "Not isolated"
 msgstr ""
 
 msgid "Not now"
@@ -286,7 +295,13 @@ msgstr ""
 msgid "Read everything in your home folder"
 msgstr ""
 
+msgid "Read the disks you connect and the shared folders of the system"
+msgstr ""
+
 msgid "Read the files in your {subject} folder"
+msgstr ""
+
+msgid "Read the files of your home folder, except keys"
 msgstr ""
 
 msgid "Read {subject} in your home folder"
@@ -299,6 +314,9 @@ msgid "Read, change and delete everything in your home folder"
 msgstr ""
 
 msgid "Read, change and delete the files in your {subject} folder"
+msgstr ""
+
+msgid "Read, change and delete the files of your home folder, except keys and start-up files"
 msgstr ""
 
 msgid "Read, change and delete {subject} in your home folder"
@@ -320,6 +338,9 @@ msgid "Remove {name}?"
 msgstr ""
 
 msgid "Run programs that it downloads"
+msgstr ""
+
+msgid "See the programs you run, with their commands, and end them"
 msgstr ""
 
 msgid "See what other apps show and what you type in them (X11)"
@@ -532,6 +553,9 @@ msgstr ""
 msgid "Use the sound and video system of your session directly"
 msgstr ""
 
+msgid "Use your SSH keys to connect to servers, without reading them"
+msgstr ""
+
 msgid "Wayland: the app's copy: {reason}"
 msgstr ""
 
@@ -613,10 +637,16 @@ msgstr ""
 msgid "install the bubblewrap package (for example `apt install bubblewrap`, `dnf install bubblewrap` or `pacman -S bubblewrap`)"
 msgstr ""
 
+msgid "it asks to run with full access to the computer, like a normally installed program"
+msgstr ""
+
 msgid "it can see and record every sound and video stream of your session"
 msgstr ""
 
 msgid "it can talk to every service of your desktop"
+msgstr ""
+
+msgid "it can use your SSH keys"
 msgstr ""
 
 msgid "it can watch other apps (X11)"
@@ -632,6 +662,9 @@ msgid "it reaches your files through the file services of your system"
 msgstr ""
 
 msgid "it reaches your whole home folder"
+msgstr ""
+
+msgid "it sees the programs you run and can end them"
 msgstr ""
 
 msgid "needs {need}; found {have}. {todo}"

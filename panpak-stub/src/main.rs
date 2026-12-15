@@ -8895,23 +8895,8 @@ mod tests {
         let ft = read_footer(&mut f).unwrap();
         let (mut man, _) = verify(&mut f, &ft).unwrap();
         man.permissions = Some(panpak_core::Permissions {
-            x11: None,
-            audio: None,
-            xdg_dirs: None,
-            network: None,
-            network_allow_tcp: None,
-            network_bind_tcp: None,
             sockets_allow: Some(vec!["/run/dbus.sock".into()]),
-            home_paths: None,
-            notifications: None,
-            tray: None,
-            dbus_own: None,
-            mpris: None,
-            devices: None,
-            gvfs: None,
-            printing: None,
-            exec_written: None,
-            inner_sandbox: None,
+            ..Default::default()
         });
         let access = Access {
             rw: vec![appdata.clone()],

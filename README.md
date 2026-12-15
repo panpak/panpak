@@ -174,9 +174,10 @@ limit and its consequence, in [THREAT-MODEL.md](THREAT-MODEL.md).
 ## What an app can ask for
 
 `install` and `update` show what a package asks for before anything is installed, in the language of the user (English and Italian for now), and `panpak inspect <package or app id>` shows it
-again with a sentence on what each permission means. Every permission has a level, always written in words and with a mark (`[ ]` Normal, `[!]` Attention, `[!!]` High risk). The first line of the summary
+again with a sentence on what each permission means. Every permission has a level, always written in words and with a mark (`[ ]` Normal, `[!]` Attention, `[!!]` High risk, `[!!!]` Not isolated). The first line of the summary
 says "Full isolation" only when the app has no folder of yours at all; when it can change files in one it says "The app can read and change the files in <folder>", when it can only read them
-"The app can read the files in <folder>", and when something is High risk it says "Partial isolation" with the reason and then the folders. That first line also says what this
+"The app can read the files in <folder>", and when something is High risk it says "Partial isolation" with the reason and then the folders. When the app asks to run
+with full access to the computer, or asks for the bus of the whole desktop, the level is Not isolated and the line says "No isolation" with the reason. That first line also says what this
 system keeps: without the isolated view, or with a kernel below Landlock V6, it is "Reduced isolation" with the reason of the system first (never "Full isolation"), and
 without Landlock or the seccomp filter, where apps do not start, it says so and points to `panpak doctor`; the technical lines below the list name the layers. The list also says what the app cannot do. Only what the sandbox keeps is listed; the table
 below is printed by `panpak permissions --markdown`, and a test fails when it is out of date.
@@ -184,13 +185,18 @@ below is printed by `panpak permissions --markdown`, and a test fails when it is
 <!-- permissions:start -->
 | Level | What the app may do | What it means |
 |---|---|---|
+| \[!!!\] Not isolated | Asks to run with full access to the computer, like a normally installed program. You will be asked at its first start. |  |
+| \[!!!\] Not isolated | Use the message bus of your whole desktop | It can talk to every service of your session, also to start programs and to read what other apps publish. The sandbox does not isolate it any more. |
 | \[!!\] High risk | See what other apps show and what you type in them (X11) | X11 has no walls between apps: this app can read the windows and the keyboard input of the others. |
-| \[!!\] High risk | Use the message bus of your whole desktop | It can talk to every service of your session, also to start programs and to read what other apps publish. The sandbox does not isolate it any more. |
 | \[!!\] High risk | Use the sound and video system of your session directly | It can see and record every sound and video stream of your session, including the cameras and the screens that other apps share, without asking. |
 | \[!!\] High risk | Read, change and delete everything in your home folder | The whole home folder is open to it, with your documents, settings and everything other programs keep there. |
 | \[!!\] High risk | Read everything in your home folder | The whole home folder is open to it for reading: your documents, settings and everything other programs keep there. |
+| \[!!\] High risk | Read, change and delete the files of your home folder, except keys and start-up files |  |
+| \[!!\] High risk | Read the files of your home folder, except keys |  |
 | \[!!\] High risk | Read, change and delete *x* in your home folder, a place of passwords, keys or startup files | This place holds passwords, keys, browser data or files that run at login. Changing it can give the app control of your account. |
 | \[!!\] High risk | Read *x* in your home folder, a place of passwords, keys or startup files | This place holds passwords, keys, browser data or files that run at login. The app can read them. |
+| \[!!\] High risk | See the programs you run, with their commands, and end them |  |
+| \[!!\] High risk | Use your SSH keys to connect to servers, without reading them |  |
 | \[!\] Attention | Connect to the network on the ports *x* | It can reach any computer on these TCP ports, also on the internet. The filter is by port, not by address. |
 | \[!\] Attention | Accept connections from the network on the ports *x* | Other computers can connect to this app on these TCP ports. |
 | \[!\] Attention | Other network traffic, such as UDP, is not limited. |  |
@@ -200,6 +206,7 @@ below is printed by `panpak permissions --markdown`, and a test fails when it is
 | \[!\] Attention | Read the files in your *x* folder | The folder is the one of your user-dirs.dirs. The app cannot change it. |
 | \[!\] Attention | Read, change and delete *x* in your home folder | A place in your home folder that belongs to you, not to the app, is open to it for reading and writing. |
 | \[!\] Attention | Read *x* in your home folder | A place in your home folder that belongs to you, not to the app, is open to it for reading. The app cannot change it. |
+| \[!\] Attention | Read the disks you connect and the shared folders of the system |  |
 | \[!\] Attention | Talk to the local service *x* | It can connect to this Unix socket, and so to the program that listens on it. |
 | \[!!\] High risk | Can access network locations, shared folders and connected drives through your system's file services. This lets it read and modify any of your files. | The file services of your system (GVfs) open network locations, shared folders and drives for the app, outside its sandbox: what they can reach, the app can reach. |
 | \[!\] Attention | Be told when devices are plugged in or removed (*x*) | It receives the notices that the system sends about devices that come and go, with their names and numbers. |

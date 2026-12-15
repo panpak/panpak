@@ -615,7 +615,8 @@ def main():
 
         # 4. A listed bus socket is the one thing from the session that appears.
         p = lab.install('[permissions]\nsockets_allow = ["$XDG_RUNTIME_DIR/bus"]\n')
-        assert 'Use the message bus of your whole desktop' in p.stdout and 'High risk' in p.stdout, p.stdout
+        # The whole bus weighs as running outside the isolation (PANPAK-FORMAT.md §3.1.14).
+        assert 'Use the message bus of your whole desktop' in p.stdout and 'Not isolated' in p.stdout, p.stdout
         if view_here:
             _, rep = run_report(lab, [], mask=False)
             check(rep, sock_bus='ok', sock_pipewire='absent', sock_ssh_agent='absent', sock_systemd_private='absent')

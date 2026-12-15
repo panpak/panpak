@@ -167,6 +167,51 @@ fn check_devices(list: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// The values of `permissions.host` that this panpak implements (PANPAK-FORMAT.md §3.1.14). A value of the right form that is not here
+/// needs a newer panpak: `"ask"` is expected to come so.
+pub const HOST_VALUES: &[&str] = &["never", "always"];
+
+/// `permissions.host`, `permissions.home` and `permissions.host_files` (§3.1.14). A malformed `host` is a bad field; a well formed one that this
+/// panpak does not implement is "update panpak", as for `inner_sandbox`. `host_files = "rw"` is reserved for a later version.
+fn check_outside(p: &crate::Permissions) -> Result<()> {
+    if let Some(v) = &p.host {
+        if v.is_empty()
+            || v.len() > 32
+            || !v
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        {
+            return Err(bad_field(
+                "permissions.host",
+                "must be 1 to 32 characters of a-z, 0-9 and -",
+            ));
+        }
+        if !HOST_VALUES.contains(&v.as_str()) {
+            return Err(coded(
+                ErrorCode::E0002,
+                format!("this package asks to run outside the isolation in a way ({v:?}) that this panpak does not know: update panpak to the latest version"),
+            ));
+        }
+    }
+    if let Some(v) = &p.home {
+        if v != "ro" && v != "rw" {
+            return Err(bad_field("permissions.home", "must be \"ro\" or \"rw\""));
+        }
+    }
+    if let Some(v) = &p.host_files {
+        if v == "rw" {
+            return Err(coded(
+                ErrorCode::E0002,
+                "permissions.host_files \"rw\" is reserved for a later version and does nothing in this one: update panpak to the latest version",
+            ));
+        }
+        if v != "ro" {
+            return Err(bad_field("permissions.host_files", "must be \"ro\""));
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn bad_field(field: &str, why: &str) -> anyhow::Error {
     coded(
         ErrorCode::E0007,
@@ -610,6 +655,7 @@ pub fn validate_manifest(man: &Manifest) -> Result<()> {
         if let Some(d) = &p.devices {
             check_devices(d)?;
         }
+        check_outside(p)?;
         if let Err(e) = crate::dbus::check_dbus_own(
             p.dbus_own.as_deref().unwrap_or_default(),
             &man.app.id,
@@ -686,6 +732,51 @@ mod tests {
         // And `pack` says why before it gets there.
         let e = crate::check_panpak_toml_schema("[app]\nid = \"org.example.a\"\nname = \"A\"\nversion = \"1\"\nentry = \"bin/a\"\n[permissions]\ndevices = true\n").unwrap_err().to_string();
         assert!(e.contains("list of categories"), "{e}");
+    }
+
+    #[test]
+    fn outside_fields_take_their_values_and_an_unknown_host_needs_update_panpak() {
+        let man = |body: &str| -> Manifest {
+            toml::from_str(&format!("[app]\nid = \"org.example.a\"\nname = \"A\"\nversion = \"1\"\nentry = \"bin/a\"\n[permissions]\n{body}\n")).unwrap()
+        };
+        for ok in [
+            "host = \"never\"",
+            "host = \"always\"",
+            "home = \"ro\"",
+            "home = \"rw\"",
+            "host_files = \"ro\"",
+            "processes = true",
+            "ssh_agent = true",
+            "host = \"always\"\nhome = \"rw\"\nprocesses = true\nhost_files = \"ro\"\nssh_agent = true\ninner_sandbox = \"chromium\"",
+        ] {
+            assert!(validate_manifest(&man(ok)).is_ok(), "{ok}");
+        }
+        // PANPAK-FORMAT.md §3.1.14: a value of the right form that this panpak does not know ("ask" is expected later) needs a newer panpak,
+        // and so does the reserved write access to the files of the system.
+        for v in [
+            "host = \"ask\"",
+            "host = \"sometimes-2\"",
+            "host_files = \"rw\"",
+        ] {
+            let e = validate_manifest(&man(v)).unwrap_err();
+            assert_eq!(code_of(&e, ErrorCode::E0001), ErrorCode::E0002, "{v}");
+            assert!(e.to_string().contains("update panpak"), "{v}: {e}");
+        }
+        let e = validate_manifest(&man("host = \"ask\"")).unwrap_err();
+        assert_eq!(e.to_string(), "this package asks to run outside the isolation in a way (\"ask\") that this panpak does not know: update panpak to the latest version");
+        // A value of the wrong form is malformed.
+        for v in [
+            "host = \"\"",
+            "host = \"Always\"",
+            "host = \"a b\"",
+            &format!("host = \"{}\"", "a".repeat(33)),
+            "home = \"all\"",
+            "home = \"\"",
+            "host_files = \"yes\"",
+        ] {
+            let e = validate_manifest(&man(v)).unwrap_err();
+            assert_eq!(code_of(&e, ErrorCode::E0001), ErrorCode::E0007, "{v}");
+        }
     }
 
     #[test]

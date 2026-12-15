@@ -945,3 +945,37 @@ msgstr "update --all non installa versioni che questo sistema potrebbe non riusc
 
 msgid "update --all does not go on when an author's new key does not match their domain: to do it for one app, run panpak update --despite-domain-mismatch <app-id>"
 msgstr "update --all non va avanti quando la chiave nuova di un autore non corrisponde al suo dominio: per farlo per una sola app, usa panpak update --despite-domain-mismatch <app-id>"
+
+# Outside the isolation (PANPAK-FORMAT.md §3.1.14)
+msgid "Not isolated"
+msgstr "Non isolata"
+
+msgid "No isolation:"
+msgstr "Nessun isolamento:"
+
+msgid "Asks to run with full access to the computer, like a normally installed program. You will be asked at its first start."
+msgstr "Chiede di funzionare con pieno accesso al computer, come un programma installato normalmente. Te lo chiederà al primo avvio."
+
+msgid "it asks to run with full access to the computer, like a normally installed program"
+msgstr "chiede di funzionare con pieno accesso al computer, come un programma installato normalmente"
+
+msgid "Read, change and delete the files of your home folder, except keys and start-up files"
+msgstr "Legge, cambia e cancella i file della tua home, tranne le chiavi e i file di avvio"
+
+msgid "Read the files of your home folder, except keys"
+msgstr "Legge i file della tua home, tranne le chiavi"
+
+msgid "See the programs you run, with their commands, and end them"
+msgstr "Vede i programmi che usi, con i loro comandi, e può terminarli"
+
+msgid "it sees the programs you run and can end them"
+msgstr "vede i programmi che usi e può terminarli"
+
+msgid "Use your SSH keys to connect to servers, without reading them"
+msgstr "Usa le tue chiavi SSH per collegarsi ai server, senza poterle leggere"
+
+msgid "it can use your SSH keys"
+msgstr "può usare le tue chiavi SSH"
+
+msgid "Read the disks you connect and the shared folders of the system"
+msgstr "Legge i dischi che colleghi e le cartelle condivise del sistema"

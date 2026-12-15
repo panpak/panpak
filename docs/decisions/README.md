@@ -17,3 +17,4 @@ Short records of decisions that shape the project: what was decided, why, what w
 | 0009 | Questions without a window tool: a notification of the portal | accepted | 2026-11-24 |
 | 0010 | Apps with Chromium keep their own sandbox inside the view (`inner_sandbox = "chromium"`) | accepted | 2026-11-30 |
 | 0011 | The glibc family is a farm entry, the package carries Wayland, and the floor is a check | accepted | 2026-12-06 |
+| 0012 | Outside the isolation, phase A: a knob in the format, decided by the person at the first start | accepted | 2026-12-15 |

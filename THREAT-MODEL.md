@@ -181,7 +181,8 @@ so the user can judge.
 The summary also says what the system keeps: without the isolated view, or below Landlock V6, it says "Reduced isolation" with the reason of the system
 before the reasons of the app, and never "Full isolation"; without Landlock or the seccomp filter (no app starts) it says so. The `isolation` field of
 `inspect --json` gives the same cases of the system (`unavailable`, `reduced`), then `partial` (High level) or `full`; it does not count the folders of the
-person, which the `permissions` field lists.
+person, which the `permissions` field lists. A permission of the level Not isolated (the app asks to run with full access to the computer, or the bus of the
+whole desktop) makes the line "No isolation" and the field `none`, whatever the system keeps: such an app can leave what the system keeps.
 At start the stub refuses a path that is, or has above it, a symbolic link.
 Landlock ties each rule to the folder opened when the rules are built, so
 replacing a path by a link afterwards does not widen the access. An `rw` path is
@@ -378,8 +379,8 @@ default refused, opt-in works; signals to the parent still denied.
   below V9 (the stub refuses it there). On V9 the default is the opposite: a
   path socket is denied unless `sockets_allow` lists it. A package that lists
   a bus socket makes `install` and `update` list "Use the message bus of your whole
-  desktop" at the High risk level, and the summary says "Partial isolation" ("Reduced isolation" on a system without the view or below Landlock V6,
-  "Not available" where apps do not start; §2.2). An app that does not list a bus
+  desktop" at the level Not isolated, the highest, and the summary says "No isolation" ("Not available" where apps do not start; §2.2): through the
+  bus an app can start programs outside its view. An app that does not list a bus
   socket gets no bus, or, in the isolated view with a systemd user manager and
   `xdg-dbus-proxy`, the filtered bus below.
 

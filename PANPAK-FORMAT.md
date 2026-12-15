@@ -259,6 +259,11 @@ gvfs = false                   # §3.1.5: the file services of the system (GVfs)
 printing = false               # §3.1.5: print on the printers set up on this computer, through the print filter of the router
 remote_desktop = false         # §3.1.5: control the keyboard and mouse of the computer through the remote desktop portal
 inner_sandbox = "chromium"     # §3.1.13: the app keeps its own sandbox inside the view; a closed list of values
+host = "never"                 # §3.1.14: "never" (the default) or "always": the app asks to run with full access to the computer
+home = "ro"                    # §3.1.14: the whole home folder, "ro" or "rw", with start-up places read-only and places of keys hidden
+processes = false              # §3.1.14: see the programs of the person, with their command lines, and end them
+host_files = "ro"              # §3.1.14: read the disks the person connects and the shared folders of the system
+ssh_agent = false              # §3.1.14: use the SSH agent of the person, without reading the keys
 
 [[permissions.home_paths]]     # last resort, §3.1.2: a fixed path in the home folder
 path = ".config/editor"        # relative to the home, no ".."
@@ -713,7 +718,9 @@ higher `min_panpak`. A package without it was made before the table existed (a t
 | `packed_by` | text | the tool that made the package. Informative |
 
 The critical sections are `abi`, `release`, `trust`, `permissions`, `launch`, `runtime`, `host` and `env`; `app`, `format`, `desktop`, `origin`, `sbom`,
-`update` and `provenance` are not. A new section MUST be classified before a Reader can read it. Both the client (`install`, `update`, `doctor`) and
+`update` and `provenance` are not. A new section MUST be classified before a Reader can read it. A critical field MAY have a closed list of values
+(`permissions.devices`, `permissions.inner_sandbox`, `permissions.host`, `permissions.host_files`): a Reader MUST refuse a value of the right form that
+it does not implement with "update panpak" (`PANPAK-E0002`), not as a malformed field, so that a value added later is never read as an old one. Both the client (`install`, `update`, `doctor`) and
 the runtime that starts the app (`panpak-stub`) apply this check, so an old runtime used by a launcher does not skip a restricting field that
 only a newer client understands.
 
@@ -868,6 +875,52 @@ shapes (§9.10) and a test for each shape; a value never opens more than its sha
 rest of the app and of the computer.", followed by the detail "To do this, the app needs to create separate spaces for users, processes and
 network connections, and keep its processes confined to a limited part of the system. To allow this, Panpak enables certain system features
 that it normally keeps disabled.", and MUST count it as new when an update adds it or changes its value. For a converted package, §7.9.
+
+### 3.1.14 Outside the isolation [NORMATIVE]
+
+Five critical fields of `[permissions]` for programs that need more of the computer than an isolated app: a file manager, a system
+monitor, a shell, a terminal, a development environment. Each is shown by `install` and `update` with the level and the sentence below, and an
+update that adds one, or raises one, counts it as a new permission. A package that declares them still has what its other permissions give whenever it
+runs in the isolated view. `convert` never writes them.
+
+**`permissions.host`** (string; absent means `"never"`; a critical field). `"never"`: the app runs isolated. `"always"`: the app asks to run
+with full access to the computer, like a program installed by the system. The person decides at the first start of the app, with a question
+whose default answer is No; with No the app still starts, isolated, in the wide view (below). The values are a
+closed list; this version defines these two, and a value for an app that asks only when it needs the computer is expected later. A Reader MUST
+refuse a value that is not a string of 1 to 32 characters of `a-z 0-9 -` (a malformed field), and MUST refuse with "update panpak" a value of
+that form that it does not implement, so that a new value never runs as an old one (§3.1.9). `"never"` written out is the same as no key. An app
+with `inner_sandbox` (§3.1.13) stays in the view on `"always"` too, in the wide view.
+
+`install` and `update` MUST show `"always"` at the level Not isolated, the highest, with the sentence "Asks to run with full access to the
+computer, like a normally installed program. You will be asked at its first start.", and the first line of the summary begins with "No
+isolation". The bus of the whole desktop in `sockets_allow` (§9.2) is shown at the same level, because through it an app can start programs
+outside its view.
+
+**The wide view.** The whole home folder of the person at its real path, with the places that run code at login or at the start of a shell
+read-only, and the places of passwords and keys hidden. The list of these places belongs to the runtime and starts from the places that
+`home_paths` refuses (§3.1.2); a runtime MAY add places to it and MUST NOT take any away.
+
+**`permissions.home`** (`"ro"` or `"rw"`; absent means none; a critical field). The app sees the wide view: with `"rw"` it reads, changes and
+deletes the files of the home folder, with `"ro"` it reads them. Any other value is a malformed field. `install` and `update` MUST show
+`"rw"` at the level High risk with the sentence "Read, change and delete the files of your home folder, except keys and start-up files", and
+`"ro"` at the level High risk with "Read the files of your home folder, except keys". Going from `"rw"` to `"ro"` is not new.
+
+**`permissions.processes`** (boolean, default false; a critical field). The app sees the programs of the person, with their command lines,
+and can end them, as a system monitor does; it still cannot trace them or read their memory (§9.8). `install` and `update` MUST show it at the
+level High risk with the sentence "See the programs you run, with their commands, and end them".
+
+**`permissions.host_files`** (`"ro"`; absent means none; a critical field). The app reads the disks that the person connects and the shared
+folders of the system: `/mnt`, `/media`, `/run/media` and `/srv`, read-only. `"rw"` is reserved for a later version: a Reader MUST refuse it
+with "update panpak". Any other value is a malformed field. `install` and `update` MUST show it at the level Attention with the sentence "Read
+the disks you connect and the shared folders of the system".
+
+**`permissions.ssh_agent`** (boolean, default false; a critical field). The app may use the SSH agent of the person (`SSH_AUTH_SOCK`): it
+connects to servers with the keys of the person without reading them. `install` and `update` MUST show it at the level High risk with the
+sentence "Use your SSH keys to connect to servers, without reading them".
+
+*Implementation.* This version of the runtime reads, checks and shows these five fields, and does not give what they describe yet: a package
+that declares them starts as one that does not, isolated and with less access, never with more. The question at the first start, the wide
+view and the start outside the view come with the next versions (decision 0012).
 
 ### 3.2 Keys, trust on first use, and successions [NORMATIVE]
 

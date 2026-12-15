@@ -547,6 +547,18 @@ pub struct Permissions {
     pub dbus_own: Option<Vec<String>>,
     /// The app keeps its own sandbox inside the view (PANPAK-FORMAT.md §3.1.13, §9.10): the name of a profile of `inner_sandbox::PROFILES`.
     pub inner_sandbox: Option<String>,
+    /// Outside the isolation (PANPAK-FORMAT.md §3.1.14): `"never"` (the default) or `"always"`, the app asks to run with full access to the
+    /// computer, which the person grants or refuses at its first start. A string, not an enum, so that a value this panpak does not know is
+    /// refused with "update panpak" and not as a manifest that does not read.
+    pub host: Option<String>,
+    /// The whole home folder, `"ro"` or `"rw"`, with the places that run code at login read-only and the places of keys hidden (§3.1.14).
+    pub home: Option<String>,
+    /// The app sees the programs of the person, with their command lines, and can end them (§3.1.14). Default false.
+    pub processes: Option<bool>,
+    /// `"ro"`: the app reads the disks that the person connects and the shared folders of the system (§3.1.14). `"rw"` is reserved.
+    pub host_files: Option<String>,
+    /// The app may use the SSH agent of the person, without reading the keys (§3.1.14). Default false.
+    pub ssh_agent: Option<bool>,
 }
 
 impl Permissions {
@@ -940,6 +952,11 @@ const PERM_KEYS: &[&str] = &[
     "printing",
     "dbus_own",
     "inner_sandbox",
+    "host",
+    "home",
+    "processes",
+    "host_files",
+    "ssh_agent",
 ];
 const LAUNCH_KEYS: &[&str] = &["args", "env"];
 const RUNTIME_KEYS: &[&str] = &["min_runtime", "stub_hash"];

@@ -7,12 +7,14 @@ use crate::i18n::{self, fill, tr_in, trn_in, Catalog};
 use crate::{Manifest, Permissions};
 use std::borrow::Cow;
 
-/// How serious a permission is. The order is the order of the list (`High` first when sorted descending).
+/// How serious a permission is. The order is the order of the list (`NotIsolated` first when sorted descending).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Level {
     Normal,
     Attention,
     High,
+    /// The app can leave the isolation: it asks for full access to the computer, or it has the bus of the whole desktop (PANPAK-FORMAT.md §3.1.14).
+    NotIsolated,
 }
 
 impl Level {
@@ -22,6 +24,7 @@ impl Level {
             Level::Normal => "normal",
             Level::Attention => "attention",
             Level::High => "high",
+            Level::NotIsolated => "not-isolated",
         }
     }
     /// The name in the language of the catalog.
@@ -30,6 +33,7 @@ impl Level {
             Level::Normal => tr_in(lang, "Normal"),
             Level::Attention => tr_in(lang, "Attention"),
             Level::High => tr_in(lang, "High risk"),
+            Level::NotIsolated => tr_in(lang, "Not isolated"),
         }
     }
     /// The mark that is always shown with the word, in plain ASCII.
@@ -38,6 +42,7 @@ impl Level {
             Level::Normal => "[ ]",
             Level::Attention => "[!]",
             Level::High => "[!!]",
+            Level::NotIsolated => "[!!!]",
         }
     }
 }
@@ -54,7 +59,7 @@ pub struct Row {
     pub text: &'static str,
     /// What it means, in a longer sentence.
     pub detail: &'static str,
-    /// Why the isolation is only partial (High rows only), as a phrase that goes after "Partial isolation:".
+    /// Why the isolation is only partial (High and NotIsolated rows only), as a phrase that goes after "Partial isolation:" or "No isolation:".
     pub reason: &'static str,
 }
 
@@ -80,11 +85,14 @@ const fn row(
 
 /// The table. Rows that make a promise the sandbox does not keep yet are not here.
 pub static ROWS: &[Row] = &[
-    row("x11", Level::High, "dialog-warning-symbolic", "\u{26a0}", "See what other apps show and what you type in them (X11)",
-        "X11 has no walls between apps: this app can read the windows and the keyboard input of the others.", "it can watch other apps (X11)"),
-    row("desktop-bus", Level::High, "dialog-warning-symbolic", "\u{26a0}", "Use the message bus of your whole desktop",
+    row("outside", Level::NotIsolated, "security-low-symbolic", "\u{26a0}",
+        "Asks to run with full access to the computer, like a normally installed program. You will be asked at its first start.",
+        "", "it asks to run with full access to the computer, like a normally installed program"),
+    row("desktop-bus", Level::NotIsolated, "dialog-warning-symbolic", "\u{26a0}", "Use the message bus of your whole desktop",
         "It can talk to every service of your session, also to start programs and to read what other apps publish. The sandbox does not isolate it any more.",
         "it can talk to every service of your desktop"),
+    row("x11", Level::High, "dialog-warning-symbolic", "\u{26a0}", "See what other apps show and what you type in them (X11)",
+        "X11 has no walls between apps: this app can read the windows and the keyboard input of the others.", "it can watch other apps (X11)"),
     row("pipewire", Level::High, "audio-card-symbolic", "\u{266b}", "Use the sound and video system of your session directly",
         "It can see and record every sound and video stream of your session, including the cameras and the screens that other apps share, without asking.",
         "it can see and record every sound and video stream of your session"),
@@ -92,10 +100,18 @@ pub static ROWS: &[Row] = &[
         "The whole home folder is open to it, with your documents, settings and everything other programs keep there.", "it reaches your whole home folder"),
     row("home-all-read", Level::High, "user-home-symbolic", "\u{2302}", "Read everything in your home folder",
         "The whole home folder is open to it for reading: your documents, settings and everything other programs keep there.", "it reaches your whole home folder"),
+    row("home-wide-write", Level::High, "user-home-symbolic", "\u{2302}", "Read, change and delete the files of your home folder, except keys and start-up files",
+        "", "it reaches your whole home folder"),
+    row("home-wide-read", Level::High, "user-home-symbolic", "\u{2302}", "Read the files of your home folder, except keys",
+        "", "it reaches your whole home folder"),
     row("home-secret-write", Level::High, "dialog-password-symbolic", "\u{2302}", "Read, change and delete {subject} in your home folder, a place of passwords, keys or startup files",
         "This place holds passwords, keys, browser data or files that run at login. Changing it can give the app control of your account.", "it reaches passwords, keys or startup files"),
     row("home-secret-read", Level::High, "dialog-password-symbolic", "\u{2302}", "Read {subject} in your home folder, a place of passwords, keys or startup files",
         "This place holds passwords, keys, browser data or files that run at login. The app can read them.", "it reaches passwords, keys or startup files"),
+    row("processes", Level::High, "utilities-system-monitor-symbolic", "\u{2630}", "See the programs you run, with their commands, and end them",
+        "", "it sees the programs you run and can end them"),
+    row("ssh-agent", Level::High, "dialog-password-symbolic", "\u{2387}", "Use your SSH keys to connect to servers, without reading them",
+        "", "it can use your SSH keys"),
     row("network-connect", Level::Attention, "network-wireless-symbolic", "\u{21c4}", "Connect to the network on the ports {subject}",
         "It can reach any computer on these TCP ports, also on the internet. The filter is by port, not by address.", ""),
     row("network-listen", Level::Attention, "network-wireless-symbolic", "\u{21c4}", "Accept connections from the network on the ports {subject}",
@@ -114,6 +130,8 @@ pub static ROWS: &[Row] = &[
         "A place in your home folder that belongs to you, not to the app, is open to it for reading and writing.", ""),
     row("home-path-read", Level::Attention, "user-home-symbolic", "\u{2302}", "Read {subject} in your home folder",
         "A place in your home folder that belongs to you, not to the app, is open to it for reading. The app cannot change it.", ""),
+    row("host-files", Level::Attention, "drive-harddisk-symbolic", "\u{26c1}", "Read the disks you connect and the shared folders of the system",
+        "", ""),
     row("socket", Level::Attention, "network-server-symbolic", "\u{2301}", "Talk to the local service {subject}",
         "It can connect to this Unix socket, and so to the program that listens on it.", ""),
     row("gvfs", Level::High, "folder-remote-symbolic", "\u{2601}", "Can access network locations, shared folders and connected drives through your system's file services. This lets it read and modify any of your files.",
@@ -248,6 +266,24 @@ pub fn items_in(lang: Option<&Catalog>, man: &Manifest) -> Vec<Item> {
 
 fn from_permissions(lang: Option<&Catalog>, p: &Permissions) -> Vec<Item> {
     let mut out = Vec::new();
+    // §3.1.14: "never" is the same as no key.
+    if p.host.as_deref() == Some("always") {
+        out.push(item(lang, "outside", vec![]));
+    }
+    match p.home.as_deref() {
+        Some("rw") => out.push(item(lang, "home-wide-write", vec![])),
+        Some("ro") => out.push(item(lang, "home-wide-read", vec![])),
+        _ => {}
+    }
+    if p.processes == Some(true) {
+        out.push(item(lang, "processes", vec![]));
+    }
+    if p.host_files.as_deref() == Some("ro") {
+        out.push(item(lang, "host-files", vec![]));
+    }
+    if p.ssh_agent == Some(true) {
+        out.push(item(lang, "ssh-agent", vec![]));
+    }
     if p.x11 == Some(true) {
         out.push(item(lang, "x11", vec![]));
     }
@@ -392,6 +428,7 @@ fn covered_by(id: &str) -> Option<&'static str> {
         "home-path-read" => Some("home-path-write"),
         "home-secret-read" => Some("home-secret-write"),
         "home-all-read" => Some("home-all-write"),
+        "home-wide-read" => Some("home-wide-write"),
         _ => None,
     }
 }
@@ -435,7 +472,8 @@ fn added_in(lang: Option<&Catalog>, old: &Manifest, new: &Manifest) -> Vec<Item>
                 .any(|x| x.id == id && (s.is_empty() || x.subjects.iter().any(|y| y == s)))
         };
         if it.subjects.is_empty() {
-            if !has(it.id, "") {
+            // A read of the whole home after a write of it goes down, so it is not new.
+            if !has(it.id, "") && !covered_by(it.id).is_some_and(|c| has(c, "")) {
                 out.push(show);
             }
             continue;
@@ -480,7 +518,7 @@ fn folders_of(items: &[Item], ids: &[&str]) -> Vec<String> {
 }
 
 /// The first line of the summary, from the table and from what this system enforces (`enf`). Without Landlock or the seccomp filter apps do not start, and it
-/// says so. Where the system keeps less than the permissions describe (no isolated view, or a kernel below Landlock V6) it is "Reduced isolation: <why>",
+/// says so. With a row of the level NotIsolated it is "No isolation: <why>", with the reasons of the NotIsolated rows, then those of the High level. Where the system keeps less than the permissions describe (no isolated view, or a kernel below Landlock V6) it is "Reduced isolation: <why>",
 /// with the reasons of the High level after the one of the system. Otherwise, as the permissions say: it never says "Full isolation" for an app that has a
 /// personal folder: the folders that it can change come first ("The app can read and change the files in <folders>."), then the ones it can only read; with
 /// a reason of the High level it is "Partial isolation: ..." and the folders follow.
@@ -490,15 +528,18 @@ pub fn summary(lang: Option<&Catalog>, items: &[Item], enf: Enforced) -> String 
         return tr_in(lang, NOT_AVAILABLE).into_owned();
     }
     let mut why: Vec<Cow<'static, str>> = Vec::new();
+    // An app that can leave the isolation: what this system keeps does not matter for it, so the reason of the system is left out.
+    let outside = top_level(items) == Some(Level::NotIsolated);
     let system = match limit {
         SystemLimit::NoView => Some(NO_VIEW_REASON),
         SystemLimit::FewerProtections => Some(FEWER_PROTECTIONS_REASON),
         SystemLimit::None | SystemLimit::AppsDoNotStart => None,
     };
-    if let Some(r) = system {
+    if let Some(r) = system.filter(|_| !outside) {
         why.push(tr_in(lang, r));
     }
-    for i in items.iter().filter(|i| i.level == Level::High) {
+    // The items come sorted, the most serious first: the reasons of the NotIsolated rows come before those of the High rows.
+    for i in items.iter().filter(|i| i.level >= Level::High) {
         let r = tr_in(lang, row_by_id(i.id).map_or("", |r| r.reason));
         if !why.contains(&r) {
             why.push(r);
@@ -528,7 +569,9 @@ pub fn summary(lang: Option<&Catalog>, items: &[Item], enf: Enforced) -> String 
         }
         return folders.join(" ");
     }
-    let label = if system.is_some() {
+    let label = if outside {
+        "No isolation:"
+    } else if system.is_some() {
         "Reduced isolation:"
     } else {
         "Partial isolation:"
@@ -611,6 +654,10 @@ impl Enforced {
 pub fn cannot(lang: Option<&Catalog>, man: &Manifest, enf: Enforced) -> Vec<String> {
     let p = man.permissions.clone();
     let has = |f: &dyn Fn(&Permissions) -> bool| p.as_ref().is_some_and(f);
+    // An app that asks to run outside the isolation may get the whole computer at its first start: no sentence about what it cannot do holds.
+    if has(&|p| p.host.as_deref() == Some("always")) {
+        return Vec::new();
+    }
     let list = |v: &Option<Vec<String>>| v.as_ref().is_some_and(|l| !l.is_empty());
     let net = has(&|p| {
         p.network == Some(true)
@@ -618,8 +665,15 @@ pub fn cannot(lang: Option<&Catalog>, man: &Manifest, enf: Enforced) -> Vec<Stri
             || !ports(&p.network_bind_tcp).is_empty()
     });
     // The file services of the system open any file of the user, so the app that has them is not told that it cannot see the personal files.
-    let homes =
-        has(&|p| p.home_paths.as_ref().is_some_and(|h| !h.is_empty()) || p.gvfs == Some(true));
+    let homes = has(&|p| {
+        p.home_paths.as_ref().is_some_and(|h| !h.is_empty())
+            || p.gvfs == Some(true)
+            || p.home.is_some()
+            || p.host_files.is_some()
+    });
+    // The programs of the person: the app sees their command lines and can end them.
+    let processes = has(&|p| p.processes == Some(true));
+    let agent = has(&|p| p.ssh_agent == Some(true));
     let dirs = has(&|p| p.xdg_dirs.as_ref().is_some_and(|d| !d.is_empty()));
     let socks = has(&|p| list(&p.sockets_allow));
     let bus = has(&|p| {
@@ -664,16 +718,16 @@ pub fn cannot(lang: Option<&Catalog>, man: &Manifest, enf: Enforced) -> Vec<Stri
             "It cannot see your documents, photos or other personal files."
         });
     }
-    if !x11 && !pipewire && sockets_closed {
+    if !x11 && !pipewire && !processes && sockets_closed {
         out.push("It cannot watch other apps or read what you type in them.");
     }
-    if !bus && sockets_closed {
+    if !bus && !processes && sockets_closed {
         out.push("It cannot control your other apps or the services of your desktop.");
     }
     if !audio && enf.paths_blocked() {
         out.push("It cannot record sound.");
     }
-    if !homes && !socks && sockets_closed {
+    if !homes && !socks && !agent && sockets_closed {
         out.push("It cannot read your passwords, keys or the saved logins of other programs.");
     }
     out.into_iter()
@@ -719,20 +773,28 @@ fn paint(style: Style, level: Level, s: &str) -> String {
         Level::Normal => "32",
         Level::Attention => "33",
         Level::High => "1;31",
+        Level::NotIsolated => "1;35",
     };
     format!("\x1b[{code}m{s}\x1b[0m")
 }
 
 /// One line for an item: the mark and the word of the level (never the color alone), the glyph, the sentence.
 pub fn render_item(lang: Option<&Catalog>, style: Style, it: &Item) -> String {
-    let width = [Level::Normal, Level::Attention, Level::High]
-        .iter()
-        .map(|l| l.word(lang).chars().count())
-        .max()
-        .unwrap_or(0);
-    let word = it.level.word(lang);
-    let pad = " ".repeat(width.saturating_sub(word.chars().count()));
-    let tag = paint(style, it.level, &format!("{} {word}", it.level.mark()));
+    // The mark and the word together, so that the sentences start in one column whatever the length of the mark.
+    let label = |l: Level| format!("{} {}", l.mark(), l.word(lang));
+    let width = [
+        Level::Normal,
+        Level::Attention,
+        Level::High,
+        Level::NotIsolated,
+    ]
+    .iter()
+    .map(|l| label(*l).chars().count())
+    .max()
+    .unwrap_or(0);
+    let plain = label(it.level);
+    let pad = " ".repeat(width.saturating_sub(plain.chars().count()));
+    let tag = paint(style, it.level, &plain);
     let glyph = if style.unicode {
         format!("{} ", it.glyph)
     } else {
@@ -768,12 +830,13 @@ pub fn render_block(
     out
 }
 
-/// The isolation in one word, for `inspect --json`: `unavailable` (apps do not start here), `reduced` (the system keeps less than the permissions describe),
-/// `partial` (a permission of the High level), `full` (none of these). The cases of the system are those of the first line of the summary; the folders of
+/// The isolation in one word, for `inspect --json`: `unavailable` (apps do not start here), `none` (a permission of the level NotIsolated), `reduced` (the
+/// system keeps less than the permissions describe), `partial` (a permission of the High level), `full` (none of these). The cases of the system are those of the first line of the summary; the folders of
 /// the person are not counted (the first line names them, the `permissions` field of the JSON lists them): an app with a folder and nothing else is `full`.
 pub fn isolation_word(items: &[Item], enf: Enforced) -> &'static str {
     match enf.limit() {
         SystemLimit::AppsDoNotStart => "unavailable",
+        _ if top_level(items) == Some(Level::NotIsolated) => "none",
         SystemLimit::NoView | SystemLimit::FewerProtections => "reduced",
         SystemLimit::None if top_level(items) == Some(Level::High) => "partial",
         SystemLimit::None => "full",
@@ -850,8 +913,10 @@ pub fn msgids() -> Vec<&'static str> {
         "Normal",
         "Attention",
         "High risk",
+        "Not isolated",
         "Full isolation",
         "Partial isolation:",
+        "No isolation:",
         "Reduced isolation:",
         NO_VIEW_REASON,
         FEWER_PROTECTIONS_REASON,
@@ -927,6 +992,146 @@ mod tests {
                 ("notifications", Level::Normal)
             ]
         );
+    }
+
+    #[test]
+    fn outside_is_a_row_of_its_own_level_and_the_summary_says_no_isolation() {
+        let m = man("[permissions]\nhost=\"always\"\nx11=true\n");
+        let its = items_in(None, &m);
+        assert_eq!(
+            its.iter().map(|i| (i.id, i.level)).collect::<Vec<_>>(),
+            [("outside", Level::NotIsolated), ("x11", Level::High)]
+        );
+        // The sentence approved by the maintainer on 2026-12-15 (T-1).
+        assert_eq!(its[0].text, "Asks to run with full access to the computer, like a normally installed program. You will be asked at its first start.");
+        assert_eq!(
+            (
+                Level::NotIsolated.key(),
+                Level::NotIsolated.mark(),
+                &*Level::NotIsolated.word(None)
+            ),
+            ("not-isolated", "[!!!]", "Not isolated")
+        );
+        assert_eq!(summary(None, &its, ALL), "No isolation: it asks to run with full access to the computer, like a normally installed program; it can watch other apps (X11)");
+        // What this system keeps does not count for an app that can leave the isolation.
+        let no_view = Enforced {
+            view: false,
+            abi: Some(landlock::ABI::V9),
+            seccomp: true,
+        };
+        assert_eq!(summary(None, &its, no_view), summary(None, &its, ALL));
+        assert_eq!(
+            (isolation_word(&its, ALL), isolation_word(&its, no_view)),
+            ("none", "none")
+        );
+        // At the first start the person may give it the whole computer: no sentence about what it cannot do holds.
+        assert!(cannot(None, &m, ALL).is_empty());
+        // "never" is the same as no key.
+        assert!(items_in(None, &man("[permissions]\nhost=\"never\"\n")).is_empty());
+        let ids = |old: &str| {
+            added_in(None, &man(old), &m)
+                .iter()
+                .map(|i| i.id)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            ids("[permissions]\nx11=true\n"),
+            ["outside"],
+            "an update that adds it"
+        );
+        assert_eq!(
+            ids("[permissions]\nhost=\"never\"\nx11=true\n"),
+            ["outside"],
+            "from never to always"
+        );
+        assert!(ids("[permissions]\nhost=\"always\"\nx11=true\n").is_empty());
+        // The line and the level are translated (the approved Italian text is in po/it.po).
+        let it = i18n::catalogs()
+            .iter()
+            .find(|c| c.name == "it")
+            .expect("it.po");
+        let its_it = items_in(Some(it), &m);
+        assert!(its_it[0].text != its[0].text && !its_it[0].text.is_empty());
+        assert_ne!(
+            Level::NotIsolated.word(Some(it)),
+            Level::NotIsolated.word(None)
+        );
+    }
+
+    #[test]
+    fn the_bus_of_the_whole_desktop_is_at_the_level_not_isolated() {
+        let m = man("[permissions]\nsockets_allow=[\"$XDG_RUNTIME_DIR/bus\"]\n");
+        let its = items_in(None, &m);
+        assert_eq!(
+            its.iter().map(|i| (i.id, i.level)).collect::<Vec<_>>(),
+            [("desktop-bus", Level::NotIsolated)]
+        );
+        assert_eq!(
+            summary(None, &its, ALL),
+            "No isolation: it can talk to every service of your desktop"
+        );
+        assert_eq!(isolation_word(&its, ALL), "none");
+    }
+
+    #[test]
+    fn home_processes_host_files_and_ssh_agent_are_rows_with_the_agreed_sentences() {
+        let m =
+            man("[permissions]\nhome=\"rw\"\nprocesses=true\nhost_files=\"ro\"\nssh_agent=true\n");
+        let its = items_in(None, &m);
+        assert_eq!(
+            its.iter().map(|i| (i.id, i.level, i.text.as_str())).collect::<Vec<_>>(),
+            [
+                ("home-wide-write", Level::High, "Read, change and delete the files of your home folder, except keys and start-up files"),
+                ("processes", Level::High, "See the programs you run, with their commands, and end them"),
+                ("ssh-agent", Level::High, "Use your SSH keys to connect to servers, without reading them"),
+                ("host-files", Level::Attention, "Read the disks you connect and the shared folders of the system"),
+            ]
+        );
+        assert_eq!(
+            items_in(None, &man("[permissions]\nhome=\"ro\"\n"))[0].text,
+            "Read the files of your home folder, except keys"
+        );
+        assert_eq!(summary(None, &its, ALL), "Partial isolation: it reaches your whole home folder; it sees the programs you run and can end them; it can use your SSH keys");
+        assert_eq!(isolation_word(&its, ALL), "partial");
+        // A read of the whole home after a write of it goes down; a write after a read goes up.
+        let ids = |old: &str, new: &str| {
+            added_in(None, &man(old), &man(new))
+                .iter()
+                .map(|i| i.id)
+                .collect::<Vec<_>>()
+        };
+        assert!(ids(
+            "[permissions]\nhome=\"rw\"\n",
+            "[permissions]\nhome=\"ro\"\n"
+        )
+        .is_empty());
+        assert_eq!(
+            ids(
+                "[permissions]\nhome=\"ro\"\n",
+                "[permissions]\nhome=\"rw\"\n"
+            ),
+            ["home-wide-write"]
+        );
+        assert_eq!(ids("", "[permissions]\nprocesses=true\n"), ["processes"]);
+        // Each one takes away the sentence that it makes false.
+        let no = |body: &str| cannot(None, &man(body), ALL);
+        let base = no("");
+        assert!(base
+            .iter()
+            .any(|s| s == "It cannot see your documents, photos or other personal files."));
+        assert!(!no("[permissions]\nhome=\"ro\"\n")
+            .iter()
+            .any(|s| s.contains("personal files")));
+        assert!(!no("[permissions]\nhost_files=\"ro\"\n")
+            .iter()
+            .any(|s| s.contains("personal files")));
+        let procs = no("[permissions]\nprocesses=true\n");
+        assert!(!procs
+            .iter()
+            .any(|s| s.contains("control your other apps") || s.contains("watch other apps")));
+        assert!(!no("[permissions]\nssh_agent=true\n")
+            .iter()
+            .any(|s| s.contains("passwords, keys")));
     }
 
     #[test]
@@ -1601,6 +1806,22 @@ mod tests {
                 && !plain.contains('\x1b'),
             "{plain}"
         );
+        // The sentences start in one column, whatever the length of the mark.
+        let col = |body: &str| {
+            let line = render_item(None, Style::PLAIN, &items_in(None, &man(body)).remove(0));
+            line.find("Use the network")
+                .or_else(|| line.find("See what"))
+                .or_else(|| line.find("Asks to run"))
+                .or_else(|| line.find("Show notifications"))
+                .unwrap()
+        };
+        let cols = [
+            col("[permissions]\nx11=true\n"),
+            col("[permissions]\nnetwork=true\n"),
+            col("[permissions]\nhost=\"always\"\n"),
+            col("[permissions]\nnotifications=true\n"),
+        ];
+        assert!(cols.iter().all(|c| *c == cols[0]), "{cols:?}");
         let rich = render_item(
             None,
             Style {
@@ -1747,9 +1968,9 @@ mod tests {
         assert_eq!(ids.len(), n);
         for r in ROWS {
             assert_eq!(
-                r.level == Level::High,
+                r.level >= Level::High,
                 !r.reason.is_empty(),
-                "{}: a High row has a reason and only a High row",
+                "{}: a High or NotIsolated row has a reason and only such a row",
                 r.id
             );
         }

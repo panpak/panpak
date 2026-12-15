@@ -326,9 +326,10 @@ A new module of the core, `panpak_core::permissions`, holds a table. Each row ha
 a longer sentence for "what this means", and the function that says which rows a manifest turns on and with which values (ports, folder, access, path, scheme).
 The result for a manifest is a list of items `{ id, level, icon, text, detail }` in the language of the user; nothing else formats a permission.
 
-Levels (names for the user: Normal, Attention, High risk; in code `Normal`, `Attention`, `High`): **Normal** is what a well-behaved app does and costs the user nothing
+Levels (names for the user: Normal, Attention, High risk, Not isolated; in code `Normal`, `Attention`, `High`, `NotIsolated`): **Normal** is what a well-behaved app does and costs the user nothing
 in privacy; **Attention** gives the app something of the user's (data, a device, the network); **High risk** gives it a power over other programs or over the whole
-session. The level can depend on the values (a folder read-only or read-write, a home path that is a secret).
+session; **Not isolated** (added with PANPAK-FORMAT.md §3.1.14) means that the app can leave the isolation: it asks to run with full access to the computer, or it
+has the bus of the whole desktop. The level can depend on the values (a folder read-only or read-write, a home path that is a secret).
 
 Proposed rows (the owner decides the levels; the sentences are the English source of the translation):
 
@@ -348,7 +349,7 @@ Proposed rows (the owner decides the levels; the sentences are the English sourc
 | `home-path-read` | Attention | home | Read {path} in your home folder |
 | `home-path-write` | Attention, High risk for a secret place (`.ssh`, `.gnupg`, shell start files, `.local/bin`, autostart, user services) | home | Read, change and delete {path} in your home folder |
 | `socket` | Attention | plug | Talk to the local service {socket} |
-| `desktop-bus` | High risk | warning | Use the message bus of your whole desktop: it can talk to every service of your session |
+| `desktop-bus` | Not isolated | warning | Use the message bus of your whole desktop: it can talk to every service of your session |
 | `x11` | High risk | window | See what the other apps show and what you type in them (it uses X11) |
 
 `files-chosen` is shown for an app that gets the portal's file window (always, once step 11 is in); `launch-files` for an app whose menu entry takes files (a `%U`/`%F`
@@ -356,12 +357,12 @@ entry or a MIME type). Nothing is shown for what every app has (its own folders,
 manifest keeps accepting `dbus_own` (old packages) and the format document says that it has no effect; it is no longer a permission that `update` asks about.
 
 Icons: each row has the name of a symbolic icon of the freedesktop theme (for the Panpak app of step 10b) and a glyph for the terminal and the README (a Unicode
-symbol; plain ASCII when the locale is not UTF-8 or `TERM` is `dumb`). The level has its own mark: `[ ]` Normal, `[!]` Attention, `[!!]` High risk in ASCII, and a colored dot
+symbol; plain ASCII when the locale is not UTF-8 or `TERM` is `dumb`). The level has its own mark: `[ ]` Normal, `[!]` Attention, `[!!]` High risk, `[!!!]` Not isolated in ASCII, and a colored dot
 in a terminal that has colors (`NO_COLOR` is honored).
 
 ### 9.3 Where it is used
 
-- `panpak install` and `update`: the list, High risk first, one line each (`mark icon sentence`), then the questions as now. For an update only what is new, or what went to a
+- `panpak install` and `update`: the list, the highest level first, one line each (`mark icon sentence`), then the questions as now. For an update only what is new, or what went to a
   higher level, is listed ("This update asks for more"). The lines about `dbus_own` are gone.
 - `panpak list`: a column PERMISSIONS with the highest level and the number of items (`Attention, 4`); `--json` gets `permissions: [{ "id", "level", "params" }]` (ids and values,
   not sentences: they do not change with the language).
