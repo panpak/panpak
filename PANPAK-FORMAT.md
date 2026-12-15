@@ -892,9 +892,9 @@ that form that it does not implement, so that a new value never runs as an old o
 with `inner_sandbox` (§3.1.13) stays in the view on `"always"` too, in the wide view.
 
 `install` and `update` MUST show `"always"` at the level Not isolated, the highest, with the sentence "Asks to run with full access to the
-computer, like a normally installed program. You will be asked at its first start.", and the first line of the summary begins with "No
-isolation". The bus of the whole desktop in `sockets_allow` (§9.2) is shown at the same level, because through it an app can start programs
-outside its view.
+computer, like a normally installed program. You will be asked at its first start.", the first line of the summary begins with "No
+isolation", and no sentence says what the app cannot do. The bus of the whole desktop in `sockets_allow` (§9.2) is shown in the same way,
+because through it an app can start programs outside its view.
 
 **The wide view.** The whole home folder of the person at its real path, with the places that run code at login or at the start of a shell
 read-only, and the places of passwords and keys hidden. The list of these places belongs to the runtime and starts from the places that

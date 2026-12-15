@@ -654,8 +654,9 @@ impl Enforced {
 pub fn cannot(lang: Option<&Catalog>, man: &Manifest, enf: Enforced) -> Vec<String> {
     let p = man.permissions.clone();
     let has = |f: &dyn Fn(&Permissions) -> bool| p.as_ref().is_some_and(f);
-    // An app that asks to run outside the isolation may get the whole computer at its first start: no sentence about what it cannot do holds.
-    if has(&|p| p.host.as_deref() == Some("always")) {
+    // An app with a permission of the level NotIsolated can leave the isolation: with `host = "always"` it may get the whole computer at its
+    // first start, and through the bus of the whole desktop it can start programs outside its view. No sentence about what it cannot do holds.
+    if top_level(&items_in(None, man)) == Some(Level::NotIsolated) {
         return Vec::new();
     }
     let list = |v: &Option<Vec<String>>| v.as_ref().is_some_and(|l| !l.is_empty());
@@ -1071,6 +1072,8 @@ mod tests {
             "No isolation: it can talk to every service of your desktop"
         );
         assert_eq!(isolation_word(&its, ALL), "none");
+        // Through it the app can start programs outside its view: no sentence about what it cannot do holds.
+        assert!(cannot(None, &m, ALL).is_empty());
     }
 
     #[test]
@@ -1674,10 +1677,8 @@ mod tests {
             full("[permissions]\nx11=true\n"),
             without(&[APPS, DESKTOP, SECRETS])
         );
-        assert_eq!(
-            full("[permissions]\nsockets_allow=[\"$XDG_RUNTIME_DIR/bus\"]\n"),
-            without(&[DESKTOP, SECRETS])
-        );
+        // The bus of the whole desktop can start programs outside the view (the level NotIsolated): no claim at all.
+        assert!(full("[permissions]\nsockets_allow=[\"$XDG_RUNTIME_DIR/bus\"]\n").is_empty());
         assert_eq!(
             full("[permissions]\nsockets_allow=[\"/run/x/y.sock\"]\n"),
             without(&[SECRETS])
