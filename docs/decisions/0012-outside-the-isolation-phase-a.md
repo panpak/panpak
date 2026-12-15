@@ -26,7 +26,8 @@ programs of the person, their command lines, and the right to end them), `host_f
 package with "update panpak".
 
 **A fourth level, Not isolated (`[!!!]`), above High risk.** `host = "always"` is at this level, and so is the bus of the whole desktop in
-`sockets_allow`, which can start programs outside the view. The first line of the summary then begins with "No isolation". `home`,
+`sockets_allow`, which can start programs outside the view. On a system where apps start, the first line of the summary then begins with
+"No isolation", and no sentence says what the app cannot do. `home`,
 `processes` and `ssh_agent` are High risk; `host_files` is Attention.
 
 **The order of the work:** the format first, then the runtime in small steps (the wide view and `home`, a build image with an older glibc
