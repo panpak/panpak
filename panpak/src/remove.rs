@@ -28,6 +28,31 @@ fn os(s: &str) -> OsString {
     OsString::from(s)
 }
 
+/// Remove the folder `id` below `/dev/shm/panpak-<uid>-tmp` and `/dev/shm/panpak-<uid>` (the shared `/tmp` and `/dev/shm` of the copies
+/// of an app in the view). A top folder that is missing, a link, not ours or open to others is left alone. Returns the problems.
+fn remove_in_system_shm(id: &str) -> Vec<String> {
+    // SAFETY: geteuid(2) cannot fail.
+    let uid = unsafe { libc::geteuid() };
+    let Ok(shm) = Dir::open_path(std::path::Path::new("/dev/shm")) else {
+        return Vec::new();
+    };
+    let mut problems = Vec::new();
+    for top in [format!("panpak-{uid}-tmp"), format!("panpak-{uid}")] {
+        let Ok(Some(d)) = shm.open_dir_opt(OsStr::new(&top)) else {
+            continue;
+        };
+        if !d.fstat().is_ok_and(|s| s.uid == uid && s.mode & 0o077 == 0) {
+            continue;
+        }
+        match d.remove_all(OsStr::new(id)) {
+            Ok(r) if r.failed == 0 => {}
+            Ok(r) => problems.extend(r.failures),
+            Err(e) => problems.push(format!("/dev/shm/{top}/{id}: {e}")),
+        }
+    }
+    problems
+}
+
 /// The store folder, or `None` while nothing was ever installed.
 struct Store {
     root: Dir,
@@ -1261,12 +1286,15 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
         }
     }
 
-    // 4. The shared /tmp and /dev/shm of the app in the runtime folder (no copy is alive: we hold the lock).
+    // 4. The folder of the app in the runtime folder (no copy is alive: we hold the lock).
     match rt_panpak.remove_all(OsStr::new(id)) {
         Ok(r) if r.failed == 0 => {}
         Ok(r) => problems.extend(r.failures),
         Err(e) => problems.push(e.to_string()),
     }
+    // 5. Its shared /tmp and /dev/shm in the system's /dev/shm, which a copy that was killed did not empty: only below a top folder that
+    // is ours and private, as the stub makes it.
+    problems.extend(remove_in_system_shm(id));
 
     let ver = facts
         .version

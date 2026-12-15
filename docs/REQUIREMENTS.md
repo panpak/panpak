@@ -55,8 +55,8 @@ The tests and the distributions behind these statements are in [COMPATIBILITY.md
   1.21 and later check it). Without the bus the app has no session bus: no portals, notifications, tray icon or media keys, and its single-instance
   name is not shared between copies. Accessibility works when the host has the AT-SPI bus; if not, the app is not visible to screen readers.
 - **systemd** is therefore needed for the bus. Without the bus, the runtime does not need systemd: if it exists, the journal socket and the
-  systemd-resolved socket are made available to the app (the resolver only if the app asks for network), and `XDG_RUNTIME_DIR` is used for the sockets
-  and the shared `/tmp` of an app's copies.
+  systemd-resolved socket are made available to the app (the resolver only if the app asks for network), and `XDG_RUNTIME_DIR` is used for the sockets.
+  The `/tmp` and `/dev/shm` that the copies of an app share are in the system's `/dev/shm` (`/dev/shm` falls back to `XDG_RUNTIME_DIR`).
 - **Also used:** `xdg-open` to open links (the app is told if it fails; on a system whose only browser is a Flatpak, `XDG_DATA_DIRS` must
   list the Flatpak export folders, which the runtime adds when the variable is unset), a Wayland or X11 session for graphical apps, and for `convert` an AppImage
   with a SquashFS image (DwarFS images are not supported).

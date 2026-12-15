@@ -6,11 +6,14 @@
   each copy, so a second start of LibreOffice did not find the pipe of the first in `/tmp` and opened a second LibreOffice on the same
   profile; now the second start ends in about 2 s and the first copy takes it, and a document given to a later start goes to the first
   copy too (measured on Fedora 45 KDE before and after, `docs/bench-data/app-tmp-2026-12-16/`). Now `/tmp` is the folder `/dev/shm/panpak-<uid>-tmp/<id>` of the system's `/dev/shm`
-  (private to the person), shared by the copies of the app and by no other app, emptied by the first copy that starts with none alive
-  and by the last copy that ends. It is memory with the size of the system's `/dev/shm`, as the `/dev/shm` of the app already was;
-  where that folder cannot be used each copy keeps a tmpfs of its own with the cap of 256 MiB, never a folder of the small runtime
-  folder. The notice of a full `/tmp` gives the size of the file system. KL-13 ("shared only among copies of the same app") and the
-  comment of the stub were wrong before and are true now.
+  (private to the person), shared by the copies of the app and by no other app in the view, emptied by the first copy that starts with
+  none alive and by the last copy that ends, through descriptors and without following links. The view makes no mount point in it: the
+  X11 sockets go in a small tmpfs of each copy at `/tmp/.X11-unix`, and a view that mounts anything else below `/tmp` keeps a `/tmp` of
+  its own. It is memory with the size of the system's `/dev/shm`, as the `/dev/shm` of the app already was; where that folder cannot be
+  used each copy keeps a tmpfs of its own with the cap of 256 MiB, never a folder of the small runtime folder. An app without the view
+  (a converted app the person allowed) reaches it at its known path (KL-13). `panpak remove` now also takes away the folders of the app
+  in the system's `/dev/shm`. The notice of a full `/tmp` gives the size of the file system. The comment of the stub that said the
+  copies share `/tmp` was wrong before and is true now.
 
 - **Without the isolated view only a package converted from an AppImage starts, after the person allows it** (PANPAK-FORMAT.md §7.9
   and §9.2, THREAT-MODEL.md KL-4, decision 0013; it replaces the two warnings of the entry below). A package built or packed by hand,

@@ -2608,18 +2608,25 @@ Without the isolated view only a converted app runs (§7.9), with Landlock and t
 
 ### 9.4 Copies of the same app [NORMATIVE for the policy; the mechanism is INFORMATIVE]
 
-In the isolated view, what copies of one app need to share is in three folders, which no other app sees. `/tmp` is the
+In the isolated view, what copies of one app need to share is in three folders, which no other app in the view sees. `/tmp` is the
 folder `/dev/shm/panpak-<uid>-tmp/<id>` of the system's own `/dev/shm` (0700, as the folder above it): the single-instance pipes and sockets
 that programs make in `/tmp` by name (LibreOffice, for one) meet there, as they do without the view. It is memory with the size of the
 system's `/dev/shm`, as the `/dev/shm` of the app below. When that folder cannot be used (`/dev/shm` is not there, or the folder or the
-one above it is not a private folder of the person), each copy has a new tmpfs of its own with a size cap (256 MiB: an app that fills it
+one above it is not a private folder of the person, for example because another user made it first), each copy has a new tmpfs of its own, and two copies do not meet in `/tmp`, with a size cap (256 MiB: an app that fills it
 gets "no space left on device" instead of taking the memory of the machine), never a folder of `$XDG_RUNTIME_DIR`, which is small and
 holds the sockets of the session. The other two are `TMPDIR`, the folder `tmp` of the cache of the app
 (`$XDG_CACHE_HOME/panpak/<id>/tmp`, on disk; mounted at `/var/tmp` in the view, and `TMPDIR` is that path: Chromium makes its single-instance socket in `TMPDIR`, and a Unix socket path holds 107 bytes, so a path below a long home would stop the app. Without bubblewrap there is no view: `TMPDIR` is the folder itself, a long path, and an app that makes a socket there fails when the home is over about 60 bytes), for the large and the shared temporary files (the
 local sockets and lock files of Qt and Electron use `TMPDIR`), and `/dev/shm`, the folder `/dev/shm/panpak-<uid>/<id>` of the system's own `/dev/shm`
 (the runtime folder if that cannot be used: it is not there, or the folder is not ours), instead of the whole `/dev/shm`. It is on the file system of the
 system's `/dev/shm`, with its size (Chromium fails with a small one, as in a container with 64 MB), and not in `$XDG_RUNTIME_DIR`, which is small and holds the sockets of the session.
-While the app runs the outer stub looks at `/tmp` every two seconds; when less than 2 percent is free it says so once, in the log and in a notification of the desktop, in plain words (with the size of the file system: the cap of the tmpfs, or the system's `/dev/shm`, which other programs use too). Each runtime holds a shared `flock` on `panpak/<id>/lock` while it runs. A runtime
+While the app runs the outer stub looks at `/tmp` every two seconds; when less than 2 percent is free it says so once, in the log and in a notification of the desktop, in plain words (with the size of the file system: the cap of the tmpfs, or the system's `/dev/shm`, which other programs use too). Each copy says it for itself: when the system's `/dev/shm` is full, each running copy of each app in the view says it once.
+The running copies can change what is in the shared `/tmp`, so the view makes no mount point in it: the X11 sockets go in a small tmpfs of
+each copy at `/tmp/.X11-unix`, mounted at every start, so that no copy can put a link at that name; a view that mounts anything else below
+`/tmp` (a socket of `sockets_allow`, a granted folder there) keeps a `/tmp` of its own. The client opens these folders, checks them and
+empties them through descriptors, never following a link. What a copy that was killed left in `/tmp` stays in memory until the next start
+of the app, `panpak remove`, or a restart of the computer. An app without the view (a converted app the person allowed, §7.9) can write
+the system's `/dev/shm`, so it reaches the shared `/tmp` and `/dev/shm` of the apps in the view at their known paths (THREAT-MODEL.md
+KL-13). Each runtime holds a shared `flock` on `panpak/<id>/lock` while it runs. A runtime
 that gets the exclusive lock (no copy is alive) first empties the folders without following links, and the last copy to end
 empties `/tmp` and `TMPDIR` again, so what an app forgot does not stay in memory or on disk. This does not make two copies see each other's System V
 IPC objects: that depends on the IPC namespace (§9.2). With `x11 = true` the namespace is shared and,

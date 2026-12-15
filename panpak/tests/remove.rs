@@ -331,6 +331,43 @@ fn remove_takes_the_app_away_and_keeps_the_data_and_a_reinstall_works() {
     assert!(text(&cli(&e.home, &["list"])).contains(A));
 }
 
+/// The shared `/tmp` and `/dev/shm` of an app in the view are in the system's `/dev/shm`, which these tests share with every program of
+/// the user: an id of this test only.
+#[test]
+fn the_folders_of_the_app_in_the_system_shm_go_with_it() {
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+    const C: &str = "org.example.removeshm";
+    // SAFETY: geteuid(2) cannot fail.
+    let uid = unsafe { libc::geteuid() };
+    let mut made = Vec::new();
+    for top in [format!("panpak-{uid}-tmp"), format!("panpak-{uid}")] {
+        let top = PathBuf::from("/dev/shm").join(top);
+        let _ = fs::DirBuilder::new().mode(0o700).create(&top);
+        let Ok(m) = fs::symlink_metadata(&top) else {
+            eprintln!("skipped: no /dev/shm");
+            return;
+        };
+        if !m.is_dir() || m.uid() != uid || m.mode() & 0o077 != 0 {
+            eprintln!(
+                "skipped: {} is not a private folder of this user",
+                top.display()
+            );
+            return;
+        }
+        let d = top.join(C);
+        fs::create_dir_all(d.join("sub")).unwrap();
+        fs::write(d.join("sub/file"), "x").unwrap();
+        made.push(d);
+    }
+    let e = env("system-shm");
+    e.install(C, "1", "c");
+    let o = e.remove(&[C]);
+    assert!(o.status.success(), "{}", text(&o));
+    for d in &made {
+        assert!(!d.exists(), "{} is left", d.display());
+    }
+}
+
 #[test]
 fn a_running_copy_stops_the_removal_and_nothing_is_touched() {
     let e = env("alive");

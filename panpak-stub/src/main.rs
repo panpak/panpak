@@ -4277,8 +4277,9 @@ fn check_farm(tree: &Path, farm: &Path, root_hex: &str) -> Result<()> {
 fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
     let perms = ctx.man.permissions.as_ref();
     let x11 = perms.is_some_and(|p| p.x11 == Some(true));
-    // `/tmp` of the view is a small tmpfs (memory, with a cap). TMPDIR is the folder for large temporary files, on disk, in the cache of the
-    // app (`~/.cache/tmp` in the view): `real_main` set it from the folders as the view shows them.
+    // `/tmp` of the view is memory: the folder of the app in the system's /dev/shm, or a tmpfs of this copy with a cap. TMPDIR is the folder
+    // for large temporary files, on disk, in the cache of the app (`/var/tmp` in the view): `real_main` set it from the folders as the view
+    // shows them.
     // Sockets: the ones the manifest lists and the ones every app gets. Only existing ones.
     let mut sockets = Vec::new();
     for s in perms
@@ -4532,7 +4533,7 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         .unwrap_or(false);
     let (app_name, started) = (ctx.man.app.name.clone(), std::time::SystemTime::now());
     stage("shared folders");
-    let plan = view::ViewPlan {
+    let mut plan = view::ViewPlan {
         root: view::root_layout(Path::new("/")),
         hidden: ctx.hidden.clone(),
         tmp_size: view::TMP_SIZE,
@@ -4561,6 +4562,12 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         stub,
         fd: -1,
     };
+    // A mount point that bubblewrap makes in the shared /tmp is made in a folder that the running copies can change: such a view keeps
+    // a /tmp of its own (PANPAK-FORMAT.md section 9.4).
+    if plan.shared_tmp.is_some() && view::makes_points_in_tmp(&plan) {
+        eprintln!("panpak: /tmp is not shared with the other copies of the app: the view mounts files of its own in /tmp");
+        plan.shared_tmp = None;
+    }
     // Landlock inside the view also lets the app write in its runtime folder (a tmpfs of its own). The two roots of the
     // app are the home (with the cache in it) there.
     let mut job_rw: Vec<PathBuf> = ctx

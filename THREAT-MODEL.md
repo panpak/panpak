@@ -231,15 +231,18 @@ installed app follows the same rule.
     of the session), which usually makes it useless rather than dangerous. An `xdg-open` at a path that
     is not in the `PATH` of the outer runtime is not replaced either.
   - *Without the isolated view* nothing is intercepted; the app runs the system `xdg-open` inside Landlock.
-- **Copies of the same app** share `/tmp` and `/dev/shm` of their own (not of the machine). The
-  shared folder is 0700 in the runtime folder of the user: another user does not reach it, another app does not
-  know its path or see it in the view. A copy can read and replace the files of another copy of the same
+- **Copies of the same app** share `/tmp` and `/dev/shm` of their own (not of the machine): the folders
+  `panpak-<uid>-tmp/<id>` and `panpak-<uid>/<id>` of the system's `/dev/shm`, 0700 below a top folder 0700 of the user. Another user
+  does not reach them; another app does not see them in the view. The paths can be guessed: an app without the view (only a converted
+  app the person allowed, which is not isolated) can write the system's `/dev/shm` and so reach them. If another user made the top
+  folder first, it is not used: each copy has a `/tmp` of its own, and two copies do not meet there. A copy can read and replace the files of another copy of the same
   app: they are the same app with the same rights. Without `x11 = true` two copies each have their own IPC
   namespace and a single-instance guard based on System V IPC does not see the other copy (known limit).
 
 ### 2.4 Removal (tested in panpak/tests/remove.rs)
 
-The folders that `panpak remove` deletes in (the store, `userdata`, the cache, the runtime folder) can be written
+The folders that `panpak remove` deletes in (the store, `userdata`, the cache, the runtime folder, the folders of the app in the
+system's `/dev/shm`) can be written
 by the user and by any program that runs as the user, including another app whose permissions give it a `home_paths`
 entry. A link put in place of a folder must not make the command delete something else.
 
@@ -515,7 +518,7 @@ properties filter and the category `camera` are implemented; `remote_desktop` is
 
   **The isolated view.** The stub runs `/usr/bin/bwrap` (a fixed path, never `PATH`, and it
   must not be writable by others) with: a new tmpfs as `/` (read-only) in which only `/usr`, `/etc` and `/sys` of the host (read-only), the Nix and Guix stores, the top-level links (`/bin`, `/lib*`, `/home` when it is a link) and `/dev` as it is are put; `/var` is a new empty tmpfs with the links `/var/run` and `/var/lock`; `/opt`, `/srv`, `/mnt`, `/media`, `/root`, `/boot` and `/snap` do not exist; a new `/proc`; new
-  tmpfs for `/tmp` and `/run`; an empty tmpfs on `$HOME`, made read-only after the binds,
+  tmpfs for `/run`; `/tmp` is the folder of the app that its copies share (§2.2), or a tmpfs of its own when that folder cannot be used; an empty tmpfs on `$HOME`, made read-only after the binds,
   with only these paths put back: the app folders (writable), the `home_paths` (as declared), the
   settings Landlock lets the app read (read-only, those that exist), with X11 the Xauthority file
   (read-only), a file opened with `panpak open` (as granted), and from the store only the tree of the
@@ -543,7 +546,7 @@ properties filter and the category `camera` are implemented; `remote_desktop` is
   not reach an app started from it, but it ends the stub, which ends the app);
   `--die-with-parent`; `--unshare-net` when the manifest asks for no network (the app keeps a loopback
   interface and nothing else; path sockets, which the view mounts, do not depend on it).
-  `TMPDIR` is `/tmp` there, a tmpfs of its own.
+  `TMPDIR` is `/var/tmp` there, the folder `tmp` of the cache of the app, on disk.
   Landlock is applied on top, inside the view, so the two layers add up: the view makes the
   folder read-only, Landlock decides what may be read at all (the user's secrets are not in the view at all; what is in it and Landlock does not allow, such as the tree of another path, gets `EACCES`).
 
@@ -1040,10 +1043,16 @@ Status of the project: pre-beta.
 - **KL-13 Shared `/tmp`.** Without the view, `/tmp` is the machine's `/tmp`: visible and
   writable by every process of the user, with the usual race and link attacks on
   predictable names. On Landlock V9 the sockets in it can be reached (measured: the X server and the session manager). In the view it is
-  shared only among copies of the same app: a folder of the system's `/dev/shm` (`panpak-<uid>-tmp/<id>`, private to the person), so
-  their single-instance pipes and sockets meet, as they do without the view; the last copy to end empties it. It is memory without a
-  cap of its own, as the `/dev/shm` of the app already was: an app can fill the system's `/dev/shm` (half of the memory by default).
-  Where that folder cannot be used each copy has a tmpfs of its own with a cap of 256 MiB. See §3.
+  shared among the copies of the same app: a folder of the system's `/dev/shm` (`panpak-<uid>-tmp/<id>`, private to the person), so
+  their single-instance pipes and sockets meet, as they do without the view; the last copy to end empties it. No other app in the view
+  sees it. An app without the view (only a converted app that the person allowed, which is not isolated, KL-4) can write the system's
+  `/dev/shm`, and the path is known: it can connect to the single-instance sockets of an app in the view, or put its own there, and it
+  reaches the `/dev/shm` of the apps in the view the same way. It is memory without a cap of its own, as the `/dev/shm` of the app
+  already was: an app can fill the system's `/dev/shm` (half of the memory by default), and what a copy that was killed left stays in
+  memory until the next start of the app, its removal or a restart. A copy can change what is in the folder while another starts, so
+  the view makes no mount point in it (the X11 sockets go in a tmpfs of each copy at `/tmp/.X11-unix`; a view that mounts anything
+  else below `/tmp` keeps a `/tmp` of its own), and the client empties it through descriptors without following links. Where that
+  folder cannot be used each copy has a tmpfs of its own with a cap of 256 MiB. See §3.
 - **KL-14 `rw` home paths are open to the whole user session.** An `rw` path from
   `home_paths` or `xdg_dirs` is readable and writable by the app and by every other process
   of the user. The list of refused places is incomplete by nature. `install` lists the access (Attention for a folder, High risk for the whole

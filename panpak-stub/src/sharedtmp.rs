@@ -9,10 +9,12 @@
 //! the folders (files left by a copy that was killed), and the last copy to end empties `/tmp` and the disk folder.
 //! Rules: PANPAK-FORMAT.md §9.4.
 use anyhow::{Context, Result};
+use panpak_core::safefs::{Dir, Kind};
 use std::{
+    ffi::OsStr,
     fs::{self, File, OpenOptions},
     os::unix::{
-        fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
+        fs::{DirBuilderExt, OpenOptionsExt},
         io::AsRawFd,
     },
     path::{Path, PathBuf},
@@ -62,41 +64,69 @@ pub fn system_tmp(app_id: &str) -> Option<PathBuf> {
 }
 
 fn in_system_shm(suffix: &str, app_id: &str) -> Option<PathBuf> {
-    let uid = unsafe { libc::geteuid() };
-    let top = Path::new("/dev/shm").join(format!("panpak-{uid}{suffix}"));
-    let dir = top.join(app_id);
-    private_dir(&dir).ok()?;
-    let ours = |p: &Path| {
-        fs::symlink_metadata(p)
-            .map(|m| m.is_dir() && m.uid() == uid && m.mode() & 0o077 == 0)
-            .unwrap_or(false)
-    };
-    (ours(&top) && ours(&dir)).then_some(dir)
+    // SAFETY: geteuid(2) cannot fail.
+    in_system_shm_at(
+        Path::new("/dev/shm"),
+        unsafe { libc::geteuid() },
+        suffix,
+        app_id,
+    )
 }
 
-/// Empty a folder without following links, and make sure it exists (0700).
-fn reset(p: &Path) -> Result<()> {
-    match fs::symlink_metadata(p) {
-        Ok(m) if m.is_dir() => {
-            for e in fs::read_dir(p)?.flatten() {
-                let path = e.path();
-                let r = if e.file_type().is_ok_and(|t| t.is_dir()) {
-                    fs::remove_dir_all(&path)
-                } else {
-                    fs::remove_file(&path)
-                };
-                if let Err(err) = r {
-                    eprintln!("panpak: cannot remove {}: {err}", path.display());
-                }
-            }
-        }
-        Ok(_) => {
-            fs::remove_file(p).with_context(|| format!("remove {}", p.display()))?;
-        }
-        // Not there (or not readable): `private_dir` creates it and reports any failure.
-        Err(_) => {}
+/// `<root>/panpak-<uid><suffix>/<app id>`, made 0700 if it is not there, through descriptors: no link is followed, and both
+/// folders must be folders of `uid` that nobody else can enter. Otherwise None (another user made the top folder first).
+fn in_system_shm_at(root: &Path, uid: u32, suffix: &str, app_id: &str) -> Option<PathBuf> {
+    let top_name = format!("panpak-{uid}{suffix}");
+    let ours = |d: &Dir| {
+        d.fstat()
+            .is_ok_and(|s| s.kind == Kind::Dir && s.uid == uid && s.mode & 0o077 == 0)
+    };
+    let top = Dir::open_path(root)
+        .ok()?
+        .create_dir(OsStr::new(&top_name))
+        .ok()?;
+    if !ours(&top) {
+        return None;
     }
-    private_dir(p)
+    let dir = top.create_dir(OsStr::new(app_id)).ok()?;
+    ours(&dir).then(|| root.join(top_name).join(app_id))
+}
+
+/// Empty a folder and make sure it exists (0700), through a descriptor of the folder above it: a link in its place, or one that
+/// replaces it while it is emptied, is removed and never followed (an app without the view can write in the system's `/dev/shm`).
+fn reset(p: &Path) -> Result<()> {
+    let (above, name) = above(p)?;
+    let r = above
+        .remove_all(name)
+        .with_context(|| format!("empty {}", p.display()))?;
+    for f in &r.failures {
+        eprintln!("panpak: cannot remove in {}: {f}", p.display());
+    }
+    above
+        .create_dir(name)
+        .with_context(|| format!("create {}", p.display()))?;
+    Ok(())
+}
+
+/// Make sure a folder exists (0700), without following a link in its place.
+fn ensure(p: &Path) -> Result<()> {
+    let (above, name) = above(p)?;
+    above
+        .create_dir(name)
+        .with_context(|| format!("create {}", p.display()))?;
+    Ok(())
+}
+
+/// The folder above `p` (made if it is not there), opened without following a link in its own place, and the name of `p` in it.
+fn above(p: &Path) -> Result<(Dir, &OsStr)> {
+    let (Some(parent), Some(name)) = (p.parent(), p.file_name()) else {
+        anyhow::bail!("no folder above {}", p.display());
+    };
+    if fs::symlink_metadata(parent).is_err() {
+        private_dir(parent)?;
+    }
+    let d = Dir::open_path(parent).with_context(|| format!("open {}", parent.display()))?;
+    Ok((d, name))
 }
 
 /// The shared lock of an installed app, taken before anything of the app is read from the store. `panpak remove`
@@ -161,7 +191,7 @@ pub fn prepare(
         if alone {
             reset(dir)?;
         } else {
-            private_dir(dir)?;
+            ensure(dir)?;
         }
     }
     anyhow::ensure!(flock(&lock, libc::LOCK_SH), "cannot take the shared lock");
@@ -468,5 +498,73 @@ mod tests {
         let _ = fs::remove_file(&mark);
         fs::remove_dir_all(&base).unwrap();
         let _ = fs::remove_dir_all(&disk);
+    }
+
+    fn scratch(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("panpak-sharedtmp-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        private_dir(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn a_link_in_place_of_the_folder_is_removed_and_never_followed() {
+        let d = scratch("link");
+        let target = d.join("target");
+        private_dir(&target).unwrap();
+        fs::write(target.join("keep"), b"x").unwrap();
+        let p = d.join("tmp");
+        std::os::unix::fs::symlink(&target, &p).unwrap();
+        reset(&p).unwrap();
+        assert!(
+            fs::symlink_metadata(&p).unwrap().is_dir(),
+            "a real folder now"
+        );
+        assert_eq!(fs::read_dir(&p).unwrap().count(), 0);
+        assert!(
+            target.join("keep").exists(),
+            "the target of the link is not emptied"
+        );
+        // A later copy does not follow one either: it refuses.
+        fs::remove_dir(&p).unwrap();
+        std::os::unix::fs::symlink(&target, &p).unwrap();
+        assert!(ensure(&p).is_err());
+        assert!(target.join("keep").exists());
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn the_folders_in_the_system_shm_must_be_private_folders_of_the_user() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let root = scratch("shm");
+        let uid = fs::metadata(&root).unwrap().uid();
+        let dir = in_system_shm_at(&root, uid, "-tmp", "org.example.app").unwrap();
+        assert_eq!(dir, root.join(format!("panpak-{uid}-tmp/org.example.app")));
+        for p in [dir.parent().unwrap(), dir.as_path()] {
+            assert_eq!(fs::metadata(p).unwrap().permissions().mode() & 0o777, 0o700);
+        }
+        // Another owner: refused.
+        assert!(in_system_shm_at(&root, uid + 1, "-tmp", "org.example.app").is_none());
+        // A top folder that others can enter: refused.
+        let top = root.join(format!("panpak-{uid}-tmp"));
+        fs::set_permissions(&top, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(in_system_shm_at(&root, uid, "-tmp", "org.example.app").is_none());
+        fs::set_permissions(&top, fs::Permissions::from_mode(0o700)).unwrap();
+        // The folder of the app open to others: refused.
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(in_system_shm_at(&root, uid, "-tmp", "org.example.app").is_none());
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+        // A link in place of the folder of the app, or of the top folder: refused, and nothing is made where it points.
+        let elsewhere = root.join("elsewhere");
+        private_dir(&elsewhere).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, top.join("org.example.other")).unwrap();
+        assert!(in_system_shm_at(&root, uid, "-tmp", "org.example.other").is_none());
+        std::os::unix::fs::symlink(&top, root.join(format!("panpak-{uid}-x"))).unwrap();
+        assert!(in_system_shm_at(&root, uid, "-x", "org.example.app2").is_none());
+        assert!(
+            !top.join("org.example.app2").exists()
+                && fs::read_dir(&elsewhere).unwrap().count() == 0
+        );
+        fs::remove_dir_all(&root).unwrap();
     }
 }

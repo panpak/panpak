@@ -412,7 +412,7 @@ pub struct ViewPlan {
     pub var_tmp: Option<PathBuf>,
     /// The name of the app to name in the notice when its `/tmp` is full; None: nobody watches.
     pub watch_tmp: Option<String>,
-    /// A folder of the host mounted as `/dev/shm`, shared by the copies of one app. None: the host's `/dev/shm`.
+    /// A folder of the host mounted as `/dev/shm`, shared by the copies of one app. None: the `/dev/shm` that bubblewrap makes in its own `/dev`.
     pub shared_shm: Option<PathBuf>,
     /// The manifest asks for X11: the IPC namespace stays shared (MIT-SHM).
     pub x11_access: bool,
@@ -432,6 +432,45 @@ pub struct ViewPlan {
 
 fn os(s: &str) -> OsString {
     OsString::from(s)
+}
+
+/// The folder of the local X11 sockets, and the size of the tmpfs a copy gets there when `/tmp` is shared (room for the mount points only).
+pub const X11_DIR: &str = "/tmp/.X11-unix";
+const X11_DIR_SIZE: u64 = 64 * 1024;
+
+/// Whether bubblewrap would make a mount point or a link below `/tmp` for this plan, other than the X11 sockets in `/tmp/.X11-unix`.
+/// With a shared `/tmp` such a point would be made in a folder that the running copies of the app can change, and bubblewrap
+/// follows a link there: then `/tmp` must not be shared. A path with `..` counts as below `/tmp`.
+pub fn makes_points_in_tmp(plan: &ViewPlan) -> bool {
+    let under = |p: &Path| {
+        p.starts_with("/tmp")
+            || p.components()
+                .any(|c| matches!(c, std::path::Component::ParentDir))
+    };
+    let x11_ok = |p: &Path| {
+        p.parent() == Some(Path::new(X11_DIR))
+            && !p
+                .components()
+                .any(|c| matches!(c, std::path::Component::ParentDir))
+    };
+    plan.sockets.iter().any(|p| under(p))
+        || plan.x11.iter().any(|p| !x11_ok(p))
+        || plan.binds.iter().any(|b| under(&b.path))
+        || plan.mounts.iter().any(|m| under(&m.dest))
+        || plan.symlinks.iter().any(|(_, l)| under(l))
+        || plan.ro_run_dirs.iter().any(|p| under(p))
+        || plan.hidden.iter().any(|p| under(p))
+        || plan
+            .layers
+            .dirs
+            .iter()
+            .chain(&plan.layers.files)
+            .any(|m| under(&m.dest))
+        || plan.layers.hidden.iter().any(|p| under(p))
+        || plan.cameras.iter().any(|p| under(p))
+        || plan.home.as_deref().is_some_and(under)
+        || plan.runtime_dir.as_deref().is_some_and(under)
+        || plan.tree_link.as_deref().is_some_and(under)
 }
 
 /// The arguments of `bwrap`. Pure: the same plan gives the same arguments.
@@ -544,7 +583,18 @@ fn view_args(plan: &ViewPlan) -> Vec<OsString> {
         ]);
     }
     match &plan.shared_tmp {
-        Some(dir) => a.extend([os("--bind"), dir.as_os_str().into(), os("/tmp")]),
+        // The running copies can change the shared folder, and bubblewrap follows links when it makes a mount point: no point is made
+        // in it. The X11 sockets go in a small tmpfs of this copy at `/tmp/.X11-unix`, made at every start, so that in the view of each
+        // copy that name is a mount point, which the app can neither rename nor remove (`makes_points_in_tmp`).
+        Some(dir) => a.extend([
+            os("--bind"),
+            dir.as_os_str().into(),
+            os("/tmp"),
+            os("--size"),
+            X11_DIR_SIZE.to_string().into(),
+            os("--tmpfs"),
+            os(X11_DIR),
+        ]),
         None => a.extend([
             os("--size"),
             plan.tmp_size.to_string().into(),
@@ -2069,10 +2119,63 @@ mod tests {
             "no tmpfs over the shared folder"
         );
         assert!(dev < tmp, "after the device tree");
-        assert!(
-            tmp < pos(&a, &["--bind", "/tmp/.X11-unix/X0", "/tmp/.X11-unix/X0"]).unwrap(),
-            "the socket of X11 is mounted over it, not under it"
+        // No mount point in the shared folder: the socket of X11 goes in a tmpfs of this copy, mounted right after it.
+        let x11_dir = pos(&a, &["--size", "65536", "--tmpfs", "/tmp/.X11-unix"]).unwrap();
+        assert_eq!(
+            x11_dir,
+            tmp + 3,
+            "the tmpfs of the X11 sockets comes right after /tmp"
         );
+        assert!(
+            x11_dir < pos(&a, &["--bind", "/tmp/.X11-unix/X0", "/tmp/.X11-unix/X0"]).unwrap(),
+            "the socket of X11 is mounted in it, not under it"
+        );
+        // Also without X11: the name stays a mount point in the view, for the copies that have it.
+        p.x11.clear();
+        assert!(pos(&strings(&p), &["--tmpfs", "/tmp/.X11-unix"]).is_some());
+    }
+
+    #[test]
+    fn only_the_x11_sockets_may_be_put_below_a_shared_tmp() {
+        let base = || {
+            let mut p = plan();
+            p.x11 = vec!["/tmp/.X11-unix/X0".into(), "/tmp/.X11-unix/X12".into()];
+            p
+        };
+        assert!(!makes_points_in_tmp(&plan()));
+        assert!(
+            !makes_points_in_tmp(&base()),
+            "the X11 sockets go in their own tmpfs"
+        );
+        for bad in ["/tmp/.X11-unix/../x", "/tmp/other/X0", "/run/X0"] {
+            let mut q = base();
+            q.x11 = vec![bad.into()];
+            assert!(makes_points_in_tmp(&q), "{bad}");
+        }
+        let mut q = base();
+        q.sockets = vec!["/tmp/.ICE-unix/12".into()];
+        assert!(makes_points_in_tmp(&q), "a socket of sockets_allow in /tmp");
+        let mut q = base();
+        q.sockets = vec!["/run/user/1000/../../tmp/s".into()];
+        assert!(
+            makes_points_in_tmp(&q),
+            "a path with .. counts as below /tmp"
+        );
+        let mut q = base();
+        q.binds = vec![Bind {
+            path: "/tmp/work".into(),
+            rw: true,
+        }];
+        assert!(makes_points_in_tmp(&q), "a granted folder in /tmp");
+        let mut q = base();
+        q.symlinks = vec![("/x".into(), "/tmp/l".into())];
+        assert!(makes_points_in_tmp(&q), "a link made in /tmp");
+        let mut q = base();
+        q.home = Some("/tmp/home".into());
+        assert!(makes_points_in_tmp(&q), "a home in /tmp");
+        let mut q = base();
+        q.runtime_dir = Some("/tmp/run".into());
+        assert!(makes_points_in_tmp(&q), "a runtime folder in /tmp");
     }
 
     #[test]
