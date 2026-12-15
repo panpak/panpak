@@ -184,7 +184,8 @@ before the reasons of the app, and never "Full isolation"; without Landlock or t
 person, which the `permissions` field lists. A permission of the level Not isolated (the app asks to run with full access to the computer, or the bus of the
 whole desktop) makes the line "No isolation" and the field `none` on every system where apps start, also without the view, and the list of
 what the app cannot do is empty: such an app can leave what the system keeps. Where apps do not start the line is "Not available" and the
-field `unavailable`, as for every app.
+field `unavailable`, as for every app. Without the view below Landlock V9 the list of what the app cannot do is empty for every app, and the
+technical line says that the session bus is in reach by its path (KL-4).
 At start the stub refuses a path that is, or has above it, a symbolic link.
 Landlock ties each rule to the folder opened when the rules are built, so
 replacing a path by a link afterwards does not widen the access. An `rw` path is
