@@ -1,8 +1,8 @@
 
 ===== the stub files of the isolated home
 $ ls -l /home/user/panpak-bench/v9bus/home/.local/share/panpak/runtimes
-totale 0
-drwxr-xr-x. 1 user user 22 15 dic 17.54 2
+total 0
+drwxr-xr-x. 1 user user 22 Dec 15 17:54 2
 [exit 0]
 $ sha256sum /home/user/panpak-bench/v9bus/home/.local/share/panpak/runtimes/2/panpak-stub /home/user/panpak-bench/v9bus/home/.local/share/panpak/bin/panpak-stub /home/user/panpak-bench/v9bus/bin/panpak-stub
 afa3ceb61295a7eee13d415987236ea8e3f51e73f8575103a7dd329d61bb13ab  /home/user/panpak-bench/v9bus/home/.local/share/panpak/runtimes/2/panpak-stub
@@ -12,12 +12,12 @@ afa3ceb61295a7eee13d415987236ea8e3f51e73f8575103a7dd329d61bb13ab  /home/user/pan
 
 ===== X11 servers and cookies on the host (outside the sandbox)
 $ ls -l /tmp/.X11-unix
-totale 0
-srwxr-xr-x. 1 user user 0 15 dic 17.54 X0
-srwxr-xr-x. 1 user user 0 15 dic 17.54 X1
+total 0
+srwxr-xr-x. 1 user user 0 Dec 15 17:54 X0
+srwxr-xr-x. 1 user user 0 Dec 15 17:54 X1
 [exit 0]
 $ sh -c ls -l /run/user/1000 | grep -i xauth
--rw-------. 1 user user 200 15 dic 17.54 xauth_LlhPov
+-rw-------. 1 user user 200 Dec 15 17:54 xauth_LlhPov
 [exit 0]
 $ sh -c ps -eo pid,args | grep "[X]wayland"
    1286 /usr/bin/Xwayland :0 -auth /run/user/1000/xauth_LlhPov -listenfd 8 -listenfd 9 -displayfd 95 -wm 97 -initfd 11 -rootless

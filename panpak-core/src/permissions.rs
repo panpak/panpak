@@ -703,7 +703,8 @@ pub fn cannot(lang: Option<&Catalog>, man: &Manifest, enf: Enforced) -> Vec<Stri
                     .flatten()
                     .any(|s| crate::is_pulse_socket(s))
         });
-    // Path sockets (closed above) and abstract sockets both closed: the session bus, the X server and the agents are out of reach.
+    // Abstract sockets closed by the Landlock scope. With the path sockets closed too (above) the session bus and the sockets under /run are
+    // out of reach; the X server is so only in the view (below).
     let sockets_closed = enf.abstract_blocked(x11);
     // Without the view (so on V9 here) the shared /tmp is read-write, which at V9 includes connecting to the sockets in it: the X server,
     // which accepts the app with the cookie it reads under /run, and the session manager (THREAT-MODEL.md KL-4). Removing a reassurance needs

@@ -488,7 +488,7 @@ properties filter and the category `camera` are implemented; `remote_desktop` is
   One function (`panpak_core::socket_isolation`) decides from the kernel, the isolated
   view and the permissions whether an app is isolated from local sockets, and reports
   which layers are active. `panpak doctor` and `install` show them ("isolation layers:
-  ..."); `install` and `update` print "WARNING: on this kernel the sandbox cannot block
+  ..."); `install`, `update` and `inspect` (and `doctor`, for the machine) print "WARNING: on this kernel the sandbox cannot block
   local sockets (D-Bus, ssh-agent, gpg-agent): this app is only partially isolated" when
   no layer blocks path sockets, a warning about abstract sockets when X11 access (or
   a kernel below Landlock V6) leaves them open, and a warning about the shared /tmp when
@@ -819,7 +819,7 @@ Status of the project: pre-beta.
   kernel below V9 the list of what the app cannot do is empty: through the session bus the user's systemd would start a program outside
   the sandbox, with the files and the network of the person, so neither "It cannot see your documents" nor "It cannot open TCP
   connections" holds. This is the case of Ubuntu 24.04 as installed, where the bubblewrap profile is off. With Landlock V9 the session
-  bus, the agents and the sound server under /run are out of reach (checked on Fedora 45, kernel 7.2.15:
+  bus, ssh-agent and the sound server under /run are out of reach (checked on Fedora 45, kernel 7.2.15:
   `docs/bench-data/v9-bus-without-view-2026-12-15/`), but the shared /tmp is not: there the app reaches the X server, which accepts it
   with the cookie the app can read under /run. So the list leaves out other apps and the desktop, and `install`, `update`, `inspect` and
   `doctor` print a warning on the shared /tmp. See §3 ("Not available").

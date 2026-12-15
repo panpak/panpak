@@ -1047,8 +1047,9 @@ accept them: with `--yes` and new permissions the client stops with an
 error that names the explicit option.
 
 `install` and `update` MUST also print a warning when the app is not
-isolated from local sockets: on a kernel without Landlock V9 (D-Bus,
-ssh-agent and gpg-agent sockets cannot be blocked), when the manifest lists a
+isolated from local sockets: on a kernel without Landlock V9 and without the isolated view (D-Bus,
+ssh-agent and gpg-agent sockets cannot be blocked), on Landlock V9 without the isolated view (the
+sockets of the shared /tmp are not blocked, §9.2), when the manifest lists a
 D-Bus socket, and when it asks for X11 (abstract sockets stay open).
 
 ### 3.4 Update HTTP transport [NORMATIVE]
@@ -2475,9 +2476,9 @@ ssh-agent, audio servers) with independent layers, and uses every layer the mach
 2. *Landlock*, as in §9, applied inside the view when there is one. With Landlock V9 (path
    sockets) the sockets of the policy get a `ResolveUnix` rule and every other path socket is denied outside the folders the app may
    write; without the view these include the shared /tmp (layer 3).
-3. *None*: the runtime starts the app with Landlock alone, as before the view existed, and `install`,
-   `update` and `doctor` MUST say that path sockets are not blocked; on Landlock V9 they MUST say that the sockets of the shared /tmp
-   are not blocked. A package made by `panpak build` does not start on this layer
+3. *None*: the runtime starts the app with Landlock alone, as before the view existed. Below Landlock V9 `install`, `update` and
+   `doctor` MUST say that path sockets are not blocked; on Landlock V9 they MUST say that the sockets of the shared /tmp are not
+   blocked. A package made by `panpak build` does not start on this layer
    (its programs name `/t/.farm/loader`, §7.4).
 
 On top of the view there is an optional fourth layer, the filtered session bus (§9.5). Without it the app

@@ -8,8 +8,8 @@
   open TCP connections to the network." for an app without those permissions, and the technical line of `install`, `update` and `inspect`
   said "session bus: none (no isolated view)" (`doctor`: "apps get no session bus"). The case is Ubuntu 24.04 as installed (the bubblewrap
   profile is off) on any kernel before Linux 7.1. The first line still says "Reduced isolation", and the warning about local sockets stays.
-  Without the view on Landlock V9 the session bus and the other sockets under /run are out of reach, but the shared /tmp is not: the X
-  server there accepts the app (measured, `docs/bench-data/v9-bus-without-view-2026-12-15/`). So the list no longer says "It cannot watch
+  Without the view on Landlock V9 the session bus, ssh-agent and the sound server under /run were out of reach in the measure, but the
+  shared /tmp is not: the X server there accepts the app (measured, `docs/bench-data/v9-bus-without-view-2026-12-15/`). So the list no longer says "It cannot watch
   other apps or read what you type in them." nor "It cannot control your other apps or the services of your desktop." there, and
   `install`, `update`, `inspect` and `doctor` print "WARNING: without the isolated view the app shares /tmp with your other programs and
   can connect to the sockets in it, such as the X server and the session manager" (`doctor`: NOTE instead of OK for local sockets).

@@ -20,12 +20,12 @@ $ cat /proc/sys/user/max_user_namespaces
 15344
 [exit 0]
 $ ls -l /run/user/1000/bus /tmp/.X11-unix
-srw-rw-rw-. 1 user user  0 15 dic 17.54 /run/user/1000/bus
+srw-rw-rw-. 1 user user  0 Dec 15 17:54 /run/user/1000/bus
 
 /tmp/.X11-unix:
-totale 0
-srwxr-xr-x. 1 user user 0 15 dic 17.54 X0
-srwxr-xr-x. 1 user user 0 15 dic 17.54 X1
+total 0
+srwxr-xr-x. 1 user user 0 Dec 15 17:54 X0
+srwxr-xr-x. 1 user user 0 Dec 15 17:54 X1
 [exit 0]
 host namespaces: user=user:[4026531837] mnt=mnt:[4026531832] net=net:[4026531833]
 $ sha256sum panpak panpak-stub
@@ -38,8 +38,8 @@ afa3ceb61295a7eee13d415987236ea8e3f51e73f8575103a7dd329d61bb13ab  panpak-stub
 listener /tmp/panpak-v9probe.sock pid 1879
 listener /var/tmp/panpak-v9probe.sock pid 1880
 $ ls -l /tmp/panpak-v9probe.sock /var/tmp/panpak-v9probe.sock
-srwxr-xr-x. 1 user user 0 15 dic 17.54 /tmp/panpak-v9probe.sock
-srwxr-xr-x. 1 user user 0 15 dic 17.54 /var/tmp/panpak-v9probe.sock
+srwxr-xr-x. 1 user user 0 Dec 15 17:54 /tmp/panpak-v9probe.sock
+srwxr-xr-x. 1 user user 0 Dec 15 17:54 /var/tmp/panpak-v9probe.sock
 [exit 0]
 
 ===== package
