@@ -182,7 +182,8 @@ The summary also says what the system keeps: without the isolated view, or below
 before the reasons of the app, and never "Full isolation"; without Landlock or the seccomp filter (no app starts) it says so. The `isolation` field of
 `inspect --json` gives the same cases of the system (`unavailable`, `reduced`), then `partial` (High level) or `full`; it does not count the folders of the
 person, which the `permissions` field lists. A permission of the level Not isolated (the app asks to run with full access to the computer, or the bus of the
-whole desktop) makes the line "No isolation" and the field `none`, whatever the system keeps: such an app can leave what the system keeps.
+whole desktop) makes the line "No isolation" and the field `none`, whatever the system keeps, and the list of what the app cannot do is
+empty: such an app can leave what the system keeps.
 At start the stub refuses a path that is, or has above it, a symbolic link.
 Landlock ties each rule to the folder opened when the rules are built, so
 replacing a path by a link afterwards does not widen the access. An `rw` path is
@@ -809,7 +810,7 @@ Status of the project: pre-beta.
   session bus and agents through their sockets, `/proc`, `/sys` and `/run` are readable,
   `/tmp` is shared with every process of the user, and UDP is open (KL-15). `doctor` says which layers are
   active and why the view is missing; `install` and `update` warn, and the first line of their summary says "Reduced isolation" with the
-  reason of the system, never "Full isolation" (§2.2). See §3 ("Not available").
+  reason of the system, never "Full isolation", or "No isolation" for an app with a permission of the level Not isolated (§2.2). See §3 ("Not available").
 - **KL-5 The bus is filtered only in the isolated view, and only with the needed system parts.** The filtered
   session bus (§3, "The filtered session bus") needs the isolated view, a systemd user manager, and
   `xdg-dbus-proxy` 0.1.5 or newer at a fixed path. Without one of them, or with a manifest that lists the
@@ -967,8 +968,8 @@ Status of the project: pre-beta.
   `home_paths` or `xdg_dirs` is readable and writable by the app and by every other process
   of the user. The list of refused places is incomplete by nature. `install` lists the access (Attention for a folder, High risk for the whole
   home and for places with passwords, keys or startup files), and the first line of its summary names the plain folders that the app can change, after
-  "Partial isolation" when a permission is High risk; on a system without the view or below Landlock V6 it begins with "Reduced isolation", and
-  where apps do not start it says "Not available". See §2.2.
+  "Partial isolation" when a permission is High risk; on a system without the view or below Landlock V6 it begins with "Reduced isolation",
+  with a permission of the level Not isolated "No isolation", and where apps do not start it says "Not available". See §2.2.
 
 **Network**
 
