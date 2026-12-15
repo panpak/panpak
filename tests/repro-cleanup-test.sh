@@ -10,7 +10,7 @@ pinned=$(sed -n 's/^ziglang==\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\).*/\1/p' "
 [ -n "$pinned" ] || { echo "FAIL: no pinned Zig version"; exit 1; }
 mkdir -p "$tmp/cargo/bin" "$tmp/home" "$tmp/cache"
 printf '#!/bin/sh\necho %s\n' "$pinned" >"$tmp/zig"
-# The fake cargo makes the two binaries in the folder it runs in. FAKE_CARGO says what else it does: ok (nothing), differ (the second build differs),
+# The fake cargo makes the three binaries in the folder it runs in. FAKE_CARGO says what else it does: ok (nothing), differ (the second build differs),
 # fail (exit 1), wait (say it started, then wait to be stopped).
 cat >"$tmp/cargo/bin/cargo" <<'EOF'
 #!/bin/sh
@@ -18,12 +18,12 @@ rel=target/x86_64-unknown-linux-musl/release
 mkdir -p "$rel"
 case "${FAKE_CARGO:-ok}" in
   fail) echo "error: fake failure"; exit 1 ;;
-  differ) echo "$PWD" >"$rel/panpak"; echo stub >"$rel/panpak-stub" ;;
+  differ) echo "$PWD" >"$rel/panpak"; echo stub >"$rel/panpak-stub"; echo helper >"$rel/panpak-sandbox-helper" ;;
   wait)
     echo $$ >"$FAKE_CARGO_PIDFILE"
     while [ ! -e "$FAKE_CARGO_STOP" ]; do sleep 0.1; done
     exit 1 ;;
-  *) echo binary >"$rel/panpak"; echo stub >"$rel/panpak-stub" ;;
+  *) echo binary >"$rel/panpak"; echo stub >"$rel/panpak-stub"; echo helper >"$rel/panpak-sandbox-helper" ;;
 esac
 EOF
 chmod +x "$tmp/zig" "$tmp/cargo/bin/cargo"

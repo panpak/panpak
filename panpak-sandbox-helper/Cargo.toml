@@ -1,0 +1,9 @@
+[package]
+name = "panpak-sandbox-helper"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "The sandbox helper of Panpak: no_new_privs, a fixed seccomp filter, then /usr/bin/bwrap (PANPAK-FORMAT.md §9.10)"
+
+[dependencies]
+panpak-core = { path = "../panpak-core" }

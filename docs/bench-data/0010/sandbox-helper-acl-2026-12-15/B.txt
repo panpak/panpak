@@ -1,0 +1,19 @@
+
+===== P5 new login: revocation with the group, with polkit, with setgid
+uid=1000(user) gid=1000(user) groups=1000(user),4(adm),24(cdrom),27(sudo),30(dip),46(plugdev),100(users),111(lpadmin),114(lxd),973(panpak)
+$ [this login (new)] helper --version
+bubblewrap 0.11.1
+  -> rc=0
+$ sudo -n gpasswd -d user panpak
+Removing user user from group panpak
+  -> rc=0
+$ [this login, after removal from the group] helper --version
+bubblewrap 0.11.1
+  -> rc=0
+$ [old session] pkexec helper after removal
+  -> rc=124
+$ [old session] sgcheck after removal
+sgcheck: uid=1000 user=user rgid=1000 egid=973 panpak=973 setgid-applied=yes member-in-db=no
+sgcheck: REFUSED (not a member in the user database)
+
+===== end B 2026-12-15T07:47:12+01:00

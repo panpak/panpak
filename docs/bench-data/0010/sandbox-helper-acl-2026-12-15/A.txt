@@ -1,0 +1,318 @@
+
+===== P0 baseline 2026-12-15T07:44:48+01:00
+VERSION="26.04.1 LTS (Resolute Raccoon)"
+7.0.0-44-generic
+uid=1000(user) gid=1000(user) groups=1000(user),4(adm),24(cdrom),27(sudo),30(dip),46(plugdev),100(users),111(lpadmin),114(lxd)
+  groups of gnome-shell: Groups:	4 24 27 30 46 100 111 114 1000 
+  groups of systemd --user: Groups:	4 24 27 30 46 100 111 114 1000 
+  old session: Groups:	4 24 27 30 46 100 111 114 1000 
+  newgrp: absent
+  sg: absent
+  pkexec: /usr/bin/pkexec
+  pkcon: absent
+  setfacl: /usr/bin/setfacl
+  strace: /usr/bin/strace
+  packagekit 1.3.4-3ubuntu1.2
+  polkitd 127-2ubuntu1.1
+kernel.yama.ptrace_scope = 1
+fs.protected_hardlinks = 1
+  account other created
+install-runtime: 0 ['WARNING: installing UNSIGNED runtime (local builds only)']
+runtime stub /home/user/panpak-bench/kt/home/.local/share/panpak/runtimes/2/panpak-stub 5cf6b9d83980383cbb15212a4ffe143b6df697d672b584b40bf9345350ca6b0b expected 5cf6b9d83980383cbb15212a4ffe143b6df697d672b584b40bf9345350ca6b0b
+install brave-deb-38b99df.panpak 0 ['note: copied panpak to /home/user/panpak-bench/kt/home/.local/share/panpak/bin/panpak (the menu action "Uninstall" runs it)']
+video devices: []
+
+===== P1 ACL on the folder
+$ sudo -n apt-get install -y -q ./panpak-acltest_1_amd64.deb
+Reading package lists...
+Building dependency tree...
+Reading state information...
+Solving dependencies...
+The following packages were automatically installed and are no longer required:
+  libflashrom1 libftdi1-2 libjcat1 linux-headers-7.0.0-30
+  linux-headers-7.0.0-30-generic linux-image-unsigned-7.0.0-30-generic
+  linux-main-modules-zfs-7.0.0-30-generic linux-modules-7.0.0-30-generic
+  linux-tools-7.0.0-30 linux-tools-7.0.0-30-generic
+Use 'sudo apt autoremove' to remove them.
+The following NEW packages will be installed:
+  panpak-acltest
+0 upgraded, 1 newly installed, 0 to remove and 0 not upgraded.
+Need to get 0 B/247 kB of archives.
+After this operation, 0 B of additional disk space will be used.
+Get:1 /home/user/panpak-bench/acl/panpak-acltest_1_amd64.deb panpak-acltest amd64 1 [247 kB]
+Selecting previously unselected package panpak-acltest.
+Preparing to unpack .../acl/panpak-acltest_1_amd64.deb ...
+Unpacking panpak-acltest (1) ...
+Setting up panpak-acltest (1) ...
+  -> rc=0
+drwxr-x--- 2 root root 4096 Dec 15 07:44 /usr/libexec/panpak
+ls: cannot open file '/usr/libexec/panpak/sandbox-helper': Permission denied
+$ [old session, no ACL yet] helper --version
+/usr/bin/sh: 1: /usr/libexec/panpak/sandbox-helper: Permission denied
+  -> rc=126
+$ sudo -n setfacl -m u:user:x /usr/libexec/panpak
+  -> rc=0
+# file: /usr/libexec/panpak
+# owner: root
+# group: root
+user::rwx
+user:user:--x
+group::r-x
+mask::r-x
+other::---
+
+drwxr-x---+ 2 root root 4096 Dec 15 07:44 /usr/libexec/panpak
+$ [old session, ACL on the folder] helper --version
+bubblewrap 0.11.1
+  -> rc=0
+$ [account other] helper --version
+sh: 1: /usr/libexec/panpak/sandbox-helper: Permission denied
+  -> rc=126
+$ [other] ls the folder
+ls: cannot open directory '/usr/libexec/panpak': Permission denied
+$ [other] hard link
+ln: failed to create hard link '/usr/libexec/panpak/sandbox-helper' => '/tmp/h-other': Permission denied
+  -> rc=1
+
+===== Brave from the old session (ACL on the folder, v1)
+brave-panpak devtools up after 1.72 s Chrome/159.0.8154.59
+stub running: /home/user/panpak-bench/kt/home/.local/share/panpak/bin/panpak-stub 5cf6b9d83980383cbb15212a4ffe143b6df697d672b584b40bf9345350ca6b0b
+stub running: /home/user/panpak-bench/kt/home/.local/share/panpak/runtimes/2/panpak-stub 5cf6b9d83980383cbb15212a4ffe143b6df697d672b584b40bf9345350ca6b0b
+brave-panpak video playing: 1.322028
+brave-panpak camera: error: NotFoundError: Requested device not found
+brave-panpak chrome://sandbox: "Sandbox Status\nLayer 1 Sandbox\tNamespace\nPID namespaces\tYes\nNetwork namespaces\tYes\nSeccomp-BPF sandbox\tYes\nSeccomp-BPF sandbox supports TSYNC\tYes\nPtrace Protection with Yama LSM (Broker)\tYes\nPtrace Protection with Yama LSM (Non-broker)\tNo\n\nYou are adequately sandboxed."
+brave-panpak label 3406 /usr/bin/bwrap panpak-bwrap//&panpak-sandbox-helper (enforce)
+brave-panpak label 3412 /usr/bin/bwrap panpak-bwrap//&panpak-sandbox-helper (enforce)
+brave-panpak label 3420 cy=no-user-gesture-required http://127.0.0.1:8765/video.html panpak-bwrap//&panpak-inner//&panpak-sandbox-helper (enforce)
+brave-panpak label 3433 -crash-reporter=,unknown --change-stack-guard-on-fork=enable panpak-bwrap//&panpak-inner//&panpak-sandbox-helper (enforce)
+brave-panpak label 3434 -crash-reporter=,unknown --change-stack-guard-on-fork=enable panpak-bwrap//&panpak-inner//&panpak-sandbox-helper (enforce)
+brave-panpak label 3436 -crash-reporter=,unknown --change-stack-guard-on-fork=enable panpak-bwrap//&panpak-inner//&panpak-sandbox-helper (enforce)
+brave-panpak label 3466 79231745717,4 --trace-process-track-uuid=3190708988185955192 panpak-bwrap//&panpak-inner//&panpak-sandbox-helper (enforce)
+brave-panpak label 3468 79231745717,4 --trace-process-track-uuid=3190708989122997041 panpak-bwrap//&panpak-inner//&panpak-sandbox-helper (enforce)
+brave-panpak label 3471 79231745717,4 --trace-process-track-uuid=3190708990060038890 panpak-bwrap//&panpak-inner//&panpak-sandbox-helper (enforce)
+brave-panpak label 3514 79231745717,4 --trace-process-track-uuid=3190708991934122588 panpak-bwrap//&panpak-inner//&panpak-sandbox-helper (enforce)
+brave-panpak label 3515 79231745717,4 --trace-process-track-uuid=3190708990997080739 panpak-bwrap//&panpak-inner//&panpak-sandbox-helper (enforce)
+brave-panpak label 3558 79231745717,4 --trace-process-track-uuid=3190708992871164437 panpak-bwrap//&panpak-inner//&panpak-sandbox-helper (enforce)
+brave-panpak label 3658 79231745717,4 --trace-process-track-uuid=3190709002241582927 panpak-bwrap//&panpak-inner//&panpak-sandbox-helper (enforce)
+brave-panpak label 3714 79231745717,4 --trace-process-track-uuid=3190709006926792172 panpak-bwrap//&panpak-inner//&panpak-sandbox-helper (enforce)
+panpak: debug: own sandbox: On after 1661 ms
+$ sudo -n setfacl -m u:user:rx /usr/libexec/panpak/sandbox-helper
+  -> rc=0
+  inode before: 2753630 -rwxr-xr-x
+user::rwx
+user:user:r-x
+
+===== P1 update v1 -> v2 (same modes)
+$ sudo -n apt-get install -y -q ./panpak-acltest_2_amd64.deb
+Reading package lists...
+Building dependency tree...
+Reading state information...
+Solving dependencies...
+The following packages were automatically installed and are no longer required:
+  libflashrom1 libftdi1-2 libjcat1 linux-headers-7.0.0-30
+  linux-headers-7.0.0-30-generic linux-image-unsigned-7.0.0-30-generic
+  linux-main-modules-zfs-7.0.0-30-generic linux-modules-7.0.0-30-generic
+  linux-tools-7.0.0-30 linux-tools-7.0.0-30-generic
+Use 'sudo apt autoremove' to remove them.
+The following packages will be upgraded:
+  panpak-acltest
+1 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.
+Need to get 0 B/247 kB of archives.
+After this operation, 0 B of additional disk space will be used.
+Get:1 /home/user/panpak-bench/acl/panpak-acltest_2_amd64.deb panpak-acltest amd64 2 [247 kB]
+Preparing to unpack .../acl/panpak-acltest_2_amd64.deb ...
+Unpacking panpak-acltest (2) over (1) ...
+Setting up panpak-acltest (2) ...
+  -> rc=0
+  inode after: 2753668 -rwxr-xr-x
+  file ACL after:
+user::rwx
+  folder after:
+user::rwx
+user:user:--x
+group::r-x
+mask::r-x
+other::---
+drwxr-x---+ 2 root root 4096 Dec 15 07:45 /usr/libexec/panpak
+$ [old session, after v2] helper --version
+bubblewrap 0.11.1
+  -> rc=0
+
+===== P1 update v2 -> v3 (the package now ships the folder 0755)
+$ sudo -n apt-get install -y -q ./panpak-acltest_3_amd64.deb
+Reading package lists...
+Building dependency tree...
+Reading state information...
+Solving dependencies...
+The following packages were automatically installed and are no longer required:
+  libflashrom1 libftdi1-2 libjcat1 linux-headers-7.0.0-30
+  linux-headers-7.0.0-30-generic linux-image-unsigned-7.0.0-30-generic
+  linux-main-modules-zfs-7.0.0-30-generic linux-modules-7.0.0-30-generic
+  linux-tools-7.0.0-30 linux-tools-7.0.0-30-generic
+Use 'sudo apt autoremove' to remove them.
+The following packages will be upgraded:
+  panpak-acltest
+1 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.
+Need to get 0 B/248 kB of archives.
+After this operation, 0 B of additional disk space will be used.
+Get:1 /home/user/panpak-bench/acl/panpak-acltest_3_amd64.deb panpak-acltest amd64 3 [248 kB]
+Preparing to unpack .../acl/panpak-acltest_3_amd64.deb ...
+Unpacking panpak-acltest (3) over (2) ...
+Setting up panpak-acltest (3) ...
+  -> rc=0
+  inode after: 2753630 -rwxr-xr-x
+user::rwx
+user:user:--x
+group::r-x
+mask::r-x
+other::---
+drwxr-x---+ 2 root root 4096 Dec 15 07:45 /usr/libexec/panpak
+$ [old session, after v3] helper --version
+bubblewrap 0.11.1
+  -> rc=0
+$ sudo -n apt-get install -y -q --reinstall ./panpak-acltest_3_amd64.deb
+Reading package lists...
+Building dependency tree...
+Reading state information...
+Solving dependencies...
+The following packages were automatically installed and are no longer required:
+  libflashrom1 libftdi1-2 libjcat1 linux-headers-7.0.0-30
+  linux-headers-7.0.0-30-generic linux-image-unsigned-7.0.0-30-generic
+  linux-main-modules-zfs-7.0.0-30-generic linux-modules-7.0.0-30-generic
+  linux-tools-7.0.0-30 linux-tools-7.0.0-30-generic
+Use 'sudo apt autoremove' to remove them.
+0 upgraded, 0 newly installed, 1 reinstalled, 0 to remove and 0 not upgraded.
+Need to get 0 B/248 kB of archives.
+After this operation, 0 B of additional disk space will be used.
+Get:1 /home/user/panpak-bench/acl/panpak-acltest_3_amd64.deb panpak-acltest amd64 3 [248 kB]
+Preparing to unpack .../acl/panpak-acltest_3_amd64.deb ...
+Unpacking panpak-acltest (3) over (3) ...
+Setting up panpak-acltest (3) ...
+  -> rc=0
+drwxr-x---+ 2 root root 4096 Dec 15 07:45 /usr/libexec/panpak
+user::rwx
+user:user:--x
+
+===== Brave from the old session (ACL on the folder, after two updates)
+brave-panpak devtools up after 0.44 s Chrome/159.0.8154.59
+stub running: /home/user/panpak-bench/kt/home/.local/share/panpak/bin/panpak-stub 5cf6b9d83980383cbb15212a4ffe143b6df697d672b584b40bf9345350ca6b0b
+stub running: /home/user/panpak-bench/kt/home/.local/share/panpak/runtimes/2/panpak-stub 5cf6b9d83980383cbb15212a4ffe143b6df697d672b584b40bf9345350ca6b0b
+brave-panpak video playing: 1.324456
+brave-panpak camera: error: NotFoundError: Requested device not found
+brave-panpak chrome://sandbox: "Sandbox Status\nLayer 1 Sandbox\tNamespace\nPID namespaces\tYes\nNetwork namespaces\tYes\nSeccomp-BPF sandbox\tYes\nSeccomp-BPF sandbox supports TSYNC\tYes\nPtrace Protection with Yama LSM (Broker)\tYes\nPtrace Protection with Yama LSM (Non-broker)\tNo\n\nYou are adequately sandboxed."
+brave-panpak label 4139 /usr/bin/bwrap panpak-bwrap//&panpak-sandbox-helper (enforce)
+brave-panpak label 4145 /usr/bin/bwrap panpak-bwrap//&panpak-sandbox-helper (enforce)
+brave-panpak label 4150 cy=no-user-gesture-required http://127.0.0.1:8765/video.html panpak-bwrap//&panpak-inner//&panpak-sandbox-helper (enforce)
+brave-panpak label 4163 -crash-reporter=,unknown --change-stack-guard-on-fork=enable panpak-bwrap//&panpak-inner//&panpak-sandbox-helper (enforce)
+brave-panpak label 4164 -crash-reporter=,unknown --change-stack-guard-on-fork=enable panpak-bwrap//&panpak-inner//&panpak-sandbox-helper (enforce)
+brave-panpak label 4166 -crash-reporter=,unknown --change-stack-guard-on-fork=enable panpak-bwrap//&panpak-inner//&panpak-sandbox-helper (enforce)
+brave-panpak label 4195 78399737065,4 --trace-process-track-uuid=3190708988185955192 panpak-bwrap//&panpak-inner//&panpak-sandbox-helper (enforce)
+brave-panpak label 4197 78399737065,4 --trace-process-track-uuid=3190708989122997041 panpak-bwrap//&panpak-inner//&panpak-sandbox-helper (enforce)
+brave-panpak label 4200 78399737065,4 --trace-process-track-uuid=3190708990060038890 panpak-bwrap//&panpak-inner//&panpak-sandbox-helper (enforce)
+brave-panpak label 4244 78399737065,4 --trace-process-track-uuid=3190708994745248135 panpak-bwrap//&panpak-inner//&panpak-sandbox-helper (enforce)
+brave-panpak label 4245 78399737065,4 --trace-process-track-uuid=3190708993808206286 panpak-bwrap//&panpak-inner//&panpak-sandbox-helper (enforce)
+brave-panpak label 4253 78399737065,4 --trace-process-track-uuid=3190708995682289984 panpak-bwrap//&panpak-inner//&panpak-sandbox-helper (enforce)
+brave-panpak label 4284 78399737065,4 --trace-process-track-uuid=3190708996619331833 panpak-bwrap//&panpak-inner//&panpak-sandbox-helper (enforce)
+brave-panpak label 4299 78399737065,4 --trace-process-track-uuid=3190708992871164437 panpak-bwrap//&panpak-inner//&panpak-sandbox-helper (enforce)
+panpak: debug: own sandbox: On after 436 ms
+
+===== P1 revocation of the ACL
+$ sudo -n setfacl -x u:user /usr/libexec/panpak
+  -> rc=0
+$ [old session, ACL removed] helper --version
+/usr/bin/sh: 1: /usr/libexec/panpak/sandbox-helper: Permission denied
+  -> rc=126
+$ sudo -n setfacl -b /usr/libexec/panpak
+  -> rc=0
+drwxr-xr-x 2 root root 4096 Dec 15 07:45 /usr/libexec/panpak
+
+===== P2 group D, the user of the installation (sudo apt)
+$ sudo -n apt-get install -y -q ./panpak-grouptest_1_all.deb
+Reading package lists...
+Building dependency tree...
+Reading state information...
+Solving dependencies...
+The following packages were automatically installed and are no longer required:
+  libflashrom1 libftdi1-2 libjcat1 linux-headers-7.0.0-30
+  linux-headers-7.0.0-30-generic linux-image-unsigned-7.0.0-30-generic
+  linux-main-modules-zfs-7.0.0-30-generic linux-modules-7.0.0-30-generic
+  linux-tools-7.0.0-30 linux-tools-7.0.0-30-generic
+Use 'sudo apt autoremove' to remove them.
+The following NEW packages will be installed:
+  panpak-grouptest
+0 upgraded, 1 newly installed, 0 to remove and 0 not upgraded.
+Need to get 0 B/754 B of archives.
+After this operation, 0 B of additional disk space will be used.
+Get:1 /home/user/panpak-bench/acl/panpak-grouptest_1_all.deb panpak-grouptest all 1 [754 B]
+Selecting previously unselected package panpak-grouptest.
+Preparing to unpack .../acl/panpak-grouptest_1_all.deb ...
+Unpacking panpak-grouptest (1) ...
+Setting up panpak-grouptest (1) ...
+  -> rc=0
+postinst configure 
+SUDO_USER=user PKEXEC_UID= USER=root LOGNAME=root
+    PID    PPID USER     COMMAND
+   4483    4443 root     dpkg
+added user
+panpak:x:973:user
+-rwxr-x--- 1 root panpak 571784 Dec 15 07:42 /usr/libexec/panpak/sandbox-helper
+  groups of gnome-shell: Groups:	4 24 27 30 46 100 111 114 1000 
+  old session: Groups:	4 24 27 30 46 100 111 114 1000 
+$ [old session, member in /etc/group only] helper --version
+/usr/bin/sh: 1: /usr/libexec/panpak/sandbox-helper: Permission denied
+  -> rc=126
+
+===== Brave from the old session (group D, no new login)
+brave-panpak devtools up after 60.04 s None
+brave-panpak no devtools; exit status 1
+PANPAK-E2009: Brave does not start on this system: it needs Panpak's protection, which is not available here. To see why: panpak doctor
+
+===== P2 the user of the installation through PackageKit (as App Center)
+
+===== P3 pkexec --user self with a polkit rule on the group
+$ [old session] pkexec probe, no rule yet
+  -> rc=124
+$ [old session] pkexec probe with fd 5 open and FOO=bar
+pkprobe: uid=1000(user) gid=1000(user) groups=1000(user),4(adm),24(cdrom),27(sudo),30(dip),46(plugdev),100(users),111(lpadmin),114(lxd),973(panpak)
+pkprobe: cwd /home/user
+pkprobe: fds 0 1 10 2 3 
+pkprobe: env HOME LANG LOGNAME PATH PKEXEC_UID PWD SHELL SUDO_GID SUDO_UID USER 
+  -> rc=0
+$ [old session] pkexec helper --version
+bubblewrap 0.11.1
+  -> rc=0
+$ [other] pkexec probe
+Error executing command as another user: Not authorized
+
+This incident has been reported.
+  -> rc=127
+$ [other] pkexec helper
+Error executing command as another user: Not authorized
+
+This incident has been reported.
+  -> rc=127
+
+===== P4 setgid prototype (live check of the user database)
+-rwxr-sr-x 1 root panpak 16544 Dec 15 07:46 /usr/local/libexec/panpaktest/sgcheck
+$ [old session] sgcheck
+sgcheck: uid=1000 user=user rgid=1000 egid=973 panpak=973 setgid-applied=yes member-in-db=yes
+sgcheck: ACCEPTED, group dropped: rgid=1000 egid=1000 sgid=1000
+$ [other] sgcheck
+sgcheck: uid=1001 user=other rgid=1001 egid=973 panpak=973 setgid-applied=yes member-in-db=no
+sgcheck: REFUSED (not a member in the user database)
+$ [other] ptrace
+sgcheck: uid=1001 user=other rgid=1001 egid=1001 panpak=973 setgid-applied=no member-in-db=no
+sgcheck: REFUSED (the setgid bit did not apply: traced, no_new_privs, or no bit)
+traceme+exec: sgcheck exit 1
+attach to running sgcheck: -1 Operation not permitted
+sgcheck: uid=1001 user=other rgid=1001 egid=973 panpak=973 setgid-applied=yes member-in-db=no
+sgcheck: REFUSED (not a member in the user database)
+$ [old session] ptrace
+sgcheck: uid=1000 user=user rgid=1000 egid=1000 panpak=973 setgid-applied=no member-in-db=yes
+sgcheck: REFUSED (the setgid bit did not apply: traced, no_new_privs, or no bit)
+traceme+exec: sgcheck exit 1
+attach to running sgcheck: -1 Operation not permitted
+sgcheck: uid=1000 user=user rgid=1000 egid=973 panpak=973 setgid-applied=yes member-in-db=yes
+sgcheck: ACCEPTED, group dropped: rgid=1000 egid=1000 sgid=1000
+
+===== end A 2026-12-15T07:46:51+01:00

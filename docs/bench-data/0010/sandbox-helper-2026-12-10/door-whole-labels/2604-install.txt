@@ -1,0 +1,11 @@
++ sudo install -d -o root -g root -m 0755 /usr/libexec/panpak
++ sudo install -o root -g root -m 0755 /home/user/panpak-bench/chiave/bin/door /usr/libexec/panpak/door
++ sudo install -o root -g root -m 0644 apparmor/panpak-door-full /etc/apparmor.d/panpak-door
++ sudo apparmor_parser -r /etc/apparmor.d/panpak-door
+-rw-r--r-- 1 root root    1314 Dec 10 05:39 /etc/apparmor.d/panpak-door
+-rwxr-xr-x 1 root root 1293936 Dec 10 05:39 /usr/libexec/panpak/door
+f8a9e81037f79ee072d9649c9dba0dc1f76fa7e01170e2d54e3c6ed1082dc19f  /usr/libexec/panpak/door
+b99971cc369342104f54f79117990def14ec80293e7de1c9947aabefc7a33b64  /etc/apparmor.d/panpak-door
+loaded: panpak-bwrap (enforce) [panpak-bwrap.237]
+loaded: panpak-door (enforce) [panpak-door.238]
+loaded: panpak-inner (enforce) [panpak-inner.239]

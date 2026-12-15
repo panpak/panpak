@@ -52,7 +52,7 @@ A change adds its line at the top of `## Unreleased` in `CHANGELOG.md`. `.gitatt
     cargo-deny and gitleaks, and the double build only when `REPRODUCIBLE-HASHES.md` changed; no build and no test (the CI runs none either for such a change). Otherwise the level is `full`.
   - **`--full`**: the full run. **It is the one that must pass on the last commit before every push of a change that touches compiled code**: Rust (any `.rs`),
     a `Cargo.toml`, `Cargo.lock`, `build.rs`, `rust-toolchain.toml` or `about.toml`, the folders of the crates (`panpak`, `panpak-core`, `panpak-stub`, `panpak-icon`,
-    `testsupport`, `fuzz`) and what they embed (`po/`, `data/`, `LICENSE-APACHE`, `LICENSE-MIT`, `NOTICE`, `THIRD-PARTY-LICENSES`), `.cargo/`, and what changes the
+    `panpak-sandbox-helper`, `testsupport`, `fuzz`) and what they embed (`po/`, `data/`, `LICENSE-APACHE`, `LICENSE-MIT`, `NOTICE`, `THIRD-PARTY-LICENSES`), `.cargo/`, and what changes the
     binaries or the reproducible hashes (`scripts/zig-cc`, `scripts/zig-ar`, `scripts/zig-env.sh`, `scripts/code-epoch.sh`, `scripts/repro-build.sh`,
     `tools/requirements-zig.txt`). A change to `scripts/ci-local.sh` or `scripts/ci-changes.sh`, which classify the files, counts too: the script that
     decides does not decide on itself. So do `REPRODUCIBLE-HASHES.md` (the full run makes the double build) and `README.md` and `docs/ERRORS.md` (two cargo

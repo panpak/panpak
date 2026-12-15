@@ -1,0 +1,24 @@
+=== after the reboot, before any start of an app
+$ uptime
+ 00:12:00 up 0 min,  2 users,  load average: 1.44, 0.34, 0.11
+[exit 0]
+loaded: panpak-bwrap (enforce)
+loaded: panpak-door (enforce)
+loaded: panpak-inner (enforce)
+$ systemctl show apparmor.service -p ActiveEnterTimestamp -p Result
+Result=success
+ActiveEnterTimestamp=Thu 2026-12-10 00:11:44 CET
+[exit 0]
+$ journalctl -b --no-pager -o short-iso -u apparmor.service
+2026-12-10T00:11:43+01:00 test-vm systemd[1]: Starting apparmor.service - Load AppArmor profiles...
+2026-12-10T00:11:44+01:00 test-vm apparmor.systemd[398]: Restarting AppArmor
+2026-12-10T00:11:44+01:00 test-vm apparmor.systemd[398]: Reloading AppArmor profiles
+2026-12-10T00:11:44+01:00 test-vm apparmor.systemd[583]: Warning: found usr.sbin.sssd in /etc/apparmor.d/force-complain, forcing complain mode
+2026-12-10T00:11:44+01:00 test-vm apparmor.systemd[583]: Avviso da /etc/apparmor.d (/etc/apparmor.d/usr.sbin.sssd line 69): Caching disabled for: 'usr.sbin.sssd' due to force complain
+2026-12-10T00:11:44+01:00 test-vm systemd[1]: Finished apparmor.service - Load AppArmor profiles.
+[exit 0]
+$ journalctl -b -k -g 'profile_load.*panpak'
+-- No entries --
+$ loginctl show-user user -p Timestamp
+Timestamp=Thu 2026-12-10 00:11:47 CET
+[exit 0]

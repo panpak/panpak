@@ -1,0 +1,30 @@
+=== bubblewrap main (default) bind-mounted over /usr/bin/bwrap in a private mount namespace (sudo unshare -m), then the normal user (setpriv)
+$ sudo unshare -m --propagation private sh -c 'mount --bind /home/user/panpak-bench/chiave/bin/bwrap-main-default /usr/bin/bwrap && exec setpriv --reuid=user --regid=user --init-groups bash /home/user/panpak-bench/chiave/f10-inner.sh default'
+id: 1000, label: unconfined
+door --version: bubblewrap 0.13.2
+child: panpak-bwrap//&panpak-door//&panpak-inner (enforce)
+/ / ro,nosuid,nodev,relatime -
+/ /mnt rw,nosuid,nodev,relatime -
+touch: cannot touch '/usr/x': Read-only file system
+[touch /usr/x: exit 1]
+the view is built
+[door exit 0]
+--- strace: the new mount API
+11698 mount_setattr(7, "", AT_EMPTY_PATH|AT_RECURSIVE, {attr_set=MOUNT_ATTR_RDONLY|MOUNT_ATTR_NOSUID|MOUNT_ATTR_NODEV, attr_clr=0, propagation=0 /* MS_??? */, userns_fd=0}, 32) = -1 ENOSYS (Function n
+--- strace: mount(2) with MS_REMOUNT (the fallback), count: 34
+11698 mount("none", "/newroot", NULL, MS_RDONLY|MS_NOSUID|MS_NODEV|MS_REMOUNT|MS_BIND|MS_SILENT|MS_RELATIME, NULL) = 0
+11698 mount("none", "/newroot/dev", NULL, MS_RDONLY|MS_NOSUID|MS_NODEV|MS_REMOUNT|MS_BIND|MS_SILENT|MS_RELATIME, NULL) = 0
+11698 mount("none", "/newroot/dev/pts", NULL, MS_RDONLY|MS_NOSUID|MS_NODEV|MS_NOEXEC|MS_REMOUNT|MS_BIND|MS_SILENT|MS_RELATIME, NULL) = 0
+[exit 0]
+=== bubblewrap main (k68) bind-mounted over /usr/bin/bwrap in a private mount namespace (sudo unshare -m), then the normal user (setpriv)
+$ sudo unshare -m --propagation private sh -c 'mount --bind /home/user/panpak-bench/chiave/bin/bwrap-main-k68 /usr/bin/bwrap && exec setpriv --reuid=user --regid=user --init-groups bash /home/user/panpak-bench/chiave/f10-inner.sh k68'
+id: 1000, label: unconfined
+door --version: bubblewrap 0.13.2
+bwrap: Can't bind mount / on /: mount_setattr() failed at "/newroot": Function not implemented
+[door exit 1]
+--- strace: the new mount API
+11721 mount_setattr(7, "", AT_EMPTY_PATH|AT_RECURSIVE, {attr_set=MOUNT_ATTR_RDONLY|MOUNT_ATTR_NOSUID|MOUNT_ATTR_NODEV, attr_clr=0, propagation=0 /* MS_??? */, userns_fd=0}, 32) = -1 ENOSYS (Function n
+--- strace: mount(2) with MS_REMOUNT (the fallback), count: 0
+[exit 0]
+=== kernel log (AppArmor, audit suppression) since the start of the step
+-- No entries --

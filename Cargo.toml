@@ -1,5 +1,5 @@
 [workspace]
-members = ["panpak-core", "panpak-stub", "panpak", "panpak-icon"]
+members = ["panpak-core", "panpak-stub", "panpak", "panpak-icon", "panpak-sandbox-helper"]
 exclude = ["fuzz"]
 resolver = "2"
 

@@ -143,7 +143,7 @@ jobs:
       matrix:
         include:
           - shard: unit
-            packages: "-p panpak-core -p panpak-icon -p panpak-stub"
+            packages: "-p panpak-core -p panpak-icon -p panpak-stub -p panpak-sandbox-helper"
           - shard: cli
             packages: "-p panpak"
           - shard: scripts
