@@ -1,0 +1,27 @@
+$ date -Is
+2026-12-15T20:10:55+01:00
+[exit 0]
+$ uptime
+ 20:10:55 up 1 min,  2 users,  load average: 0,30, 0,12, 0,04
+[exit 0]
+$ ls -la --time-style=full-iso /home/user/ICE-PROOF-M3 /home/user/ICE-PROOF-M4 /home/user/ICE-PROOF-M5
+ls: cannot access '/home/user/ICE-PROOF-M4': No such file or directory
+ls: cannot access '/home/user/ICE-PROOF-M5': No such file or directory
+-rw-r--r--. 1 user user 361 2026-12-15 20:09:57.518851682 +0100 /home/user/ICE-PROOF-M3
+[exit 2]
+$ cat ~/ICE-PROOF-M3
+written by the restart command of the session manager
+2026-12-15T20:09:57+01:00
+uid=1000(user) gid=1000(user) gruppi=1000(user),10(wheel) contesto=unconfined_u:unconfined_r:unconfined_t:s0-s0:c0.c1023
+NoNewPrivs:	0
+Seccomp:	0
+    PID    PPID COMMAND
+    974       1 /usr/lib/systemd/systemd --user
+   1501     974 ps -o pid,ppid,args -p 1501 -p 974
+$ kwrite processes started at login (ps, read only)
+kwrite pid 1502 ppid     974: /usr/bin/kwrite -session 1013c12b91da000179736172400000011050001_1797361764_559146 
+  NoNewPrivs: 0 Seccomp: 0  mnt ns mnt:[4026531832] (host mnt:[4026531832])
+  cgroup: 0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.kde.kwrite@ece49b756bd544d384154709e410e69a.service
+  QT_QPA_PLATFORM= HOME=/home/user
+$ is any Panpak process running? (ps, read only)
+(none)

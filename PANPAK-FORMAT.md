@@ -895,7 +895,8 @@ with `inner_sandbox` (§3.1.13) stays in the view on `"always"` too, in the wide
 `install` and `update` MUST show `"always"` at the level Not isolated, the highest, with the sentence "Asks to run with full access to the
 computer, like a normally installed program. You will be asked at its first start.", the first line of the summary begins with "No
 isolation" (where apps do not start, it says that instead), and no sentence says what the app cannot do. The bus of the whole desktop in `sockets_allow` (§9.2) is shown in the same way,
-because through it an app can start programs outside its view.
+because through it an app can start programs outside its view. A package converted from an AppImage on a system without the isolated view is
+shown at the same level, with a sentence of its own (§7.9).
 
 **The wide view.** The whole home folder of the person at its real path, with the places that run code at login or at the start of a shell
 read-only, and the places of passwords and keys hidden. The list of these places belongs to the runtime and starts from the places that
@@ -1046,11 +1047,10 @@ explicit option (`--accept-new-permissions` in `panpak`). A generic
 accept them: with `--yes` and new permissions the client stops with an
 error that names the explicit option.
 
-`install` and `update` MUST also print a warning when the app is not
-isolated from local sockets: on a kernel without Landlock V9 and without the isolated view (D-Bus,
-ssh-agent and gpg-agent sockets cannot be blocked), on Landlock V9 without the isolated view (the
-sockets of the shared /tmp are not blocked, §9.2), when the manifest lists a
-D-Bus socket, and when it asks for X11 (abstract sockets stay open).
+`install` and `update` MUST also say, in the isolated view, when the app is not isolated from local
+sockets: the row of the bus when the manifest lists a D-Bus socket, and a warning when it asks for X11
+or the kernel is below Landlock V6 (abstract sockets stay open). Without the isolated view they print
+no warning about sockets: there the level of the app says it (§9.2).
 
 ### 3.4 Update HTTP transport [NORMATIVE]
 
@@ -1929,11 +1929,13 @@ directory". The runtime finds those programs only on a start without the view: i
 a start in the view reads nothing. `pack` names, in a warning, an interpreter under `/t/` that is no file of the tree, except `/t/.farm/loader`,
 which the runtime makes. `convert` says how many interpreters it rewrote.
 
-**The isolated view is required for every built package.** Every program of a package made by `panpak build` has its interpreter under `/t/`, so the
-rule above applies to all of them: such a package does not start on layer 3 of §9.2, on any system, also where the system's glibc would be
-enough. When the view does not work on the machine, `install` and `update` MUST say so for such a package at the end, only when they succeeded, in a
-warning and not a refusal: the package is installed, and the warning MUST say that the app cannot start yet because it needs a permission from the
-system, and that `panpak doctor` tells how to give it. `doctor` says it for each such app, with why the view is missing and what makes it work; the start refuses with `PANPAK-E2009`.
+**The isolated view is required for every package that is not converted.** Every program of a package made by `panpak build` has its interpreter
+under `/t/`, so the rule above applies to all of them, also where the system's glibc would be enough; and a package without `[origin]`, built or
+packed by hand, does not start without the view in any case (§9.2). When the view does not work on the machine, `install` and `update` MUST say so
+for such a package at the end, only when they succeeded, in a warning and not a refusal: the package is installed, and the warning MUST say that the
+app cannot start yet because it needs a permission from the system, and that `panpak doctor` tells how to give it. `doctor` says it for each such
+app, with why the view is missing and what makes it work (with `--details`, how many programs name their loader under `/t/`); the start refuses with
+`PANPAK-E2009`.
 
 ### 7.5 The environment of a start script, recorded at the first start [NORMATIVE for the runtime; no field of the format]
 
@@ -2297,6 +2299,25 @@ here, so that they can go together with `convert`:
   read either (in the test AppImages they were missing or old in most cases), and the program is never run to ask its version. A built package
   writes its version in `[app]` itself.
 
+- **The start without the isolated view.** On a system where the isolated view does not work, a converted package is the only one that starts
+  (§9.2, layer 3), and only without isolation, as the AppImage it comes from runs: Gate 1, a converted app is never worse off than its
+  original file. It starts only after the person allowed it: `install`, `update` and `inspect` show the row "On this system it will run without
+  isolation, like the AppImage it comes from. You will be asked at its first start." at the level Not isolated, the first line "No isolation:
+  on this system Panpak cannot keep its apps in a space separate from the rest of the computer", and under it "Panpak still limits direct
+  access to your home folder, but the app can reach other programs on this computer." (what the measures hold, THREAT-MODEL.md KL-4); no
+  sentence says what the app cannot do. At a start with no consent, the runtime asks on the terminal, with No as the default answer: it
+  first throws away what was typed, and only a whole line that says yes (`y`, `yes`, `s`, `si`, `sì`) is a yes. A yes is kept for the
+  installed app (`apps/<id>/outside` in the store, outside what the app can write) and holds while the view is missing, through updates;
+  `panpak allow <id>` gives the same consent, `panpak deny <id>` takes it away, and `panpak remove` takes it away with the app. A start
+  with no terminal (from the menu) and no consent is refused with what to do (`PANPAK-E2011`), and the person is told in a notification. A
+  package that is run from its file, not installed, asks at every start. `doctor` names each converted app with its consent and its date.
+  When the view works, the consent is not read: the app runs isolated.
+- **`[origin]` is written by `convert` only.** `pack` MUST refuse a manifest with `[origin]` (`PANPAK-E0007`): a package packed by hand
+  cannot say that it was converted to start without the view. This is no barrier against a modified tool: a signer that writes `[origin]`
+  gets only what a converted AppImage gets, a start without isolation after the person allowed it.
+- **A conversion with programs under `/t/`.** `convert` rewrites an interpreter relative to the working folder (`.//...`) to the tree at `/t`
+  (§7.4), so such a package does not start without the view, as a built one: an exception to Gate 1, only on a system without the view.
+
 No field of the format exists only for conversions beyond `[origin]`, and a Reader tells a conversion by `[origin]` alone.
 
 ## 8. Out of scope of v1 [INFORMATIVE]
@@ -2399,7 +2420,7 @@ cache is `$XDG_CACHE_HOME/panpak/<id>`, and the rules of the earlier format appl
 | `DBUS_SESSION_BUS_ADDRESS`, `DBUS_SYSTEM_BUS_ADDRESS` | `disabled:`, an address no D-Bus library can use, unless `sockets_allow` lists that bus (a socket named `system_bus_socket` is the system bus, any other D-Bus socket the session bus); then unchanged |
 | from `[launch]` | `env` values, and `args` before the user's arguments |
 
-`XDG_RUNTIME_DIR` is not changed. Hiding the agent and bus variables is hygiene, not a barrier: below Landlock V9 an app can still open `$XDG_RUNTIME_DIR/bus` or an agent socket by path; on V9 without the view, any socket in the shared /tmp. Libdbus, GDBus and sd-bus do not look for the bus when the address is `disabled:` (tested with a private bus). The app can write only in the private home (with the cache),
+`XDG_RUNTIME_DIR` is not changed. Hiding the agent and bus variables is hygiene, not a barrier: without the view an app can still open the bus or an agent socket by its path (§9.2, layer 3). Libdbus, GDBus and sd-bus do not look for the bus when the address is `disabled:` (tested with a private bus). The app can write only in the private home (with the cache),
 the `rw` home paths and `/tmp`. Everything the isolated view mounts into the home (a granted folder, the tree of the
 app, the environment below) needs a mount point, which `bubblewrap` makes in the private home as an empty folder or file;
 those stay when the grant ends and are not data of the app. A folder of the user that is not granted is never there. There
@@ -2476,10 +2497,13 @@ ssh-agent, audio servers) with independent layers, and uses every layer the mach
 2. *Landlock*, as in §9, applied inside the view when there is one. With Landlock V9 (path
    sockets) the sockets of the policy get a `ResolveUnix` rule and every other path socket is denied outside the folders the app may
    write; without the view these include the shared /tmp (layer 3).
-3. *None*: the runtime starts the app with Landlock alone, as before the view existed. Below Landlock V9 `install`, `update` and
-   `doctor` MUST say that path sockets are not blocked; on Landlock V9 they MUST say that the sockets of the shared /tmp are not
-   blocked. A package made by `panpak build` does not start on this layer
-   (its programs name `/t/.farm/loader`, §7.4).
+3. *None*: only a package converted from an AppImage starts on this layer, after the person allowed it (§7.9), at the level Not
+   isolated: the runtime starts it with Landlock and the seccomp filter, and promises nothing about what it keeps out. What they still
+   do there is described in THREAT-MODEL.md, KL-4, as a fact and not as a promise. Any other package, and an app with `inner_sandbox`
+   (§9.10), MUST NOT start on this layer (`PANPAK-E2009`). The technical lines say what Panpak does, not what the kernel blocks:
+   `install`, `update` and `inspect` print "session bus: not filtered (no isolated view)", and `doctor` "local sockets: not filtered (no
+   isolated view)". The level "Reduced isolation" is only for the view on a kernel below Landlock V6, and its reason says what is
+   missing.
 
 On top of the view there is an optional fourth layer, the filtered session bus (§9.5). Without it the app
 has no session bus, as before.
@@ -2595,8 +2619,8 @@ gives it a filtered bus when all of these hold: the isolated view is used; the m
 bus in `sockets_allow` (then the app has the whole bus and nothing is filtered); a systemd user manager is
 reachable on `$XDG_RUNTIME_DIR/bus`; the session bus socket exists; and `xdg-dbus-proxy` 0.1.5 or newer is at
 `/usr/bin/xdg-dbus-proxy` or `/run/current-system/sw/bin/xdg-dbus-proxy` (never from `PATH`, as for bubblewrap).
-When one is missing the app is given no bus and `doctor` says which; without the isolated view it can still connect to the whole bus
-by its socket path below Landlock V9, and on V9 when the socket of the bus is in the shared /tmp (THREAT-MODEL.md KL-4, KL-13). For diagnosis, `PANPAK_DBUS_LOG=<absolute file>` in the environment of the outer runtime makes the proxy log what it forwards and filters (the app cannot set it). A failure of the user's systemd or of the proxy
+When one is missing the app is given no bus and `doctor` says which. Without the isolated view the bus is not filtered (§9.2, layer 3): the
+app may reach the whole bus by its socket path (THREAT-MODEL.md KL-4, KL-5). For diagnosis, `PANPAK_DBUS_LOG=<absolute file>` in the environment of the outer runtime makes the proxy log what it forwards and filters (the app cannot set it). A failure of the user's systemd or of the proxy
 that is not a missing component MUST be printed at the start.
 
 *Identity.* The outer runtime MUST move itself into a new transient scope named

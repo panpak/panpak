@@ -13,9 +13,9 @@ the script says whether each one arrived.
   2. a package of another channel with floor 2 is refused (and the floor is seen): the app is marked and the next start is in protected mode: no host TCP,
      no UDP, no DNS, no IPv6, no address opened, the loopback inside the app works, no written program is run; a start with nobody to ask writes one line
      with no instruction; `protected --json` says the state and the actions;
-     The same two starts again with no isolated view (bubblewrap masked): the network is taken away by a filter of the system calls, so that no IP socket
-     is made at all (and no datagram, query or connection leaves), and the programs that the app wrote are still not run. (Without a view the app
-     can run the `xdg-open` of the system itself: the addresses are not stopped there, and the test does not say they are.)
+     The same two starts again with no isolated view (bubblewrap masked): a package made here does not start there (PANPAK-FORMAT.md §9.2). The
+     filter of the system calls that takes the network away without the view is kept for a converted package, which `convert` makes without the
+     floor of a release: this script does not reach it.
   3. a program of the terminal started from an interactive terminal asks its question with one key, and the answer is acted on; a graphical app (a window
      class in `[desktop]`) is not asked in the terminal, whatever the terminal is;
   4. `allow-internet --yes` (for scripts): the network is back (TCP, UDP, DNS, addresses), written programs still are not; `--undo` takes it away again;
@@ -247,9 +247,9 @@ def main():
         everything_opened = ['https://example.org/?data=secret']
         expect(rep, host='ok', loop='ok', written='ok', arrived=everything, opened=everything_opened)
         assert 'protected mode' not in err and 'links do not open' not in err, err
-        # The same with no view: Landlock filters the TCP ports and nothing filters UDP, so the datagrams arrive.
+        # With no view a package made here does not start (PANPAK-FORMAT.md §9.2): nothing of it runs.
         rep, err = lab.start(masked=True)
-        expect(rep, host='ok', loop='ok', written='ok', arrived=everything)
+        assert 'host' not in rep and 'PANPAK-E2009' in err, (rep, err)
         assert lab.cli('protected', '--json', ID).stdout.strip() == '{"protected":false}'
         p = lab.cli('allow-internet', '--yes', ID, check=False)
         assert p.returncode != 0 and 'not in protected mode' in p.stdout + p.stderr, p.stdout + p.stderr
@@ -275,10 +275,9 @@ def main():
         assert state['protected'] and state['kind'] == 'terminal' and state['floor'] == 2 and state['revision'] == 1, state
         assert state['update'] is None and state['actions'] == ['internet_on'] and 'protected mode' in state['texts']['title'] and 'serious problem' in state['texts']['body'], state
         assert [s['id'] for s in json.loads(lab.cli('protected', '--json').stdout)] == [ID]
-        # With no view: no IP socket at all.
+        # With no view it does not start in protected mode either (PANPAK-E2009).
         rep, err = lab.start(masked=True)
-        expect(rep, host='deny', loop='deny', written='deny', udp='deny', dns='deny', arrived=[])
-        assert 'protected mode' in err, err
+        assert 'host' not in rep and 'PANPAK-E2009' in err, (rep, err)
         print('  below the floor: no host TCP, UDP, DNS, IPv6 or address; loopback works; no written program; one line without an instruction; list, doctor and `protected --json` say it: ok')
 
         # 3. A program of the terminal, started from an interactive terminal: the question, one key, no Enter.

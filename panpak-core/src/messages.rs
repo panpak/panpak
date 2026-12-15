@@ -60,6 +60,26 @@ pub const DOCTOR_SCOPE_SPLIT_WHY_REFUSED: &str = "systemd did not allow it ({err
 pub const DOCTOR_SCOPE_SPLIT_WHY_OTHER: &str = "the reason is not known";
 // A start refused because the programs of the app need the isolated view (their loader is at /t, PANPAK-FORMAT.md 7.4) and it is not available.
 pub const START_NEEDS_VIEW: &str = "{name} does not start on this system: it needs Panpak's protection, which is not available here. To see why: panpak doctor";
+// Without the isolated view a package converted from an AppImage starts only without isolation, after the person allowed it (PANPAK-FORMAT.md
+// §7.9): the question of the stub on a terminal (four lines, then the line of what Panpak still does, permissions::NO_VIEW_LINE, comes second),
+// the line after yes, the refusal after no, and the refusal of a start with no terminal (the text of the notification, under NOT_STARTED_TITLE).
+pub const NO_VIEW_ASK: &str = "Panpak: on this system {name} can run only without isolation, like the AppImage it comes from: Panpak's protection is not available here (panpak doctor says why).";
+pub const NO_VIEW_ASK_UNSIGNED: &str =
+    "Nobody confirms who made this package: it was converted from an AppImage.";
+pub const NO_VIEW_ASK_NO: &str = "With \"no\" it does not start.";
+pub const NO_VIEW_ASK_PROMPT: &str = "Allow it always, on this system? [y/N]";
+pub const NO_VIEW_ALLOWED: &str = "{name}: without isolation while this system lacks Panpak's protection. To undo: panpak deny {id}";
+pub const NO_VIEW_REFUSED: &str = "{name} does not start. To allow it: panpak allow {id}. To get Panpak's protection: panpak doctor";
+pub const NO_VIEW_NOT_ASKED: &str = "On this system it can run only without isolation. To allow it, type in a terminal: panpak allow {id}";
+// `panpak allow` of a package that is not converted from an AppImage, and `panpak deny`.
+pub const NO_VIEW_ALLOW_NOT_CONVERTED: &str = "{name} does not come from an AppImage: it starts only with Panpak's protection, and that cannot be changed.";
+pub const NO_VIEW_DENIED: &str = "{name}: no longer allowed without isolation. At its next start without Panpak's protection it asks again.";
+pub const NO_VIEW_NOTHING_TO_DENY: &str =
+    "{name} was not allowed to run without isolation: nothing to undo.";
+// `doctor`, one line for each package converted from an AppImage on a system without the isolated view.
+pub const DOCTOR_NO_VIEW_ALLOWED: &str = "{name}: without isolation on this system (allowed by you on {date}). To undo: panpak deny {id}";
+pub const DOCTOR_NO_VIEW_TO_ASK: &str =
+    "{name}: without isolation on this system, to be asked at its first start";
 // Apps with their own sandbox (`inner_sandbox`, PANPAK-FORMAT.md §9.10): the window when the sandbox of the app does not come on (the cancel button is
 // REMOVE_CANCEL_LABEL), the line on the terminal after "Start without protection", the lines of `inspect` and of `doctor`.
 pub const OWN_SANDBOX_NOT_ACTIVE: &str =
@@ -352,6 +372,18 @@ pub const ALL: &[&str] = &[
     PROTECTED_WAITS,
     LINKS_BLOCKED,
     START_NEEDS_VIEW,
+    NO_VIEW_ASK,
+    NO_VIEW_ASK_UNSIGNED,
+    NO_VIEW_ASK_NO,
+    NO_VIEW_ASK_PROMPT,
+    NO_VIEW_ALLOWED,
+    NO_VIEW_REFUSED,
+    NO_VIEW_NOT_ASKED,
+    NO_VIEW_ALLOW_NOT_CONVERTED,
+    NO_VIEW_DENIED,
+    NO_VIEW_NOTHING_TO_DENY,
+    DOCTOR_NO_VIEW_ALLOWED,
+    DOCTOR_NO_VIEW_TO_ASK,
     OWN_SANDBOX_NOT_ACTIVE,
     OWN_SANDBOX_START_WITHOUT,
     OWN_SANDBOX_STARTED_WITHOUT,

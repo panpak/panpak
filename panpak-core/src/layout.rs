@@ -421,16 +421,9 @@ pub fn fonts_conf(real_config: &Path, real_data: &Path, home: &Path) -> String {
     )
 }
 
-/// Printed by `install` and `update` when the kernel cannot block local sockets.
-pub const PARTIAL_ISOLATION_WARNING: &str = "WARNING: on this kernel the sandbox cannot block local sockets (D-Bus, ssh-agent, gpg-agent): this app is only partially isolated";
-
-/// Printed without the isolated view on Landlock V9: the shared /tmp is read-write, and at V9 that includes connecting to the sockets in it
-/// (THREAT-MODEL.md KL-4). No "only partially isolated" here: the first line of the summary already says "Reduced isolation".
-pub const SHARED_TMP_WARNING: &str = "WARNING: without the isolated view the app shares /tmp with your other programs and can connect to the sockets in it, such as the X server and the session manager";
-
-/// Printed when abstract Unix sockets stay open: X11 access turns the Landlock scope off, and a
+/// Printed when abstract Unix sockets stay open in the isolated view: X11 access turns the Landlock scope off, and a
 /// kernel below Landlock V6 has no scope. The isolated view cannot hide them (they live in the
-/// network namespace, which the app shares).
+/// network namespace, which the app shares). Without the view nothing is printed: the level of the app says it all (PANPAK-FORMAT.md §9.2).
 pub const ABSTRACT_SOCKETS_WARNING: &str = "WARNING: abstract Unix sockets stay open (X11 access, or a kernel without the Landlock scope; some D-Bus and agent sockets): this app is only partially isolated";
 
 /// How well an app is kept away from the local Unix sockets (D-Bus, ssh-agent, gpg-agent,
@@ -438,11 +431,11 @@ pub const ABSTRACT_SOCKETS_WARNING: &str = "WARNING: abstract Unix sockets stay 
 /// permissions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SocketIsolation {
-    /// Path sockets are denied unless the policy lists them (by the isolated view, by Landlock V9,
-    /// or both), and abstract sockets are blocked by the Landlock scope.
+    /// In the isolated view, path sockets are denied unless the policy lists them, and abstract sockets are blocked by the Landlock scope.
     Isolated,
-    /// Nothing blocks path sockets: no isolated view, and Landlock below V9 or none.
-    KernelCannotFilter,
+    /// No isolated view: nothing is promised about local sockets, whatever the Landlock version (PANPAK-FORMAT.md §9.2). Only a package
+    /// converted from an AppImage starts like that, as Not isolated, after the person allowed it.
+    NoView,
     /// The manifest lists a D-Bus socket.
     ManifestAllowsBus,
     /// Abstract sockets stay reachable: X11 access turns the Landlock scope off, and below
@@ -455,8 +448,9 @@ impl SocketIsolation {
     /// own line in the table of permissions.
     pub fn warning(self) -> Option<&'static str> {
         match self {
-            SocketIsolation::Isolated | SocketIsolation::ManifestAllowsBus => None,
-            SocketIsolation::KernelCannotFilter => Some(PARTIAL_ISOLATION_WARNING),
+            SocketIsolation::Isolated
+            | SocketIsolation::ManifestAllowsBus
+            | SocketIsolation::NoView => None,
             SocketIsolation::AbstractSocketsOpen => Some(ABSTRACT_SOCKETS_WARNING),
         }
     }
@@ -473,26 +467,9 @@ pub struct IsolationReport {
     pub landlock_paths: bool,
     /// The Landlock scope (V6) blocks abstract Unix sockets (off with X11 access).
     pub landlock_abstract: bool,
-    /// No view on Landlock V9: the sockets of the shared /tmp (the X server, the session manager) stay reachable. Below V9 without the view
-    /// the level is already `KernelCannotFilter`.
-    pub shared_tmp: bool,
 }
 
 impl IsolationReport {
-    /// Every warning to print, in order: the one of the level, then the shared /tmp.
-    pub fn warnings(&self) -> Vec<&'static str> {
-        self.level
-            .warning()
-            .into_iter()
-            .chain(self.shared_tmp.then_some(SHARED_TMP_WARNING))
-            .collect()
-    }
-
-    /// No warning at all: what `doctor` marks OK.
-    pub fn fully_isolated(&self) -> bool {
-        self.level == SocketIsolation::Isolated && !self.shared_tmp
-    }
-
     /// The active layers in words, for `doctor` and `install`.
     pub fn layers(&self) -> String {
         let mut v = Vec::new();
@@ -556,8 +533,8 @@ pub fn socket_isolation(
     let landlock_paths = abi.is_some_and(|a| a >= landlock::ABI::V9);
     let x11 = perms.is_some_and(|p| p.x11 == Some(true));
     let landlock_abstract = abi.is_some_and(|a| a >= landlock::ABI::V6) && !x11;
-    let level = if !view && !landlock_paths {
-        SocketIsolation::KernelCannotFilter
+    let level = if !view {
+        SocketIsolation::NoView
     } else if allows_desktop_bus(perms) {
         SocketIsolation::ManifestAllowsBus
     } else if !landlock_abstract {
@@ -570,7 +547,6 @@ pub fn socket_isolation(
         view,
         landlock_paths,
         landlock_abstract,
-        shared_tmp: !view && landlock_paths,
     }
 }
 
@@ -810,44 +786,27 @@ mod tests {
         let bus = man("[permissions]\nsockets_allow=[\"$XDG_RUNTIME_DIR/bus\"]\n");
         let x11 = man("[permissions]\nx11=true\n");
         let wl = man("[permissions]\nsockets_allow=[\"$XDG_RUNTIME_DIR/wayland-0\"]\n");
-        // No view and Landlock below V9: nothing blocks path sockets.
-        for abi in [None, Some(ABI::V1), Some(ABI::V6), Some(ABI::V8)] {
+        // Without the view the level is NoView for every Landlock version and every manifest: no warning, nothing promised (PANPAK-FORMAT.md
+        // §9.2). V9 is no exception: without the view it does not make an app isolated.
+        for abi in [
+            None,
+            Some(ABI::V1),
+            Some(ABI::V5),
+            Some(ABI::V6),
+            Some(ABI::V8),
+            Some(ABI::V9),
+        ] {
             for m in [&plain, &bus, &x11, &wl] {
                 let r = socket_isolation(abi, m.permissions.as_ref(), false);
-                assert_eq!(r.level, SocketIsolation::KernelCannotFilter, "{abi:?}");
-                assert_eq!(r.level.warning(), Some(PARTIAL_ISOLATION_WARNING));
-                assert_eq!(r.warnings(), [PARTIAL_ISOLATION_WARNING]);
-                assert!(!r.view && !r.landlock_paths && !r.shared_tmp);
-                assert!(!r.layers().contains("Landlock path"));
+                assert_eq!(r.level, SocketIsolation::NoView, "{abi:?}");
+                assert_eq!(r.level.warning(), None);
+                assert!(!r.view);
             }
         }
-        // Landlock V9 alone: path sockets are denied, except in the shared /tmp (THREAT-MODEL.md KL-4).
-        let v9 = Some(ABI::V9);
-        let r = socket_isolation(v9, None, false);
+        let r = socket_isolation(Some(ABI::V9), None, false);
         assert_eq!(
-            (r.level, r.view, r.landlock_paths, r.landlock_abstract),
-            (SocketIsolation::Isolated, false, true, true)
-        );
-        assert!(r.shared_tmp && !r.fully_isolated());
-        assert_eq!(r.warnings(), [SHARED_TMP_WARNING]);
-        assert!(!SHARED_TMP_WARNING.contains("partially isolated"));
-        let r = socket_isolation(v9, x11.permissions.as_ref(), false);
-        assert_eq!(r.warnings(), [ABSTRACT_SOCKETS_WARNING, SHARED_TMP_WARNING]);
-        assert_eq!(
-            socket_isolation(v9, plain.permissions.as_ref(), false).level,
-            SocketIsolation::Isolated
-        );
-        assert_eq!(
-            socket_isolation(v9, wl.permissions.as_ref(), false).level,
-            SocketIsolation::Isolated
-        );
-        assert_eq!(
-            socket_isolation(v9, bus.permissions.as_ref(), false).level,
-            SocketIsolation::ManifestAllowsBus
-        );
-        assert_eq!(
-            socket_isolation(v9, x11.permissions.as_ref(), false).level,
-            SocketIsolation::AbstractSocketsOpen
+            r.layers(),
+            "Landlock path sockets (V9) + Landlock abstract-socket scope (V6)"
         );
         // The view alone, with the Landlock of this kernel (V8) or a bare kernel.
         let r = socket_isolation(Some(ABI::V8), plain.permissions.as_ref(), true);
@@ -876,12 +835,16 @@ mod tests {
             socket_isolation(None, None, true).level,
             SocketIsolation::AbstractSocketsOpen
         );
-        // Both layers: the view has a /tmp of its own.
-        let r = socket_isolation(v9, None, true);
-        assert!(!r.shared_tmp && r.fully_isolated() && r.warnings().is_empty());
+        // Both layers.
+        let r = socket_isolation(Some(ABI::V9), None, true);
+        assert_eq!(r.level, SocketIsolation::Isolated);
         assert_eq!(r.layers(), "isolated view (bubblewrap) + Landlock path sockets (V9) + Landlock abstract-socket scope (V6)");
         assert_eq!(socket_isolation(None, None, false).layers(), "none");
         assert_eq!(SocketIsolation::Isolated.warning(), None);
+        assert_eq!(
+            SocketIsolation::AbstractSocketsOpen.warning(),
+            Some(ABSTRACT_SOCKETS_WARNING)
+        );
         assert_eq!(SocketIsolation::ManifestAllowsBus.warning(), None);
         assert!(
             allows_desktop_bus(bus.permissions.as_ref())
@@ -910,14 +873,14 @@ mod tests {
             is_system_bus_socket("/run/dbus/system_bus_socket")
                 && !is_system_bus_socket("/run/user/1000/bus")
         );
-        // Either bus listed makes the isolation level "manifest allows the bus" on a V9 kernel.
+        // Either bus listed makes the isolation level "manifest allows the bus" in the view.
         let v9 = Some(landlock::ABI::V9);
         assert_eq!(
-            socket_isolation(v9, sys.permissions.as_ref(), false).level,
+            socket_isolation(v9, sys.permissions.as_ref(), true).level,
             SocketIsolation::ManifestAllowsBus
         );
         assert_eq!(
-            socket_isolation(v9, sess.permissions.as_ref(), false).level,
+            socket_isolation(v9, sess.permissions.as_ref(), true).level,
             SocketIsolation::ManifestAllowsBus
         );
     }

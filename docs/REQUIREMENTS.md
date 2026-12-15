@@ -35,10 +35,12 @@ The tests and the distributions behind these statements are in [COMPATIBILITY.md
   the same refusal. An AppImage converted
   with `panpak convert` needs what the AppImage was built against (Cura needs 2.38 in the compatibility tests). Hosts with another libc
   (Alpine) run only packages that carry glibc and its loader, or static programs.
-- **bubblewrap** (`/usr/bin/bwrap`, optional) with unprivileged user namespaces. It provides the isolated view (needed by a package whose programs find their loader at `/t`: every package built from source, whose programs start from `/t/.farm/loader`, and a conversion of GIMP 3.2: PANPAK-FORMAT.md §7.4; `install` warns when it is missing), and any version will do: the view uses only options that bubblewrap 0.8 (Debian 12) already has, so Ubuntu 24.04 (0.9) and Debian 13 and Fedora (0.11) work the same; no overlay is used. Without it the app runs with
-  Landlock alone: below Landlock 9 it can reach the session bus and the agents through their sockets, it sees the real `/proc`, `/sys`, `/run` and
-  `/tmp`, it has no process and IPC namespaces of its own, links it opens go to the system `xdg-open` from inside the sandbox, and an app with no
-  network permission can still send UDP. On Ubuntu 24.04 and later an AppArmor profile for `bwrap` is needed: Ubuntu 26.04 has it turned on;
+- **bubblewrap** (`/usr/bin/bwrap`, optional) with unprivileged user namespaces. It provides the isolated view (needed by a package whose programs find their loader at `/t`: every package built from source, whose programs start from `/t/.farm/loader`, and a conversion of GIMP 3.2: PANPAK-FORMAT.md §7.4; `install` warns when it is missing), and any version will do: the view uses only options that bubblewrap 0.8 (Debian 12) already has, so Ubuntu 24.04 (0.9) and Debian 13 and Fedora (0.11) work the same; no overlay is used. Without it only an
+  app converted from an AppImage starts, and only without isolation, after the person allowed it (PANPAK-FORMAT.md §7.9); every other app refuses
+  to start (`PANPAK-E2009`). Such an app runs with Landlock and the seccomp filter and Panpak promises nothing about them: below Landlock 9 it
+  can reach the session bus and the agents through their sockets, it sees the real `/proc`, `/sys`, `/run` and `/tmp`, it has no process and IPC
+  namespaces of its own, links it opens go to the system `xdg-open` from inside the sandbox, and an app with no network permission can still
+  send UDP (THREAT-MODEL.md KL-4). On Ubuntu 24.04 and later an AppArmor profile for `bwrap` is needed: Ubuntu 26.04 has it turned on;
   on Ubuntu 24.04 it comes with the package `apparmor-profiles`, which does not turn it on, so it has to be turned on once, with the commands that
   `panpak doctor` gives (copy it into `/etc/apparmor.d/` and load it).
 - **The private D-Bus bus of each app** (step 13p) needs all of these, and `doctor` says which one is missing:

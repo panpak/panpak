@@ -178,10 +178,11 @@ again with a sentence on what each permission means. Every permission has a leve
 says "Full isolation" only when the app has no folder of yours at all; when it can change files in one it says "The app can read and change the files in <folder>", when it can only read them
 "The app can read the files in <folder>", and when something is High risk it says "Partial isolation" with the reason and then the folders. When the app asks to run
 with full access to the computer, or asks for the bus of the whole desktop, the level is Not isolated and the line says "No isolation" with the reason. That first line also says what this
-system keeps: without the isolated view, or with a kernel below Landlock V6, it is "Reduced isolation" with the reason of the system first (never "Full isolation";
-"No isolation" stays as it is), and
-without Landlock or the seccomp filter, where apps do not start, it says so and points to `panpak doctor`; the technical lines below the list name the layers. The list also says what the app cannot do (nothing for an app of the level Not isolated, nor without the isolated view: below Linux 7.1
-any app can reach the session bus, and on Linux 7.1 or later it can still reach the X server and the session manager in the shared /tmp). Only what the sandbox keeps is listed; the table
+system keeps: with the isolated view and a kernel below Landlock V6, it is "Reduced isolation" with what is missing first (never "Full isolation";
+"No isolation" stays as it is); without the isolated view only an app converted from an AppImage starts, after you allow it, and its line is "No isolation"
+with the reason of the system, while every other app says that it does not start there; without Landlock or the seccomp filter, where apps do not
+start, it says so and points to `panpak doctor`. The technical lines below the list name the layers. The list also says what the app cannot do
+(nothing for an app of the level Not isolated, which includes every app that starts without the isolated view). Only what the sandbox keeps is listed; the table
 below is printed by `panpak permissions --markdown`, and a test fails when it is out of date.
 
 <!-- permissions:start -->
@@ -387,6 +388,8 @@ To try Panpak with apps you already have, `panpak convert` turns an AppImage int
 you. A conversion says what it is (`[origin]`: the file, its SHA-256, `signed_by_upstream = false`): it is the work of whoever converted it, not a package of the authors.
 The converter can declare the permissions and the window class (so that the task bar shows the icon), the address it is updated from, and the package that it follows:
 `--permissions`, `--wm-class`, `--append`, `--update-url`, `--previous`; see [QUICKSTART.md](QUICKSTART.md).
+On a system where the isolated view does not work, a converted app is the only kind that starts, and only without isolation, as its AppImage would:
+it asks you at its first start (or `panpak allow <app-id>`; `panpak deny <app-id>` takes the consent away).
 
 `panpak install` also takes the address of a package (`https://...`): then only the files that are not already on this computer are downloaded, so a second app
 built on the same image does not download its toolkit and its translations again. Of the translations of a built package only those of your

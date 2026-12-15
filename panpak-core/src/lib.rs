@@ -31,6 +31,7 @@ pub mod messages;
 pub mod modules;
 mod openchan;
 mod openurl;
+pub mod outside;
 pub mod patch;
 pub mod pending;
 pub mod permissions;
@@ -68,7 +69,7 @@ pub use layout::{
     fonts_conf, is_bus_socket, is_pipewire_socket, is_pulse_socket, is_system_bus_socket,
     readonly_user_paths, socket_isolation, system_cache_paths, with_tree_share, xdg_search_dirs,
     AppDirs, EnvLayers, IsolationReport, SocketIsolation, ABSTRACT_SOCKETS_WARNING,
-    FONTS_CONF_MARKER, PARTIAL_ISOLATION_WARNING, SHARED_TMP_WARNING, VIEW_TMP,
+    FONTS_CONF_MARKER, VIEW_TMP,
 };
 pub use openchan::{
     handle as handle_open_request, RateLimit, Target as OpenTarget, BURST, MAX_REQUEST,

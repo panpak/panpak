@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- **Without the isolated view only a package converted from an AppImage starts, after the person allows it** (PANPAK-FORMAT.md §7.9
+  and §9.2, THREAT-MODEL.md KL-4, decision 0013). A package built or packed by hand, and an app with `inner_sandbox`, refuse to start
+  there (`PANPAK-E2009`), on every kernel. A converted package starts without isolation, as its AppImage would, and only with the
+  consent of the person: a question on the terminal at its first start, with No as the default answer, or `panpak allow <app-id>`; the
+  consent is kept for the installed app and holds while the view is missing; `panpak deny <app-id>` takes it away, and `remove` with
+  the app. A start from the menu with no consent is refused (`PANPAK-E2011`) with a notification that says what to do. `install`,
+  `update` and `inspect` show such an app at the level Not isolated: the first line "No isolation: on this system Panpak cannot keep
+  its apps in a space separate from the rest of the computer", the row "On this system it will run without isolation, like the
+  AppImage it comes from. You will be asked at its first start.", and under it "Panpak still limits direct access to your home folder,
+  but the app can reach other programs on this computer." (measured, `docs/bench-data/noview-converted-2026-12-15/`); `inspect --json`
+  gives `isolation: "none"` for it and `"unavailable"` for the others, whose first line says that they do not start there. `pack` now
+  refuses a manifest with `[origin]` (`PANPAK-E0007`): only `convert` writes it. `doctor` names each converted app with its consent.
+  Fewer lines to keep: without the view the technical line is "session bus: not filtered (no isolated view)" on every kernel (the
+  reading of the bus address is gone), `doctor` says "local sockets: not filtered (no isolated view)", and the warnings "this app is
+  only partially isolated" and on the shared /tmp are gone, as the level says it. "Reduced isolation" is now only for the view on a
+  kernel below Landlock V6, with what is missing: "the kernel of this system (older than Linux 6.12) lacks a protection that keeps the
+  app away from some services of your session". A converted package whose programs name the tree at `/t` (an interpreter relative to
+  the working folder, rewritten by `convert`) does not start without the view.
+
 - **Without the isolated view, `install` and `inspect` no longer say what an app cannot do; below Landlock V9 the bus is no longer
   "none"** (THREAT-MODEL.md KL-4). Below V9 every app can connect to the session bus by its path, and through it ask the user's systemd to
   start a program outside the sandbox; yet the list said "It cannot see your documents, photos or other personal files." and "It cannot

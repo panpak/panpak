@@ -392,6 +392,7 @@ pub fn cmd_build(a: BuildArgs) -> Result<PathBuf> {
         Vec::new(),
         crate::Previous::Installed,
         panpak_core::ZSTD_LEVEL,
+        false,
     )?;
     super::said_phase("pack", tp.elapsed(), false);
     // 9. What was measured.

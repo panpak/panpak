@@ -167,9 +167,9 @@ enum System {
     AppsDoNotStart,
 }
 
-const NO_VIEW_REASON: &str =
-    "on this system Panpak cannot keep its apps in a space separate from the rest of the computer";
-const FEWER_REASON: &str = "this system does not offer some of the protections that Panpak uses";
+/// Without the view a package that is not converted from an AppImage does not start (the packages of these tests are made here).
+const NO_VIEW_DOES_NOT_START: &str = "Does not start on this system: it needs Panpak's protection, which is missing here. To learn how to get it: panpak doctor";
+const FEWER_REASON: &str = "the kernel of this system (older than Linux 6.12) lacks a protection that keeps the app away from some services of your session";
 const NOT_AVAILABLE: &str = "Not available on this system: a protection that Panpak needs is missing, so apps do not start here. To learn why: panpak doctor";
 
 /// The Landlock ABI that `doctor` reports: the line of the kernel ("kernel <release>, Landlock V8 (...)"), not the note that names V9 as what a
@@ -184,8 +184,7 @@ fn landlock_abi(doctor: &str) -> Option<u32> {
 }
 
 impl Lab {
-    /// The isolated view works here. Without it `inspect` says nothing of what the app cannot do: below Landlock V9 the app reaches the
-    /// session bus, and on V9 the shared /tmp and /run stay open (THREAT-MODEL.md KL-4).
+    /// The isolated view works here. Without it `inspect` says nothing of what the app cannot do (PANPAK-FORMAT.md §9.2).
     fn has_view(&self) -> bool {
         text(&self.cli("C", &["doctor"])).contains("OK   isolated view:")
     }
@@ -210,7 +209,7 @@ fn first_line(sys: System, perms: &str) -> String {
     let why = match sys {
         System::All => return perms.to_string(),
         System::AppsDoNotStart => return NOT_AVAILABLE.to_string(),
-        System::NoView => NO_VIEW_REASON,
+        System::NoView => return NO_VIEW_DOES_NOT_START.to_string(),
         System::FewerProtections => FEWER_REASON,
     };
     match perms {
@@ -312,8 +311,7 @@ fn install_shows_the_summary_the_levels_in_words_and_what_it_cannot_do() {
             && t.contains("It asks for nothing beyond its own private folders."),
         "{sys:?}: {t}"
     );
-    // In the view this sentence is true; without it nothing is said (below Landlock V9 the user's systemd would start a program outside the
-    // sandbox for the app; on V9 the shared /tmp and /run stay open).
+    // In the view this sentence is true; without it nothing is said (PANPAK-FORMAT.md §9.2).
     if l.has_view() {
         assert!(
             t.contains("What it cannot do:")
@@ -334,7 +332,8 @@ fn the_language_comes_from_the_environment_and_english_is_the_fallback() {
     let label = match sys {
         System::All => "Partial isolation:",
         System::AppsDoNotStart => NOT_AVAILABLE,
-        _ => "Reduced isolation:",
+        System::NoView => NO_VIEW_DOES_NOT_START,
+        System::FewerProtections => "Reduced isolation:",
     };
     let (partial, high, cannot) = (
         self::it(label),

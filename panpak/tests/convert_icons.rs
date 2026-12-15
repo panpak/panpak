@@ -602,6 +602,36 @@ fn the_wm_class_option_sets_the_window_class_that_the_desktop_groups_by() {
 }
 
 #[test]
+fn inspect_says_in_one_line_when_a_script_of_a_converted_app_sets_the_library_path() {
+    let l = lab("inspect-script");
+    let script = b"#!/bin/sh\nHERE=$(dirname \"$(readlink -f \"$0\")\")\nexport LD_LIBRARY_PATH=\"$HERE/lib\":$LD_LIBRARY_PATH\nexec \"$HERE/app\" \"$@\"\n".to_vec();
+    let quiet = b"#!/bin/sh\n# export LD_LIBRARY_PATH=$HERE/lib\nexec true\n".to_vec();
+    let inspect = |pkg: &Path| text(&cli(&l.home, &["inspect", pkg.to_str().unwrap()]));
+    // A script that sets it: one line, with the path of the script.
+    let mut layout = real_layout();
+    layout.push(Node::File("bin/launcher", script));
+    let (o, pkg) = l.convert(&appimage(layout), &[]);
+    assert!(o.status.success(), "{}", text(&o));
+    let t = inspect(&pkg);
+    let lines: Vec<&str> = t
+        .lines()
+        .filter(|ln| ln.contains("LD_LIBRARY_PATH"))
+        .collect();
+    assert_eq!(lines.len(), 1, "{t}");
+    assert!(
+        lines[0].contains("bin/launcher") && lines[0].contains("sets LD_LIBRARY_PATH"),
+        "{}",
+        lines[0]
+    );
+    // A script that only mentions it in a comment: nothing.
+    let mut layout = real_layout();
+    layout.push(Node::File("bin/launcher", quiet));
+    let (o, pkg) = l.convert(&appimage(layout), &[]);
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(!inspect(&pkg).contains("LD_LIBRARY_PATH"));
+}
+
+#[test]
 fn the_append_option_adds_a_setting_at_the_end_of_a_file_of_the_app_and_nothing_else() {
     let l = lab("append-option");
     let mut layout = real_layout();

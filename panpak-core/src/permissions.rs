@@ -161,8 +161,27 @@ pub static ROWS: &[Row] = &[
 ];
 
 pub fn row_by_id(id: &str) -> Option<&'static Row> {
-    ROWS.iter().find(|r| r.id == id)
+    ROWS.iter()
+        .find(|r| r.id == id)
+        .or_else(|| (id == NO_VIEW_ROW.id).then_some(&NO_VIEW_ROW))
 }
+
+/// Not a permission: the row that `install`, `update` and `inspect` add for a package converted from an AppImage on a system without the
+/// isolated view, where it starts only without isolation, after the person allowed it (PANPAK-FORMAT.md §7.9). It is not in `ROWS`, so the
+/// table of permissions does not list it.
+pub static NO_VIEW_ROW: Row = row(
+    "no-view",
+    Level::NotIsolated,
+    "security-low-symbolic",
+    "\u{26a0}",
+    "On this system it will run without isolation, like the AppImage it comes from. You will be asked at its first start.",
+    "",
+    NO_VIEW_REASON,
+);
+
+/// The line under the summary of that package: what Panpak still does there, in words that the measures hold (THREAT-MODEL.md KL-4).
+pub const NO_VIEW_LINE: &str =
+    "Panpak still limits direct access to your home folder, but the app can reach other programs on this computer.";
 
 /// A permission a package asks for, ready to show.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -518,22 +537,31 @@ fn folders_of(items: &[Item], ids: &[&str]) -> Vec<String> {
 }
 
 /// The first line of the summary, from the table and from what this system enforces (`enf`). Without Landlock or the seccomp filter apps do not start, and it
-/// says so. With a row of the level NotIsolated it is "No isolation: <why>", with the reasons of the NotIsolated rows, then those of the High level. Where the system keeps less than the permissions describe (no isolated view, or a kernel below Landlock V6) it is "Reduced isolation: <why>",
+/// says so. Without the isolated view only a package converted from an AppImage (`converted`: its signed manifest has `[origin]`) starts, and
+/// only without isolation: for it the line is "No isolation: <why>", for any other package it says that the package does not start here.
+/// With a row of the level NotIsolated it is "No isolation: <why>", with the reasons of the NotIsolated rows, then those of the High level. Where the system keeps less than the permissions describe (a kernel below Landlock V6, with the view) it is "Reduced isolation: <why>",
 /// with the reasons of the High level after the one of the system. Otherwise, as the permissions say: it never says "Full isolation" for an app that has a
 /// personal folder: the folders that it can change come first ("The app can read and change the files in <folders>."), then the ones it can only read; with
 /// a reason of the High level it is "Partial isolation: ..." and the folders follow.
-pub fn summary(lang: Option<&Catalog>, items: &[Item], enf: Enforced) -> String {
+pub fn summary(lang: Option<&Catalog>, items: &[Item], enf: Enforced, converted: bool) -> String {
     let limit = enf.limit();
     if limit == SystemLimit::AppsDoNotStart {
         return tr_in(lang, NOT_AVAILABLE).into_owned();
     }
+    let no_view = limit == SystemLimit::NoView;
+    if no_view && !converted {
+        return tr_in(lang, NO_VIEW_DOES_NOT_START).into_owned();
+    }
     let mut why: Vec<Cow<'static, str>> = Vec::new();
+    // Without the view the converted package runs without isolation; its reason comes first, whether or not the caller added its row.
+    if no_view {
+        why.push(tr_in(lang, NO_VIEW_REASON));
+    }
     // An app that can leave the isolation: what this system keeps does not matter for it, so the reason of the system is left out.
-    let outside = top_level(items) == Some(Level::NotIsolated);
+    let outside = no_view || top_level(items) == Some(Level::NotIsolated);
     let system = match limit {
-        SystemLimit::NoView => Some(NO_VIEW_REASON),
         SystemLimit::FewerProtections => Some(FEWER_PROTECTIONS_REASON),
-        SystemLimit::None | SystemLimit::AppsDoNotStart => None,
+        SystemLimit::NoView | SystemLimit::None | SystemLimit::AppsDoNotStart => None,
     };
     if let Some(r) = system.filter(|_| !outside) {
         why.push(tr_in(lang, r));
@@ -584,11 +612,14 @@ pub fn summary(lang: Option<&Catalog>, items: &[Item], enf: Enforced) -> String 
     line
 }
 
-/// Why the summary of a system that keeps less than the permissions describe is "Reduced isolation".
+/// Why a package converted from an AppImage has "No isolation" on a system without the isolated view.
 const NO_VIEW_REASON: &str =
     "on this system Panpak cannot keep its apps in a space separate from the rest of the computer";
+/// Why the summary in the view on a kernel below Landlock V6 is "Reduced isolation": what is missing is the scope of abstract sockets and signals.
 const FEWER_PROTECTIONS_REASON: &str =
-    "this system does not offer some of the protections that Panpak uses";
+    "the kernel of this system (older than Linux 6.12) lacks a protection that keeps the app away from some services of your session";
+/// The summary of a package that is not converted from an AppImage on a system without the isolated view: it does not start (PANPAK-E2009).
+const NO_VIEW_DOES_NOT_START: &str = "Does not start on this system: it needs Panpak's protection, which is missing here. To learn how to get it: panpak doctor";
 /// The summary of a system where apps do not start (no Landlock, or no seccomp filter).
 const NOT_AVAILABLE: &str = "Not available on this system: a protection that Panpak needs is missing, so apps do not start here. To learn why: panpak doctor";
 
@@ -608,7 +639,7 @@ pub struct Enforced {
 pub enum SystemLimit {
     /// No Landlock (PANPAK-E3001) or no seccomp filter (PANPAK-E3002): apps do not start.
     AppsDoNotStart,
-    /// No isolated view.
+    /// No isolated view: only a package converted from an AppImage starts, without isolation and after the person allowed it.
     NoView,
     /// The view, but a kernel below Landlock V6: abstract Unix sockets and signals are not scoped.
     FewerProtections,
@@ -642,8 +673,7 @@ impl Enforced {
 }
 
 /// What the app cannot do, in short sentences, from the permissions it does not have, and only what this system enforces. Without the isolated
-/// view none is said, whatever the kernel: below Landlock V9 the app reaches the session bus, and on V9 the X server and the session manager
-/// in the shared /tmp and the readable /run (THREAT-MODEL.md KL-4).
+/// view none is said, whatever the kernel: there only a package converted from an AppImage starts, as Not isolated (PANPAK-FORMAT.md §9.2).
 pub fn cannot(lang: Option<&Catalog>, man: &Manifest, enf: Enforced) -> Vec<String> {
     let p = man.permissions.clone();
     let has = |f: &dyn Fn(&Permissions) -> bool| p.as_ref().is_some_and(f);
@@ -652,11 +682,7 @@ pub fn cannot(lang: Option<&Catalog>, man: &Manifest, enf: Enforced) -> Vec<Stri
     if top_level(&items_in(None, man)) == Some(Level::NotIsolated) {
         return Vec::new();
     }
-    // Without the view, below Landlock V9, every app can connect to the session bus by its path, and through it ask the user's systemd to start
-    // a program outside the sandbox, with the files and the network of the person. On V9 the session bus is closed, but the shared /tmp and
-    // /run are not: the X server accepts the app and the socket of the session manager of Plasma can be reached (measured); that the session
-    // manager runs the restart commands of its clients, and the GVfs mounts under /run, are not measured. Removing a reassurance needs no
-    // measure (THREAT-MODEL.md KL-3, KL-4, KL-11, KL-13). No sentence holds there either.
+    // Without the view nothing is promised: what Landlock still does there is described in THREAT-MODEL.md KL-4, as a fact and not as a promise.
     if !enf.view {
         return Vec::new();
     }
@@ -810,8 +836,16 @@ pub fn render_block(
     enf: Enforced,
     documents: bool,
 ) -> Vec<String> {
-    let its = items_with(lang, man, documents);
-    let mut out = vec![summary(lang, &its, enf)];
+    let converted = man.origin.is_some();
+    let no_view = enf.limit() == SystemLimit::NoView;
+    let mut its = items_with(lang, man, documents);
+    if no_view && converted {
+        its.insert(0, item(lang, NO_VIEW_ROW.id, vec![]));
+    }
+    let mut out = vec![summary(lang, &its, enf, converted)];
+    if no_view && converted {
+        out.push(tr_in(lang, NO_VIEW_LINE).into_owned());
+    }
     if its.is_empty() {
         out.push(tr_in(lang, "It asks for nothing beyond its own private folders.").into_owned());
     } else {
@@ -829,14 +863,17 @@ pub fn render_block(
     out
 }
 
-/// The isolation in one word, for `inspect --json`: `unavailable` (apps do not start here), `none` (a permission of the level NotIsolated), `reduced` (the
-/// system keeps less than the permissions describe), `partial` (a permission of the High level), `full` (none of these). The cases of the system are those of the first line of the summary; the folders of
+/// The isolation in one word, for `inspect --json`: `unavailable` (apps do not start here; without the isolated view, every package that is not
+/// converted from an AppImage), `none` (a permission of the level NotIsolated, or a converted package without the view), `reduced` (the view on a
+/// kernel below Landlock V6), `partial` (a permission of the High level), `full` (none of these). The cases of the system are those of the first line of the summary; the folders of
 /// the person are not counted (the first line names them, the `permissions` field of the JSON lists them): an app with a folder and nothing else is `full`.
-pub fn isolation_word(items: &[Item], enf: Enforced) -> &'static str {
+pub fn isolation_word(items: &[Item], enf: Enforced, converted: bool) -> &'static str {
     match enf.limit() {
         SystemLimit::AppsDoNotStart => "unavailable",
+        SystemLimit::NoView if !converted => "unavailable",
+        SystemLimit::NoView => "none",
         _ if top_level(items) == Some(Level::NotIsolated) => "none",
-        SystemLimit::NoView | SystemLimit::FewerProtections => "reduced",
+        SystemLimit::FewerProtections => "reduced",
         SystemLimit::None if top_level(items) == Some(Level::High) => "partial",
         SystemLimit::None => "full",
     }
@@ -920,6 +957,9 @@ pub fn msgids() -> Vec<&'static str> {
         NO_VIEW_REASON,
         FEWER_PROTECTIONS_REASON,
         NOT_AVAILABLE,
+        NO_VIEW_DOES_NOT_START,
+        NO_VIEW_LINE,
+        NO_VIEW_ROW.text,
         "The app can read and change the files in {folders}.",
         "The app can read the files in {folders}.",
         "It asks for nothing beyond its own private folders.",
@@ -1010,17 +1050,23 @@ mod tests {
             ),
             ("not-isolated", "[!!!]", "Not isolated")
         );
-        assert_eq!(summary(None, &its, ALL), "No isolation: it asks to run with full access to the computer, like a normally installed program; it can watch other apps (X11)");
+        assert_eq!(summary(None, &its, ALL, false), "No isolation: it asks to run with full access to the computer, like a normally installed program; it can watch other apps (X11)");
         // What this system keeps does not count for an app that can leave the isolation.
         let no_view = Enforced {
             view: false,
             abi: Some(landlock::ABI::V9),
             seccomp: true,
         };
-        assert_eq!(summary(None, &its, no_view), summary(None, &its, ALL));
+        // Without the view a package that is not converted does not start, whatever it asks for; a converted one starts without isolation.
+        assert!(summary(None, &its, no_view, false).starts_with("Does not start on this system"));
+        assert_eq!(summary(None, &its, no_view, true), "No isolation: on this system Panpak cannot keep its apps in a space separate from the rest of the computer; it asks to run with full access to the computer, like a normally installed program; it can watch other apps (X11)");
         assert_eq!(
-            (isolation_word(&its, ALL), isolation_word(&its, no_view)),
-            ("none", "none")
+            (
+                isolation_word(&its, ALL, false),
+                isolation_word(&its, no_view, false),
+                isolation_word(&its, no_view, true)
+            ),
+            ("none", "unavailable", "none")
         );
         // At the first start the person may give it the whole computer: no sentence about what it cannot do holds.
         assert!(cannot(None, &m, ALL).is_empty());
@@ -1065,10 +1111,10 @@ mod tests {
             [("desktop-bus", Level::NotIsolated)]
         );
         assert_eq!(
-            summary(None, &its, ALL),
+            summary(None, &its, ALL, false),
             "No isolation: it can talk to every service of your desktop"
         );
-        assert_eq!(isolation_word(&its, ALL), "none");
+        assert_eq!(isolation_word(&its, ALL, false), "none");
         // Through it the app can start programs outside its view: no sentence about what it cannot do holds.
         assert!(cannot(None, &m, ALL).is_empty());
     }
@@ -1091,8 +1137,8 @@ mod tests {
             items_in(None, &man("[permissions]\nhome=\"ro\"\n"))[0].text,
             "Read the files of your home folder, except keys"
         );
-        assert_eq!(summary(None, &its, ALL), "Partial isolation: it reaches your whole home folder; it sees the programs you run and can end them; it can use your SSH keys");
-        assert_eq!(isolation_word(&its, ALL), "partial");
+        assert_eq!(summary(None, &its, ALL, false), "Partial isolation: it reaches your whole home folder; it sees the programs you run and can end them; it can use your SSH keys");
+        assert_eq!(isolation_word(&its, ALL, false), "partial");
         // A read of the whole home after a write of it goes down; a write after a read goes up.
         let ids = |old: &str, new: &str| {
             added_in(None, &man(old), &man(new))
@@ -1214,7 +1260,7 @@ mod tests {
                 .all(|s| !s.contains("personal files") && !s.contains("passwords")),
             "{no:?}"
         );
-        let s = summary(None, &its, ALL);
+        let s = summary(None, &its, ALL, false);
         assert!(s.contains("file services"), "{s}");
     }
 
@@ -1335,7 +1381,7 @@ mod tests {
         );
         // A folder of the person that the app can change is never "Full isolation": the folder is named in the first line.
         assert_eq!(
-            summary(None, &plain, ALL),
+            summary(None, &plain, ALL, false),
             "The app can read and change the files in Notes."
         );
         let secret = items_in(
@@ -1343,7 +1389,7 @@ mod tests {
             &man("[permissions]\n[[permissions.home_paths]]\npath=\".ssh\"\naccess=\"ro\"\n"),
         );
         assert_eq!(
-            summary(None, &secret, ALL),
+            summary(None, &secret, ALL, false),
             "Partial isolation: it reaches passwords, keys or startup files"
         );
     }
@@ -1369,7 +1415,7 @@ mod tests {
             ["notifications"]
         );
         // They never make the isolation partial, and an update never "adds" them.
-        assert_eq!(summary(None, &with, ALL), "Full isolation");
+        assert_eq!(summary(None, &with, ALL, false), "Full isolation");
         assert!(added(&man(""), &m).iter().all(|i| !i.id.ends_with("-files")
             && i.id != "files-chosen"
             && i.id != "launch-files"));
@@ -1381,9 +1427,9 @@ mod tests {
             None,
             &man("[permissions]\nnetwork=true\nnetwork_allow_tcp=[443]\n"),
         );
-        assert_eq!(summary(None, &ok, ALL), "Full isolation");
+        assert_eq!(summary(None, &ok, ALL, false), "Full isolation");
         let bad = items_in(None, &man("[permissions]\nx11=true\n[[permissions.home_paths]]\npath=\".\"\naccess=\"rw\"\n[[permissions.home_paths]]\npath=\".ssh\"\naccess=\"ro\"\n"));
-        assert_eq!(summary(None, &bad, ALL), "Partial isolation: it can watch other apps (X11); it reaches your whole home folder; it reaches passwords, keys or startup files");
+        assert_eq!(summary(None, &bad, ALL, false), "Partial isolation: it can watch other apps (X11); it reaches your whole home folder; it reaches passwords, keys or startup files");
     }
 
     #[test]
@@ -1396,32 +1442,52 @@ mod tests {
         );
         let notes = items_in(None, &man("[permissions]\nx11=true\n[[permissions.home_paths]]\npath=\"Notes\"\naccess=\"ro\"\n"));
         // With the view and every layer: what the permissions say, as before.
-        assert_eq!(summary(None, &plain, ALL), "Full isolation");
-        assert_eq!(summary(None, &notes, ALL), "Partial isolation: it can watch other apps (X11). The app can read the files in Notes.");
-        assert_eq!(
-            (isolation_word(&plain, ALL), isolation_word(&notes, ALL)),
-            ("full", "partial")
-        );
-        // Without the view: never "Full isolation"; the reason of the system comes first, then the ones of the app and the folders.
-        let no_view = v(false, Some(landlock::ABI::V9), true);
-        assert_eq!(summary(None, &plain, no_view), "Reduced isolation: on this system Panpak cannot keep its apps in a space separate from the rest of the computer");
-        assert_eq!(
-            summary(None, &notes, no_view),
-            "Reduced isolation: on this system Panpak cannot keep its apps in a space separate from the rest of the computer; it can watch other apps (X11). The app can read the files in Notes."
-        );
+        assert_eq!(summary(None, &plain, ALL, false), "Full isolation");
+        assert_eq!(summary(None, &notes, ALL, false), "Partial isolation: it can watch other apps (X11). The app can read the files in Notes.");
         assert_eq!(
             (
-                isolation_word(&plain, no_view),
-                isolation_word(&notes, no_view)
+                isolation_word(&plain, ALL, false),
+                isolation_word(&notes, ALL, false)
             ),
-            ("reduced", "reduced")
+            ("full", "partial")
         );
+        // Without the view, for every Landlock version: a package that is not converted from an AppImage does not start; a converted one has
+        // no isolation, with the reason of the system first, then the ones of the app and the folders.
+        let nostart = "Does not start on this system: it needs Panpak's protection, which is missing here. To learn how to get it: panpak doctor";
+        let free = "No isolation: on this system Panpak cannot keep its apps in a space separate from the rest of the computer";
+        for abi in [
+            landlock::ABI::V1,
+            landlock::ABI::V5,
+            landlock::ABI::V6,
+            landlock::ABI::V8,
+            landlock::ABI::V9,
+        ] {
+            let nv = v(false, Some(abi), true);
+            assert_eq!(nv.limit(), SystemLimit::NoView);
+            assert_eq!(summary(None, &plain, nv, false), nostart);
+            assert_eq!(summary(None, &notes, nv, false), nostart);
+            assert_eq!(summary(None, &plain, nv, true), free);
+            assert_eq!(
+                summary(None, &notes, nv, true),
+                format!(
+                    "{free}; it can watch other apps (X11). The app can read the files in Notes."
+                )
+            );
+            assert_eq!(
+                (
+                    isolation_word(&plain, nv, false),
+                    isolation_word(&plain, nv, true)
+                ),
+                ("unavailable", "none")
+            );
+        }
+        let no_view = v(false, Some(landlock::ABI::V9), true);
         // The view with a kernel below Landlock V6.
         let old = v(true, Some(landlock::ABI::V5), true);
-        assert_eq!(summary(None, &plain, old), "Reduced isolation: this system does not offer some of the protections that Panpak uses");
-        assert_eq!(isolation_word(&plain, old), "reduced");
+        assert_eq!(summary(None, &plain, old, false), "Reduced isolation: the kernel of this system (older than Linux 6.12) lacks a protection that keeps the app away from some services of your session");
+        assert_eq!(isolation_word(&plain, old, false), "reduced");
         assert_eq!(
-            summary(None, &plain, v(true, Some(landlock::ABI::V6), true)),
+            summary(None, &plain, v(true, Some(landlock::ABI::V6), true), false),
             "Full isolation",
             "V6 scopes abstract sockets and signals"
         );
@@ -1433,23 +1499,36 @@ mod tests {
             v(true, Some(landlock::ABI::V9), false),
         ] {
             assert_eq!(e.limit(), SystemLimit::AppsDoNotStart, "{e:?}");
-            assert_eq!(summary(None, &plain, e), not, "{e:?}");
-            assert_eq!(summary(None, &notes, e), not, "{e:?}");
-            assert_eq!(isolation_word(&notes, e), "unavailable");
+            assert_eq!(summary(None, &plain, e, false), not, "{e:?}");
+            assert_eq!(summary(None, &notes, e, false), not, "{e:?}");
+            assert_eq!(isolation_word(&notes, e, false), "unavailable");
         }
-        // The block shows the same first line, and in Italian the words of the catalog.
+        // The block shows the same first line. A converted package gets, without the view, the line of what Panpak still does and the row that
+        // says it will be asked; in Italian the words of the catalog.
         let m = man("");
         assert_eq!(
             render_block(None, Style::PLAIN, &m, no_view, false)[0],
-            summary(None, &[], no_view)
+            summary(None, &[], no_view, false)
         );
+        let conv = man("[origin]\nconverted_from=\"x.AppImage\"\nversion=\"1\"\nsha256=\"00\"\nsigned_by_upstream=false\n");
+        assert_eq!(
+            render_block(None, Style::PLAIN, &conv, no_view, false),
+            [
+                free.to_string(),
+                NO_VIEW_LINE.to_string(),
+                "What it can do:".to_string(),
+                "  [!!!] Not isolated  On this system it will run without isolation, like the AppImage it comes from. You will be asked at its first start.".to_string(),
+            ]
+        );
+        assert!(!render_block(None, Style::PLAIN, &conv, ALL, false)
+            .iter()
+            .any(|l| l.contains("AppImage it comes from") || l == NO_VIEW_LINE));
+        assert!(cannot(None, &conv, no_view).is_empty());
         let it = i18n::catalogs().iter().find(|c| c.name == "it");
-        let line = &render_block(it, Style::PLAIN, &m, no_view, false)[0];
-        let (label, why) = (tr_in(it, "Reduced isolation:"), tr_in(it, NO_VIEW_REASON));
+        let line = &render_block(it, Style::PLAIN, &conv, no_view, false)[0];
+        let (label, why) = (tr_in(it, "No isolation:"), tr_in(it, NO_VIEW_REASON));
         assert!(
-            label != "Reduced isolation:"
-                && why != NO_VIEW_REASON
-                && *line == format!("{label} {why}"),
+            label != "No isolation:" && why != NO_VIEW_REASON && *line == format!("{label} {why}"),
             "{line}"
         );
         assert_ne!(tr_in(it, NOT_AVAILABLE), NOT_AVAILABLE);
@@ -1469,6 +1548,7 @@ mod tests {
                 None,
                 &items_in(None, &man(&format!("[permissions]\n{extra}"))),
                 ALL,
+                false,
             )
         };
         // A folder of the home that it can change, a folder of the user-dirs that it can change, and both.

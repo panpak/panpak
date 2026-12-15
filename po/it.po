@@ -134,8 +134,8 @@ msgstr "Isolamento ridotto:"
 msgid "on this system Panpak cannot keep its apps in a space separate from the rest of the computer"
 msgstr "su questo sistema Panpak non può tenere le sue app in uno spazio separato dal resto del computer"
 
-msgid "this system does not offer some of the protections that Panpak uses"
-msgstr "questo sistema non offre alcune delle protezioni che Panpak usa"
+msgid "the kernel of this system (older than Linux 6.12) lacks a protection that keeps the app away from some services of your session"
+msgstr "al kernel di questo sistema (più vecchio di Linux 6.12) manca una protezione che tiene l'app lontana da alcuni servizi della tua sessione"
 
 msgid "Not available on this system: a protection that Panpak needs is missing, so apps do not start here. To learn why: panpak doctor"
 msgstr "Non disponibile su questo sistema: manca una protezione indispensabile a Panpak, quindi qui le app non si avviano. Per sapere perché: panpak doctor"
@@ -976,3 +976,48 @@ msgstr "può usare le tue chiavi SSH"
 
 msgid "Read the disks you connect and the shared folders of the system"
 msgstr "Legge i dischi che colleghi e le cartelle condivise del sistema"
+
+msgid "Does not start on this system: it needs Panpak's protection, which is missing here. To learn how to get it: panpak doctor"
+msgstr "Non parte su questo sistema: le serve la protezione di Panpak, che qui manca. Per sapere come averla: panpak doctor"
+
+msgid "Panpak still limits direct access to your home folder, but the app can reach other programs on this computer."
+msgstr "Panpak limita comunque l'accesso diretto alla tua cartella home, ma l'app può raggiungere altri programmi del computer."
+
+msgid "On this system it will run without isolation, like the AppImage it comes from. You will be asked at its first start."
+msgstr "Su questo sistema funzionerà senza isolamento, come l'AppImage da cui viene. Te lo chiederà al primo avvio."
+
+msgid "Panpak: on this system {name} can run only without isolation, like the AppImage it comes from: Panpak's protection is not available here (panpak doctor says why)."
+msgstr "Panpak: su questo sistema {name} può funzionare solo senza isolamento, come l'AppImage da cui viene: qui la protezione di Panpak non è disponibile (panpak doctor ti dice perché)."
+
+msgid "Nobody confirms who made this package: it was converted from an AppImage."
+msgstr "Nessuno conferma chi ha fatto questo pacchetto: è stato convertito da un'AppImage."
+
+msgid "With \"no\" it does not start."
+msgstr "Con \"no\" non parte."
+
+msgid "Allow it always, on this system? [y/N]"
+msgstr "Permetterlo sempre, su questo sistema? [s/N]"
+
+msgid "{name}: without isolation while this system lacks Panpak's protection. To undo: panpak deny {id}"
+msgstr "{name}: senza isolamento finché su questo sistema manca la protezione di Panpak. Per tornare indietro: panpak deny {id}"
+
+msgid "{name} does not start. To allow it: panpak allow {id}. To get Panpak's protection: panpak doctor"
+msgstr "{name} non parte. Per permetterlo: panpak allow {id}. Per avere la protezione di Panpak: panpak doctor"
+
+msgid "On this system it can run only without isolation. To allow it, type in a terminal: panpak allow {id}"
+msgstr "Su questo sistema può funzionare solo senza isolamento. Per permetterlo, scrivi in un terminale: panpak allow {id}"
+
+msgid "{name} does not come from an AppImage: it starts only with Panpak's protection, and that cannot be changed."
+msgstr "{name} non viene da un'AppImage: parte solo con la protezione di Panpak, e questo non si può cambiare."
+
+msgid "{name}: no longer allowed without isolation. At its next start without Panpak's protection it asks again."
+msgstr "{name}: non è più permesso senza isolamento. Al prossimo avvio senza la protezione di Panpak te lo chiederà di nuovo."
+
+msgid "{name} was not allowed to run without isolation: nothing to undo."
+msgstr "{name} non era permesso senza isolamento: non c'è niente da annullare."
+
+msgid "{name}: without isolation on this system (allowed by you on {date}). To undo: panpak deny {id}"
+msgstr "{name}: senza isolamento su questo sistema (permesso da te il {date}). Per tornare indietro: panpak deny {id}"
+
+msgid "{name}: without isolation on this system, to be asked at its first start"
+msgstr "{name}: senza isolamento su questo sistema, da chiedere al primo avvio"

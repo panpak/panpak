@@ -349,6 +349,41 @@ def masked(lab, *cmd):
                           timeout=120, stdin=subprocess.DEVNULL)
 
 
+def start_on_terminal(lab, answer):
+    """Start the app on a pseudo terminal where /usr/bin/bwrap cannot be used, and type `answer` when the question of the consent ends with its
+    choices. Returns the status and what was written on the terminal."""
+    import select
+    master, slave = os.openpty()
+    prefix = ['/usr/bin/bwrap', '--unshare-user', '--bind', '/', '/', '--dev-bind', '/dev', '/dev', '--proc', '/proc',
+              '--ro-bind', '/dev/null', '/usr/bin/bwrap', '--']
+    p = subprocess.Popen(prefix + [str(lab.home / '.local/bin' / app_dirs.ID)], env=lab.env, stdin=slave,
+                         stdout=subprocess.DEVNULL, stderr=slave)
+    os.close(slave)
+    buf, sent, end = b'', False, time.time() + 90
+    while time.time() < end and p.poll() is None:
+        r, _, _ = select.select([master], [], [], 0.3)
+        if not r:
+            continue
+        try:
+            buf += os.read(master, 4096)
+        except OSError:
+            break
+        if not sent and buf.rstrip().endswith(b']'):
+            os.write(master, answer.encode())
+            sent = True
+    p.wait(timeout=90)
+    while select.select([master], [], [], 0.2)[0]:
+        try:
+            data = os.read(master, 4096)
+        except OSError:
+            break
+        if not data:
+            break
+        buf += data
+    os.close(master)
+    return p.returncode, buf.decode(errors='replace')
+
+
 def run_report(lab, launcher_args, mask):
     report = lab.home / f'.local/share/panpak/userdata/{app_dirs.ID}/.local/share/report.txt'
     report.unlink(missing_ok=True)
@@ -508,7 +543,11 @@ def main():
         if view_here:
             assert 'isolated view (bubblewrap)' in layers, layers
         p, rep = run_report(lab, ['--marker', str(tmp_marker), str(outside), net_arg], mask=False)
-        assert p.returncode == 0, p.stderr
+        if view_here:
+            assert p.returncode == 0, p.stderr
+        else:
+            # Without the view a package made here does not start (PANPAK-FORMAT.md §9.2); part 2 tests the start without it.
+            assert p.returncode != 0 and 'PANPAK-E2009' in p.stderr, p.stderr
         gone = dict(sock_ssh_cm='absent', sock_gpg_home='absent', home_ssh_dir='absent', home_gnupg_dir='absent', home_secret='absent',
                     home_xauthority='absent', store_packages='absent', store_blobs='absent', store_apps='absent',
                     store_abi_cache='absent', store_userdata_org_other_app='absent', store_trees='present',
@@ -551,38 +590,87 @@ def main():
             assert rep['dns'] == 'fail', 'name resolution works for an app with no network'
             print('no network: no interface but lo, no datagram or connection reached the host, no name resolution')
 
-        # 2. The same app where bubblewrap cannot be used: as before the view existed.
+        # 2. Where bubblewrap cannot be used only a package converted from an AppImage starts, without isolation and after the person allowed
+        # it (PANPAK-FORMAT.md §7.9, §9.2). A package made here is installed with a warning and does not start.
         p = masked(lab, BIN_PANPAK(), 'install', '--yes', '--trust-first-key', '--accept-new-permissions',
                    '--runtime', lab.stub, lab.pack(''))
         assert p.returncode == 0, p.stdout + p.stderr
+        assert 'it cannot start on this computer yet' in p.stderr, p.stderr
+        assert 'session bus: not filtered (no isolated view)' in p.stdout, p.stdout
+        i = masked(lab, BIN_PANPAK(), 'inspect', app_dirs.ID)
+        assert "Does not start on this system: it needs Panpak's protection" in i.stdout, i.stdout
+        p, rep = run_report(lab, [], mask=True)
+        assert p.returncode != 0 and 'PANPAK-E2009' in p.stderr and not rep, p.stderr
+        print('no bubblewrap: a package made here does not start (PANPAK-E2009)')
+        p = masked(lab, BIN_PANPAK(), 'install', '--yes', '--trust-first-key', '--accept-new-permissions',
+                   '--runtime', lab.stub, lab.convert())
+        assert p.returncode == 0, p.stdout + p.stderr
         installed = p.stdout
+        assert 'WARNING' not in installed and 'it cannot start on this computer yet' not in p.stderr, p.stdout + p.stderr
+        i = masked(lab, BIN_PANPAK(), 'inspect', app_dirs.ID).stdout
+        assert 'No isolation: on this system Panpak cannot keep its apps in a space separate from the rest of the computer' in i, i
+        assert 'Panpak still limits direct access to your home folder, but the app can reach other programs on this computer.' in i, i
+        assert 'like the AppImage it comes from. You will be asked at its first start.' in i, i
+        assert 'What it cannot do:' not in i, i
         assert 'isolation layers: Landlock abstract-socket scope (V6)' in installed or 'Landlock path sockets' in installed, installed
         assert 'NOTE: no isolated view: /usr/bin/bwrap is missing or cannot be run' in installed, installed
+        assert 'session bus: not filtered (no isolated view)' in installed, installed
+        # No terminal and no consent: refused, with what to do; nothing of the app ran.
+        p, rep = run_report(lab, [], mask=True)
+        assert p.returncode != 0 and 'PANPAK-E2011' in p.stderr and f'panpak allow {app_dirs.ID}' in p.stderr and not rep, p.stderr
+        # On a terminal the start asks. Only a whole line that says yes is a yes, and the yes is kept for the app.
+        outside_file = h / f'.local/share/panpak/apps/{app_dirs.ID}/outside'
+        rc, out = start_on_terminal(lab, 'n\n')
+        assert rc != 0 and 'PANPAK-E2011' in out and 'Allow it always, on this system? [y/N]' in out, out
+        assert 'Nobody confirms who made this package: it was converted from an AppImage.' in out, out
+        assert not outside_file.exists()
+        rc, out = start_on_terminal(lab, 'y\n')
+        assert rc == 0 and 'Dirs: without isolation while this system lacks' in out and outside_file.is_file(), out
+        lab.cli('deny', app_dirs.ID)
+        print('no bubblewrap: the question on a terminal, no and yes: ok')
+        d = masked(lab, BIN_PANPAK(), 'doctor')
+        assert 'NOTE Dirs: without isolation on this system, to be asked at its first start' in d.stdout, d.stdout
+        lab.cli('allow', app_dirs.ID)
+        d = masked(lab, BIN_PANPAK(), 'doctor')
+        assert 'NOTE Dirs: without isolation on this system (allowed by you on ' in d.stdout, d.stdout
+        assert 'NOTE local sockets: not filtered (no isolated view)' in d.stdout, d.stdout
         net_got.clear()
         p, rep = run_report(lab, ['--marker', str(tmp_marker), str(outside), net_arg], mask=True)
         assert p.returncode == 0, p.stdout + p.stderr
-        # Without the view, Landlock stops TCP only: a datagram still reaches the host (documented limit).
+        # What Landlock still does without the view is a fact, not a promise (THREAT-MODEL.md KL-4): it stops TCP only, and a datagram reaches
+        # the host.
         time.sleep(0.3)
         assert net_got == ['udp'], f'without the view: {net_got}'
         assert rep['tcp_loopback'] != 'ok'
         assert rep['tcp_self'] != 'ok', 'without the view the TCP filter of Landlock stays on'
-        print('without the view: TCP is refused and UDP gets through (known limit, THREAT-MODEL.md)')
+        print('without the view: TCP is refused and UDP gets through (THREAT-MODEL.md KL-4)')
         check(rep, tmp_marker='visible', sid=str(os.getsid(0)))
-        # Control: without the view the socket in /var/tmp is reachable, except where Landlock V9 closes path sockets.
         if 'Landlock path sockets (V9)' in installed:
             assert rep['sock_outside_run'] == 'deny', rep['sock_outside_run']
-            print('control: without the view the socket in /var/tmp is closed by Landlock V9')
         else:
             assert rep['sock_outside_run'] == 'ok'
-            print('control: without the view the socket in /var/tmp is reachable')
         assert rep['env_TMPDIR'] != '/tmp', rep['env_TMPDIR']
         assert rep['sock_bus'] in ('ok', 'deny'), 'the session bus should exist outside the view'
         assert rep['home_ssh_dir'] == 'present' and rep['home_gnupg_dir'] == 'present'
-        assert rep['sock_ssh_cm'] in ('ok', 'deny') and rep['sock_gpg_home'] in ('ok', 'deny'), 'without the view the home sockets exist'
-        print('no bubblewrap: starts as before (bus socket:', rep['sock_bus'], ')')
-        warn = 'this app is only partially isolated'
-        landlock_v9 = 'Landlock path sockets (V9)' in installed
-        assert (warn in installed) != landlock_v9, installed
+        print('no bubblewrap: a converted package starts after `panpak allow` (bus socket:', rep['sock_bus'], ')')
+        # `deny` takes the consent away: the next start is refused again.
+        q = lab.cli('deny', app_dirs.ID)
+        assert 'Dirs: no longer allowed without isolation.' in q.stdout, q.stdout
+        p, rep = run_report(lab, [], mask=True)
+        assert p.returncode != 0 and 'PANPAK-E2011' in p.stderr and not rep, p.stderr
+        q = lab.cli('deny', app_dirs.ID)
+        assert 'nothing to undo' in q.stdout, q.stdout
+        # `remove` takes the consent away with the app. Then a package that is not converted cannot be allowed (it is installed after the
+        # removal: it does not continue the history of the converted one).
+        lab.cli('allow', app_dirs.ID)
+        lab.cli('remove', '--yes', app_dirs.ID)
+        assert not (h / f'.local/share/panpak/apps/{app_dirs.ID}/outside').exists()
+        p = lab.install('')
+        assert p.returncode == 0, p.stdout + p.stderr
+        q = lab.cli('allow', app_dirs.ID, check=False)
+        assert q.returncode != 0 and 'PANPAK-E2011' in q.stderr and 'does not come from an AppImage' in q.stderr, q.stderr
+        assert not (h / f'.local/share/panpak/apps/{app_dirs.ID}/outside').exists()
+        print('allow and deny: ok')
 
         # 3. Audio only with the permission, and only the socket of the PulseAudio protocol: the native socket of PipeWire also shows the
         # cameras (KL-30), so it needs its own line in sockets_allow.

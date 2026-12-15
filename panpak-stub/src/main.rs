@@ -3341,8 +3341,18 @@ fn real_main() -> Result<()> {
     // are read only on a start without the view (or under the socket probe, which runs without it): a start in the view does not count them.
     let in_view =
         view_usable && !std::env::var_os("PANPAK_SOCKET_PROBE").is_some_and(|v| !v.is_empty());
+    not_converted_without_view_refused(&man, view_usable)?;
     without_view_refused(&man, &tree, &entries, in_view)?;
     own_sandbox_without_view_refused(&man, in_view)?;
+    // The folder of the installed app that keeps the consent: from the path of the launcher (`apps/<id>/current`), or, for a record of the store that is
+    // started by its own path (`panpak open`), from the id of its signed manifest.
+    let consent_dir = installed_app_id(&pkg)
+        .map(|(id, apps)| apps.join(id))
+        .or_else(|| {
+            (is_record && pkg.parent() == Some(store.join("packages").as_path()))
+                .then(|| store.join("apps").join(&man.app.id))
+        });
+    without_view_consent(&man, consent_dir.as_deref(), view_usable)?;
     // After the refusal, which reads the manifest as it was signed: a start without protection is still a start in the view.
     let own_sandbox_off = without_own_sandbox(&mut man);
 
@@ -3947,6 +3957,72 @@ fn without_view_refused(
         return Ok(());
     }
     Err(needs_view(man))
+}
+
+/// On a system without the isolated view only a package converted from an AppImage starts (its signed manifest has `[origin]`, PANPAK-FORMAT.md
+/// §7.9 and §9.2): any other package is refused before anything of it is read. The socket probe, a measurement that the person turns on, is not a
+/// system without the view: it keeps its own rules.
+fn not_converted_without_view_refused(
+    man: &panpak_core::Manifest,
+    view_usable: bool,
+) -> Result<()> {
+    if view_usable || man.origin.is_some() {
+        return Ok(());
+    }
+    Err(needs_view(man))
+}
+
+/// A package converted from an AppImage on a system without the isolated view starts without isolation, only after the person allowed it
+/// (PANPAK-FORMAT.md §7.9): the consent kept for the installed app (`appdir`, the file `outside` written by `panpak allow` or by a yes here), or a
+/// yes to the question asked now on the terminal. Only a whole line that says yes is a yes; what was typed before the question is thrown away. A
+/// start with no terminal and no consent is refused with what to do (PANPAK-E2011), and the person is told in a notification. A package that is
+/// run from its file, not installed (no `appdir`), has nowhere to keep the answer: it asks at every start.
+fn without_view_consent(
+    man: &panpak_core::Manifest,
+    appdir: Option<&Path>,
+    view_usable: bool,
+) -> Result<()> {
+    use panpak_core::{
+        i18n::{fill, tr},
+        messages as m,
+    };
+    if view_usable || man.origin.is_none() {
+        return Ok(());
+    }
+    if appdir.is_some_and(panpak_core::outside::is_allowed) {
+        return Ok(());
+    }
+    let name: String = man.app.name.chars().filter(|c| !c.is_control()).collect();
+    let vals = [("name", name.clone()), ("id", man.app.id.clone())];
+    // SAFETY: isatty only looks at the descriptor.
+    let stdin_terminal = unsafe { libc::isatty(0) == 1 };
+    if !(stdin_terminal && stderr_is_terminal()) {
+        return Err(coded(
+            ErrorCode::E2011,
+            fill(&tr(m::NO_VIEW_NOT_ASKED), &vals),
+        ));
+    }
+    // What was typed before the question is not an answer to it. SAFETY: tcflush only drops the input that waits on the terminal.
+    unsafe { libc::tcflush(0, libc::TCIFLUSH) };
+    eprintln!("{}", fill(&tr(m::NO_VIEW_ASK), &vals));
+    eprintln!("{}", tr(panpak_core::permissions::NO_VIEW_LINE));
+    eprintln!("{}", tr(m::NO_VIEW_ASK_UNSIGNED));
+    eprintln!("{}", tr(m::NO_VIEW_ASK_NO));
+    eprint!("{} ", tr(m::NO_VIEW_ASK_PROMPT));
+    let mut line = String::new();
+    let yes = std::io::stdin().read_line(&mut line).is_ok_and(|n| n > 0)
+        && panpak_core::outside::is_yes(&line);
+    if !yes {
+        return Err(coded(
+            ErrorCode::E2011,
+            fill(&tr(m::NO_VIEW_REFUSED), &vals),
+        ));
+    }
+    if let Some(dir) = appdir {
+        panpak_core::outside::allow(dir)?;
+        eprintln!("{}", fill(&tr(m::NO_VIEW_ALLOWED), &vals));
+    }
+    Ok(())
 }
 
 /// The refusal of a start that needs the isolated view (`PANPAK-E2009`, PANPAK-FORMAT.md §7.4), in the words of the person.

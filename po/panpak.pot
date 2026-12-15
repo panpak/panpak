@@ -34,6 +34,9 @@ msgstr ""
 msgid "After the update to {new} it failed to start twice. You can go back to {old}, which worked.\nYour documents stay as they are."
 msgstr ""
 
+msgid "Allow it always, on this system? [y/N]"
+msgstr ""
+
 msgid "Asks to run with full access to the computer, like a normally installed program. You will be asked at its first start."
 msgstr ""
 
@@ -95,6 +98,9 @@ msgid "Connect to the network on the ports {subject}"
 msgstr ""
 
 msgid "Do you want to keep it hidden? Answer and {name} will work fully again."
+msgstr ""
+
+msgid "Does not start on this system: it needs Panpak's protection, which is missing here. To learn how to get it: panpak doctor"
 msgstr ""
 
 msgid "Done: {name} is back in the menu."
@@ -220,6 +226,9 @@ msgstr ""
 msgid "No, put it back in the menu"
 msgstr ""
 
+msgid "Nobody confirms who made this package: it was converted from an AppImage."
+msgstr ""
+
 msgid "Normal"
 msgstr ""
 
@@ -241,6 +250,12 @@ msgstr ""
 msgid "Nothing was installed. If you know better, run the command again with --despite-domain-mismatch and say whom you trust (--trust-first-key or --expect-key)."
 msgstr ""
 
+msgid "On this system it can run only without isolation. To allow it, type in a terminal: panpak allow {id}"
+msgstr ""
+
+msgid "On this system it will run without isolation, like the AppImage it comes from. You will be asked at its first start."
+msgstr ""
+
 msgid "Open and save the files you choose in the file window of your desktop"
 msgstr ""
 
@@ -259,6 +274,9 @@ msgstr ""
 msgid "Panpak could not take back the files that {name} was given ({why}). Nothing was removed; try again."
 msgstr ""
 
+msgid "Panpak still limits direct access to your home folder, but the app can reach other programs on this computer."
+msgstr ""
+
 msgid "Panpak will download the fixed version as soon as it can, and the mode will end by itself."
 msgstr ""
 
@@ -266,6 +284,9 @@ msgid "Panpak: app removed"
 msgstr ""
 
 msgid "Panpak: nothing was removed"
+msgstr ""
+
+msgid "Panpak: on this system {name} can run only without isolation, like the AppImage it comes from: Panpak's protection is not available here (panpak doctor says why)."
 msgstr ""
 
 msgid "Panpak: the app was not removed"
@@ -589,6 +610,9 @@ msgstr ""
 msgid "When the app asks to open or save a file, your desktop shows its own window. The app gets only the files and folders you pick there, and keeps them until it is removed."
 msgstr ""
 
+msgid "With \"no\" it does not start."
+msgstr ""
+
 msgid "X11 has no walls between apps: this app can read the windows and the keyboard input of the others."
 msgstr ""
 
@@ -739,6 +763,9 @@ msgstr ""
 msgid "the isolated view is missing"
 msgstr ""
 
+msgid "the kernel of this system (older than Linux 6.12) lacks a protection that keeps the app away from some services of your session"
+msgstr ""
+
 msgid "the package names no domain"
 msgstr ""
 
@@ -770,9 +797,6 @@ msgid "the {names} portal"
 msgstr ""
 
 msgid "this command was run with --offline"
-msgstr ""
-
-msgid "this system does not offer some of the protections that Panpak uses"
 msgstr ""
 
 msgid "to get it, AppArmor needs a profile that lets /usr/bin/bwrap create user namespaces: ask your distribution for one. Do not turn the restriction off for the whole system."
@@ -856,7 +880,13 @@ msgstr ""
 msgid "{name} didn't start"
 msgstr ""
 
+msgid "{name} does not come from an AppImage: it starts only with Panpak's protection, and that cannot be changed."
+msgstr ""
+
 msgid "{name} does not start on this system: it needs Panpak's protection, which is not available here. To see why: panpak doctor"
+msgstr ""
+
+msgid "{name} does not start. To allow it: panpak allow {id}. To get Panpak's protection: panpak doctor"
 msgstr ""
 
 msgid "{name} doesn't start"
@@ -904,6 +934,9 @@ msgstr ""
 msgid "{name} was hidden by a menu editor, so its notifications are off. To put it back in the menu: panpak doctor --fix. To keep it hidden with all its functions: panpak hide {id}"
 msgstr ""
 
+msgid "{name} was not allowed to run without isolation: nothing to undo."
+msgstr ""
+
 msgid "{name} was not updated: {why}"
 msgstr ""
 
@@ -926,6 +959,9 @@ msgid "{name}: does not update itself"
 msgstr ""
 
 msgid "{name}: error: {reason}"
+msgstr ""
+
+msgid "{name}: no longer allowed without isolation. At its next start without Panpak's protection it asks again."
 msgstr ""
 
 msgid "{name}: not updated: version {new} asks for new permissions"
@@ -956,6 +992,15 @@ msgid "{name}: version {new} is ready; it starts the next time you open {name}"
 msgstr ""
 
 msgid "{name}: version {version} is available but needs a newer Panpak. Update Panpak: {how}."
+msgstr ""
+
+msgid "{name}: without isolation on this system (allowed by you on {date}). To undo: panpak deny {id}"
+msgstr ""
+
+msgid "{name}: without isolation on this system, to be asked at its first start"
+msgstr ""
+
+msgid "{name}: without isolation while this system lacks Panpak's protection. To undo: panpak deny {id}"
 msgstr ""
 
 msgid "{n} apps use the C library that they carry, because this system's is older than they need: the security updates of the system do not reach them until they are updated ({names})."

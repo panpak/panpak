@@ -234,7 +234,16 @@ panpak convert Etcher.AppImage --id io.example.app --stub ./target/x86_64-unknow
 
 The manifest declares `[origin]` (file, version, SHA-256, never signed
 by upstream): `panpak install` reports it explicitly and `panpak
-doctor` shows it. See `distro-matrix.md` for the real cases tried.
+doctor` shows it. See `distro-matrix.md` for the real cases tried. Only `convert` writes `[origin]`: `pack` refuses it.
+
+Where bubblewrap does not work (the isolated view is missing), a converted app is the only kind that starts, and only without isolation, as
+its AppImage would (PANPAK-FORMAT.md §7.9). It asks at its first start in a terminal, with No as the default answer; from the menu it does
+not start and a notification says what to type:
+
+```sh
+panpak allow io.example.app      # let it run without isolation on this system (kept until you take it back)
+panpak deny io.example.app       # take that back; the next start asks again
+```
 
 Programs that find their loader relative to the working folder (`.//usr/lib64/ld-linux-x86-64.so.2`, as in GIMP 3.2) are rewritten to find it at
 `/t/usr/lib64/...`, the tree of the app in the isolated view; `convert` says how many, and the app then starts only where bubblewrap works

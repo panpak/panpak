@@ -28,6 +28,11 @@ The last part of what the app wrote to its standard error is kept in the file `l
 
 The button **Show details** opens the log with `xdg-open`, that is, with the program that your desktop uses for that file. Known limit: on GNOME 51 the type of the file came from its name (`.log`) for text, HTML, PDF and binary content (measured on 2026-11-26: `xdg-open` calls `gio open`, seen with a stand-in `gio`; `gio info` gives `text/x-log` for each of them), but on a desktop where `xdg-open` looks at the content, an app can write text that makes its log open in another program, for example the browser or a PDF viewer. The first line of the file is always Panpak's own, but it does not decide the type on such a desktop.
 
+A start that is refused before the app runs gets a notification too, with the same title. One such case: on a system without the isolated
+view, a package converted from an AppImage started from the menu before the person allowed it to run without isolation (PANPAK-FORMAT.md
+§7.9). The text says "On this system it can run only without isolation. To allow it, type in a terminal: panpak allow {id}". The
+question itself is asked only on a terminal, not in a window: in a terminal the start asks it, with No as the default answer.
+
 ## After "Go back" (with or without those tools)
 
 After **Go back** a notification, titled with the name of the app, says that the app is back to the version ("{app} is back to version {old}. Your documents stay as they are.") or that it could not go back and why ("{app} could not go back to version {old}: {reason}"). After **Try again** nothing is said: the app starts again, and that is the answer.

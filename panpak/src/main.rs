@@ -46,7 +46,7 @@ fn usage() -> &'static str {
     "usage:\n  panpak key new [-o <secret-file>]   (makes the signing key, the recovery commitment and the 24 words of the recovery key; never made by itself)\n  panpak keygen -o <secret-file>      (the same, for a script)\n  panpak licenses [package]\n  (secret key: --secret-file <f> or PANPAK_SECRET_FILE=<f>, else ~/.config/panpak/secret.key; file mode 0600; its recovery commitment is the file <key>.recovery, or --recovery / PANPAK_RECOVERY; a key is never made by itself: `panpak key new`)\n  panpak pack <folder> --stub <stub> [--secret-file <f>] [--rotate-from-file <f> | --recover-with <words-file>] [--recovery blake3:<hash>] [--sign-command <cmd> --public-key <key> --recovery <hash>] [--previous <package>] [--level <1-22>] [-o <out.panpak>]\n  panpak convert <app.AppImage> --id <reverse-dns> --stub <stub> [--secret-file <f>] [--name N] [--version V] [--entry E] [--icon <file.png>] [--permissions <file.toml>] [--wm-class <window class>] [--append <path in the tree>=<file>] [--update-url <url>] [--previous <package>] [--level <1-22>] [-o <out.panpak>]\n  panpak resign <package> --secret-file <f> [--id I] [--version V] [--revision N] [--update-url U] [--recovery <hash>] -o <out>   (the same files as a release of another identity, signed with your key: for tests and benchmarks)\n  panpak sbom [--export] <package | app id | https URL> [--allow-insecure-http] [--timeout <s>]   (the software bill of materials of a package, CycloneDX 1.6 JSON; --export completes it with the name, id and version, a serial number and the time, for a scanner; from a URL only the parts of the package that hold it are downloaded)\n  panpak init [folder]\n  panpak build [folder] [--secret-file <f>] [--stub <stub>] [-o <out.panpak>] [--update-lock]\n  panpak install-runtime <stub> --allow-unsigned      (not needed in the usual way: `install` installs the panpak-stub that comes with this program, and `build` embeds it; this is for another build)
   panpak install-runtime <release.tar.gz> --release-key <ed25519:...>
   panpak release --version V [--secret-file <f>] [--target T] [--out-dir D]\n  panpak install [--expect-key <key> | --trust-first-key] [--show-key] [--offline] [--despite-domain-mismatch] [--yes] [--accept-new-permissions] [--allow-downgrade] [--switch-channel] [--force-host] [--runtime <stub>] [--allow-insecure-http] [--timeout N] <package | https URL>   (from an address, only the files that are not already on this computer are downloaded; the first install of an app says whom it trusts: the domain of the author confirms the key, or the key the author published, or the key of the file; --yes alone does not, unless the domain confirms)\n  panpak update [--stage] [--offline] [--despite-domain-mismatch] [--yes] [--accept-new-permissions] [--allow-downgrade] [--switch-channel] [--force-host] [--allow-insecure-http] [--timeout N] <app-id>\n  panpak update --all [--stage] [--yes] [--offline] [--allow-insecure-http] [--timeout N]   (every installed app; an app whose new version asks for new permissions is staged and waits: accept it with panpak update <app-id>)\n  panpak apply [--yes] [--accept-new-permissions] [--at-start] <app-id>\n  panpak gc [--dry-run]   (take out of the store what no installed version reaches)\n  panpak config [show] | config set <background.updates|background.verify_mb|network.ca_file|trust.confirm_domain|translations.languages> <value>\n  panpak background [--force] [--exit] [--allow-insecure-http] <app-id>   (the check and the verification of one app; the stub starts it once a day, and with --exit when the last copy ends)\n  panpak list [--json]\n  panpak protected-action <update|internet-on|internet-off> [--accept-new-permissions] <app-id>   (the actions of protected mode, for a front end: one line of JSON)\n  panpak protected [--json] [<app-id>]   (the apps in protected mode: an installed version below the floor of its author)\n  panpak allow-internet [--undo] [--yes] <app-id>   (for scripts: turn the internet back on for an app in protected mode, or cancel it)\n  panpak remove [--purge-data] [--yes] <app-id>\n  panpak remove --ask <app-id>   (asks in a dialog; used by the menu action)\n  panpak data path <app-id>\n  panpak data clear [--yes] <app-id>\n  panpak data unlock <app-id>\n  panpak rollback <app-id>   (back to the last version that worked; else to the previous one)\n  panpak keep-previous [--off] <app-id>   (always keep the previous version, not only until the current one has worked)\n  panpak repair [--from <package>] [--allow-insecure-http] [--timeout N] <app-id>\n  panpak verify [--json] <app-id>   (read every file of the installed app against the signed index, now; changes nothing)
-  panpak open <app-id> [file] [--read-only | --write-rename]\n  panpak inspect [--json] <package or app id>\n  panpak permissions [--markdown]\n  panpak doctor [--fix] [--details] [package or app id]\n  panpak hide <app-id>\n  panpak show <app-id>\n  panpak dbus-rules <package>\n  panpak desktop-integration install|remove\n  panpak dump-index <package> <out.raw>\n  panpak dump-manifest <package> <out.toml>"
+  panpak open <app-id> [file] [--read-only | --write-rename]\n  panpak inspect [--json] <package or app id>\n  panpak permissions [--markdown]\n  panpak doctor [--fix] [--details] [package or app id]\n  panpak hide <app-id>\n  panpak show <app-id>\n  panpak allow <app-id>\n  panpak deny <app-id>\n  panpak dbus-rules <package>\n  panpak desktop-integration install|remove\n  panpak dump-index <package> <out.raw>\n  panpak dump-manifest <package> <out.toml>"
 }
 
 /// `network.ca_file` of the settings replaces the built-in list of authorities; a file that cannot be used stops the download (it never falls back to the list).
@@ -3249,6 +3249,7 @@ fn cmd_pack(
     extra_icons: Vec<IconInput>,
     previous: Previous<'_>,
     level: i32,
+    converted: bool,
 ) -> Result<PathBuf> {
     let input_toml =
         fs::read_to_string(dir.join("panpak.toml")).context("read <folder>/panpak.toml")?;
@@ -3256,6 +3257,14 @@ fn cmd_pack(
     panpak_core::check_panpak_toml_schema(&input_toml)?;
     let mut man: Manifest = toml::from_str(&input_toml).context("invalid panpak.toml")?;
     panpak_core::validate_manifest(&man)?;
+    // Only `convert` writes `[origin]`: without the isolated view it is what lets a package start, without isolation and after the person allowed it
+    // (PANPAK-FORMAT.md §7.9), so a package packed by hand may not say it was converted. It is no barrier against a modified tool: a signer that
+    // writes it gets only what a converted AppImage gets.
+    ensure_code!(
+        converted || man.origin.is_none(),
+        ErrorCode::E0007,
+        "[origin] is written only by `panpak convert`: a package packed by hand cannot say that it was converted from an AppImage"
+    );
     let entry_rel = panpak_core::safe_path(&man.app.entry).context("unsafe app.entry")?;
     // [permissions] coherence: ports without network=true refused (fail-closed
     // in pack, not at runtime); sockets with valid syntax (absolute or $VAR).
@@ -5454,6 +5463,7 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
         icons,
         previous.map_or(Previous::Installed, Previous::File),
         level,
+        true,
     )
 }
 
@@ -6286,6 +6296,41 @@ fn cmd_menu(app_id: &str, hide: bool) -> Result<()> {
         println!("{name}: out of the menu. It keeps all its functions, and an update does not bring it back. `panpak show {app_id}` puts it back.");
     } else {
         println!("{name}: back in the menu.");
+    }
+    Ok(())
+}
+
+/// `panpak allow <app-id>` and `panpak deny <app-id>`: the consent to start a package converted from an AppImage without isolation, on a system without
+/// the isolated view (PANPAK-FORMAT.md §7.9), kept in `apps/<id>/outside` (`panpak_core::outside`). Only a converted package can be allowed: any other
+/// one does not start without the view, whatever the person says. `deny` takes the consent away, and the next start without the view asks again.
+fn cmd_outside(app_id: &str, allow: bool) -> Result<()> {
+    use panpak_core::{
+        i18n::{fill, tr},
+        messages as m, outside,
+    };
+    panpak_core::validate_app_id(app_id)?;
+    let appdir = store_dir()?.join("apps").join(app_id);
+    let Some(man) = installed_manifest(&appdir) else {
+        bail_code!(
+            ErrorCode::E5001,
+            "{app_id} is not installed (see `panpak list`)"
+        );
+    };
+    let name: String = man.app.name.chars().filter(|c| !c.is_control()).collect();
+    let vals = [("name", name), ("id", app_id.to_string())];
+    if allow {
+        ensure_code!(
+            man.origin.is_some(),
+            ErrorCode::E2011,
+            "{}",
+            fill(&tr(m::NO_VIEW_ALLOW_NOT_CONVERTED), &vals)
+        );
+        outside::allow(&appdir)?;
+        println!("{}", fill(&tr(m::NO_VIEW_ALLOWED), &vals));
+    } else if outside::deny(&appdir)? {
+        println!("{}", fill(&tr(m::NO_VIEW_DENIED), &vals));
+    } else {
+        println!("{}", fill(&tr(m::NO_VIEW_NOTHING_TO_DENY), &vals));
     }
     Ok(())
 }
@@ -7176,95 +7221,15 @@ fn confirm(question: &str, yes: bool, cancelled: ErrorCode, what: &str) -> Resul
     Ok(())
 }
 
-/// Without the view on Landlock V9 the session bus was out of reach in the measure only as the user bus at `/run/user/<uid>/bus`
-/// (`docs/bench-data/v9-bus-without-view-2026-12-15/`): /run is read-only for the app, the shared /tmp is not. So only one address counts as
-/// that bus: a single `unix:path=` (with a `guid` or not) that resolves to the same socket as `$XDG_RUNTIME_DIR/bus`, under /run/user. A
-/// list, an abstract socket, TCP, a path elsewhere (`dbus-launch` and `dbus-run-session` put it in the shared /tmp), a runtime folder or
-/// a link that leads out of /run/user, an escaped value, or no address at all (libdbus may then start a bus through X, with its socket in
-/// /tmp) count as a bus in reach (THREAT-MODEL.md KL-5).
-fn bus_is_the_measured_user_bus(
-    addr: Option<&std::ffi::OsStr>,
-    runtime_dir: Option<&std::ffi::OsStr>,
-) -> bool {
-    measured_user_bus_under(addr, runtime_dir, Path::new("/run/user"))
-}
-
-/// `bus_is_the_measured_user_bus` with the folder of the measure (`/run/user`) as a parameter, for the tests.
-fn measured_user_bus_under(
-    addr: Option<&std::ffi::OsStr>,
-    runtime_dir: Option<&std::ffi::OsStr>,
-    root: &Path,
-) -> bool {
-    let (Some(addr), Some(rt)) = (addr.and_then(|a| a.to_str()), runtime_dir) else {
-        return false;
-    };
-    let Some(rest) = addr.strip_prefix("unix:") else {
-        return false;
-    };
-    if addr.contains(';') || addr.contains('%') {
-        return false;
-    }
-    let (mut path, mut guid) = (None, false);
-    for kv in rest.split(',') {
-        match kv.split_once('=') {
-            Some(("path", v)) if path.is_none() && v.starts_with('/') => path = Some(v),
-            Some(("guid", _)) if !guid => guid = true,
-            _ => return false,
-        }
-    }
-    let rt = Path::new(rt);
-    match (path, rt.is_absolute()) {
-        (Some(p), true) => match (fs::canonicalize(p), fs::canonicalize(rt.join("bus"))) {
-            (Ok(a), Ok(b)) => {
-                use std::os::unix::fs::FileTypeExt;
-                a == b
-                    && a.starts_with(root)
-                    && fs::metadata(&a).is_ok_and(|m| m.file_type().is_socket())
-            }
-            _ => false,
-        },
-        _ => false,
-    }
-}
-
-/// The session bus of this session is in reach of an app that is not given it: without the view below Landlock V9 (nothing stops a
-/// `connect()` by its path, KL-3, KL-4), and without the view on V9 unless it is the user bus of the measure (KL-5).
-fn bus_in_reach(view: bool, iso: &panpak_core::IsolationReport) -> bool {
-    bus_in_reach_with(
-        view,
-        iso,
-        std::env::var_os("DBUS_SESSION_BUS_ADDRESS").as_deref(),
-        std::env::var_os("XDG_RUNTIME_DIR").as_deref(),
-    )
-}
-
-/// `bus_in_reach` with the two variables of the session as parameters, for the tests.
-fn bus_in_reach_with(
-    view: bool,
-    iso: &panpak_core::IsolationReport,
-    addr: Option<&std::ffi::OsStr>,
-    runtime_dir: Option<&std::ffi::OsStr>,
-) -> bool {
-    iso.level == panpak_core::SocketIsolation::KernelCannotFilter
-        || (!view && !bus_is_the_measured_user_bus(addr, runtime_dir))
-}
-
-/// What the app gets as a session bus on this machine, in one line, for `install`, `update`, `apply` and `inspect`. `in_reach`: the bus
-/// of the session is not given to the app but nothing stops it from connecting to it (`bus_in_reach`).
-fn bus_filter_state(
-    view: bool,
-    in_reach: bool,
-    perms: Option<&panpak_core::Permissions>,
-) -> String {
+/// What the app gets as a session bus on this machine, in one line, for `install`, `update`, `apply` and `inspect`. It says what Panpak does,
+/// not what the kernel blocks: without the view the bus is not filtered, and the level of the app says the rest (PANPAK-FORMAT.md §9.2).
+fn bus_filter_state(view: bool, perms: Option<&panpak_core::Permissions>) -> String {
     use panpak_core::dbus::ProxyStatus::*;
     if panpak_core::allows_session_bus(perms) {
         return "the whole bus (the manifest lists its socket)".to_string();
     }
-    if in_reach {
-        return "not given to the app, but not blocked - with no isolated view, the app can reach the whole session bus by its socket path".to_string();
-    }
     if !view {
-        return "none (no isolated view)".to_string();
+        return "not filtered (no isolated view)".to_string();
     }
     let user_bus =
         std::env::var_os("XDG_RUNTIME_DIR").is_some_and(|rt| Path::new(&rt).join("bus").exists());
@@ -7313,16 +7278,12 @@ fn print_isolation(man: &panpak_core::Manifest) {
             println!("      {l}");
         }
     }
-    for w in iso.warnings() {
+    if let Some(w) = iso.level.warning() {
         println!("{w}");
     }
     println!(
         "session bus: {}",
-        bus_filter_state(
-            view.usable(),
-            bus_in_reach(view.usable(), &iso),
-            man.permissions.as_ref()
-        )
+        bus_filter_state(view.usable(), man.permissions.as_ref())
     );
     if let Some(l) = &man.launch {
         let args = l.args.as_deref().unwrap_or_default();
@@ -7727,7 +7688,7 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
             q(&man.app.name),
             q(&man.app.version),
             q(&fp),
-            q(perms::isolation_word(&items, perms::Enforced::detect())),
+            q(perms::isolation_word(&items, perms::Enforced::detect(), man.origin.is_some())),
             perms::items_json(&items),
             unavailable.iter().map(|u| q(&u.lib)).collect::<Vec<_>>().join(","),
             not_working
@@ -8758,27 +8719,34 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
             if let Some(d) = detail.filter(|_| details) {
                 println!("     {d}");
             }
-            println!("     without it every app keeps its data in a private folder that is its home (HOME), and reads your fonts, themes and icons from their real folders; with it the app has the same home path as everybody, with your fonts, themes and icons inside it");
+            println!("     without it, an app from an AppImage starts only without isolation, after you allow it; the other apps do not start");
+            println!("     with it the app has the same home path as everybody, with your fonts, themes and icons inside it");
         }
     }
+    // Without the view the line says only that Panpak does not filter the sockets: what Landlock still does there is in THREAT-MODEL.md KL-4,
+    // as a fact and not as a promise.
     let iso = panpak_core::socket_isolation(panpak_core::detect_abi().ok(), None, view.usable());
-    println!(
-        "{} local sockets: active layers: {}",
-        if iso.fully_isolated() { "OK  " } else { "NOTE" },
-        iso.layers()
-    );
-    if !iso.landlock_paths {
-        println!("     Landlock V9 (Linux 7.1) would also deny path sockets that the manifest does not list");
-    }
-    for w in iso.warnings() {
-        println!("     {w}");
-    }
-    // The filtered session bus (portals, notifications): needs the view, a systemd user manager and xdg-dbus-proxy. Without the view below
-    // Landlock V9, and on V9 unless the bus is the user bus of the measure, the apps reach the real bus: only the filtered one is missing.
-    let no_bus = if bus_in_reach(view.usable(), &iso) {
-        "apps get no filtered session bus, and can reach the real one by its path"
+    if view.usable() {
+        println!(
+            "{} local sockets: active layers: {}",
+            if iso.level == panpak_core::SocketIsolation::Isolated {
+                "OK  "
+            } else {
+                "NOTE"
+            },
+            iso.layers()
+        );
+        if let Some(w) = iso.level.warning() {
+            println!("     {w}");
+        }
     } else {
+        println!("NOTE local sockets: not filtered (no isolated view)");
+    }
+    // The filtered session bus (portals, notifications): needs the view, a systemd user manager and xdg-dbus-proxy.
+    let no_bus = if view.usable() {
         "apps get no session bus"
+    } else {
+        "the session bus is not filtered for apps (no isolated view)"
     };
     {
         use panpak_core::dbus::ProxyStatus::*;
@@ -8791,7 +8759,7 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
                     println!("NOTE D-Bus filter: no user bus ($XDG_RUNTIME_DIR/bus), so no systemd user manager to make the scope; apps get no session bus");
                 }
             }
-            Usable { .. } => println!("NOTE D-Bus filter: xdg-dbus-proxy is there but the isolated view is not available; apps get no filtered session bus"),
+            Usable { .. } => println!("NOTE D-Bus filter: xdg-dbus-proxy is there but the isolated view is not available; {no_bus}"),
             NotFound => println!("NOTE D-Bus filter: xdg-dbus-proxy not found ({}); {no_bus} (no portals, notifications or tray)", panpak_core::dbus::PROXY_PATHS.join(", ")),
             TooOld { path, version } => println!("NOTE D-Bus filter: {} is {}.{}.{}, {}.{}.{} or newer is needed; {no_bus}", path.display(), version.0, version.1, version.2, panpak_core::dbus::MIN_PROXY.0, panpak_core::dbus::MIN_PROXY.1, panpak_core::dbus::MIN_PROXY.2),
             Broken { path, why } => println!("NOTE D-Bus filter: {} does not work ({why}); {no_bus}", path.display()),
@@ -8966,8 +8934,9 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
             }
         }
     }
-    // Without the isolated view an app whose programs find their loader at `/t` does not start (PANPAK-E2009, PANPAK-FORMAT.md §7.4): the start says it in plain words,
-    // the details are here. The ELF files of the tree are read only on a machine without the view.
+    // Without the isolated view only a package converted from an AppImage starts, without isolation and after the person allowed it (PANPAK-FORMAT.md
+    // §7.9): one line says it for each. Any other app does not start (PANPAK-E2009): the start says it in plain words, the details are here (for an app
+    // whose programs find their loader at `/t`, how many). The ELF files of the tree are read only on a machine without the view.
     if !panpak_core::view_status().usable() {
         for id in protected::installed_ids() {
             let appdir = store.join("apps").join(&id);
@@ -8984,19 +8953,35 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
                 &store.join("trees").join(panpak_core::hex(&o.footer.root)),
                 &entries,
             );
-            if n > 0 {
-                let name: String = o
-                    .manifest
-                    .app
-                    .name
-                    .chars()
-                    .filter(|c| !c.is_control())
-                    .collect();
-                let (plain, detail) = loader_lines(None, &name, n);
-                line(false, &plain);
-                if details {
-                    println!("     {detail}");
-                }
+            let name: String = o
+                .manifest
+                .app
+                .name
+                .chars()
+                .filter(|c| !c.is_control())
+                .collect();
+            if o.manifest.origin.is_some() && n == 0 {
+                use panpak_core::{
+                    i18n::{fill, tr},
+                    messages as m, outside,
+                };
+                let text = if outside::is_allowed(&appdir) {
+                    let date = outside::allowed_at(&appdir)
+                        .map_or_else(|| "?".to_string(), outside::local_date);
+                    fill(
+                        &tr(m::DOCTOR_NO_VIEW_ALLOWED),
+                        &[("name", name), ("date", date), ("id", id.clone())],
+                    )
+                } else {
+                    fill(&tr(m::DOCTOR_NO_VIEW_TO_ASK), &[("name", name)])
+                };
+                println!("NOTE {text}");
+                continue;
+            }
+            let (plain, detail) = loader_lines(None, &name, n);
+            line(false, &plain);
+            if details && n > 0 {
+                println!("     {detail}");
             }
         }
     }
@@ -9866,16 +9851,12 @@ fn glibc_numbers(text: &str) -> Option<Vec<u32>> {
 
 /// What `[host]` of the package needs and this system lacks. Refuses (with every missing item, what is there and what to do) unless `force` (`--force-host`, or an
 /// app that was installed that way): then it only says so. Returns whether the system lacks something (so that `install` records the forced install).
-/// A built package (its programs name `/t/.farm/loader`, so `pack` gave it runtime level 2) starts only in the isolated view (PANPAK-FORMAT.md
-/// §7.4): when the view does not work, `install` and `update` say so after they succeeded, in a warning and not a refusal.
+/// A package that is not converted from an AppImage (its signed manifest has no `[origin]`: every built package, every package packed by hand)
+/// starts only in the isolated view (PANPAK-FORMAT.md §7.4, §9.2): when the view does not work, `install` and `update` say so after they
+/// succeeded, in a warning and not a refusal.
 fn warn_if_built_without_view(man: &panpak_core::Manifest) {
     use panpak_core::{i18n, messages as m};
-    let built = man
-        .runtime
-        .as_ref()
-        .and_then(|r| r.min_runtime)
-        .is_some_and(|l| l >= 2);
-    if built && !panpak_core::view_status().usable() {
+    if man.origin.is_none() && !panpak_core::view_status().usable() {
         eprintln!(
             "panpak: WARNING: {}",
             i18n::fill(
@@ -10172,7 +10153,7 @@ fn real_main() -> Result<()> {
                     (secret, trust)
                 }
             };
-            cmd_pack(Path::new(dir), Path::new(stub.ok_or_else(|| coded(ErrorCode::E5002, "missing --stub"))?), &secret, &trust, out_p.as_deref(), Vec::new(), previous.as_deref().map_or(Previous::None, |p| Previous::File(Path::new(p))), level)?;
+            cmd_pack(Path::new(dir), Path::new(stub.ok_or_else(|| coded(ErrorCode::E5002, "missing --stub"))?), &secret, &trust, out_p.as_deref(), Vec::new(), previous.as_deref().map_or(Previous::None, |p| Previous::File(Path::new(p))), level, false)?;
             Ok(())
         }
         Some("install-runtime") => {
@@ -10679,6 +10660,10 @@ fn real_main() -> Result<()> {
             3 => cmd_menu(&args[2], w == "hide"),
             _ => bail_code!(ErrorCode::E5002, "{w} <app-id>"),
         },
+        Some(w @ ("allow" | "deny")) => match args.len() {
+            3 => cmd_outside(&args[2], w == "allow"),
+            _ => bail_code!(ErrorCode::E5002, "{w} <app-id>"),
+        },
         Some("identity-lost") => cmd_identity_lost(args.get(2).ok_or_else(|| coded(ErrorCode::E5002, "identity-lost <app-id>"))?),
         // Run by `doctor` inside a view of its own (never by a person): the test child of the apps with their own sandbox; the status is the answer.
         Some("own-sandbox-probe") => {
@@ -10946,185 +10931,19 @@ fn real_main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn without_the_view_below_landlock_v9_the_bus_line_says_that_the_bus_is_in_reach() {
-        // THREAT-MODEL.md KL-4: there an app can connect to the session bus by its path, so "none" would reassure falsely.
-        let open = super::bus_filter_state(false, true, None);
-        assert!(
-            open.contains("can reach the whole session bus by its socket path")
-                && !open.starts_with("none"),
-            "{open}"
-        );
-        // Without the view on Landlock V9 the user bus of the measure is denied: no bus at all.
+    fn without_the_view_the_bus_line_says_only_that_panpak_does_not_filter_it() {
+        // PANPAK-FORMAT.md §9.2: the line says what Panpak does, not what the kernel blocks; without the view the level of the app says the rest.
         assert_eq!(
-            super::bus_filter_state(false, false, None),
-            "none (no isolated view)"
+            super::bus_filter_state(false, None),
+            "not filtered (no isolated view)"
         );
-        // A manifest that lists the bus is shown with it (below V9 without the view the stub then refuses to start it, §9.2).
         let p: panpak_core::Permissions =
             toml::from_str("sockets_allow = [\"$XDG_RUNTIME_DIR/bus\"]").unwrap();
         assert_eq!(
-            super::bus_filter_state(false, true, Some(&p)),
+            super::bus_filter_state(false, Some(&p)),
             "the whole bus (the manifest lists its socket)"
         );
-    }
-
-    /// Only the user bus of the measure, a single `unix:path=` that resolves to the socket `$XDG_RUNTIME_DIR/bus` under /run/user, makes
-    /// "none (no isolated view)" true on Landlock V9 without the view (THREAT-MODEL.md KL-5); every other address, or none, is a bus in reach.
-    /// Here `user` stands for /run/user and `tmp` for the shared /tmp.
-    #[test]
-    fn only_the_user_bus_of_the_measure_counts_as_out_of_reach_on_landlock_v9() {
-        use std::ffi::OsStr;
-        use std::os::unix::ffi::OsStrExt;
-        use std::os::unix::net::UnixListener;
-        let base = std::env::temp_dir().join(format!("pbus-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&base);
-        fs::create_dir_all(&base).unwrap();
-        let d = fs::canonicalize(&base).unwrap();
-        let (root, tmp) = (d.join("user"), d.join("tmp"));
-        let rt = root.join("1000");
-        for p in [
-            &rt,
-            &tmp,
-            &root.join("1001"),
-            &root.join("1002"),
-            &root.join("1003"),
-            &tmp.join("rt"),
-        ] {
-            fs::create_dir_all(p).unwrap();
-        }
-        let _bus = UnixListener::bind(rt.join("bus")).unwrap();
-        let _launched = UnixListener::bind(tmp.join("dbus-x")).unwrap();
-        let _tmp_rt_bus = UnixListener::bind(tmp.join("rt/bus")).unwrap();
-        // 1001: the bus is a link to the socket of dbus-launch in /tmp; 1002: a plain file; 1003: a link to the bus of 1000, under /run/user.
-        std::os::unix::fs::symlink(tmp.join("dbus-x"), root.join("1001/bus")).unwrap();
-        fs::write(root.join("1002/bus"), b"").unwrap();
-        std::os::unix::fs::symlink(rt.join("bus"), root.join("1003/bus")).unwrap();
-        fs::write(d.join("other"), b"").unwrap();
-        std::os::unix::fs::symlink(&rt, d.join("rt-link")).unwrap();
-        let (rts, ds, roots) = (
-            rt.to_str().unwrap(),
-            d.to_str().unwrap(),
-            root.to_str().unwrap(),
-        );
-        let with = |a: &str, r: &Path| {
-            super::measured_user_bus_under(Some(OsStr::new(a)), Some(r.as_os_str()), &root)
-        };
-        let ok = |a: &str| with(a, &rt);
-        // The measured case, with or without a guid, and after resolving the path (links that stay under /run/user).
-        assert!(ok(&format!("unix:path={rts}/bus")));
-        assert!(ok(&format!("unix:path={rts}/bus,guid=0123456789abcdef")));
-        assert!(ok(&format!("unix:guid=0123456789abcdef,path={rts}/bus")));
-        assert!(ok(&format!("unix:path={ds}/rt-link/bus")));
-        assert!(ok(&format!("unix:path={rts}/./bus")));
-        assert!(with(
-            &format!("unix:path={roots}/1003/bus"),
-            &root.join("1003")
-        ));
-        // Out of /run/user: a runtime folder in /tmp, a bus that is a link into /tmp, a bus that is not a socket.
-        let tmp_rt = tmp.join("rt");
-        assert!(!with(
-            &format!("unix:path={}/bus", tmp_rt.to_str().unwrap()),
-            &tmp_rt
-        ));
-        assert!(!with(
-            &format!("unix:path={roots}/1001/bus"),
-            &root.join("1001")
-        ));
-        assert!(!with(
-            &format!("unix:path={roots}/1002/bus"),
-            &root.join("1002")
-        ));
-        // A list of addresses, even when the first is the user bus.
-        assert!(!ok(&format!("unix:path={rts}/bus;unix:path=/tmp/dbus-x")));
-        assert!(!ok(&format!("unix:path={rts}/bus;")));
-        // Abstract sockets, TCP and the other forms.
-        assert!(!ok("unix:abstract=/tmp/dbus-ABCDEF,guid=0123456789abcdef"));
-        assert!(!ok("tcp:host=localhost,port=4000"));
-        assert!(!ok("nonce-tcp:host=localhost,port=4000"));
-        assert!(!ok("unix:tmpdir=/tmp"));
-        assert!(!ok("unix:dir=/tmp"));
-        assert!(!ok("unix:runtime=yes"));
-        assert!(!ok("autolaunch:"));
-        // A path elsewhere: the socket of dbus-launch in the shared /tmp, another file, a missing one, a relative one.
-        assert!(!ok(&format!(
-            "unix:path={}/dbus-x,guid=0123456789abcdef",
-            tmp.to_str().unwrap()
-        )));
-        assert!(!ok(&format!("unix:path={ds}/other")));
-        assert!(!ok(&format!("unix:path={rts}/missing")));
-        assert!(!ok("unix:path=run/bus"));
-        // Keys that the measure did not see, repeated keys, a trailing comma, an escaped value, an empty address.
-        assert!(!ok(&format!("unix:path={rts}/bus,foo=bar")));
-        assert!(!ok(&format!("unix:path={rts}/bus,path={rts}/bus")));
-        assert!(!ok(&format!("unix:path={rts}/bus,guid=a,guid=b")));
-        assert!(!ok(&format!("unix:path={rts}/bus,")));
-        assert!(!ok(&format!("unix:path={rts}%2fbus")));
-        assert!(!ok(""));
-        assert!(!ok("unix:"));
-        // A value that is not UTF-8.
-        let mut raw = format!("unix:path={rts}/bus").into_bytes();
-        raw.push(0xff);
-        assert!(!super::measured_user_bus_under(
-            Some(OsStr::from_bytes(&raw)),
-            Some(rt.as_os_str()),
-            &root
-        ));
-        // No address: libdbus may start a bus through X, with its socket in /tmp. No runtime folder, a relative one with an absolute
-        // address, and both paths missing.
-        assert!(!super::measured_user_bus_under(
-            None,
-            Some(rt.as_os_str()),
-            &root
-        ));
-        assert!(!super::measured_user_bus_under(
-            Some(OsStr::new(&format!("unix:path={rts}/bus"))),
-            None,
-            &root
-        ));
-        assert!(!super::measured_user_bus_under(
-            Some(OsStr::new(&format!("unix:path={rts}/bus"))),
-            Some(OsStr::new("user/1000")),
-            &root
-        ));
-        assert!(!with(
-            &format!("unix:path={roots}/9999/bus"),
-            &root.join("9999")
-        ));
-        // In the real check the folder of the measure is /run/user: a runtime folder here, in the temporary folder, does not count.
-        assert!(!super::bus_is_the_measured_user_bus(
-            Some(OsStr::new(&format!("unix:path={rts}/bus"))),
-            Some(rt.as_os_str())
-        ));
-        let _ = fs::remove_dir_all(&d);
-    }
-
-    /// The bus line asks `bus_in_reach_with`: in reach without the view below Landlock V9 whatever the address, on V9 without the view for
-    /// any address but the user bus of the measure, never with the view.
-    #[test]
-    fn the_bus_is_in_reach_without_the_view_unless_it_is_the_bus_of_the_measure() {
-        use std::ffi::OsStr;
-        let in_reach = |abi, view, addr: Option<&str>| {
-            let iso = panpak_core::socket_isolation(Some(abi), None, view);
-            super::bus_in_reach_with(
-                view,
-                &iso,
-                addr.map(OsStr::new),
-                Some(OsStr::new("/run/user/1000")),
-            )
-        };
-        let tmp_bus = Some("unix:path=/tmp/dbus-x,guid=0123456789abcdef");
-        assert!(in_reach(landlock::ABI::V9, false, tmp_bus));
-        assert!(in_reach(landlock::ABI::V9, false, None));
-        assert!(in_reach(
-            landlock::ABI::V9,
-            false,
-            Some("unix:abstract=/tmp/dbus-x")
-        ));
-        assert!(in_reach(landlock::ABI::V8, false, tmp_bus));
-        assert!(in_reach(landlock::ABI::V8, false, None));
-        assert!(!in_reach(landlock::ABI::V9, true, tmp_bus));
-        assert!(!in_reach(landlock::ABI::V9, true, None));
-        assert!(!in_reach(landlock::ABI::V6, true, tmp_bus));
+        assert!(!super::bus_filter_state(true, None).contains("no isolated view"));
     }
 
     #[test]
@@ -12048,6 +11867,7 @@ mod tests {
             Vec::new(),
             Previous::None,
             3,
+            false,
         )
         .unwrap();
         let mut f = File::open(&out).unwrap();
@@ -12084,6 +11904,7 @@ mod tests {
             Vec::new(),
             Previous::None,
             3,
+            false,
         )
         .unwrap();
         assert_eq!(fs::read(&out).unwrap(), fs::read(&out2).unwrap());
@@ -12104,6 +11925,7 @@ mod tests {
             Vec::new(),
             Previous::None,
             3,
+            false,
         )
         .unwrap_err();
         assert!(panpak_core::err_text(&e).contains("reserved"), "{e:?}");
@@ -12150,6 +11972,7 @@ mod tests {
             Vec::new(),
             Previous::None,
             3,
+            false,
         )
         .unwrap_err();
         let text = panpak_core::render(&e, ErrorCode::E0000);
@@ -12177,6 +12000,7 @@ mod tests {
             Vec::new(),
             Previous::None,
             3,
+            false,
         )
         .unwrap();
         assert!(out.exists());

@@ -145,6 +145,30 @@ class Lab:
         self.cli('pack', tree, '--stub', self.stub, '--secret-file', self.key, '-o', pkg)
         return pkg
 
+    def convert(self, permissions=''):
+        """The probe app converted from an AppImage (its signed manifest has [origin]): without the isolated view only such a package
+        starts, without isolation and after the person allowed it (PANPAK-FORMAT.md §7.9). `convert` writes no revision, so the package is
+        signed again with the next one, as an update of the installed app. Return the package path."""
+        self.n += 1
+        src = self.work / f'appdir{self.n}'
+        (src / 'bin').mkdir(parents=True)
+        probe = src / 'bin/probe'
+        probe.write_text(PROBE)
+        probe.chmod(0o755)
+        (src / 'dirs.desktop').write_text('[Desktop Entry]\nType=Application\nName=Dirs\nExec=probe\nIcon=dirs\n')
+        image = self.work / f'appdir{self.n}.squashfs'
+        subprocess.run(['mksquashfs', src, image, '-noappend', '-no-progress', '-quiet', '-all-root'], check=True, capture_output=True)
+        args = ['convert', image, '--version', str(self.n), '--id', ID, '--name', 'Dirs', '--stub', self.stub, '--secret-file', self.key,
+                '--entry', 'bin/probe', '-o', self.work / f'c{self.n}.panpak']
+        if permissions:
+            perms = self.work / f'perms{self.n}.toml'
+            perms.write_text(permissions)
+            args += ['--permissions', perms]
+        self.cli(*args)
+        pkg = self.work / f'p{self.n}.panpak'
+        self.cli('resign', self.work / f'c{self.n}.panpak', '--secret-file', self.key, '--revision', self.n, '-o', pkg)
+        return pkg
+
     def install(self, toml_extra):
         """Pack and install the probe app with the extra manifest text. New permissions
         over an installed app are accepted here; the tests of that rule call the CLI directly."""
@@ -206,16 +230,9 @@ def main():
     (old / 'legacy.txt').write_text('old data\n')
 
     # 1. No launch fields, no home paths: the base layout.
-    sockets_line = next(l for l in lab.cli('doctor', check=False).stdout.splitlines() if 'local sockets' in l)
-    # No view and a kernel below Landlock V9: nothing blocks path sockets. No view on V9: the sockets of the shared /tmp stay open.
-    partial = sockets_line.startswith('NOTE') and 'isolated view' not in sockets_line and 'Landlock path sockets' not in sockets_line
-    shared_tmp = 'isolated view' not in sockets_line and 'Landlock path sockets' in sockets_line
-    warning = 'WARNING: on this kernel the sandbox cannot block local sockets (D-Bus, ssh-agent, gpg-agent): this app is only partially isolated'
-    tmp_warning = 'WARNING: without the isolated view the app shares /tmp with your other programs and can connect to the sockets in it, such as the X server and the session manager'
+    # The view works here (main() returns without it).
     p = lab.install('')
     assert p.returncode == 0, p.stdout + p.stderr
-    assert (warning in p.stdout) == partial, f'install warning does not follow the kernel (partial={partial}):\n{p.stdout}'
-    assert (tmp_warning in p.stdout) == shared_tmp, f'shared /tmp warning does not follow the system (shared_tmp={shared_tmp}):\n{p.stdout}'
 
     rc, rep, err = lab.run('one', 'two')
     assert rc == 0, err
@@ -436,7 +453,6 @@ def main():
             assert 'asks for more than the version you have' in p.stdout and 'on the ports 2658' in p.stdout and 'Read, change and delete Notes in your home folder' in p.stdout and 'you stay on the current version' in p.stdout, p.stdout
             assert current.readlink() == before, 'update was published without an explicit yes'
         p = lab.cli(*update, '--accept-new-permissions', ID)
-        assert (warning in p.stdout) == partial, p.stdout
         assert current.readlink() != before and 'Read, change and delete Notes in your home folder' in p.stdout, p.stdout
         before = current.readlink()
         shutil.copy(lab.pack(more, url), serve / 'remote.panpak')

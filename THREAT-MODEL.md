@@ -178,14 +178,18 @@ list is incomplete by nature: a path outside it is not thereby harmless, and
 `install` lists the access (Attention for a plain folder, High risk for the whole home and for places with passwords, keys or startup files),
 and the first line of its summary names the plain folders that the app can change, after "Partial isolation" when a permission is High risk,
 so the user can judge.
-The summary also says what the system keeps: without the isolated view, or below Landlock V6, it says "Reduced isolation" with the reason of the system
-before the reasons of the app, and never "Full isolation"; without Landlock or the seccomp filter (no app starts) it says so. The `isolation` field of
-`inspect --json` gives the same cases of the system (`unavailable`, `reduced`), then `partial` (High level) or `full`; it does not count the folders of the
-person, which the `permissions` field lists. A permission of the level Not isolated (the app asks to run with full access to the computer, or the bus of the
-whole desktop) makes the line "No isolation" and the field `none` on every system where apps start, also without the view, and the list of
-what the app cannot do is empty: such an app can leave what the system keeps. Where apps do not start the line is "Not available" and the
-field `unavailable`, as for every app. Without the view the list of what the app cannot do is empty for every app; below V9 the technical
-line says that the session bus is in reach by its path (KL-4).
+The summary also says what the system keeps. Without the isolated view only a package converted from an AppImage starts, after the person allowed
+it (KL-4): its line is "No isolation" with the reason of the system, a row at the level Not isolated says that it will run without isolation, and the
+line under it says only what was measured ("Panpak still limits direct access to your home folder, but the app can reach other programs on this
+computer."); every other package says that it does not start there. With the view on a kernel below Landlock V6 the line is "Reduced isolation", with
+what is missing before the reasons of the app, and never "Full isolation"; without Landlock or the seccomp filter (no app starts) it says so. The
+`isolation` field of `inspect --json` gives the same cases of the system (`none` for a converted app without the view, `unavailable` where the app
+does not start, `reduced`), then `partial` (High level) or `full`; it does not count the folders of the person, which the `permissions` field lists. A
+permission of the level Not isolated (the app asks to run with full access to the computer, or the bus of the whole desktop) makes the line "No
+isolation" and the field `none` on every system where apps start, and the list of what the app cannot do is empty: such an app can leave what the
+system keeps. Where apps do not start the line is "Not available" and the field `unavailable`, as for every app. Without the view the list of
+what the app cannot do is empty for every app, and the technical lines say what Panpak does there, not what the kernel blocks ("session bus: not
+filtered (no isolated view)").
 At start the stub refuses a path that is, or has above it, a symbolic link.
 Landlock ties each rule to the folder opened when the rules are built, so
 replacing a path by a link afterwards does not widen the access. An `rw` path is
@@ -487,11 +491,9 @@ properties filter and the category `camera` are implemented; `remote_desktop` is
   One function (`panpak_core::socket_isolation`) decides from the kernel, the isolated
   view and the permissions whether an app is isolated from local sockets, and reports
   which layers are active. `panpak doctor` and `install` show them ("isolation layers:
-  ..."); `install`, `update` and `inspect` (and `doctor`, for the machine) print "WARNING: on this kernel the sandbox cannot block
-  local sockets (D-Bus, ssh-agent, gpg-agent): this app is only partially isolated" when
-  no layer blocks path sockets, a warning about abstract sockets when X11 access (or
-  a kernel below Landlock V6) leaves them open, and a warning about the shared /tmp when
-  Landlock V9 works without the view (KL-4).
+  ..."); in the view `install`, `update` and `inspect` print a warning about abstract sockets when X11 access (or a kernel below
+  Landlock V6) leaves them open. Without the view the level says it, the same on every kernel: only a converted app starts there,
+  at the level Not isolated (KL-4), and `doctor` says "local sockets: not filtered (no isolated view)".
 
 - **Layers against local sockets.** Each layer works without the others, and the stub uses
   every layer the machine offers:
@@ -501,7 +503,7 @@ properties filter and the category `camera` are implemented; `remote_desktop` is
   | Isolated view (bubblewrap) | `/usr/bin/bwrap` that works (user namespaces allowed) | path sockets anywhere: the view holds only `/usr`, `/etc`, `/sys`, `/dev`, `/proc`, the Nix and Guix stores and the folders the app is granted, so the app sees only the sockets the policy names | abstract sockets (the network namespace is shared); a socket inside a folder the app is granted (the user's own choice) or inside `/usr`, `/etc` or `/dev` (root-owned system folders that hold none on the systems tested) |
   | Landlock V9 (Linux 7.1) | kernel | `connect()` to any path socket that the policy does not name, outside the folders the app may write | without the view, the sockets of the shared /tmp (the X server in /tmp/.X11-unix, the session manager in /tmp/.ICE-unix) |
   | Landlock V6 scope | kernel 6.12 | abstract Unix sockets and signals outside the sandbox (off with `x11 = true`) | |
-  | none | | | everything, as before: the warning above |
+  | none | | | everything: only a converted app starts here, at the level Not isolated (KL-4) |
 
   The policy is the same for the two path layers: the sockets in `sockets_allow`, plus the
   sockets every app gets (the Wayland compositor, the journal, the resolver of systemd-resolved,
@@ -808,32 +810,45 @@ Status of the project: pre-beta.
   managers out of reach, and the view is the only layer (§3, "Layers against local
   sockets"). The V9 rules were checked without the view on Fedora 45, kernel 7.2.15
   (`docs/bench-data/v9-bus-without-view-2026-12-15/`).
-- **KL-4 Without bubblewrap the app runs with Landlock alone.** If `/usr/bin/bwrap` is
-  missing, user namespaces are off, or AppArmor blocks it (Ubuntu needs a profile for
-  `bwrap`), the view is not used. In practice: on a kernel below V9 the app can reach the
-  session bus and agents through their sockets, `/proc`, `/sys` and `/run` are readable,
-  `/tmp` is shared with every process of the user, and UDP is open (KL-15). `doctor` says which layers are
-  active and why the view is missing; `install` and `update` warn, and the first line of their summary says "Reduced isolation" with the
-  reason of the system, never "Full isolation"; for an app with a permission of the level Not isolated it says "No isolation" (§2.2). On a
-  kernel below V9 the list of what the app cannot do is empty: through the session bus the user's systemd would start a program outside
-  the sandbox, with the files and the network of the person, so no sentence on the files or the network holds. This is the case of Ubuntu 24.04 as installed, where the bubblewrap profile is off. With Landlock V9 the session
-  bus, ssh-agent and the sound server under /run are out of reach (checked on Fedora 45, kernel 7.2.15:
-  `docs/bench-data/v9-bus-without-view-2026-12-15/`), but the shared /tmp is not: there the app reaches the X server, which accepts it
-  with the cookie the app can read under /run. So, without the view, the list of what the app cannot do is empty on V9 too: the X server
-  sees what is typed in X11 windows; an ssh-agent started by hand keeps its socket in /tmp; the session manager of Plasma runs, at the
-  next login, the restart commands its clients saved (from its source, not measured); and /run, readable, holds the GVfs mounts and the
-  root of the document portal (not measured). `install`, `update`, `inspect` and `doctor` print a warning on the shared /tmp. See §3
-  ("Not available").
+- **KL-4 Without bubblewrap only a converted app starts, and it is not isolated.** If `/usr/bin/bwrap` is missing, user namespaces are
+  off, or AppArmor blocks it (Ubuntu 24.04 as installed, where the bubblewrap profile is off), the view is not used. Then a package that is
+  not converted (built, or packed by hand) and an app with `inner_sandbox` do not start (`PANPAK-E2009`). A package converted from an
+  AppImage starts, as the AppImage would, only after the person allowed it (a question on the terminal with No as the default, or `panpak
+  allow`; `PANPAK-FORMAT.md` §7.9): it is shown at the level Not isolated with "No isolation", the list of what it cannot do is empty, and
+  the technical lines say that the bus and the local sockets are not filtered. `doctor` says which layers are active, why the view is
+  missing, and which converted apps are allowed. The barrier is the consent, not `[origin]`: `pack` refuses `[origin]`, but a signer with
+  a modified tool can write it, and gets the same start without isolation after the same question. What Landlock and the seccomp filter
+  still do there is described here as a fact, not as a promise:
+  - The files (measured with a converted app on Ubuntu 24.04.5, Landlock V8, and on Fedora 45, Landlock ABI 10:
+    `docs/bench-data/noview-converted-2026-12-15/`): a document of the home outside the granted folders could not be read, listed or
+    created. The line under the app, "Panpak still limits direct access to your home folder", says only this. A file of a USB disk was
+    read on Fedora (`/run/media`) and refused on Ubuntu (`/media`); a file of a network share that GVfs mounts under
+    `$XDG_RUNTIME_DIR/gvfs` was read on both; no file could be created in either.
+  - The sockets. Below V9 the app reaches the session bus and the agents through their sockets, and through the session bus the user's
+    systemd would start a program outside the sandbox (§3). With Landlock V9 the session bus, ssh-agent and the sound server under /run
+    were out of reach in the measure (Fedora 45, kernel 7.2.15: `docs/bench-data/v9-bus-without-view-2026-12-15/`), but the shared /tmp
+    is not: there the app reaches the X server, which accepts it with the cookie the app can read under /run and sees what is typed in
+    X11 windows, an ssh-agent started by hand, and the session manager. With the session manager of Plasma 6.8.2 an app registered a
+    command that ran at the next login outside the sandbox (no seccomp filter, no Landlock, the real home), when the person had saved the
+    session; taking `SESSION_MANAGER` from its environment did not stop it, as it found the socket and the cookie itself (measured,
+    `docs/bench-data/noview-converted-2026-12-15/`; other desktops not measured). /run, readable, also holds the root of the document
+    portal (not measured).
+  - `/proc`, `/sys` and `/run` are readable (KL-11), `/tmp` is shared with every process of the person (KL-13), and UDP is open (KL-15).
+  - A program that the app gets started outside the sandbox, through systemd or through the session manager, runs with no filter at
+    all: it can do what any program of the person can, also run any tool that the account of the person may run, such as one that
+    makes user namespaces for it.
+
+  So no sentence on what the app cannot do holds without the view, and none is printed. See §3 ("Not available").
 - **KL-5 The bus is filtered only in the isolated view, and only with the needed system parts.** The filtered
   session bus (§3, "The filtered session bus") needs the isolated view, a systemd user manager, and
   `xdg-dbus-proxy` 0.1.5 or newer at a fixed path. Without one of them, or with a manifest that lists the
   bus socket in `sockets_allow`, the app is given no bus (or the whole bus, the second case), so notifications, tray icons and the
-  appearance portal are missing. Not given is not out of reach: without the isolated view, below Landlock V9, the app can still connect
-  to the whole bus by its socket path. On V9 the bus at `$XDG_RUNTIME_DIR/bus` under /run was out of reach in the measure
+  appearance portal are missing. Not given is not out of reach: without the isolated view the bus is not filtered, and the technical
+  line says "session bus: not filtered (no isolated view)" (only a converted app starts there, KL-4). Below Landlock V9 the app can
+  connect to the whole bus by its socket path. On V9 the bus at `$XDG_RUNTIME_DIR/bus` under /run was out of reach in the measure
   (`docs/bench-data/v9-bus-without-view-2026-12-15/`); a session bus started by `dbus-launch` or `dbus-run-session` (dbus 1.15.2 or
   newer, from the NEWS file of dbus) has its socket in the shared /tmp, where the app can reach it (not measured) (KL-3, KL-4, KL-13).
-  The line is computed from the environment of the command that prints it (install, inspect, doctor), not from the session in which the
-  app later starts: if that session uses a bus with its socket in the shared /tmp, the line does not show it. Since 13p the app also needs the router (a process of the stub itself, no extra package). Not mediated yet: the clipboard (KL-7), global menus. `doctor` says
+  Since 13p the app also needs the router (a process of the stub itself, no extra package). Not mediated yet: the clipboard (KL-7), global menus. `doctor` says
   which part is missing. See `docs/COMPATIBILITY.md` (D-Bus summary), `PORTAL-DESIGN.md`, `docs/PORTALS-STUDY.md`.
 - **KL-31 An app could talk to a native app that has the same D-Bus name (closed in step 13p).** The proxy rules `--own=NAME` and `--talk=NAME` could not
   tell the app's own name from the same name owned outside the sandbox (found with Ghostty: F22 and F23). Since 13p the names of an app are on a bus of its
@@ -966,8 +981,8 @@ Status of the project: pre-beta.
   are not blocked at all (the warning of §9.2), so there the split does not hold.
 - **KL-11 `/proc`, `/sys` and `/run` are readable without the view.** The app can list
   processes and read the system bus socket directory. Without the view `/run` is readable: the cookies of the X server and of the session
-  manager in `$XDG_RUNTIME_DIR` (the X cookie was read in the measure), the GVfs mounts and the root of the document portal (not
-  measured). With the view `/proc` shows only the
+  manager in `$XDG_RUNTIME_DIR` (both were read in the measures of KL-4), the GVfs mounts (a file of a share was read, KL-4) and the root
+  of the document portal (not measured). With the view `/proc` shows only the
   app, and `/run` holds only the allowed sockets. In the view `/proc/sys` is also a
   read-only mount of its own, for every app: the sysctl files of the network namespace of
   the view cannot be written (a write gives `EROFS`; before this, `ip_forward` of a network
@@ -989,8 +1004,9 @@ Status of the project: pre-beta.
   `home_paths` or `xdg_dirs` is readable and writable by the app and by every other process
   of the user. The list of refused places is incomplete by nature. `install` lists the access (Attention for a folder, High risk for the whole
   home and for places with passwords, keys or startup files), and the first line of its summary names the plain folders that the app can change, after
-  "Partial isolation" when a permission is High risk; on a system without the view or below Landlock V6 it begins with "Reduced isolation",
-  with a permission of the level Not isolated "No isolation", and where apps do not start it says "Not available". See §2.2.
+  "Partial isolation" when a permission is High risk; with the view below Landlock V6 it begins with "Reduced isolation", with a
+  permission of the level Not isolated, or for a converted app without the view, "No isolation", and where apps do not start it says
+  "Not available". See §2.2.
 
 **Network**
 
