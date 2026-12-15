@@ -465,6 +465,34 @@ mod tests {
     }
 
     #[test]
+    fn the_caps_of_the_reader_hold_for_a_file_that_is_otherwise_readable() {
+        // Each file is whole and readable, so only the cap says None: an interpreter segment longer than 4096 bytes, more than 128 program
+        // headers, a program header longer than 256 bytes. The same file one step below each cap is read, so the cases are not refused for
+        // another reason. `programs_in_tree` reads the files of a signed package outside the sandbox: these caps bound what one file costs.
+        let long = |n: usize| [b"/t/".as_slice(), &vec![b'a'; n - 4], b"\0"].concat();
+        for (tag, n, some) in [("interp-4096", 4096, true), ("interp-4097", 4097, false)] {
+            let (p, f) = file(tag, &elf64(&long(n), 300));
+            assert_eq!(read(&f).unwrap().is_some(), some, "{tag}");
+            let _ = fs::remove_file(&p);
+        }
+        for (tag, phnum, some) in [("phnum-128", 128u16, true), ("phnum-129", 129, false)] {
+            let at = 64 + 56 * phnum as usize;
+            let mut b = elf64(GIMP, at);
+            b[0x38..0x3a].copy_from_slice(&phnum.to_le_bytes());
+            let (p, f) = file(tag, &b);
+            assert_eq!(read(&f).unwrap().is_some(), some, "{tag}");
+            let _ = fs::remove_file(&p);
+        }
+        for (tag, phsize, some) in [("phsize-256", 256u16, true), ("phsize-257", 257, false)] {
+            let mut b = elf64(GIMP, 400);
+            b[0x36..0x38].copy_from_slice(&phsize.to_le_bytes());
+            let (p, f) = file(tag, &b);
+            assert_eq!(read(&f).unwrap().is_some(), some, "{tag}");
+            let _ = fs::remove_file(&p);
+        }
+    }
+
+    #[test]
     fn a_segment_outside_the_file_is_no_interpreter() {
         let mut b = elf64(GIMP, 300);
         b[64 + 8..64 + 16].copy_from_slice(&(1u64 << 40).to_le_bytes());
