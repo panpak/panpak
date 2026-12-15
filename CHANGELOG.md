@@ -4,7 +4,8 @@
 
 - **In the isolated view the copies of one app share `/tmp`** (PANPAK-FORMAT.md §9.4, THREAT-MODEL.md KL-13). `/tmp` was a new tmpfs of
   each copy, so a second start of LibreOffice did not find the pipe of the first in `/tmp` and opened a second LibreOffice on the same
-  profile (measured on Fedora 45 KDE, 2026-12-15). Now `/tmp` is the folder `/dev/shm/panpak-<uid>-tmp/<id>` of the system's `/dev/shm`
+  profile; now the second start ends in about 2 s and the first copy takes it, and a document given to a later start goes to the first
+  copy too (measured on Fedora 45 KDE before and after, `docs/bench-data/app-tmp-2026-12-16/`). Now `/tmp` is the folder `/dev/shm/panpak-<uid>-tmp/<id>` of the system's `/dev/shm`
   (private to the person), shared by the copies of the app and by no other app, emptied by the first copy that starts with none alive
   and by the last copy that ends. It is memory with the size of the system's `/dev/shm`, as the `/dev/shm` of the app already was;
   where that folder cannot be used each copy keeps a tmpfs of its own with the cap of 256 MiB, never a folder of the small runtime
