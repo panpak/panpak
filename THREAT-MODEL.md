@@ -828,8 +828,10 @@ Status of the project: pre-beta.
   session bus (§3, "The filtered session bus") needs the isolated view, a systemd user manager, and
   `xdg-dbus-proxy` 0.1.5 or newer at a fixed path. Without one of them, or with a manifest that lists the
   bus socket in `sockets_allow`, the app is given no bus (or the whole bus, the second case), so notifications, tray icons and the
-  appearance portal are missing. Not given is not out of reach: without the isolated view the app can still connect to the whole bus
-  by its socket path (KL-3, KL-4). Since 13p the app also needs the router (a process of the stub itself, no extra package). Not mediated yet: the clipboard (KL-7), global menus. `doctor` says
+  appearance portal are missing. Not given is not out of reach: without the isolated view, below Landlock V9, the app can still connect
+  to the whole bus by its socket path. On V9 the bus at `$XDG_RUNTIME_DIR/bus` was out of reach in the measure
+  (`docs/bench-data/v9-bus-without-view-2026-12-15/`); a session bus started by `dbus-launch` or `dbus-run-session` (dbus 1.15.2 or
+  newer) has its socket in the shared /tmp, where the app can reach it (not measured) (KL-3, KL-4, KL-13). Since 13p the app also needs the router (a process of the stub itself, no extra package). Not mediated yet: the clipboard (KL-7), global menus. `doctor` says
   which part is missing. See `docs/COMPATIBILITY.md` (D-Bus summary), `PORTAL-DESIGN.md`, `docs/PORTALS-STUDY.md`.
 - **KL-31 An app could talk to a native app that has the same D-Bus name (closed in step 13p).** The proxy rules `--own=NAME` and `--talk=NAME` could not
   tell the app's own name from the same name owned outside the sandbox (found with Ghostty: F22 and F23). Since 13p the names of an app are on a bus of its

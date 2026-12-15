@@ -2596,7 +2596,7 @@ bus in `sockets_allow` (then the app has the whole bus and nothing is filtered);
 reachable on `$XDG_RUNTIME_DIR/bus`; the session bus socket exists; and `xdg-dbus-proxy` 0.1.5 or newer is at
 `/usr/bin/xdg-dbus-proxy` or `/run/current-system/sw/bin/xdg-dbus-proxy` (never from `PATH`, as for bubblewrap).
 When one is missing the app is given no bus and `doctor` says which; without the isolated view it can still connect to the whole bus
-by its socket path (THREAT-MODEL.md KL-4). For diagnosis, `PANPAK_DBUS_LOG=<absolute file>` in the environment of the outer runtime makes the proxy log what it forwards and filters (the app cannot set it). A failure of the user's systemd or of the proxy
+by its socket path below Landlock V9, and on V9 when the socket of the bus is in the shared /tmp (THREAT-MODEL.md KL-4, KL-13). For diagnosis, `PANPAK_DBUS_LOG=<absolute file>` in the environment of the outer runtime makes the proxy log what it forwards and filters (the app cannot set it). A failure of the user's systemd or of the proxy
 that is not a missing component MUST be printed at the start.
 
 *Identity.* The outer runtime MUST move itself into a new transient scope named
