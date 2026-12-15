@@ -2440,7 +2440,7 @@ cache is `$XDG_CACHE_HOME/panpak/<id>`, and the rules of the earlier format appl
 | `HOME` | unchanged in the view; the private home without it |
 | `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` | `~/.config`, `~/.local/share`, `~/.local/state` (the folders of the private home) |
 | `XDG_CACHE_HOME` | `~/.cache` in the view (the cache folder); the cache folder without it |
-| `TMPDIR`, `SQLITE_TMPDIR` | the folder `tmp` of the cache of the app, on disk, emptied when the last copy ends; in the view it is mounted at `/var/tmp` and `TMPDIR` is `/var/tmp`, a short path whatever the home is; without the view it is the folder itself; `/tmp` of the view is a small tmpfs (§9.2); the placeholder `${TMPDIR}` in `[launch]` means the same |
+| `TMPDIR`, `SQLITE_TMPDIR` | the folder `tmp` of the cache of the app, on disk, emptied when the last copy ends; in the view it is mounted at `/var/tmp` and `TMPDIR` is `/var/tmp`, a short path whatever the home is; without the view it is the folder itself; `/tmp` of the view is in memory (§9.4); the placeholder `${TMPDIR}` in `[launch]` means the same |
 | `XDG_CONFIG_DIRS`, `XDG_DATA_DIRS` | the existing value, or the XDG default (`/etc/xdg`; `/usr/local/share:/usr/share`); without the view then the user's real config or data folder. `XDG_DATA_DIRS` also gets the tree's `usr/share` first when it is a real folder of the tree, with neither `usr` nor `usr/share` a link (the layout of an AppImage; as Flatpak puts `/app/share` first); an equal entry of the existing value is dropped. The `[env]` list of the manifest (§3.1.6) goes in front of that, and a record of a start script (§7.5) puts its own entries in front at the starts that use it; the same folder can then appear twice, which changes nothing |
 | `GTK_THEME` | see below |
 | `CUPS_SERVER` | `/run/cups/cups.sock` in the view with `permissions.printing` when the user's environment names a path (the print socket, §3.1.5); unchanged otherwise |
@@ -2509,7 +2509,7 @@ ssh-agent, audio servers) with independent layers, and uses every layer the mach
    `/mnt`, `/media`, `/root`, `/boot`, `/snap`, nor the part of `/nix` and `/gnu` that is not the store, because a
    folder of the host can hold a socket that a Landlock below V9 does not stop the app from using. A path
    that the runtime must give to the app (a granted folder, an opened file) is mounted at its own place wherever it is. `/dev` is a new
-   minimal one (the nodes of §9, a devpts of its own, the GPU folder `dri` of the host, and with the category `camera` of `devices` the capture nodes of the host of §3.1.5); a new `/proc`; a new tmpfs for `/run`; `/tmp` a new tmpfs of the view with a size cap of 256 MiB (it is memory; `--size`), `/dev/shm` as in §9.4; the private home of the app (§9.1) mounted at `$HOME` (writable),
+   minimal one (the nodes of §9, a devpts of its own, the GPU folder `dri` of the host, and with the category `camera` of `devices` the capture nodes of the host of §3.1.5); a new `/proc`; a new tmpfs for `/run`; `/tmp` and `/dev/shm` as in §9.4; the private home of the app (§9.1) mounted at `$HOME` (writable),
    with the cache of the app as `~/.cache`, the `home_paths` as declared, the environment of the user listed in §9.1 (read-only), the Xauthority file with `x11 = true`, a file opened with
    `panpak open` as granted, and from the store the tree, the library folder `farms/<root>`, the loader and
    the stub (read-only); the link `/t` to the tree of the app, for every app (§7.4; a link of the host's `/` with that name is not put in the view); a new tmpfs for `$XDG_RUNTIME_DIR`
@@ -2608,16 +2608,20 @@ Without the isolated view only a converted app runs (§7.9), with Landlock and t
 
 ### 9.4 Copies of the same app [NORMATIVE for the policy; the mechanism is INFORMATIVE]
 
-In the isolated view, `/tmp` is a new tmpfs of each copy with a size cap (256 MiB: it is memory, and an app that fills it
-gets "no space left on device" instead of taking the memory of the machine). It is not shared. What copies of one app need
-to share is in two folders, which no other app sees: `TMPDIR`, the folder `tmp` of the cache of the app
+In the isolated view, what copies of one app need to share is in three folders, which no other app sees. `/tmp` is the
+folder `/dev/shm/panpak-<uid>-tmp/<id>` of the system's own `/dev/shm` (0700, as the folder above it): the single-instance pipes and sockets
+that programs make in `/tmp` by name (LibreOffice, for one) meet there, as they do without the view. It is memory with the size of the
+system's `/dev/shm`, as the `/dev/shm` of the app below. When that folder cannot be used (`/dev/shm` is not there, or the folder or the
+one above it is not a private folder of the person), each copy has a new tmpfs of its own with a size cap (256 MiB: an app that fills it
+gets "no space left on device" instead of taking the memory of the machine), never a folder of `$XDG_RUNTIME_DIR`, which is small and
+holds the sockets of the session. The other two are `TMPDIR`, the folder `tmp` of the cache of the app
 (`$XDG_CACHE_HOME/panpak/<id>/tmp`, on disk; mounted at `/var/tmp` in the view, and `TMPDIR` is that path: Chromium makes its single-instance socket in `TMPDIR`, and a Unix socket path holds 107 bytes, so a path below a long home would stop the app. Without bubblewrap there is no view: `TMPDIR` is the folder itself, a long path, and an app that makes a socket there fails when the home is over about 60 bytes), for the large and the shared temporary files (the
 local sockets and lock files of Qt and Electron use `TMPDIR`), and `/dev/shm`, the folder `/dev/shm/panpak-<uid>/<id>` of the system's own `/dev/shm`
 (the runtime folder if that cannot be used: it is not there, or the folder is not ours), instead of the whole `/dev/shm`. It is on the file system of the
 system's `/dev/shm`, with its size (Chromium fails with a small one, as in a container with 64 MB), and not in `$XDG_RUNTIME_DIR`, which is small and holds the sockets of the session.
-While the app runs the outer stub looks at `/tmp` every two seconds; when less than 2 percent is free it says so once, in the log and in a notification of the desktop, in plain words. Each runtime holds a shared `flock` on `panpak/<id>/lock` while it runs. A runtime
-that gets the exclusive lock (no copy is alive) first empties both folders without following links, and the last copy to end
-empties `TMPDIR` again, so a large file that an app forgot does not stay on disk. This does not make two copies see each other's System V
+While the app runs the outer stub looks at `/tmp` every two seconds; when less than 2 percent is free it says so once, in the log and in a notification of the desktop, in plain words (with the size of the file system: the cap of the tmpfs, or the system's `/dev/shm`, which other programs use too). Each runtime holds a shared `flock` on `panpak/<id>/lock` while it runs. A runtime
+that gets the exclusive lock (no copy is alive) first empties the folders without following links, and the last copy to end
+empties `/tmp` and `TMPDIR` again, so what an app forgot does not stay in memory or on disk. This does not make two copies see each other's System V
 IPC objects: that depends on the IPC namespace (§9.2). With `x11 = true` the namespace is shared and,
 for example, a Qt single-instance guard works; without it each copy has its own and both start (known limit).
 

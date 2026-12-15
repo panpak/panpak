@@ -22,7 +22,8 @@ sys.path.insert(0, str(ROOT / 'tests'))
 import isolation  # noqa: E402
 
 ID = 'org.example.dirs'
-# With a usable /usr/bin/bwrap the app runs in the isolated view (tests/view.py), where /tmp is a tmpfs with a size cap and TMPDIR is a folder of the cache.
+# With a usable /usr/bin/bwrap the app runs in the isolated view (tests/view.py), where /tmp is a folder of the system's /dev/shm shared by the
+# copies of the app (a tmpfs of each copy with a size cap when that folder cannot be used) and TMPDIR is a folder of the cache.
 VIEW = subprocess.run(['/usr/bin/bwrap', '--unshare-user', '--ro-bind', '/', '/', '/usr/bin/true'], capture_output=True).returncode == 0
 # The folders of the app are the home in the view (see tests/view.py); this test checks that layout.
 PROBE = r'''#!/bin/sh
@@ -244,9 +245,9 @@ def main():
            write_home_config='ok', write_home_file='ok', read_gtk='ok', write_gtk='deny', read_gtk_after_write='deny', read_gtk_bookmarks='deny', read_gh='deny',
            list_config='ok', read_icons='ok', write_icons='deny', read_hicolor='deny', read_icons_dir='ok', read_old_appdata='deny',
            read_other_userdata='deny', read_notes='deny', write_notes='deny', read_docs='deny', write_docs='deny',
-           write_tmp='ok', tmp_cap='deny', tmpdir_big='ok', sock_in_tmpdir='ok', exec_data='deny', exec_cache='deny', exec_tmp='deny', exec_tmpdir='deny', exec_shm='deny', exec_system='ok', args='one two', fonts_found='1')
-    # A full /tmp is said in plain words, once (the app holds it full for a few seconds; the watcher looks every two).
-    assert err.count('its temporary folder /tmp is full') == 1, f'a full /tmp was not said once:\n{err}'
+           write_tmp='ok', tmp_cap='ok', tmpdir_big='ok', sock_in_tmpdir='ok', exec_data='deny', exec_cache='deny', exec_tmp='deny', exec_tmpdir='deny', exec_shm='deny', exec_system='ok', args='one two', fonts_found='1')
+    # /tmp is the folder of the app in the system's /dev/shm: 300 MB fit, as in the /dev/shm of the system, and nothing is said.
+    assert 'its temporary folder /tmp is full' not in err, err
     # /dev/shm is as big as the one of the system (Chromium crashes with a small one), and the memory counters that it reads to
     # decide when to put tabs to sleep are visible.
     host_shm_kb = os.statvfs('/dev/shm').f_blocks * os.statvfs('/dev/shm').f_frsize // 1024
@@ -268,13 +269,30 @@ def main():
     assert rep['env_XDG_DATA_HOME'] == f'{h}/.local/share'
     assert rep['env_XDG_STATE_HOME'] == f'{h}/.local/state'
     assert rep['env_XDG_CACHE_HOME'] == f'{h}/.cache'
-    # /tmp is a tmpfs of the view with a size cap (the 300 MB write above fails); TMPDIR is /var/tmp, the folder of the cache mounted there (on disk, a short path whatever the home), for large files.
+    # TMPDIR is /var/tmp, the folder of the cache mounted there (on disk, a short path whatever the home), for large files.
     assert rep['env_TMPDIR'] == '/var/tmp' and rep['env_SQLITE_TMPDIR'] == '/var/tmp', (rep['env_TMPDIR'], rep['env_SQLITE_TMPDIR'])
     assert (cache / 'tmp').is_dir() and not any((cache / 'tmp').iterdir()), 'the last copy to end empties TMPDIR'
     assert rep['env_XDG_CONFIG_DIRS'] == '/etc/xdg', rep['env_XDG_CONFIG_DIRS']
     assert rep['env_XDG_DATA_DIRS'] == '/usr/local/share:/usr/share', rep['env_XDG_DATA_DIRS']
     assert not (cfg / 'fontconfig/fonts.conf').exists(), 'no generated fonts.conf in the view: fontconfig reads the real one'
     print('base layout: ok')
+
+    # 1b. Where the folder for /tmp in the system's /dev/shm cannot be used (here it is not private: another user could read it), each copy
+    # keeps a tmpfs of its own with the size cap, never a folder of the small runtime folder; a full /tmp is said in plain words, once (the
+    # app holds it full for a few seconds; the watcher looks every two).
+    shared_tmp = Path('/dev/shm') / f'panpak-{os.getuid()}-tmp' / ID
+    assert shared_tmp.is_dir() and shared_tmp.stat().st_mode & 0o777 == 0o700, 'the first start made the shared /tmp of the app, private'
+    shared_tmp.chmod(0o755)
+    try:
+        rc, rep, err = lab.run('one', 'two')
+    finally:
+        shared_tmp.chmod(0o700)
+    assert rc == 0, err
+    expect(rep, write_tmp='ok', tmp_cap='deny', tmpdir_big='ok')
+    assert err.count('its temporary folder /tmp is full') == 1, f'a full /tmp was not said once:\n{err}'
+    assert '256 MiB is the most one app may keep there' in err, err
+    assert not any(shared_tmp.iterdir()), 'a copy wrote in a shared /tmp that is not private'
+    print('a shared /tmp that cannot be used: a private /tmp with the cap, and a full one is said once: ok')
 
     # 2a. Nothing the app can write is executed (W^X): the probes above ran a copy of /usr/bin/true from the folders of the app, from /tmp, from TMPDIR
     # and from /dev/shm and were refused, while the program of the system ran. With `exec_written` the same programs run.

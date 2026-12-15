@@ -532,6 +532,7 @@ fn command(c: &Compile) -> Result<(Command, OwnedFd)> {
         mounts: Vec::new(),
         symlinks: Vec::new(),
         tmp_size: view::TMP_SIZE,
+        shared_tmp: None,
         var_tmp: None,
         watch_tmp: None,
         shared_shm: None,

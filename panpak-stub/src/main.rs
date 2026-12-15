@@ -4470,7 +4470,8 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
             cmd.env(k, v);
         }
     }
-    // /tmp and /dev/shm are shared by the copies of this app that run together, and by no other app.
+    // /tmp, /dev/shm and TMPDIR are shared by the copies of this app that run together, and by no other app. /tmp only in the
+    // system's /dev/shm: without it each copy keeps a tmpfs of its own, never a folder of the small runtime folder.
     let shared = ctx
         .runtime_dir
         .zip(app_dirs.as_ref())
@@ -4480,13 +4481,14 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
                 &dirs.tmp,
                 &sharedtmp::system_shm(&ctx.man.app.id)
                     .unwrap_or_else(|| rt.join("panpak").join(&ctx.man.app.id).join("shm")),
+                sharedtmp::system_tmp(&ctx.man.app.id).as_deref(),
                 &panpak_core::stalelocks::in_use_marker(dirs),
                 ctx.early_lock.as_ref().and_then(|f| f.try_clone().ok()),
             ) {
                 Ok(s) => Some(s),
                 Err(e) => {
                     eprintln!(
-                        "panpak: shared /tmp off, using a private one: {}",
+                        "panpak: shared /tmp and /dev/shm off, using private ones: {}",
                         panpak_core::err_text(&e)
                     );
                     None
@@ -4534,6 +4536,7 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         root: view::root_layout(Path::new("/")),
         hidden: ctx.hidden.clone(),
         tmp_size: view::TMP_SIZE,
+        shared_tmp: shared.as_ref().and_then(|s| s.mem_tmp.clone()),
         watch_tmp: Some(ctx.man.app.name.clone()),
         var_tmp: app_dirs.as_ref().map(|d| d.tmp.clone()),
         shared_shm: shared.as_ref().map(|s| s.shm.clone()),

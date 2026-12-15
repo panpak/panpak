@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The folders of an app in the isolated view that its copies share: `/dev/shm` (a folder in
-//! `$XDG_RUNTIME_DIR/panpak/<id>/`) and the folder for large temporary files, `TMPDIR`
-//! (`~/.cache/panpak/<id>/tmp` on disk, `~/.cache/tmp` in the view). The copies of the same app that
-//! run at the same time share them (their lock files, local sockets and shared memory names meet), no
-//! other app does. `/tmp` itself is not shared: each copy has a tmpfs with a size cap.
+//! The folders of an app in the isolated view that its copies share: `/dev/shm` (a folder in the system's `/dev/shm`, or
+//! in `$XDG_RUNTIME_DIR/panpak/<id>/` when that cannot be used), `/tmp` (a folder in the system's `/dev/shm`; when that
+//! cannot be used each copy keeps a tmpfs of its own with a size cap, never a folder of the runtime folder, which is small
+//! and holds the sockets of the session) and the folder for large temporary files, `TMPDIR` (`~/.cache/panpak/<id>/tmp` on
+//! disk, `/var/tmp` in the view). The copies of the same app that run at the same time share them (their lock files, local
+//! sockets and shared memory names meet), no other app does.
 //! A lock file tells whether a copy is alive: the first copy to start, when none is alive, empties
-//! both folders (files left by a copy that was killed), and the last copy to end empties the disk folder.
+//! the folders (files left by a copy that was killed), and the last copy to end empties `/tmp` and the disk folder.
 //! Rules: PANPAK-FORMAT.md §9.4.
 use anyhow::{Context, Result};
 use std::{
@@ -17,11 +18,13 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// The two folders, and the lock that says this copy is alive. The lock goes with the process.
+/// The three folders, and the lock that says this copy is alive. The lock goes with the process.
 pub struct Shared {
     /// The folder for large temporary files, on disk, in the cache of the app (the app's `TMPDIR`).
     pub disk_tmp: PathBuf,
     pub shm: PathBuf,
+    /// The `/tmp` of the view, in memory; None: each copy has a tmpfs of its own.
+    pub mem_tmp: Option<PathBuf>,
     /// No other copy of the app was alive when this one started (it holds the exclusive lock first) and the
     /// last run left its mark "in use": it did not end normally, so its lock files may be stale.
     pub stale: bool,
@@ -44,12 +47,23 @@ fn private_dir(p: &Path) -> Result<()> {
         .with_context(|| format!("create {}", p.display()))
 }
 
-/// The folder of this app in the system's `/dev/shm` (`/dev/shm/panpak-<uid>/<app id>`), so that the app sees the
-/// file system of the system with its size, and not a part of the runtime folder, which is small and holds the sockets
-/// of the session. None when `/dev/shm` is not there or the folder is not ours (another user made it first).
+/// The folder of this app in the system's `/dev/shm` for the `/dev/shm` of its view (`/dev/shm/panpak-<uid>/<app id>`), so
+/// that the app sees the file system of the system with its size, and not a part of the runtime folder, which is small and
+/// holds the sockets of the session. None when `/dev/shm` is not there or the folder is not ours (another user made it first).
 pub fn system_shm(app_id: &str) -> Option<PathBuf> {
+    in_system_shm("", app_id)
+}
+
+/// The folder of this app in the system's `/dev/shm` for the `/tmp` of its view (`/dev/shm/panpak-<uid>-tmp/<app id>`): in
+/// memory, as a tmpfs of the view would be, and beside the other folder, not inside it (inside, it would show at
+/// `/dev/shm/tmp` of the view too). None as for `system_shm`.
+pub fn system_tmp(app_id: &str) -> Option<PathBuf> {
+    in_system_shm("-tmp", app_id)
+}
+
+fn in_system_shm(suffix: &str, app_id: &str) -> Option<PathBuf> {
     let uid = unsafe { libc::geteuid() };
-    let top = Path::new("/dev/shm").join(format!("panpak-{uid}"));
+    let top = Path::new("/dev/shm").join(format!("panpak-{uid}{suffix}"));
     let dir = top.join(app_id);
     private_dir(&dir).ok()?;
     let ours = |p: &Path| {
@@ -110,12 +124,13 @@ pub fn early_lock(runtime_dir: &Path, app_id: &str) -> Result<File> {
     }
 }
 
-/// Prepare `disk_tmp` and `shm`, take the lock and, when no other copy holds it, empty them. `early` is the
-/// lock from `early_lock` if there is one.
+/// Prepare `disk_tmp`, `shm` and `mem_tmp` (if any), take the lock and, when no other copy holds it, empty them. `early`
+/// is the lock from `early_lock` if there is one.
 pub fn prepare(
     base: &Path,
     disk_tmp: &Path,
     shm: &Path,
+    mem_tmp: Option<&Path>,
     marker: &Path,
     early: Option<File>,
 ) -> Result<Shared> {
@@ -130,17 +145,24 @@ pub fn prepare(
             .open(base.join("lock"))
             .context("open the lock file")?,
     };
-    let (tmp, shm) = (disk_tmp.to_path_buf(), shm.to_path_buf());
+    let (tmp, shm, mem_tmp) = (
+        disk_tmp.to_path_buf(),
+        shm.to_path_buf(),
+        mem_tmp.map(Path::to_path_buf),
+    );
     // Alone: the exclusive lock is ours, nobody else is in the folders, so empty them. The others
     // wait on the shared lock below until this is done.
     let alone = flock(&lock, libc::LOCK_EX | libc::LOCK_NB);
     let stale = alone && fs::symlink_metadata(marker).is_ok();
-    if alone {
-        reset(&tmp)?;
-        reset(&shm)?;
-    } else {
-        private_dir(&tmp)?;
-        private_dir(&shm)?;
+    for dir in [Some(&tmp), Some(&shm), mem_tmp.as_ref()]
+        .into_iter()
+        .flatten()
+    {
+        if alone {
+            reset(dir)?;
+        } else {
+            private_dir(dir)?;
+        }
     }
     anyhow::ensure!(flock(&lock, libc::LOCK_SH), "cannot take the shared lock");
     // The mark is made after the shared lock, so that a copy that is leaving cannot remove it afterwards.
@@ -154,6 +176,7 @@ pub fn prepare(
     Ok(Shared {
         disk_tmp: tmp,
         shm,
+        mem_tmp,
         stale,
         alone,
         marker: marker.to_path_buf(),
@@ -173,13 +196,19 @@ impl Shared {
             return (Vec::new(), false);
         }
         let gone = panpak_core::stalelocks::remove(roots);
-        // Nobody is alive: what the copies left in the folder for large temporary files goes now, not at the next start.
-        if let Err(e) = reset(&self.disk_tmp) {
-            eprintln!(
-                "panpak: cannot empty {}: {}",
-                self.disk_tmp.display(),
-                panpak_core::err_text(&e)
-            );
+        // Nobody is alive: what the copies left in `/tmp` and in the folder for large temporary files goes now, not at the
+        // next start (`/tmp` is memory).
+        for dir in [self.mem_tmp.as_ref(), Some(&self.disk_tmp)]
+            .into_iter()
+            .flatten()
+        {
+            if let Err(e) = reset(dir) {
+                eprintln!(
+                    "panpak: cannot empty {}: {}",
+                    dir.display(),
+                    panpak_core::err_text(&e)
+                );
+            }
         }
         if clean {
             let _ = fs::remove_file(&self.marker);
@@ -228,32 +257,72 @@ mod tests {
         fs::write(disk.join("sub/f"), b"x").unwrap();
         private_dir(&base.join("shm")).unwrap();
         fs::write(base.join("shm/old"), b"x").unwrap();
+        private_dir(&base.join("tmp")).unwrap();
+        fs::write(base.join("tmp/.X0-lock"), b"x").unwrap();
         std::os::unix::fs::symlink("/etc", disk.join("link")).unwrap();
         let mark = base.with_extension("in-use");
-        let a = prepare(&base, &disk, &base.join("shm"), &mark, None).unwrap();
+        let a = prepare(
+            &base,
+            &disk,
+            &base.join("shm"),
+            Some(&base.join("tmp")),
+            &mark,
+            None,
+        )
+        .unwrap();
         assert!(!a.stale, "no mark: the last run ended normally");
         assert!(
             !a.disk_tmp.join("qipc_stale").exists()
                 && !a.disk_tmp.join("sub").exists()
                 && !a.shm.join("old").exists()
+                && !base.join("tmp/.X0-lock").exists()
         );
         assert!(
             Path::new("/etc/passwd").exists(),
             "a link in the folder is removed, not followed"
         );
         fs::write(a.disk_tmp.join("qipc_live"), b"x").unwrap();
-        // A second copy (another open file description, so a real second holder) keeps the files.
-        let b = prepare(&base, &disk, &base.join("shm"), &mark, None).unwrap();
+        fs::write(base.join("tmp/OSL_PIPE_1000_SingleOfficeIPC"), b"x").unwrap();
+        // A second copy (another open file description, so a real second holder) keeps the files, and meets the first in `/tmp`.
+        let b = prepare(
+            &base,
+            &disk,
+            &base.join("shm"),
+            Some(&base.join("tmp")),
+            &mark,
+            None,
+        )
+        .unwrap();
         assert!(b.disk_tmp.join("qipc_live").exists());
+        assert!(
+            b.mem_tmp == Some(base.join("tmp"))
+                && base.join("tmp/OSL_PIPE_1000_SingleOfficeIPC").exists()
+        );
         assert!(!b.stale);
         assert_eq!(a.disk_tmp, b.disk_tmp);
         drop(a);
         // One copy is still alive: nothing is emptied.
-        let c = prepare(&base, &disk, &base.join("shm"), &mark, None).unwrap();
+        let c = prepare(
+            &base,
+            &disk,
+            &base.join("shm"),
+            Some(&base.join("tmp")),
+            &mark,
+            None,
+        )
+        .unwrap();
         assert!(c.disk_tmp.join("qipc_live").exists());
         drop((b, c));
         // Nobody is alive any more: the next start empties the folders.
-        let d = prepare(&base, &disk, &base.join("shm"), &mark, None).unwrap();
+        let d = prepare(
+            &base,
+            &disk,
+            &base.join("shm"),
+            Some(&base.join("tmp")),
+            &mark,
+            None,
+        )
+        .unwrap();
         assert!(!d.disk_tmp.join("qipc_live").exists());
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(
@@ -269,9 +338,25 @@ mod tests {
         // The mark: made at every start; a normal end removes it only for the last copy; a start with none alive
         // that finds it reports a stale run, and one that does not find it does not.
         let _ = fs::remove_file(&mark);
-        let x = prepare(&base, &disk, &base.join("shm"), &mark, None).unwrap();
+        let x = prepare(
+            &base,
+            &disk,
+            &base.join("shm"),
+            Some(&base.join("tmp")),
+            &mark,
+            None,
+        )
+        .unwrap();
         assert!(mark.exists() && !x.stale);
-        let y = prepare(&base, &disk, &base.join("shm"), &mark, None).unwrap();
+        let y = prepare(
+            &base,
+            &disk,
+            &base.join("shm"),
+            Some(&base.join("tmp")),
+            &mark,
+            None,
+        )
+        .unwrap();
         let locks = base.with_extension("locks");
         let _ = fs::remove_dir_all(&locks);
         fs::create_dir_all(&locks).unwrap();
@@ -294,10 +379,15 @@ mod tests {
             y.disk_tmp.join("big.tmp").exists(),
             "another copy is alive: its temporary files stay"
         );
+        fs::write(base.join("tmp/small.tmp"), b"x").unwrap();
         let (gone, last) = y.ended(true, &[locks.as_path()]);
         assert!(
             !y.disk_tmp.join("big.tmp").exists() && y.disk_tmp.is_dir(),
             "the last copy ends: the folder is empty and still there"
+        );
+        assert!(
+            !base.join("tmp/small.tmp").exists() && base.join("tmp").is_dir(),
+            "the last copy ends: /tmp is empty and still there"
         );
         assert!(
             last && gone == [lockfile.clone()],
@@ -310,8 +400,24 @@ mod tests {
         drop((x, y));
         // An end that is not normal (the app crashed, the runtime saw no clean status) still clears the lock files, and keeps the mark.
         let (p, q) = (
-            prepare(&base, &disk, &base.join("shm"), &mark, None).unwrap(),
-            prepare(&base, &disk, &base.join("shm"), &mark, None).unwrap(),
+            prepare(
+                &base,
+                &disk,
+                &base.join("shm"),
+                Some(&base.join("tmp")),
+                &mark,
+                None,
+            )
+            .unwrap(),
+            prepare(
+                &base,
+                &disk,
+                &base.join("shm"),
+                Some(&base.join("tmp")),
+                &mark,
+                None,
+            )
+            .unwrap(),
         );
         fs::write(&lockfile, b"2\nqbittorrent\nhost\n\n0123-4567\n").unwrap();
         fs::write(locks.join("notes.txt"), b"2\nmy notes\nabout locks\n").unwrap();
@@ -326,13 +432,37 @@ mod tests {
         drop(q);
         let _ = fs::remove_file(&mark);
         let _ = fs::remove_dir_all(&locks);
-        let z = prepare(&base, &disk, &base.join("shm"), &mark, None).unwrap();
+        let z = prepare(
+            &base,
+            &disk,
+            &base.join("shm"),
+            Some(&base.join("tmp")),
+            &mark,
+            None,
+        )
+        .unwrap();
         assert!(!z.stale);
         drop(z); // killed: nothing removed the mark
-        let w = prepare(&base, &disk, &base.join("shm"), &mark, None).unwrap();
+        let w = prepare(
+            &base,
+            &disk,
+            &base.join("shm"),
+            Some(&base.join("tmp")),
+            &mark,
+            None,
+        )
+        .unwrap();
         assert!(w.stale, "the mark was left: the run did not end normally");
         drop(w);
-        let v = prepare(&base, &disk, &base.join("shm"), &mark, None).unwrap();
+        let v = prepare(
+            &base,
+            &disk,
+            &base.join("shm"),
+            Some(&base.join("tmp")),
+            &mark,
+            None,
+        )
+        .unwrap();
         assert!(v.stale);
         drop(v);
         let _ = fs::remove_file(&mark);

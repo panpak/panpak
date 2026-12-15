@@ -163,12 +163,14 @@ if '--hold' in sys.argv:
     import time as _t
     open(os.environ['TMPDIR'] + '/copy-held', 'w').write('x')
     open('/dev/shm/copy-shm', 'w').write('x')
+    open('/tmp/copy-tmp', 'w').write('x')
     for _ in range(300):
         if os.path.exists(os.environ['TMPDIR'] + '/copy-release'):
             break
         _t.sleep(0.1)
 out['tmp_copy'] = ','.join(sorted(n for n in os.listdir(os.environ['TMPDIR']) if n.startswith('copy-')))
 out['shm_copy'] = ','.join(sorted(n for n in os.listdir('/dev/shm') if n.startswith('copy-')))
+out['tmp_shared'] = ','.join(sorted(n for n in os.listdir('/tmp') if n.startswith('copy-')))
 out['tmp_entries'] = len(os.listdir('/tmp'))
 out['env_TMPDIR'] = os.environ.get('TMPDIR', 'UNSET')
 out['env_PULSE_SERVER'] = os.environ.get('PULSE_SERVER', 'UNSET')
@@ -889,18 +891,20 @@ def main():
             print('addresses: https and mailto pass, file: and attach are refused, GIO goes through the opener:', rep['gio_https'])
         lab.env['PATH'] = lab.env['PATH'].split(':', 1)[1]
 
-        # 6d. Copies of one app that run together share TMPDIR (a folder of the cache, on disk) and /dev/shm; /tmp is a tmpfs of each copy. A start with no copy alive begins empty, and the last copy to end empties TMPDIR.
+        # 6d. Copies of one app that run together share TMPDIR (a folder of the cache, on disk), /dev/shm and /tmp (folders of the system's /dev/shm).
+        # A start with no copy alive begins empty, and the last copy to end empties TMPDIR and /tmp.
         if view_here:
             lab.install('')
             shared = Path(lab.runtime) / 'panpak' / app_dirs.ID
             shm_dir = Path('/dev/shm') / f'panpak-{os.getuid()}' / app_dirs.ID   # the shared /dev/shm of the copies: in the system's own
+            tmp_dir = Path('/dev/shm') / f'panpak-{os.getuid()}-tmp' / app_dirs.ID   # the shared /tmp of the copies, beside it
             disktmp = h / '.cache/panpak' / app_dirs.ID / 'tmp'   # TMPDIR of the copies: on disk, in the cache of the app
             launcher = str(h / '.local/bin' / app_dirs.ID)
             first_err = work / 'first.err'
             first = subprocess.Popen([launcher, '--hold'], env=lab.env, stdout=subprocess.DEVNULL, stderr=first_err.open('wb'))
             t0 = time.time()
             for _ in range(300):
-                if (disktmp / 'copy-held').exists() and (shm_dir / 'copy-shm').exists():
+                if (disktmp / 'copy-held').exists() and (shm_dir / 'copy-shm').exists() and (tmp_dir / 'copy-tmp').exists():
                     break
                 time.sleep(0.1)
             else:
@@ -912,16 +916,18 @@ def main():
             print('outer stub while the app runs: VmRSS', rss['VmRSS'], 'kB, VmHWM', rss['VmHWM'], 'kB, threads', rss['Threads'])
             assert rss['VmRSS'] < 32 * 1024, rss
             _, rep = run_report(lab, [], mask=False)
-            check(rep, tmp_copy='copy-held', shm_copy='copy-shm')
+            check(rep, tmp_copy='copy-held', shm_copy='copy-shm', tmp_shared='copy-tmp')
+            assert oct(tmp_dir.stat().st_mode & 0o777) == '0o700' and oct(tmp_dir.parent.stat().st_mode & 0o777) == '0o700'
             (disktmp / 'copy-release').write_text('x')
             assert first.wait(timeout=60) == 0
             assert not (disktmp / 'copy-held').exists(), 'the last copy to end empties the folder for large temporary files'
+            assert tmp_dir.is_dir() and not list(tmp_dir.iterdir()), f'the last copy to end empties /tmp: {list(tmp_dir.iterdir())}'
             _, rep = run_report(lab, [], mask=False)
-            check(rep, tmp_copy='', shm_copy='')
+            check(rep, tmp_copy='', shm_copy='', tmp_shared='')
             assert not (disktmp / 'copy-held').exists() and not (shm_dir / 'copy-shm').exists()
             real_shm = [n for n in os.listdir('/dev/shm') if n.startswith('copy-')]
             assert not real_shm, f'the app wrote in the real /dev/shm: {real_shm}'
-            print('copies of one app share TMPDIR (on disk) and /dev/shm, the last one to end empties TMPDIR, a start with none alive begins empty: ok')
+            print('copies of one app share TMPDIR (on disk), /dev/shm and /tmp, the last one to end empties TMPDIR and /tmp, a start with none alive begins empty: ok')
 
             # 6e. Stale lock files with a process id: kept while a copy is alive, removed when none is, and never
             # a link's target or anything outside the private folders.

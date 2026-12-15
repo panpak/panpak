@@ -196,6 +196,7 @@ fn run_inner(p: &Probe) -> Result<Result<Outcome, String>> {
         mounts,
         symlinks: Vec::new(),
         tmp_size: view::TMP_SIZE,
+        shared_tmp: None,
         var_tmp: None,
         watch_tmp: None,
         shared_shm: None,

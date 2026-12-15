@@ -150,7 +150,7 @@ Each app has its own home (spec §9.1), created with mode 0700 outside the store
 `$XDG_DATA_HOME/panpak/userdata/<id>/{.config,.local/share,.local/state}` and the cache
 `$XDG_CACHE_HOME/panpak/<id>`. In the isolated view the private home is mounted at the path of
 the real home and the cache as `~/.cache`; `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` and `XDG_CACHE_HOME` name
-the folders there, and these are the only writable places besides `/tmp` (a tmpfs of the view with a size cap of 256 MiB) and the `rw` home paths of the manifest. Without
+the folders there, and these are the only writable places besides `/tmp` (a folder of the system's `/dev/shm` shared by the copies of the app, KL-13) and the `rw` home paths of the manifest. Without
 the view `HOME` is the private home. The old `~/.local/share/<id>` is not touched and not writable. What the app
 writes in its home is its own data: it cannot reach the real home, so a program it starts finds only that. The user's fonts,
 themes, icons and toolkit settings are mounted into it read-only (§9.1): the app cannot change them. A file the app writes in its home may
@@ -1040,7 +1040,10 @@ Status of the project: pre-beta.
 - **KL-13 Shared `/tmp`.** Without the view, `/tmp` is the machine's `/tmp`: visible and
   writable by every process of the user, with the usual race and link attacks on
   predictable names. On Landlock V9 the sockets in it can be reached (measured: the X server and the session manager). In the view it is
-  shared only among copies of the same app. See §3.
+  shared only among copies of the same app: a folder of the system's `/dev/shm` (`panpak-<uid>-tmp/<id>`, private to the person), so
+  their single-instance pipes and sockets meet, as they do without the view; the last copy to end empties it. It is memory without a
+  cap of its own, as the `/dev/shm` of the app already was: an app can fill the system's `/dev/shm` (half of the memory by default).
+  Where that folder cannot be used each copy has a tmpfs of its own with a cap of 256 MiB. See §3.
 - **KL-14 `rw` home paths are open to the whole user session.** An `rw` path from
   `home_paths` or `xdg_dirs` is readable and writable by the app and by every other process
   of the user. The list of refused places is incomplete by nature. `install` lists the access (Attention for a folder, High risk for the whole

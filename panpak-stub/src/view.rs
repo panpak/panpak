@@ -401,9 +401,12 @@ pub struct ViewPlan {
     pub mounts: Vec<Mount>,
     /// Symbolic links made in the view: (target, link).
     pub symlinks: Vec<(PathBuf, PathBuf)>,
-    /// `/tmp` is a new tmpfs of the view (never shared with another copy) with this size cap, in bytes: what an app writes there is memory.
-    /// Large temporary files go to `TMPDIR`, on disk (`~/.cache/tmp`).
+    /// When `shared_tmp` is None, `/tmp` is a new tmpfs of the view with this size cap, in bytes: what an app writes there is memory.
+    /// Large temporary files go to `TMPDIR`, on disk (`/var/tmp` in the view).
     pub tmp_size: u64,
+    /// A folder of the system's `/dev/shm` mounted as `/tmp`, shared by the copies of one app (their single-instance pipes and
+    /// sockets meet there). None: a tmpfs of this copy with the cap `tmp_size`.
+    pub shared_tmp: Option<PathBuf>,
     /// The folder on disk for large temporary files (`~/.cache/tmp` of the host), mounted as `/var/tmp`: a path that is short whatever the home is
     /// (the single-instance socket of Chromium is made in `TMPDIR`, and a Unix socket path holds 107 bytes). None: `/var/tmp` stays empty.
     pub var_tmp: Option<PathBuf>,
@@ -540,12 +543,15 @@ fn view_args(plan: &ViewPlan) -> Vec<OsString> {
             node.as_os_str().into(),
         ]);
     }
-    a.extend([
-        os("--size"),
-        plan.tmp_size.to_string().into(),
-        os("--tmpfs"),
-        os("/tmp"),
-    ]);
+    match &plan.shared_tmp {
+        Some(dir) => a.extend([os("--bind"), dir.as_os_str().into(), os("/tmp")]),
+        None => a.extend([
+            os("--size"),
+            plan.tmp_size.to_string().into(),
+            os("--tmpfs"),
+            os("/tmp"),
+        ]),
+    }
     a.extend(["--tmpfs", "/run"].map(os));
     if let Some(shm) = &plan.shared_shm {
         a.extend([os("--bind"), shm.as_os_str().into(), os("/dev/shm")]);
@@ -737,7 +743,7 @@ pub fn run_bwrap<K>(
         })
     });
     if let Some(app) = &plan.watch_tmp {
-        watch_tmp(child.id() as i32, app.clone(), plan.tmp_size);
+        watch_tmp(child.id() as i32, app.clone(), plan.shared_tmp.is_some());
     }
     for sig in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP, libc::SIGQUIT] {
         // SAFETY: the handler only calls kill.
@@ -947,9 +953,18 @@ pub fn tmp_is_full(blocks: u64, free: u64) -> bool {
     blocks > 0 && free.saturating_mul(50) < blocks
 }
 
-/// What the user is told when the `/tmp` of an app is full.
-pub fn tmp_full_message(app: &str, size: u64) -> String {
-    format!("{app}: its temporary folder /tmp is full ({} MiB is the most one app may keep there). Programs that write there will fail until it is emptied; large temporary files belong in the folder $TMPDIR points to.", size / (1024 * 1024))
+/// What the user is told when the `/tmp` of an app is full: a tmpfs of its own with a cap, or the memory of the system's
+/// `/dev/shm`, which other programs use too.
+pub fn tmp_full_message(app: &str, size: u64, shared: bool) -> String {
+    let mib = size / (1024 * 1024);
+    let what = if shared {
+        format!(
+            "it is in the memory of the system's /dev/shm, {mib} MiB, which other programs use too"
+        )
+    } else {
+        format!("{mib} MiB is the most one app may keep there")
+    };
+    format!("{app}: its temporary folder /tmp is full ({what}). Programs that write there will fail until it is emptied; large temporary files belong in the folder $TMPDIR points to.")
 }
 
 /// One process inside the view that started as `child` (bubblewrap's first child): its root is not the host's.
@@ -980,7 +995,7 @@ fn process_in_view(child: i32) -> Option<i32> {
 
 /// While the app runs: when its `/tmp` is full, say it once, in the log and in a notification. A failed write
 /// to a full `/tmp` is otherwise only the app's own error, if it shows one.
-fn watch_tmp(child: i32, app: String, size: u64) {
+fn watch_tmp(child: i32, app: String, shared: bool) {
     std::thread::spawn(move || {
         let mut told = false;
         let mut watched = None;
@@ -1006,7 +1021,8 @@ fn watch_tmp(child: i32, app: String, size: u64) {
             }
             let full = tmp_is_full(st.f_blocks as u64, st.f_bavail as u64);
             if full && !told {
-                let msg = tmp_full_message(&app, size);
+                let size = (st.f_blocks as u64).saturating_mul(st.f_frsize as u64);
+                let msg = tmp_full_message(&app, size, shared);
                 eprintln!("panpak: {msg}");
                 panpak_core::chooserhost::notify("Panpak", &msg);
             }
@@ -1176,6 +1192,7 @@ mod tests {
             mounts: vec![],
             symlinks: vec![],
             tmp_size: TMP_SIZE,
+            shared_tmp: None,
             watch_tmp: None,
             var_tmp: None,
             shared_shm: None,
@@ -1208,12 +1225,17 @@ mod tests {
         assert!(tmp_is_full(65536, 1000), "under 2 percent free is full");
         assert!(tmp_is_full(65536, 0));
         assert!(!tmp_is_full(0, 0), "no size known: nothing to say");
-        let m = tmp_full_message("Audacity", TMP_SIZE);
+        let m = tmp_full_message("Audacity", TMP_SIZE, false);
         assert!(
             m.contains("Audacity") && m.contains("256 MiB") && m.contains("TMPDIR"),
             "{m}"
         );
         assert!(!m.contains("ENOSPC"), "plain words: {m}");
+        let m = tmp_full_message("Audacity", 8 * 1024 * 1024 * 1024, true);
+        assert!(
+            m.contains("8192 MiB") && m.contains("/dev/shm") && !m.contains("the most one app"),
+            "the shared /tmp has no cap of its own: {m}"
+        );
     }
 
     #[test]
@@ -2026,8 +2048,31 @@ mod tests {
             dev < tmp && dev < shm,
             "the mounts come after the device tree they cover"
         );
-        // No folder of the host is /tmp any more: a copy never sees the /tmp of another one.
+        // Without a shared folder no folder of the host is /tmp: the copy keeps a tmpfs of its own.
         assert!(!a.windows(3).any(|w| w[0] == "--bind" && w[2] == "/tmp"));
+    }
+
+    #[test]
+    fn tmp_is_the_shared_folder_of_the_app_when_there_is_one() {
+        let mut p = plan();
+        p.x11 = vec!["/tmp/.X11-unix/X0".into()];
+        p.shared_tmp = Some("/dev/shm/panpak-1000-tmp/org.example.app".into());
+        let a = strings(&p);
+        let dev = pos(&a, &["--dev", "/dev"]).unwrap();
+        let tmp = pos(
+            &a,
+            &["--bind", "/dev/shm/panpak-1000-tmp/org.example.app", "/tmp"],
+        )
+        .unwrap();
+        assert!(
+            !a.windows(2).any(|w| w[0] == "--tmpfs" && w[1] == "/tmp"),
+            "no tmpfs over the shared folder"
+        );
+        assert!(dev < tmp, "after the device tree");
+        assert!(
+            tmp < pos(&a, &["--bind", "/tmp/.X11-unix/X0", "/tmp/.X11-unix/X0"]).unwrap(),
+            "the socket of X11 is mounted over it, not under it"
+        );
     }
 
     #[test]
