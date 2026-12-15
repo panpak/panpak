@@ -2982,8 +2982,9 @@ not call `mount_setattr`, and 0.13 or later falls back unless it is built with `
 0.13.0, #756 and #785; measured with bubblewrap main 10041dc, decision 0010, F10).
 
 The sandbox helper MUST be executable only by root and the accounts given the permission. Its folder, `/usr/libexec/panpak/`, is owned by
-root with mode 0700, and the sandbox helper in it is owned by root with mode 0750. Both have one entry of POSIX access control list (ACL)
-for each such account with the search or execute right only (`u:<account>:--x`), the same entries on both. The entry on the folder keeps
+root with mode 0700, and the sandbox helper in it is owned by root with mode 0700. Both have one entry of POSIX access control list (ACL)
+for each such account with the search or execute right only (`u:<account>:--x`), the same entries on both, so that their mask is `--x`
+and the group of root has no right on them. The entry on the folder keeps
 other accounts from reaching the file; the entry on the file keeps them from running it through a descriptor that an account with an entry
 opened and passed to them (`execveat` does not look at the folder), and makes the removal of an entry close such a descriptor too. The
 package manager replaces the file at each update, which drops the ACL of the file, and keeps a folder that already exists with its ACL;
@@ -3025,7 +3026,9 @@ start only, with nothing saved; `inspect` then says "Web page protection: off, t
 app. When the password is given, the profiles are loaded and the start goes on through the sandbox helper, with no second click; when it is
 cancelled or wrong, the app does not start, and the dialog comes back at the next start while the permission is missing. The files that the
 dialog installs are not updated by the package manager: when a newer `panpak` brings a different sandbox helper or different profiles, the
-dialog comes back, and "Allow" replaces them.
+dialog comes back, and "Allow" replaces them; the step that replaces the file copies the ACL of the folder to it, as the system package
+does, so that the entries of the other accounts stay. An account without an entry cannot see the file in the folder: the runtime knows the
+third row of the table by the folder of root, the profiles loaded, and the file that this account cannot reach or run.
 
 ## Appendix A — test vectors [NORMATIVE]
 

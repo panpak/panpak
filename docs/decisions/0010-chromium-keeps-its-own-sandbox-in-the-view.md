@@ -177,7 +177,7 @@ and for the same numbers with the x32 bit, `EPERM` for every call of another arc
 `/usr/bin/bwrap`, a path fixed in the program. It is written in Rust, static as the stub, with the filter code of `panpak-core` (one list of
 the eight calls for both filters). The runtime uses it only for the view of an app with `inner_sandbox`, and only when the three profiles
 are loaded in enforce mode; every other app uses `/usr/bin/bwrap` as before (`PANPAK-FORMAT.md` §9.10). Since 2026-12-15 only root and the
-accounts given the permission may run it: its folder `/usr/libexec/panpak/` (root, mode 0700) and the file (root, mode 0750) have one
+accounts given the permission may run it: its folder `/usr/libexec/panpak/` and the file (root, both made with mode 0700) have one
 ACL entry `u:<account>:--x` for each such account, and the system package copies the ACL of the folder to the file after each update
 (Costs, below; from 2026-12-14 to 2026-12-15 it was the group `panpak`).
 
@@ -296,7 +296,7 @@ profile panpak-inner flags=(attach_disconnected,mediate_deleted) {
   Paths are under `docs/bench-data/0010/sandbox-helper-2026-12-10/`.
 - **Costs.** One more seccomp filter on every process of such an app (the browser has 2, the pages 2 or 3). A program of Panpak, run as the
   user, whose profile allows every capability, and children with `sys_admin` and `sys_chroot` in their own user namespace: what any program of
-  an account that may run it gets through it is written in THREAT-MODEL.md, KL-41 (only the accounts with an entry in the ACL of its folder). Measured on 2026-12-10: a parent without a profile
+  an account that may run it gets through it is written in THREAT-MODEL.md, KL-41 (only the accounts with an entry in the ACL of its folder and of the file). Measured on 2026-12-10: a parent without a profile
   that traces the sandbox helper from its start gets it stopped in `panpak-sandbox-helper` before the filter, and stays attached to
   bubblewrap after it (every capability allowed by `panpak-bwrap`, the new mount API closed); by the source, an ancestor without a profile
   could also attach to bubblewrap's monitor at any time. The ptrace rules do not change that. Decision of the maintainer of 2026-12-14: the limit
@@ -327,8 +327,11 @@ profile panpak-inner flags=(attach_disconnected,mediate_deleted) {
   - with the entry on the folder alone (the file mode 0755), a descriptor of the file opened with `O_PATH` by the account with the entry
     and passed to another account ran with `execveat`, and a descriptor kept open ran after the entry was removed (a finding of the review
     of the text). With the same entry on the file (mode 0750) both were refused, and so after an update with `dpkg` whose `postinst` copies
-    the ACL of the folder to the file; with the folder created with mode 0700 the group of the folder (root) has no right on it. Brave
-    started with its own sandbox in this form. The maintainer adopted it on 2026-12-15: so the ACL closes as much as the group, with
+    the ACL of the folder to the file (which left the file with the mask `--x`); with the folder created with mode 0700 the group of the
+    folder (root) has no right on it, and the file is made with mode 0700 too, so that with the entry its mask is `--x` and the group
+    root cannot run it through a descriptor either. Brave
+    started with its own sandbox in this form, the file made with mode 0700 (own sandbox on after 2062 ms), and a descriptor passed to an
+    account whose group is root was refused too. The maintainer adopted it on 2026-12-15: so the ACL closes as much as the group, with
     immediate revocation in addition (THREAT-MODEL.md, KL-41).
   Two other ways worked as mechanisms and were not chosen, because each adds privileged code to the start: `pkexec` run as the person, with
   a polkit rule on the group (a file descriptor and a variable of the caller did not reach the program, and the stub passes both), and a sandbox helper that is
@@ -432,7 +435,7 @@ own inside the view as it does on Fedora.
 ## Consequences
 
 - On Ubuntu the way is the one of the section "Ubuntu" above: way 1 (2026-12-09), with the sandbox helper (2026-12-10). Panpak gets a second
-  static program, `/usr/libexec/panpak/sandbox-helper` (only root and the accounts with an entry in the ACL of its folder may run it), and a file of AppArmor profiles,
+  static program, `/usr/libexec/panpak/sandbox-helper` (only root and the accounts with an entry in the ACL of its folder and of the file may run it), and a file of AppArmor profiles,
   installed by the system package or by the dialog of the system permission (`pkexec`); `doctor` says whether they are there and loaded. The weekly CI test runs bubblewrap under the sandbox
   helper.
 - The filter of the stub gets a second table of shapes, chosen by the permission. The text of PANPAK-FORMAT.md is written (§3.1.13, §9.10, and §9.8

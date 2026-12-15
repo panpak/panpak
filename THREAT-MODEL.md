@@ -930,7 +930,7 @@ Status of the project: pre-beta.
   app wrote to it for 20 s, and a reader outside the app got 10 frames that only the app could have written.
 - **KL-41 What the sandbox helper gives to the accounts that may run it** (Ubuntu 24.04 and later, with Panpak's system package or the
   permission given from its dialog; specification, not implemented yet: `PANPAK-FORMAT.md` §9.10, decision 0010).
-  `/usr/libexec/panpak/sandbox-helper` is a file of root (mode 0750) in a folder of root (mode 0700), and both have one entry of POSIX
+  `/usr/libexec/panpak/sandbox-helper` is a file of root in a folder of root (both made with mode 0700), and both have one entry of POSIX
   access control list (ACL) for each account given the permission, with the search or execute right only (`u:<account>:--x`). The person
   who gives the permission gets the entries. An account without an entry (a service account, another person of the machine) can neither
   reach the file nor run it through a descriptor that another account passes to it, and none of what follows is open to it. An account with an entry
@@ -980,8 +980,8 @@ Status of the project: pre-beta.
     read leaves the process dumpable after `exec` (`fs/exec.c`, `would_dump`), and a tracer attached before the `exec` keeps the
     registers even of a process that is not dumpable (`kernel/ptrace.c`: the dumpable check covers memory, not `PTRACE_SETREGSET`).
   - No profile closes it: AppArmor leaves a tracer without a profile unchecked (above), and the first stop comes before any code of the
-    sandbox helper runs, so a check made by the sandbox helper itself can be skipped by the tracer. The ACL of the folder closes the case
-    for the accounts without an entry: they cannot run the sandbox helper at all (measured on Ubuntu 26.04 on 2026-12-15: running it,
+    sandbox helper runs, so a check made by the sandbox helper itself can be skipped by the tracer. The ACL of the folder and of the file
+    closes the case for the accounts without an entry: they cannot run the sandbox helper at all (measured on Ubuntu 26.04 on 2026-12-15: running it,
     listing the folder, making a hard link of it and running a descriptor of it passed by an account with an entry are refused). It does not close it for an account with an entry, whose own programs can
     be the tracer. Accepted by the maintainer on 2026-12-14 (decision 0010), until a question that the maintainer handles outside this
     document is answered; the case is then decided again.

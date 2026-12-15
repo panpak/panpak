@@ -5,11 +5,13 @@ given, with no new login, while every other account of the machine stays unable 
 
 - Machine: the Ubuntu 26.04.1 test VM (kernel 7.0.0-44-generic, polkitd 127, packagekit 1.3.4, `kernel.yama.ptrace_scope` 1,
   `fs.protected_hardlinks` 1), from its clean snapshot, with the graphical session of the autologin. One run, 07:44 to 07:47.
-- Programs: the sandbox helper built from the code pull request (sha256 `a3c74a5592ab2f73e787454b27fff32a52f4cdf463beb84ac23907b1f6e18958`)
-  and its profile file (sha256 `153728287b3c434caa8c9da72100e474cf6d3329870d48d1eb75e7dfa4af5db9`), the two files that `tools/mkdebs.sh`
-  put in the test packages (`vm-sha.txt`: the hashes of the files copied to the VM, the packages included); the runtime of the same build with
+- Programs: the sandbox helper built from the code pull request (sha256 `a3c74a5592ab2f73e787454b27fff32a52f4cdf463beb84ac23907b1f6e18958`,
+  from the list of the build, not printed by the run) and its profile file (sha256 `153728287b3c434caa8c9da72100e474cf6d3329870d48d1eb75e7dfa4af5db9`,
+  printed in `R2.txt` and `R3.txt`), the two files that `tools/mkdebs.sh` put in the test packages (`vm-sha.txt`: the hashes of the files
+  copied to the VM, the packages included); the runtime of the same build with
   the use of the sandbox helper (stub sha256 `5cf6b9d83980383cbb15212a4ffe143b6df697d672b584b40bf9345350ca6b0b`, checked on the running
-  stubs); and Brave packed from `brave-browser_1.101.63_amd64.deb` with `inner_sandbox = "chromium"` (it reports `Chrome/159.0.8154.59`).
+  stubs); and Brave packed with `inner_sandbox = "chromium"` from `brave-browser_1.101.63_amd64.deb` (the name of the source is not printed by
+  the run; Brave reports `Chrome/159.0.8154.59`).
 - "Old session": a process started by the systemd user manager of the autologin (`systemd-run --user`). Its groups are those of the login
   at boot, the same as `gnome-shell`'s (P0 in `A.txt`), so a program started there sees what a browser started from the desktop sees.
 - `A.txt`: one ssh login opened before any change of groups (P0 to P4). `B.txt`: a new login (P5). The user name is replaced with `user`
@@ -36,7 +38,7 @@ The VM was returned to its clean snapshot after the run.
 ## Rounds 2 and 3: a descriptor passed to another account, and the entry on the file
 
 After the review of the text: with the entry on the folder alone, can a descriptor of the file get past it? Same VM from its clean
-snapshot, 08:05 to 08:09, `/usr` on ext4. Programs of the next build of the code pull requests: sandbox helper sha256
+snapshot, runs at 08:06:34 to 08:07:06 and 08:08:51 to 08:09:05, `/usr` on ext4. Programs of the next build of the code pull requests: sandbox helper sha256
 `825970f611cf0f053e5987d5e83b17017110651404396718ec4b5371f5a9c154`, profile file as above, stub sha256
 `ab6ff914ffc783e6cb10ca3b62c9a656b77bd9619c35cfab331a336efa0e942d` (checked on the running stubs); in R1 to R3 the sandbox helper is the one of
 package 1 (above). `R2.txt` (`tools/vmtest2.sh`) and `R3.txt` (`tools/vmtest3.sh`, the third round); `tools/fdpass.py` opens the file with
@@ -50,9 +52,12 @@ of the manual test in their form of round 3 (in R5 the install script made the f
 | R2: the same entry on the file too, file 0750 | refused | `execveat`: Permission denied | Permission denied (the entry removed from both) |
 | R4: an update to package 4 (the file replaced, mode 0750; the `postinst` copies the ACL of the folder to the file) | refused | Permission denied | (not tried) |
 | Round 3: the install script with the folder 0700 and the file 0750, the entry on both | refused | Permission denied | (not tried) |
+| Round 4: the form of the specification, folder and file 0700, the entry on both (mask `--x`) | refused | Permission denied, also to an account whose group is root | (not tried) |
 
 R3: with the folder created with mode 0700 the entry leaves the mask at `--x` and `group::---`, and an account whose group is root could not
-list the folder. Brave from the old session: R5 (form R1, made by the install script from nothing) "You are adequately sandboxed", own
-sandbox on after 1703 ms; round 3 (the form with the entry on both) the same, after 2299 ms, video playing. The removal script left
+list the folder. Brave from the old session: R5 (form R1, made by the install script from nothing) own sandbox on after 1703 ms; round 3 (the form
+with the entry on both) on after 2299 ms, video playing. In both the line of `chrome://sandbox` is cut by the script at 300 characters,
+after "You are adeq" (the whole sentence is in `A.txt`, round 1). Round 4 (`R4.txt`, 08:31:55 to 08:32:11, `tools/vmtest4.sh` with
+`tools/install-helper-acl-0700.sh`): "You are adequately sandboxed.", own sandbox on after 2062 ms, video playing. The removal script left
 neither the folder nor the profile file.
 
