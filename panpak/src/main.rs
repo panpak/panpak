@@ -7176,11 +7176,19 @@ fn confirm(question: &str, yes: bool, cancelled: ErrorCode, what: &str) -> Resul
     Ok(())
 }
 
-/// What the app gets as a session bus on this machine, in one line, for `install` and `update`.
-fn bus_filter_state(view: bool, perms: Option<&panpak_core::Permissions>) -> String {
+/// What the app gets as a session bus on this machine, in one line, for `install` and `update`. `paths_open`: no view and Landlock below V9,
+/// where nothing stops a `connect()` to the socket of the bus by its path (THREAT-MODEL.md KL-3, KL-4).
+fn bus_filter_state(
+    view: bool,
+    paths_open: bool,
+    perms: Option<&panpak_core::Permissions>,
+) -> String {
     use panpak_core::dbus::ProxyStatus::*;
     if panpak_core::allows_session_bus(perms) {
         return "the whole bus (the manifest lists its socket)".to_string();
+    }
+    if paths_open {
+        return "not given, but not blocked either: the app can reach the whole bus by its path (no isolated view, and Landlock below V9 does not filter path sockets)".to_string();
     }
     if !view {
         return "none (no isolated view)".to_string();
@@ -7237,7 +7245,11 @@ fn print_isolation(man: &panpak_core::Manifest) {
     }
     println!(
         "session bus: {}",
-        bus_filter_state(view.usable(), man.permissions.as_ref())
+        bus_filter_state(
+            view.usable(),
+            iso.level == panpak_core::SocketIsolation::KernelCannotFilter,
+            man.permissions.as_ref()
+        )
     );
     if let Some(l) = &man.launch {
         let args = l.args.as_deref().unwrap_or_default();
@@ -8692,7 +8704,13 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
     if let Some(w) = iso.level.warning() {
         println!("     {w}");
     }
-    // The filtered session bus (portals, notifications): needs the view, a systemd user manager and xdg-dbus-proxy.
+    // The filtered session bus (portals, notifications): needs the view, a systemd user manager and xdg-dbus-proxy. Without the view below
+    // Landlock V9 the apps reach the real bus by its path: only the filtered one is missing there.
+    let no_bus = if iso.level == panpak_core::SocketIsolation::KernelCannotFilter {
+        "apps get no filtered session bus, and can reach the real one by its path"
+    } else {
+        "apps get no session bus"
+    };
     {
         use panpak_core::dbus::ProxyStatus::*;
         match panpak_core::dbus::proxy_status() {
@@ -8705,9 +8723,9 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
                 }
             }
             Usable { .. } => println!("NOTE D-Bus filter: xdg-dbus-proxy is there but the isolated view is not available; apps get no filtered session bus"),
-            NotFound => println!("NOTE D-Bus filter: xdg-dbus-proxy not found ({}); apps get no session bus (no portals, notifications or tray)", panpak_core::dbus::PROXY_PATHS.join(", ")),
-            TooOld { path, version } => println!("NOTE D-Bus filter: {} is {}.{}.{}, {}.{}.{} or newer is needed; apps get no session bus", path.display(), version.0, version.1, version.2, panpak_core::dbus::MIN_PROXY.0, panpak_core::dbus::MIN_PROXY.1, panpak_core::dbus::MIN_PROXY.2),
-            Broken { path, why } => println!("NOTE D-Bus filter: {} does not work ({why}); apps get no session bus", path.display()),
+            NotFound => println!("NOTE D-Bus filter: xdg-dbus-proxy not found ({}); {no_bus} (no portals, notifications or tray)", panpak_core::dbus::PROXY_PATHS.join(", ")),
+            TooOld { path, version } => println!("NOTE D-Bus filter: {} is {}.{}.{}, {}.{}.{} or newer is needed; {no_bus}", path.display(), version.0, version.1, version.2, panpak_core::dbus::MIN_PROXY.0, panpak_core::dbus::MIN_PROXY.1, panpak_core::dbus::MIN_PROXY.2),
+            Broken { path, why } => println!("NOTE D-Bus filter: {} does not work ({why}); {no_bus}", path.display()),
         }
     }
     // The file dialog and the files given at the start need the folder of the document portal (xdg-document-portal, started by the desktop's portal).
@@ -10858,6 +10876,28 @@ fn real_main() -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn without_the_view_below_landlock_v9_the_bus_line_says_that_the_bus_is_in_reach() {
+        // THREAT-MODEL.md KL-4: there an app can connect to the session bus by its path, so "none" would reassure falsely.
+        let open = super::bus_filter_state(false, true, None);
+        assert!(
+            open.contains("can reach the whole bus by its path") && !open.starts_with("none"),
+            "{open}"
+        );
+        // Without the view on Landlock V9 the path is denied: no bus at all.
+        assert_eq!(
+            super::bus_filter_state(false, false, None),
+            "none (no isolated view)"
+        );
+        // A manifest that lists the bus gets it, whatever the system.
+        let p: panpak_core::Permissions =
+            toml::from_str("sockets_allow = [\"$XDG_RUNTIME_DIR/bus\"]").unwrap();
+        assert_eq!(
+            super::bus_filter_state(false, true, Some(&p)),
+            "the whole bus (the manifest lists its socket)"
+        );
+    }
+
     #[test]
     fn the_lines_of_inspect_for_an_app_with_its_own_sandbox() {
         use panpak_core::inner_sandbox::Running;
