@@ -178,7 +178,8 @@ again with a sentence on what each permission means. Every permission has a leve
 says "Full isolation" only when the app has no folder of yours at all; when it can change files in one it says "The app can read and change the files in <folder>", when it can only read them
 "The app can read the files in <folder>", and when something is High risk it says "Partial isolation" with the reason and then the folders. When the app asks to run
 with full access to the computer, or asks for the bus of the whole desktop, the level is Not isolated and the line says "No isolation" with the reason. That first line also says what this
-system keeps: without the isolated view, or with a kernel below Landlock V6, it is "Reduced isolation" with the reason of the system first (never "Full isolation"), and
+system keeps: without the isolated view, or with a kernel below Landlock V6, it is "Reduced isolation" with the reason of the system first (never "Full isolation";
+"No isolation" stays as it is), and
 without Landlock or the seccomp filter, where apps do not start, it says so and points to `panpak doctor`; the technical lines below the list name the layers. The list also says what the app cannot do. Only what the sandbox keeps is listed; the table
 below is printed by `panpak permissions --markdown`, and a test fails when it is out of date.
 

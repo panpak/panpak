@@ -182,8 +182,9 @@ The summary also says what the system keeps: without the isolated view, or below
 before the reasons of the app, and never "Full isolation"; without Landlock or the seccomp filter (no app starts) it says so. The `isolation` field of
 `inspect --json` gives the same cases of the system (`unavailable`, `reduced`), then `partial` (High level) or `full`; it does not count the folders of the
 person, which the `permissions` field lists. A permission of the level Not isolated (the app asks to run with full access to the computer, or the bus of the
-whole desktop) makes the line "No isolation" and the field `none`, whatever the system keeps, and the list of what the app cannot do is
-empty: such an app can leave what the system keeps.
+whole desktop) makes the line "No isolation" and the field `none` on every system where apps start, also without the view, and the list of
+what the app cannot do is empty: such an app can leave what the system keeps. Where apps do not start the line is "Not available" and the
+field `unavailable`, as for every app.
 At start the stub refuses a path that is, or has above it, a symbolic link.
 Landlock ties each rule to the folder opened when the rules are built, so
 replacing a path by a link afterwards does not widen the access. An `rw` path is

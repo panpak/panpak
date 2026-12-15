@@ -7,7 +7,8 @@
   read, checked and shown by `install`, `update` and `inspect`; the runtime does not give them yet, so a package that declares them starts
   isolated, with less access, never with more. A well formed value of `host` that this panpak does not know, and `host_files = "rw"`, are
   refused with "update panpak" (`PANPAK-E0002`). The new level Not isolated (`[!!!]`) holds `host = "always"` and the bus of the whole
-  desktop in `sockets_allow`, which was High risk; with it the summary says "No isolation" and `inspect --json` gives `isolation: "none"`.
+  desktop in `sockets_allow`, which was High risk; with it the summary says "No isolation", `inspect --json` gives `isolation: "none"`
+  (except where apps do not start, which is said as before), and the list of what the app cannot do is empty.
   A package that goes from `home = "rw"` to `"ro"` is not counted as asking for more. A panpak older than this one refuses packages with these
   fields with "update panpak".
 

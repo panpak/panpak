@@ -893,7 +893,7 @@ with `inner_sandbox` (§3.1.13) stays in the view on `"always"` too, in the wide
 
 `install` and `update` MUST show `"always"` at the level Not isolated, the highest, with the sentence "Asks to run with full access to the
 computer, like a normally installed program. You will be asked at its first start.", the first line of the summary begins with "No
-isolation", and no sentence says what the app cannot do. The bus of the whole desktop in `sockets_allow` (§9.2) is shown in the same way,
+isolation" (where apps do not start, it says that instead), and no sentence says what the app cannot do. The bus of the whole desktop in `sockets_allow` (§9.2) is shown in the same way,
 because through it an app can start programs outside its view.
 
 **The wide view.** The whole home folder of the person at its real path, with the places that run code at login or at the start of a shell
