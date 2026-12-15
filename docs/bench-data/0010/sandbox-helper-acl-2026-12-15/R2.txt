@@ -1,0 +1,168 @@
+
+===== R0 2026-12-15T08:06:34+01:00
+VERSION="26.04.1 LTS (Resolute Raccoon)"
+7.0.0-44-generic
+ext4
+newgrp, sg: absent
+  account other created
+
+===== R1 the form of the specification: folder 0750 with the entry, file 0755
+  installed rc=0
+drwxr-x---+ 2 root root 4096 Dec 15 08:06 /usr/libexec/panpak
+user::rwx
+user:user:--x
+group::r-x
+mask::r-x
+other::---
+-rwxr-xr-x 1 root root 571784 Dec 15 07:42 /usr/libexec/panpak/sandbox-helper
+user::rwx
+group::r-x
+other::r-x
+$ [user, old session] helper --version
+bubblewrap 0.11.1
+  -> rc=0
+$ [other] helper --version
+sh: 1: /usr/libexec/panpak/sandbox-helper: Permission denied
+  -> rc=126
+$ [user -> other] descriptor passed, execveat
+sender: O_PATH open, waiting
+receiver: got fd [5] uid 1001
+sender: done
+bubblewrap 0.11.1
+  -> rc=0
+$ [user, old session] descriptor kept while the entry is removed (folder)
+keeper: O_PATH open
+  entry removed
+bubblewrap 0.11.1
+  -> rc=0
+
+===== R2 the remedy: the same entry on the file, file 0750
+drwxr-x---+ 2 root root 4096 Dec 15 08:06 /usr/libexec/panpak
+user::rwx
+user:user:--x
+group::r-x
+mask::r-x
+other::---
+-rwxr-x---+ 1 root root 571784 Dec 15 07:42 /usr/libexec/panpak/sandbox-helper
+user::rwx
+user:user:--x
+group::r-x
+mask::r-x
+other::---
+$ [user, old session] helper --version
+bubblewrap 0.11.1
+  -> rc=0
+$ [other] helper --version
+sh: 1: /usr/libexec/panpak/sandbox-helper: Permission denied
+  -> rc=126
+$ [user -> other] descriptor passed, execveat
+sender: O_PATH open, waiting
+receiver: got fd [5] uid 1001
+execveat: Permission denied
+sender: done
+  -> rc=126
+$ [user, old session] descriptor kept while the entry is removed (both)
+keeper: O_PATH open
+  entry removed
+execveat: Permission denied
+  -> rc=126
+
+===== R3 folder 0700 before the entry
+drwx--x---+ 2 root root 4096 Dec 15 08:06 /usr/libexec/panpak
+user::rwx
+user:user:--x
+group::---
+mask::--x
+other::---
+-rwxr-x---+ 1 root root 571784 Dec 15 07:42 /usr/libexec/panpak/sandbox-helper
+user::rwx
+user:user:--x
+group::r-x
+mask::r-x
+other::---
+$ [user, old session] helper --version
+bubblewrap 0.11.1
+  -> rc=0
+$ [a member of group root] ls the folder
+ls: cannot open directory '/usr/libexec/panpak': Permission denied
+  -> rc=2
+
+===== R4 update with dpkg: the package ships the file 0750 and its postinst copies the ACL of the folder to the file
+  installed rc=0
+drwx--x---+ 2 root root 4096 Dec 15 08:06 /usr/libexec/panpak
+user::rwx
+user:user:--x
+group::---
+mask::--x
+other::---
+-rwx--x---+ 1 root root 571720 Dec 15 08:05 /usr/libexec/panpak/sandbox-helper
+user::rwx
+user:user:--x
+group::---
+mask::--x
+other::---
+$ [user, old session] helper --version
+bubblewrap 0.11.1
+  -> rc=0
+$ [other] helper --version
+sh: 1: /usr/libexec/panpak/sandbox-helper: Permission denied
+  -> rc=126
+$ [user -> other] descriptor passed, execveat
+sender: O_PATH open, waiting
+receiver: got fd [5] uid 1001
+execveat: Permission denied
+sender: done
+  -> rc=126
+  postinst lines:
+#!/bin/sh
+set -e
+apparmor_parser -r /etc/apparmor.d/panpak-sandbox-helper
+getfacl -p --access /usr/libexec/panpak | setfacl --set-file=- /usr/libexec/panpak/sandbox-helper
+
+===== R5 the manual install script, from nothing, and Brave in the old session
+ls: cannot access '/usr/libexec/panpak': No such file or directory
+drwxr-x---+ 2 root root 4096 Dec 15 08:06 /usr/libexec/panpak
+-rw-r--r-- 1 root root   1856 Dec 15 08:06 /etc/apparmor.d/panpak-sandbox-helper
+-rwxr-xr-x 1 root root 571720 Dec 15 08:06 /usr/libexec/panpak/sandbox-helper
+# file: /usr/libexec/panpak
+# owner: root
+# group: root
+user::rwx
+user:user:--x
+group::r-x
+mask::r-x
+other::---
+
+825970f611cf0f053e5987d5e83b17017110651404396718ec4b5371f5a9c154  /usr/libexec/panpak/sandbox-helper
+153728287b3c434caa8c9da72100e474cf6d3329870d48d1eb75e7dfa4af5db9  /etc/apparmor.d/panpak-sandbox-helper
+panpak-sandbox-helper enforce
+panpak-bwrap enforce
+panpak-inner enforce
+installed; it counts from the next start, with no new login
+install-runtime: 0 ['WARNING: installing UNSIGNED runtime (local builds only)']
+runtime stub /home/user/panpak-bench/kt/home/.local/share/panpak/runtimes/2/panpak-stub ab6ff914ffc783e6cb10ca3b62c9a656b77bd9619c35cfab331a336efa0e942d expected ab6ff914ffc783e6cb10ca3b62c9a656b77bd9619c35cfab331a336efa0e942d
+install brave-deb-38b99df.panpak 0 ['note: copied panpak to /home/user/panpak-bench/kt/home/.local/share/panpak/bin/panpak (the menu action "Uninstall" runs it)']
+video devices: []
+brave-panpak devtools up after 1.70 s Chrome/159.0.8154.59
+stub running: /home/user/panpak-bench/kt/home/.local/share/panpak/bin/panpak-stub ab6ff914ffc783e6cb10ca3b62c9a656b77bd9619c35cfab331a336efa0e942d
+stub running: /home/user/panpak-bench/kt/home/.local/share/panpak/runtimes/2/panpak-stub ab6ff914ffc783e6cb10ca3b62c9a656b77bd9619c35cfab331a336efa0e942d
+brave-panpak video playing: 1.341329
+brave-panpak chrome://sandbox: "Sandbox Status\nLayer 1 Sandbox\tNamespace\nPID namespaces\tYes\nNetwork namespaces\tYes\nSeccomp-BPF sandbox\tYes\nSeccomp-BPF sandbox supports TSYNC\tYes\nPtrace Protection with Yama LSM (Broker)\tYes\nPtrace Protection with Yama LSM (Non-broker)\tNo\n\nYou are adeq
+brave-panpak label 3695 /usr/bin/bwrap panpak-bwrap//&panpak-sandbox-helper (enforce)
+brave-panpak label 3697 /usr/bin/bwrap panpak-bwrap//&panpak-sandbox-helper (enforce)
+brave-panpak label 3709 cy=no-user-gesture-required http://127.0.0.1:8765/video.html panpak-bwrap//&panpak-inner//&panpak-sandbox-helper (enforce)
+brave-panpak label 3722 -crash-reporter=,unknown --change-stack-guard-on-fork=enable panpak-bwrap//&panpak-inner//&panpak-sandbox-helper (enforce)
+brave-panpak label 3723 -crash-reporter=,unknown --change-stack-guard-on-fork=enable panpak-bwrap//&panpak-inner//&panpak-sandbox-helper (enforce)
+brave-panpak label 3725 -crash-reporter=,unknown --change-stack-guard-on-fork=enable panpak-bwrap//&panpak-inner//&panpak-sandbox-helper (enforce)
+brave-panpak label 3754 86147152544,4 --trace-process-track-uuid=3190708988185955192 panpak-bwrap//&panpak-inner//&panpak-sandbox-helper (enforce)
+panpak: debug: own sandbox: On after 1703 ms
+$ [other] helper --version
+sh: 1: /usr/libexec/panpak/sandbox-helper: Permission denied
+  -> rc=126
+
+===== R6 the removal script
+ls: cannot access '/usr/libexec/panpak': No such file or directory
+ls: cannot access '/etc/apparmor.d/panpak-sandbox-helper': No such file or directory
+removed
+
+===== end 2026-12-15T08:07:06+01:00

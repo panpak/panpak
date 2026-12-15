@@ -1,0 +1,40 @@
+   "renderer_NSpid_depth": [
+    3,
+    4
+   ],
+   "browser_NSpid_depth": [
+    2
+   ],
+   "renderer_seccomp_filters": [
+    "2",
+    "3"
+   ],
+   "browser_seccomp_filters": [
+    "2"
+   ],
+   "renderer_net_dev": [
+    "lo"
+   ],
+   "renderer_ns_differs_from_browser": {
+    "user": [
+     true
+    ],
+    "pid": [
+     true
+    ],
+    "net": [
+     true
+    ]
+   },
+   "labels": [
+    "panpak-bwrap//&panpak-door//&panpak-inner (enforce)"
+   ],
+   "CapEff": [
+    "0000000000000000",
+    "0000000000200000"
+   ],
+   "adequately_sandboxed": true
+  },
+  "denied": []
+ }
+}

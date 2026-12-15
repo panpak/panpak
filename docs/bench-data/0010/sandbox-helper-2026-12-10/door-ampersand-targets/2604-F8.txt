@@ -1,0 +1,12 @@
+=== LD_PRELOAD of a harmless library when the door is called
+$ LD_PRELOAD=/home/user/panpak-bench/chiave/bin/preload.so /usr/libexec/panpak/door --ro-bind / / --proc /proc --dev /dev --tmpfs /tmp --tmpfs /mnt --unshare-user /bin/sh -c 'echo child LD_PRELOAD=[${LD_PRELOAD-unset}]'
+child LD_PRELOAD=[unset]
+[exit 0]
+=== control: the same with /usr/bin/bwrap
+$ LD_PRELOAD=/home/user/panpak-bench/chiave/bin/preload.so /usr/bin/bwrap --ro-bind / / --proc /proc --dev /dev --tmpfs /tmp --tmpfs /mnt --unshare-user /bin/sh -c 'echo child LD_PRELOAD=[${LD_PRELOAD-unset}]'
+PRELOAD LOADED in pid 3175 exe /usr/bin/bwrap label bwrap (enforce)
+PRELOAD LOADED in pid 3176 exe /usr/bin/dash label bwrap//&unpriv_bwrap (enforce)
+child LD_PRELOAD=[/home/user/panpak-bench/chiave/bin/preload.so]
+[exit 0]
+=== kernel log (AppArmor, audit suppression) since the start of the step
+-- No entries --

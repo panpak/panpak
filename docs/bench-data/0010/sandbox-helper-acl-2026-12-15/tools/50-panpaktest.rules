@@ -1,0 +1,6 @@
+// Test of 15/12: members of the group panpak (read from the user database at each check) may start the two programs as themselves.
+polkit.addRule(function(action, subject) {
+    if ((action.id == "org.panpaktest.helper" || action.id == "org.panpaktest.probe") && subject.isInGroup("panpak")) {
+        return polkit.Result.YES;
+    }
+});

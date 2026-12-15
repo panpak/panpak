@@ -1,0 +1,5 @@
+#!/bin/sh
+echo "pkprobe: $(id)"
+echo "pkprobe: cwd $(pwd)"
+echo "pkprobe: fds $(ls /proc/$$/fd | tr '\n' ' ')"
+echo "pkprobe: env $(env | cut -d= -f1 | sort | tr '\n' ' ')"

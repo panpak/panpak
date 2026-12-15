@@ -1,0 +1,40 @@
+=== an unconfined tracer (this shell): the sandbox helper only
+$ /home/user/panpak-bench/chiave/bin/tracer /usr/libexec/panpak/sandbox-helper
+tracer 10171, target /usr/libexec/panpak/sandbox-helper
+exec stop 1 of child 10172:
+  exe: /usr/libexec/panpak/sandbox-helper
+  attr/apparmor/current: panpak-sandbox-helper (enforce)
+  TracerPid:	10171
+  Uid:	1000	1000	1000	1000
+  CapEff:	0000000000000000
+  NoNewPrivs:	0
+  Seccomp:	0
+  Seccomp_filters:	0
+child 10172 killed by the tracer
+[exit 0]
+$ /home/user/panpak-bench/chiave/bin/tracer --stops 2 /usr/libexec/panpak/sandbox-helper --ro-bind / / --proc /proc --dev /dev --tmpfs /tmp --tmpfs /mnt --unshare-user --unshare-pid --unshare-net /bin/true
+tracer 10173, target /usr/libexec/panpak/sandbox-helper
+exec stop 1 of child 10174:
+  exe: /usr/libexec/panpak/sandbox-helper
+  attr/apparmor/current: panpak-sandbox-helper (enforce)
+  TracerPid:	10173
+  Uid:	1000	1000	1000	1000
+  CapEff:	0000000000000000
+  NoNewPrivs:	0
+  Seccomp:	0
+  Seccomp_filters:	0
+exec stop 2 of child 10174:
+  exe: /usr/bin/bwrap
+  attr/apparmor/current: panpak-bwrap//&panpak-sandbox-helper (enforce)
+  TracerPid:	10173
+  Uid:	1000	1000	1000	1000
+  CapEff:	0000000000000000
+  NoNewPrivs:	1
+  Seccomp:	2
+  Seccomp_filters:	1
+child 10174 killed by the tracer
+[exit 0]
+=== kernel log (AppArmor, audit suppression) since the start of the step
+apparmor="STATUS" operation="profile_replace" profile="unconfined" name="panpak-bwrap" pid=10101 comm="apparmor_parser"
+apparmor="STATUS" operation="profile_replace" info="same as current profile, skipping" profile="unconfined" name="panpak-inner" pid=10101 comm="apparmor_parser"
+apparmor="STATUS" operation="profile_replace" profile="unconfined" name="panpak-sandbox-helper" pid=10101 comm="apparmor_parser"

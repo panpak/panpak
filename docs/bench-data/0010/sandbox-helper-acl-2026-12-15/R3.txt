@@ -1,0 +1,59 @@
+===== 2026-12-15T08:08:51+01:00
+  account other created
+drwx--x---+ 2 root root 4096 Dec 15 08:08 /usr/libexec/panpak
+-rw-r--r--  1 root root   1856 Dec 15 08:08 /etc/apparmor.d/panpak-sandbox-helper
+-rwxr-x---+ 1 root root 571720 Dec 15 08:08 /usr/libexec/panpak/sandbox-helper
+# file: /usr/libexec/panpak
+# owner: root
+# group: root
+user::rwx
+user:user:--x
+group::---
+mask::--x
+other::---
+
+# file: /usr/libexec/panpak/sandbox-helper
+# owner: root
+# group: root
+user::rwx
+user:user:--x
+group::r-x
+mask::r-x
+other::---
+
+825970f611cf0f053e5987d5e83b17017110651404396718ec4b5371f5a9c154  /usr/libexec/panpak/sandbox-helper
+153728287b3c434caa8c9da72100e474cf6d3329870d48d1eb75e7dfa4af5db9  /etc/apparmor.d/panpak-sandbox-helper
+panpak-sandbox-helper enforce
+panpak-bwrap enforce
+panpak-inner enforce
+installed; it counts from the next start, with no new login
+install-runtime: 0 ['WARNING: installing UNSIGNED runtime (local builds only)']
+runtime stub /home/user/panpak-bench/kt/home/.local/share/panpak/runtimes/2/panpak-stub ab6ff914ffc783e6cb10ca3b62c9a656b77bd9619c35cfab331a336efa0e942d expected ab6ff914ffc783e6cb10ca3b62c9a656b77bd9619c35cfab331a336efa0e942d
+install brave-deb-38b99df.panpak 0 ['note: copied panpak to /home/user/panpak-bench/kt/home/.local/share/panpak/bin/panpak (the menu action "Uninstall" runs it)']
+video devices: []
+brave-panpak devtools up after 2.32 s Chrome/159.0.8154.59
+stub running: /home/user/panpak-bench/kt/home/.local/share/panpak/bin/panpak-stub ab6ff914ffc783e6cb10ca3b62c9a656b77bd9619c35cfab331a336efa0e942d
+stub running: /home/user/panpak-bench/kt/home/.local/share/panpak/runtimes/2/panpak-stub ab6ff914ffc783e6cb10ca3b62c9a656b77bd9619c35cfab331a336efa0e942d
+brave-panpak video playing: 1.315705
+brave-panpak chrome://sandbox: "Sandbox Status\nLayer 1 Sandbox\tNamespace\nPID namespaces\tYes\nNetwork namespaces\tYes\nSeccomp-BPF sandbox\tYes\nSeccomp-BPF sandbox supports TSYNC\tYes\nPtrace Protection with Yama LSM (Broker)\tYes\nPtrace Protection with Yama LSM (Non-broker)\tNo\n\nYou are adeq
+brave-panpak label 3298 /usr/bin/bwrap panpak-bwrap//&panpak-sandbox-helper (enforce)
+brave-panpak label 3308 /usr/bin/bwrap panpak-bwrap//&panpak-sandbox-helper (enforce)
+brave-panpak label 3312 cy=no-user-gesture-required http://127.0.0.1:8765/video.html panpak-bwrap//&panpak-inner//&panpak-sandbox-helper (enforce)
+brave-panpak label 3325 -crash-reporter=,unknown --change-stack-guard-on-fork=enable panpak-bwrap//&panpak-inner//&panpak-sandbox-helper (enforce)
+brave-panpak label 3326 -crash-reporter=,unknown --change-stack-guard-on-fork=enable panpak-bwrap//&panpak-inner//&panpak-sandbox-helper (enforce)
+brave-panpak label 3328 -crash-reporter=,unknown --change-stack-guard-on-fork=enable panpak-bwrap//&panpak-inner//&panpak-sandbox-helper (enforce)
+brave-panpak label 3358 85862447405,4 --trace-process-track-uuid=3190708988185955192 panpak-bwrap//&panpak-inner//&panpak-sandbox-helper (enforce)
+panpak: debug: own sandbox: On after 2299 ms
+$ [other] helper --version
+sh: 1: /usr/libexec/panpak/sandbox-helper: Permission denied
+  -> rc=126
+$ [user -> other] descriptor passed, execveat
+sender: O_PATH open, waiting
+receiver: got fd [5] uid 1001
+execveat: Permission denied
+sender: done
+  -> rc=126
+ls: cannot access '/usr/libexec/panpak': No such file or directory
+ls: cannot access '/etc/apparmor.d/panpak-sandbox-helper': No such file or directory
+removed
+===== end 2026-12-15T08:09:05+01:00

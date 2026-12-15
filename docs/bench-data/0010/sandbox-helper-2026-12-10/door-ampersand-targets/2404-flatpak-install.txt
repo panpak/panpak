@@ -1,0 +1,14 @@
+/dev/vda2        63G   12G     49G  19% /
+install rc=0
+
+real	0m27,936s
+user	0m15,092s
+sys	0m7,046s
+Installing app/com.google.Chrome/x86_64/stable
+bsdtar: bsdtar: Failed to set default localeFailed to set default locale
+
+com.google.Chrome	159.0.8154.58-1
+org.freedesktop.Platform	freedesktop-sdk-26.08.6
+org.freedesktop.Platform.GL.default	26.2.8
+org.freedesktop.Platform.GL.default	26.2.8
+org.freedesktop.Platform.codecs-extra
