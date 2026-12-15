@@ -878,7 +878,7 @@ Status of the project: pre-beta.
   is opened through `/proc/<pid>/root`. The limit above
   still holds for a package without the key, and for an app whose sandbox is not one of the profiles (today only `"chromium"`).
   On Ubuntu 24.04 and later (AppArmor restricts user namespaces) the permission also needs the sandbox helper of
-  Panpak's system package, or the same files installed from the dialog of the system permission (`PANPAK-FORMAT.md` §9.10, KL-41, KL-42):
+  Panpak's system package, or the same files installed from the dialog of the system permission, with an entry for the person in the ACL of its folder and file (`PANPAK-FORMAT.md` §9.10, KL-41, KL-42):
   there the user namespace is made, but AppArmor refuses the capabilities in it. Without the sandbox helper the app does not start, or starts
   without its own sandbox when the person chooses so for that start. The code of the sandbox helper is not written yet, so this limit holds until it is merged.
   The libraries of the host that start their own programs in bubblewrap fail for the same reason: the filter of
@@ -930,10 +930,10 @@ Status of the project: pre-beta.
   app wrote to it for 20 s, and a reader outside the app got 10 frames that only the app could have written.
 - **KL-41 What the sandbox helper gives to the accounts that may run it** (Ubuntu 24.04 and later, with Panpak's system package or the
   permission given from its dialog; specification, not implemented yet: `PANPAK-FORMAT.md` §9.10, decision 0010).
-  `/usr/libexec/panpak/sandbox-helper` is a file of root in a folder that only root and the accounts given the permission can enter: the
-  folder `/usr/libexec/panpak/` is owned by root with mode 0750 and has one entry of POSIX access control list (ACL) for each such account,
-  with the search right only (`u:<account>:--x`). The person who gives the permission gets the entry. An account without an entry (a
-  service account, another person of the machine) cannot reach the file, and none of what follows is open to it. An account with an entry
+  `/usr/libexec/panpak/sandbox-helper` is a file of root (mode 0750) in a folder of root (mode 0700), and both have one entry of POSIX
+  access control list (ACL) for each account given the permission, with the search or execute right only (`u:<account>:--x`). The person
+  who gives the permission gets the entries. An account without an entry (a service account, another person of the machine) can neither
+  reach the file nor run it through a descriptor that another account passes to it, and none of what follows is open to it. An account with an entry
   can run it with arguments of its own: not only Panpak, any program of that account. Through it a program gets what bubblewrap
   gives on a system without the AppArmor restriction of user namespaces, with less. bubblewrap itself (profile `panpak-bwrap`) has every
   capability in its user namespace and builds any view that its arguments ask for, overlay mounts included with bubblewrap 0.11 or later
@@ -981,17 +981,20 @@ Status of the project: pre-beta.
     registers even of a process that is not dumpable (`kernel/ptrace.c`: the dumpable check covers memory, not `PTRACE_SETREGSET`).
   - No profile closes it: AppArmor leaves a tracer without a profile unchecked (above), and the first stop comes before any code of the
     sandbox helper runs, so a check made by the sandbox helper itself can be skipped by the tracer. The ACL of the folder closes the case
-    for the accounts without an entry: they cannot reach the sandbox helper at all (measured on Ubuntu 26.04 on 2026-12-15: running it,
-    listing the folder and making a hard link of it are refused). It does not close it for an account with an entry, whose own programs can
+    for the accounts without an entry: they cannot run the sandbox helper at all (measured on Ubuntu 26.04 on 2026-12-15: running it,
+    listing the folder, making a hard link of it and running a descriptor of it passed by an account with an entry are refused). It does not close it for an account with an entry, whose own programs can
     be the tracer. Accepted by the maintainer on 2026-12-14 (decision 0010), until a question that the maintainer handles outside this
     document is answered; the case is then decided again.
-  - A group (owner root, group `panpak`, mode 0750; the choice of 2026-12-14) closes the same accounts and leaves open the same case. The
-    maintainer replaced it with the ACL on 2026-12-15 because a new member of a group gets the membership only at a new login (every
-    session closed, or a restart), while a new entry counts at the next start; the removal of an entry also counts at the next start,
-    while a removed member keeps the group in the sessions already open (both measured on Ubuntu 26.04, decision 0010). One difference
-    stays: a group is part of the credentials of a process, an entry belongs to the account, so a program of the account that has
-    dropped its supplementary groups (a rootless container, for example) could not run the sandbox helper under a group and can under the
-    entry. That is a program of the person, a case that stays open under both.
+  - With the entry on the folder and on the file, the ACL closes as much as a group (owner root, group `panpak`, mode 0750; the choice of
+    2026-12-14), with immediate revocation in addition: the removal of an entry counts at the next start, also for a descriptor kept
+    open, while a removed member keeps the group in the sessions already open. The maintainer replaced the group with the ACL on
+    2026-12-15 because a new member of a group gets the membership only at a new login (the programs started from the desktop keep the
+    groups of the login at boot), while a new entry counts at the next start. An entry on the folder alone would close less: a
+    descriptor of the file, opened by an account with an entry and passed to another account, runs with `execveat`, which does not look at
+    the folder, and a descriptor kept open runs after the entry is removed; the entry on the file refuses both (all measured on Ubuntu
+    26.04, decision 0010). One difference with the group stays: a group is part of the credentials of a process, an entry belongs to the
+    account, so a program of the account that has dropped its supplementary groups (a rootless container, for example) could not run the
+    sandbox helper under a group and can under the entry. That is a program of the person, a case that stays open under both.
 
   **Explained: one line of `chrome://sandbox`.** Through the sandbox helper Chrome says "Ptrace Protection with Yama LSM (Non-broker): No";
   the Chrome of Flathub on the same VM says "Yes". Chromium computes that line as "Yama enforcing and the renderers not in a user namespace
@@ -1002,8 +1005,8 @@ Status of the project: pre-beta.
   (`security/yama/yama_lsm.c`), which `panpak-inner` refuses (measured, above). Whether the line stays among the points worse than Flatpak
   is the maintainer's choice.
 - **KL-42 The `pkexec` fallback installs files that come from the user's account** (specification, not implemented yet: `PANPAK-FORMAT.md`
-  §9.10). Without Panpak's system package, the dialog of the system permission installs the sandbox helper (to `/usr/libexec/panpak/`,
-  whose ACL gets an entry for the person, with `setfacl`) and its profile file (to `/etc/apparmor.d/`, loaded with `apparmor_parser`) after one password; on Ubuntu 24.04 as shipped it also turns
+  §9.10). Without Panpak's system package, the dialog of the system permission installs the sandbox helper (to `/usr/libexec/panpak/`;
+  the folder and the file get an entry for the person, with `setfacl`) and its profile file (to `/etc/apparmor.d/`, loaded with `apparmor_parser`) after one password; on Ubuntu 24.04 as shipped it also turns
   on the profile for `/usr/bin/bwrap`, a file of the system (`/usr/share/apparmor/extra-profiles/`, package `apparmor-profiles`). The step that runs as root runs no
   program of Panpak, only programs of the system; how one password covers its steps (`pkexec` runs one program for each call) is written
   with the code. The two files of Panpak come from the user's store, and whatever the root step checks them against comes from the user's

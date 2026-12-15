@@ -2982,16 +2982,21 @@ not call `mount_setattr`, and 0.13 or later falls back unless it is built with `
 0.13.0, #756 and #785; measured with bubblewrap main 10041dc, decision 0010, F10).
 
 The sandbox helper MUST be executable only by root and the accounts given the permission. Its folder, `/usr/libexec/panpak/`, is owned by
-root with mode 0750 and has one entry of POSIX access control list (ACL) for each such account, with the search right only
-(`u:<account>:--x`); the sandbox helper in it is owned by root with mode 0755. An account without an entry cannot reach the file. The
-entry is on the folder, not on the file: the package manager replaces the file at each update, which drops an ACL of the file, and keeps a
-folder that already exists with its ACL (measured with `dpkg` on Ubuntu 26.04, decision 0010). The system package makes the folder; the
-entry of a person is added with `setfacl` by the dialog of the system permission (one password), by the command that `panpak doctor`
-gives, or by the system package for the account that installs it with `sudo` (`SUDO_USER`). A new entry counts at the next start, with
-no new login, and so does the removal of an entry. `panpak doctor` lists the accounts that the ACL lets through. The file system of `/usr`
-MUST support POSIX ACLs (ext4, btrfs and xfs do as they come). What the sandbox helper gives to an account with an entry, and what the ACL does not close, is in THREAT-MODEL.md,
-KL-41. The runtime starts the view of an app with `inner_sandbox` through the sandbox helper only when the three profiles are loaded in enforce
-mode (read from `/sys/kernel/security/apparmor/policy/profiles/`). Every other app, and that app without them, uses `/usr/bin/bwrap`. The
+root with mode 0700, and the sandbox helper in it is owned by root with mode 0750. Both have one entry of POSIX access control list (ACL)
+for each such account with the search or execute right only (`u:<account>:--x`), the same entries on both. The entry on the folder keeps
+other accounts from reaching the file; the entry on the file keeps them from running it through a descriptor that an account with an entry
+opened and passed to them (`execveat` does not look at the folder), and makes the removal of an entry close such a descriptor too. The
+package manager replaces the file at each update, which drops the ACL of the file, and keeps a folder that already exists with its ACL;
+so the system package MUST copy the ACL of the folder to the file after each update (measured with `dpkg` on Ubuntu 26.04, decision
+0010). The system package makes the folder; the entries of a person are added with `setfacl` by the dialog of the system permission (one
+password), by the command that `panpak doctor` gives, or by the system package for the account that installs it with `sudo`
+(`SUDO_USER`). A new entry counts at the next start, with no new login, and so does the removal of an entry. An entry names the number
+of an account: when an account is deleted its entry stays and would serve a later account with the same number, so `panpak doctor`, which
+lists the accounts that the ACL lets through, names such an entry as an account that no longer exists. Where the file system has no ACLs,
+`setfacl` fails, the step stops with that error, and the state stays the one of an account without an entry. What the sandbox helper gives to an account with an entry, and what the ACL does not close, is in THREAT-MODEL.md,
+KL-41. The runtime starts the view of an app with `inner_sandbox` through the sandbox helper only when the file and its folder are owned by root
+and writable by no other account, the three profiles are loaded in enforce mode (read from `/sys/kernel/security/apparmor/policy/profiles/`),
+and this account may run the file. Every other app, and that app without them, uses `/usr/bin/bwrap`. The
 system package is the recommended way. Without it, the dialog of the system permission installs the same files after one password
 request (`pkexec`). The step that runs as root runs no program of Panpak, only programs of the system (`install`, `setfacl`, `apparmor_parser`); how
 one password covers its steps, and how it refuses links and files that are not regular, are written with the code (THREAT-MODEL.md,
@@ -2999,18 +3004,18 @@ KL-42). Which dialog comes:
 
 | State of the system | Example | Dialog | What "Allow" installs |
 |---|---|---|---|
-| the view does not work | Ubuntu 24.04 as shipped (no profile for `bwrap`) | the dialog of a missing system permission (approved on 2026-12-06 for the apps that need the view, not written in this specification) | the profile for `/usr/bin/bwrap` and the sandbox helper with its profiles, with one password |
-| the view works, the sandbox helper or its profiles are missing | Ubuntu 26.04 as shipped | the variant below | the sandbox helper with its profiles |
+| the view does not work | Ubuntu 24.04 as shipped (no profile for `bwrap`) | the dialog of a missing system permission (approved on 2026-12-06 for the apps that need the view, not written in this specification) | the profile for `/usr/bin/bwrap` and the sandbox helper with its profiles, and the entry for the person, with one password |
+| the view works, the sandbox helper or its profiles are missing | Ubuntu 26.04 as shipped | the variant below | the sandbox helper with its profiles, and the entry for the person |
+| the view works, the sandbox helper is there, this account has no entry | a second account of the machine; the system package installed without `sudo` | the variant below | the entry for the person |
 | the view and the sandbox helper are there, the app's sandbox does not come on | | the window of *When the sandbox does not come on* | |
 
-The variant (approved on 2026-12-10; its second sentence changed the same day: the authorization is for every user, and the password is
-not promised only once). Since 2026-12-15 the authorization is for the person who gives it (the ACL above), so the words "valid for every
-user of this computer" are no longer true: the maintainer approves the new second sentence with the code of the dialogs, and until then
-the text below is the one of 2026-12-10. Without the permission the app can start here, without its own sandbox, so the dialog offers it:
+The variant (approved on 2026-12-10; its second sentence changed the same day, so that the password is not promised only once, and again
+on 2026-12-15: the authorization is for the person's account, the ACL above). Without the permission the app can start here, without its
+own sandbox, so the dialog offers it:
 
 - Title: "{app} needs a permission to protect its web pages"
-- Text: "{app} protects the web pages it opens with a protection of its own. On Ubuntu, it needs an authorization from the system, valid
-  for every user of this computer, to work inside Panpak: you will be asked for your password."
+- Text: "{app} protects the web pages it opens with a protection of its own. On Ubuntu, it needs an authorization from the system for
+  your account to work inside Panpak: you will be asked for your password."
 - Below: "Without it, {app} can start only without that protection: its web pages have Panpak's protection alone. "Start without
   protection" is for this start only."
 - Buttons: "Allow" (the default) and "Start without protection".

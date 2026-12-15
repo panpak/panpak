@@ -43,8 +43,8 @@ The tests and the distributions behind these statements are in [COMPATIBILITY.md
   `panpak doctor` gives (copy it into `/etc/apparmor.d/` and load it). Apps with `inner_sandbox` (Chromium and Electron apps that keep their
   own sandbox) also need, on Ubuntu 24.04 and later, the sandbox helper: `/usr/libexec/panpak/sandbox-helper` and the AppArmor profiles
   `/etc/apparmor.d/panpak-sandbox-helper`, installed by Panpak's system package (the recommended way) or from the dialog of the system
-  permission (one password), with an entry for the person in the ACL of `/usr/libexec/panpak/` (only the accounts with an entry may run the
-  sandbox helper; an entry counts at the next start, with no new login; the file system of `/usr` needs POSIX ACLs, as ext4, btrfs and xfs have). bubblewrap MUST fall back to `mount(2)` when `mount_setattr` returns `ENOSYS`: releases before 0.13 do not
+  permission (one password), with an entry for the person in the ACL of `/usr/libexec/panpak/` and of the sandbox helper (only the accounts with
+  an entry may run it; an entry counts at the next start, with no new login; the file system of `/usr` needs POSIX ACLs). bubblewrap MUST fall back to `mount(2)` when `mount_setattr` returns `ENOSYS`: releases before 0.13 do not
   call `mount_setattr`, and 0.13 or later falls back unless it is built with `-Dassume_kernel` 5.12 or higher (bubblewrap `NEWS.md`,
   0.13.0, #756 and #785; measured with bubblewrap main 10041dc, decision 0010, F10). Not implemented yet (`PANPAK-FORMAT.md` §9.10).
 - **The private D-Bus bus of each app** (step 13p) needs all of these, and `doctor` says which one is missing:

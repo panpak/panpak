@@ -177,8 +177,9 @@ and for the same numbers with the x32 bit, `EPERM` for every call of another arc
 `/usr/bin/bwrap`, a path fixed in the program. It is written in Rust, static as the stub, with the filter code of `panpak-core` (one list of
 the eight calls for both filters). The runtime uses it only for the view of an app with `inner_sandbox`, and only when the three profiles
 are loaded in enforce mode; every other app uses `/usr/bin/bwrap` as before (`PANPAK-FORMAT.md` §9.10). Since 2026-12-15 only root and the
-accounts given the permission may run it: its folder `/usr/libexec/panpak/` is owned by root with mode 0750 and has one ACL entry
-`u:<account>:--x` for each such account (Costs, below; from 2026-12-14 to 2026-12-15 it was the group `panpak`).
+accounts given the permission may run it: its folder `/usr/libexec/panpak/` (root, mode 0700) and the file (root, mode 0750) have one
+ACL entry `u:<account>:--x` for each such account, and the system package copies the ACL of the folder to the file after each update
+(Costs, below; from 2026-12-14 to 2026-12-15 it was the group `panpak`).
 
 - **Why not a private copy of bubblewrap in a profile of Panpak** (measured on 2026-12-09, `docs/bench-data/0010/sandbox-helper-2026-12-10/`,
   `mount/`). Chromium's sandbox needs `sys_admin` and `sys_chroot` in its own user namespace: without `sys_chroot` the zygote stops, without
@@ -312,18 +313,25 @@ profile panpak-inner flags=(attach_disconnected,mediate_deleted) {
   variant of the dialog also offers to start without protection, for that start only (`PANPAK-FORMAT.md` §9.10, texts approved on
   2026-12-10).
 - **Who may run it (2026-12-15).** Under the group `panpak` of 2026-12-14 the person would have had to close every session, or restart,
-  before the first protected start: a new member of a group gets the membership only at a new login. The maintainer chose an ACL of the
-  folder instead (`u:<account>:--x` on `/usr/libexec/panpak/`, mode 0750; the file mode 0755). Measured on Ubuntu 26.04 from a process with
+  before the first protected start: a new member of a group gets the membership only at a new login, and the programs started from the
+  desktop keep the groups of the login at boot. The maintainer chose an ACL of the
+  folder instead (`u:<account>:--x` on `/usr/libexec/panpak/`), and then the same entry on the file too (below). Measured on Ubuntu 26.04 from a process with
   the groups of the login at boot, as a browser started from the desktop (`docs/bench-data/0010/sandbox-helper-acl-2026-12-15/`):
   - with the entry on the folder, Brave started with its own sandbox ("You are adequately sandboxed") with no new login; an account
     without an entry could not run the sandbox helper, list the folder or link the file;
   - two updates with `dpkg` (the file replaced; then a package that ships the folder with mode 0755) kept the folder with mode 0750 and its
     entry, while an entry on the file was lost; the removal of the entry counted at the next start;
-  - under the group, a member added by the package (`SUDO_USER` is set under `sudo apt`) could not run the sandbox helper in the session
-    already open, and Brave stopped with E2009; `newgrp` and `sg` are not installed on Ubuntu 26.04; a removed member kept the group in a
-    login already open.
+  - under the group, a member added by the package (`SUDO_USER` is set under `sudo apt`) could not run the sandbox helper from the session
+    already open (the programs started from the desktop keep the groups of the login at boot; a new login has the group), and Brave
+    stopped with E2009; `newgrp` and `sg` are not installed on the test VM; a removed member kept the group in a login already open.
+  - with the entry on the folder alone (the file mode 0755), a descriptor of the file opened with `O_PATH` by the account with the entry
+    and passed to another account ran with `execveat`, and a descriptor kept open ran after the entry was removed (a finding of the review
+    of the text). With the same entry on the file (mode 0750) both were refused, and so after an update with `dpkg` whose `postinst` copies
+    the ACL of the folder to the file; with the folder created with mode 0700 the group of the folder (root) has no right on it. Brave
+    started with its own sandbox in this form. The maintainer adopted it on 2026-12-15: so the ACL closes as much as the group, with
+    immediate revocation in addition (THREAT-MODEL.md, KL-41).
   Two other ways worked as mechanisms and were not chosen, because each adds privileged code to the start: `pkexec` run as the person, with
-  a polkit rule on the group (it closed the file descriptors and cleared the environment that the stub passes), and a sandbox helper that is
+  a polkit rule on the group (a file descriptor and a variable of the caller did not reach the program, and the stub passes both), and a sandbox helper that is
   setgid and reads the group from the user database at each start.
 - **Before the sandbox helper** (2026-12-09), Chrome in the view under Ubuntu's own profile for bubblewrap (`bwrap-userns-restrict`, turned on as `docs/REQUIREMENTS.md` asks) stops at once: its namespace sandbox fails (the user
   namespace is made, then `uid_map`, `gid_map` and `chroot` are refused by AppArmor), and Chrome falls back to its SUID helper, which cannot
@@ -441,7 +449,7 @@ the outer user namespace (section "Ubuntu").
 ## Sources
 - Decisions: the maintainer, 2026-11-30 (D1-D7), 2026-12-01 (Ubuntu), 2026-12-09 (way 1) and 2026-12-10 (the sandbox helper, whole labels,
   the name, the dialogs, the `pkexec` fallback), 2026-12-14 (the case of a tracer without a profile accepted as a limit, the group
-  `panpak`), 2026-12-15 (the ACL of the folder instead of the group).
+  `panpak`), 2026-12-15 (the ACL of the folder and of the file instead of the group, the second sentence of the variant dialog).
 - Measures of the sandbox helper: `docs/bench-data/0010/sandbox-helper-2026-12-10/README.md`; who may run it:
   `docs/bench-data/0010/sandbox-helper-acl-2026-12-15/README.md`.
 - Measures: the files of the table of D7 and of the section "Ubuntu", in `docs/bench-data/0010/`. Not published: the designs of the maintainer
