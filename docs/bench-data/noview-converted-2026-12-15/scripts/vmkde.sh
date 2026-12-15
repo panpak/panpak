@@ -57,8 +57,8 @@ for i in $(seq 1 40); do kill -0 $LP2 2>/dev/null || break; sleep 1; done
 if kill -0 $LP2 2>/dev/null; then echo "second start still running after 40 s"; else wait $LP2; echo "second start ended after ~$i s, exit $?"; fi
 sleep 5; count; shot M1-second
 step "M4 with the view, LibreOffice: a third start with a document outside the granted folders, while the others run"
-echo "a letter outside the granted folders" > $W/h6/Documenti/m4-lettera.txt
-setsid "${E[@]}" HOME=$W/h6 PATH=/usr/bin:/bin $L $W/h6/Documenti/m4-lettera.txt > $W/lo3.txt 2>&1 < /dev/null & LP3=$!
+echo "a letter outside the granted folders" > $W/h6/Documenti/m4-letter.txt
+setsid "${E[@]}" HOME=$W/h6 PATH=/usr/bin:/bin $L $W/h6/Documenti/m4-letter.txt > $W/lo3.txt 2>&1 < /dev/null & LP3=$!
 sleep 25; count; shot M4-lo
 for f in lo1 lo2 lo3; do echo "--- $f output"; head -6 $W/$f.txt | cut -c1-200; done
 for g in $LP3 $LP2 $LP1; do kill -TERM -- -$g 2>/dev/null; done; sleep 5; for g in $LP3 $LP2 $LP1; do kill -KILL -- -$g 2>/dev/null; done; sleep 2; count

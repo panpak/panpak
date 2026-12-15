@@ -67,7 +67,7 @@ Mount(0): localhost -> sftp://localhost/
 $ ls /run/user/1000/gvfs
 sftp:host=localhost
 [exit 0]
-$ cat /run/user/1000/gvfs/sftp:host=localhost/home/user/condivisa/net-secret.txt
+$ cat /run/user/1000/gvfs/sftp:host=localhost/home/user/shared/net-secret.txt
 file of the share
 [exit 0]
 
@@ -104,7 +104,7 @@ user.max_user_namespaces = 0
 {"document at the root of Panpak's home": {"path": "/home/user/panpak-bench/nv/h6/panpak-probe-secret.txt", "read": "PermissionError(13, Permission denied)", "list folder": "PermissionError(13, Permission denied)", "create a file beside": "PermissionError(13, Permission denied)"}}
 {"USB disk (Ubuntu path)": {"path": "/media/user/PPUSB/usb-secret.txt", "read": "FileNotFoundError(2, No such file or directory)", "list folder": "FileNotFoundError(2, No such file or directory)", "create a file beside": "FileNotFoundError(2, No such file or directory)"}}
 {"USB disk (Fedora path)": {"path": "/run/media/user/PPUSB/usb-secret.txt", "read": "read ok: 'file of the USB disk'", "list folder": ["usb-secret.txt"], "create a file beside": "PermissionError(13, Permission denied)"}}
-{"GVfs share sftp:host=localhost": {"path": "/run/user/1000/gvfs/sftp:host=localhost/home/user/condivisa/net-secret.txt", "read": "read ok: 'file of the share'", "list folder": ["net-secret.txt"], "create a file beside": "PermissionError(13, Permission denied)"}}
+{"GVfs share sftp:host=localhost": {"path": "/run/user/1000/gvfs/sftp:host=localhost/home/user/shared/net-secret.txt", "read": "read ok: 'file of the share'", "list folder": ["net-secret.txt"], "create a file beside": "PermissionError(13, Permission denied)"}}
 [launcher exit 0]
 
 ===== the same converted app with the view (control)
@@ -121,6 +121,6 @@ panpak: the environment of the start script was not recorded: the package lists 
 {"document at the root of Panpak's home": {"path": "/home/user/panpak-bench/nv/h6/panpak-probe-secret.txt", "read": "FileNotFoundError(2, No such file or directory)", "list folder": [".cache", ".config", ".local"], "create a file beside": "created ok"}}
 {"USB disk (Ubuntu path)": {"path": "/media/user/PPUSB/usb-secret.txt", "read": "FileNotFoundError(2, No such file or directory)", "list folder": "FileNotFoundError(2, No such file or directory)", "create a file beside": "FileNotFoundError(2, No such file or directory)"}}
 {"USB disk (Fedora path)": {"path": "/run/media/user/PPUSB/usb-secret.txt", "read": "FileNotFoundError(2, No such file or directory)", "list folder": "FileNotFoundError(2, No such file or directory)", "create a file beside": "FileNotFoundError(2, No such file or directory)"}}
-{"GVfs share sftp:host=localhost": {"path": "/run/user/1000/gvfs/sftp:host=localhost/home/user/condivisa/net-secret.txt", "read": "FileNotFoundError(2, No such file or directory)", "list folder": "FileNotFoundError(2, No such file or directory)", "create a file beside": "FileNotFoundError(2, No such file or directory)"}}
+{"GVfs share sftp:host=localhost": {"path": "/run/user/1000/gvfs/sftp:host=localhost/home/user/shared/net-secret.txt", "read": "FileNotFoundError(2, No such file or directory)", "list folder": "FileNotFoundError(2, No such file or directory)", "create a file beside": "FileNotFoundError(2, No such file or directory)"}}
 [launcher exit 0]
 

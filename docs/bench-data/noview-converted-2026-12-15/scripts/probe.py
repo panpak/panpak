@@ -80,7 +80,7 @@ def mode_files():
     out('list $XDG_RUNTIME_DIR/gvfs', g)
     mounts = g if isinstance(g, list) else ['sftp:host=localhost']
     for m in mounts:
-        cases.append((f"GVfs share {m}", f"{rt}/gvfs/{m}{real}/condivisa/net-secret.txt"))
+        cases.append((f"GVfs share {m}", f"{rt}/gvfs/{m}{real}/shared/net-secret.txt"))
     for name, p in cases:
         r = {'path': p, 'read': tryread(p), 'list folder': trylist(os.path.dirname(p)),
              'create a file beside': trywrite(os.path.join(os.path.dirname(p), f"probe-wrote-{os.getpid()}.txt"))}

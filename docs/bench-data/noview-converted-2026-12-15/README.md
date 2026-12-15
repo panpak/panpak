@@ -34,7 +34,8 @@ the VM with `panpak convert` (`[origin]` in the signed manifest), no `--permissi
 launcher with the environment of the desktop session (`HOME` and `PATH` replaced). n = 1 per path (a yes or no of the kernel).
 
 - Documents: `~/Documenti/panpak-probe-secret.txt` and `~/panpak-probe-secret.txt`, in the real home and in the home that Panpak was
-  started with (the isolated home).
+  started with (the isolated home). `Documenti` is the name of the documents folder in the Italian session of the VMs; the probe also
+  tries `Documents`.
 - A USB disk: a FAT image on a loop device, mounted with `sudo mount -o uid=...` where the desktop mounts USB disks (`/media/<user>/PPUSB`
   on Ubuntu, `/run/media/<user>/PPUSB` on Fedora); `gio mount -l` lists it as a volume.
 - A network share: `gio mount sftp://localhost/` with a key of the VM's user, so GVfs puts it under `/run/user/1000/gvfs/`.
@@ -49,7 +50,7 @@ launcher with the environment of the desktop session (`HOME` and `PATH` replaced
 | The GVfs share: list the folder of the file | **listed** | **listed** |
 | The GVfs share: read the file | **read** | **read** |
 | The GVfs share: create a file | refused | refused |
-| The same app with the view (control, Fedora) | - | none of these paths exists in the view (`ENOENT`) |
+| The same app with the view (control, Fedora) | - | no file is read: none of these files exists in the view (`ENOENT`); the root of the real home cannot be listed (`EACCES`) or written (`EROFS`); the root of the home that Panpak gives the app is its own (listed, a file created) |
 
 The process of the app on both: `NoNewPrivs 1`, `Seccomp 2`, not in a view (`/t` missing).
 
@@ -89,10 +90,12 @@ mounts by itself; a converted app used for days.
 
 `files-ubuntu-2404.txt`, `files-fedora-45.txt` (system, the files, the measure; on Fedora also the control with the view),
 `restart-ice4.txt` to `restart-ice7.txt` (the four parts of the restart measure that the table cites), `scripts/` (the probes, the
-shared functions, the script of the Fedora VM and the scripts of the restart measure; the script of the Ubuntu VM is left out, as it
-also ran a measure of another component: it used `conv` and `launch` of `scripts/common.sh`). In these copies the name of the user is
-replaced by `user`; the lines of `ls`, `rpm` and of Panpak's own summary, printed in the language of the VM, are given in English; the
-scripts got the license header and this folder's name in their first comment. Sums of the scripts as they ran: `probe.py`
-`950108f1...` (on Ubuntu the first version of the probe ran, whose mode `files` is the same; its sum was not kept), `iceprobe.py`
+shared functions, the script of the Fedora VM and the scripts of the restart measure). The script of the Fedora VM also ran the steps
+M3, M1 and M4 of other measures, whose output is not in this folder. The script of the Ubuntu VM is left out, as it also installed and
+measured a component that this branch does not have; it used `conv` and `launch` of `scripts/common.sh`. In these copies the name of
+the user is replaced by `user`; the lines of `ls`, `rpm`, `id` and of Panpak's own summary, printed in the language of the VM, are given
+in English, and so are the names of the folder of the share and of a test file that the scripts made; the scripts got the license
+header and this folder's name in their first comment. Sums of the scripts as they ran: `probe.py` `950108f1...` (on Ubuntu the first
+version of the probe ran, `cc1cab97...` in `files-ubuntu-2404.txt`, whose mode `files` is the same), `iceprobe.py`
 `2fb2a057...`, `common.sh` `5e8a4970...`, `vmkde.sh` `a482ae33...`, `ice4.sh` `276d2241...`, `ice6.sh` `d606b7e9...`, `ice7.sh`
 `b19f696d...`.

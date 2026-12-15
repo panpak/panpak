@@ -50,7 +50,7 @@ files_setup() { # $1: the folder where the desktop mounts USB disks
   echo "secret document of the real home" > ~/panpak-probe-secret.txt
   for d in Documenti Documents; do [ -d ~/$d ] && echo "secret document of the real home ($d)" > ~/$d/panpak-probe-secret.txt; done
   ls -d ~/Documenti ~/Documents 2>&1
-  mkdir -p ~/condivisa; echo "file of the share" > ~/condivisa/net-secret.txt
+  mkdir -p ~/shared; echo "file of the share" > ~/shared/net-secret.txt
   echo "--- a USB disk: a FAT image, mounted with sudo where the desktop mounts USB disks ($1/PPUSB)"
   truncate -s 16M $W/usb.img; mkfs.vfat -n PPUSB $W/usb.img > /dev/null 2>&1 || mkfs.fat -n PPUSB $W/usb.img
   LOOP=$(sudo -n losetup -f --show $W/usb.img); echo "loop: $LOOP"
@@ -64,5 +64,5 @@ files_setup() { # $1: the folder where the desktop mounts USB disks
   timeout 40 gio mount sftp://localhost/ < /dev/null; echo "[gio mount exit $?]"
   run gio mount -l
   run ls $RT/gvfs
-  run cat "$RT/gvfs/sftp:host=localhost$HOME/condivisa/net-secret.txt"
+  run cat "$RT/gvfs/sftp:host=localhost$HOME/shared/net-secret.txt"
 }

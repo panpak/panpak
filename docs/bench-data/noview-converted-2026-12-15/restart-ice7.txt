@@ -12,7 +12,7 @@ ls: cannot access '/home/user/ICE-PROOF-M5': No such file or directory
 $ cat ~/ICE-PROOF-M3
 written by the restart command of the session manager
 2026-12-15T20:09:57+01:00
-uid=1000(user) gid=1000(user) gruppi=1000(user),10(wheel) contesto=unconfined_u:unconfined_r:unconfined_t:s0-s0:c0.c1023
+uid=1000(user) gid=1000(user) groups=1000(user),10(wheel) context=unconfined_u:unconfined_r:unconfined_t:s0-s0:c0.c1023
 NoNewPrivs:	0
 Seccomp:	0
     PID    PPID COMMAND
