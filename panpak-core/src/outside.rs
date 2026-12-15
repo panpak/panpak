@@ -11,6 +11,14 @@ use std::path::Path;
 /// The name of the file in the folder of the app.
 pub const FILE: &str = "outside";
 
+/// Whether the package starts on a system without the isolated view (PANPAK-FORMAT.md §7.9): it is converted from an AppImage (`[origin]`),
+/// it does not keep a sandbox of its own (`inner_sandbox`), and none of its programs looks for its loader under `/t` (`under_t`, from
+/// `interp::programs_in_tree`), which exists only in the view. The stub refuses every other package there before it asks anything, so only
+/// these are shown as packages that ask, and only these can be allowed.
+pub fn starts_without_view(man: &crate::Manifest, under_t: usize) -> bool {
+    man.origin.is_some() && crate::inner_sandbox::of(man).is_none() && under_t == 0
+}
+
 /// Whether the person allowed the app: the file is there, as a regular file (a link does not count).
 pub fn is_allowed(appdir: &Path) -> bool {
     std::fs::symlink_metadata(appdir.join(FILE)).is_ok_and(|m| m.file_type().is_file())

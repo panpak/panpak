@@ -685,6 +685,27 @@ def main():
         assert rc != 0 and 'Allow it always, on this system? [y/N]' in out and 'PANPAK-E2011' in out, out
         assert (planted / 'outside').read_text() == '1\n'
         print('a package run from its file: a file `outside` next to it is no consent, it asks: ok')
+        # A converted package that keeps a sandbox of its own does not start without the view either (the stub refuses it before it asks):
+        # install warns, inspect and doctor say that it does not start, and it cannot be allowed.
+        lab.cli('remove', '--yes', app_dirs.ID)
+        p = masked(lab, BIN_PANPAK(), 'install', '--yes', '--trust-first-key', '--accept-new-permissions',
+                   '--runtime', lab.stub, lab.convert('[permissions]\ninner_sandbox = "chromium"\n'))
+        assert p.returncode == 0, p.stdout + p.stderr
+        assert 'it cannot start on this computer yet' in p.stderr, p.stderr
+        i = masked(lab, BIN_PANPAK(), 'inspect', app_dirs.ID).stdout
+        assert "Does not start on this system: it needs Panpak's protection" in i and 'You will be asked' not in i, i
+        j = masked(lab, BIN_PANPAK(), 'inspect', '--json', app_dirs.ID).stdout
+        assert '"isolation":"unavailable"' in j, j
+        d = masked(lab, BIN_PANPAK(), 'doctor').stdout
+        assert 'Dirs cannot start: it needs Panpak' in d and 'to be asked at its first start' not in d, d
+        q = lab.cli('allow', app_dirs.ID, check=False)
+        assert q.returncode != 0 and 'PANPAK-E2011' in q.stderr and "Dirs starts only with Panpak's protection" in q.stderr, q.stderr
+        assert not (h / f'.local/share/panpak/apps/{app_dirs.ID}/outside').exists()
+        p, rep = run_report(lab, [], mask=True)
+        assert p.returncode != 0 and 'PANPAK-E2009' in p.stderr and not rep, p.stderr
+        lab.cli('remove', '--yes', app_dirs.ID)
+        assert lab.install('').returncode == 0
+        print('a converted package with a sandbox of its own: does not start without the view, cannot be allowed: ok')
 
         # 3. Audio only with the permission, and only the socket of the PulseAudio protocol: the native socket of PipeWire also shows the
         # cameras (KL-30), so it needs its own line in sockets_allow.

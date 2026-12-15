@@ -2301,7 +2301,10 @@ here, so that they can go together with `convert`:
 
 - **The start without the isolated view.** On a system where the isolated view does not work, a converted package is the only one that starts
   (§9.2, layer 3), and only without isolation, as the AppImage it comes from runs: Gate 1, a converted app is never worse off than its
-  original file. It starts only after the person allowed it: `install`, `update` and `inspect` show the row "On this system it will run without
+  original file. Two kinds of converted package do not start there either, and are shown and treated as any package that does not start:
+  one that keeps a sandbox of its own (`inner_sandbox`, §9.10) and one with programs under `/t` (below). `install` counts the programs under
+  `/t` only once the tree is in the store: before an install the row below can be shown for such a package, and the warning after the
+  install says that it does not start. It starts only after the person allowed it: `install`, `update` and `inspect` show the row "On this system it will run without
   isolation, like the AppImage it comes from. You will be asked at its first start." at the level Not isolated, the first line "No isolation:
   on this system Panpak cannot keep its apps in a space separate from the rest of the computer", and under it "Panpak still limits direct
   access to your home folder, but the app can reach other programs on this computer." (what the measures hold, THREAT-MODEL.md KL-4); no
@@ -2309,7 +2312,8 @@ here, so that they can go together with `convert`:
   first throws away what was typed, and only a whole line that says yes (`y`, `yes`, `s`, `si`, `sì`) is a yes. A yes is kept for the
   installed app (`apps/<id>/outside` in the store, outside what the app can write; the runtime reads it only for a start of the installed
   app, from the folder whose pin it checked, never from a folder next to a package file) and holds while the view is missing, through
-  updates; `panpak allow <id>` gives the same consent, `panpak deny <id>` takes it away, and `panpak remove` takes it away with the app. A start
+  updates; `panpak allow <id>` gives the same consent (it refuses a package that does not start without the view, `PANPAK-E2011`), `panpak
+  deny <id>` takes it away, and `panpak remove` takes it away with the app. A start
   with no terminal (from the menu) and no consent is refused with what to do (`PANPAK-E2011`), and the person is told in a notification. A
   package that is run from its file, not installed, asks at every start. `doctor` names each converted app with its consent and its date.
   When the view works, the consent is not read: the app runs isolated.

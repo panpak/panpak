@@ -73,6 +73,10 @@ pub const NO_VIEW_REFUSED: &str = "{name} does not start. To allow it: panpak al
 pub const NO_VIEW_NOT_ASKED: &str = "On this system it can run only without isolation. To allow it, type in a terminal: panpak allow {id}";
 // `panpak allow` of a package that is not converted from an AppImage, and `panpak deny`.
 pub const NO_VIEW_ALLOW_NOT_CONVERTED: &str = "{name} does not come from an AppImage: it starts only with Panpak's protection, and that cannot be changed.";
+/// `panpak allow` for a converted package that does not start without the view either: it keeps a sandbox of its own, or its programs look for
+/// their loader under `/t` (PANPAK-FORMAT.md §7.9).
+pub const NO_VIEW_ALLOW_NEEDS_VIEW: &str =
+    "{name} starts only with Panpak's protection, and that cannot be changed.";
 pub const NO_VIEW_DENIED: &str = "{name}: no longer allowed without isolation. At its next start without Panpak's protection it asks again.";
 pub const NO_VIEW_NOTHING_TO_DENY: &str =
     "{name} was not allowed to run without isolation: nothing to undo.";
@@ -380,6 +384,7 @@ pub const ALL: &[&str] = &[
     NO_VIEW_REFUSED,
     NO_VIEW_NOT_ASKED,
     NO_VIEW_ALLOW_NOT_CONVERTED,
+    NO_VIEW_ALLOW_NEEDS_VIEW,
     NO_VIEW_DENIED,
     NO_VIEW_NOTHING_TO_DENY,
     DOCTOR_NO_VIEW_ALLOWED,

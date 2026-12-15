@@ -537,19 +537,25 @@ fn folders_of(items: &[Item], ids: &[&str]) -> Vec<String> {
 }
 
 /// The first line of the summary, from the table and from what this system enforces (`enf`). Without Landlock or the seccomp filter apps do not start, and it
-/// says so. Without the isolated view only a package converted from an AppImage (`converted`: its signed manifest has `[origin]`) starts, and
-/// only without isolation: for it the line is "No isolation: <why>", for any other package it says that the package does not start here.
+/// says so. Without the isolated view only a package that starts there (`starts_without_view`: `outside::starts_without_view`, a package converted
+/// from an AppImage without a sandbox of its own) starts, and only without isolation: for it the line is "No isolation: <why>", for any other
+/// package it says that the package does not start here.
 /// With a row of the level NotIsolated it is "No isolation: <why>", with the reasons of the NotIsolated rows, then those of the High level. Where the system keeps less than the permissions describe (a kernel below Landlock V6, with the view) it is "Reduced isolation: <why>",
 /// with the reasons of the High level after the one of the system. Otherwise, as the permissions say: it never says "Full isolation" for an app that has a
 /// personal folder: the folders that it can change come first ("The app can read and change the files in <folders>."), then the ones it can only read; with
 /// a reason of the High level it is "Partial isolation: ..." and the folders follow.
-pub fn summary(lang: Option<&Catalog>, items: &[Item], enf: Enforced, converted: bool) -> String {
+pub fn summary(
+    lang: Option<&Catalog>,
+    items: &[Item],
+    enf: Enforced,
+    starts_without_view: bool,
+) -> String {
     let limit = enf.limit();
     if limit == SystemLimit::AppsDoNotStart {
         return tr_in(lang, NOT_AVAILABLE).into_owned();
     }
     let no_view = limit == SystemLimit::NoView;
-    if no_view && !converted {
+    if no_view && !starts_without_view {
         return tr_in(lang, NO_VIEW_DOES_NOT_START).into_owned();
     }
     let mut why: Vec<Cow<'static, str>> = Vec::new();
@@ -828,22 +834,24 @@ pub fn render_item(lang: Option<&Catalog>, style: Style, it: &Item) -> String {
     format!("{tag}{pad}  {glyph}{}", it.text)
 }
 
-/// The whole block for a manifest: the summary, what the app can do, and what it cannot. Lines are not indented.
+/// The whole block for a manifest: the summary, what the app can do, and what it cannot. Lines are not indented. `under_t` is the number of
+/// programs of the tree that look for their loader under `/t` (0 when the tree was not counted): without the view such an app does not start.
 pub fn render_block(
     lang: Option<&Catalog>,
     style: Style,
     man: &Manifest,
     enf: Enforced,
     documents: bool,
+    under_t: usize,
 ) -> Vec<String> {
-    let converted = man.origin.is_some();
+    let starts = crate::outside::starts_without_view(man, under_t);
     let no_view = enf.limit() == SystemLimit::NoView;
     let mut its = items_with(lang, man, documents);
-    if no_view && converted {
+    if no_view && starts {
         its.insert(0, item(lang, NO_VIEW_ROW.id, vec![]));
     }
-    let mut out = vec![summary(lang, &its, enf, converted)];
-    if no_view && converted {
+    let mut out = vec![summary(lang, &its, enf, starts)];
+    if no_view && starts {
         out.push(tr_in(lang, NO_VIEW_LINE).into_owned());
     }
     if its.is_empty() {
@@ -863,14 +871,14 @@ pub fn render_block(
     out
 }
 
-/// The isolation in one word, for `inspect --json`: `unavailable` (apps do not start here; without the isolated view, every package that is not
-/// converted from an AppImage), `none` (a permission of the level NotIsolated, or a converted package without the view), `reduced` (the view on a
+/// The isolation in one word, for `inspect --json`: `unavailable` (apps do not start here; without the isolated view, every package that does
+/// not start there, `outside::starts_without_view`), `none` (a permission of the level NotIsolated, or a package that starts without the view), `reduced` (the view on a
 /// kernel below Landlock V6), `partial` (a permission of the High level), `full` (none of these). The cases of the system are those of the first line of the summary; the folders of
 /// the person are not counted (the first line names them, the `permissions` field of the JSON lists them): an app with a folder and nothing else is `full`.
-pub fn isolation_word(items: &[Item], enf: Enforced, converted: bool) -> &'static str {
+pub fn isolation_word(items: &[Item], enf: Enforced, starts_without_view: bool) -> &'static str {
     match enf.limit() {
         SystemLimit::AppsDoNotStart => "unavailable",
-        SystemLimit::NoView if !converted => "unavailable",
+        SystemLimit::NoView if !starts_without_view => "unavailable",
         SystemLimit::NoView => "none",
         _ if top_level(items) == Some(Level::NotIsolated) => "none",
         SystemLimit::FewerProtections => "reduced",
@@ -1507,12 +1515,12 @@ mod tests {
         // says it will be asked; in Italian the words of the catalog.
         let m = man("");
         assert_eq!(
-            render_block(None, Style::PLAIN, &m, no_view, false)[0],
+            render_block(None, Style::PLAIN, &m, no_view, false, 0)[0],
             summary(None, &[], no_view, false)
         );
         let conv = man("[origin]\nconverted_from=\"x.AppImage\"\nversion=\"1\"\nsha256=\"00\"\nsigned_by_upstream=false\n");
         assert_eq!(
-            render_block(None, Style::PLAIN, &conv, no_view, false),
+            render_block(None, Style::PLAIN, &conv, no_view, false, 0),
             [
                 free.to_string(),
                 NO_VIEW_LINE.to_string(),
@@ -1520,18 +1528,34 @@ mod tests {
                 "  [!!!] Not isolated  On this system it will run without isolation, like the AppImage it comes from. You will be asked at its first start.".to_string(),
             ]
         );
-        assert!(!render_block(None, Style::PLAIN, &conv, ALL, false)
+        assert!(!render_block(None, Style::PLAIN, &conv, ALL, false, 0)
             .iter()
             .any(|l| l.contains("AppImage it comes from") || l == NO_VIEW_LINE));
         assert!(cannot(None, &conv, no_view).is_empty());
         let it = i18n::catalogs().iter().find(|c| c.name == "it");
-        let line = &render_block(it, Style::PLAIN, &conv, no_view, false)[0];
+        let line = &render_block(it, Style::PLAIN, &conv, no_view, false, 0)[0];
         let (label, why) = (tr_in(it, "No isolation:"), tr_in(it, NO_VIEW_REASON));
         assert!(
             label != "No isolation:" && why != NO_VIEW_REASON && *line == format!("{label} {why}"),
             "{line}"
         );
         assert_ne!(tr_in(it, NOT_AVAILABLE), NOT_AVAILABLE);
+        // A converted package that does not start without the view, as the stub refuses it there: one with a sandbox of its own, or one whose
+        // programs look for their loader under /t. It is shown as any package that does not start, with no row that says it will be asked.
+        let own = man("[origin]\nconverted_from=\"x.AppImage\"\nversion=\"1\"\nsha256=\"00\"\nsigned_by_upstream=false\n[permissions]\ninner_sandbox=\"chromium\"\n");
+        for (m, under_t) in [(&own, 0), (&conv, 3)] {
+            let block = render_block(None, Style::PLAIN, m, no_view, false, under_t);
+            assert_eq!(block[0], summary(None, &[], no_view, false), "{block:?}");
+            assert!(
+                !block
+                    .iter()
+                    .any(|l| l.contains("You will be asked") || l == NO_VIEW_LINE),
+                "{block:?}"
+            );
+            assert!(!crate::outside::starts_without_view(m, under_t));
+        }
+        assert!(crate::outside::starts_without_view(&conv, 0));
+        assert!(!crate::outside::starts_without_view(&m, 0));
     }
 
     #[test]
@@ -1597,6 +1621,7 @@ mod tests {
                 seccomp: true,
             },
             true,
+            0,
         );
         assert_eq!(block[0], "The app can read and change the files in Notes.");
         assert!(
@@ -2023,7 +2048,7 @@ mod tests {
     fn the_table_is_translated_into_italian_and_levels_stay_in_words() {
         let it = i18n::catalogs().iter().find(|c| c.name == "it");
         let m = man("[permissions]\nx11=true\nnotifications=true\n");
-        let lines = render_block(it, Style::PLAIN, &m, ALL, false);
+        let lines = render_block(it, Style::PLAIN, &m, ALL, false, 0);
         let (partial, high, normal) = (
             tr_in(it, "Partial isolation:"),
             tr_in(it, "High risk"),

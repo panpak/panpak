@@ -1027,7 +1027,7 @@ fn cmd_update(
             }
         }
         panpak_core::pending::staged_record(&appdir).context("the staged version is gone")?;
-        warn_if_built_without_view(&man);
+        warn_if_built_without_view(&man, &ft.root, &index_raw);
         return Ok(if added.is_empty() {
             UpdateOutcome::Ready {
                 old: old_v,
@@ -1061,7 +1061,7 @@ fn cmd_update(
                 }
             }
             let _ = dest;
-            warn_if_built_without_view(&man);
+            warn_if_built_without_view(&man, &ft.root, &index_raw);
             Ok(UpdateOutcome::Updated {
                 old: old_v,
                 new: new_v,
@@ -1075,7 +1075,7 @@ fn cmd_update(
                 );
             }
             panpak_core::pending::staged_record(&appdir).context("the staged version is gone")?;
-            warn_if_built_without_view(&man);
+            warn_if_built_without_view(&man, &ft.root, &index_raw);
             Ok(UpdateOutcome::Ready {
                 old: old_v,
                 new: new_v,
@@ -6301,8 +6301,9 @@ fn cmd_menu(app_id: &str, hide: bool) -> Result<()> {
 }
 
 /// `panpak allow <app-id>` and `panpak deny <app-id>`: the consent to start a package converted from an AppImage without isolation, on a system without
-/// the isolated view (PANPAK-FORMAT.md §7.9), kept in `apps/<id>/outside` (`panpak_core::outside`). Only a converted package can be allowed: any other
-/// one does not start without the view, whatever the person says. `deny` takes the consent away, and the next start without the view asks again.
+/// the isolated view (PANPAK-FORMAT.md §7.9), kept in `apps/<id>/outside` (`panpak_core::outside`). Only a package that starts without the view
+/// (`outside::starts_without_view`) can be allowed: any other one does not start there, whatever the person says. `deny` takes the consent away,
+/// and the next start without the view asks again.
 fn cmd_outside(app_id: &str, allow: bool) -> Result<()> {
     use panpak_core::{
         i18n::{fill, tr},
@@ -6324,6 +6325,17 @@ fn cmd_outside(app_id: &str, allow: bool) -> Result<()> {
             ErrorCode::E2011,
             "{}",
             fill(&tr(m::NO_VIEW_ALLOW_NOT_CONVERTED), &vals)
+        );
+        // Its programs are counted on every system: the consent is kept for a system without the view, where `/t` is missing.
+        let under_t = panpak_core::durable::resolve_link(&appdir.join("current"))
+            .ok()
+            .and_then(|rec| panpak_core::record::open_verified(&rec).ok())
+            .map_or(0, |o| under_t_in_store(&o.footer.root, &o.raw_index));
+        ensure_code!(
+            outside::starts_without_view(&man, under_t),
+            ErrorCode::E2011,
+            "{}",
+            fill(&tr(m::NO_VIEW_ALLOW_NEEDS_VIEW), &vals)
         );
         outside::allow(&appdir)?;
         println!("{}", fill(&tr(m::NO_VIEW_ALLOWED), &vals));
@@ -7248,13 +7260,14 @@ fn perm_style() -> panpak_core::permissions::Style {
 }
 
 /// Print what the package may do and may not do, from the table of permissions, then how it is isolated and its extra start arguments.
-fn print_permissions(man: &panpak_core::Manifest) {
+fn print_permissions(man: &panpak_core::Manifest, under_t: usize) {
     for l in panpak_core::permissions::render_block(
         panpak_core::i18n::current(),
         perm_style(),
         man,
         panpak_core::permissions::Enforced::detect(),
         panpak_core::permissions::documents_available(),
+        under_t,
     ) {
         println!("{l}");
     }
@@ -7655,6 +7668,7 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
         .unwrap_or_else(|_| "?".into());
     let (lang, style) = (panpak_core::i18n::current(), perm_style());
     let items = perms::items_with(lang, &man, perms::documents_available());
+    let under_t = under_t_without_view(&opened.footer.root, &opened.raw_index);
     // Only for an installed app: the person took it out of the menu with `panpak hide`.
     let menu_hidden = !given.is_file()
         && store_dir().is_ok_and(|s| dsk::is_menu_hidden(&s.join("apps").join(arg)));
@@ -7688,7 +7702,7 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
             q(&man.app.name),
             q(&man.app.version),
             q(&fp),
-            q(perms::isolation_word(&items, perms::Enforced::detect(), man.origin.is_some())),
+            q(perms::isolation_word(&items, perms::Enforced::detect(), panpak_core::outside::starts_without_view(&man, under_t))),
             perms::items_json(&items),
             unavailable.iter().map(|u| q(&u.lib)).collect::<Vec<_>>().join(","),
             not_working
@@ -7776,6 +7790,7 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
         &man,
         perms::Enforced::detect(),
         perms::documents_available(),
+        under_t,
     );
     let mut shown = items.iter();
     for l in &lines {
@@ -8382,7 +8397,7 @@ fn cmd_install(
             }
         }
         println!();
-        print_permissions(&man);
+        print_permissions(&man, under_t_without_view(&ft.root, &raw_index));
         print_xdg_dirs(&xdg_found, &xdg_problems);
         // The key is for the details when the domain confirms it; without that confirmation it is the only thing that says who this is.
         if confirmed && !first.show_key {
@@ -8599,7 +8614,7 @@ fn cmd_install(
             );
         }
     }
-    warn_if_built_without_view(&man);
+    warn_if_built_without_view(&man, &ft.root, &raw_index);
     Ok(launcher)
 }
 
@@ -8960,7 +8975,7 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
                 .chars()
                 .filter(|c| !c.is_control())
                 .collect();
-            if o.manifest.origin.is_some() && n == 0 {
+            if panpak_core::outside::starts_without_view(&o.manifest, n) {
                 use panpak_core::{
                     i18n::{fill, tr},
                     messages as m, outside,
@@ -9851,12 +9866,36 @@ fn glibc_numbers(text: &str) -> Option<Vec<u32>> {
 
 /// What `[host]` of the package needs and this system lacks. Refuses (with every missing item, what is there and what to do) unless `force` (`--force-host`, or an
 /// app that was installed that way): then it only says so. Returns whether the system lacks something (so that `install` records the forced install).
-/// A package that is not converted from an AppImage (its signed manifest has no `[origin]`: every built package, every package packed by hand)
-/// starts only in the isolated view (PANPAK-FORMAT.md §7.4, §9.2): when the view does not work, `install` and `update` say so after they
-/// succeeded, in a warning and not a refusal.
-fn warn_if_built_without_view(man: &panpak_core::Manifest) {
+/// How many programs of the tree with this root look for their loader under `/t` (PANPAK-FORMAT.md §7.4), when that tree is complete in the
+/// store; 0 when it is not there (a package not installed yet: its programs are counted by the warning after the install).
+fn under_t_in_store(root: &[u8; 32], raw_index: &[u8]) -> usize {
+    let Ok(store) = store_dir() else { return 0 };
+    let tree = store.join("trees").join(panpak_core::hex(root));
+    if !tree.join(".complete").exists() {
+        return 0;
+    }
+    panpak_core::parse_index(raw_index)
+        .map(|(_, entries)| panpak_core::interp::programs_in_tree(&tree, &entries))
+        .unwrap_or(0)
+}
+
+/// The same, counted only where the isolated view does not work: in the view `/t` is there, and the count does not matter.
+fn under_t_without_view(root: &[u8; 32], raw_index: &[u8]) -> usize {
+    if panpak_core::view_status().usable() {
+        return 0;
+    }
+    under_t_in_store(root, raw_index)
+}
+
+/// A package that does not start without the isolated view (`outside::starts_without_view`: every package that is not converted from an
+/// AppImage, and a converted one with a sandbox of its own or with programs that look for their loader under `/t`) starts only in the view
+/// (PANPAK-FORMAT.md §7.4, §7.9, §9.2): when the view does not work, `install` and `update` say so after they succeeded, in a warning and not a
+/// refusal.
+fn warn_if_built_without_view(man: &panpak_core::Manifest, root: &[u8; 32], raw_index: &[u8]) {
     use panpak_core::{i18n, messages as m};
-    if man.origin.is_none() && !panpak_core::view_status().usable() {
+    if !panpak_core::view_status().usable()
+        && !panpak_core::outside::starts_without_view(man, under_t_in_store(root, raw_index))
+    {
         eprintln!(
             "panpak: WARNING: {}",
             i18n::fill(

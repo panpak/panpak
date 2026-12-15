@@ -1010,6 +1010,9 @@ msgstr "Su questo sistema può funzionare solo senza isolamento. Per permetterlo
 msgid "{name} does not come from an AppImage: it starts only with Panpak's protection, and that cannot be changed."
 msgstr "{name} non viene da un'AppImage: parte solo con la protezione di Panpak, e questo non si può cambiare."
 
+msgid "{name} starts only with Panpak's protection, and that cannot be changed."
+msgstr "{name} parte solo con la protezione di Panpak, e questo non si può cambiare."
+
 msgid "{name}: no longer allowed without isolation. At its next start without Panpak's protection it asks again."
 msgstr "{name}: non è più permesso senza isolamento. Al prossimo avvio senza la protezione di Panpak te lo chiederà di nuovo."
 
