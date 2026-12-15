@@ -184,11 +184,10 @@ fn landlock_abi(doctor: &str) -> Option<u32> {
 }
 
 impl Lab {
-    /// A local socket that the app does not list is out of its reach: by the view, or by Landlock V9 without it. Otherwise the app reaches the
-    /// session bus, and `inspect` says nothing of what it cannot do.
-    fn sockets_blocked(&self) -> bool {
-        let d = text(&self.cli("C", &["doctor"]));
-        d.contains("OK   isolated view:") || landlock_abi(&d) >= Some(9)
+    /// The isolated view works here. Without it `inspect` says nothing of what the app cannot do: below Landlock V9 the app reaches the
+    /// session bus, and on V9 the shared /tmp and /run stay open (THREAT-MODEL.md KL-4).
+    fn has_view(&self) -> bool {
+        text(&self.cli("C", &["doctor"])).contains("OK   isolated view:")
     }
 
     fn system(&self) -> System {
@@ -313,9 +312,9 @@ fn install_shows_the_summary_the_levels_in_words_and_what_it_cannot_do() {
             && t.contains("It asks for nothing beyond its own private folders."),
         "{sys:?}: {t}"
     );
-    // The file rules of Landlock are always on, so this sentence is true wherever the app cannot reach the session bus; where it can (no view,
-    // Landlock below V9), the user's systemd would start a program outside the sandbox for it, and nothing is said.
-    if l.sockets_blocked() {
+    // In the view this sentence is true; without it nothing is said (below Landlock V9 the user's systemd would start a program outside the
+    // sandbox for the app; on V9 the shared /tmp and /run stay open).
+    if l.has_view() {
         assert!(
             t.contains("What it cannot do:")
                 && t.contains("It cannot see your documents, photos or other personal files."),
@@ -348,7 +347,7 @@ fn the_language_comes_from_the_environment_and_english_is_the_fallback() {
     );
     let plain = l.package("plain", "");
     let plain_out = text(&l.cli("it_IT.UTF-8", &["inspect", plain.to_str().unwrap()]));
-    if l.sockets_blocked() {
+    if l.has_view() {
         assert!(
             plain_out.contains(&cannot)
                 && plain_out.contains(&self::it(

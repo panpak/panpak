@@ -635,20 +635,15 @@ impl Enforced {
             Some(_) => SystemLimit::None,
         }
     }
-    /// A local socket that is not on the app's list cannot be reached: by the view (which holds no such path) or by Landlock V9 (rules for path sockets).
-    fn paths_blocked(self) -> bool {
-        self.view || self.abi.is_some_and(|a| a >= landlock::ABI::V9)
-    }
     /// Abstract Unix sockets outside the sandbox cannot be reached (Landlock V6 scope; `x11 = true` turns it off).
     fn abstract_blocked(self, x11: bool) -> bool {
         !x11 && self.abi.is_some_and(|a| a >= landlock::ABI::V6)
     }
 }
 
-/// What the app cannot do, in short sentences, from the permissions it does not have, and only what this system enforces. Landlock alone does not
-/// block UDP or the abstract sockets of an older kernel, so without the isolated view some sentences are shorter or left out; without the view
-/// below Landlock V9 none is said, because the app reaches the session bus; without the view on V9 the shared /tmp is open, with the X server
-/// and the session manager in it, so nothing is said about other apps and the desktop.
+/// What the app cannot do, in short sentences, from the permissions it does not have, and only what this system enforces. Without the isolated
+/// view none is said, whatever the kernel: below Landlock V9 the app reaches the session bus, and on V9 the X server and the session manager
+/// in the shared /tmp and the readable /run (THREAT-MODEL.md KL-4).
 pub fn cannot(lang: Option<&Catalog>, man: &Manifest, enf: Enforced) -> Vec<String> {
     let p = man.permissions.clone();
     let has = |f: &dyn Fn(&Permissions) -> bool| p.as_ref().is_some_and(f);
@@ -658,8 +653,10 @@ pub fn cannot(lang: Option<&Catalog>, man: &Manifest, enf: Enforced) -> Vec<Stri
         return Vec::new();
     }
     // Without the view, below Landlock V9, every app can connect to the session bus by its path, and through it ask the user's systemd to start
-    // a program outside the sandbox, with the files and the network of the person (THREAT-MODEL.md KL-3, KL-4). No sentence holds there either.
-    if !enf.paths_blocked() {
+    // a program outside the sandbox, with the files and the network of the person. On V9 the session bus is closed, but the shared /tmp and
+    // /run are not: the X server accepts the app (measured), and the session manager of Plasma and the GVfs mounts are in reach (not
+    // measured). Removing a reassurance needs no measure (THREAT-MODEL.md KL-3, KL-4, KL-11, KL-13). No sentence holds there either.
+    if !enf.view {
         return Vec::new();
     }
     let list = |v: &Option<Vec<String>>| v.as_ref().is_some_and(|l| !l.is_empty());
@@ -703,22 +700,13 @@ pub fn cannot(lang: Option<&Catalog>, man: &Manifest, enf: Enforced) -> Vec<Stri
                     .flatten()
                     .any(|s| crate::is_pulse_socket(s))
         });
-    // Abstract sockets closed by the Landlock scope. With the path sockets closed too (above) the session bus and the sockets under /run are
-    // out of reach; the X server is so only in the view (below).
+    // In the view the path sockets that the app does not list are not there; with the abstract sockets closed by the Landlock scope too, the
+    // session bus, the X server and the agents are out of reach.
     let sockets_closed = enf.abstract_blocked(x11);
-    // Without the view (so on V9 here) the shared /tmp is read-write, which at V9 includes connecting to the sockets in it: the X server,
-    // which accepts the app with the cookie it reads under /run, and the session manager (THREAT-MODEL.md KL-4). Removing a reassurance needs
-    // no measure; this one is measured.
-    let x_server_closed = enf.view;
     let mut out = Vec::new();
     if !net {
-        // The view puts the app in a network namespace of its own, so nothing leaves. Landlock alone (V9 here, so V4 and its TCP rules) filters
-        // TCP only.
-        out.push(if enf.view {
-            "It cannot use the internet or the network."
-        } else {
-            "It cannot open TCP connections to the network."
-        });
+        // The view puts the app in a network namespace of its own, so nothing leaves.
+        out.push("It cannot use the internet or the network.");
     }
     if !homes {
         // The file rules of Landlock are always on: the runtime does not start an app without them.
@@ -728,10 +716,10 @@ pub fn cannot(lang: Option<&Catalog>, man: &Manifest, enf: Enforced) -> Vec<Stri
             "It cannot see your documents, photos or other personal files."
         });
     }
-    if !x11 && !pipewire && !processes && sockets_closed && x_server_closed {
+    if !x11 && !pipewire && !processes && sockets_closed {
         out.push("It cannot watch other apps or read what you type in them.");
     }
-    if !bus && !processes && sockets_closed && x_server_closed {
+    if !bus && !processes && sockets_closed {
         out.push("It cannot control your other apps or the services of your desktop.");
     }
     if !audio {
@@ -939,7 +927,6 @@ pub fn msgids() -> Vec<&'static str> {
         "none",
         "{n} permission",
         "It cannot use the internet or the network.",
-        "It cannot open TCP connections to the network.",
         "It cannot see your files outside the folders above.",
         "It cannot see your documents, photos or other personal files.",
         "It cannot watch other apps or read what you type in them.",
@@ -1603,7 +1590,6 @@ mod tests {
     use landlock::ABI;
 
     const NET: &str = "It cannot use the internet or the network.";
-    const TCP: &str = "It cannot open TCP connections to the network.";
     const FILES: &str = "It cannot see your documents, photos or other personal files.";
     const FILES_OUTSIDE: &str = "It cannot see your files outside the folders above.";
     const APPS: &str = "It cannot watch other apps or read what you type in them.";
@@ -1641,8 +1627,9 @@ mod tests {
         for abi in [ABI::V6, ABI::V7, ABI::V8, ABI::V9] {
             assert_eq!(said("", true, Some(abi)), all, "view, {abi:?}");
         }
-        // Landlock alone below V9: the app reaches the session bus by its path, and through it the user's systemd, which starts programs outside
-        // the sandbox (THREAT-MODEL.md KL-4). Nothing is said, not even the files or TCP that Landlock filters for the app itself.
+        // Landlock alone: below V9 the app reaches the session bus by its path, and through it the user's systemd, which starts programs outside
+        // the sandbox; on V9 the shared /tmp and /run stay open (THREAT-MODEL.md KL-4). Nothing is said, not even the files or TCP that Landlock
+        // filters for the app itself.
         for abi in [
             None,
             Some(ABI::V1),
@@ -1653,12 +1640,10 @@ mod tests {
             Some(ABI::V6),
             Some(ABI::V7),
             Some(ABI::V8),
+            Some(ABI::V9),
         ] {
             assert!(said("", false, abi).is_empty(), "no view, {abi:?}");
         }
-        // From V9 the path sockets are closed, but not in the shared /tmp, where the X server and the session manager are: files, TCP, and
-        // what the sockets under /run keep (sound, the agents).
-        assert_eq!(said("", false, Some(ABI::V9)), [TCP, FILES, MIC, SECRETS]);
     }
 
     /// Each permission takes away exactly the sentences it contradicts, on a system that enforces everything (view and Landlock V9), and on one that does not.
@@ -1708,22 +1693,16 @@ mod tests {
         // Everything asked for: nothing left to say.
         let rich = "[permissions]\nx11=true\naudio=true\nnetwork=true\nsockets_allow=[\"$XDG_RUNTIME_DIR/bus\"]\n[[permissions.home_paths]]\npath=\"a\"\naccess=\"ro\"\n";
         assert!(full(rich).is_empty());
-        // The same permissions on a system with Landlock V9 and no view: the claim that needs the view (no network at all) is not made.
-        assert_eq!(
-            said("[permissions]\naudio=true\n", false, Some(ABI::V9)),
-            [TCP, FILES, SECRETS]
-        );
-        assert_eq!(
-            said("[permissions]\nnetwork=true\n", false, Some(ABI::V9)),
-            [FILES, MIC, SECRETS]
-        );
-        // Below V9 without the view, whatever the permissions: nothing (the session bus is in reach).
+        // Without the view, whatever the permissions and the kernel: nothing (below V9 the session bus is in reach; on V9 the shared /tmp and
+        // /run are open).
         for body in [
             "",
             "[permissions]\naudio=true\n",
             "[permissions]\nnetwork=true\n",
         ] {
-            assert!(said(body, false, Some(ABI::V6)).is_empty(), "{body}");
+            for abi in [ABI::V6, ABI::V9] {
+                assert!(said(body, false, Some(abi)).is_empty(), "{body} {abi:?}");
+            }
         }
         assert_eq!(
             said("[permissions]\nnetwork=true\n", true, Some(ABI::V1)),

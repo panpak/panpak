@@ -175,9 +175,6 @@ msgstr ""
 msgid "It cannot control your other apps or the services of your desktop."
 msgstr ""
 
-msgid "It cannot open TCP connections to the network."
-msgstr ""
-
 msgid "It cannot read your passwords, keys or the saved logins of other programs."
 msgstr ""
 

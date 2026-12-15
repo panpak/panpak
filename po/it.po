@@ -71,9 +71,6 @@ msgstr "Può usare il sistema audio della tua sessione: riprodurre suoni, regist
 msgid "It cannot control your other apps or the services of your desktop."
 msgstr "Non può controllare le altre app né i servizi del tuo desktop."
 
-msgid "It cannot open TCP connections to the network."
-msgstr "Non può aprire connessioni TCP verso la rete."
-
 msgid "It cannot read your passwords, keys or the saved logins of other programs."
 msgstr "Non può leggere le tue password, le chiavi o gli accessi salvati di altri programmi."
 
