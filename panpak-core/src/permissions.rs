@@ -538,7 +538,7 @@ fn folders_of(items: &[Item], ids: &[&str]) -> Vec<String> {
 
 /// The first line of the summary, from the table and from what this system enforces (`enf`). Without Landlock or the seccomp filter apps do not start, and it
 /// says so. Without the isolated view only a package that starts there (`starts_without_view`: `outside::starts_without_view`, a package converted
-/// from an AppImage without a sandbox of its own) starts, and only without isolation: for it the line is "No isolation: <why>", for any other
+/// from an AppImage without a sandbox of its own and without programs under `/t`) starts, and only without isolation: for it the line is "No isolation: <why>", for any other
 /// package it says that the package does not start here.
 /// With a row of the level NotIsolated it is "No isolation: <why>", with the reasons of the NotIsolated rows, then those of the High level. Where the system keeps less than the permissions describe (a kernel below Landlock V6, with the view) it is "Reduced isolation: <why>",
 /// with the reasons of the High level after the one of the system. Otherwise, as the permissions say: it never says "Full isolation" for an app that has a

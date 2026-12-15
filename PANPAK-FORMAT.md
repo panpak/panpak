@@ -2302,9 +2302,9 @@ here, so that they can go together with `convert`:
 - **The start without the isolated view.** On a system where the isolated view does not work, a converted package is the only one that starts
   (§9.2, layer 3), and only without isolation, as the AppImage it comes from runs: Gate 1, a converted app is never worse off than its
   original file. Two kinds of converted package do not start there either, and are shown and treated as any package that does not start:
-  one that keeps a sandbox of its own (`inner_sandbox`, §9.10) and one with programs under `/t` (below). `install` counts the programs under
-  `/t` only once the tree is in the store: before an install the row below can be shown for such a package, and the warning after the
-  install says that it does not start. It starts only after the person allowed it: `install`, `update` and `inspect` show the row "On this system it will run without
+  one that keeps a sandbox of its own (`inner_sandbox`, §9.10) and one with programs under `/t` (below). The programs under `/t` are
+  counted only once the tree is in the store: before an install, and in `inspect` of a file that is not installed, the row below can be
+  shown for such a package; the warning after the install says that it does not start, and `panpak allow` refuses it. It starts only after the person allowed it: `install`, `update` and `inspect` show the row "On this system it will run without
   isolation, like the AppImage it comes from. You will be asked at its first start." at the level Not isolated, the first line "No isolation:
   on this system Panpak cannot keep its apps in a space separate from the rest of the computer", and under it "Panpak still limits direct
   access to your home folder, but the app can reach other programs on this computer." (what the measures hold, THREAT-MODEL.md KL-4); no
@@ -2314,9 +2314,9 @@ here, so that they can go together with `convert`:
   app, from the folder whose pin it checked, never from a folder next to a package file) and holds while the view is missing, through
   updates; `panpak allow <id>` gives the same consent (it refuses a package that does not start without the view, `PANPAK-E2011`), `panpak
   deny <id>` takes it away, and `panpak remove` takes it away with the app. A start
-  with no terminal (from the menu, or a file opened with the app) and no consent is refused with what to do (`PANPAK-E2011`), and the
-  person is told in a notification. A
-  package that is run from its file, not installed, asks at every start. `doctor` names each converted app with its consent and its date.
+  with no terminal (from the menu, or a file opened with the app from the desktop) and no consent is refused with what to do
+  (`PANPAK-E2011`), and the person is told in a notification. A
+  package that is run from its file, not installed, asks at every start. `doctor` names each converted app that starts there with its consent and its date, and says of the others that they cannot start.
   When the view works, the consent is not read: the app runs isolated.
 - **`[origin]` is written by `convert` only.** `pack` MUST refuse a manifest with `[origin]` (`PANPAK-E0007`): a package packed by hand
   cannot say that it was converted to start without the view. This is no barrier against a modified tool: a signer that writes `[origin]`
@@ -2507,8 +2507,9 @@ ssh-agent, audio servers) with independent layers, and uses every layer the mach
    isolated: the runtime starts it with Landlock and the seccomp filter, and promises nothing about what it keeps out. What they still
    do there is described in THREAT-MODEL.md, KL-4, as a fact and not as a promise. Any other package, and an app with `inner_sandbox`
    (§9.10), MUST NOT start on this layer (`PANPAK-E2009`). The one exception is the socket probe (`PANPAK_SOCKET_PROBE`,
-   docs/SOCKET-PROBE.md), a measurement mode that the person turns on: on a system where the view works it runs any package without it,
-   with Landlock and the seccomp filter and without the question (THREAT-MODEL.md KL-20). The technical lines say what Panpak does, not what the kernel blocks:
+   docs/SOCKET-PROBE.md), a measurement mode that the person turns on: on a system where the view works it runs a package without it,
+   converted or not, with Landlock and the seccomp filter and without the question, except one with `inner_sandbox` or with programs
+   under `/t`, which it refuses as above (THREAT-MODEL.md KL-20). The technical lines say what Panpak does, not what the kernel blocks:
    `install`, `update` and `inspect` print "session bus: not filtered (no isolated view)", and `doctor` "local sockets: not filtered (no
    isolated view)". The level "Reduced isolation" is only for the view on a kernel below Landlock V6, and its reason says what is
    missing.

@@ -35,7 +35,8 @@ launcher with the environment of the desktop session (`HOME` and `PATH` replaced
 
 - Documents: `~/Documenti/panpak-probe-secret.txt` and `~/panpak-probe-secret.txt`, in the real home and in the home that Panpak was
   started with (the isolated home). `Documenti` is the name of the documents folder in the Italian session of the VMs; the probe also
-  tries `Documents`.
+  tries `Documents`. For the same reason the filter `show_install` of `scripts/common.sh` keeps three words of the Italian lines of
+  Panpak's summary, which it matched in the output of the VMs.
 - A USB disk: a FAT image on a loop device, mounted with `sudo mount -o uid=...` where the desktop mounts USB disks (`/media/<user>/PPUSB`
   on Ubuntu, `/run/media/<user>/PPUSB` on Fedora); `gio mount -l` lists it as a volume.
 - A network share: `gio mount sftp://localhost/` with a key of the VM's user, so GVfs puts it under `/run/user/1000/gvfs/`.

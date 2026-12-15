@@ -1048,8 +1048,8 @@ Status of the project: pre-beta.
   the app does not follow a later change of theme. See §3.
 - **KL-20 The socket probe protects nothing.** `PANPAK_SOCKET_PROBE` is a measurement mode,
   off by default, that logs the calls of an app. See §3 and `docs/SOCKET-PROBE.md`. It runs the app
-  without the view, so a package with programs that find their loader at `/t` (PANPAK-FORMAT.md §7.4) is
-  refused under it (`PANPAK-E2009`) and cannot be probed. On a system where the view works, it also runs a package that is not converted
+  without the view, so a package with programs that find their loader at `/t` (PANPAK-FORMAT.md §7.4), and an app with `inner_sandbox`,
+  are refused under it (`PANPAK-E2009`) and cannot be probed. On a system where the view works, it also runs a package that is not converted
   outside the view, with Landlock and the seccomp filter and without the question of the consent: the exception to the rule of
   PANPAK-FORMAT.md §9.2, layer 3, for a mode that the person turns on.
 
