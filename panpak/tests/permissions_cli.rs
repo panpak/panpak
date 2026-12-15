@@ -172,16 +172,28 @@ const NO_VIEW_REASON: &str =
 const FEWER_REASON: &str = "this system does not offer some of the protections that Panpak uses";
 const NOT_AVAILABLE: &str = "Not available on this system: a protection that Panpak needs is missing, so apps do not start here. To learn why: panpak doctor";
 
+/// The Landlock ABI that `doctor` reports: the line of the kernel ("kernel <release>, Landlock V8 (...)"), not the note that names V9 as what a
+/// newer kernel would add.
+fn landlock_abi(doctor: &str) -> Option<u32> {
+    doctor
+        .lines()
+        .filter(|l| l.contains("kernel ") && l.contains(", Landlock "))
+        .find_map(|l| l.split(", Landlock V").nth(1))
+        .and_then(|r| r.split(|c: char| !c.is_ascii_digit()).next())
+        .and_then(|n| n.parse::<u32>().ok())
+}
+
 impl Lab {
+    /// A local socket that the app does not list is out of its reach: by the view, or by Landlock V9 without it. Otherwise the app reaches the
+    /// session bus, and `inspect` says nothing of what it cannot do.
+    fn sockets_blocked(&self) -> bool {
+        let d = text(&self.cli("C", &["doctor"]));
+        d.contains("OK   isolated view:") || landlock_abi(&d) >= Some(9)
+    }
+
     fn system(&self) -> System {
         let d = text(&self.cli("C", &["doctor"]));
-        // The line of the kernel ("kernel <release>, Landlock V8 (...)"), not the note that names V9 as what a newer kernel would add.
-        let abi = d
-            .lines()
-            .filter(|l| l.contains("kernel ") && l.contains(", Landlock "))
-            .find_map(|l| l.split(", Landlock V").nth(1))
-            .and_then(|r| r.split(|c: char| !c.is_ascii_digit()).next())
-            .and_then(|n| n.parse::<u32>().ok());
+        let abi = landlock_abi(&d);
         if abi.is_none() || !d.contains("OK   seccomp:") {
             System::AppsDoNotStart
         } else if !d.contains("OK   isolated view:") {
@@ -301,12 +313,17 @@ fn install_shows_the_summary_the_levels_in_words_and_what_it_cannot_do() {
             && t.contains("It asks for nothing beyond its own private folders."),
         "{sys:?}: {t}"
     );
-    // The file rules of Landlock are always on, so this sentence is true on every system that runs apps.
-    assert!(
-        t.contains("What it cannot do:")
-            && t.contains("It cannot see your documents, photos or other personal files."),
-        "{t}"
-    );
+    // The file rules of Landlock are always on, so this sentence is true wherever the app cannot reach the session bus; where it can (no view,
+    // Landlock below V9), the user's systemd would start a program outside the sandbox for it, and nothing is said.
+    if l.sockets_blocked() {
+        assert!(
+            t.contains("What it cannot do:")
+                && t.contains("It cannot see your documents, photos or other personal files."),
+            "{t}"
+        );
+    } else {
+        assert!(!t.contains("What it cannot do:"), "{t}");
+    }
 }
 
 #[test]
@@ -331,13 +348,17 @@ fn the_language_comes_from_the_environment_and_english_is_the_fallback() {
     );
     let plain = l.package("plain", "");
     let plain_out = text(&l.cli("it_IT.UTF-8", &["inspect", plain.to_str().unwrap()]));
-    assert!(
-        plain_out.contains(&cannot)
-            && plain_out.contains(&self::it(
-                "It cannot see your documents, photos or other personal files."
-            )),
-        "{plain_out}"
-    );
+    if l.sockets_blocked() {
+        assert!(
+            plain_out.contains(&cannot)
+                && plain_out.contains(&self::it(
+                    "It cannot see your documents, photos or other personal files."
+                )),
+            "{plain_out}"
+        );
+    } else {
+        assert!(!plain_out.contains(&cannot), "{plain_out}");
+    }
     assert!(
         it_out.contains('\u{26a0}'),
         "a UTF-8 locale gets the symbols: {it_out}"

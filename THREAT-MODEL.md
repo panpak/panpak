@@ -811,7 +811,10 @@ Status of the project: pre-beta.
   session bus and agents through their sockets, `/proc`, `/sys` and `/run` are readable,
   `/tmp` is shared with every process of the user, and UDP is open (KL-15). `doctor` says which layers are
   active and why the view is missing; `install` and `update` warn, and the first line of their summary says "Reduced isolation" with the
-  reason of the system, never "Full isolation"; for an app with a permission of the level Not isolated it says "No isolation" (§2.2). See §3 ("Not available").
+  reason of the system, never "Full isolation"; for an app with a permission of the level Not isolated it says "No isolation" (§2.2). On a
+  kernel below V9 the list of what the app cannot do is empty: through the session bus the user's systemd would start a program outside
+  the sandbox, with the files and the network of the person, so neither "It cannot see your documents" nor "It cannot open TCP
+  connections" holds. This is the case of Ubuntu 24.04 as installed, where the bubblewrap profile is off. See §3 ("Not available").
 - **KL-5 The bus is filtered only in the isolated view, and only with the needed system parts.** The filtered
   session bus (§3, "The filtered session bus") needs the isolated view, a systemd user manager, and
   `xdg-dbus-proxy` 0.1.5 or newer at a fixed path. Without one of them, or with a manifest that lists the

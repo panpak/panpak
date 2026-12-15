@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Without the isolated view, below Landlock V9, `install`, `update` and `inspect` no longer say what an app cannot do** (THREAT-MODEL.md
+  KL-4). There every app can connect to the session bus by its path, and through it ask the user's systemd to start a program outside the
+  sandbox; yet the list said "It cannot see your documents, photos or other personal files." and "It cannot open TCP connections to the
+  network." for every app. The case is Ubuntu 24.04 as installed (the bubblewrap profile is off) on any kernel before Linux 7.1. The
+  first line still says "Reduced isolation", and the warning about local sockets stays.
+
 - **The format of "outside the isolation", phase A: five new critical fields and a fourth level** (PANPAK-FORMAT.md §3.1.14, decision
   0012). `permissions.host` (`"never"` or `"always"`), `home` (`"ro"` or `"rw"`), `processes`, `host_files` (`"ro"`) and `ssh_agent` are
   read, checked and shown by `install`, `update` and `inspect`; the runtime does not give them yet, so a package that declares them starts
