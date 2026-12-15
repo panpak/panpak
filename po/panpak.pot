@@ -34,6 +34,9 @@ msgstr ""
 msgid "After the update to {new} it failed to start twice. You can go back to {old}, which worked.\nYour documents stay as they are."
 msgstr ""
 
+msgid "Allow"
+msgstr ""
+
 msgid "Attention"
 msgstr ""
 
@@ -322,6 +325,9 @@ msgstr ""
 msgid "Run programs that it downloads"
 msgstr ""
 
+msgid "Sandbox helper, accounts that can use it: {accounts}"
+msgstr ""
+
 msgid "See what other apps show and what you type in them (X11)"
 msgstr ""
 
@@ -451,6 +457,9 @@ msgstr ""
 msgid "This update asks for more than the version you have:"
 msgstr ""
 
+msgid "To allow this account: {command}"
+msgstr ""
+
 msgid "To confirm who stands behind {domain}, Panpak asks https://{domain}/.well-known/panpak.toml. That server sees your internet address and that someone is installing an app of {domain}; nothing else is sent. To never ask: panpak config set trust.confirm_domain off (or --offline for one command)."
 msgstr ""
 
@@ -568,6 +577,9 @@ msgstr ""
 msgid "When the app asks to open or save a file, your desktop shows its own window. The app gets only the files and folders you pick there, and keeps them until it is removed."
 msgstr ""
 
+msgid "Without it, {name} can start only without that protection: its web pages have Panpak's protection alone. \"Start without protection\" is for this start only."
+msgstr ""
+
 msgid "X11 has no walls between apps: this app can read the windows and the keyboard input of the others."
 msgstr ""
 
@@ -586,10 +598,16 @@ msgstr ""
 msgid "a {arch} machine"
 msgstr ""
 
+msgid "account {uid} (no longer exists)"
+msgstr ""
+
 msgid "cameras"
 msgstr ""
 
 msgid "enable user namespaces: `sysctl -w user.max_user_namespaces=15000`, and on Debian kernels `sysctl -w kernel.unprivileged_userns_clone=1`"
+msgstr ""
+
+msgid "every account"
 msgstr ""
 
 msgid "folders of compiled Python files taken away: {n}; the next start of each app makes them again"
@@ -602,6 +620,9 @@ msgid "glibc {version}"
 msgstr ""
 
 msgid "glibc {version} or newer (it uses symbols of that version)"
+msgstr ""
+
+msgid "group {name}"
 msgstr ""
 
 msgid "hidden from the menu"
@@ -712,7 +733,13 @@ msgstr ""
 msgid "the package names no domain"
 msgstr ""
 
+msgid "the profiles of the sandbox helper are not loaded"
+msgstr ""
+
 msgid "the reason is not known"
+msgstr ""
+
+msgid "the sandbox helper is not installed"
 msgstr ""
 
 msgid "the system does not allow a user namespace in the view"
@@ -737,6 +764,9 @@ msgid "the system's copy lacks something the app asks of it; the system's spelli
 msgstr ""
 
 msgid "the {names} portal"
+msgstr ""
+
+msgid "this account cannot use the sandbox helper"
 msgstr ""
 
 msgid "this command was run with --offline"
@@ -863,6 +893,12 @@ msgid "{name} is updated"
 msgstr ""
 
 msgid "{name} keeps working at version {installed}. To get the new version, update Panpak: {how}."
+msgstr ""
+
+msgid "{name} needs a permission to protect its web pages"
+msgstr ""
+
+msgid "{name} protects the web pages it opens with a protection of its own. On Ubuntu, it needs an authorization from the system for your account to work inside Panpak: you will be asked for your password."
 msgstr ""
 
 msgid "{name} started without its web page protection, for this start only."

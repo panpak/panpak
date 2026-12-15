@@ -6,7 +6,7 @@
 # `code-epoch.sh REV` gives the date as of that commit instead of the checked out one; `code-epoch.sh --paths` prints the paths that count as code, one
 # per line (scripts/check-repro-date.sh asks whether a change touches them).
 cd "$(dirname "$0")/.." || exit 0
-PATHS="panpak panpak-core panpak-stub panpak-icon Cargo.toml Cargo.lock rust-toolchain.toml .cargo scripts/zig-cc"
+PATHS="panpak panpak-core panpak-stub panpak-icon panpak-sandbox-helper Cargo.toml Cargo.lock rust-toolchain.toml .cargo scripts/zig-cc"
 if [ "${1:-}" = --paths ]; then
   for p in $PATHS; do echo "$p"; done
   exit 0

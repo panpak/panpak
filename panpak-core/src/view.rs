@@ -16,6 +16,253 @@ use std::{
 /// sandbox, so a program in a folder the user's `PATH` lists must not be picked.
 pub const BWRAP: &str = "/usr/bin/bwrap";
 
+/// Panpak's sandbox helper (PANPAK-FORMAT.md §9.10), installed by root: it runs `/usr/bin/bwrap` for the view of an app with its own sandbox
+/// on a system where AppArmor takes the capabilities of a user namespace away.
+pub const SANDBOX_HELPER: &str = "/usr/libexec/panpak/sandbox-helper";
+
+/// The loaded profiles of AppArmor, one folder each (`<name>.<n>`, with the files `name` and `mode`), readable by every user.
+pub const APPARMOR_PROFILES: &str = "/sys/kernel/security/apparmor/policy/profiles";
+
+/// The three profiles of the sandbox helper (`data/apparmor/panpak-sandbox-helper`).
+const HELPER_PROFILES: [&str; 3] = ["panpak-sandbox-helper", "panpak-bwrap", "panpak-inner"];
+
+/// Whether the view of an app with its own sandbox can go through the sandbox helper, and if not, why (for the dialogs and `doctor`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HelperState {
+    /// The file is in place, its three profiles are loaded in enforce mode, and this account may run it.
+    Usable,
+    /// No such file, or not one that root alone can change (a link, a file or a folder that another account can write, not owned by root).
+    Missing,
+    /// The file is there, and its three profiles are not all loaded in enforce mode (or this system has no AppArmor).
+    NotLoaded,
+    /// The folder and the profiles are there, and this account may not run the file: the ACLs of the folder and of the file have no entry
+    /// for it, so the file cannot even be reached (PANPAK-FORMAT.md §9.10). An entry counts at the next start.
+    NotAllowed,
+}
+
+/// Whether AppArmor takes the capabilities of a user namespace away from programs without a profile
+/// (`kernel.apparmor_restrict_unprivileged_userns` = 1): there an app with its own sandbox needs the sandbox helper.
+pub fn userns_restricted() -> bool {
+    read_number("/proc/sys/kernel/apparmor_restrict_unprivileged_userns") == Some(1)
+}
+
+/// The state of the sandbox helper of this system ([`HelperState`]).
+pub fn helper_state() -> HelperState {
+    helper_state_at(Path::new(SANDBOX_HELPER), Path::new(APPARMOR_PROFILES))
+}
+
+/// [`helper_state`] for a file and a folder of profiles given (tests).
+pub fn helper_state_at(helper: &Path, profiles: &Path) -> HelperState {
+    let place = helper_place(helper);
+    if place == Place::Missing {
+        return HelperState::Missing;
+    }
+    if !helper_profiles_loaded(profiles) {
+        return HelperState::NotLoaded;
+    }
+    if place == Place::Hidden || !may_execute(helper) {
+        return HelperState::NotAllowed;
+    }
+    HelperState::Usable
+}
+
+/// The program that builds the view of an app: the sandbox helper for an app with its own sandbox (`own`) when it is usable, otherwise
+/// `/usr/bin/bwrap`, as for every other app. Without the sandbox helper such an app then fails its test child where AppArmor takes the
+/// capabilities away, and the person is told why.
+pub fn bwrap_for(own: bool) -> &'static str {
+    if own && helper_state() == HelperState::Usable {
+        SANDBOX_HELPER
+    } else {
+        BWRAP
+    }
+}
+
+/// Where the file of the sandbox helper stands, seen from this account.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Place {
+    /// A regular file (not a link: AppArmor attaches the profile by the path it resolves), owned by root and not writable by group or others,
+    /// in a folder with the same properties; so only root can have put it there or change it.
+    Found,
+    /// The folder is in place and this account may not enter it: the ACL of the folder has no entry for it (and the file has none either).
+    Hidden,
+    /// Anything else.
+    Missing,
+}
+
+/// The [`Place`] of the file. With an ACL, the group bits of the mode are its mask, so a write right given to anyone shows there.
+fn helper_place(helper: &Path) -> Place {
+    let root_only = |m: &fs::Metadata| m.uid() == 0 && m.mode() & 0o022 == 0;
+    let dir = helper
+        .parent()
+        .and_then(|d| fs::symlink_metadata(d).ok())
+        .is_some_and(|m| m.file_type().is_dir() && root_only(&m));
+    if !dir {
+        return Place::Missing;
+    }
+    match fs::symlink_metadata(helper) {
+        Ok(m) if m.file_type().is_file() && root_only(&m) => Place::Found,
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => Place::Hidden,
+        _ => Place::Missing,
+    }
+}
+
+#[cfg(test)]
+fn helper_in_place(helper: &Path) -> bool {
+    helper_place(helper) == Place::Found
+}
+
+/// Who may run the sandbox helper, read from the ACLs of its folder and of the file (PANPAK-FORMAT.md §9.10), for `doctor`: the accounts and
+/// the groups whose entry keeps the search or execute right after the mask on both, and whether every other account has it. root always may.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HelperAccess {
+    /// Accounts with an entry of their own (`u:<account>:--x`).
+    pub users: Vec<u32>,
+    /// Groups with an entry, and the group that owns the folder when it has the right.
+    pub groups: Vec<u32>,
+    /// Every other account.
+    pub others: bool,
+}
+
+/// [`HelperAccess`] of [`SANDBOX_HELPER`]; `None` when there is no folder.
+pub fn helper_access() -> Option<HelperAccess> {
+    helper_access_at(Path::new(SANDBOX_HELPER))
+}
+
+/// [`helper_access`] for a file given (tests). The folder counts, and the file too when this account can read its ACL (an account without
+/// an entry on the folder cannot): an account must be let through by both. The line is exact for the form of PANPAK-FORMAT.md §9.10 (the
+/// same entries on both, no right for the other accounts); outside it, it may name fewer accounts than may run the file, never more.
+pub fn helper_access_at(helper: &Path) -> Option<HelperAccess> {
+    let of = |p: &Path, dir: bool| {
+        let m = fs::symlink_metadata(p).ok().filter(|m| {
+            if dir {
+                m.file_type().is_dir()
+            } else {
+                m.file_type().is_file()
+            }
+        })?;
+        let acl = read_xattr(p, c"system.posix_acl_access");
+        Some(access_from(m.mode(), m.gid(), acl.as_deref()))
+    };
+    let folder = of(helper.parent()?, true)?;
+    Some(match of(helper, false) {
+        Some(file) => HelperAccess {
+            users: folder
+                .users
+                .into_iter()
+                .filter(|u| file.users.contains(u))
+                .collect(),
+            groups: folder
+                .groups
+                .into_iter()
+                .filter(|g| file.groups.contains(g))
+                .collect(),
+            others: folder.others && file.others,
+        },
+        None => folder,
+    })
+}
+
+/// The value of an extended attribute of a file, at most 64 KiB; `None` when it has none or it cannot be read.
+fn read_xattr(path: &Path, name: &std::ffi::CStr) -> Option<Vec<u8>> {
+    use std::os::unix::ffi::OsStrExt;
+    let c = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
+    let mut buf = vec![0u8; 65536];
+    // SAFETY: NUL-terminated strings and a buffer of the length given, all alive to the end of the call.
+    let n = unsafe {
+        libc::getxattr(
+            c.as_ptr(),
+            name.as_ptr(),
+            buf.as_mut_ptr().cast(),
+            buf.len(),
+        )
+    };
+    let n = usize::try_from(n).ok()?;
+    buf.truncate(n);
+    Some(buf)
+}
+
+/// [`HelperAccess`] from the mode, the owning group and the value of `system.posix_acl_access` (the format of the kernel: a little-endian
+/// version 2, then entries of tag, rights and id). Without an ACL, or with one that does not parse, the mode alone counts.
+fn access_from(mode: u32, gid: u32, acl: Option<&[u8]>) -> HelperAccess {
+    const SEARCH: u16 = 1;
+    const USER: u16 = 0x02;
+    const GROUP_OBJ: u16 = 0x04;
+    const GROUP: u16 = 0x08;
+    const MASK: u16 = 0x10;
+    const OTHER: u16 = 0x20;
+    let mut a = HelperAccess {
+        others: mode & 0o001 != 0,
+        ..HelperAccess::default()
+    };
+    let Some(acl) =
+        acl.filter(|b| b.len() > 4 && b[..4] == 2u32.to_le_bytes() && (b.len() - 4) % 8 == 0)
+    else {
+        if mode & 0o010 != 0 {
+            a.groups.push(gid);
+        }
+        return a;
+    };
+    let entries: Vec<(u16, u16, u32)> = acl[4..]
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .map(|e| {
+            (
+                u16::from_le_bytes([e[0], e[1]]),
+                u16::from_le_bytes([e[2], e[3]]),
+                u32::from_le_bytes([e[4], e[5], e[6], e[7]]),
+            )
+        })
+        .collect();
+    let mask = entries.iter().find(|e| e.0 == MASK).map_or(0o7, |e| e.1);
+    for (tag, rights, id) in entries {
+        let search = rights & mask & SEARCH != 0;
+        match tag {
+            USER if search => a.users.push(id),
+            GROUP_OBJ if search => a.groups.push(gid),
+            GROUP if search => a.groups.push(id),
+            OTHER => a.others = rights & SEARCH != 0,
+            _ => {}
+        }
+    }
+    a
+}
+
+/// Whether this process may execute the file (`access(X_OK)` with the real ids and the groups of the session).
+fn may_execute(path: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(c) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
+        return false;
+    };
+    // SAFETY: a NUL-terminated path that lives to the end of the call.
+    unsafe { libc::access(c.as_ptr(), libc::X_OK) == 0 }
+}
+
+/// Whether the three profiles of the sandbox helper are all loaded in enforce mode, read from `profiles` (the folder of [`APPARMOR_PROFILES`]).
+/// No AppArmor, a profile missing or in another mode: false.
+pub fn helper_profiles_loaded(profiles: &Path) -> bool {
+    let Ok(dir) = fs::read_dir(profiles) else {
+        return false;
+    };
+    let mut found = [false; 3];
+    for e in dir.flatten() {
+        let folder = e.file_name();
+        let folder = folder.to_string_lossy();
+        for (i, want) in HELPER_PROFILES.iter().enumerate() {
+            if folder
+                .strip_prefix(want)
+                .is_some_and(|rest| rest.starts_with('.'))
+            {
+                let read = |f: &str| fs::read_to_string(e.path().join(f)).unwrap_or_default();
+                if read("name").trim() == *want && read("mode").trim() == "enforce" {
+                    found[i] = true;
+                }
+            }
+        }
+    }
+    found == [true; 3]
+}
+
 /// How long the quick test may take.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -769,6 +1016,243 @@ pub fn unopenable_rule_paths<'a>(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_profiles_of_the_sandbox_helper_count_only_all_three_in_enforce_mode() {
+        let t = std::env::temp_dir().join(format!("panpak-aaprofiles-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&t);
+        let add = |folder: &str, name: &str, mode: &str| {
+            let d = t.join(folder);
+            fs::create_dir_all(&d).unwrap();
+            fs::write(d.join("name"), format!("{name}\n")).unwrap();
+            fs::write(d.join("mode"), format!("{mode}\n")).unwrap();
+        };
+        assert!(!super::helper_profiles_loaded(&t.join("missing")));
+        add("bwrap.9", "bwrap", "enforce");
+        add("panpak-bwrap.31", "panpak-bwrap", "enforce");
+        assert!(!super::helper_profiles_loaded(&t));
+        add("panpak-inner.32", "panpak-inner", "complain");
+        assert!(!super::helper_profiles_loaded(&t));
+        add("panpak-inner.32", "panpak-inner", "enforce");
+        assert!(!super::helper_profiles_loaded(&t));
+        // A folder whose name only begins with the name of a profile is not that profile.
+        add(
+            "panpak-sandbox-helperX.30",
+            "panpak-sandbox-helperX",
+            "enforce",
+        );
+        assert!(!super::helper_profiles_loaded(&t));
+        add(
+            "panpak-sandbox-helper.30",
+            "panpak-sandbox-helper",
+            "enforce",
+        );
+        assert!(super::helper_profiles_loaded(&t));
+        add("panpak-bwrap.31", "panpak-bwrap", "unconfined");
+        assert!(!super::helper_profiles_loaded(&t));
+        fs::remove_dir_all(&t).unwrap();
+    }
+
+    #[test]
+    fn the_acl_of_the_folder_says_who_may_run_the_sandbox_helper() {
+        use super::{access_from, HelperAccess};
+        let none = u32::MAX;
+        let entry = |tag: u16, rights: u16, id: u32| {
+            let mut v = tag.to_le_bytes().to_vec();
+            v.extend(rights.to_le_bytes());
+            v.extend(id.to_le_bytes());
+            v
+        };
+        let acl = |entries: &[Vec<u8>]| {
+            let mut v = 2u32.to_le_bytes().to_vec();
+            entries.iter().for_each(|e| v.extend(e));
+            v
+        };
+        // What `setfacl -m u:1000:x` leaves on a folder of mode 0750: user::rwx, user:1000:--x, group::r-x, mask::r-x, other::---.
+        let one = acl(&[
+            entry(0x01, 7, none),
+            entry(0x02, 1, 1000),
+            entry(0x04, 5, none),
+            entry(0x10, 5, none),
+            entry(0x20, 0, none),
+        ]);
+        let want = HelperAccess {
+            users: vec![1000],
+            groups: vec![0],
+            others: false,
+        };
+        assert_eq!(access_from(0o40750, 0, Some(&one)), want);
+        // A mask without the search right takes it from every entry but the owner's and the others'.
+        let masked = acl(&[
+            entry(0x01, 7, none),
+            entry(0x02, 1, 1000),
+            entry(0x08, 1, 973),
+            entry(0x04, 4, none),
+            entry(0x10, 4, none),
+            entry(0x20, 0, none),
+        ]);
+        assert_eq!(
+            access_from(0o40740, 0, Some(&masked)),
+            HelperAccess::default()
+        );
+        // A group with an entry of its own, and the others.
+        let group = acl(&[
+            entry(0x01, 7, none),
+            entry(0x04, 4, none),
+            entry(0x08, 1, 973),
+            entry(0x10, 5, none),
+            entry(0x20, 1, none),
+        ]);
+        let want = HelperAccess {
+            users: vec![],
+            groups: vec![973],
+            others: true,
+        };
+        assert_eq!(access_from(0o40751, 0, Some(&group)), want);
+        // No ACL, or one that does not parse: the mode alone.
+        let mode_only = HelperAccess {
+            users: vec![],
+            groups: vec![0],
+            others: false,
+        };
+        assert_eq!(access_from(0o40750, 0, None), mode_only);
+        assert!(access_from(0o40755, 0, None).others);
+        assert_eq!(access_from(0o40700, 0, None), HelperAccess::default());
+        assert_eq!(
+            access_from(0o40700, 0, Some(&[2, 0, 0, 0, 1])),
+            HelperAccess::default()
+        );
+        assert_eq!(
+            access_from(0o40700, 0, Some(&acl(&[]))),
+            HelperAccess::default()
+        );
+        let mut version3 = one.clone();
+        version3[0] = 3;
+        assert_eq!(
+            access_from(0o40700, 0, Some(&version3)),
+            HelperAccess::default()
+        );
+        // Through the file system, with no ACL: the folder alone while there is no file, then both (the group of the folder and of the file
+        // only when both give it the right), and nothing without a folder.
+        let t = std::env::temp_dir().join(format!("panpak-helper-acl-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&t);
+        fs::create_dir_all(&t).unwrap();
+        fs::set_permissions(&t, fs::Permissions::from_mode(0o751)).unwrap();
+        let gid = fs::metadata(&t).unwrap().gid();
+        let helper = t.join("sandbox-helper");
+        let want = HelperAccess {
+            users: vec![],
+            groups: vec![gid],
+            others: true,
+        };
+        assert_eq!(super::helper_access_at(&helper), Some(want));
+        fs::write(&helper, b"").unwrap();
+        fs::set_permissions(&helper, fs::Permissions::from_mode(0o750)).unwrap();
+        let want = HelperAccess {
+            users: vec![],
+            groups: vec![gid],
+            others: false,
+        };
+        assert_eq!(super::helper_access_at(&helper), Some(want));
+        fs::set_permissions(&helper, fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(
+            super::helper_access_at(&helper),
+            Some(HelperAccess::default())
+        );
+        assert_eq!(
+            super::helper_access_at(&t.join("none/sandbox-helper")),
+            None
+        );
+        fs::remove_dir_all(&t).unwrap();
+    }
+
+    #[test]
+    fn a_folder_of_root_that_this_account_cannot_enter_means_not_allowed() {
+        // `/root` is a folder of root that the other accounts cannot enter on the usual systems; where it is not so (the tests run as root,
+        // or the folder is open), there is nothing to check.
+        let helper = Path::new("/root/panpak-sandbox-helper");
+        let closed = fs::symlink_metadata("/root")
+            .is_ok_and(|m| m.uid() == 0 && m.mode() & 0o022 == 0)
+            && matches!(fs::symlink_metadata(helper), Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied);
+        if !closed {
+            return;
+        }
+        assert_eq!(super::helper_place(helper), super::Place::Hidden);
+        let t = std::env::temp_dir().join(format!("panpak-aahidden-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&t);
+        assert_eq!(
+            super::helper_state_at(helper, &t),
+            super::HelperState::NotLoaded
+        );
+        for (folder, name) in [
+            ("panpak-sandbox-helper.30", "panpak-sandbox-helper"),
+            ("panpak-bwrap.31", "panpak-bwrap"),
+            ("panpak-inner.32", "panpak-inner"),
+        ] {
+            let d = t.join(folder);
+            fs::create_dir_all(&d).unwrap();
+            fs::write(d.join("name"), format!("{name}\n")).unwrap();
+            fs::write(d.join("mode"), "enforce\n").unwrap();
+        }
+        assert_eq!(
+            super::helper_state_at(helper, &t),
+            super::HelperState::NotAllowed
+        );
+        fs::remove_dir_all(&t).unwrap();
+    }
+
+    #[test]
+    fn a_sandbox_helper_that_root_did_not_put_there_is_missing() {
+        // The tests run as an ordinary user: a file of this user is never one in place.
+        let t = std::env::temp_dir().join(format!("panpak-helper-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&t);
+        fs::create_dir_all(&t).unwrap();
+        let helper = t.join("sandbox-helper");
+        fs::write(&helper, b"#!/bin/sh\n").unwrap();
+        fs::set_permissions(&helper, fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(
+            super::helper_state_at(&helper, &t),
+            super::HelperState::Missing
+        );
+        assert_eq!(
+            super::helper_state_at(&t.join("none"), &t),
+            super::HelperState::Missing
+        );
+        // A file of root in a folder of root, and a link in a folder of root: only the file counts.
+        let root_file = |p: &&Path| {
+            fs::symlink_metadata(p)
+                .is_ok_and(|m| m.file_type().is_file() && m.uid() == 0 && m.mode() & 0o022 == 0)
+        };
+        if let Some(sh) = [
+            "/usr/bin/bash",
+            "/bin/bash",
+            "/usr/bin/dash",
+            "/usr/bin/env",
+        ]
+        .into_iter()
+        .map(Path::new)
+        .find(root_file)
+        {
+            assert!(super::helper_in_place(sh));
+            assert!(super::may_execute(sh));
+            // Without the profiles loaded (an empty folder), the state says so.
+            assert_eq!(
+                super::helper_state_at(sh, &t),
+                super::HelperState::NotLoaded
+            );
+        }
+        if let Some(link) = ["/usr/bin/sh", "/bin/sh", "/usr/bin/python3"]
+            .into_iter()
+            .map(Path::new)
+            .find(|p| fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink()))
+        {
+            // A link of root in a folder of root: a link in /tmp would stop at its folder, which every account may write.
+            assert!(!super::helper_in_place(link));
+        }
+        assert!(!super::helper_in_place(Path::new("/")));
+        fs::remove_dir_all(&t).unwrap();
+        // For every app but one with its own sandbox the choice is bwrap, whatever the system has.
+        assert_eq!(super::bwrap_for(false), BWRAP);
+    }
     use super::*;
     use std::os::unix::fs::PermissionsExt;
 
@@ -781,9 +1265,18 @@ mod tests {
 
     fn fake_bwrap(dir: &Path, script: &str) -> PathBuf {
         let p = dir.join("bwrap");
-        fs::write(&p, format!("#!/bin/sh\n{script}\n")).unwrap();
-        fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
+        write_script(&p, &format!("#!/bin/sh\n{script}\n"));
         p
+    }
+
+    /// Write a script that a test then runs, through `cp`: a descriptor open for writing on the file in this process could be copied into a child
+    /// that another test is starting at that moment, and the kernel refuses to run a file that some process has open for writing (`ETXTBSY`).
+    fn write_script(p: &Path, text: &str) {
+        let src = p.with_extension("src");
+        fs::write(&src, text).unwrap();
+        fs::set_permissions(&src, fs::Permissions::from_mode(0o755)).unwrap();
+        let ok = Command::new("cp").arg(&src).arg(p).status().unwrap();
+        assert!(ok.success());
     }
 
     #[test]
@@ -1016,11 +1509,10 @@ mod tests {
             ViewStatus::Usable
         );
         // AppArmor now blocks bubblewrap: the rule is on and the program fails as it does on Ubuntu.
-        fs::write(
+        write_script(
             &b,
             "#!/bin/sh\necho 'bwrap: setting up uid map: Permission denied' >&2\nexit 1\n",
-        )
-        .unwrap();
+        );
         fs::write(
             root.join("proc/sys/kernel/apparmor_restrict_unprivileged_userns"),
             "1\n",
@@ -1035,7 +1527,7 @@ mod tests {
             "a failure must not be kept"
         );
         // The view is back: the failure was not kept, so the next test sees it.
-        fs::write(&b, "#!/bin/sh\nexit 0\n").unwrap();
+        write_script(&b, "#!/bin/sh\nexit 0\n");
         assert_eq!(
             view_status_in(&b, Some(&cache), &root, true),
             ViewStatus::Usable,
@@ -1043,7 +1535,7 @@ mod tests {
         );
         assert!(cache.join("view-probe").exists());
         // A failure seen by a test that ignores the entry (doctor) removes the success kept before it.
-        fs::write(&b, "#!/bin/sh\necho 'bwrap: no' >&2\nexit 1\n").unwrap();
+        write_script(&b, "#!/bin/sh\necho 'bwrap: no' >&2\nexit 1\n");
         let line = fs::read_to_string(cache.join("view-probe")).unwrap();
         assert!(!view_status_in(&b, Some(&cache), &root, false).usable());
         assert!(

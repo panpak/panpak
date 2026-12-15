@@ -1,0 +1,34 @@
+panpak-mounttest-none compiled: a846e0eea14c7e0fd9fb425912075a6d4558e204f1399200b824660b8726b880  -
+=== panpak-mounttest-none: root, own mount namespace
+panpak-mounttest-none (enforce)
+mount: /mnt: cannot mount none read-only.
+       dmesg(1) may have more information after failed mount system call.
+[mount tmpfs: exit 32]
+mount: /mnt: bind /usr failed.
+       dmesg(1) may have more information after failed mount system call.
+[mount --bind: exit 32]
+panpak-mounttest-fstype compiled: 83986f64ab7bfb793d7648b19e66e8446444033f68fcbbeaabe2933d9bbe6f49  -
+=== panpak-mounttest-fstype: root, own mount namespace
+panpak-mounttest-fstype (enforce)
+[mount tmpfs: exit 0]
+[mount --bind: exit 0]
+panpak-mounttest-allowone compiled: cd402c6a7d48af4970849ed60d8a81adc30db8f62cea7b718f7a39354dc61fb4  -
+=== panpak-mounttest-allowone: root, own mount namespace
+panpak-mounttest-allowone (enforce)
+mount: /mnt: cannot mount none read-only.
+       dmesg(1) may have more information after failed mount system call.
+[mount tmpfs: exit 32]
+mount: /mnt: bind /usr failed.
+       dmesg(1) may have more information after failed mount system call.
+[mount --bind: exit 32]
+=== kernel log of AppArmor since the start
+2026-12-09T22:30:30+01:00 test-vm kernel: audit: type=1400 audit(1796851830.096:438): apparmor="STATUS" operation="profile_load" profile="unconfined" name="panpak-mounttest-none" pid=16978 comm="apparmor_parser"
+2026-12-09T22:30:30+01:00 test-vm kernel: audit: type=1400 audit(1796851830.117:439): apparmor="DENIED" operation="mount" class="mount" info="failed mntpnt match" error=-13 profile="panpak-mounttest-none" name="/mnt/" pid=16985 comm="mount" fstype="tmpfs" srcname="none"
+2026-12-09T22:30:30+01:00 test-vm kernel: audit: type=1400 audit(1796851830.117:440): apparmor="DENIED" operation="mount" class="mount" info="failed mntpnt match" error=-13 profile="panpak-mounttest-none" name="/mnt/" pid=16985 comm="mount" fstype="tmpfs" srcname="none" flags="ro"
+2026-12-09T22:30:30+01:00 test-vm kernel: audit: type=1400 audit(1796851830.119:441): apparmor="DENIED" operation="mount" class="mount" info="failed mntpnt match" error=-13 profile="panpak-mounttest-none" name="/mnt/" pid=16986 comm="mount" srcname="/usr/" flags="rw, bind"
+2026-12-09T22:30:30+01:00 test-vm kernel: audit: type=1400 audit(1796851830.134:442): apparmor="STATUS" operation="profile_remove" profile="unconfined" name="panpak-mounttest-none" pid=16989 comm="apparmor_parser"
+2026-12-09T22:30:30+01:00 test-vm kernel: audit: type=1400 audit(1796851830.149:443): apparmor="STATUS" operation="profile_load" profile="unconfined" name="panpak-mounttest-fstype" pid=16992 comm="apparmor_parser"
+2026-12-09T22:30:30+01:00 test-vm kernel: audit: type=1400 audit(1796851830.193:444): apparmor="STATUS" operation="profile_remove" profile="unconfined" name="panpak-mounttest-fstype" pid=17003 comm="apparmor_parser"
+2026-12-09T22:30:30+01:00 test-vm kernel: audit: type=1400 audit(1796851830.210:445): apparmor="STATUS" operation="profile_load" profile="unconfined" name="panpak-mounttest-allowone" pid=17006 comm="apparmor_parser"
+2026-12-09T22:30:30+01:00 test-vm kernel: audit: type=1400 audit(1796851830.233:446): apparmor="DENIED" operation="mount" class="mount" info="failed mntpnt match" error=-13 profile="panpak-mounttest-allowone" name="/mnt/" pid=17013 comm="mount" fstype="tmpfs" srcname="none"
+2026-12-09T22:30:30+01:00 test-vm kernel: audit: type=1400 audit(1796851830.233:447): apparmor="DENIED" operation="mount" class="mount" info="failed mntpnt match" error=-13 profile="panpak-mounttest-allowone" name="/mnt/" pid=17013 comm="mount" fstype="tmpfs" srcname="none" flags="ro"

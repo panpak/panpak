@@ -284,6 +284,18 @@ msgstr "La protezione delle pagine web di {name} non è attiva. Per attivarla, P
 msgid "Start without protection"
 msgstr "Avvia senza protezione"
 
+msgid "{name} needs a permission to protect its web pages"
+msgstr "{name} ha bisogno di un permesso per proteggere le pagine web"
+
+msgid "{name} protects the web pages it opens with a protection of its own. On Ubuntu, it needs an authorization from the system for your account to work inside Panpak: you will be asked for your password."
+msgstr "{name} protegge le pagine web che apre con una protezione sua. Su Ubuntu, per farla funzionare dentro Panpak serve un'autorizzazione del sistema per il tuo account: ti verrà chiesta la password."
+
+msgid "Without it, {name} can start only without that protection: its web pages have Panpak's protection alone. \"Start without protection\" is for this start only."
+msgstr "Senza, {name} può partire solo senza quella protezione: le sue pagine web hanno soltanto la protezione di Panpak. \"Avvia senza protezione\" vale solo per questo avvio."
+
+msgid "Allow"
+msgstr "Dai il permesso"
+
 msgid "{name} started without its web page protection, for this start only."
 msgstr "{name} avviata senza la protezione delle pagine web, solo per questo avvio."
 
@@ -316,6 +328,30 @@ msgstr "manca la vista isolata"
 
 msgid "the system does not allow a user namespace in the view"
 msgstr "il sistema non permette uno spazio utente nella vista"
+
+msgid "the sandbox helper is not installed"
+msgstr "il sandbox helper non è installato"
+
+msgid "the profiles of the sandbox helper are not loaded"
+msgstr "i profili del sandbox helper non sono caricati"
+
+msgid "this account cannot use the sandbox helper"
+msgstr "questo account non può usare il sandbox helper"
+
+msgid "To allow this account: {command}"
+msgstr "Per permetterlo a questo account: {command}"
+
+msgid "Sandbox helper, accounts that can use it: {accounts}"
+msgstr "Sandbox helper, account che possono usarlo: {accounts}"
+
+msgid "group {name}"
+msgstr "gruppo {name}"
+
+msgid "every account"
+msgstr "ogni account"
+
+msgid "account {uid} (no longer exists)"
+msgstr "account {uid} (non esiste più)"
 
 msgid "Can protect the web pages it opens, isolating them from the rest of the app and of the computer."
 msgstr "Può proteggere le pagine web che apre, isolandole dal resto dell'app e del computer."

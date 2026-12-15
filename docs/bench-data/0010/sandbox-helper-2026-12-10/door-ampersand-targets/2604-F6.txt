@@ -1,0 +1,11 @@
+=== /usr/bin/bwrap run directly
+child: bwrap//&unpriv_bwrap (enforce)
+bwrap 3223: cat: /proc/3223/attr/apparmor/current: No such file or directory
+[exit 0]
+$ /usr/bin/bwrap --ro-bind / / --proc /proc --dev /dev --tmpfs /tmp --tmpfs /mnt --unshare-user --unshare-net /bin/sh -c printf "child: "; cat /proc/self/attr/apparmor/current; unshare -Ur true; echo "[unshare -Ur in the child: exit $?]"
+child: bwrap//&unpriv_bwrap (enforce)
+unshare: write failed /proc/self/uid_map: Operation not permitted
+[unshare -Ur in the child: exit 1]
+[exit 0]
+=== kernel log (AppArmor, audit suppression) since the start of the step
+apparmor="DENIED" operation="capable" class="cap" profile="unpriv_bwrap" pid=3232 comm="unshare" capability=21  capname="sys_admin"

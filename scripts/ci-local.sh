@@ -101,7 +101,7 @@ if [ "$level" = quick ]; then
 	# The list must be read for sure: a base that is not a commit, or has no merge base with HEAD, or a git diff that fails, is a doubt.
 	if git rev-parse --verify --quiet "$base^{commit}" >/dev/null && git merge-base "$base" HEAD >/dev/null 2>&1 &&
 		changed_all=$(set -o pipefail; git diff -z --name-only --no-renames "$base...HEAD" 2>/dev/null | tr '\0' '\n'); then
-		compiled=$(printf '%s\n' "$changed_all" | grep -E '\.rs$|(^|/)(Cargo\.(toml|lock)|build\.rs|rust-toolchain\.toml|about\.toml)$|^(panpak|panpak-core|panpak-stub|panpak-icon|testsupport|fuzz|po|data|\.cargo)/|^scripts/(zig-cc|zig-ar|zig-env\.sh|code-epoch\.sh|repro-build\.sh|ci-local\.sh|ci-changes\.sh)$|^tools/requirements-zig\.txt$|^(LICENSE-APACHE|LICENSE-MIT|NOTICE|THIRD-PARTY-LICENSES|REPRODUCIBLE-HASHES\.md|README\.md|docs/ERRORS\.md)$' | head -n 1 || true)
+		compiled=$(printf '%s\n' "$changed_all" | grep -E '\.rs$|(^|/)(Cargo\.(toml|lock)|build\.rs|rust-toolchain\.toml|about\.toml)$|^(panpak|panpak-core|panpak-stub|panpak-icon|panpak-sandbox-helper|testsupport|fuzz|po|data|\.cargo)/|^scripts/(zig-cc|zig-ar|zig-env\.sh|code-epoch\.sh|repro-build\.sh|ci-local\.sh|ci-changes\.sh)$|^tools/requirements-zig\.txt$|^(LICENSE-APACHE|LICENSE-MIT|NOTICE|THIRD-PARTY-LICENSES|REPRODUCIBLE-HASHES\.md|README\.md|docs/ERRORS\.md)$' | head -n 1 || true)
 	else
 		unreadable=true
 		compiled="the changed files of $base...HEAD could not be read"
@@ -273,7 +273,7 @@ fi
 if [ "$level" = round ]; then
 	step "build for the tests that start the programs (debug, musl)" lowrun cargo build --locked --target x86_64-unknown-linux-musl -p panpak -p panpak-stub
 	crates=()
-	for c in panpak-core panpak-stub panpak panpak-icon; do
+	for c in panpak-core panpak-stub panpak panpak-icon panpak-sandbox-helper; do
 		# po/ is compiled into panpak-core, testsupport/ and data/ into every test binary.
 		printf '%s\n' "$changed" | grep -qE "^($c|po|testsupport|data)/" && crates+=(-p "$c")
 	done
@@ -298,7 +298,7 @@ if [ "$level" = round ]; then
 		esac
 	done
 	# What the round did not test: the full run does.
-	untested=$(printf '%s\n' "$changed" | grep -vE '^(panpak-core|panpak-stub|panpak|panpak-icon|po|testsupport|data)/|\.md$|^docs/|^tests/apps/' | grep -vxF -f <(printf '%s' "$ran") || true)
+	untested=$(printf '%s\n' "$changed" | grep -vE '^(panpak-core|panpak-stub|panpak|panpak-icon|panpak-sandbox-helper|po|testsupport|data)/|\.md$|^docs/|^tests/apps/' | grep -vxF -f <(printf '%s' "$ran") || true)
 	[ -z "$untested" ] || echo "ci-local: changed and not tested by this round: $(printf '%s' "$untested" | tr '\n' ' ')" >&2
 	# The scripts and tests of the app harness that changed.
 	if printf '%s\n' "$changed" | grep -q '^tests/apps/'; then

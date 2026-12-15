@@ -96,6 +96,21 @@ const ENOSYS: u32 = libc::ENOSYS as u32;
 /// x86_64 and aarch64 (the shared table of new calls); the `libc` crate does not have it for these two yet.
 const SYS_OPEN_TREE_ATTR: i64 = 467;
 
+/// The eight calls of the new mount API: `open_tree`, `move_mount`, `fsopen`, `fsconfig`, `fsmount`, `fspick`, `mount_setattr` and
+/// `open_tree_attr` (428 to 433, 442 and 467 on x86_64 and aarch64). One list for the two filters that refuse them: the filter of every app
+/// (`RULES`, where each of them returns `ENOSYS`) and the filter of the sandbox helper ([`build_sandbox_helper`]). AppArmor does not mediate
+/// these calls, so under a profile with `sys_admin` only a filter closes them (decision 0010).
+pub const NEW_MOUNT_API: [i64; 8] = [
+    libc::SYS_open_tree,
+    libc::SYS_move_mount,
+    libc::SYS_fsopen,
+    libc::SYS_fsconfig,
+    libc::SYS_fsmount,
+    libc::SYS_fspick,
+    libc::SYS_mount_setattr,
+    SYS_OPEN_TREE_ATTR,
+];
+
 /// How a call is judged.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Check {
@@ -532,6 +547,43 @@ pub fn build_allowlist(allowed: &[i64]) -> Result<Vec<Insn>> {
         return Err(coded(ErrorCode::E3002, "seccomp program too long"));
     }
     Ok(p)
+}
+
+/// The filter of the sandbox helper (PANPAK-FORMAT.md §9.10), which stays on bubblewrap and on every process of the view below it, before the
+/// filter of the app is added: a call of another architecture is refused with `EPERM`; the calls of [`NEW_MOUNT_API`] return `ENOSYS`, on
+/// x86_64 also with the x32 bit; every other call passes. `ENOSYS` and not `EPERM`: bubblewrap 0.13 or later goes back to `mount(2)` only on
+/// `ENOSYS`.
+pub fn build_sandbox_helper() -> Result<Vec<Insn>> {
+    if NATIVE_ARCH == 0 {
+        return Err(coded(
+            ErrorCode::E3002,
+            "the seccomp filter does not cover this architecture",
+        ));
+    }
+    let mut p = vec![
+        stmt(BPF_LD_W_ABS, OFF_ARCH),
+        jump(BPF_JEQ_K, NATIVE_ARCH, 1, 0),
+        ret_errno(EPERM),
+        stmt(BPF_LD_W_ABS, OFF_NR),
+    ];
+    // An x32 call arrives with the x86_64 architecture and the bit set in its number: without the bit it is compared as the native call.
+    #[cfg(target_arch = "x86_64")]
+    p.push(stmt(BPF_ALU_AND_K, !X32_BIT));
+    let n = NEW_MOUNT_API.len();
+    for (i, nr) in NEW_MOUNT_API.iter().enumerate() {
+        let nr = u32::try_from(*nr)
+            .map_err(|_| coded(ErrorCode::E3002, "bad system call number in the mount list"))?;
+        // To the `ENOSYS` return: past the compares that follow and the `ret` of allow.
+        p.push(jump(BPF_JEQ_K, nr, (n - i) as u8, 0));
+    }
+    p.push(stmt(BPF_RET_K, SECCOMP_RET_ALLOW));
+    p.push(ret_errno(ENOSYS));
+    Ok(p)
+}
+
+/// Set `no_new_privs` and install the filter of the sandbox helper on this process (see [`build_sandbox_helper`]).
+pub fn install_sandbox_helper() -> Result<()> {
+    install_program(&build_sandbox_helper()?)
 }
 
 /// Install an allow list on this process (see `build_allowlist`).
@@ -1158,6 +1210,120 @@ mod tests {
         for nr in [428, 429, 430, 431, 432, 433, 442, 467] {
             assert_eq!(judge(nr, [0; 6]), errno(ENOSYS), "call {nr}");
         }
+    }
+
+    #[test]
+    fn the_list_of_the_new_mount_api_is_the_one_that_the_filter_of_the_app_refuses() {
+        let mut in_rules: Vec<i64> = all_rules()
+            .filter(|r| r.why.starts_with("new mount API"))
+            .map(|r| r.nr)
+            .collect();
+        let mut list = NEW_MOUNT_API.to_vec();
+        in_rules.sort_unstable();
+        list.sort_unstable();
+        assert_eq!(in_rules, list);
+        assert_eq!(list, [428, 429, 430, 431, 432, 433, 442, 467]);
+        for nr in NEW_MOUNT_API {
+            assert_eq!(judge(nr, [0; 6]), errno(ENOSYS), "call {nr}");
+        }
+    }
+
+    #[test]
+    fn the_filter_of_the_sandbox_helper_closes_the_new_mount_api_and_nothing_else() {
+        let p = build_sandbox_helper().unwrap();
+        let helper = |arch: u32, nr: u32| run(&p, arch, nr, [0; 6]);
+        for nr in [428u32, 429, 430, 431, 432, 433, 442, 467] {
+            assert_eq!(helper(NATIVE_ARCH, nr), errno(ENOSYS), "call {nr}");
+            #[cfg(target_arch = "x86_64")]
+            assert_eq!(
+                helper(NATIVE_ARCH, nr | X32_BIT),
+                errno(ENOSYS),
+                "x32 call {nr}"
+            );
+        }
+        // What bubblewrap and the app need (mount(2) for the fallback, the namespaces, chroot) passes: the profiles and the filter of the app judge it.
+        for nr in [
+            libc::SYS_mount,
+            libc::SYS_umount2,
+            libc::SYS_pivot_root,
+            libc::SYS_unshare,
+            libc::SYS_clone,
+            libc::SYS_clone3,
+            libc::SYS_chroot,
+            libc::SYS_getpid,
+            libc::SYS_execve,
+            434, // pidfd_open, the first number after the list that is not in it
+            441, // epoll_pwait2
+            443, // landlock_create_ruleset
+        ] {
+            assert_eq!(
+                helper(NATIVE_ARCH, nr as u32),
+                SECCOMP_RET_ALLOW,
+                "call {nr}"
+            );
+        }
+        #[cfg(target_arch = "x86_64")]
+        assert_eq!(
+            helper(NATIVE_ARCH, libc::SYS_getpid as u32 | X32_BIT),
+            SECCOMP_RET_ALLOW
+        );
+        // Another architecture: refused whatever the call (0x40000003 is AUDIT_ARCH_I386).
+        assert_eq!(helper(0x4000_0003, libc::SYS_getpid as u32), errno(EPERM));
+        assert_eq!(helper(0x4000_0003, 428), errno(EPERM));
+        assert!(p.len() < 20, "{} instructions", p.len());
+    }
+
+    /// The real filter of the sandbox helper, installed in a child process: the kernel gives the same answers as the interpreter.
+    #[test]
+    fn the_installed_filter_of_the_sandbox_helper_returns_enosys_for_the_new_mount_api() {
+        if !kernel_supports() {
+            return;
+        }
+        let prog = build_sandbox_helper().unwrap();
+        // SAFETY: fork in a test; the child makes system calls only and leaves with _exit.
+        let pid = unsafe { libc::fork() };
+        assert!(pid >= 0);
+        if pid == 0 {
+            let code = (|| -> i32 {
+                if install_program(&prog).is_err() {
+                    return 10;
+                }
+                let errno = || std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
+                for (i, nr) in NEW_MOUNT_API.iter().enumerate() {
+                    // SAFETY: the call is refused by the filter before the kernel reads its (null) arguments.
+                    if unsafe { libc::syscall(*nr, 0, 0, 0, 0, 0) } != -1 || errno() != libc::ENOSYS
+                    {
+                        return 20 + i as i32;
+                    }
+                }
+                // SAFETY: calls without side effects.
+                unsafe {
+                    if libc::getpid() <= 0 {
+                        return 30;
+                    }
+                    // mount(2) reaches the kernel, which refuses it for another reason (no capability, or a null source).
+                    if libc::mount(
+                        std::ptr::null(),
+                        std::ptr::null(),
+                        std::ptr::null(),
+                        0,
+                        std::ptr::null(),
+                    ) != -1
+                        || errno() == libc::ENOSYS
+                    {
+                        return 31;
+                    }
+                }
+                0
+            })();
+            // SAFETY: leave the child without running the destructors of the test harness.
+            unsafe { libc::_exit(code) };
+        }
+        let mut status = 0;
+        // SAFETY: wait for the child made above.
+        unsafe { libc::waitpid(pid, &mut status, 0) };
+        assert!(libc::WIFEXITED(status), "status {status}");
+        assert_eq!(libc::WEXITSTATUS(status), 0, "the step that failed");
     }
 
     #[test]

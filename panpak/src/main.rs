@@ -18,6 +18,7 @@ mod families;
 mod floorcheck;
 mod gc;
 mod happy;
+mod helper_install;
 mod icons;
 mod protected;
 mod ranges;
@@ -4685,6 +4686,13 @@ fn cmd_install_runtime(src: &Path, release_key: Option<&str>, allow_unsigned: bo
             install_file_atomically(&cli, &dsk::stable_panpak(&store), 0o755)?;
             // The next command asks the new copy what it is.
             let _ = fs::remove_file(store_copy_version_path(&store));
+            if let Ok(helper) = find_in(&stage, "panpak-sandbox-helper") {
+                install_file_atomically(
+                    &helper,
+                    &dsk::stable_panpak(&store).with_file_name("panpak-sandbox-helper"),
+                    0o755,
+                )?;
+            }
         }
         Err(_) => eprintln!(
             "NOTE: the release has no panpak binary; {} stays as it is",
@@ -4836,6 +4844,15 @@ fn cmd_release(
         hdr.set_mtime(mtime);
         hdr.set_cksum();
         ar.append_data(&mut hdr, format!("{top}/VERSION"), version.as_bytes())?;
+        // The sandbox helper of Ubuntu, when it was built (`build.sh` builds it): `install-runtime` puts it beside the stored panpak.
+        if let Ok(data) = fs::read(rel.join("panpak-sandbox-helper")) {
+            let mut hdr = tar::Header::new_gnu();
+            hdr.set_size(data.len() as u64);
+            hdr.set_mode(0o755);
+            hdr.set_mtime(mtime);
+            hdr.set_cksum();
+            ar.append_data(&mut hdr, format!("{top}/panpak-sandbox-helper"), &data[..])?;
+        }
         ar.into_inner()?.finish()?;
     }
     let tar_bytes = fs::read(&tar_path)?;
@@ -6532,6 +6549,56 @@ fn cmd_own_sandbox_ask(app_id: &str) -> Result<bool> {
     ))
 }
 
+/// `panpak own-sandbox-allow <app-id>`: the variant of the dialog of the system permission (PANPAK-FORMAT.md §9.10), "Allow" (the first button) and "Start
+/// without protection". The status: 0 when the permission was given and the sandbox helper is now usable (the start goes on through it), 3 for "Start without
+/// protection", 4 when the app does not start (the window closed, nothing to ask with, the password not given, a step that failed), 5 when there is nothing
+/// to ask (no sandbox helper comes with this panpak and none is installed). The stub takes any status but 0, 3 and 4 as "not asked", as with a `panpak`
+/// that does not know this command.
+fn cmd_own_sandbox_allow(app_id: &str) -> Result<i32> {
+    use panpak_core::i18n::{fill, tr};
+    use panpak_core::messages as m;
+    panpak_core::validate_app_id(app_id)?;
+    let store = store_dir()?;
+    let Some(man) = installed_manifest(&store.join("apps").join(app_id)) else {
+        return Ok(4);
+    };
+    // Where the sandbox helper is missing, "Allow" needs the one that comes with this panpak: without it there is nothing to ask.
+    let helper = helper_install::helper_source();
+    if helper.is_none() && panpak_core::helper_state() == panpak_core::HelperState::Missing {
+        eprintln!("panpak: the sandbox helper does not come with this panpak (panpak-sandbox-helper beside it)");
+        return Ok(5);
+    }
+    let name: String = man.app.name.chars().filter(|c| !c.is_control()).collect();
+    let with = |id| fill(&tr(id), &[("name", name.clone())]);
+    let text = format!(
+        "{}\n\n{}",
+        with(m::OWN_SANDBOX_PERMISSION_TEXT),
+        with(m::OWN_SANDBOX_PERMISSION_BELOW)
+    );
+    let choice = crate::dialog::ask_choice(
+        &with(m::OWN_SANDBOX_PERMISSION_TITLE),
+        &text,
+        &tr(m::OWN_SANDBOX_ALLOW),
+        &tr(m::OWN_SANDBOX_START_WITHOUT),
+    );
+    match choice {
+        crate::dialog::Choice::Second => return Ok(3),
+        crate::dialog::Choice::Nothing => return Ok(4),
+        crate::dialog::Choice::First => {}
+    }
+    if let Err(e) = helper_install::run(helper.as_deref()) {
+        eprintln!("panpak: {}", panpak_core::err_text(&e));
+        return Ok(4);
+    }
+    match panpak_core::helper_state() {
+        panpak_core::HelperState::Usable => Ok(0),
+        s => {
+            eprintln!("panpak: the sandbox helper is still not usable after the step ({s:?})");
+            Ok(4)
+        }
+    }
+}
+
 /// `panpak identity-lost <app-id>` (started detached by the stub, never by a person): the question that the person sees once for an app that the desktop no
 /// longer knows (see `panpak_core::desktop::identity_problem`): put the entry back, or keep the app out of the menu and keep all its functions. Without a
 /// window tool or a display the question is a notification with two buttons; with nothing to ask with, nothing happens, and `panpak doctor` still says it.
@@ -6749,6 +6816,16 @@ fn ensure_stable_panpak(store: &Path) -> Result<bool> {
                 eprintln!("NOTE: {} does not say its version: it is not replaced; `panpak install-runtime <release.tar.gz> --release-key <key>` updates it", dest.display())
             }
         },
+    }
+    // The sandbox helper of Ubuntu that comes with this panpak goes beside the copy too, for the dialog of the system permission (PANPAK-FORMAT.md §9.10),
+    // when the copy was written now or has none beside it.
+    let helper = me.with_file_name("panpak-sandbox-helper");
+    let helper_dest = dest.with_file_name("panpak-sandbox-helper");
+    if fs::symlink_metadata(&helper).is_ok_and(|m| m.file_type().is_file())
+        && (wrote || fs::symlink_metadata(&helper_dest).is_err())
+        && fs::canonicalize(&me).ok() != fs::canonicalize(&dest).ok()
+    {
+        install_file_atomically(&helper, &helper_dest, 0o755)?;
     }
     Ok(wrote)
 }
@@ -7489,16 +7566,20 @@ fn install_not_working_text(
 }
 
 /// The line of `doctor` for the apps with their own sandbox (PANPAK-FORMAT.md §9.10): available when the isolated view works and, in a view, the test child
-/// of every profile can make its namespaces (this program, run in the view by bwrap with `own-sandbox-probe`).
+/// of every profile can make its namespaces (this program, run in the view by bwrap with `own-sandbox-probe`). Where AppArmor restricts user namespaces, the
+/// cause is the state of the sandbox helper when it is not usable; wherever its folder is there, a second line says which accounts may run it.
 fn own_sandbox_doctor_line(view: bool) {
     use panpak_core::i18n::{fill, tr};
     use panpak_core::messages as m;
-    let cause = if !view {
-        Some(m::DOCTOR_OWN_SANDBOX_NO_VIEW)
-    } else if !own_sandbox_probe_in_view() {
-        Some(m::DOCTOR_OWN_SANDBOX_NO_USERNS)
-    } else {
-        None
+    use panpak_core::HelperState;
+    let helper = panpak_core::userns_restricted().then(panpak_core::helper_state);
+    let cause = match helper {
+        _ if !view => Some(m::DOCTOR_OWN_SANDBOX_NO_VIEW),
+        Some(HelperState::Missing) => Some(m::DOCTOR_OWN_SANDBOX_HELPER_MISSING),
+        Some(HelperState::NotLoaded) => Some(m::DOCTOR_OWN_SANDBOX_HELPER_NOT_LOADED),
+        Some(HelperState::NotAllowed) => Some(m::DOCTOR_OWN_SANDBOX_HELPER_NOT_ALLOWED),
+        _ if !own_sandbox_probe_in_view() => Some(m::DOCTOR_OWN_SANDBOX_NO_USERNS),
+        _ => None,
     };
     match cause {
         None => println!("OK   {}", tr(m::DOCTOR_OWN_SANDBOX_AVAILABLE)),
@@ -7510,14 +7591,115 @@ fn own_sandbox_doctor_line(view: bool) {
             )
         ),
     }
+    if let Some(access) = panpak_core::helper_access() {
+        let accounts = helper_accounts_text(
+            panpak_core::i18n::current(),
+            &access,
+            account_name,
+            group_name,
+        );
+        println!(
+            "     {}",
+            fill(&tr(m::DOCTOR_HELPER_ACCOUNTS), &[("accounts", accounts)])
+        );
+    }
+    if view && helper == Some(HelperState::NotAllowed) {
+        // SAFETY: getuid has no failure case.
+        let me = account_name(unsafe { libc::getuid() }).unwrap_or_else(|| "$USER".to_string());
+        let dir = Path::new(panpak_core::SANDBOX_HELPER)
+            .parent()
+            .unwrap_or(Path::new("/"));
+        // The mask stays `--x` (approved 2026-12-15): without it setfacl would give back the rights of an entry that the mask cut.
+        let command = format!(
+            "sudo setfacl -m u:{me}:x,m::x {} {}",
+            dir.display(),
+            panpak_core::SANDBOX_HELPER
+        );
+        println!(
+            "     {}",
+            fill(&tr(m::DOCTOR_HELPER_ALLOW), &[("command", command)])
+        );
+    }
+}
+
+/// The list of the line "accounts that can use it" of `doctor`: root first, then the accounts and the groups with an entry, by name (an account
+/// that no longer exists by its number, said so); "every account" alone when every other account may.
+fn helper_accounts_text(
+    lang: Option<&panpak_core::i18n::Catalog>,
+    access: &panpak_core::HelperAccess,
+    user: impl Fn(u32) -> Option<String>,
+    group: impl Fn(u32) -> Option<String>,
+) -> String {
+    use panpak_core::i18n::fill;
+    use panpak_core::messages as m;
+    let tr = |id| panpak_core::i18n::tr_in(lang, id);
+    if access.others {
+        return tr(m::DOCTOR_HELPER_EVERY_ACCOUNT).into_owned();
+    }
+    let mut out = vec![user(0).unwrap_or_else(|| "root".to_string())];
+    for &u in access.users.iter().filter(|u| **u != 0) {
+        out.push(
+            user(u).unwrap_or_else(|| fill(&tr(m::DOCTOR_HELPER_GONE), &[("uid", u.to_string())])),
+        );
+    }
+    for &g in &access.groups {
+        let name = group(g).unwrap_or_else(|| g.to_string());
+        out.push(fill(&tr(m::DOCTOR_HELPER_GROUP), &[("name", name)]));
+    }
+    out.join(", ")
+}
+
+/// The name of an account, from the system's list of accounts; `None` when no account has this number.
+fn account_name(uid: u32) -> Option<String> {
+    let mut buf = vec![0u8; 16384];
+    // SAFETY: an all-zero passwd is a valid value for the call to fill.
+    let mut pw: libc::passwd = unsafe { std::mem::zeroed() };
+    let mut out: *mut libc::passwd = std::ptr::null_mut();
+    // SAFETY: a passwd, a buffer of the length given and a result pointer, all alive to the end of the call; the name is read only on success.
+    let rc =
+        unsafe { libc::getpwuid_r(uid, &mut pw, buf.as_mut_ptr().cast(), buf.len(), &mut out) };
+    if rc != 0 || out.is_null() || pw.pw_name.is_null() {
+        return None;
+    }
+    // SAFETY: on success pw_name points to a NUL-terminated string inside `buf`, still alive.
+    let name = unsafe { std::ffi::CStr::from_ptr(pw.pw_name) };
+    Some(
+        name.to_string_lossy()
+            .chars()
+            .filter(|c| !c.is_control())
+            .collect(),
+    )
+}
+
+/// The name of a group, from the system's list of groups; `None` when no group has this number.
+fn group_name(gid: u32) -> Option<String> {
+    let mut buf = vec![0u8; 65536];
+    // SAFETY: an all-zero group is a valid value for the call to fill.
+    let mut gr: libc::group = unsafe { std::mem::zeroed() };
+    let mut out: *mut libc::group = std::ptr::null_mut();
+    // SAFETY: a group, a buffer of the length given and a result pointer, all alive to the end of the call; the name is read only on success.
+    let rc =
+        unsafe { libc::getgrgid_r(gid, &mut gr, buf.as_mut_ptr().cast(), buf.len(), &mut out) };
+    if rc != 0 || out.is_null() || gr.gr_name.is_null() {
+        return None;
+    }
+    // SAFETY: on success gr_name points to a NUL-terminated string inside `buf`, still alive.
+    let name = unsafe { std::ffi::CStr::from_ptr(gr.gr_name) };
+    Some(
+        name.to_string_lossy()
+            .chars()
+            .filter(|c| !c.is_control())
+            .collect(),
+    )
 }
 
 /// The test child in a view of its own: the user and PID namespaces of the view, the system read-only, and this program run in it with `own-sandbox-probe`.
+/// The view is built as the one of such an app: through the sandbox helper where it is usable.
 fn own_sandbox_probe_in_view() -> bool {
     let Ok(me) = std::env::current_exe() else {
         return false;
     };
-    std::process::Command::new(panpak_core::BWRAP)
+    std::process::Command::new(panpak_core::bwrap_for(true))
         .args([
             "--unshare-user",
             "--unshare-pid",
@@ -10599,6 +10781,12 @@ fn real_main() -> Result<()> {
             let start_without = cmd_own_sandbox_ask(args.get(2).ok_or_else(|| coded(ErrorCode::E5002, "own-sandbox-ask <app-id>"))?)?;
             std::process::exit(if start_without { 0 } else { 1 })
         }
+        // Run by the stub (never by a person) before the start of an app with `inner_sandbox` where the sandbox helper is not usable: the variant of the
+        // dialog of the system permission (PANPAK-FORMAT.md §9.10). The status is the answer for the stub (`OwnSandboxAnswer`).
+        Some("own-sandbox-allow") => {
+            let answer = cmd_own_sandbox_allow(args.get(2).ok_or_else(|| coded(ErrorCode::E5002, "own-sandbox-allow <app-id>"))?)?;
+            std::process::exit(answer)
+        }
         Some("start-failed") => {
             let usage = || coded(ErrorCode::E5002, "start-failed <app-id> <reason> | start-failed <app-id> blocked <text>");
             let id = args.get(2).ok_or_else(usage)?;
@@ -10854,6 +11042,40 @@ fn real_main() -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn doctor_names_the_accounts_that_may_run_the_sandbox_helper() {
+        use panpak_core::HelperAccess;
+        let user = |u: u32| match u {
+            0 => Some("root".to_string()),
+            1000 => Some("alice".to_string()),
+            _ => None,
+        };
+        let group = |g: u32| (g == 4).then(|| "adm".to_string());
+        let a = |users: Vec<u32>, groups: Vec<u32>, others: bool| HelperAccess {
+            users,
+            groups,
+            others,
+        };
+        let en = |access: &HelperAccess| super::helper_accounts_text(None, access, user, group);
+        assert_eq!(en(&a(vec![], vec![], false)), "root");
+        assert_eq!(en(&a(vec![1000], vec![], false)), "root, alice");
+        assert_eq!(
+            en(&a(vec![0, 1000, 1003], vec![4], false)),
+            "root, alice, account 1003 (no longer exists), group adm"
+        );
+        assert_eq!(en(&a(vec![1000], vec![], true)), "every account");
+        let it = panpak_core::i18n::pick(&["it"], panpak_core::i18n::catalogs());
+        assert!(it.is_some());
+        assert_eq!(
+            super::helper_accounts_text(it, &a(vec![1003], vec![4], false), user, group),
+            "root, account 1003 (non esiste pi\u{f9}), gruppo adm"
+        );
+        assert_eq!(
+            super::helper_accounts_text(it, &a(vec![], vec![], true), user, group),
+            "ogni account"
+        );
+    }
     #[test]
     fn the_lines_of_inspect_for_an_app_with_its_own_sandbox() {
         use panpak_core::inner_sandbox::Running;

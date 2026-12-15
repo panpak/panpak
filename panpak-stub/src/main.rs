@@ -3268,6 +3268,13 @@ fn real_main() -> Result<()> {
     // The filtered session bus takes 15 to 25 ms to come up (a systemd scope, the proxy): its checks are made now and
     // the rest runs on a thread while the package is verified, the view is made and the app is prepared.
     let view_usable = panpak_core::view_status().usable();
+    // The dialog of the system permission comes before the D-Bus layer below and the view: "Start without protection" starts this stub again,
+    // and they are not left behind (the background work and the theme query above run again).
+    own_sandbox_permission(
+        &man,
+        &pkg,
+        view_usable && !std::env::var_os("PANPAK_SOCKET_PROBE").is_some_and(|v| !v.is_empty()),
+    );
     // Filled in below, when the folders the app can write are known; the file dialog reads it (links in those folders are not trusted).
     let writable_roots: std::sync::Arc<std::sync::OnceLock<Vec<PathBuf>>> = Default::default();
     let dbus_early = std::env::var_os("XDG_RUNTIME_DIR")
@@ -4010,16 +4017,65 @@ fn own_sandbox_not_on(
         if !again {
             std::process::exit(1);
         }
-        let mut args = std::env::args_os();
-        let arg0 = args.next().unwrap_or_default();
-        let err = Command::new("/proc/self/exe")
-            .arg0(arg0)
-            .args(args)
-            .env(WITHOUT_OWN_SANDBOX, "1")
-            .exec();
-        eprintln!("panpak: cannot start again: {err}");
-        std::process::exit(1);
+        start_again_without_own_sandbox()
     })
+}
+
+/// This stub again with the same arguments and `WITHOUT_OWN_SANDBOX`, for that start only ("Start without protection").
+fn start_again_without_own_sandbox() -> ! {
+    let mut args = std::env::args_os();
+    let arg0 = args.next().unwrap_or_default();
+    let err = Command::new("/proc/self/exe")
+        .arg0(arg0)
+        .args(args)
+        .env(WITHOUT_OWN_SANDBOX, "1")
+        .exec();
+    eprintln!("panpak: cannot start again: {err}");
+    std::process::exit(1);
+}
+
+/// Before the start of an app with its own sandbox in the view, where AppArmor restricts user namespaces and the sandbox helper is not usable
+/// (rows 2 and 3 of the table of PANPAK-FORMAT.md §9.10): the variant of the dialog of the system permission, through the `panpak` of the store.
+/// "Allow" gives the permission with one password and the start goes on through the sandbox helper; "Start without protection" starts this
+/// stub again for that start only; a closed window, a password not given or a step that failed end the start. A package that is not installed,
+/// or a `panpak` that does not know the dialog, is not asked: the start goes on, and fails as before.
+fn own_sandbox_permission(man: &panpak_core::Manifest, pkg: &Path, in_view: bool) {
+    if !in_view
+        || panpak_core::inner_sandbox::of(man).is_none()
+        || ASKED_WITHOUT_OWN_SANDBOX.get().copied().unwrap_or(false)
+        || !panpak_core::userns_restricted()
+        || panpak_core::helper_state() == panpak_core::HelperState::Usable
+    {
+        return;
+    }
+    let Some((panpak, id)) = installed_panpak(pkg) else {
+        return;
+    };
+    stage("own sandbox: asking for the system permission");
+    // The terminal says it too: without a window (no display, no tool) or with the window closed the start ends after this line.
+    {
+        use panpak_core::{
+            i18n::{fill, tr},
+            messages as m,
+        };
+        let name: String = man.app.name.chars().filter(|c| !c.is_control()).collect();
+        eprintln!(
+            "panpak: {}",
+            fill(&tr(m::OWN_SANDBOX_PERMISSION_TITLE), &[("name", name)])
+        );
+    }
+    let answer = Command::new(&panpak)
+        .args(["own-sandbox-allow", &id])
+        .stdin(std::process::Stdio::null())
+        .status()
+        .ok()
+        .and_then(|s| s.code());
+    match answer {
+        Some(0) => stage("own sandbox: the system permission was given"),
+        Some(3) => start_again_without_own_sandbox(),
+        Some(4) => std::process::exit(1),
+        _ => {}
+    }
 }
 
 /// A start after "Start without protection" (`WITHOUT_OWN_SANDBOX` is 1): for this start the app has no profile (no shape, no right on `/proc`: the filter and the
@@ -4454,6 +4510,9 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         tree_link: Some(ctx.tree.to_path_buf()),
         cameras: ctx.access.cameras.clone(),
         env: Vec::new(),
+        // An app with its own sandbox goes through the sandbox helper where it is usable (PANPAK-FORMAT.md §9.10); every other app, and that app
+        // started without its own sandbox (the key is taken out of the manifest), through /usr/bin/bwrap.
+        bwrap: panpak_core::bwrap_for(panpak_core::inner_sandbox::of(ctx.man).is_some()),
         stub,
         fd: -1,
     };

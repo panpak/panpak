@@ -1,0 +1,41 @@
+=== deny capability sys_ptrace: the read of a non-dumpable process, with the profile as given, without the rule, with allow
+--- profile file panpak-door-ptrace-none
++ sudo apparmor_parser -r /etc/apparmor.d/panpak-door
+loaded: panpak-bwrap (enforce) [panpak-bwrap.179]
+loaded: panpak-door (enforce) [panpak-door.180]
+loaded: panpak-inner (enforce) [panpak-inner.181]
+label: panpak-bwrap//&panpak-door//&panpak-inner (enforce)
+  CapEff:	000001ffffffffff
+read /proc/<non-dumpable child>/environ (sys_ptrace) Permission denied
+--- profile file panpak-door-ptrace-allow
++ sudo apparmor_parser -r /etc/apparmor.d/panpak-door
+loaded: panpak-bwrap (enforce) [panpak-bwrap.179]
+loaded: panpak-door (enforce) [panpak-door.180]
+loaded: panpak-inner (enforce) [panpak-inner.181]
+label: panpak-bwrap//&panpak-door//&panpak-inner (enforce)
+  CapEff:	000001ffffffffff
+read /proc/<non-dumpable child>/environ (sys_ptrace) Permission denied
+--- profile file panpak-door
++ sudo apparmor_parser -r /etc/apparmor.d/panpak-door
+loaded: panpak-bwrap (enforce) [panpak-bwrap.179]
+loaded: panpak-door (enforce) [panpak-door.180]
+loaded: panpak-inner (enforce) [panpak-inner.181]
+label: panpak-bwrap//&panpak-door//&panpak-inner (enforce)
+  CapEff:	000001ffffffffff
+read /proc/<non-dumpable child>/environ (sys_ptrace) Permission denied
+=== kernel log (AppArmor, audit suppression) since the start of the step
+apparmor="STATUS" operation="profile_replace" info="same as current profile, skipping" profile="unconfined" name="panpak-bwrap" pid=3230 comm="apparmor_parser"
+apparmor="STATUS" operation="profile_replace" info="same as current profile, skipping" profile="unconfined" name="panpak-door" pid=3230 comm="apparmor_parser"
+apparmor="STATUS" operation="profile_replace" profile="unconfined" name="panpak-inner" pid=3230 comm="apparmor_parser"
+apparmor="DENIED" operation="capable" class="cap" profile="panpak-inner" pid=3247 comm="blocco" capability=2  capname="dac_read_search"
+apparmor="DENIED" operation="capable" class="cap" profile="panpak-inner" pid=3247 comm="blocco" capability=1  capname="dac_override"
+apparmor="STATUS" operation="profile_replace" info="same as current profile, skipping" profile="unconfined" name="panpak-bwrap" pid=3259 comm="apparmor_parser"
+apparmor="STATUS" operation="profile_replace" info="same as current profile, skipping" profile="unconfined" name="panpak-door" pid=3259 comm="apparmor_parser"
+apparmor="STATUS" operation="profile_replace" profile="unconfined" name="panpak-inner" pid=3259 comm="apparmor_parser"
+apparmor="DENIED" operation="capable" class="cap" profile="panpak-inner" pid=3276 comm="blocco" capability=2  capname="dac_read_search"
+apparmor="DENIED" operation="capable" class="cap" profile="panpak-inner" pid=3276 comm="blocco" capability=1  capname="dac_override"
+apparmor="STATUS" operation="profile_replace" info="same as current profile, skipping" profile="unconfined" name="panpak-bwrap" pid=3288 comm="apparmor_parser"
+apparmor="STATUS" operation="profile_replace" info="same as current profile, skipping" profile="unconfined" name="panpak-door" pid=3288 comm="apparmor_parser"
+apparmor="STATUS" operation="profile_replace" profile="unconfined" name="panpak-inner" pid=3288 comm="apparmor_parser"
+apparmor="DENIED" operation="capable" class="cap" profile="panpak-inner" pid=3305 comm="blocco" capability=2  capname="dac_read_search"
+apparmor="DENIED" operation="capable" class="cap" profile="panpak-inner" pid=3305 comm="blocco" capability=1  capname="dac_override"

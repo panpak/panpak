@@ -65,6 +65,11 @@ pub const START_NEEDS_VIEW: &str = "{name} does not start on this system: it nee
 pub const OWN_SANDBOX_NOT_ACTIVE: &str =
     "Web page protection for {name} is not active. To turn it on, Panpak needs an update.";
 pub const OWN_SANDBOX_START_WITHOUT: &str = "Start without protection";
+// The variant of the dialog of the system permission (PANPAK-FORMAT.md §9.10), approved on 2026-12-10, its second sentence on 2026-12-15.
+pub const OWN_SANDBOX_PERMISSION_TITLE: &str = "{name} needs a permission to protect its web pages";
+pub const OWN_SANDBOX_PERMISSION_TEXT: &str = "{name} protects the web pages it opens with a protection of its own. On Ubuntu, it needs an authorization from the system for your account to work inside Panpak: you will be asked for your password.";
+pub const OWN_SANDBOX_PERMISSION_BELOW: &str = "Without it, {name} can start only without that protection: its web pages have Panpak's protection alone. \"Start without protection\" is for this start only.";
+pub const OWN_SANDBOX_ALLOW: &str = "Allow";
 pub const OWN_SANDBOX_STARTED_WITHOUT: &str =
     "{name} started without its web page protection, for this start only.";
 pub const OWN_SANDBOX_ON: &str = "Web page protection: on";
@@ -82,6 +87,17 @@ pub const DOCTOR_OWN_SANDBOX_NOT_AVAILABLE: &str =
 pub const DOCTOR_OWN_SANDBOX_NO_VIEW: &str = "the isolated view is missing";
 pub const DOCTOR_OWN_SANDBOX_NO_USERNS: &str =
     "the system does not allow a user namespace in the view";
+// The causes and the lines of `doctor` for the sandbox helper of Ubuntu (PANPAK-FORMAT.md §9.10), approved by the maintainer on 2026-12-15.
+pub const DOCTOR_OWN_SANDBOX_HELPER_MISSING: &str = "the sandbox helper is not installed";
+pub const DOCTOR_OWN_SANDBOX_HELPER_NOT_LOADED: &str =
+    "the profiles of the sandbox helper are not loaded";
+pub const DOCTOR_OWN_SANDBOX_HELPER_NOT_ALLOWED: &str =
+    "this account cannot use the sandbox helper";
+pub const DOCTOR_HELPER_ALLOW: &str = "To allow this account: {command}";
+pub const DOCTOR_HELPER_ACCOUNTS: &str = "Sandbox helper, accounts that can use it: {accounts}";
+pub const DOCTOR_HELPER_GROUP: &str = "group {name}";
+pub const DOCTOR_HELPER_EVERY_ACCOUNT: &str = "every account";
+pub const DOCTOR_HELPER_GONE: &str = "account {uid} (no longer exists)";
 pub const UPDATE_NOW: &str = "Update now";
 pub const PROTECTED_LIST: &str =
     "protected mode: no internet and no downloaded programs until updated";
@@ -354,6 +370,10 @@ pub const ALL: &[&str] = &[
     START_NEEDS_VIEW,
     OWN_SANDBOX_NOT_ACTIVE,
     OWN_SANDBOX_START_WITHOUT,
+    OWN_SANDBOX_PERMISSION_TITLE,
+    OWN_SANDBOX_PERMISSION_TEXT,
+    OWN_SANDBOX_PERMISSION_BELOW,
+    OWN_SANDBOX_ALLOW,
     OWN_SANDBOX_STARTED_WITHOUT,
     OWN_SANDBOX_ON,
     OWN_SANDBOX_OFF_BY_APP,
@@ -365,6 +385,14 @@ pub const ALL: &[&str] = &[
     DOCTOR_OWN_SANDBOX_NOT_AVAILABLE,
     DOCTOR_OWN_SANDBOX_NO_VIEW,
     DOCTOR_OWN_SANDBOX_NO_USERNS,
+    DOCTOR_OWN_SANDBOX_HELPER_MISSING,
+    DOCTOR_OWN_SANDBOX_HELPER_NOT_LOADED,
+    DOCTOR_OWN_SANDBOX_HELPER_NOT_ALLOWED,
+    DOCTOR_HELPER_ALLOW,
+    DOCTOR_HELPER_ACCOUNTS,
+    DOCTOR_HELPER_GROUP,
+    DOCTOR_HELPER_EVERY_ACCOUNT,
+    DOCTOR_HELPER_GONE,
     FAST_START_OFF,
     INSPECT_START_LINE,
     FAST_START_FORGOTTEN,

@@ -1,0 +1,27 @@
+ 09:54:22 up 0 min,  2 users,  load average: 0,62, 0,13, 0,04
+$ uname -r
+7.0.0-44-generic
+[exit 0]
+$ sysctl kernel.apparmor_restrict_unprivileged_userns kernel.apparmor_restrict_unprivileged_unconfined kernel.yama.ptrace_scope
+kernel.apparmor_restrict_unprivileged_userns = 1
+kernel.apparmor_restrict_unprivileged_unconfined = 0
+kernel.yama.ptrace_scope = 1
+[exit 0]
+$ apparmor_parser -V
+AppArmor parser version 4.0.1
+Copyright (C) 1999-2008 Novell Inc.
+Copyright 2009-2018 Canonical Ltd.
+[exit 0]
+$ cat /proc/self/attr/apparmor/current
+unconfined
+--- the shell of the session (parent of sshd is not the session; read the label of gnome-shell too)
+gnome-shell 1371: unconfined
+loaded: bwrap (enforce)
+loaded: unpriv_bwrap (enforce)
+$ ls -l /usr/libexec/panpak/sandbox-helper /usr/bin/bwrap /home/user/panpak-bench/chiave/bin/tracer
+ls: cannot access '/usr/libexec/panpak/sandbox-helper': No such file or directory
+-rwxrwxr-x 1 user     user     1471952 Dec 10 09:53 /home/user/panpak-bench/chiave/bin/tracer
+-rwxr-xr-x 1 root     root       72160 Sep 17 22:12 /usr/bin/bwrap
+[exit 2]
+fd2055045ff1eec812924776ff9684a6ff53bb82c1e39e46eb2b477f434e00c3  /home/user/panpak-bench/chiave/bin/tracer
+d6f355b3671b884f4b8f3b21564dbe92a00d734c84e73a3464f669899a80d2a7  /home/user/panpak-bench/chiave/bin/sandbox-helper
