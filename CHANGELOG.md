@@ -16,8 +16,9 @@
   `install`, `update`, `inspect` and `doctor` print "WARNING: without the isolated view the app shares /tmp with your other programs and
   can connect to the sockets in it, such as the X server and the session manager" (`doctor`: NOTE instead of OK for local sockets).
   On V9 the bus line stays "none (no isolated view)" only when `DBUS_SESSION_BUS_ADDRESS` is a single `unix:path=` that resolves to
-  `$XDG_RUNTIME_DIR/bus`, the bus of the measure; with any other address, or none, it says that the bus is not blocked (THREAT-MODEL.md
-  KL-5): `dbus-launch` and `dbus-run-session` put the socket in the shared /tmp.
+  the socket `$XDG_RUNTIME_DIR/bus` under /run/user, the bus of the measure; with any other address, or none, it says that the bus is not
+  blocked, and `doctor` follows (THREAT-MODEL.md KL-5): `dbus-launch` and `dbus-run-session` (dbus 1.15.2 or newer) put the socket in the
+  shared /tmp.
 
 - **The format of "outside the isolation", phase A: five new critical fields and a fourth level** (PANPAK-FORMAT.md §3.1.14, decision
   0012). `permissions.host` (`"never"` or `"always"`), `home` (`"ro"` or `"rw"`), `processes`, `host_files` (`"ro"`) and `ssh_agent` are

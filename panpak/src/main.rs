@@ -7176,14 +7176,24 @@ fn confirm(question: &str, yes: bool, cancelled: ErrorCode, what: &str) -> Resul
     Ok(())
 }
 
-/// Without the view on Landlock V9 the session bus was out of reach in the measure only as the user bus at `$XDG_RUNTIME_DIR/bus`
-/// (`docs/bench-data/v9-bus-without-view-2026-12-15/`). So only one address counts as that bus: a single `unix:path=` (with a `guid` or
-/// not) that resolves to the same file as `$XDG_RUNTIME_DIR/bus`. A list, an abstract socket, TCP, a path elsewhere (`dbus-launch` and
-/// `dbus-run-session` put it in the shared /tmp), an escaped value, or no address at all (libdbus may then start a bus through X, with its
-/// socket in /tmp) count as a bus in reach (THREAT-MODEL.md KL-5).
+/// Without the view on Landlock V9 the session bus was out of reach in the measure only as the user bus at `/run/user/<uid>/bus`
+/// (`docs/bench-data/v9-bus-without-view-2026-12-15/`): /run is read-only for the app, the shared /tmp is not. So only one address counts as
+/// that bus: a single `unix:path=` (with a `guid` or not) that resolves to the same socket as `$XDG_RUNTIME_DIR/bus`, under /run/user. A
+/// list, an abstract socket, TCP, a path elsewhere (`dbus-launch` and `dbus-run-session` put it in the shared /tmp), a runtime folder or
+/// a link that leads out of /run/user, an escaped value, or no address at all (libdbus may then start a bus through X, with its socket in
+/// /tmp) count as a bus in reach (THREAT-MODEL.md KL-5).
 fn bus_is_the_measured_user_bus(
     addr: Option<&std::ffi::OsStr>,
     runtime_dir: Option<&std::ffi::OsStr>,
+) -> bool {
+    measured_user_bus_under(addr, runtime_dir, Path::new("/run/user"))
+}
+
+/// `bus_is_the_measured_user_bus` with the folder of the measure (`/run/user`) as a parameter, for the tests.
+fn measured_user_bus_under(
+    addr: Option<&std::ffi::OsStr>,
+    runtime_dir: Option<&std::ffi::OsStr>,
+    root: &Path,
 ) -> bool {
     let (Some(addr), Some(rt)) = (addr.and_then(|a| a.to_str()), runtime_dir) else {
         return false;
@@ -7204,10 +7214,15 @@ fn bus_is_the_measured_user_bus(
     }
     let rt = Path::new(rt);
     match (path, rt.is_absolute()) {
-        (Some(p), true) => matches!(
-            (fs::canonicalize(p), fs::canonicalize(rt.join("bus"))),
-            (Ok(a), Ok(b)) if a == b
-        ),
+        (Some(p), true) => match (fs::canonicalize(p), fs::canonicalize(rt.join("bus"))) {
+            (Ok(a), Ok(b)) => {
+                use std::os::unix::fs::FileTypeExt;
+                a == b
+                    && a.starts_with(root)
+                    && fs::metadata(&a).is_ok_and(|m| m.file_type().is_socket())
+            }
+            _ => false,
+        },
         _ => false,
     }
 }
@@ -7215,12 +7230,23 @@ fn bus_is_the_measured_user_bus(
 /// The session bus of this session is in reach of an app that is not given it: without the view below Landlock V9 (nothing stops a
 /// `connect()` by its path, KL-3, KL-4), and without the view on V9 unless it is the user bus of the measure (KL-5).
 fn bus_in_reach(view: bool, iso: &panpak_core::IsolationReport) -> bool {
+    bus_in_reach_with(
+        view,
+        iso,
+        std::env::var_os("DBUS_SESSION_BUS_ADDRESS").as_deref(),
+        std::env::var_os("XDG_RUNTIME_DIR").as_deref(),
+    )
+}
+
+/// `bus_in_reach` with the two variables of the session as parameters, for the tests.
+fn bus_in_reach_with(
+    view: bool,
+    iso: &panpak_core::IsolationReport,
+    addr: Option<&std::ffi::OsStr>,
+    runtime_dir: Option<&std::ffi::OsStr>,
+) -> bool {
     iso.level == panpak_core::SocketIsolation::KernelCannotFilter
-        || (!view
-            && !bus_is_the_measured_user_bus(
-                std::env::var_os("DBUS_SESSION_BUS_ADDRESS").as_deref(),
-                std::env::var_os("XDG_RUNTIME_DIR").as_deref(),
-            ))
+        || (!view && !bus_is_the_measured_user_bus(addr, runtime_dir))
 }
 
 /// What the app gets as a session bus on this machine, in one line, for `install`, `update`, `apply` and `inspect`. `in_reach`: the bus
@@ -10942,28 +10968,72 @@ mod tests {
         );
     }
 
-    /// Only the user bus of the measure, a single `unix:path=` that resolves to `$XDG_RUNTIME_DIR/bus`, makes "none (no isolated view)" true
-    /// on Landlock V9 without the view (THREAT-MODEL.md KL-5); every other address, or none, is a bus in reach.
+    /// Only the user bus of the measure, a single `unix:path=` that resolves to the socket `$XDG_RUNTIME_DIR/bus` under /run/user, makes
+    /// "none (no isolated view)" true on Landlock V9 without the view (THREAT-MODEL.md KL-5); every other address, or none, is a bus in reach.
+    /// Here `user` stands for /run/user and `tmp` for the shared /tmp.
     #[test]
     fn only_the_user_bus_of_the_measure_counts_as_out_of_reach_on_landlock_v9() {
         use std::ffi::OsStr;
-        let d = std::env::temp_dir().join(format!("panpak-busaddr-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&d);
-        let rt = d.join("run");
-        fs::create_dir_all(&rt).unwrap();
-        fs::write(rt.join("bus"), b"").unwrap();
+        use std::os::unix::ffi::OsStrExt;
+        use std::os::unix::net::UnixListener;
+        let base = std::env::temp_dir().join(format!("pbus-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+        let d = fs::canonicalize(&base).unwrap();
+        let (root, tmp) = (d.join("user"), d.join("tmp"));
+        let rt = root.join("1000");
+        for p in [
+            &rt,
+            &tmp,
+            &root.join("1001"),
+            &root.join("1002"),
+            &root.join("1003"),
+            &tmp.join("rt"),
+        ] {
+            fs::create_dir_all(p).unwrap();
+        }
+        let _bus = UnixListener::bind(rt.join("bus")).unwrap();
+        let _launched = UnixListener::bind(tmp.join("dbus-x")).unwrap();
+        let _tmp_rt_bus = UnixListener::bind(tmp.join("rt/bus")).unwrap();
+        // 1001: the bus is a link to the socket of dbus-launch in /tmp; 1002: a plain file; 1003: a link to the bus of 1000, under /run/user.
+        std::os::unix::fs::symlink(tmp.join("dbus-x"), root.join("1001/bus")).unwrap();
+        fs::write(root.join("1002/bus"), b"").unwrap();
+        std::os::unix::fs::symlink(rt.join("bus"), root.join("1003/bus")).unwrap();
         fs::write(d.join("other"), b"").unwrap();
         std::os::unix::fs::symlink(&rt, d.join("rt-link")).unwrap();
-        let (rts, ds) = (rt.to_str().unwrap(), d.to_str().unwrap());
-        let ok = |a: &str| {
-            super::bus_is_the_measured_user_bus(Some(OsStr::new(a)), Some(rt.as_os_str()))
+        let (rts, ds, roots) = (
+            rt.to_str().unwrap(),
+            d.to_str().unwrap(),
+            root.to_str().unwrap(),
+        );
+        let with = |a: &str, r: &Path| {
+            super::measured_user_bus_under(Some(OsStr::new(a)), Some(r.as_os_str()), &root)
         };
-        // The measured case, with or without a guid, and after resolving the path.
+        let ok = |a: &str| with(a, &rt);
+        // The measured case, with or without a guid, and after resolving the path (links that stay under /run/user).
         assert!(ok(&format!("unix:path={rts}/bus")));
         assert!(ok(&format!("unix:path={rts}/bus,guid=0123456789abcdef")));
         assert!(ok(&format!("unix:guid=0123456789abcdef,path={rts}/bus")));
         assert!(ok(&format!("unix:path={ds}/rt-link/bus")));
         assert!(ok(&format!("unix:path={rts}/./bus")));
+        assert!(with(
+            &format!("unix:path={roots}/1003/bus"),
+            &root.join("1003")
+        ));
+        // Out of /run/user: a runtime folder in /tmp, a bus that is a link into /tmp, a bus that is not a socket.
+        let tmp_rt = tmp.join("rt");
+        assert!(!with(
+            &format!("unix:path={}/bus", tmp_rt.to_str().unwrap()),
+            &tmp_rt
+        ));
+        assert!(!with(
+            &format!("unix:path={roots}/1001/bus"),
+            &root.join("1001")
+        ));
+        assert!(!with(
+            &format!("unix:path={roots}/1002/bus"),
+            &root.join("1002")
+        ));
         // A list of addresses, even when the first is the user bus.
         assert!(!ok(&format!("unix:path={rts}/bus;unix:path=/tmp/dbus-x")));
         assert!(!ok(&format!("unix:path={rts}/bus;")));
@@ -10975,32 +11045,86 @@ mod tests {
         assert!(!ok("unix:dir=/tmp"));
         assert!(!ok("unix:runtime=yes"));
         assert!(!ok("autolaunch:"));
-        // A path elsewhere: the socket of dbus-launch or dbus-run-session in the shared /tmp, another file, a missing one, a relative one.
-        assert!(!ok("unix:path=/tmp/dbus-ABCDEF,guid=0123456789abcdef"));
+        // A path elsewhere: the socket of dbus-launch in the shared /tmp, another file, a missing one, a relative one.
+        assert!(!ok(&format!(
+            "unix:path={}/dbus-x,guid=0123456789abcdef",
+            tmp.to_str().unwrap()
+        )));
         assert!(!ok(&format!("unix:path={ds}/other")));
         assert!(!ok(&format!("unix:path={rts}/missing")));
         assert!(!ok("unix:path=run/bus"));
-        // Keys that the measure did not see, repeated keys, an escaped value, an empty address.
+        // Keys that the measure did not see, repeated keys, a trailing comma, an escaped value, an empty address.
         assert!(!ok(&format!("unix:path={rts}/bus,foo=bar")));
         assert!(!ok(&format!("unix:path={rts}/bus,path={rts}/bus")));
         assert!(!ok(&format!("unix:path={rts}/bus,guid=a,guid=b")));
-        assert!(!ok(&format!("unix:path={}%2fbus", rts)));
+        assert!(!ok(&format!("unix:path={rts}/bus,")));
+        assert!(!ok(&format!("unix:path={rts}%2fbus")));
         assert!(!ok(""));
         assert!(!ok("unix:"));
-        // No address: libdbus may start a bus through X, with its socket in /tmp. No runtime folder, or a relative one.
-        assert!(!super::bus_is_the_measured_user_bus(
-            None,
-            Some(rt.as_os_str())
+        // A value that is not UTF-8.
+        let mut raw = format!("unix:path={rts}/bus").into_bytes();
+        raw.push(0xff);
+        assert!(!super::measured_user_bus_under(
+            Some(OsStr::from_bytes(&raw)),
+            Some(rt.as_os_str()),
+            &root
         ));
+        // No address: libdbus may start a bus through X, with its socket in /tmp. No runtime folder, a relative one with an absolute
+        // address, and both paths missing.
+        assert!(!super::measured_user_bus_under(
+            None,
+            Some(rt.as_os_str()),
+            &root
+        ));
+        assert!(!super::measured_user_bus_under(
+            Some(OsStr::new(&format!("unix:path={rts}/bus"))),
+            None,
+            &root
+        ));
+        assert!(!super::measured_user_bus_under(
+            Some(OsStr::new(&format!("unix:path={rts}/bus"))),
+            Some(OsStr::new("user/1000")),
+            &root
+        ));
+        assert!(!with(
+            &format!("unix:path={roots}/9999/bus"),
+            &root.join("9999")
+        ));
+        // In the real check the folder of the measure is /run/user: a runtime folder here, in the temporary folder, does not count.
         assert!(!super::bus_is_the_measured_user_bus(
             Some(OsStr::new(&format!("unix:path={rts}/bus"))),
-            None
-        ));
-        assert!(!super::bus_is_the_measured_user_bus(
-            Some(OsStr::new("unix:path=run/bus")),
-            Some(OsStr::new("run"))
+            Some(rt.as_os_str())
         ));
         let _ = fs::remove_dir_all(&d);
+    }
+
+    /// The bus line asks `bus_in_reach_with`: in reach without the view below Landlock V9 whatever the address, on V9 without the view for
+    /// any address but the user bus of the measure, never with the view.
+    #[test]
+    fn the_bus_is_in_reach_without_the_view_unless_it_is_the_bus_of_the_measure() {
+        use std::ffi::OsStr;
+        let in_reach = |abi, view, addr: Option<&str>| {
+            let iso = panpak_core::socket_isolation(Some(abi), None, view);
+            super::bus_in_reach_with(
+                view,
+                &iso,
+                addr.map(OsStr::new),
+                Some(OsStr::new("/run/user/1000")),
+            )
+        };
+        let tmp_bus = Some("unix:path=/tmp/dbus-x,guid=0123456789abcdef");
+        assert!(in_reach(landlock::ABI::V9, false, tmp_bus));
+        assert!(in_reach(landlock::ABI::V9, false, None));
+        assert!(in_reach(
+            landlock::ABI::V9,
+            false,
+            Some("unix:abstract=/tmp/dbus-x")
+        ));
+        assert!(in_reach(landlock::ABI::V8, false, tmp_bus));
+        assert!(in_reach(landlock::ABI::V8, false, None));
+        assert!(!in_reach(landlock::ABI::V9, true, tmp_bus));
+        assert!(!in_reach(landlock::ABI::V9, true, None));
+        assert!(!in_reach(landlock::ABI::V6, true, tmp_bus));
     }
 
     #[test]
