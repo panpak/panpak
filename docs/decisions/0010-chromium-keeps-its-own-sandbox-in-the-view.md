@@ -2,7 +2,8 @@
 
 - Status: accepted (2026-12-09)
 - Date: 2026-11-30 (decisions D1-D7), 2026-12-01 (text, and the part on Ubuntu), 2026-12-09 (Q1-Q5, D4, the way for Ubuntu), 2026-12-10
-  (the sandbox helper on Ubuntu), 2026-12-14 (the case of a tracer without a profile, and the group of the sandbox helper)
+  (the sandbox helper on Ubuntu), 2026-12-14 (the case of a tracer without a profile, and the group of the sandbox helper), 2026-12-15 (an ACL of the folder of the sandbox
+  helper instead of the group)
 - Pull requests: this record; the normative text in `PANPAK-FORMAT.md` §3.1.13 and §9.10 (2026-12-09); the filter and the start in the view
   (#215, 2026-12-14); the key accepted, with the verification of the processes, the window and the lines of `inspect` and `doctor` (#217,
   2026-12-14); the sandbox helper on Ubuntu (specification 2026-12-10, code in later pull requests)
@@ -175,8 +176,9 @@ order: sets `no_new_privs`; installs a seccomp filter that returns `ENOSYS` for 
 and for the same numbers with the x32 bit, `EPERM` for every call of another architecture, and lets every other call pass; executes
 `/usr/bin/bwrap`, a path fixed in the program. It is written in Rust, static as the stub, with the filter code of `panpak-core` (one list of
 the eight calls for both filters). The runtime uses it only for the view of an app with `inner_sandbox`, and only when the three profiles
-are loaded in enforce mode; every other app uses `/usr/bin/bwrap` as before (`PANPAK-FORMAT.md` §9.10). Since 2026-12-14 only root and the
-group `panpak` may run it (owner root, group `panpak`, mode 0750; Costs, below).
+are loaded in enforce mode; every other app uses `/usr/bin/bwrap` as before (`PANPAK-FORMAT.md` §9.10). Since 2026-12-15 only root and the
+accounts given the permission may run it: its folder `/usr/libexec/panpak/` is owned by root with mode 0750 and has one ACL entry
+`u:<account>:--x` for each such account (Costs, below; from 2026-12-14 to 2026-12-15 it was the group `panpak`).
 
 - **Why not a private copy of bubblewrap in a profile of Panpak** (measured on 2026-12-09, `docs/bench-data/0010/sandbox-helper-2026-12-10/`,
   `mount/`). Chromium's sandbox needs `sys_admin` and `sys_chroot` in its own user namespace: without `sys_chroot` the zygote stops, without
@@ -293,21 +295,36 @@ profile panpak-inner flags=(attach_disconnected,mediate_deleted) {
   Paths are under `docs/bench-data/0010/sandbox-helper-2026-12-10/`.
 - **Costs.** One more seccomp filter on every process of such an app (the browser has 2, the pages 2 or 3). A program of Panpak, run as the
   user, whose profile allows every capability, and children with `sys_admin` and `sys_chroot` in their own user namespace: what any program of
-  an account of the group `panpak` gets through it is written in THREAT-MODEL.md, KL-41 (only that group may run it). Measured on 2026-12-10: a parent without a profile
+  an account that may run it gets through it is written in THREAT-MODEL.md, KL-41 (only the accounts with an entry in the ACL of its folder). Measured on 2026-12-10: a parent without a profile
   that traces the sandbox helper from its start gets it stopped in `panpak-sandbox-helper` before the filter, and stays attached to
   bubblewrap after it (every capability allowed by `panpak-bwrap`, the new mount API closed); by the source, an ancestor without a profile
   could also attach to bubblewrap's monitor at any time. The ptrace rules do not change that. Decision of the maintainer of 2026-12-14: the limit
   is written in KL-41 and accepted until a question that the maintainer handles outside this record is answered, and then decided again;
   and only root and the accounts of the group `panpak` may run the sandbox helper (owner root, group `panpak`, mode 0750), which closes the
-  case for every other account of the machine and not for the person's own programs. bubblewrap 0.13 or later built with `-Dassume_kernel` 5.12 or higher has
+  case for every other account of the machine and not for the person's own programs. Decision of the maintainer of 2026-12-15: an ACL of
+  the folder replaces the group ("Who may run it", below), with the same effect on the case. bubblewrap 0.13 or later built with `-Dassume_kernel` 5.12 or higher has
   no fallback for `ENOSYS` and cannot build the view under the sandbox helper (F10); the weekly CI test runs every supported bubblewrap
   under it.
 - **Without the system package.** The dialog of the system permission installs the same two files after one password (`pkexec`); the
-  step that runs as root runs no program of Panpak, only programs of the system (`install`, `apparmor_parser`), and how one password
+  step that runs as root runs no program of Panpak, only programs of the system (`install`, `setfacl`, `apparmor_parser`), and how one password
   covers its steps is written with the code. The files come from the user's store, so another program of the user could change them
   before the password; THREAT-MODEL.md, KL-42 says why this is accepted. Where the view works and only the sandbox helper is missing, a
   variant of the dialog also offers to start without protection, for that start only (`PANPAK-FORMAT.md` §9.10, texts approved on
   2026-12-10).
+- **Who may run it (2026-12-15).** Under the group `panpak` of 2026-12-14 the person would have had to close every session, or restart,
+  before the first protected start: a new member of a group gets the membership only at a new login. The maintainer chose an ACL of the
+  folder instead (`u:<account>:--x` on `/usr/libexec/panpak/`, mode 0750; the file mode 0755). Measured on Ubuntu 26.04 from a process with
+  the groups of the login at boot, as a browser started from the desktop (`docs/bench-data/0010/sandbox-helper-acl-2026-12-15/`):
+  - with the entry on the folder, Brave started with its own sandbox ("You are adequately sandboxed") with no new login; an account
+    without an entry could not run the sandbox helper, list the folder or link the file;
+  - two updates with `dpkg` (the file replaced; then a package that ships the folder with mode 0755) kept the folder with mode 0750 and its
+    entry, while an entry on the file was lost; the removal of the entry counted at the next start;
+  - under the group, a member added by the package (`SUDO_USER` is set under `sudo apt`) could not run the sandbox helper in the session
+    already open, and Brave stopped with E2009; `newgrp` and `sg` are not installed on Ubuntu 26.04; a removed member kept the group in a
+    login already open.
+  Two other ways worked as mechanisms and were not chosen, because each adds privileged code to the start: `pkexec` run as the person, with
+  a polkit rule on the group (it closed the file descriptors and cleared the environment that the stub passes), and a sandbox helper that is
+  setgid and reads the group from the user database at each start.
 - **Before the sandbox helper** (2026-12-09), Chrome in the view under Ubuntu's own profile for bubblewrap (`bwrap-userns-restrict`, turned on as `docs/REQUIREMENTS.md` asks) stops at once: its namespace sandbox fails (the user
   namespace is made, then `uid_map`, `gid_map` and `chroot` are refused by AppArmor), and Chrome falls back to its SUID helper, which cannot
   be setuid in the view (`no_new_privs`): "The SUID sandbox helper binary was found, but is not configured correctly"
@@ -407,7 +424,7 @@ own inside the view as it does on Fedora.
 ## Consequences
 
 - On Ubuntu the way is the one of the section "Ubuntu" above: way 1 (2026-12-09), with the sandbox helper (2026-12-10). Panpak gets a second
-  static program, `/usr/libexec/panpak/sandbox-helper` (only root and the group `panpak` may run it), and a file of AppArmor profiles,
+  static program, `/usr/libexec/panpak/sandbox-helper` (only root and the accounts with an entry in the ACL of its folder may run it), and a file of AppArmor profiles,
   installed by the system package or by the dialog of the system permission (`pkexec`); `doctor` says whether they are there and loaded. The weekly CI test runs bubblewrap under the sandbox
   helper.
 - The filter of the stub gets a second table of shapes, chosen by the permission. The text of PANPAK-FORMAT.md is written (§3.1.13, §9.10, and §9.8
@@ -424,8 +441,9 @@ the outer user namespace (section "Ubuntu").
 ## Sources
 - Decisions: the maintainer, 2026-11-30 (D1-D7), 2026-12-01 (Ubuntu), 2026-12-09 (way 1) and 2026-12-10 (the sandbox helper, whole labels,
   the name, the dialogs, the `pkexec` fallback), 2026-12-14 (the case of a tracer without a profile accepted as a limit, the group
-  `panpak`).
-- Measures of the sandbox helper: `docs/bench-data/0010/sandbox-helper-2026-12-10/README.md`.
+  `panpak`), 2026-12-15 (the ACL of the folder instead of the group).
+- Measures of the sandbox helper: `docs/bench-data/0010/sandbox-helper-2026-12-10/README.md`; who may run it:
+  `docs/bench-data/0010/sandbox-helper-acl-2026-12-15/README.md`.
 - Measures: the files of the table of D7 and of the section "Ubuntu", in `docs/bench-data/0010/`. Not published: the designs of the maintainer
   (private notes in Italian: the design of P-bis, the earlier drafts of this record), and the raw files that the cited files name but the record does
   not cite.

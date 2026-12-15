@@ -928,12 +928,13 @@ Status of the project: pre-beta.
   2026-12-09 (decision 0010, Q2). Measured 2026-12-14 on Ubuntu 26.04 with v4l2loopback in the mode of OBS (`exclusive_caps=1`) and ffmpeg as
   the producer (not OBS itself): the app started with the producer attached, the producer was stopped, the node showed its output side, the
   app wrote to it for 20 s, and a reader outside the app got 10 frames that only the app could have written.
-- **KL-41 What the sandbox helper gives to the accounts of the group `panpak`** (Ubuntu 24.04 and later, with Panpak's system package or the
+- **KL-41 What the sandbox helper gives to the accounts that may run it** (Ubuntu 24.04 and later, with Panpak's system package or the
   permission given from its dialog; specification, not implemented yet: `PANPAK-FORMAT.md` §9.10, decision 0010).
-  `/usr/libexec/panpak/sandbox-helper` is a file of root that only the accounts of the group `panpak` can run (owner root, group `panpak`,
-  mode 0750): Panpak's system package makes the group, and the person who gives the permission is added to it. An account outside the group
-  (a service account, another person of the machine) cannot run it, and none of what follows is open to it. An account of the group can run
-  it with arguments of its own: not only Panpak, any program of that account. Through it a program gets what bubblewrap
+  `/usr/libexec/panpak/sandbox-helper` is a file of root in a folder that only root and the accounts given the permission can enter: the
+  folder `/usr/libexec/panpak/` is owned by root with mode 0750 and has one entry of POSIX access control list (ACL) for each such account,
+  with the search right only (`u:<account>:--x`). The person who gives the permission gets the entry. An account without an entry (a
+  service account, another person of the machine) cannot reach the file, and none of what follows is open to it. An account with an entry
+  can run it with arguments of its own: not only Panpak, any program of that account. Through it a program gets what bubblewrap
   gives on a system without the AppArmor restriction of user namespaces, with less. bubblewrap itself (profile `panpak-bwrap`) has every
   capability in its user namespace and builds any view that its arguments ask for, overlay mounts included with bubblewrap 0.11 or later
   (`--overlay`). With `--uid 0 --cap-add ALL` its children get every capability, which AppArmor then cuts (measured). Every program that it
@@ -946,7 +947,7 @@ Status of the project: pre-beta.
   back to `CAP_SYS_ADMIN` in the namespace (`ns_last_pid`, `set_tid` of `clone3`, `map_files`). Only the UTS name and `chroot` were measured.
   `bpf` and `perf` check the capability in the first user namespace (`bpf_capable` and `perfmon_capable` call `capable()`,
   `include/linux/capability.h`) and stay closed. This is the attack surface that Ubuntu's restriction
-  removes for programs without a profile. So, on a system with the sandbox helper, that restriction is narrower for every account of the group: a program
+  removes for programs without a profile. So, on a system with the sandbox helper, that restriction is narrower for every account with an entry: a program
   that wants these rights can have them through it. The administration of a network namespace needs `net_admin`, which `panpak-inner`
   refuses (measured: `ip link add` refused with a DENIED line). Measured on Ubuntu 24.04 and 26.04
   (`docs/bench-data/0010/sandbox-helper-2026-12-10/`). The sandbox helper executes only `/usr/bin/bwrap` (a fixed path) and is static;
@@ -962,7 +963,7 @@ Status of the project: pre-beta.
   allowed, with `no_new_privs` and the filter, which removes the new mount API and calls of another architecture), or at any time during
   the life of bubblewrap's monitor, which stays in that label for the whole run of the app. On the test VMs
   the shell and `gnome-shell` have no profile. Code run there by the tracer would get a user namespace with every capability
-  (and, before the filter, the whole mount API), as on a system without that restriction, for the accounts of the group.
+  (and, before the filter, the whole mount API), as on a system without that restriction, for the accounts with an entry.
   - Measured (Ubuntu 24.04 and 26.04, `docs/bench-data/0010/sandbox-helper-2026-12-10/ptrace/`): the two stops. A parent without a profile
     that uses `PTRACE_TRACEME` gets its child stopped after the `exec` in `panpak-sandbox-helper` with `NoNewPrivs` 0 and no filter, and
     stopped again after the `exec` of bubblewrap in `panpak-bwrap//&panpak-sandbox-helper` with the tracer still attached; AppArmor
@@ -979,10 +980,18 @@ Status of the project: pre-beta.
     read leaves the process dumpable after `exec` (`fs/exec.c`, `would_dump`), and a tracer attached before the `exec` keeps the
     registers even of a process that is not dumpable (`kernel/ptrace.c`: the dumpable check covers memory, not `PTRACE_SETREGSET`).
   - No profile closes it: AppArmor leaves a tracer without a profile unchecked (above), and the first stop comes before any code of the
-    sandbox helper runs, so a check made by the sandbox helper itself can be skipped by the tracer. The group closes the case for the
-    accounts outside it: they cannot run the sandbox helper at all. It does not close it for an account of the group, whose own programs can
+    sandbox helper runs, so a check made by the sandbox helper itself can be skipped by the tracer. The ACL of the folder closes the case
+    for the accounts without an entry: they cannot reach the sandbox helper at all (measured on Ubuntu 26.04 on 2026-12-15: running it,
+    listing the folder and making a hard link of it are refused). It does not close it for an account with an entry, whose own programs can
     be the tracer. Accepted by the maintainer on 2026-12-14 (decision 0010), until a question that the maintainer handles outside this
     document is answered; the case is then decided again.
+  - A group (owner root, group `panpak`, mode 0750; the choice of 2026-12-14) closes the same accounts and leaves open the same case. The
+    maintainer replaced it with the ACL on 2026-12-15 because a new member of a group gets the membership only at a new login (every
+    session closed, or a restart), while a new entry counts at the next start; the removal of an entry also counts at the next start,
+    while a removed member keeps the group in the sessions already open (both measured on Ubuntu 26.04, decision 0010). One difference
+    stays: a group is part of the credentials of a process, an entry belongs to the account, so a program of the account that has
+    dropped its supplementary groups (a rootless container, for example) could not run the sandbox helper under a group and can under the
+    entry. That is a program of the person, a case that stays open under both.
 
   **Explained: one line of `chrome://sandbox`.** Through the sandbox helper Chrome says "Ptrace Protection with Yama LSM (Non-broker): No";
   the Chrome of Flathub on the same VM says "Yes". Chromium computes that line as "Yama enforcing and the renderers not in a user namespace
@@ -993,14 +1002,14 @@ Status of the project: pre-beta.
   (`security/yama/yama_lsm.c`), which `panpak-inner` refuses (measured, above). Whether the line stays among the points worse than Flatpak
   is the maintainer's choice.
 - **KL-42 The `pkexec` fallback installs files that come from the user's account** (specification, not implemented yet: `PANPAK-FORMAT.md`
-  §9.10). Without Panpak's system package, the dialog of the system permission installs the sandbox helper (to `/usr/libexec/panpak/`)
-  and its profile file (to `/etc/apparmor.d/`, loaded with `apparmor_parser`) after one password; on Ubuntu 24.04 as shipped it also turns
+  §9.10). Without Panpak's system package, the dialog of the system permission installs the sandbox helper (to `/usr/libexec/panpak/`,
+  whose ACL gets an entry for the person, with `setfacl`) and its profile file (to `/etc/apparmor.d/`, loaded with `apparmor_parser`) after one password; on Ubuntu 24.04 as shipped it also turns
   on the profile for `/usr/bin/bwrap`, a file of the system (`/usr/share/apparmor/extra-profiles/`, package `apparmor-profiles`). The step that runs as root runs no
   program of Panpak, only programs of the system; how one password covers its steps (`pkexec` runs one program for each call) is written
   with the code. The two files of Panpak come from the user's store, and whatever the root step checks them against comes from the user's
   account too: another program of the user could change them before the password. A changed profile file could define or replace any
   profile by name, Ubuntu's own included, and attach it to any path, and it stays across reboots; a changed sandbox helper would give every
-  account of the machine the profile with every capability and no filter. A check of a hash only finds a damaged file. The root step MUST
+  account with an entry the profile with every capability and no filter. A check of a hash only finds a damaged file. The root step MUST
   refuse links and files that are not regular, and check the files after it has copied them to a place that only root can write. This is
   accepted: a hostile program that runs as the user can already ask
   for the password with a fake window, so the fallback gives it nothing new. The system package does not have this limit (the files come
