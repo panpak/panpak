@@ -462,7 +462,28 @@ fn the_table_is_printed_for_the_readme() {
     );
     let plain = text(&l.cli("C", &["permissions"]));
     assert!(
-        plain.contains("desktop-bus") && plain.contains("High risk"),
+        plain.contains("desktop-bus")
+            && plain.contains("High risk")
+            && plain.contains("Not isolated"),
+        "{plain}"
+    );
+    // The sentences start in one column, after the longest word of a level.
+    let col = |id: &str, sentence: &str| {
+        let line = plain
+            .lines()
+            .find(|l| l.starts_with(&format!("{id} ")))
+            .unwrap_or_else(|| panic!("{id}: {plain}"));
+        line.find(sentence)
+            .unwrap_or_else(|| panic!("{id}: {line}"))
+    };
+    assert_eq!(
+        col("outside", "Asks to run"),
+        col("notifications", "Show notifications"),
+        "{plain}"
+    );
+    assert_eq!(
+        col("x11", "See what"),
+        col("notifications", "Show notifications"),
         "{plain}"
     );
 }

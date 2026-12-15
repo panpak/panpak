@@ -10384,8 +10384,12 @@ fn real_main() -> Result<()> {
             }
             None => {
                 let lang = panpak_core::i18n::current();
+                // The words of the levels in the language of the person: the column is as wide as the longest one.
+                let width = panpak_core::permissions::ROWS.iter().map(|r| r.level.word(lang).chars().count()).max().unwrap_or(0);
                 for r in panpak_core::permissions::ROWS {
-                    println!("{:<16} {:<10} {}", r.id, r.level.word(lang), panpak_core::i18n::tr(r.text).replace("{subject}", "..."));
+                    let word = r.level.word(lang);
+                    let pad = " ".repeat(width - word.chars().count());
+                    println!("{:<16} {word}{pad} {}", r.id, panpak_core::i18n::tr(r.text).replace("{subject}", "..."));
                 }
                 Ok(())
             }
