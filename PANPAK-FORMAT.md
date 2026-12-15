@@ -719,8 +719,9 @@ higher `min_panpak`. A package without it was made before the table existed (a t
 
 The critical sections are `abi`, `release`, `trust`, `permissions`, `launch`, `runtime`, `host` and `env`; `app`, `format`, `desktop`, `origin`, `sbom`,
 `update` and `provenance` are not. A new section MUST be classified before a Reader can read it. A critical field MAY have a closed list of values
-(`permissions.devices`, `permissions.inner_sandbox`, `permissions.host`, `permissions.host_files`): a Reader MUST refuse a value of the right form that
-it does not implement with "update panpak" (`PANPAK-E0002`), not as a malformed field, so that a value added later is never read as an old one. Both the client (`install`, `update`, `doctor`) and
+(`permissions.devices`, `permissions.inner_sandbox`, `permissions.host`): a Reader MUST refuse a value of the right form that it does not
+implement with "update panpak" (`PANPAK-E0002`), not as a malformed field, so that a value added later is never read as an old one. A value
+reserved for a later version (`permissions.host_files = "rw"`, §3.1.14) is refused in the same way. Both the client (`install`, `update`, `doctor`) and
 the runtime that starts the app (`panpak-stub`) apply this check, so an old runtime used by a launcher does not skip a restricting field that
 only a newer client understands.
 
