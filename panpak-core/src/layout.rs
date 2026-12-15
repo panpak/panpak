@@ -424,6 +424,10 @@ pub fn fonts_conf(real_config: &Path, real_data: &Path, home: &Path) -> String {
 /// Printed by `install` and `update` when the kernel cannot block local sockets.
 pub const PARTIAL_ISOLATION_WARNING: &str = "WARNING: on this kernel the sandbox cannot block local sockets (D-Bus, ssh-agent, gpg-agent): this app is only partially isolated";
 
+/// Printed without the isolated view on Landlock V9: the shared /tmp is read-write, and at V9 that includes connecting to the sockets in it
+/// (THREAT-MODEL.md KL-4). No "only partially isolated" here: the first line of the summary already says "Reduced isolation".
+pub const SHARED_TMP_WARNING: &str = "WARNING: without the isolated view the app shares /tmp with your other programs and can connect to the sockets in it, such as the X server and the session manager";
+
 /// Printed when abstract Unix sockets stay open: X11 access turns the Landlock scope off, and a
 /// kernel below Landlock V6 has no scope. The isolated view cannot hide them (they live in the
 /// network namespace, which the app shares).
@@ -469,9 +473,26 @@ pub struct IsolationReport {
     pub landlock_paths: bool,
     /// The Landlock scope (V6) blocks abstract Unix sockets (off with X11 access).
     pub landlock_abstract: bool,
+    /// No view on Landlock V9: the sockets of the shared /tmp (the X server, the session manager) stay reachable. Below V9 without the view
+    /// the level is already `KernelCannotFilter`.
+    pub shared_tmp: bool,
 }
 
 impl IsolationReport {
+    /// Every warning to print, in order: the one of the level, then the shared /tmp.
+    pub fn warnings(&self) -> Vec<&'static str> {
+        self.level
+            .warning()
+            .into_iter()
+            .chain(self.shared_tmp.then_some(SHARED_TMP_WARNING))
+            .collect()
+    }
+
+    /// No warning at all: what `doctor` marks OK.
+    pub fn fully_isolated(&self) -> bool {
+        self.level == SocketIsolation::Isolated && !self.shared_tmp
+    }
+
     /// The active layers in words, for `doctor` and `install`.
     pub fn layers(&self) -> String {
         let mut v = Vec::new();
@@ -549,6 +570,7 @@ pub fn socket_isolation(
         view,
         landlock_paths,
         landlock_abstract,
+        shared_tmp: !view && landlock_paths,
     }
 }
 
@@ -794,17 +816,23 @@ mod tests {
                 let r = socket_isolation(abi, m.permissions.as_ref(), false);
                 assert_eq!(r.level, SocketIsolation::KernelCannotFilter, "{abi:?}");
                 assert_eq!(r.level.warning(), Some(PARTIAL_ISOLATION_WARNING));
-                assert!(!r.view && !r.landlock_paths);
+                assert_eq!(r.warnings(), [PARTIAL_ISOLATION_WARNING]);
+                assert!(!r.view && !r.landlock_paths && !r.shared_tmp);
                 assert!(!r.layers().contains("Landlock path"));
             }
         }
-        // Landlock V9 alone.
+        // Landlock V9 alone: path sockets are denied, except in the shared /tmp (THREAT-MODEL.md KL-4).
         let v9 = Some(ABI::V9);
         let r = socket_isolation(v9, None, false);
         assert_eq!(
             (r.level, r.view, r.landlock_paths, r.landlock_abstract),
             (SocketIsolation::Isolated, false, true, true)
         );
+        assert!(r.shared_tmp && !r.fully_isolated());
+        assert_eq!(r.warnings(), [SHARED_TMP_WARNING]);
+        assert!(!SHARED_TMP_WARNING.contains("partially isolated"));
+        let r = socket_isolation(v9, x11.permissions.as_ref(), false);
+        assert_eq!(r.warnings(), [ABSTRACT_SOCKETS_WARNING, SHARED_TMP_WARNING]);
         assert_eq!(
             socket_isolation(v9, plain.permissions.as_ref(), false).level,
             SocketIsolation::Isolated
@@ -848,8 +876,9 @@ mod tests {
             socket_isolation(None, None, true).level,
             SocketIsolation::AbstractSocketsOpen
         );
-        // Both layers.
+        // Both layers: the view has a /tmp of its own.
         let r = socket_isolation(v9, None, true);
+        assert!(!r.shared_tmp && r.fully_isolated() && r.warnings().is_empty());
         assert_eq!(r.layers(), "isolated view (bubblewrap) + Landlock path sockets (V9) + Landlock abstract-socket scope (V6)");
         assert_eq!(socket_isolation(None, None, false).layers(), "none");
         assert_eq!(SocketIsolation::Isolated.warning(), None);

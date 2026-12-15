@@ -206,11 +206,16 @@ def main():
     (old / 'legacy.txt').write_text('old data\n')
 
     # 1. No launch fields, no home paths: the base layout.
-    partial = 'NOTE local sockets' in lab.cli('doctor', check=False).stdout  # kernel below Landlock V9
+    sockets_line = next(l for l in lab.cli('doctor', check=False).stdout.splitlines() if 'local sockets' in l)
+    # No view and a kernel below Landlock V9: nothing blocks path sockets. No view on V9: the sockets of the shared /tmp stay open.
+    partial = sockets_line.startswith('NOTE') and 'isolated view' not in sockets_line and 'Landlock path sockets' not in sockets_line
+    shared_tmp = 'isolated view' not in sockets_line and 'Landlock path sockets' in sockets_line
     warning = 'WARNING: on this kernel the sandbox cannot block local sockets (D-Bus, ssh-agent, gpg-agent): this app is only partially isolated'
+    tmp_warning = 'WARNING: without the isolated view the app shares /tmp with your other programs and can connect to the sockets in it, such as the X server and the session manager'
     p = lab.install('')
     assert p.returncode == 0, p.stdout + p.stderr
     assert (warning in p.stdout) == partial, f'install warning does not follow the kernel (partial={partial}):\n{p.stdout}'
+    assert (tmp_warning in p.stdout) == shared_tmp, f'shared /tmp warning does not follow the system (shared_tmp={shared_tmp}):\n{p.stdout}'
 
     rc, rep, err = lab.run('one', 'two')
     assert rc == 0, err

@@ -7240,7 +7240,7 @@ fn print_isolation(man: &panpak_core::Manifest) {
             println!("      {l}");
         }
     }
-    if let Some(w) = iso.level.warning() {
+    for w in iso.warnings() {
         println!("{w}");
     }
     println!(
@@ -8691,17 +8691,13 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
     let iso = panpak_core::socket_isolation(panpak_core::detect_abi().ok(), None, view.usable());
     println!(
         "{} local sockets: active layers: {}",
-        if iso.level == panpak_core::SocketIsolation::Isolated {
-            "OK  "
-        } else {
-            "NOTE"
-        },
+        if iso.fully_isolated() { "OK  " } else { "NOTE" },
         iso.layers()
     );
     if !iso.landlock_paths {
         println!("     Landlock V9 (Linux 7.1) would also deny path sockets that the manifest does not list");
     }
-    if let Some(w) = iso.level.warning() {
+    for w in iso.warnings() {
         println!("     {w}");
     }
     // The filtered session bus (portals, notifications): needs the view, a systemd user manager and xdg-dbus-proxy. Without the view below

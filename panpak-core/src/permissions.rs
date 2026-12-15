@@ -647,7 +647,8 @@ impl Enforced {
 
 /// What the app cannot do, in short sentences, from the permissions it does not have, and only what this system enforces. Landlock alone does not
 /// block UDP or the abstract sockets of an older kernel, so without the isolated view some sentences are shorter or left out; without the view
-/// below Landlock V9 none is said, because the app reaches the session bus.
+/// below Landlock V9 none is said, because the app reaches the session bus; without the view on V9 the shared /tmp is open, with the X server
+/// and the session manager in it, so nothing is said about other apps and the desktop.
 pub fn cannot(lang: Option<&Catalog>, man: &Manifest, enf: Enforced) -> Vec<String> {
     let p = man.permissions.clone();
     let has = |f: &dyn Fn(&Permissions) -> bool| p.as_ref().is_some_and(f);
@@ -704,6 +705,10 @@ pub fn cannot(lang: Option<&Catalog>, man: &Manifest, enf: Enforced) -> Vec<Stri
         });
     // Path sockets (closed above) and abstract sockets both closed: the session bus, the X server and the agents are out of reach.
     let sockets_closed = enf.abstract_blocked(x11);
+    // Without the view (so on V9 here) the shared /tmp is read-write, which at V9 includes connecting to the sockets in it: the X server,
+    // which accepts the app with the cookie it reads under /run, and the session manager (THREAT-MODEL.md KL-4). Removing a reassurance needs
+    // no measure; this one is measured.
+    let x_server_closed = enf.view;
     let mut out = Vec::new();
     if !net {
         // The view puts the app in a network namespace of its own, so nothing leaves. Landlock alone (V9 here, so V4 and its TCP rules) filters
@@ -722,10 +727,10 @@ pub fn cannot(lang: Option<&Catalog>, man: &Manifest, enf: Enforced) -> Vec<Stri
             "It cannot see your documents, photos or other personal files."
         });
     }
-    if !x11 && !pipewire && !processes && sockets_closed {
+    if !x11 && !pipewire && !processes && sockets_closed && x_server_closed {
         out.push("It cannot watch other apps or read what you type in them.");
     }
-    if !bus && !processes && sockets_closed {
+    if !bus && !processes && sockets_closed && x_server_closed {
         out.push("It cannot control your other apps or the services of your desktop.");
     }
     if !audio {
@@ -1650,11 +1655,9 @@ mod tests {
         ] {
             assert!(said("", false, abi).is_empty(), "no view, {abi:?}");
         }
-        // From V9 the path sockets are closed too: files, TCP, and what the closed sockets keep.
-        assert_eq!(
-            said("", false, Some(ABI::V9)),
-            [TCP, FILES, APPS, DESKTOP, MIC, SECRETS]
-        );
+        // From V9 the path sockets are closed, but not in the shared /tmp, where the X server and the session manager are: files, TCP, and
+        // what the sockets under /run keep (sound, the agents).
+        assert_eq!(said("", false, Some(ABI::V9)), [TCP, FILES, MIC, SECRETS]);
     }
 
     /// Each permission takes away exactly the sentences it contradicts, on a system that enforces everything (view and Landlock V9), and on one that does not.
@@ -1707,11 +1710,11 @@ mod tests {
         // The same permissions on a system with Landlock V9 and no view: the claim that needs the view (no network at all) is not made.
         assert_eq!(
             said("[permissions]\naudio=true\n", false, Some(ABI::V9)),
-            [TCP, FILES, APPS, DESKTOP, SECRETS]
+            [TCP, FILES, SECRETS]
         );
         assert_eq!(
             said("[permissions]\nnetwork=true\n", false, Some(ABI::V9)),
-            [FILES, APPS, DESKTOP, MIC, SECRETS]
+            [FILES, MIC, SECRETS]
         );
         // Below V9 without the view, whatever the permissions: nothing (the session bus is in reach).
         for body in [
