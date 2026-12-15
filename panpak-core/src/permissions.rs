@@ -654,8 +654,9 @@ pub fn cannot(lang: Option<&Catalog>, man: &Manifest, enf: Enforced) -> Vec<Stri
     }
     // Without the view, below Landlock V9, every app can connect to the session bus by its path, and through it ask the user's systemd to start
     // a program outside the sandbox, with the files and the network of the person. On V9 the session bus is closed, but the shared /tmp and
-    // /run are not: the X server accepts the app (measured), and the session manager of Plasma and the GVfs mounts are in reach (not
-    // measured). Removing a reassurance needs no measure (THREAT-MODEL.md KL-3, KL-4, KL-11, KL-13). No sentence holds there either.
+    // /run are not: the X server accepts the app and the socket of the session manager of Plasma can be reached (measured); that the session
+    // manager runs the restart commands of its clients, and the GVfs mounts under /run, are not measured. Removing a reassurance needs no
+    // measure (THREAT-MODEL.md KL-3, KL-4, KL-11, KL-13). No sentence holds there either.
     if !enf.view {
         return Vec::new();
     }

@@ -37,7 +37,7 @@ The app is a Python script packed with `panpak pack` (no `[permissions]`), insta
 
 Every stream socket the app could see under `/run/user/1000` (three levels) and `/tmp` (two levels), connect only (`vm-output-3.txt`):
 the session bus, PipeWire, PulseAudio, ssh-agent, at-spi and the stream sockets of systemd are denied with `EACCES`, and the same probe
-from a shell of the host connects to them; in /tmp the X server and the session manager of Plasma (`/tmp/.ICE-unix/*`) connect.
+from a shell of the host connects to them, except `systemd/inaccessible/sock`, which refuses the host too; in /tmp the X server and the session manager of Plasma (`/tmp/.ICE-unix/*`) connect.
 Datagram sockets were not tried (`systemd/notify` answers `EPROTOTYPE` to a stream and a seqpacket connect, inside and outside), and the
 router socket of an app that was not running refuses everyone (`ECONNREFUSED`). The run had no `WAYLAND_DISPLAY`, so it says nothing
 about Wayland. With the view (case 2) /tmp, /var/tmp and
