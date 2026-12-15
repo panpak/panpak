@@ -7188,7 +7188,7 @@ fn bus_filter_state(
         return "the whole bus (the manifest lists its socket)".to_string();
     }
     if paths_open {
-        return "not given, but not blocked either: the app can reach the whole bus by its path (no isolated view, and Landlock below V9 does not filter path sockets)".to_string();
+        return "not given to the app, but not blocked - with no isolated view, the app can reach the whole session bus by its socket path".to_string();
     }
     if !view {
         return "none (no isolated view)".to_string();
@@ -10881,7 +10881,8 @@ mod tests {
         // THREAT-MODEL.md KL-4: there an app can connect to the session bus by its path, so "none" would reassure falsely.
         let open = super::bus_filter_state(false, true, None);
         assert!(
-            open.contains("can reach the whole bus by its path") && !open.starts_with("none"),
+            open.contains("can reach the whole session bus by its socket path")
+                && !open.starts_with("none"),
             "{open}"
         );
         // Without the view on Landlock V9 the path is denied: no bus at all.
