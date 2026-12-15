@@ -7489,16 +7489,20 @@ fn install_not_working_text(
 }
 
 /// The line of `doctor` for the apps with their own sandbox (PANPAK-FORMAT.md §9.10): available when the isolated view works and, in a view, the test child
-/// of every profile can make its namespaces (this program, run in the view by bwrap with `own-sandbox-probe`).
+/// of every profile can make its namespaces (this program, run in the view by bwrap with `own-sandbox-probe`). Where AppArmor restricts user namespaces, the
+/// cause is the state of the sandbox helper when it is not usable; wherever its folder is there, a second line says which accounts may run it.
 fn own_sandbox_doctor_line(view: bool) {
     use panpak_core::i18n::{fill, tr};
     use panpak_core::messages as m;
-    let cause = if !view {
-        Some(m::DOCTOR_OWN_SANDBOX_NO_VIEW)
-    } else if !own_sandbox_probe_in_view() {
-        Some(m::DOCTOR_OWN_SANDBOX_NO_USERNS)
-    } else {
-        None
+    use panpak_core::HelperState;
+    let helper = panpak_core::userns_restricted().then(panpak_core::helper_state);
+    let cause = match helper {
+        _ if !view => Some(m::DOCTOR_OWN_SANDBOX_NO_VIEW),
+        Some(HelperState::Missing) => Some(m::DOCTOR_OWN_SANDBOX_HELPER_MISSING),
+        Some(HelperState::NotLoaded) => Some(m::DOCTOR_OWN_SANDBOX_HELPER_NOT_LOADED),
+        Some(HelperState::NotAllowed) => Some(m::DOCTOR_OWN_SANDBOX_HELPER_NOT_ALLOWED),
+        _ if !own_sandbox_probe_in_view() => Some(m::DOCTOR_OWN_SANDBOX_NO_USERNS),
+        _ => None,
     };
     match cause {
         None => println!("OK   {}", tr(m::DOCTOR_OWN_SANDBOX_AVAILABLE)),
@@ -7510,6 +7514,106 @@ fn own_sandbox_doctor_line(view: bool) {
             )
         ),
     }
+    if let Some(access) = panpak_core::helper_access() {
+        let accounts = helper_accounts_text(
+            panpak_core::i18n::current(),
+            &access,
+            account_name,
+            group_name,
+        );
+        println!(
+            "     {}",
+            fill(&tr(m::DOCTOR_HELPER_ACCOUNTS), &[("accounts", accounts)])
+        );
+    }
+    if view && helper == Some(HelperState::NotAllowed) {
+        // SAFETY: getuid has no failure case.
+        let me = account_name(unsafe { libc::getuid() }).unwrap_or_else(|| "$USER".to_string());
+        let dir = Path::new(panpak_core::SANDBOX_HELPER)
+            .parent()
+            .unwrap_or(Path::new("/"));
+        // The mask stays `--x` (approved 2026-12-15): without it setfacl would give back the rights of an entry that the mask cut.
+        let command = format!(
+            "sudo setfacl -m u:{me}:x,m::x {} {}",
+            dir.display(),
+            panpak_core::SANDBOX_HELPER
+        );
+        println!(
+            "     {}",
+            fill(&tr(m::DOCTOR_HELPER_ALLOW), &[("command", command)])
+        );
+    }
+}
+
+/// The list of the line "accounts that can use it" of `doctor`: root first, then the accounts and the groups with an entry, by name (an account
+/// that no longer exists by its number, said so); "every account" alone when every other account may.
+fn helper_accounts_text(
+    lang: Option<&panpak_core::i18n::Catalog>,
+    access: &panpak_core::HelperAccess,
+    user: impl Fn(u32) -> Option<String>,
+    group: impl Fn(u32) -> Option<String>,
+) -> String {
+    use panpak_core::i18n::fill;
+    use panpak_core::messages as m;
+    let tr = |id| panpak_core::i18n::tr_in(lang, id);
+    if access.others {
+        return tr(m::DOCTOR_HELPER_EVERY_ACCOUNT).into_owned();
+    }
+    let mut out = vec![user(0).unwrap_or_else(|| "root".to_string())];
+    for &u in access.users.iter().filter(|u| **u != 0) {
+        out.push(
+            user(u).unwrap_or_else(|| fill(&tr(m::DOCTOR_HELPER_GONE), &[("uid", u.to_string())])),
+        );
+    }
+    for &g in &access.groups {
+        let name = group(g).unwrap_or_else(|| g.to_string());
+        out.push(fill(&tr(m::DOCTOR_HELPER_GROUP), &[("name", name)]));
+    }
+    out.join(", ")
+}
+
+/// The name of an account, from the system's list of accounts; `None` when no account has this number.
+fn account_name(uid: u32) -> Option<String> {
+    let mut buf = vec![0u8; 16384];
+    // SAFETY: an all-zero passwd is a valid value for the call to fill.
+    let mut pw: libc::passwd = unsafe { std::mem::zeroed() };
+    let mut out: *mut libc::passwd = std::ptr::null_mut();
+    // SAFETY: a passwd, a buffer of the length given and a result pointer, all alive to the end of the call; the name is read only on success.
+    let rc =
+        unsafe { libc::getpwuid_r(uid, &mut pw, buf.as_mut_ptr().cast(), buf.len(), &mut out) };
+    if rc != 0 || out.is_null() || pw.pw_name.is_null() {
+        return None;
+    }
+    // SAFETY: on success pw_name points to a NUL-terminated string inside `buf`, still alive.
+    let name = unsafe { std::ffi::CStr::from_ptr(pw.pw_name) };
+    Some(
+        name.to_string_lossy()
+            .chars()
+            .filter(|c| !c.is_control())
+            .collect(),
+    )
+}
+
+/// The name of a group, from the system's list of groups; `None` when no group has this number.
+fn group_name(gid: u32) -> Option<String> {
+    let mut buf = vec![0u8; 65536];
+    // SAFETY: an all-zero group is a valid value for the call to fill.
+    let mut gr: libc::group = unsafe { std::mem::zeroed() };
+    let mut out: *mut libc::group = std::ptr::null_mut();
+    // SAFETY: a group, a buffer of the length given and a result pointer, all alive to the end of the call; the name is read only on success.
+    let rc =
+        unsafe { libc::getgrgid_r(gid, &mut gr, buf.as_mut_ptr().cast(), buf.len(), &mut out) };
+    if rc != 0 || out.is_null() || gr.gr_name.is_null() {
+        return None;
+    }
+    // SAFETY: on success gr_name points to a NUL-terminated string inside `buf`, still alive.
+    let name = unsafe { std::ffi::CStr::from_ptr(gr.gr_name) };
+    Some(
+        name.to_string_lossy()
+            .chars()
+            .filter(|c| !c.is_control())
+            .collect(),
+    )
 }
 
 /// The test child in a view of its own: the user and PID namespaces of the view, the system read-only, and this program run in it with `own-sandbox-probe`.
@@ -10855,6 +10959,40 @@ fn real_main() -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn doctor_names_the_accounts_that_may_run_the_sandbox_helper() {
+        use panpak_core::HelperAccess;
+        let user = |u: u32| match u {
+            0 => Some("root".to_string()),
+            1000 => Some("alice".to_string()),
+            _ => None,
+        };
+        let group = |g: u32| (g == 4).then(|| "adm".to_string());
+        let a = |users: Vec<u32>, groups: Vec<u32>, others: bool| HelperAccess {
+            users,
+            groups,
+            others,
+        };
+        let en = |access: &HelperAccess| super::helper_accounts_text(None, access, user, group);
+        assert_eq!(en(&a(vec![], vec![], false)), "root");
+        assert_eq!(en(&a(vec![1000], vec![], false)), "root, alice");
+        assert_eq!(
+            en(&a(vec![0, 1000, 1003], vec![4], false)),
+            "root, alice, account 1003 (no longer exists), group adm"
+        );
+        assert_eq!(en(&a(vec![1000], vec![], true)), "every account");
+        let it = panpak_core::i18n::pick(&["it"], panpak_core::i18n::catalogs());
+        assert!(it.is_some());
+        assert_eq!(
+            super::helper_accounts_text(it, &a(vec![1003], vec![4], false), user, group),
+            "root, account 1003 (non esiste pi\u{f9}), gruppo adm"
+        );
+        assert_eq!(
+            super::helper_accounts_text(it, &a(vec![], vec![], true), user, group),
+            "ogni account"
+        );
+    }
     #[test]
     fn the_lines_of_inspect_for_an_app_with_its_own_sandbox() {
         use panpak_core::inner_sandbox::Running;

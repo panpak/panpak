@@ -2949,8 +2949,11 @@ for its process title. It shows one line, and for two states a detail under it:
 
 With several copies open, each state found has its line; a copy whose state is neither on nor off (no renderer yet, or a process that
 cannot be placed) adds no line. `panpak doctor` says whether the protection can be on here: "Web page
-protection for apps that have their own sandbox: available", or "not available" with the cause (no isolated view, or the system does not
-allow a user namespace in the view, found by the test child in a view of its own).
+protection for apps that have their own sandbox: available", or "not available" with the cause (no isolated view; where AppArmor restricts
+user namespaces, the sandbox helper is not installed, its profiles are not loaded, or this account cannot use it, with the `setfacl` command
+that allows it; or the system does not allow a user namespace in the view, found by the test child in a view of its own). Wherever the
+folder of the sandbox helper is there, a second line lists the accounts that may run it: "Sandbox helper, accounts that can use it: root,
+..." (below).
 
 *What the verification is, and is not.* The rights of the profile come from the signed key and from the row that the person accepted at
 install; the verification does not take them away from an app that runs. It finds an app whose own sandbox did not come on (the system
@@ -2991,7 +2994,7 @@ opened and passed to them (`execveat` does not look at the folder), and makes th
 package manager replaces the file at each update, which drops the ACL of the file, and keeps a folder that already exists with its ACL;
 so the system package MUST copy the ACL of the folder to the file after each update (measured with `dpkg` on Ubuntu 26.04, decision
 0010). The system package makes the folder; the entries of a person are added with `setfacl` by the dialog of the system permission (one
-password), by the command that `panpak doctor` gives, or by the system package for the account that installs it with `sudo`
+password), by the command that `panpak doctor` gives (`setfacl` with the mask `--x`, so that no entry gets back more than `--x`), or by the system package for the account that installs it with `sudo`
 (`SUDO_USER`). A new entry counts at the next start, with no new login, and so does the removal of an entry. An entry names the number
 of an account: when an account is deleted its entry stays and would serve a later account with the same number, so `panpak doctor`, which
 lists the accounts that the ACL lets through, names such an entry as an account that no longer exists. Where the file system has no ACLs,

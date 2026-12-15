@@ -880,7 +880,8 @@ Status of the project: pre-beta.
   On Ubuntu 24.04 and later (AppArmor restricts user namespaces) the permission also needs the sandbox helper of
   Panpak's system package, or the same files installed from the dialog of the system permission, with an entry for the person in the ACL of its folder and file (`PANPAK-FORMAT.md` §9.10, KL-41, KL-42):
   there the user namespace is made, but AppArmor refuses the capabilities in it. Without the sandbox helper the app does not start, or starts
-  without its own sandbox when the person chooses so for that start. The code of the sandbox helper is not written yet, so this limit holds until it is merged.
+  without its own sandbox when the person chooses so for that start. The runtime uses the sandbox helper where its files are installed and this
+  account has an entry; the dialog that installs them is not implemented yet, so without the system package this limit holds until it is merged.
   The libraries of the host that start their own programs in bubblewrap fail for the same reason: the filter of
   Panpak refuses the namespace flags that bubblewrap needs (`clone` and `unshare`, `EPERM`), and a process that Landlock has
   closed could not `mount` or `pivot_root` either (kernel documentation, Landlock), so bubblewrap cannot nest in the view.
@@ -929,7 +930,8 @@ Status of the project: pre-beta.
   the producer (not OBS itself): the app started with the producer attached, the producer was stopped, the node showed its output side, the
   app wrote to it for 20 s, and a reader outside the app got 10 frames that only the app could have written.
 - **KL-41 What the sandbox helper gives to the accounts that may run it** (Ubuntu 24.04 and later, with Panpak's system package or the
-  permission given from its dialog; specification, not implemented yet: `PANPAK-FORMAT.md` §9.10, decision 0010).
+  permission given from its dialog; `PANPAK-FORMAT.md` §9.10, decision 0010; the runtime uses it where it is installed, the dialog is not
+  implemented yet).
   `/usr/libexec/panpak/sandbox-helper` is a file of root in a folder of root (both made with mode 0700), and both have one entry of POSIX
   access control list (ACL) for each account given the permission, with the search or execute right only (`u:<account>:--x`). The person
   who gives the permission gets the entries. An account without an entry (a service account, another person of the machine) can neither

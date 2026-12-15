@@ -317,6 +317,30 @@ msgstr "manca la vista isolata"
 msgid "the system does not allow a user namespace in the view"
 msgstr "il sistema non permette uno spazio utente nella vista"
 
+msgid "the sandbox helper is not installed"
+msgstr "il sandbox helper non è installato"
+
+msgid "the profiles of the sandbox helper are not loaded"
+msgstr "i profili del sandbox helper non sono caricati"
+
+msgid "this account cannot use the sandbox helper"
+msgstr "questo account non può usare il sandbox helper"
+
+msgid "To allow this account: {command}"
+msgstr "Per permetterlo a questo account: {command}"
+
+msgid "Sandbox helper, accounts that can use it: {accounts}"
+msgstr "Sandbox helper, account che possono usarlo: {accounts}"
+
+msgid "group {name}"
+msgstr "gruppo {name}"
+
+msgid "every account"
+msgstr "ogni account"
+
+msgid "account {uid} (no longer exists)"
+msgstr "account {uid} (non esiste più)"
+
 msgid "Can protect the web pages it opens, isolating them from the rest of the app and of the computer."
 msgstr "Può proteggere le pagine web che apre, isolandole dal resto dell'app e del computer."
 

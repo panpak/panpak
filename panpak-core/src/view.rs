@@ -40,6 +40,12 @@ pub enum HelperState {
     NotAllowed,
 }
 
+/// Whether AppArmor takes the capabilities of a user namespace away from programs without a profile
+/// (`kernel.apparmor_restrict_unprivileged_userns` = 1): there an app with its own sandbox needs the sandbox helper.
+pub fn userns_restricted() -> bool {
+    read_number("/proc/sys/kernel/apparmor_restrict_unprivileged_userns") == Some(1)
+}
+
 /// The state of the sandbox helper of this system ([`HelperState`]).
 pub fn helper_state() -> HelperState {
     helper_state_at(Path::new(SANDBOX_HELPER), Path::new(APPARMOR_PROFILES))
