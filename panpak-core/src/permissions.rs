@@ -643,10 +643,6 @@ impl Enforced {
     fn abstract_blocked(self, x11: bool) -> bool {
         !x11 && self.abi.is_some_and(|a| a >= landlock::ABI::V6)
     }
-    /// Landlock V4 filters TCP connect and bind.
-    fn tcp_filtered(self) -> bool {
-        self.abi.is_some_and(|a| a >= landlock::ABI::V4)
-    }
 }
 
 /// What the app cannot do, in short sentences, from the permissions it does not have, and only what this system enforces. Landlock alone does not
@@ -710,12 +706,13 @@ pub fn cannot(lang: Option<&Catalog>, man: &Manifest, enf: Enforced) -> Vec<Stri
     let sockets_closed = enf.abstract_blocked(x11);
     let mut out = Vec::new();
     if !net {
-        // The view puts the app in a network namespace of its own, so nothing leaves. Landlock alone filters TCP only.
-        if enf.view {
-            out.push("It cannot use the internet or the network.");
-        } else if enf.tcp_filtered() {
-            out.push("It cannot open TCP connections to the network.");
-        }
+        // The view puts the app in a network namespace of its own, so nothing leaves. Landlock alone (V9 here, so V4 and its TCP rules) filters
+        // TCP only.
+        out.push(if enf.view {
+            "It cannot use the internet or the network."
+        } else {
+            "It cannot open TCP connections to the network."
+        });
     }
     if !homes {
         // The file rules of Landlock are always on: the runtime does not start an app without them.
@@ -1643,9 +1640,12 @@ mod tests {
         for abi in [
             None,
             Some(ABI::V1),
+            Some(ABI::V2),
             Some(ABI::V3),
             Some(ABI::V4),
+            Some(ABI::V5),
             Some(ABI::V6),
+            Some(ABI::V7),
             Some(ABI::V8),
         ] {
             assert!(said("", false, abi).is_empty(), "no view, {abi:?}");
