@@ -258,7 +258,7 @@ pub fn items_in(lang: Option<&Catalog>, man: &Manifest) -> Vec<Item> {
     if let Some(p) = &man.permissions {
         out.extend(from_permissions(lang, p));
     }
-    // Stable sort: the High rows first, then Attention, then Normal; inside a level, the order of the table.
+    // Stable sort: the Not isolated rows first, then High, Attention and Normal; inside a level, the order of the table.
     let pos = |id: &str| ROWS.iter().position(|r| r.id == id).unwrap_or(usize::MAX);
     out.sort_by(|a, b| b.level.cmp(&a.level).then(pos(a.id).cmp(&pos(b.id))));
     out
