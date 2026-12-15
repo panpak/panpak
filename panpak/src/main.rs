@@ -6326,11 +6326,20 @@ fn cmd_outside(app_id: &str, allow: bool) -> Result<()> {
             "{}",
             fill(&tr(m::NO_VIEW_ALLOW_NOT_CONVERTED), &vals)
         );
-        // Its programs are counted on every system: the consent is kept for a system without the view, where `/t` is missing.
-        let under_t = panpak_core::durable::resolve_link(&appdir.join("current"))
-            .ok()
-            .and_then(|rec| panpak_core::record::open_verified(&rec).ok())
-            .map_or(0, |o| under_t_in_store(&o.footer.root, &o.raw_index));
+        // Its programs are counted on every system: the consent is kept for a system without the view, where `/t` is missing. The installed
+        // version and its tree must be read: without them nothing is allowed.
+        let rec = panpak_core::durable::resolve_link(&appdir.join("current"))
+            .context("the installed version of the app cannot be found: panpak repair")?;
+        let o = panpak_core::record::open_verified(&rec)?;
+        let tree = store_dir()?
+            .join("trees")
+            .join(panpak_core::hex(&o.footer.root));
+        ensure!(
+            tree.join(".complete").exists(),
+            "the files of the app are not complete in the store: panpak repair {app_id}"
+        );
+        let (_, entries) = panpak_core::parse_index(&o.raw_index)?;
+        let under_t = panpak_core::interp::programs_in_tree(&tree, &entries);
         ensure_code!(
             outside::starts_without_view(&man, under_t),
             ErrorCode::E2011,
@@ -9864,8 +9873,6 @@ fn glibc_numbers(text: &str) -> Option<Vec<u32>> {
     nums.filter(|n| n.len() >= 2)
 }
 
-/// What `[host]` of the package needs and this system lacks. Refuses (with every missing item, what is there and what to do) unless `force` (`--force-host`, or an
-/// app that was installed that way): then it only says so. Returns whether the system lacks something (so that `install` records the forced install).
 /// How many programs of the tree with this root look for their loader under `/t` (PANPAK-FORMAT.md §7.4), when that tree is complete in the
 /// store; 0 when it is not there (a package not installed yet: its programs are counted by the warning after the install).
 fn under_t_in_store(root: &[u8; 32], raw_index: &[u8]) -> usize {
@@ -9906,6 +9913,8 @@ fn warn_if_built_without_view(man: &panpak_core::Manifest, root: &[u8; 32], raw_
     }
 }
 
+/// What `[host]` of the package needs and this system lacks. Refuses (with every missing item, what is there and what to do) unless `force` (`--force-host`, or an
+/// app that was installed that way): then it only says so. Returns whether the system lacks something (so that `install` records the forced install).
 fn check_host(man: &panpak_core::Manifest, force: bool) -> Result<bool> {
     use panpak_core::{host, i18n, messages as m};
     let Some(h) = &man.host else { return Ok(false) };

@@ -685,6 +685,17 @@ def main():
         assert rc != 0 and 'Allow it always, on this system? [y/N]' in out and 'PANPAK-E2011' in out, out
         assert (planted / 'outside').read_text() == '1\n'
         print('a package run from its file: a file `outside` next to it is no consent, it asks: ok')
+        # The same file started as an installed start (`panpak-stub run <file>`), signed with the key pinned for the installed app: the consent
+        # is the one of the store (none here), never the file next to it.
+        lab.cli('remove', '--yes', app_dirs.ID)
+        p = masked(lab, BIN_PANPAK(), 'install', '--yes', '--trust-first-key', '--accept-new-permissions',
+                   '--runtime', lab.stub, lab.convert())
+        assert p.returncode == 0, p.stdout + p.stderr
+        p = masked(lab, lab.stub, 'run', direct)
+        assert p.returncode != 0 and 'PANPAK-E2011' in p.stderr, p.stdout + p.stderr
+        assert not (h / f'.local/share/panpak/apps/{app_dirs.ID}/outside').exists()
+        assert (planted / 'outside').read_text() == '1\n'
+        print('the same file as an installed start: the consent of the store only: ok')
         # A converted package that keeps a sandbox of its own does not start without the view either (the stub refuses it before it asks):
         # install warns, inspect and doctor say that it does not start, and it cannot be allowed.
         lab.cli('remove', '--yes', app_dirs.ID)
