@@ -6328,15 +6328,20 @@ fn cmd_outside(app_id: &str, allow: bool) -> Result<()> {
         );
         // Its programs are counted on every system: the consent is kept for a system without the view, where `/t` is missing. The installed
         // version and its tree must be read: without them nothing is allowed.
-        let rec = panpak_core::durable::resolve_link(&appdir.join("current"))
-            .context("the installed version of the app cannot be found: panpak repair")?;
+        let Ok(rec) = panpak_core::durable::resolve_link(&appdir.join("current")) else {
+            bail_code!(
+                ErrorCode::E2007,
+                "the files of the app are missing from the store: run `panpak repair {app_id}`"
+            );
+        };
         let o = panpak_core::record::open_verified(&rec)?;
         let tree = store_dir()?
             .join("trees")
             .join(panpak_core::hex(&o.footer.root));
-        ensure!(
+        ensure_code!(
             tree.join(".complete").exists(),
-            "the files of the app are not complete in the store: panpak repair {app_id}"
+            ErrorCode::E2007,
+            "the files of the app are missing from the store: run `panpak repair {app_id}`"
         );
         let (_, entries) = panpak_core::parse_index(&o.raw_index)?;
         let under_t = panpak_core::interp::programs_in_tree(&tree, &entries);

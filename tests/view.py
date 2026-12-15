@@ -660,6 +660,22 @@ def main():
         assert p.returncode != 0 and 'PANPAK-E2011' in p.stderr and not rep, p.stderr
         q = lab.cli('deny', app_dirs.ID)
         assert 'nothing to undo' in q.stdout, q.stdout
+        # `allow` counts the programs under /t in the installed tree: a tree that is not complete in the store allows nothing.
+        # The trees are read-only in the store: the test opens each one for the time of the rename.
+        marks = sorted((h / '.local/share/panpak/trees').glob('*/.complete'))
+        assert marks
+        modes = {m: m.parent.stat().st_mode & 0o7777 for m in marks}
+        for m in marks:
+            m.parent.chmod(0o700)
+            m.rename(m.with_name('.complete-kept'))
+        try:
+            q = lab.cli('allow', app_dirs.ID, check=False)
+        finally:
+            for m in marks:
+                m.with_name('.complete-kept').rename(m)
+                m.parent.chmod(modes[m])
+        assert q.returncode != 0 and 'PANPAK-E2007' in q.stderr and f'panpak repair {app_dirs.ID}' in q.stderr, q.stderr
+        assert not outside_file.exists()
         # `remove` takes the consent away with the app. Then a package that is not converted cannot be allowed (it is installed after the
         # removal: it does not continue the history of the converted one).
         lab.cli('allow', app_dirs.ID)
