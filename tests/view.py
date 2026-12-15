@@ -349,14 +349,14 @@ def masked(lab, *cmd):
                           timeout=120, stdin=subprocess.DEVNULL)
 
 
-def start_on_terminal(lab, answer):
-    """Start the app on a pseudo terminal where /usr/bin/bwrap cannot be used, and type `answer` when the question of the consent ends with its
-    choices. Returns the status and what was written on the terminal."""
+def start_on_terminal(lab, answer, program=None):
+    """Start the app (its launcher, or `program`) on a pseudo terminal where /usr/bin/bwrap cannot be used, and type `answer` when the question of
+    the consent ends with its choices. Returns the status and what was written on the terminal."""
     import select
     master, slave = os.openpty()
     prefix = ['/usr/bin/bwrap', '--unshare-user', '--bind', '/', '/', '--dev-bind', '/dev', '/dev', '--proc', '/proc',
               '--ro-bind', '/dev/null', '/usr/bin/bwrap', '--']
-    p = subprocess.Popen(prefix + [str(lab.home / '.local/bin' / app_dirs.ID)], env=lab.env, stdin=slave,
+    p = subprocess.Popen(prefix + [str(program or lab.home / '.local/bin' / app_dirs.ID)], env=lab.env, stdin=slave,
                          stdout=subprocess.DEVNULL, stderr=slave)
     os.close(slave)
     buf, sent, end = b'', False, time.time() + 90
@@ -671,6 +671,20 @@ def main():
         assert q.returncode != 0 and 'PANPAK-E2011' in q.stderr and 'does not come from an AppImage' in q.stderr, q.stderr
         assert not (h / f'.local/share/panpak/apps/{app_dirs.ID}/outside').exists()
         print('allow and deny: ok')
+        # A converted package run from its own file keeps no consent, wherever the file is: a file `outside` next to it, in a folder shaped as
+        # the store (apps/<id>/), is not one. It asks on a terminal and keeps nothing; with no terminal it is refused.
+        planted = lab.work / 'planted/apps' / app_dirs.ID
+        planted.mkdir(parents=True, exist_ok=True)
+        direct = planted / 'app.panpak'
+        shutil.copy(lab.convert(), direct)
+        direct.chmod(0o755)
+        (planted / 'outside').write_text('1\n')
+        p = masked(lab, direct)
+        assert p.returncode != 0 and 'PANPAK-E2011' in p.stderr, p.stdout + p.stderr
+        rc, out = start_on_terminal(lab, 'n\n', direct)
+        assert rc != 0 and 'Allow it always, on this system? [y/N]' in out and 'PANPAK-E2011' in out, out
+        assert (planted / 'outside').read_text() == '1\n'
+        print('a package run from its file: a file `outside` next to it is no consent, it asks: ok')
 
         # 3. Audio only with the permission, and only the socket of the PulseAudio protocol: the native socket of PipeWire also shows the
         # cameras (KL-30), so it needs its own line in sockets_allow.

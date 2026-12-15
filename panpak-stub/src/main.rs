@@ -3344,15 +3344,11 @@ fn real_main() -> Result<()> {
     not_converted_without_view_refused(&man, view_usable)?;
     without_view_refused(&man, &tree, &entries, in_view)?;
     own_sandbox_without_view_refused(&man, in_view)?;
-    // The folder of the installed app that keeps the consent: from the path of the launcher (`apps/<id>/current`), or, for a record of the store that is
-    // started by its own path (`panpak open`), from the id of its signed manifest.
-    let consent_dir = installed_app_id(&pkg)
-        .map(|(id, apps)| apps.join(id))
-        .or_else(|| {
-            (is_record && pkg.parent() == Some(store.join("packages").as_path()))
-                .then(|| store.join("apps").join(&man.app.id))
-        });
-    without_view_consent(&man, consent_dir.as_deref(), view_usable)?;
+    // The consent is kept only in the folder of the installed app in the store (`apps/<id>`, from the signed id), and only for an installed start,
+    // whose key was checked against the pin of that same folder above (a launcher, or a record started by `panpak open`). A package run from its
+    // own file has none, wherever the file is: it asks at every start (PANPAK-FORMAT.md §7.9).
+    let consent_dir = installed_mode.then_some(app_dir.as_path());
+    without_view_consent(&man, consent_dir, view_usable)?;
     // After the refusal, which reads the manifest as it was signed: a start without protection is still a start in the view.
     let own_sandbox_off = without_own_sandbox(&mut man);
 

@@ -2307,8 +2307,9 @@ here, so that they can go together with `convert`:
   access to your home folder, but the app can reach other programs on this computer." (what the measures hold, THREAT-MODEL.md KL-4); no
   sentence says what the app cannot do. At a start with no consent, the runtime asks on the terminal, with No as the default answer: it
   first throws away what was typed, and only a whole line that says yes (`y`, `yes`, `s`, `si`, `sì`) is a yes. A yes is kept for the
-  installed app (`apps/<id>/outside` in the store, outside what the app can write) and holds while the view is missing, through updates;
-  `panpak allow <id>` gives the same consent, `panpak deny <id>` takes it away, and `panpak remove` takes it away with the app. A start
+  installed app (`apps/<id>/outside` in the store, outside what the app can write; the runtime reads it only for a start of the installed
+  app, from the folder whose pin it checked, never from a folder next to a package file) and holds while the view is missing, through
+  updates; `panpak allow <id>` gives the same consent, `panpak deny <id>` takes it away, and `panpak remove` takes it away with the app. A start
   with no terminal (from the menu) and no consent is refused with what to do (`PANPAK-E2011`), and the person is told in a notification. A
   package that is run from its file, not installed, asks at every start. `doctor` names each converted app with its consent and its date.
   When the view works, the consent is not read: the app runs isolated.
