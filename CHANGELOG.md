@@ -3,11 +3,14 @@
 ## Unreleased
 
 - **Without the isolated view only a package converted from an AppImage starts, after the person allows it** (PANPAK-FORMAT.md §7.9
-  and §9.2, THREAT-MODEL.md KL-4, decision 0013). A package built or packed by hand, and an app with `inner_sandbox`, refuse to start
-  there (`PANPAK-E2009`), on every kernel. A converted package starts without isolation, as its AppImage would, and only with the
+  and §9.2, THREAT-MODEL.md KL-4, decision 0013; it replaces the two warnings of the entry below). A package built or packed by hand,
+  and an app with `inner_sandbox`, refuse to start there (`PANPAK-E2009`), on every kernel, and so does a converted one with
+  `inner_sandbox` or with programs under `/t`: these are shown as apps that do not start, and `panpak allow` refuses them. A converted package starts without isolation, as its AppImage would, and only with the
   consent of the person: a question on the terminal at its first start, with No as the default answer, or `panpak allow <app-id>`; the
   consent is kept for the installed app and holds while the view is missing; `panpak deny <app-id>` takes it away, and `remove` with
-  the app. A start from the menu with no consent is refused (`PANPAK-E2011`) with a notification that says what to do. `install`,
+  the app; the runtime reads it only for a start of the installed app, from its folder in the store, and a package run from its own
+  file asks at every start. A start from the menu, or one that opens a file, with no consent is refused (`PANPAK-E2011`) with a
+  notification that says what to do. `install`,
   `update` and `inspect` show such an app at the level Not isolated: the first line "No isolation: on this system Panpak cannot keep
   its apps in a space separate from the rest of the computer", the row "On this system it will run without isolation, like the
   AppImage it comes from. You will be asked at its first start.", and under it "Panpak still limits direct access to your home folder,

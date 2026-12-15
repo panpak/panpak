@@ -491,7 +491,7 @@ properties filter and the category `camera` are implemented; `remote_desktop` is
   One function (`panpak_core::socket_isolation`) decides from the kernel, the isolated
   view and the permissions whether an app is isolated from local sockets, and reports
   which layers are active. `panpak doctor` and `install` show them ("isolation layers:
-  ..."); in the view `install`, `update` and `inspect` print a warning about abstract sockets when X11 access (or a kernel below
+  ..."; without the view `doctor` says only that the local sockets are not filtered, KL-4); in the view `install`, `update` and `inspect` print a warning about abstract sockets when X11 access (or a kernel below
   Landlock V6) leaves them open. Without the view the level says it, the same on every kernel: only a converted app starts there,
   at the level Not isolated (KL-4), and `doctor` says "local sockets: not filtered (no isolated view)".
 
@@ -573,7 +573,8 @@ properties filter and the category `camera` are implemented; `remote_desktop` is
   `/etc/apparmor.d/` has no profile with that name, `doctor` and `inspect` give the commands that copy it into `/etc/apparmor.d/` and load it; it applies to every program that
   runs `/usr/bin/bwrap`, as on Ubuntu 26.04, which has it turned on; when the profile is in `/etc/apparmor.d/` and also in
   `/etc/apparmor.d/disable/`, it says that the administrator turned it off; it never says to turn the
-  restriction off). The stub then starts the app as before, with Landlock alone. The result of the
+  restriction off). Without the view the stub starts only a package that starts there (KL-4: converted from an AppImage, after the person
+  allowed it), with Landlock and the seccomp filter; it refuses any other one (`PANPAK-E2009`). The result of the
   quick test is kept in `$XDG_RUNTIME_DIR/panpak/view-probe`; only a success is kept. It answers
   only while the inputs that Panpak reads stay the same: the path, inode, times and size of `bwrap`
   (a new version is a new file), the kernel and the boot, `user.max_user_namespaces`,
@@ -815,8 +816,9 @@ Status of the project: pre-beta.
   not converted (built, or packed by hand) and an app with `inner_sandbox` do not start (`PANPAK-E2009`). A package converted from an
   AppImage starts, as the AppImage would, only after the person allowed it (a question on the terminal with No as the default, or `panpak
   allow`; `PANPAK-FORMAT.md` §7.9): it is shown at the level Not isolated with "No isolation", the list of what it cannot do is empty, and
-  the technical lines say that the bus and the local sockets are not filtered. `doctor` says which layers are active, why the view is
-  missing, and which converted apps are allowed. The barrier is the consent, not `[origin]`: `pack` refuses `[origin]`, but a signer with
+  the technical lines say that the bus and the local sockets are not filtered. `doctor` says why the view is missing, that the local
+  sockets are not filtered, and which converted apps are allowed. A converted app with `inner_sandbox` or with programs under `/t`
+  (`PANPAK-FORMAT.md` §7.4) does not start either, and cannot be allowed. The barrier is the consent, not `[origin]`: `pack` refuses `[origin]`, but a signer with
   a modified tool can write it, and gets the same start without isolation after the same question. What Landlock and the seccomp filter
   still do there is described here as a fact, not as a promise:
   - The files (measured with a converted app on Ubuntu 24.04.5, Landlock V8, and on Fedora 45, Landlock ABI 10:
@@ -978,7 +980,7 @@ Status of the project: pre-beta.
   the manifest gives. A link swapped in at the end of an entry between the check and the mount of bubblewrap, by another running copy of the
   same app that can write that folder, is not covered: bubblewrap follows it, and in the view Landlock is applied after the mount, on the
   socket it then finds. Without the view and below Landlock V9 path sockets
-  are not blocked at all (the warning of §9.2), so there the split does not hold.
+  are not blocked at all (KL-4), so there the split does not hold.
 - **KL-11 `/proc`, `/sys` and `/run` are readable without the view.** The app can list
   processes and read the system bus socket directory. Without the view `/run` is readable: the cookies of the X server and of the session
   manager in `$XDG_RUNTIME_DIR` (both were read in the measures of KL-4), the GVfs mounts (a file of a share was read, KL-4) and the root
@@ -1047,7 +1049,9 @@ Status of the project: pre-beta.
 - **KL-20 The socket probe protects nothing.** `PANPAK_SOCKET_PROBE` is a measurement mode,
   off by default, that logs the calls of an app. See §3 and `docs/SOCKET-PROBE.md`. It runs the app
   without the view, so a package with programs that find their loader at `/t` (PANPAK-FORMAT.md §7.4) is
-  refused under it (`PANPAK-E2009`) and cannot be probed.
+  refused under it (`PANPAK-E2009`) and cannot be probed. On a system where the view works, it also runs a package that is not converted
+  outside the view, with Landlock and the seccomp filter and without the question of the consent: the exception to the rule of
+  PANPAK-FORMAT.md §9.2, layer 3, for a mode that the person turns on.
 
 - **KL-34 The Wayland libraries of a built package are updated by its author.** A package built with `panpak build` carries the Wayland
   family of its image in `.panpak/wayland/`, and the start uses it by the rules of PANPAK-FORMAT.md §7.7: where its

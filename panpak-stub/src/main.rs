@@ -3960,8 +3960,8 @@ fn without_view_refused(
 }
 
 /// On a system without the isolated view only a package converted from an AppImage starts (its signed manifest has `[origin]`, PANPAK-FORMAT.md
-/// §7.9 and §9.2): any other package is refused before anything of it is read. The socket probe, a measurement that the person turns on, is not a
-/// system without the view: it keeps its own rules.
+/// §7.9 and §9.2): any other package is refused before any code of it runs (the package is verified and its tree is made first). The socket
+/// probe, a measurement that the person turns on, is not a system without the view: it keeps its own rules.
 fn not_converted_without_view_refused(
     man: &panpak_core::Manifest,
     view_usable: bool,

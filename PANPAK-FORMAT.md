@@ -2506,7 +2506,9 @@ ssh-agent, audio servers) with independent layers, and uses every layer the mach
 3. *None*: only a package converted from an AppImage starts on this layer, after the person allowed it (§7.9), at the level Not
    isolated: the runtime starts it with Landlock and the seccomp filter, and promises nothing about what it keeps out. What they still
    do there is described in THREAT-MODEL.md, KL-4, as a fact and not as a promise. Any other package, and an app with `inner_sandbox`
-   (§9.10), MUST NOT start on this layer (`PANPAK-E2009`). The technical lines say what Panpak does, not what the kernel blocks:
+   (§9.10), MUST NOT start on this layer (`PANPAK-E2009`). The one exception is the socket probe (`PANPAK_SOCKET_PROBE`,
+   docs/SOCKET-PROBE.md), a measurement mode that the person turns on: on a system where the view works it runs any package without it,
+   with Landlock and the seccomp filter and without the question (THREAT-MODEL.md KL-20). The technical lines say what Panpak does, not what the kernel blocks:
    `install`, `update` and `inspect` print "session bus: not filtered (no isolated view)", and `doctor` "local sockets: not filtered (no
    isolated view)". The level "Reduced isolation" is only for the view on a kernel below Landlock V6, and its reason says what is
    missing.
@@ -2577,7 +2579,7 @@ MUST make these go to one channel, and MUST NOT start a browser inside the sandb
 - The destination is one function (a `Target`); a later version MAY replace it with the OpenURI portal
   without changing the channel or the rules.
 
-Without the isolated view the app runs with Landlock alone and nothing intercepts `xdg-open`.
+Without the isolated view only a converted app runs (§7.9), with Landlock and the seccomp filter, and nothing intercepts `xdg-open`.
 
 ### 9.4 Copies of the same app [NORMATIVE for the policy; the mechanism is INFORMATIVE]
 
