@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# Build Panpak: the programs `panpak` and `panpak-stub` in target/x86_64-unknown-linux-musl/release/.
+# Build Panpak: the programs `panpak`, `panpak-stub` and `panpak-sandbox-helper` in target/x86_64-unknown-linux-musl/release/.
 #
 #   ./build.sh [--no-install] [extra options for cargo build]
 #
@@ -62,10 +62,11 @@ rustup target add "$TARGET" >/dev/null 2>&1 || rustup target add "$TARGET" || fa
 
 # 4. The build.
 echo "build.sh: building (the first time takes a few minutes)"
-cargo build --locked --release --target "$TARGET" -p panpak -p panpak-stub ${args[@]+"${args[@]}"}
+cargo build --locked --release --target "$TARGET" -p panpak -p panpak-stub -p panpak-sandbox-helper ${args[@]+"${args[@]}"}
 bin="$PWD/target/$TARGET/release"
 echo
 echo "built: $bin/panpak and $bin/panpak-stub"
+echo "and $bin/panpak-sandbox-helper (the sandbox helper of Ubuntu, installed by root as /usr/libexec/panpak/sandbox-helper: PANPAK-FORMAT.md §9.10)"
 echo "put them on the PATH to use them:  export PATH=\"$bin:\$PATH\""
 if [ "$install" = 0 ]; then
   echo "build.sh: --no-install: the panpak and the runtime installed for this user were left as they are"

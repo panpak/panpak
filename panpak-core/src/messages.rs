@@ -82,6 +82,17 @@ pub const DOCTOR_OWN_SANDBOX_NOT_AVAILABLE: &str =
 pub const DOCTOR_OWN_SANDBOX_NO_VIEW: &str = "the isolated view is missing";
 pub const DOCTOR_OWN_SANDBOX_NO_USERNS: &str =
     "the system does not allow a user namespace in the view";
+// The causes and the lines of `doctor` for the sandbox helper of Ubuntu (PANPAK-FORMAT.md §9.10), approved by the maintainer on 2026-12-15.
+pub const DOCTOR_OWN_SANDBOX_HELPER_MISSING: &str = "the sandbox helper is not installed";
+pub const DOCTOR_OWN_SANDBOX_HELPER_NOT_LOADED: &str =
+    "the profiles of the sandbox helper are not loaded";
+pub const DOCTOR_OWN_SANDBOX_HELPER_NOT_ALLOWED: &str =
+    "this account cannot use the sandbox helper";
+pub const DOCTOR_HELPER_ALLOW: &str = "To allow this account: {command}";
+pub const DOCTOR_HELPER_ACCOUNTS: &str = "Sandbox helper, accounts that can use it: {accounts}";
+pub const DOCTOR_HELPER_GROUP: &str = "group {name}";
+pub const DOCTOR_HELPER_EVERY_ACCOUNT: &str = "every account";
+pub const DOCTOR_HELPER_GONE: &str = "account {uid} (no longer exists)";
 pub const UPDATE_NOW: &str = "Update now";
 pub const PROTECTED_LIST: &str =
     "protected mode: no internet and no downloaded programs until updated";
@@ -365,6 +376,14 @@ pub const ALL: &[&str] = &[
     DOCTOR_OWN_SANDBOX_NOT_AVAILABLE,
     DOCTOR_OWN_SANDBOX_NO_VIEW,
     DOCTOR_OWN_SANDBOX_NO_USERNS,
+    DOCTOR_OWN_SANDBOX_HELPER_MISSING,
+    DOCTOR_OWN_SANDBOX_HELPER_NOT_LOADED,
+    DOCTOR_OWN_SANDBOX_HELPER_NOT_ALLOWED,
+    DOCTOR_HELPER_ALLOW,
+    DOCTOR_HELPER_ACCOUNTS,
+    DOCTOR_HELPER_GROUP,
+    DOCTOR_HELPER_EVERY_ACCOUNT,
+    DOCTOR_HELPER_GONE,
     FAST_START_OFF,
     INSPECT_START_LINE,
     FAST_START_FORGOTTEN,

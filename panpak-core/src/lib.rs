@@ -87,6 +87,10 @@ pub use validate::{
     FORBIDDEN_HOME_PATHS, MAX_APP_ID_LEN, PLACEHOLDERS,
 };
 pub use view::{
+    bwrap_for, helper_access, helper_state, userns_restricted, HelperAccess, HelperState,
+    SANDBOX_HELPER,
+};
+pub use view::{
     bwrap_version, gio_local_vfs, gvfs_fuse_state, gvfs_installed, implied_sockets, is_socket_path,
     network_requested, open_o_path, open_socket_o_path, prepare_gvfsd_dir, pulse_server,
     resolv_conf_run_dir, unopenable_rule_paths, view_status, view_status_at, view_status_fresh,

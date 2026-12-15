@@ -1,0 +1,19 @@
+f5647733843d9c29d4822b82ec5bba9979646de4d2e1f80bfec8abb52623527b  apparmor/panpak-sandbox-helper
+$ apparmor_parser -V
+AppArmor parser version 4.0.1
+Copyright (C) 1999-2008 Novell Inc.
+Copyright 2009-2018 Canonical Ltd.
+[exit 0]
+$ ls /etc/apparmor.d/abi/
+3.0
+4.0
+kernel-5.4-outoftree-network
+kernel-5.4-vanilla
+[exit 0]
+$ apparmor_parser -Q -K --warn=all /home/user/panpak-bench/chiave/apparmor/panpak-sandbox-helper
+Warning from profile panpak-bwrap (/home/user/panpak-bench/chiave/apparmor/panpak-sandbox-helper): io_uring rules not enforced
+Warning from profile panpak-inner (/home/user/panpak-bench/chiave/apparmor/panpak-sandbox-helper): io_uring rules not enforced
+Warning from profile panpak-sandbox-helper (/home/user/panpak-bench/chiave/apparmor/panpak-sandbox-helper): io_uring rules not enforced
+[exit 0]
+$ apparmor_parser -Q -K -S panpak-sandbox-helper | sha256sum (compiled form)
+a1805e1abd1ff8e382694a4003c6550de900d66c44ca6d5eb5b0fcb605217d7e  -

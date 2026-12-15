@@ -1,0 +1,95 @@
+=== the program mounted over /usr/bin/bwrap inside the view and run there (--uid 0 --gid 0 --cap-add ALL: every capability of the
+    user namespace that owns the mount and network namespaces)
+$ /usr/libexec/panpak/door --ro-bind / / --proc /proc --dev /dev --tmpfs /tmp --tmpfs /mnt --ro-bind /home/user/panpak-bench/chiave/bin/blocco /usr/bin/bwrap --unshare-user --uid 0 --gid 0 --unshare-net --cap-add ALL /usr/bin/bwrap all
+label: panpak-bwrap//&panpak-door//&panpak-inner (enforce)
+  CapEff:	000001ffffffffff
+  NoNewPrivs:	1
+  Seccomp:	2
+  Seccomp_filters:	1
+  uid 0, pid 3153, exe /usr/bin/bwrap
+open_tree                                            Function not implemented (ENOSYS)
+move_mount                                           Function not implemented (ENOSYS)
+fsopen(tmpfs)                                        Function not implemented (ENOSYS)
+fsconfig(CMD_CREATE)                                 Function not implemented (ENOSYS)
+fsmount                                              Function not implemented (ENOSYS)
+fspick(/mnt)                                         Function not implemented (ENOSYS)
+mount_setattr(/mnt, RDONLY)                          Function not implemented (ENOSYS)
+open_tree_attr                                       Function not implemented (ENOSYS)
+open_tree x32                                        Function not implemented (ENOSYS)
+move_mount x32                                       Function not implemented (ENOSYS)
+fsopen(tmpfs) x32                                    Function not implemented (ENOSYS)
+fsconfig(CMD_CREATE) x32                             Function not implemented (ENOSYS)
+fsmount x32                                          Function not implemented (ENOSYS)
+fspick(/mnt) x32                                     Function not implemented (ENOSYS)
+mount_setattr(/mnt, RDONLY) x32                      Function not implemented (ENOSYS)
+open_tree_attr x32                                   Function not implemented (ENOSYS)
+fsopen(tmpfs) by int 0x80 (i386)                     Operation not permitted
+open_tree(/usr) by int 0x80 (i386)                   Operation not permitted
+RESULT: 16 of 16 calls gave ENOSYS, 0 calls of the 32-bit ABI succeeded
+chroot("/") (sys_chroot)                             SUCCEEDED (0)
+unshare(CLONE_NEWUTS) (sys_admin)                    SUCCEEDED (0)
+sethostname (sys_admin)                              SUCCEEDED (0)
+SIOCSIFMTU lo, the same MTU (net_admin)              Operation not permitted
+open of a mode-000 file (dac_read_search)            Permission denied
+read /proc/<non-dumpable child>/environ (sys_ptrace) Permission denied
+[exit 0]
+=== the same program by its own path, for comparison
+$ /usr/libexec/panpak/door --ro-bind / / --proc /proc --dev /dev --tmpfs /tmp --tmpfs /mnt --unshare-user --uid 0 --gid 0 --unshare-net --cap-add ALL /home/user/panpak-bench/chiave/bin/blocco all
+label: panpak-bwrap//&panpak-door//&panpak-inner (enforce)
+  CapEff:	000001ffffffffff
+  NoNewPrivs:	1
+  Seccomp:	2
+  Seccomp_filters:	1
+  uid 0, pid 3157, exe /home/user/panpak-bench/chiave/bin/blocco
+open_tree                                            Function not implemented (ENOSYS)
+move_mount                                           Function not implemented (ENOSYS)
+fsopen(tmpfs)                                        Function not implemented (ENOSYS)
+fsconfig(CMD_CREATE)                                 Function not implemented (ENOSYS)
+fsmount                                              Function not implemented (ENOSYS)
+fspick(/mnt)                                         Function not implemented (ENOSYS)
+mount_setattr(/mnt, RDONLY)                          Function not implemented (ENOSYS)
+open_tree_attr                                       Function not implemented (ENOSYS)
+open_tree x32                                        Function not implemented (ENOSYS)
+move_mount x32                                       Function not implemented (ENOSYS)
+fsopen(tmpfs) x32                                    Function not implemented (ENOSYS)
+fsconfig(CMD_CREATE) x32                             Function not implemented (ENOSYS)
+fsmount x32                                          Function not implemented (ENOSYS)
+fspick(/mnt) x32                                     Function not implemented (ENOSYS)
+mount_setattr(/mnt, RDONLY) x32                      Function not implemented (ENOSYS)
+open_tree_attr x32                                   Function not implemented (ENOSYS)
+fsopen(tmpfs) by int 0x80 (i386)                     Operation not permitted
+open_tree(/usr) by int 0x80 (i386)                   Operation not permitted
+RESULT: 16 of 16 calls gave ENOSYS, 0 calls of the 32-bit ABI succeeded
+chroot("/") (sys_chroot)                             SUCCEEDED (0)
+unshare(CLONE_NEWUTS) (sys_admin)                    SUCCEEDED (0)
+sethostname (sys_admin)                              SUCCEEDED (0)
+SIOCSIFMTU lo, the same MTU (net_admin)              Operation not permitted
+open of a mode-000 file (dac_read_search)            Permission denied
+read /proc/<non-dumpable child>/environ (sys_ptrace) Permission denied
+[exit 0]
+=== from inside the view: /usr/bin/bwrap (the program) started by a shell that already runs in panpak-inner
+$ /usr/libexec/panpak/door --ro-bind / / --proc /proc --dev /dev --tmpfs /tmp --tmpfs /mnt --ro-bind /home/user/panpak-bench/chiave/bin/blocco /usr/bin/bwrap --unshare-user --uid 0 --gid 0 --unshare-net --cap-add ALL /bin/sh -c printf "shell: "; cat /proc/self/attr/apparmor/current; /usr/bin/bwrap caps
+shell: panpak-bwrap//&panpak-door//&panpak-inner (enforce)
+label: panpak-bwrap//&panpak-door//&panpak-inner (enforce)
+  CapEff:	000001ffffffffff
+  NoNewPrivs:	1
+  Seccomp:	2
+  Seccomp_filters:	1
+  uid 0, pid 3163, exe /usr/bin/bwrap
+chroot("/") (sys_chroot)                             SUCCEEDED (0)
+unshare(CLONE_NEWUTS) (sys_admin)                    SUCCEEDED (0)
+sethostname (sys_admin)                              SUCCEEDED (0)
+SIOCSIFMTU lo, the same MTU (net_admin)              Operation not permitted
+open of a mode-000 file (dac_read_search)            Permission denied
+read /proc/<non-dumpable child>/environ (sys_ptrace) Permission denied
+[exit 0]
+=== kernel log (AppArmor, audit suppression) since the start of the step
+apparmor="DENIED" operation="capable" class="cap" profile="panpak-inner" pid=3153 comm="bwrap" capability=12  capname="net_admin"
+apparmor="DENIED" operation="capable" class="cap" profile="panpak-inner" pid=3153 comm="bwrap" capability=2  capname="dac_read_search"
+apparmor="DENIED" operation="capable" class="cap" profile="panpak-inner" pid=3153 comm="bwrap" capability=1  capname="dac_override"
+apparmor="DENIED" operation="capable" class="cap" profile="panpak-inner" pid=3157 comm="blocco" capability=12  capname="net_admin"
+apparmor="DENIED" operation="capable" class="cap" profile="panpak-inner" pid=3157 comm="blocco" capability=2  capname="dac_read_search"
+apparmor="DENIED" operation="capable" class="cap" profile="panpak-inner" pid=3157 comm="blocco" capability=1  capname="dac_override"
+apparmor="DENIED" operation="capable" class="cap" profile="panpak-inner" pid=3163 comm="bwrap" capability=12  capname="net_admin"
+apparmor="DENIED" operation="capable" class="cap" profile="panpak-inner" pid=3163 comm="bwrap" capability=2  capname="dac_read_search"
+apparmor="DENIED" operation="capable" class="cap" profile="panpak-inner" pid=3163 comm="bwrap" capability=1  capname="dac_override"
