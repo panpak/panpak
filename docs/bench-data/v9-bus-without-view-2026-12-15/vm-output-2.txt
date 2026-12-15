@@ -1,0 +1,180 @@
+
+===== the stub files of the isolated home
+$ ls -l /home/user/panpak-bench/v9bus/home/.local/share/panpak/runtimes
+totale 0
+drwxr-xr-x. 1 user user 22 15 dic 17.54 2
+[exit 0]
+$ sha256sum /home/user/panpak-bench/v9bus/home/.local/share/panpak/runtimes/2/panpak-stub /home/user/panpak-bench/v9bus/home/.local/share/panpak/bin/panpak-stub /home/user/panpak-bench/v9bus/bin/panpak-stub
+afa3ceb61295a7eee13d415987236ea8e3f51e73f8575103a7dd329d61bb13ab  /home/user/panpak-bench/v9bus/home/.local/share/panpak/runtimes/2/panpak-stub
+afa3ceb61295a7eee13d415987236ea8e3f51e73f8575103a7dd329d61bb13ab  /home/user/panpak-bench/v9bus/home/.local/share/panpak/bin/panpak-stub
+afa3ceb61295a7eee13d415987236ea8e3f51e73f8575103a7dd329d61bb13ab  /home/user/panpak-bench/v9bus/bin/panpak-stub
+[exit 0]
+
+===== X11 servers and cookies on the host (outside the sandbox)
+$ ls -l /tmp/.X11-unix
+totale 0
+srwxr-xr-x. 1 user user 0 15 dic 17.54 X0
+srwxr-xr-x. 1 user user 0 15 dic 17.54 X1
+[exit 0]
+$ sh -c ls -l /run/user/1000 | grep -i xauth
+-rw-------. 1 user user 200 15 dic 17.54 xauth_LlhPov
+[exit 0]
+$ sh -c ps -eo pid,args | grep "[X]wayland"
+   1286 /usr/bin/Xwayland :0 -auth /run/user/1000/xauth_LlhPov -listenfd 8 -listenfd 9 -displayfd 95 -wm 97 -initfd 11 -rootless
+[exit 0]
+
+===== package 2 (X11 probe)
+$ env -i PATH=/usr/bin:/bin HOME=/home/user/panpak-bench/v9bus/home XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus LANG=C.UTF-8 /home/user/panpak-bench/v9bus/bin/panpak pack /home/user/panpak-bench/v9bus/tree2 --stub /home/user/panpak-bench/v9bus/bin/panpak-stub --secret-file /home/user/panpak-bench/v9bus/key -o /home/user/panpak-bench/v9bus/x11probe.panpak
+pack: 7 references, 7 unique chunks, 9 entries, root=3e20b90f10f73c433c7b42a4380ca1696de8589054babca47f271920ace75e57
+[exit 0]
+
+===== CASE 1 again: no isolated view (sudo sysctl -w user.max_user_namespaces=0)
+$ sudo -n sysctl -w user.max_user_namespaces=0
+user.max_user_namespaces = 0
+[exit 0]
+$ env -i PATH=/usr/bin:/bin HOME=/home/user/panpak-bench/v9bus/home XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus LANG=C.UTF-8 /home/user/panpak-bench/v9bus/bin/panpak install --yes --trust-first-key --runtime /home/user/panpak-bench/v9bus/bin/panpak-stub /home/user/panpak-bench/v9bus/x11probe.panpak
+panpak: --runtime accepts an unverified local build (use only in development)
+WARNING: installing UNSIGNED runtime (local builds only)
+runtime 2 installed from /home/user/panpak-bench/v9bus/bin/panpak-stub (NOT verified)
+app: org.panpaktest.V9X11 V9 X11 probe (1)
+Not confirmed: the package names no domain. The key of the package is the only proof of who made it. Install it only if you trust the place where you got the file.
+
+Reduced isolation: on this system Panpak cannot keep its apps in a space separate from the rest of the computer
+What it can do:
+  [ ] Normal          Open and save the files you choose in the file window of your desktop
+  [ ] Normal          Open the files you start it with
+What it cannot do:
+  - It cannot open TCP connections to the network.
+  - It cannot see your documents, photos or other personal files.
+  - It cannot watch other apps or read what you type in them.
+  - It cannot control your other apps or the services of your desktop.
+  - It cannot record sound.
+  - It cannot read your passwords, keys or the saved logins of other programs.
+isolation layers: Landlock path sockets (V9) + Landlock abstract-socket scope (V6)
+NOTE: no isolated view: the kernel does not allow user namespaces for ordinary users
+      to get it: enable user namespaces: `sysctl -w user.max_user_namespaces=15000`, and on Debian kernels `sysctl -w kernel.unprivileged_userns_clone=1`
+session bus: none (no isolated view)
+key: ed25519:bb97187ab7ce943d1832506c43cdd8cd21680360e55ea67cfa02f6fbd32a6ec1
+key fingerprint (TOFU, first 16 hex): bb97187ab7ce943d
+This app does not update itself: for a new version, download the file again from the author.
+pin: /home/user/panpak-bench/v9bus/home/.local/share/panpak/apps/org.panpaktest.V9X11/trust
+installed: org.panpaktest.V9X11 (runtime 2)
+launcher: /home/user/panpak-bench/v9bus/home/.local/bin/org.panpaktest.V9X11
+[exit 0]
+$ /home/user/panpak-bench/v9bus/home/.local/bin/org.panpaktest.V9X11
+{
+ "X0_cookie_xauth_LlhPov_display0": "Success (connection accepted)",
+ "X0_cookie_xauth_LlhPov_display1": "Success (connection accepted)",
+ "X0_no_auth": "Failed (refused)",
+ "X1_cookie_xauth_LlhPov_display0": "connect failed: BlockingIOError(11, 'Resource temporarily unavailable')",
+ "X1_cookie_xauth_LlhPov_display1": "connect failed: BlockingIOError(11, 'Resource temporarily unavailable')",
+ "X1_no_auth": "no reply: TimeoutError('timed out')",
+ "cookies_found": [
+  [
+   "/run/user/1000/xauth_LlhPov",
+   "0",
+   "MIT-MAGIC-COOKIE-1"
+  ],
+  [
+   "/run/user/1000/xauth_LlhPov",
+   "0",
+   "MIT-MAGIC-COOKIE-1"
+  ],
+  [
+   "/run/user/1000/xauth_LlhPov",
+   "1",
+   "MIT-MAGIC-COOKIE-1"
+  ],
+  [
+   "/run/user/1000/xauth_LlhPov",
+   "1",
+   "MIT-MAGIC-COOKIE-1"
+  ]
+ ],
+ "read_xauth_LlhPov": "ok, 200 bytes",
+ "run_user_listing": [
+  "KSMserver__0",
+  "akonadi",
+  "at-spi",
+  "bus",
+  "dconf",
+  "doc",
+  "drkonqi-coredump-launcher",
+  "iceauth_HafqIt",
+  "kwin-xwayland-eis-socket.1070.lock",
+  "panpak",
+  "pipewire-0",
+  "pipewire-0-manager",
+  "pipewire-0-manager.lock",
+  "pipewire-0.lock",
+  "pulse",
+  "ssh-agent.socket",
+  "systemd",
+  "varlink",
+  "wayland-1",
+  "wayland-1.lock",
+  "xauth_LlhPov"
+ ]
+}
+[exit 0]
+$ sudo -n sysctl -w user.max_user_namespaces=15344
+user.max_user_namespaces = 15344
+[exit 0]
+
+===== control: the same setup from outside the sandbox (host shell)
+$ python3 /home/user/panpak-bench/v9bus/x11probe.py
+{
+ "X0_cookie_xauth_LlhPov_display0": "Success (connection accepted)",
+ "X0_cookie_xauth_LlhPov_display1": "Success (connection accepted)",
+ "X0_no_auth": "Failed (refused)",
+ "X1_cookie_xauth_LlhPov_display0": "connect failed: BlockingIOError(11, 'Resource temporarily unavailable')",
+ "X1_cookie_xauth_LlhPov_display1": "connect failed: BlockingIOError(11, 'Resource temporarily unavailable')",
+ "X1_no_auth": "connect failed: BlockingIOError(11, 'Resource temporarily unavailable')",
+ "cookies_found": [
+  [
+   "/run/user/1000/xauth_LlhPov",
+   "0",
+   "MIT-MAGIC-COOKIE-1"
+  ],
+  [
+   "/run/user/1000/xauth_LlhPov",
+   "0",
+   "MIT-MAGIC-COOKIE-1"
+  ],
+  [
+   "/run/user/1000/xauth_LlhPov",
+   "1",
+   "MIT-MAGIC-COOKIE-1"
+  ],
+  [
+   "/run/user/1000/xauth_LlhPov",
+   "1",
+   "MIT-MAGIC-COOKIE-1"
+  ]
+ ],
+ "read_xauth_LlhPov": "ok, 200 bytes",
+ "run_user_listing": [
+  "KSMserver__0",
+  "akonadi",
+  "at-spi",
+  "bus",
+  "dconf",
+  "doc",
+  "drkonqi-coredump-launcher",
+  "iceauth_HafqIt",
+  "kwin-xwayland-eis-socket.1070.lock",
+  "panpak",
+  "pipewire-0",
+  "pipewire-0-manager",
+  "pipewire-0-manager.lock",
+  "pipewire-0.lock",
+  "pulse",
+  "ssh-agent.socket",
+  "systemd",
+  "varlink",
+  "wayland-1",
+  "wayland-1.lock",
+  "xauth_LlhPov"
+ ]
+}
+[exit 0]

@@ -185,7 +185,8 @@ person, which the `permissions` field lists. A permission of the level Not isola
 whole desktop) makes the line "No isolation" and the field `none` on every system where apps start, also without the view, and the list of
 what the app cannot do is empty: such an app can leave what the system keeps. Where apps do not start the line is "Not available" and the
 field `unavailable`, as for every app. Without the view below Landlock V9 the list of what the app cannot do is empty for every app, and the
-technical line says that the session bus is in reach by its path (KL-4).
+technical line says that the session bus is in reach by its path; without the view on V9 the list leaves out other apps and the desktop,
+which the app reaches through the shared /tmp (KL-4).
 At start the stub refuses a path that is, or has above it, a symbolic link.
 Landlock ties each rule to the folder opened when the rules are built, so
 replacing a path by a link afterwards does not widen the access. An `rw` path is
@@ -380,7 +381,7 @@ default refused, opt-in works; signals to the parent still denied.
   started and no secret was read. With a correct call, the user's systemd
   would start a unit outside the sandbox. `sockets_allow` cannot change this
   below V9 (the stub refuses it there). On V9 the default is the opposite: a
-  path socket is denied unless `sockets_allow` lists it. A package that lists
+  path socket is denied unless `sockets_allow` lists it, except, without the view, in the shared /tmp (KL-4). A package that lists
   a bus socket makes `install` and `update` list "Use the message bus of your whole
   desktop" at the level Not isolated, the highest, and the summary says "No isolation" ("Not available" where apps do not start; §2.2): through the
   bus an app can start programs outside its view. An app that does not list a bus
@@ -489,8 +490,9 @@ properties filter and the category `camera` are implemented; `remote_desktop` is
   which layers are active. `panpak doctor` and `install` show them ("isolation layers:
   ..."); `install` and `update` print "WARNING: on this kernel the sandbox cannot block
   local sockets (D-Bus, ssh-agent, gpg-agent): this app is only partially isolated" when
-  no layer blocks path sockets, and a warning about abstract sockets when X11 access (or
-  a kernel below Landlock V6) leaves them open.
+  no layer blocks path sockets, a warning about abstract sockets when X11 access (or
+  a kernel below Landlock V6) leaves them open, and a warning about the shared /tmp when
+  Landlock V9 works without the view (KL-4).
 
 - **Layers against local sockets.** Each layer works without the others, and the stub uses
   every layer the machine offers:
@@ -498,7 +500,7 @@ properties filter and the category `camera` are implemented; `remote_desktop` is
   | Layer | Needs | Blocks | Does not block |
   |---|---|---|---|
   | Isolated view (bubblewrap) | `/usr/bin/bwrap` that works (user namespaces allowed) | path sockets anywhere: the view holds only `/usr`, `/etc`, `/sys`, `/dev`, `/proc`, the Nix and Guix stores and the folders the app is granted, so the app sees only the sockets the policy names | abstract sockets (the network namespace is shared); a socket inside a folder the app is granted (the user's own choice) or inside `/usr`, `/etc` or `/dev` (root-owned system folders that hold none on the systems tested) |
-  | Landlock V9 (Linux 7.1) | kernel | `connect()` to any path socket that the policy does not name, wherever it is | |
+  | Landlock V9 (Linux 7.1) | kernel | `connect()` to any path socket that the policy does not name, outside the folders the app may write | without the view, the sockets of the shared /tmp (the X server in /tmp/.X11-unix, the session manager in /tmp/.ICE-unix) |
   | Landlock V6 scope | kernel 6.12 | abstract Unix sockets and signals outside the sandbox (off with `x11 = true`) | |
   | none | | | everything, as before: the warning above |
 
@@ -805,7 +807,8 @@ Status of the project: pre-beta.
   socket is not mediated before ABI V9 (Linux 7.1). In practice: on these kernels only the
   isolated view keeps the session bus, ssh-agent, gpg-agent and the sockets of container
   managers out of reach, and the view is the only layer (§3, "Layers against local
-  sockets"). The V9 rules were tested on one system (Fedora 44, kernel 7.2.7).
+  sockets"). The V9 rules were checked without the view on Fedora 45, kernel 7.2.15
+  (`docs/bench-data/v9-bus-without-view-2026-12-15/`).
 - **KL-4 Without bubblewrap the app runs with Landlock alone.** If `/usr/bin/bwrap` is
   missing, user namespaces are off, or AppArmor blocks it (Ubuntu needs a profile for
   `bwrap`), the view is not used. In practice: on a kernel below V9 the app can reach the
@@ -815,7 +818,11 @@ Status of the project: pre-beta.
   reason of the system, never "Full isolation"; for an app with a permission of the level Not isolated it says "No isolation" (§2.2). On a
   kernel below V9 the list of what the app cannot do is empty: through the session bus the user's systemd would start a program outside
   the sandbox, with the files and the network of the person, so neither "It cannot see your documents" nor "It cannot open TCP
-  connections" holds. This is the case of Ubuntu 24.04 as installed, where the bubblewrap profile is off. See §3 ("Not available").
+  connections" holds. This is the case of Ubuntu 24.04 as installed, where the bubblewrap profile is off. With Landlock V9 the session
+  bus, the agents and the sound server under /run are out of reach (checked on Fedora 45, kernel 7.2.15:
+  `docs/bench-data/v9-bus-without-view-2026-12-15/`), but the shared /tmp is not: there the app reaches the X server, which accepts it
+  with the cookie the app can read under /run. So the list leaves out other apps and the desktop, and `install`, `update`, `inspect` and
+  `doctor` print a warning on the shared /tmp. See §3 ("Not available").
 - **KL-5 The bus is filtered only in the isolated view, and only with the needed system parts.** The filtered
   session bus (§3, "The filtered session bus") needs the isolated view, a systemd user manager, and
   `xdg-dbus-proxy` 0.1.5 or newer at a fixed path. Without one of them, or with a manifest that lists the

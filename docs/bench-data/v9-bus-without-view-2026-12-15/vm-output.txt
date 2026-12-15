@@ -1,0 +1,271 @@
+
+===== system
+$ date -Is
+2026-12-15T17:54:34+01:00
+[exit 0]
+$ sh -c . /etc/os-release; echo "$PRETTY_NAME"
+Fedora Linux 45 (KDE Plasma Desktop Edition)
+[exit 0]
+$ uname -r
+7.2.15-300.fc45.x86_64
+[exit 0]
+$ cat /sys/kernel/security/lsm
+lockdown,capability,yama,selinux,bpf,landlock,ipe,ima,evm[exit 0]
+$ landlock_create_ruleset(NULL, 0, LANDLOCK_CREATE_RULESET_VERSION) via syscall 444
+landlock ABI: 10 errno: 0
+$ /usr/bin/bwrap --version
+bubblewrap 0.13.1
+[exit 0]
+$ cat /proc/sys/user/max_user_namespaces
+15344
+[exit 0]
+$ ls -l /run/user/1000/bus /tmp/.X11-unix
+srw-rw-rw-. 1 user user  0 15 dic 17.54 /run/user/1000/bus
+
+/tmp/.X11-unix:
+totale 0
+srwxr-xr-x. 1 user user 0 15 dic 17.54 X0
+srwxr-xr-x. 1 user user 0 15 dic 17.54 X1
+[exit 0]
+host namespaces: user=user:[4026531837] mnt=mnt:[4026531832] net=net:[4026531833]
+$ sha256sum panpak panpak-stub
+bba46fe3d7e405f72bf907671cc9cfb6cf1615abd8afbf0e05ef826f9369595a  panpak
+afa3ceb61295a7eee13d415987236ea8e3f51e73f8575103a7dd329d61bb13ab  panpak-stub
+[exit 0]
+9993982
+
+===== listeners on unlisted sockets, outside the sandbox
+listener /tmp/panpak-v9probe.sock pid 1879
+listener /var/tmp/panpak-v9probe.sock pid 1880
+$ ls -l /tmp/panpak-v9probe.sock /var/tmp/panpak-v9probe.sock
+srwxr-xr-x. 1 user user 0 15 dic 17.54 /tmp/panpak-v9probe.sock
+srwxr-xr-x. 1 user user 0 15 dic 17.54 /var/tmp/panpak-v9probe.sock
+[exit 0]
+
+===== package
+secret key written to: /home/user/panpak-bench/v9bus/key
+key:    ed25519:bb97187ab7ce943d1832506c43cdd8cd21680360e55ea67cfa02f6fbd32a6ec1
+fingerprint (TOFU, first 16 hex): bb97187ab7ce943d
+recovery commitment written to: /home/user/panpak-bench/v9bus/key.recovery (blake3:bdab8af388bd36982e0e7b1b0969b9d4d58606386185fbe8be0d1e1245fdaf5d)
+
+RECOVERY PHRASE: write these 24 words on paper and keep them away from this computer. They are shown once and are not kept.
+They are what takes your apps back if the signing key is ever stolen or lost; anyone who has them can do that, so they are as secret as the key.
+
+Panpak recovery phrase: this is not a wallet seed. Keep it on paper, offline; Panpak will never ask for it.
+    (the 24 words of the throwaway test key are left out of this copy; the key was on the VM, which was reverted)
+
+$ cat /home/user/panpak-bench/v9bus/tree/panpak.toml
+[app]
+id = "org.panpaktest.V9Probe"
+name = "V9 probe"
+version = "1"
+entry = "bin/probe"
+[release]
+revision = 1
+[update]
+key = "ed25519:bb97187ab7ce943d1832506c43cdd8cd21680360e55ea67cfa02f6fbd32a6ec1"
+[exit 0]
+$ env -i PATH=/usr/bin:/bin HOME=/home/user/panpak-bench/v9bus/home XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus LANG=C.UTF-8 /home/user/panpak-bench/v9bus/bin/panpak pack /home/user/panpak-bench/v9bus/tree --stub /home/user/panpak-bench/v9bus/bin/panpak-stub --secret-file /home/user/panpak-bench/v9bus/key -o /home/user/panpak-bench/v9bus/probe.panpak
+pack: 7 references, 7 unique chunks, 9 entries, root=3eb5347f1ad8cfe384c560fa1e26828da9bc2fb6e1f16ea2c7d494dd54afd7fa
+[exit 0]
+
+===== CASE 1: no isolated view (sudo sysctl -w user.max_user_namespaces=0)
+$ sudo -n sysctl -w user.max_user_namespaces=0
+user.max_user_namespaces = 0
+[exit 0]
+$ /usr/bin/bwrap --unshare-user --ro-bind / / /usr/bin/true
+bwrap: Creating new namespace failed: nesting depth or /proc/sys/user/max_*_namespaces exceeded (ENOSPC)
+[exit 1]
+$ env -i PATH=/usr/bin:/bin HOME=/home/user/panpak-bench/v9bus/home XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus LANG=C.UTF-8 /home/user/panpak-bench/v9bus/bin/panpak install --yes --trust-first-key --runtime /home/user/panpak-bench/v9bus/bin/panpak-stub /home/user/panpak-bench/v9bus/probe.panpak
+panpak: --runtime accepts an unverified local build (use only in development)
+WARNING: installing UNSIGNED runtime (local builds only)
+runtime 2 installed from /home/user/panpak-bench/v9bus/bin/panpak-stub (NOT verified)
+app: org.panpaktest.V9Probe V9 probe (1)
+Not confirmed: the package names no domain. The key of the package is the only proof of who made it. Install it only if you trust the place where you got the file.
+
+Reduced isolation: on this system Panpak cannot keep its apps in a space separate from the rest of the computer
+What it can do:
+  [ ] Normal          Open and save the files you choose in the file window of your desktop
+  [ ] Normal          Open the files you start it with
+What it cannot do:
+  - It cannot open TCP connections to the network.
+  - It cannot see your documents, photos or other personal files.
+  - It cannot watch other apps or read what you type in them.
+  - It cannot control your other apps or the services of your desktop.
+  - It cannot record sound.
+  - It cannot read your passwords, keys or the saved logins of other programs.
+isolation layers: Landlock path sockets (V9) + Landlock abstract-socket scope (V6)
+NOTE: no isolated view: the kernel does not allow user namespaces for ordinary users
+      to get it: enable user namespaces: `sysctl -w user.max_user_namespaces=15000`, and on Debian kernels `sysctl -w kernel.unprivileged_userns_clone=1`
+session bus: none (no isolated view)
+key: ed25519:bb97187ab7ce943d1832506c43cdd8cd21680360e55ea67cfa02f6fbd32a6ec1
+key fingerprint (TOFU, first 16 hex): bb97187ab7ce943d
+This app does not update itself: for a new version, download the file again from the author.
+pin: /home/user/panpak-bench/v9bus/home/.local/share/panpak/apps/org.panpaktest.V9Probe/trust
+note: copied panpak to /home/user/panpak-bench/v9bus/home/.local/share/panpak/bin/panpak (the menu action "Uninstall" runs it)
+installed: org.panpaktest.V9Probe (runtime 2)
+launcher: /home/user/panpak-bench/v9bus/home/.local/bin/org.panpaktest.V9Probe
+[exit 0]
+$ env -i PATH=/usr/bin:/bin HOME=/home/user/panpak-bench/v9bus/home XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus LANG=C.UTF-8 /home/user/panpak-bench/v9bus/bin/panpak inspect /home/user/panpak-bench/v9bus/probe.panpak
+V9 probe 1 (org.panpaktest.V9Probe)
+signed with the key bb97187ab7ce943d
+key: ed25519:bb97187ab7ce943d1832506c43cdd8cd21680360e55ea67cfa02f6fbd32a6ec1
+SBOM: best-effort coverage (`panpak sbom --export /home/user/panpak-bench/v9bus/probe.panpak` gives it to a scanner)
+
+Reduced isolation: on this system Panpak cannot keep its apps in a space separate from the rest of the computer
+What it can do:
+  [ ] Normal          Open and save the files you choose in the file window of your desktop
+        When the app asks to open or save a file, your desktop shows its own window. The app gets only the files and folders you pick there, and keeps them until it is removed.
+  [ ] Normal          Open the files you start it with
+        A file you open with this app (Open with, a double click, the command line) is given to it, and only that file.
+What it cannot do:
+  - It cannot open TCP connections to the network.
+  - It cannot see your documents, photos or other personal files.
+  - It cannot watch other apps or read what you type in them.
+  - It cannot control your other apps or the services of your desktop.
+  - It cannot record sound.
+  - It cannot read your passwords, keys or the saved logins of other programs.
+
+isolation layers: Landlock path sockets (V9) + Landlock abstract-socket scope (V6)
+NOTE: no isolated view: the kernel does not allow user namespaces for ordinary users
+      to get it: enable user namespaces: `sysctl -w user.max_user_namespaces=15000`, and on Debian kernels `sysctl -w kernel.unprivileged_userns_clone=1`
+session bus: none (no isolated view)
+[exit 0]
+$ panpak doctor (lines on Landlock, the view, sockets and the bus)
+OK   kernel 7.2.15-300.fc45.x86_64, Landlock V9 (fs + network + ioctl + signal/abstract-socket scope (+Unix paths if V9 supported))
+NOTE isolated view: not available, the kernel does not allow user namespaces for ordinary users
+NOTE Web page protection for apps that have their own sandbox: not available (the isolated view is missing)
+OK   local sockets: active layers: Landlock path sockets (V9) + Landlock abstract-socket scope (V6)
+NOTE D-Bus filter: xdg-dbus-proxy is there but the isolated view is not available; apps get no filtered session bus
+$ /home/user/panpak-bench/v9bus/home/.local/bin/org.panpaktest.V9Probe 6   (the app sleeps 6 s after the report)
+processes of the stub while the app runs (ps, read only):
+[launcher exit 0]
+--- stdout (report of the app)
+{
+ "a_session_bus": {
+  "connected": false,
+  "error": "EACCES: Permission denied",
+  "exists_seen_by_app": true,
+  "path": "/run/user/1000/bus"
+ },
+ "b_tmp_socket": {
+  "connected": true,
+  "exists_seen_by_app": true,
+  "path": "/tmp/panpak-v9probe.sock",
+  "peer_reply": "hello from /tmp/panpak-v9probe.sock"
+ },
+ "c_var_tmp_socket": {
+  "connected": false,
+  "error": "EACCES: Permission denied",
+  "exists_seen_by_app": true,
+  "path": "/var/tmp/panpak-v9probe.sock"
+ },
+ "d_x11_X0": {
+  "connected": true,
+  "exists_seen_by_app": true,
+  "path": "/tmp/.X11-unix/X0",
+  "peer_reply": "TimeoutError('timed out')"
+ },
+ "d_x11_X1": {
+  "connected": true,
+  "exists_seen_by_app": true,
+  "path": "/tmp/.X11-unix/X1",
+  "peer_reply": "TimeoutError('timed out')"
+ },
+ "env_DBUS_SESSION_BUS_ADDRESS": "disabled:",
+ "env_XDG_RUNTIME_DIR": "/run/user/1000",
+ "ns_mnt": "mnt:[4026531832]",
+ "ns_net": "net:[4026531833]",
+ "ns_pid": "pid:[4026531836]",
+ "ns_user": "user:[4026531837]",
+ "pid": 2098,
+ "ppid": 1835,
+ "uid": 1000
+}
+--- stderr
+
+===== CASE 2 (control): the isolated view back (sysctl restored to 15344)
+$ sudo -n sysctl -w user.max_user_namespaces=15344
+user.max_user_namespaces = 15344
+[exit 0]
+$ env -i PATH=/usr/bin:/bin HOME=/home/user/panpak-bench/v9bus/home XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus LANG=C.UTF-8 /home/user/panpak-bench/v9bus/bin/panpak inspect /home/user/panpak-bench/v9bus/probe.panpak
+V9 probe 1 (org.panpaktest.V9Probe)
+signed with the key bb97187ab7ce943d
+key: ed25519:bb97187ab7ce943d1832506c43cdd8cd21680360e55ea67cfa02f6fbd32a6ec1
+SBOM: best-effort coverage (`panpak sbom --export /home/user/panpak-bench/v9bus/probe.panpak` gives it to a scanner)
+
+Full isolation
+What it can do:
+  [ ] Normal          Open and save the files you choose in the file window of your desktop
+        When the app asks to open or save a file, your desktop shows its own window. The app gets only the files and folders you pick there, and keeps them until it is removed.
+  [ ] Normal          Open the files you start it with
+        A file you open with this app (Open with, a double click, the command line) is given to it, and only that file.
+What it cannot do:
+  - It cannot use the internet or the network.
+  - It cannot see your documents, photos or other personal files.
+  - It cannot watch other apps or read what you type in them.
+  - It cannot control your other apps or the services of your desktop.
+  - It cannot record sound.
+  - It cannot read your passwords, keys or the saved logins of other programs.
+
+isolation layers: isolated view (bubblewrap) + Landlock path sockets (V9) + Landlock abstract-socket scope (V6)
+session bus: filtered (xdg-dbus-proxy): appearance and inhibit portals, and what the permissions above ask for
+[exit 0]
+$ panpak doctor (lines on Landlock, the view, sockets and the bus)
+OK   kernel 7.2.15-300.fc45.x86_64, Landlock V9 (fs + network + ioctl + signal/abstract-socket scope (+Unix paths if V9 supported))
+OK   isolated view: bubblewrap 0.13.1 at /usr/bin/bwrap works (private /tmp and /run, only allowed sockets; the app has its own home, with your fonts, themes and settings in it, read-only)
+OK   local sockets: active layers: isolated view (bubblewrap) + Landlock path sockets (V9) + Landlock abstract-socket scope (V6)
+OK   D-Bus filter: xdg-dbus-proxy 0.1.9 at /usr/bin/xdg-dbus-proxy; apps get portals (settings, inhibit) and the notifications and tray they ask for
+$ /home/user/panpak-bench/v9bus/home/.local/bin/org.panpaktest.V9Probe 6   (the app sleeps 6 s after the report)
+processes of the stub while the app runs (ps, read only):
+   2165    1835 /home/user/panpak-bench/v9bus/home/.local/share/panpak/bin/panpak-stub run /home/user/panpak-bench/v9bus/home/.local/share/panpak/apps/org.panpaktest.V9Probe/current 6
+   2183    2165 /home/user/panpak-bench/v9bus/home/.local/share/panpak/runtimes/2/panpak-stub --panpak-busrouter panpak.org.panpaktest.V9Probe - 1 4 0 0 org.freedesktop.portal.Print,org.freedesktop.portal.ScreenCast
+   2184    2165 /home/user/panpak-bench/v9bus/home/.local/share/panpak/runtimes/2/panpak-stub --panpak-receiver
+   2191    2165 /usr/bin/bwrap --die-with-parent --new-session --unshare-user --unshare-pid --unshare-ipc --unshare-net --ro-bind /usr /usr --ro-bind /etc /etc --ro-bind /sys /sys --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 --symlink usr/sbin /sbin --symlink /home/user/panpak-bench/v9bus/home/.local/share/panpak/trees/3eb5347f1ad8cfe384c560fa1e26828da9bc2fb6e1f16ea2c7d494dd54afd7fa /t --tmpfs /var --symlink ../run /var/run --symlink ../run/lock /var/lock --bind /home/user/panpak-bench/v9bus/home/.cache/panpak/org.panpaktest.V9Probe/tmp /var/tmp --dev /dev --dev-bind-try /dev/dri /dev/dri --proc /proc --ro-bind /proc/sys /proc/sys --size 268435456 --tmpfs /tmp --tmpfs /run --bind /dev/shm/panpak-1000/org.panpaktest.V9Probe /dev/shm --bind /home/user/panpak-bench/v9bus/home/.local/share/panpak/userdata/org.panpaktest.V9Probe /home/user/panpak-bench/v9bus/home --bind /home/user/panpak-bench/v9bus/home/.cache/panpak/org.panpaktest.V9Probe /home/user/panpak-bench/v9bus/home/.cache --ro-bind /run/systemd/resolve /run/systemd/resolve --perms 0700 --tmpfs /run/user/1000 --bind /run/systemd/journal/socket /run/systemd/journal/socket --bind /run/systemd/journal/dev-log /run/systemd/journal/dev-log --ro-bind /home/user/panpak-bench/v9bus/home/.local/share/panpak/trees/3eb5347f1ad8cfe384c560fa1e26828da9bc2fb6e1f16ea2c7d494dd54afd7fa /home/user/panpak-bench/v9bus/home/.local/share/panpak/trees/3eb5347f1ad8cfe384c560fa1e26828da9bc2fb6e1f16ea2c7d494dd54afd7fa --ro-bind /home/user/panpak-bench/v9bus/home/.local/share/panpak/farms/3eb5347f1ad8cfe384c560fa1e26828da9bc2fb6e1f16ea2c7d494dd54afd7fa /home/user/panpak-bench/v9bus/home/.local/share/panpak/farms/3eb5347f1ad8cfe384c560fa1e26828da9bc2fb6e1f16ea2c7d494dd54afd7fa --ro-bind /home/user/panpak-bench/v9bus/home/.local/share/panpak/runtimes/2/panpak-stub /home/user/panpak-bench/v9bus/home/.local/share/panpak/runtimes/2/panpak-stub --ro-bind /run/user/1000/panpak/org.panpaktest.V9Probe/open.2165.sock /run/user/1000/panpak/open.sock --ro-bind /home/user/panpak-bench/v9bus/home/.local/share/panpak/runtimes/2/panpak-stub /run/user/1000/panpak/bin/xdg-open --ro-bind /home/user/panpak-bench/v9bus/home/.local/share/panpak/runtimes/2/panpak-stub /run/user/1000/panpak/bin/gnome-open --ro-bind /home/user/panpak-bench/v9bus/home/.local/share/panpak/runtimes/2/panpak-stub /run/user/1000/panpak/bin/kde-open --ro-bind /home/user/panpak-bench/v9bus/home/.local/share/panpak/runtimes/2/panpak-stub /run/user/1000/panpak/bin/kde-open5 --ro-bind /home/user/panpak-bench/v9bus/home/.local/share/panpak/runtimes/2/panpak-stub /run/user/1000/panpak/bin/kde-open6 --ro-bind /home/user/panpak-bench/v9bus/home/.local/share/panpak/runtimes/2/panpak-stub /usr/bin/xdg-open --ro-bind /home/user/panpak-bench/v9bus/home/.local/share/panpak/runtimes/2/panpak-stub /bin/xdg-open --ro-bind /run/user/1000/panpak/org.panpaktest.V9Probe/dbus-35fb1c1c /run/user/1000/panpak/dbus --bind /run/user/1000/doc/by-app/panpak.org.panpaktest.V9Probe /run/user/1000/doc --symlink panpak/dbus/bus /run/user/1000/bus --remount-ro /var --remount-ro / -- /home/user/panpak-bench/v9bus/home/.local/share/panpak/runtimes/2/panpak-stub --panpak-inner 11
+   2195    2191 /usr/bin/bwrap --die-with-parent --new-session --unshare-user --unshare-pid --unshare-ipc --unshare-net --ro-bind /usr /usr --ro-bind /etc /etc --ro-bind /sys /sys --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 --symlink usr/sbin /sbin --symlink /home/user/panpak-bench/v9bus/home/.local/share/panpak/trees/3eb5347f1ad8cfe384c560fa1e26828da9bc2fb6e1f16ea2c7d494dd54afd7fa /t --tmpfs /var --symlink ../run /var/run --symlink ../run/lock /var/lock --bind /home/user/panpak-bench/v9bus/home/.cache/panpak/org.panpaktest.V9Probe/tmp /var/tmp --dev /dev --dev-bind-try /dev/dri /dev/dri --proc /proc --ro-bind /proc/sys /proc/sys --size 268435456 --tmpfs /tmp --tmpfs /run --bind /dev/shm/panpak-1000/org.panpaktest.V9Probe /dev/shm --bind /home/user/panpak-bench/v9bus/home/.local/share/panpak/userdata/org.panpaktest.V9Probe /home/user/panpak-bench/v9bus/home --bind /home/user/panpak-bench/v9bus/home/.cache/panpak/org.panpaktest.V9Probe /home/user/panpak-bench/v9bus/home/.cache --ro-bind /run/systemd/resolve /run/systemd/resolve --perms 0700 --tmpfs /run/user/1000 --bind /run/systemd/journal/socket /run/systemd/journal/socket --bind /run/systemd/journal/dev-log /run/systemd/journal/dev-log --ro-bind /home/user/panpak-bench/v9bus/home/.local/share/panpak/trees/3eb5347f1ad8cfe384c560fa1e26828da9bc2fb6e1f16ea2c7d494dd54afd7fa /home/user/panpak-bench/v9bus/home/.local/share/panpak/trees/3eb5347f1ad8cfe384c560fa1e26828da9bc2fb6e1f16ea2c7d494dd54afd7fa --ro-bind /home/user/panpak-bench/v9bus/home/.local/share/panpak/farms/3eb5347f1ad8cfe384c560fa1e26828da9bc2fb6e1f16ea2c7d494dd54afd7fa /home/user/panpak-bench/v9bus/home/.local/share/panpak/farms/3eb5347f1ad8cfe384c560fa1e26828da9bc2fb6e1f16ea2c7d494dd54afd7fa --ro-bind /home/user/panpak-bench/v9bus/home/.local/share/panpak/runtimes/2/panpak-stub /home/user/panpak-bench/v9bus/home/.local/share/panpak/runtimes/2/panpak-stub --ro-bind /run/user/1000/panpak/org.panpaktest.V9Probe/open.2165.sock /run/user/1000/panpak/open.sock --ro-bind /home/user/panpak-bench/v9bus/home/.local/share/panpak/runtimes/2/panpak-stub /run/user/1000/panpak/bin/xdg-open --ro-bind /home/user/panpak-bench/v9bus/home/.local/share/panpak/runtimes/2/panpak-stub /run/user/1000/panpak/bin/gnome-open --ro-bind /home/user/panpak-bench/v9bus/home/.local/share/panpak/runtimes/2/panpak-stub /run/user/1000/panpak/bin/kde-open --ro-bind /home/user/panpak-bench/v9bus/home/.local/share/panpak/runtimes/2/panpak-stub /run/user/1000/panpak/bin/kde-open5 --ro-bind /home/user/panpak-bench/v9bus/home/.local/share/panpak/runtimes/2/panpak-stub /run/user/1000/panpak/bin/kde-open6 --ro-bind /home/user/panpak-bench/v9bus/home/.local/share/panpak/runtimes/2/panpak-stub /usr/bin/xdg-open --ro-bind /home/user/panpak-bench/v9bus/home/.local/share/panpak/runtimes/2/panpak-stub /bin/xdg-open --ro-bind /run/user/1000/panpak/org.panpaktest.V9Probe/dbus-35fb1c1c /run/user/1000/panpak/dbus --bind /run/user/1000/doc/by-app/panpak.org.panpaktest.V9Probe /run/user/1000/doc --symlink panpak/dbus/bus /run/user/1000/bus --remount-ro /var --remount-ro / -- /home/user/panpak-bench/v9bus/home/.local/share/panpak/runtimes/2/panpak-stub --panpak-inner 11
+afa3ceb61295a7eee13d415987236ea8e3f51e73f8575103a7dd329d61bb13ab  /home/user/panpak-bench/v9bus/home/.local/share/panpak/runtimes/2/panpak-stub
+[launcher exit 0]
+--- stdout (report of the app)
+{
+ "a_session_bus": {
+  "bus_reply": "OK 70616e70616b70616e70616b70616e70",
+  "connected": true,
+  "exists_seen_by_app": true,
+  "path": "/run/user/1000/bus"
+ },
+ "b_tmp_socket": {
+  "connected": false,
+  "error": "ENOENT: No such file or directory",
+  "exists_seen_by_app": false,
+  "path": "/tmp/panpak-v9probe.sock"
+ },
+ "c_var_tmp_socket": {
+  "connected": false,
+  "error": "ENOENT: No such file or directory",
+  "exists_seen_by_app": false,
+  "path": "/var/tmp/panpak-v9probe.sock"
+ },
+ "d_x11_list": {
+  "connected": false,
+  "error": "ENOENT: No such file or directory",
+  "exists_seen_by_app": false,
+  "path": "/tmp/.X11-unix (list failed: FileNotFoundError(2, 'No such file or directory'))"
+ },
+ "env_DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1000/bus",
+ "env_XDG_RUNTIME_DIR": "/run/user/1000",
+ "ns_mnt": "mnt:[4026532806]",
+ "ns_net": "net:[4026532809]",
+ "ns_pid": "pid:[4026532808]",
+ "ns_user": "user:[4026532948]",
+ "pid": 2,
+ "ppid": 1,
+ "uid": 1000
+}
+--- stderr
+panpak: the environment of the start script was not recorded: the package lists no program of the tree; the app starts the normal way
+
+===== end
+listeners stopped by pid: 1879 1880
+$ cat /proc/sys/user/max_user_namespaces
+15344
+[exit 0]
