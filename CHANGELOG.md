@@ -2,15 +2,17 @@
 
 ## Unreleased
 
-- **Without the isolated view, below Landlock V9, `install` and `inspect` no longer say what an app cannot do, and the bus is no longer
-  "none"** (THREAT-MODEL.md KL-4). There every app can connect to the session bus by its path, and through it ask the user's systemd to
+- **Without the isolated view, `install` and `inspect` no longer say what an app cannot do; below Landlock V9 the bus is no longer
+  "none"** (THREAT-MODEL.md KL-4). Below V9 every app can connect to the session bus by its path, and through it ask the user's systemd to
   start a program outside the sandbox; yet the list said "It cannot see your documents, photos or other personal files." and "It cannot
   open TCP connections to the network." for an app without those permissions, and the technical line of `install`, `update` and `inspect`
   said "session bus: none (no isolated view)" (`doctor`: "apps get no session bus"). The case is Ubuntu 24.04 as installed (the bubblewrap
   profile is off) on any kernel before Linux 7.1. The first line still says "Reduced isolation", and the warning about local sockets stays.
   Without the view on Landlock V9 the session bus, ssh-agent and the sound server under /run were out of reach in the measure, but the
-  shared /tmp is not: the X server there accepts the app (measured, `docs/bench-data/v9-bus-without-view-2026-12-15/`). So the list no longer says "It cannot watch
-  other apps or read what you type in them." nor "It cannot control your other apps or the services of your desktop." there, and
+  shared /tmp is not: the X server there accepts the app (measured, `docs/bench-data/v9-bus-without-view-2026-12-15/`). So the list is
+  empty without the view on V9 too: an ssh-agent started by hand keeps its socket in /tmp, the session manager of Plasma runs at the next
+  login the restart commands its clients saved (from its source, not measured), and /run holds the GVfs mounts and the root of the
+  document portal (not measured). The sentence "It cannot open TCP connections to the network.", said only without the view, is gone.
   `install`, `update`, `inspect` and `doctor` print "WARNING: without the isolated view the app shares /tmp with your other programs and
   can connect to the sockets in it, such as the X server and the session manager" (`doctor`: NOTE instead of OK for local sockets).
 

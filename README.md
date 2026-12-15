@@ -180,9 +180,8 @@ says "Full isolation" only when the app has no folder of yours at all; when it c
 with full access to the computer, or asks for the bus of the whole desktop, the level is Not isolated and the line says "No isolation" with the reason. That first line also says what this
 system keeps: without the isolated view, or with a kernel below Landlock V6, it is "Reduced isolation" with the reason of the system first (never "Full isolation";
 "No isolation" stays as it is), and
-without Landlock or the seccomp filter, where apps do not start, it says so and points to `panpak doctor`; the technical lines below the list name the layers. The list also says what the app cannot do (nothing for an app of the level Not isolated, nor without the view on a kernel below Linux 7.1,
-where any app can reach the session bus; without the view on Linux 7.1 or later it leaves out other apps and the desktop, which the app
-reaches through the shared /tmp). Only what the sandbox keeps is listed; the table
+without Landlock or the seccomp filter, where apps do not start, it says so and points to `panpak doctor`; the technical lines below the list name the layers. The list also says what the app cannot do (nothing for an app of the level Not isolated, nor without the isolated view: below Linux 7.1
+any app can reach the session bus, and on Linux 7.1 or later it can still reach the X server and the session manager in the shared /tmp). Only what the sandbox keeps is listed; the table
 below is printed by `panpak permissions --markdown`, and a test fails when it is out of date.
 
 <!-- permissions:start -->

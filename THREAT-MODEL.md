@@ -184,9 +184,8 @@ before the reasons of the app, and never "Full isolation"; without Landlock or t
 person, which the `permissions` field lists. A permission of the level Not isolated (the app asks to run with full access to the computer, or the bus of the
 whole desktop) makes the line "No isolation" and the field `none` on every system where apps start, also without the view, and the list of
 what the app cannot do is empty: such an app can leave what the system keeps. Where apps do not start the line is "Not available" and the
-field `unavailable`, as for every app. Without the view below Landlock V9 the list of what the app cannot do is empty for every app, and the
-technical line says that the session bus is in reach by its path; without the view on V9 the list leaves out other apps and the desktop,
-which the app reaches through the shared /tmp (KL-4).
+field `unavailable`, as for every app. Without the view the list of what the app cannot do is empty for every app; below V9 the technical
+line says that the session bus is in reach by its path (KL-4).
 At start the stub refuses a path that is, or has above it, a symbolic link.
 Landlock ties each rule to the folder opened when the rules are built, so
 replacing a path by a link afterwards does not widen the access. An `rw` path is
@@ -817,12 +816,14 @@ Status of the project: pre-beta.
   active and why the view is missing; `install` and `update` warn, and the first line of their summary says "Reduced isolation" with the
   reason of the system, never "Full isolation"; for an app with a permission of the level Not isolated it says "No isolation" (§2.2). On a
   kernel below V9 the list of what the app cannot do is empty: through the session bus the user's systemd would start a program outside
-  the sandbox, with the files and the network of the person, so neither "It cannot see your documents" nor "It cannot open TCP
-  connections" holds. This is the case of Ubuntu 24.04 as installed, where the bubblewrap profile is off. With Landlock V9 the session
+  the sandbox, with the files and the network of the person, so no sentence on the files or the network holds. This is the case of Ubuntu 24.04 as installed, where the bubblewrap profile is off. With Landlock V9 the session
   bus, ssh-agent and the sound server under /run are out of reach (checked on Fedora 45, kernel 7.2.15:
   `docs/bench-data/v9-bus-without-view-2026-12-15/`), but the shared /tmp is not: there the app reaches the X server, which accepts it
-  with the cookie the app can read under /run. So the list leaves out other apps and the desktop, and `install`, `update`, `inspect` and
-  `doctor` print a warning on the shared /tmp. See §3 ("Not available").
+  with the cookie the app can read under /run. So, without the view, the list of what the app cannot do is empty on V9 too: the X server
+  sees what is typed in X11 windows; an ssh-agent started by hand keeps its socket in /tmp; the session manager of Plasma runs, at the
+  next login, the restart commands its clients saved (from its source, not measured); and /run, readable, holds the GVfs mounts and the
+  root of the document portal (not measured). `install`, `update`, `inspect` and `doctor` print a warning on the shared /tmp. See §3
+  ("Not available").
 - **KL-5 The bus is filtered only in the isolated view, and only with the needed system parts.** The filtered
   session bus (§3, "The filtered session bus") needs the isolated view, a systemd user manager, and
   `xdg-dbus-proxy` 0.1.5 or newer at a fixed path. Without one of them, or with a manifest that lists the
@@ -960,7 +961,9 @@ Status of the project: pre-beta.
   socket it then finds. Without the view and below Landlock V9 path sockets
   are not blocked at all (the warning of §9.2), so there the split does not hold.
 - **KL-11 `/proc`, `/sys` and `/run` are readable without the view.** The app can list
-  processes and read the system bus socket directory. With the view `/proc` shows only the
+  processes and read the system bus socket directory. Without the view `/run` is readable: the cookies of the X server and of the session
+  manager in `$XDG_RUNTIME_DIR` (the X cookie was read in the measure), the GVfs mounts and the root of the document portal (not
+  measured). With the view `/proc` shows only the
   app, and `/run` holds only the allowed sockets. In the view `/proc/sys` is also a
   read-only mount of its own, for every app: the sysctl files of the network namespace of
   the view cannot be written (a write gives `EROFS`; before this, `ip_forward` of a network
@@ -976,7 +979,8 @@ Status of the project: pre-beta.
   `PANPAK-FORMAT.md` §9.4.
 - **KL-13 Shared `/tmp`.** Without the view, `/tmp` is the machine's `/tmp`: visible and
   writable by every process of the user, with the usual race and link attacks on
-  predictable names. In the view it is shared only among copies of the same app. See §3.
+  predictable names. On Landlock V9 the sockets in it can be reached (measured: the X server and the session manager). In the view it is
+  shared only among copies of the same app. See §3.
 - **KL-14 `rw` home paths are open to the whole user session.** An `rw` path from
   `home_paths` or `xdg_dirs` is readable and writable by the app and by every other process
   of the user. The list of refused places is incomplete by nature. `install` lists the access (Attention for a folder, High risk for the whole

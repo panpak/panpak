@@ -2399,7 +2399,7 @@ cache is `$XDG_CACHE_HOME/panpak/<id>`, and the rules of the earlier format appl
 | `DBUS_SESSION_BUS_ADDRESS`, `DBUS_SYSTEM_BUS_ADDRESS` | `disabled:`, an address no D-Bus library can use, unless `sockets_allow` lists that bus (a socket named `system_bus_socket` is the system bus, any other D-Bus socket the session bus); then unchanged |
 | from `[launch]` | `env` values, and `args` before the user's arguments |
 
-`XDG_RUNTIME_DIR` is not changed. Hiding the agent and bus variables is hygiene, not a barrier: below Landlock V9 an app can still open `$XDG_RUNTIME_DIR/bus` or an agent socket by path. Libdbus, GDBus and sd-bus do not look for the bus when the address is `disabled:` (tested with a private bus). The app can write only in the private home (with the cache),
+`XDG_RUNTIME_DIR` is not changed. Hiding the agent and bus variables is hygiene, not a barrier: below Landlock V9 an app can still open `$XDG_RUNTIME_DIR/bus` or an agent socket by path; on V9 without the view, any socket in the shared /tmp. Libdbus, GDBus and sd-bus do not look for the bus when the address is `disabled:` (tested with a private bus). The app can write only in the private home (with the cache),
 the `rw` home paths and `/tmp`. Everything the isolated view mounts into the home (a granted folder, the tree of the
 app, the environment below) needs a mount point, which `bubblewrap` makes in the private home as an empty folder or file;
 those stay when the grant ends and are not data of the app. A folder of the user that is not granted is never there. There
