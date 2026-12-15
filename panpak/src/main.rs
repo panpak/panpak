@@ -7176,7 +7176,7 @@ fn confirm(question: &str, yes: bool, cancelled: ErrorCode, what: &str) -> Resul
     Ok(())
 }
 
-/// What the app gets as a session bus on this machine, in one line, for `install` and `update`. `paths_open`: no view and Landlock below V9,
+/// What the app gets as a session bus on this machine, in one line, for `install`, `update`, `apply` and `inspect`. `paths_open`: no view and Landlock below V9,
 /// where nothing stops a `connect()` to the socket of the bus by its path (THREAT-MODEL.md KL-3, KL-4).
 fn bus_filter_state(
     view: bool,
@@ -10889,7 +10889,7 @@ mod tests {
             super::bus_filter_state(false, false, None),
             "none (no isolated view)"
         );
-        // A manifest that lists the bus gets it, whatever the system.
+        // A manifest that lists the bus is shown with it (below V9 without the view the stub then refuses to start it, §9.2).
         let p: panpak_core::Permissions =
             toml::from_str("sockets_allow = [\"$XDG_RUNTIME_DIR/bus\"]").unwrap();
         assert_eq!(
