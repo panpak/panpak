@@ -3003,9 +3003,17 @@ KL-41. The runtime starts the view of an app with `inner_sandbox` through the sa
 and writable by no other account, the three profiles are loaded in enforce mode (read from `/sys/kernel/security/apparmor/policy/profiles/`),
 and this account may run the file. Every other app, and that app without them, uses `/usr/bin/bwrap`. The
 system package is the recommended way. Without it, the dialog of the system permission installs the same files after one password
-request (`pkexec`). The step that runs as root runs no program of Panpak, only programs of the system (`install`, `setfacl`, `apparmor_parser`); how
-one password covers its steps, and how it refuses links and files that are not regular, are written with the code (THREAT-MODEL.md,
-KL-42). Which dialog comes:
+request (`pkexec`). The step that runs as root runs no program of Panpak, only programs of the system (`mktemp`, `head`, `sha256sum`, `install`,
+`chown`, `stat`, `getfacl`, `setfacl`, `mv`, `rm`, `apparmor_parser`). One password covers its steps because `pkexec` runs one program,
+`/bin/sh`, with a script of fixed text whose only values are the lengths and the hashes of the two files. Where the sandbox helper and its
+profile file are already there, owned by root and not links (the system package, or an earlier "Allow"), the step only gives the entry and
+loads the profiles from the file that is there: the files of the user's account are not used. Each ACL is set in one call, with the mask
+`--x` and no right for the group and the other accounts, the folder first: a step that fails leaves every entry at `--x` at most. Otherwise the files reach the
+script on its standard input, and root writes them into a
+folder of its own made with `mktemp -d`: root never opens a path of the user's account, so a link or a file that is not regular cannot be
+given to it. The account that gets the entry is the one that `pkexec` names in `PKEXEC_UID` (THREAT-MODEL.md, KL-42). The sandbox helper
+comes from the file `panpak-sandbox-helper` beside the `panpak` of the store, which a release and `panpak install` put there; the profiles
+are in `panpak`. Which dialog comes:
 
 | State of the system | Example | Dialog | What "Allow" installs |
 |---|---|---|---|
@@ -3032,7 +3040,9 @@ cancelled or wrong, the app does not start, and the dialog comes back at the nex
 dialog installs are not updated by the package manager: when a newer `panpak` brings a different sandbox helper or different profiles, the
 dialog comes back, and "Allow" replaces them; the step that replaces the file copies the ACL of the folder to it, as the system package
 does, so that the entries of the other accounts stay. An account without an entry cannot see the file in the folder: the runtime knows the
-third row of the table by the folder of root, the profiles loaded, and the file that this account cannot reach or run.
+third row of the table by the folder of root, the profiles loaded, and the file that this account cannot reach or run. Not implemented
+yet: the dialog of the first row, and the return of the dialog when a newer `panpak` brings a different sandbox helper or different
+profiles (an account with an entry may run the file but not read it).
 
 ## Appendix A — test vectors [NORMATIVE]
 

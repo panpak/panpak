@@ -34,6 +34,9 @@ msgstr ""
 msgid "After the update to {new} it failed to start twice. You can go back to {old}, which worked.\nYour documents stay as they are."
 msgstr ""
 
+msgid "Allow"
+msgstr ""
+
 msgid "Attention"
 msgstr ""
 
@@ -574,6 +577,9 @@ msgstr ""
 msgid "When the app asks to open or save a file, your desktop shows its own window. The app gets only the files and folders you pick there, and keeps them until it is removed."
 msgstr ""
 
+msgid "Without it, {name} can start only without that protection: its web pages have Panpak's protection alone. \"Start without protection\" is for this start only."
+msgstr ""
+
 msgid "X11 has no walls between apps: this app can read the windows and the keyboard input of the others."
 msgstr ""
 
@@ -887,6 +893,12 @@ msgid "{name} is updated"
 msgstr ""
 
 msgid "{name} keeps working at version {installed}. To get the new version, update Panpak: {how}."
+msgstr ""
+
+msgid "{name} needs a permission to protect its web pages"
+msgstr ""
+
+msgid "{name} protects the web pages it opens with a protection of its own. On Ubuntu, it needs an authorization from the system for your account to work inside Panpak: you will be asked for your password."
 msgstr ""
 
 msgid "{name} started without its web page protection, for this start only."

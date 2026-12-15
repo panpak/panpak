@@ -18,6 +18,15 @@
   cannot use it, with the `setfacl` command that allows it, the mask kept at `--x`), and lists the accounts that the ACLs of the folder and of the file let through
   ("Sandbox helper, accounts that can use it: root, ..."; a deleted account by its number). The dialog that installs the files comes in the
   next pull request.
+- **The dialog of the system permission for apps with their own sandbox on Ubuntu** (PANPAK-FORMAT.md §9.10, THREAT-MODEL.md KL-42). Where
+  AppArmor restricts user namespaces, the view works and the sandbox helper is missing, its profiles are not loaded or this account has no
+  entry, the start of an app with `inner_sandbox` shows "{app} needs a permission to protect its web pages", with "Allow" and "Start without
+  protection". "Allow" asks for the password once (`pkexec`): a script of fixed text run by `/bin/sh` reads the sandbox helper and the
+  profiles from its standard input into a folder of root, installs them (folder and file mode 0700, the profiles 0644), copies the ACL of the
+  folder to the file, gives the account named by `pkexec` an entry on both (mask `--x`), and loads the profiles; where the sandbox helper and
+  its profile file are already there (the system package, or an earlier "Allow"), it only gives the entry and loads the profiles of the file
+  that is there. The start then goes on through the sandbox helper. A release and `panpak install` put `panpak-sandbox-helper` beside the `panpak` of the store. Not yet: the dialog of Ubuntu 24.04 as
+  shipped, and the dialog coming back when a newer `panpak` brings a different sandbox helper.
 - **A succession signature of the wrong length is an error of `trust::follow`, not a panic.** `check` already refused such a signature
   before `follow` runs, so no package reached it; the fuzz target `fuzz_rotation`, which calls `follow` directly, found it on 2026-12-14.
 - **`inner_sandbox = "chromium"` is accepted: Chromium keeps its own sandbox in the view** (PANPAK-FORMAT.md §3.1.13 and §9.10, decision

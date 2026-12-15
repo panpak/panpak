@@ -18,6 +18,7 @@ mod families;
 mod floorcheck;
 mod gc;
 mod happy;
+mod helper_install;
 mod icons;
 mod protected;
 mod ranges;
@@ -4685,6 +4686,13 @@ fn cmd_install_runtime(src: &Path, release_key: Option<&str>, allow_unsigned: bo
             install_file_atomically(&cli, &dsk::stable_panpak(&store), 0o755)?;
             // The next command asks the new copy what it is.
             let _ = fs::remove_file(store_copy_version_path(&store));
+            if let Ok(helper) = find_in(&stage, "panpak-sandbox-helper") {
+                install_file_atomically(
+                    &helper,
+                    &dsk::stable_panpak(&store).with_file_name("panpak-sandbox-helper"),
+                    0o755,
+                )?;
+            }
         }
         Err(_) => eprintln!(
             "NOTE: the release has no panpak binary; {} stays as it is",
@@ -4836,6 +4844,15 @@ fn cmd_release(
         hdr.set_mtime(mtime);
         hdr.set_cksum();
         ar.append_data(&mut hdr, format!("{top}/VERSION"), version.as_bytes())?;
+        // The sandbox helper of Ubuntu, when it was built (`build.sh` builds it): `install-runtime` puts it beside the stored panpak.
+        if let Ok(data) = fs::read(rel.join("panpak-sandbox-helper")) {
+            let mut hdr = tar::Header::new_gnu();
+            hdr.set_size(data.len() as u64);
+            hdr.set_mode(0o755);
+            hdr.set_mtime(mtime);
+            hdr.set_cksum();
+            ar.append_data(&mut hdr, format!("{top}/panpak-sandbox-helper"), &data[..])?;
+        }
         ar.into_inner()?.finish()?;
     }
     let tar_bytes = fs::read(&tar_path)?;
@@ -6532,6 +6549,56 @@ fn cmd_own_sandbox_ask(app_id: &str) -> Result<bool> {
     ))
 }
 
+/// `panpak own-sandbox-allow <app-id>`: the variant of the dialog of the system permission (PANPAK-FORMAT.md §9.10), "Allow" (the first button) and "Start
+/// without protection". The status: 0 when the permission was given and the sandbox helper is now usable (the start goes on through it), 3 for "Start without
+/// protection", 4 when the app does not start (the window closed, nothing to ask with, the password not given, a step that failed), 5 when there is nothing
+/// to ask (no sandbox helper comes with this panpak and none is installed). The stub takes any status but 0, 3 and 4 as "not asked", as with a `panpak`
+/// that does not know this command.
+fn cmd_own_sandbox_allow(app_id: &str) -> Result<i32> {
+    use panpak_core::i18n::{fill, tr};
+    use panpak_core::messages as m;
+    panpak_core::validate_app_id(app_id)?;
+    let store = store_dir()?;
+    let Some(man) = installed_manifest(&store.join("apps").join(app_id)) else {
+        return Ok(4);
+    };
+    // Where the sandbox helper is missing, "Allow" needs the one that comes with this panpak: without it there is nothing to ask.
+    let helper = helper_install::helper_source();
+    if helper.is_none() && panpak_core::helper_state() == panpak_core::HelperState::Missing {
+        eprintln!("panpak: the sandbox helper does not come with this panpak (panpak-sandbox-helper beside it)");
+        return Ok(5);
+    }
+    let name: String = man.app.name.chars().filter(|c| !c.is_control()).collect();
+    let with = |id| fill(&tr(id), &[("name", name.clone())]);
+    let text = format!(
+        "{}\n\n{}",
+        with(m::OWN_SANDBOX_PERMISSION_TEXT),
+        with(m::OWN_SANDBOX_PERMISSION_BELOW)
+    );
+    let choice = crate::dialog::ask_choice(
+        &with(m::OWN_SANDBOX_PERMISSION_TITLE),
+        &text,
+        &tr(m::OWN_SANDBOX_ALLOW),
+        &tr(m::OWN_SANDBOX_START_WITHOUT),
+    );
+    match choice {
+        crate::dialog::Choice::Second => return Ok(3),
+        crate::dialog::Choice::Nothing => return Ok(4),
+        crate::dialog::Choice::First => {}
+    }
+    if let Err(e) = helper_install::run(helper.as_deref()) {
+        eprintln!("panpak: {}", panpak_core::err_text(&e));
+        return Ok(4);
+    }
+    match panpak_core::helper_state() {
+        panpak_core::HelperState::Usable => Ok(0),
+        s => {
+            eprintln!("panpak: the sandbox helper is still not usable after the step ({s:?})");
+            Ok(4)
+        }
+    }
+}
+
 /// `panpak identity-lost <app-id>` (started detached by the stub, never by a person): the question that the person sees once for an app that the desktop no
 /// longer knows (see `panpak_core::desktop::identity_problem`): put the entry back, or keep the app out of the menu and keep all its functions. Without a
 /// window tool or a display the question is a notification with two buttons; with nothing to ask with, nothing happens, and `panpak doctor` still says it.
@@ -6749,6 +6816,16 @@ fn ensure_stable_panpak(store: &Path) -> Result<bool> {
                 eprintln!("NOTE: {} does not say its version: it is not replaced; `panpak install-runtime <release.tar.gz> --release-key <key>` updates it", dest.display())
             }
         },
+    }
+    // The sandbox helper of Ubuntu that comes with this panpak goes beside the copy too, for the dialog of the system permission (PANPAK-FORMAT.md §9.10),
+    // when the copy was written now or has none beside it.
+    let helper = me.with_file_name("panpak-sandbox-helper");
+    let helper_dest = dest.with_file_name("panpak-sandbox-helper");
+    if fs::symlink_metadata(&helper).is_ok_and(|m| m.file_type().is_file())
+        && (wrote || fs::symlink_metadata(&helper_dest).is_err())
+        && fs::canonicalize(&me).ok() != fs::canonicalize(&dest).ok()
+    {
+        install_file_atomically(&helper, &helper_dest, 0o755)?;
     }
     Ok(wrote)
 }
@@ -10703,6 +10780,12 @@ fn real_main() -> Result<()> {
         Some("own-sandbox-ask") => {
             let start_without = cmd_own_sandbox_ask(args.get(2).ok_or_else(|| coded(ErrorCode::E5002, "own-sandbox-ask <app-id>"))?)?;
             std::process::exit(if start_without { 0 } else { 1 })
+        }
+        // Run by the stub (never by a person) before the start of an app with `inner_sandbox` where the sandbox helper is not usable: the variant of the
+        // dialog of the system permission (PANPAK-FORMAT.md §9.10). The status is the answer for the stub (`OwnSandboxAnswer`).
+        Some("own-sandbox-allow") => {
+            let answer = cmd_own_sandbox_allow(args.get(2).ok_or_else(|| coded(ErrorCode::E5002, "own-sandbox-allow <app-id>"))?)?;
+            std::process::exit(answer)
         }
         Some("start-failed") => {
             let usage = || coded(ErrorCode::E5002, "start-failed <app-id> <reason> | start-failed <app-id> blocked <text>");

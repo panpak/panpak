@@ -65,6 +65,11 @@ pub const START_NEEDS_VIEW: &str = "{name} does not start on this system: it nee
 pub const OWN_SANDBOX_NOT_ACTIVE: &str =
     "Web page protection for {name} is not active. To turn it on, Panpak needs an update.";
 pub const OWN_SANDBOX_START_WITHOUT: &str = "Start without protection";
+// The variant of the dialog of the system permission (PANPAK-FORMAT.md §9.10), approved on 2026-12-10, its second sentence on 2026-12-15.
+pub const OWN_SANDBOX_PERMISSION_TITLE: &str = "{name} needs a permission to protect its web pages";
+pub const OWN_SANDBOX_PERMISSION_TEXT: &str = "{name} protects the web pages it opens with a protection of its own. On Ubuntu, it needs an authorization from the system for your account to work inside Panpak: you will be asked for your password.";
+pub const OWN_SANDBOX_PERMISSION_BELOW: &str = "Without it, {name} can start only without that protection: its web pages have Panpak's protection alone. \"Start without protection\" is for this start only.";
+pub const OWN_SANDBOX_ALLOW: &str = "Allow";
 pub const OWN_SANDBOX_STARTED_WITHOUT: &str =
     "{name} started without its web page protection, for this start only.";
 pub const OWN_SANDBOX_ON: &str = "Web page protection: on";
@@ -365,6 +370,10 @@ pub const ALL: &[&str] = &[
     START_NEEDS_VIEW,
     OWN_SANDBOX_NOT_ACTIVE,
     OWN_SANDBOX_START_WITHOUT,
+    OWN_SANDBOX_PERMISSION_TITLE,
+    OWN_SANDBOX_PERMISSION_TEXT,
+    OWN_SANDBOX_PERMISSION_BELOW,
+    OWN_SANDBOX_ALLOW,
     OWN_SANDBOX_STARTED_WITHOUT,
     OWN_SANDBOX_ON,
     OWN_SANDBOX_OFF_BY_APP,

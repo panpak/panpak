@@ -881,7 +881,8 @@ Status of the project: pre-beta.
   Panpak's system package, or the same files installed from the dialog of the system permission, with an entry for the person in the ACL of its folder and file (`PANPAK-FORMAT.md` §9.10, KL-41, KL-42):
   there the user namespace is made, but AppArmor refuses the capabilities in it. Without the sandbox helper the app does not start, or starts
   without its own sandbox when the person chooses so for that start. The runtime uses the sandbox helper where its files are installed and this
-  account has an entry; the dialog that installs them is not implemented yet, so without the system package this limit holds until it is merged.
+  account has an entry; where they are missing, the dialog of the system permission installs them. The dialog of Ubuntu 24.04 as shipped,
+  where the view itself does not work, is not implemented yet: there this limit holds.
   The libraries of the host that start their own programs in bubblewrap fail for the same reason: the filter of
   Panpak refuses the namespace flags that bubblewrap needs (`clone` and `unshare`, `EPERM`), and a process that Landlock has
   closed could not `mount` or `pivot_root` either (kernel documentation, Landlock), so bubblewrap cannot nest in the view.
@@ -930,8 +931,7 @@ Status of the project: pre-beta.
   the producer (not OBS itself): the app started with the producer attached, the producer was stopped, the node showed its output side, the
   app wrote to it for 20 s, and a reader outside the app got 10 frames that only the app could have written.
 - **KL-41 What the sandbox helper gives to the accounts that may run it** (Ubuntu 24.04 and later, with Panpak's system package or the
-  permission given from its dialog; `PANPAK-FORMAT.md` §9.10, decision 0010; the runtime uses it where it is installed, the dialog is not
-  implemented yet).
+  permission given from its dialog; `PANPAK-FORMAT.md` §9.10, decision 0010).
   `/usr/libexec/panpak/sandbox-helper` is a file of root in a folder of root (both made with mode 0700), and both have one entry of POSIX
   access control list (ACL) for each account given the permission, with the search or execute right only (`u:<account>:--x`). The person
   who gives the permission gets the entries. An account without an entry (a service account, another person of the machine) can neither
@@ -1006,18 +1006,21 @@ Status of the project: pre-beta.
   between Chrome's pages was not measured in either. Inside a user namespace Yama's scope 1 gives way to `CAP_SYS_PTRACE` of that namespace
   (`security/yama/yama_lsm.c`), which `panpak-inner` refuses (measured, above). Whether the line stays among the points worse than Flatpak
   is the maintainer's choice.
-- **KL-42 The `pkexec` fallback installs files that come from the user's account** (specification, not implemented yet: `PANPAK-FORMAT.md`
+- **KL-42 The `pkexec` fallback installs files that come from the user's account** (`PANPAK-FORMAT.md`
   §9.10). Without Panpak's system package, the dialog of the system permission installs the sandbox helper (to `/usr/libexec/panpak/`;
   the folder and the file get an entry for the person, with `setfacl`) and its profile file (to `/etc/apparmor.d/`, loaded with `apparmor_parser`) after one password; on Ubuntu 24.04 as shipped it also turns
-  on the profile for `/usr/bin/bwrap`, a file of the system (`/usr/share/apparmor/extra-profiles/`, package `apparmor-profiles`). The step that runs as root runs no
-  program of Panpak, only programs of the system; how one password covers its steps (`pkexec` runs one program for each call) is written
-  with the code. The two files of Panpak come from the user's store, and whatever the root step checks them against comes from the user's
+  on the profile for `/usr/bin/bwrap`, a file of the system (`/usr/share/apparmor/extra-profiles/`, package `apparmor-profiles`; not implemented yet). The step that runs as root runs no
+  program of Panpak, only programs of the system; one password covers its steps because `pkexec` runs one program, `/bin/sh`, with a
+  script of fixed text (`panpak/src/helper_install.rs`), and the account that gets the entry is the one that `pkexec` names in `PKEXEC_UID`. The two files of Panpak come from the user's store, and whatever the root step checks them against comes from the user's
   account too: another program of the user could change them before the password. A changed profile file could define or replace any
   profile by name, Ubuntu's own included, and attach it to any path, and it stays across reboots; a changed sandbox helper would give every
   account with an entry the profile with every capability and no filter. A check of a hash only finds a damaged file. The root step MUST
-  refuse links and files that are not regular, and check the files after it has copied them to a place that only root can write. This is
+  refuse links and files that are not regular, and check the files after it has copied them to a place that only root can write. It does
+  both by reading the two files from its standard input into a folder made with `mktemp -d`: it never opens a path of the user's account. This is
   accepted: a hostile program that runs as the user can already ask
-  for the password with a fake window, so the fallback gives it nothing new. The system package does not have this limit (the files come
+  for the password with a fake window, so the fallback gives it nothing new. Where the sandbox helper and its profile file are already there (the system package, or an earlier
+  "Allow"), the root step only gives the entry and loads the profiles from the file that is there, and the files of the user's account are
+  not used. The system package does not have this limit (the files come
   from the package manager), and it stays the recommended way. Decision of the maintainer of 2026-12-10 (decision 0010).
 - **KL-30 `audio` includes the microphone.** The PulseAudio socket gives an app both playback and capture, and the recording
   of what other apps play (the monitors of the outputs): the protocol does not split them for a client that connects to the socket, and a
