@@ -2337,6 +2337,13 @@ const STARTUP_PLACES: &[&str] = &[
 fn rename_scope_refusal(file: &Path, home: Option<&Path>) -> Option<String> {
     let parent = file.parent()?;
     let hint = "use the default (only the file), or move the file into a folder of its own";
+    // The folders that Panpak keeps for the apps are checked first: they do not depend on knowing the home.
+    if let Some(r) = panpak_core::private_roots()
+        .into_iter()
+        .find(|r| r.starts_with(parent))
+    {
+        return Some(format!("--write-rename would let the app create and replace files anywhere below {}, which holds the folders that Panpak keeps for the apps ({}); {hint}", parent.display(), r.display()));
+    }
     let home = home?;
     if home.starts_with(parent) {
         return Some(format!("--write-rename would let the app create and replace files anywhere below {}, which holds your home folder; {hint}", parent.display()));
@@ -2346,12 +2353,6 @@ fn rename_scope_refusal(file: &Path, home: Option<&Path>) -> Option<String> {
         if path.starts_with(parent) || parent.starts_with(&path) {
             return Some(format!("--write-rename would let the app create and replace files anywhere below {}, which holds or lies in ~/{place} (a program started from there runs later, outside the sandbox); {hint}", parent.display()));
         }
-    }
-    if let Some(r) = panpak_core::private_roots()
-        .into_iter()
-        .find(|r| r.starts_with(parent))
-    {
-        return Some(format!("--write-rename would let the app create and replace files anywhere below {}, which holds the folders that Panpak keeps for the apps ({}); {hint}", parent.display(), r.display()));
     }
     None
 }
@@ -4387,23 +4388,17 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         }) {
             bail_code!(ErrorCode::E5001, "refused: {why}");
         }
-        // The file is writable in the view only if the grant lets the app write it.
+        // The file is writable in the view only if the grant lets the app write it. The place mounted is the one checked above.
         if grant.rename {
             binds.extend(
-                view::existing_parent(path)
-                    .map(|p| view::Bind {
-                        path: real(&p),
-                        rw: true,
-                    })
+                bound
+                    .map(|path| view::Bind { path, rw: true })
                     .filter(|b| !covers_home(&b.path)),
             );
         } else if grant.write {
-            binds.push(view::Bind {
-                path: real(path),
-                rw: true,
-            });
+            binds.extend(bound.map(|path| view::Bind { path, rw: true }));
         } else {
-            ro_wanted.push(path.clone());
+            ro_wanted.extend(bound);
         }
     }
     for p in ro_wanted {

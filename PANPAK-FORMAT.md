@@ -2414,7 +2414,7 @@ ssh-agent, audio servers) with independent layers, and uses every layer the mach
    with the cache of the app as `~/.cache` (see "Mount points" below), the `home_paths` as declared, the environment of the user listed in §9.1 (read-only), the Xauthority file with `x11 = true`, a file opened with
    `panpak open` as granted, and from the store the tree, the library folder `farms/<root>`, the loader and
    the stub (read-only); the link `/t` to the tree of the app, for every app (§7.4; a link of the host's `/` with that name is not put in the view); a new tmpfs for `$XDG_RUNTIME_DIR`
-   with only the sockets of the policy below and, with `permissions.gvfs`, the FUSE tree of GVfs (§3.1.5) as a bind mount; with `permissions.printing`, the folder of the print socket of the router at `/run/cups` (read-only, §3.1.5); for an app with network (`network = true` or a TCP port) the folder in `/run` that holds the target of `/etc/resolv.conf` and the folder of systemd-resolved, read-only (name resolution), and for an app without network only that target file: the folder of systemd-resolved holds the socket of the resolver, which MUST NOT be in the view of an app without network;
+   with only the sockets of the policy below and, with `permissions.gvfs`, the FUSE tree of GVfs (§3.1.5) as a bind mount; with `permissions.printing`, the folder of the print socket of the router at `/run/cups` (read-only, §3.1.5); for an app with network (`network = true` or a TCP port) the folder in `/run` that holds the target of `/etc/resolv.conf` and the folder of systemd-resolved, read-only (name resolution), and for an app without network only that target file: the folder of systemd-resolved holds the socket of the resolver, which MUST NOT be in the view of an app without network unless its manifest names it in `sockets_allow`;
    the X11 socket of `$DISPLAY` only with `x11 = true`. A folder of the system is hidden (an empty read-only tmpfs over it) only by this closed
    rule: where the farm of the app links the package's `libenchant-2.so.2` (§7.7) and the package does not include a glibc (§7), the folders of the providers of Enchant,
    `/usr/lib/x86_64-linux-gnu/enchant-2`, `/usr/lib64/enchant-2` and `/usr/lib/enchant-2`. Each is resolved on the system first and hidden at
@@ -2448,7 +2448,8 @@ mount it leads to nothing, so the app finds nothing at that place (an earlier ru
 the runtime inside the view MUST NOT go through those
 links: they start the runtime inside the view, read the tree, run the program and make the Landlock rules from the paths below `/panpak`, which get the
 rights that the home has (§9); a path of the private home that is not a mount gets no rule of its own (the home covers it). The source of each mount is a
-path of the user or of the store, or a folder that the runtime keeps for this app, never one of another app: the temporary files of the view have a
+path of the user or of the store, or a folder that the runtime keeps for this app, never one of another app (a socket of `sockets_allow` is
+mounted from its own path, wherever it is): the temporary files of the view have a
 folder of their own (§9.1). The runtime refuses (`PANPAK-E5001`; the person copies the file to another folder) a file given to `panpak open` that is in
 the folders that it keeps for the apps (`$XDG_DATA_HOME/panpak/userdata`, `$XDG_CACHE_HOME/panpak`, `/dev/shm/panpak-<uid>`, `$XDG_RUNTIME_DIR/panpak`),
 with or without the view and the document portal, and a folder for renaming that is in them or holds them. It also refuses a file that the view mounts by
@@ -2457,9 +2458,10 @@ that the view makes itself, checked on the path that the view mounts. Before it 
 (the reason on standard error) when the home is below `/panpak`; when a mount or a link that replaces what the host has at a place (the session bus, the
 folder of the proxy, the Wayland socket, the opener) would be inside a folder that the app may write by a grant; when a granted folder is, or holds, a place
 that the view makes itself (`/`, `/tmp`, `/run`, `/var`, `/var/tmp`, `/dev`, `/dev/shm`, `/proc`, `/panpak`, `/t`, the runtime folder by its name and by
-its real path); when a mount would be strictly below `/var/tmp` or `/dev/shm` of the view; when the place of a mount outside the home reaches the home
-through a link of the host (a link that leads nowhere on the host is followed by its text, `.` and `..` taken by their names) or goes through more than
-40 links; and when the runtime folder is in the home or reaches it through a link (a place below the runtime folder, a new file system of the view, is not
+its real path); when a mount would be strictly below `/var/tmp` or `/dev/shm` of the view; when the walk to the place of a mount outside the home, made
+as the kernel makes it, one name at a time (a link replaced by its text, read from the folder it is in, also when it leads nowhere on the host), goes
+through the home, goes through more than 40 links, meets a name that cannot be looked up for another reason than being absent, or has `..` after an
+absent name; and when the walk to the runtime folder does any of that (a place below the runtime folder, a new file system of the view, is not
 looked up on the host). The home is known by its canonical path and by the name that `HOME` gives it (`/home/<user>`
 where `/home` is a link). Inside the view the tree, a program and the libraries of the store have paths below `/panpak/home` when the store is in the
 home: a program that reads its own path (`/proc/self/exe`, `realpath`) sees that one. THREAT-MODEL.md, "Mount points of the view", gives the reason and

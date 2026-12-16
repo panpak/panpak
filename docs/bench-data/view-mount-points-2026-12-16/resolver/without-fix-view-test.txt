@@ -1,0 +1,11 @@
+['pin: /home/user/work/vm5/home/.local/share/panpak/apps/org.example.dirs/trust', 'installed: org.example.dirs (runtime 2)', 'launcher: /home/user/work/vm5/home/.local/bin/org.example.dirs']
+sockets of containers, snap and LXD, and one in /var/tmp: not reachable
+view, plain app: ok ( systemd | runtime: panpak,wayland-0 )
+Traceback (most recent call last):
+  File "/home/user/work/wt-mountfix/tests/view.py", line 1061, in <module>
+    main()
+    ~~~~^^
+  File "/home/user/work/wt-mountfix/tests/view.py", line 555, in main
+    assert rep['resolver_socket'] == 'absent', 'the socket of the resolver is in the view of an app with no network'
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: the socket of the resolver is in the view of an app with no network

@@ -542,46 +542,70 @@ pub fn open_mount_refusal(
         .map(|w| format!("{} is below {w}, which the app writes in its view; copy the file to another folder first", bound.display()))
 }
 
-/// `p` with `.` and `..` taken out by their names (`..` of `/` is `/`), as `Path::starts_with` does not.
-fn lexical(p: &Path) -> PathBuf {
-    let mut out = PathBuf::from("/");
-    for c in p.components() {
-        match c {
-            std::path::Component::ParentDir => {
-                out.pop();
-            }
-            std::path::Component::Normal(n) => out.push(n),
-            _ => {}
-        }
-    }
-    out
+/// The names of `p` in order, `..` kept as a name, `.` and `/` left out.
+fn names(p: &Path) -> Vec<std::ffi::OsString> {
+    p.components()
+        .filter_map(|c| match c {
+            std::path::Component::Normal(n) => Some(n.to_os_string()),
+            std::path::Component::ParentDir => Some("..".into()),
+            _ => None,
+        })
+        .collect()
 }
 
-/// Where the host leads the absolute path `p`: the real path of its deepest part that exists, with the rest after it; a link that leads nowhere is
-/// followed by its text, as the kernel would follow it if its target were made (at most 40 links, as the kernel). None past that.
-fn host_reach(p: &Path) -> Option<PathBuf> {
-    let mut cur = lexical(p);
-    for _ in 0..40 {
-        let Some(a) = cur
-            .ancestors()
-            .find(|a| a.symlink_metadata().is_ok())
-            .map(Path::to_path_buf)
-        else {
-            return Some(cur);
-        };
-        let rest = cur
-            .strip_prefix(&a)
-            .map(Path::to_path_buf)
-            .unwrap_or_default();
-        if let Ok(r) = fs::canonicalize(&a) {
-            return Some(lexical(&r.join(rest)));
+/// Every folder that the host goes through to reach the absolute path `p`, walked as the kernel walks it: one name at a time from `/`, a
+/// link replaced by its text, read from the folder the link is in (so a `..` after a link goes above its target), at most 40 links. The
+/// last entry is where `p` leads; a name that is not there ends the walk, with the rest of the names after it. None, so that the caller
+/// refuses: past 40 links, on any error other than a missing name, and for a `..` after a missing name.
+fn host_reach(p: &Path) -> Option<Vec<PathBuf>> {
+    if !p.is_absolute() {
+        return None;
+    }
+    let mut todo: std::collections::VecDeque<_> = names(p).into();
+    let mut done = PathBuf::from("/");
+    let mut seen = Vec::new();
+    let mut links = 0;
+    while let Some(n) = todo.pop_front() {
+        if n == ".." {
+            done.pop();
+            seen.push(done.clone());
+            continue;
         }
-        match fs::read_link(&a) {
-            Ok(t) => cur = lexical(&a.parent().unwrap_or(Path::new("/")).join(t).join(rest)),
-            Err(_) => return Some(cur),
+        let next = done.join(&n);
+        match fs::symlink_metadata(&next) {
+            Ok(m) if m.file_type().is_symlink() => {
+                links += 1;
+                if links > 40 {
+                    return None;
+                }
+                let t = fs::read_link(&next).ok()?;
+                if t.is_absolute() {
+                    done = PathBuf::from("/");
+                }
+                for c in names(&t).into_iter().rev() {
+                    todo.push_front(c);
+                }
+            }
+            Ok(_) => {
+                done = next;
+                seen.push(done.clone());
+            }
+            Err(e) if matches!(e.raw_os_error(), Some(libc::ENOENT) | Some(libc::ENOTDIR)) => {
+                let mut end = next;
+                for c in todo {
+                    if c == ".." {
+                        return None;
+                    }
+                    end.push(c);
+                }
+                seen.push(end);
+                return Some(seen);
+            }
+            Err(_) => return None,
         }
     }
-    None
+    seen.push(done);
+    Some(seen)
 }
 
 impl ViewPlan {
@@ -625,12 +649,13 @@ impl ViewPlan {
             );
         }
         // The runtime folder by the name that the environment gives and by its real path: a grant is named by its real path.
-        let runtime: Vec<PathBuf> = self
-            .runtime_dir
-            .iter()
-            .flat_map(|r| [Some(r.clone()), fs::canonicalize(r).ok()])
-            .flatten()
-            .collect();
+        let runtime: Vec<PathBuf> = unique(
+            self.runtime_dir
+                .iter()
+                .flat_map(|r| [Some(r.clone()), fs::canonicalize(r).ok()])
+                .flatten()
+                .collect(),
+        );
         let places = VIEW_PLACES
             .iter()
             .map(PathBuf::from)
@@ -665,16 +690,17 @@ impl ViewPlan {
                 if d.starts_with(h) || runtime.iter().any(|r| d.starts_with(r)) {
                     continue;
                 }
-                // Where the host leads the place: the root of the view copies the links at the top of `/`, and the folders of the system are the
-                // host's. A link that leads nowhere on the host is followed by its text: in the view its target may be in the private home.
-                let real = host_reach(&d);
+                // How the host leads to the place: the root of the view copies the links at the top of `/`, and the folders of the system are
+                // the host's. A walk that goes through the home, even to leave it again, is refused: in the view that is the private home, whose
+                // links the app makes. A link that leads nowhere on the host is followed by its text: in the view its target may be there.
+                let Some(walk) = host_reach(&d) else {
+                    bail!(
+                        "{} cannot be followed on this system (too many links, or a folder that cannot be read): the view does not make a mount there",
+                        d.display()
+                    );
+                };
                 ensure!(
-                    real.is_some(),
-                    "{} goes through too many links on this system: the view does not make a mount there",
-                    d.display()
-                );
-                ensure!(
-                    !real.is_some_and(|r| self.norm(&r).starts_with(h)),
+                    !walk.iter().any(|r| self.norm(r).starts_with(h)),
                     "{} leads into the home folder through a link: the view does not make a mount there",
                     d.display()
                 );
@@ -682,8 +708,8 @@ impl ViewPlan {
             // The runtime folder of the view is made at its path: never in the home, which is the private home in the view.
             for r in &runtime {
                 ensure!(
-                    host_reach(r).is_some_and(|x| !self.norm(&x).starts_with(h)),
-                    "the runtime folder {} is in the home folder, or leads into it through a link: the view does not make it there",
+                    host_reach(r).is_some_and(|w| !w.iter().any(|x| self.norm(x).starts_with(h))),
+                    "the runtime folder {} is in the home folder, leads into it through a link, or cannot be followed on this system: the view does not make it there",
                     r.display()
                 );
             }
@@ -1912,11 +1938,56 @@ mod tests {
         std::os::unix::fs::symlink(d.join("nowhere"), d.join("elsewhere")).unwrap();
         p.binds[0].path = d.join("elsewhere/Documents");
         let elsewhere = p.check();
+        // A link of the host that leads into the home, and from there a link that leads out again, to a folder that exists: the walk
+        // went through the private home of the view.
+        fs::create_dir_all(d.join("outside/Documents")).unwrap();
+        std::os::unix::fs::symlink(d.join("outside"), home.join("out")).unwrap();
+        std::os::unix::fs::symlink(home.join("out"), d.join("in")).unwrap();
+        p.binds[0].path = d.join("in/Documents");
+        let in_and_out = p.check();
+        // `..` after a link goes above its target, not above the link: `up` leads to the folder `x`, so `up/../home/missing3` is
+        // in the home, while by the names alone it would be `<d>/home/missing3`... through `d/x/..`: the same here, so the link is put
+        // one level deeper.
+        fs::create_dir_all(d.join("x/y")).unwrap();
+        std::os::unix::fs::symlink(d.join("x/y"), d.join("up")).unwrap();
+        std::os::unix::fs::symlink("../../home/missing3", d.join("x/y/back")).unwrap();
+        p.binds[0].path = d.join("up/back/Documents");
+        let dotdot = p.check();
+        // More than 40 links: refused, never taken for a place outside the home.
+        for i in 0..41 {
+            std::os::unix::fs::symlink(d.join(format!("l{}", i + 1)), d.join(format!("l{i}")))
+                .unwrap();
+        }
+        p.binds[0].path = d.join("l0/Documents");
+        let too_many = p.check();
+        // A folder that cannot be read: refused, not taken for a missing one.
+        fs::create_dir_all(d.join("locked/inner")).unwrap();
+        fs::set_permissions(
+            d.join("locked"),
+            std::os::unix::fs::PermissionsExt::from_mode(0o000),
+        )
+        .unwrap();
+        p.binds[0].path = d.join("locked/inner/Documents");
+        let locked = p.check();
+        fs::set_permissions(
+            d.join("locked"),
+            std::os::unix::fs::PermissionsExt::from_mode(0o700),
+        )
+        .unwrap();
         // A runtime folder in the home: its tmpfs would be made inside the private home.
         p.binds.clear();
         p.runtime_dir = Some(home.join("rt"));
         let runtime_in_home = p.check();
         let _ = fs::remove_dir_all(&d);
+        assert!(in_and_out.is_err(), "a walk through the home is refused");
+        assert!(dotdot.is_err(), "`..` after a link is read from its target");
+        let too_many = format!("{:#}", too_many.unwrap_err());
+        assert!(too_many.contains("cannot be followed"), "{too_many}");
+        // As root the folder can be read anyway.
+        if unsafe { libc::geteuid() } != 0 {
+            let locked = format!("{:#}", locked.unwrap_err());
+            assert!(locked.contains("cannot be followed"), "{locked}");
+        }
         assert!(
             chain.is_err(),
             "a chain of links that lead nowhere, through `..`, into the home is refused"

@@ -19,6 +19,7 @@ import subprocess
 import sys
 import threading
 import time
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tests'))
@@ -681,6 +682,17 @@ def main():
             assert (rep['open_write'] == 'ok') == (want == 'ok'), (flag, rep['open_write'])
         assert doc.read_text() == 'hello\nmore\n', doc.read_text()
         print('panpak open: read-only with --read-only, writable by default: ok')
+        if view_here:
+            # A file that the view would mount below /var/tmp, which the app writes in its view: refused by the check of the start on the path
+            # that is mounted, before the view is made (the check of the plan would refuse it too, with another reason).
+            fd, vt = tempfile.mkstemp(prefix='panpak-view-test-', dir='/var/tmp')
+            os.close(fd)
+            try:
+                q = lab.cli('open', app_dirs.ID, vt, check=False)
+            finally:
+                os.unlink(vt)
+            assert q.returncode != 0 and 'which the app writes in its view' in q.stdout + q.stderr, q.stdout + q.stderr
+            print('panpak open of a file below /var/tmp: refused at the start: ok')
 
         # 6b. User folders (xdg_dirs): the folder of user-dirs.dirs comes back into the empty home, nothing else.
         for rel in ('Music', 'Documents', 'Pictures'):
