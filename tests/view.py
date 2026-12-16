@@ -700,6 +700,19 @@ def main():
             assert 'XDG_MUSIC_DIR="$HOME/Music"|' in rep['user_dirs_file'] and 'XDG_PICTURES_DIR="$HOME/"|' in rep['user_dirs_file'], rep['user_dirs_file']
             assert (h / 'Music/w.txt').read_text() == 'x', 'the write in the music folder did not reach the real folder'
             print('xdg_dirs (rw and ro) in the view: ok')
+            # A granted folder that holds the runtime folder would cover what the view makes there (the bus, the opener): the start is refused
+            # by the check of the plan, before the links of the home and the view are made.
+            rt = h / 'Music/rt'
+            rt.mkdir(mode=0o700)
+            saved = lab.env['XDG_RUNTIME_DIR']
+            lab.env['XDG_RUNTIME_DIR'] = str(rt)
+            try:
+                code, rep, err = lab.run()
+            finally:
+                lab.env['XDG_RUNTIME_DIR'] = saved
+            assert code != 0 and not rep and 'which the view makes of its own' in err, (code, rep, err[-400:])
+            shutil.rmtree(rt)
+            print('a granted folder that holds the runtime folder: the start is refused: ok')
         # A folder that changed since install is refused at the start, with a warning.
         (h / '.config/user-dirs.dirs').write_text('XDG_MUSIC_DIR="$HOME/Pictures"\nXDG_DOCUMENTS_DIR="$HOME/Documents"\n')
         _, rep, err = lab.run()

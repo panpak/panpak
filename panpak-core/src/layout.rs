@@ -54,12 +54,17 @@ pub fn app_dirs(id: &str) -> Result<AppDirs> {
     Ok(AppDirs::below(root, cache))
 }
 
-/// The folders that hold the private folders of every app: their homes (`userdata`) and their caches with the temporary files of their views
-/// (`panpak` in the cache). As the environment names them, and canonical when they exist.
+/// The folders that hold the private folders of every app: their homes (`userdata`), their caches with the temporary files of their views
+/// (`panpak` in the cache), their shared memory (`/dev/shm/panpak-<uid>`) and the folders of their views in the runtime folder (`panpak` there).
+/// As the environment names them, and canonical when they exist.
 pub fn private_roots() -> Vec<PathBuf> {
+    // SAFETY: getuid has no failure and no argument.
+    let uid = unsafe { libc::getuid() };
     let named = [
         dirs::data_dir().map(|d| d.join("panpak").join("userdata")),
         dirs::cache_dir().map(|d| d.join("panpak")),
+        Some(PathBuf::from(format!("/dev/shm/panpak-{uid}"))),
+        dirs::runtime_dir().map(|d| d.join("panpak")),
     ];
     let mut out = Vec::new();
     for p in named.into_iter().flatten() {
@@ -700,6 +705,18 @@ mod tests {
             "0".repeat(64)
         ))
         .unwrap()
+    }
+
+    #[test]
+    fn the_private_folders_of_the_apps_are_all_named() {
+        // Every folder that the apps write as their own: their homes, their caches, their shared memory, the folders of their views.
+        let roots = private_roots();
+        let uid = unsafe { libc::getuid() };
+        let named = |p: PathBuf| roots.contains(&p);
+        assert!(dirs::data_dir().is_none_or(|d| named(d.join("panpak/userdata"))));
+        assert!(dirs::cache_dir().is_none_or(|d| named(d.join("panpak"))));
+        assert!(named(PathBuf::from(format!("/dev/shm/panpak-{uid}"))));
+        assert!(dirs::runtime_dir().is_none_or(|d| named(d.join("panpak"))));
     }
 
     fn dirs_at(base: &str) -> AppDirs {

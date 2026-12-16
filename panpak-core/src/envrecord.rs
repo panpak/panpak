@@ -1034,6 +1034,33 @@ mod tests {
     }
 
     #[test]
+    fn the_paths_are_compared_with_the_tree_as_the_view_showed_it() {
+        // The probe's view showed the tree at T (below the folder of the mounts of the home); the host has it elsewhere, where only files are read.
+        let f = frame(&[("PATH", &format!("{T}/usr/bin:/usr/bin:/bin"))]);
+        let acc = validate_seen(
+            std::slice::from_ref(&f),
+            &start(),
+            &[],
+            &progs(),
+            &tree(),
+            Path::new("/x/trees/abc"),
+        )
+        .unwrap();
+        assert_eq!(acc.program, "usr/bin/gimp-3.2");
+        assert_eq!(acc.front.get("PATH"), Some(&vec![format!("{T}/usr/bin")]));
+        // The real path of the tree is not the one the paths are compared with.
+        assert!(validate_seen(
+            &[f],
+            &start(),
+            &[],
+            &progs(),
+            Path::new("/x/trees/abc"),
+            &tree()
+        )
+        .is_err());
+    }
+
+    #[test]
     fn the_environment_of_the_gimp_apprun_is_taken_without_ld_owd_appimage_argv0_and_pwd() {
         let acc = check(&[
             ("PATH", &format!("{T}/usr/bin/:/usr/bin:/bin")),

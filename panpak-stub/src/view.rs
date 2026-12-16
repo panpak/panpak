@@ -498,6 +498,43 @@ const VIEW_PLACES: &[&str] = &[
     "/", "/tmp", "/run", "/var", "/var/tmp", "/dev", "/proc", "/panpak", "/t",
 ];
 
+/// The folders of the view that are folders of the host that the app writes (its temporary files on disk, its shared memory): a mount point
+/// strictly below one of them would be made by its path in a folder that a copy of the app can change.
+pub const APP_WRITTEN: &[&str] = &["/var/tmp", "/dev/shm"];
+
+/// Why a file given to the app on its own (`panpak open`, and its folder with `--write-rename`), which the view mounts by its path, cannot be
+/// mounted: it is in the private folders of the apps (`roots`), it is or holds a place that the view makes of its own, or it is below a folder of
+/// the view that the app writes. `bound` is the canonical path that the view would mount.
+pub fn open_mount_refusal(
+    bound: &Path,
+    roots: &[PathBuf],
+    runtime_dir: Option<&Path>,
+) -> Option<String> {
+    if let Some(r) = roots.iter().find(|r| bound.starts_with(r)) {
+        return Some(format!(
+            "{} is in the private folders of the apps ({}); copy the file to another folder first",
+            bound.display(),
+            r.display()
+        ));
+    }
+    if let Some(p) = VIEW_PLACES
+        .iter()
+        .map(PathBuf::from)
+        .chain(runtime_dir.map(Path::to_path_buf))
+        .find(|p| p.starts_with(bound))
+    {
+        return Some(format!(
+            "{} would cover {}, which the view makes of its own; copy the file to a folder of its own first",
+            bound.display(),
+            p.display()
+        ));
+    }
+    APP_WRITTEN
+        .iter()
+        .find(|w| bound != Path::new(w) && bound.starts_with(w))
+        .map(|w| format!("{} is below {w}, which the app writes in its view; copy the file to another folder first", bound.display()))
+}
+
 impl ViewPlan {
     /// `p` with the name of the home that the environment gives replaced by the canonical home (`home_alias`).
     fn norm(&self, p: &Path) -> PathBuf {
@@ -538,10 +575,16 @@ impl ViewPlan {
                 d.display()
             );
         }
+        // The runtime folder by the name that the environment gives and by its real path: a grant is named by its real path.
         let places = VIEW_PLACES
             .iter()
             .map(PathBuf::from)
-            .chain(self.runtime_dir.clone());
+            .chain(self.runtime_dir.clone())
+            .chain(
+                self.runtime_dir
+                    .as_deref()
+                    .and_then(|r| fs::canonicalize(r).ok()),
+            );
         for p in places {
             if let Some(b) = self
                 .binds
@@ -555,19 +598,43 @@ impl ViewPlan {
                 );
             }
         }
+        for d in self.destinations() {
+            let d = self.norm(&d);
+            if let Some(w) = APP_WRITTEN
+                .iter()
+                .find(|w| d != Path::new(w) && d.starts_with(w))
+            {
+                bail!("{} is below {w}, a folder that the app writes: the view does not make a mount there", d.display());
+            }
+        }
         if let Some(h) = self.private_root() {
             for d in self.destinations() {
                 let d = self.norm(&d);
-                if d.starts_with(h) {
+                // The runtime folder of the view is a new file system, and the folders mounted in it (GVfs, the document portal) are served by
+                // programs of the session that may not answer: nothing below it is looked up on the host.
+                if d.starts_with(h)
+                    || self
+                        .runtime_dir
+                        .as_deref()
+                        .is_some_and(|r| d.starts_with(r))
+                {
                     continue;
                 }
-                // The deepest part of the place that the host has, as the host resolves it: the root of the view copies the links at the top of `/`.
+                // The deepest part of the place that the host has, as the host resolves it: the root of the view copies the links at the top of `/`,
+                // and the folders of the system are the host's. A link that leads nowhere on the host is read once: in the view its target may be
+                // in the private home of the app.
                 let real = d
                     .ancestors()
                     .find(|a| a.symlink_metadata().is_ok())
-                    .and_then(|a| fs::canonicalize(a).ok());
+                    .and_then(|a| {
+                        fs::canonicalize(a).ok().or_else(|| {
+                            fs::read_link(a)
+                                .ok()
+                                .map(|t| a.parent().unwrap_or(Path::new("/")).join(t))
+                        })
+                    });
                 ensure!(
-                    !real.is_some_and(|r| r.starts_with(h)),
+                    !real.is_some_and(|r| self.norm(&r).starts_with(h)),
                     "{} leads into the home folder through a link: the view does not make a mount there",
                     d.display()
                 );
@@ -592,6 +659,11 @@ impl ViewPlan {
             .chain(std::iter::once(self.stub.clone()))
             .chain(self.tree_link.clone())
             .collect()
+    }
+
+    /// Whether the view mounts what the plan puts at `d`: not when it would be strictly inside a folder that the app may write by a grant.
+    pub fn mounted(&self, d: &Path) -> bool {
+        !self.inside_writable(d)
     }
 
     /// The home folder, when the view mounts the private home of the app at it.
@@ -1679,9 +1751,77 @@ mod tests {
     }
 
     #[test]
+    fn a_file_given_on_its_own_is_never_mounted_from_a_private_folder_or_below_what_the_app_writes()
+    {
+        let roots = [
+            PathBuf::from("/home/u/.local/share/panpak/userdata"),
+            PathBuf::from("/home/u/.cache/panpak"),
+            PathBuf::from("/dev/shm/panpak-1000"),
+        ];
+        let rt = Some(Path::new("/run/user/1000"));
+        let refused = |p: &str| open_mount_refusal(Path::new(p), &roots, rt).is_some();
+        assert!(refused(
+            "/home/u/.local/share/panpak/userdata/org.example.app/a.txt"
+        ));
+        assert!(refused("/home/u/.cache/panpak/.tmp/org.example.app/b"));
+        assert!(refused("/dev/shm/panpak-1000/org.example.app/c"));
+        assert!(
+            refused("/var/tmp/notes.txt"),
+            "below the temporary files of the app"
+        );
+        assert!(refused("/dev/shm/x"));
+        assert!(
+            refused("/tmp"),
+            "a folder for renaming that is a place of the view"
+        );
+        assert!(refused("/run/user"), "holds the runtime folder");
+        assert!(!refused("/home/u/Documents/a.txt"));
+        assert!(
+            !refused("/tmp/notes.txt"),
+            "the view makes /tmp new: a file there is mounted in that new tree"
+        );
+        assert!(!refused("/home/u/.local/share/panpak-notes.txt"));
+        // The plan refuses the same places, whoever puts them there.
+        for b in ["/var/tmp/notes.txt", "/dev/shm/x"] {
+            let mut p = plan();
+            p.binds.push(Bind {
+                path: b.into(),
+                rw: false,
+            });
+            assert!(p.check().is_err(), "{b}");
+        }
+    }
+
+    #[test]
+    fn the_place_of_a_store_file_is_the_one_the_app_sees() {
+        let h = Some(Path::new("/var/home/u"));
+        let a = Some(Path::new("/home/u"));
+        let t = "/panpak/home/.local/share/panpak/trees/abc";
+        assert_eq!(
+            store_place(h, a, Path::new("/var/home/u/.local/share/panpak/trees/abc")),
+            Path::new(t)
+        );
+        assert_eq!(
+            store_place(h, a, Path::new("/home/u/.local/share/panpak/trees/abc")),
+            Path::new(t)
+        );
+        assert_eq!(
+            store_place(h, a, Path::new("/opt/panpak/trees/abc")),
+            Path::new("/opt/panpak/trees/abc")
+        );
+        assert_eq!(
+            store_place(None, None, Path::new("/home/u/x")),
+            Path::new("/home/u/x")
+        );
+    }
+
+    #[test]
     fn a_place_that_reaches_the_home_through_a_link_of_the_host_is_refused() {
-        // In a folder of the test: `alias` is a link to `home`, which the plan names by its real path only.
-        let d = std::env::temp_dir().join(format!("view-alias-{}", std::process::id()));
+        // In a folder of the test: `alias` is a link to `home`, which the plan names by its real path only; `dangling` leads to a name of the home
+        // that is not there, `elsewhere` to a name outside it.
+        let d = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../target")
+            .join(format!("view-alias-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(d.join("home/Documents")).unwrap();
         std::os::unix::fs::symlink(d.join("home"), d.join("alias")).unwrap();
@@ -1703,9 +1843,20 @@ mod tests {
         // The same folder named as the plan names the home is made below the folder of the mounts.
         p.binds[0].path = home.join("Documents");
         let named = p.check();
+        std::os::unix::fs::symlink(home.join("missing"), d.join("dangling")).unwrap();
+        p.binds[0].path = d.join("dangling/Documents");
+        let dangling = p.check();
+        std::os::unix::fs::symlink(d.join("nowhere"), d.join("elsewhere")).unwrap();
+        p.binds[0].path = d.join("elsewhere/Documents");
+        let elsewhere = p.check();
         let _ = fs::remove_dir_all(&d);
         assert!(refused.is_err());
         assert!(named.is_ok(), "{named:?}");
+        assert!(
+            dangling.is_err(),
+            "a link that leads nowhere on the host but into the home is refused"
+        );
+        assert!(elsewhere.is_ok(), "{elsewhere:?}");
     }
 
     #[test]

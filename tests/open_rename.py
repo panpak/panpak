@@ -71,6 +71,15 @@ def main():
         failures = []
         for only in (False, True):
             how = 'Landlock alone' if only else 'isolated view'
+            # A file of the private folders of the apps, which the view would mount by a path that the copies of that app can change: refused
+            # in the view, and the app never starts (without the view nothing is mounted, and Landlock opens that one file).
+            other = home / '.local/share/panpak/userdata/org.example.other'
+            other.mkdir(parents=True, exist_ok=True)
+            (other / 'kept.txt').write_text('x\n')
+            if not only:
+                p, got = opened(other / 'kept.txt', None)
+                if p.returncode == 0 or got or 'private folders of the apps' not in p.stderr:
+                    failures.append(f'{how}: a file of the private folders of the apps: {p.returncode} {got} {p.stderr.strip()[-200:]}')
             # Folders that hold a place where a write is a way to run a program later: refused, and the app never starts.
             for path in (home / 'doc.txt', home / '.config/app.conf'):
                 p, got = opened(path, landlock_only=only)
@@ -97,9 +106,10 @@ def main():
             if got != {'bashrc': outside, 'autostart': 'denied', 'neighbour': 'ok'} or real_changed() != {'bashrc': False, 'autostart': False, 'neighbour': True}:
                 failures.append(f'{how}: Documents/note.txt: {got} {real_changed()} {p.stderr.strip()[-200:]}')
             reset()
-            # Without --write-rename nothing but the file is writable (the file itself is, by default).
+            # Without --write-rename nothing but the file is writable (the file itself is, by default). In the view the link to the folder
+            # given just before stays in the private home and leads to no mount now: the write in it fails, and never reaches the real file.
             p, got = opened(home / 'doc.txt', None, landlock_only=only)
-            if got != {'bashrc': outside, 'autostart': 'denied', 'neighbour': outside} or any(real_changed().values()):
+            if got != {'bashrc': outside, 'autostart': 'denied', 'neighbour': 'denied'} or any(real_changed().values()):
                 failures.append(f'{how}: no flag (the file only): {got} {real_changed()} {p.stderr.strip()[-200:]}')
             reset()
         assert not failures, 'FAILED:\n' + '\n'.join(failures)

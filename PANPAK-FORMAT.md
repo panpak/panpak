@@ -2433,7 +2433,8 @@ ssh-agent, audio servers) with independent layers, and uses every layer the mach
 
 **Mount points.** Bubblewrap makes the mount point of each mount of the view, and follows a symbolic link that it finds on the way. A runtime MUST make every
 mount point of the view in a tree that no app can have changed: a file system that bubblewrap makes new in the same call (the root of the view, `/run`,
-`/tmp`, `/var`, the runtime folder) or a read-only folder of the system. It MUST NOT make one inside the private home or the cache of the app, which the app
+`/tmp`, `/var`, the runtime folder) or a read-only folder of the system, never strictly below `/var/tmp` or `/dev/shm` of the view (folders of the host that
+the copies of the app write). It MUST NOT make one inside the private home or the cache of the app, which the app
 and its running copies can change, nor strictly inside a folder that the app may write by a grant (that folder already shows what is there). So every mount
 that the app finds in its home (a granted folder, a file opened with `panpak open`, the environment of the user, the tree, the farm and the stub when the
 store is in the home folder, a socket) is made at the same path below `/panpak/home`, and the cache at `/panpak/cache`; the root of the view is made
@@ -2442,16 +2443,21 @@ runs, the runtime makes in the private home a symbolic link to each of those mou
 a folder on the way that is a link or a file is never entered (that link is not made, which the runtime says on standard error), and nothing is created,
 opened or removed through a link. What is at the place first: an empty file or folder (the mount point of an earlier runtime) is removed; another link is
 replaced; a file or folder of the app is moved aside to `<name>.panpak-moved` (or `<name>.panpak-moved-<n>`), which the runtime says on standard error, or,
-at the place of the environment of the user, set aside as §9.1 says. The runtime, bubblewrap and the runtime inside the view MUST NOT go through those
+at the place of the environment of the user, set aside as §9.1 says. A link stays in the private home after the start: at a later start without that
+mount it leads to nothing, so the app finds nothing at that place (an earlier runtime left an empty folder or file there). The runtime, bubblewrap and
+the runtime inside the view MUST NOT go through those
 links: they start the runtime inside the view, read the tree, run the program and make the Landlock rules from the paths below `/panpak`, which get the
 rights that the home has (§9); a path of the private home that is not a mount gets no rule of its own (the home covers it). The source of each mount is a
 path of the user or of the store, never one inside the private folders of the apps: the temporary files of the view have a folder of their own (§9.1),
-and the runtime refuses a file opened with `panpak open`, or the folder of a file opened for renaming, inside `$XDG_DATA_HOME/panpak/userdata` or
-`$XDG_CACHE_HOME/panpak` (`PANPAK-E5001`; the person copies the file to another folder). Before it makes anything, the runtime refuses to start
+and the runtime refuses a file opened with `panpak open` that the view mounts by its path (without the document portal), or the folder of a file opened
+for renaming, inside the private folders of the apps (`$XDG_DATA_HOME/panpak/userdata`, `$XDG_CACHE_HOME/panpak`, `/dev/shm/panpak-<uid>`,
+`$XDG_RUNTIME_DIR/panpak`), strictly below `/var/tmp` or `/dev/shm`, or that is or holds a place that the view makes itself (`PANPAK-E5001`; the person
+copies the file to another folder). Before it makes the links of the home and runs bubblewrap, the runtime refuses to start
 (the reason on standard error) when the home is below `/panpak`; when a mount or a link that replaces what the host has at a place (the session bus, the
 folder of the proxy, the Wayland socket, the opener) would be inside a folder that the app may write by a grant; when a granted folder is, or holds, a place
-that the view makes itself (`/`, `/tmp`, `/run`, `/var`, `/var/tmp`, `/dev`, `/proc`, `/panpak`, `/t`, the runtime folder); and when the place of a mount
-outside the home reaches the home through a link of the host. The home is known by its canonical path and by the name that `HOME` gives it (`/home/<user>`
+that the view makes itself (`/`, `/tmp`, `/run`, `/var`, `/var/tmp`, `/dev`, `/proc`, `/panpak`, `/t`, the runtime folder); when a mount would be strictly
+below `/var/tmp` or `/dev/shm` of the view; and when the place of a mount outside the home reaches the home through a link of the host (a link that leads
+nowhere on the host is read once; a place below the runtime folder, a new file system of the view, is not looked up on the host). The home is known by its canonical path and by the name that `HOME` gives it (`/home/<user>`
 where `/home` is a link). Inside the view the tree, a program and the libraries of the store have paths below `/panpak/home` when the store is in the
 home: a program that reads its own path (`/proc/self/exe`, `realpath`) sees that one. THREAT-MODEL.md, "Mount points of the view", gives the reason and
 the limits.
@@ -2467,7 +2473,9 @@ That protocol carries sound only: pipewire-pulse makes no object for a video nod
 sharing. In the view, when that socket exists, the runtime sets `PULSE_SERVER` to `unix:` and its path (§9.1).
 `sockets_allow` is accepted when at least one of Landlock V9 and the view is available. An entry of `sockets_allow` MUST name a socket
 itself: the runtime puts an entry in the view and gives it a Landlock rule only when its last part, not followed if it is a link, is a
-socket. A folder (which would open every socket under it), a link or a file is left out with a warning, and the app does not get it.
+socket. A folder (which would open every socket under it), a link or a file is left out with a warning, and the app does not get it. In the view the
+rule is made at the place where the view mounts the socket, by the same test; a socket inside a folder that the app may write by a grant is not mounted
+on its own and gets no rule of its own (the grant gives it).
 Links in earlier parts of the path are followed (`/var/run` is a link on most systems), so the rows go by the file name, which is the
 socket's own: an entry whose last part is `native`, the name of the PulseAudio socket, is shown with the row of `audio`, once.
 

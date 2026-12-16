@@ -144,12 +144,18 @@ fn run_inner(p: &Probe) -> Result<Result<Outcome, String>> {
         data: p.host_dirs.root.clone(),
         cache: p.host_dirs.cache.clone(),
     });
-    let mounts: Vec<view::Mount> = p
+    // Each program at its real path in the tree (its links resolved inside the tree, never outside it): bubblewrap makes the mount point by that
+    // path, so it never follows a link of the tree, and the kernel that runs a program through a link of the tree reaches the stub there.
+    let tree_fs = panpak_core::treefs::Tree::open(&tree).ok();
+    let mut mounts: Vec<view::Mount> = p
         .programs
         .iter()
         .filter(|rel| plain_relative(rel))
-        .map(|rel| view::Mount::ro(stub.clone(), tree.join(rel)))
+        .filter_map(|rel| tree_fs.as_ref()?.real_path(Path::new(rel.as_str())).ok())
+        .map(|real| view::Mount::ro(stub.clone(), tree.join(real)))
         .collect();
+    mounts.sort_by(|a, b| a.dest.cmp(&b.dest));
+    mounts.dedup_by(|a, b| a.dest == b.dest);
     let mut env_set = p.env_set.clone();
     env_set.retain(|(k, _)| k != panpak_core::envrecord::RECORD_FD_VAR);
     env_set.push((
@@ -189,7 +195,11 @@ fn run_inner(p: &Probe) -> Result<Result<Outcome, String>> {
     if p.home.is_none() {
         rw.extend(p.host_dirs.roots().iter().map(|r| r.to_path_buf()));
     } else {
-        rw.extend([view::CACHE_MOUNT, view::HOME_MOUNTS].map(PathBuf::from));
+        // As at a start of the app: the folder of the mounts of the home only when the view puts something there (the store in the home).
+        rw.push(PathBuf::from(view::CACHE_MOUNT));
+        if plan.home_links().len() > 1 {
+            rw.push(PathBuf::from(view::HOME_MOUNTS));
+        }
     }
     let job = view::Job {
         version: view::JOB_VERSION,

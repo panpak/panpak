@@ -1688,6 +1688,29 @@ fn add_camera_rules(
     Ok(rs)
 }
 
+/// The descriptor for a Landlock rule on the socket at `path`: the socket itself (`O_NOFOLLOW`), or `None` with a line when it is a folder, a link
+/// or a file, and without one when it is not there.
+fn socket_rule_fd(path: &Path) -> Option<std::os::fd::OwnedFd> {
+    match panpak_core::open_socket_o_path(path) {
+        Ok(fd) => Some(fd),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) if e.kind() == std::io::ErrorKind::InvalidInput => {
+            eprintln!(
+                "panpak: {} is not a socket (a folder, a link or a file), rule omitted (access remains denied)",
+                path.display()
+            );
+            None
+        }
+        Err(e) => {
+            eprintln!(
+                "panpak: WARNING: socket {}: rule omitted ({e}); access remains denied",
+                path.display()
+            );
+            None
+        }
+    }
+}
+
 /// Build the ruleset. With `fine_dev` try per-single-node rules
 /// on /dev (null, zero, full, urandom, random, tty) + dri/shm dirs;
 /// otherwise whole /dev in RW (privileged nodes DAC-protected).
@@ -2040,7 +2063,14 @@ fn build_ruleset(
     // manifest; under appdata/tmp they already pass via ResolveUnix.
     if new_unix {
         for path in &access.sockets {
-            if let Some(fd) = rule_fd(path) {
+            // In the view each is the socket itself, not followed if it is a link and left out if it is not a socket (PANPAK-FORMAT.md §9.2):
+            // a folder or a link put at its place would have the rule cover what is below it.
+            let fd = if access.in_view {
+                socket_rule_fd(path)
+            } else {
+                rule_fd(path)
+            };
+            if let Some(fd) = fd {
                 let rights = AccessFs::ReadFile | AccessFs::WriteFile | AccessFs::ResolveUnix;
                 rs = rs.add_rule(PathBeneath::new(fd, rights))?;
             }
@@ -2317,12 +2347,6 @@ fn rename_scope_refusal(file: &Path, home: Option<&Path>) -> Option<String> {
             return Some(format!("--write-rename would let the app create and replace files anywhere below {}, which holds or lies in ~/{place} (a program started from there runs later, outside the sandbox); {hint}", parent.display()));
         }
     }
-    if let Some(r) = panpak_core::private_roots()
-        .iter()
-        .find(|r| r.starts_with(parent))
-    {
-        return Some(format!("--write-rename would let the app create and replace files anywhere below {}, which holds the private folders of the apps ({}); {hint}", parent.display(), r.display()));
-    }
     None
 }
 
@@ -2336,11 +2360,6 @@ fn open_flags_note(open: Option<&(PathBuf, OpenGrant)>) -> Option<String> {
     } else {
         None
     }
-}
-
-/// The folder of `roots` (the private folders of the apps, `panpak_core::private_roots`) that holds `p`, if any.
-fn private_root_of<'a>(p: &Path, roots: &'a [PathBuf]) -> Option<&'a PathBuf> {
-    roots.iter().find(|r| p.starts_with(r))
 }
 
 /// Split the stub-consumed flags from the app arguments.
@@ -2379,16 +2398,6 @@ fn split_stub_flags(args: Vec<String>) -> Result<StubFlags> {
             let abs = std::fs::canonicalize(&p)
                 .context("check the path")
                 .with_context(|| format!("open: cannot open file: {p}"))?;
-            // A file of the private folders of an app is that app's to open: given to another start, it would be mounted by its path, a path whose
-            // names a copy of the app can change (THREAT-MODEL.md, "Mount points of the view").
-            if let Some(r) = private_root_of(&abs, &panpak_core::private_roots()) {
-                bail_code!(
-                    ErrorCode::E5001,
-                    "refused: {} is in the private folders of the apps ({}); copy it to another folder first",
-                    abs.display(),
-                    r.display()
-                );
-            }
             if open_rename {
                 let home = dirs::home_dir().and_then(|h| std::fs::canonicalize(h).ok());
                 if let Some(why) = rename_scope_refusal(&abs, home.as_deref()) {
@@ -3592,6 +3601,20 @@ fn real_main() -> Result<()> {
         eprintln!("panpak: {note}");
     }
     let open_file = if served { None } else { open_file };
+    // A file that the view mounts by its path (no document portal), or its folder with `--panpak-open-rename`: never in the private folders of the
+    // apps, never a place that the view makes of its own, never below a folder that the app writes (THREAT-MODEL.md, "Mount points of the view").
+    if let Some((p, g)) = open_file.as_ref().filter(|_| view_usable) {
+        let bound = if g.rename {
+            p.parent().unwrap_or(Path::new("/"))
+        } else {
+            p.as_path()
+        };
+        if let Some(why) =
+            view::open_mount_refusal(bound, &panpak_core::private_roots(), runtime_dir.as_deref())
+        {
+            bail_code!(ErrorCode::E5001, "refused: {why}");
+        }
+    }
     cmd.args(&launch_args)
         .args(&app_args)
         .env("PANPAK_APP_ID", &man.app.id)
@@ -4498,7 +4521,7 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         stub,
         fd: -1,
     };
-    // What the view refuses to make (`ViewPlan::check`), before anything is made.
+    // What the view refuses to make (`ViewPlan::check`), before the links of the home and the view are made.
     plan.check()?;
     // The links of the private home to the mounts of the view (`view::HomeLink`): made through descriptors, never through a link. They are only
     // for the app: from here on the stub and the inner stub use the paths below the folder of the mounts (`plan.place`), never those links.
@@ -4581,6 +4604,9 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
             .chain(dbus.iter().flat_map(|l| l.landlock_sockets.iter().cloned()))
             // The sockets of the manifest, at the places where the view mounts them: the inner stub does not look for them again by their names.
             .chain(plan.sockets.iter().cloned())
+            // A socket that the view does not mount (inside a writable grant, which already gives it) gets no rule of its own: its name there is
+            // one that a copy of the app can change.
+            .filter(|p| plan.mounted(p))
             .filter_map(|p| seen(&p))
             .collect(),
         allow_unfiltered: ctx.allow_unfiltered,
@@ -9128,25 +9154,25 @@ mod tests {
     }
 
     #[test]
-    fn a_file_of_the_private_folders_of_the_apps_is_not_opened_by_another_start() {
-        let roots = [
-            PathBuf::from("/home/u/.local/share/panpak/userdata"),
-            PathBuf::from("/home/u/.cache/panpak"),
-        ];
-        for f in [
-            "/home/u/.local/share/panpak/userdata/org.example.app/Documents/a.txt",
-            "/home/u/.cache/panpak/org.example.app/x",
-            "/home/u/.cache/panpak/.tmp/org.example.app/y",
-        ] {
-            assert!(private_root_of(Path::new(f), &roots).is_some(), "{f}");
-        }
-        for f in [
-            "/home/u/Documents/a.txt",
-            "/home/u/.local/share/panpak-notes.txt",
-            "/home/u/.cache/panpak-old/x",
-        ] {
-            assert!(private_root_of(Path::new(f), &roots).is_none(), "{f}");
-        }
+    fn a_socket_rule_in_the_view_is_on_the_socket_itself() {
+        // A folder or a link at the place of a socket gets no rule: a rule on a folder would cover what is below it.
+        let d = std::env::temp_dir().join(format!("socket-rule-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(d.join("folder")).unwrap();
+        let _listener = std::os::unix::net::UnixListener::bind(d.join("sock")).unwrap();
+        std::os::unix::fs::symlink(d.join("folder"), d.join("link")).unwrap();
+        std::os::unix::fs::symlink(d.join("sock"), d.join("link-to-sock")).unwrap();
+        let got = |n: &str| socket_rule_fd(&d.join(n)).is_some();
+        let (sock, folder, link, link_sock, absent) = (
+            got("sock"),
+            got("folder"),
+            got("link"),
+            got("link-to-sock"),
+            got("absent"),
+        );
+        let _ = fs::remove_dir_all(&d);
+        assert!(sock);
+        assert!(!folder && !link && !link_sock && !absent);
     }
 
     #[test]
