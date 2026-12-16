@@ -109,17 +109,23 @@ impl Reach {
     fn of(opened: &panpak_core::record::Opened) -> Reach {
         Reach::classify(
             panpak_core::view_status().usable(),
+            panpak_core::permissions::documents_available(),
             &opened.manifest,
             || super::under_t_in_store(&opened.footer.root, &opened.raw_index),
         )
     }
 
-    /// The decision, with the view usable or not, and the count of the programs under `/t` (which reads the tree) asked only for a package that
-    /// may start without the view.
-    fn classify(view_usable: bool, man: &Manifest, under_t: impl FnOnce() -> usize) -> Reach {
+    /// The decision, with the view usable or not, the document portal there or not (it gives every app the files chosen and the files it is
+    /// opened with), and the count of the programs under `/t` (which reads the tree) asked only for a package that may start without the view.
+    fn classify(
+        view_usable: bool,
+        documents: bool,
+        man: &Manifest,
+        under_t: impl FnOnce() -> usize,
+    ) -> Reach {
         use panpak_core::permissions as p;
         if view_usable {
-            let items = p::items(man);
+            let items = p::items_with(None, man, documents);
             if p::top_level(&items) == Some(p::Level::NotIsolated) {
                 Reach::NotIsolated
             } else if items.iter().all(|i| KEEPS_IN.contains(&i.id)) {
@@ -138,17 +144,15 @@ impl Reach {
 }
 
 /// The rows of the permissions that keep an app in the view away from the programs of the computer that have the internet (THREAT-MODEL.md,
-/// "Protected mode"; deduced from the code, not measured): what protected mode takes away (the network, the programs that the app writes), what
-/// comes in from the person (the files chosen, the files and the addresses the app is opened with), notices of devices and a sandbox of its own.
-/// Only an app whose rows are all here is told that it runs without internet: every other row, a new one too, counts as a way out.
+/// "Protected mode"; deduced from the code, not measured): what protected mode takes away (the network, the programs that the app writes), the
+/// addresses the app is opened with, notices of devices and a sandbox of its own. Only an app whose rows are all here is told that it runs without
+/// internet: every other row, a new one too, counts as a way out.
 const KEEPS_IN: &[&str] = &[
     "network-connect",
     "network-listen",
     "network-other",
     "network-any",
     "exec-written",
-    "files-chosen",
-    "launch-files",
     "url-scheme",
     "devices",
     "inner-sandbox",
@@ -159,8 +163,9 @@ const KEEPS_IN: &[&str] = &[
 /// gets a decision. X11 (the app can type in the windows of other programs, a terminal too), the file services (network locations), a local service,
 /// the services of sound and video and the camera, printing (some printers are on the network), the notifications and the tray (the desktop may open
 /// an address of the app on a click), the media keys, a write to a folder of the person or to a path of the home (the list of the places that start
-/// programs is not complete), a folder given for reading (below Landlock V9 a socket that a program of the host keeps there can be reached), and the
-/// rows whose rule the runtime does not give yet (PANPAK-FORMAT.md §3.1.14).
+/// programs is not complete), the files and folders chosen in the dialog or given at the start (given writable and kept, folders too: the same
+/// write), a folder given for reading (below Landlock V9 a socket that a program of the host keeps there can be reached), and the rows whose rule
+/// the runtime does not give yet (PANPAK-FORMAT.md §3.1.14).
 #[cfg(test)]
 const REACHES_HOST: &[&str] = &[
     "x11",
@@ -178,6 +183,8 @@ const REACHES_HOST: &[&str] = &[
     "home-secret-write",
     "home-path-write",
     "folder-write",
+    "files-chosen",
+    "launch-files",
     "home-all-read",
     "home-wide-read",
     "home-secret-read",
@@ -356,7 +363,7 @@ pub fn status_of(app_id: &str) -> Result<Option<Status>> {
     }))
 }
 
-/// The risk of turning the internet back on. That the app still runs no program it downloads is said only where protected mode keeps them away; for
+/// The risk of turning the internet back on. That the app still cannot start a program file it downloads is said only where protected mode keeps them away; for
 /// an app without isolation the text says that protected mode keeps nothing away, with the internet on or off, and for an app that can reach other
 /// programs that it cannot keep the problem away from the internet.
 fn risk(name: &str, reach: Reach) -> String {
@@ -1049,8 +1056,10 @@ mod tests {
         let never = || -> usize {
             panic!("the tree is read only for a package that may start without the view")
         };
-        // In the view: only rows that keep the app in give Kept.
-        assert_eq!(Reach::classify(true, &man(""), never), Reach::Kept);
+        // In the view: only rows that keep the app in give Kept, and only where the document portal does not give every app the files
+        // chosen and opened, writable.
+        assert_eq!(Reach::classify(true, false, &man(""), never), Reach::Kept);
+        assert_eq!(Reach::classify(true, true, &man(""), never), Reach::Partial);
         for (p, row) in [
             ("network=true\nexec_written=true\n", "exec-written"),
             ("devices=[\"gamepad\"]\n", "devices"),
@@ -1062,7 +1071,7 @@ mod tests {
                     .any(|i| i.id == row),
                 "{p}: {row}"
             );
-            assert_eq!(Reach::classify(true, &m, never), Reach::Kept, "{p}");
+            assert_eq!(Reach::classify(true, false, &m, never), Reach::Kept, "{p}");
         }
         // Every other row counts as a way to programs of the computer that have the internet: the folders, read-only too, and the rows whose
         // rule is not given yet (`home`).
@@ -1071,6 +1080,8 @@ mod tests {
             "xdg_dirs=[{name=\"download\",access=\"rw\"}]\n",
             "xdg_dirs=[{name=\"music\",access=\"ro\"}]\n",
             "[[permissions.home_paths]]\npath=\"Notes\"\naccess=\"ro\"\n",
+            "[[permissions.home_paths]]\npath=\".\"\naccess=\"ro\"\n",
+            "[[permissions.home_paths]]\npath=\".ssh\"\naccess=\"ro\"\n",
             "x11=true\n",
             "gvfs=true\n",
             "printing=true\n",
@@ -1081,27 +1092,42 @@ mod tests {
             "[[permissions.home_paths]]\npath=\"Notes\"\naccess=\"rw\"\n",
         ] {
             assert_eq!(
-                Reach::classify(true, &man(&format!("[permissions]\n{p}")), never),
+                Reach::classify(true, false, &man(&format!("[permissions]\n{p}")), never),
                 Reach::Partial,
                 "{p}"
             );
         }
+        for (path, row) in [(".", "home-all-read"), (".ssh", "home-secret-read")] {
+            let m = man(&format!(
+                "[permissions]\n[[permissions.home_paths]]\npath=\"{path}\"\naccess=\"ro\"\n"
+            ));
+            assert!(
+                panpak_core::permissions::items_in(None, &m)
+                    .iter()
+                    .any(|i| i.id == row),
+                "{path}: {row}"
+            );
+        }
         assert_eq!(
-            Reach::classify(true, &man("[permissions]\nhost=\"always\"\n"), never),
+            Reach::classify(true, false, &man("[permissions]\nhost=\"always\"\n"), never),
             Reach::NotIsolated
         );
         // Without the view: a converted package that starts without it, or nothing.
         assert_eq!(
-            Reach::classify(false, &man(&origin), || 0),
+            Reach::classify(false, false, &man(&origin), || 0),
             Reach::NotIsolated
         );
         assert_eq!(
-            Reach::classify(false, &man(&origin), || 1),
+            Reach::classify(false, false, &man(&origin), || 1),
             Reach::DoesNotStart
         );
-        assert_eq!(Reach::classify(false, &man(""), never), Reach::DoesNotStart);
+        assert_eq!(
+            Reach::classify(false, false, &man(""), never),
+            Reach::DoesNotStart
+        );
         assert_eq!(
             Reach::classify(
+                false,
                 false,
                 &man(&format!(
                     "{origin}[permissions]\ninner_sandbox=\"chromium\"\n"
@@ -1159,7 +1185,7 @@ mod tests {
             x(m::PROTECTED_REPORTED),
             x(m::PROTECTED_NOT_ISOLATED_NOTE)
         );
-        // Kept: no internet, no downloaded programs; with the internet turned back on, the texts say that.
+        // Kept: no internet, downloaded program files do not start; with the internet turned back on, the texts say that.
         assert_eq!(st.line(), x(m::PROTECTED_LINE));
         assert!(st.body().starts_with(&x(m::PROTECTED_BODY)));
         assert_eq!(doctor_text(&st), xd(m::PROTECTED_DOCTOR));

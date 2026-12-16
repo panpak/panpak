@@ -795,14 +795,15 @@ entered, or was refused, or was staged) is not blocked: the person keeps the app
 - **the texts say only what the mode keeps away from that app on this system.** An app that runs without isolation can reach other programs of the
   computer, which have the internet and the files (THREAT-MODEL.md KL-4): a package converted from an AppImage without the isolated view (§7.9), and,
   in the view, an app with a permission of the level Not isolated (§3.1.14; the whole session bus is one). The client still takes away what is listed
-  above, but for such an app no text says that it is kept off the internet or from the programs it downloads: the texts say that it runs without
+  above, but for such an app no text says that it is kept off the internet or from starting the program files it downloads: the texts say that it runs without
   isolation and that protected mode cannot keep the problem away from the files or from the internet, also next to "The internet is off again"; the
-  window of the risk says the same. In the view, the texts say that the app is kept off the internet and from the programs it downloads only when
-  every permission row of the app (§3.1.14) is on a list that keeps it in: the files chosen, the files and addresses the app is opened with, notices of
-  devices, a sandbox of its own, and the network and the programs it writes, which the mode takes away. Any other row, a new one too, counts as a way to
-  programs of the computer that have the internet (a folder of the person or a path of the home, also read-only, X11, the file services, a local
-  service, sound and video, the camera, printing, the notifications, the tray, the media keys, and the rows whose rule the runtime does not give yet): the texts do not say that the app is kept off the internet or from the programs it downloads, they say that it can reach
-  other programs of the computer that have the internet. A row joins the list that keeps the app in only with a measure. With the internet turned back
+  window of the risk says the same. In the view, the texts say that the app is kept off the internet and from starting the program files it
+  downloads (§3.1.8 says what still runs) only when every permission row of the app (§3.1.14) is on a list that keeps it in: the addresses the app
+  is opened with, notices of devices, a sandbox of its own, and the network and the programs it writes, which the mode takes away. Any other row, a
+  new one too, counts as a way to programs of the computer that have the internet (the files chosen and the files given at the start, which every
+  app has where the document portal runs, so that there no app is told that it runs without internet; a folder of the person or a path of the home, also read-only, X11, the file services, a local
+  service, sound and video, the camera, printing, the notifications, the tray, the media keys, and the rows whose rule the runtime does not give yet): the texts do not say that the app is kept off the internet or from starting the program files it downloads, they say that it can reach
+  other programs of the computer that have the internet. A row joins the list that keeps the app in only with a measure; the present list is deduced from the code (THREAT-MODEL.md). With the internet turned back
   on, no text says that the app runs without it. For an app that does not start on this system (no view, and not a package that starts without it) the texts say
   only that the author reported a serious problem. No text of protected mode says that the files of the person are safe: the app keeps the folders it
   was given. `panpak protected --json` gives this as `reach` (`kept`, `partial`, `not-isolated`, `does-not-start`). A converted package gets a floor as any other:

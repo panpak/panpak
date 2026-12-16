@@ -778,20 +778,24 @@ properties filter and the category `camera` are implemented; `remote_desktop` is
   isolated (the whole session bus is one: through it an app can ask the session to start programs, §3; deduced, not measured for protected mode).
   For such an app the texts of protected mode do not say that it is kept off the internet or from the programs it downloads, also next to "The internet
   is off again": they say that protected mode cannot keep the problem away from the files or from the internet. In the view, only an app whose
-  permissions are all on a list that keeps it in is told that it runs without internet and does not run the programs it downloads: what comes in
-  from the person (the files chosen, the files and addresses it is opened with, which the app may also change), notices of devices, a sandbox of its
-  own, and what the mode takes away (the network, the programs it writes); that list rests on the code, not on a measure. Every other permission, a new
+  permissions are all on a list that keeps it in is told that it runs without internet and cannot start the program files it downloads (code that
+  it loads in memory or gives to an interpreter still runs, PANPAK-FORMAT.md §3.1.8): the addresses it is opened with, notices of devices, a sandbox of
+  its own, and what the mode takes away (the network, the programs it writes); that list rests on the code, not on a measure. Where the document
+  portal runs, every app has the files chosen in the dialog and the files given at the start, writable and kept, folders too: the same write as a
+  folder of the person, so there no app is told that it runs without internet. Without the document portal, a file opened with the app at its start
+  is given writable too, that file only: not counted, because the person chose to open it. Every other permission, a new
   one too, counts as a way to programs of the computer that have the network, and the texts say that the app can reach them: X11 (it can type in the
   window of a terminal, KL-1), the file services (GVfs, which open network locations, §4), a local service of `sockets_allow` (the network of that
   service stays, as said below), the services of sound and video and the camera (programs of the computer that the app talks to),
   printing (the print service sends the jobs to the printers of the computer, which may be on the network), the notifications and the tray (the desktop may open an address of the app on a click), the
-  media keys, a write to a folder of the person or to a path of the home (the list of the places that start programs is not complete, KL-14), a
-  folder given for reading (below Landlock V9 a socket that a program of the host keeps there can be reached), and the permissions whose rule the
+  media keys, a write to a folder of the person or to a path of the home (the list of the places that start programs is not complete, KL-14), the
+  files and folders chosen or given at the start (the same write), a folder given for reading (below Landlock V9 a socket that a program of the host keeps there can be reached), and the permissions whose rule the
   runtime does not give yet (PANPAK-FORMAT.md §3.1.14). Each is deduced, none measured in protected mode; a permission moves to the list that keeps
-  the app in only with a measure. Not counted, and not checked: what every app has (the print and screen-sharing portals, which are meant to ask
-  the person in a dialog of the desktop, the journal, the display); if one of them is a way out, the text "without internet" holds for no app. A test makes every permission
+  the app in only with a measure. Not counted, and not checked: what every app has, for example the print and screen-sharing portals, which are
+  meant to ask the person in a dialog of the desktop, the Settings and Inhibit portals, the input methods, the filtered accessibility bus, the
+  journal, the display; if one of them is a way out, the text "without internet" holds for no app. A test makes every permission
   of the table have one of the two decisions. With the internet turned back on, no text says that the app runs without it. For an app that does not start on this
-  system they say only that the author reported a serious problem. No text says that the files are safe. It does not run programs that it wrote, and,
+  system they say only that the author reported a serious problem. No text says that the files are safe. It cannot start program files that it wrote, and,
   in the view and without the whole session bus, it cannot open addresses through `xdg-open` and OpenURI (tested through the filtered bus too), which would otherwise carry data out in the browser of the person (an app with the notifications or the tray can still show an address that the desktop opens on a click, deduced: such an app is not told that it runs without internet); it fails, and the person is told in one line or one notification, so that a link that does nothing is not a mystery. **Without the view the app can run the `xdg-open` of the system itself: the addresses are not stopped there.** What it does **not** take away: the
   sockets the manifest asks for (D-Bus, portals, the display), what the app can already read and write, and the network of a host service that the app
   reaches through such a socket. The floor must have been seen by this machine (an update check, an install, an update that was refused): a machine that never

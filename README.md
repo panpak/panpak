@@ -49,10 +49,11 @@ built from kernel features, with its own private D-Bus bus; starting an app thro
   floor is not blocked, which would cut you from the app and its data: it starts in *protected mode*, without network and, in the isolated view
   without the whole session bus, without opening addresses through `xdg-open` or the portal, with a message that says what happened and a button to
   update ([THREAT-MODEL.md](THREAT-MODEL.md)). For an app that runs without isolation the message says that protected mode cannot keep the problem
-  away from your files or from the internet. Only an app whose permissions are on a short list that keeps it in (the files you choose or open it
-  with, notices of devices, what the mode takes away) is told that it runs without internet; for any other permission (a folder, X11, sound, the
-  camera, printing, notifications, a local service, among others) the message says that the app can reach other programs of the computer that have
-  the internet.
+  away from your files or from the internet. Only an app whose permissions are on a short list that keeps it in (the links it is opened with,
+  notices of devices, a sandbox of its own, what the mode takes away) is told that it runs without internet; for any other permission (the files
+  and folders you choose or open it with, which it may change, a folder, X11, sound, the camera, printing, notifications, a local service, among
+  others) the message says that the app can reach other programs of the computer that have the internet. Where the document portal runs every
+  app has the files you choose, so there no app is told that it runs without internet.
 - **Reproducible.** The same recipe and lock give the same package, byte for byte, in a pinned build image
   (checked by building twice, see [Measured numbers](#measured-numbers)); the release binaries of Panpak itself
   are checked the same way ([REPRODUCIBLE-HASHES.md](REPRODUCIBLE-HASHES.md)).

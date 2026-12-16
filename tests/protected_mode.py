@@ -267,7 +267,7 @@ def main():
         assert 'panpak update' not in err and 'allow-internet' not in err, f'an instruction in the line: {err}'
         assert len([l for l in err.splitlines() if l.strip()]) <= 2, f'the line of the start, and the one of the refused address, are the most that is said: {err!r}'
         listing = lab.cli('list').stdout
-        assert 'protected mode: no internet' in listing, listing
+        assert 'protected mode until updated: no internet' in listing, listing
         assert '"protected":{"internet_back_on":false}' in lab.cli('list', '--json').stdout
         assert f'({ID}) is in protected mode' in lab.cli('doctor', check=False).stdout
         import json
