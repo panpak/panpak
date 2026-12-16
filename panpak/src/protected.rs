@@ -80,8 +80,8 @@ pub struct Status {
 /// What protected mode keeps away from an app on this system (PANPAK-FORMAT.md §3.1.10).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reach {
-    /// In the isolated view, with every permission on the list that keeps the app in (`KEEPS_IN`): the app has no internet (unless the person turned
-    /// it back on) and runs no program that it downloads.
+    /// In the isolated view, with every permission on the list that keeps the app in (`KEEPS_IN`), and no document portal that may serve it: the app
+    /// has no internet (unless the person turned it back on) and cannot start a program file that it downloads.
     Kept,
     /// In the isolated view, with a permission that is not on the list that keeps the app in (`KEEPS_IN`): it may reach programs of the computer
     /// that have the internet. The app itself has no internet, but no text says that the internet or the downloaded programs are out of its reach.
@@ -109,7 +109,7 @@ impl Reach {
     fn of(opened: &panpak_core::record::Opened) -> Reach {
         Reach::classify(
             panpak_core::view_status().usable(),
-            panpak_core::permissions::documents_available(),
+            panpak_core::permissions::documents_may_serve(),
             &opened.manifest,
             || super::under_t_in_store(&opened.footer.root, &opened.raw_index),
         )
@@ -612,11 +612,22 @@ fn ask_in_terminal(st: &Status) -> bool {
     answered
 }
 
-/// `panpak protected-start <app-id>`: run by the stub at a start, before anything of the app is read, when the app is marked as in protected mode. It
-/// shows the state the way that fits how the app was started and, for a program of the terminal with an interactive terminal, asks the questions. It
-/// never fails the start: the stub goes on whatever happens here.
-pub fn cmd_start(app_id: &str) -> Result<()> {
-    let Some(st) = status_of(app_id)? else {
+/// The state for one start. `with_file`: the start opens a file that the app may change (`--panpak-open` without `--panpak-open-readonly`). Without the
+/// document portal the file is given to the app directly, with its folder too when it may rename it, and a file or a folder that a program of the
+/// computer reads is a way out (KL-14): that start is not told that the app is kept in.
+fn status_for_start(app_id: &str, with_file: bool) -> Result<Option<Status>> {
+    let mut st = status_of(app_id)?;
+    if let Some(s) = st.as_mut().filter(|s| with_file && s.reach == Reach::Kept) {
+        s.reach = Reach::Partial;
+    }
+    Ok(st)
+}
+
+/// `panpak protected-start <app-id> [--with-file]`: run by the stub at a start, before anything of the app is read, when the app is marked as in
+/// protected mode. It shows the state the way that fits how the app was started and, for a program of the terminal with an interactive terminal,
+/// asks the questions. It never fails the start: the stub goes on whatever happens here.
+pub fn cmd_start(app_id: &str, with_file: bool) -> Result<()> {
+    let Some(st) = status_for_start(app_id, with_file)? else {
         // The mark was out of date: the state is the one that the floor and the revision say.
         if let Some(man) = installed_manifest(&appdir_of(app_id)?) {
             let _ = release::sync_protected(&appdir_of(app_id)?, revision_of(&man));
@@ -629,7 +640,7 @@ pub fn cmd_start(app_id: &str) -> Result<()> {
             if is_tty(2) {
                 eprintln!("panpak: {}", st.line());
             }
-            spawn_notice(app_id);
+            spawn_notice(app_id, with_file);
         }
         (Kind::Terminal, true) => {
             // Asked once. After an answer, even a "no", the start has the short line only, until a new version is ready.
@@ -639,7 +650,7 @@ pub fn cmd_start(app_id: &str) -> Result<()> {
                 eprintln!("panpak: {}", st.line());
             } else if ask_in_terminal(&st) {
                 // Taken again, because the answer may have changed the state (the internet back on, an update done).
-                if let Ok(Some(now)) = status_of(app_id) {
+                if let Ok(Some(now)) = status_for_start(app_id, with_file) {
                     let _ = std::fs::write(appdir.join(ASKED), now.question_token());
                 }
             }
@@ -650,14 +661,17 @@ pub fn cmd_start(app_id: &str) -> Result<()> {
 }
 
 /// Start the notification as a process of its own, detached: it waits for the button, and the start does not.
-fn spawn_notice(app_id: &str) {
+fn spawn_notice(app_id: &str, with_file: bool) {
     use std::os::unix::process::CommandExt;
     let Ok(exe) = std::env::current_exe() else {
         return;
     };
     let mut cmd = std::process::Command::new(exe);
-    cmd.args(["protected-notice", app_id])
-        .stdin(std::process::Stdio::null())
+    cmd.args(["protected-notice", app_id]);
+    if with_file {
+        cmd.arg("--with-file");
+    }
+    cmd.stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
     // SAFETY: setsid is async-signal-safe; the notice leaves the process group of the app and survives its end.
@@ -670,10 +684,10 @@ fn spawn_notice(app_id: &str) {
     let _ = cmd.spawn();
 }
 
-/// `panpak protected-notice <app-id>` (started by `cmd_start`, never by a person): the notification, with the button "Update now" only when an update is
+/// `panpak protected-notice <app-id> [--with-file]` (started by `cmd_start`, never by a person): the notification, with the button "Update now" only when an update is
 /// ready, and what the button does.
-pub fn cmd_notice(app_id: &str, pressed: bool) -> Result<()> {
-    let Some(st) = status_of(app_id)? else {
+pub fn cmd_notice(app_id: &str, pressed: bool, with_file: bool) -> Result<()> {
+    let Some(st) = status_for_start(app_id, with_file)? else {
         return Ok(());
     };
     // `--pressed`: what happens when the button is pressed, without the notification (for a front end that has its own button, and for the tests).

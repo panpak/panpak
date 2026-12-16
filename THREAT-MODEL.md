@@ -776,14 +776,18 @@ properties filter and the category `camera` are implemented; `remote_desktop` is
   no longer starts there, §7.9, so it no longer runs this end to end). An app that runs without isolation can reach other programs of the computer
   (KL-4), which have the network and run programs: a converted package without the view, and, in the view, an app with a permission of the level Not
   isolated (the whole session bus is one: through it an app can ask the session to start programs, §3; deduced, not measured for protected mode).
-  For such an app the texts of protected mode do not say that it is kept off the internet or from the programs it downloads, also next to "The internet
+  For such an app the texts of protected mode do not say that it is kept off the internet or from the program files it downloads, also next to "The internet
   is off again": they say that protected mode cannot keep the problem away from the files or from the internet. In the view, only an app whose
   permissions are all on a list that keeps it in is told that it runs without internet and cannot start the program files it downloads (code that
   it loads in memory or gives to an interpreter still runs, PANPAK-FORMAT.md §3.1.8): the addresses it is opened with, notices of devices, a sandbox of
   its own, and what the mode takes away (the network, the programs it writes); that list rests on the code, not on a measure. Where the document
   portal runs, every app has the files chosen in the dialog and the files given at the start, writable and kept, folders too: the same write as a
-  folder of the person, so there no app is told that it runs without internet. Without the document portal, a file opened with the app at its start
-  is given writable too, that file only: not counted, because the person chose to open it. Every other permission, a new
+  folder of the person, so there no app is told that it runs without internet. A runtime folder that is not set or not absolute, and a folder of the
+  portal that cannot be looked at, count as the portal; a portal that starts after the check is not seen (`panpak list` run before the portal of the
+  session; at a start the stub looks again later, so for a few moments the two can differ). Without the document portal, a file opened with the app
+  at its start for writing is given to the app directly, and with `--write-rename` the right to write, create and remove in its folder too (not the
+  home or the folders that hold it, nor a place that starts programs that Panpak knows, which is not a complete list, KL-14): that start is not told
+  that the app runs without internet (`panpak protected-start --with-file`); a file opened for reading only does not change it. Every other permission, a new
   one too, counts as a way to programs of the computer that have the network, and the texts say that the app can reach them: X11 (it can type in the
   window of a terminal, KL-1), the file services (GVfs, which open network locations, §4), a local service of `sockets_allow` (the network of that
   service stays, as said below), the services of sound and video and the camera (programs of the computer that the app talks to),

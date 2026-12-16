@@ -248,6 +248,26 @@ pub fn documents_available() -> bool {
         .is_some_and(|r| std::path::Path::new(&r).join("doc/by-app").is_dir())
 }
 
+/// For a text that says what an app cannot reach (protected mode): false only when this environment shows that no document portal serves the apps.
+/// A runtime folder that is not set or not absolute, and a folder of the portal that cannot be looked at, count as the portal (closed). What it does
+/// not see: a portal that starts after the check (`panpak list` before the portal of the session runs).
+pub fn documents_may_serve() -> bool {
+    documents_may_serve_in(std::env::var_os("XDG_RUNTIME_DIR").as_deref())
+}
+
+fn documents_may_serve_in(runtime: Option<&std::ffi::OsStr>) -> bool {
+    let Some(rt) = runtime
+        .map(std::path::Path::new)
+        .filter(|r| r.is_absolute())
+    else {
+        return true;
+    };
+    match std::fs::metadata(rt.join("doc/by-app")) {
+        Ok(_) => true,
+        Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+    }
+}
+
 /// What a manifest asks for, in the language of the environment, the most serious first, with the permissions that every app has where this system keeps
 /// them: the files chosen in the dialog and the files given at the start.
 pub fn items(man: &Manifest) -> Vec<Item> {
@@ -2012,6 +2032,37 @@ mod tests {
             }
         }
         out
+    }
+
+    #[test]
+    fn an_unknown_portal_counts_as_there() {
+        use std::ffi::OsStr;
+        let dir = std::env::temp_dir().join(format!("panpak-docportal-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let rt = dir.as_os_str();
+        assert!(
+            !documents_may_serve_in(Some(rt)),
+            "no folder of the portal: none"
+        );
+        assert!(documents_may_serve_in(None), "no runtime folder: unknown");
+        assert!(
+            documents_may_serve_in(Some(OsStr::new(""))),
+            "empty: unknown"
+        );
+        assert!(
+            documents_may_serve_in(Some(OsStr::new("run/user/1"))),
+            "relative: unknown"
+        );
+        std::fs::write(dir.join("doc"), "").unwrap();
+        assert!(
+            documents_may_serve_in(Some(rt)),
+            "a folder that cannot be looked at: unknown"
+        );
+        std::fs::remove_file(dir.join("doc")).unwrap();
+        std::fs::create_dir_all(dir.join("doc/by-app")).unwrap();
+        assert!(documents_may_serve_in(Some(rt)), "the portal is there");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

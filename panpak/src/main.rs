@@ -10718,7 +10718,10 @@ fn real_main() -> Result<()> {
             }
             protected::cmd_protected(json, id)
         }
-        Some("protected-start") => protected::cmd_start(args.get(2).ok_or_else(|| coded(ErrorCode::E5002, "protected-start <app-id>"))?),
+        Some("protected-start") => protected::cmd_start(
+            args.get(2).ok_or_else(|| coded(ErrorCode::E5002, "protected-start <app-id> [--with-file]"))?,
+            args.get(3).is_some_and(|a| a == "--with-file"),
+        ),
         // Started by the stub, detached, when an app did not start (never by a person): the notification with the reason.
         Some(w @ ("hide" | "show")) => match args.len() {
             3 => cmd_menu(&args[2], w == "hide"),
@@ -10752,7 +10755,9 @@ fn real_main() -> Result<()> {
         }
         Some("protected-notice") => {
             let pressed = args.get(2).is_some_and(|a| a == "--pressed");
-            protected::cmd_notice(args.get(if pressed { 3 } else { 2 }).ok_or_else(|| coded(ErrorCode::E5002, "protected-notice [--pressed] <app-id>"))?, pressed)
+            let at = if pressed { 3 } else { 2 };
+            let with_file = args.get(at + 1).is_some_and(|a| a == "--with-file");
+            protected::cmd_notice(args.get(at).ok_or_else(|| coded(ErrorCode::E5002, "protected-notice [--pressed] <app-id> [--with-file]"))?, pressed, with_file)
         }
         Some("protected-action") => {
             let (mut accept, mut rest) = (false, Vec::new());

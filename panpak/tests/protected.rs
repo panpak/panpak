@@ -257,6 +257,50 @@ fn a_floor_above_the_installed_version_shows_in_list_and_doctor_and_the_internet
         text(&cli(&l.home, &["protected", "--json", "org.example.other"])).trim(),
         "{\"protected\":false}"
     );
+    // A start that opens a file the app may change is not told that the app is kept in: without the document portal the file, and with a rename
+    // its folder, are given to the app directly. A start without a file still is.
+    let start = text(&cli(&l.home, &["protected-start", ID, "--with-file"]));
+    assert!(
+        start.contains("reported a serious problem") && !start.contains("no internet"),
+        "{start}"
+    );
+    let start = text(&cli(&l.home, &["protected-start", ID]));
+    assert!(
+        start.contains("is in protected mode: no internet."),
+        "{start}"
+    );
+    // Where the document portal may serve the app (its folder in the runtime folder), the files that the person gives it are a way out, and no
+    // text says "no internet"; a runtime folder that is not set counts as the portal.
+    let portal = l.home.join("run/doc/by-app");
+    fs::create_dir_all(&portal).unwrap();
+    let list = text(&cli(&l.home, &["list"]));
+    assert!(
+        list.contains("protected mode until updated") && !list.contains("no internet"),
+        "{list}"
+    );
+    let state = text(&cli(&l.home, &["protected", "--json", ID]));
+    assert!(state.contains("\"reach\":\"partial\""), "{state}");
+    fs::remove_dir_all(l.home.join("run/doc")).unwrap();
+    let mut unset = Command::new(env!("CARGO_BIN_EXE_panpak"));
+    unset
+        .args(["protected", "--json", ID])
+        .current_dir(&l.home)
+        .env("HOME", &l.home)
+        .env("XDG_CONFIG_HOME", l.home.join(".config"))
+        .env("XDG_DATA_HOME", l.home.join(".local/share"))
+        .env("XDG_CACHE_HOME", l.home.join(".cache"))
+        .env_remove("XDG_RUNTIME_DIR")
+        .env(
+            "DBUS_SESSION_BUS_ADDRESS",
+            "unix:path=/nonexistent/panpak-test-no-bus",
+        )
+        .env("PANPAK_TEST_LINK_STORE", "1")
+        .env("LC_ALL", "C")
+        .stdin(std::process::Stdio::null());
+    let state = text(&unset.output().unwrap());
+    assert!(state.contains("\"reach\":\"partial\""), "{state}");
+    let state = text(&cli(&l.home, &["protected", "--json", ID]));
+    assert!(state.contains("\"reach\":\"kept\""), "{state}");
     let entry = l
         .home
         .join(format!(".local/share/applications/panpak.{ID}.desktop"));

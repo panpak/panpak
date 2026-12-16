@@ -2863,13 +2863,20 @@ fn start_exit_work(lock: &File, panpak: &Path, id: &str) {
 /// `panpak protected-start` runs and waits: it shows the state the way that fits how the app was started and, for a program of the terminal with an
 /// interactive terminal, asks its questions (an update that is ready, the internet back on). What it decides is read below, after it ends. A failure of it
 /// never stops the start.
-fn protected_pre(pkg: &Path) {
+fn protected_pre(pkg: &Path, app_args: &[String]) {
     let Some((id, apps)) = installed_app_id(pkg) else {
         return;
     };
     if !panpak_core::release::is_marked_protected(&apps.join(&id)) {
         return;
     }
+    // A start that opens a file the app may change (the same reading of the stub flags as the start, below): without the document portal the file,
+    // and with a rename its folder, are given to the app directly, and that start is not told that the app is kept in. A reading that fails counts
+    // as a file (the start then ends with that error).
+    let with_file = match split_stub_flags(app_args.to_vec()) {
+        Ok((_, open, _)) => open.is_some_and(|(_, grant)| grant.write),
+        Err(_) => true,
+    };
     let Some(panpak) = apps
         .parent()
         .map(|s| s.join("bin/panpak"))
@@ -2877,7 +2884,12 @@ fn protected_pre(pkg: &Path) {
     else {
         return;
     };
-    let _ = Command::new(panpak).args(["protected-start", &id]).status();
+    let mut cmd = Command::new(panpak);
+    cmd.args(["protected-start", &id]);
+    if with_file {
+        cmd.arg("--with-file");
+    }
+    let _ = cmd.status();
 }
 
 /// Protected mode: the installed version is below a floor that its author set (and that this machine saw in an update). It is not blocked: its manifest is
@@ -3195,7 +3207,7 @@ fn real_main() -> Result<()> {
     // Before anything of the app is read from the store: the shared lock of the copies. `panpak remove` holds the
     // exclusive one while it takes the app away, so a start in that moment waits and then finds the app gone.
     if installed_mode {
-        protected_pre(&pkg);
+        protected_pre(&pkg, &app_args);
         apply_staged_update(&pkg);
     }
     if installed_mode {
