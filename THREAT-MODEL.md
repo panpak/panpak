@@ -787,7 +787,9 @@ properties filter and the category `camera` are implemented; `remote_desktop` is
   session; at a start the stub looks again later, so for a few moments the two can differ). Without the document portal, a file opened with the app
   at its start for writing is given to the app directly, and with `--write-rename` the right to write, create and remove in its folder too (not the
   home or the folders that hold it, nor a place that starts programs that Panpak knows, which is not a complete list, KL-14): that start is not told
-  that the app runs without internet (`panpak protected-start --with-file`); a file opened for reading only does not change it. Every other permission, a new
+  that the app runs without internet (`panpak protected-start --with-file`); a file opened for reading only does not change it (the stub, like
+  `panpak open`, takes only a regular file, never a folder or a socket). One router serves all the copies of an app, so while a copy started with
+  such a file runs, a later copy started without one can reach it and is still told that the app runs without internet (deduced, not measured). Every other permission, a new
   one too, counts as a way to programs of the computer that have the network, and the texts say that the app can reach them: X11 (it can type in the
   window of a terminal, KL-1), the file services (GVfs, which open network locations, §4), a local service of `sockets_allow` (the network of that
   service stays, as said below), the services of sound and video and the camera (programs of the computer that the app talks to),

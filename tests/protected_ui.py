@@ -234,6 +234,13 @@ def main_inner(lab, tmp):
     assert 'Panpak will download the fixed version as soon as it can, and the mode will end by itself.' in n['body'], n
     assert 'downloaded' not in n['body'] and 'programs' not in n['body'], n
     lab.nlog_daemon.unlink()
+    # A start that opens a file the app may change (the stub passes --with-file): the notification does not say "without internet".
+    run([BIN / 'panpak', 'protected-start', ID, '--with-file'], lab.env_bus)
+    wait_for(lambda: lab.nlog_daemon.exists(), 'the notification of a start with a file')
+    n = json.loads(lab.nlog_daemon.read_text().splitlines()[-1])
+    assert 'without internet' not in n['body'] and 'other programs of this computer' in n['body'], n
+    lab.nlog_daemon.unlink()
+    print('  a start with a file that the app may change: the notification does not say "without internet": ok')
     # Staged: the update is ready, with its new permission.
     lab.stage(v2)
     state = lab.state()

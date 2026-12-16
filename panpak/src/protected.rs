@@ -83,8 +83,8 @@ pub enum Reach {
     /// In the isolated view, with every permission on the list that keeps the app in (`KEEPS_IN`), and no document portal that may serve it: the app
     /// has no internet (unless the person turned it back on) and cannot start a program file that it downloads.
     Kept,
-    /// In the isolated view, with a permission that is not on the list that keeps the app in (`KEEPS_IN`): it may reach programs of the computer
-    /// that have the internet. The app itself has no internet, but no text says that the internet or the downloaded programs are out of its reach.
+    /// In the isolated view, with a permission that is not on the list that keeps the app in (`KEEPS_IN`), a document portal that may serve it, or
+    /// (for one start) a file that the app may change: it may reach programs of the computer that have the internet. The app itself has no internet, but no text says that the internet or the downloaded programs are out of its reach.
     Partial,
     /// The app runs without isolation (a converted package without the view, or a permission of the level Not isolated): it can reach other programs
     /// of the computer, which have the internet and the files. No text says that anything is out of its reach.
@@ -105,7 +105,8 @@ impl Reach {
     }
 
     /// For the installed package of the app (`opened`): the same decisions as the start (`view_status`, `outside::starts_without_view`) and as the
-    /// permissions shown at install (the level of the rows).
+    /// permissions shown at install (the level of the rows); the document portal by `documents_may_serve`, which, unlike the start, counts an
+    /// unknown state as the portal.
     fn of(opened: &panpak_core::record::Opened) -> Reach {
         Reach::classify(
             panpak_core::view_status().usable(),
@@ -115,7 +116,7 @@ impl Reach {
         )
     }
 
-    /// The decision, with the view usable or not, the document portal there or not (it gives every app the files chosen and the files it is
+    /// The decision, with the view usable or not, a document portal that may serve the app or not (it gives every app the files chosen and the files it is
     /// opened with), and the count of the programs under `/t` (which reads the tree) asked only for a package that may start without the view.
     fn classify(
         view_usable: bool,

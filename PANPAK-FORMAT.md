@@ -805,7 +805,8 @@ entered, or was refused, or was staged) is not blocked: the person keeps the app
   folder is not set or not absolute or its folder cannot be looked at; a folder of the person or a path of the home, also read-only, X11, the file services, a local
   service, sound and video, the camera, printing, the notifications, the tray, the media keys, and the rows whose rule the runtime does not give yet): the texts do not say that the app is kept off the internet or from starting the program files it downloads, they say that it can reach
   other programs of the computer that have the internet. A start that opens a file that the app may change is told the same, without the
-  document portal too: the file, and with a rename the right to write in its folder, are given to the app directly. A row joins the list that keeps the app in only with a measure; the present list is deduced from the code (THREAT-MODEL.md). With the internet turned back
+  document portal too: the file, and with a rename the right to write in its folder, are given to the app directly (the runtime takes only a
+  regular file at the start, as `panpak open` does). A row joins the list that keeps the app in only with a measure; the present list is deduced from the code (THREAT-MODEL.md). With the internet turned back
   on, no text says that the app runs without it. For an app that does not start on this system (no view, and not a package that starts without it) the texts say
   only that the author reported a serious problem. No text of protected mode says that the files of the person are safe: the app keeps the folders it
   was given. `panpak protected --json` gives this as `reach` (`kept`, `partial`, `not-isolated`, `does-not-start`). A converted package gets a floor as any other:

@@ -2366,6 +2366,15 @@ fn split_stub_flags(args: Vec<String>) -> Result<StubFlags> {
             let abs = std::fs::canonicalize(&p)
                 .context("check the path")
                 .with_context(|| format!("open: cannot open file: {p}"))?;
+            // A regular file only, as `panpak open` asks: a folder or a socket would be given to the app whole (and below Landlock V9 a
+            // socket in a folder can be reached), while the texts speak of one file.
+            if !abs.is_file() {
+                bail_code!(
+                    ErrorCode::E5001,
+                    "open: not a regular file: {}",
+                    abs.display()
+                );
+            }
             if open_rename {
                 let home = dirs::home_dir().and_then(|h| std::fs::canonicalize(h).ok());
                 if let Some(why) = rename_scope_refusal(&abs, home.as_deref()) {
@@ -2863,6 +2872,16 @@ fn start_exit_work(lock: &File, panpak: &Path, id: &str) {
 /// `panpak protected-start` runs and waits: it shows the state the way that fits how the app was started and, for a program of the terminal with an
 /// interactive terminal, asks its questions (an update that is ready, the internet back on). What it decides is read below, after it ends. A failure of it
 /// never stops the start.
+/// For protected mode: whether a start opens a file that the app may change (the same reading of the stub flags as the start): without the
+/// document portal the file, and with a rename its folder, are given to the app directly, and that start is not told that the app is kept in. A
+/// reading that fails counts as such a file (the start then ends with that error). Read only for an app in protected mode.
+fn opens_writable(app_args: &[String]) -> bool {
+    match split_stub_flags(app_args.to_vec()) {
+        Ok((_, open, _)) => open.is_some_and(|(_, grant)| grant.write),
+        Err(_) => true,
+    }
+}
+
 fn protected_pre(pkg: &Path, app_args: &[String]) {
     let Some((id, apps)) = installed_app_id(pkg) else {
         return;
@@ -2870,13 +2889,7 @@ fn protected_pre(pkg: &Path, app_args: &[String]) {
     if !panpak_core::release::is_marked_protected(&apps.join(&id)) {
         return;
     }
-    // A start that opens a file the app may change (the same reading of the stub flags as the start, below): without the document portal the file,
-    // and with a rename its folder, are given to the app directly, and that start is not told that the app is kept in. A reading that fails counts
-    // as a file (the start then ends with that error).
-    let with_file = match split_stub_flags(app_args.to_vec()) {
-        Ok((_, open, _)) => open.is_some_and(|(_, grant)| grant.write),
-        Err(_) => true,
-    };
+    let with_file = opens_writable(app_args);
     let Some(panpak) = apps
         .parent()
         .map(|s| s.join("bin/panpak"))
@@ -8126,6 +8139,49 @@ mod tests {
         );
         assert_eq!(app, vec!["--".to_string(), "x".to_string()]);
         assert!(split_stub_flags(vec!["--panpak-open".to_string()]).is_err());
+        // A folder is not a file: refused, for reading too.
+        for extra in [None, Some("--panpak-open-readonly")] {
+            let mut a = vec![
+                "--panpak-open".to_string(),
+                dir.to_string_lossy().into_owned(),
+            ];
+            a.extend(extra.map(str::to_string));
+            let e = format!("{:#}", split_stub_flags(a).unwrap_err());
+            assert!(e.contains("not a regular file"), "{e}");
+        }
+        // Protected mode: a start that opens a file the app may change, or whose flags cannot be read, is not told that the app is kept in.
+        let f = file.to_string_lossy().into_owned();
+        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert!(opens_writable(&s(&["--panpak-open", &f])));
+        assert!(opens_writable(&s(&[
+            "--panpak-open",
+            &f,
+            "--panpak-open-rename"
+        ])));
+        assert!(!opens_writable(&s(&[
+            "--panpak-open",
+            &f,
+            "--panpak-open-readonly"
+        ])));
+        assert!(!opens_writable(&s(&[
+            "--panpak-open",
+            &f,
+            "--panpak-open-readonly",
+            "--panpak-open-readonly"
+        ])));
+        assert!(!opens_writable(&s(&["one", "two"])));
+        assert!(
+            opens_writable(&s(&["--panpak-open"])),
+            "a reading that fails"
+        );
+        assert!(
+            opens_writable(&s(&[
+                "--panpak-open",
+                &dir.to_string_lossy(),
+                "--panpak-open-readonly"
+            ])),
+            "a folder"
+        );
         assert!(split_stub_flags(vec!["--panpak-open-readonly".to_string()]).is_err());
         assert!(split_stub_flags(vec!["--panpak-open-rename".to_string()]).is_err());
         let ro = split_stub_flags(vec![
