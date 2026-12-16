@@ -2322,7 +2322,7 @@ or a file in its place is an error):
 | private home | `$XDG_DATA_HOME/panpak/userdata/<id>` (default `~/.local/share/...`): the only folder of the data of the app |
 | config, data, state | `.config`, `.local/share`, `.local/state` below the private home |
 | cache | `$XDG_CACHE_HOME/panpak/<id>` (default `~/.cache/...`); `tmp` below it is for large temporary files without the view |
-| temporary files of the view | `$XDG_CACHE_HOME/panpak/.tmp/<id>`: the large temporary files in the view (§9.4), outside the cache, in a folder that no app sees |
+| temporary files of the view | `$XDG_CACHE_HOME/panpak/.tmp/<id>`: the large temporary files in the view (§9.4), outside the cache, in a folder that no app in the view sees |
 
 They are not inside the store. The private home is the home of the app. With the isolated view (§9.2) it is mounted at the
 path of the real home folder, so that `$HOME` is the same path as for every other program and the app writes where it
@@ -2462,7 +2462,7 @@ its real path); when a mount would be strictly below `/var/tmp` or `/dev/shm` of
 as the kernel makes it, one name at a time (a link replaced by its text, read from the folder it is in, also when it leads nowhere on the host), goes
 through the home or below `/var/tmp` or `/dev/shm` (a link on the way counts, also one directly in them), goes through more than 40 links or 4096 steps, meets a name that cannot be looked up for another reason than being absent or not a folder, or has `..` after an
 absent name; when a `..` of a place (also one below the runtime folder) or of the runtime folder goes above `/`; and when the walk to the runtime folder does any of that (a place below the runtime folder, a new file system of the view, is not
-looked up on the host). A place below the home or the runtime folder, which is not walked, is refused when it has a `..`. The walks are made when the view has a private home; without one only the names of the places are checked. The home is known by its canonical path and by the name that `HOME` gives it (`/home/<user>`
+looked up on the host). A place that is not walked (below the home or the runtime folder, or any place without a private home) is refused when it has a `..`. The walks are made when the view has a private home; without one only the names are checked: a place or the runtime folder with a `..`, or below `/var/tmp` or `/dev/shm`, is refused. The home is known by its canonical path and by the name that `HOME` gives it (`/home/<user>`
 where `/home` is a link). Inside the view the tree, a program and the libraries of the store have paths below `/panpak/home` when the store is in the
 home: a program that reads its own path (`/proc/self/exe`, `realpath`) sees that one. THREAT-MODEL.md, "Mount points of the view", gives the reason and
 the limits.

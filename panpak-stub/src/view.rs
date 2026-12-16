@@ -746,6 +746,14 @@ impl ViewPlan {
                 "the runtime folder {} goes above `/` with `..`: the view does not make it there",
                 r.display()
             );
+            // Without a private home the runtime folder is not walked either: it is taken by its names, as the places are.
+            ensure!(
+                private.is_some()
+                    || !(names(r).iter().any(|n| n == "..")
+                        || APP_WRITTEN.iter().any(|w| r.starts_with(w))),
+                "the runtime folder {} has `..` or is below a folder that the app writes: the view does not make it there",
+                r.display()
+            );
         }
         if let Some(h) = private {
             for d in self.destinations() {
@@ -778,11 +786,10 @@ impl ViewPlan {
             // that the app writes.
             for r in &runtime {
                 ensure!(
-                    !above_root(r)
-                        && host_reach(r).is_some_and(|w| {
-                            !w.iter().any(|x| self.norm(x).starts_with(h)) && !self.below_app_written(&w)
-                        }),
-                    "the runtime folder {} is in the home folder or below a folder that the app writes, leads there through a link, goes above `/` with `..`, or cannot be followed on this system: the view does not make it there",
+                    host_reach(r).is_some_and(|w| {
+                        !w.iter().any(|x| self.norm(x).starts_with(h)) && !self.below_app_written(&w)
+                    }),
+                    "the runtime folder {} is in the home folder or below a folder that the app writes, leads there through a link, or cannot be followed on this system: the view does not make it there",
                     r.display()
                 );
             }
@@ -1994,6 +2001,40 @@ mod tests {
     }
 
     #[test]
+    fn without_a_private_home_the_names_are_checked() {
+        // Nothing is walked on the host then: a place or the runtime folder with a `..`, or below a folder that the app writes, is refused by
+        // its names. The sockets of the plan are left out, as their places move with the runtime folder.
+        let base = || {
+            let mut p = plan();
+            p.private_home = None;
+            p.sockets.clear();
+            p
+        };
+        assert!(base().check().is_ok(), "{:?}", base().check());
+        let refusal = |p: ViewPlan| format!("{:#}", p.check().unwrap_err());
+        for (place, reason) in [
+            ("/opt/a/../b", "has `..` in a place"),
+            ("/home/u/Documents/../x", "has `..` in a place"),
+            ("/opt/../../etc", "goes above `/`"),
+        ] {
+            let mut p = base();
+            p.binds[0].path = place.into();
+            let r = refusal(p);
+            assert!(r.contains(reason), "{place}: {r}");
+        }
+        for (runtime, reason) in [
+            ("/run/user/1000/../1000", "has `..` or is below"),
+            ("/var/tmp/rt", "has `..` or is below"),
+            ("/../run/user/1000", "goes above `/`"),
+        ] {
+            let mut p = base();
+            p.runtime_dir = Some(runtime.into());
+            let r = refusal(p);
+            assert!(r.contains(reason), "{runtime}: {r}");
+        }
+    }
+
+    #[test]
     fn a_place_that_reaches_the_home_through_a_link_of_the_host_is_refused() {
         // In a folder of the test: `alias` is a link to `home`, which the plan names by its real path only; `dangling` leads to a name of the home
         // that is not there, `elsewhere` to a name outside it.
@@ -2002,6 +2043,8 @@ mod tests {
             .join(format!("view-alias-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(d.join("home/Documents")).unwrap();
+        // By its real path: the folder of the test must have no `..` of its own, which would make every place below it refused for that.
+        let d = fs::canonicalize(&d).unwrap();
         std::os::unix::fs::symlink(d.join("home"), d.join("alias")).unwrap();
         let home = fs::canonicalize(d.join("home")).unwrap();
         let mut p = plan();
@@ -2097,6 +2140,8 @@ mod tests {
         // moved, `/run/user/1000/wayland-0` would be walked on the host, where it may belong to another user.
         p.sockets.clear();
         p.runtime_dir = Some(d.join("rt"));
+        p.binds[0].path = d.join("rt/x");
+        let below_runtime = p.check();
         p.binds[0].path = d.join("rt/../../var/tmp/x");
         let leaves_runtime = p.check();
         p.binds[0].path = d
@@ -2134,6 +2179,7 @@ mod tests {
             via_var_tmp.contains("below a folder that the app writes"),
             "{via_var_tmp}"
         );
+        assert!(below_runtime.is_ok(), "{below_runtime:?}");
         let leaves_runtime = format!("{:#}", leaves_runtime.unwrap_err());
         assert!(
             leaves_runtime.contains("has `..` in a place"),
@@ -2167,9 +2213,10 @@ mod tests {
             chain.is_err(),
             "a chain of links that lead nowhere, through `..`, into the home is refused"
         );
+        let runtime_in_home = format!("{:#}", runtime_in_home.unwrap_err());
         assert!(
-            runtime_in_home.is_err(),
-            "a runtime folder in the home is refused"
+            runtime_in_home.contains("is in the home folder"),
+            "{runtime_in_home}"
         );
         assert!(refused.is_err());
         assert!(named.is_ok(), "{named:?}");

@@ -14,7 +14,7 @@
   grant that covers `/tmp`, `/run` or the runtime folder, a mount below `/var/tmp` or `/dev/shm` of the view, a home below `/panpak`, a place whose
   walk on the host, made as the kernel makes it, goes through the home or below `/var/tmp` or `/dev/shm` (a link directly in them too), passes more
   than 40 links or 4096 steps, meets a folder that cannot be read or has `..` after an absent name, a place with a `..` that goes above `/`, a
-  place below the home or the runtime folder with any `..`, and a
+  place that is not walked (below the home or the runtime folder, or any place without a private home) with any `..`, and a
   runtime folder in the home or below `/var/tmp` or `/dev/shm`, or reached the same way), `panpak open` refuses a file in the folders that Panpak keeps for the apps, and a
   folder for renaming that is in them or holds them, with or without the view, and in the view without the document portal it refuses a file, or the
   folder for renaming, that the view would mount from below `/var/tmp` or `/dev/shm`, or over a place of the view (`PANPAK-E5001`). In the view a socket
