@@ -3319,6 +3319,20 @@ fn real_main() -> Result<()> {
     // The filtered session bus takes 15 to 25 ms to come up (a systemd scope, the proxy): its checks are made now and
     // the rest runs on a thread while the package is verified, the view is made and the app is prepared.
     let view_usable = panpak_core::view_status().usable();
+    // Every socket that the start makes for the view is below `<runtime>/panpak/<id>`: an id too long for them is refused here, before
+    // anything is made, instead of sockets that fail one by one later (and Wayland without its security context).
+    if view_usable {
+        if let Some(rt) = std::env::var_os("XDG_RUNTIME_DIR")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+        {
+            sockets_fit(
+                &rt,
+                &man.app.id,
+                dbus_layer::printing(man.permissions.as_ref()),
+            )?;
+        }
+    }
     // Filled in below, when the folders the app can write are known; the file dialog reads it (links in those folders are not trusted).
     let writable_roots: std::sync::Arc<std::sync::OnceLock<Vec<PathBuf>>> = Default::default();
     let dbus_early = std::env::var_os("XDG_RUNTIME_DIR")
@@ -4815,7 +4829,11 @@ fn wayland_context(ctx: &ViewStart) -> Option<WaylandContext> {
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos());
         let instance = format!("{}-{}", std::process::id(), nanos);
-        let listener = Listener::create(&dir.join(format!("wayland-{instance}")))?;
+        // The file is named by the process id only (the compositor gets the whole instance): the path of a socket has at most 107 bytes,
+        // and the folder already holds the app id. A socket left there by a copy that was killed under the same process id goes first.
+        let path = dir.join(format!("wayland-{}", std::process::id()));
+        let _ = fs::remove_file(&path);
+        let listener = Listener::create(&path)?;
         let app_id = format!("panpak.{id}");
         let out = register(
             &host,
@@ -4854,6 +4872,26 @@ fn wayland_context(ctx: &ViewStart) -> Option<WaylandContext> {
 /// that a full path is covered too), `BROWSER`, and a private `mimeapps.list` for GIO. Needs the
 /// real `xdg-open` in the `PATH` of this process and a plain runtime folder; otherwise nothing is set
 /// up and the view has no `xdg-open` that works. Failures only turn the channel off.
+/// The path of a socket has at most 107 bytes (`sun_path`). The longest name that a start makes below `<runtime>/panpak/<id>` is
+/// `/cups-<8 hex>/.cups.sock` with the permission `printing`, else `/proxy-<8 hex>/real`; the opener (`/open.<pid>.sock`), the bus
+/// (`/dbus-<8 hex>/.bus`, `a11y`), Wayland (`/wayland-<pid>`) and the router (`/router-2.sock`) are shorter, a process id having at most
+/// 7 digits. `PANPAK-E3004` when they do not fit.
+fn sockets_fit(runtime: &Path, id: &str, printing: bool) -> Result<()> {
+    let longest = if printing {
+        "/cups-00000000/.cups.sock".len()
+    } else {
+        "/proxy-00000000/real".len()
+    };
+    let base = runtime.join("panpak").join(id).as_os_str().len();
+    ensure_code!(
+        base + longest <= 107,
+        ErrorCode::E3004,
+        "{}",
+        panpak_core::i18n::tr(panpak_core::messages::APP_ID_TOO_LONG_FOR_SOCKETS)
+    );
+    Ok(())
+}
+
 /// The part of `[host]` that the start looks at (PANPAK-FORMAT.md §3.1.11): what the session gives (the display server, the portals, the bus) and the Landlock ABI.
 /// Nothing is read when the package names none of them.
 fn start_host_check(man: &panpak_core::Manifest, forced: bool) -> Result<()> {
@@ -9292,5 +9330,28 @@ mod tests {
             "read only: nothing to say"
         );
         assert_eq!(open_flags_note(None), None);
+    }
+
+    #[test]
+    fn the_sockets_of_a_start_fit_in_107_bytes_or_the_start_is_refused() {
+        let rt = Path::new("/run/user/1000");
+        let id = |n: usize| format!("org.e.{}", "x".repeat(n - 6));
+        // /run/user/1000/panpak/ is 22 bytes; with `printing` the longest name below the app's folder is 25, else 20.
+        assert!(sockets_fit(rt, &id(60), true).is_ok());
+        let e = sockets_fit(rt, &id(61), true).unwrap_err();
+        assert_eq!(panpak_core::code_of(&e, ErrorCode::E2000), ErrorCode::E3004);
+        assert!(sockets_fit(rt, &id(65), false).is_ok());
+        assert!(sockets_fit(rt, &id(66), false).is_err());
+        // The names that the start makes, at their longest, are not longer than the ones counted.
+        let pid = "4194304";
+        for name in [
+            format!("/open.{pid}.sock"),
+            "/dbus-00000000/.bus".into(),
+            "/dbus-00000000/a11y".into(),
+            format!("/wayland-{pid}"),
+            "/router-2.sock".into(),
+        ] {
+            assert!(name.len() <= "/proxy-00000000/real".len(), "{name}");
+        }
     }
 }

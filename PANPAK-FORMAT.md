@@ -2463,7 +2463,12 @@ as the kernel makes it, one name at a time (a link replaced by its text, read fr
 through the home or below `/var/tmp` or `/dev/shm` (a link on the way counts, also one directly in them), goes through more than 40 links or 4096 steps, meets a name that cannot be looked up for another reason than being absent or not a folder, or has `..` after an
 absent name; when a `..` of a place (also one below the runtime folder) or of the runtime folder goes above `/`; and when the walk to the runtime folder does any of that (a place below the runtime folder, a new file system of the view, is not
 looked up on the host). A place that is not walked (below the home or the runtime folder, or any place without a private home) is refused when it has a `..`. The walks are made when the view has a private home; without one only the names are checked: a place or the runtime folder with a `..`, or below `/var/tmp` or `/dev/shm`, is refused. The home is known by its canonical path and by the name that `HOME` gives it (`/home/<user>`
-where `/home` is a link). Inside the view the tree, a program and the libraries of the store have paths below `/panpak/home` when the store is in the
+where `/home` is a link). A runtime folder that is in the home or below `/var/tmp` or `/dev/shm`, by its name or by the walk, MUST be refused with
+`PANPAK-E3003`, whose text says that the runtime folder of the session is where the view cannot make it and how to move it; `panpak doctor` MUST
+name the case (THREAT-MODEL.md KL-47 (7)). Every socket that a start makes for the view is below `$XDG_RUNTIME_DIR/panpak/<id>`, and the
+path of a socket has at most 107 bytes: a start whose longest socket there would not fit (`/cups-<8 hex>/.cups.sock` with `printing`, else
+`/proxy-<8 hex>/real`) MUST be refused before anything is made, with `PANPAK-E3004`. With `/run/user/1000` that is an id of more than 60
+characters with `printing`, or of more than 65 without it. Inside the view the tree, a program and the libraries of the store have paths below `/panpak/home` when the store is in the
 home: a program that reads its own path (`/proc/self/exe`, `realpath`) sees that one. THREAT-MODEL.md, "Mount points of the view", gives the reason and
 the limits.
 
@@ -2904,7 +2909,7 @@ Without kernel support for seccomp filters, or on an architecture the filter doe
   scans every font file.
 - **Wayland security context.** If the app has a Wayland display (`WAYLAND_DISPLAY`) and the compositor offers
   `wp_security_context_manager_v1`, the outer runtime MUST register a context before the view is made: it binds a Unix socket
-  `$XDG_RUNTIME_DIR/panpak/<id>/wayland-<pid>-<nanoseconds>` (the folder is 0700, the file 0600) and listens on it, makes a
+  `$XDG_RUNTIME_DIR/panpak/<id>/wayland-<pid>` (the folder is 0700, the file 0600; a file left there under that name goes first) and listens on it, makes a
   pipe, and sends `create_listener` with the socket and the read end of the pipe, `set_sandbox_engine("io.github.panpak")`,
   `set_app_id("panpak.<id>")`, `set_instance_id("<pid>-<nanoseconds>")` and `commit`, then waits for a round trip to learn of a
   protocol error. The new socket is mounted in the view at the path of the compositor's own socket, which is not mounted.

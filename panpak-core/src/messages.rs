@@ -329,7 +329,17 @@ pub fn how_to_update() -> &'static str {
 pub const ROLLBACK_NOTHING: &str = "There is no earlier version of {name} to go back to. To keep the previous version from the next update on: panpak keep-previous {id}";
 
 /// Every message above, for the template of the translations and its test.
+/// The runtime folder of the session is in the home or below a folder that the app writes, so the view cannot make it (PANPAK-E3003). The first
+/// line is what the notification of a start that did not happen shows (at most 200 characters with the code, in every language); the second says how.
+pub const RUNTIME_DIR_NOT_FOR_VIEW: &str = "The runtime folder of your session (XDG_RUNTIME_DIR) is in your home or in a folder that apps write: apps cannot start in the view. panpak doctor says how to move it.";
+pub const RUNTIME_DIR_HOW: &str = "It is {path}. Set XDG_RUNTIME_DIR to a folder outside your home that only you can open (on most systems the login makes /run/user/{uid}) where it is set now, such as a shell profile or a session script, then log out and back in.";
+/// The folder of the app in the runtime folder is too long for the sockets that the start makes below it (PANPAK-E3004); at most 200 characters with the code.
+pub const APP_ID_TOO_LONG_FOR_SOCKETS: &str = "The id of this app is too long for the sockets that Panpak makes for it in the runtime folder of your session (at most 107 bytes). Its author can shorten it.";
+
 pub const ALL: &[&str] = &[
+    RUNTIME_DIR_NOT_FOR_VIEW,
+    RUNTIME_DIR_HOW,
+    APP_ID_TOO_LONG_FOR_SOCKETS,
     REMOVE_TITLE,
     REMOVE_ASK,
     REMOVE_WHAT,

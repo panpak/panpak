@@ -1240,7 +1240,11 @@ Status of the project: pre-beta.
   read-only grant, a file or socket opened inside a read-only grant) has its point in that folder: a program of the user, or another app with a writable
   grant of it, can put a link there between two starts, and bubblewrap follows it as on the older views. It needs a writer outside this app. (6) Inside
   the view a program of the store has its path below `/panpak/home` (`/proc/self/exe`, `realpath`); a program that compares its own path with
-  `$HOME/.local/share/panpak/...` finds them different.
+  `$HOME/.local/share/panpak/...` finds them different. (7) A session whose runtime folder (`XDG_RUNTIME_DIR`) is in the home, or below `/var/tmp`
+  or `/dev/shm`, by its name or through a link: the view does not make it there (in the view the home is the private home, whose links the app
+  makes), so no app starts in the view; the start ends with `PANPAK-E3003`, which says why and what to do, and `panpak doctor` names the case.
+  systemd-logind puts the folder at `/run/user/<uid>`; a shell profile or a session script that sets it in the home makes this case. An app converted
+  from an AppImage does not start there either, while its AppImage does.
 - **KL-33 An app with `gvfs` can write the folder of the installer when a share of it is mounted.** The folder of the
   installer (`~/.local/share/panpak`: the store, the trees, the packages and the state) is not in the view of any app,
   and Landlock refuses it. But an app with the permission `gvfs` asks `gvfsd`, a process of the session that the sandbox

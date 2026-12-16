@@ -199,6 +199,9 @@ msgstr ""
 msgid "It has no settings or data."
 msgstr ""
 
+msgid "It is {path}. Set XDG_RUNTIME_DIR to a folder outside your home that only you can open (on most systems the login makes /run/user/{uid}) where it is set now, such as a shell profile or a session script, then log out and back in."
+msgstr ""
+
 msgid "It receives the notices that the system sends about devices that come and go, with their names and numbers."
 msgstr ""
 
@@ -376,6 +379,9 @@ msgstr ""
 msgid "The folder is the one of your user-dirs.dirs. The app cannot change it."
 msgstr ""
 
+msgid "The id of this app is too long for the sockets that Panpak makes for it in the runtime folder of your session (at most 107 bytes). Its author can shorten it."
+msgstr ""
+
 msgid "The internet is back on for {name}, until you update."
 msgstr ""
 
@@ -398,6 +404,9 @@ msgid "The problem is fixed and the internet works again."
 msgstr ""
 
 msgid "The profile is your system's own (the one Ubuntu 26.04 turns on by default); it applies to every program that runs /usr/bin/bwrap, and it stays after a restart. An update of apparmor-profiles does not update the copy: run the last two commands again after it."
+msgstr ""
+
+msgid "The runtime folder of your session (XDG_RUNTIME_DIR) is in your home or in a folder that apps write: apps cannot start in the view. panpak doctor says how to move it."
 msgstr ""
 
 msgid "The shell of your desktop and the media keys of your keyboard can play, pause and skip in it."

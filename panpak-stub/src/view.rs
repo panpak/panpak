@@ -634,6 +634,35 @@ fn host_reach(p: &Path) -> Option<Vec<PathBuf>> {
     Some(seen)
 }
 
+/// The runtime folder of the session is in the home (the private home in the view), below a folder that the app writes, or reached through
+/// either: the view cannot make it there, and the person is told why and what to do (`PANPAK-E3003`; `panpak doctor` names the case too).
+fn runtime_dir_refused(r: &Path) -> anyhow::Error {
+    use panpak_core::{
+        i18n::{fill, tr},
+        messages as m,
+    };
+    // SAFETY: getuid has no failure and no side effect.
+    let uid = unsafe { libc::getuid() };
+    let path: String = r
+        .display()
+        .to_string()
+        .chars()
+        .filter(|c| !c.is_control())
+        .collect();
+    // The first line is what a notification shows; the second says how to move the folder.
+    panpak_core::coded(
+        panpak_core::ErrorCode::E3003,
+        format!(
+            "{}\n{}",
+            tr(m::RUNTIME_DIR_NOT_FOR_VIEW),
+            fill(
+                &tr(m::RUNTIME_DIR_HOW),
+                &[("path", path), ("uid", uid.to_string())]
+            )
+        ),
+    )
+}
+
 impl ViewPlan {
     /// `p` with the name of the home that the environment gives replaced by the canonical home (`home_alias`).
     fn norm(&self, p: &Path) -> PathBuf {
@@ -748,12 +777,13 @@ impl ViewPlan {
             );
             // Without a private home the runtime folder is not walked either: it is taken by its names, as the places are.
             ensure!(
-                private.is_some()
-                    || !(names(r).iter().any(|n| n == "..")
-                        || APP_WRITTEN.iter().any(|w| r.starts_with(w))),
-                "the runtime folder {} has `..` or is below a folder that the app writes: the view does not make it there",
+                private.is_some() || !names(r).iter().any(|n| n == ".."),
+                "the runtime folder {} has `..`: the view does not make it there",
                 r.display()
             );
+            if private.is_none() && APP_WRITTEN.iter().any(|w| r.starts_with(w)) {
+                return Err(runtime_dir_refused(r));
+            }
         }
         if let Some(h) = private {
             for d in self.destinations() {
@@ -785,13 +815,15 @@ impl ViewPlan {
             // The runtime folder of the view is made at its path: never in the home, which is the private home in the view, nor below a folder
             // that the app writes.
             for r in &runtime {
-                ensure!(
-                    host_reach(r).is_some_and(|w| {
-                        !w.iter().any(|x| self.norm(x).starts_with(h)) && !self.below_app_written(&w)
-                    }),
-                    "the runtime folder {} is in the home folder or below a folder that the app writes, leads there through a link, or cannot be followed on this system: the view does not make it there",
-                    r.display()
-                );
+                let Some(w) = host_reach(r) else {
+                    bail!(
+                        "the runtime folder {} cannot be followed on this system (too many links, or a folder that cannot be read): the view does not make it there",
+                        r.display()
+                    );
+                };
+                if w.iter().any(|x| self.norm(x).starts_with(h)) || self.below_app_written(&w) {
+                    return Err(runtime_dir_refused(r));
+                }
             }
         }
         Ok(())
@@ -2023,8 +2055,7 @@ mod tests {
             assert!(r.contains(reason), "{place}: {r}");
         }
         for (runtime, reason) in [
-            ("/run/user/1000/../1000", "has `..` or is below"),
-            ("/var/tmp/rt", "has `..` or is below"),
+            ("/run/user/1000/../1000", "has `..`"),
             ("/../run/user/1000", "goes above `/`"),
         ] {
             let mut p = base();
@@ -2032,6 +2063,16 @@ mod tests {
             let r = refusal(p);
             assert!(r.contains(reason), "{runtime}: {r}");
         }
+        // Below a folder that the app writes: the refusal that says why and what to do.
+        let mut p = base();
+        p.runtime_dir = Some("/var/tmp/rt".into());
+        let e = p.check().unwrap_err();
+        assert_eq!(
+            panpak_core::code_of(&e, panpak_core::ErrorCode::E2000),
+            panpak_core::ErrorCode::E3003,
+            "{e:#}"
+        );
+        assert!(format!("{e:#}").contains("/var/tmp/rt"), "{e:#}");
     }
 
     #[test]
@@ -2192,10 +2233,11 @@ mod tests {
         );
         let runtime_dots = format!("{:#}", runtime_dots.unwrap_err());
         assert!(runtime_dots.contains("goes above `/`"), "{runtime_dots}");
-        let runtime_var_tmp = format!("{:#}", runtime_var_tmp.unwrap_err());
-        assert!(
-            runtime_var_tmp.contains("below a folder that the app writes"),
-            "{runtime_var_tmp}"
+        let runtime_var_tmp = runtime_var_tmp.unwrap_err();
+        assert_eq!(
+            panpak_core::code_of(&runtime_var_tmp, panpak_core::ErrorCode::E2000),
+            panpak_core::ErrorCode::E3003,
+            "{runtime_var_tmp:#}"
         );
         let to_var_tmp = format!("{:#}", to_var_tmp.unwrap_err());
         assert!(
@@ -2213,10 +2255,11 @@ mod tests {
             chain.is_err(),
             "a chain of links that lead nowhere, through `..`, into the home is refused"
         );
-        let runtime_in_home = format!("{:#}", runtime_in_home.unwrap_err());
-        assert!(
-            runtime_in_home.contains("is in the home folder"),
-            "{runtime_in_home}"
+        let runtime_in_home = runtime_in_home.unwrap_err();
+        assert_eq!(
+            panpak_core::code_of(&runtime_in_home, panpak_core::ErrorCode::E2000),
+            panpak_core::ErrorCode::E3003,
+            "{runtime_in_home:#}"
         );
         assert!(refused.is_err());
         assert!(named.is_ok(), "{named:?}");
