@@ -35,3 +35,9 @@ change both.
    home that leads to a folder of the test, fails on `dea264a` (a file is made in that folder) and passes with the fix.
 
 Both VMs were reverted to their snapshots after the runs.
+
+## The socket of the resolver (`resolver/`)
+
+A separate run of `tests/view.py` on the maintainer's computer: with the binaries of `ceed89e` (before an app without network lost the folder of
+systemd-resolved) the base case fails because the socket of the resolver is in its view; with the binaries of `429b117` all view tests pass. The
+README of that folder gives the commits, the commands and the hashes.

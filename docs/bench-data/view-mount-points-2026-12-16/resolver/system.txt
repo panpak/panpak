@@ -1,7 +1,6 @@
-date: 2026-12-16T13:22:05+01:00
+date: 2026-12-16T14:12:34+01:00
 kernel: 7.0.0-44-generic
-landlock ABI: 8
-apparmor: 5.0.2-0ubuntu1~26.04.1
+landlock abi: 8
+apparmor: AppArmor parser version 5.0.2
 bubblewrap: bubblewrap 0.11.1
-systemd-resolved socket on the host: srw-rw-rw- 1 systemd-resolve systemd-resolve 0 Dec  4 22:12 /run/systemd/resolve/io.systemd.Resolve
-branch head: ceed89e plus the uncommitted round-3 changes (the fix: `if panpak_core::network_requested(perms)` around the folders)
+os: Ubuntu 26.04.1 LTS

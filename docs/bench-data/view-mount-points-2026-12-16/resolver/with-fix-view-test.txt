@@ -1,4 +1,4 @@
-['pin: /home/user/work/vm4/home/.local/share/panpak/apps/org.example.dirs/trust', 'installed: org.example.dirs (runtime 2)', 'launcher: /home/user/work/vm4/home/.local/bin/org.example.dirs']
+['pin: /home/user/work/mfw/home/.local/share/panpak/apps/org.example.dirs/trust', 'installed: org.example.dirs (runtime 2)', 'launcher: /home/user/work/mfw/home/.local/bin/org.example.dirs']
 sockets of containers, snap and LXD, and one in /var/tmp: not reachable
 view, plain app: ok ( systemd | runtime: panpak,wayland-0 )
 no network: no interface but lo, no datagram or connection reached the host, no name resolution
@@ -13,12 +13,13 @@ a listed bus is visible, nothing else is: ok
 a folder in sockets_allow opens nothing: ok
 X11 only with the permission: ok
 panpak open: read-only with --read-only, writable by default: ok
+panpak open of a file below /var/tmp: refused at the start: ok
 xdg_dirs (rw and ro) in the view: ok
 a granted folder that holds the runtime folder: the start is refused: ok
 xdg_dirs: changed, linked and hostile folders refused: ok
 addresses: https and mailto pass, file: and attach are refused, GIO goes through the opener: panpak-opener.desktop
-first copy ready after 4.4 s
-outer stub while the app runs: VmRSS 5136 kB, VmHWM 5136 kB, threads 5
+first copy ready after 4.3 s
+outer stub while the app runs: VmRSS 5164 kB, VmHWM 5164 kB, threads 5
 copies of one app share TMPDIR (on disk) and /dev/shm, the last one to end empties TMPDIR, a start with none alive begins empty: ok
 stale lock files: no search after a normal end or while a copy is alive, search after SIGKILL, links not followed, nothing else touched: ok
 URL schemes: declared in the entry, known to the desktop, the address reaches the launcher: ok
@@ -28,4 +29,3 @@ FUSE tree of GVfs: in the view as a mount with gvfs, absent without it, left out
 a missing tree is repaired, then 6 starts at once: all started
 doctor: ok
 all view tests passed
-rc=0 peak=731M time=174s
