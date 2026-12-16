@@ -83,6 +83,9 @@ pub enum Reach {
     /// In the isolated view, with no permission of the level Not isolated: the app has no internet (unless the person turned it back on) and runs no
     /// program that it downloads.
     Kept,
+    /// In the isolated view, but with a permission that reaches programs of the computer that have the internet (`REACHES_HOST`): the app itself
+    /// has no internet, but no text says that the internet or the downloaded programs are out of its reach.
+    Partial,
     /// The app runs without isolation (a converted package without the view, or a permission of the level Not isolated): it can reach other programs
     /// of the computer, which have the internet and the files. No text says that anything is out of its reach.
     NotIsolated,
@@ -95,6 +98,7 @@ impl Reach {
     pub fn name(self) -> &'static str {
         match self {
             Reach::Kept => "kept",
+            Reach::Partial => "partial",
             Reach::NotIsolated => "not-isolated",
             Reach::DoesNotStart => "does-not-start",
         }
@@ -103,25 +107,46 @@ impl Reach {
     /// For the installed package of the app (`opened`): the same decisions as the start (`view_status`, `outside::starts_without_view`) and as the
     /// permissions shown at install (the level of the rows).
     fn of(opened: &panpak_core::record::Opened) -> Reach {
-        let man = &opened.manifest;
-        if panpak_core::view_status().usable() {
-            if panpak_core::permissions::top_level(&panpak_core::permissions::items(man))
-                == Some(panpak_core::permissions::Level::NotIsolated)
-            {
+        Reach::classify(
+            panpak_core::view_status().usable(),
+            &opened.manifest,
+            || super::under_t_in_store(&opened.footer.root, &opened.raw_index),
+        )
+    }
+
+    /// The decision, with the view usable or not, and the count of the programs under `/t` (which reads the tree) asked only for a package that
+    /// may start without the view.
+    fn classify(view_usable: bool, man: &Manifest, under_t: impl FnOnce() -> usize) -> Reach {
+        use panpak_core::permissions as p;
+        if view_usable {
+            let items = p::items(man);
+            if p::top_level(&items) == Some(p::Level::NotIsolated) {
                 Reach::NotIsolated
+            } else if items.iter().any(|i| REACHES_HOST.contains(&i.id)) {
+                Reach::Partial
             } else {
                 Reach::Kept
             }
-        } else if panpak_core::outside::starts_without_view(
-            man,
-            super::under_t_in_store(&opened.footer.root, &opened.raw_index),
-        ) {
+        } else if panpak_core::outside::may_start_without_view(man)
+            && panpak_core::outside::starts_without_view(man, under_t())
+        {
             Reach::NotIsolated
         } else {
             Reach::DoesNotStart
         }
     }
 }
+
+/// The rows of the permissions that reach programs of the computer that have the internet, which protected mode does not cut: X11 (the app can type
+/// in the windows of other programs, a terminal too), the file services (network locations), a local service (`sockets_allow`), and a write to the
+/// files that start programs at login (THREAT-MODEL.md, "Protected mode").
+const REACHES_HOST: &[&str] = &[
+    "x11",
+    "gvfs",
+    "socket",
+    "home-all-write",
+    "home-secret-write",
+];
 
 /// The installed package of the app, verified.
 fn installed_opened(appdir: &Path) -> Option<panpak_core::record::Opened> {
@@ -143,6 +168,7 @@ fn reported(name: &str, reach: Reach) -> String {
             "{head} {}",
             fill(&tr(m::PROTECTED_NOT_ISOLATED_NOTE), &vals)
         ),
+        Reach::Partial => format!("{head} {}", fill(&tr(m::PROTECTED_PARTIAL_NOTE), &vals)),
         Reach::Kept | Reach::DoesNotStart => head,
     }
 }
@@ -153,6 +179,7 @@ fn internet_off_text(name: &str, reach: Reach) -> String {
     let off = fill(&tr(m::INTERNET_OFF_DONE), &vals);
     match reach {
         Reach::NotIsolated => format!("{off} {}", fill(&tr(m::PROTECTED_NOT_ISOLATED_NOTE), &vals)),
+        Reach::Partial => format!("{off} {}", fill(&tr(m::PROTECTED_PARTIAL_NOTE), &vals)),
         Reach::Kept | Reach::DoesNotStart => off,
     }
 }
@@ -178,9 +205,10 @@ impl Status {
 
     /// The text of the notification: without an update ready it also says that Panpak will fetch the fixed version and that the mode ends by itself.
     fn body(&self) -> String {
-        let body = match self.reach {
-            Reach::Kept => fill(&tr(m::PROTECTED_BODY), &[("name", self.name.clone())]),
-            r => reported(&self.name, r),
+        // With the internet turned back on, the body no longer says that the app runs without it.
+        let body = match (self.reach, self.internet_back_on) {
+            (Reach::Kept, false) => fill(&tr(m::PROTECTED_BODY), &[("name", self.name.clone())]),
+            (r, _) => reported(&self.name, r),
         };
         if self.update.is_some() {
             body
@@ -193,7 +221,7 @@ impl Status {
         let vals = [("name", self.name.clone())];
         match (self.reach, self.internet_back_on) {
             (Reach::Kept, false) => fill(&tr(m::PROTECTED_LINE), &vals),
-            (Reach::Kept, true) => fill(&tr(m::PROTECTED_LINE_NET), &vals),
+            (Reach::Kept | Reach::Partial, true) => fill(&tr(m::PROTECTED_LINE_NET), &vals),
             (r, _) => reported(&self.name, r),
         }
     }
@@ -295,7 +323,7 @@ fn risk(name: &str, reach: Reach) -> String {
     match reach {
         Reach::Kept => format!("{text} {}", tr(m::INTERNET_RISK_PROGRAMS)),
         Reach::NotIsolated => reported(name, reach),
-        Reach::DoesNotStart => text,
+        Reach::Partial | Reach::DoesNotStart => text,
     }
 }
 
@@ -551,7 +579,8 @@ pub fn cmd_start(app_id: &str) -> Result<()> {
         (Kind::Terminal, true) => {
             // Asked once. After an answer, even a "no", the start has the short line only, until a new version is ready.
             let appdir = appdir_of(app_id)?;
-            if already_asked(&appdir, &st) {
+            // An app that does not start here is not asked about the internet: the start ends with its refusal just after.
+            if already_asked(&appdir, &st) || st.reach == Reach::DoesNotStart {
                 eprintln!("panpak: {}", st.line());
             } else if ask_in_terminal(&st) {
                 // Taken again, because the answer may have changed the state (the internet back on, an update done).
@@ -891,11 +920,19 @@ fn doctor_text(st: &Status) -> String {
         (Reach::Kept, true) => m::PROTECTED_DOCTOR_NET,
         (Reach::NotIsolated, _) => m::PROTECTED_DOCTOR_NOT_ISOLATED,
         (Reach::DoesNotStart, _) => m::PROTECTED_DOCTOR_REPORTED,
+        (Reach::Partial, _) => m::PROTECTED_DOCTOR_REPORTED,
     };
-    fill(
+    let text = fill(
         &tr(id),
         &[("name", st.name.clone()), ("id", st.app_id.clone())],
-    )
+    );
+    match st.reach {
+        Reach::Partial => format!(
+            "{text} {}",
+            fill(&tr(m::PROTECTED_PARTIAL_NOTE), &[("name", st.name.clone())])
+        ),
+        _ => text,
+    }
 }
 
 /// The words that `list` puts after the status of an app in protected mode.
@@ -904,7 +941,7 @@ pub fn list_text(reach: Reach, internet_back_on: bool) -> String {
         (Reach::Kept, false) => m::PROTECTED_LIST,
         (Reach::Kept, true) => m::PROTECTED_LIST_NET,
         (Reach::NotIsolated, _) => m::PROTECTED_LIST_NOT_ISOLATED,
-        (Reach::DoesNotStart, _) => m::PROTECTED_LIST_REPORTED,
+        (Reach::DoesNotStart | Reach::Partial, _) => m::PROTECTED_LIST_REPORTED,
     })
     .into_owned()
 }
@@ -946,6 +983,76 @@ pub fn trust_lines() -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn man(extra: &str) -> Manifest {
+        toml::from_str(&format!(
+            "[app]\nid=\"org.x\"\nname=\"X\"\nversion=\"1\"\nentry=\"x\"\n{extra}[update]\nkey=\"ed25519:{}\"\n",
+            "0".repeat(64)
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn the_reach_follows_the_view_the_rows_and_the_origin() {
+        let origin = format!(
+            "[origin]\nconverted_from=\"X.AppImage\"\nversion=\"1\"\nsha256=\"{}\"\nsigned_by_upstream=false\n",
+            "ef".repeat(32)
+        );
+        let never = || -> usize {
+            panic!("the tree is read only for a package that may start without the view")
+        };
+        // In the view.
+        assert_eq!(Reach::classify(true, &man(""), never), Reach::Kept);
+        assert_eq!(
+            Reach::classify(true, &man("[permissions]\nprinting=true\n"), never),
+            Reach::Kept
+        );
+        for p in [
+            "x11=true\n",
+            "gvfs=true\n",
+            "sockets_allow=[\"/run/docker.sock\"]\n",
+            "[[permissions.home_paths]]\npath=\".\"\naccess=\"rw\"\n",
+            "[[permissions.home_paths]]\npath=\".config/autostart\"\naccess=\"rw\"\n",
+        ] {
+            assert_eq!(
+                Reach::classify(true, &man(&format!("[permissions]\n{p}")), never),
+                Reach::Partial,
+                "{p}"
+            );
+        }
+        // The wide home keeps the start files read-only: the app writes no program that starts later.
+        for h in ["ro", "rw"] {
+            assert_eq!(
+                Reach::classify(true, &man(&format!("[permissions]\nhome=\"{h}\"\n")), never),
+                Reach::Kept,
+                "{h}"
+            );
+        }
+        assert_eq!(
+            Reach::classify(true, &man("[permissions]\nhost=\"always\"\n"), never),
+            Reach::NotIsolated
+        );
+        // Without the view: a converted package that starts without it, or nothing.
+        assert_eq!(
+            Reach::classify(false, &man(&origin), || 0),
+            Reach::NotIsolated
+        );
+        assert_eq!(
+            Reach::classify(false, &man(&origin), || 1),
+            Reach::DoesNotStart
+        );
+        assert_eq!(Reach::classify(false, &man(""), never), Reach::DoesNotStart);
+        assert_eq!(
+            Reach::classify(
+                false,
+                &man(&format!(
+                    "{origin}[permissions]\ninner_sandbox=\"chromium\"\n"
+                )),
+                never
+            ),
+            Reach::DoesNotStart
+        );
+    }
 
     #[test]
     fn the_actions_follow_the_update_and_the_internet() {
@@ -1015,6 +1122,52 @@ mod tests {
                 x(m::PROTECTED_NOT_ISOLATED_NOTE)
             )
         );
+        // Partial (in the view, with a permission that reaches programs of the computer that have the internet): no "without internet", no
+        // "does not run programs"; the note says why.
+        let partial = format!(
+            "{} {}",
+            x(m::PROTECTED_REPORTED),
+            x(m::PROTECTED_PARTIAL_NOTE)
+        );
+        let pa = Status {
+            reach: Reach::Partial,
+            ..st.clone()
+        };
+        assert_eq!(pa.line(), partial);
+        assert!(pa.body().starts_with(&partial));
+        assert_eq!(
+            doctor_text(&pa),
+            format!(
+                "{} {}",
+                xd(m::PROTECTED_DOCTOR_REPORTED),
+                x(m::PROTECTED_PARTIAL_NOTE)
+            )
+        );
+        assert_eq!(
+            list_text(Reach::Partial, false),
+            tr(m::PROTECTED_LIST_REPORTED)
+        );
+        assert_eq!(risk("X", Reach::Partial), x(m::INTERNET_RISK));
+        assert_eq!(
+            internet_off_text("X", Reach::Partial),
+            format!(
+                "{} {}",
+                x(m::INTERNET_OFF_DONE),
+                x(m::PROTECTED_PARTIAL_NOTE)
+            )
+        );
+        assert!(pa.json().contains("\"reach\":\"partial\""));
+        let pa_on = Status {
+            internet_back_on: true,
+            ..pa.clone()
+        };
+        assert_eq!(pa_on.line(), x(m::PROTECTED_LINE_NET));
+        assert!(!pa_on.body().contains("without internet"));
+        // With the internet turned back on, the body of an app in the view does not say that it runs without it.
+        assert!(
+            back_on.body().starts_with(&x(m::PROTECTED_REPORTED))
+                && !back_on.body().contains("without internet")
+        );
         // Does not start here: only what the author said.
         let ds = Status {
             reach: Reach::DoesNotStart,
@@ -1027,6 +1180,7 @@ mod tests {
             list_text(Reach::DoesNotStart, false),
             tr(m::PROTECTED_LIST_REPORTED)
         );
+        assert_eq!(st.reach, Reach::Kept);
         // No text of protected mode says that the files are safe (English ids: what every catalog translates).
         for id in [
             m::PROTECTED_BODY,
@@ -1047,6 +1201,7 @@ mod tests {
             m::PROTECTED_LIST_REPORTED,
             m::PROTECTED_DOCTOR_NOT_ISOLATED,
             m::PROTECTED_DOCTOR_REPORTED,
+            m::PROTECTED_PARTIAL_NOTE,
         ] {
             assert!(
                 !id.contains("no internet")

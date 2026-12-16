@@ -32,6 +32,8 @@ pub const PROTECTED_REPORTED: &str =
     "The author of {name} reported a serious problem in this version.";
 pub const PROTECTED_NOT_ISOLATED_NOTE: &str = "{name} runs without isolation, so protected mode cannot keep the problem away from your files or from the internet.";
 pub const PROTECTED_LIST_NOT_ISOLATED: &str = "protected mode: it runs without isolation";
+/// For an app in the isolated view whose permissions reach programs of the computer that have the internet (`protected::Reach::Partial`).
+pub const PROTECTED_PARTIAL_NOTE: &str = "{name} can reach other programs of this computer that have the internet, so protected mode cannot keep the problem away from the internet.";
 pub const PROTECTED_LIST_REPORTED: &str = "protected mode until updated";
 pub const PROTECTED_WAITS: &str =
     "Panpak will download the fixed version as soon as it can, and the mode will end by itself.";
@@ -388,6 +390,7 @@ pub const ALL: &[&str] = &[
     PROTECTED_LINE_NET,
     PROTECTED_REPORTED,
     PROTECTED_NOT_ISOLATED_NOTE,
+    PROTECTED_PARTIAL_NOTE,
     PROTECTED_LIST_NOT_ISOLATED,
     PROTECTED_LIST_REPORTED,
     PROTECTED_DOCTOR_NET,

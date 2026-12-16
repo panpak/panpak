@@ -373,6 +373,9 @@ msgstr "{name} funziona senza isolamento, quindi la modalità protetta non può 
 msgid "protected mode: it runs without isolation"
 msgstr "modalità protetta: funziona senza isolamento"
 
+msgid "{name} can reach other programs of this computer that have the internet, so protected mode cannot keep the problem away from the internet."
+msgstr "{name} può raggiungere altri programmi del computer che hanno internet, quindi la modalità protetta non può tenere il problema lontano da internet."
+
 msgid "protected mode until updated"
 msgstr "modalità protetta fino all'aggiornamento"
 

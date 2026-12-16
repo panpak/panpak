@@ -16,7 +16,13 @@ pub const FILE: &str = "outside";
 /// `interp::programs_in_tree`), which exists only in the view. The stub refuses every other package there before it asks anything, so only
 /// these are shown as packages that ask, and only these can be allowed.
 pub fn starts_without_view(man: &crate::Manifest, under_t: usize) -> bool {
-    man.origin.is_some() && crate::inner_sandbox::of(man).is_none() && under_t == 0
+    may_start_without_view(man) && under_t == 0
+}
+
+/// The part of `starts_without_view` that the manifest alone decides: a caller counts the programs under `/t` (which reads the tree) only when
+/// this holds.
+pub fn may_start_without_view(man: &crate::Manifest) -> bool {
+    man.origin.is_some() && crate::inner_sandbox::of(man).is_none()
 }
 
 /// Whether the person allowed the app: the file is there, as a regular file (a link does not count).

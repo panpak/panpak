@@ -796,11 +796,15 @@ entered, or was refused, or was staged) is not blocked: the person keeps the app
   in the view, an app with a permission of the level Not isolated (§3.1.14; the whole session bus is one). The client still takes away what is listed
   above, but for such an app no text says that it is kept off the internet or from the programs it downloads: the texts say that it runs without
   isolation and that protected mode cannot keep the problem away from the files or from the internet, also next to "The internet is off again"; the
-  window of the risk says the same. For an app that does not start on this system (no view, and not a package that starts without it) the texts say
+  window of the risk says the same. An app in the view with a permission that reaches programs of the computer that have the internet (X11, the file
+  services of the system, a local service of `sockets_allow`, a write to the files that start programs, §3.1.14) is treated the same way for the
+  internet: its texts do not say that it is kept off the internet or from the programs it downloads, they say that it can reach other programs of the
+  computer that have the internet. Printing is not counted: the app sends print jobs only, to the printers set up on the computer. With the internet
+  turned back on, no text says that the app runs without it. For an app that does not start on this system (no view, and not a package that starts without it) the texts say
   only that the author reported a serious problem. No text of protected mode says that the files of the person are safe: the app keeps the folders it
-  was given. `panpak protected --json` gives this as `reach` (`kept`, `not-isolated`, `does-not-start`). A converted package gets a floor as any other:
-  from a package of the app, signed with the key of the app, that the client sees (above), and `convert --previous` carries the floor of the package
-  it continues;
+  was given. `panpak protected --json` gives this as `reach` (`kept`, `partial`, `not-isolated`, `does-not-start`). A converted package gets a floor as any other:
+  from a package of the app, signed with the key of the app, that the client sees (above), and `convert` carries the floor of the package it
+  continues (`--previous`, or else the installed package of the app signed with the same key);
 - the state is shown in `panpak list`, `panpak doctor` and as JSON by `panpak protected --json [<app-id>]` (the state, whether an update is ready and the
   permissions it asks for, the actions the person has, and the texts in the language of the person); the actions are `panpak protected-action <update |
   internet-on | internet-off>`. The commands `panpak update` and `panpak allow-internet` stay for scripts and are not what a message tells a person to

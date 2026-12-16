@@ -7274,7 +7274,8 @@ fn perm_style() -> panpak_core::permissions::Style {
 }
 
 /// Whether the installed app of this id has the consent to start without the isolated view (`panpak allow`, or a yes at a start): the
-/// consent holds through updates, so a package of the same id is shown with it.
+/// consent holds through updates, so `inspect <id>`, `install` and `update` of a package of the same id show it; `inspect` of a package file
+/// does not, as the stub keeps the consent only for a start of the installed app.
 fn allowed_outside(app_id: &str) -> bool {
     panpak_core::validate_app_id(app_id).is_ok()
         && store_dir().is_ok_and(|s| panpak_core::outside::is_allowed(&s.join("apps").join(app_id)))

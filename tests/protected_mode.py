@@ -274,6 +274,8 @@ def main():
         state = json.loads(lab.cli('protected', '--json', ID).stdout)
         assert state['protected'] and state['kind'] == 'terminal' and state['floor'] == 2 and state['revision'] == 1, state
         assert state['update'] is None and state['actions'] == ['internet_on'] and 'protected mode' in state['texts']['title'] and 'serious problem' in state['texts']['body'], state
+        # In the view, with no permission that reaches other programs: protected mode keeps the internet away, and the texts say so.
+        assert state['reach'] == 'kept' and 'runs without internet' in state['texts']['body'], state
         assert [s['id'] for s in json.loads(lab.cli('protected', '--json').stdout)] == [ID]
         # With no view it does not start in protected mode either (PANPAK-E2009), and the line of protected mode says only what the author reported:
         # not that it runs without isolation, nor that it is kept off the internet (PANPAK-FORMAT.md §3.1.10).
@@ -319,7 +321,8 @@ def main():
         rep, _ = lab.start()
         expect(rep, host='ok', loop='ok', written='deny', arrived=everything, open='ok')
         assert 'turned the internet back on' in lab.cli('list').stdout
-        assert json.loads(lab.cli('protected', '--json', ID).stdout)['actions'] == ['internet_off']
+        on = json.loads(lab.cli('protected', '--json', ID).stdout)
+        assert on['actions'] == ['internet_off'] and 'without internet' not in on['texts']['body'], on
         lab.cli('allow-internet', '--undo', ID)
         rep, _ = lab.start()
         expect(rep, host='deny', loop='ok', written='deny', arrived=[], opened=[])
