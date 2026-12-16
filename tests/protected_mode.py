@@ -92,7 +92,9 @@ class Lab:
         self.home = work / 'home'
         isolation.require_isolated_home(self.home, work)
         self.home.mkdir(parents=True)
-        self.runtime = isolation.owned_mkdtemp('prot-rt-')
+        # Not below /tmp, as on a real system (/run/user/<uid>): a runtime folder below /tmp is a mount point in the /tmp of the view, which
+        # then keeps a /tmp of its own and says so on stderr (tests/app_dirs.py does the same).
+        self.runtime = isolation.owned_mkdtemp('rt-', dir=work)
         # A fake `xdg-open` that the outer stub finds in its PATH: it records the address it is given.
         self.opened = work / 'opened.txt'
         fake = work / 'fakebin'
@@ -235,12 +237,17 @@ def main():
     if not VIEW:
         print('skipped: protected mode keeps the loopback of the app only in the isolated view (bubblewrap with user namespaces)')
         return
-    work = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / 'target/protected-mode'
+    # A short name: the runtime folder is in it, and its sockets have at most 107 bytes.
+    work = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / 'target/pm'
     if work.exists():
         isolation.require_inside(work, work.parent, 'work')
         isolation.safe_rmtree(work, work.parent)
     work.mkdir(parents=True)
     lab = Lab(work)
+    # The socket of the opener of addresses is made in the runtime folder; a path too long for a Unix socket turns the opener off, and the
+    # refused address that this test checks would then not be said. Said here, not as a later unexpected result.
+    opener = f'{lab.runtime}/panpak/{ID}/open.{2 ** 22}.sock'
+    assert len(opener.encode()) < 108, f'the work folder {work} is too long for the sockets of the runtime folder in it: give a shorter one as the first argument'
     try:
         everything = sorted(n for n, s in lab.udp.items() if s)
         # 1. Not in protected mode: everything the package asked for works, and every datagram arrives.
