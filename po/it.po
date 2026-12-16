@@ -364,11 +364,17 @@ msgstr "{name} è in modalità protetta: senza internet."
 msgid "{name} is in protected mode: you turned the internet back on."
 msgstr "{name} è in modalità protetta: hai riattivato internet."
 
-msgid "The author of {name} reported a serious problem in this version: update it as soon as you can. On this system it runs without isolation, so protected mode cannot keep the problem away from your files or from the internet."
-msgstr "L'autore di {name} ha segnalato un problema grave in questa versione: aggiornala appena puoi. Su questo sistema funziona senza isolamento, quindi la modalità protetta non può tenere il problema lontano dai tuoi file né da internet."
+msgid "The author of {name} reported a serious problem in this version."
+msgstr "L'autore di {name} ha segnalato un problema grave in questa versione."
 
-msgid "protected mode: update it; on this system it runs without isolation"
-msgstr "modalità protetta: aggiornala; su questo sistema funziona senza isolamento"
+msgid "{name} runs without isolation, so protected mode cannot keep the problem away from your files or from the internet."
+msgstr "{name} funziona senza isolamento, quindi la modalità protetta non può tenere il problema lontano dai tuoi file né da internet."
+
+msgid "protected mode: it runs without isolation"
+msgstr "modalità protetta: funziona senza isolamento"
+
+msgid "protected mode until updated"
+msgstr "modalità protetta fino all'aggiornamento"
 
 msgid "Panpak will download the fixed version as soon as it can, and the mode will end by itself."
 msgstr "Panpak scaricherà la versione corretta appena possibile, e la modalità finirà da sola."
@@ -384,6 +390,15 @@ msgstr "modalità protetta: hai riattivato internet; nessun programma scaricato 
 
 msgid "{name} ({id}) is in protected mode: the author reported a serious problem in the installed version. It runs without internet and does not run programs that it downloads. The mode ends when the app is updated."
 msgstr "{name} ({id}) è in modalità protetta: l'autore ha segnalato un problema grave nella versione installata. Funziona senza internet e senza eseguire programmi che scarica. La modalità finisce quando l'app viene aggiornata."
+
+msgid "{name} ({id}) is in protected mode: the author reported a serious problem in the installed version. You turned the internet back on; it does not run programs that it downloads. The mode ends when the app is updated."
+msgstr "{name} ({id}) è in modalità protetta: l'autore ha segnalato un problema grave nella versione installata. Hai riattivato internet; non esegue programmi che scarica. La modalità finisce quando l'app viene aggiornata."
+
+msgid "{name} ({id}) is in protected mode: the author reported a serious problem in the installed version. It runs without isolation, so protected mode cannot keep the problem away from your files or from the internet. The mode ends when the app is updated."
+msgstr "{name} ({id}) è in modalità protetta: l'autore ha segnalato un problema grave nella versione installata. Funziona senza isolamento, quindi la modalità protetta non può tenere il problema lontano dai tuoi file né da internet. La modalità finisce quando l'app viene aggiornata."
+
+msgid "{name} ({id}) is in protected mode: the author reported a serious problem in the installed version. The mode ends when the app is updated."
+msgstr "{name} ({id}) è in modalità protetta: l'autore ha segnalato un problema grave nella versione installata. La modalità finisce quando l'app viene aggiornata."
 
 msgid "Update {name} now? [Y/n]"
 msgstr "Aggiornare {name} ora? [S/n]"

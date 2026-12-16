@@ -7813,7 +7813,8 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
         perms::Enforced::detect(),
         perms::documents_available(),
         under_t,
-        allowed_outside(&man.app.id),
+        // The consent is the installed app's: a package file asks at its own start (PANPAK-FORMAT.md §7.9), so only `inspect <id>` uses it.
+        !given.is_file() && allowed_outside(&man.app.id),
     );
     let mut shown = items.iter();
     for l in &lines {

@@ -791,12 +791,16 @@ entered, or was refused, or was staged) is not blocked: the person keeps the app
   for any; "No" changes nothing; "Yes" updates. Without a window tool the question is a notification with two buttons (§6.10); with no notification service and no portal either, nothing is accepted and the person is told;
 - the menu of the app has, while the mode lasts, the action "Turn the internet back on…" (and "Turn the internet off again…" when it is on), with a
   window that explains the risk;
-- **without the isolated view** (only a package converted from an AppImage starts there, §7.9) the app can reach other programs of the computer
-  (THREAT-MODEL.md KL-4): the client still takes away what is listed above, but no text says that the app is kept off the internet or from the
-  programs it downloads. The texts say that it runs without isolation and that protected mode cannot keep the problem away from the files or from
-  the internet; the window of the risk does not say that the programs it downloads are not run. No text of protected mode says that the files of
-  the person are safe, with or without the view: the app keeps the folders it was given. Such a package is in protected mode only when its
-  `--previous` package, made with `pack`, set a floor (`convert` writes none of its own);
+- **the texts say only what the mode keeps away from that app on this system.** An app that runs without isolation can reach other programs of the
+  computer, which have the internet and the files (THREAT-MODEL.md KL-4): a package converted from an AppImage without the isolated view (§7.9), and,
+  in the view, an app with a permission of the level Not isolated (§3.1.14; the whole session bus is one). The client still takes away what is listed
+  above, but for such an app no text says that it is kept off the internet or from the programs it downloads: the texts say that it runs without
+  isolation and that protected mode cannot keep the problem away from the files or from the internet, also next to "The internet is off again"; the
+  window of the risk says the same. For an app that does not start on this system (no view, and not a package that starts without it) the texts say
+  only that the author reported a serious problem. No text of protected mode says that the files of the person are safe: the app keeps the folders it
+  was given. `panpak protected --json` gives this as `reach` (`kept`, `not-isolated`, `does-not-start`). A converted package gets a floor as any other:
+  from a package of the app, signed with the key of the app, that the client sees (above), and `convert --previous` carries the floor of the package
+  it continues;
 - the state is shown in `panpak list`, `panpak doctor` and as JSON by `panpak protected --json [<app-id>]` (the state, whether an update is ready and the
   permissions it asks for, the actions the person has, and the texts in the language of the person); the actions are `panpak protected-action <update |
   internet-on | internet-off>`. The commands `panpak update` and `panpak allow-internet` stay for scripts and are not what a message tells a person to

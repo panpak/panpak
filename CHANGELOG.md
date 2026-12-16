@@ -24,10 +24,11 @@
   kernel below Landlock V6, with what is missing: "the kernel of this system (older than Linux 6.12) lacks a protection that keeps the
   app away from some services of your session". A converted package whose programs name the tree at `/t` (an interpreter relative to
   the working folder, rewritten by `convert`) does not start without the view. Protected mode no longer says "Your files are safe"
-  (the app keeps the folders it was given); without the view its texts no longer say that the app is kept off the internet or from
-  the programs it downloads: "The author of {name} reported a serious problem in this version: update it as soon as you can. On this
-  system it runs without isolation, so protected mode cannot keep the problem away from your files or from the internet."
-  (PANPAK-FORMAT.md §3.1.10).
+  (the app keeps the folders it was given), and its texts say only what it keeps away from that app on this system: for an app that
+  runs without isolation (a converted package without the view, or a permission of the level Not isolated in the view) "{name} runs
+  without isolation, so protected mode cannot keep the problem away from your files or from the internet", also after "The internet is
+  off again"; for an app that does not start here only that the author reported a serious problem. `panpak protected --json` gives it as
+  `reach`. `inspect` of a package file no longer uses the consent of the installed app (PANPAK-FORMAT.md §3.1.10).
 
 - **Without the isolated view, `install` and `inspect` no longer say what an app cannot do; below Landlock V9 the bus is no longer
   "none"** (THREAT-MODEL.md KL-4). Below V9 every app can connect to the session bus by its path, and through it ask the user's systemd to

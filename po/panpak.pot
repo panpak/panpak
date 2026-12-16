@@ -406,13 +406,13 @@ msgstr ""
 msgid "The app was stopped by the system."
 msgstr ""
 
+msgid "The author of {name} reported a serious problem in this version."
+msgstr ""
+
 msgid "The author of {name} reported a serious problem in this version. Until you update, it runs without internet."
 msgstr ""
 
 msgid "The author of {name} reported a serious problem in this version. With the internet on, the problem can be used against you, for example to send your files out. This applies only to {name}, it ends when you update, and you can cancel it at any time."
-msgstr ""
-
-msgid "The author of {name} reported a serious problem in this version: update it as soon as you can. On this system it runs without isolation, so protected mode cannot keep the problem away from your files or from the internet."
 msgstr ""
 
 msgid "The file services of your system (GVfs) open network locations, shared folders and drives for the app, outside its sandbox: what they can reach, the app can reach."
@@ -724,10 +724,13 @@ msgstr ""
 msgid "on this system Panpak cannot keep its apps in a space separate from the rest of the computer"
 msgstr ""
 
-msgid "protected mode: no internet and no downloaded programs until updated"
+msgid "protected mode until updated"
 msgstr ""
 
-msgid "protected mode: update it; on this system it runs without isolation"
+msgid "protected mode: it runs without isolation"
+msgstr ""
+
+msgid "protected mode: no internet and no downloaded programs until updated"
 msgstr ""
 
 msgid "protected mode: you turned the internet back on; no downloaded programs until updated"
@@ -877,6 +880,15 @@ msgstr ""
 msgid "{name} ({id}) is in protected mode: the author reported a serious problem in the installed version. It runs without internet and does not run programs that it downloads. The mode ends when the app is updated."
 msgstr ""
 
+msgid "{name} ({id}) is in protected mode: the author reported a serious problem in the installed version. It runs without isolation, so protected mode cannot keep the problem away from your files or from the internet. The mode ends when the app is updated."
+msgstr ""
+
+msgid "{name} ({id}) is in protected mode: the author reported a serious problem in the installed version. The mode ends when the app is updated."
+msgstr ""
+
+msgid "{name} ({id}) is in protected mode: the author reported a serious problem in the installed version. You turned the internet back on; it does not run programs that it downloads. The mode ends when the app is updated."
+msgstr ""
+
 msgid "{name} asks for new permissions, but there is no window to show them to you. To update, open a terminal and type: panpak update {id}"
 msgstr ""
 
@@ -935,6 +947,9 @@ msgid "{name} is updated"
 msgstr ""
 
 msgid "{name} keeps working at version {installed}. To get the new version, update Panpak: {how}."
+msgstr ""
+
+msgid "{name} runs without isolation, so protected mode cannot keep the problem away from your files or from the internet."
 msgstr ""
 
 msgid "{name} started without its web page protection, for this start only."

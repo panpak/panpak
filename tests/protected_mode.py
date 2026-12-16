@@ -275,9 +275,11 @@ def main():
         assert state['protected'] and state['kind'] == 'terminal' and state['floor'] == 2 and state['revision'] == 1, state
         assert state['update'] is None and state['actions'] == ['internet_on'] and 'protected mode' in state['texts']['title'] and 'serious problem' in state['texts']['body'], state
         assert [s['id'] for s in json.loads(lab.cli('protected', '--json').stdout)] == [ID]
-        # With no view it does not start in protected mode either (PANPAK-E2009).
+        # With no view it does not start in protected mode either (PANPAK-E2009), and the line of protected mode says only what the author reported:
+        # not that it runs without isolation, nor that it is kept off the internet (PANPAK-FORMAT.md §3.1.10).
         rep, err = lab.start(masked=True)
         assert 'host' not in rep and 'PANPAK-E2009' in err, (rep, err)
+        assert 'reported a serious problem in this version.' in err and 'without isolation' not in err and 'no internet' not in err, err
         print('  below the floor: no host TCP, UDP, DNS, IPv6 or address; loopback works; no written program; one line without an instruction; list, doctor and `protected --json` say it: ok')
 
         # 3. A program of the terminal, started from an interactive terminal: the question, one key, no Enter.

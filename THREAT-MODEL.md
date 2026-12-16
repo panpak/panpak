@@ -772,10 +772,13 @@ properties filter and the category `camera` are implemented; `remote_desktop` is
 - **A version below the floor of its author (protected mode, spec §3.1.10)**: it is not blocked. It runs with **no network but its own loopback**: in
   the isolated view this is the network namespace of an app with no network permission, so no TCP, UDP (DNS and QUIC too), IPv6 or other protocol
   leaves it (tested with datagrams that a socket of the test must not receive); **without the view** the filter of the system calls makes every IPv4 and
-  IPv6 socket fail, the loopback of the app included (that test ran with the view masked; since only a converted package starts there, §7.9,
-  and `convert` writes no floor, `tests/protected_mode.py` no longer reaches it). Without the view the app can reach other programs of the
-  computer (KL-4), which have the network and run programs, so there the texts of protected mode do not say that the app is kept off the
-  internet or from the programs it downloads; no text says that the files are safe, with or without the view. It does not run programs that it wrote, and it
+  IPv6 socket fail, the loopback of the app included (unit test of the filter; `tests/protected_mode.py` masks the view with a built package, which
+  no longer starts there, §7.9, so it no longer runs this end to end). An app that runs without isolation can reach other programs of the computer
+  (KL-4), which have the network and run programs: a converted package without the view, and, in the view, an app with a permission of the level Not
+  isolated (the whole session bus is one: through it an app can ask the session to start programs, §2.2; deduced, not measured for protected mode).
+  For such an app the texts of protected mode do not say that it is kept off the internet or from the programs it downloads, also next to "The internet
+  is off again": they say that protected mode cannot keep the problem away from the files or from the internet. For an app that does not start on this
+  system they say only that the author reported a serious problem. No text says that the files are safe. It does not run programs that it wrote, and it
   cannot open addresses (`xdg-open` and OpenURI, tested through the filtered bus too), which would otherwise carry data out in the browser of the person; it fails, and the person is told in one line or one notification, so that a link that does nothing is not a mystery. **Without the view the app can run the `xdg-open` of the system itself: the addresses are not stopped there.** What it does **not** take away: the
   sockets the manifest asks for (D-Bus, portals, the display), what the app can already read and write, and the network of a host service that the app
   reaches through such a socket. The floor must have been seen by this machine (an update check, an install, an update that was refused): a machine that never
