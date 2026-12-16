@@ -1006,15 +1006,22 @@ pub fn tmp_is_full(blocks: u64, free: u64) -> bool {
 /// What the user is told when the `/tmp` of an app is full: a tmpfs of its own with a cap, or the memory of the system's
 /// `/dev/shm`, which other programs use too.
 pub fn tmp_full_message(app: &str, size: u64, shared: bool) -> String {
-    let mib = size / (1024 * 1024);
-    let what = if shared {
-        format!(
-            "it is in the memory of the system's /dev/shm, {mib} MiB, which other programs use too"
-        )
-    } else {
-        format!("{mib} MiB is the most one app may keep there")
+    use panpak_core::{
+        i18n::{fill, tr},
+        messages as m,
     };
-    format!("{app}: its temporary folder /tmp is full ({what}). Programs that write there will fail until it is emptied; large temporary files belong in the folder $TMPDIR points to.")
+    let id = if shared {
+        m::TMP_FULL_SHARED
+    } else {
+        m::TMP_FULL_OWN
+    };
+    fill(
+        &tr(id),
+        &[
+            ("app", app.to_string()),
+            ("mib", (size / (1024 * 1024)).to_string()),
+        ],
+    )
 }
 
 /// One process inside the view that started as `child` (bubblewrap's first child): its root is not the host's.
@@ -1275,17 +1282,23 @@ mod tests {
         assert!(tmp_is_full(65536, 1000), "under 2 percent free is full");
         assert!(tmp_is_full(65536, 0));
         assert!(!tmp_is_full(0, 0), "no size known: nothing to say");
+        // In the language of the session: the name and the size are filled in, the folder the app is told of is named.
         let m = tmp_full_message("Audacity", TMP_SIZE, false);
         assert!(
-            m.contains("Audacity") && m.contains("256 MiB") && m.contains("TMPDIR"),
+            m.contains("Audacity")
+                && m.contains("256 MiB")
+                && m.contains("TMPDIR")
+                && !m.contains('{'),
             "{m}"
         );
         assert!(!m.contains("ENOSPC"), "plain words: {m}");
         let m = tmp_full_message("Audacity", 8 * 1024 * 1024 * 1024, true);
         assert!(
-            m.contains("8192 MiB") && m.contains("/dev/shm") && !m.contains("the most one app"),
-            "the shared /tmp has no cap of its own: {m}"
+            m.contains("8192 MiB") && m.contains("/dev/shm") && !m.contains('{'),
+            "{m}"
         );
+        // The shared /tmp has no cap of its own: its text is not the one of the cap.
+        assert!(!panpak_core::messages::TMP_FULL_SHARED.contains("the most one app"));
     }
 
     #[test]

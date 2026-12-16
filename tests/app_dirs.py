@@ -90,14 +90,17 @@ fc-list 2>/dev/null | grep -c "$HOME/.local/share/fonts/panpak-test-font" | sed 
 
 
 class Lab:
-    def __init__(self, work, long_home=False):
+    def __init__(self, work, long_home=False, runtime_beside=False):
         self.work = work
         # A long home (over 60 bytes): Chromium makes its single-instance socket in TMPDIR, and a Unix socket path holds 107 bytes.
         self.home = (work / ('a-long-name-for-the-home-of-the-user-' + 'x' * 30) if long_home else work) / 'home'
         isolation.require_isolated_home(self.home, work)
         self.home.mkdir(parents=True)
         assert not long_home or len(str(self.home)) > 60
-        self.runtime = isolation.owned_mkdtemp('dirs-rt-')
+        # With `runtime_beside`, not below /tmp, as on a real system (/run/user/<uid>): a runtime folder below /tmp is a mount point in the
+        # /tmp of the view, which then cannot be the shared /tmp of the app. It is in the work folder, whose path must stay short: the sockets of
+        # the session and of the view are in it (a Unix socket path holds 107 bytes).
+        self.runtime = isolation.owned_mkdtemp('rt-', dir=work) if runtime_beside else isolation.owned_mkdtemp('dirs-rt-')
         self.env = {'PATH': os.environ['PATH'], 'HOME': str(self.home), 'XDG_RUNTIME_DIR': self.runtime, 'PANPAK_TEST_REAL_HOME': str(self.home)}
         # A private session bus for the app to (not) find, and fake agent variables.
         self.bus_address = f'unix:path={self.runtime}/bus'
@@ -206,7 +209,7 @@ def main():
         subprocess.run(['chmod', '-R', 'u+w', str(work)], check=True)
         isolation.safe_rmtree(work, work.parent)
     work.mkdir(parents=True)
-    lab = Lab(work, long_home=True)
+    lab = Lab(work, long_home=True, runtime_beside=True)
     h = lab.home
     # The user's own files: theme, a secret, icons, notes, a font, an old app folder.
     (h / '.config/gtk-3.0').mkdir(parents=True)

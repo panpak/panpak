@@ -111,10 +111,10 @@ def require_inside(path, work, what='path'):
         raise SystemExit(f'refusing to start: {what} {path} is not inside the work directory {work}')
 
 
-def owned_mkdtemp(prefix):
+def owned_mkdtemp(prefix, dir=None):
     """A short-path temporary directory (Unix socket paths are limited to 108
-    bytes) that `safe_rmtree` may delete from any process."""
-    d = tempfile.mkdtemp(prefix=prefix)
+    bytes) that `safe_rmtree` may delete from any process; in `dir` when given."""
+    d = tempfile.mkdtemp(prefix=prefix, dir=dir)
     (Path(d) / OWNED_MARK).write_text(str(os.getpid()))
     return d
 

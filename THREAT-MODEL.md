@@ -368,6 +368,17 @@ shared and RW, so no per-path X11 deny is promised by default.
 Warning at install and at every start: X11 allows observing other apps'
 input and screen. Proven with real `xdpyinfo` on Xvfb and XWayland:
 default refused, opt-in works; signals to the parent still denied.
+Known limit: an app with `x11 = true` and the network reaches the abstract
+sockets of the host, also in the isolated view, as Flatpak with
+`--share=network` does (abstract sockets belong to the network namespace).
+Among them is the socket of the session manager (ICE): the app reaches it,
+but ksmserver (Plasma 6.8.2) and gnome-session 46 refuse its registration
+without the cookie of the session, which is not in the view, so it leaves
+no command for the next login (measured, with the view:
+`docs/bench-data/x11-ice-2026-12-15/`). Keeping the scope for every app
+with `DISPLAY` given as a path works with libxcb 1.17 (Fedora 45), not
+with libxcb 1.15 (Ubuntu 24.04), which tries the abstract socket first:
+it is not done.
 
 - **X11**: the X11 protocol does not isolate clients (keylogging,
   screenshots, input injection across windows of the same server).
@@ -1045,9 +1056,13 @@ Status of the project: pre-beta.
   predictable names. On Landlock V9 the sockets in it can be reached (measured: the X server and the session manager). In the view it is
   shared among the copies of the same app: a folder of the system's `/dev/shm` (`panpak-<uid>-tmp/<id>`, private to the person), so
   their single-instance pipes and sockets meet, as they do without the view; the last copy to end empties it. No other app in the view
-  sees it. An app without the view (only a converted app that the person allowed, which is not isolated, KL-4) can write the system's
-  `/dev/shm`, and the path is known: it can connect to the single-instance sockets of an app in the view, or put its own there, and it
-  reaches the `/dev/shm` of the apps in the view the same way. It is memory without a cap of its own, as the `/dev/shm` of the app
+  sees it: an app in the view reaches neither the `/tmp` nor the `/dev/shm` of another app (each is a folder of its own, and the view of
+  an app shows only its own). The programs of the person outside the sandbox can write the system's `/dev/shm`, and the path is known: they
+  can connect to the single-instance sockets of an app in the view, or put their own there, and they reach the `/dev/shm` of the apps in
+  the view the same way. An app that is not isolated (a converted app without the view that the person allowed, or an app with a
+  permission of the level Not isolated, KL-4) is such a program. The sandbox keeps the computer safe from the app, not the app from
+  the person's own programs: "not isolated" means as a program installed normally, and Flatpak is the same (its `/tmp` of an app is a
+  folder of the host that the person's programs can write). It is memory without a cap of its own, as the `/dev/shm` of the app
   already was: an app can fill the system's `/dev/shm` (half of the memory by default), and what a copy that was killed left stays in
   memory until the next start of the app, its removal or a restart. A copy can change what is in the folder while another starts, so
   the view makes no mount point in it (the X11 sockets go in a tmpfs of each copy at `/tmp/.X11-unix`; a view that mounts anything

@@ -150,9 +150,13 @@ try:
 except Exception as e:
     out['gio_https'] = 'nogi'
 out['args'] = ' '.join(sys.argv[1:])
-out['x11_dir'] = 'present' if os.path.isdir('/tmp/.X11-unix') else 'absent'
+out['x11_dir'] = ('present' if os.listdir('/tmp/.X11-unix') else 'empty') if os.path.isdir('/tmp/.X11-unix') else 'absent'
 out['run_entries'] = ','.join(sorted(os.listdir('/run')))
-out['rt_entries'] = ','.join(sorted(os.listdir(rt))) if os.path.isdir(rt) else 'none'
+# Without the view Landlock lets the app list the runtime folder only when it is below a folder that the app may read (it used to be in /tmp).
+try:
+    out['rt_entries'] = ','.join(sorted(os.listdir(rt))) if os.path.isdir(rt) else 'none'
+except OSError as e:
+    out['rt_entries'] = f'err{e.errno}'
 
 # /tmp: a file the harness made in the real /tmp (its name is the first argument).
 marker = [a for a in sys.argv[1:] if a.startswith('/tmp/')]
@@ -473,7 +477,7 @@ def main():
         isolation.safe_rmtree(work, work.parent)
     work.mkdir(parents=True)
     app_dirs.PROBE = PROBE
-    lab = app_dirs.Lab(work)
+    lab = app_dirs.Lab(work, runtime_beside=True)
     # The runtime folder goes away on every way out: normal end, a failed check, an error before the try below.
     atexit.register(teardown, lab)
     h = lab.home
@@ -560,7 +564,8 @@ def main():
                     sock_pipewire='absent', sock_pulse='absent', sock_wayland='ok', sock_journal='ok', sock_journal_devlog='ok', sock_journal_sendto='ok',
                     sock_docker='absent', sock_docker_var='absent', sock_containerd='absent', sock_podman='absent',
                     sock_snapd='absent', sock_libvirt='absent',
-                    x11_dir='absent', tmp_marker='hidden', env_TMPDIR='/var/tmp', env_SQLITE_TMPDIR='/var/tmp',
+                    # The shared /tmp has the empty X11 folder of each copy, a mount point, so that no copy puts a link at that name.
+                    x11_dir='empty', tmp_marker='hidden', env_TMPDIR='/var/tmp', env_SQLITE_TMPDIR='/var/tmp',
                     write_tmpdir='ok', write_data='ok', write_runtime='ok',
                     uid=str(os.getuid()), uid_map=f'{os.getuid()} 0 1')
         if view_here:
@@ -790,7 +795,7 @@ def main():
             lab.env['DISPLAY'] = ':97'
             p = lab.install('')
             _, rep = run_report(lab, [], mask=False)
-            check(rep, x11_dir='absent', sock_x11='absent', home_xauthority='absent')
+            check(rep, x11_dir='empty', sock_x11='absent', home_xauthority='absent')
             p = lab.install('[permissions]\nx11 = true\n')
             assert 'X11 access' in p.stdout and 'abstract Unix sockets stay open' in p.stdout, p.stdout
             _, rep = run_report(lab, [], mask=False)

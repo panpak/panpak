@@ -367,6 +367,9 @@ pub fn how_to_update() -> &'static str {
 }
 
 // `panpak rollback` with no version to go back to: the app was never updated, or the collection took the previous version out (PANPAK-FORMAT.md section 6.10).
+// The notice of a full `/tmp` of an app (PANPAK-FORMAT.md §9.1): the shared folder in the system's `/dev/shm`, or a tmpfs of its own with a cap.
+pub const TMP_FULL_SHARED: &str = "{app}: its temporary folder /tmp is full (it is in the memory of the system's /dev/shm, {mib} MiB, which other programs use too). Programs that write there will fail until it is emptied; large temporary files belong in the folder $TMPDIR points to.";
+pub const TMP_FULL_OWN: &str = "{app}: its temporary folder /tmp is full ({mib} MiB is the most one app may keep there). Programs that write there will fail until it is emptied; large temporary files belong in the folder $TMPDIR points to.";
 pub const ROLLBACK_NOTHING: &str = "There is no earlier version of {name} to go back to. To keep the previous version from the next update on: panpak keep-previous {id}";
 
 /// Every message above, for the template of the translations and its test.
@@ -616,4 +619,6 @@ pub const ALL: &[&str] = &[
     UPDATE_ALL_NO_SWITCH,
     UPDATE_ALL_NO_FORCE_HOST,
     UPDATE_ALL_NO_DESPITE,
+    TMP_FULL_SHARED,
+    TMP_FULL_OWN,
 ];

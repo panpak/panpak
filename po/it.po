@@ -1054,3 +1054,9 @@ msgstr "{name}: senza isolamento su questo sistema (permesso da te il {date}). P
 
 msgid "{name}: without isolation on this system, to be asked at its first start"
 msgstr "{name}: senza isolamento su questo sistema, da chiedere al primo avvio"
+
+msgid "{app}: its temporary folder /tmp is full (it is in the memory of the system's /dev/shm, {mib} MiB, which other programs use too). Programs that write there will fail until it is emptied; large temporary files belong in the folder $TMPDIR points to."
+msgstr "{app}: la sua cartella temporanea /tmp è piena (sta nella memoria di /dev/shm del sistema, {mib} MiB, che usano anche altri programmi). I programmi che ci scrivono non riusciranno finché non viene svuotata; i file temporanei grandi vanno nella cartella indicata da $TMPDIR."
+
+msgid "{app}: its temporary folder /tmp is full ({mib} MiB is the most one app may keep there). Programs that write there will fail until it is emptied; large temporary files belong in the folder $TMPDIR points to."
+msgstr "{app}: la sua cartella temporanea /tmp è piena ({mib} MiB è il massimo che un'app può tenerci). I programmi che ci scrivono non riusciranno finché non viene svuotata; i file temporanei grandi vanno nella cartella indicata da $TMPDIR."

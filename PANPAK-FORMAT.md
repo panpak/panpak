@@ -2621,7 +2621,8 @@ local sockets and lock files of Qt and Electron use `TMPDIR`), and `/dev/shm`, t
 system's `/dev/shm`, with its size (Chromium fails with a small one, as in a container with 64 MB), and not in `$XDG_RUNTIME_DIR`, which is small and holds the sockets of the session.
 While the app runs the outer stub looks at `/tmp` every two seconds; when less than 2 percent is free it says so once, in the log and in a notification of the desktop, in plain words (with the size of the file system: the cap of the tmpfs, or the system's `/dev/shm`, which other programs use too). Each copy says it for itself: when the system's `/dev/shm` is full, each running copy of each app in the view says it once.
 The running copies can change what is in the shared `/tmp`, so the view makes no mount point in it: the X11 sockets go in a small tmpfs of
-each copy at `/tmp/.X11-unix`, mounted at every start, so that no copy can put a link at that name; a view that mounts anything else below
+each copy at `/tmp/.X11-unix`, mounted at every start (empty for an app without X11), so that no copy can put a link at that name; a view
+that mounts anything else below
 `/tmp` (a socket of `sockets_allow`, a granted folder there) keeps a `/tmp` of its own. The client opens these folders, checks them and
 empties them through descriptors, never following a link. What a copy that was killed left in `/tmp` stays in memory until the next start
 of the app, `panpak remove`, or a restart of the computer. An app without the view (a converted app the person allowed, §7.9) can write
