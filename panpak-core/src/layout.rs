@@ -22,8 +22,11 @@ pub const VIEW_TMP: &str = "/var/tmp";
 /// - `root`  = `$XDG_DATA_HOME/panpak/userdata/<id>`: the private home of the app, the only folder of its data. It holds
 ///   `.config`, `.local/share` and `.local/state`. In the isolated view it is mounted at the path of the real home;
 ///   without the view it is the `HOME` of the app;
-/// - `cache` = `$XDG_CACHE_HOME/panpak/<id>`, mounted as `~/.cache` in the view; `cache/tmp` is the folder for large
-///   temporary files.
+/// - `cache` = `$XDG_CACHE_HOME/panpak/<id>`, mounted at `/panpak/cache` in the view (`~/.cache` is a link to it); `cache/tmp` is the folder for large
+///   temporary files without the view;
+/// - `view_tmp` = `$XDG_CACHE_HOME/panpak/.tmp/<id>`, the folder for large temporary files in the view (`/var/tmp`). It is
+///   outside the cache, in a folder that no app can see: bubblewrap opens it by path, and a name that the app can change
+///   could be replaced by a link (THREAT-MODEL.md, "Mount points of the view").
 #[derive(Debug, Clone)]
 pub struct AppDirs {
     pub root: PathBuf,
@@ -32,6 +35,7 @@ pub struct AppDirs {
     pub state: PathBuf,
     pub tmp: PathBuf,
     pub cache: PathBuf,
+    pub view_tmp: PathBuf,
 }
 
 /// Paths of the app folders for `id`, from the XDG variables of the caller.
@@ -78,6 +82,11 @@ fn private_dir(path: &Path) -> Result<()> {
 impl AppDirs {
     /// The folders of an app whose private home is `root` and whose cache is `cache`.
     fn below(root: PathBuf, cache: PathBuf) -> AppDirs {
+        // An app id never starts with a dot, so `.tmp` is never the cache of an app.
+        let view_tmp = match (cache.parent(), cache.file_name()) {
+            (Some(p), Some(id)) => p.join(".tmp").join(id),
+            _ => cache.join("tmp"),
+        };
         AppDirs {
             config: root.join(".config"),
             data: root.join(".local").join("share"),
@@ -85,6 +94,7 @@ impl AppDirs {
             tmp: cache.join("tmp"),
             root,
             cache,
+            view_tmp,
         }
     }
 

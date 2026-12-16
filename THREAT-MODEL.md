@@ -149,7 +149,7 @@ with a HOME outside their work directory and never delete outside it
 Each app has its own home (spec §9.1), created with mode 0700 outside the store:
 `$XDG_DATA_HOME/panpak/userdata/<id>/{.config,.local/share,.local/state}` and the cache
 `$XDG_CACHE_HOME/panpak/<id>`. In the isolated view the private home is mounted at the path of
-the real home and the cache as `~/.cache`; `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` and `XDG_CACHE_HOME` name
+the real home and the cache at `/panpak/cache`, with `~/.cache` a link to it (§2.6); `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` and `XDG_CACHE_HOME` name
 the folders there, and these are the only writable places besides `/tmp` (a tmpfs of the view with a size cap of 256 MiB) and the `rw` home paths of the manifest. Without
 the view `HOME` is the private home. The old `~/.local/share/<id>` is not touched and not writable. What the app
 writes in its home is its own data: it cannot reach the real home, so a program it starts finds only that. The user's fonts,
@@ -165,8 +165,8 @@ be a program (a script, a binary): the view does not stop it from being run (§3
 - `panpak data clear` deletes only the two roots, follows no link and refuses a
   root that is a link.
 
-The user's folders are mounted as they are, read-only: there is no copy of them in the private home (the mount points are
-empty), no upper layer, and so no memory an app could fill by writing there. A file the user changes while a running app has it open
+The user's folders are mounted as they are, read-only: there is no copy of them in the private home (it holds links to the
+mounts, §2.6), no upper layer, and so no memory an app could fill by writing there. A file the user changes while a running app has it open
 may be seen half changed, as for any program that reads a file that is being written. The mounts show what is in the folder
 of the user at the time, so what is in them is as private as the folder: the settings of the theme can reveal which software the user
 runs and hold no secret (`gtk-3.0/bookmarks` and `servers`, which list what the user has been doing, are empty files).
@@ -346,6 +346,35 @@ then call `PermissionStore.DeletePermission` for the app and revoke its document
   `fuzz_receiver`; tests: the receiver runs, serves, and shows its confinement in `/proc`; the actor against a hostile receiver.
 - **System font cache.** `/var/cache/fontconfig` is read-only in the view, which makes the first start with an empty private
   font cache 9 times faster (446 ms to 48 ms with `fc-match`); read-only, so an app cannot poison the cache of other apps.
+
+### 2.6 Mount points of the view (tested in tests/view.py and the unit tests of the stub)
+
+**The invariant.** Bubblewrap never makes a mount point by following a symbolic link that an app can write. Every mount point of the view is in a
+tree that no app can have changed: a file system that bubblewrap makes new in the same call (the root of the view, `/run`, `/tmp`, `/var`, the runtime
+folder) or a read-only folder of the system. The sources of the mounts are paths of the user or of the store, never inside the private folders of an app.
+The stub, bubblewrap and the inner stub never resolve a name that an app can change on their way to the inner stub, the tree, the program or a
+Landlock rule.
+
+**The defect (closed by this rule).** Up to 2026-12-16 the view made the mount points of the home (the environment of the user, the grants, a file
+opened with `panpak open`, the tree, the farm and the stub when the store is in the home, the cache) inside the private home of the app, which the app
+and its running copies can change, and the source of `/var/tmp` was a folder inside the cache of the app. A link that the app left at one of those
+places was followed by bubblewrap 0.9.0 at the next start, and an empty read-only file was made at its target outside the private home (bubblewrap 0.13.1
+refuses a link at the place of a mount point, and the app did not start). A running copy that put a link in the place of the source of `/var/tmp` made
+some of the later starts mount the folder that the link led to, with bubblewrap 0.9.0 and with 0.13.1: the source is opened by path, on every version.
+Measured on Ubuntu 24.04 and Fedora 45: `docs/bench-data/view-mount-points-2026-12-16/`.
+
+**The fix.** Every mount that the app finds in its home is made at the same path below `/panpak/home`, and the cache at `/panpak/cache`, in the root of
+the view, which is read-only at the end (PANPAK-FORMAT.md §9.2, "Mount points"). Before bubblewrap runs, the stub makes in the private home a symbolic
+link to each mount at its usual place, through descriptors: it never enters a folder on the way that is a link, and creates, opens or removes nothing
+through a link. The links only show the app where its mounts are; the stub starts the inner stub, gives the tree and the program, and makes the Landlock
+rules from the paths below `/panpak`, and refuses to start when the stub or the tree would be reached through the private home. A mount that would be
+strictly inside a folder that the app may write by a grant is not made (the grant shows that place). The folder of the large temporary files of the view
+(the source of `/var/tmp`) is `$XDG_CACHE_HOME/panpak/.tmp/<id>`, outside the cache of the app, in a folder that no app sees. The rights of Landlock are
+those that the home gave before. An app that changes its links (another copy of it included) changes only what it sees itself; at the next start the stub
+puts them back. The tests: the arguments of bubblewrap have no mount point below the home but the home itself and no source inside the private folders
+but those two roots (unit test of `view.rs`); a link at the place of a mount of the home, which leads to a folder of the test, is never followed, in a
+real view (unit test of `view.rs`, `tests/view.py`), and the same check fails on `dea264a`; a link on the way, a link of the app, a mount point of an
+earlier runtime and the app's own files at those places (unit tests of `homelinks.rs`). What remains: KL-47.
 
 ## 3. What the sandbox does NOT guarantee
 
@@ -1147,6 +1176,16 @@ Status of the project: pre-beta.
   the user's own name, from the stub (unit test of `printfilter`, scenario K of `tests/privbus.py`, tried on Ubuntu 24.04 with its cupsd). What remains: with
   no name for the user (an account missing from `/etc/passwd` and no `USER` or `LOGNAME`), the jobs belong to "anonymous". Any program of
   the computer, and an app of Flatpak with `--socket=cups`, can still claim any name. `docs/PRINTING.md`.
+- **KL-47 What the rule on mount points does not cover** (§2.6). (1) The source of a mount is opened by bubblewrap by its path, and a link in it is
+  followed: the stub refuses a source that is, or has above it, a link when it starts, but another program of the user, or another app that may write the
+  folder that holds the source (an `rw` grant of a parent folder in another app, the folder of a file opened with `panpak open` when the grant lets the
+  app rename it), can put a link there between that check and bubblewrap. Opening each source first and giving bubblewrap a descriptor (`--bind-fd`)
+  would close it; that needs bubblewrap 0.10, and Ubuntu 24.04 has 0.9.0. (2) The library path and the arguments of the loader name the store by its
+  path in the home, which leads through the links of the private home: a running copy of the app can change them for a later copy of the same app, which then loads
+  what the running copy chose. Both are copies of one app with the same permissions and the same private home; a later copy started with a file of
+  `panpak open` has that file too, and the earlier copy can reach it this way. (3) A link whose mount a start does not make (a grant taken back, a file opened
+  once) stays in the private home and leads to nothing: the app finds no file there. (4) An app can replace the link to a single file of the
+  environment of the user (`kdeglobals`, `Trolltech.conf`) by a file of its own, which it sees until its next start; the user's file comes back then.
 - **KL-33 An app with `gvfs` can write the folder of the installer when a share of it is mounted.** The folder of the
   installer (`~/.local/share/panpak`: the store, the trees, the packages and the state) is not in the view of any app,
   and Landlock refuses it. But an app with the permission `gvfs` asks `gvfsd`, a process of the session that the sandbox

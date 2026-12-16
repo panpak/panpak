@@ -27,6 +27,7 @@ mod camera;
 mod chooser;
 mod dbus_layer;
 mod envprobe;
+mod homelinks;
 mod opener;
 mod probe;
 mod pyccache;
@@ -4176,8 +4177,8 @@ fn check_farm(tree: &Path, farm: &Path, root_hex: &str) -> Result<()> {
 fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
     let perms = ctx.man.permissions.as_ref();
     let x11 = perms.is_some_and(|p| p.x11 == Some(true));
-    // `/tmp` of the view is a small tmpfs (memory, with a cap). TMPDIR is the folder for large temporary files, on disk, in the cache of the
-    // app (`~/.cache/tmp` in the view): `real_main` set it from the folders as the view shows them.
+    // `/tmp` of the view is a small tmpfs (memory, with a cap). TMPDIR is the folder for large temporary files, on disk, outside the cache of
+    // the app (`AppDirs::view_tmp`), at `/var/tmp` in the view.
     // Sockets: the ones the manifest lists and the ones every app gets. Only existing ones.
     let mut sockets = Vec::new();
     for s in perms
@@ -4376,7 +4377,7 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         .and_then(|(rt, dirs)| {
             match sharedtmp::prepare(
                 &rt.join("panpak").join(&ctx.man.app.id),
-                &dirs.tmp,
+                &dirs.view_tmp,
                 &sharedtmp::system_shm(&ctx.man.app.id)
                     .unwrap_or_else(|| rt.join("panpak").join(&ctx.man.app.id).join("shm")),
                 &panpak_core::stalelocks::in_use_marker(dirs),
@@ -4434,7 +4435,7 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         hidden: ctx.hidden.clone(),
         tmp_size: view::TMP_SIZE,
         watch_tmp: Some(ctx.man.app.name.clone()),
-        var_tmp: app_dirs.as_ref().map(|d| d.tmp.clone()),
+        var_tmp: app_dirs.as_ref().map(|d| d.view_tmp.clone()),
         shared_shm: shared.as_ref().map(|s| s.shm.clone()),
         mounts,
         symlinks,
@@ -4457,16 +4458,56 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         stub,
         fd: -1,
     };
-    // Landlock inside the view also lets the app write in its runtime folder (a tmpfs of its own). The two roots of the
-    // app are the home (with the cache in it) there.
+    // The links of the private home to the mounts of the view (`view::HomeLink`): made through descriptors, never through a link. They are only
+    // for the app: from here on the stub and the inner stub use the paths below the folder of the mounts (`plan.place`), never those links.
+    if let Some((_, dirs)) = private.as_ref() {
+        for l in plan.home_links() {
+            let base = if l.in_cache { &dirs.cache } else { &dirs.root };
+            match homelinks::make(base, &l) {
+                Ok(homelinks::Made::Done) => {}
+                Ok(homelinks::Made::Moved(to)) => eprintln!(
+                    "panpak: {} was in the place of a mount of the view: moved to {}",
+                    base.join(&l.rel).display(),
+                    to.to_string_lossy()
+                ),
+                Ok(homelinks::Made::Skipped(why)) => eprintln!(
+                    "panpak: ~/{}{} is not linked to the view: {why}",
+                    if l.in_cache { ".cache/" } else { "" },
+                    l.rel.display()
+                ),
+                Err(e) => eprintln!(
+                    "panpak: WARNING: ~/{}{}: link to the view not made: {e}",
+                    if l.in_cache { ".cache/" } else { "" },
+                    l.rel.display()
+                ),
+            }
+        }
+    }
+    // A path inside the private folders of the app that is not a mount is left out of the rules: the roots already cover it, and its names are
+    // the app's to change.
+    let seen = |p: &Path| plan.seen(p);
+    // Bubblewrap starts the inner stub, and the inner stub reads the tree, from their mounts: never through a name of the private home.
+    ensure!(
+        seen(&plan.stub).is_some() && seen(ctx.tree).is_some(),
+        "the stub or the tree of the app is in the private home of the app and is not mounted in the view"
+    );
+    // Landlock inside the view also lets the app write in its runtime folder (a tmpfs of its own). The roots of the app there are the home, its
+    // cache and the folder of the mounts of the home (THREAT-MODEL.md, "Mount points of the view"): the rules are the same as when those mounts
+    // were inside the home.
     let mut job_rw: Vec<PathBuf> = ctx
         .access
         .rw
         .iter()
         .filter(|p| !is_root(p))
-        .cloned()
+        .filter_map(|p| seen(p))
         .collect();
     job_rw.extend(private.as_ref().map(|(h, _)| h.clone()));
+    if private.is_some() {
+        job_rw.push(PathBuf::from(view::CACHE_MOUNT));
+        if plan.home_links().len() > 1 {
+            job_rw.push(PathBuf::from(view::HOME_MOUNTS));
+        }
+    }
     // TMPDIR: the folder on disk is mounted at /var/tmp (not in `access`: a grant there would bind the host's /var/tmp), and a rule is by path.
     job_rw.extend(
         private
@@ -4475,8 +4516,8 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
     );
     job_rw.extend(ctx.runtime_dir.map(Path::to_path_buf));
     // With X11 access the app reads the Xauthority file, which is put back into the view above.
-    let mut job_ro = ctx.access.ro.clone();
-    job_ro.extend(xauthority);
+    let mut job_ro: Vec<PathBuf> = ctx.access.ro.iter().filter_map(|p| seen(p)).collect();
+    job_ro.extend(xauthority.as_deref().and_then(seen));
     if let Some(q) = ctx.theme.take() {
         if let Some(theme) = gtk_dark_theme(Some(q)) {
             cmd.env("GTK_THEME", theme);
@@ -4486,7 +4527,7 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
     let parts = view::Job::command_of(cmd)?;
     let job = view::Job {
         version: view::JOB_VERSION,
-        tree: ctx.tree.to_path_buf(),
+        tree: plan.place(ctx.tree),
         manifest: ctx.man.clone(),
         rw: job_rw,
         ro: job_ro,
@@ -4496,6 +4537,7 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
             .iter()
             .cloned()
             .chain(dbus.iter().flat_map(|l| l.landlock_sockets.iter().cloned()))
+            .filter_map(|p| seen(&p))
             .collect(),
         allow_unfiltered: ctx.allow_unfiltered,
         home_list: ctx.access.home_list.clone(),
@@ -4504,12 +4546,14 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
             .runtime_dir
             .map(|rt| vec![rt.join(opener::BIN_DIR)])
             .unwrap_or_default(),
-        open: ctx.open.map(|(p, g)| view::JobOpen {
-            path: p.clone(),
-            write: g.write,
-            rename: g.rename,
+        open: ctx.open.and_then(|(p, g)| {
+            seen(p).map(|path| view::JobOpen {
+                path,
+                write: g.write,
+                rename: g.rename,
+            })
         }),
-        program: parts.program,
+        program: plan.place(&parts.program),
         args: parts.args,
         env_set: parts.env_set,
         env_remove: parts.env_remove,
@@ -8937,6 +8981,7 @@ mod tests {
             state: root.join("state"),
             tmp: root.join("tmp"),
             cache: root.join("cache"),
+            view_tmp: root.join("view-tmp"),
         };
         for p in [&d.config, &d.data, &d.state, &d.tmp, &d.cache] {
             fs::create_dir_all(p).unwrap();

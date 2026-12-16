@@ -1266,6 +1266,25 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
         Ok(r) => problems.extend(r.failures),
         Err(e) => problems.push(e.to_string()),
     }
+    // And the folder for large temporary files of the view (`AppDirs::view_tmp`, PANPAK-FORMAT.md §9.6 step 5): only temporary files, so it goes
+    // with the app.
+    if let Some(tmp) = ctx
+        .cache
+        .as_ref()
+        .and_then(|c| c.open_dir_opt(OsStr::new(".tmp")).ok().flatten())
+    {
+        if let Ok(Some(_)) = tmp.lstat(OsStr::new(id)) {
+            match tmp.remove_all(OsStr::new(id)) {
+                Ok(r) if r.failed == 0 => {}
+                Ok(r) => problems.push(format!(
+                    "{}: {}",
+                    dirs.view_tmp.display(),
+                    r.failures.join("; ")
+                )),
+                Err(e) => problems.push(format!("{}: {e}", dirs.view_tmp.display())),
+            }
+        }
+    }
 
     let ver = facts
         .version

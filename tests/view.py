@@ -550,6 +550,23 @@ def main():
             print('view, plain app: ok (', rep['run_entries'], '| runtime:', rep['rt_entries'], ')')
             assert rep['dns'] == 'fail', 'name resolution works for an app with no network'
             print('no network: no interface but lo, no datagram or connection reached the host, no name resolution')
+            # THREAT-MODEL.md, "Mount points of the view": nothing is mounted inside the private home, and a link left at the place of a mount is
+            # never followed. The link leads to a folder of the test inside the private home of the app (inside the work folder of the test).
+            data = h / '.local/share/panpak/userdata' / app_dirs.ID
+            plant = data / 'plant'
+            plant.mkdir()
+            stubs = sorted((data / '.local/share/panpak/runtimes').glob('*/panpak-stub'))
+            assert stubs and all(os.readlink(s).startswith('/panpak/home/') for s in stubs), stubs
+            for s in stubs:
+                s.unlink()
+                s.symlink_to('../../../../../plant/stub')
+            p, rep = run_report(lab, [], mask=False)
+            assert p.returncode == 0, p.stderr
+            check(rep, store_runtime='present', read_gtk='ok')
+            assert not any(plant.iterdir()), f'a mount point was made through a link of the private home: {list(plant.iterdir())}'
+            assert all(os.readlink(s).startswith('/panpak/home/') for s in stubs), [os.readlink(s) for s in stubs]
+            plant.rmdir()
+            print('a link at the place of a mount of the home: not followed')
 
         # 2. The same app where bubblewrap cannot be used: as before the view existed.
         p = masked(lab, BIN_PANPAK(), 'install', '--yes', '--trust-first-key', '--accept-new-permissions',
@@ -676,8 +693,8 @@ def main():
         if view_here:
             _, rep = run_report(lab, [], mask=False)
             check(rep, list_music='1', write_music='ok', list_docs='0', write_docs='err30', list_pics='err2', write_pics='err2')
-            # The home is the private home of the app: the granted folders are in it, the other user folders are not. Empty
-            # mount points of earlier grants stay (Notes, Docs): the app sees empty folders there, never the real ones.
+            # The home is the private home of the app: the granted folders are in it, the other user folders are not. The links of
+            # earlier grants stay (Notes, Docs): they lead to no mount, so the app finds nothing there, never the real ones.
             entries = rep['home_entries'].split(',')
             assert {'Documents', 'Music', '.config', '.local', '.cache'} <= set(entries) and not {'Pictures', 'Videos', 'Downloads', '.ssh'} & set(entries), entries
             assert 'XDG_MUSIC_DIR="$HOME/Music"|' in rep['user_dirs_file'] and 'XDG_PICTURES_DIR="$HOME/"|' in rep['user_dirs_file'], rep['user_dirs_file']
@@ -688,9 +705,10 @@ def main():
         _, rep, err = lab.run()
         assert 'the music folder changed since install' in err, err
         if view_here:
-            # Not granted any more: the folder of the old grant is an empty folder of the private home (its mount point), the
-            # real one with song.txt is not there, and a write goes to the private home.
-            check(rep, list_music='0', list_pics='err2')
+            # Not granted any more: the place of the old grant is a link of Panpak that leads to no mount (THREAT-MODEL.md, "Mount
+            # points of the view"), the real folder with song.txt is not there, and a write there fails.
+            check(rep, list_music='err2', write_music='err2', list_pics='err2')
+            assert os.readlink(h / '.local/share/panpak/userdata' / app_dirs.ID / 'Music') == '/panpak/home/Music'
             assert (h / 'Music/w.txt').read_text() == 'x' and not (h / 'Music/w2.txt').exists()
             check(rep, list_docs='0')
         # A folder that is now a link is refused too.
@@ -735,12 +753,12 @@ def main():
             print('addresses: https and mailto pass, file: and attach are refused, GIO goes through the opener:', rep['gio_https'])
         lab.env['PATH'] = lab.env['PATH'].split(':', 1)[1]
 
-        # 6d. Copies of one app that run together share TMPDIR (a folder of the cache, on disk) and /dev/shm; /tmp is a tmpfs of each copy. A start with no copy alive begins empty, and the last copy to end empties TMPDIR.
+        # 6d. Copies of one app that run together share TMPDIR (a folder on disk, outside the cache of the app) and /dev/shm; /tmp is a tmpfs of each copy. A start with no copy alive begins empty, and the last copy to end empties TMPDIR.
         if view_here:
             lab.install('')
             shared = Path(lab.runtime) / 'panpak' / app_dirs.ID
             shm_dir = Path('/dev/shm') / f'panpak-{os.getuid()}' / app_dirs.ID   # the shared /dev/shm of the copies: in the system's own
-            disktmp = h / '.cache/panpak' / app_dirs.ID / 'tmp'   # TMPDIR of the copies: on disk, in the cache of the app
+            disktmp = h / '.cache/panpak/.tmp' / app_dirs.ID   # TMPDIR of the copies: on disk, outside the cache of the app
             launcher = str(h / '.local/bin' / app_dirs.ID)
             first_err = work / 'first.err'
             first = subprocess.Popen([launcher, '--hold'], env=lab.env, stdout=subprocess.DEVNULL, stderr=first_err.open('wb'))

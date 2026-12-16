@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The folders of an app in the isolated view that its copies share: `/dev/shm` (a folder in
 //! `$XDG_RUNTIME_DIR/panpak/<id>/`) and the folder for large temporary files, `TMPDIR`
-//! (`~/.cache/panpak/<id>/tmp` on disk, `~/.cache/tmp` in the view). The copies of the same app that
+//! (`~/.cache/panpak/.tmp/<id>` on disk, outside the cache of the app; `/var/tmp` in the view). The copies of the same app that
 //! run at the same time share them (their lock files, local sockets and shared memory names meet), no
 //! other app does. `/tmp` itself is not shared: each copy has a tmpfs with a size cap.
 //! A lock file tells whether a copy is alive: the first copy to start, when none is alive, empties

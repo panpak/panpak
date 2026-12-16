@@ -278,10 +278,11 @@ pub fn merge_binds(binds: Vec<Bind>) -> Vec<Bind> {
 const SYSTEM_DIRS: &[&str] = &["usr", "etc", "sys", "nix/store", "gnu/store"];
 
 /// Names at the top of `/` that are never put into the view, even as symbolic links.
-/// `t` is the link to the tree of the app (`panpak_core::interp::TREE_LINK`), made by the view itself.
+/// `t` is the link to the tree of the app (`panpak_core::interp::TREE_LINK`) and `panpak` the folder of the mounts of the home (`HOME_MOUNTS`), both made
+/// by the view itself.
 const HIDDEN_TOP: &[&str] = &[
     "var", "opt", "srv", "mnt", "media", "root", "boot", "snap", "tmp", "run", "dev", "proc",
-    "nix", "gnu", "t",
+    "nix", "gnu", "t", "panpak",
 ];
 
 /// The part of the host that is put into the view: what the app needs of the system, and nothing
@@ -369,6 +370,31 @@ pub struct Layers {
     pub hidden: Vec<PathBuf>,
 }
 
+/// The folder of the view where every mount that the app finds in its home is made: the user's folders of the manifest and the files of `panpak open`,
+/// the environment of the user, the tree and the stub, the sockets, at the same path below this folder as below the home. It is in the root of the
+/// view, a file system that bubblewrap makes new in the same call, so no app can have put a link on the way to one of these mount points; nothing is
+/// mounted inside the private home or the cache of the app. The app reaches each mount through a link at its usual place, which the stub makes
+/// (`ViewPlan::home_links`); the stub, bubblewrap and the inner stub never go through those links (THREAT-MODEL.md, "Mount points of the view").
+pub const HOME_MOUNTS: &str = "/panpak/home";
+
+/// The cache of the app in the view. `~/.cache` in the private home is a link to it.
+pub const CACHE_MOUNT: &str = "/panpak/cache";
+
+/// A link that the stub makes in a private folder of the app, so that the app finds a mount of the view at its usual place in the home.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HomeLink {
+    /// In the cache of the app (`true`), or in its private home.
+    pub in_cache: bool,
+    /// The place of the link below that folder.
+    pub rel: PathBuf,
+    /// Where the link leads: a mount of the view.
+    pub target: PathBuf,
+    /// The place of a layer of the environment of the user (fonts, themes, settings). There, as at every place, the layer wins at each start;
+    /// what the app wrote there (Qt and KDE save `kdeglobals` by a rename, which replaces the link) is set aside quietly, to one name that keeps
+    /// only the last copy, as the writes of the app to a layer never stayed. At any other place, what the app left is moved aside and said.
+    pub env: bool,
+}
+
 /// The size cap of `/tmp` in the view, in bytes (memory; the measurement is in docs/COMPATIBILITY.md).
 pub const TMP_SIZE: u64 = 256 * 1024 * 1024;
 
@@ -390,8 +416,8 @@ pub struct ViewPlan {
     /// The home folder (canonical). It becomes the private home of the app (`private_home`), or an empty tmpfs made read-only after the binds.
     /// None: the home folder is left as `/` shows it (no home, or the home is `/`).
     pub home: Option<PathBuf>,
-    /// The private home of the app and its cache, mounted at `home` and `home/.cache` instead of the empty
-    /// tmpfs. Needs `home`. None: the old shape, an empty home that is sealed read-only.
+    /// The private home of the app and its cache: the home is mounted at `home` instead of the empty tmpfs, the cache at `CACHE_MOUNT` (and
+    /// `~/.cache` is a link to it). Needs `home`. None: the old shape, an empty home that is sealed read-only.
     pub private_home: Option<PrivateHome>,
     /// The environment of the user inside the private home. Only with `private_home`.
     pub layers: Layers,
@@ -402,9 +428,9 @@ pub struct ViewPlan {
     /// Symbolic links made in the view: (target, link).
     pub symlinks: Vec<(PathBuf, PathBuf)>,
     /// `/tmp` is a new tmpfs of the view (never shared with another copy) with this size cap, in bytes: what an app writes there is memory.
-    /// Large temporary files go to `TMPDIR`, on disk (`~/.cache/tmp`).
+    /// Large temporary files go to `TMPDIR`, on disk (`var_tmp`).
     pub tmp_size: u64,
-    /// The folder on disk for large temporary files (`~/.cache/tmp` of the host), mounted as `/var/tmp`: a path that is short whatever the home is
+    /// The folder on disk for large temporary files (`AppDirs::view_tmp`, outside the cache of the app), mounted as `/var/tmp`: a path that is short whatever the home is
     /// (the single-instance socket of Chromium is made in `TMPDIR`, and a Unix socket path holds 107 bytes). None: `/var/tmp` stays empty.
     pub var_tmp: Option<PathBuf>,
     /// The name of the app to name in the notice when its `/tmp` is full; None: nobody watches.
@@ -427,6 +453,138 @@ pub struct ViewPlan {
     pub fd: i32,
 }
 
+impl ViewPlan {
+    /// The home folder, when the view mounts the private home of the app at it.
+    fn private_root(&self) -> Option<&Path> {
+        match (&self.home, &self.private_home) {
+            (Some(h), Some(_)) => Some(h.as_path()),
+            _ => None,
+        }
+    }
+
+    /// A place strictly inside a folder that the app may write by a grant (an `rw` bind, at its own path): what is there is shown by that bind, and a
+    /// mount point there would be a name that the app can change. Such a mount is left out.
+    fn inside_writable(&self, dest: &Path) -> bool {
+        self.binds
+            .iter()
+            .any(|b| b.rw && dest != b.path && dest.starts_with(&b.path))
+    }
+
+    /// The places of the mounts that belong in the private home: every mount whose place is strictly below the home, except the cache and what a
+    /// writable grant already shows. Each is made below `HOME_MOUNTS`. The second value says whether it is part of the environment of the user.
+    fn home_items(&self) -> Vec<(PathBuf, bool)> {
+        let Some(h) = self.private_root() else {
+            return Vec::new();
+        };
+        let env = self
+            .layers
+            .dirs
+            .iter()
+            .chain(&self.layers.files)
+            .map(|m| (m.dest.clone(), true));
+        let other = self
+            .layers
+            .hidden
+            .iter()
+            .chain(&self.sockets)
+            .chain(&self.x11)
+            .chain(self.binds.iter().map(|b| &b.path))
+            .chain(self.mounts.iter().map(|m| &m.dest))
+            .chain(self.symlinks.iter().map(|(_, l)| l))
+            .map(|d| (d.clone(), false));
+        env.chain(other)
+            .filter(|(d, _)| d != h && d.starts_with(h) && d != &h.join(".cache"))
+            .filter(|(d, _)| !self.inside_writable(d))
+            .collect()
+    }
+
+    /// Where the view makes the mount whose place is `p`, and where the stub and the inner stub find it: below `HOME_MOUNTS` for a mount of the
+    /// home, `CACHE_MOUNT` for the cache and what is in it. Any other path is its own place.
+    pub fn place(&self, p: &Path) -> PathBuf {
+        let Some(h) = self.private_root() else {
+            return p.to_path_buf();
+        };
+        let Ok(rel) = p.strip_prefix(h) else {
+            return p.to_path_buf();
+        };
+        // Only plain names below the folder of the mounts, whatever the path held.
+        let clean = |base: &str, r: &Path| -> PathBuf {
+            let mut out = PathBuf::from(base);
+            out.extend(r.components().filter_map(|c| match c {
+                std::path::Component::Normal(n) => Some(n),
+                _ => None,
+            }));
+            out
+        };
+        if rel.as_os_str().is_empty() {
+            p.to_path_buf()
+        } else if self.home_items().iter().any(|(d, _)| p.starts_with(d)) {
+            clean(HOME_MOUNTS, rel)
+        } else if let Ok(r) = rel.strip_prefix(".cache") {
+            clean(CACHE_MOUNT, r)
+        } else {
+            p.to_path_buf()
+        }
+    }
+
+    /// Where the stub and the inner stub find `p` in the view (the paths of the job: the Landlock rules, the program, the opened file), or None when `p`
+    /// is inside a private folder of the app (below the root of the home or of the cache) and is not a mount: such a path is made of names that the app
+    /// can change, and the stub never goes through it. The roots themselves are rules of their own.
+    pub fn seen(&self, p: &Path) -> Option<PathBuf> {
+        let Some(h) = self.private_root() else {
+            return Some(p.to_path_buf());
+        };
+        if !p.starts_with(h) || p == h {
+            return Some(p.to_path_buf());
+        }
+        if p == h.join(".cache") {
+            return Some(PathBuf::from(CACHE_MOUNT));
+        }
+        self.home_items()
+            .iter()
+            .any(|(d, _)| p.starts_with(d))
+            .then(|| self.place(p))
+    }
+
+    /// The links that put the mounts of the home at their usual places: one for the cache, one for each mount that is not inside another one.
+    pub fn home_links(&self) -> Vec<HomeLink> {
+        let Some(h) = self.private_root() else {
+            return Vec::new();
+        };
+        let items = self.home_items();
+        let mut out = vec![HomeLink {
+            in_cache: false,
+            rel: PathBuf::from(".cache"),
+            target: PathBuf::from(CACHE_MOUNT),
+            env: false,
+        }];
+        for (d, env) in &items {
+            if items.iter().any(|(o, _)| o != d && d.starts_with(o)) {
+                continue;
+            }
+            let Ok(rel) = d.strip_prefix(h) else { continue };
+            let (in_cache, rel) = match rel.strip_prefix(".cache") {
+                Ok(r) => (true, r.to_path_buf()),
+                Err(_) => (false, rel.to_path_buf()),
+            };
+            let target = self.place(d);
+            match out
+                .iter_mut()
+                .find(|l| l.in_cache == in_cache && l.rel == rel)
+            {
+                Some(l) => l.env &= env,
+                None => out.push(HomeLink {
+                    in_cache,
+                    rel,
+                    target,
+                    env: *env,
+                }),
+            }
+        }
+        out
+    }
+}
+
 fn os(s: &str) -> OsString {
     OsString::from(s)
 }
@@ -435,7 +593,8 @@ fn os(s: &str) -> OsString {
 pub fn bwrap_args(plan: &ViewPlan) -> Vec<OsString> {
     let mut a = view_args(plan);
     a.push(os("--"));
-    a.push(plan.stub.as_os_str().into());
+    // The stub as the view shows it (below `HOME_MOUNTS` when the store is in the home): never a path through the private home of the app.
+    a.push(plan.place(&plan.stub).into_os_string());
     a.push(os("--panpak-inner"));
     a.push(plan.fd.to_string().into());
     a
@@ -493,7 +652,7 @@ fn view_args(plan: &ViewPlan) -> Vec<OsString> {
     if let Some(t) = &plan.tree_link {
         a.extend([
             os("--symlink"),
-            t.as_os_str().into(),
+            plan.place(t).into_os_string(),
             os(panpak_core::interp::TREE_LINK),
         ]);
     }
@@ -552,36 +711,38 @@ fn view_args(plan: &ViewPlan) -> Vec<OsString> {
     }
     // The home folder is empty; the binds below put back only what the app needs. It comes after
     // /tmp and /run so that a home below them is not hidden again.
+    // A mount that would be strictly inside a folder the app may write by a grant is left out: the grant shows that place already.
+    let shown = |d: &Path| !plan.inside_writable(d);
     match (&plan.home, &plan.private_home) {
-        // The home is the private folder of the app, the cache is `~/.cache`, and the environment of the user comes in as
-        // read-only mounts. Every mount below creates its mount point in the private folder (an empty folder or file).
+        // The home is the private folder of the app, and nothing else is mounted inside it: the cache, the environment of the user and every other
+        // mount of the home are made below `/panpak` (`place`), and the links that lead there are made by the stub (`home_links`).
         (Some(h), Some(p)) => {
             a.extend([
                 os("--bind"),
                 p.data.as_os_str().into(),
                 h.as_os_str().into(),
             ]);
-            a.extend([
-                os("--bind"),
-                p.cache.as_os_str().into(),
-                h.join(".cache").into_os_string(),
-            ]);
-            for m in &plan.layers.dirs {
+            a.extend([os("--bind"), p.cache.as_os_str().into(), os(CACHE_MOUNT)]);
+            for m in plan.layers.dirs.iter().filter(|m| shown(&m.dest)) {
                 a.extend([
                     os("--ro-bind"),
                     m.src.as_os_str().into(),
-                    m.dest.as_os_str().into(),
+                    plan.place(&m.dest).into_os_string(),
                 ]);
             }
-            for f in &plan.layers.files {
+            for f in plan.layers.files.iter().filter(|m| shown(&m.dest)) {
                 a.extend([
                     os("--ro-bind"),
                     f.src.as_os_str().into(),
-                    f.dest.as_os_str().into(),
+                    plan.place(&f.dest).into_os_string(),
                 ]);
             }
-            for f in &plan.layers.hidden {
-                a.extend([os("--ro-bind"), os("/dev/null"), f.as_os_str().into()]);
+            for f in plan.layers.hidden.iter().filter(|d| shown(d)) {
+                a.extend([
+                    os("--ro-bind"),
+                    os("/dev/null"),
+                    plan.place(f).into_os_string(),
+                ]);
             }
         }
         (Some(h), None) => a.extend([
@@ -603,28 +764,32 @@ fn view_args(plan: &ViewPlan) -> Vec<OsString> {
             rt.as_os_str().into(),
         ]);
     }
-    for s in plan.sockets.iter().chain(&plan.x11) {
-        a.extend([os("--bind"), s.as_os_str().into(), s.as_os_str().into()]);
+    for s in plan.sockets.iter().chain(&plan.x11).filter(|s| shown(s)) {
+        a.extend([
+            os("--bind"),
+            s.as_os_str().into(),
+            plan.place(s).into_os_string(),
+        ]);
     }
-    for b in &plan.binds {
+    for b in plan.binds.iter().filter(|b| shown(&b.path)) {
         a.extend([
             os(if b.rw { "--bind" } else { "--ro-bind" }),
             b.path.as_os_str().into(),
-            b.path.as_os_str().into(),
+            plan.place(&b.path).into_os_string(),
         ]);
     }
-    for m in &plan.mounts {
+    for m in plan.mounts.iter().filter(|m| shown(&m.dest)) {
         a.extend([
             os(if m.rw { "--bind" } else { "--ro-bind" }),
             m.src.as_os_str().into(),
-            m.dest.as_os_str().into(),
+            plan.place(&m.dest).into_os_string(),
         ]);
     }
-    for (target, link) in &plan.symlinks {
+    for (target, link) in plan.symlinks.iter().filter(|(_, l)| shown(l)) {
         a.extend([
             os("--symlink"),
             target.as_os_str().into(),
-            link.as_os_str().into(),
+            plan.place(link).into_os_string(),
         ]);
     }
     // Nothing can be created in an empty home folder any more, outside the binds. The private home stays writable.
@@ -1172,6 +1337,10 @@ mod tests {
                     path: "/home/u/Documents".into(),
                     rw: true,
                 },
+                Bind {
+                    path: "/home/u/.local/share/panpak/runtimes/1/panpak-stub".into(),
+                    rw: false,
+                },
             ]),
             mounts: vec![],
             symlinks: vec![],
@@ -1199,6 +1368,151 @@ mod tests {
     fn pos(a: &[String], seq: &[&str]) -> Option<usize> {
         a.windows(seq.len())
             .position(|w| w.iter().zip(seq).all(|(x, y)| x == y))
+    }
+
+    /// The places where bubblewrap makes a mount point or a link, in the order of the arguments.
+    fn mount_points(a: &[String]) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i < a.len() && a[i] != "--" {
+            match a[i].as_str() {
+                "--bind" | "--ro-bind" | "--dev-bind" | "--dev-bind-try" | "--bind-try"
+                | "--ro-bind-try" | "--symlink" => {
+                    out.push(a[i + 2].clone());
+                    i += 3;
+                }
+                "--tmpfs" | "--dev" | "--proc" | "--mqueue" => {
+                    out.push(a[i + 1].clone());
+                    i += 2;
+                }
+                "--remount-ro" | "--size" | "--perms" | "--chdir" => i += 2,
+                _ => i += 1,
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn nothing_is_mounted_inside_the_private_home_or_the_cache() {
+        // THREAT-MODEL.md, "Mount points of the view": bubblewrap makes no mount point below the home (the private home of the app is mounted
+        // there) nor in the cache, and never goes through them to start the inner stub or to link the tree.
+        let mut p = plan();
+        p.sockets.push("/home/u/.local/share/app/socket".into());
+        p.mounts.push(Mount::ro(
+            "/home/u/.Xauthority".into(),
+            "/home/u/.Xauthority".into(),
+        ));
+        p.symlinks.push((
+            "/run/user/1000/bus".into(),
+            "/home/u/.local/share/app/bus".into(),
+        ));
+        p.binds.push(Bind {
+            path: "/home/u/.cache/thumbnails".into(),
+            rw: false,
+        });
+        p.binds.push(Bind {
+            path: "/home/u/Documents/sub/file.txt".into(),
+            rw: false,
+        });
+        let a = strings(&p);
+        let points = mount_points(&a);
+        assert!(points.contains(&"/home/u".to_string()), "{points:?}");
+        for d in &points {
+            assert!(
+                !d.starts_with("/home/u/"),
+                "a mount point inside the private home: {d}\n{a:?}"
+            );
+        }
+        assert!(points.contains(&CACHE_MOUNT.to_string()));
+        assert!(points.contains(&"/panpak/home/.config/gtk-3.0".to_string()));
+        assert!(points.contains(&"/panpak/home/.cache/thumbnails".to_string()));
+        assert!(
+            !points.contains(&"/panpak/home/Documents/sub/file.txt".to_string()),
+            "a file inside a writable grant is shown by the grant, not mounted again"
+        );
+        let cmd = &a[a.iter().position(|x| x == "--").unwrap() + 1];
+        assert_eq!(
+            cmd,
+            "/panpak/home/.local/share/panpak/runtimes/1/panpak-stub"
+        );
+        assert!(
+            pos(
+                &a,
+                &[
+                    "--symlink",
+                    "/panpak/home/.local/share/panpak/trees/abc",
+                    "/t"
+                ]
+            )
+            .is_some(),
+            "{a:?}"
+        );
+        // The sources: only the two private folders themselves come from the folders of the app.
+        let data = "/home/u/.local/share/panpak/userdata/org.example.app";
+        let cache = "/home/u/.cache/panpak/org.example.app";
+        assert_eq!(a.iter().filter(|x| x.starts_with(data)).count(), 1);
+        assert_eq!(a.iter().filter(|x| x.starts_with(cache)).count(), 1);
+    }
+
+    #[test]
+    fn the_links_of_the_home_lead_to_the_mounts() {
+        let mut p = plan();
+        p.binds.push(Bind {
+            path: "/home/u/.cache/thumbnails".into(),
+            rw: false,
+        });
+        p.sockets.push("/home/u/Documents/sock".into());
+        let links = p.home_links();
+        let find = |cache: bool, rel: &str| {
+            links
+                .iter()
+                .find(|l| l.in_cache == cache && l.rel == Path::new(rel))
+        };
+        let l = find(false, ".cache").unwrap();
+        assert_eq!((l.target.as_path(), l.env), (Path::new(CACHE_MOUNT), false));
+        let l = find(false, ".config/gtk-3.0").unwrap();
+        assert_eq!(
+            (l.target.as_path(), l.env),
+            (Path::new("/panpak/home/.config/gtk-3.0"), true)
+        );
+        assert!(find(false, ".config/kdeglobals").unwrap().env);
+        let l = find(false, "Documents").unwrap();
+        assert_eq!(
+            (l.target.as_path(), l.env),
+            (Path::new("/panpak/home/Documents"), false)
+        );
+        assert!(find(false, ".local/share/panpak/trees/abc").is_some());
+        let l = find(true, "thumbnails").unwrap();
+        assert_eq!(l.target, Path::new("/panpak/home/.cache/thumbnails"));
+        // Inside another mount, or inside a writable grant: no link of its own.
+        assert!(find(false, ".config/gtk-3.0/bookmarks").is_none());
+        assert!(find(false, "Documents/sock").is_none());
+        // Where the stub and the inner stub find things: the mounts, never the links of the home.
+        assert_eq!(
+            p.place(Path::new("/home/u/Documents/a.txt")),
+            Path::new("/panpak/home/Documents/a.txt")
+        );
+        assert_eq!(
+            p.place(Path::new("/home/u/.cache/x")),
+            Path::new("/panpak/cache/x")
+        );
+        assert_eq!(
+            p.place(Path::new("/home/u/.cache/thumbnails/t.png")),
+            Path::new("/panpak/home/.cache/thumbnails/t.png")
+        );
+        assert_eq!(
+            p.place(Path::new("/home/u/.config/app.conf")),
+            Path::new("/home/u/.config/app.conf")
+        );
+        assert_eq!(p.place(Path::new("/home/u")), Path::new("/home/u"));
+        assert_eq!(p.place(Path::new("/usr/bin/x")), Path::new("/usr/bin/x"));
+        // Without a private home (the old shape, an empty home of the view) nothing moves.
+        p.private_home = None;
+        assert!(p.home_links().is_empty());
+        assert_eq!(
+            p.place(Path::new("/home/u/Documents")),
+            Path::new("/home/u/Documents")
+        );
     }
 
     #[test]
@@ -1407,19 +1721,19 @@ mod tests {
             &[
                 "--bind",
                 "/home/u/.cache/panpak/org.example.app",
-                "/home/u/.cache",
+                CACHE_MOUNT,
             ],
         )
         .unwrap();
         assert!(home < cache);
-        // The environment of the user: each folder read-only at its own path, then the private files hidden, all inside the
-        // private home, with whatever bubblewrap there is (no overlay option is ever used).
+        // The environment of the user: each folder read-only, below the folder of the mounts of the home at its own path there, then the
+        // private files hidden, with whatever bubblewrap there is (no overlay option is ever used).
         let gtk = pos(
             &a,
             &[
                 "--ro-bind",
                 "/home/u/.config/gtk-3.0",
-                "/home/u/.config/gtk-3.0",
+                "/panpak/home/.config/gtk-3.0",
             ],
         )
         .unwrap();
@@ -1428,7 +1742,7 @@ mod tests {
             &[
                 "--ro-bind",
                 "/home/u/.local/share/icons/Adwaita",
-                "/home/u/.local/share/icons/Adwaita",
+                "/panpak/home/.local/share/icons/Adwaita",
             ],
         )
         .unwrap();
@@ -1438,7 +1752,7 @@ mod tests {
             &[
                 "--ro-bind",
                 "/dev/null",
-                "/home/u/.config/gtk-3.0/bookmarks",
+                "/panpak/home/.config/gtk-3.0/bookmarks",
             ],
         )
         .unwrap();
@@ -1449,7 +1763,7 @@ mod tests {
                 &[
                     "--ro-bind",
                     "/home/u/.config/kdeglobals",
-                    "/home/u/.config/kdeglobals"
+                    "/panpak/home/.config/kdeglobals"
                 ]
             )
             .unwrap()
@@ -1465,17 +1779,21 @@ mod tests {
             &[
                 "--ro-bind",
                 "/home/u/.local/share/panpak/trees/abc",
-                "/home/u/.local/share/panpak/trees/abc",
+                "/panpak/home/.local/share/panpak/trees/abc",
             ],
         )
         .unwrap();
-        let docs = pos(&a, &["--bind", "/home/u/Documents", "/home/u/Documents"]).unwrap();
+        let docs = pos(
+            &a,
+            &["--bind", "/home/u/Documents", "/panpak/home/Documents"],
+        )
+        .unwrap();
         assert!(home < tree && home < docs);
         assert_eq!(
             &a[a.len() - 4..],
             [
                 "--",
-                "/home/u/.local/share/panpak/runtimes/1/panpak-stub",
+                "/panpak/home/.local/share/panpak/runtimes/1/panpak-stub",
                 "--panpak-inner",
                 "7"
             ]
@@ -1578,7 +1896,11 @@ mod tests {
         let a = strings(&plan());
         let t = pos(
             &a,
-            &["--symlink", "/home/u/.local/share/panpak/trees/abc", "/t"],
+            &[
+                "--symlink",
+                "/panpak/home/.local/share/panpak/trees/abc",
+                "/t",
+            ],
         )
         .expect("the link to the tree");
         assert_eq!(a.iter().filter(|s| *s == "/t").count(), 1, "one /t only");
@@ -1909,6 +2231,26 @@ mod tests {
             )],
             hidden: vec!["/home/lh/.config/gtk-3.0/bookmarks".into()],
         };
+        // A file mounted at a place of Panpak in the home, as the stub is when the store is in the home.
+        p.mounts = vec![Mount::ro(
+            env.join("kdeglobals"),
+            "/home/lh/.local/share/panpak/runtimes/1/panpak-stub".into(),
+        )];
+        // THREAT-MODEL.md, "Mount points of the view": a link left at that place, leading to a folder of the test inside the private home, is never
+        // followed. An older view made its mount point through the link (an empty file in that folder), or failed to start with a bubblewrap that
+        // refuses a link there.
+        let plant = data.join("plant");
+        std::fs::create_dir_all(&plant).unwrap();
+        std::fs::create_dir_all(data.join(".local/share/panpak/runtimes/1")).unwrap();
+        std::os::unix::fs::symlink(
+            "../../../../../plant/stub",
+            data.join(".local/share/panpak/runtimes/1/panpak-stub"),
+        )
+        .unwrap();
+        for l in p.home_links() {
+            let base = if l.in_cache { &cache } else { &data };
+            crate::homelinks::make(base, &l).unwrap();
+        }
         // The last check waits for the user to change a theme setting on the host: the running app must see it.
         let script = "set -e\n\
             cd /home/lh\n\
@@ -1920,6 +2262,7 @@ mod tests {
             test \"$(cat .local/share/icons/Adwaita/theme)\" = adwaita\n\
             test ! -e .local/share/icons/hicolor\n\
             test \"$(ls .local/share/icons)\" = Adwaita\n\
+            test \"$(cat .local/share/panpak/runtimes/1/panpak-stub)\" = old\n\
             echo ready\n\
             for i in $(seq 100); do if grep -q 'gtk-theme-name=Dark' .config/gtk-3.0/settings.ini && test -f .config/gtk-3.0/new.ini; then test \"$(cat .config/kdeglobals)\" = old; echo seen; exit 0; fi; sleep 0.1; done\n\
             exit 4\n";
@@ -1976,11 +2319,20 @@ mod tests {
             std::fs::read_to_string(env.join("icons/hicolor/menu")).unwrap(),
             "menu"
         );
-        assert!(std::fs::read_dir(data.join(".config/gtk-3.0"))
-            .unwrap()
-            .next()
-            .is_none());
-        assert!(!data.join(".config/gtk-3.0/settings.ini").exists());
+        // In the private home the mounts are links to the folder of the mounts, and nothing was made through the link that was left there.
+        assert_eq!(
+            std::fs::read_link(data.join(".config/gtk-3.0")).unwrap(),
+            Path::new("/panpak/home/.config/gtk-3.0")
+        );
+        assert_eq!(
+            std::fs::read_link(data.join(".local/share/panpak/runtimes/1/panpak-stub")).unwrap(),
+            Path::new("/panpak/home/.local/share/panpak/runtimes/1/panpak-stub")
+        );
+        assert_eq!(
+            std::fs::read_dir(&plant).unwrap().count(),
+            0,
+            "bubblewrap made a mount point through a link of the private home"
+        );
         let _ = std::fs::remove_dir_all(&base);
     }
 

@@ -447,8 +447,8 @@ not created.
 (whenever the manifest has `xdg_dirs`) the file has a first line with `X-Panpak-Generated`, the granted folders at
 their real path, and every other key at `$HOME/`, which GLib, Qt and `xdg-user-dir` read as "not
 available". A file without that line is the user's and is left alone. In the isolated view
-(§9.2) the home folder is the private home of the app: it holds the app's own files, the empty mount points of what is
-mounted into it, and the granted folders; without the view the listing right is never given.
+(§9.2) the home folder is the private home of the app: it holds the app's own files, the links of the runtime to what is
+mounted for it (the granted folders among them, §9.2, "Mount points"); without the view the listing right is never given.
 
 **`desktop.schemes`.** URL schemes the app registers. Each is 1 to 32 bytes, starts with a
 lowercase letter and has only lowercase letters, digits, `+`, `.` and `-`. These are refused:
@@ -1833,10 +1833,11 @@ made at the time and never stored, and refuses a signed document that is not of 
 
 ### 7.4 The tree at `/t` and the interpreter of a program [NORMATIVE]
 
-**The rule.** In the isolated view (§9.2) the tree of the app is reachable at `/t`: a symbolic link, made by the runtime for every app, to the tree at its
-real path. It is a fixed path, the same for every version and every start, while the real path changes with the root of the tree and with the home of the
-user. The link adds no access: it leads to the same read-only tree that the view already shows, and the tree's own relative links (the farm, §7.1) still
-resolve from the real path. A link at the top of the host's `/` with the name `t` is not put in the view. Outside the view (layer 3 of §9.2) the runtime gives no `/t`.
+**The rule.** In the isolated view (§9.2) the tree of the app is reachable at `/t`: a symbolic link, made by the runtime for every app, to the tree where the
+view mounts it (its real path, or the same path below `/panpak/home` when the store is in the home folder, §9.2). It is a fixed path, the same for every
+version and every start, while the real path changes with the root of the tree and with the home of the user. The link adds no access: it leads to the
+same read-only tree that the view already shows, and the tree's own relative links (the farm, §7.1) still resolve, as the farm is mounted beside it in the
+same way. A link at the top of the host's `/` with the name `t` is not put in the view. Outside the view (layer 3 of §9.2) the runtime gives no `/t`.
 
 **What uses it.** Some AppImages name the loader of the C library that they carry by a path relative to the working folder (`PT_INTERP` =
 `.//usr/lib64/ld-linux-x86-64.so.2`: GIMP 3.2, 130 programs of 139): the kernel finds the loader only when the program is started from the root of the
@@ -2320,12 +2321,13 @@ or a file in its place is an error):
 |---|---|
 | private home | `$XDG_DATA_HOME/panpak/userdata/<id>` (default `~/.local/share/...`): the only folder of the data of the app |
 | config, data, state | `.config`, `.local/share`, `.local/state` below the private home |
-| cache | `$XDG_CACHE_HOME/panpak/<id>` (default `~/.cache/...`); `tmp` below it is for large temporary files |
+| cache | `$XDG_CACHE_HOME/panpak/<id>` (default `~/.cache/...`); `tmp` below it is for large temporary files without the view |
+| temporary files of the view | `$XDG_CACHE_HOME/panpak/.tmp/<id>`: the large temporary files in the view (§9.4), outside the cache, in a folder that no app sees |
 
 They are not inside the store. The private home is the home of the app. With the isolated view (§9.2) it is mounted at the
 path of the real home folder, so that `$HOME` is the same path as for every other program and the app writes where it
 expects to: `~/.config`, `~/.local/share`, `~/.local/state` and any other file or folder it makes in its home. The cache is
-mounted as `~/.cache`. Without the view (a system where bubblewrap cannot run) `HOME` is the private home itself, the
+mounted at `/panpak/cache`, and `~/.cache` in the private home is a link to it (§9.2, "Mount points"). Without the view (a system where bubblewrap cannot run) `HOME` is the private home itself, the
 cache is `$XDG_CACHE_HOME/panpak/<id>`, and the rules of the earlier format apply to the environment of the user (below,
 "Without the view"). The runtime sets, for the app:
 
@@ -2333,8 +2335,8 @@ cache is `$XDG_CACHE_HOME/panpak/<id>`, and the rules of the earlier format appl
 |---|---|
 | `HOME` | unchanged in the view; the private home without it |
 | `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` | `~/.config`, `~/.local/share`, `~/.local/state` (the folders of the private home) |
-| `XDG_CACHE_HOME` | `~/.cache` in the view (the cache folder); the cache folder without it |
-| `TMPDIR`, `SQLITE_TMPDIR` | the folder `tmp` of the cache of the app, on disk, emptied when the last copy ends; in the view it is mounted at `/var/tmp` and `TMPDIR` is `/var/tmp`, a short path whatever the home is; without the view it is the folder itself; `/tmp` of the view is a small tmpfs (§9.2); the placeholder `${TMPDIR}` in `[launch]` means the same |
+| `XDG_CACHE_HOME` | `~/.cache` in the view (a link to the cache folder, mounted at `/panpak/cache`); the cache folder without it |
+| `TMPDIR`, `SQLITE_TMPDIR` | a folder on disk, emptied when the last copy ends: in the view the folder of the temporary files of the view (above), mounted at `/var/tmp`, and `TMPDIR` is `/var/tmp`, a short path whatever the home is; without the view the folder `tmp` of the cache of the app itself; `/tmp` of the view is a small tmpfs (§9.2); the placeholder `${TMPDIR}` in `[launch]` means the same |
 | `XDG_CONFIG_DIRS`, `XDG_DATA_DIRS` | the existing value, or the XDG default (`/etc/xdg`; `/usr/local/share:/usr/share`); without the view then the user's real config or data folder. `XDG_DATA_DIRS` also gets the tree's `usr/share` first when it is a real folder of the tree, with neither `usr` nor `usr/share` a link (the layout of an AppImage; as Flatpak puts `/app/share` first); an equal entry of the existing value is dropped. The `[env]` list of the manifest (§3.1.6) goes in front of that, and a record of a start script (§7.5) puts its own entries in front at the starts that use it; the same folder can then appear twice, which changes nothing |
 | `GTK_THEME` | see below |
 | `CUPS_SERVER` | `/run/cups/cups.sock` in the view with `permissions.printing` when the user's environment names a path (the print socket, §3.1.5); unchanged otherwise |
@@ -2345,17 +2347,20 @@ cache is `$XDG_CACHE_HOME/panpak/<id>`, and the rules of the earlier format appl
 | from `[launch]` | `env` values, and `args` before the user's arguments |
 
 `XDG_RUNTIME_DIR` is not changed. Hiding the agent and bus variables is hygiene, not a barrier: below Landlock V9 an app can still open `$XDG_RUNTIME_DIR/bus` or an agent socket by path. Libdbus, GDBus and sd-bus do not look for the bus when the address is `disabled:` (tested with a private bus). The app can write only in the private home (with the cache),
-the `rw` home paths and `/tmp`. Everything the isolated view mounts into the home (a granted folder, the tree of the
-app, the environment below) needs a mount point, which `bubblewrap` makes in the private home as an empty folder or file;
-those stay when the grant ends and are not data of the app. A folder of the user that is not granted is never there. There
+the `rw` home paths and `/tmp`. Everything the isolated view shows in the home (a granted folder, the tree of the
+app, the environment below) is mounted outside the private home and reached through a link that the runtime makes there (§9.2, "Mount points");
+a link stays when the grant ends, leads to nothing at the starts without the grant, and is not data of the app. A folder of the user that is not granted is never there. There
 is no migration from the folders of the earlier layout (`config`, `data`, `state`, `tmp` below the persistent root); they
 are not read.
 
 *The environment of the user.* The app sees the same fonts, themes, icons, cursors and toolkit settings as every other
-program, at the real paths, inside its home. Each of these folders is mounted **read-only**, as it is (a bind mount of the
+program, at the real paths, inside its home (through the links of §9.2, "Mount points"). Each of these folders is mounted **read-only**, as it is (a bind mount of the
 user's folder, `--ro-bind`), with any bubblewrap: nothing is copied and nothing depends on a version of bubblewrap or of the
 kernel. A change the user makes meanwhile (another theme, a new font) shows in a running app; the app cannot change these
-files (a write fails with "read-only file system"). For the entries that exist:
+files (a write fails with "read-only file system"). An app can put a file of its own in the place of the link to one of them (Qt and KDE save
+`kdeglobals` by writing a new file and renaming it over the old one); it sees its own file until its next start. At every start the runtime puts the
+link back, so the user's file wins, and sets the app's file aside as `<name>.panpak-moved` in the same folder, keeping only the last one: as before, a
+write of the app to the environment of the user does not stay. For the entries that exist:
 
 - `~/.config`: `fontconfig`, `gtk-3.0`, `gtk-4.0`, `qt5ct`, `qt6ct` (folders); `kdeglobals` and `Trolltech.conf` (files);
 - `~/.local/share`: `fonts`, `themes`, `mime`, and each theme folder of `icons` except `hicolor` (folders);
@@ -2404,7 +2409,7 @@ ssh-agent, audio servers) with independent layers, and uses every layer the mach
    folder of the host can hold a socket that a Landlock below V9 does not stop the app from using. A path
    that the runtime must give to the app (a granted folder, an opened file) is mounted at its own place wherever it is. `/dev` is a new
    minimal one (the nodes of §9, a devpts of its own, the GPU folder `dri` of the host, and with the category `camera` of `devices` the capture nodes of the host of §3.1.5); a new `/proc`; a new tmpfs for `/run`; `/tmp` a new tmpfs of the view with a size cap of 256 MiB (it is memory; `--size`), `/dev/shm` as in §9.4; the private home of the app (§9.1) mounted at `$HOME` (writable),
-   with the cache of the app as `~/.cache`, the `home_paths` as declared, the environment of the user listed in §9.1 (read-only), the Xauthority file with `x11 = true`, a file opened with
+   with the cache of the app as `~/.cache` (see "Mount points" below), the `home_paths` as declared, the environment of the user listed in §9.1 (read-only), the Xauthority file with `x11 = true`, a file opened with
    `panpak open` as granted, and from the store the tree, the library folder `farms/<root>`, the loader and
    the stub (read-only); the link `/t` to the tree of the app, for every app (§7.4; a link of the host's `/` with that name is not put in the view); a new tmpfs for `$XDG_RUNTIME_DIR`
    with only the sockets of the policy below and, with `permissions.gvfs`, the FUSE tree of GVfs (§3.1.5) as a bind mount; with `permissions.printing`, the folder of the print socket of the router at `/run/cups` (read-only, §3.1.5); the folder in `/run` that holds the target of `/etc/resolv.conf` read-only (name resolution);
@@ -2423,6 +2428,23 @@ ssh-agent, audio servers) with independent layers, and uses every layer the mach
 3. *None*: the runtime starts the app with Landlock alone, as before the view existed, and `install`,
    `update` and `doctor` MUST say that path sockets are not blocked. A package made by `panpak build` does not start on this layer
    (its programs name `/t/.farm/loader`, §7.4).
+
+**Mount points.** Bubblewrap makes the mount point of each mount of the view, and follows a symbolic link that it finds on the way. A runtime MUST make every
+mount point of the view in a tree that no app can have changed: a file system that bubblewrap makes new in the same call (the root of the view, `/run`,
+`/tmp`, `/var`, the runtime folder) or a read-only folder of the system. It MUST NOT make one inside the private home or the cache of the app, which the app
+and its running copies can change, nor strictly inside a folder that the app may write by a grant (that folder already shows what is there). So every mount
+that the app finds in its home (a granted folder, a file opened with `panpak open`, the environment of the user, the tree, the farm and the stub when the
+store is in the home folder, a socket) is made at the same path below `/panpak/home`, and the cache at `/panpak/cache`; the root of the view is made
+read-only at the end, so no app changes `/panpak`, and a folder of the host's `/` with that name is not put in the view. At each start, before bubblewrap
+runs, the runtime makes in the private home a symbolic link to each of those mounts at its usual place (and `~/.cache` to the cache), through descriptors:
+a folder on the way that is a link or a file is never entered (that link is not made, which the runtime says on standard error), and nothing is created,
+opened or removed through a link. What is at the place first: an empty file or folder (the mount point of an earlier runtime) is removed; another link is
+replaced; a file or folder of the app is moved aside to `<name>.panpak-moved` (or `<name>.panpak-moved-<n>`), which the runtime says on standard error, or,
+at the place of the environment of the user, set aside as §9.1 says. The runtime, bubblewrap and the runtime inside the view MUST NOT go through those
+links: they start the runtime inside the view, read the tree, run the program and make the Landlock rules from the paths below `/panpak`, which get the
+rights that the home has (§9); a path of the private home that is not a mount gets no rule of its own (the home covers it). The source of each mount is a
+path of the user or of the store, never one inside the private folders of the app: the temporary files of the view have a folder of their own (§9.1).
+THREAT-MODEL.md, "Mount points of the view", gives the reason and the limits.
 
 On top of the view there is an optional fourth layer, the filtered session bus (§9.5). Without it the app
 has no session bus, as before.
@@ -2496,8 +2518,8 @@ Without the isolated view the app runs with Landlock alone and nothing intercept
 
 In the isolated view, `/tmp` is a new tmpfs of each copy with a size cap (256 MiB: it is memory, and an app that fills it
 gets "no space left on device" instead of taking the memory of the machine). It is not shared. What copies of one app need
-to share is in two folders, which no other app sees: `TMPDIR`, the folder `tmp` of the cache of the app
-(`$XDG_CACHE_HOME/panpak/<id>/tmp`, on disk; mounted at `/var/tmp` in the view, and `TMPDIR` is that path: Chromium makes its single-instance socket in `TMPDIR`, and a Unix socket path holds 107 bytes, so a path below a long home would stop the app. Without bubblewrap there is no view: `TMPDIR` is the folder itself, a long path, and an app that makes a socket there fails when the home is over about 60 bytes), for the large and the shared temporary files (the
+to share is in two folders, which no other app sees: `TMPDIR`, a folder on disk (in the view `$XDG_CACHE_HOME/panpak/.tmp/<id>`, outside the cache of the
+app, §9.1, mounted at `/var/tmp`, and `TMPDIR` is that path: Chromium makes its single-instance socket in `TMPDIR`, and a Unix socket path holds 107 bytes, so a path below a long home would stop the app. Without bubblewrap there is no view: `TMPDIR` is the folder `tmp` of the cache of the app, `$XDG_CACHE_HOME/panpak/<id>/tmp`, a long path, and an app that makes a socket there fails when the home is over about 60 bytes), for the large and the shared temporary files (the
 local sockets and lock files of Qt and Electron use `TMPDIR`), and `/dev/shm`, the folder `/dev/shm/panpak-<uid>/<id>` of the system's own `/dev/shm`
 (the runtime folder if that cannot be used: it is not there, or the folder is not ours), instead of the whole `/dev/shm`. It is on the file system of the
 system's `/dev/shm`, with its size (Chromium fails with a small one, as in a container with 64 MB), and not in `$XDG_RUNTIME_DIR`, which is small and holds the sockets of the session.

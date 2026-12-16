@@ -230,6 +230,13 @@ impl Env {
         let d = self.home.join("run/panpak").join(id);
         fs::create_dir_all(d.join("tmp")).unwrap();
         fs::write(d.join("tmp/sock"), "").unwrap();
+        // The folder for large temporary files of the view, outside the cache.
+        let v = self.view_tmp(id);
+        fs::create_dir_all(&v).unwrap();
+        fs::write(v.join("big"), "x").unwrap();
+    }
+    fn view_tmp(&self, id: &str) -> PathBuf {
+        self.cache(id).parent().unwrap().join(".tmp").join(id)
     }
 }
 
@@ -311,6 +318,10 @@ fn remove_takes_the_app_away_and_keeps_the_data_and_a_reinstall_works() {
     assert!(
         !e.home.join("run/panpak").join(A).exists(),
         "the shared /tmp is gone"
+    );
+    assert!(
+        !e.view_tmp(A).exists(),
+        "the temporary files of the view are gone"
     );
     // The data stays, and the output says where and how much.
     assert!(e.userdata(A).join(".local/share/file").exists() && e.cache(A).join("file").exists());

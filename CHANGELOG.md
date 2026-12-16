@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Nothing is mounted inside the private home of an app any more** (THREAT-MODEL.md §2.6 and KL-47, PANPAK-FORMAT.md §9.2 "Mount points"). The view
+  made the mount points of the home (the environment of the user, the grants, a file of `panpak open`, the store when it is in the home, the cache)
+  inside the private home, which the app can change: a link that the app left there was followed by bubblewrap 0.9.0 (Ubuntu 24.04) at the next start,
+  and a running copy could change the source of `/var/tmp` for a later start, also with bubblewrap 0.13.1. Now these mounts are made below
+  `/panpak/home` and `/panpak/cache`, in the read-only root of the view; the stub makes a link to each at its usual place in the private home, and never
+  goes through those links itself. The large temporary files of the view are in `~/.cache/panpak/.tmp/<id>`, outside the cache of the app, and
+  `remove` removes that folder with the app (it holds only temporary files). What the app had at the place of a mount is moved aside to `<name>.panpak-moved`; the empty mount points
+  left by earlier versions are removed. Measured: `docs/bench-data/view-mount-points-2026-12-16/`.
+
 - **A succession signature of the wrong length is an error of `trust::follow`, not a panic.** `check` already refused such a signature
   before `follow` runs, so no package reached it; the fuzz target `fuzz_rotation`, which calls `follow` directly, found it on 2026-12-14.
 - **`inner_sandbox = "chromium"` is accepted: Chromium keeps its own sandbox in the view** (PANPAK-FORMAT.md §3.1.13 and §9.10, decision
