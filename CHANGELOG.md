@@ -9,12 +9,13 @@
   (private to the person), shared by the copies of the app and by no other app in the view, emptied by the first copy that starts with
   none alive and by the last copy that ends, through descriptors and without following links (what cannot be removed is moved aside, never used
   again as a shared folder and tried again at a later start; in the system's `/dev/shm` also by `panpak remove`, and kept until a restart if it
-  still cannot go; from the folder on disk it stays in the cache of the app until a later start or `--purge-data`; after a partial removal with
-  four folders already aside the start uses folders of its own, and the next starts of the app wait for that copy to end). The view makes only one
+  still cannot go; from the folder on disk it stays in the cache of the app, tried again at a later start and by `--purge-data`, and a tree deeper than 512
+  levels stays until the person removes it; after a partial removal with
+  four folders already aside the start uses folders of its own, and for an installed app the next starts wait for that copy to end). The view makes only one
   mount point in it: the X11 sockets go in a small tmpfs of each copy at `/tmp/.X11-unix`, which the app cannot remove or move (tested),
   and a view that mounts anything else below `/tmp` keeps a `/tmp` of its own. `/var/tmp` is the folder on disk only when it was prepared
   that way, and otherwise a tmpfs of the copy; that folder is bound by its path after the check, and a running copy can swap it in between
-  (KL-13; it was bound with no check before). It is memory with the size of the system's `/dev/shm`, as the `/dev/shm` of the app already was; where that folder cannot be
+  (KL-13; before, it was checked by its path and bound by its path, the same window). It is memory with the size of the system's `/dev/shm`, as the `/dev/shm` of the app already was; where that folder cannot be
   used each copy keeps a tmpfs of its own with the cap of 256 MiB, never a folder of the small runtime folder. An app without the view
   (a converted app the person allowed) reaches it at its known path (KL-13). `panpak remove` now also takes away the folders of the app
   in the system's `/dev/shm`. The notice of a full `/tmp` gives the size of the file system, and it is translated. The comment of the stub

@@ -220,7 +220,12 @@ pub fn prepare(
     // A conversion that fails drops the shared lock that this open file held (flock(2): the existing lock is removed first): taken again at
     // once, so that a copy that is not alone holds it on every path below.
     if !alone {
-        anyhow::ensure!(flock(&lock, libc::LOCK_SH), "cannot take the shared lock");
+        while !flock(&lock, libc::LOCK_SH) {
+            let e = std::io::Error::last_os_error();
+            if e.kind() != std::io::ErrorKind::Interrupted {
+                return Err(e).context("take the shared lock of the app again");
+            }
+        }
     }
     let stale = alone && fs::symlink_metadata(marker).is_ok();
     // Alone, an error leaves the lock exclusive until this copy ends (for an installed app the start keeps the lock), so that no other
@@ -627,8 +632,30 @@ mod tests {
         fs::remove_dir_all(&d).unwrap();
     }
 
+    /// In a process of its own too, for the reason above: a copy of the lock in a child of another test would hide the regression.
     #[test]
     fn a_copy_that_is_not_alone_keeps_its_shared_lock_when_the_preparation_fails() {
+        if std::env::var_os("PANPAK_SHAREDTMP_ALONE").is_some() {
+            return keeps_its_lock();
+        }
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "sharedtmp::tests::a_copy_that_is_not_alone_keeps_its_shared_lock_when_the_preparation_fails",
+                "--test-threads=1",
+            ])
+            .env("PANPAK_SHAREDTMP_ALONE", "1")
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    fn keeps_its_lock() {
         let d = scratch("lockerr");
         let base = d.join("rt");
         private_dir(&base).unwrap();

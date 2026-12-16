@@ -1080,13 +1080,16 @@ Status of the project: pre-beta.
   example a tree deeper than 512 levels) is moved aside as `.left-<pid>-<name>` and never used again as `/tmp`, `/dev/shm` or `/var/tmp`;
   a later start tries again. In the system's `/dev/shm` `panpak remove` tries again too, and what still cannot be removed stays until a
   restart. The folder of the large temporary files is in the cache of the app: what is moved aside from it stays there, where the later
-  copies of the app see it (`~/.cache/.left-<pid>-tmp`), until a later start removes it or `panpak remove --purge-data`. After a partial
-  removal, when four such folders are already aside for that folder, the start uses folders of its own; a copy that was alone then keeps
+  copies of the app see it (`~/.cache/.left-<pid>-tmp`); a later start, the end of the last copy and `panpak remove --purge-data` try again, and a
+  tree deeper than 512 levels stays until the person removes it (`--purge-data` reports it, `PANPAK-E2003`). After a partial
+  removal, when four such folders are already aside for that folder, the start uses folders of its own; a copy of an installed app that was alone then keeps
   the lock of the app exclusive until it ends, so the next starts of the app wait for it, with no message (a running copy can cause this
   for its own app only). When the folder in the system's `/dev/shm` cannot be used, `/tmp` is a tmpfs of the copy with a cap of 256 MiB;
   when the whole preparation fails, `/var/tmp` is one too. The folder of the large temporary files is checked through descriptors and then
   bound at `/var/tmp` by its path, and it is in the cache of the app, which a running copy writes: a running copy can put a link in its
-  place between the two, and bubblewrap follows it (deduced, not tried; the same folder was bound with no check before this change). See §3.
+  place between the two, and bubblewrap follows it, so the next copy can get, read-write at `/var/tmp`, any folder that the person can reach (a
+  way out of the sandbox: the rule of Landlock for `/var/tmp` follows what is mounted there; deduced, not tried). It is open while a copy runs,
+  until the folder moves out of the cache of the app (the change of the mount points of the view, which measured the bind without a check). Before this change the folder was checked by its path and bound by its path: the same window. See §3.
 - **KL-14 `rw` home paths are open to the whole user session.** An `rw` path from
   `home_paths` or `xdg_dirs` is readable and writable by the app and by every other process
   of the user. The list of refused places is incomplete by nature. `install` lists the access (Attention for a folder, High risk for the whole

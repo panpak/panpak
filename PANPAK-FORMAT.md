@@ -2628,9 +2628,10 @@ The client opens these folders, checks them and empties them through descriptors
 deeper than 512 levels, for example) is moved aside as `.left-<pid>-<name>` (`<name>` is the folder: the app id, or `tmp` and `shm` for the
 folders in the cache and in the runtime folder), never used again as a shared folder, and a later start tries again. In the system's
 `/dev/shm` `panpak remove` tries again too, and what still cannot be removed stays until a restart; a folder moved aside from the folder of
-the large temporary files stays in the cache of the app, where its later copies see it, until a later start removes it or `panpak remove
---purge-data`. After a partial removal, when four such folders are already aside for that folder, the start uses folders of its own, and a
-copy that was alone keeps the lock of the app exclusive until it ends, so the next copies wait. When the folder in the system's `/dev/shm`
+the large temporary files stays in the cache of the app, where its later copies see it; a later start, the end of the last copy and `panpak
+remove --purge-data` try again, and a tree deeper than 512 levels stays until the person removes it (`--purge-data` reports it, `PANPAK-E2003`).
+After a partial removal, when four such folders are already aside for that folder, the start uses folders of its own, and a copy of an
+installed app that was alone keeps the lock of the app exclusive until it ends, so the next copies wait. When the folder in the system's `/dev/shm`
 cannot be used, `/tmp` is a tmpfs of the copy with the cap. Without a folder prepared that way,
 `/var/tmp` is a tmpfs of the copy with the cap of 256 MiB. What a copy that was killed left in `/tmp` stays in memory until the next start
 of the app, `panpak remove`, or a restart of the computer. The programs of the person outside the sandbox, and so an app
