@@ -31,7 +31,8 @@
   devices, a sandbox of its own, what the mode takes away) is told that it runs without internet, and any other permission, a new one too (the
   files and folders chosen or given at the start, writable and kept, so that where the document portal runs, or may run because the runtime
   folder is not set or not absolute, or the folder of the portal cannot be looked at, no app is told that, and a start that opens a file the app may change is not told it either (the
-  stub, like `panpak open`, now takes only a regular file); a
+  stub, like `panpak open`, now takes only a regular file for the file it opens directly), nor a start while another copy of the app runs (one
+  router serves all the copies); a
   folder of the person or a path of the home, also read-only, X11, GVfs, a local service, sound and video, the camera, printing, the
   notifications, the tray, the media keys, the permissions not given yet), gives "{name} can reach other programs of this computer that have the internet, so
   protected mode cannot keep the problem away from the internet", also in the window of the risk; a test makes every permission have one of

@@ -788,8 +788,12 @@ properties filter and the category `camera` are implemented; `remote_desktop` is
   at its start for writing is given to the app directly, and with `--write-rename` the right to write, create and remove in its folder too (not the
   home or the folders that hold it, nor a place that starts programs that Panpak knows, which is not a complete list, KL-14): that start is not told
   that the app runs without internet (`panpak protected-start --with-file`); a file opened for reading only does not change it (the stub, like
-  `panpak open`, takes only a regular file, never a folder or a socket). One router serves all the copies of an app, so while a copy started with
-  such a file runs, a later copy started without one can reach it and is still told that the app runs without internet (deduced, not measured). Every other permission, a new
+  `panpak open`, takes only a regular file for it: the type is checked once at the start, and a swap by a writer of its folder between the check
+  and the mount is not covered, as for `sockets_allow` below). One router serves all the copies of an app, and a copy that runs may not be kept in
+  (started with such a file, or with the internet back on, which a copy keeps until it ends): while another copy of the app runs, a start is not
+  told that the app runs without internet either. The test is the lock that the copies hold while they run, asked without waiting; one that
+  cannot be looked at counts as a copy. A notice says the state at the start of its own copy: a copy that was told that it runs without
+  internet is not told again when a copy that is not kept in starts after it, and it can reach that copy (deduced, not measured). Every other permission, a new
   one too, counts as a way to programs of the computer that have the network, and the texts say that the app can reach them: X11 (it can type in the
   window of a terminal, KL-1), the file services (GVfs, which open network locations, §4), a local service of `sockets_allow` (the network of that
   service stays, as said below), the services of sound and video and the camera (programs of the computer that the app talks to),

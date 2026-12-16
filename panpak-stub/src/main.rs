@@ -2868,10 +2868,6 @@ fn start_exit_work(lock: &File, panpak: &Path, id: &str) {
     let _ = cmd.spawn();
 }
 
-/// Protected mode, before anything of the app is read: the app is marked as in protected mode (`apps/<id>/protected`, one file looked for at every start), so
-/// `panpak protected-start` runs and waits: it shows the state the way that fits how the app was started and, for a program of the terminal with an
-/// interactive terminal, asks its questions (an update that is ready, the internet back on). What it decides is read below, after it ends. A failure of it
-/// never stops the start.
 /// For protected mode: whether a start opens a file that the app may change (the same reading of the stub flags as the start): without the
 /// document portal the file, and with a rename its folder, are given to the app directly, and that start is not told that the app is kept in. A
 /// reading that fails counts as such a file (the start then ends with that error). Read only for an app in protected mode.
@@ -2882,6 +2878,10 @@ fn opens_writable(app_args: &[String]) -> bool {
     }
 }
 
+/// Protected mode, before anything of the app is read: the app is marked as in protected mode (`apps/<id>/protected`, one file looked for at every start), so
+/// `panpak protected-start` runs and waits: it shows the state the way that fits how the app was started and, for a program of the terminal with an
+/// interactive terminal, asks its questions (an update that is ready, the internet back on). What it decides is read below, after it ends. A failure of it
+/// never stops the start.
 fn protected_pre(pkg: &Path, app_args: &[String]) {
     let Some((id, apps)) = installed_app_id(pkg) else {
         return;

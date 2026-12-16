@@ -10756,8 +10756,8 @@ fn real_main() -> Result<()> {
         Some("protected-notice") => {
             let pressed = args.get(2).is_some_and(|a| a == "--pressed");
             let at = if pressed { 3 } else { 2 };
-            let with_file = args.get(at + 1).is_some_and(|a| a == "--with-file");
-            protected::cmd_notice(args.get(at).ok_or_else(|| coded(ErrorCode::E5002, "protected-notice [--pressed] <app-id> [--with-file]"))?, pressed, with_file)
+            let not_kept = args.get(at + 1).is_some_and(|a| a == "--not-kept");
+            protected::cmd_notice(args.get(at).ok_or_else(|| coded(ErrorCode::E5002, "protected-notice [--pressed] <app-id> [--not-kept]"))?, pressed, not_kept)
         }
         Some("protected-action") => {
             let (mut accept, mut rest) = (false, Vec::new());

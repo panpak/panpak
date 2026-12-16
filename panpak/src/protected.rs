@@ -613,22 +613,53 @@ fn ask_in_terminal(st: &Status) -> bool {
     answered
 }
 
-/// The state for one start. `with_file`: the start opens a file that the app may change (`--panpak-open` without `--panpak-open-readonly`). Without the
-/// document portal the file is given to the app directly, with its folder too when it may rename it, and a file or a folder that a program of the
-/// computer reads is a way out (KL-14): that start is not told that the app is kept in.
-fn status_for_start(app_id: &str, with_file: bool) -> Result<Option<Status>> {
+/// The state for one start. `not_kept`: the start is not kept in, whatever the permissions say (`start_not_kept`).
+fn status_for_start(app_id: &str, not_kept: bool) -> Result<Option<Status>> {
     let mut st = status_of(app_id)?;
-    if let Some(s) = st.as_mut().filter(|s| with_file && s.reach == Reach::Kept) {
+    if let Some(s) = st.as_mut().filter(|s| not_kept && s.reach == Reach::Kept) {
         s.reach = Reach::Partial;
     }
     Ok(st)
+}
+
+/// Whether a start is not kept in, whatever the permissions say. `with_file`: it opens a file that the app may change (`--panpak-open` without
+/// `--panpak-open-readonly`); without the document portal the file is given to the app directly, with its folder too when it may rename it, and a
+/// file or a folder that a program of the computer reads is a way out (KL-14). Or another copy of the app runs: one router serves all the copies,
+/// and a copy that runs may not be kept in (started with such a file, or with the internet back on), so a later start is not told that the app is.
+fn start_not_kept(app_id: &str, with_file: bool) -> bool {
+    with_file || another_copy_runs(app_id)
+}
+
+/// Whether a copy of the app holds the lock that the copies hold while they run (`$XDG_RUNTIME_DIR/panpak/<id>/lock`, shared): asked before this
+/// start takes it, without waiting. No lock file: no copy ran in this session. Anything that cannot be looked at counts as a copy that runs. The
+/// exclusive lock is held only for the test: a copy that starts in that moment waits for it, or does not empty the shared folders that time.
+fn another_copy_runs(app_id: &str) -> bool {
+    use std::os::unix::fs::OpenOptionsExt;
+    use std::os::unix::io::AsRawFd;
+    let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+    else {
+        return true;
+    };
+    let lock = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(runtime.join("panpak").join(app_id).join("lock"));
+    let lock = match lock {
+        Ok(f) => f,
+        Err(e) => return e.kind() != std::io::ErrorKind::NotFound,
+    };
+    // SAFETY: plain flock(2) on a descriptor this process owns; the lock goes with the descriptor, at the end of this function.
+    unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) != 0 }
 }
 
 /// `panpak protected-start <app-id> [--with-file]`: run by the stub at a start, before anything of the app is read, when the app is marked as in
 /// protected mode. It shows the state the way that fits how the app was started and, for a program of the terminal with an interactive terminal,
 /// asks the questions. It never fails the start: the stub goes on whatever happens here.
 pub fn cmd_start(app_id: &str, with_file: bool) -> Result<()> {
-    let Some(st) = status_for_start(app_id, with_file)? else {
+    let not_kept = start_not_kept(app_id, with_file);
+    let Some(st) = status_for_start(app_id, not_kept)? else {
         // The mark was out of date: the state is the one that the floor and the revision say.
         if let Some(man) = installed_manifest(&appdir_of(app_id)?) {
             let _ = release::sync_protected(&appdir_of(app_id)?, revision_of(&man));
@@ -641,7 +672,7 @@ pub fn cmd_start(app_id: &str, with_file: bool) -> Result<()> {
             if is_tty(2) {
                 eprintln!("panpak: {}", st.line());
             }
-            spawn_notice(app_id, with_file);
+            spawn_notice(app_id, not_kept);
         }
         (Kind::Terminal, true) => {
             // Asked once. After an answer, even a "no", the start has the short line only, until a new version is ready.
@@ -651,7 +682,7 @@ pub fn cmd_start(app_id: &str, with_file: bool) -> Result<()> {
                 eprintln!("panpak: {}", st.line());
             } else if ask_in_terminal(&st) {
                 // Taken again, because the answer may have changed the state (the internet back on, an update done).
-                if let Ok(Some(now)) = status_for_start(app_id, with_file) {
+                if let Ok(Some(now)) = status_for_start(app_id, not_kept) {
                     let _ = std::fs::write(appdir.join(ASKED), now.question_token());
                 }
             }
@@ -661,16 +692,17 @@ pub fn cmd_start(app_id: &str, with_file: bool) -> Result<()> {
     Ok(())
 }
 
-/// Start the notification as a process of its own, detached: it waits for the button, and the start does not.
-fn spawn_notice(app_id: &str, with_file: bool) {
+/// Start the notification as a process of its own, detached: it waits for the button, and the start does not. `not_kept` is decided by the start,
+/// before its own copy holds the lock, and passed on.
+fn spawn_notice(app_id: &str, not_kept: bool) {
     use std::os::unix::process::CommandExt;
     let Ok(exe) = std::env::current_exe() else {
         return;
     };
     let mut cmd = std::process::Command::new(exe);
     cmd.args(["protected-notice", app_id]);
-    if with_file {
-        cmd.arg("--with-file");
+    if not_kept {
+        cmd.arg("--not-kept");
     }
     cmd.stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
@@ -685,10 +717,10 @@ fn spawn_notice(app_id: &str, with_file: bool) {
     let _ = cmd.spawn();
 }
 
-/// `panpak protected-notice <app-id> [--with-file]` (started by `cmd_start`, never by a person): the notification, with the button "Update now" only when an update is
+/// `panpak protected-notice <app-id> [--not-kept]` (started by `cmd_start`, never by a person): the notification, with the button "Update now" only when an update is
 /// ready, and what the button does.
-pub fn cmd_notice(app_id: &str, pressed: bool, with_file: bool) -> Result<()> {
-    let Some(st) = status_for_start(app_id, with_file)? else {
+pub fn cmd_notice(app_id: &str, pressed: bool, not_kept: bool) -> Result<()> {
+    let Some(st) = status_for_start(app_id, not_kept)? else {
         return Ok(());
     };
     // `--pressed`: what happens when the button is pressed, without the notification (for a front end that has its own button, and for the tests).
