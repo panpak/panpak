@@ -78,6 +78,33 @@ pub fn exe_in_a_tree(exe: &Path) -> bool {
     })
 }
 
+/// The real paths in the tree of the programs, their links resolved inside the tree, never outside it (`treefs::Tree::real_path`, at most 40
+/// links each). A name that does not resolve inside the tree is left out: it gets no stub, and if the script runs it, it runs in the view of the
+/// probe. The links are the package's: past `limit` from `began` the probe stops, as at its time limit.
+fn program_points(
+    tree_fs: Option<&panpak_core::treefs::Tree>,
+    programs: &[String],
+    began: Instant,
+    limit: Duration,
+) -> Result<Vec<PathBuf>, String> {
+    let Some(tree_fs) = tree_fs else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::new();
+    for rel in programs.iter().filter(|rel| plain_relative(rel)) {
+        if began.elapsed() > limit {
+            return Err(format!(
+                "the programs of the tree were not found in {:.1} s",
+                limit.as_secs_f64()
+            ));
+        }
+        out.extend(tree_fs.real_path(Path::new(rel.as_str())).ok());
+    }
+    out.sort();
+    out.dedup();
+    Ok(out)
+}
+
 /// Is `rel` a plain relative path (names only, no `..`, no `.`, not absolute), as a mount place inside the tree must be?
 fn plain_relative(rel: &str) -> bool {
     !rel.is_empty()
@@ -146,16 +173,18 @@ fn run_inner(p: &Probe) -> Result<Result<Outcome, String>> {
     });
     // Each program at its real path in the tree (its links resolved inside the tree, never outside it): bubblewrap makes the mount point by that
     // path, so it never follows a link of the tree, and the kernel that runs a program through a link of the tree reaches the stub there.
+    // The time limit of the probe counts from here: the links of the tree are the package's.
+    let began = Instant::now();
+    let limit = probe_timeout();
     let tree_fs = panpak_core::treefs::Tree::open(&tree).ok();
-    let mut mounts: Vec<view::Mount> = p
-        .programs
-        .iter()
-        .filter(|rel| plain_relative(rel))
-        .filter_map(|rel| tree_fs.as_ref()?.real_path(Path::new(rel.as_str())).ok())
-        .map(|real| view::Mount::ro(stub.clone(), tree.join(real)))
-        .collect();
-    mounts.sort_by(|a, b| a.dest.cmp(&b.dest));
-    mounts.dedup_by(|a, b| a.dest == b.dest);
+    let mounts: Vec<view::Mount> = match program_points(tree_fs.as_ref(), p.programs, began, limit)
+    {
+        Ok(points) => points
+            .into_iter()
+            .map(|real| view::Mount::ro(stub.clone(), tree.join(real)))
+            .collect(),
+        Err(e) => return Ok(Err(e)),
+    };
     let mut env_set = p.env_set.clone();
     env_set.retain(|(k, _)| k != panpak_core::envrecord::RECORD_FD_VAR);
     env_set.push((
@@ -255,8 +284,6 @@ fn run_inner(p: &Probe) -> Result<Result<Outcome, String>> {
             .read_to_end(&mut out);
         let _ = tx.send(out);
     });
-    let began = Instant::now();
-    let limit = probe_timeout();
     let status = loop {
         if let Some(status) = child.try_wait()? {
             break status;
@@ -288,6 +315,40 @@ fn run_inner(p: &Probe) -> Result<Result<Outcome, String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_programs_are_found_inside_the_tree_within_the_time_limit() {
+        let d = std::env::temp_dir().join(format!("panpak-points-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("usr/bin")).unwrap();
+        std::fs::write(d.join("usr/bin/real"), b"").unwrap();
+        std::os::unix::fs::symlink("real", d.join("usr/bin/app")).unwrap();
+        std::os::unix::fs::symlink("/etc/passwd", d.join("usr/bin/out")).unwrap();
+        std::os::unix::fs::symlink("loop", d.join("usr/bin/loop")).unwrap();
+        let tree = panpak_core::treefs::Tree::open(&d).unwrap();
+        let programs: Vec<String> = [
+            "usr/bin/app",
+            "usr/bin/real",
+            "usr/bin/out",
+            "usr/bin/loop",
+            "../x",
+            "usr/bin/none",
+        ]
+        .map(String::from)
+        .to_vec();
+        let points = program_points(Some(&tree), &programs, Instant::now(), PROBE_TIMEOUT).unwrap();
+        assert_eq!(
+            points,
+            vec![PathBuf::from("usr/bin/real")],
+            "a link is resolved inside the tree and counted once; a way out of the tree, a loop, `..` and a missing name get no point"
+        );
+        let late = Instant::now() - Duration::from_secs(1);
+        assert!(
+            program_points(Some(&tree), &programs, late, Duration::from_millis(1)).is_err(),
+            "past the time limit the probe stops"
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     #[test]
     fn only_a_file_of_a_tree_of_the_store_is_a_recorder() {

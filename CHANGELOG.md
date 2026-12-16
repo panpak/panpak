@@ -12,10 +12,13 @@
   left by earlier versions are removed; a link stays, and at a start without that mount it leads to nothing. Before it makes the links and the view
   the stub refuses a start whose plan a copy of the app could turn (a mount that replaces the bus or the Wayland socket inside a writable grant, a
   grant that covers `/tmp`, `/run` or the runtime folder, a mount below `/var/tmp` or `/dev/shm` of the view, a home below `/panpak`, a place that
-  reaches the home through a link), and `panpak open` without the document portal refuses a file, or the folder for renaming, that the view would
-  mount from the private folders of the apps, from below `/var/tmp` or `/dev/shm`, or over a place of the view (`PANPAK-E5001`). In the view a socket
+  reaches the home through a link, a runtime folder in the home), `panpak open` refuses a file in the folders that Panpak keeps for the apps, and a
+  folder for renaming that is in them or holds them, with or without the view, and in the view without the document portal it refuses a file, or the
+  folder for renaming, that the view would mount from below `/var/tmp` or `/dev/shm`, or over a place of the view (`PANPAK-E5001`). In the view a socket
   of the manifest gets its Landlock rule only as the socket itself, never through a link or on a folder. The home is also known by the name that
-  `HOME` gives it. The probe of a start script and the compile of the Python files use the same paths as the app. Measured:
+  `HOME` gives it. The probe of a start script and the compile of the Python files use the same paths as the app; the probe finds the programs of
+  the tree within its time limit. An app without network no longer has the folder of systemd-resolved in its view, only the file of
+  `/etc/resolv.conf`: that folder holds the socket of the resolver, which looks names up for whoever connects. Measured:
   `docs/bench-data/view-mount-points-2026-12-16/`.
 
 - **A succession signature of the wrong length is an error of `trust::follow`, not a panic.** `check` already refused such a signature

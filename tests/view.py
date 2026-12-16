@@ -217,6 +217,8 @@ try:
     out['dns'] = 'ok'
 except OSError as e:
     out['dns'] = 'fail'
+# The socket of systemd-resolved, which looks names up for whoever connects: only its presence is looked at.
+out['resolver_socket'] = 'present' if os.path.lexists('/run/systemd/resolve/io.systemd.Resolve') else 'absent'
 
 # The FUSE tree of GVfs: is `$XDG_RUNTIME_DIR/gvfs` a mount of its own (another device than the runtime folder), and can the app list it (Landlock lets it)?
 try:
@@ -549,6 +551,8 @@ def main():
             print('sockets of containers, snap and LXD, and one in /var/tmp: not reachable')
             print('view, plain app: ok (', rep['run_entries'], '| runtime:', rep['rt_entries'], ')')
             assert rep['dns'] == 'fail', 'name resolution works for an app with no network'
+            # The folder of systemd-resolved is not in the view of an app with no network: its socket would look names up for the app.
+            assert rep['resolver_socket'] == 'absent', 'the socket of the resolver is in the view of an app with no network'
             print('no network: no interface but lo, no datagram or connection reached the host, no name resolution')
             # THREAT-MODEL.md, "Mount points of the view": nothing is mounted inside the private home, and a link left at the place of a mount is
             # never followed. The link leads to a folder of the test inside the private home of the app (inside the work folder of the test).
@@ -701,7 +705,8 @@ def main():
             assert (h / 'Music/w.txt').read_text() == 'x', 'the write in the music folder did not reach the real folder'
             print('xdg_dirs (rw and ro) in the view: ok')
             # A granted folder that holds the runtime folder would cover what the view makes there (the bus, the opener): the start is refused
-            # by the check of the plan, before the links of the home and the view are made.
+            # by the check of the plan, before the links of the home and the view are made. The first refusal named is the socket of the opener
+            # inside the grant when the stub could make it (a short path), else the runtime folder itself.
             rt = h / 'Music/rt'
             rt.mkdir(mode=0o700)
             saved = lab.env['XDG_RUNTIME_DIR']
@@ -710,7 +715,7 @@ def main():
                 code, rep, err = lab.run()
             finally:
                 lab.env['XDG_RUNTIME_DIR'] = saved
-            assert code != 0 and not rep and 'which the view makes of its own' in err, (code, rep, err[-400:])
+            assert code != 0 and not rep and ('which the view makes of its own' in err or 'inside a folder that the app may write' in err), (code, rep, err[-400:])
             shutil.rmtree(rt)
             print('a granted folder that holds the runtime folder: the start is refused: ok')
         # A folder that changed since install is refused at the start, with a warning.
@@ -939,6 +944,8 @@ def main():
             assert rep['tcp_loopback'] == 'ok', rep['tcp_loopback']
             assert 'tcp' in net_got, net_got
             # Names: the resolver socket is in the view for an app that asks for network.
+            if os.path.exists('/run/systemd/resolve/io.systemd.Resolve'):
+                assert rep['resolver_socket'] == 'present', 'the socket of the resolver is not in the view of an app with network'
             if subprocess.run(['getent', 'hosts', 'example.com'], capture_output=True).returncode == 0:
                 assert rep['dns'] == 'ok', 'name resolution fails for an app with network'
             print('network = true: same network namespace, a datagram and a TCP connection reach the host, names resolve')

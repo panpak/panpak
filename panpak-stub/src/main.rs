@@ -2347,6 +2347,12 @@ fn rename_scope_refusal(file: &Path, home: Option<&Path>) -> Option<String> {
             return Some(format!("--write-rename would let the app create and replace files anywhere below {}, which holds or lies in ~/{place} (a program started from there runs later, outside the sandbox); {hint}", parent.display()));
         }
     }
+    if let Some(r) = panpak_core::private_roots()
+        .into_iter()
+        .find(|r| r.starts_with(parent))
+    {
+        return Some(format!("--write-rename would let the app create and replace files anywhere below {}, which holds the folders that Panpak keeps for the apps ({}); {hint}", parent.display(), r.display()));
+    }
     None
 }
 
@@ -2398,6 +2404,19 @@ fn split_stub_flags(args: Vec<String>) -> Result<StubFlags> {
             let abs = std::fs::canonicalize(&p)
                 .context("check the path")
                 .with_context(|| format!("open: cannot open file: {p}"))?;
+            // A file of the folders that Panpak keeps for the apps is that app's to open, with or without the view and the document portal: given to
+            // another start, it would be opened or mounted by a path whose names a copy of that app can change.
+            if let Some(r) = panpak_core::private_roots()
+                .into_iter()
+                .find(|r| abs.starts_with(r))
+            {
+                bail_code!(
+                    ErrorCode::E5001,
+                    "refused: {} is in the folders that Panpak keeps for the apps ({}); copy it to another folder first",
+                    abs.display(),
+                    r.display()
+                );
+            }
             if open_rename {
                 let home = dirs::home_dir().and_then(|h| std::fs::canonicalize(h).ok());
                 if let Some(why) = rename_scope_refusal(&abs, home.as_deref()) {
@@ -3601,20 +3620,6 @@ fn real_main() -> Result<()> {
         eprintln!("panpak: {note}");
     }
     let open_file = if served { None } else { open_file };
-    // A file that the view mounts by its path (no document portal), or its folder with `--panpak-open-rename`: never in the private folders of the
-    // apps, never a place that the view makes of its own, never below a folder that the app writes (THREAT-MODEL.md, "Mount points of the view").
-    if let Some((p, g)) = open_file.as_ref().filter(|_| view_usable) {
-        let bound = if g.rename {
-            p.parent().unwrap_or(Path::new("/"))
-        } else {
-            p.as_path()
-        };
-        if let Some(why) =
-            view::open_mount_refusal(bound, &panpak_core::private_roots(), runtime_dir.as_deref())
-        {
-            bail_code!(ErrorCode::E5001, "refused: {why}");
-        }
-    }
     cmd.args(&launch_args)
         .args(&app_args)
         .env("PANPAK_APP_ID", &man.app.id)
@@ -4268,17 +4273,27 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
             .filter(|s| wayland.as_ref().is_none_or(|w| **s != w.display))
             .cloned(),
     );
+    // Name resolution. An app with network gets the folders in `/run` of the resolver and of `/etc/resolv.conf`; an app without network only the
+    // file that `/etc/resolv.conf` leads to, never the folder of systemd-resolved: that folder holds the socket of the resolver, which looks names
+    // up for whoever connects, and below Landlock V9 only the view keeps a socket by path away (THREAT-MODEL.md §3, the network).
     let mut ro_run_dirs = Vec::new();
-    for d in [
-        Some(PathBuf::from("/run/systemd/resolve")),
-        panpak_core::resolv_conf_run_dir(),
-    ]
-    .into_iter()
-    .flatten()
-    {
-        if d.is_dir() {
-            ro_run_dirs.push(d);
+    if panpak_core::network_requested(perms) {
+        for d in [
+            Some(PathBuf::from("/run/systemd/resolve")),
+            panpak_core::resolv_conf_run_dir(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if d.is_dir() {
+                ro_run_dirs.push(d);
+            }
         }
+    } else if let Some(f) = fs::canonicalize("/etc/resolv.conf")
+        .ok()
+        .filter(|f| f.starts_with("/run") && f.is_file())
+    {
+        ro_run_dirs.push(f);
     }
     let runtime_text = ctx
         .runtime_dir
@@ -4359,6 +4374,19 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         .filter(|b| !covers_home(&b.path))
         .collect();
     if let Some((path, grant)) = ctx.open {
+        // The file that the view mounts by its path (no document portal), or its folder with `--panpak-open-rename`, as it is mounted: never in or
+        // holding the folders that Panpak keeps for the apps, never a place that the view makes of its own, never below a folder that the app
+        // writes (THREAT-MODEL.md, "Mount points of the view").
+        let bound = if grant.rename {
+            view::existing_parent(path).map(|p| real(&p))
+        } else {
+            Some(real(path))
+        };
+        if let Some(why) = bound.as_deref().and_then(|b| {
+            view::open_mount_refusal(b, &panpak_core::private_roots(), ctx.runtime_dir)
+        }) {
+            bail_code!(ErrorCode::E5001, "refused: {why}");
+        }
         // The file is writable in the view only if the grant lets the app write it.
         if grant.rename {
             binds.extend(

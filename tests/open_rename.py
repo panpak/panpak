@@ -71,15 +71,18 @@ def main():
         failures = []
         for only in (False, True):
             how = 'Landlock alone' if only else 'isolated view'
-            # A file of the private folders of the apps, which the view would mount by a path that the copies of that app can change: refused
-            # in the view, and the app never starts (without the view nothing is mounted, and Landlock opens that one file).
+            # A file of the folders that Panpak keeps for the apps is that app's to open: given to another start it would be opened or mounted by a
+            # path that the copies of that app can change. Refused with and without the view, and the app never starts. The same for a folder
+            # given for renaming that holds them (the cache folder holds the caches of every app).
             other = home / '.local/share/panpak/userdata/org.example.other'
             other.mkdir(parents=True, exist_ok=True)
             (other / 'kept.txt').write_text('x\n')
-            if not only:
-                p, got = opened(other / 'kept.txt', None)
-                if p.returncode == 0 or got or 'private folders of the apps' not in p.stderr:
-                    failures.append(f'{how}: a file of the private folders of the apps: {p.returncode} {got} {p.stderr.strip()[-200:]}')
+            (home / '.cache').mkdir(parents=True, exist_ok=True)
+            (home / '.cache/loose.txt').write_text('x\n')
+            for path, flag in ((other / 'kept.txt', None), (home / '.cache/loose.txt', '--write-rename')):
+                p, got = opened(path, flag, landlock_only=only)
+                if p.returncode == 0 or got or 'folders that Panpak keeps for the apps' not in p.stderr:
+                    failures.append(f'{how}: {path.relative_to(home)} ({flag}): {p.returncode} {got} {p.stderr.strip()[-200:]}')
             # Folders that hold a place where a write is a way to run a program later: refused, and the app never starts.
             for path in (home / 'doc.txt', home / '.config/app.conf'):
                 p, got = opened(path, landlock_only=only)

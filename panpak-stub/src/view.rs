@@ -409,7 +409,7 @@ pub struct ViewPlan {
     pub runtime_dir: Option<PathBuf>,
     /// Sockets that exist and are allowed: the manifest's, the implied ones. Each is mounted at its own path.
     pub sockets: Vec<PathBuf>,
-    /// Folders in `/run` mounted read-only (name resolution).
+    /// Folders in `/run` mounted read-only for name resolution; for an app without network only the file of `/etc/resolv.conf`.
     pub ro_run_dirs: Vec<PathBuf>,
     /// X11 sockets (`/tmp/.X11-unix/X<n>`): present only when the manifest asks for X11.
     pub x11: Vec<PathBuf>,
@@ -495,7 +495,7 @@ pub fn home_alias(h: &Path) -> Option<PathBuf> {
 /// The places that the view makes of its own (new file systems, and the folders of its mounts). A folder given to the app that is one of them, or
 /// holds one, would cover it with the folder of the host: the sockets and links that the view puts there (the bus, Wayland) would be the host's.
 const VIEW_PLACES: &[&str] = &[
-    "/", "/tmp", "/run", "/var", "/var/tmp", "/dev", "/proc", "/panpak", "/t",
+    "/", "/tmp", "/run", "/var", "/var/tmp", "/dev", "/dev/shm", "/proc", "/panpak", "/t",
 ];
 
 /// The folders of the view that are folders of the host that the app writes (its temporary files on disk, its shared memory): a mount point
@@ -503,24 +503,31 @@ const VIEW_PLACES: &[&str] = &[
 pub const APP_WRITTEN: &[&str] = &["/var/tmp", "/dev/shm"];
 
 /// Why a file given to the app on its own (`panpak open`, and its folder with `--write-rename`), which the view mounts by its path, cannot be
-/// mounted: it is in the private folders of the apps (`roots`), it is or holds a place that the view makes of its own, or it is below a folder of
-/// the view that the app writes. `bound` is the canonical path that the view would mount.
+/// mounted: it is in, or holds, the folders that Panpak keeps for the apps (`roots`), it is or holds a place that the view makes of its own, or it
+/// is below a folder of the view that the app writes. `bound` is the canonical path that the view mounts.
 pub fn open_mount_refusal(
     bound: &Path,
     roots: &[PathBuf],
     runtime_dir: Option<&Path>,
 ) -> Option<String> {
-    if let Some(r) = roots.iter().find(|r| bound.starts_with(r)) {
+    if let Some(r) = roots
+        .iter()
+        .find(|r| bound.starts_with(r) || r.starts_with(bound))
+    {
         return Some(format!(
-            "{} is in the private folders of the apps ({}); copy the file to another folder first",
+            "{} is in, or holds, the folders that Panpak keeps for the apps ({}); copy the file to another folder first",
             bound.display(),
             r.display()
         ));
     }
+    let runtime = runtime_dir
+        .into_iter()
+        .flat_map(|r| [Some(r.to_path_buf()), fs::canonicalize(r).ok()])
+        .flatten();
     if let Some(p) = VIEW_PLACES
         .iter()
         .map(PathBuf::from)
-        .chain(runtime_dir.map(Path::to_path_buf))
+        .chain(runtime)
         .find(|p| p.starts_with(bound))
     {
         return Some(format!(
@@ -533,6 +540,48 @@ pub fn open_mount_refusal(
         .iter()
         .find(|w| bound != Path::new(w) && bound.starts_with(w))
         .map(|w| format!("{} is below {w}, which the app writes in its view; copy the file to another folder first", bound.display()))
+}
+
+/// `p` with `.` and `..` taken out by their names (`..` of `/` is `/`), as `Path::starts_with` does not.
+fn lexical(p: &Path) -> PathBuf {
+    let mut out = PathBuf::from("/");
+    for c in p.components() {
+        match c {
+            std::path::Component::ParentDir => {
+                out.pop();
+            }
+            std::path::Component::Normal(n) => out.push(n),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Where the host leads the absolute path `p`: the real path of its deepest part that exists, with the rest after it; a link that leads nowhere is
+/// followed by its text, as the kernel would follow it if its target were made (at most 40 links, as the kernel). None past that.
+fn host_reach(p: &Path) -> Option<PathBuf> {
+    let mut cur = lexical(p);
+    for _ in 0..40 {
+        let Some(a) = cur
+            .ancestors()
+            .find(|a| a.symlink_metadata().is_ok())
+            .map(Path::to_path_buf)
+        else {
+            return Some(cur);
+        };
+        let rest = cur
+            .strip_prefix(&a)
+            .map(Path::to_path_buf)
+            .unwrap_or_default();
+        if let Ok(r) = fs::canonicalize(&a) {
+            return Some(lexical(&r.join(rest)));
+        }
+        match fs::read_link(&a) {
+            Ok(t) => cur = lexical(&a.parent().unwrap_or(Path::new("/")).join(t).join(rest)),
+            Err(_) => return Some(cur),
+        }
+    }
+    None
 }
 
 impl ViewPlan {
@@ -576,15 +625,16 @@ impl ViewPlan {
             );
         }
         // The runtime folder by the name that the environment gives and by its real path: a grant is named by its real path.
+        let runtime: Vec<PathBuf> = self
+            .runtime_dir
+            .iter()
+            .flat_map(|r| [Some(r.clone()), fs::canonicalize(r).ok()])
+            .flatten()
+            .collect();
         let places = VIEW_PLACES
             .iter()
             .map(PathBuf::from)
-            .chain(self.runtime_dir.clone())
-            .chain(
-                self.runtime_dir
-                    .as_deref()
-                    .and_then(|r| fs::canonicalize(r).ok()),
-            );
+            .chain(runtime.iter().cloned());
         for p in places {
             if let Some(b) = self
                 .binds
@@ -611,32 +661,30 @@ impl ViewPlan {
             for d in self.destinations() {
                 let d = self.norm(&d);
                 // The runtime folder of the view is a new file system, and the folders mounted in it (GVfs, the document portal) are served by
-                // programs of the session that may not answer: nothing below it is looked up on the host.
-                if d.starts_with(h)
-                    || self
-                        .runtime_dir
-                        .as_deref()
-                        .is_some_and(|r| d.starts_with(r))
-                {
+                // programs of the session that may not answer: nothing below it is looked up on the host. The folder itself is, below.
+                if d.starts_with(h) || runtime.iter().any(|r| d.starts_with(r)) {
                     continue;
                 }
-                // The deepest part of the place that the host has, as the host resolves it: the root of the view copies the links at the top of `/`,
-                // and the folders of the system are the host's. A link that leads nowhere on the host is read once: in the view its target may be
-                // in the private home of the app.
-                let real = d
-                    .ancestors()
-                    .find(|a| a.symlink_metadata().is_ok())
-                    .and_then(|a| {
-                        fs::canonicalize(a).ok().or_else(|| {
-                            fs::read_link(a)
-                                .ok()
-                                .map(|t| a.parent().unwrap_or(Path::new("/")).join(t))
-                        })
-                    });
+                // Where the host leads the place: the root of the view copies the links at the top of `/`, and the folders of the system are the
+                // host's. A link that leads nowhere on the host is followed by its text: in the view its target may be in the private home.
+                let real = host_reach(&d);
+                ensure!(
+                    real.is_some(),
+                    "{} goes through too many links on this system: the view does not make a mount there",
+                    d.display()
+                );
                 ensure!(
                     !real.is_some_and(|r| self.norm(&r).starts_with(h)),
                     "{} leads into the home folder through a link: the view does not make a mount there",
                     d.display()
+                );
+            }
+            // The runtime folder of the view is made at its path: never in the home, which is the private home in the view.
+            for r in &runtime {
+                ensure!(
+                    host_reach(r).is_some_and(|x| !self.norm(&x).starts_with(h)),
+                    "the runtime folder {} is in the home folder, or leads into it through a link: the view does not make it there",
+                    r.display()
                 );
             }
         }
@@ -1770,6 +1818,15 @@ mod tests {
             "below the temporary files of the app"
         );
         assert!(refused("/dev/shm/x"));
+        assert!(refused("/dev/shm"), "the shared memory of the view itself");
+        assert!(
+            refused("/home/u/.cache"),
+            "a folder for renaming that holds the caches of the apps"
+        );
+        assert!(
+            refused("/home/u/.local/share/panpak"),
+            "a folder for renaming that holds the homes of the apps"
+        );
         assert!(
             refused("/tmp"),
             "a folder for renaming that is a place of the view"
@@ -1846,10 +1903,28 @@ mod tests {
         std::os::unix::fs::symlink(home.join("missing"), d.join("dangling")).unwrap();
         p.binds[0].path = d.join("dangling/Documents");
         let dangling = p.check();
+        // A chain of two links that lead nowhere, the second by a relative name with `..`, into the home.
+        fs::create_dir_all(d.join("x")).unwrap();
+        std::os::unix::fs::symlink("../home/missing2", d.join("x/second")).unwrap();
+        std::os::unix::fs::symlink(d.join("x/second/deeper"), d.join("first")).unwrap();
+        p.binds[0].path = d.join("first/Documents");
+        let chain = p.check();
         std::os::unix::fs::symlink(d.join("nowhere"), d.join("elsewhere")).unwrap();
         p.binds[0].path = d.join("elsewhere/Documents");
         let elsewhere = p.check();
+        // A runtime folder in the home: its tmpfs would be made inside the private home.
+        p.binds.clear();
+        p.runtime_dir = Some(home.join("rt"));
+        let runtime_in_home = p.check();
         let _ = fs::remove_dir_all(&d);
+        assert!(
+            chain.is_err(),
+            "a chain of links that lead nowhere, through `..`, into the home is refused"
+        );
+        assert!(
+            runtime_in_home.is_err(),
+            "a runtime folder in the home is refused"
+        );
         assert!(refused.is_err());
         assert!(named.is_ok(), "{named:?}");
         assert!(
