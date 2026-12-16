@@ -561,7 +561,8 @@ properties filter and the category `camera` are implemented; `remote_desktop` is
   not reach an app started from it, but it ends the stub, which ends the app);
   `--die-with-parent`; `--unshare-net` when the manifest asks for no network (the app keeps a loopback
   interface and nothing else; path sockets, which the view mounts, do not depend on it).
-  `TMPDIR` is `/var/tmp` there, the folder `tmp` of the cache of the app, on disk.
+  `TMPDIR` is `/var/tmp` there, the folder `tmp` of the cache of the app, on disk (a tmpfs of the copy when the shared folders could not be
+  prepared, KL-13).
   Landlock is applied on top, inside the view, so the two layers add up: the view makes the
   folder read-only, Landlock decides what may be read at all (the user's secrets are not in the view at all; what is in it and Landlock does not allow, such as the tree of another path, gets `EACCES`).
 
@@ -1075,11 +1076,17 @@ Status of the project: pre-beta.
   that copy on it before the app runs; in the view the app can neither remove that folder nor move it away (`EBUSY`, tested in
   `tests/view.py`). A program outside the sandbox can (see above), and so it can put a link at that name before the next start. A view
   that mounts anything else below `/tmp` (a socket of `sockets_allow`, a granted folder, a file opened for writing with `panpak open`
-  there) keeps a `/tmp` of its own. The client empties the folder through descriptors without following links; what it cannot remove (a
-  tree deeper than 512 levels) is moved aside as `.left-<pid>-<name>`, never shared again; a later start and `panpak remove` try again,
-  and what still cannot be removed stays until a restart of the computer (on disk, for the folder of the large temporary files). With
-  four such folders aside, the copies keep folders of their own and start one at a time. Where the shared folder cannot be used each copy
-  has a tmpfs of its own with a cap of 256 MiB, at `/tmp` and at `/var/tmp`. See §3.
+  there) keeps a `/tmp` of its own. The client empties the folder through descriptors without following links; what it cannot remove (for
+  example a tree deeper than 512 levels) is moved aside as `.left-<pid>-<name>` and never used again as `/tmp`, `/dev/shm` or `/var/tmp`;
+  a later start tries again. In the system's `/dev/shm` `panpak remove` tries again too, and what still cannot be removed stays until a
+  restart. The folder of the large temporary files is in the cache of the app: what is moved aside from it stays there, where the later
+  copies of the app see it (`~/.cache/.left-<pid>-tmp`), until a later start removes it or `panpak remove --purge-data`. After a partial
+  removal, when four such folders are already aside for that folder, the start uses folders of its own; a copy that was alone then keeps
+  the lock of the app exclusive until it ends, so the next starts of the app wait for it, with no message (a running copy can cause this
+  for its own app only). When the folder in the system's `/dev/shm` cannot be used, `/tmp` is a tmpfs of the copy with a cap of 256 MiB;
+  when the whole preparation fails, `/var/tmp` is one too. The folder of the large temporary files is checked through descriptors and then
+  bound at `/var/tmp` by its path, and it is in the cache of the app, which a running copy writes: a running copy can put a link in its
+  place between the two, and bubblewrap follows it (deduced, not tried; the same folder was bound with no check before this change). See §3.
 - **KL-14 `rw` home paths are open to the whole user session.** An `rw` path from
   `home_paths` or `xdg_dirs` is readable and writable by the app and by every other process
   of the user. The list of refused places is incomplete by nature. `install` lists the access (Attention for a folder, High risk for the whole

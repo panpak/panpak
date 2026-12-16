@@ -101,10 +101,6 @@ class Lab:
         # /tmp of the view, which then cannot be the shared /tmp of the app. It is in the work folder, whose path must stay short: the sockets of
         # the session and of the view are in it (a Unix socket path holds 107 bytes).
         self.runtime = isolation.owned_mkdtemp('rt-', dir=work) if runtime_beside else isolation.owned_mkdtemp('dirs-rt-')
-        # The longest socket that the view makes there is the one of the opener of addresses (its name has the process number); a longer path
-        # turns the opener off, and the app then has no `mimeapps.list` of its own. Said here, not as a later unexpected result.
-        longest = f'{self.runtime}/panpak/{ID}/open.{2 ** 22}.sock'
-        assert len(longest.encode()) < 108, f'the work folder {work} is too long for the sockets of the runtime folder in it: give a shorter one as the first argument'
         self.env = {'PATH': os.environ['PATH'], 'HOME': str(self.home), 'XDG_RUNTIME_DIR': self.runtime, 'PANPAK_TEST_REAL_HOME': str(self.home)}
         # A private session bus for the app to (not) find, and fake agent variables.
         self.bus_address = f'unix:path={self.runtime}/bus'

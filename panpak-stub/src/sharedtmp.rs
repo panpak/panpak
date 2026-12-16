@@ -94,7 +94,7 @@ fn in_system_shm_at(root: &Path, uid: u32, suffix: &str, app_id: &str) -> Option
 
 /// Empty a folder and make sure it exists (0700), through a descriptor of the folder above it: a link in its place, or one that
 /// replaces it while it is emptied, is removed and never followed (an app without the view can write in the system's `/dev/shm`).
-/// What cannot be removed is never shared again: the folder is moved aside (`LEFT`), a new empty one takes its place, and the
+/// What cannot be removed is never used again as a shared folder: it is moved aside (`LEFT`), a new empty one takes its place, and the
 /// next call tries again to remove what was moved aside (a tree deeper than the remover goes stays until a restart, or on disk). If
 /// `MAX_LEFT` folders are already aside, or the move fails, the call fails and the copy keeps folders of its own.
 fn reset(p: &Path) -> Result<()> {
@@ -126,8 +126,8 @@ fn reset(p: &Path) -> Result<()> {
     Ok(())
 }
 
-/// The most folders moved aside for one name: past it the copies keep folders of their own, so that what an app leaves cannot make every
-/// start walk more and more.
+/// The most folders moved aside for one name: past it the copies keep folders of their own. It bounds the count that `reset` makes, not
+/// what an app can put in its own cache under such names (walked at its own starts only).
 const MAX_LEFT: usize = 4;
 
 /// Remove what `reset` moved aside for `name` earlier; returns how many are still there (not shared).
@@ -217,9 +217,14 @@ pub fn prepare(
     // Alone: the exclusive lock is ours, nobody else is in the folders, so empty them. The others
     // wait on the shared lock below until this is done.
     let alone = flock(&lock, libc::LOCK_EX | libc::LOCK_NB);
+    // A conversion that fails drops the shared lock that this open file held (flock(2): the existing lock is removed first): taken again at
+    // once, so that a copy that is not alone holds it on every path below.
+    if !alone {
+        anyhow::ensure!(flock(&lock, libc::LOCK_SH), "cannot take the shared lock");
+    }
     let stale = alone && fs::symlink_metadata(marker).is_ok();
-    // On an error the lock stays exclusive until this copy ends, so that no other copy shares a folder that could not be emptied: the
-    // other starts of the app wait for it.
+    // Alone, an error leaves the lock exclusive until this copy ends (for an installed app the start keeps the lock), so that no other
+    // copy shares a folder that could not be emptied: the other starts of the app wait for it.
     for dir in [Some(&tmp), Some(&shm), mem_tmp.as_ref()]
         .into_iter()
         .flatten()
@@ -610,11 +615,60 @@ mod tests {
             }
             fs::create_dir_all(&x).unwrap();
         };
-        for i in 0..MAX_LEFT {
+        // With one fewer aside the folder is still moved aside, and then the cap is reached.
+        for i in 0..MAX_LEFT - 1 {
             deep(&d.join(format!("{LEFT}{}-tmp", 100 + i)));
         }
         deep(&p);
+        reset(&p).unwrap();
+        assert_eq!(fs::read_dir(&p).unwrap().count(), 0);
+        deep(&p);
         assert!(reset(&p).is_err());
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_copy_that_is_not_alone_keeps_its_shared_lock_when_the_preparation_fails() {
+        let d = scratch("lockerr");
+        let base = d.join("rt");
+        private_dir(&base).unwrap();
+        let lock = base.join("lock");
+        let open = || {
+            OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .write(true)
+                .open(&lock)
+                .unwrap()
+        };
+        // Another copy runs; this one holds the shared lock from its start, as `early_lock` gives it.
+        let running = open();
+        assert!(flock(&running, libc::LOCK_SH));
+        let ours = open();
+        assert!(flock(&ours, libc::LOCK_SH));
+        // The folder on disk is a link: a copy that is not alone refuses it, and the preparation fails.
+        let target = d.join("target");
+        private_dir(&target).unwrap();
+        let disk = d.join("tmp");
+        std::os::unix::fs::symlink(&target, &disk).unwrap();
+        let r = prepare(
+            &base,
+            &disk,
+            &d.join("shm"),
+            None,
+            &base.join("in-use"),
+            Some(ours.try_clone().unwrap()),
+        );
+        assert!(r.is_err());
+        // The other copy ends: the lock is still held by this one (a failed conversion drops it, and it is taken again).
+        drop(running);
+        let probe = open();
+        assert!(
+            !flock(&probe, libc::LOCK_EX | libc::LOCK_NB),
+            "the copy still holds its shared lock"
+        );
+        drop(ours);
+        assert!(flock(&probe, libc::LOCK_EX | libc::LOCK_NB));
         fs::remove_dir_all(&d).unwrap();
     }
 

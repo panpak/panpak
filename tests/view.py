@@ -489,6 +489,11 @@ def main():
     work.mkdir(parents=True)
     app_dirs.PROBE = PROBE
     lab = app_dirs.Lab(work, runtime_beside=True)
+    # The socket of the opener of addresses is made in the runtime folder (its name has the process number); a path too long for a Unix socket
+    # turns the opener off, and the app then has no `mimeapps.list` of its own, which this test checks. Said here, not as a later unexpected
+    # result.
+    opener = f'{lab.runtime}/panpak/{app_dirs.ID}/open.{2 ** 22}.sock'
+    assert len(opener.encode()) < 108, f'the work folder {work} is too long for the sockets of the runtime folder in it: give a shorter one as the first argument'
     # The runtime folder goes away on every way out: normal end, a failed check, an error before the try below.
     atexit.register(teardown, lab)
     h = lab.home

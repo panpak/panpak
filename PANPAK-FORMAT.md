@@ -2440,7 +2440,7 @@ cache is `$XDG_CACHE_HOME/panpak/<id>`, and the rules of the earlier format appl
 | `HOME` | unchanged in the view; the private home without it |
 | `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` | `~/.config`, `~/.local/share`, `~/.local/state` (the folders of the private home) |
 | `XDG_CACHE_HOME` | `~/.cache` in the view (the cache folder); the cache folder without it |
-| `TMPDIR`, `SQLITE_TMPDIR` | the folder `tmp` of the cache of the app, on disk, emptied when the last copy ends; in the view it is mounted at `/var/tmp` and `TMPDIR` is `/var/tmp`, a short path whatever the home is; without the view it is the folder itself; `/tmp` of the view is in memory (§9.4); the placeholder `${TMPDIR}` in `[launch]` means the same |
+| `TMPDIR`, `SQLITE_TMPDIR` | the folder `tmp` of the cache of the app, on disk, emptied when the last copy ends; in the view it is mounted at `/var/tmp` (a tmpfs of the copy when the shared folders could not be prepared, §9.4) and `TMPDIR` is `/var/tmp`, a short path whatever the home is; without the view it is the folder itself; `/tmp` of the view is in memory (§9.4); the placeholder `${TMPDIR}` in `[launch]` means the same |
 | `XDG_CONFIG_DIRS`, `XDG_DATA_DIRS` | the existing value, or the XDG default (`/etc/xdg`; `/usr/local/share:/usr/share`); without the view then the user's real config or data folder. `XDG_DATA_DIRS` also gets the tree's `usr/share` first when it is a real folder of the tree, with neither `usr` nor `usr/share` a link (the layout of an AppImage; as Flatpak puts `/app/share` first); an equal entry of the existing value is dropped. The `[env]` list of the manifest (§3.1.6) goes in front of that, and a record of a start script (§7.5) puts its own entries in front at the starts that use it; the same folder can then appear twice, which changes nothing |
 | `GTK_THEME` | see below |
 | `CUPS_SERVER` | `/run/cups/cups.sock` in the view with `permissions.printing` when the user's environment names a path (the print socket, §3.1.5); unchanged otherwise |
@@ -2625,10 +2625,13 @@ tmpfs of each copy at `/tmp/.X11-unix`, mounted at every start before the app ru
 a link at that name; a view that mounts anything else below
 `/tmp` (a socket of `sockets_allow`, a granted folder there, a file opened for writing with `panpak open` there) keeps a `/tmp` of its own.
 The client opens these folders, checks them and empties them through descriptors, never following a link; what it cannot remove (a tree
-deeper than 512 levels) is moved aside as `.left-<pid>-<name>` (`<name>` is the folder: the app id, or `tmp` and `shm` for the folders in
-the cache and in the runtime folder), never shared again, and a later start and `panpak remove` try again: what still cannot be removed
-stays until a restart (on disk for the folder of the large temporary files). With four such folders aside for one folder, the start uses
-folders of its own, and the lock of the app stays exclusive until it ends, so the next copies wait. Without a folder prepared that way,
+deeper than 512 levels, for example) is moved aside as `.left-<pid>-<name>` (`<name>` is the folder: the app id, or `tmp` and `shm` for the
+folders in the cache and in the runtime folder), never used again as a shared folder, and a later start tries again. In the system's
+`/dev/shm` `panpak remove` tries again too, and what still cannot be removed stays until a restart; a folder moved aside from the folder of
+the large temporary files stays in the cache of the app, where its later copies see it, until a later start removes it or `panpak remove
+--purge-data`. After a partial removal, when four such folders are already aside for that folder, the start uses folders of its own, and a
+copy that was alone keeps the lock of the app exclusive until it ends, so the next copies wait. When the folder in the system's `/dev/shm`
+cannot be used, `/tmp` is a tmpfs of the copy with the cap. Without a folder prepared that way,
 `/var/tmp` is a tmpfs of the copy with the cap of 256 MiB. What a copy that was killed left in `/tmp` stays in memory until the next start
 of the app, `panpak remove`, or a restart of the computer. The programs of the person outside the sandbox, and so an app
 without the view (a converted app the person allowed, §7.9), can write the system's `/dev/shm`, so they reach the shared `/tmp` and
@@ -2844,7 +2847,7 @@ for both.
    lower-case hex digits;
 4. delete the packages of the app (those whose manifest has the id) and the trees and farms of its roots, except the
    roots that a package left in the store still uses;
-5. delete the shared `/dev/shm` of the app, its shared `/tmp` (`/dev/shm/panpak-<uid>-tmp/<id>`), what was moved aside for them (`.left-<pid>-<id>`, §9.4; a tree deeper than 512 levels is reported and stays until a restart) and the folder for large temporary files (§9.4) and the mark "in use";
+5. delete the shared `/dev/shm` of the app, its shared `/tmp` (`/dev/shm/panpak-<uid>-tmp/<id>`), what was moved aside for them (`.left-<pid>-<id>`, §9.4; a tree deeper than 512 levels is reported and stays until a restart) and the mark "in use"; the folder for large temporary files is in the cache of the app (§9.4) and stays with it (step 6);
 6. keep the settings, data and cache unless `--purge-data` is given, and print where they are and what they weigh. With
    `--purge-data` it MUST ask for a yes (or take `--yes`) before any removal. A data or cache folder that is a link or
    a file is not followed and not removed: the exit status is `PANPAK-E2003` and the message names it.

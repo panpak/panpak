@@ -339,7 +339,7 @@ fn the_folders_of_the_app_in_the_system_shm_go_with_it() {
     const C: &str = "org.example.removeshm";
     // SAFETY: geteuid(2) cannot fail.
     let uid = unsafe { libc::geteuid() };
-    let mut made = Vec::new();
+    let (mut made, mut kept) = (Vec::new(), Vec::new());
     for top in [format!("panpak-{uid}-tmp"), format!("panpak-{uid}")] {
         let top = PathBuf::from("/dev/shm").join(top);
         let _ = fs::DirBuilder::new().mode(0o700).create(&top);
@@ -362,6 +362,15 @@ fn the_folders_of_the_app_in_the_system_shm_go_with_it() {
         let aside = top.join(format!(".left-1-{C}"));
         fs::create_dir_all(aside.join("sub")).unwrap();
         made.push(aside);
+        // What was moved aside for another app stays, also for an id that starts with this one.
+        for other in [
+            format!(".left-1-{C}x"),
+            ".left-1-org.example.other".to_string(),
+        ] {
+            let o = top.join(other);
+            fs::create_dir_all(&o).unwrap();
+            kept.push(o);
+        }
     }
     let e = env("system-shm");
     e.install(C, "1", "c");
@@ -369,6 +378,10 @@ fn the_folders_of_the_app_in_the_system_shm_go_with_it() {
     assert!(o.status.success(), "{}", text(&o));
     for d in &made {
         assert!(!d.exists(), "{} is left", d.display());
+    }
+    for d in &kept {
+        assert!(d.exists(), "{} is removed", d.display());
+        fs::remove_dir(d).unwrap();
     }
 }
 
