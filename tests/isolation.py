@@ -119,6 +119,15 @@ def owned_mkdtemp(prefix):
     return d
 
 
+def runtime_dir(prefix):
+    """A runtime folder for a test outside its home, as a session has one (`/run/user/<uid>`): the isolated view does not make a runtime
+    folder that is in the home (PANPAK-E3003). Mode 0700; removed when the test ends."""
+    d = owned_mkdtemp(prefix)
+    os.chmod(d, 0o700)
+    atexit.register(lambda: remove_owned(d, tempfile.gettempdir()))
+    return Path(d)
+
+
 def _may_delete(path, work):
     p = Path(path)
     parent, work = _real(p.parent), _real(work)

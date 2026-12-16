@@ -9,6 +9,14 @@ use std::{
     process::{Command, Output},
 };
 
+/// The runtime folder of a test, beside its home (`<home>.run`), as a session has it outside the home: the isolated view does not make a
+/// runtime folder that is in the home (`PANPAK-E3003`).
+fn runtime_of(home: &Path) -> PathBuf {
+    let mut s = home.as_os_str().to_owned();
+    s.push(".run");
+    PathBuf::from(s)
+}
+
 struct Lab {
     home: PathBuf,
 }
@@ -38,8 +46,8 @@ impl Lab {
         let home = Path::new(env!("CARGO_TARGET_TMPDIR"))
             .join(format!("perm-cli-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&home);
-        fs::create_dir_all(home.join("run")).unwrap();
-        fs::set_permissions(home.join("run"), fs::Permissions::from_mode(0o700)).unwrap();
+        fs::create_dir_all(runtime_of(&home)).unwrap();
+        fs::set_permissions(runtime_of(&home), fs::Permissions::from_mode(0o700)).unwrap();
         let l = Lab { home };
         let o = l.cli("C", &["keygen", "-o", l.home.join("k").to_str().unwrap()]);
         let pubkey = text(&o)
@@ -81,7 +89,7 @@ impl Lab {
             .env("PANPAK_TEST_LINK_STORE", "1")
             .env("XDG_DATA_HOME", self.home.join(".local/share"))
             .env("XDG_CONFIG_HOME", self.home.join(".config"))
-            .env("XDG_RUNTIME_DIR", self.home.join("run"))
+            .env("XDG_RUNTIME_DIR", runtime_of(&self.home))
             .env("PANPAK_OWN_RUNTIME", "off")
             .env_remove("PANPAK_SECRET_FILE")
             .env_remove("LANGUAGE")

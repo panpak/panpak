@@ -11,6 +11,14 @@ use std::{
     sync::RwLock,
 };
 
+/// The runtime folder of a test, beside its home (`<home>.run`), as a session has it outside the home: the isolated view does not make a
+/// runtime folder that is in the home (`PANPAK-E3003`).
+fn runtime_of(home: &Path) -> PathBuf {
+    let mut s = home.as_os_str().to_owned();
+    s.push(".run");
+    PathBuf::from(s)
+}
+
 /// A program that was just written cannot be run while any process holds a descriptor of it open for writing, and a program that another test starts at
 /// that moment holds a copy of every descriptor of this process until it calls `exec` (the run then fails with "Text file busy"). So a test writes a
 /// program under the write side of this gate, and every start of a program takes the read side for the time of the `fork` and `exec` (not for the run).
@@ -67,8 +75,8 @@ impl Lab {
         let home = Path::new(env!("CARGO_TARGET_TMPDIR"))
             .join(format!("own-runtime-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&home);
-        fs::create_dir_all(home.join("run")).unwrap();
-        fs::set_permissions(home.join("run"), fs::Permissions::from_mode(0o700)).unwrap();
+        fs::create_dir_all(runtime_of(&home)).unwrap();
+        fs::set_permissions(runtime_of(&home), fs::Permissions::from_mode(0o700)).unwrap();
         // The program in a folder of its own, with the runtime beside it.
         let bin = home.join("prog");
         fs::create_dir_all(&bin).unwrap();
@@ -94,7 +102,7 @@ impl Lab {
                 .env("XDG_CACHE_HOME", self.home.join(".cache"))
                 .env("XDG_DATA_HOME", self.home.join(".local/share"))
                 .env("XDG_CONFIG_HOME", self.home.join(".config"))
-                .env("XDG_RUNTIME_DIR", self.home.join("run"))
+                .env("XDG_RUNTIME_DIR", runtime_of(&self.home))
                 .env(
                     "DBUS_SESSION_BUS_ADDRESS",
                     "unix:path=/nonexistent/panpak-test-no-bus",

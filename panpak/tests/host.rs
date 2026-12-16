@@ -11,6 +11,14 @@ use std::{
     process::{Command, Output},
 };
 
+/// The runtime folder of a test, beside its home (`<home>.run`), as a session has it outside the home: the isolated view does not make a
+/// runtime folder that is in the home (`PANPAK-E3003`).
+fn runtime_of(home: &Path) -> PathBuf {
+    let mut s = home.as_os_str().to_owned();
+    s.push(".run");
+    PathBuf::from(s)
+}
+
 const ID: &str = "org.example.hostlab";
 
 fn cli_env(home: &Path, args: &[&str], env: &[(&str, &str)]) -> Output {
@@ -25,7 +33,7 @@ fn cli_env(home: &Path, args: &[&str], env: &[(&str, &str)]) -> Output {
         .env("XDG_CONFIG_HOME", home.join(".config"))
         .env("XDG_DATA_HOME", home.join(".local/share"))
         .env("XDG_CACHE_HOME", home.join(".cache"))
-        .env("XDG_RUNTIME_DIR", home.join("run"))
+        .env("XDG_RUNTIME_DIR", runtime_of(home))
         .env_remove("PANPAK_SECRET_FILE")
         .env_remove("DISPLAY")
         .env_remove("WAYLAND_DISPLAY")
@@ -77,8 +85,8 @@ fn lab(name: &str) -> Lab {
         .arg(&home)
         .output();
     let _ = fs::remove_dir_all(&home);
-    fs::create_dir_all(home.join("run")).unwrap();
-    fs::set_permissions(home.join("run"), fs::Permissions::from_mode(0o700)).unwrap();
+    fs::create_dir_all(runtime_of(&home)).unwrap();
+    fs::set_permissions(runtime_of(&home), fs::Permissions::from_mode(0o700)).unwrap();
     let key = home.join("secret.key");
     assert!(cli(&home, &["keygen", "-o", key.to_str().unwrap()])
         .status
@@ -307,7 +315,7 @@ fn an_install_without_a_display_works_and_the_start_without_one_refuses_with_the
             .env("XDG_CONFIG_HOME", l.home.join(".config"))
             .env("XDG_CACHE_HOME", l.home.join(".cache"))
             .env("XDG_DATA_HOME", l.home.join(".local/share"))
-            .env("XDG_RUNTIME_DIR", l.home.join("run"))
+            .env("XDG_RUNTIME_DIR", runtime_of(&l.home))
             .env(
                 "DBUS_SESSION_BUS_ADDRESS",
                 "unix:path=/nonexistent/panpak-test-no-bus",
@@ -336,7 +344,7 @@ fn an_install_without_a_display_works_and_the_start_without_one_refuses_with_the
         .env("XDG_CONFIG_HOME", l.home.join(".config"))
         .env("XDG_CACHE_HOME", l.home.join(".cache"))
         .env("XDG_DATA_HOME", l.home.join(".local/share"))
-        .env("XDG_RUNTIME_DIR", l.home.join("run"))
+        .env("XDG_RUNTIME_DIR", runtime_of(&l.home))
         .env(
             "DBUS_SESSION_BUS_ADDRESS",
             "unix:path=/nonexistent/panpak-test-no-bus",
@@ -382,7 +390,7 @@ fn an_app_that_asks_for_the_private_bus_starts_without_a_session_bus_and_says_wh
         .env("XDG_CONFIG_HOME", l.home.join(".config"))
         .env("XDG_CACHE_HOME", l.home.join(".cache"))
         .env("XDG_DATA_HOME", l.home.join(".local/share"))
-        .env("XDG_RUNTIME_DIR", l.home.join("run"))
+        .env("XDG_RUNTIME_DIR", runtime_of(&l.home))
         .env(
             "DBUS_SESSION_BUS_ADDRESS",
             "unix:path=/nonexistent/panpak-test-no-bus",
@@ -405,7 +413,7 @@ fn an_app_that_asks_for_the_private_bus_starts_without_a_session_bus_and_says_wh
         .env("XDG_CONFIG_HOME", l.home.join(".config"))
         .env("XDG_CACHE_HOME", l.home.join(".cache"))
         .env("XDG_DATA_HOME", l.home.join(".local/share"))
-        .env("XDG_RUNTIME_DIR", l.home.join("run"))
+        .env("XDG_RUNTIME_DIR", runtime_of(&l.home))
         .env(
             "DBUS_SESSION_BUS_ADDRESS",
             "unix:path=/nonexistent/panpak-test-no-bus",

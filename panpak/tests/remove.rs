@@ -13,13 +13,21 @@ use std::{
     process::{Command, Output},
 };
 
+/// The runtime folder of a test, beside its home (`<home>.run`), as a session has it outside the home: the isolated view does not make a
+/// runtime folder that is in the home (`PANPAK-E3003`).
+fn runtime_of(home: &Path) -> PathBuf {
+    let mut s = home.as_os_str().to_owned();
+    s.push(".run");
+    PathBuf::from(s)
+}
+
 fn work(name: &str) -> PathBuf {
     let d = Path::new(env!("CARGO_TARGET_TMPDIR"))
         .join(format!("remove-{name}-{}", std::process::id()));
     let _ = Command::new("chmod").args(["-R", "u+w"]).arg(&d).output();
     let _ = fs::remove_dir_all(&d);
-    fs::create_dir_all(d.join("run")).unwrap();
-    fs::set_permissions(d.join("run"), fs::Permissions::from_mode(0o700)).unwrap();
+    fs::create_dir_all(runtime_of(&d)).unwrap();
+    fs::set_permissions(runtime_of(&d), fs::Permissions::from_mode(0o700)).unwrap();
     d
 }
 
@@ -35,7 +43,7 @@ fn cmd(home: &Path, args: &[&str]) -> Command {
         .env("XDG_CONFIG_HOME", home.join(".config"))
         .env("XDG_DATA_HOME", home.join(".local/share"))
         .env("XDG_CACHE_HOME", home.join(".cache"))
-        .env("XDG_RUNTIME_DIR", home.join("run"))
+        .env("XDG_RUNTIME_DIR", runtime_of(home))
         .env_remove("PANPAK_SECRET_FILE")
         .env_remove("PANPAK_TEST_KILL_AT")
         // The store of each test holds the debug `panpak` that `install` puts there (about 100 MB): a link, not a copy (a debug build only).

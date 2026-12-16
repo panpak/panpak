@@ -9,6 +9,14 @@ use std::{
     process::{Command, Output},
 };
 
+/// The runtime folder of a test, beside its home (`<home>.run`), as a session has it outside the home: the isolated view does not make a
+/// runtime folder that is in the home (`PANPAK-E3003`).
+fn runtime_of(home: &Path) -> PathBuf {
+    let mut s = home.as_os_str().to_owned();
+    s.push(".run");
+    PathBuf::from(s)
+}
+
 fn cli(home: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_panpak"))
         .env(
@@ -22,7 +30,7 @@ fn cli(home: &Path, args: &[&str]) -> Output {
         .env("XDG_CACHE_HOME", home.join(".cache"))
         .env("PANPAK_TEST_LINK_STORE", "1")
         .env("XDG_DATA_HOME", home.join(".local/share"))
-        .env("XDG_RUNTIME_DIR", home.join("run"))
+        .env("XDG_RUNTIME_DIR", runtime_of(home))
         .env_remove("PANPAK_SECRET_FILE")
         // The texts that these tests read are the English ones, whatever the language of the person who runs them.
         .env_remove("LANGUAGE")
@@ -64,8 +72,8 @@ fn lab(name: &str) -> Lab {
     let home = Path::new(env!("CARGO_TARGET_TMPDIR"))
         .join(format!("pack-checks-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&home);
-    fs::create_dir_all(home.join("run")).unwrap();
-    fs::set_permissions(home.join("run"), fs::Permissions::from_mode(0o700)).unwrap();
+    fs::create_dir_all(runtime_of(&home)).unwrap();
+    fs::set_permissions(runtime_of(&home), fs::Permissions::from_mode(0o700)).unwrap();
     let keyfile = home.join("secret.key");
     let o = cli(&home, &["keygen", "-o", keyfile.to_str().unwrap()]);
     assert!(o.status.success());
