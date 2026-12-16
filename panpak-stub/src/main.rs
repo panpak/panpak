@@ -2995,26 +2995,17 @@ fn spawn_detached_with(panpak: &Path, args: &[&str], input: Option<File>) {
     let _ = cmd.spawn();
 }
 
-/// Take the shared lock of the copies of an installed app, then check that the app is still installed.
-/// `None` when the path is not that of an installed app or there is no runtime folder.
 /// A wait for the lock of the app that was given up (`sharedtmp::LockBusy`) becomes `PANPAK-E2012` with what to do; any other error stays.
 fn lock_busy(e: anyhow::Error) -> anyhow::Error {
     if !e.is::<sharedtmp::LockBusy>() {
         return e;
     }
-    use panpak_core::{
-        i18n::{fill, tr},
-        messages as m,
-    };
-    coded(
-        ErrorCode::E2012,
-        fill(
-            &tr(m::START_LOCK_BUSY),
-            &[("secs", sharedtmp::LOCK_WAIT.as_secs().to_string())],
-        ),
-    )
+    use panpak_core::{i18n::tr, messages as m};
+    coded(ErrorCode::E2012, tr(m::START_LOCK_BUSY))
 }
 
+/// Take the shared lock of the copies of an installed app, then check that the app is still installed.
+/// `None` when the path is not that of an installed app or there is no runtime folder.
 fn start_lock(pkg: &Path) -> Result<Option<File>> {
     let Some((id, apps)) = installed_app_id(pkg) else {
         return Ok(None);

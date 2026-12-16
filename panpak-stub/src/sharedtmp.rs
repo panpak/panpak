@@ -21,9 +21,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// How long a start waits for the shared lock of its app. The exclusive lock is held for a moment by the first copy that empties the
-/// folders, by `panpak remove`, `repair` and the work after a copy ends, and for its whole life by a copy whose folders could not be
-/// emptied: a start that waits longer is given up, and the caller says why (`PANPAK-E2012`) instead of a start that never comes.
+/// How long each wait of a start for the shared lock of its app lasts at most. The exclusive lock is held by the first copy while it empties
+/// the folders, by `update`, `gc` and the work after a copy ends, by `repair` while it downloads and makes the tree again, by `remove` while
+/// it takes the app away (with `--purge-data`, also while it asks), and for its whole life by a copy whose folders could not be emptied: a start
+/// that waits longer is given up, and the caller says why and what to do (`PANPAK-E2012`) instead of a start that never comes.
 pub const LOCK_WAIT: Duration = Duration::from_secs(10);
 
 /// The shared lock of the app was still held exclusively after `LOCK_WAIT`.
@@ -204,7 +205,7 @@ fn above(p: &Path) -> Result<(Dir, &OsStr)> {
 }
 
 /// The shared lock of an installed app, taken before anything of the app is read from the store. `panpak remove`
-/// holds the exclusive lock while it takes the app away: a start that comes in that moment waits here, and then
+/// holds the exclusive lock while it takes the app away: a start that comes in that moment waits here (at most `LOCK_WAIT`), and then
 /// finds (the caller checks) that the app is gone. The lock goes with the returned file and with the copies of its
 /// descriptor; `prepare` takes it over.
 pub fn early_lock(runtime_dir: &Path, app_id: &str) -> Result<File> {
@@ -248,7 +249,7 @@ pub fn prepare(
         mem_tmp.map(Path::to_path_buf),
     );
     // Alone: the exclusive lock is ours, nobody else is in the folders, so empty them. The others
-    // wait on the shared lock below until this is done.
+    // wait on the shared lock below until this is done (at most `LOCK_WAIT`).
     let alone = flock(&lock, libc::LOCK_EX | libc::LOCK_NB);
     // A conversion that fails drops the shared lock that this open file held (flock(2): the existing lock is removed first): taken again at
     // once, so that a copy that is not alone holds it on every path below.
@@ -257,7 +258,7 @@ pub fn prepare(
     }
     let stale = alone && fs::symlink_metadata(marker).is_ok();
     // Alone, an error leaves the lock exclusive until this copy ends (for an installed app the start keeps the lock), so that no other
-    // copy shares a folder that could not be emptied: the other starts of the app wait for it.
+    // copy shares a folder that could not be emptied: the other starts of the app wait for it, and give up after `LOCK_WAIT` (`PANPAK-E2012`).
     for dir in [Some(&tmp), Some(&shm), mem_tmp.as_ref()]
         .into_iter()
         .flatten()

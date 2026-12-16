@@ -261,7 +261,8 @@ entry. A link put in place of a folder must not make the command delete somethin
 - A removal cannot run while a copy of the app is alive (the lock of the copies); the lock is held for the whole removal.
   A start takes the shared lock of the copies before it reads anything of `apps/<id>` and checks again, once it has the
   lock, that the app is still installed: a start that comes in during a removal waits, then ends with `PANPAK-E2004` and
-  does not run the app (tests/remove_race.py). Without bubblewrap the lock goes on to the app itself, so a copy is still seen.
+  does not run the app (tests/remove_race.py); a removal that holds the lock for more than 10 seconds (one that asks, with `--purge-data`)
+  makes the start end with `PANPAK-E2012` instead, without running the app either. Without bubblewrap the lock goes on to the app itself, so a copy is still seen.
 - A launcher or desktop entry that panpak did not write (no marker), or that is a link, is left alone and listed.
 
 The menu action `remove --ask` runs with the rights of the user from an entry that panpak wrote with the absolute path of
@@ -1083,8 +1084,9 @@ Status of the project: pre-beta.
   copies of the app see it (`~/.cache/.left-<pid>-tmp`); a later start, the end of the last copy and `panpak remove --purge-data` try again, and a
   tree deeper than 512 levels stays until the person removes it (`--purge-data` reports it, `PANPAK-E2003`). After a partial
   removal, when four such folders are already aside for that folder, the start uses folders of its own; a copy of an installed app that was alone then keeps
-  the lock of the app exclusive until it ends, so the next starts of the app wait for it, with no message (a running copy can cause this
-  for its own app only). When the folder in the system's `/dev/shm` cannot be used, `/tmp` is a tmpfs of the copy with a cap of 256 MiB;
+  the lock of the app exclusive until it ends, so the next starts of the app wait for it and give up after 10 seconds with `PANPAK-E2012`, told
+  in a notification (a running copy can cause this for its own app only; another program of the person, outside the sandbox, can hold the lock
+  file of an app in the runtime folder too, which stops its starts the same way). When the folder in the system's `/dev/shm` cannot be used, `/tmp` is a tmpfs of the copy with a cap of 256 MiB;
   when the whole preparation fails, `/var/tmp` is one too. The folder of the large temporary files is checked through descriptors and then
   bound at `/var/tmp` by its path, and it is in the cache of the app, which a running copy writes: a running copy can put a link in its
   place between the two, and bubblewrap follows it, so the next copy can get, read-write at `/var/tmp`, any folder that the person can reach (a
