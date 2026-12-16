@@ -553,10 +553,8 @@ fn names(p: &Path) -> Vec<std::ffi::OsString> {
         .collect()
 }
 
-/// Every folder that the host goes through to reach the absolute path `p`, walked as the kernel walks it: one name at a time from `/`, a
-/// link replaced by its text, read from the folder the link is in (so a `..` after a link goes above its target), at most 40 links. The
-/// last entry is where `p` leads; a name that is not there ends the walk, with the rest of the names after it. None, so that the caller
-/// refuses: past 40 links, on any error other than a missing name, and for a `..` after a missing name.
+/// The most entries of a walk of `host_reach`: past it the walk is refused, so that links of the host cannot make the list large (a real path
+/// has a few dozen names).
 const MAX_WALK: usize = 4096;
 
 /// True when a `..` of `p` goes above `/` (for the kernel it stays at `/`).
@@ -575,6 +573,11 @@ fn above_root(p: &Path) -> bool {
     false
 }
 
+/// Every folder that the host goes through to reach the absolute path `p`, and every link on the way, walked as the kernel walks it: one name
+/// at a time from `/`, a link replaced by its text, read from the folder the link is in (so a `..` after a link goes above its target), at
+/// most 40 links. The last entry is where `p` leads; a name that is not there ends the walk, with the rest of the names after it. None, so
+/// that the caller refuses: past 40 links, past `MAX_WALK` entries, on any error other than a missing name, and for a `..` after a missing
+/// name.
 fn host_reach(p: &Path) -> Option<Vec<PathBuf>> {
     if !p.is_absolute() {
         return None;
@@ -584,8 +587,7 @@ fn host_reach(p: &Path) -> Option<Vec<PathBuf>> {
     let mut seen = Vec::new();
     let mut links = 0;
     while let Some(n) = todo.pop_front() {
-        // A bound on the steps, so that links of the host cannot make the list large (a real path has a few dozen names).
-        if seen.len() > MAX_WALK {
+        if seen.len() >= MAX_WALK {
             return None;
         }
         if n == ".." {
@@ -600,6 +602,8 @@ fn host_reach(p: &Path) -> Option<Vec<PathBuf>> {
                 if links > 40 {
                     return None;
                 }
+                // The link itself is on the way too: a link directly in a folder that the app writes in its view is the app's in the view.
+                seen.push(next.clone());
                 let t = fs::read_link(&next).ok()?;
                 if t.is_absolute() {
                     done = PathBuf::from("/");
@@ -641,6 +645,17 @@ impl ViewPlan {
             }
         }
         p.to_path_buf()
+    }
+
+    /// Whether a walk of `host_reach` goes strictly below a folder that the app writes in its view (`APP_WRITTEN`): there, in the view, are the
+    /// app's own names and links.
+    fn below_app_written(&self, walk: &[PathBuf]) -> bool {
+        walk.iter().any(|r| {
+            let r = self.norm(r);
+            APP_WRITTEN
+                .iter()
+                .any(|w| r != Path::new(w) && r.starts_with(w))
+        })
     }
 
     /// What the view refuses to make, before bubblewrap runs: the start ends with the reason.
@@ -707,6 +722,14 @@ impl ViewPlan {
         if let Some(h) = self.private_root() {
             for d in self.destinations() {
                 let d = self.norm(&d);
+                // A `..` that goes above `/`: older bubblewrap (before 0.12) resolves the place from its own temporary root, where `..` above
+                // the new root leads to the host, not as the kernel walks the host (read in its code, not measured). Package paths have no `..`;
+                // a place below the runtime folder can have one (a relative `WAYLAND_DISPLAY`).
+                ensure!(
+                    !above_root(&d),
+                    "{} goes above `/` with `..`: the view does not make a mount there",
+                    d.display()
+                );
                 // The runtime folder of the view is a new file system, and the folders mounted in it (GVfs, the document portal) are served by
                 // programs of the session that may not answer: nothing below it is looked up on the host. The folder itself is, below.
                 if d.starts_with(h) || runtime.iter().any(|r| d.starts_with(r)) {
@@ -715,13 +738,6 @@ impl ViewPlan {
                 // How the host leads to the place: the root of the view copies the links at the top of `/`, and the folders of the system are
                 // the host's. A walk that goes through the home, even to leave it again, is refused: in the view that is the private home, whose
                 // links the app makes. A link that leads nowhere on the host is followed by its text: in the view its target may be there.
-                // A `..` that goes above `/`: older bubblewrap (before 0.12) resolves the place from its own temporary root, where `..` above the
-                // new root leads to the host, not as the kernel walks the host. Package paths have no `..`.
-                ensure!(
-                    !above_root(&d),
-                    "{} goes above `/` with `..`: the view does not make a mount there",
-                    d.display()
-                );
                 let Some(walk) = host_reach(&d) else {
                     bail!(
                         "{} cannot be followed on this system (too many links, or a folder that cannot be read): the view does not make a mount there",
@@ -735,22 +751,20 @@ impl ViewPlan {
                 );
                 // The same for the folders that the app writes in its view (`/var/tmp`, `/dev/shm`): a link of the host that leads below them.
                 ensure!(
-                    !walk.iter().any(|r| {
-                        let r = self.norm(r);
-                        APP_WRITTEN
-                            .iter()
-                            .any(|w| r != Path::new(w) && r.starts_with(w))
-                    }),
+                    !self.below_app_written(&walk),
                     "{} leads below a folder that the app writes through a link: the view does not make a mount there",
                     d.display()
                 );
             }
-            // The runtime folder of the view is made at its path: never in the home, which is the private home in the view.
+            // The runtime folder of the view is made at its path: never in the home, which is the private home in the view, nor below a folder
+            // that the app writes.
             for r in &runtime {
                 ensure!(
                     !above_root(r)
-                        && host_reach(r).is_some_and(|w| !w.iter().any(|x| self.norm(x).starts_with(h))),
-                    "the runtime folder {} is in the home folder, leads into it through a link, goes above `/` with `..`, or cannot be followed on this system: the view does not make it there",
+                        && host_reach(r).is_some_and(|w| {
+                            !w.iter().any(|x| self.norm(x).starts_with(h)) && !self.below_app_written(&w)
+                        }),
+                    "the runtime folder {} is in the home folder or below a folder that the app writes, leads there through a link, goes above `/` with `..`, or cannot be followed on this system: the view does not make it there",
                     r.display()
                 );
             }
@@ -1940,6 +1954,28 @@ mod tests {
     }
 
     #[test]
+    fn a_walk_longer_than_the_bound_is_refused() {
+        // Four links, each with 800 steps `x/..` before the next: 6400 entries with 4 links, refused by the bound and not by the cap of 40
+        // links; one link alone (1600 entries) is walked.
+        let d = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../target")
+            .join(format!("view-walk-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(d.join("x")).unwrap();
+        let d = fs::canonicalize(&d).unwrap();
+        let steps = "x/../".repeat(800);
+        for (from, to) in [("a", "b"), ("b", "c"), ("c", "e"), ("e", "end")] {
+            std::os::unix::fs::symlink(format!("{steps}{to}"), d.join(from)).unwrap();
+        }
+        let long = host_reach(&d.join("a"));
+        let short = host_reach(&d.join("e"));
+        let _ = fs::remove_dir_all(&d);
+        assert!(long.is_none(), "more than MAX_WALK entries are refused");
+        let short = short.expect("one link is walked");
+        assert!(short.len() < MAX_WALK && short.last() == Some(&d.join("end")));
+    }
+
+    #[test]
     fn a_place_that_reaches_the_home_through_a_link_of_the_host_is_refused() {
         // In a folder of the test: `alias` is a link to `home`, which the plan names by its real path only; `dangling` leads to a name of the home
         // that is not there, `elsewhere` to a name outside it.
@@ -2030,16 +2066,64 @@ mod tests {
         .unwrap();
         p.binds[0].path = d.join("tovar/Documents");
         let to_var_tmp = p.check();
+        // A link of the host directly in `/var/tmp`, on the way to a folder outside it: the link is the app's in the view.
+        let in_var = PathBuf::from(format!("/var/tmp/panpak-walk-link-{}", std::process::id()));
+        let _ = fs::remove_file(&in_var);
+        std::os::unix::fs::symlink(d.join("outside"), &in_var).unwrap();
+        std::os::unix::fs::symlink(&in_var, d.join("viavar")).unwrap();
+        p.binds[0].path = d.join("viavar/Documents");
+        let via_var_tmp = p.check();
+        fs::remove_file(&in_var).unwrap();
+        // A place below the runtime folder with a `..` that goes above `/` (a relative `WAYLAND_DISPLAY` is joined to it as it is).
+        p.runtime_dir = Some(d.join("rt"));
+        p.binds[0].path = d
+            .join("rt")
+            .join("../".repeat(d.components().count() + 1))
+            .join("x");
+        let dots_in_runtime = p.check();
+        p.runtime_dir = None;
         // A runtime folder in the home: its tmpfs would be made inside the private home.
         p.binds.clear();
         p.runtime_dir = Some(home.join("rt"));
         let runtime_in_home = p.check();
+        // A runtime folder with a `..` above `/`, and one that a link leads below `/var/tmp`.
+        p.runtime_dir = Some(
+            Path::new("/..")
+                .join(d.strip_prefix("/").unwrap())
+                .join("rt"),
+        );
+        let runtime_dots = p.check();
+        std::os::unix::fs::symlink(
+            format!("/var/tmp/panpak-walk-test-{}/rt", std::process::id()),
+            d.join("rtvar"),
+        )
+        .unwrap();
+        p.runtime_dir = Some(d.join("rtvar"));
+        let runtime_var_tmp = p.check();
         let _ = fs::remove_dir_all(&d);
         assert!(in_and_out.is_err(), "a walk through the home is refused");
         assert!(dotdot.is_err(), "`..` after a link is read from its target");
         let dots = format!("{:#}", dots.unwrap_err());
         assert!(dots.contains("goes above `/`"), "{dots}");
         assert!(dots_below.is_ok(), "{dots_below:?}");
+        let via_var_tmp = format!("{:#}", via_var_tmp.unwrap_err());
+        assert!(
+            via_var_tmp.contains("below a folder that the app writes"),
+            "{via_var_tmp}"
+        );
+        let dots_in_runtime = format!("{:#}", dots_in_runtime.unwrap_err());
+        assert!(
+            dots_in_runtime.contains("goes above `/`"),
+            "{dots_in_runtime}"
+        );
+        assert!(
+            runtime_dots.is_err(),
+            "a runtime folder with `..` above `/`"
+        );
+        assert!(
+            runtime_var_tmp.is_err(),
+            "a runtime folder that a link leads below /var/tmp"
+        );
         let to_var_tmp = format!("{:#}", to_var_tmp.unwrap_err());
         assert!(
             to_var_tmp.contains("below a folder that the app writes"),

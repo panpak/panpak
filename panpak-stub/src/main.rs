@@ -9243,6 +9243,9 @@ mod tests {
             why.contains("~/.local/") && why.contains("outside the sandbox"),
             "{why}"
         );
+        // `/` holds the home and the folders of Panpak (in the system's `/dev/shm` too, wherever the home of the runner is): the home is said.
+        let why = rename_scope_refusal(Path::new("/doc.txt"), Some(home)).unwrap();
+        assert!(why.contains("holds your home folder"), "{why}");
         // Without a home, the folders that Panpak keeps for the apps are still refused: `/` holds them.
         let why = rename_scope_refusal(Path::new("/doc.txt"), None).unwrap();
         assert!(why.contains("the folders that Panpak keeps"), "{why}");

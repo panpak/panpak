@@ -387,10 +387,12 @@ view makes itself (`/`, `/tmp`, `/run`, `/var`, `/var/tmp`, `/dev`, `/dev/shm`, 
 path), when a mount would be strictly below `/var/tmp` or `/dev/shm` of the view, when the home is below `/panpak`, when the walk to the place of a mount
 outside the home goes through the home or below `/var/tmp` or `/dev/shm` (walked as the kernel walks it, one name at a time: a link is replaced by its
 text, read from the folder it is in, also when it leads nowhere on the host; in the view the home is the private home, whose links the app makes, and
-`/var/tmp` and `/dev/shm` are folders that the app writes), when that walk goes through more than
-40 links, meets a name that cannot be looked up for another reason than being absent or not a folder (bubblewrap then fails on such a place), or
-has `..` after an absent name, when a `..` of a place or of the runtime folder goes above `/` (bubblewrap before 0.12 resolves the places from its own
-temporary root, where that leads to the host; package paths have no `..`), and when the walk to the runtime folder does any of that; the home is known by its canonical path and by the name that `HOME` gives it. A place below the runtime folder, a
+`/var/tmp` and `/dev/shm` are folders that the app writes; a link on the way counts, also one directly in them), when that walk goes through more than
+40 links or 4096 steps, meets a name that cannot be looked up for another reason than being absent or not a folder, or
+has `..` after an absent name, when a `..` of a place (also one below the runtime folder) or of the runtime folder goes above `/` (bubblewrap before
+0.12 resolves the places from its own temporary root, where that leads to the host: read in its code, not measured; package paths have no `..`), and
+when the walk to the runtime folder does any of that; the home is known by its canonical path and by the name that `HOME` gives it. The walks are made
+when the view has a private home; without one (no home, or `/` as the home) only the names of the places are checked. A place below the runtime folder, a
 new file system of the view, is not looked up on the host, so a folder there that a program of the session serves (GVfs) is never asked for while the app
 starts. The check costs, at each start, one `realpath` of the runtime folder, and one `lstat` for each name on the walk to the runtime folder (by its name
 and, when that differs, by its real path) and to each place of a mount outside the home and the runtime folder, with one `readlink` for each link on

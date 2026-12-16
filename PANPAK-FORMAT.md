@@ -2460,9 +2460,9 @@ folder of the proxy, the Wayland socket, the opener) would be inside a folder th
 that the view makes itself (`/`, `/tmp`, `/run`, `/var`, `/var/tmp`, `/dev`, `/dev/shm`, `/proc`, `/panpak`, `/t`, the runtime folder by its name and by
 its real path); when a mount would be strictly below `/var/tmp` or `/dev/shm` of the view; when the walk to the place of a mount outside the home, made
 as the kernel makes it, one name at a time (a link replaced by its text, read from the folder it is in, also when it leads nowhere on the host), goes
-through the home or below `/var/tmp` or `/dev/shm`, goes through more than 40 links, meets a name that cannot be looked up for another reason than being absent or not a folder, or has `..` after an
-absent name; when a `..` of a place or of the runtime folder goes above `/`; and when the walk to the runtime folder does any of that (a place below the runtime folder, a new file system of the view, is not
-looked up on the host). The home is known by its canonical path and by the name that `HOME` gives it (`/home/<user>`
+through the home or below `/var/tmp` or `/dev/shm` (a link on the way counts, also one directly in them), goes through more than 40 links or 4096 steps, meets a name that cannot be looked up for another reason than being absent or not a folder, or has `..` after an
+absent name; when a `..` of a place (also one below the runtime folder) or of the runtime folder goes above `/`; and when the walk to the runtime folder does any of that (a place below the runtime folder, a new file system of the view, is not
+looked up on the host). The walks are made when the view has a private home; without one only the names of the places are checked. The home is known by its canonical path and by the name that `HOME` gives it (`/home/<user>`
 where `/home` is a link). Inside the view the tree, a program and the libraries of the store have paths below `/panpak/home` when the store is in the
 home: a program that reads its own path (`/proc/self/exe`, `realpath`) sees that one. THREAT-MODEL.md, "Mount points of the view", gives the reason and
 the limits.

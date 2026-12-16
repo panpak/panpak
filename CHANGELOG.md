@@ -12,8 +12,9 @@
   left by earlier versions are removed; a link stays, and at a start without that mount it leads to nothing. Before it makes the links and the view
   the stub refuses a start whose plan a copy of the app could turn (a mount that replaces the bus or the Wayland socket inside a writable grant, a
   grant that covers `/tmp`, `/run` or the runtime folder, a mount below `/var/tmp` or `/dev/shm` of the view, a home below `/panpak`, a place whose
-  walk on the host, made as the kernel makes it, goes through the home or below `/var/tmp` or `/dev/shm`, passes more than 40 links, meets a folder
-  that cannot be read or has `..` after an absent name, and a runtime folder in the home or reached the same way), `panpak open` refuses a file in the folders that Panpak keeps for the apps, and a
+  walk on the host, made as the kernel makes it, goes through the home or below `/var/tmp` or `/dev/shm` (a link directly in them too), passes more
+  than 40 links or 4096 steps, meets a folder that cannot be read or has `..` after an absent name, a place with a `..` that goes above `/`, and a
+  runtime folder in the home or below `/var/tmp` or `/dev/shm`, or reached the same way), `panpak open` refuses a file in the folders that Panpak keeps for the apps, and a
   folder for renaming that is in them or holds them, with or without the view, and in the view without the document portal it refuses a file, or the
   folder for renaming, that the view would mount from below `/var/tmp` or `/dev/shm`, or over a place of the view (`PANPAK-E5001`). In the view a socket
   of the manifest gets its Landlock rule only as the socket itself, never through a link or on a folder. The home is also known by the name that
