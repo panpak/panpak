@@ -73,6 +73,9 @@ pub struct Status {
     pub revision: u64,
     pub internet_back_on: bool,
     pub update: Option<Update>,
+    /// The app starts in the isolated view on this system. Without it (a converted package, PANPAK-FORMAT.md 7.9) no text says that the internet or the
+    /// files are out of its reach.
+    pub isolated: bool,
 }
 
 impl Status {
@@ -96,7 +99,14 @@ impl Status {
 
     /// The text of the notification: without an update ready it also says that Panpak will fetch the fixed version and that the mode ends by itself.
     fn body(&self) -> String {
-        let body = fill(&tr(m::PROTECTED_BODY), &[("name", self.name.clone())]);
+        let body = fill(
+            &tr(if self.isolated {
+                m::PROTECTED_BODY
+            } else {
+                m::PROTECTED_NO_VIEW
+            }),
+            &[("name", self.name.clone())],
+        );
         if self.update.is_some() {
             body
         } else {
@@ -108,8 +118,10 @@ impl Status {
         fill(
             &tr(if self.internet_back_on {
                 m::PROTECTED_LINE_NET
-            } else {
+            } else if self.isolated {
                 m::PROTECTED_LINE
+            } else {
+                m::PROTECTED_NO_VIEW
             }),
             &[("name", self.name.clone())],
         )
@@ -152,7 +164,7 @@ impl Status {
             j(&self.body()),
             j(&self.line()),
             j(&tr(m::UPDATE_NOW)),
-            j(&fill(&tr(m::INTERNET_RISK), &[("name", self.name.clone())]))
+            j(&risk(&self.name, self.isolated))
         );
         format!(
             "{{\"id\":{},\"name\":{},\"kind\":{},\"protected\":true,\"floor\":{},\"revision\":{},\"internet_back_on\":{},\"update\":{update},\"actions\":[{actions}],\"texts\":{texts}}}",
@@ -197,7 +209,18 @@ pub fn status_of(app_id: &str) -> Result<Option<Status>> {
         revision,
         internet_back_on: release::internet_is_back_on(&appdir),
         update: ready_update(&appdir, &man, floor),
+        isolated: panpak_core::view_status().usable(),
     }))
+}
+
+/// The risk of turning the internet back on. That the app still runs no program it downloads is said only in the isolated view, where it holds.
+fn risk(name: &str, isolated: bool) -> String {
+    let text = fill(&tr(m::INTERNET_RISK), &[("name", name.to_string())]);
+    if isolated {
+        format!("{text} {}", tr(m::INTERNET_RISK_PROGRAMS))
+    } else {
+        text
+    }
 }
 
 fn ready_update(appdir: &Path, installed: &Manifest, floor: u64) -> Option<Update> {
@@ -416,10 +439,7 @@ fn ask_in_terminal(st: &Status) -> bool {
             );
         }
     } else {
-        eprintln!(
-            "{}",
-            fill(&tr(m::INTERNET_RISK), &[("name", st.name.clone())])
-        );
+        eprintln!("{}", risk(&st.name, st.isolated));
         let answer = ask_key(
             &fill(&tr(m::ASK_INTERNET), &[("name", st.name.clone())]),
             false,
@@ -676,7 +696,7 @@ pub fn cmd_allow_internet(app_id: &str, undo: bool, yes: bool, ask: bool) -> Res
         } else {
             (
                 fill(&tr(m::INTERNET_DIALOG_TITLE), &vals()),
-                fill(&tr(m::INTERNET_RISK), &vals()),
+                risk(&name, panpak_core::view_status().usable()),
                 tr(m::INTERNET_ON_LABEL).into_owned(),
             )
         };
@@ -712,7 +732,7 @@ pub fn cmd_allow_internet(app_id: &str, undo: bool, yes: bool, ask: bool) -> Res
         }
         return Ok(());
     }
-    println!("{}", fill(&tr(m::INTERNET_RISK), &vals()));
+    println!("{}", risk(&name, panpak_core::view_status().usable()));
     if !yes {
         if !(is_tty(0) && is_tty(2)) {
             return Err(coded(
@@ -772,13 +792,7 @@ pub fn cmd_protected(json: bool, app_id: Option<&str>) -> Result<()> {
         );
     }
     for st in &states {
-        println!(
-            "{}",
-            fill(
-                &tr(m::PROTECTED_DOCTOR),
-                &[("name", st.name.clone()), ("id", st.app_id.clone())]
-            )
-        );
+        println!("{}", doctor_text(st));
     }
     Ok(())
 }
@@ -799,17 +813,26 @@ pub(crate) fn installed_ids() -> Vec<String> {
     ids
 }
 
+/// What `doctor` and `panpak protected` say of an app in protected mode: without the isolated view, no sentence that the app is kept off the internet.
+fn doctor_text(st: &Status) -> String {
+    if st.isolated {
+        fill(
+            &tr(m::PROTECTED_DOCTOR),
+            &[("name", st.name.clone()), ("id", st.app_id.clone())],
+        )
+    } else {
+        fill(&tr(m::PROTECTED_NO_VIEW), &[("name", st.name.clone())])
+    }
+}
+
 /// The lines that `doctor` prints for the apps that are in protected mode.
 pub fn doctor_lines() -> Vec<String> {
     installed_ids()
         .into_iter()
         .filter_map(|id| status_of(&id).ok().flatten())
         .map(|st| {
-            let mut line = fill(
-                &tr(m::PROTECTED_DOCTOR),
-                &[("name", st.name.clone()), ("id", st.app_id.clone())],
-            );
-            if st.internet_back_on {
+            let mut line = doctor_text(&st);
+            if st.internet_back_on && st.isolated {
                 line.push_str(&format!(" ({})", tr(m::PROTECTED_LIST_NET)));
             }
             line
@@ -856,8 +879,48 @@ mod tests {
             revision: 1,
             internet_back_on: false,
             update: None,
+            isolated: true,
         };
         assert_eq!(st.actions(), vec!["internet_on"]);
+        // In the view the texts say what protected mode keeps away; without it they say that it cannot (in the language of the person, as shown).
+        let x = |id: &'static str| fill(&tr(id), &[("name", "X".to_string())]);
+        assert_eq!(st.line(), x(m::PROTECTED_LINE));
+        assert!(st.body().starts_with(&x(m::PROTECTED_BODY)));
+        assert_eq!(
+            risk("X", true),
+            format!("{} {}", x(m::INTERNET_RISK), tr(m::INTERNET_RISK_PROGRAMS))
+        );
+        let no_view = Status {
+            isolated: false,
+            ..st.clone()
+        };
+        assert_eq!(no_view.line(), x(m::PROTECTED_NO_VIEW));
+        assert!(no_view.body().starts_with(&x(m::PROTECTED_NO_VIEW)));
+        assert_eq!(doctor_text(&no_view), x(m::PROTECTED_NO_VIEW));
+        assert_eq!(risk("X", false), x(m::INTERNET_RISK));
+        // No text of protected mode says that the files are safe (English ids: what every catalog translates).
+        for id in [
+            m::PROTECTED_BODY,
+            m::PROTECTED_LINE,
+            m::PROTECTED_LINE_NET,
+            m::PROTECTED_DOCTOR,
+            m::PROTECTED_NO_VIEW,
+        ] {
+            assert!(!id.to_lowercase().contains("safe"), "{id}");
+        }
+        // Without the view nothing says that the app is kept off the internet or from the programs it downloads.
+        for id in [
+            m::PROTECTED_NO_VIEW,
+            m::PROTECTED_LIST_NO_VIEW,
+            m::INTERNET_RISK,
+        ] {
+            assert!(
+                !id.contains("no internet")
+                    && !id.contains("without internet")
+                    && !id.contains("does not run programs"),
+                "{id}"
+            );
+        }
         st.update = Some(Update {
             version: "2".into(),
             new_permissions: vec!["a \"b\"".into()],

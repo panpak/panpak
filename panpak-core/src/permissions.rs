@@ -179,6 +179,10 @@ pub static NO_VIEW_ROW: Row = row(
     NO_VIEW_REASON,
 );
 
+/// The sentence of that row once the person allowed the app: the question is not asked any more (PANPAK-FORMAT.md §7.9).
+pub const NO_VIEW_ALLOWED_TEXT: &str =
+    "On this system it will run without isolation, like the AppImage it comes from.";
+
 /// The line under the summary of that package: what Panpak still does there, in words that the measures hold (THREAT-MODEL.md KL-4).
 pub const NO_VIEW_LINE: &str =
     "Panpak still limits direct access to your home folder, but the app can reach other programs on this computer.";
@@ -836,6 +840,7 @@ pub fn render_item(lang: Option<&Catalog>, style: Style, it: &Item) -> String {
 
 /// The whole block for a manifest: the summary, what the app can do, and what it cannot. Lines are not indented. `under_t` is the number of
 /// programs of the tree that look for their loader under `/t` (0 when the tree was not counted): without the view such an app does not start.
+/// `allowed`: the installed app of that id has the consent of the person to start without the view (`outside::is_allowed`).
 pub fn render_block(
     lang: Option<&Catalog>,
     style: Style,
@@ -843,12 +848,17 @@ pub fn render_block(
     enf: Enforced,
     documents: bool,
     under_t: usize,
+    allowed: bool,
 ) -> Vec<String> {
     let starts = crate::outside::starts_without_view(man, under_t);
     let no_view = enf.limit() == SystemLimit::NoView;
     let mut its = items_with(lang, man, documents);
     if no_view && starts {
-        its.insert(0, item(lang, NO_VIEW_ROW.id, vec![]));
+        let mut row = item(lang, NO_VIEW_ROW.id, vec![]);
+        if allowed {
+            row.text = tr_in(lang, NO_VIEW_ALLOWED_TEXT).into_owned();
+        }
+        its.insert(0, row);
     }
     let mut out = vec![summary(lang, &its, enf, starts)];
     if no_view && starts {
@@ -968,6 +978,7 @@ pub fn msgids() -> Vec<&'static str> {
         NO_VIEW_DOES_NOT_START,
         NO_VIEW_LINE,
         NO_VIEW_ROW.text,
+        NO_VIEW_ALLOWED_TEXT,
         "The app can read and change the files in {folders}.",
         "The app can read the files in {folders}.",
         "It asks for nothing beyond its own private folders.",
@@ -1515,12 +1526,12 @@ mod tests {
         // says it will be asked; in Italian the words of the catalog.
         let m = man("");
         assert_eq!(
-            render_block(None, Style::PLAIN, &m, no_view, false, 0)[0],
+            render_block(None, Style::PLAIN, &m, no_view, false, 0, false)[0],
             summary(None, &[], no_view, false)
         );
         let conv = man("[origin]\nconverted_from=\"x.AppImage\"\nversion=\"1\"\nsha256=\"00\"\nsigned_by_upstream=false\n");
         assert_eq!(
-            render_block(None, Style::PLAIN, &conv, no_view, false, 0),
+            render_block(None, Style::PLAIN, &conv, no_view, false, 0, false),
             [
                 free.to_string(),
                 NO_VIEW_LINE.to_string(),
@@ -1528,12 +1539,27 @@ mod tests {
                 "  [!!!] Not isolated  On this system it will run without isolation, like the AppImage it comes from. You will be asked at its first start.".to_string(),
             ]
         );
-        assert!(!render_block(None, Style::PLAIN, &conv, ALL, false, 0)
-            .iter()
-            .any(|l| l.contains("AppImage it comes from") || l == NO_VIEW_LINE));
+        // Once the person allowed the app, the row no longer says that the question will come.
+        let allowed = render_block(None, Style::PLAIN, &conv, no_view, false, 0, true);
+        assert_eq!(
+            allowed[3],
+            format!("  [!!!] Not isolated  {NO_VIEW_ALLOWED_TEXT}"),
+            "{allowed:?}"
+        );
+        assert!(
+            !allowed.iter().any(|l| l.contains("You will be asked")),
+            "{allowed:?}"
+        );
+        let it_cat = i18n::catalogs().iter().find(|c| c.name == "it");
+        assert_ne!(tr_in(it_cat, NO_VIEW_ALLOWED_TEXT), NO_VIEW_ALLOWED_TEXT);
+        assert!(
+            !render_block(None, Style::PLAIN, &conv, ALL, false, 0, false)
+                .iter()
+                .any(|l| l.contains("AppImage it comes from") || l == NO_VIEW_LINE)
+        );
         assert!(cannot(None, &conv, no_view).is_empty());
         let it = i18n::catalogs().iter().find(|c| c.name == "it");
-        let line = &render_block(it, Style::PLAIN, &conv, no_view, false, 0)[0];
+        let line = &render_block(it, Style::PLAIN, &conv, no_view, false, 0, false)[0];
         let (label, why) = (tr_in(it, "No isolation:"), tr_in(it, NO_VIEW_REASON));
         assert!(
             label != "No isolation:" && why != NO_VIEW_REASON && *line == format!("{label} {why}"),
@@ -1544,7 +1570,7 @@ mod tests {
         // programs look for their loader under /t. It is shown as any package that does not start, with no row that says it will be asked.
         let own = man("[origin]\nconverted_from=\"x.AppImage\"\nversion=\"1\"\nsha256=\"00\"\nsigned_by_upstream=false\n[permissions]\ninner_sandbox=\"chromium\"\n");
         for (m, under_t) in [(&own, 0), (&conv, 3)] {
-            let block = render_block(None, Style::PLAIN, m, no_view, false, under_t);
+            let block = render_block(None, Style::PLAIN, m, no_view, false, under_t, false);
             assert_eq!(block[0], summary(None, &[], no_view, false), "{block:?}");
             assert!(
                 !block
@@ -1622,6 +1648,7 @@ mod tests {
             },
             true,
             0,
+            false,
         );
         assert_eq!(block[0], "The app can read and change the files in Notes.");
         assert!(
@@ -2048,7 +2075,7 @@ mod tests {
     fn the_table_is_translated_into_italian_and_levels_stay_in_words() {
         let it = i18n::catalogs().iter().find(|c| c.name == "it");
         let m = man("[permissions]\nx11=true\nnotifications=true\n");
-        let lines = render_block(it, Style::PLAIN, &m, ALL, false, 0);
+        let lines = render_block(it, Style::PLAIN, &m, ALL, false, 0, false);
         let (partial, high, normal) = (
             tr_in(it, "Partial isolation:"),
             tr_in(it, "High risk"),

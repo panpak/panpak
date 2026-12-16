@@ -484,6 +484,8 @@ pub fn cmd_list(json: bool) -> Result<()> {
         println!("no apps installed. Install one with `panpak install <file.panpak>`.");
         return Ok(());
     }
+    // Without the isolated view the line of protected mode does not say that the app is kept off the internet (protected.rs).
+    let isolated = panpak_core::view_status().usable();
     let rows: Vec<[String; 8]> = facts
         .iter()
         .map(|f| {
@@ -495,7 +497,9 @@ pub fn cmd_list(json: bool) -> Result<()> {
             if let Some(back_on) = f.protected {
                 status.push_str(&format!(
                     " ({})",
-                    tr(if back_on {
+                    tr(if !isolated {
+                        m::PROTECTED_LIST_NO_VIEW
+                    } else if back_on {
                         m::PROTECTED_LIST_NET
                     } else {
                         m::PROTECTED_LIST

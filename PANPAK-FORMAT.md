@@ -791,6 +791,12 @@ entered, or was refused, or was staged) is not blocked: the person keeps the app
   for any; "No" changes nothing; "Yes" updates. Without a window tool the question is a notification with two buttons (§6.10); with no notification service and no portal either, nothing is accepted and the person is told;
 - the menu of the app has, while the mode lasts, the action "Turn the internet back on…" (and "Turn the internet off again…" when it is on), with a
   window that explains the risk;
+- **without the isolated view** (only a package converted from an AppImage starts there, §7.9) the app can reach other programs of the computer
+  (THREAT-MODEL.md KL-4): the client still takes away what is listed above, but no text says that the app is kept off the internet or from the
+  programs it downloads. The texts say that it runs without isolation and that protected mode cannot keep the problem away from the files or from
+  the internet; the window of the risk does not say that the programs it downloads are not run. No text of protected mode says that the files of
+  the person are safe, with or without the view: the app keeps the folders it was given. Such a package is in protected mode only when its
+  `--previous` package, made with `pack`, set a floor (`convert` writes none of its own);
 - the state is shown in `panpak list`, `panpak doctor` and as JSON by `panpak protected --json [<app-id>]` (the state, whether an update is ready and the
   permissions it asks for, the actions the person has, and the texts in the language of the person); the actions are `panpak protected-action <update |
   internet-on | internet-off>`. The commands `panpak update` and `panpak allow-internet` stay for scripts and are not what a message tells a person to
@@ -2305,7 +2311,7 @@ here, so that they can go together with `convert`:
   one that keeps a sandbox of its own (`inner_sandbox`, §9.10) and one with programs under `/t` (below). The programs under `/t` are
   counted only once the tree is in the store: before an install, and in `inspect` of a file that is not installed, the row below can be
   shown for such a package; the warning after the install says that it does not start, and `panpak allow` refuses it. It starts only after the person allowed it: `install`, `update` and `inspect` show the row "On this system it will run without
-  isolation, like the AppImage it comes from. You will be asked at its first start." at the level Not isolated, the first line "No isolation:
+  isolation, like the AppImage it comes from. You will be asked at its first start." (without the last sentence once the person allowed it) at the level Not isolated, the first line "No isolation:
   on this system Panpak cannot keep its apps in a space separate from the rest of the computer", and under it "Panpak still limits direct
   access to your home folder, but the app can reach other programs on this computer." (what the measures hold, THREAT-MODEL.md KL-4); no
   sentence says what the app cannot do. At a start with no consent, the runtime asks on the terminal, with No as the default answer: it

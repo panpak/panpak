@@ -115,6 +115,9 @@ msgstr ""
 msgid "Enchant: the system's copy, with its dictionaries: {reason}"
 msgstr ""
 
+msgid "Even then, it does not run programs that it downloads."
+msgstr ""
+
 msgid "Fast start is not available for this app: it starts the normal way."
 msgstr ""
 
@@ -251,6 +254,9 @@ msgid "Nothing was installed. If you know better, run the command again with --d
 msgstr ""
 
 msgid "On this system it can run only without isolation. To allow it, type in a terminal: panpak allow {id}"
+msgstr ""
+
+msgid "On this system it will run without isolation, like the AppImage it comes from."
 msgstr ""
 
 msgid "On this system it will run without isolation, like the AppImage it comes from. You will be asked at its first start."
@@ -400,10 +406,13 @@ msgstr ""
 msgid "The app was stopped by the system."
 msgstr ""
 
-msgid "The author of {name} reported a serious problem in this version. Until you update, it runs without internet. Your files are safe and stay open."
+msgid "The author of {name} reported a serious problem in this version. Until you update, it runs without internet."
 msgstr ""
 
-msgid "The author of {name} reported a serious problem in this version. With the internet on, the problem can be used against you, for example to send your files out. This applies only to {name}, it ends when you update, and you can cancel it at any time. Even then, it does not run programs that it downloads."
+msgid "The author of {name} reported a serious problem in this version. With the internet on, the problem can be used against you, for example to send your files out. This applies only to {name}, it ends when you update, and you can cancel it at any time."
+msgstr ""
+
+msgid "The author of {name} reported a serious problem in this version: update it as soon as you can. On this system it runs without isolation, so protected mode cannot keep the problem away from your files or from the internet."
 msgstr ""
 
 msgid "The file services of your system (GVfs) open network locations, shared folders and drives for the app, outside its sandbox: what they can reach, the app can reach."
@@ -718,6 +727,9 @@ msgstr ""
 msgid "protected mode: no internet and no downloaded programs until updated"
 msgstr ""
 
+msgid "protected mode: update it; on this system it runs without isolation"
+msgstr ""
+
 msgid "protected mode: you turned the internet back on; no downloaded programs until updated"
 msgstr ""
 
@@ -862,7 +874,7 @@ msgstr ""
 msgid "{domain} sent the request to another address"
 msgstr ""
 
-msgid "{name} ({id}) is in protected mode: the author reported a serious problem in the installed version. It runs without internet and does not run programs that it downloads; your files are safe. The mode ends when the app is updated."
+msgid "{name} ({id}) is in protected mode: the author reported a serious problem in the installed version. It runs without internet and does not run programs that it downloads. The mode ends when the app is updated."
 msgstr ""
 
 msgid "{name} asks for new permissions, but there is no window to show them to you. To update, open a terminal and type: panpak update {id}"
@@ -898,10 +910,10 @@ msgstr ""
 msgid "{name} is in protected mode: links do not open until you update."
 msgstr ""
 
-msgid "{name} is in protected mode: no internet. Your files are safe."
+msgid "{name} is in protected mode: no internet."
 msgstr ""
 
-msgid "{name} is in protected mode: you turned the internet back on. Your files are safe."
+msgid "{name} is in protected mode: you turned the internet back on."
 msgstr ""
 
 msgid "{name} is no longer in the menu"

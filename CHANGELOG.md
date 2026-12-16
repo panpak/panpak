@@ -14,7 +14,7 @@
   (`PANPAK-E2011`) with a notification that says what to do. `install`,
   `update` and `inspect` show such an app at the level Not isolated: the first line "No isolation: on this system Panpak cannot keep
   its apps in a space separate from the rest of the computer", the row "On this system it will run without isolation, like the
-  AppImage it comes from. You will be asked at its first start.", and under it "Panpak still limits direct access to your home folder,
+  AppImage it comes from. You will be asked at its first start." (once the person allowed it, without the last sentence), and under it "Panpak still limits direct access to your home folder,
   but the app can reach other programs on this computer." (measured, `docs/bench-data/noview-converted-2026-12-15/`); `inspect --json`
   gives `isolation: "none"` for it and `"unavailable"` for the others, whose first line says that they do not start there. `pack` now
   refuses a manifest with `[origin]` (`PANPAK-E0007`): only `convert` writes it. `doctor` names each converted app with its consent.
@@ -23,7 +23,11 @@
   only partially isolated" and on the shared /tmp are gone, as the level says it. "Reduced isolation" is now only for the view on a
   kernel below Landlock V6, with what is missing: "the kernel of this system (older than Linux 6.12) lacks a protection that keeps the
   app away from some services of your session". A converted package whose programs name the tree at `/t` (an interpreter relative to
-  the working folder, rewritten by `convert`) does not start without the view.
+  the working folder, rewritten by `convert`) does not start without the view. Protected mode no longer says "Your files are safe"
+  (the app keeps the folders it was given); without the view its texts no longer say that the app is kept off the internet or from
+  the programs it downloads: "The author of {name} reported a serious problem in this version: update it as soon as you can. On this
+  system it runs without isolation, so protected mode cannot keep the problem away from your files or from the internet."
+  (PANPAK-FORMAT.md §3.1.10).
 
 - **Without the isolated view, `install` and `inspect` no longer say what an app cannot do; below Landlock V9 the bus is no longer
   "none"** (THREAT-MODEL.md KL-4). Below V9 every app can connect to the session bus by its path, and through it ask the user's systemd to

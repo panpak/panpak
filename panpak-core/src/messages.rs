@@ -21,10 +21,15 @@ pub const CANNOT_TAKE_BACK: &str = "Panpak could not take back the files that {n
 
 // Protected mode (an installed version below the floor of its author): see PANPAK-FORMAT.md 3.1.10.
 pub const PROTECTED_TITLE: &str = "{name} is running in protected mode";
-pub const PROTECTED_BODY: &str = "The author of {name} reported a serious problem in this version. Until you update, it runs without internet. Your files are safe and stay open.";
-pub const PROTECTED_LINE: &str = "{name} is in protected mode: no internet. Your files are safe.";
+pub const PROTECTED_BODY: &str = "The author of {name} reported a serious problem in this version. Until you update, it runs without internet.";
+pub const PROTECTED_LINE: &str = "{name} is in protected mode: no internet.";
 pub const PROTECTED_LINE_NET: &str =
-    "{name} is in protected mode: you turned the internet back on. Your files are safe.";
+    "{name} is in protected mode: you turned the internet back on.";
+// Without the isolated view (a converted package, PANPAK-FORMAT.md 7.9) the app can reach other programs of the computer: protected mode still takes the
+// network and the written programs away from the app itself, but no text says that the internet or the files are out of its reach (THREAT-MODEL.md KL-4).
+pub const PROTECTED_NO_VIEW: &str = "The author of {name} reported a serious problem in this version: update it as soon as you can. On this system it runs without isolation, so protected mode cannot keep the problem away from your files or from the internet.";
+pub const PROTECTED_LIST_NO_VIEW: &str =
+    "protected mode: update it; on this system it runs without isolation";
 pub const PROTECTED_WAITS: &str =
     "Panpak will download the fixed version as soon as it can, and the mode will end by itself.";
 pub const LINKS_BLOCKED: &str = "{name} is in protected mode: links do not open until you update.";
@@ -111,7 +116,7 @@ pub const PROTECTED_LIST: &str =
     "protected mode: no internet and no downloaded programs until updated";
 pub const PROTECTED_LIST_NET: &str =
     "protected mode: you turned the internet back on; no downloaded programs until updated";
-pub const PROTECTED_DOCTOR: &str = "{name} ({id}) is in protected mode: the author reported a serious problem in the installed version. It runs without internet and does not run programs that it downloads; your files are safe. The mode ends when the app is updated.";
+pub const PROTECTED_DOCTOR: &str = "{name} ({id}) is in protected mode: the author reported a serious problem in the installed version. It runs without internet and does not run programs that it downloads. The mode ends when the app is updated.";
 pub const ASK_UPDATE: &str = "Update {name} now? [Y/n]";
 pub const ASK_UPDATE_NEW: &str = "Update {name} now and accept these permissions? [y/N]";
 pub const ASK_INTERNET: &str = "Turn the internet back on for {name}? [y/N]";
@@ -120,7 +125,9 @@ pub const UPDATE_DIALOG_TITLE: &str = "Update {name}";
 pub const UPDATE_DIALOG_OK: &str = "Update";
 pub const NOT_NOW: &str = "Not now";
 pub const INTERNET_DIALOG_TITLE: &str = "Turn the internet back on for {name}?";
-pub const INTERNET_RISK: &str = "The author of {name} reported a serious problem in this version. With the internet on, the problem can be used against you, for example to send your files out. This applies only to {name}, it ends when you update, and you can cancel it at any time. Even then, it does not run programs that it downloads.";
+pub const INTERNET_RISK: &str = "The author of {name} reported a serious problem in this version. With the internet on, the problem can be used against you, for example to send your files out. This applies only to {name}, it ends when you update, and you can cancel it at any time.";
+/// Added to `INTERNET_RISK` only in the isolated view, where it holds.
+pub const INTERNET_RISK_PROGRAMS: &str = "Even then, it does not run programs that it downloads.";
 pub const INTERNET_ON_LABEL: &str = "Turn the internet on";
 pub const INTERNET_OFF_DIALOG_TITLE: &str = "Turn the internet off again for {name}?";
 pub const INTERNET_OFF_LABEL: &str = "Turn the internet off";
@@ -373,6 +380,8 @@ pub const ALL: &[&str] = &[
     PROTECTED_BODY,
     PROTECTED_LINE,
     PROTECTED_LINE_NET,
+    PROTECTED_NO_VIEW,
+    PROTECTED_LIST_NO_VIEW,
     PROTECTED_WAITS,
     LINKS_BLOCKED,
     START_NEEDS_VIEW,
@@ -429,6 +438,7 @@ pub const ALL: &[&str] = &[
     NOT_NOW,
     INTERNET_DIALOG_TITLE,
     INTERNET_RISK,
+    INTERNET_RISK_PROGRAMS,
     INTERNET_ON_LABEL,
     INTERNET_OFF_DIALOG_TITLE,
     INTERNET_OFF_LABEL,

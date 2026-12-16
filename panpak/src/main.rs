@@ -7273,6 +7273,13 @@ fn perm_style() -> panpak_core::permissions::Style {
     panpak_core::permissions::Style::detect(std::io::IsTerminal::is_terminal(&std::io::stdout()))
 }
 
+/// Whether the installed app of this id has the consent to start without the isolated view (`panpak allow`, or a yes at a start): the
+/// consent holds through updates, so a package of the same id is shown with it.
+fn allowed_outside(app_id: &str) -> bool {
+    panpak_core::validate_app_id(app_id).is_ok()
+        && store_dir().is_ok_and(|s| panpak_core::outside::is_allowed(&s.join("apps").join(app_id)))
+}
+
 /// Print what the package may do and may not do, from the table of permissions, then how it is isolated and its extra start arguments.
 fn print_permissions(man: &panpak_core::Manifest, under_t: usize) {
     for l in panpak_core::permissions::render_block(
@@ -7282,6 +7289,7 @@ fn print_permissions(man: &panpak_core::Manifest, under_t: usize) {
         panpak_core::permissions::Enforced::detect(),
         panpak_core::permissions::documents_available(),
         under_t,
+        allowed_outside(&man.app.id),
     ) {
         println!("{l}");
     }
@@ -7805,6 +7813,7 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
         perms::Enforced::detect(),
         perms::documents_available(),
         under_t,
+        allowed_outside(&man.app.id),
     );
     let mut shown = items.iter();
     for l in &lines {

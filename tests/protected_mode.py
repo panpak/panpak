@@ -261,7 +261,7 @@ def main():
         assert isolation.read_floor(lab.appdir) == 2 and (lab.appdir / 'protected').is_file()
         rep, err = lab.start()
         expect(rep, host='deny', loop='ok', written='deny', arrived=[], opened=[], open='deny')
-        assert 'protected mode' in err and 'Your files are safe' in err, err
+        assert 'protected mode: no internet.' in err and 'files are safe' not in err, err
         # The app tried to open an address: it is told to the person, in one line with no instruction (the program of the terminal has no window).
         assert 'is in protected mode: links do not open until you update' in err, err
         assert 'panpak update' not in err and 'allow-internet' not in err, f'an instruction in the line: {err}'
@@ -288,7 +288,7 @@ def main():
         # Asked once: after a no, the next starts have the short line only (no question, no key waits).
         rep, text = lab.start(stdin='tty', stderr='tty', keys=[])
         expect(rep, host='deny', arrived=[])
-        assert '[y/N]' not in text and 'protected mode: no internet. Your files are safe.' in text and 'downloaded' not in text, text
+        assert '[y/N]' not in text and 'protected mode: no internet.' in text and 'files are safe' not in text and 'downloaded' not in text, text
         # A new version asks again (here the record of the question is taken away, as a new floor or a new update would make it stale; protected_ui.py
         # raises the floor).
         (lab.appdir / 'protected-asked').unlink()

@@ -633,6 +633,9 @@ def main():
         lab.cli('allow', app_dirs.ID)
         d = masked(lab, BIN_PANPAK(), 'doctor')
         assert 'NOTE Dirs: without isolation on this system (allowed by you on ' in d.stdout, d.stdout
+        # Once allowed, the row no longer says that the question will come.
+        i = masked(lab, BIN_PANPAK(), 'inspect', app_dirs.ID).stdout
+        assert 'like the AppImage it comes from.' in i and 'You will be asked' not in i, i
         assert 'NOTE local sockets: not filtered (no isolated view)' in d.stdout, d.stdout
         net_got.clear()
         p, rep = run_report(lab, ['--marker', str(tmp_marker), str(outside), net_arg], mask=True)

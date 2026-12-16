@@ -255,7 +255,7 @@ def main_inner(lab, tmp):
     run([BIN / 'panpak', 'protected-start', ID], env_bus)
     wait_for(lambda: nlog.exists(), 'the notification')
     n = last_notice()
-    assert n['summary'] == 'Prui is running in protected mode' and 'Your files are safe' in n['body'] and n['actions'] == ['update', 'Update now'], n
+    assert n['summary'] == 'Prui is running in protected mode' and n['body'].startswith('The author of Prui reported a serious problem in this version. Until you update, it runs without internet.') and 'files are safe' not in n['body'] and n['actions'] == ['update', 'Update now'], n
     assert 'panpak update' not in n['body'] and 'allow-internet' not in n['body'], n
     assert 'will download the fixed version' not in n['body'] and 'downloaded' not in n['body'], n
     # Another client of the bus sends the same signal (the number of the fake service is 7, the key is `update`): it is no answer, no window appears and nothing changes.
@@ -361,7 +361,7 @@ def main_inner(lab, tmp):
     assert 't1' in lab.current_version() and not (lab.appdir / 'protected-net').exists()
     # Asked once: the next start, with the same floor and the same update, has the short line and no question.
     text = terminal(lab, ['protected-start', ID], [])
-    assert '[y/N]' not in text and '[Y/n]' not in text and 'protected mode: no internet. Your files are safe.' in text and 'downloaded' not in text, text
+    assert '[y/N]' not in text and '[Y/n]' not in text and 'protected mode: no internet.' in text and 'files are safe' not in text and 'downloaded' not in text, text
     assert 't1' in lab.current_version()
     # A new version is a new question: another fix is ready (revision 3), so it asks again.
     lab.stage(lab.pack('t3', '[release]\nrevision = 3\n', permissions='[permissions]\nnetwork = true\nnetwork_allow_tcp = [443]\n'))
