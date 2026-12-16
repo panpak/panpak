@@ -47,10 +47,11 @@ built from kernel features, with its own private D-Bus bus; starting an app thro
 - **The author controls the order of versions, and can stop a bad one.** Every release has a revision number that only grows; an update never goes
   back unless you say so, and the author can set a floor that nothing below is installed or updated to. A version already installed below the
   floor is not blocked, which would cut you from the app and its data: it starts in *protected mode*, without network and, in the isolated view
-  without the whole session bus, without opening addresses, with a message that says what happened and a button to update
-  ([THREAT-MODEL.md](THREAT-MODEL.md)). For an app that runs without isolation the message says that protected mode cannot keep the problem away
-  from your files or from the internet; for an app that can reach other programs of the computer that have the internet (X11, the file services, a
-  local service), that it cannot keep the problem away from the internet.
+  without the whole session bus, without opening addresses through `xdg-open` or the portal, with a message that says what happened and a button to
+  update ([THREAT-MODEL.md](THREAT-MODEL.md)). For an app that runs without isolation the message says that protected mode cannot keep the problem
+  away from your files or from the internet. Only an app whose permissions are on a short list that keeps it in (reading, your folders, the files you
+  choose, what the mode takes away) is told that it runs without internet; for any other permission (X11, sound, the camera, printing, notifications,
+  a local service, among others) the message says that the app can reach other programs of the computer that have the internet.
 - **Reproducible.** The same recipe and lock give the same package, byte for byte, in a pinned build image
   (checked by building twice, see [Measured numbers](#measured-numbers)); the release binaries of Panpak itself
   are checked the same way ([REPRODUCIBLE-HASHES.md](REPRODUCIBLE-HASHES.md)).

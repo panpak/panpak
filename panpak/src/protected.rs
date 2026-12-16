@@ -83,8 +83,8 @@ pub enum Reach {
     /// In the isolated view, with no permission of the level Not isolated: the app has no internet (unless the person turned it back on) and runs no
     /// program that it downloads.
     Kept,
-    /// In the isolated view, but with a permission that reaches programs of the computer that have the internet (`REACHES_HOST`): the app itself
-    /// has no internet, but no text says that the internet or the downloaded programs are out of its reach.
+    /// In the isolated view, with a permission that is not on the list that keeps the app in (`KEEPS_IN`): it may reach programs of the computer
+    /// that have the internet. The app itself has no internet, but no text says that the internet or the downloaded programs are out of its reach.
     Partial,
     /// The app runs without isolation (a converted package without the view, or a permission of the level Not isolated): it can reach other programs
     /// of the computer, which have the internet and the files. No text says that anything is out of its reach.
@@ -122,10 +122,10 @@ impl Reach {
             let items = p::items(man);
             if p::top_level(&items) == Some(p::Level::NotIsolated) {
                 Reach::NotIsolated
-            } else if items.iter().any(|i| REACHES_HOST.contains(&i.id)) {
-                Reach::Partial
-            } else {
+            } else if items.iter().all(|i| KEEPS_IN.contains(&i.id)) {
                 Reach::Kept
+            } else {
+                Reach::Partial
             }
         } else if panpak_core::outside::may_start_without_view(man)
             && panpak_core::outside::starts_without_view(man, under_t())
@@ -137,15 +137,54 @@ impl Reach {
     }
 }
 
-/// The rows of the permissions that reach programs of the computer that have the internet, which protected mode does not cut: X11 (the app can type
-/// in the windows of other programs, a terminal too), the file services (network locations), a local service (`sockets_allow`), and a write to the
-/// files that start programs at login (THREAT-MODEL.md, "Protected mode").
+/// The rows of the permissions that keep an app in the view away from the programs of the computer that have the internet (THREAT-MODEL.md,
+/// "Protected mode"): reading only, what protected mode takes away (the network, the programs that the app writes), what comes in from the person
+/// (the files chosen, the files and the addresses the app is opened with), notices of devices, a sandbox of its own, and the folders of the person.
+/// Only an app whose rows are all here is told that it runs without internet: every other row, a new one too, counts as a way out.
+const KEEPS_IN: &[&str] = &[
+    "home-all-read",
+    "home-wide-read",
+    "home-secret-read",
+    "folder-read",
+    "home-path-read",
+    "folder-write",
+    "network-connect",
+    "network-listen",
+    "network-other",
+    "network-any",
+    "exec-written",
+    "files-chosen",
+    "launch-files",
+    "url-scheme",
+    "devices",
+    "inner-sandbox",
+];
+
+/// The rows that may reach programs of the computer that have the internet, which protected mode does not cut. Not used to decide (a row missing from
+/// `KEEPS_IN` already counts): a test checks that every row of the table is in one of the two lists, or of the level Not isolated, so that a new row
+/// gets a decision. X11 (the app can type in the windows of other programs, a terminal too), the file services (network locations), a local service,
+/// the services of sound and video and the camera, printing (some printers are on the network), the notifications and the tray (the desktop may open
+/// an address of the app on a click), the media keys, a write to a path of the home or to the whole home (the list of the places that start programs
+/// is not complete), and the rows whose rule the runtime does not give yet (§3.1.14).
+#[cfg(test)]
 const REACHES_HOST: &[&str] = &[
     "x11",
     "gvfs",
     "socket",
+    "pipewire",
+    "audio",
+    "camera",
+    "printing",
+    "notifications",
+    "tray",
+    "media-keys",
     "home-all-write",
+    "home-wide-write",
     "home-secret-write",
+    "home-path-write",
+    "processes",
+    "ssh-agent",
+    "host-files",
 ];
 
 /// The installed package of the app, verified.
@@ -323,7 +362,14 @@ fn risk(name: &str, reach: Reach) -> String {
     match reach {
         Reach::Kept => format!("{text} {}", tr(m::INTERNET_RISK_PROGRAMS)),
         Reach::NotIsolated => reported(name, reach),
-        Reach::Partial | Reach::DoesNotStart => text,
+        Reach::Partial => format!(
+            "{text} {}",
+            fill(
+                &tr(m::PROTECTED_PARTIAL_NOTE),
+                &[("name", name.to_string())]
+            )
+        ),
+        Reach::DoesNotStart => text,
     }
 }
 
@@ -1001,31 +1047,46 @@ mod tests {
         let never = || -> usize {
             panic!("the tree is read only for a package that may start without the view")
         };
-        // In the view.
+        // In the view: only rows that keep the app in give Kept.
         assert_eq!(Reach::classify(true, &man(""), never), Reach::Kept);
-        assert_eq!(
-            Reach::classify(true, &man("[permissions]\nprinting=true\n"), never),
-            Reach::Kept
-        );
+        for (p, row) in [
+            ("network=true\nexec_written=true\n", "exec-written"),
+            ("home=\"ro\"\n", "home-wide-read"),
+            (
+                "xdg_dirs=[{name=\"download\",access=\"rw\"}]\n",
+                "folder-write",
+            ),
+            ("devices=[\"gamepad\"]\n", "devices"),
+            (
+                "[[permissions.home_paths]]\npath=\"Notes\"\naccess=\"ro\"\n",
+                "home-path-read",
+            ),
+        ] {
+            let m = man(&format!("[permissions]\n{p}"));
+            assert!(
+                panpak_core::permissions::items(&m)
+                    .iter()
+                    .any(|i| i.id == row),
+                "{p}: {row}"
+            );
+            assert_eq!(Reach::classify(true, &m, never), Reach::Kept, "{p}");
+        }
+        // Every other row counts as a way to programs of the computer that have the internet, the rows whose rule is not given yet too
+        // (`home = "rw"`).
         for p in [
             "x11=true\n",
             "gvfs=true\n",
+            "printing=true\n",
+            "audio=true\n",
+            "notifications=true\n",
+            "home=\"rw\"\n",
             "sockets_allow=[\"/run/docker.sock\"]\n",
-            "[[permissions.home_paths]]\npath=\".\"\naccess=\"rw\"\n",
-            "[[permissions.home_paths]]\npath=\".config/autostart\"\naccess=\"rw\"\n",
+            "[[permissions.home_paths]]\npath=\"Notes\"\naccess=\"rw\"\n",
         ] {
             assert_eq!(
                 Reach::classify(true, &man(&format!("[permissions]\n{p}")), never),
                 Reach::Partial,
                 "{p}"
-            );
-        }
-        // The wide home keeps the start files read-only: the app writes no program that starts later.
-        for h in ["ro", "rw"] {
-            assert_eq!(
-                Reach::classify(true, &man(&format!("[permissions]\nhome=\"{h}\"\n")), never),
-                Reach::Kept,
-                "{h}"
             );
         }
         assert_eq!(
@@ -1052,6 +1113,27 @@ mod tests {
             ),
             Reach::DoesNotStart
         );
+    }
+
+    #[test]
+    fn every_row_of_the_permissions_has_a_decision_for_protected_mode() {
+        use panpak_core::permissions::{Level, ROWS};
+        for r in ROWS {
+            let decided = [
+                KEEPS_IN.contains(&r.id),
+                REACHES_HOST.contains(&r.id),
+                r.level == Level::NotIsolated,
+            ];
+            assert_eq!(
+                decided.iter().filter(|d| **d).count(),
+                1,
+                "{}: decide whether it keeps the app in (KEEPS_IN) or reaches programs of the computer (REACHES_HOST)",
+                r.id
+            );
+        }
+        for id in KEEPS_IN.iter().chain(REACHES_HOST) {
+            assert!(ROWS.iter().any(|r| r.id == *id), "{id} is no row");
+        }
     }
 
     #[test]
@@ -1147,7 +1229,10 @@ mod tests {
             list_text(Reach::Partial, false),
             tr(m::PROTECTED_LIST_REPORTED)
         );
-        assert_eq!(risk("X", Reach::Partial), x(m::INTERNET_RISK));
+        assert_eq!(
+            risk("X", Reach::Partial),
+            format!("{} {}", x(m::INTERNET_RISK), x(m::PROTECTED_PARTIAL_NOTE))
+        );
         assert_eq!(
             internet_off_text("X", Reach::Partial),
             format!(

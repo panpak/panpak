@@ -776,7 +776,8 @@ entered, or was refused, or was staged) is not blocked: the person keeps the app
   app is told that it failed, and **the person is told too, in the way that fits the app** (a notification for a program with windows, one line on the
   standard error for the other; at most once in 20 seconds, whatever the number of links): "<App> is in protected mode: links do not open until you
   update." The addresses of every kind are refused (the ones that are ever allowed are `http`, `https` and `mailto`; §9.3). Without an isolated view the
-  app can run the `xdg-open` of the system itself, so the addresses are not stopped in that case;
+  app can run the `xdg-open` of the system itself, and with the whole session bus it can call the opener of the session, so the addresses are not
+  stopped in those cases;
 - the person is told at every start, in the way that fits how the app was started, and never has to type a command to answer:
   - a program with windows (its package has a window class or icons, or asks for X11), started from the menu or from a terminal: a desktop
     notification with the text and, **only when an update that fixes the problem is ready**, one button "Update now"; the press counts only when the signal
@@ -796,11 +797,14 @@ entered, or was refused, or was staged) is not blocked: the person keeps the app
   in the view, an app with a permission of the level Not isolated (§3.1.14; the whole session bus is one). The client still takes away what is listed
   above, but for such an app no text says that it is kept off the internet or from the programs it downloads: the texts say that it runs without
   isolation and that protected mode cannot keep the problem away from the files or from the internet, also next to "The internet is off again"; the
-  window of the risk says the same. An app in the view with a permission that reaches programs of the computer that have the internet (X11, the file
-  services of the system, a local service of `sockets_allow`, a write to the files that start programs, §3.1.14) is treated the same way for the
-  internet: its texts do not say that it is kept off the internet or from the programs it downloads, they say that it can reach other programs of the
-  computer that have the internet. Printing is not counted: the app sends print jobs only, to the printers set up on the computer. With the internet
-  turned back on, no text says that the app runs without it. For an app that does not start on this system (no view, and not a package that starts without it) the texts say
+  window of the risk says the same. In the view, the texts say that the app is kept off the internet and from the programs it downloads only when
+  every permission row of the app (§3.1.14) is on a list that keeps it in: the rows that read only, the folders of the person (`xdg_dirs`), the files
+  chosen, the files and addresses the app is opened with, notices of devices, a sandbox of its own, and the network and the programs it writes, which the
+  mode takes away. Any other row, a new one too, counts as a way to programs of the computer that have the internet (X11, the file services, a local
+  service, sound and video, the camera, printing, the notifications, the tray, the media keys, a write to a path of the home, and the rows whose rule the
+  runtime does not give yet): the texts do not say that the app is kept off the internet or from the programs it downloads, they say that it can reach
+  other programs of the computer that have the internet. A row joins the list that keeps the app in only with a measure. With the internet turned back
+  on, no text says that the app runs without it. For an app that does not start on this system (no view, and not a package that starts without it) the texts say
   only that the author reported a serious problem. No text of protected mode says that the files of the person are safe: the app keeps the folders it
   was given. `panpak protected --json` gives this as `reach` (`kept`, `partial`, `not-isolated`, `does-not-start`). A converted package gets a floor as any other:
   from a package of the app, signed with the key of the app, that the client sees (above), and `convert` carries the floor of the package it
