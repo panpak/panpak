@@ -2046,7 +2046,8 @@ fn build_ruleset(
             }
         }
     }
-    for s in socks.iter().filter(|_| new_unix) {
+    // In the view the job carries them, at their places in the view (`access.sockets` above): only a start without the view finds them by name.
+    for s in socks.iter().filter(|_| new_unix && !access.in_view) {
         let path = panpak_core::expand_socket_path(s)?;
         // The socket itself: a folder would cover every socket under it, a link anything (PANPAK-FORMAT.md §9.2).
         match panpak_core::open_socket_o_path(&path) {
@@ -2316,6 +2317,12 @@ fn rename_scope_refusal(file: &Path, home: Option<&Path>) -> Option<String> {
             return Some(format!("--write-rename would let the app create and replace files anywhere below {}, which holds or lies in ~/{place} (a program started from there runs later, outside the sandbox); {hint}", parent.display()));
         }
     }
+    if let Some(r) = panpak_core::private_roots()
+        .iter()
+        .find(|r| r.starts_with(parent))
+    {
+        return Some(format!("--write-rename would let the app create and replace files anywhere below {}, which holds the private folders of the apps ({}); {hint}", parent.display(), r.display()));
+    }
     None
 }
 
@@ -2329,6 +2336,11 @@ fn open_flags_note(open: Option<&(PathBuf, OpenGrant)>) -> Option<String> {
     } else {
         None
     }
+}
+
+/// The folder of `roots` (the private folders of the apps, `panpak_core::private_roots`) that holds `p`, if any.
+fn private_root_of<'a>(p: &Path, roots: &'a [PathBuf]) -> Option<&'a PathBuf> {
+    roots.iter().find(|r| p.starts_with(r))
 }
 
 /// Split the stub-consumed flags from the app arguments.
@@ -2367,6 +2379,16 @@ fn split_stub_flags(args: Vec<String>) -> Result<StubFlags> {
             let abs = std::fs::canonicalize(&p)
                 .context("check the path")
                 .with_context(|| format!("open: cannot open file: {p}"))?;
+            // A file of the private folders of an app is that app's to open: given to another start, it would be mounted by its path, a path whose
+            // names a copy of the app can change (THREAT-MODEL.md, "Mount points of the view").
+            if let Some(r) = private_root_of(&abs, &panpak_core::private_roots()) {
+                bail_code!(
+                    ErrorCode::E5001,
+                    "refused: {} is in the private folders of the apps ({}); copy it to another folder first",
+                    abs.display(),
+                    r.display()
+                );
+            }
             if open_rename {
                 let home = dirs::home_dir().and_then(|h| std::fs::canonicalize(h).ok());
                 if let Some(why) = rename_scope_refusal(&abs, home.as_deref()) {
@@ -3852,9 +3874,17 @@ fn recorded_environment(r: &EnvStart, cmd: &Command) -> Option<panpak_core::envr
         }
     };
     let set: std::collections::BTreeSet<String> = programs.into_iter().collect();
-    // The paths the recorder saw are the real ones (the view mounts the tree at its real path): the tree is compared by its real path too.
+    // The paths the recorder saw are those of the view of the probe (the tree below `HOME_MOUNTS` when the store is in the home, else at its real
+    // path): the tree is compared by that path too.
     let real_tree = fs::canonicalize(r.tree).unwrap_or_else(|_| r.tree.to_path_buf());
-    let acc = match er::validate(&frames, &start, r.launch_args, &set, &real_tree) {
+    let acc = match er::validate_seen(
+        &frames,
+        &start,
+        r.launch_args,
+        &set,
+        &out.tree_seen,
+        &real_tree,
+    ) {
         Ok(acc) => acc,
         Err(why) => return refuse(why),
     };
@@ -3870,6 +3900,15 @@ fn recorded_environment(r: &EnvStart, cmd: &Command) -> Option<panpak_core::envr
             runtime_dirs.extend(program.parent().map(Path::to_path_buf));
         }
         runtime_dirs.extend(r.plan.ld_path.iter().cloned());
+        // The script named the tree as the view of the probe showed it; the check reads the tree where the host has it.
+        let path: String = path
+            .split(':')
+            .map(|d| match Path::new(d).strip_prefix(&out.tree_seen) {
+                Ok(rest) => real_tree.join(rest).to_string_lossy().into_owned(),
+                Err(_) => d.to_string(),
+            })
+            .collect::<Vec<_>>()
+            .join(":");
         let checked = er::check_libraries(&program, &real_tree, &runtime_dirs, &path);
         stage("libraries checked without the library path of the start script");
         if let Err(why) = checked {
@@ -4443,6 +4482,7 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         sockets: view::unique(sockets),
         ro_run_dirs: view::unique(ro_run_dirs),
         x11: x11_sockets,
+        home_alias: home.as_deref().and_then(view::home_alias),
         home,
         private_home: private.as_ref().map(|(_, d)| view::PrivateHome {
             data: d.root.clone(),
@@ -4458,6 +4498,8 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         stub,
         fd: -1,
     };
+    // What the view refuses to make (`ViewPlan::check`), before anything is made.
+    plan.check()?;
     // The links of the private home to the mounts of the view (`view::HomeLink`): made through descriptors, never through a link. They are only
     // for the app: from here on the stub and the inner stub use the paths below the folder of the mounts (`plan.place`), never those links.
     if let Some((_, dirs)) = private.as_ref() {
@@ -4537,6 +4579,8 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
             .iter()
             .cloned()
             .chain(dbus.iter().flat_map(|l| l.landlock_sockets.iter().cloned()))
+            // The sockets of the manifest, at the places where the view mounts them: the inner stub does not look for them again by their names.
+            .chain(plan.sockets.iter().cloned())
             .filter_map(|p| seen(&p))
             .collect(),
         allow_unfiltered: ctx.allow_unfiltered,
@@ -9081,6 +9125,28 @@ mod tests {
             "mine\n"
         );
         let _ = fs::remove_dir_all(&t2);
+    }
+
+    #[test]
+    fn a_file_of_the_private_folders_of_the_apps_is_not_opened_by_another_start() {
+        let roots = [
+            PathBuf::from("/home/u/.local/share/panpak/userdata"),
+            PathBuf::from("/home/u/.cache/panpak"),
+        ];
+        for f in [
+            "/home/u/.local/share/panpak/userdata/org.example.app/Documents/a.txt",
+            "/home/u/.cache/panpak/org.example.app/x",
+            "/home/u/.cache/panpak/.tmp/org.example.app/y",
+        ] {
+            assert!(private_root_of(Path::new(f), &roots).is_some(), "{f}");
+        }
+        for f in [
+            "/home/u/Documents/a.txt",
+            "/home/u/.local/share/panpak-notes.txt",
+            "/home/u/.cache/panpak-old/x",
+        ] {
+            assert!(private_root_of(Path::new(f), &roots).is_none(), "{f}");
+        }
     }
 
     #[test]

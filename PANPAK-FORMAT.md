@@ -2359,8 +2359,10 @@ user's folder, `--ro-bind`), with any bubblewrap: nothing is copied and nothing 
 kernel. A change the user makes meanwhile (another theme, a new font) shows in a running app; the app cannot change these
 files (a write fails with "read-only file system"). An app can put a file of its own in the place of the link to one of them (Qt and KDE save
 `kdeglobals` by writing a new file and renaming it over the old one); it sees its own file until its next start. At every start the runtime puts the
-link back, so the user's file wins, and sets the app's file aside as `<name>.panpak-moved` in the same folder, keeping only the last one: as before, a
-write of the app to the environment of the user does not stay. For the entries that exist:
+link back, so the user's file wins, and sets the app's file aside as `<name>.panpak-moved` in the same folder (a file replaces the file set aside before;
+a folder is moved aside to `<name>.panpak-moved` or `<name>.panpak-moved-<n>`, at most 9 of them, after which that link is not made, which the runtime
+says on standard error): as before, a write of the app to the environment of the user does not stay. A start without the view makes no links: what the
+view left in the private home leads to nothing there, so the app finds no environment of the user, as before, when it found empty folders. For the entries that exist:
 
 - `~/.config`: `fontconfig`, `gtk-3.0`, `gtk-4.0`, `qt5ct`, `qt6ct` (folders); `kdeglobals` and `Trolltech.conf` (files);
 - `~/.local/share`: `fonts`, `themes`, `mime`, and each theme folder of `icons` except `hicolor` (folders);
@@ -2443,8 +2445,16 @@ replaced; a file or folder of the app is moved aside to `<name>.panpak-moved` (o
 at the place of the environment of the user, set aside as §9.1 says. The runtime, bubblewrap and the runtime inside the view MUST NOT go through those
 links: they start the runtime inside the view, read the tree, run the program and make the Landlock rules from the paths below `/panpak`, which get the
 rights that the home has (§9); a path of the private home that is not a mount gets no rule of its own (the home covers it). The source of each mount is a
-path of the user or of the store, never one inside the private folders of the app: the temporary files of the view have a folder of their own (§9.1).
-THREAT-MODEL.md, "Mount points of the view", gives the reason and the limits.
+path of the user or of the store, never one inside the private folders of the apps: the temporary files of the view have a folder of their own (§9.1),
+and the runtime refuses a file opened with `panpak open`, or the folder of a file opened for renaming, inside `$XDG_DATA_HOME/panpak/userdata` or
+`$XDG_CACHE_HOME/panpak` (`PANPAK-E5001`; the person copies the file to another folder). Before it makes anything, the runtime refuses to start
+(the reason on standard error) when the home is below `/panpak`; when a mount or a link that replaces what the host has at a place (the session bus, the
+folder of the proxy, the Wayland socket, the opener) would be inside a folder that the app may write by a grant; when a granted folder is, or holds, a place
+that the view makes itself (`/`, `/tmp`, `/run`, `/var`, `/var/tmp`, `/dev`, `/proc`, `/panpak`, `/t`, the runtime folder); and when the place of a mount
+outside the home reaches the home through a link of the host. The home is known by its canonical path and by the name that `HOME` gives it (`/home/<user>`
+where `/home` is a link). Inside the view the tree, a program and the libraries of the store have paths below `/panpak/home` when the store is in the
+home: a program that reads its own path (`/proc/self/exe`, `realpath`) sees that one. THREAT-MODEL.md, "Mount points of the view", gives the reason and
+the limits.
 
 On top of the view there is an optional fourth layer, the filtered session bus (§9.5). Without it the app
 has no session bus, as before.

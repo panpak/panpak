@@ -416,6 +416,9 @@ pub struct ViewPlan {
     /// The home folder (canonical). It becomes the private home of the app (`private_home`), or an empty tmpfs made read-only after the binds.
     /// None: the home folder is left as `/` shows it (no home, or the home is `/`).
     pub home: Option<PathBuf>,
+    /// The home folder as the environment names it, when that is not its canonical path (`/home/u` where `/home` is a link to `var/home`): a path
+    /// that begins with it is taken as the same path below `home` (`home_alias`). None: the two are the same.
+    pub home_alias: Option<PathBuf>,
     /// The private home of the app and its cache: the home is mounted at `home` instead of the empty tmpfs, the cache at `CACHE_MOUNT` (and
     /// `~/.cache` is a link to it). Needs `home`. None: the old shape, an empty home that is sealed read-only.
     pub private_home: Option<PrivateHome>,
@@ -453,7 +456,144 @@ pub struct ViewPlan {
     pub fd: i32,
 }
 
+/// The place below `HOME_MOUNTS` of `p`, a path strictly below the home `h`: only its plain names are kept, whatever the path held.
+pub fn home_place(h: &Path, p: &Path) -> Option<PathBuf> {
+    let rel = p.strip_prefix(h).ok()?;
+    let out = below(HOME_MOUNTS, rel);
+    (out != Path::new(HOME_MOUNTS)).then_some(out)
+}
+
+/// `base` followed by the plain names of `rel` only.
+fn below(base: &str, rel: &Path) -> PathBuf {
+    let mut out = PathBuf::from(base);
+    out.extend(rel.components().filter_map(|c| match c {
+        std::path::Component::Normal(n) => Some(n),
+        _ => None,
+    }));
+    out
+}
+
+/// Where the view of an app shows `p`, a folder or file of the store that it mounts (the tree, the farm, the loader): below `HOME_MOUNTS` when it
+/// is in the home, else at its own path. `home` is the canonical home and `alias` the name the environment gives it (`home_alias`); the same place
+/// as `ViewPlan::place` gives at a start of the app.
+pub fn store_place(home: Option<&Path>, alias: Option<&Path>, p: &Path) -> PathBuf {
+    let Some(h) = home else {
+        return p.to_path_buf();
+    };
+    let n = match alias.map(|a| p.strip_prefix(a)) {
+        Some(Ok(rest)) if !p.starts_with(h) => h.join(rest),
+        _ => p.to_path_buf(),
+    };
+    home_place(h, &n).unwrap_or(n)
+}
+
+/// The home folder as the environment names it (`$HOME`), when it is not the canonical `h`.
+pub fn home_alias(h: &Path) -> Option<PathBuf> {
+    dirs::home_dir().filter(|a| a != h)
+}
+
+/// The places that the view makes of its own (new file systems, and the folders of its mounts). A folder given to the app that is one of them, or
+/// holds one, would cover it with the folder of the host: the sockets and links that the view puts there (the bus, Wayland) would be the host's.
+const VIEW_PLACES: &[&str] = &[
+    "/", "/tmp", "/run", "/var", "/var/tmp", "/dev", "/proc", "/panpak", "/t",
+];
+
 impl ViewPlan {
+    /// `p` with the name of the home that the environment gives replaced by the canonical home (`home_alias`).
+    fn norm(&self, p: &Path) -> PathBuf {
+        if let (Some(a), Some(h)) = (&self.home_alias, &self.home) {
+            if !p.starts_with(h) {
+                if let Ok(rest) = p.strip_prefix(a) {
+                    return h.join(rest);
+                }
+            }
+        }
+        p.to_path_buf()
+    }
+
+    /// What the view refuses to make, before bubblewrap runs: the start ends with the reason.
+    /// - The home may not be below `/panpak` (the folder of the mounts of the home would be inside it).
+    /// - A mount or link that hides what the host has at a place (the bus, the proxy folder, the Wayland socket, the opener) may not be inside a
+    ///   folder that the app may write by a grant: there it would be left out, and the app would get the host's object (`inside_writable`).
+    /// - A folder given to the app may not be, or hold, a place that the view makes of its own (`VIEW_PLACES`, the runtime folder).
+    /// - No place of a mount may reach the home through a link of the host, unless it names the home as the view does (`home`, `home_alias`):
+    ///   such a place would not be moved below `HOME_MOUNTS`, and would be made through the private home of the app.
+    pub fn check(&self) -> Result<()> {
+        if let Some(h) = &self.home {
+            ensure!(
+                !h.starts_with("/panpak"),
+                "the home folder {} is below /panpak, where the view puts the mounts of the home",
+                h.display()
+            );
+        }
+        for d in self
+            .mounts
+            .iter()
+            .map(|m| &m.dest)
+            .chain(self.symlinks.iter().map(|(_, l)| l))
+        {
+            ensure!(
+                !self.inside_writable(d),
+                "{} would be inside a folder that the app may write, where the view cannot put what it puts there",
+                d.display()
+            );
+        }
+        let places = VIEW_PLACES
+            .iter()
+            .map(PathBuf::from)
+            .chain(self.runtime_dir.clone());
+        for p in places {
+            if let Some(b) = self
+                .binds
+                .iter()
+                .find(|b| p.starts_with(self.norm(&b.path)))
+            {
+                bail!(
+                    "{} cannot be given to the app: it would cover {}, which the view makes of its own",
+                    b.path.display(),
+                    p.display()
+                );
+            }
+        }
+        if let Some(h) = self.private_root() {
+            for d in self.destinations() {
+                let d = self.norm(&d);
+                if d.starts_with(h) {
+                    continue;
+                }
+                // The deepest part of the place that the host has, as the host resolves it: the root of the view copies the links at the top of `/`.
+                let real = d
+                    .ancestors()
+                    .find(|a| a.symlink_metadata().is_ok())
+                    .and_then(|a| fs::canonicalize(a).ok());
+                ensure!(
+                    !real.is_some_and(|r| r.starts_with(h)),
+                    "{} leads into the home folder through a link: the view does not make a mount there",
+                    d.display()
+                );
+            }
+        }
+        Ok(())
+    }
+
+    /// Every place where the view mounts something or makes a link, as the plan names it.
+    fn destinations(&self) -> Vec<PathBuf> {
+        self.layers
+            .dirs
+            .iter()
+            .chain(&self.layers.files)
+            .map(|m| m.dest.clone())
+            .chain(self.layers.hidden.iter().cloned())
+            .chain(self.sockets.iter().cloned())
+            .chain(self.x11.iter().cloned())
+            .chain(self.binds.iter().map(|b| b.path.clone()))
+            .chain(self.mounts.iter().map(|m| m.dest.clone()))
+            .chain(self.symlinks.iter().map(|(_, l)| l.clone()))
+            .chain(std::iter::once(self.stub.clone()))
+            .chain(self.tree_link.clone())
+            .collect()
+    }
+
     /// The home folder, when the view mounts the private home of the app at it.
     fn private_root(&self) -> Option<&Path> {
         match (&self.home, &self.private_home) {
@@ -465,9 +605,11 @@ impl ViewPlan {
     /// A place strictly inside a folder that the app may write by a grant (an `rw` bind, at its own path): what is there is shown by that bind, and a
     /// mount point there would be a name that the app can change. Such a mount is left out.
     fn inside_writable(&self, dest: &Path) -> bool {
-        self.binds
-            .iter()
-            .any(|b| b.rw && dest != b.path && dest.starts_with(&b.path))
+        let dest = self.norm(dest);
+        self.binds.iter().filter(|b| b.rw).any(|b| {
+            let b = self.norm(&b.path);
+            b != dest && dest.starts_with(&b)
+        })
     }
 
     /// The places of the mounts that belong in the private home: every mount whose place is strictly below the home, except the cache and what a
@@ -493,6 +635,7 @@ impl ViewPlan {
             .chain(self.symlinks.iter().map(|(_, l)| l))
             .map(|d| (d.clone(), false));
         env.chain(other)
+            .map(|(d, e)| (self.norm(&d), e))
             .filter(|(d, _)| d != h && d.starts_with(h) && d != &h.join(".cache"))
             .filter(|(d, _)| !self.inside_writable(d))
             .collect()
@@ -504,26 +647,18 @@ impl ViewPlan {
         let Some(h) = self.private_root() else {
             return p.to_path_buf();
         };
-        let Ok(rel) = p.strip_prefix(h) else {
+        let n = self.norm(p);
+        let Ok(rel) = n.strip_prefix(h) else {
             return p.to_path_buf();
         };
-        // Only plain names below the folder of the mounts, whatever the path held.
-        let clean = |base: &str, r: &Path| -> PathBuf {
-            let mut out = PathBuf::from(base);
-            out.extend(r.components().filter_map(|c| match c {
-                std::path::Component::Normal(n) => Some(n),
-                _ => None,
-            }));
-            out
-        };
         if rel.as_os_str().is_empty() {
-            p.to_path_buf()
-        } else if self.home_items().iter().any(|(d, _)| p.starts_with(d)) {
-            clean(HOME_MOUNTS, rel)
+            n
+        } else if self.home_items().iter().any(|(d, _)| n.starts_with(d)) {
+            home_place(h, &n).unwrap_or(n)
         } else if let Ok(r) = rel.strip_prefix(".cache") {
-            clean(CACHE_MOUNT, r)
+            below(CACHE_MOUNT, r)
         } else {
-            p.to_path_buf()
+            n
         }
     }
 
@@ -534,16 +669,17 @@ impl ViewPlan {
         let Some(h) = self.private_root() else {
             return Some(p.to_path_buf());
         };
-        if !p.starts_with(h) || p == h {
-            return Some(p.to_path_buf());
+        let n = self.norm(p);
+        if !n.starts_with(h) || n == h {
+            return Some(n);
         }
-        if p == h.join(".cache") {
+        if n == h.join(".cache") {
             return Some(PathBuf::from(CACHE_MOUNT));
         }
         self.home_items()
             .iter()
-            .any(|(d, _)| p.starts_with(d))
-            .then(|| self.place(p))
+            .any(|(d, _)| n.starts_with(d))
+            .then(|| self.place(&n))
     }
 
     /// The links that put the mounts of the home at their usual places: one for the cache, one for each mount that is not inside another one.
@@ -1307,6 +1443,7 @@ mod tests {
             ro_run_dirs: vec!["/run/systemd/resolve".into()],
             x11: vec![],
             home: Some("/home/u".into()),
+            home_alias: None,
             private_home: Some(PrivateHome {
                 data: "/home/u/.local/share/panpak/userdata/org.example.app".into(),
                 cache: "/home/u/.cache/panpak/org.example.app".into(),
@@ -1452,6 +1589,123 @@ mod tests {
         let cache = "/home/u/.cache/panpak/org.example.app";
         assert_eq!(a.iter().filter(|x| x.starts_with(data)).count(), 1);
         assert_eq!(a.iter().filter(|x| x.starts_with(cache)).count(), 1);
+    }
+
+    #[test]
+    fn a_home_named_through_a_link_is_placed_as_the_canonical_one() {
+        // `/home` a link to `var/home`: the plan names the home by its canonical path, the paths of the user come with the name that `HOME`
+        // gives. No mount point is made below either name but the home itself.
+        let mut p = plan();
+        p.home = Some("/var/home/u".into());
+        p.home_alias = Some("/home/u".into());
+        p.private_home = Some(PrivateHome {
+            data: "/var/home/u/.local/share/panpak/userdata/org.example.app".into(),
+            cache: "/var/home/u/.cache/panpak/org.example.app".into(),
+        });
+        p.mounts.push(Mount::ro(
+            "/home/u/.Xauthority".into(),
+            "/home/u/.Xauthority".into(),
+        ));
+        assert!(p.check().is_ok(), "{:?}", p.check());
+        let a = strings(&p);
+        let points = mount_points(&a);
+        assert!(points.contains(&"/var/home/u".to_string()), "{points:?}");
+        for d in &points {
+            assert!(
+                !d.starts_with("/home/u/") && !d.starts_with("/var/home/u/"),
+                "a mount point inside the private home: {d}\n{a:?}"
+            );
+        }
+        assert!(points.contains(&"/panpak/home/.config/gtk-3.0".to_string()));
+        assert!(points.contains(&"/panpak/home/.Xauthority".to_string()));
+        assert_eq!(
+            p.place(Path::new("/home/u/.local/share/panpak/trees/abc")),
+            Path::new("/panpak/home/.local/share/panpak/trees/abc")
+        );
+        assert_eq!(
+            p.seen(Path::new("/home/u/.cache")),
+            Some(PathBuf::from(CACHE_MOUNT))
+        );
+        // A mount of the proxy inside the writable grant, named by either name: refused.
+        p.mounts
+            .push(Mount::ro("/run/x".into(), "/home/u/Documents/bus".into()));
+        assert!(p.check().is_err());
+    }
+
+    #[test]
+    fn the_plan_refuses_what_the_view_cannot_make_safely() {
+        assert!(plan().check().is_ok(), "{:?}", plan().check());
+        // The home below the folder of the mounts of the home.
+        let mut p = plan();
+        p.home = Some("/panpak/u".into());
+        p.private_home = None;
+        assert!(p.check().is_err());
+        // A mount or link that hides what the host has, inside a folder the app may write: left out it would give the host's object.
+        let mut p = plan();
+        p.symlinks
+            .push(("/run/user/1000/bus".into(), "/home/u/Documents/bus".into()));
+        assert!(p.check().is_err());
+        let mut p = plan();
+        p.mounts.push(Mount::ro(
+            "/run/x/proxy".into(),
+            "/home/u/Documents/proxy".into(),
+        ));
+        assert!(p.check().is_err());
+        // A grant that is or holds a place that the view makes itself.
+        for g in [
+            "/",
+            "/tmp",
+            "/run",
+            "/run/user",
+            "/run/user/1000",
+            "/var",
+            "/proc",
+            "/panpak",
+        ] {
+            let mut p = plan();
+            p.binds.push(Bind {
+                path: g.into(),
+                rw: false,
+            });
+            assert!(p.check().is_err(), "{g}");
+        }
+        // A file below such a place is not one of them.
+        let mut p = plan();
+        p.binds.push(Bind {
+            path: "/tmp/notes.txt".into(),
+            rw: true,
+        });
+        assert!(p.check().is_ok(), "{:?}", p.check());
+    }
+
+    #[test]
+    fn a_place_that_reaches_the_home_through_a_link_of_the_host_is_refused() {
+        // In a folder of the test: `alias` is a link to `home`, which the plan names by its real path only.
+        let d = std::env::temp_dir().join(format!("view-alias-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(d.join("home/Documents")).unwrap();
+        std::os::unix::fs::symlink(d.join("home"), d.join("alias")).unwrap();
+        let home = fs::canonicalize(d.join("home")).unwrap();
+        let mut p = plan();
+        p.home = Some(home.clone());
+        p.private_home = Some(PrivateHome {
+            data: home.join(".local/share/panpak/userdata/org.example.app"),
+            cache: home.join(".cache/panpak/org.example.app"),
+        });
+        p.layers = Layers::default();
+        p.binds = vec![Bind {
+            path: d.join("alias/Documents"),
+            rw: true,
+        }];
+        p.tree_link = None;
+        p.stub = "/usr/libexec/panpak-stub".into();
+        let refused = p.check();
+        // The same folder named as the plan names the home is made below the folder of the mounts.
+        p.binds[0].path = home.join("Documents");
+        let named = p.check();
+        let _ = fs::remove_dir_all(&d);
+        assert!(refused.is_err());
+        assert!(named.is_ok(), "{named:?}");
     }
 
     #[test]

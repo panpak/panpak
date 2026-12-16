@@ -92,6 +92,8 @@ fn plain_relative(rel: &str) -> bool {
 pub struct Outcome {
     pub data: Vec<u8>,
     pub status: std::process::ExitStatus,
+    /// The tree as the view of the probe showed it (below `HOME_MOUNTS` when the store is in the home): the paths the recorder saw begin with it.
+    pub tree_seen: PathBuf,
 }
 
 /// Run the probe and return what was read, or, as an error, why the probe did not run to its end (a fault of the machine: the pipe, bubblewrap, the
@@ -154,35 +156,7 @@ fn run_inner(p: &Probe) -> Result<Result<Outcome, String>> {
         panpak_core::envrecord::RECORD_FD_VAR.to_string(),
         write_end.as_raw_fd().to_string(),
     ));
-    let mut rw: Vec<PathBuf> = p.home.iter().cloned().collect();
-    rw.extend(p.runtime_dir.map(Path::to_path_buf));
-    if p.home.is_none() {
-        rw.extend(p.host_dirs.roots().iter().map(|r| r.to_path_buf()));
-    }
-    let job = view::Job {
-        version: view::JOB_VERSION,
-        tree: p.tree.to_path_buf(),
-        manifest: p.man.clone(),
-        rw,
-        ro: Vec::new(),
-        sockets: Vec::new(),
-        allow_unfiltered: false,
-        home_list: None,
-        cameras: Vec::new(),
-        exec: Vec::new(),
-        open: None,
-        program: p.entry.to_path_buf(),
-        args: p.launch_args.to_vec(),
-        env_set,
-        env_remove: p.env_remove.clone(),
-        dbus_wait: None,
-    };
-    let fd = view::job_memfd(&job)?;
-    // SAFETY: the memfd was just made; it is closed when this value goes. Close-on-exec here, inheritable in the child only, as the pipe.
-    let job_fd = unsafe { OwnedFd::from_raw_fd(fd) };
-    // SAFETY: fcntl on a descriptor owned here.
-    unsafe { libc::fcntl(job_fd.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) };
-    let plan = view::ViewPlan {
+    let mut plan = view::ViewPlan {
         root: view::root_layout(Path::new("/")),
         hidden: Vec::new(),
         runtime_dir: p.runtime_dir.map(Path::to_path_buf),
@@ -190,6 +164,7 @@ fn run_inner(p: &Probe) -> Result<Result<Outcome, String>> {
         ro_run_dirs: Vec::new(),
         x11: Vec::new(),
         home: p.home.clone(),
+        home_alias: p.home.as_deref().and_then(view::home_alias),
         private_home: private,
         layers: view::Layers::default(),
         binds: view::merge_binds(binds),
@@ -205,8 +180,42 @@ fn run_inner(p: &Probe) -> Result<Result<Outcome, String>> {
         cameras: Vec::new(),
         env: Vec::new(),
         stub,
-        fd: job_fd.as_raw_fd(),
+        fd: -1,
     };
+    plan.check()?;
+    // The paths of the job are those of the view, as at a start of the app (`ViewPlan::place`): never a name of the private home.
+    let mut rw: Vec<PathBuf> = p.home.iter().cloned().collect();
+    rw.extend(p.runtime_dir.map(Path::to_path_buf));
+    if p.home.is_none() {
+        rw.extend(p.host_dirs.roots().iter().map(|r| r.to_path_buf()));
+    } else {
+        rw.extend([view::CACHE_MOUNT, view::HOME_MOUNTS].map(PathBuf::from));
+    }
+    let job = view::Job {
+        version: view::JOB_VERSION,
+        tree: plan.place(&tree),
+        manifest: p.man.clone(),
+        rw,
+        ro: Vec::new(),
+        sockets: Vec::new(),
+        allow_unfiltered: false,
+        home_list: None,
+        cameras: Vec::new(),
+        exec: Vec::new(),
+        open: None,
+        program: plan.place(p.entry),
+        args: p.launch_args.to_vec(),
+        env_set,
+        env_remove: p.env_remove.clone(),
+        dbus_wait: None,
+    };
+    let fd = view::job_memfd(&job)?;
+    // SAFETY: the memfd was just made; it is closed when this value goes. Close-on-exec here, inheritable in the child only, as the pipe.
+    let job_fd = unsafe { OwnedFd::from_raw_fd(fd) };
+    // SAFETY: fcntl on a descriptor owned here.
+    unsafe { libc::fcntl(job_fd.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) };
+    plan.fd = job_fd.as_raw_fd();
+    let tree_seen = job.tree.clone();
     let args = view::bwrap_args(&plan);
     let inherit = [write_end.as_raw_fd(), job_fd.as_raw_fd()];
     let mut cmd = Command::new(panpak_core::BWRAP);
@@ -255,7 +264,11 @@ fn run_inner(p: &Probe) -> Result<Result<Outcome, String>> {
     };
     // The view ended; the pipe ends with it. A process of the host that still held the write end would keep it open: the read has a bound too.
     match rx.recv_timeout(Duration::from_secs(2)) {
-        Ok(data) => Ok(Ok(Outcome { data, status })),
+        Ok(data) => Ok(Ok(Outcome {
+            data,
+            status,
+            tree_seen,
+        })),
         Err(_) => Ok(Err(
             "the record of the start could not be read to its end".into()
         )),

@@ -9,7 +9,11 @@
   `/panpak/home` and `/panpak/cache`, in the read-only root of the view; the stub makes a link to each at its usual place in the private home, and never
   goes through those links itself. The large temporary files of the view are in `~/.cache/panpak/.tmp/<id>`, outside the cache of the app, and
   `remove` removes that folder with the app (it holds only temporary files). What the app had at the place of a mount is moved aside to `<name>.panpak-moved`; the empty mount points
-  left by earlier versions are removed. Measured: `docs/bench-data/view-mount-points-2026-12-16/`.
+  left by earlier versions are removed. Before it makes anything the stub refuses a start whose plan a copy of the app could turn (a mount that
+  replaces the bus or the Wayland socket inside a writable grant, a grant that covers `/tmp`, `/run` or the runtime folder, a home below `/panpak`, a
+  place that reaches the home through a link), and `panpak open` refuses a file of the private folders of the apps (`PANPAK-E5001`). The home is also
+  known by the name that `HOME` gives it. The probe of a start script and the compile of the Python files use the same paths as the app. Measured:
+  `docs/bench-data/view-mount-points-2026-12-16/`.
 
 - **A succession signature of the wrong length is an error of `trust::follow`, not a panic.** `check` already refused such a signature
   before `follow` runs, so no package reached it; the fuzz target `fuzz_rotation`, which calls `follow` directly, found it on 2026-12-14.

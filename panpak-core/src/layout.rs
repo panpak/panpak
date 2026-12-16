@@ -54,6 +54,25 @@ pub fn app_dirs(id: &str) -> Result<AppDirs> {
     Ok(AppDirs::below(root, cache))
 }
 
+/// The folders that hold the private folders of every app: their homes (`userdata`) and their caches with the temporary files of their views
+/// (`panpak` in the cache). As the environment names them, and canonical when they exist.
+pub fn private_roots() -> Vec<PathBuf> {
+    let named = [
+        dirs::data_dir().map(|d| d.join("panpak").join("userdata")),
+        dirs::cache_dir().map(|d| d.join("panpak")),
+    ];
+    let mut out = Vec::new();
+    for p in named.into_iter().flatten() {
+        if let Ok(c) = fs::canonicalize(&p) {
+            if c != p {
+                out.push(c);
+            }
+        }
+        out.push(p);
+    }
+    out
+}
+
 /// Directory with mode 0700. An existing real directory is kept (and its mode
 /// tightened); a link or a file in its place is refused.
 fn private_dir(path: &Path) -> Result<()> {

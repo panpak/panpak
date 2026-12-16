@@ -137,7 +137,7 @@ mod tests {
 
     /// A folder of the test, inside the temporary folder of the test process: the targets of the links are made there, never elsewhere.
     fn scratch(tag: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("homelinks-{tag}"));
+        let d = std::env::temp_dir().join(format!("homelinks-{}-{tag}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(d.join("home")).unwrap();
         d
