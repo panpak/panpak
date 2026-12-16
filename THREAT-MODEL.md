@@ -1089,7 +1089,7 @@ Status of the project: pre-beta.
   bound at `/var/tmp` by its path, and it is in the cache of the app, which a running copy writes: a running copy can put a link in its
   place between the two, and bubblewrap follows it, so the next copy can get, read-write at `/var/tmp`, any folder that the person can reach (a
   way out of the sandbox: the rule of Landlock for `/var/tmp` follows what is mounted there; deduced, not tried). It is open while a copy runs,
-  until the folder moves out of the cache of the app (the change of the mount points of the view, which measured the bind without a check). Before this change the folder was checked by its path and bound by its path: the same window. See §3.
+  until the folder moves out of the cache of the app (a planned change of the mount points of the view). Before this change the folder was checked by its path and bound by its path: the same window. See §3.
 - **KL-14 `rw` home paths are open to the whole user session.** An `rw` path from
   `home_paths` or `xdg_dirs` is readable and writable by the app and by every other process
   of the user. The list of refused places is incomplete by nature. `install` lists the access (Attention for a folder, High risk for the whole

@@ -314,8 +314,9 @@ mod tests {
             .env("PANPAK_SHAREDTMP_ALONE", "1")
             .output()
             .unwrap();
+        // A name that matches no test runs none and exits with success: the child must say that it ran one.
         assert!(
-            out.status.success(),
+            out.status.success() && String::from_utf8_lossy(&out.stdout).contains(" 1 passed"),
             "{}{}",
             String::from_utf8_lossy(&out.stdout),
             String::from_utf8_lossy(&out.stderr)
@@ -647,8 +648,9 @@ mod tests {
             .env("PANPAK_SHAREDTMP_ALONE", "1")
             .output()
             .unwrap();
+        // A name that matches no test runs none and exits with success: the child must say that it ran one.
         assert!(
-            out.status.success(),
+            out.status.success() && String::from_utf8_lossy(&out.stdout).contains(" 1 passed"),
             "{}{}",
             String::from_utf8_lossy(&out.stdout),
             String::from_utf8_lossy(&out.stderr)
