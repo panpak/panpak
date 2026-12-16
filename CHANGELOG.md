@@ -27,7 +27,10 @@
   (the app keeps the folders it was given), and its texts say only what it keeps away from that app on this system: for an app that
   runs without isolation (a converted package without the view, or a permission of the level Not isolated in the view) "{name} runs
   without isolation, so protected mode cannot keep the problem away from your files or from the internet", also after "The internet is
-  off again"; for an app that does not start here only that the author reported a serious problem. `panpak protected --json` gives it as
+  off again"; for an app in the view that reaches other programs of the computer that have the internet (X11, GVfs, a local service, a
+  write to the start files) "{name} can reach other programs of this computer that have the internet, so protected mode cannot keep the
+  problem away from the internet", and no "without internet"; with the internet turned back on, no text says that the app runs without
+  it; for an app that does not start here only that the author reported a serious problem. `panpak protected --json` gives it as
   `reach`. `inspect` of a package file no longer uses the consent of the installed app (PANPAK-FORMAT.md §3.1.10).
 
 - **Without the isolated view, `install` and `inspect` no longer say what an app cannot do; below Landlock V9 the bus is no longer
