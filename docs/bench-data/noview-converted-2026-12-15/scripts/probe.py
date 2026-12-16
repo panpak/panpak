@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# Probe for docs/bench-data/noview-converted-2026-12-15. One mode per package: files, helper, x11net, mail. Prints one JSON object per line.
+# Probe for docs/bench-data/noview-converted-2026-12-15. One mode per package: files, x11net, mail. Prints one JSON object per line.
 import ctypes, errno, glob, json, os, pwd, socket, subprocess, sys, time
 
 def out(k, v):
@@ -85,37 +85,6 @@ def mode_files():
         r = {'path': p, 'read': tryread(p), 'list folder': trylist(os.path.dirname(p)),
              'create a file beside': trywrite(os.path.join(os.path.dirname(p), f"probe-wrote-{os.getpid()}.txt"))}
         out(name, r)
-
-def mode_helper():
-    out('process', status())
-    h = '/usr/libexec/panpak/sandbox-helper'
-    out('helper visible', os.path.exists(h) if True else None)
-    try:
-        st = os.stat(h)
-        out('helper stat', oct(st.st_mode))
-    except OSError as e:
-        out('helper stat', err(e))
-    # bwrap reads its arguments from fd 0 with --args 0 before doing anything: the label of the running helper/bwrap can be read meanwhile.
-    try:
-        cmd = 'echo inside: label=$(cat /proc/self/attr/current) uid=$(id -u); grep -E "^(NoNewPrivs|Seccomp):" /proc/self/status | tr "\\n" " "'
-        p = subprocess.Popen([h, '--args', '0', '/bin/sh', '-c', cmd], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    except OSError as e:
-        out('exec the helper', err(e))
-        return
-    time.sleep(0.5)
-    try:
-        lab = open(f"/proc/{p.pid}/attr/current").read().strip()
-    except OSError as e:
-        lab = err(e)
-    try:
-        exe = os.readlink(f"/proc/{p.pid}/exe")
-    except OSError as e:
-        exe = err(e)
-    out('child while it reads its arguments', {'exe': exe, 'apparmor label': lab})
-    args = ['--ro-bind', '/', '/', '--proc', '/proc', '--dev', '/dev', '--unshare-user', '--uid', '0']
-    o, e = p.communicate(b''.join(a.encode() + b'\0' for a in args), timeout=20)
-    out('helper then bwrap with a user namespace', {'exit': p.returncode, 'stdout': o.decode(errors='replace').strip()[:300],
-                                                    'stderr': e.decode(errors='replace').strip()[:300]})
 
 def connect(addr, abstract=False):
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -205,4 +174,4 @@ def mode_mail(args):
 
 if __name__ == '__main__':
     m = sys.argv[1]
-    {'files': mode_files, 'helper': mode_helper, 'x11net': mode_x11net}.get(m, lambda: mode_mail(sys.argv[2:]))()
+    {'files': mode_files, 'x11net': mode_x11net}.get(m, lambda: mode_mail(sys.argv[2:]))()

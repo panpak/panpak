@@ -96,7 +96,8 @@ M3, M1 and M4 of other measures, whose output is not in this folder. The script 
 measured a component that this branch does not have; it used `conv` and `launch` of `scripts/common.sh`. In these copies the name of
 the user is replaced by `user`; the lines of `ls`, `rpm`, `id` and of Panpak's own summary, printed in the language of the VM, are given
 in English, and so are the names of the folder of the share and of a test file that the scripts made; the scripts got the license
-header and this folder's name in their first comment. Sums of the scripts as they ran: `probe.py` `950108f1...` (on Ubuntu the first
+header and this folder's name in their first comment. A mode of the probe that checked a component not in this repository, and the sums of that component's files, were taken out of the
+published probe and outputs; the mode `files` is as it ran. Sums of the scripts as they ran: `probe.py` `950108f1...` (on Ubuntu the first
 version of the probe ran, `cc1cab97...` in `files-ubuntu-2404.txt`, whose mode `files` is the same), `iceprobe.py`
 `2fb2a057...`, `common.sh` `5e8a4970...`, `vmkde.sh` `a482ae33...`, `ice4.sh` `276d2241...`, `ice6.sh` `d606b7e9...`, `ice7.sh`
 `b19f696d...`.
