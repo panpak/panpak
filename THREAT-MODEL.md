@@ -791,9 +791,15 @@ properties filter and the category `camera` are implemented; `remote_desktop` is
   `panpak open`, takes only a regular file for it: the type is checked once at the start, and a swap by a writer of its folder between the check
   and the mount is not covered, as for `sockets_allow` below). One router serves all the copies of an app, and a copy that runs may not be kept in
   (started with such a file, or with the internet back on, which a copy keeps until it ends): while another copy of the app runs, a start is not
-  told that the app runs without internet either. The test is the lock that the copies hold while they run, asked without waiting; one that
-  cannot be looked at counts as a copy. A notice says the state at the start of its own copy: a copy that was told that it runs without
-  internet is not told again when a copy that is not kept in starts after it, and it can reach that copy (deduced, not measured). Every other permission, a new
+  told that the app runs without internet either (the copies also share the private home, `/dev/shm` and the folder of the large temporary
+  files). The test is the lock that the copies hold while they run, asked without waiting; one that cannot be looked at counts as a copy, a
+  missing lock file as none. A copy counts from when it holds the lock, after its own notice, its questions in a terminal and the update applied
+  at the start: two starts close together can both be told that the app runs without internet. A copy that holds no lock in this runtime folder
+  is not seen: one started with another `XDG_RUNTIME_DIR` or none, one that runs on after the runtime folder was made again at a new login, and a
+  copy started without the view, which holds the lock itself and can let it go (KL-4); and `--write-rename` does not refuse a file in the runtime
+  folder of Panpak, whose copy could then change the lock (deduced). A notice says the state at the start of its own copy: a copy that was told
+  that it runs without internet is not told again when a copy that is not kept in starts after it, so that notice no longer holds, and it can
+  reach that copy (deduced, not measured). Every other permission, a new
   one too, counts as a way to programs of the computer that have the network, and the texts say that the app can reach them: X11 (it can type in the
   window of a terminal, KL-1), the file services (GVfs, which open network locations, §4), a local service of `sockets_allow` (the network of that
   service stays, as said below), the services of sound and video and the camera (programs of the computer that the app talks to),

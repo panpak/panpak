@@ -636,6 +636,9 @@ fn start_not_kept(app_id: &str, with_file: bool) -> bool {
 fn another_copy_runs(app_id: &str) -> bool {
     use std::os::unix::fs::OpenOptionsExt;
     use std::os::unix::io::AsRawFd;
+    if panpak_core::validate_app_id(app_id).is_err() {
+        return true;
+    }
     let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())

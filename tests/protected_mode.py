@@ -99,7 +99,9 @@ class Lab:
         fake.mkdir()
         (fake / 'xdg-open').write_text(f'#!/bin/sh\necho "$1" >> {self.opened}\n')
         (fake / 'xdg-open').chmod(0o755)
-        self.env = {'PATH': f'{fake}:{os.environ["PATH"]}', 'HOME': str(self.home), 'XDG_RUNTIME_DIR': self.runtime, 'PANPAK_TEST_REAL_HOME': str(self.home), 'LC_ALL': 'C'}
+        self.env = {'PATH': f'{fake}:{os.environ["PATH"]}', 'HOME': str(self.home), 'XDG_RUNTIME_DIR': self.runtime, 'PANPAK_TEST_REAL_HOME': str(self.home), 'LC_ALL': 'C',
+                    # No work after a start ends: a later start must not see that work holding the lock of the copies.
+                    'PANPAK_NO_BACKGROUND': '1'}
         self.key = work / 'secret.key'
         out = self.cli('keygen', '-o', str(self.key)).stdout
         self.pub = next(l.split()[-1] for l in out.splitlines() if l.startswith('key:'))

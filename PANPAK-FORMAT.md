@@ -808,7 +808,8 @@ entered, or was refused, or was staged) is not blocked: the person keeps the app
   document portal too: the file, and with a rename the right to write in its folder, are given to the app directly (the runtime takes only a
   regular file for the file it opens directly, `--panpak-open`, as `panpak open` does). A start while another copy of the app runs is told the
   same: one router serves all the copies, and a copy that runs may not be kept in (with such a file, or with the internet back on); the start
-  tests the lock that the copies hold while they run, without waiting, and a lock that cannot be looked at counts as a copy. A row joins the list that keeps the app in only with a measure; the present list is deduced from the code (THREAT-MODEL.md). With the internet turned back
+  tests the lock that the copies hold while they run, without waiting, and a lock that cannot be looked at counts as a copy, a missing lock file
+  as none. A copy counts from when it holds the lock, after its own notice and questions (THREAT-MODEL.md lists the copies the test does not see). A row joins the list that keeps the app in only with a measure; the present list is deduced from the code (THREAT-MODEL.md). With the internet turned back
   on, no text says that the app runs without it. For an app that does not start on this system (no view, and not a package that starts without it) the texts say
   only that the author reported a serious problem. No text of protected mode says that the files of the person are safe: the app keeps the folders it
   was given. `panpak protected --json` gives this as `reach` (`kept`, `partial`, `not-isolated`, `does-not-start`). A converted package gets a floor as any other:

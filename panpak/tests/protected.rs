@@ -277,7 +277,10 @@ fn a_floor_above_the_installed_version_shows_in_list_and_doctor_and_the_internet
         fs::create_dir_all(&dir).unwrap();
         let running = fs::File::create(dir.join("lock")).unwrap();
         // SAFETY: plain flock(2) on a descriptor of this test.
-        assert_eq!(unsafe { libc::flock(running.as_raw_fd(), libc::LOCK_SH) }, 0);
+        assert_eq!(
+            unsafe { libc::flock(running.as_raw_fd(), libc::LOCK_SH) },
+            0
+        );
         let start = text(&cli(&l.home, &["protected-start", ID]));
         assert!(
             start.contains("reported a serious problem") && !start.contains("no internet"),
@@ -289,6 +292,11 @@ fn a_floor_above_the_installed_version_shows_in_list_and_doctor_and_the_internet
             start.contains("is in protected mode: no internet."),
             "{start}"
         );
+        // A lock that cannot be looked at (a link in its place) counts as a copy.
+        fs::remove_file(dir.join("lock")).unwrap();
+        std::os::unix::fs::symlink(l.home.join("elsewhere"), dir.join("lock")).unwrap();
+        let start = text(&cli(&l.home, &["protected-start", ID]));
+        assert!(!start.contains("no internet"), "{start}");
         fs::remove_dir_all(l.home.join("run/panpak")).unwrap();
     }
     // Where the document portal may serve the app (its folder in the runtime folder), the files that the person gives it are a way out, and no
