@@ -11,7 +11,7 @@
   again as a shared folder and tried again at a later start; in the system's `/dev/shm` also by `panpak remove`, and kept until a restart if it
   still cannot go; from the folder on disk it stays in the cache of the app, tried again at a later start and by `--purge-data`, and a tree deeper than 512
   levels stays until the person removes it; after a partial removal with
-  four folders already aside the start uses folders of its own, and for an installed app the next starts wait for that copy to end). The view makes only one
+  four folders already aside the start uses folders of its own, and for an installed app the next starts wait for that copy, each wait at most 10 seconds, then `PANPAK-E2012`). The view makes only one
   mount point in it: the X11 sockets go in a small tmpfs of each copy at `/tmp/.X11-unix`, which the app cannot remove or move (tested),
   and a view that mounts anything else below `/tmp` keeps a `/tmp` of its own. `/var/tmp` is the folder on disk only when it was prepared
   that way, and otherwise a tmpfs of the copy; that folder is bound by its path after the check, and a running copy can swap it in between
