@@ -34,7 +34,7 @@
   stub, like `panpak open`, now takes only a regular file for the file it opens directly), nor a start while another copy of the app runs (one
   router serves all the copies); a
   folder of the person or a path of the home, also read-only, X11, GVfs, a local service, sound and video, the camera, printing, the
-  notifications, the tray, the media keys, the permissions not given yet), gives "{name} can reach other programs of this computer that have the internet, so
+  notifications, the tray, the media keys, the permissions not given yet), gives "{name} can reach other programs on this computer that can reach the internet, so
   protected mode cannot keep the problem away from the internet", also in the window of the risk; a test makes every permission have one of
   the two decisions; the texts say that the program files it downloads cannot start, not that it runs no program it downloads (code in
   memory or given to an interpreter still runs); with the internet turned back on, no text says that the app runs without it; for an app that does not start here only that the author reported a serious problem. `panpak protected --json` gives it as

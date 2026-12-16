@@ -800,11 +800,11 @@ entered, or was refused, or was staged) is not blocked: the person keeps the app
   window of the risk says the same. In the view, the texts say that the app is kept off the internet and from starting the program files it
   downloads (§3.1.8 says what still runs) only when every permission row of the app (§3.1.14) is on a list that keeps it in: the addresses the app
   is opened with, notices of devices, a sandbox of its own, and the network and the programs it writes, which the mode takes away. Any other row, a
-  new one too, counts as a way to programs of the computer that have the internet (the files chosen and the files given at the start, which every
+  new one too, counts as a way to programs on this computer that can reach the internet (the files chosen and the files given at the start, which every
   app has where the document portal runs, so that there no app is told that it runs without internet, and the portal counts as running when the runtime
   folder is not set or not absolute or its folder cannot be looked at; a folder of the person or a path of the home, also read-only, X11, the file services, a local
   service, sound and video, the camera, printing, the notifications, the tray, the media keys, and the rows whose rule the runtime does not give yet): the texts do not say that the app is kept off the internet or from starting the program files it downloads, they say that it can reach
-  other programs of the computer that have the internet. A start that opens a file that the app may change is told the same, without the
+  other programs on this computer that can reach the internet. A start that opens a file that the app may change is told the same, without the
   document portal too: the file, and with a rename the right to write in its folder, are given to the app directly (the runtime takes only a
   regular file for the file it opens directly, `--panpak-open`, as `panpak open` does). A start while another copy of the app runs is told the
   same: one router serves all the copies, and a copy that runs may not be kept in (with such a file, or with the internet back on); the start
