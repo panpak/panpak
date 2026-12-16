@@ -2337,24 +2337,23 @@ const STARTUP_PLACES: &[&str] = &[
 fn rename_scope_refusal(file: &Path, home: Option<&Path>) -> Option<String> {
     let parent = file.parent()?;
     let hint = "use the default (only the file), or move the file into a folder of its own";
-    // The folders that Panpak keeps for the apps are checked first: they do not depend on knowing the home.
-    if let Some(r) = panpak_core::private_roots()
-        .into_iter()
-        .find(|r| r.starts_with(parent))
-    {
-        return Some(format!("--write-rename would let the app create and replace files anywhere below {}, which holds the folders that Panpak keeps for the apps ({}); {hint}", parent.display(), r.display()));
-    }
-    let home = home?;
-    if home.starts_with(parent) {
-        return Some(format!("--write-rename would let the app create and replace files anywhere below {}, which holds your home folder; {hint}", parent.display()));
-    }
-    for place in STARTUP_PLACES {
-        let path = home.join(place);
-        if path.starts_with(parent) || parent.starts_with(&path) {
-            return Some(format!("--write-rename would let the app create and replace files anywhere below {}, which holds or lies in ~/{place} (a program started from there runs later, outside the sandbox); {hint}", parent.display()));
+    // The home and the places that start programs first, for the reason that the person knows; then the folders that Panpak keeps for the apps,
+    // which do not depend on knowing the home.
+    if let Some(home) = home {
+        if home.starts_with(parent) {
+            return Some(format!("--write-rename would let the app create and replace files anywhere below {}, which holds your home folder; {hint}", parent.display()));
+        }
+        for place in STARTUP_PLACES {
+            let path = home.join(place);
+            if path.starts_with(parent) || parent.starts_with(&path) {
+                return Some(format!("--write-rename would let the app create and replace files anywhere below {}, which holds or lies in ~/{place} (a program started from there runs later, outside the sandbox); {hint}", parent.display()));
+            }
         }
     }
-    None
+    panpak_core::private_roots()
+        .into_iter()
+        .find(|r| r.starts_with(parent))
+        .map(|r| format!("--write-rename would let the app create and replace files anywhere below {}, which holds the folders that Panpak keeps for the apps ({}); {hint}", parent.display(), r.display()))
 }
 
 /// What to say when `--panpak-open-rename` was given and the document portal serves the file instead: the flag is for a start without the
@@ -4388,7 +4387,8 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         }) {
             bail_code!(ErrorCode::E5001, "refused: {why}");
         }
-        // The file is writable in the view only if the grant lets the app write it. The place mounted is the one checked above.
+        // The file is writable in the view only if the grant lets the app write it. The place mounted is the one checked above, for reading
+        // too (not resolved again with the other read-only paths below).
         if grant.rename {
             binds.extend(
                 bound
@@ -4398,7 +4398,16 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         } else if grant.write {
             binds.extend(bound.map(|path| view::Bind { path, rw: true }));
         } else {
-            ro_wanted.extend(bound);
+            binds.extend(
+                bound
+                    .filter(|p| {
+                        p.exists()
+                            && (in_home(p)
+                                || ctx.runtime_dir.is_some_and(|rt| p.starts_with(rt))
+                                || !view::in_system_view(p))
+                    })
+                    .map(|path| view::Bind { path, rw: false }),
+            );
         }
     }
     for p in ro_wanted {
@@ -9227,6 +9236,17 @@ mod tests {
             why.contains("the default") && why.contains("folder of its own"),
             "{why}"
         );
+        // The reason that the person knows comes first: the home, then a place that starts programs, then the folders of Panpak.
+        assert!(why.contains("holds your home folder"), "{why}");
+        let why = rename_scope_refusal(Path::new("/home/u/.local/x"), Some(home)).unwrap();
+        assert!(
+            why.contains("~/.local/") && why.contains("outside the sandbox"),
+            "{why}"
+        );
+        // Without a home, the folders that Panpak keeps for the apps are still refused: `/` holds them.
+        let why = rename_scope_refusal(Path::new("/doc.txt"), None).unwrap();
+        assert!(why.contains("the folders that Panpak keeps"), "{why}");
+        assert!(rename_scope_refusal(Path::new("/mnt/data/note.txt"), None).is_none());
     }
 
     #[test]

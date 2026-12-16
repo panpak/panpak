@@ -380,14 +380,17 @@ rules from the paths below `/panpak`, and refuses to start when the stub or the 
 strictly inside a folder that the app may write by a grant is not made (the grant shows that place), except a mount or link that replaces what the host has
 at a place (the session bus, the folder of the proxy, the Wayland socket, the opener): then the start is refused, since leaving it out would give the app
 the host's object. The start is also refused, before the links of the home and the view are made (before that, some folders of the runtime folder and
-the lock of the app are made, the shared folders of the app are emptied, its cache may be wiped, the layer of the session bus is started,
-with its systemd scope and its proxy, and the Wayland security context is registered with the compositor), when a granted folder is or holds a place that the
+the lock of the app are made, stale lock files are removed, the shared folders of the app are emptied, its cache may be wiped, the socket of the opener
+of addresses is made, the layer of the session bus is started, with its systemd scope and its proxy, and the Wayland security context is registered
+with the compositor), when a granted folder is or holds a place that the
 view makes itself (`/`, `/tmp`, `/run`, `/var`, `/var/tmp`, `/dev`, `/dev/shm`, `/proc`, `/panpak`, `/t`, the runtime folder by its name and by its real
 path), when a mount would be strictly below `/var/tmp` or `/dev/shm` of the view, when the home is below `/panpak`, when the walk to the place of a mount
-outside the home goes through the home (walked as the kernel walks it, one name at a time: a link is replaced by its text, read from the folder it is
-in, also when it leads nowhere on the host; in the view the home is the private home, whose links the app makes), when that walk goes through more than
-40 links, meets a name that cannot be looked up for another reason than being absent, or has `..` after an absent name, and when the walk to the
-runtime folder does any of that; the home is known by its canonical path and by the name that `HOME` gives it. A place below the runtime folder, a
+outside the home goes through the home or below `/var/tmp` or `/dev/shm` (walked as the kernel walks it, one name at a time: a link is replaced by its
+text, read from the folder it is in, also when it leads nowhere on the host; in the view the home is the private home, whose links the app makes, and
+`/var/tmp` and `/dev/shm` are folders that the app writes), when that walk goes through more than
+40 links, meets a name that cannot be looked up for another reason than being absent or not a folder (bubblewrap then fails on such a place), or
+has `..` after an absent name, when a `..` of a place or of the runtime folder goes above `/` (bubblewrap before 0.12 resolves the places from its own
+temporary root, where that leads to the host; package paths have no `..`), and when the walk to the runtime folder does any of that; the home is known by its canonical path and by the name that `HOME` gives it. A place below the runtime folder, a
 new file system of the view, is not looked up on the host, so a folder there that a program of the session serves (GVfs) is never asked for while the app
 starts. The check costs, at each start, one `realpath` of the runtime folder, and one `lstat` for each name on the walk to the runtime folder (by its name
 and, when that differs, by its real path) and to each place of a mount outside the home and the runtime folder, with one `readlink` for each link on

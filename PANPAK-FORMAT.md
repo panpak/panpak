@@ -2423,7 +2423,7 @@ ssh-agent, audio servers) with independent layers, and uses every layer the mach
    namespaces, and its own IPC namespace unless `x11 = true`. It shares the network namespace of the host when the
    manifest asks for network (`network = true`, `network_allow_tcp` or `network_bind_tcp`) and has a network
    namespace of its own, with only the loopback interface, when it does not; the resolver socket is
-   in the view only in the first case. The app
+   in the view only in the first case, or when `sockets_allow` names it. The app
    is in a new session and ends with the runtime. Inside, `TMPDIR` and `SQLITE_TMPDIR` are `/var/tmp` (§9.4).
 2. *Landlock*, as in §9, applied inside the view when there is one. With Landlock V9 (path
    sockets) the sockets of the policy get a `ResolveUnix` rule and every other path socket is denied.
@@ -2460,8 +2460,8 @@ folder of the proxy, the Wayland socket, the opener) would be inside a folder th
 that the view makes itself (`/`, `/tmp`, `/run`, `/var`, `/var/tmp`, `/dev`, `/dev/shm`, `/proc`, `/panpak`, `/t`, the runtime folder by its name and by
 its real path); when a mount would be strictly below `/var/tmp` or `/dev/shm` of the view; when the walk to the place of a mount outside the home, made
 as the kernel makes it, one name at a time (a link replaced by its text, read from the folder it is in, also when it leads nowhere on the host), goes
-through the home, goes through more than 40 links, meets a name that cannot be looked up for another reason than being absent, or has `..` after an
-absent name; and when the walk to the runtime folder does any of that (a place below the runtime folder, a new file system of the view, is not
+through the home or below `/var/tmp` or `/dev/shm`, goes through more than 40 links, meets a name that cannot be looked up for another reason than being absent or not a folder, or has `..` after an
+absent name; when a `..` of a place or of the runtime folder goes above `/`; and when the walk to the runtime folder does any of that (a place below the runtime folder, a new file system of the view, is not
 looked up on the host). The home is known by its canonical path and by the name that `HOME` gives it (`/home/<user>`
 where `/home` is a link). Inside the view the tree, a program and the libraries of the store have paths below `/panpak/home` when the store is in the
 home: a program that reads its own path (`/proc/self/exe`, `realpath`) sees that one. THREAT-MODEL.md, "Mount points of the view", gives the reason and
