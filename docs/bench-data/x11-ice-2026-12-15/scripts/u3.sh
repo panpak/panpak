@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # Ubuntu 24.04, D-N6 b: the forms of DISPLAY that libxcb 1.15 accepts, with the scope of abstract sockets on (a program of the user, outside
 # Panpak: the scope is the only thing that matters here). And every abstract socket listening on this desktop.
 source ~/panpak-bench/dn6/common.sh

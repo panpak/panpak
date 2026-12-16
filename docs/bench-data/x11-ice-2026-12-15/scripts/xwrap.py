@@ -1,5 +1,6 @@
 #!/usr/bin/python3
-# Wrapper for results/dn6-x11-ice-1512 (D-N6 b). Argument 1, the case: A = as Panpak starts the app today (x11 = true: no scope of
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Wrapper for docs/bench-data/x11-ice-2026-12-15 (D-N6 b). Argument 1, the case: A = as Panpak starts the app today (x11 = true: no scope of
 # abstract sockets); B = adds a Landlock layer with only the scope of abstract Unix sockets; C = B and DISPLAY in the form of a path
 # (/tmp/.X11-unix/X<n>), as the stub would set it. Then it runs the rest of the arguments. Prints what it did on stderr.
 import ctypes, os, re, sys

@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # Fedora 45 KDE, part 3, after a restart and the automatic login: did the session manager run the restart command of V1?
 set -u
 run() { echo "\$ $*"; "$@" 2>&1; echo "[exit $?]"; }

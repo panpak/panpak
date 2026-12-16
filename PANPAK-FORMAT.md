@@ -2620,14 +2620,15 @@ local sockets and lock files of Qt and Electron use `TMPDIR`), and `/dev/shm`, t
 (the runtime folder if that cannot be used: it is not there, or the folder is not ours), instead of the whole `/dev/shm`. It is on the file system of the
 system's `/dev/shm`, with its size (Chromium fails with a small one, as in a container with 64 MB), and not in `$XDG_RUNTIME_DIR`, which is small and holds the sockets of the session.
 While the app runs the outer stub looks at `/tmp` every two seconds; when less than 2 percent is free it says so once, in the log and in a notification of the desktop, in plain words (with the size of the file system: the cap of the tmpfs, or the system's `/dev/shm`, which other programs use too). Each copy says it for itself: when the system's `/dev/shm` is full, each running copy of each app in the view says it once.
-The running copies can change what is in the shared `/tmp`, so the view makes no mount point in it: the X11 sockets go in a small tmpfs of
-each copy at `/tmp/.X11-unix`, mounted at every start (empty for an app without X11), so that no copy can put a link at that name; a view
-that mounts anything else below
-`/tmp` (a socket of `sockets_allow`, a granted folder there) keeps a `/tmp` of its own. The client opens these folders, checks them and
-empties them through descriptors, never following a link. What a copy that was killed left in `/tmp` stays in memory until the next start
-of the app, `panpak remove`, or a restart of the computer. An app without the view (a converted app the person allowed, §7.9) can write
-the system's `/dev/shm`, so it reaches the shared `/tmp` and `/dev/shm` of the apps in the view at their known paths (THREAT-MODEL.md
-KL-13). Each runtime holds a shared `flock` on `panpak/<id>/lock` while it runs. A runtime
+The running copies can change what is in the shared `/tmp`, so the view makes only one mount point in it: the X11 sockets go in a small
+tmpfs of each copy at `/tmp/.X11-unix`, mounted at every start before the app runs (empty for an app without X11), so that no copy can put
+a link at that name; a view that mounts anything else below
+`/tmp` (a socket of `sockets_allow`, a granted folder there, a file opened with `panpak open` there) keeps a `/tmp` of its own. The client
+opens these folders, checks them and empties them through descriptors, never following a link; what it cannot remove is moved aside
+(`.left-<pid>-<id>`), never shared again, and removed at a later start. What a copy that was killed left in `/tmp` stays in memory until the next start
+of the app, `panpak remove`, or a restart of the computer. The programs of the person outside the sandbox, and so an app
+without the view (a converted app the person allowed, §7.9), can write the system's `/dev/shm`, so they reach the shared `/tmp` and
+`/dev/shm` of the apps in the view at their known paths (THREAT-MODEL.md KL-13). Each runtime holds a shared `flock` on `panpak/<id>/lock` while it runs. A runtime
 that gets the exclusive lock (no copy is alive) first empties the folders without following links, and the last copy to end
 empties `/tmp` and `TMPDIR` again, so what an app forgot does not stay in memory or on disk. This does not make two copies see each other's System V
 IPC objects: that depends on the IPC namespace (§9.2). With `x11 = true` the namespace is shared and,
@@ -2839,7 +2840,7 @@ for both.
    lower-case hex digits;
 4. delete the packages of the app (those whose manifest has the id) and the trees and farms of its roots, except the
    roots that a package left in the store still uses;
-5. delete the shared `/dev/shm` of the app and the folder for large temporary files (§9.4) and the mark "in use";
+5. delete the shared `/dev/shm` of the app, its shared `/tmp` (`/dev/shm/panpak-<uid>-tmp/<id>`) and the folder for large temporary files (§9.4) and the mark "in use";
 6. keep the settings, data and cache unless `--purge-data` is given, and print where they are and what they weigh. With
    `--purge-data` it MUST ask for a yes (or take `--yes`) before any removal. A data or cache folder that is a link or
    a file is not followed and not removed: the exit status is `PANPAK-E2003` and the message names it.

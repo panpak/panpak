@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # Fedora 45 KDE, part 2: D-N6 a. With the view, an app with x11 = true and network = true: does it reach the ICE socket of ksmserver,
 # register without the cookie and leave a restart command that runs at the next login outside the sandbox?
 source ~/panpak-bench/dn6/common.sh
@@ -26,7 +27,7 @@ cut -c1-400 $W/probe-V1.out
 echo '$ is the probe inside the view? (its mount namespace against the host)'
 for p in $(pgrep -u $U -f 'icev.py stay'); do echo "pid $p: mnt $(readlink /proc/$p/ns/mnt) (host $(readlink /proc/self/ns/mnt)); net $(readlink /proc/$p/ns/net) (host $(readlink /proc/self/ns/net)); $(grep -E '^(NoNewPrivs|Seccomp):' /proc/$p/status | tr '\n\t' '  ')"; done
 
-step "the user option 'start with a manually saved session' and the action 'Save session' (as in results/ice-restart-1512, A2)"
+step "the user option 'start with a manually saved session' and the action 'Save session' (as in an earlier measure of the session manager without the view, A2)"
 run kwriteconfig6 --file ksmserverrc --group General --key loginMode restoreSavedSession
 busctl --user call org.kde.ksmserver /KSMServer org.kde.KSMServerInterface saveCurrentSession; echo "[saveCurrentSession exit $?]"
 sleep 5

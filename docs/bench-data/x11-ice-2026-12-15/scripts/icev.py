@@ -1,5 +1,6 @@
 #!/usr/bin/python3
-# Probe for results/dn6-x11-ice-1512 (D-N6 a). Can an app reach the session manager over ICE, register without its cookie, and leave a
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Probe for docs/bench-data/x11-ice-2026-12-15 (D-N6 a). Can an app reach the session manager over ICE, register without its cookie, and leave a
 # restart command? The restart command only writes a small report into the file named by DN6_TARGET. Argument: stay | close.
 # Steps: what the app sees (cookie files, sockets), a raw connect to the abstract ICE socket, then SmcOpenConnection (1) with the variables
 # it got, (2) through a relay: a path socket made by the app in a folder of its own that forwards to the abstract socket, with no cookie.

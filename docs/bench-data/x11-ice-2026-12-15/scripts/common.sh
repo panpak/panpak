@@ -1,4 +1,5 @@
-# Shared functions of results/dn6-x11-ice-1512 (sourced by the scripts). Deletes nothing outside ~/panpak-bench/dn6 of the VM.
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Shared functions of docs/bench-data/x11-ice-2026-12-15 (sourced by the scripts). Deletes nothing outside ~/panpak-bench/dn6 of the VM.
 set -u
 cd ~/panpak-bench/dn6
 W=$PWD; B=$W/bin; U=$(id -u); RT=/run/user/$U; H=$W/home

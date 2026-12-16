@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # Ubuntu 24.04, D-N6 b again: gnome-shell has no DISPLAY in its environment (Xwayland on demand); an app started from the menu gets DISPLAY and
 # XAUTHORITY from the environment of the systemd user manager, so they are taken from there. Packages of u1.sh, already installed.
 source ~/panpak-bench/dn6/common.sh

@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # Ubuntu 24.04 (the isolated view works there), D-N6 b with its libxcb, and D-N6 a with gnome-session (registration only).
 source ~/panpak-bench/dn6/common.sh
 step "system"

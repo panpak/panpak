@@ -150,10 +150,10 @@ kde-noview-gtk-A: window on the X server: 0x1400004 "DN6GTK": ("zenity" "zenity"
   | xwrap A: landlock ABI: 10
   | xwrap A: DISPLAY it got: :0
   | xwrap A: exec: env GDK_BACKEND=x11 /usr/bin/zenity --info --title=DN6GTK --text=dn6
-  | (zenity:2811): dconf-CRITICAL **: 22:27:31.194: unable to create file '/run/user/1000/dconf/user': Permesso negato.  dconf will not work properly.
-  | (zenity:2811): dconf-CRITICAL **: 22:27:31.194: unable to create file '/run/user/1000/dconf/user': Permesso negato.  dconf will not work properly.
-  | (zenity:2811): dconf-CRITICAL **: 22:27:31.194: unable to create file '/run/user/1000/dconf/user': Permesso negato.  dconf will not work properly.
-  | (zenity:2811): dconf-CRITICAL **: 22:27:31.194: unable to create file '/run/user/1000/dconf/user': Permesso negato.  dconf will not work properly.
+  | (zenity:2811): dconf-CRITICAL **: 22:27:31.194: unable to create file '/run/user/1000/dconf/user': Permission denied.  dconf will not work properly.
+  | (zenity:2811): dconf-CRITICAL **: 22:27:31.194: unable to create file '/run/user/1000/dconf/user': Permission denied.  dconf will not work properly.
+  | (zenity:2811): dconf-CRITICAL **: 22:27:31.194: unable to create file '/run/user/1000/dconf/user': Permission denied.  dconf will not work properly.
+  | (zenity:2811): dconf-CRITICAL **: 22:27:31.194: unable to create file '/run/user/1000/dconf/user': Permission denied.  dconf will not work properly.
 kde-noview-xcb-A: exit 0; 1 line(s) 'Window id'
   | panpak: WARNING X11: the app can observe other apps' input and screen; abstract sockets are not isolated
   | xwrap A: landlock ABI: 10
@@ -196,8 +196,8 @@ kde-noview-gtk-C: window on the X server: 0x1400004 "DN6GTK": ("zenity" "zenity"
   | xwrap C: scope: Landlock scope of abstract Unix sockets on
   | xwrap C: DISPLAY set to: /tmp/.X11-unix/X0 (exists here: True)
   | xwrap C: exec: env GDK_BACKEND=x11 /usr/bin/zenity --info --title=DN6GTK --text=dn6
-  | (zenity:2999): dconf-CRITICAL **: 22:28:15.436: unable to create file '/run/user/1000/dconf/user': Permesso negato.  dconf will not work properly.
-  | (zenity:2999): dconf-CRITICAL **: 22:28:15.437: unable to create file '/run/user/1000/dconf/user': Permesso negato.  dconf will not work properly.
+  | (zenity:2999): dconf-CRITICAL **: 22:28:15.436: unable to create file '/run/user/1000/dconf/user': Permission denied.  dconf will not work properly.
+  | (zenity:2999): dconf-CRITICAL **: 22:28:15.437: unable to create file '/run/user/1000/dconf/user': Permission denied.  dconf will not work properly.
 kde-noview-xcb-C: exit 0; 1 line(s) 'Window id'
   | panpak: WARNING X11: the app can observe other apps' input and screen; abstract sockets are not isolated
   | xwrap C: landlock ABI: 10

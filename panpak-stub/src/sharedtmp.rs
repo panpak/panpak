@@ -11,7 +11,7 @@
 use anyhow::{Context, Result};
 use panpak_core::safefs::{Dir, Kind};
 use std::{
-    ffi::OsStr,
+    ffi::{OsStr, OsString},
     fs::{self, File, OpenOptions},
     os::unix::{
         fs::{DirBuilderExt, OpenOptionsExt},
@@ -94,18 +94,51 @@ fn in_system_shm_at(root: &Path, uid: u32, suffix: &str, app_id: &str) -> Option
 
 /// Empty a folder and make sure it exists (0700), through a descriptor of the folder above it: a link in its place, or one that
 /// replaces it while it is emptied, is removed and never followed (an app without the view can write in the system's `/dev/shm`).
+/// What cannot be removed is never shared again: the folder is moved aside (`LEFT`), a new empty one takes its place, and the
+/// next call tries again to remove what was moved aside. If the move fails too, the call fails and the copy keeps folders of its own.
 fn reset(p: &Path) -> Result<()> {
     let (above, name) = above(p)?;
+    remove_left(&above, name);
     let r = above
         .remove_all(name)
         .with_context(|| format!("empty {}", p.display()))?;
-    for f in &r.failures {
-        eprintln!("panpak: cannot remove in {}: {f}", p.display());
+    if r.failed > 0 {
+        for f in &r.failures {
+            eprintln!("panpak: cannot remove in {}: {f}", p.display());
+        }
+        let mut aside = OsString::from(LEFT);
+        aside.push(std::process::id().to_string());
+        aside.push("-");
+        aside.push(name);
+        above
+            .rename_to(name, &above, &aside)
+            .with_context(|| format!("move {} aside after a partial removal", p.display()))?;
     }
     above
         .create_dir(name)
         .with_context(|| format!("create {}", p.display()))?;
     Ok(())
+}
+
+/// The prefix of a folder moved aside by `reset`: `.left-<pid>-<name>`. An app id never starts with a dot and a pid has no `-`, so
+/// such a name is never the folder of an app and says which folder it was.
+const LEFT: &str = ".left-";
+
+/// Remove what `reset` moved aside for `name` earlier (what still cannot be removed stays there, not shared).
+fn remove_left(above: &Dir, name: &OsStr) {
+    let Ok(entries) = above.list() else { return };
+    for e in entries {
+        let Some(rest) = e.to_str().and_then(|s| s.strip_prefix(LEFT)) else {
+            continue;
+        };
+        let Some((pid, of)) = rest.split_once('-') else {
+            continue;
+        };
+        if pid.is_empty() || !pid.bytes().all(|b| b.is_ascii_digit()) || OsStr::new(of) != name {
+            continue;
+        }
+        let _ = above.remove_all(&e);
+    }
 }
 
 /// Make sure a folder exists (0700), without following a link in its place.
@@ -530,6 +563,40 @@ mod tests {
         std::os::unix::fs::symlink(&target, &p).unwrap();
         assert!(ensure(&p).is_err());
         assert!(target.join("keep").exists());
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn what_cannot_be_removed_is_moved_aside_and_never_shared_again() {
+        let d = scratch("left");
+        let p = d.join("tmp");
+        // A chain deeper than the remover goes: it is left in place.
+        let mut deep = p.clone();
+        for _ in 0..=panpak_core::safefs::MAX_DEPTH {
+            deep.push("d");
+        }
+        fs::create_dir_all(&deep).unwrap();
+        reset(&p).unwrap();
+        assert_eq!(fs::read_dir(&p).unwrap().count(), 0, "a new empty folder");
+        let left: Vec<_> = fs::read_dir(&d)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .filter(|n| n.starts_with(LEFT))
+            .collect();
+        assert_eq!(left, [format!("{LEFT}{}-tmp", std::process::id())]);
+        let aside = d.join(&left[0]);
+        assert!(aside.join("d").exists(), "what was left is kept aside");
+        // Once it can be removed, the next reset takes it away; what was moved aside for another folder stays.
+        let mut cut = aside.clone();
+        for _ in 0..8 {
+            cut.push("d");
+        }
+        fs::remove_dir_all(&cut).unwrap();
+        let other = d.join(format!("{LEFT}1-tmp2"));
+        private_dir(&other).unwrap();
+        reset(&p).unwrap();
+        assert!(!aside.exists());
+        assert!(other.exists());
         fs::remove_dir_all(&d).unwrap();
     }
 

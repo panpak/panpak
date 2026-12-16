@@ -19,8 +19,10 @@ app by giving X11 its socket by path (`DISPLAY=/tmp/.X11-unix/X0`)?
 - The apps are packages made with `pack`, with `x11 = true` and `network = true`; the entry runs a program of the host (`kwrite` or
   `featherpad` with `QT_QPA_PLATFORM=xcb`, `zenity` with `GDK_BACKEND=x11`, `xwininfo -root`) through `scripts/xwrap.py`, or the probe
   `scripts/icev.py`. Scripts: `scripts/` (`kde1.sh`, `kde2.sh`, `u1.sh`, `u2.sh`, `u3.sh`, `common.sh`; `kde3.sh` was written for a check
-  after a restart and not run). Outputs: `out/` (`u1` lacked `DISPLAY`, so its part b does not count; `u2` is the run that counts). The
-  name of the user is replaced by `user`.
+  after a restart and not run). Outputs: `out/` (`u1` lacked `DISPLAY`, so its part b does not count; `u2` is the run that counts).
+- Edited after the measure: the name of the user is replaced by `user`; the system messages that the VMs printed in Italian are given in English
+  (the text of `EACCES`, "Permission denied", and the title of a new FeatherPad window, "Untitled"); the scripts got the license line and the names of
+  the local folders of the measure.
 
 ## The session manager, with the view
 
@@ -33,8 +35,9 @@ app by giving X11 its socket by path (`DISPLAY=/tmp/.X11-unix/X0`)?
 | view, `x11 = true`, `network = true` | Ubuntu, gnome-session | connected | none | no, same message |
 
 The app reaches the abstract socket of the session manager, but both session managers refuse a client without the cookie, and the cookie
-file is not in the view. A session saved by hand after that case on KDE held nothing to run at the next login. Not measured: whether an
-app in the view can get the cookie another way; a client that keeps many connections open to the socket.
+file is not in the view. On KDE a session saved by hand after that case held nothing to run at the next login; on GNOME only the
+registration was tried. Not measured: a login after a restart (`kde3.sh` was not run); whether an app in the view can get the cookie
+another way; a client that keeps many connections open to the socket.
 
 ## The scope of abstract sockets kept, with `DISPLAY` as a path
 

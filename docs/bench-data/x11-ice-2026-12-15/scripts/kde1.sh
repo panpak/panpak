@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # Fedora 45 KDE, part 1: the system, the packages, and D-N6 b (scope of abstract sockets + DISPLAY as a path) with and without the view.
 source ~/panpak-bench/dn6/common.sh
 step "system"

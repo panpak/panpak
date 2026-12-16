@@ -233,8 +233,9 @@ installed app follows the same rule.
   - *Without the isolated view* nothing is intercepted; the app runs the system `xdg-open` inside Landlock.
 - **Copies of the same app** share `/tmp` and `/dev/shm` of their own (not of the machine): the folders
   `panpak-<uid>-tmp/<id>` and `panpak-<uid>/<id>` of the system's `/dev/shm`, 0700 below a top folder 0700 of the user. Another user
-  does not reach them; another app does not see them in the view. The paths can be guessed: an app without the view (only a converted
-  app the person allowed, which is not isolated) can write the system's `/dev/shm` and so reach them. If another user made the top
+  does not reach them; another app does not see them in the view. The paths can be guessed: the programs of the person outside the
+  sandbox, and so an app that is not isolated (a converted app without the view that the person allowed), can write the system's
+  `/dev/shm` and so reach them (KL-13). If another user made the top
   folder first, it is not used: each copy has a `/tmp` of its own, and two copies do not meet there. A copy can read and replace the files of another copy of the same
   app: they are the same app with the same rights. Without `x11 = true` two copies each have their own IPC
   namespace and a single-instance guard based on System V IPC does not see the other copy (known limit).
@@ -363,8 +364,9 @@ then call `PermissionStore.DeletePermission` for the app and revoke its document
 **X11 opt-in (`[permissions] x11 = true`)**: default false. The opt-in
 disables the abstract-socket scope (not the signal scope), so it also
 reopens non-X11 abstract sockets: Landlock cannot limit it to the X
-server alone. Explicit rule for `/tmp/.X11-unix`; `/tmp` is already
-shared and RW, so no per-path X11 deny is promised by default.
+server alone. Explicit rule for `/tmp/.X11-unix`; `/tmp` is writable
+(without the view the machine's, in the view the folder of the app),
+so no per-path X11 deny is promised by default.
 Warning at install and at every start: X11 allows observing other apps'
 input and screen. Proven with real `xdpyinfo` on Xvfb and XWayland:
 default refused, opt-in works; signals to the parent still denied.
@@ -373,12 +375,14 @@ sockets of the host, also in the isolated view, as Flatpak with
 `--share=network` does (abstract sockets belong to the network namespace).
 Among them is the socket of the session manager (ICE): the app reaches it,
 but ksmserver (Plasma 6.8.2) and gnome-session 46 refuse its registration
-without the cookie of the session, which is not in the view, so it leaves
-no command for the next login (measured, with the view:
-`docs/bench-data/x11-ice-2026-12-15/`). Keeping the scope for every app
-with `DISPLAY` given as a path works with libxcb 1.17 (Fedora 45), not
-with libxcb 1.15 (Ubuntu 24.04), which tries the abstract socket first:
-it is not done.
+without the cookie of the session, which is not in the view (measured,
+with the view: `docs/bench-data/x11-ice-2026-12-15/`); on KDE a session
+saved by hand after that held nothing to run at the next login. Not
+measured: a login after a restart, another way to get the cookie, many
+connections held open. Keeping the scope for every app with `DISPLAY`
+given as a path works with libxcb 1.17 (Fedora 45), not with libxcb 1.15
+(Ubuntu 24.04): there it does not parse a path as `DISPLAY`, and every form
+it accepts tries the abstract socket first. It is not done.
 
 - **X11**: the X11 protocol does not isolate clients (keylogging,
   screenshots, input injection across windows of the same server).
@@ -529,7 +533,7 @@ properties filter and the category `camera` are implemented; `remote_desktop` is
 
   **The isolated view.** The stub runs `/usr/bin/bwrap` (a fixed path, never `PATH`, and it
   must not be writable by others) with: a new tmpfs as `/` (read-only) in which only `/usr`, `/etc` and `/sys` of the host (read-only), the Nix and Guix stores, the top-level links (`/bin`, `/lib*`, `/home` when it is a link) and `/dev` as it is are put; `/var` is a new empty tmpfs with the links `/var/run` and `/var/lock`; `/opt`, `/srv`, `/mnt`, `/media`, `/root`, `/boot` and `/snap` do not exist; a new `/proc`; new
-  tmpfs for `/run`; `/tmp` is the folder of the app that its copies share (§2.2), or a tmpfs of its own when that folder cannot be used; an empty tmpfs on `$HOME`, made read-only after the binds,
+  tmpfs for `/run`; `/tmp` is the folder of the app that its copies share (§2.3), or a tmpfs of its own when that folder cannot be used; an empty tmpfs on `$HOME`, made read-only after the binds,
   with only these paths put back: the app folders (writable), the `home_paths` (as declared), the
   settings Landlock lets the app read (read-only, those that exist), with X11 the Xauthority file
   (read-only), a file opened with `panpak open` (as granted), and from the store only the tree of the
@@ -850,7 +854,9 @@ Status of the project: pre-beta.
 
 - **KL-1 X11 gives no isolation.** With `x11 = true` the app can read the keys and the
   screen of other windows of the same X server and inject input. The option also turns off
-  the abstract-socket scope, so non-X11 abstract sockets are open too. In practice: use
+  the abstract-socket scope, so non-X11 abstract sockets are open too, also in the isolated
+  view when the app has the network (as with Flatpak and `--share=network`; the session
+  manager refuses it without the cookie, §3). In practice: use
   Wayland where possible and do not grant `x11` to an app you do not trust. `install` and
   every start print a warning. See §3 (X11 opt-in) and `PANPAK-FORMAT.md` §3.1.
 - **KL-2 Copies of an app without X11 do not see each other's System V IPC.** Each copy has
@@ -1065,9 +1071,12 @@ Status of the project: pre-beta.
   folder of the host that the person's programs can write). It is memory without a cap of its own, as the `/dev/shm` of the app
   already was: an app can fill the system's `/dev/shm` (half of the memory by default), and what a copy that was killed left stays in
   memory until the next start of the app, its removal or a restart. A copy can change what is in the folder while another starts, so
-  the view makes no mount point in it (the X11 sockets go in a tmpfs of each copy at `/tmp/.X11-unix`; a view that mounts anything
-  else below `/tmp` keeps a `/tmp` of its own), and the client empties it through descriptors without following links. Where that
-  folder cannot be used each copy has a tmpfs of its own with a cap of 256 MiB. See §3.
+  the view makes only one mount point in it: bubblewrap makes the folder `.X11-unix` there at every start and mounts a small tmpfs of
+  that copy on it before the app runs, and inside a view the kernel does not let the app remove or replace a mount point. A program
+  outside the sandbox can (see above), and so it can put a link at that name before the next start. A view that mounts anything else
+  below `/tmp` (a socket of `sockets_allow`, a granted folder, a file opened with `panpak open` there) keeps a `/tmp` of its own. The
+  client empties the folder through descriptors without following links; what it cannot remove is moved aside, never shared again, and
+  removed at a later start. Where that folder cannot be used each copy has a tmpfs of its own with a cap of 256 MiB. See §3.
 - **KL-14 `rw` home paths are open to the whole user session.** An `rw` path from
   `home_paths` or `xdg_dirs` is readable and writable by the app and by every other process
   of the user. The list of refused places is incomplete by nature. `install` lists the access (Attention for a folder, High risk for the whole
