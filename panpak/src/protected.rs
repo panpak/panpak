@@ -80,8 +80,8 @@ pub struct Status {
 /// What protected mode keeps away from an app on this system (PANPAK-FORMAT.md §3.1.10).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reach {
-    /// In the isolated view, with no permission of the level Not isolated: the app has no internet (unless the person turned it back on) and runs no
-    /// program that it downloads.
+    /// In the isolated view, with every permission on the list that keeps the app in (`KEEPS_IN`): the app has no internet (unless the person turned
+    /// it back on) and runs no program that it downloads.
     Kept,
     /// In the isolated view, with a permission that is not on the list that keeps the app in (`KEEPS_IN`): it may reach programs of the computer
     /// that have the internet. The app itself has no internet, but no text says that the internet or the downloaded programs are out of its reach.
@@ -138,16 +138,10 @@ impl Reach {
 }
 
 /// The rows of the permissions that keep an app in the view away from the programs of the computer that have the internet (THREAT-MODEL.md,
-/// "Protected mode"): reading only, what protected mode takes away (the network, the programs that the app writes), what comes in from the person
-/// (the files chosen, the files and the addresses the app is opened with), notices of devices, a sandbox of its own, and the folders of the person.
+/// "Protected mode"; deduced from the code, not measured): what protected mode takes away (the network, the programs that the app writes), what
+/// comes in from the person (the files chosen, the files and the addresses the app is opened with), notices of devices and a sandbox of its own.
 /// Only an app whose rows are all here is told that it runs without internet: every other row, a new one too, counts as a way out.
 const KEEPS_IN: &[&str] = &[
-    "home-all-read",
-    "home-wide-read",
-    "home-secret-read",
-    "folder-read",
-    "home-path-read",
-    "folder-write",
     "network-connect",
     "network-listen",
     "network-other",
@@ -164,8 +158,9 @@ const KEEPS_IN: &[&str] = &[
 /// `KEEPS_IN` already counts): a test checks that every row of the table is in one of the two lists, or of the level Not isolated, so that a new row
 /// gets a decision. X11 (the app can type in the windows of other programs, a terminal too), the file services (network locations), a local service,
 /// the services of sound and video and the camera, printing (some printers are on the network), the notifications and the tray (the desktop may open
-/// an address of the app on a click), the media keys, a write to a path of the home or to the whole home (the list of the places that start programs
-/// is not complete), and the rows whose rule the runtime does not give yet (§3.1.14).
+/// an address of the app on a click), the media keys, a write to a folder of the person or to a path of the home (the list of the places that start
+/// programs is not complete), a folder given for reading (below Landlock V9 a socket that a program of the host keeps there can be reached), and the
+/// rows whose rule the runtime does not give yet (PANPAK-FORMAT.md §3.1.14).
 #[cfg(test)]
 const REACHES_HOST: &[&str] = &[
     "x11",
@@ -182,6 +177,12 @@ const REACHES_HOST: &[&str] = &[
     "home-wide-write",
     "home-secret-write",
     "home-path-write",
+    "folder-write",
+    "home-all-read",
+    "home-wide-read",
+    "home-secret-read",
+    "home-path-read",
+    "folder-read",
     "processes",
     "ssh-agent",
     "host-files",
@@ -356,7 +357,8 @@ pub fn status_of(app_id: &str) -> Result<Option<Status>> {
 }
 
 /// The risk of turning the internet back on. That the app still runs no program it downloads is said only where protected mode keeps them away; for
-/// an app without isolation the text says that protected mode keeps nothing away, with the internet on or off.
+/// an app without isolation the text says that protected mode keeps nothing away, with the internet on or off, and for an app that can reach other
+/// programs that it cannot keep the problem away from the internet.
 fn risk(name: &str, reach: Reach) -> String {
     let text = fill(&tr(m::INTERNET_RISK), &[("name", name.to_string())]);
     match reach {
@@ -1051,16 +1053,7 @@ mod tests {
         assert_eq!(Reach::classify(true, &man(""), never), Reach::Kept);
         for (p, row) in [
             ("network=true\nexec_written=true\n", "exec-written"),
-            ("home=\"ro\"\n", "home-wide-read"),
-            (
-                "xdg_dirs=[{name=\"download\",access=\"rw\"}]\n",
-                "folder-write",
-            ),
             ("devices=[\"gamepad\"]\n", "devices"),
-            (
-                "[[permissions.home_paths]]\npath=\"Notes\"\naccess=\"ro\"\n",
-                "home-path-read",
-            ),
         ] {
             let m = man(&format!("[permissions]\n{p}"));
             assert!(
@@ -1071,9 +1064,13 @@ mod tests {
             );
             assert_eq!(Reach::classify(true, &m, never), Reach::Kept, "{p}");
         }
-        // Every other row counts as a way to programs of the computer that have the internet, the rows whose rule is not given yet too
-        // (`home = "rw"`).
+        // Every other row counts as a way to programs of the computer that have the internet: the folders, read-only too, and the rows whose
+        // rule is not given yet (`home`).
         for p in [
+            "home=\"ro\"\n",
+            "xdg_dirs=[{name=\"download\",access=\"rw\"}]\n",
+            "xdg_dirs=[{name=\"music\",access=\"ro\"}]\n",
+            "[[permissions.home_paths]]\npath=\"Notes\"\naccess=\"ro\"\n",
             "x11=true\n",
             "gvfs=true\n",
             "printing=true\n",
