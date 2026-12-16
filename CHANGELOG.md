@@ -23,6 +23,11 @@
   outside the sandbox, and an app without isolation, reach the shared `/tmp` of the apps in the view (KL-13); an app with `x11` and the
   network reaches the abstract sockets of the host also in the view, as with Flatpak and `--share=network`, and the session manager
   refuses its registration without the cookie (§3, KL-1; measured, `docs/bench-data/x11-ice-2026-12-15/`).
+  A start waits at most 10 seconds for the shared lock of its app (a copy whose folders could not be emptied keeps it exclusive for its
+  life); then it ends with the new code `PANPAK-E2012`, which says what happens and what to do, and a start from the desktop is told in a
+  notification: "Another copy of this app is open and keeps its temporary folders to itself, or Panpak is still working on the app: the
+  start was given up after 10 seconds. Close the open windows of the app and start it again; if none is open, log out and back in."
+  (translated). Test: `a_start_gives_up_when_the_lock_stays_exclusive`.
 
 - **Without the isolated view only a package converted from an AppImage starts, after the person allows it** (PANPAK-FORMAT.md §7.9
   and §9.2, THREAT-MODEL.md KL-4, decision 0013; it replaces the two warnings of the entry below). A package built or packed by hand,

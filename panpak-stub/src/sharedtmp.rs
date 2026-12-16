@@ -18,7 +18,47 @@ use std::{
         io::AsRawFd,
     },
     path::{Path, PathBuf},
+    time::{Duration, Instant},
 };
+
+/// How long a start waits for the shared lock of its app. The exclusive lock is held for a moment by the first copy that empties the
+/// folders, by `panpak remove`, `repair` and the work after a copy ends, and for its whole life by a copy whose folders could not be
+/// emptied: a start that waits longer is given up, and the caller says why (`PANPAK-E2012`) instead of a start that never comes.
+pub const LOCK_WAIT: Duration = Duration::from_secs(10);
+
+/// The shared lock of the app was still held exclusively after `LOCK_WAIT`.
+#[derive(Debug)]
+pub struct LockBusy;
+
+impl std::fmt::Display for LockBusy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "the lock of the app is still held after {} seconds",
+            LOCK_WAIT.as_secs()
+        )
+    }
+}
+
+impl std::error::Error for LockBusy {}
+
+/// Take the shared lock of `lock`, waiting at most `wait` (`LockBusy` then).
+fn shared_within(lock: &File, wait: Duration) -> Result<()> {
+    let end = Instant::now() + wait;
+    loop {
+        if flock(lock, libc::LOCK_SH | libc::LOCK_NB) {
+            return Ok(());
+        }
+        let e = std::io::Error::last_os_error();
+        if !matches!(e.raw_os_error(), Some(libc::EWOULDBLOCK | libc::EINTR)) {
+            return Err(e.into());
+        }
+        if Instant::now() >= end {
+            return Err(LockBusy.into());
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
 
 /// The three folders, and the lock that says this copy is alive. The lock goes with the process.
 pub struct Shared {
@@ -177,15 +217,8 @@ pub fn early_lock(runtime_dir: &Path, app_id: &str) -> Result<File> {
         .mode(0o600)
         .open(base.join("lock"))
         .context("open the lock file")?;
-    loop {
-        if flock(&lock, libc::LOCK_SH) {
-            return Ok(lock);
-        }
-        let e = std::io::Error::last_os_error();
-        if e.kind() != std::io::ErrorKind::Interrupted {
-            return Err(e).context("take the shared lock of the app");
-        }
-    }
+    shared_within(&lock, LOCK_WAIT).context("take the shared lock of the app")?;
+    Ok(lock)
 }
 
 /// Prepare `disk_tmp`, `shm` and `mem_tmp` (if any), take the lock and, when no other copy holds it, empty them. `early`
@@ -220,12 +253,7 @@ pub fn prepare(
     // A conversion that fails drops the shared lock that this open file held (flock(2): the existing lock is removed first): taken again at
     // once, so that a copy that is not alone holds it on every path below.
     if !alone {
-        while !flock(&lock, libc::LOCK_SH) {
-            let e = std::io::Error::last_os_error();
-            if e.kind() != std::io::ErrorKind::Interrupted {
-                return Err(e).context("take the shared lock of the app again");
-            }
-        }
+        shared_within(&lock, LOCK_WAIT).context("take the shared lock of the app again")?;
     }
     let stale = alone && fs::symlink_metadata(marker).is_ok();
     // Alone, an error leaves the lock exclusive until this copy ends (for an installed app the start keeps the lock), so that no other
@@ -545,6 +573,31 @@ mod tests {
         let _ = fs::remove_file(&mark);
         fs::remove_dir_all(&base).unwrap();
         let _ = fs::remove_dir_all(&disk);
+    }
+
+    #[test]
+    fn a_start_gives_up_when_the_lock_stays_exclusive() {
+        let d = scratch("lockwait");
+        let open = |p: &Path| {
+            OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .write(true)
+                .open(p)
+                .unwrap()
+        };
+        let held = open(&d.join("lock"));
+        assert!(flock(&held, libc::LOCK_EX | libc::LOCK_NB));
+        let other = open(&d.join("lock"));
+        let t = Instant::now();
+        let e = shared_within(&other, Duration::from_millis(300)).unwrap_err();
+        assert!(e.is::<LockBusy>(), "{e:#}");
+        assert!(t.elapsed() >= Duration::from_millis(300));
+        // A lock that nobody holds exclusively is taken at once.
+        let free = open(&d.join("free"));
+        shared_within(&free, Duration::from_millis(300)).unwrap();
+        drop((held, other, free));
+        let _ = fs::remove_dir_all(&d);
     }
 
     fn scratch(tag: &str) -> PathBuf {

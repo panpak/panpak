@@ -37,6 +37,9 @@ msgstr ""
 msgid "Allow it always, on this system? [y/N]"
 msgstr ""
 
+msgid "Another copy of this app is open and keeps its temporary folders to itself, or Panpak is still working on the app: the start was given up after {secs} seconds. Close the open windows of the app and start it again; if none is open, log out and back in."
+msgstr ""
+
 msgid "Asks to run with full access to the computer, like a normally installed program. You will be asked at its first start."
 msgstr ""
 

@@ -2638,7 +2638,10 @@ of the app, `panpak remove`, or a restart of the computer. The programs of the p
 without the view (a converted app the person allowed, §7.9), can write the system's `/dev/shm`, so they reach the shared `/tmp` and
 `/dev/shm` of the apps in the view at their known paths (THREAT-MODEL.md KL-13). Each runtime holds a shared `flock` on `panpak/<id>/lock` while it runs. A runtime
 that gets the exclusive lock (no copy is alive) first empties the folders without following links, and the last copy to end
-empties `/tmp` and `TMPDIR` again, so what an app forgot does not stay in memory or on disk. This does not make two copies see each other's System V
+empties `/tmp` and `TMPDIR` again, so what an app forgot does not stay in memory or on disk. A runtime that cannot empty them keeps the exclusive
+lock until its copy ends, so that no other copy shares folders that were not emptied. A start MUST NOT wait for the shared lock for more than
+10 seconds: after that it ends with `PANPAK-E2012`, which says that another copy keeps its temporary folders to itself or that Panpak is still
+working on the app, and what to do; a start from the desktop is told in a notification, like any start that Panpak stopped. This does not make two copies see each other's System V
 IPC objects: that depends on the IPC namespace (§9.2). With `x11 = true` the namespace is shared and,
 for example, a Qt single-instance guard works; without it each copy has its own and both start (known limit).
 
@@ -2837,7 +2840,7 @@ for both.
 
 1. refuse while a copy of the app is alive (the lock of §9.4 is held), with `PANPAK-E2002` and no option to force it.
    It holds the exclusive lock until it ends. A start of an installed app MUST take the shared lock before it opens
-   anything of `apps/<id>` and, once it has it, check that the app is still installed; if not it ends with `PANPAK-E2004`;
+   anything of `apps/<id>` (waiting at most 10 seconds, then `PANPAK-E2012`, §9.4) and, once it has it, check that the app is still installed; if not it ends with `PANPAK-E2004`;
 2. remove the launcher, the desktop entries `panpak.<id>.desktop` and `<id>.desktop` only when they carry the
    marker of §3.1.5 for this app, and the icon files `panpak.<id>.png` of the app (regular files only), and leave anything else (a file of the user, a link) alone and say so; then refresh the
    desktop database;

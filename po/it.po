@@ -1060,3 +1060,6 @@ msgstr "{app}: la sua cartella temporanea /tmp è piena (sta nella memoria di /d
 
 msgid "{app}: its temporary folder /tmp is full ({mib} MiB is the most one app may keep there). Programs that write there will fail until it is emptied; large temporary files belong in the folder $TMPDIR points to."
 msgstr "{app}: la sua cartella temporanea /tmp è piena ({mib} MiB è il massimo che un'app può tenerci). I programmi che ci scrivono non riusciranno finché non viene svuotata; i file temporanei grandi vanno nella cartella indicata da $TMPDIR."
+
+msgid "Another copy of this app is open and keeps its temporary folders to itself, or Panpak is still working on the app: the start was given up after {secs} seconds. Close the open windows of the app and start it again; if none is open, log out and back in."
+msgstr "Un'altra copia di questa app è aperta e tiene per sé le sue cartelle temporanee, oppure Panpak ci sta ancora lavorando: l'avvio è stato annullato dopo {secs} secondi. Chiudi le finestre aperte dell'app e avviala di nuovo; se non ce n'è nessuna, esci dalla sessione e rientra."

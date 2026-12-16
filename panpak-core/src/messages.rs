@@ -80,6 +80,8 @@ pub const NO_VIEW_ASK_NO: &str = "With \"no\" it does not start.";
 pub const NO_VIEW_ASK_PROMPT: &str = "Allow it always, on this system? [y/N]";
 pub const NO_VIEW_ALLOWED: &str = "{name}: without isolation while this system lacks Panpak's protection. To undo: panpak deny {id}";
 pub const NO_VIEW_REFUSED: &str = "{name} does not start. To allow it: panpak allow {id}. To get Panpak's protection: panpak doctor";
+/// A start that waited `sharedtmp::LOCK_WAIT` for the lock of its app and gave up (PANPAK-E2012); the notification has the name of the app in its title.
+pub const START_LOCK_BUSY: &str = "Another copy of this app is open and keeps its temporary folders to itself, or Panpak is still working on the app: the start was given up after {secs} seconds. Close the open windows of the app and start it again; if none is open, log out and back in.";
 pub const NO_VIEW_NOT_ASKED: &str = "On this system it can run only without isolation. To allow it, type in a terminal: panpak allow {id}";
 // `panpak allow` of a package that is not converted from an AppImage, and `panpak deny`.
 pub const NO_VIEW_ALLOW_NOT_CONVERTED: &str = "{name} does not come from an AppImage: it starts only with Panpak's protection, and that cannot be changed.";
@@ -411,6 +413,7 @@ pub const ALL: &[&str] = &[
     NO_VIEW_ALLOWED,
     NO_VIEW_REFUSED,
     NO_VIEW_NOT_ASKED,
+    START_LOCK_BUSY,
     NO_VIEW_ALLOW_NOT_CONVERTED,
     NO_VIEW_ALLOW_NEEDS_VIEW,
     NO_VIEW_DENIED,

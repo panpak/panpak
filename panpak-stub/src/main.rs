@@ -2584,7 +2584,11 @@ fn main() {
         let text = panpak_core::render(&e, ErrorCode::E2000);
         eprintln!("{text}");
         // The refusal of a start without the view and without the consent (PANPAK-E2011) names no file, so it is told for a start that opens one too.
-        let names_no_file = panpak_core::code_of(&e, ErrorCode::E2000) == ErrorCode::E2011;
+        // A start given up while it waited for the lock of the app (PANPAK-E2012) names no file either: a document opened from the desktop is told too.
+        let names_no_file = matches!(
+            panpak_core::code_of(&e, ErrorCode::E2000),
+            ErrorCode::E2011 | ErrorCode::E2012
+        );
         tell_blocked_start(&text, names_no_file);
         std::process::exit(1);
     }
@@ -2993,6 +2997,24 @@ fn spawn_detached_with(panpak: &Path, args: &[&str], input: Option<File>) {
 
 /// Take the shared lock of the copies of an installed app, then check that the app is still installed.
 /// `None` when the path is not that of an installed app or there is no runtime folder.
+/// A wait for the lock of the app that was given up (`sharedtmp::LockBusy`) becomes `PANPAK-E2012` with what to do; any other error stays.
+fn lock_busy(e: anyhow::Error) -> anyhow::Error {
+    if !e.is::<sharedtmp::LockBusy>() {
+        return e;
+    }
+    use panpak_core::{
+        i18n::{fill, tr},
+        messages as m,
+    };
+    coded(
+        ErrorCode::E2012,
+        fill(
+            &tr(m::START_LOCK_BUSY),
+            &[("secs", sharedtmp::LOCK_WAIT.as_secs().to_string())],
+        ),
+    )
+}
+
 fn start_lock(pkg: &Path) -> Result<Option<File>> {
     let Some((id, apps)) = installed_app_id(pkg) else {
         return Ok(None);
@@ -3003,7 +3025,7 @@ fn start_lock(pkg: &Path) -> Result<Option<File>> {
     else {
         return Ok(None);
     };
-    let lock = sharedtmp::early_lock(&rt, &id)?;
+    let lock = sharedtmp::early_lock(&rt, &id).map_err(lock_busy)?;
     // `panpak remove` may have taken the app away while this start waited for the lock.
     match fs::symlink_metadata(apps.join(&id)) {
         Ok(m) if m.is_dir() => {}
@@ -4473,29 +4495,30 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
     }
     // /tmp, /dev/shm and TMPDIR are shared by the copies of this app that run together, and by no other app. /tmp only in the
     // system's /dev/shm: without it each copy keeps a tmpfs of its own, never a folder of the small runtime folder.
-    let shared = ctx
-        .runtime_dir
-        .zip(app_dirs.as_ref())
-        .and_then(|(rt, dirs)| {
-            match sharedtmp::prepare(
-                &rt.join("panpak").join(&ctx.man.app.id),
-                &dirs.tmp,
-                &sharedtmp::system_shm(&ctx.man.app.id)
-                    .unwrap_or_else(|| rt.join("panpak").join(&ctx.man.app.id).join("shm")),
-                sharedtmp::system_tmp(&ctx.man.app.id).as_deref(),
-                &panpak_core::stalelocks::in_use_marker(dirs),
-                ctx.early_lock.as_ref().and_then(|f| f.try_clone().ok()),
-            ) {
-                Ok(s) => Some(s),
-                Err(e) => {
-                    eprintln!(
-                        "panpak: shared /tmp and /dev/shm off, using private ones: {}",
-                        panpak_core::err_text(&e)
-                    );
-                    None
-                }
+    // A copy that is not alone and waited too long for the lock to come back stops (`PANPAK-E2012`): with private folders it would run
+    // with no lock, unseen by `remove` and by the other copies.
+    let shared = match ctx.runtime_dir.zip(app_dirs.as_ref()) {
+        None => None,
+        Some((rt, dirs)) => match sharedtmp::prepare(
+            &rt.join("panpak").join(&ctx.man.app.id),
+            &dirs.tmp,
+            &sharedtmp::system_shm(&ctx.man.app.id)
+                .unwrap_or_else(|| rt.join("panpak").join(&ctx.man.app.id).join("shm")),
+            sharedtmp::system_tmp(&ctx.man.app.id).as_deref(),
+            &panpak_core::stalelocks::in_use_marker(dirs),
+            ctx.early_lock.as_ref().and_then(|f| f.try_clone().ok()),
+        ) {
+            Ok(s) => Some(s),
+            Err(e) if e.is::<sharedtmp::LockBusy>() => return Err(lock_busy(e)),
+            Err(e) => {
+                eprintln!(
+                    "panpak: shared /tmp and /dev/shm off, using private ones: {}",
+                    panpak_core::err_text(&e)
+                );
+                None
             }
-        });
+        },
+    };
     // No other copy is alive and the last run did not end normally (it was killed, or the machine went
     // down): lock files it left hold process ids of a view that no longer exists, and the new view starts
     // counting again. After a normal end there is nothing to look for.
