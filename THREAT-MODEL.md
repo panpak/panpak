@@ -1072,11 +1072,14 @@ Status of the project: pre-beta.
   already was: an app can fill the system's `/dev/shm` (half of the memory by default), and what a copy that was killed left stays in
   memory until the next start of the app, its removal or a restart. A copy can change what is in the folder while another starts, so
   the view makes only one mount point in it: bubblewrap makes the folder `.X11-unix` there at every start and mounts a small tmpfs of
-  that copy on it before the app runs, and inside a view the kernel does not let the app remove or replace a mount point. A program
-  outside the sandbox can (see above), and so it can put a link at that name before the next start. A view that mounts anything else
-  below `/tmp` (a socket of `sockets_allow`, a granted folder, a file opened with `panpak open` there) keeps a `/tmp` of its own. The
-  client empties the folder through descriptors without following links; what it cannot remove is moved aside, never shared again, and
-  removed at a later start. Where that folder cannot be used each copy has a tmpfs of its own with a cap of 256 MiB. See §3.
+  that copy on it before the app runs; in the view the app can neither remove that folder nor move it away (`EBUSY`, tested in
+  `tests/view.py`). A program outside the sandbox can (see above), and so it can put a link at that name before the next start. A view
+  that mounts anything else below `/tmp` (a socket of `sockets_allow`, a granted folder, a file opened for writing with `panpak open`
+  there) keeps a `/tmp` of its own. The client empties the folder through descriptors without following links; what it cannot remove (a
+  tree deeper than 512 levels) is moved aside as `.left-<pid>-<name>`, never shared again; a later start and `panpak remove` try again,
+  and what still cannot be removed stays until a restart of the computer (on disk, for the folder of the large temporary files). With
+  four such folders aside, the copies keep folders of their own and start one at a time. Where the shared folder cannot be used each copy
+  has a tmpfs of its own with a cap of 256 MiB, at `/tmp` and at `/var/tmp`. See §3.
 - **KL-14 `rw` home paths are open to the whole user session.** An `rw` path from
   `home_paths` or `xdg_dirs` is readable and writable by the app and by every other process
   of the user. The list of refused places is incomplete by nature. `install` lists the access (Attention for a folder, High risk for the whole

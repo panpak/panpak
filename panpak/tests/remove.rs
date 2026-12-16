@@ -358,6 +358,10 @@ fn the_folders_of_the_app_in_the_system_shm_go_with_it() {
         fs::create_dir_all(d.join("sub")).unwrap();
         fs::write(d.join("sub/file"), "x").unwrap();
         made.push(d);
+        // What a start moved aside after a partial removal goes too.
+        let aside = top.join(format!(".left-1-{C}"));
+        fs::create_dir_all(aside.join("sub")).unwrap();
+        made.push(aside);
     }
     let e = env("system-shm");
     e.install(C, "1", "c");

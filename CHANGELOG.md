@@ -7,9 +7,11 @@
   profile; now the second start ends in about 2 s and the first copy takes it, and a document given to a later start goes to the first
   copy too (measured on Fedora 45 KDE before and after, `docs/bench-data/app-tmp-2026-12-16/`). Now `/tmp` is the folder `/dev/shm/panpak-<uid>-tmp/<id>` of the system's `/dev/shm`
   (private to the person), shared by the copies of the app and by no other app in the view, emptied by the first copy that starts with
-  none alive and by the last copy that ends, through descriptors and without following links (what cannot be removed is moved aside and never shared
-  again). The view makes only one mount point in it: the X11 sockets go in a small tmpfs of each copy at `/tmp/.X11-unix`, and a view that
-  mounts anything else below `/tmp` keeps a `/tmp` of its own. `/var/tmp` is given only when the folder was prepared that way. It is memory with the size of the system's `/dev/shm`, as the `/dev/shm` of the app already was; where that folder cannot be
+  none alive and by the last copy that ends, through descriptors and without following links (what cannot be removed is moved aside, never shared
+  again, tried again at a later start and by `panpak remove`, and kept until a restart if it still cannot go). The view makes only one
+  mount point in it: the X11 sockets go in a small tmpfs of each copy at `/tmp/.X11-unix`, which the app cannot remove or move (tested),
+  and a view that mounts anything else below `/tmp` keeps a `/tmp` of its own. `/var/tmp` is the folder on disk only when it was prepared
+  that way, and otherwise a tmpfs of the copy. It is memory with the size of the system's `/dev/shm`, as the `/dev/shm` of the app already was; where that folder cannot be
   used each copy keeps a tmpfs of its own with the cap of 256 MiB, never a folder of the small runtime folder. An app without the view
   (a converted app the person allowed) reaches it at its known path (KL-13). `panpak remove` now also takes away the folders of the app
   in the system's `/dev/shm`. The notice of a full `/tmp` gives the size of the file system, and it is translated. The comment of the stub

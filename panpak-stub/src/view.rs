@@ -552,8 +552,15 @@ fn view_args(plan: &ViewPlan) -> Vec<OsString> {
         ]
         .map(os),
     );
-    if let Some(t) = &plan.var_tmp {
-        a.extend([os("--bind"), t.as_os_str().into(), os("/var/tmp")]);
+    match &plan.var_tmp {
+        Some(t) => a.extend([os("--bind"), t.as_os_str().into(), os("/var/tmp")]),
+        // No folder that the preparation made or checked: a tmpfs of this copy, with the cap of a private `/tmp`.
+        None => a.extend([
+            os("--size"),
+            plan.tmp_size.to_string().into(),
+            os("--tmpfs"),
+            os("/var/tmp"),
+        ]),
     }
     // `/dev` is bubblewrap's own minimal one (null, zero, full, random, urandom, tty, shm, and a devpts of its own with
     // `ptmx`), not the host's: a terminal emulator or an IDE opens a pty, and it must get one that belongs to the view, never
@@ -1357,6 +1364,14 @@ mod tests {
             ]
         )
         .is_none());
+        // Without a prepared folder `/var/tmp` is a tmpfs of the copy (Landlock and `TMPDIR` name it), after the tmpfs of `/var`.
+        let a = strings(&plan());
+        let t = pos(
+            &a,
+            &["--size", &TMP_SIZE.to_string(), "--tmpfs", "/var/tmp"],
+        )
+        .unwrap();
+        assert!(pos(&a, &["--tmpfs", "/var"]).unwrap() < t);
     }
 
     #[test]

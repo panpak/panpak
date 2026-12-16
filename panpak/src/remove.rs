@@ -29,7 +29,8 @@ fn os(s: &str) -> OsString {
 }
 
 /// Remove the folder `id` below `/dev/shm/panpak-<uid>-tmp` and `/dev/shm/panpak-<uid>` (the shared `/tmp` and `/dev/shm` of the copies
-/// of an app in the view). A top folder that is missing, a link, not ours or open to others is left alone. Returns the problems.
+/// of an app in the view), and what was moved aside for it after a partial removal (`.left-<pid>-<id>`). A top folder that is missing, a
+/// link, not ours or open to others is left alone. Returns the problems.
 fn remove_in_system_shm(id: &str) -> Vec<String> {
     // SAFETY: geteuid(2) cannot fail.
     let uid = unsafe { libc::geteuid() };
@@ -44,10 +45,20 @@ fn remove_in_system_shm(id: &str) -> Vec<String> {
         if !d.fstat().is_ok_and(|s| s.uid == uid && s.mode & 0o077 == 0) {
             continue;
         }
-        match d.remove_all(OsStr::new(id)) {
-            Ok(r) if r.failed == 0 => {}
-            Ok(r) => problems.extend(r.failures),
-            Err(e) => problems.push(format!("/dev/shm/{top}/{id}: {e}")),
+        let left = d
+            .list()
+            .map(|l| {
+                l.into_iter()
+                    .filter(|e| panpak_core::safefs::is_left_of(e, OsStr::new(id)))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        for name in std::iter::once(OsString::from(id)).chain(left) {
+            match d.remove_all(&name) {
+                Ok(r) if r.failed == 0 => {}
+                Ok(r) => problems.extend(r.failures),
+                Err(e) => problems.push(format!("/dev/shm/{top}/{}: {e}", name.to_string_lossy())),
+            }
         }
     }
     problems

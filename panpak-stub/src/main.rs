@@ -4539,7 +4539,7 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         tmp_size: view::TMP_SIZE,
         shared_tmp: shared.as_ref().and_then(|s| s.mem_tmp.clone()),
         watch_tmp: Some(ctx.man.app.name.clone()),
-        // Only a folder that the preparation above made or checked through descriptors; without it `/var/tmp` stays in the tmpfs of `/var`.
+        // Only a folder that the preparation above made or checked through descriptors; without it `/var/tmp` is a tmpfs of this copy.
         var_tmp: shared.as_ref().map(|s| s.disk_tmp.clone()),
         shared_shm: shared.as_ref().map(|s| s.shm.clone()),
         mounts,

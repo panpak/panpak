@@ -2623,9 +2623,13 @@ While the app runs the outer stub looks at `/tmp` every two seconds; when less t
 The running copies can change what is in the shared `/tmp`, so the view makes only one mount point in it: the X11 sockets go in a small
 tmpfs of each copy at `/tmp/.X11-unix`, mounted at every start before the app runs (empty for an app without X11), so that no copy can put
 a link at that name; a view that mounts anything else below
-`/tmp` (a socket of `sockets_allow`, a granted folder there, a file opened with `panpak open` there) keeps a `/tmp` of its own. The client
-opens these folders, checks them and empties them through descriptors, never following a link; what it cannot remove is moved aside
-(`.left-<pid>-<id>`), never shared again, and removed at a later start. What a copy that was killed left in `/tmp` stays in memory until the next start
+`/tmp` (a socket of `sockets_allow`, a granted folder there, a file opened for writing with `panpak open` there) keeps a `/tmp` of its own.
+The client opens these folders, checks them and empties them through descriptors, never following a link; what it cannot remove (a tree
+deeper than 512 levels) is moved aside as `.left-<pid>-<name>` (`<name>` is the folder: the app id, or `tmp` and `shm` for the folders in
+the cache and in the runtime folder), never shared again, and a later start and `panpak remove` try again: what still cannot be removed
+stays until a restart (on disk for the folder of the large temporary files). With four such folders aside for one folder, the start uses
+folders of its own, and the lock of the app stays exclusive until it ends, so the next copies wait. Without a folder prepared that way,
+`/var/tmp` is a tmpfs of the copy with the cap of 256 MiB. What a copy that was killed left in `/tmp` stays in memory until the next start
 of the app, `panpak remove`, or a restart of the computer. The programs of the person outside the sandbox, and so an app
 without the view (a converted app the person allowed, §7.9), can write the system's `/dev/shm`, so they reach the shared `/tmp` and
 `/dev/shm` of the apps in the view at their known paths (THREAT-MODEL.md KL-13). Each runtime holds a shared `flock` on `panpak/<id>/lock` while it runs. A runtime
@@ -2840,7 +2844,7 @@ for both.
    lower-case hex digits;
 4. delete the packages of the app (those whose manifest has the id) and the trees and farms of its roots, except the
    roots that a package left in the store still uses;
-5. delete the shared `/dev/shm` of the app, its shared `/tmp` (`/dev/shm/panpak-<uid>-tmp/<id>`) and the folder for large temporary files (§9.4) and the mark "in use";
+5. delete the shared `/dev/shm` of the app, its shared `/tmp` (`/dev/shm/panpak-<uid>-tmp/<id>`), what was moved aside for them (`.left-<pid>-<id>`, §9.4; a tree deeper than 512 levels is reported and stays until a restart) and the folder for large temporary files (§9.4) and the mark "in use";
 6. keep the settings, data and cache unless `--purge-data` is given, and print where they are and what they weigh. With
    `--purge-data` it MUST ask for a yes (or take `--yes`) before any removal. A data or cache folder that is a link or
    a file is not followed and not removed: the exit status is `PANPAK-E2003` and the message names it.

@@ -9,7 +9,7 @@
 //! the folders (files left by a copy that was killed), and the last copy to end empties `/tmp` and the disk folder.
 //! Rules: PANPAK-FORMAT.md §9.4.
 use anyhow::{Context, Result};
-use panpak_core::safefs::{Dir, Kind};
+use panpak_core::safefs::{is_left_of, Dir, Kind, LEFT};
 use std::{
     ffi::{OsStr, OsString},
     fs::{self, File, OpenOptions},
@@ -95,10 +95,11 @@ fn in_system_shm_at(root: &Path, uid: u32, suffix: &str, app_id: &str) -> Option
 /// Empty a folder and make sure it exists (0700), through a descriptor of the folder above it: a link in its place, or one that
 /// replaces it while it is emptied, is removed and never followed (an app without the view can write in the system's `/dev/shm`).
 /// What cannot be removed is never shared again: the folder is moved aside (`LEFT`), a new empty one takes its place, and the
-/// next call tries again to remove what was moved aside. If the move fails too, the call fails and the copy keeps folders of its own.
+/// next call tries again to remove what was moved aside (a tree deeper than the remover goes stays until a restart, or on disk). If
+/// `MAX_LEFT` folders are already aside, or the move fails, the call fails and the copy keeps folders of its own.
 fn reset(p: &Path) -> Result<()> {
     let (above, name) = above(p)?;
-    remove_left(&above, name);
+    let left = remove_left(&above, name);
     let r = above
         .remove_all(name)
         .with_context(|| format!("empty {}", p.display()))?;
@@ -106,6 +107,11 @@ fn reset(p: &Path) -> Result<()> {
         for f in &r.failures {
             eprintln!("panpak: cannot remove in {}: {f}", p.display());
         }
+        anyhow::ensure!(
+            left < MAX_LEFT,
+            "{} could not be emptied, and {left} folders that could not be emptied before are still there",
+            p.display()
+        );
         let mut aside = OsString::from(LEFT);
         aside.push(std::process::id().to_string());
         aside.push("-");
@@ -120,25 +126,20 @@ fn reset(p: &Path) -> Result<()> {
     Ok(())
 }
 
-/// The prefix of a folder moved aside by `reset`: `.left-<pid>-<name>`. An app id never starts with a dot and a pid has no `-`, so
-/// such a name is never the folder of an app and says which folder it was.
-const LEFT: &str = ".left-";
+/// The most folders moved aside for one name: past it the copies keep folders of their own, so that what an app leaves cannot make every
+/// start walk more and more.
+const MAX_LEFT: usize = 4;
 
-/// Remove what `reset` moved aside for `name` earlier (what still cannot be removed stays there, not shared).
-fn remove_left(above: &Dir, name: &OsStr) {
-    let Ok(entries) = above.list() else { return };
-    for e in entries {
-        let Some(rest) = e.to_str().and_then(|s| s.strip_prefix(LEFT)) else {
-            continue;
-        };
-        let Some((pid, of)) = rest.split_once('-') else {
-            continue;
-        };
-        if pid.is_empty() || !pid.bytes().all(|b| b.is_ascii_digit()) || OsStr::new(of) != name {
-            continue;
-        }
-        let _ = above.remove_all(&e);
-    }
+/// Remove what `reset` moved aside for `name` earlier; returns how many are still there (not shared).
+fn remove_left(above: &Dir, name: &OsStr) -> usize {
+    let Ok(entries) = above.list() else {
+        return MAX_LEFT;
+    };
+    entries
+        .iter()
+        .filter(|e| is_left_of(e, name))
+        .filter(|e| !above.remove_all(e).is_ok_and(|r| r.failed == 0))
+        .count()
 }
 
 /// Make sure a folder exists (0700), without following a link in its place.
@@ -217,6 +218,8 @@ pub fn prepare(
     // wait on the shared lock below until this is done.
     let alone = flock(&lock, libc::LOCK_EX | libc::LOCK_NB);
     let stale = alone && fs::symlink_metadata(marker).is_ok();
+    // On an error the lock stays exclusive until this copy ends, so that no other copy shares a folder that could not be emptied: the
+    // other starts of the app wait for it.
     for dir in [Some(&tmp), Some(&shm), mem_tmp.as_ref()]
         .into_iter()
         .flatten()
@@ -594,9 +597,24 @@ mod tests {
         fs::remove_dir_all(&cut).unwrap();
         let other = d.join(format!("{LEFT}1-tmp2"));
         private_dir(&other).unwrap();
+        let not_a_pid = d.join(format!("{LEFT}x-tmp"));
+        private_dir(&not_a_pid).unwrap();
         reset(&p).unwrap();
         assert!(!aside.exists());
-        assert!(other.exists());
+        assert!(other.exists() && not_a_pid.exists());
+        // Past `MAX_LEFT` folders that cannot be removed, a folder that cannot be emptied gives an error: the copy keeps folders of its own.
+        let deep = |at: &Path| {
+            let mut x = at.to_path_buf();
+            for _ in 0..=panpak_core::safefs::MAX_DEPTH {
+                x.push("d");
+            }
+            fs::create_dir_all(&x).unwrap();
+        };
+        for i in 0..MAX_LEFT {
+            deep(&d.join(format!("{LEFT}{}-tmp", 100 + i)));
+        }
+        deep(&p);
+        assert!(reset(&p).is_err());
         fs::remove_dir_all(&d).unwrap();
     }
 

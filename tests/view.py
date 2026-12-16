@@ -151,6 +151,17 @@ except Exception as e:
     out['gio_https'] = 'nogi'
 out['args'] = ' '.join(sys.argv[1:])
 out['x11_dir'] = ('present' if os.listdir('/tmp/.X11-unix') else 'empty') if os.path.isdir('/tmp/.X11-unix') else 'absent'
+# In the view the X11 folder of the shared /tmp is a mount point of this copy: the app can neither remove it nor move it away (so it cannot
+# put a link at that name for a later start). Only tried where it is a mount point (the view): without the view the folder is the machine's.
+def refused(fn):
+    try:
+        fn()
+        return 'ok'
+    except OSError as e:
+        return f'refused{e.errno}'
+if os.path.isdir('/tmp/.X11-unix') and os.path.ismount('/tmp/.X11-unix'):
+    out['x11_dir_rmdir'] = refused(lambda: os.rmdir('/tmp/.X11-unix'))
+    out['x11_dir_rename'] = refused(lambda: os.rename('/tmp/.X11-unix', '/tmp/.X11-unix-moved'))
 out['run_entries'] = ','.join(sorted(os.listdir('/run')))
 # Without the view Landlock lets the app list the runtime folder only when it is below a folder that the app may read (it used to be in /tmp).
 try:
@@ -565,7 +576,7 @@ def main():
                     sock_docker='absent', sock_docker_var='absent', sock_containerd='absent', sock_podman='absent',
                     sock_snapd='absent', sock_libvirt='absent',
                     # The shared /tmp has the empty X11 folder of each copy, a mount point, so that no copy puts a link at that name.
-                    x11_dir='empty', tmp_marker='hidden', env_TMPDIR='/var/tmp', env_SQLITE_TMPDIR='/var/tmp',
+                    x11_dir='empty', x11_dir_rmdir='refused16', x11_dir_rename='refused16', tmp_marker='hidden', env_TMPDIR='/var/tmp', env_SQLITE_TMPDIR='/var/tmp',
                     write_tmpdir='ok', write_data='ok', write_runtime='ok',
                     uid=str(os.getuid()), uid_map=f'{os.getuid()} 0 1')
         if view_here:
