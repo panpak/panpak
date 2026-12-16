@@ -391,8 +391,10 @@ text, read from the folder it is in, also when it leads nowhere on the host; in 
 40 links or 4096 steps, meets a name that cannot be looked up for another reason than being absent or not a folder, or
 has `..` after an absent name, when a `..` of a place (also one below the runtime folder) or of the runtime folder goes above `/` (bubblewrap before
 0.12 resolves the places from its own temporary root, where that leads to the host: read in its code, not measured; package paths have no `..`), and
-when the walk to the runtime folder does any of that; the home is known by its canonical path and by the name that `HOME` gives it. The walks are made
-when the view has a private home; without one (no home, or `/` as the home) only the names of the places are checked. A place below the runtime folder, a
+when the walk to the runtime folder does any of that; the home is known by its canonical path and by the name that `HOME` gives it. A place that is
+not walked (below the home or below the runtime folder) is refused when it has a `..` at all, since its names would not say where it leads. The walks
+are made when the view has a private home; without one (no home, `/` as the home, or the folders of the app not available) only the names of the
+places are checked, so there the invariant holds for the names only. A place below the runtime folder, a
 new file system of the view, is not looked up on the host, so a folder there that a program of the session serves (GVfs) is never asked for while the app
 starts. The check costs, at each start, one `realpath` of the runtime folder, and one `lstat` for each name on the walk to the runtime folder (by its name
 and, when that differs, by its real path) and to each place of a mount outside the home and the runtime folder, with one `readlink` for each link on
@@ -406,7 +408,7 @@ manifest gets its Landlock rule at the place where the view mounts it, opened wi
 folder that the app may write by a grant gets no rule of its own. The probe of a start script and the compile of the Python files use the same paths
 below `/panpak` as the app; the probe mounts its stub over each program at its real path in the tree (its links resolved inside the tree, within the
 time limit of the probe: the links are the package's). The folder of the large temporary files of the view
-(the source of `/var/tmp`) is `$XDG_CACHE_HOME/panpak/.tmp/<id>`, outside the cache of the app, in a folder that no app sees. The rights of Landlock are
+(the source of `/var/tmp`) is `$XDG_CACHE_HOME/panpak/.tmp/<id>`, outside the cache of the app, in a folder that no app in the view sees (an app without the view, Not isolated, is a program of the person). The rights of Landlock are
 those that the home gave before. An app that changes its links (another copy of it included) changes only what it sees itself; at the next start the stub
 puts them back. The tests: the arguments of bubblewrap have no mount point below the home but the home itself and no source inside the private folders
 but those two roots (unit test of `view.rs`); a link at the place of a mount of the home, which leads to a folder of the test, is never followed, in a

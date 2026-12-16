@@ -710,6 +710,13 @@ impl ViewPlan {
                 );
             }
         }
+        // The places walked on the host below: those outside the home and the runtime folder, when the view has a private home. The
+        // runtime folder of the view is a new file system, and the folders mounted in it (GVfs, the document portal) are served by programs of
+        // the session that may not answer: nothing below it is looked up on the host (the folder itself is, below).
+        let private = self.private_root();
+        let walked = |d: &Path| {
+            private.is_some_and(|h| !d.starts_with(h) && !runtime.iter().any(|r| d.starts_with(r)))
+        };
         for d in self.destinations() {
             let d = self.norm(&d);
             if let Some(w) = APP_WRITTEN
@@ -718,21 +725,32 @@ impl ViewPlan {
             {
                 bail!("{} is below {w}, a folder that the app writes: the view does not make a mount there", d.display());
             }
+            // A `..` that goes above `/`: older bubblewrap (before 0.12) resolves the place from its own temporary root, where `..` above the
+            // new root leads to the host, not as the kernel walks the host (read in its code, not measured).
+            ensure!(
+                !above_root(&d),
+                "{} goes above `/` with `..`: the view does not make a mount there",
+                d.display()
+            );
+            // A place that is not walked is taken by its names, which a `..` makes wrong: `/run/user/1000/../../var/tmp/x` is not below the
+            // runtime folder. Package paths have no `..`; a relative `WAYLAND_DISPLAY` can have one.
+            ensure!(
+                walked(&d) || !names(&d).iter().any(|n| n == ".."),
+                "{} has `..` in a place that the view does not look up on the host: the view does not make a mount there",
+                d.display()
+            );
         }
-        if let Some(h) = self.private_root() {
+        for r in &runtime {
+            ensure!(
+                !above_root(r),
+                "the runtime folder {} goes above `/` with `..`: the view does not make it there",
+                r.display()
+            );
+        }
+        if let Some(h) = private {
             for d in self.destinations() {
                 let d = self.norm(&d);
-                // A `..` that goes above `/`: older bubblewrap (before 0.12) resolves the place from its own temporary root, where `..` above
-                // the new root leads to the host, not as the kernel walks the host (read in its code, not measured). Package paths have no `..`;
-                // a place below the runtime folder can have one (a relative `WAYLAND_DISPLAY`).
-                ensure!(
-                    !above_root(&d),
-                    "{} goes above `/` with `..`: the view does not make a mount there",
-                    d.display()
-                );
-                // The runtime folder of the view is a new file system, and the folders mounted in it (GVfs, the document portal) are served by
-                // programs of the session that may not answer: nothing below it is looked up on the host. The folder itself is, below.
-                if d.starts_with(h) || runtime.iter().any(|r| d.starts_with(r)) {
+                if !walked(&d) {
                     continue;
                 }
                 // How the host leads to the place: the root of the view copies the links at the top of `/`, and the folders of the system are
@@ -2074,8 +2092,13 @@ mod tests {
         p.binds[0].path = d.join("viavar/Documents");
         let via_var_tmp = p.check();
         fs::remove_file(&in_var).unwrap();
-        // A place below the runtime folder with a `..` that goes above `/` (a relative `WAYLAND_DISPLAY` is joined to it as it is).
+        // A place below the runtime folder with a `..` that goes above `/` (a relative `WAYLAND_DISPLAY` is joined to it as it is), and one
+        // whose `..` leaves the runtime folder without going above `/`. The sockets of the plan are left out here: with the runtime folder
+        // moved, `/run/user/1000/wayland-0` would be walked on the host, where it may belong to another user.
+        p.sockets.clear();
         p.runtime_dir = Some(d.join("rt"));
+        p.binds[0].path = d.join("rt/../../var/tmp/x");
+        let leaves_runtime = p.check();
         p.binds[0].path = d
             .join("rt")
             .join("../".repeat(d.components().count() + 1))
@@ -2111,18 +2134,22 @@ mod tests {
             via_var_tmp.contains("below a folder that the app writes"),
             "{via_var_tmp}"
         );
+        let leaves_runtime = format!("{:#}", leaves_runtime.unwrap_err());
+        assert!(
+            leaves_runtime.contains("has `..` in a place"),
+            "{leaves_runtime}"
+        );
         let dots_in_runtime = format!("{:#}", dots_in_runtime.unwrap_err());
         assert!(
             dots_in_runtime.contains("goes above `/`"),
             "{dots_in_runtime}"
         );
+        let runtime_dots = format!("{:#}", runtime_dots.unwrap_err());
+        assert!(runtime_dots.contains("goes above `/`"), "{runtime_dots}");
+        let runtime_var_tmp = format!("{:#}", runtime_var_tmp.unwrap_err());
         assert!(
-            runtime_dots.is_err(),
-            "a runtime folder with `..` above `/`"
-        );
-        assert!(
-            runtime_var_tmp.is_err(),
-            "a runtime folder that a link leads below /var/tmp"
+            runtime_var_tmp.contains("below a folder that the app writes"),
+            "{runtime_var_tmp}"
         );
         let to_var_tmp = format!("{:#}", to_var_tmp.unwrap_err());
         assert!(
