@@ -6329,7 +6329,8 @@ fn loader_lines(
 /// cleaned: the name of the app, the kind of error, the unit the part is in now and the stub's reason; None when the last start was one unit. A note that
 /// cannot be read as four fields is a failure of unknown kind in an unknown unit ("-", as the stub writes it).
 fn scope_split(store: &Path, runtime: &Path, id: &str) -> Option<ScopeSplit> {
-    let raw = read_note(&runtime.join("panpak").join(id).join("scope-split"))?;
+    let raw =
+        read_note(&panpak_core::stalelocks::app_runtime_dir(runtime, id).join("scope-split"))?;
     let f: Vec<String> = raw.trim_end().splitn(4, '\t').map(clean_note).collect();
     let (kind, unit, reason) = match f.as_slice() {
         [_made, now, kind, reason] => (kind.clone(), now.clone(), reason.clone()),
@@ -7488,8 +7489,6 @@ fn install_not_working_text(
     t
 }
 
-/// The line of `doctor` for the apps with their own sandbox (PANPAK-FORMAT.md §9.10): available when the isolated view works and, in a view, the test child
-/// of every profile can make its namespaces (this program, run in the view by bwrap with `own-sandbox-probe`).
 /// The line of `doctor` when the runtime folder of the session is where the view cannot make it (the stub refuses the start with
 /// `PANPAK-E3003`): in the home, or below `/var/tmp` or `/dev/shm`, by its name or by its real path. `None` when it is not.
 fn runtime_dir_not_for_view() -> Option<String> {
@@ -7525,6 +7524,8 @@ fn runtime_dir_not_for_view() -> Option<String> {
     Some(format!("runtime folder: XDG_RUNTIME_DIR is {shown}, {place}; the isolated view cannot make it there, so apps in the view do not start (PANPAK-E3003). Set XDG_RUNTIME_DIR to a folder outside your home that only you can open (on most systems the login makes /run/user/{uid}) where it is set now, such as a shell profile or a session script, then log out and back in"))
 }
 
+/// The line of `doctor` for the apps with their own sandbox (PANPAK-FORMAT.md §9.10): available when the isolated view works and, in a view, the test child
+/// of every profile can make its namespaces (this program, run in the view by bwrap with `own-sandbox-probe`).
 fn own_sandbox_doctor_line(view: bool) {
     use panpak_core::i18n::{fill, tr};
     use panpak_core::messages as m;

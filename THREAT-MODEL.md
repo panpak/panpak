@@ -1244,7 +1244,10 @@ Status of the project: pre-beta.
   or `/dev/shm`, by its name or through a link: the view does not make it there (in the view the home is the private home, whose links the app
   makes), so no app starts in the view; the start ends with `PANPAK-E3003`, which says why and what to do, and `panpak doctor` names the case.
   systemd-logind puts the folder at `/run/user/<uid>`; a shell profile or a session script that sets it in the home makes this case. An app converted
-  from an AppImage does not start there either, while its AppImage does.
+  from an AppImage does not start there either, while its AppImage does. (8) The folder of an app in the runtime folder (its sockets, the lock of its
+  copies, the router) is named by 128 bits of a SHA-256 of its id (PANPAK-FORMAT.md §9.2), so that its sockets fit whatever the length of the id:
+  two apps would share it only with ids that give the same 128 bits, which no author can make on purpose. A runtime folder so long that the
+  sockets do not fit even then is refused with `PANPAK-E3004`.
 - **KL-33 An app with `gvfs` can write the folder of the installer when a share of it is mounted.** The folder of the
   installer (`~/.local/share/panpak`: the store, the trees, the packages and the state) is not in the view of any app,
   and Landlock refuses it. But an app with the permission `gvfs` asks `gvfsd`, a process of the session that the sandbox

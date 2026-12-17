@@ -409,7 +409,7 @@ def desktop_moves(lab, sess):
     stub back, and the app stays one unit (PANPAK-FORMAT.md §9.5). A move into a unit that is not the app's is not fought: the app
     stays split and `panpak doctor` says so. Done here by hand, with the call GNOME makes (`StartTransientUnit` with `PIDs`)."""
     store = lab.home / '.local/share/panpak'
-    split = Path(lab.env['XDG_RUNTIME_DIR']) / 'panpak' / app_dirs.ID / 'scope-split'
+    split = isolation.app_runtime_dir(lab.env['XDG_RUNTIME_DIR'], app_dirs.ID) / 'scope-split'
 
     def stub_pid(before):
         for _ in range(4000):

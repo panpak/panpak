@@ -3319,18 +3319,16 @@ fn real_main() -> Result<()> {
     // The filtered session bus takes 15 to 25 ms to come up (a systemd scope, the proxy): its checks are made now and
     // the rest runs on a thread while the package is verified, the view is made and the app is prepared.
     let view_usable = panpak_core::view_status().usable();
-    // Every socket that the start makes for the view is below `<runtime>/panpak/<id>`: an id too long for them is refused here, before
-    // anything is made, instead of sockets that fail one by one later (and Wayland without its security context).
+    // Every socket that the start makes for the view is in the folder of the app in the runtime folder: a runtime folder too long for the ones that
+    // this start makes is refused here, before anything is made, instead of sockets that fail one by one later (and Wayland without its security context).
     if view_usable {
         if let Some(rt) = std::env::var_os("XDG_RUNTIME_DIR")
             .map(PathBuf::from)
             .filter(|p| p.is_absolute())
         {
-            sockets_fit(
-                &rt,
-                &man.app.id,
-                dbus_layer::printing(man.permissions.as_ref()),
-            )?;
+            if let Some(longest) = longest_socket(&rt, &man) {
+                sockets_fit(&rt, &man.app.id, longest)?;
+            }
         }
     }
     // Filled in below, when the folders the app can write are known; the file dialog reads it (links in those folders are not trusted).
@@ -4484,10 +4482,11 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         .zip(app_dirs.as_ref())
         .and_then(|(rt, dirs)| {
             match sharedtmp::prepare(
-                &rt.join("panpak").join(&ctx.man.app.id),
+                &panpak_core::stalelocks::app_runtime_dir(rt, &ctx.man.app.id),
                 &dirs.view_tmp,
-                &sharedtmp::system_shm(&ctx.man.app.id)
-                    .unwrap_or_else(|| rt.join("panpak").join(&ctx.man.app.id).join("shm")),
+                &sharedtmp::system_shm(&ctx.man.app.id).unwrap_or_else(|| {
+                    panpak_core::stalelocks::app_runtime_dir(rt, &ctx.man.app.id).join("shm")
+                }),
                 &panpak_core::stalelocks::in_use_marker(dirs),
                 ctx.early_lock.as_ref().and_then(|f| f.try_clone().ok()),
             ) {
@@ -4634,6 +4633,18 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
             cmd.env("GTK_THEME", theme);
         }
         stage("theme answered");
+    }
+    // The variables that point into the tree (`[env]` of the manifest, `XDG_DATA_DIRS`) name it as the view has it: below `/panpak/home` when the
+    // store is in the home, never through the links of the private home, which the app can change (PANPAK-FORMAT.md §9.2).
+    let view_tree = plan.place(ctx.tree);
+    if view_tree != ctx.tree {
+        let found: Vec<(std::ffi::OsString, std::ffi::OsString)> = cmd
+            .get_envs()
+            .filter_map(|(k, v)| Some((k.to_owned(), retarget(v?, ctx.tree, &view_tree)?)))
+            .collect();
+        for (k, v) in found {
+            cmd.env(k, v);
+        }
     }
     let parts = view::Job::command_of(cmd)?;
     let job = view::Job {
@@ -4817,7 +4828,7 @@ fn wayland_context(ctx: &ViewStart) -> Option<WaylandContext> {
         return None;
     }
     let id = &ctx.man.app.id;
-    let dir = rt.join("panpak").join(id);
+    let dir = panpak_core::stalelocks::app_runtime_dir(rt, id);
     let made = (|| -> Result<(Listener, Outcome)> {
         use std::os::unix::fs::DirBuilderExt;
         fs::DirBuilder::new()
@@ -4867,29 +4878,96 @@ fn wayland_context(ctx: &ViewStart) -> Option<WaylandContext> {
     }
 }
 
-/// Set up the way to open addresses from the view: the socket and the server (outer side), the stub
-/// as `xdg-open` and its relatives (links first in `PATH`, and over the system's own `xdg-open`, so
-/// that a full path is covered too), `BROWSER`, and a private `mimeapps.list` for GIO. Needs the
-/// real `xdg-open` in the `PATH` of this process and a plain runtime folder; otherwise nothing is set
-/// up and the view has no `xdg-open` that works. Failures only turn the channel off.
-/// The path of a socket has at most 107 bytes (`sun_path`). The longest name that a start makes below `<runtime>/panpak/<id>` is
-/// `/cups-<8 hex>/.cups.sock` with the permission `printing`, else `/proxy-<8 hex>/real`; the opener (`/open.<pid>.sock`), the bus
-/// (`/dbus-<8 hex>/.bus`, `a11y`), Wayland (`/wayland-<pid>`) and the router (`/router-2.sock`) are shorter, a process id having at most
-/// 7 digits. `PANPAK-E3004` when they do not fit.
-fn sockets_fit(runtime: &Path, id: &str, printing: bool) -> Result<()> {
-    let longest = if printing {
-        "/cups-00000000/.cups.sock".len()
-    } else {
-        "/proxy-00000000/real".len()
+/// The path of a socket has at most 107 bytes (`sun_path`). Of the sockets that a start makes in the folder of the app in the runtime folder
+/// (`<runtime>/panpak/<32 hex>`, `app_runtime_dir`), the longest are those of
+/// the D-Bus layer, made when the session has a bus that the app does not get whole: `/cups-<8 hex>/.cups.sock` with the permission `printing`, else
+/// `/proxy-<8 hex>/real` (the router, `/router-2.sock`, and the bus, `/dbus-<8 hex>/.bus` and `a11y`, are shorter); and `/wayland-<pid>`, made when the
+/// compositor's socket is there (a process id has at most 7 digits). The longest of those that this start makes, or `None`. The opener of addresses
+/// (`/open.<pid>.sock`) is not counted: when its socket does not fit, only that channel is off (`open_channel`).
+fn longest_socket(runtime: &Path, man: &panpak_core::Manifest) -> Option<usize> {
+    use std::os::unix::fs::FileTypeExt;
+    let perms = man.permissions.as_ref();
+    let layer = !panpak_core::allows_session_bus(perms)
+        && panpak_core::dbus::session_bus_path().is_some()
+        && runtime.join("bus").exists();
+    let wayland = std::env::var("WAYLAND_DISPLAY")
+        .ok()
+        .filter(|w| !w.is_empty())
+        .and_then(|w| {
+            panpak_core::implied_sockets(None, Some(runtime), Some(&w))
+                .into_iter()
+                .next()
+        })
+        .is_some_and(|s| fs::symlink_metadata(s).is_ok_and(|m| m.file_type().is_socket()));
+    [
+        layer.then(|| {
+            if dbus_layer::printing(perms) {
+                "/cups-00000000/.cups.sock".len()
+            } else {
+                "/proxy-00000000/real".len()
+            }
+        }),
+        wayland.then(|| "/wayland-4194304".len()),
+    ]
+    .into_iter()
+    .flatten()
+    .max()
+}
+
+/// `PANPAK-E3004` when the longest socket that the start makes (`longest_socket`) does not fit in the folder of the app in the runtime folder, whose
+/// name has a fixed length: only a long runtime folder can make it so.
+fn sockets_fit(runtime: &Path, id: &str, longest: usize) -> Result<()> {
+    use panpak_core::{
+        i18n::{fill, tr},
+        messages as m,
     };
-    let base = runtime.join("panpak").join(id).as_os_str().len();
-    ensure_code!(
-        base + longest <= 107,
+    if panpak_core::stalelocks::app_runtime_dir(runtime, id)
+        .as_os_str()
+        .len()
+        + longest
+        <= 107
+    {
+        return Ok(());
+    }
+    // SAFETY: getuid has no failure and no side effect.
+    let uid = unsafe { libc::getuid() };
+    let path: String = runtime
+        .display()
+        .to_string()
+        .chars()
+        .filter(|c| !c.is_control())
+        .collect();
+    // The first line is what a notification shows; the second says how.
+    Err(panpak_core::coded(
         ErrorCode::E3004,
-        "{}",
-        panpak_core::i18n::tr(panpak_core::messages::APP_ID_TOO_LONG_FOR_SOCKETS)
-    );
-    Ok(())
+        format!(
+            "{}\n{}",
+            tr(m::SOCKET_PATHS_TOO_LONG),
+            fill(
+                &tr(m::SOCKET_PATHS_HOW),
+                &[("path", path), ("uid", uid.to_string())]
+            )
+        ),
+    ))
+}
+
+/// A list of paths (`:` between them) with every item that is `from` or below it moved to `to`; None when no item is.
+fn retarget(list: &std::ffi::OsStr, from: &Path, to: &Path) -> Option<std::ffi::OsString> {
+    use std::os::unix::ffi::{OsStrExt, OsStringExt};
+    let from = from.as_os_str().as_bytes();
+    let mut changed = false;
+    let items: Vec<Vec<u8>> = list
+        .as_bytes()
+        .split(|b| *b == b':')
+        .map(|item| match item.strip_prefix(from) {
+            Some(rest) if rest.is_empty() || rest.starts_with(b"/") => {
+                changed = true;
+                [to.as_os_str().as_bytes(), rest].concat()
+            }
+            _ => item.to_vec(),
+        })
+        .collect();
+    changed.then(|| std::ffi::OsString::from_vec(items.join(&b':')))
 }
 
 /// The part of `[host]` that the start looks at (PANPAK-FORMAT.md §3.1.11): what the session gives (the display server, the portals, the bus) and the Landlock ABI.
@@ -4907,6 +4985,11 @@ fn start_host_check(man: &panpak_core::Manifest, forced: bool) -> Result<()> {
     Ok(())
 }
 
+/// Set up the way to open addresses from the view: the socket and the server (outer side), the stub
+/// as `xdg-open` and its relatives (links first in `PATH`, and over the system's own `xdg-open`, so
+/// that a full path is covered too), `BROWSER`, and a private `mimeapps.list` for GIO. Needs the
+/// real `xdg-open` in the `PATH` of this process and a plain runtime folder; otherwise nothing is set
+/// up and the view has no `xdg-open` that works. Failures only turn the channel off.
 fn open_channel(
     ctx: &ViewStart,
     cmd: &mut Command,
@@ -4924,7 +5007,7 @@ fn open_channel(
         eprintln!("panpak: no xdg-open found in PATH; the app cannot open addresses");
         return none;
     };
-    let dir = Path::new(rt).join("panpak").join(&ctx.man.app.id);
+    let dir = panpak_core::stalelocks::app_runtime_dir(Path::new(rt), &ctx.man.app.id);
     // The socket now (the view mounts it); the receiver once the stub is in the final scope of the app (see `start_view`).
     let server = match std::env::current_exe()
         .context("path of the stub")
@@ -9333,15 +9416,44 @@ mod tests {
     }
 
     #[test]
+    fn a_list_of_paths_into_the_tree_is_moved_to_the_tree_of_the_view() {
+        let (from, to) = (
+            Path::new("/h/.local/share/panpak/trees/ab"),
+            Path::new("/panpak/home/.local/share/panpak/trees/ab"),
+        );
+        let r =
+            |v: &str| retarget(std::ffi::OsStr::new(v), from, to).map(|o| o.into_string().unwrap());
+        assert_eq!(
+            r("/h/.local/share/panpak/trees/ab/share:/usr/share").as_deref(),
+            Some("/panpak/home/.local/share/panpak/trees/ab/share:/usr/share")
+        );
+        assert_eq!(
+            r("/h/.local/share/panpak/trees/ab").as_deref(),
+            Some("/panpak/home/.local/share/panpak/trees/ab")
+        );
+        assert_eq!(r("/h/.local/share/panpak/trees/abc/x"), None);
+        assert_eq!(r("keyfile"), None);
+    }
+
+    #[test]
     fn the_sockets_of_a_start_fit_in_107_bytes_or_the_start_is_refused() {
-        let rt = Path::new("/run/user/1000");
-        let id = |n: usize| format!("org.e.{}", "x".repeat(n - 6));
-        // /run/user/1000/panpak/ is 22 bytes; with `printing` the longest name below the app's folder is 25, else 20.
-        assert!(sockets_fit(rt, &id(60), true).is_ok());
-        let e = sockets_fit(rt, &id(61), true).unwrap_err();
+        // The folder of the app has a fixed length: the id does not count.
+        let long_id = format!("org.e.{}", "x".repeat(122));
+        let short = panpak_core::stalelocks::app_runtime_dir(Path::new("/run/user/1000"), "a.b.c");
+        let long = panpak_core::stalelocks::app_runtime_dir(Path::new("/run/user/1000"), &long_id);
+        assert_eq!(short.as_os_str().len(), long.as_os_str().len());
+        assert_eq!(short.as_os_str().len(), "/run/user/1000/panpak/".len() + 32);
+        let cups = "/cups-00000000/.cups.sock".len();
+        assert!(sockets_fit(Path::new("/run/user/1000"), &long_id, cups).is_ok());
+        // A runtime folder of 42 bytes fits the longest socket; one more byte does not.
+        let rt = |n: usize| PathBuf::from(format!("/{}", "r".repeat(n - 1)));
+        assert!(sockets_fit(&rt(42), &long_id, cups).is_ok());
+        let e = sockets_fit(&rt(43), "a.b.c", cups).unwrap_err();
         assert_eq!(panpak_core::code_of(&e, ErrorCode::E2000), ErrorCode::E3004);
-        assert!(sockets_fit(rt, &id(65), false).is_ok());
-        assert!(sockets_fit(rt, &id(66), false).is_err());
+        let text = panpak_core::err_text(&e);
+        assert!(text.contains(&"r".repeat(42)), "{text}");
+        assert!(!text.contains("id"), "{text}");
+        assert!(sockets_fit(&rt(47), "a.b.c", "/proxy-00000000/real".len()).is_ok());
         // The names that the start makes, at their longest, are not longer than the ones counted.
         let pid = "4194304";
         for name in [

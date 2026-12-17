@@ -203,7 +203,7 @@ def main():
             assert (appdir / 'pending').is_symlink() and (appdir / 'current').readlink() == cur2, 'staging does not change current'
             assert 'update 1.2 is ready' in lsout(), lsout()
             # A copy of the app is running (the shared lock that the copies hold): the start does not apply it.
-            copies = runtime / 'panpak' / ID
+            copies = isolation.app_runtime_dir(runtime, ID)
             copies.mkdir(parents=True, exist_ok=True)
             copies.chmod(0o700)
             with open(copies / 'lock', 'a') as copy:

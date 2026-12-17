@@ -73,6 +73,7 @@ impl Drop for Lab {
                 .arg(&self.home)
                 .output();
             let _ = fs::remove_dir_all(&self.home);
+            let _ = fs::remove_dir_all(runtime_of(&self.home));
         }
     }
 }
@@ -85,6 +86,8 @@ fn lab(name: &str) -> Lab {
         .arg(&home)
         .output();
     let _ = fs::remove_dir_all(&home);
+    let _ = fs::remove_dir_all(runtime_of(&home));
+    fs::create_dir_all(&home).unwrap();
     fs::create_dir_all(runtime_of(&home)).unwrap();
     fs::set_permissions(runtime_of(&home), fs::Permissions::from_mode(0o700)).unwrap();
     let key = home.join("secret.key");
@@ -365,7 +368,7 @@ fn an_install_without_a_display_works_and_the_start_without_one_refuses_with_the
         "{t}"
     );
     // A session with the display and the portal starts the app far enough to pass the check (the document folder of the portal is a plain folder in this test).
-    fs::create_dir_all(l.home.join("run/doc/by-app")).unwrap();
+    fs::create_dir_all(runtime_of(&l.home).join("doc/by-app")).unwrap();
     let o = start(Some(":99"));
     assert!(
         !text(&o).contains("cannot run in this session"),

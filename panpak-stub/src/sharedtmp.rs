@@ -90,7 +90,7 @@ fn reset(p: &Path) -> Result<()> {
 /// finds (the caller checks) that the app is gone. The lock goes with the returned file and with the copies of its
 /// descriptor; `prepare` takes it over.
 pub fn early_lock(runtime_dir: &Path, app_id: &str) -> Result<File> {
-    let base = runtime_dir.join("panpak").join(app_id);
+    let base = panpak_core::stalelocks::app_runtime_dir(runtime_dir, app_id);
     private_dir(&base)?;
     let lock = OpenOptions::new()
         .create(true)

@@ -1342,7 +1342,7 @@ waiting, applies and says so on standard error, or leaves the update for later (
 
 `panpak background [--force] [--exit] <app id>` is the job of one app. It is started in two ways, always detached (its own session), at the lowest CPU priority (nice 19) and I/O class (idle):
 
-- **When the last copy of the app ends**, with `--exit`. The outer stub stays while the app runs; when the app ends and the exclusive lock of the copies (`$XDG_RUNTIME_DIR/panpak/<id>/lock`) can be
+- **When the last copy of the app ends**, with `--exit`. The outer stub stays while the app runs; when the app ends and the exclusive lock of the copies (`$XDG_RUNTIME_DIR/panpak/<h>/lock`, §9.2) can be
   taken, no other copy is alive: the stub lets the lock go and starts the job. It does, in this order, what the app left undone: it applies the staged update (6.6, with its rules: a version that asks for new
   permissions waits), repairs the files that were found damaged (this may use the network), and then does the rest of the job if it is due.
 - **At the start of an app** when `apps/<id>/update-state` says the daily job is due (`next_check` is in the past, or there is no file, or `needs_stamp` is not the
@@ -2465,11 +2465,14 @@ absent name; when a `..` of a place (also one below the runtime folder) or of th
 looked up on the host). A place that is not walked (below the home or the runtime folder, or any place without a private home) is refused when it has a `..`. The walks are made when the view has a private home; without one only the names are checked: a place or the runtime folder with a `..`, or below `/var/tmp` or `/dev/shm`, is refused. The home is known by its canonical path and by the name that `HOME` gives it (`/home/<user>`
 where `/home` is a link). A runtime folder that is in the home or below `/var/tmp` or `/dev/shm`, by its name or by the walk, MUST be refused with
 `PANPAK-E3003`, whose text says that the runtime folder of the session is where the view cannot make it and how to move it; `panpak doctor` MUST
-name the case (THREAT-MODEL.md KL-47 (7)). Every socket that a start makes for the view is below `$XDG_RUNTIME_DIR/panpak/<id>`, and the
-path of a socket has at most 107 bytes: a start whose longest socket there would not fit (`/cups-<8 hex>/.cups.sock` with `printing`, else
-`/proxy-<8 hex>/real`) MUST be refused before anything is made, with `PANPAK-E3004`. With `/run/user/1000` that is an id of more than 60
-characters with `printing`, or of more than 65 without it. Inside the view the tree, a program and the libraries of the store have paths below `/panpak/home` when the store is in the
-home: a program that reads its own path (`/proc/self/exe`, `realpath`) sees that one. THREAT-MODEL.md, "Mount points of the view", gives the reason and
+name the case (THREAT-MODEL.md KL-47 (7)). The folder of an app in the runtime folder, `$XDG_RUNTIME_DIR/panpak/<h>`, holds the sockets of its
+starts, the lock of its copies and its notes; `<h>` is the first 32 hex digits of the SHA-256 of `panpak app runtime folder`, a zero byte and the app
+id, so that its length does not depend on the id. The path of a socket has at most 107 bytes: a start whose longest socket there would not fit
+(`/cups-<8 hex>/.cups.sock` with `printing`, else `/proxy-<8 hex>/real`, for the D-Bus layer, which a start makes when the session has a bus that the
+app does not get whole; `/wayland-<pid>` when the compositor's socket is there) MUST be refused before anything is made, with `PANPAK-E3004`, whose
+text names the runtime folder and how to set a shorter one. That is a runtime folder of more than 42 bytes with `printing`, or of more than 47
+without it. The socket of the opener of addresses is not counted: when it does not fit, only that channel is off. Inside the view the tree, a program and the libraries of the store have paths below `/panpak/home` when the store is in the
+home, and so do the variables that point into the tree (`[env]`, §3.1.6, and the folders of the tree in `XDG_DATA_DIRS`): a program that reads its own path (`/proc/self/exe`, `realpath`) sees that one. THREAT-MODEL.md, "Mount points of the view", gives the reason and
 the limits.
 
 On top of the view there is an optional fourth layer, the filtered session bus (§9.5). Without it the app
@@ -2515,7 +2518,7 @@ MUST make these go to one channel, and MUST NOT start a browser inside the sandb
   `Exec` is that `xdg-open`, for `x-scheme-handler/http`, `https`, `mailto` and `text/html`.
 - The OpenURI portal is not reachable: the session bus is not in the view.
 - The outer runtime keeps running while the app runs. For each start it creates a Unix socket
-  `$XDG_RUNTIME_DIR/panpak/<id>/open.<pid>.sock` (folder 0700, file 0600; one socket per start, so
+  `$XDG_RUNTIME_DIR/panpak/<h>/open.<pid>.sock` (§9.2; folder 0700, file 0600; one socket per start, so
   that copies of an app do not depend on each other), mounted in the view as
   `$XDG_RUNTIME_DIR/panpak/open.sock`, and removes it at the end. Sockets of runtimes that are gone are removed.
 - The socket is served by a process of its own, the receiver (§9.7, "The resident stub in two pieces"),
@@ -2551,7 +2554,7 @@ app, §9.1, mounted at `/var/tmp`, and `TMPDIR` is that path: Chromium makes its
 local sockets and lock files of Qt and Electron use `TMPDIR`), and `/dev/shm`, the folder `/dev/shm/panpak-<uid>/<id>` of the system's own `/dev/shm`
 (the runtime folder if that cannot be used: it is not there, or the folder is not ours), instead of the whole `/dev/shm`. It is on the file system of the
 system's `/dev/shm`, with its size (Chromium fails with a small one, as in a container with 64 MB), and not in `$XDG_RUNTIME_DIR`, which is small and holds the sockets of the session.
-While the app runs the outer stub looks at `/tmp` every two seconds; when less than 2 percent is free it says so once, in the log and in a notification of the desktop, in plain words. Each runtime holds a shared `flock` on `panpak/<id>/lock` while it runs. A runtime
+While the app runs the outer stub looks at `/tmp` every two seconds; when less than 2 percent is free it says so once, in the log and in a notification of the desktop, in plain words. Each runtime holds a shared `flock` on `panpak/<h>/lock` in the runtime folder (§9.2) while it runs. A runtime
 that gets the exclusive lock (no copy is alive) first empties both folders without following links, and the last copy to end
 empties `TMPDIR` again, so a large file that an app forgot does not stay on disk. This does not make two copies see each other's System V
 IPC objects: that depends on the IPC namespace (§9.2). With `x11 = true` the namespace is shared and,
@@ -2909,7 +2912,7 @@ Without kernel support for seccomp filters, or on an architecture the filter doe
   scans every font file.
 - **Wayland security context.** If the app has a Wayland display (`WAYLAND_DISPLAY`) and the compositor offers
   `wp_security_context_manager_v1`, the outer runtime MUST register a context before the view is made: it binds a Unix socket
-  `$XDG_RUNTIME_DIR/panpak/<id>/wayland-<pid>` (the folder is 0700, the file 0600; a file left there under that name goes first) and listens on it, makes a
+  `$XDG_RUNTIME_DIR/panpak/<h>/wayland-<pid>` (§9.2; the folder is 0700, the file 0600; a file left there under that name goes first) and listens on it, makes a
   pipe, and sends `create_listener` with the socket and the read end of the pipe, `set_sandbox_engine("io.github.panpak")`,
   `set_app_id("panpak.<id>")`, `set_instance_id("<pid>-<nanoseconds>")` and `commit`, then waits for a round trip to learn of a
   protocol error. The new socket is mounted in the view at the path of the compositor's own socket, which is not mounted.

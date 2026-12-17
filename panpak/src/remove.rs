@@ -971,7 +971,8 @@ pub fn lock_no_copies(id: &str, what: &str) -> Result<std::fs::File> {
                 format!("cannot use {}: {e}", runtime.display()),
             )
         })?;
-    let rt_app = rt_panpak.create_dir(OsStr::new(id)).map_err(|e| {
+    let rt_name = panpak_core::stalelocks::app_runtime_name(id);
+    let rt_app = rt_panpak.create_dir(OsStr::new(&rt_name)).map_err(|e| {
         coded(
             ErrorCode::E2002,
             format!("cannot use the runtime folder of {id}: {e}"),
@@ -1031,7 +1032,8 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
                 format!("cannot use {}: {e}", runtime.display()),
             )
         })?;
-    let rt_app = rt_panpak.create_dir(OsStr::new(id)).map_err(|e| {
+    let rt_name = panpak_core::stalelocks::app_runtime_name(id);
+    let rt_app = rt_panpak.create_dir(OsStr::new(&rt_name)).map_err(|e| {
         coded(
             ErrorCode::E2002,
             format!("cannot use the runtime folder of {id}: {e}"),
@@ -1261,7 +1263,7 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
     }
 
     // 4. The shared /tmp and /dev/shm of the app in the runtime folder (no copy is alive: we hold the lock).
-    match rt_panpak.remove_all(OsStr::new(id)) {
+    match rt_panpak.remove_all(OsStr::new(&rt_name)) {
         Ok(r) if r.failed == 0 => {}
         Ok(r) => problems.extend(r.failures),
         Err(e) => problems.push(e.to_string()),

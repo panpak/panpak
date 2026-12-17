@@ -786,7 +786,7 @@ def main():
         # 6d. Copies of one app that run together share TMPDIR (a folder on disk, outside the cache of the app) and /dev/shm; /tmp is a tmpfs of each copy. A start with no copy alive begins empty, and the last copy to end empties TMPDIR.
         if view_here:
             lab.install('')
-            shared = Path(lab.runtime) / 'panpak' / app_dirs.ID
+            shared = isolation.app_runtime_dir(lab.runtime, app_dirs.ID)
             shm_dir = Path('/dev/shm') / f'panpak-{os.getuid()}' / app_dirs.ID   # the shared /dev/shm of the copies: in the system's own
             disktmp = h / '.cache/panpak/.tmp' / app_dirs.ID   # TMPDIR of the copies: on disk, outside the cache of the app
             launcher = str(h / '.local/bin' / app_dirs.ID)

@@ -199,7 +199,10 @@ msgstr ""
 msgid "It has no settings or data."
 msgstr ""
 
-msgid "It is {path}. Set XDG_RUNTIME_DIR to a folder outside your home that only you can open (on most systems the login makes /run/user/{uid}) where it is set now, such as a shell profile or a session script, then log out and back in."
+msgid "It is {path}. Set it to a folder outside your home that only you can open: on most systems it is /run/user/{uid}, made at login. Change it where it is set today (for example in a shell profile or a session script), then log out and back in."
+msgstr ""
+
+msgid "It is {path}. Set it to a shorter folder that only you can open: on most systems it is /run/user/{uid}, made at login. Change it where it is set today (for example in a shell profile or a session script), then log out and back in."
 msgstr ""
 
 msgid "It receives the notices that the system sends about devices that come and go, with their names and numbers."
@@ -379,9 +382,6 @@ msgstr ""
 msgid "The folder is the one of your user-dirs.dirs. The app cannot change it."
 msgstr ""
 
-msgid "The id of this app is too long for the sockets that Panpak makes for it in the runtime folder of your session (at most 107 bytes). Its author can shorten it."
-msgstr ""
-
 msgid "The internet is back on for {name}, until you update."
 msgstr ""
 
@@ -410,6 +410,9 @@ msgid "The runtime folder of your session (XDG_RUNTIME_DIR) is in your home or i
 msgstr ""
 
 msgid "The shell of your desktop and the media keys of your keyboard can play, pause and skip in it."
+msgstr ""
+
+msgid "The sockets that Panpak makes for this app do not fit in 107 bytes: the path of the runtime folder of your session (XDG_RUNTIME_DIR) is too long."
 msgstr ""
 
 msgid "The update of {name} is ready and applies the next time it starts. Close it and open it again."

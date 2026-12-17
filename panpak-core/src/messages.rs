@@ -332,14 +332,17 @@ pub const ROLLBACK_NOTHING: &str = "There is no earlier version of {name} to go 
 /// The runtime folder of the session is in the home or below a folder that the app writes, so the view cannot make it (PANPAK-E3003). The first
 /// line is what the notification of a start that did not happen shows (at most 200 characters with the code, in every language); the second says how.
 pub const RUNTIME_DIR_NOT_FOR_VIEW: &str = "The runtime folder of your session (XDG_RUNTIME_DIR) is in your home or in a folder that apps write: apps cannot start in the view. panpak doctor says how to move it.";
-pub const RUNTIME_DIR_HOW: &str = "It is {path}. Set XDG_RUNTIME_DIR to a folder outside your home that only you can open (on most systems the login makes /run/user/{uid}) where it is set now, such as a shell profile or a session script, then log out and back in.";
-/// The folder of the app in the runtime folder is too long for the sockets that the start makes below it (PANPAK-E3004); at most 200 characters with the code.
-pub const APP_ID_TOO_LONG_FOR_SOCKETS: &str = "The id of this app is too long for the sockets that Panpak makes for it in the runtime folder of your session (at most 107 bytes). Its author can shorten it.";
+pub const RUNTIME_DIR_HOW: &str = "It is {path}. Set it to a folder outside your home that only you can open: on most systems it is /run/user/{uid}, made at login. Change it where it is set today (for example in a shell profile or a session script), then log out and back in.";
+/// The sockets that a start makes in the folder of the app in the runtime folder do not fit in the 107 bytes of a socket path (PANPAK-E3004). The
+/// first line is what the notification shows (at most 200 characters with the code, in every language); the second says how.
+pub const SOCKET_PATHS_TOO_LONG: &str = "The sockets that Panpak makes for this app do not fit in 107 bytes: the path of the runtime folder of your session (XDG_RUNTIME_DIR) is too long.";
+pub const SOCKET_PATHS_HOW: &str = "It is {path}. Set it to a shorter folder that only you can open: on most systems it is /run/user/{uid}, made at login. Change it where it is set today (for example in a shell profile or a session script), then log out and back in.";
 
 pub const ALL: &[&str] = &[
     RUNTIME_DIR_NOT_FOR_VIEW,
     RUNTIME_DIR_HOW,
-    APP_ID_TOO_LONG_FOR_SOCKETS,
+    SOCKET_PATHS_TOO_LONG,
+    SOCKET_PATHS_HOW,
     REMOVE_TITLE,
     REMOVE_ASK,
     REMOVE_WHAT,

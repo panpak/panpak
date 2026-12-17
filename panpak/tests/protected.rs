@@ -65,6 +65,7 @@ impl Drop for Lab {
                 .arg(&self.home)
                 .output();
             let _ = fs::remove_dir_all(&self.home);
+            let _ = fs::remove_dir_all(runtime_of(&self.home));
         }
     }
 }
@@ -77,6 +78,8 @@ fn lab(name: &str) -> Lab {
         .arg(&home)
         .output();
     let _ = fs::remove_dir_all(&home);
+    let _ = fs::remove_dir_all(runtime_of(&home));
+    fs::create_dir_all(&home).unwrap();
     fs::create_dir_all(runtime_of(&home)).unwrap();
     fs::set_permissions(runtime_of(&home), fs::Permissions::from_mode(0o700)).unwrap();
     let key = home.join("secret.key");

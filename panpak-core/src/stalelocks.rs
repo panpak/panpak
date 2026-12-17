@@ -278,9 +278,25 @@ pub fn in_use_marker(d: &crate::AppDirs) -> PathBuf {
     d.root.with_file_name(format!("{name}.in-use"))
 }
 
+/// The folder of an app in the runtime folder of the session: `<runtime>/panpak/<name>`, the name being the first 128 bits of the SHA-256 of the
+/// app id, in hex (32 characters). It holds the sockets of the app's starts, its lock and its notes; its name has a fixed length, so that a socket
+/// below it fits in the 107 bytes of a socket path whatever the length of the id (PANPAK-FORMAT.md §9.2).
+pub fn app_runtime_dir(runtime_dir: &Path, app_id: &str) -> PathBuf {
+    runtime_dir.join("panpak").join(app_runtime_name(app_id))
+}
+
+/// The name of the folder of an app in `<runtime>/panpak` (`app_runtime_dir`), for the code that walks there by descriptors.
+pub fn app_runtime_name(app_id: &str) -> String {
+    use sha2::Digest;
+    let mut h = sha2::Sha256::new();
+    h.update(b"panpak app runtime folder\0");
+    h.update(app_id.as_bytes());
+    crate::hex(&h.finalize()[..16])
+}
+
 /// The lock file of the copies of an app in the runtime folder (see `sharedtmp` in the stub).
 pub fn copies_lock_path(runtime_dir: &Path, app_id: &str) -> PathBuf {
-    runtime_dir.join("panpak").join(app_id).join("lock")
+    app_runtime_dir(runtime_dir, app_id).join("lock")
 }
 
 /// Whether a copy of the app is alive: another process holds its lock.
@@ -475,5 +491,25 @@ mod tests {
         drop(held);
         assert!(!copy_alive(&lock).unwrap());
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn the_folder_of_an_app_in_the_runtime_folder_has_a_fixed_length_name() {
+        let rt = Path::new("/run/user/1000");
+        // tests/isolation.py app_runtime_dir computes the same name.
+        assert_eq!(
+            app_runtime_dir(rt, "org.example.kept"),
+            Path::new("/run/user/1000/panpak/6d881b9e771c1214a8e5f664e8bb2bba")
+        );
+        let long = format!("org.e.{}", "x".repeat(122));
+        assert_eq!(
+            app_runtime_dir(rt, &long).as_os_str().len(),
+            app_runtime_dir(rt, "a.b").as_os_str().len()
+        );
+        assert_ne!(app_runtime_dir(rt, "a.b"), app_runtime_dir(rt, "a.c"));
+        assert_eq!(
+            copies_lock_path(rt, "a.b"),
+            app_runtime_dir(rt, "a.b").join("lock")
+        );
     }
 }

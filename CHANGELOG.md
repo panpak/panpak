@@ -24,17 +24,23 @@
   `/etc/resolv.conf`: that folder holds the socket of the resolver, which looks names up for whoever connects. Measured:
   `docs/bench-data/view-mount-points-2026-12-16/`.
   A session whose runtime folder (`XDG_RUNTIME_DIR`) is in the home, or below `/var/tmp` or `/dev/shm`, no longer starts apps in the view: the
-  start ends with the new code `PANPAK-E3003`, "The app cannot start in its isolated view: the runtime folder of your session ({path}, set by
-  XDG_RUNTIME_DIR) is in your home folder or in a folder that apps can write. Set XDG_RUNTIME_DIR to a folder outside your home that only you
-  can open (on most systems the login makes /run/user/{uid}) where it is set now, such as a shell profile or a session script, then log out and
-  back in. panpak doctor explains the case." (translated), and `panpak doctor` names the case (known limit, THREAT-MODEL.md KL-47 (7)). The
-  tests that put the runtime folder in their home now put it beside it, as a session does. The sockets that a start makes for the view are
-  below `$XDG_RUNTIME_DIR/panpak/<id>`, where a socket path has at most 107 bytes: the Wayland socket of the security context was
-  `wayland-<pid>-<nanoseconds>` and did not fit with an id of 50 characters or more (the app then got the normal Wayland socket, with a
-  warning); it is now `wayland-<pid>`. An id still too long for the longest socket of its start (more than 60 characters with `printing`,
-  more than 65 without, with `/run/user/1000`) is refused before anything is made, with the new code `PANPAK-E3004`: "The id of this app is
-  too long for the sockets that Panpak makes for it in the runtime folder of your session (at most 107 bytes). Its author can shorten it."
-  (translated). Before, such a start failed later, socket by socket. Test: `the_sockets_of_a_start_fit_in_107_bytes_or_the_start_is_refused`.
+  start ends with the new code `PANPAK-E3003`, whose first line (what the notification shows) is "The runtime folder of your session
+  (XDG_RUNTIME_DIR) is in your home or in a folder that apps write: apps cannot start in the view. panpak doctor says how to move it." and whose
+  second line says where it is and how to set it to a folder outside the home (translated); `panpak doctor` names the case (known limit,
+  THREAT-MODEL.md KL-47 (7)). The tests that put the runtime folder in their home now put it beside it, as a session does.
+  The folder of an app in the runtime folder is now `$XDG_RUNTIME_DIR/panpak/<h>`, `<h>` being 32 hex digits of a SHA-256 of the app id, in place of
+  `$XDG_RUNTIME_DIR/panpak/<id>`: it holds the sockets of the app's starts, and a socket path has at most 107 bytes, so the length of the id
+  no longer counts. With the id in the path, the Wayland socket of the security context (`wayland-<pid>-<nanoseconds>`) did not fit with an id
+  of 50 characters or more, and the app then got the normal Wayland socket, with a warning; it is now `wayland-<pid>` in the short folder. Copies
+  of an app started before the update and after it use different folders until the older ones end (two routers, two locks of the copies). A
+  runtime folder too long for the sockets that a start makes (more than 42 bytes with `printing`, 47 without, when the start makes the sockets
+  of the bus or of Wayland) is refused before anything is made, with the new code `PANPAK-E3004`, whose first line is "The sockets that Panpak
+  makes for this app do not fit in 107 bytes: the path of the runtime folder of your session (XDG_RUNTIME_DIR) is too long." and whose second
+  line says how to set a shorter one (translated). Before, such a start failed later, socket by socket. Tests:
+  `the_sockets_of_a_start_fit_in_107_bytes_or_the_start_is_refused`, `the_folder_of_an_app_in_the_runtime_folder_has_a_fixed_length_name`.
+  The variables that point into the tree of the app (`[env]` of the manifest and the folders of the tree in `XDG_DATA_DIRS`) name it below
+  `/panpak/home` in the view, as its program does; they named it by its path in the home, which in the view goes through a link that the app
+  can change. Found by `tests/pkgenv.py`; test: `a_list_of_paths_into_the_tree_is_moved_to_the_tree_of_the_view`.
 
 - **A succession signature of the wrong length is an error of `trust::follow`, not a panic.** `check` already refused such a signature
   before `follow` runs, so no package reached it; the fuzz target `fuzz_rotation`, which calls `follow` directly, found it on 2026-12-14.

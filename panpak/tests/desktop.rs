@@ -21,6 +21,8 @@ fn work(name: &str) -> PathBuf {
     let d = Path::new(env!("CARGO_TARGET_TMPDIR"))
         .join(format!("desktop-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&d);
+    let _ = fs::remove_dir_all(runtime_of(&d));
+    fs::create_dir_all(&d).unwrap();
     fs::create_dir_all(runtime_of(&d)).unwrap();
     fs::set_permissions(runtime_of(&d), fs::Permissions::from_mode(0o700)).unwrap();
     d
@@ -90,6 +92,7 @@ impl Drop for Env {
                 .arg(&self.home)
                 .output();
             let _ = std::fs::remove_dir_all(&self.home);
+            let _ = std::fs::remove_dir_all(runtime_of(&self.home));
         }
     }
 }

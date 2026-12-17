@@ -161,7 +161,7 @@ def main():
             (serve / 'remote.panpak').write_bytes(v['3'])
             # Make a record unreachable again: stage nothing; instead copy the record of version 2 under another name and ask gc to keep it while a copy runs.
             stray.write_bytes((appdir / 'previous').resolve().read_bytes())
-            copies = runtime / 'panpak' / ID
+            copies = isolation.app_runtime_dir(runtime, ID)
             copies.mkdir(parents=True, exist_ok=True)
             copies.chmod(0o700)
             with open(copies / 'lock', 'a') as copy:
