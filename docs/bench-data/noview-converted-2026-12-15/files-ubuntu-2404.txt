@@ -25,12 +25,9 @@ user.max_user_namespaces = 18972
 6ee612b
 089c94ccdf47bb15fcde80a2a546f3a99c7d3b2148565c758cbfcc3e9698d4d2  panpak
 237fa85b11f1a865de98d24083c51182ff76769550047280014c915a20d42297  panpak-stub
-ef2b6c8c31682458eabdc893b72f7466b80e6013c0c0298794fe2e6519235cee  panpak-sandbox-helper
-153728287b3c434caa8c9da72100e474cf6d3329870d48d1eb75e7dfa4af5db9  panpak-sandbox-helper.apparmor
 176d0bc
 cc1cab979e9ab69dd96adadc4c14668964bc4a59f022a6b83865fc1d5e6435f1  /home/user/panpak-bench/nv/probe.py
 67f8b3ed2e2254a6d77f3052cadf4105efe11266a82064395b413a4306b2f25e  /home/user/panpak-bench/nv/conv-files.squashfs
-cabdc33ce9e79e6744a919c602857490b84295377571092ea56b681591338ddb  /home/user/panpak-bench/nv/conv-helper.squashfs
 environment of the apps: the one of gnome-shell (pid 1475), HOME and PATH replaced
 
 ===== the files: documents, a USB disk, a GVfs share

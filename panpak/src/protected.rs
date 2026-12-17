@@ -84,7 +84,7 @@ pub enum Reach {
     /// has no internet (unless the person turned it back on) and cannot start a program file that it downloads.
     Kept,
     /// In the isolated view, with a permission that is not on the list that keeps the app in (`KEEPS_IN`), a document portal that may serve it, or
-    /// (for one start) a file that the app may change: it may reach programs of the computer that have the internet. The app itself has no internet, but no text says that the internet or the downloaded programs are out of its reach.
+    /// (for one start) a file that the app may change: it may reach programs on this computer that can reach the internet. The app itself has no internet, but no text says that the internet or the downloaded programs are out of its reach.
     Partial,
     /// The app runs without isolation (a converted package without the view, or a permission of the level Not isolated): it can reach other programs
     /// of the computer, which have the internet and the files. No text says that anything is out of its reach.
@@ -144,7 +144,7 @@ impl Reach {
     }
 }
 
-/// The rows of the permissions that keep an app in the view away from the programs of the computer that have the internet (THREAT-MODEL.md,
+/// The rows of the permissions that keep an app in the view away from the programs on this computer that can reach the internet (THREAT-MODEL.md,
 /// "Protected mode"; deduced from the code, not measured): what protected mode takes away (the network, the programs that the app writes), the
 /// addresses the app is opened with, notices of devices and a sandbox of its own. Only an app whose rows are all here is told that it runs without
 /// internet: every other row, a new one too, counts as a way out.
@@ -159,7 +159,7 @@ const KEEPS_IN: &[&str] = &[
     "inner-sandbox",
 ];
 
-/// The rows that may reach programs of the computer that have the internet, which protected mode does not cut. Not used to decide (a row missing from
+/// The rows that may reach programs on this computer that can reach the internet, which protected mode does not cut. Not used to decide (a row missing from
 /// `KEEPS_IN` already counts): a test checks that every row of the table is in one of the two lists, or of the level Not isolated, so that a new row
 /// gets a decision. X11 (the app can type in the windows of other programs, a terminal too), the file services (network locations), a local service,
 /// the services of sound and video and the camera, printing (some printers are on the network), the notifications and the tray (the desktop may open
@@ -1123,7 +1123,7 @@ mod tests {
             );
             assert_eq!(Reach::classify(true, false, &m, never), Reach::Kept, "{p}");
         }
-        // Every other row counts as a way to programs of the computer that have the internet: the folders, read-only too, and the rows whose
+        // Every other row counts as a way to programs on this computer that can reach the internet: the folders, read-only too, and the rows whose
         // rule is not given yet (`home`).
         for p in [
             "home=\"ro\"\n",
@@ -1277,7 +1277,7 @@ mod tests {
                 x(m::PROTECTED_NOT_ISOLATED_NOTE)
             )
         );
-        // Partial (in the view, with a permission that reaches programs of the computer that have the internet): no "without internet", no
+        // Partial (in the view, with a permission that reaches programs on this computer that can reach the internet): no "without internet", no
         // "does not run programs"; the note says why.
         let partial = format!(
             "{} {}",
