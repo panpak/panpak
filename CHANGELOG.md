@@ -25,8 +25,8 @@
   refuses its registration without the cookie (§3, KL-1; measured, `docs/bench-data/x11-ice-2026-12-15/`).
   Each wait of a start for the shared lock of its app ends after 10 seconds (a copy whose folders could not be emptied keeps it exclusive
   for its life; `repair` and `remove --purge-data` can hold it longer); the start then ends with the new code `PANPAK-E2012`, and a start
-  from the desktop is told in a notification: "Another copy of this app keeps its temporary folders to itself, or Panpak is working on the
-  app. Close the windows of the app or wait, then start it again." (translated; short enough for the 200 characters of the notification).
+  from the desktop is told in a notification: "Another copy of the app is holding it, or Panpak is updating, repairing or removing it. Close
+  the windows of the app or wait a few seconds, then try again." (translated; short enough for the 200 characters of the notification).
   A waiting start now tries the lock every 50 ms instead of being woken by the kernel. Test: `a_start_gives_up_when_the_lock_stays_exclusive`.
 
 - **Without the isolated view only a package converted from an AppImage starts, after the person allows it** (PANPAK-FORMAT.md §7.9

@@ -82,7 +82,7 @@ pub const NO_VIEW_ALLOWED: &str = "{name}: without isolation while this system l
 pub const NO_VIEW_REFUSED: &str = "{name} does not start. To allow it: panpak allow {id}. To get Panpak's protection: panpak doctor";
 /// A start that waited `sharedtmp::LOCK_WAIT` for the lock of its app and gave up (PANPAK-E2012); the notification has the name of the app in its title
 /// and shows the first line of the error, at most 200 characters with the code: the text stays below that, in every language.
-pub const START_LOCK_BUSY: &str = "Another copy of this app keeps its temporary folders to itself, or Panpak is working on the app. Close the windows of the app or wait, then start it again.";
+pub const START_LOCK_BUSY: &str = "Another copy of the app is holding it, or Panpak is updating, repairing or removing it. Close the windows of the app or wait a few seconds, then try again.";
 pub const NO_VIEW_NOT_ASKED: &str = "On this system it can run only without isolation. To allow it, type in a terminal: panpak allow {id}";
 // `panpak allow` of a package that is not converted from an AppImage, and `panpak deny`.
 pub const NO_VIEW_ALLOW_NOT_CONVERTED: &str = "{name} does not come from an AppImage: it starts only with Panpak's protection, and that cannot be changed.";

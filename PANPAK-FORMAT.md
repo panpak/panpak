@@ -2640,8 +2640,8 @@ without the view (a converted app the person allowed, §7.9), can write the syst
 that gets the exclusive lock (no copy is alive) first empties the folders without following links, and the last copy to end
 empties `/tmp` and `TMPDIR` again, so what an app forgot does not stay in memory or on disk. A runtime that cannot empty them keeps the exclusive
 lock until its copy ends, so that no other copy shares folders that were not emptied. Each wait of a start for the shared lock MUST end
-after 10 seconds: the start then ends with `PANPAK-E2012`, which says that another copy keeps its temporary folders to itself or that Panpak
-is working on the app, and what to do; a start from the desktop is told in a notification, like any start that Panpak stopped. This does not make two copies see each other's System V
+after 10 seconds: the start then ends with `PANPAK-E2012`, which says that another copy of the app holds it or that Panpak
+is updating, repairing or removing it, and what to do; a start from the desktop is told in a notification, like any start that Panpak stopped. This does not make two copies see each other's System V
 IPC objects: that depends on the IPC namespace (§9.2). With `x11 = true` the namespace is shared and,
 for example, a Qt single-instance guard works; without it each copy has its own and both start (known limit).
 
