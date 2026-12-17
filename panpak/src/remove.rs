@@ -978,8 +978,16 @@ pub fn lock_no_copies(id: &str, what: &str) -> Result<std::fs::File> {
             format!("cannot use the runtime folder of {id}: {e}"),
         )
     })?;
+    let running = || {
+        coded(ErrorCode::E2002, format!("a copy of {id} is running: close it (all its windows and background processes) and run the command again; {what} was not done"))
+    };
     match rt_app.lock_file(OsStr::new("lock")) {
-        Ok(Some(f)) => Ok(f),
+        // A copy that a runtime before the short folder name started holds only the lock of that time.
+        Ok(Some(f)) => match panpak_core::stalelocks::old_copy_alive(&runtime, id) {
+            Ok(false) => Ok(f),
+            Ok(true) => Err(running()),
+            Err(e) => Err(coded(ErrorCode::E2002, format!("cannot take the lock of {id}: {e:#}"))),
+        },
         Ok(None) => Err(coded(ErrorCode::E2002, format!("a copy of {id} is running: close it (all its windows and background processes) and run the command again; {what} was not done"))),
         Err(e) => Err(coded(ErrorCode::E2002, format!("cannot take the lock of {id}: {e}"))),
     }

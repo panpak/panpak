@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The folders of an app in the isolated view that its copies share: `/dev/shm` (a folder in
-//! `$XDG_RUNTIME_DIR/panpak/<id>/`) and the folder for large temporary files, `TMPDIR`
+//! `$XDG_RUNTIME_DIR/panpak/<h>/` (`app_runtime_dir`)) and the folder for large temporary files, `TMPDIR`
 //! (`~/.cache/panpak/.tmp/<id>` on disk, outside the cache of the app; `/var/tmp` in the view). The copies of the same app that
 //! run at the same time share them (their lock files, local sockets and shared memory names meet), no
 //! other app does. `/tmp` itself is not shared: each copy has a tmpfs with a size cap.
@@ -111,13 +111,15 @@ pub fn early_lock(runtime_dir: &Path, app_id: &str) -> Result<File> {
 }
 
 /// Prepare `disk_tmp` and `shm`, take the lock and, when no other copy holds it, empty them. `early` is the
-/// lock from `early_lock` if there is one.
+/// lock from `early_lock` if there is one. `older_copy`: a copy that holds only the lock of older runtimes is alive, so the
+/// folders are not emptied.
 pub fn prepare(
     base: &Path,
     disk_tmp: &Path,
     shm: &Path,
     marker: &Path,
     early: Option<File>,
+    older_copy: bool,
 ) -> Result<Shared> {
     private_dir(base)?;
     let lock = match early {
@@ -133,7 +135,7 @@ pub fn prepare(
     let (tmp, shm) = (disk_tmp.to_path_buf(), shm.to_path_buf());
     // Alone: the exclusive lock is ours, nobody else is in the folders, so empty them. The others
     // wait on the shared lock below until this is done.
-    let alone = flock(&lock, libc::LOCK_EX | libc::LOCK_NB);
+    let alone = !older_copy && flock(&lock, libc::LOCK_EX | libc::LOCK_NB);
     let stale = alone && fs::symlink_metadata(marker).is_ok();
     if alone {
         reset(&tmp)?;
@@ -230,7 +232,7 @@ mod tests {
         fs::write(base.join("shm/old"), b"x").unwrap();
         std::os::unix::fs::symlink("/etc", disk.join("link")).unwrap();
         let mark = base.with_extension("in-use");
-        let a = prepare(&base, &disk, &base.join("shm"), &mark, None).unwrap();
+        let a = prepare(&base, &disk, &base.join("shm"), &mark, None, false).unwrap();
         assert!(!a.stale, "no mark: the last run ended normally");
         assert!(
             !a.disk_tmp.join("qipc_stale").exists()
@@ -243,17 +245,17 @@ mod tests {
         );
         fs::write(a.disk_tmp.join("qipc_live"), b"x").unwrap();
         // A second copy (another open file description, so a real second holder) keeps the files.
-        let b = prepare(&base, &disk, &base.join("shm"), &mark, None).unwrap();
+        let b = prepare(&base, &disk, &base.join("shm"), &mark, None, false).unwrap();
         assert!(b.disk_tmp.join("qipc_live").exists());
         assert!(!b.stale);
         assert_eq!(a.disk_tmp, b.disk_tmp);
         drop(a);
         // One copy is still alive: nothing is emptied.
-        let c = prepare(&base, &disk, &base.join("shm"), &mark, None).unwrap();
+        let c = prepare(&base, &disk, &base.join("shm"), &mark, None, false).unwrap();
         assert!(c.disk_tmp.join("qipc_live").exists());
         drop((b, c));
         // Nobody is alive any more: the next start empties the folders.
-        let d = prepare(&base, &disk, &base.join("shm"), &mark, None).unwrap();
+        let d = prepare(&base, &disk, &base.join("shm"), &mark, None, false).unwrap();
         assert!(!d.disk_tmp.join("qipc_live").exists());
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(
@@ -269,9 +271,9 @@ mod tests {
         // The mark: made at every start; a normal end removes it only for the last copy; a start with none alive
         // that finds it reports a stale run, and one that does not find it does not.
         let _ = fs::remove_file(&mark);
-        let x = prepare(&base, &disk, &base.join("shm"), &mark, None).unwrap();
+        let x = prepare(&base, &disk, &base.join("shm"), &mark, None, false).unwrap();
         assert!(mark.exists() && !x.stale);
-        let y = prepare(&base, &disk, &base.join("shm"), &mark, None).unwrap();
+        let y = prepare(&base, &disk, &base.join("shm"), &mark, None, false).unwrap();
         let locks = base.with_extension("locks");
         let _ = fs::remove_dir_all(&locks);
         fs::create_dir_all(&locks).unwrap();
@@ -310,8 +312,8 @@ mod tests {
         drop((x, y));
         // An end that is not normal (the app crashed, the runtime saw no clean status) still clears the lock files, and keeps the mark.
         let (p, q) = (
-            prepare(&base, &disk, &base.join("shm"), &mark, None).unwrap(),
-            prepare(&base, &disk, &base.join("shm"), &mark, None).unwrap(),
+            prepare(&base, &disk, &base.join("shm"), &mark, None, false).unwrap(),
+            prepare(&base, &disk, &base.join("shm"), &mark, None, false).unwrap(),
         );
         fs::write(&lockfile, b"2\nqbittorrent\nhost\n\n0123-4567\n").unwrap();
         fs::write(locks.join("notes.txt"), b"2\nmy notes\nabout locks\n").unwrap();
@@ -326,13 +328,13 @@ mod tests {
         drop(q);
         let _ = fs::remove_file(&mark);
         let _ = fs::remove_dir_all(&locks);
-        let z = prepare(&base, &disk, &base.join("shm"), &mark, None).unwrap();
+        let z = prepare(&base, &disk, &base.join("shm"), &mark, None, false).unwrap();
         assert!(!z.stale);
         drop(z); // killed: nothing removed the mark
-        let w = prepare(&base, &disk, &base.join("shm"), &mark, None).unwrap();
+        let w = prepare(&base, &disk, &base.join("shm"), &mark, None, false).unwrap();
         assert!(w.stale, "the mark was left: the run did not end normally");
         drop(w);
-        let v = prepare(&base, &disk, &base.join("shm"), &mark, None).unwrap();
+        let v = prepare(&base, &disk, &base.join("shm"), &mark, None, false).unwrap();
         assert!(v.stale);
         drop(v);
         let _ = fs::remove_file(&mark);

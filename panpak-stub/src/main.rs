@@ -3326,7 +3326,10 @@ fn real_main() -> Result<()> {
             .map(PathBuf::from)
             .filter(|p| p.is_absolute())
         {
-            if let Some(longest) = longest_socket(&rt, &man) {
+            panpak_core::stalelocks::claim_app_runtime_dir(&rt, &man.app.id)?;
+            let wayland = std::env::var("WAYLAND_DISPLAY").ok();
+            if let Some(longest) = longest_socket(&rt, man.permissions.as_ref(), wayland.as_deref())
+            {
                 sockets_fit(&rt, &man.app.id, longest)?;
             }
         }
@@ -4489,6 +4492,8 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
                 }),
                 &panpak_core::stalelocks::in_use_marker(dirs),
                 ctx.early_lock.as_ref().and_then(|f| f.try_clone().ok()),
+                // A copy that a runtime before the short folder name started (an update of Panpak while the app runs) uses the same /tmp and /dev/shm.
+                panpak_core::stalelocks::old_copy_alive(rt, &ctx.man.app.id).unwrap_or(true),
             ) {
                 Ok(s) => Some(s),
                 Err(e) => {
@@ -4884,17 +4889,19 @@ fn wayland_context(ctx: &ViewStart) -> Option<WaylandContext> {
 /// `/proxy-<8 hex>/real` (the router, `/router-2.sock`, and the bus, `/dbus-<8 hex>/.bus` and `a11y`, are shorter); and `/wayland-<pid>`, made when the
 /// compositor's socket is there (a process id has at most 7 digits). The longest of those that this start makes, or `None`. The opener of addresses
 /// (`/open.<pid>.sock`) is not counted: when its socket does not fit, only that channel is off (`open_channel`).
-fn longest_socket(runtime: &Path, man: &panpak_core::Manifest) -> Option<usize> {
+fn longest_socket(
+    runtime: &Path,
+    perms: Option<&panpak_core::Permissions>,
+    wayland_display: Option<&str>,
+) -> Option<usize> {
     use std::os::unix::fs::FileTypeExt;
-    let perms = man.permissions.as_ref();
     let layer = !panpak_core::allows_session_bus(perms)
         && panpak_core::dbus::session_bus_path().is_some()
         && runtime.join("bus").exists();
-    let wayland = std::env::var("WAYLAND_DISPLAY")
-        .ok()
+    let wayland = wayland_display
         .filter(|w| !w.is_empty())
         .and_then(|w| {
-            panpak_core::implied_sockets(None, Some(runtime), Some(&w))
+            panpak_core::implied_sockets(None, Some(runtime), Some(w))
                 .into_iter()
                 .next()
         })
@@ -9433,6 +9440,20 @@ mod tests {
         );
         assert_eq!(r("/h/.local/share/panpak/trees/abc/x"), None);
         assert_eq!(r("keyfile"), None);
+    }
+
+    #[test]
+    fn the_wayland_socket_of_the_compositor_counts_in_the_longest_socket() {
+        let rt = tmpdir("wl-longest");
+        // No bus in this runtime folder: no D-Bus layer, so only Wayland can count.
+        assert_eq!(longest_socket(&rt, None, Some("wayland-0")), None);
+        let _compositor = std::os::unix::net::UnixListener::bind(rt.join("wayland-0")).unwrap();
+        assert_eq!(
+            longest_socket(&rt, None, Some("wayland-0")),
+            Some("/wayland-4194304".len())
+        );
+        assert_eq!(longest_socket(&rt, None, None), None);
+        assert_eq!(longest_socket(&rt, None, Some("")), None);
     }
 
     #[test]

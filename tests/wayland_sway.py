@@ -13,7 +13,7 @@ runtime folder of its own, with a Sway of its own.
    socket it was given: the ordinary ones (`wl_compositor`, `xdg_wm_base`) are there and the privileged ones are not.
 3. While the app runs, the compositor sees a context for it (`panpak.<id>`): Sway hides the privileged globals only from
    connections that have one, so the difference of 2 is the proof.
-4. A second socket in the runtime folder (`panpak/<id>/wayland-*`) exists while the app runs and is gone after.
+4. A second socket in the runtime folder (`panpak/<h>/wayland-<pid>`) exists while the app runs and is gone after.
 """
 import json
 import os

@@ -32,9 +32,14 @@
   `$XDG_RUNTIME_DIR/panpak/<id>`: it holds the sockets of the app's starts, and a socket path has at most 107 bytes, so the length of the id
   no longer counts. With the id in the path, the Wayland socket of the security context (`wayland-<pid>-<nanoseconds>`) did not fit with an id
   of 50 characters or more, and the app then got the normal Wayland socket, with a warning; it is now `wayland-<pid>` in the short folder. Copies
-  of an app started before the update and after it use different folders until the older ones end (two routers, two locks of the copies). A
-  runtime folder too long for the sockets that a start makes (more than 42 bytes with `printing`, 47 without, when the start makes the sockets
-  of the bus or of Wayland) is refused before anything is made, with the new code `PANPAK-E3004`, whose first line is "The sockets that Panpak
+  of an app started before the update and after it use different folders until the older ones end (two routers, two locks of the copies): the
+  commands that need no copy to run (`remove`, `update`, `repair`, the collection, the checks in the background, the emptying of the cache, `data
+  unlock`) and a new start that would empty the shared `/tmp` and `/dev/shm` look at the lock of the older runtimes too, so an update of Panpak
+  while an app runs does not make its copy unseen. A `panpak` command older than the runtime that started a copy looks only at the old lock and
+  does not see that copy. The first start of an app in the view writes its id in the file `id` of its folder and a start of another id that gives the
+  same name is refused, so two apps never share the folder. A
+  runtime folder too long for the sockets that a start makes (more than 42 bytes with the sockets of the bus and `printing`, 47 with the
+  sockets of the bus without it, 51 with only the socket of Wayland) is refused before anything is made, with the new code `PANPAK-E3004`, whose first line is "The sockets that Panpak
   makes for this app do not fit in 107 bytes: the path of the runtime folder of your session (XDG_RUNTIME_DIR) is too long." and whose second
   line says how to set a shorter one (translated). Before, such a start failed later, socket by socket. Tests:
   `the_sockets_of_a_start_fit_in_107_bytes_or_the_start_is_refused`, `the_folder_of_an_app_in_the_runtime_folder_has_a_fixed_length_name`.

@@ -250,6 +250,8 @@ entry. A link put in place of a folder must not make the command delete somethin
   roots are 64 hex digits) so that a damaged or planted journal cannot name a path outside the store. A fuzz target
   (`fuzz_journal`) covers the parser. An install of the same id first finishes any interrupted removal.
 - A removal cannot run while a copy of the app is alive (the lock of the copies); the lock is held for the whole removal.
+  A copy that a runtime before the short folder name of PANPAK-FORMAT.md §9.2 started holds the lock where that runtime put it, and the removal looks
+  at that one too; a `panpak` command older than the runtime that started a copy does not see that copy.
   A start takes the shared lock of the copies before it reads anything of `apps/<id>` and checks again, once it has the
   lock, that the app is still installed: a start that comes in during a removal waits, then ends with `PANPAK-E2004` and
   does not run the app (tests/remove_race.py). Without bubblewrap the lock goes on to the app itself, so a copy is still seen.
@@ -1230,7 +1232,7 @@ Status of the project: pre-beta.
   followed: the stub refuses a source that is, or has above it, a link when it starts, but another program of the user, or another app that may write the
   folder that holds the source (an `rw` grant of a parent folder in another app, the folder of a file opened with `panpak open` when the grant lets the
   app rename it), can put a link there between that check and bubblewrap. Opening each source first and giving bubblewrap a descriptor (`--bind-fd`)
-  would close it; that needs bubblewrap 0.10, and Ubuntu 24.04 has 0.9.0. (2) The library path and the arguments of the loader name the store by its
+  would close it; that needs bubblewrap 0.10, and Ubuntu 24.04 has 0.9.0. (2) The library path and the arguments of the loader, and the arguments that a recorded start script puts before those of the app, name the store by its
   path in the home, which leads through the links of the private home: a running copy of the app can change them for a later copy of the same app, which then loads
   what the running copy chose. Both are copies of one app with the same permissions and the same private home; a later copy started with a file of
   `panpak open` has that file too, and the earlier copy can reach it this way. (3) A link whose mount a start does not make (a grant taken back, a file opened
@@ -1245,9 +1247,10 @@ Status of the project: pre-beta.
   makes), so no app starts in the view; the start ends with `PANPAK-E3003`, which says why and what to do, and `panpak doctor` names the case.
   systemd-logind puts the folder at `/run/user/<uid>`; a shell profile or a session script that sets it in the home makes this case. An app converted
   from an AppImage does not start there either, while its AppImage does. (8) The folder of an app in the runtime folder (its sockets, the lock of its
-  copies, the router) is named by 128 bits of a SHA-256 of its id (PANPAK-FORMAT.md §9.2), so that its sockets fit whatever the length of the id:
-  two apps would share it only with ids that give the same 128 bits, which no author can make on purpose. A runtime folder so long that the
-  sockets do not fit even then is refused with `PANPAK-E3004`.
+  copies, the router) is named by 128 bits of a SHA-256 of its id (PANPAK-FORMAT.md §9.2), so that its sockets fit whatever the length of the id.
+  Two ids give the same name only by a collision: about 2^128 work to match the id of another author, about 2^64 for two ids that one author
+  chooses. The first start of an app in the view writes its id in the folder, and a start of another id is refused, so two apps never share the
+  folder (the router of one serving the other). A runtime folder so long that the sockets do not fit even then is refused with `PANPAK-E3004`.
 - **KL-33 An app with `gvfs` can write the folder of the installer when a share of it is mounted.** The folder of the
   installer (`~/.local/share/panpak`: the store, the trees, the packages and the state) is not in the view of any app,
   and Landlock refuses it. But an app with the permission `gvfs` asks `gvfsd`, a process of the session that the sandbox
