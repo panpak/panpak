@@ -68,10 +68,20 @@ fuzz_target!(|data: &[u8]| {
                 let line = panpak_core::updinfo::shown(u);
                 match panpak_core::updinfo::parse(u) {
                     Ok(info) => {
-                        assert!(u.len() <= panpak_core::updinfo::MAX_LEN && u.bytes().all(|b| (0x21..=0x7e).contains(&b)));
+                        assert!(
+                            u.len() <= panpak_core::updinfo::MAX_LEN
+                                && u.bytes().all(|b| (0x21..=0x7e).contains(&b))
+                        );
                         match info {
-                            panpak_core::updinfo::UpdateInfo::Zsync { url } => assert!(url.starts_with("https://")),
-                            panpak_core::updinfo::UpdateInfo::GithubReleasesZsync { owner, repo, tag, file } => {
+                            panpak_core::updinfo::UpdateInfo::Zsync { url } => {
+                                assert!(url.starts_with("https://"))
+                            }
+                            panpak_core::updinfo::UpdateInfo::GithubReleasesZsync {
+                                owner,
+                                repo,
+                                tag,
+                                file,
+                            } => {
                                 for n in [&owner, &repo, &tag, &file] {
                                     assert!(!n.contains('/') && !n.starts_with('.'));
                                 }
