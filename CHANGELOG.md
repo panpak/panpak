@@ -14,6 +14,7 @@
     refusing the whole record, and says so at each start (record version 3: every record is made again once, at the next start).
   - A converted tree that carries an old glibc runs on the system's glibc family when the system's is not older, is enough for the entry and the
     libraries of the tree, and no program of the tree names the tree's loader (Cura 5.14; GIMP 3.2 keeps its own).
+    The check has count bounds; past one the tree keeps its glibc and `doctor` says so.
 
 - **The row of `audio` and `panpak doctor` say that the sound server can load components outside the sandbox** (THREAT-MODEL.md KL-30).
   The description of `audio` adds: "Through the sound system it can also add components that run outside the protection of Panpak."

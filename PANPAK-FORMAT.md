@@ -2397,10 +2397,12 @@ here, so that they can go together with `convert`:
   `GLIBC_PRIVATE` (it belongs to the build of that glibc, as `libc_malloc_debug.so.0`), are left out and come from the system
   when it has them; the other libraries come from the tree. The reason: an AppImage carries an old glibc for old systems (Cura 5.14.1 carries
   2.35 with its loader in `runtime/compat`, and its `AppRun.env` names 2.35 as the version below which its `AppRun` uses them), and its newer libraries can ask more of it than it has
-  (its `libpython3.12` asks `GLIBC_2.38`). Otherwise, when a file cannot be read, or past 8192 files read, 200 000 entries seen or 2 seconds,
-  the tree stays in world B. Not read: the other programs of the tree (a program that asks more than the system has fails as it would in
-  world B), and a start script that runs the tree's loader by its path itself (an `AppRun` that does so on a system newer than its glibc is
-  not covered). A built package never carries a glibc outside `.panpak/glibc/`.
+  (its `libpython3.12` asks `GLIBC_2.38`). Otherwise, or when a file cannot be read, the tree stays in world B. The check has bounds
+  that are counts, never a time, so its result does not depend on the speed of the disk: 8192 executable files or libraries read, 200 000
+  files and folders seen, 4096 version needs in one file. Past one, the tree keeps its glibc, as before the check existed, and `doctor` says
+  which bound was passed. Read for the versions: the entry and the libraries of the inventory of the tree (§7), not every program of the
+  tree. Not covered: a start script that runs the tree's loader by its path itself (an `AppRun` that does so on a system newer than its
+  glibc). A built package never carries a glibc outside `.panpak/glibc/`.
 
 - **The start without the isolated view.** On a system where the isolated view does not work, a converted package is the only one that starts
   (§9.2, layer 3), and only without isolation, as the AppImage it comes from runs: Gate 1, a converted app is never worse off than its

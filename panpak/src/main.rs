@@ -5809,6 +5809,11 @@ impl AppImageVersions {
     }
 }
 
+/// The line of `doctor` when the check of a converted tree's own glibc passed a bound (PANPAK-FORMAT.md §7.9): the app starts as before the check.
+fn glibc_bound_note(what: &str) -> String {
+    format!("NOTE glibc: the check whether this app can use the glibc of the system stopped at a bound ({what}); it starts with the glibc it carries (PANPAK-FORMAT.md §7.9)")
+}
+
 /// `bin/.panpak-exec`: runs `entry` with the fixed arguments of `Exec=` (each already quoted for sh) and the person's, with `APPDIR` set to the root
 /// of the tree as the AppImage launcher sets it.
 fn exec_wrapper(entry: &str, quoted: &[String]) -> String {
@@ -9603,7 +9608,12 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
                 let host = panpak_core::abi::host_libs();
                 // From the tree, the same inventory as the stub's start (a converted tree may leave its glibc out, PANPAK-FORMAT.md §7.9).
                 let bundled = if let Some(t) = tree_fs.as_ref().filter(|_| installed) {
-                    panpak_core::abi::bundled_for_start(t, &man, &host)
+                    let (bundled, bound) =
+                        panpak_core::abi::bundled_for_start_with_bound(t, &man, &host);
+                    if let Some(what) = bound {
+                        println!("{}", glibc_bound_note(&what));
+                    }
+                    bundled
                 } else {
                     panpak_core::abi::bundled_libs_from_entries(&entries)
                 };
@@ -12241,6 +12251,17 @@ mod tests {
         fs::write(meta.join("org.big.metainfo.xml"), big).unwrap();
         assert_eq!(appstream_version(&dir, Some("org.big.desktop")), None);
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_note_of_a_passed_glibc_bound_names_it_and_the_glibc_kept() {
+        let n = glibc_bound_note("more than 8192 executable files");
+        assert!(n.starts_with("NOTE glibc: "), "{n}");
+        assert!(
+            n.contains("(more than 8192 executable files)")
+                && n.contains("starts with the glibc it carries"),
+            "{n}"
+        );
     }
 
     #[test]

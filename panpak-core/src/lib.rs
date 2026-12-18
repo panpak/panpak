@@ -63,7 +63,7 @@ mod view;
 pub mod wayland;
 pub use elfsym::{
     elf_soname, glibc_asks, glibc_needed, glibc_version_number, parse_syms, read_elf_info,
-    sym_hash, version_number, ElfInfo, ElfSyms, Needed,
+    sym_hash, version_number, ElfInfo, ElfSyms, Needed, TooManyVersionNeeds, MAX_VERSION_NEEDS,
 };
 pub use errors::{code_of, coded, render, ErrorCode, PanpakError};
 pub use layout::{
@@ -5030,16 +5030,34 @@ pub mod abi {
     /// (an AppImage that carries one for older systems, as Cura's): its glibc family is left out, with every library of the tree that asks
     /// `GLIBC_PRIVATE` (it belongs to the build of that glibc), when the glibc of the system is not older than the tree's, defines every
     /// `GLIBC_x.y` that the entry and the other libraries of the tree ask, and no program of the tree names an interpreter inside the tree (GIMP
-    /// 3.2's do: they would run the tree's loader with the system's libc). Otherwise, or when a bound is passed or a file cannot be read, the
-    /// tree keeps it (world B, §7).
+    /// 3.2's do: they would run the tree's loader with the system's libc). Otherwise the tree keeps it (world B, §7).
     pub fn bundled_for_start(
         tree: &crate::treefs::Tree,
         man: &crate::Manifest,
         host: &HashMap<String, PathBuf>,
     ) -> HashMap<String, PathBuf> {
+        bundled_for_start_with_bound(tree, man, host).0
+    }
+
+    /// `bundled_for_start`, and the bound of the check that was passed, if one was: then the tree keeps its glibc, as before the check existed,
+    /// and `doctor` says so. The bounds are counts, never a time, so the result does not depend on the speed of the disk.
+    pub fn bundled_for_start_with_bound(
+        tree: &crate::treefs::Tree,
+        man: &crate::Manifest,
+        host: &HashMap<String, PathBuf>,
+    ) -> (HashMap<String, PathBuf>, Option<String>) {
+        start_inventory(tree, man, host, GLIBC_CHECK_BOUNDS)
+    }
+
+    fn start_inventory(
+        tree: &crate::treefs::Tree,
+        man: &crate::Manifest,
+        host: &HashMap<String, PathBuf>,
+        bounds: GlibcBounds,
+    ) -> (HashMap<String, PathBuf>, Option<String>) {
         let mut bundled = bundled_libs(tree);
         if man.origin.is_none() || !bundled.contains_key("libc.so.6") {
-            return bundled;
+            return (bundled, None);
         }
         let numbers = |v: String| {
             v.split('.')
@@ -5056,43 +5074,56 @@ pub mod abi {
             .and_then(|r| crate::host::glibc_of_file(&tree.root().join(r)))
             .and_then(numbers);
         let (Some(system), Some(carried)) = (system, carried) else {
-            return bundled;
+            return (bundled, None);
         };
         if system < carried {
-            return bundled;
+            return (bundled, None);
         }
-        let deadline = std::time::Instant::now() + GLIBC_CHECK_MAX_TIME;
-        if let Some(private) = glibc_of_system_fits(
-            tree,
-            &man.app.entry,
-            &bundled,
-            &system,
-            GLIBC_CHECK_MAX_FILES,
-            deadline,
-        ) {
-            bundled.retain(|n, _| !is_glibc_name(n) && !private.contains(n));
+        match glibc_of_system_fits(tree, &man.app.entry, &bundled, &system, bounds) {
+            Fit::Yes(private) => {
+                bundled.retain(|n, _| !is_glibc_name(n) && !private.contains(n));
+                (bundled, None)
+            }
+            Fit::No => (bundled, None),
+            Fit::Bound(what) => (bundled, Some(what)),
         }
-        bundled
     }
 
-    /// The most files `glibc_of_system_fits` reads or looks at, and the most time it takes; past either the tree keeps its glibc.
-    const GLIBC_CHECK_MAX_FILES: usize = 8192;
-    const GLIBC_CHECK_MAX_ENTRIES: usize = 200_000;
-    const GLIBC_CHECK_MAX_TIME: std::time::Duration = std::time::Duration::from_secs(2);
+    /// The bounds of `glibc_of_system_fits`: files read, entries of folders seen (the version needs of one file are bounded by
+    /// `MAX_VERSION_NEEDS`). Past one the tree keeps its glibc.
+    #[derive(Clone, Copy)]
+    struct GlibcBounds {
+        files: usize,
+        entries: usize,
+    }
+    const GLIBC_CHECK_BOUNDS: GlibcBounds = GlibcBounds {
+        files: 8192,
+        entries: 200_000,
+    };
+
+    #[derive(Debug, PartialEq)]
+    enum Fit {
+        /// The system's glibc is enough; the names of the libraries that ask `GLIBC_PRIVATE`.
+        Yes(std::collections::HashSet<String>),
+        /// It is not, or a file cannot be read.
+        No,
+        /// A bound was passed; which one.
+        Bound(String),
+    }
 
     /// Whether a tree that carries a glibc can run on the system's (`system`, the numbers of its highest `GLIBC_x.y`): no executable file of the
-    /// tree names an interpreter inside it, and `entry` and the libraries of the tree other than its glibc ask no higher version, all read within
-    /// the bounds. `Some` with the names of the libraries that ask `GLIBC_PRIVATE` (they go with the family), `None` when the tree keeps its glibc.
+    /// tree names an interpreter inside it, and `entry` and the libraries of the tree other than its glibc ask no higher version.
     fn glibc_of_system_fits(
         tree: &crate::treefs::Tree,
         entry: &str,
         bundled: &HashMap<String, PathBuf>,
         system: &[u32],
-        max_files: usize,
-        deadline: std::time::Instant,
-    ) -> Option<std::collections::HashSet<String>> {
-        if names_loader_in_tree(tree, max_files, GLIBC_CHECK_MAX_ENTRIES, deadline)? {
-            return None;
+        bounds: GlibcBounds,
+    ) -> Fit {
+        match names_loader_in_tree(tree, bounds) {
+            Err(f) => return f,
+            Ok(true) => return Fit::No,
+            Ok(false) => {}
         }
         let mut files: Vec<(Option<&String>, PathBuf)> = bundled
             .iter()
@@ -5100,46 +5131,57 @@ pub mod abi {
             .map(|(n, p)| (Some(n), p.clone()))
             .collect();
         files.push((None, PathBuf::from(entry)));
-        if files.len() > max_files {
-            return None;
+        if files.len() > bounds.files {
+            return Fit::Bound(format!("more than {} libraries", bounds.files));
         }
         let mut private = std::collections::HashSet::new();
         for (name, rel) in files {
-            if std::time::Instant::now() > deadline {
-                return None;
-            }
             // The real path of the file, with no link on the way (the tree is the runtime's, read-only to the app).
-            let real = tree.real_path(&rel).ok()?;
-            let (need, asks_private) = crate::glibc_asks(&tree.root().join(real)).ok()?;
+            let Ok(real) = tree.real_path(&rel) else {
+                return Fit::No;
+            };
+            let (need, asks_private) = match crate::glibc_asks(&tree.root().join(real)) {
+                Ok(a) => a,
+                Err(e) if e.downcast_ref::<crate::TooManyVersionNeeds>().is_some() => {
+                    return Fit::Bound(format!(
+                        "{} asks more than {} versions",
+                        rel.display(),
+                        crate::MAX_VERSION_NEEDS
+                    ))
+                }
+                Err(_) => return Fit::No,
+            };
             if need.is_some_and(|v| v.as_slice() > system) {
-                return None;
+                return Fit::No;
             }
             if asks_private {
-                private.insert(name?.clone());
+                let Some(name) = name else {
+                    return Fit::No;
+                };
+                private.insert(name.clone());
             }
         }
-        Some(private)
+        Fit::Yes(private)
     }
 
     /// Whether an executable regular file of the tree names an interpreter inside the tree (`/t/...`, or a relative path): such a program runs the
-    /// loader of the tree. Only files with an execute bit are read (the kernel runs no other), without following links. `None` past a bound.
-    fn names_loader_in_tree(
-        tree: &crate::treefs::Tree,
-        max_files: usize,
-        max_entries: usize,
-        deadline: std::time::Instant,
-    ) -> Option<bool> {
+    /// loader of the tree. Only files with an execute bit are read (the kernel runs no other), without following links. `Err` with the result
+    /// to give past a bound or when a folder or a file cannot be read.
+    fn names_loader_in_tree(tree: &crate::treefs::Tree, bounds: GlibcBounds) -> Result<bool, Fit> {
         use std::os::unix::fs::PermissionsExt;
         let (mut read, mut seen) = (0usize, 0usize);
         let mut stack = vec![PathBuf::new()];
         while let Some(dir) = stack.pop() {
-            for n in tree.read_dir(&dir).ok()? {
+            for n in tree.read_dir(&dir).map_err(|_| Fit::No)? {
                 seen += 1;
-                if seen > max_entries || std::time::Instant::now() > deadline {
-                    return None;
+                if seen > bounds.entries {
+                    return Err(Fit::Bound(format!(
+                        "more than {} files and folders",
+                        bounds.entries
+                    )));
                 }
                 let rel = dir.join(&n);
-                let m = tree.symlink_metadata(&rel).ok()?;
+                let m = tree.symlink_metadata(&rel).map_err(|_| Fit::No)?;
                 if m.is_dir() {
                     stack.push(rel);
                     continue;
@@ -5148,18 +5190,21 @@ pub mod abi {
                     continue;
                 }
                 read += 1;
-                if read > max_files {
-                    return None;
+                if read > bounds.files {
+                    return Err(Fit::Bound(format!(
+                        "more than {} executable files",
+                        bounds.files
+                    )));
                 }
-                let f = tree.open_regular_nofollow(&rel).ok()?;
-                if let Some(i) = crate::interp::read(&f).ok()? {
+                let f = tree.open_regular_nofollow(&rel).map_err(|_| Fit::No)?;
+                if let Some(i) = crate::interp::read(&f).map_err(|_| Fit::No)? {
                     if crate::interp::in_tree(&i.path) || !i.path.starts_with(b"/") {
-                        return Some(true);
+                        return Ok(true);
                     }
                 }
             }
         }
-        Some(false)
+        Ok(false)
     }
 
     #[cfg(test)]
@@ -5223,23 +5268,33 @@ pub mod abi {
             assert!(bundled_for_start(&tree, &man(true), &HashMap::new()).contains_key("libc.so.6"));
 
             let bundled = bundled_libs(&tree);
-            let far = std::time::Instant::now() + std::time::Duration::from_secs(60);
+            let wide = GLIBC_CHECK_BOUNDS;
+            let fits = |entry: &str, system: &[u32], bounds| {
+                glibc_of_system_fits(&tree, entry, &bundled, system, bounds)
+            };
             // A system older than what the program asks: kept (the program of this machine asks at least GLIBC_2.2.5).
-            assert!(
-                glibc_of_system_fits(&tree, "bin/app", &bundled, &[2, 50], 8192, far).is_some()
-            );
-            assert!(glibc_of_system_fits(&tree, "bin/app", &bundled, &[2, 0], 8192, far).is_none());
-            // Past the most files, or past the time: kept.
-            assert!(glibc_of_system_fits(&tree, "bin/app", &bundled, &[2, 50], 0, far).is_none());
-            let past = std::time::Instant::now() - std::time::Duration::from_secs(1);
-            assert!(
-                glibc_of_system_fits(&tree, "bin/app", &bundled, &[2, 50], 8192, past).is_none()
-            );
-            assert_eq!(names_loader_in_tree(&tree, 8192, 0, far), None);
-            // An entry that cannot be read: kept.
-            assert!(
-                glibc_of_system_fits(&tree, "bin/missing", &bundled, &[2, 50], 8192, far).is_none()
-            );
+            assert!(matches!(fits("bin/app", &[2, 50], wide), Fit::Yes(_)));
+            assert_eq!(fits("bin/app", &[2, 0], wide), Fit::No);
+            // An entry that cannot be read: kept, and no bound is said.
+            assert_eq!(fits("bin/missing", &[2, 50], wide), Fit::No);
+            // A bound passed: the tree keeps its glibc, as before the check, and the bound is said (doctor shows it). Counts only, never a time.
+            for bounds in [
+                GlibcBounds {
+                    files: 0,
+                    entries: 200_000,
+                },
+                GlibcBounds {
+                    files: 8192,
+                    entries: 0,
+                },
+            ] {
+                assert!(matches!(fits("bin/app", &[2, 50], bounds), Fit::Bound(_)));
+                let (start, said) = start_inventory(&tree, &man(true), &host, bounds);
+                assert!(start.contains_key("libc.so.6"), "{start:?}");
+                assert!(said.is_some());
+            }
+            let (start, said) = start_inventory(&tree, &man(true), &host, wide);
+            assert!(!start.contains_key("libc.so.6") && said.is_none());
 
             // A library outside the family that asks GLIBC_PRIVATE belongs to the build of the tree's glibc: it goes with the family.
             if let Some(private) = find("libc_malloc_debug.so.0") {
@@ -5273,7 +5328,7 @@ pub mod abi {
                 )
                 .unwrap();
                 let tree = crate::treefs::Tree::open(&dir).unwrap();
-                assert_eq!(names_loader_in_tree(&tree, 8192, 200_000, far), Some(true));
+                assert_eq!(names_loader_in_tree(&tree, wide), Ok(true));
                 assert!(bundled_for_start(&tree, &man(true), &host).contains_key("libc.so.6"));
                 // Without its execute bit the kernel runs no such file: not counted.
                 std::fs::set_permissions(
@@ -5281,7 +5336,7 @@ pub mod abi {
                     std::os::unix::fs::PermissionsExt::from_mode(0o644),
                 )
                 .unwrap();
-                assert_eq!(names_loader_in_tree(&tree, 8192, 200_000, far), Some(false));
+                assert_eq!(names_loader_in_tree(&tree, wide), Ok(false));
             } else {
                 eprintln!("part skipped: the true program has another interpreter");
             }
