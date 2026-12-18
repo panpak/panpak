@@ -502,6 +502,17 @@ def main():
     bad_manifest("invalid-entry-dotdot.panpak", manifest(entry="../../bin/sh"), "app.entry", code="PANPAK-E0007")
     bad_manifest("invalid-entry-abs.panpak", manifest(entry="/bin/sh"), "app.entry", code="PANPAK-E0007")
     bad_manifest("invalid-abi-name.panpak", manifest(extra='[abi]\nneeds = ["../../x"]\n'), "abi.needs", code="PANPAK-E0007")
+    # where the original AppImage is updated (section 3.1.15)
+    def origin(info):
+        return ('[origin]\nconverted_from = "A.AppImage"\nversion = "1"\nsha256 = "' + "a" * 64 + '"\nsigned_by_upstream = false\n'
+                f'update_info = "{info}"\n')
+    for fname, info in [("gh", "gh-releases-zsync|o|r|latest|A-*.AppImage.zsync"), ("zsync", "zsync|https://example.org/A.zsync"),
+                        ("other-type", "pling-v1-zsync|1234|A*.AppImage")]:
+        put(f"valid-origin-update-info-{fname}.panpak", assemble(STUB, encode_index(*std_index()[:2]), manifest(extra=origin(info)), blobs=std_index()[2]), True)
+    for fname, info in [("tag-dot", "gh-releases-zsync|o|r|..|A.zsync"), ("http", "zsync|http://example.org/A.zsync"),
+                        ("port", "zsync|https://example.org:8443/A.zsync"), ("ip", "zsync|https://127.0.0.1/A.zsync"),
+                        ("one-field", "guess")]:
+        bad_manifest(f"invalid-origin-update-info-{fname}.panpak", manifest(extra=origin(info)), "origin.update_info", code="PANPAK-E0007")
     # launch fields and home paths (PANPAK-FORMAT.md section 3.1.2)
     put("valid-launch-home.panpak", assemble(STUB, encode_index(*std_index()[:2]), manifest(extra=(
         '[permissions]\naudio = true\nnetwork = true\nnetwork_allow_tcp = [2658]\nnetwork_bind_tcp = [2658]\n'

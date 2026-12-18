@@ -602,6 +602,41 @@
   ],
   "ok": false
  },
+ "invalid-origin-update-info-http.panpak": {
+  "code": "PANPAK-E0007",
+  "err": [
+   "origin.update_info"
+  ],
+  "ok": false
+ },
+ "invalid-origin-update-info-ip.panpak": {
+  "code": "PANPAK-E0007",
+  "err": [
+   "origin.update_info"
+  ],
+  "ok": false
+ },
+ "invalid-origin-update-info-one-field.panpak": {
+  "code": "PANPAK-E0007",
+  "err": [
+   "origin.update_info"
+  ],
+  "ok": false
+ },
+ "invalid-origin-update-info-port.panpak": {
+  "code": "PANPAK-E0007",
+  "err": [
+   "origin.update_info"
+  ],
+  "ok": false
+ },
+ "invalid-origin-update-info-tag-dot.panpak": {
+  "code": "PANPAK-E0007",
+  "err": [
+   "origin.update_info"
+  ],
+  "ok": false
+ },
  "invalid-printing-type.panpak": {
   "err": [
    "printing"
@@ -1031,6 +1066,18 @@
   "ok": true
  },
  "valid-multi.panpak": {
+  "err": [],
+  "ok": true
+ },
+ "valid-origin-update-info-gh.panpak": {
+  "err": [],
+  "ok": true
+ },
+ "valid-origin-update-info-other-type.panpak": {
+  "err": [],
+  "ok": true
+ },
+ "valid-origin-update-info-zsync.panpak": {
   "err": [],
   "ok": true
  },

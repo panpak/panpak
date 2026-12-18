@@ -36,6 +36,30 @@ class Fail(Exception):
     pass
 
 
+
+def update_info_ok(u):
+    """origin.update_info, section 3.1.15: a known type follows its rules; another type is kept."""
+    if not isinstance(u, str) or not 1 <= len(u.encode()) <= 1024 or not all(0x21 <= b <= 0x7E for b in u.encode()):
+        return False
+    f = u.split("|")
+    if len(f) < 2 or not re.fullmatch(r"[a-z0-9-]{1,32}", f[0]):
+        return False
+    if f[0] == "zsync":
+        if len(f) != 2 or not f[1].startswith("https://"):
+            return False
+        host = re.split(r"[/?#]", f[1][len("https://"):])[0]
+        labels = host.split(".")
+        return (len(labels) >= 2 and all(re.fullmatch(r"[A-Za-z0-9-]{1,63}", l) for l in labels)
+                and not labels[-1].isdigit())
+    if f[0] == "gh-releases-zsync":
+        if len(f) != 5:
+            return False
+        owner, repo, tag, file = f[1:]
+        ok = (all(re.fullmatch(r"[A-Za-z0-9._-]{1,100}", n) for n in (owner, repo, tag))
+              and re.fullmatch(r"[A-Za-z0-9._*+-]{1,200}", file) and file.endswith(".zsync"))
+        return bool(ok) and not any(n.startswith(".") for n in (owner, repo, tag, file))
+    return True
+
 def u16(b, o):
     if o + 2 > len(b):
         raise Fail("truncated index (u16)")
@@ -584,6 +608,8 @@ def check_fields(man):
             raise Fail("invalid manifest field origin.version")
         if not (isinstance(o.get("sha256"), str) and re.fullmatch(r"[0-9a-f]{64}", o["sha256"])):
             raise Fail("invalid manifest field origin.sha256")
+        if "update_info" in o and not update_info_ok(o["update_info"]):
+            raise Fail("invalid manifest field origin.update_info")
     url = man.get("update", {}).get("url")
     if url is not None and not (isinstance(url, str) and len(url.encode()) <= 2048 and all(0x20 < b != 0x7F for b in url.encode())):
         raise Fail("invalid manifest field update.url")

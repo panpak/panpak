@@ -391,9 +391,9 @@ in a script, a first install says whom it trusts: `--expect-key <key>` (the key 
 what the system lacks.
 
 To try Panpak with apps you already have, `panpak convert` turns an AppImage into a package signed by
-you. A conversion says what it is (`[origin]`: the file, its SHA-256, `signed_by_upstream = false`): it is the work of whoever converted it, not a package of the authors.
+you. A conversion says what it is (`[origin]`: the file, its SHA-256, `signed_by_upstream = false`, and where the author publishes updates of the AppImage when it says so): it is the work of whoever converted it, not a package of the authors.
 The converter can declare the permissions and the window class (so that the task bar shows the icon), the address it is updated from, and the package that it follows:
-`--permissions`, `--wm-class`, `--append`, `--update-url`, `--previous`; see [QUICKSTART.md](QUICKSTART.md).
+`--permissions`, `--wm-class`, `--append`, `--update-url`, `--update-info`, `--previous`; see [QUICKSTART.md](QUICKSTART.md).
 On a system where the isolated view does not work, a converted app is the only kind that starts, and only without isolation, as its AppImage would:
 it asks you at its first start (or `panpak allow <app-id>`; `panpak deny <app-id>` takes the consent away).
 

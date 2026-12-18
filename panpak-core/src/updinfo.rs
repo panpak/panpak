@@ -62,10 +62,18 @@ pub fn parse(s: &str) -> Result<UpdateInfo> {
             let Some(rest) = url.strip_prefix("https://") else {
                 bail!("the address of zsync must start with https://");
             };
+            // The host is a name of the DNS: no user, no port, no address of IP, nothing that a parser of addresses reads in another way.
             let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+            let labels: Vec<&str> = host.split('.').collect();
             ensure!(
-                !host.is_empty() && !host.contains('@'),
-                "the address of zsync must name a host, without a user"
+                labels.len() >= 2
+                    && labels.iter().all(|l| {
+                        !l.is_empty()
+                            && l.len() <= 63
+                            && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                    })
+                    && !labels[labels.len() - 1].bytes().all(|b| b.is_ascii_digit()),
+                "the host of the zsync address must be a name such as example.org, without a user, a port or an IP address"
             );
             Ok(UpdateInfo::Zsync { url: url.into() })
         }
@@ -144,8 +152,9 @@ pub fn read_section(head: &[u8]) -> Option<String> {
             let body = range(i)?;
             let body = &body[..body.len().min(MAX_LEN + 1)];
             let end = body.iter().position(|&b| b == 0).unwrap_or(body.len());
-            let text = std::str::from_utf8(&body[..end]).ok()?;
-            return (!text.is_empty()).then(|| text.to_string());
+            // Bytes that are not UTF-8 are kept as replacement characters, which `parse` refuses: the text is then named in the note.
+            let text = String::from_utf8_lossy(&body[..end]).into_owned();
+            return (!text.is_empty()).then_some(text);
         }
     }
     None
@@ -194,6 +203,13 @@ mod tests {
             "zsync|http://example.org/A.zsync",
             "zsync|https:///A.zsync",
             "zsync|https://user@example.org/A.zsync",
+            "zsync|https://example.org:443/A.zsync",
+            "zsync|https://127.0.0.1/A.zsync",
+            "zsync|https://[::1]/A.zsync",
+            "zsync|https://localhost/A.zsync",
+            "zsync|https://a\\b.org/A.zsync",
+            "zsync|https://ex%61mple.org/A.zsync",
+            "zsync|https://example..org/A.zsync",
             "zsync|https://example.org/A.zsync|more",
             "zsync|https://example.org/a b.zsync",
             "gh-releases-zsync|o|r|latest",
@@ -211,6 +227,13 @@ mod tests {
         }
         let long = format!("zsync|https://example.org/{}.zsync", "a".repeat(MAX_LEN));
         assert!(parse(&long).is_err());
+        // Exactly MAX_LEN bytes is accepted; a type of 33 bytes is not.
+        let head = "zsync|https://example.org/";
+        let exact = format!("{head}{}", "a".repeat(MAX_LEN - head.len()));
+        assert_eq!(exact.len(), MAX_LEN);
+        assert!(parse(&exact).is_ok());
+        assert!(parse(&format!("{}|x", "a".repeat(33))).is_err());
+        assert!(parse(&format!("{}|x", "a".repeat(32))).is_ok());
     }
 
     /// A small ELF64 head with the sections `.shstrtab` and, when given, `.upd_info`.
@@ -258,6 +281,9 @@ mod tests {
         assert_eq!(read_section(&elf_with(Some(&[0u8; 16]))), None);
         assert_eq!(read_section(&elf_with(None)), None);
         assert_eq!(read_section(b"not an elf"), None);
+        // Bytes that are not UTF-8 come back, and parse refuses them.
+        let got = read_section(&elf_with(Some(b"zsync|https://example.org/\xff.zsync\0"))).unwrap();
+        assert!(parse(&got).is_err());
         // A table that points past the end of what was read gives nothing, never a panic.
         let mut cut = elf_with(Some(b"zsync|https://example.org/A.zsync\0"));
         cut.truncate(cut.len() - 10);
@@ -293,7 +319,11 @@ mod tests {
         f[0x3C..0x3E].copy_from_slice(&(n as u16).to_le_bytes());
         let t = std::time::Instant::now();
         assert_eq!(read_section(&f), None);
-        assert!(t.elapsed() < std::time::Duration::from_secs(2), "{:?}", t.elapsed());
+        assert!(
+            t.elapsed() < std::time::Duration::from_secs(2),
+            "{:?}",
+            t.elapsed()
+        );
         f.extend_from_slice(&[0u8; 64]);
         f[0x3C..0x3E].copy_from_slice(&((n + 1) as u16).to_le_bytes());
         assert_eq!(read_section(&f), None);
