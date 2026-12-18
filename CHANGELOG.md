@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **A converted package keeps where the author of its AppImage publishes the updates** (PANPAK-FORMAT.md §3.1.15). `convert` reads the
+  `.upd_info` section of the runtime of the AppImage (`zsync|<https address>` or `gh-releases-zsync|<owner>|<repository>|<tag>|<file>`) and
+  writes it as `origin.update_info` in the signed manifest; `--update-info` gives it when the AppImage does not, and takes its place. A text out
+  of the rules is left out with a note (as `guess`, or a `zsync` address without `https://`, which some AppImages have). A Reader rejects a manifest with a malformed known type and keeps a type it does not know. `inspect`
+  shows the field; nothing follows it yet. It is the place where a later version reads the updates of a converted app, fixed before the format freezes.
+
 - **In the isolated view the copies of one app share `/tmp`** (PANPAK-FORMAT.md §9.4, THREAT-MODEL.md KL-13). `/tmp` was a new tmpfs of
   each copy, so a second start of LibreOffice did not find the pipe of the first in `/tmp` and opened a second LibreOffice on the same
   profile; now the second start ends in about 2 s and the first copy takes it, and a document given to a later start goes to the first

@@ -55,6 +55,7 @@ mod testutil;
 pub mod treefs;
 pub mod trust;
 pub mod unitname;
+pub mod updinfo;
 mod userdirs;
 mod validate;
 mod view;
@@ -476,6 +477,10 @@ pub struct Origin {
     pub sha256: String,
     /// Always false for converted packages: the upstream author did not sign.
     pub signed_by_upstream: bool,
+    /// Where the author of the original file publishes its updates, as the AppImage says it (`crate::updinfo`, PANPAK-FORMAT.md section
+    /// 3.1.15). Nothing follows it in this version.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub update_info: Option<String>,
 }
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct App {
@@ -1291,7 +1296,13 @@ fn unknown_keys_of(input: &str) -> Result<Vec<(String, String)>> {
     const XDG_DIR: &[&str] = &["name", "access"];
     const APP: &[&str] = &["id", "name", "version", "entry"];
     const HOME_PATH: &[&str] = &["path", "access"];
-    const ORIGIN: &[&str] = &["converted_from", "version", "sha256", "signed_by_upstream"];
+    const ORIGIN: &[&str] = &[
+        "converted_from",
+        "version",
+        "sha256",
+        "signed_by_upstream",
+        "update_info",
+    ];
     const UPDATE: &[&str] = &["url", "key"];
     fn keys<'a>(v: &'a toml::Value, path: &str) -> Result<Vec<&'a str>> {
         Ok(v.as_table()

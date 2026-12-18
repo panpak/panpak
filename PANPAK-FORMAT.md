@@ -310,6 +310,7 @@ converted_from = "Foo-1.0-x86_64.AppImage"
 version = "1.0"                    # version declared at conversion time
 sha256 = "<64 hex>"                # SHA-256 of the original converted file
 signed_by_upstream = false         # always false: the upstream author did not sign
+update_info = "zsync|https://example.org/Foo-x86_64.AppImage.zsync"  # optional: where the original is updated, §3.1.15
 ```
 
 ### 3.1.1 Field rules [NORMATIVE]
@@ -342,6 +343,7 @@ no control character and no NUL.
 | `origin.converted_from` | Like `app.name`, and without `/` |
 | `origin.version` | Like `app.name`, at most 64 bytes |
 | `origin.sha256` | 64 lowercase hexadecimal digits |
+| `origin.update_info` | See §3.1.15 |
 | `update.url` | At most 2048 bytes, no byte %x00-20 or %x7F |
 | `permissions.sockets_allow` | Each item: 1 to 4096 bytes, no control character |
 | `permissions.home_paths` | At most 32 items, see §3.1.2 |
@@ -947,6 +949,26 @@ sentence "Use your SSH keys to connect to servers, without reading them".
 *Implementation.* This version of the runtime reads, checks and shows these five fields, and does not give what they describe yet: a package
 that declares them starts as one that does not, isolated and with less access, never with more. The question at the first start, the wide
 view and the start outside the view come with the next versions (decision 0012).
+
+### 3.1.15 Where the original file is updated [NORMATIVE]
+
+`origin.update_info` (optional) says where the author of the original AppImage publishes its updates, in the form of the AppImage
+specification for the `.upd_info` section of its runtime: a type, then its fields, separated by `|`. `panpak convert` writes it from that
+section, or from `--update-info` when the person who converts gives it (it then takes the place of the section), and leaves it out, with a
+note, when the text of the section does not follow the rules below. Only a converted package has it (§7.9).
+
+- The text is 1 to 1024 bytes of printable ASCII without a space (%x21-7E), and has at least two fields. The type, the first field, is 1 to
+  32 of `a-z`, `0-9` and `-`.
+- `zsync|<address>`: exactly two fields; the address starts with `https://` and names a host, without a user.
+- `gh-releases-zsync|<owner>|<repository>|<tag>|<file>`: exactly five fields. The owner, the repository and the tag are 1 to 100 of `A-Z`,
+  `a-z`, `0-9`, `.`, `_` and `-` (the tag `latest` names the newest release); the file is 1 to 200 of the same and `+` and `*` (`*` stands
+  for any text) and ends with `.zsync`; none of the four starts with `.`.
+- A Reader MUST reject a manifest whose `origin.update_info` breaks a rule above (`PANPAK-E0007`). A text of a type that is not named above
+  is kept and not used, so that a later version can name more types; `[origin]` is not a critical section, and a Reader that does not know
+  this key ignores it.
+
+This version of the format gives the field no effect beyond `inspect`, which shows it: nothing follows it, nothing is downloaded from it,
+and it gives no trust. The signature of the package says only that the converter wrote it.
 
 ### 3.2 Keys, trust on first use, and successions [NORMATIVE]
 
@@ -2343,6 +2365,8 @@ here, so that they can go together with `convert`:
   (`PANPAK-E2011`), and the person is told in a notification. A
   package that is run from its file, not installed, asks at every start. `doctor` names each converted app that starts there with its consent and its date, and says of the others that they cannot start.
   When the view works, the consent is not read: the app runs isolated.
+- **Where the original file is updated (§3.1.15).** `origin.update_info` is the update information of the AppImage, kept as `convert`
+  found it or as the converter gave it; it has no effect yet.
 - **`[origin]` is written by `convert` only.** `pack` MUST refuse a manifest with `[origin]` (`PANPAK-E0007`): a package packed by hand
   cannot say that it was converted to start without the view. This is no barrier against a modified tool: a signer that writes `[origin]`
   gets only what a converted AppImage gets, a start without isolation after the person allowed it.

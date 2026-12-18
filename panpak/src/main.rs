@@ -43,7 +43,7 @@ use std::{
 };
 
 fn usage() -> &'static str {
-    "usage:\n  panpak key new [-o <secret-file>]   (makes the signing key, the recovery commitment and the 24 words of the recovery key; never made by itself)\n  panpak keygen -o <secret-file>      (the same, for a script)\n  panpak licenses [package]\n  (secret key: --secret-file <f> or PANPAK_SECRET_FILE=<f>, else ~/.config/panpak/secret.key; file mode 0600; its recovery commitment is the file <key>.recovery, or --recovery / PANPAK_RECOVERY; a key is never made by itself: `panpak key new`)\n  panpak pack <folder> --stub <stub> [--secret-file <f>] [--rotate-from-file <f> | --recover-with <words-file>] [--recovery blake3:<hash>] [--sign-command <cmd> --public-key <key> --recovery <hash>] [--previous <package>] [--level <1-22>] [-o <out.panpak>]\n  panpak convert <app.AppImage> --id <reverse-dns> --stub <stub> [--secret-file <f>] [--name N] [--version V] [--entry E] [--icon <file.png>] [--permissions <file.toml>] [--wm-class <window class>] [--append <path in the tree>=<file>] [--update-url <url>] [--previous <package>] [--level <1-22>] [-o <out.panpak>]\n  panpak resign <package> --secret-file <f> [--id I] [--version V] [--revision N] [--update-url U] [--recovery <hash>] -o <out>   (the same files as a release of another identity, signed with your key: for tests and benchmarks)\n  panpak sbom [--export] <package | app id | https URL> [--allow-insecure-http] [--timeout <s>]   (the software bill of materials of a package, CycloneDX 1.6 JSON; --export completes it with the name, id and version, a serial number and the time, for a scanner; from a URL only the parts of the package that hold it are downloaded)\n  panpak init [folder]\n  panpak build [folder] [--secret-file <f>] [--stub <stub>] [-o <out.panpak>] [--update-lock]\n  panpak install-runtime <stub> --allow-unsigned      (not needed in the usual way: `install` installs the panpak-stub that comes with this program, and `build` embeds it; this is for another build)
+    "usage:\n  panpak key new [-o <secret-file>]   (makes the signing key, the recovery commitment and the 24 words of the recovery key; never made by itself)\n  panpak keygen -o <secret-file>      (the same, for a script)\n  panpak licenses [package]\n  (secret key: --secret-file <f> or PANPAK_SECRET_FILE=<f>, else ~/.config/panpak/secret.key; file mode 0600; its recovery commitment is the file <key>.recovery, or --recovery / PANPAK_RECOVERY; a key is never made by itself: `panpak key new`)\n  panpak pack <folder> --stub <stub> [--secret-file <f>] [--rotate-from-file <f> | --recover-with <words-file>] [--recovery blake3:<hash>] [--sign-command <cmd> --public-key <key> --recovery <hash>] [--previous <package>] [--level <1-22>] [-o <out.panpak>]\n  panpak convert <app.AppImage> --id <reverse-dns> --stub <stub> [--secret-file <f>] [--name N] [--version V] [--entry E] [--icon <file.png>] [--permissions <file.toml>] [--wm-class <window class>] [--append <path in the tree>=<file>] [--update-url <url>] [--update-info <type|fields>] [--previous <package>] [--level <1-22>] [-o <out.panpak>]\n  panpak resign <package> --secret-file <f> [--id I] [--version V] [--revision N] [--update-url U] [--recovery <hash>] -o <out>   (the same files as a release of another identity, signed with your key: for tests and benchmarks)\n  panpak sbom [--export] <package | app id | https URL> [--allow-insecure-http] [--timeout <s>]   (the software bill of materials of a package, CycloneDX 1.6 JSON; --export completes it with the name, id and version, a serial number and the time, for a scanner; from a URL only the parts of the package that hold it are downloaded)\n  panpak init [folder]\n  panpak build [folder] [--secret-file <f>] [--stub <stub>] [-o <out.panpak>] [--update-lock]\n  panpak install-runtime <stub> --allow-unsigned      (not needed in the usual way: `install` installs the panpak-stub that comes with this program, and `build` embeds it; this is for another build)
   panpak install-runtime <release.tar.gz> --release-key <ed25519:...>
   panpak release --version V [--secret-file <f>] [--target T] [--out-dir D]\n  panpak install [--expect-key <key> | --trust-first-key] [--show-key] [--offline] [--despite-domain-mismatch] [--yes] [--accept-new-permissions] [--allow-downgrade] [--switch-channel] [--force-host] [--runtime <stub>] [--allow-insecure-http] [--timeout N] <package | https URL>   (from an address, only the files that are not already on this computer are downloaded; the first install of an app says whom it trusts: the domain of the author confirms the key, or the key the author published, or the key of the file; --yes alone does not, unless the domain confirms)\n  panpak update [--stage] [--offline] [--despite-domain-mismatch] [--yes] [--accept-new-permissions] [--allow-downgrade] [--switch-channel] [--force-host] [--allow-insecure-http] [--timeout N] <app-id>\n  panpak update --all [--stage] [--yes] [--offline] [--allow-insecure-http] [--timeout N]   (every installed app; an app whose new version asks for new permissions is staged and waits: accept it with panpak update <app-id>)\n  panpak apply [--yes] [--accept-new-permissions] [--at-start] <app-id>\n  panpak gc [--dry-run]   (take out of the store what no installed version reaches)\n  panpak config [show] | config set <background.updates|background.verify_mb|network.ca_file|trust.confirm_domain|translations.languages> <value>\n  panpak background [--force] [--exit] [--allow-insecure-http] <app-id>   (the check and the verification of one app; the stub starts it once a day, and with --exit when the last copy ends)\n  panpak list [--json]\n  panpak protected-action <update|internet-on|internet-off> [--accept-new-permissions] <app-id>   (the actions of protected mode, for a front end: one line of JSON)\n  panpak protected [--json] [<app-id>]   (the apps in protected mode: an installed version below the floor of its author)\n  panpak allow-internet [--undo] [--yes] <app-id>   (for scripts: turn the internet back on for an app in protected mode, or cancel it)\n  panpak remove [--purge-data] [--yes] <app-id>\n  panpak remove --ask <app-id>   (asks in a dialog; used by the menu action)\n  panpak data path <app-id>\n  panpak data clear [--yes] <app-id>\n  panpak data unlock <app-id>\n  panpak rollback <app-id>   (back to the last version that worked; else to the previous one)\n  panpak keep-previous [--off] <app-id>   (always keep the previous version, not only until the current one has worked)\n  panpak repair [--from <package>] [--allow-insecure-http] [--timeout N] <app-id>\n  panpak verify [--json] <app-id>   (read every file of the installed app against the signed index, now; changes nothing)
   panpak open <app-id> [file] [--read-only | --write-rename]\n  panpak inspect [--json] <package or app id>\n  panpak permissions [--markdown]\n  panpak doctor [--fix] [--details] [package or app id]\n  panpak hide <app-id>\n  panpak show <app-id>\n  panpak allow <app-id>\n  panpak deny <app-id>\n  panpak dbus-rules <package>\n  panpak desktop-integration install|remove\n  panpak dump-index <package> <out.raw>\n  panpak dump-manifest <package> <out.toml>"
@@ -4899,6 +4899,9 @@ struct ConvertArgs<'a> {
     appends: &'a [(&'a str, &'a Path)],
     /// Where the updates of this conversion are published (`[update].url`): whoever distributes a conversion is the one who has to say it.
     update_url: Option<&'a str>,
+    /// Where the author of the original file publishes its updates (`origin.update_info`, `--update-info`), when the AppImage does not say it
+    /// or says it wrong; it takes the place of what the AppImage says.
+    update_info: Option<&'a str>,
     /// The earlier package of the same app, so that the revision goes up and the history continues (as `pack --previous`).
     previous: Option<&'a Path>,
     /// The zstd level of the chunks (`--level`; `ZSTD_LEVEL_CONVERT` when it is not given).
@@ -5037,11 +5040,17 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
         wm_class_ov,
         appends,
         update_url,
+        update_info,
         previous,
         level,
         out,
     } = a;
     panpak_core::validate_app_id(id)?;
+    if let Some(u) = update_info {
+        if let Err(e) = panpak_core::updinfo::parse(u) {
+            return Err(coded(ErrorCode::E5002, format!("--update-info: {e}")));
+        }
+    }
     let mut f = File::open(src)?;
     // Look for the squashfs v4 magic ("hsqs") in the first 64 MiB, validating the
     // superblock (the ELF runtime contains false positives).
@@ -5061,6 +5070,24 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
     }
     let off = off.context("squashfs v4 superblock not found (v4 only, no FUSE)")?;
     println!("convert: squashfs v4 at offset {off}");
+    // Where the author publishes the updates of the original file (section 3.1.15): from --update-info, else from the `.upd_info` section of the
+    // runtime of the AppImage, kept only when it follows the rules.
+    let update_info: Option<String> = match update_info {
+        Some(u) => Some(u.to_string()),
+        None => match panpak_core::updinfo::read_section(&probe[..off as usize]) {
+            Some(u) => match panpak_core::updinfo::parse(&u) {
+                Ok(_) => Some(u),
+                Err(e) => {
+                    eprintln!(
+                        "panpak convert: note: update information of the AppImage not kept ({e}): {}",
+                        u.escape_debug()
+                    );
+                    None
+                }
+            },
+            None => None,
+        },
+    };
     let reader = std::io::BufReader::new(File::open(src)?);
     let fs = backhand::FilesystemReader::from_reader_with_offset(reader, off)
         .map_err(|e| anyhow::anyhow!("unreadable squashfs: {e}"))?;
@@ -5443,6 +5470,9 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
         q(&version),
         q(&src_sha256)
     ));
+    if let Some(u) = &update_info {
+        toml.push_str(&format!("update_info = {}\n", q(u)));
+    }
     toml.push_str(&format!("[update]\nkey = {}\n", q(&key)));
     if let Some(u) = update_url {
         ensure!(
@@ -7834,6 +7864,9 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
             "converted from {} (NOT verified by the author; signed by the converter, not upstream)",
             o.converted_from
         );
+        if let Some(u) = &o.update_info {
+            println!("updates of the original file (not followed by this panpak): {u}");
+        }
         // The scripts of the app are not rewritten; one that sets LD_LIBRARY_PATH itself overrides the library path of panpak for the programs it starts.
         if let Some(line) = scripts_with_own_library_path(&opened) {
             println!("{line}");
@@ -10445,6 +10478,7 @@ fn real_main() -> Result<()> {
             let mut wm_class = None;
             let mut appends: Vec<(&str, &Path)> = Vec::new();
             let mut update_url = None;
+            let mut update_info = None;
             let mut previous = None;
             let mut level = ZSTD_LEVEL_CONVERT;
             let mut out = None;
@@ -10460,6 +10494,7 @@ fn real_main() -> Result<()> {
                     "--allow-missing" => bail_code!(ErrorCode::E5002, "--allow-missing is gone: `pack` works out which libraries only modules ask for (the report in .panpak/modules), and those are left out by itself; a library that a program needs and nothing provides is an error"),
                     "--icon" => { icon = Some(args.get(i + 1).ok_or_else(|| coded(ErrorCode::E5002, "--icon <file.png>"))?.as_str()); i += 2; }
                     "--update-url" => { update_url = Some(args.get(i + 1).ok_or_else(|| coded(ErrorCode::E5002, "--update-url <https address>"))?.as_str()); i += 2; }
+                    "--update-info" => { update_info = Some(args.get(i + 1).ok_or_else(|| coded(ErrorCode::E5002, "--update-info <type|fields>"))?.as_str()); i += 2; }
                     "--previous" => { previous = Some(args.get(i + 1).ok_or_else(|| coded(ErrorCode::E5002, "--previous <package>"))?.as_str()); i += 2; }
                     "--permissions" => { perms = Some(args.get(i + 1).ok_or_else(|| coded(ErrorCode::E5002, "--permissions <file.toml>"))?.as_str()); i += 2; }
                     "--level" => { level = parse_level(args.get(i + 1))?; i += 2; }
@@ -10496,6 +10531,7 @@ fn real_main() -> Result<()> {
                 wm_class_ov: wm_class,
                 appends: &appends,
                 update_url,
+                update_info,
                 previous: previous.map(Path::new),
                 level,
                 out: out.map(PathBuf::from).as_deref(),

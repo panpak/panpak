@@ -693,6 +693,11 @@ pub fn validate_manifest(man: &Manifest) -> Result<()> {
                 "must be 64 lowercase hex digits",
             ));
         }
+        if let Some(u) = &o.update_info {
+            if let Err(e) = crate::updinfo::parse(u) {
+                return Err(bad_field("origin.update_info", &e.to_string()));
+            }
+        }
     }
     if let Some(u) = man.update.as_ref().and_then(|u| u.url.as_deref()) {
         if u.len() > MAX_URL_LEN || u.bytes().any(|b| b <= b' ' || b == 0x7f) {
@@ -976,6 +981,7 @@ mod tests {
                 version: "1.0".into(),
                 sha256: sha.into(),
                 signed_by_upstream: false,
+                update_info: None,
             });
             m
         };
@@ -993,6 +999,26 @@ mod tests {
                 "{f:?} {s:?}"
             );
         }
+        // The update information of the AppImage (section 3.1.15): a known type is checked field by field, another type is kept.
+        let with_info = |u: &str| {
+            let mut m = origin("Foo-1.0-x86_64.AppImage", &sha);
+            m.origin.as_mut().unwrap().update_info = Some(u.into());
+            validate_manifest(&m)
+        };
+        assert!(with_info("zsync|https://example.org/Foo-x86_64.AppImage.zsync").is_ok());
+        assert!(with_info("gh-releases-zsync|o|r|latest|Foo-*-x86_64.AppImage.zsync").is_ok());
+        assert!(with_info("pling-v1-zsync|1234|Foo*.AppImage").is_ok());
+        for bad in [
+            "guess",
+            "zsync|Foo.AppImage.zsync",
+            "zsync|https://example.org/a\nb",
+        ] {
+            assert_eq!(code(with_info(bad)), ErrorCode::E0007, "{bad:?}");
+        }
+        let toml_text = format!(
+            "[app]\nid=\"org.example.app\"\nname=\"App\"\nversion=\"1.0\"\nentry=\"bin/app\"\n[origin]\nconverted_from=\"A.AppImage\"\nversion=\"1\"\nsha256=\"{sha}\"\nsigned_by_upstream=false\nupdate_info=\"zsync|https://example.org/A.zsync\"\n"
+        );
+        assert!(crate::unknown_manifest_keys_in(toml_text.as_bytes()).is_empty());
     }
 
     fn with(extra: &str) -> Manifest {

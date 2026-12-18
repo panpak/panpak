@@ -752,6 +752,104 @@ fn a_conversion_can_name_where_it_is_updated_from_and_follow_an_earlier_one() {
     );
 }
 
+/// The AppImage with an ELF64 head in its runtime bytes whose section `.upd_info` holds `info` (as the runtime of an AppImage has it).
+fn with_update_section(mut image: Vec<u8>, info: &str) -> Vec<u8> {
+    let mut f = vec![0u8; 64];
+    f[..6].copy_from_slice(b"\x7fELF\x02\x01");
+    let names = b"\0.shstrtab\0.upd_info\0";
+    let names_off = f.len();
+    f.extend_from_slice(names);
+    let upd_off = f.len();
+    let mut body = info.as_bytes().to_vec();
+    body.resize(info.len() + 64, 0);
+    f.extend_from_slice(&body);
+    let shoff = f.len();
+    for (name, off, size) in [
+        (0u32, 0usize, 0usize),
+        (1, names_off, names.len()),
+        (11, upd_off, body.len()),
+    ] {
+        let mut e = vec![0u8; 64];
+        e[..4].copy_from_slice(&name.to_le_bytes());
+        e[0x18..0x20].copy_from_slice(&(off as u64).to_le_bytes());
+        e[0x20..0x28].copy_from_slice(&(size as u64).to_le_bytes());
+        f.extend_from_slice(&e);
+    }
+    f[0x28..0x30].copy_from_slice(&(shoff as u64).to_le_bytes());
+    f[0x3A..0x3C].copy_from_slice(&64u16.to_le_bytes());
+    f[0x3C..0x3E].copy_from_slice(&3u16.to_le_bytes());
+    f[0x3E..0x40].copy_from_slice(&1u16.to_le_bytes());
+    assert!(f.len() <= 4096);
+    image[..f.len()].copy_from_slice(&f);
+    image
+}
+
+#[test]
+fn a_conversion_keeps_where_the_author_publishes_the_updates_of_the_appimage() {
+    let l = lab("update-info");
+    // The section of the AppImage, when it follows the rules (PANPAK-FORMAT.md section 3.1.15), goes into the signed [origin], and inspect shows it.
+    let info = "gh-releases-zsync|example|app|latest|App-*-x86_64.AppImage.zsync";
+    let (o, pkg) = l.convert(&with_update_section(appimage(real_layout()), info), &[]);
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(
+        l.manifest(&pkg)
+            .contains(&format!("update_info = \"{info}\"")),
+        "{}",
+        l.manifest(&pkg)
+    );
+    let i = cli(&l.home, &["inspect", pkg.to_str().unwrap()]);
+    assert!(
+        i.status.success()
+            && text(&i).contains(&format!(
+                "updates of the original file (not followed by this panpak): {info}"
+            )),
+        "{}",
+        text(&i)
+    );
+    // A text out of the rules is left out, with a note; the conversion goes on.
+    let (o, pkg) = l.convert(&with_update_section(appimage(real_layout()), "guess"), &[]);
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(
+        !l.manifest(&pkg).contains("update_info"),
+        "{}",
+        l.manifest(&pkg)
+    );
+    assert!(
+        text(&o).contains("update information of the AppImage not kept"),
+        "{}",
+        text(&o)
+    );
+    // No section: no field.
+    let (o, pkg) = l.convert(&appimage(real_layout()), &[]);
+    assert!(
+        o.status.success() && !l.manifest(&pkg).contains("update_info"),
+        "{}",
+        text(&o)
+    );
+    // --update-info takes the place of the section, and follows the same rules.
+    let given = "zsync|https://example.org/App-x86_64.AppImage.zsync";
+    let (o, pkg) = l.convert(
+        &with_update_section(appimage(real_layout()), "guess"),
+        &["--update-info", given],
+    );
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(
+        l.manifest(&pkg)
+            .contains(&format!("update_info = \"{given}\"")),
+        "{}",
+        l.manifest(&pkg)
+    );
+    let (o, _) = l.convert(
+        &appimage(real_layout()),
+        &["--update-info", "zsync|http://example.org/A.zsync"],
+    );
+    assert!(
+        !o.status.success() && text(&o).contains("https://"),
+        "{}",
+        text(&o)
+    );
+}
+
 #[test]
 fn only_a_dir_icon_link_is_enough() {
     let l = lab("dir-icon");
