@@ -518,6 +518,28 @@ fn the_permissions_option_declares_what_the_converter_gives_the_app_and_reads_no
         assert!(m.contains(want), "{want} missing:\n{m}");
     }
     assert!(!m.contains("home_paths") && !m.contains("x11"), "{m}");
+    // Exactly these, and nothing else under [permissions].
+    let block: Vec<&str> = m
+        .lines()
+        .skip_while(|l| *l != "[permissions]")
+        .take_while(|l| {
+            !l.starts_with('[') || l.starts_with("[permissions]") || l.starts_with("[[permissions.")
+        })
+        .filter(|l| !l.is_empty())
+        .collect();
+    let mut want = vec![
+        "[permissions]",
+        "network = true",
+        "audio = true",
+        "notifications = true",
+        "printing = true",
+    ];
+    for d in ["documents", "pictures", "music", "videos", "download"] {
+        want.push("[[permissions.xdg_dirs]]");
+        want.push(Box::leak(format!("name = \"{d}\"").into_boxed_str()));
+        want.push("access = \"rw\"");
+    }
+    assert_eq!(block, want, "{m}");
     // Another section in the file is not read: a converter gives permissions, not another table of the manifest.
     fs::write(
         &file,

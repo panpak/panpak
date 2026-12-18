@@ -62,8 +62,8 @@ mod validate;
 mod view;
 pub mod wayland;
 pub use elfsym::{
-    elf_soname, glibc_needed, glibc_version_number, parse_syms, read_elf_info, sym_hash,
-    version_number, ElfInfo, ElfSyms, Needed,
+    elf_soname, glibc_asks, glibc_needed, glibc_version_number, parse_syms, read_elf_info,
+    sym_hash, version_number, ElfInfo, ElfSyms, Needed,
 };
 pub use errors::{code_of, coded, render, ErrorCode, PanpakError};
 pub use layout::{
@@ -5027,22 +5027,139 @@ pub mod abi {
     }
 
     /// The inventory of the tree for a start (PANPAK-FORMAT.md §7.9): `bundled_libs`, except for a converted package whose tree carries its own glibc
-    /// (an AppImage that carries one, as Cura's runs it only on an older system): its glibc is left out when the system's defines the highest
-    /// `GLIBC_x.y` that the entry and the libraries of the tree ask, so that the start is the one of a tree without it (the system's glibc, the
-    /// program run as usual and not by the loader of the tree). When the system's is older, or a file cannot be read, the tree keeps it.
+    /// (an AppImage that carries one for older systems, as Cura's): its glibc family is left out, with every library of the tree that asks
+    /// `GLIBC_PRIVATE` (it belongs to the build of that glibc), when the glibc of the system is not older than the tree's, defines every
+    /// `GLIBC_x.y` that the entry and the other libraries of the tree ask, and no program of the tree names an interpreter inside the tree (GIMP
+    /// 3.2's do: they would run the tree's loader with the system's libc). Otherwise, or when a bound is passed or a file cannot be read, the
+    /// tree keeps it (world B, §7).
     pub fn bundled_for_start(
         tree: &crate::treefs::Tree,
         man: &crate::Manifest,
         host: &HashMap<String, PathBuf>,
     ) -> HashMap<String, PathBuf> {
         let mut bundled = bundled_libs(tree);
-        if man.origin.is_some()
-            && bundled.contains_key("libc.so.6")
-            && system_glibc_is_enough(tree, &man.app.entry, host, &bundled)
-        {
-            bundled.retain(|n, _| !is_glibc_name(n));
+        if man.origin.is_none() || !bundled.contains_key("libc.so.6") {
+            return bundled;
+        }
+        let numbers = |v: String| {
+            v.split('.')
+                .map(|p| p.parse::<u32>().ok())
+                .collect::<Option<Vec<u32>>>()
+        };
+        let system = host
+            .get("libc.so.6")
+            .and_then(|p| crate::host::glibc_of_file(p))
+            .and_then(numbers);
+        let carried = tree
+            .real_path(&bundled["libc.so.6"])
+            .ok()
+            .and_then(|r| crate::host::glibc_of_file(&tree.root().join(r)))
+            .and_then(numbers);
+        let (Some(system), Some(carried)) = (system, carried) else {
+            return bundled;
+        };
+        if system < carried {
+            return bundled;
+        }
+        let deadline = std::time::Instant::now() + GLIBC_CHECK_MAX_TIME;
+        if let Some(private) = glibc_of_system_fits(
+            tree,
+            &man.app.entry,
+            &bundled,
+            &system,
+            GLIBC_CHECK_MAX_FILES,
+            deadline,
+        ) {
+            bundled.retain(|n, _| !is_glibc_name(n) && !private.contains(n));
         }
         bundled
+    }
+
+    /// The most files `glibc_of_system_fits` reads or looks at, and the most time it takes; past either the tree keeps its glibc.
+    const GLIBC_CHECK_MAX_FILES: usize = 8192;
+    const GLIBC_CHECK_MAX_ENTRIES: usize = 200_000;
+    const GLIBC_CHECK_MAX_TIME: std::time::Duration = std::time::Duration::from_secs(2);
+
+    /// Whether a tree that carries a glibc can run on the system's (`system`, the numbers of its highest `GLIBC_x.y`): no executable file of the
+    /// tree names an interpreter inside it, and `entry` and the libraries of the tree other than its glibc ask no higher version, all read within
+    /// the bounds. `Some` with the names of the libraries that ask `GLIBC_PRIVATE` (they go with the family), `None` when the tree keeps its glibc.
+    fn glibc_of_system_fits(
+        tree: &crate::treefs::Tree,
+        entry: &str,
+        bundled: &HashMap<String, PathBuf>,
+        system: &[u32],
+        max_files: usize,
+        deadline: std::time::Instant,
+    ) -> Option<std::collections::HashSet<String>> {
+        if names_loader_in_tree(tree, max_files, GLIBC_CHECK_MAX_ENTRIES, deadline)? {
+            return None;
+        }
+        let mut files: Vec<(Option<&String>, PathBuf)> = bundled
+            .iter()
+            .filter(|(n, _)| !is_glibc_name(n))
+            .map(|(n, p)| (Some(n), p.clone()))
+            .collect();
+        files.push((None, PathBuf::from(entry)));
+        if files.len() > max_files {
+            return None;
+        }
+        let mut private = std::collections::HashSet::new();
+        for (name, rel) in files {
+            if std::time::Instant::now() > deadline {
+                return None;
+            }
+            // The real path of the file, with no link on the way (the tree is the runtime's, read-only to the app).
+            let real = tree.real_path(&rel).ok()?;
+            let (need, asks_private) = crate::glibc_asks(&tree.root().join(real)).ok()?;
+            if need.is_some_and(|v| v.as_slice() > system) {
+                return None;
+            }
+            if asks_private {
+                private.insert(name?.clone());
+            }
+        }
+        Some(private)
+    }
+
+    /// Whether an executable regular file of the tree names an interpreter inside the tree (`/t/...`, or a relative path): such a program runs the
+    /// loader of the tree. Only files with an execute bit are read (the kernel runs no other), without following links. `None` past a bound.
+    fn names_loader_in_tree(
+        tree: &crate::treefs::Tree,
+        max_files: usize,
+        max_entries: usize,
+        deadline: std::time::Instant,
+    ) -> Option<bool> {
+        use std::os::unix::fs::PermissionsExt;
+        let (mut read, mut seen) = (0usize, 0usize);
+        let mut stack = vec![PathBuf::new()];
+        while let Some(dir) = stack.pop() {
+            for n in tree.read_dir(&dir).ok()? {
+                seen += 1;
+                if seen > max_entries || std::time::Instant::now() > deadline {
+                    return None;
+                }
+                let rel = dir.join(&n);
+                let m = tree.symlink_metadata(&rel).ok()?;
+                if m.is_dir() {
+                    stack.push(rel);
+                    continue;
+                }
+                if !m.is_file() || m.permissions().mode() & 0o111 == 0 {
+                    continue;
+                }
+                read += 1;
+                if read > max_files {
+                    return None;
+                }
+                let f = tree.open_regular_nofollow(&rel).ok()?;
+                if let Some(i) = crate::interp::read(&f).ok()? {
+                    if crate::interp::in_tree(&i.path) || !i.path.starts_with(b"/") {
+                        return Some(true);
+                    }
+                }
+            }
+        }
+        Some(false)
     }
 
     #[cfg(test)]
@@ -5061,26 +5178,35 @@ pub mod abi {
             .unwrap()
         }
 
+        fn first_file(paths: &[&str]) -> Option<PathBuf> {
+            paths.iter().map(PathBuf::from).find(|p| p.is_file())
+        }
+
         #[test]
         fn a_converted_tree_leaves_its_glibc_out_only_when_the_system_one_is_enough() {
             // The glibc of this machine stands for both: the tree's copy and the system's. A program of this machine asks no more than it defines.
-            let host_libc = [
-                "/lib/x86_64-linux-gnu/libc.so.6",
-                "/lib64/libc.so.6",
-                "/usr/lib64/libc.so.6",
-            ]
-            .into_iter()
-            .map(PathBuf::from)
-            .find(|p| p.is_file());
-            let (Some(host_libc), true) = (host_libc, Path::new("/bin/true").is_file()) else {
-                return; // not a glibc system
+            let lib_dirs = ["/lib/x86_64-linux-gnu", "/lib64", "/usr/lib64", "/usr/lib"];
+            let find = |name: &str| {
+                first_file(
+                    &lib_dirs
+                        .map(|d| format!("{d}/{name}"))
+                        .iter()
+                        .map(String::as_str)
+                        .collect::<Vec<_>>(),
+                )
             };
+            let Some(host_libc) = find("libc.so.6") else {
+                eprintln!("skipped: no libc.so.6 of glibc on this machine");
+                return;
+            };
+            let true_prog = first_file(&["/bin/true", "/usr/bin/true"]).expect("a true program");
             let dir =
                 std::env::temp_dir().join(format!("panpak-startglibc-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(dir.join("bin")).unwrap();
             std::fs::create_dir_all(dir.join("lib")).unwrap();
             std::fs::copy(&host_libc, dir.join("lib/libc.so.6")).unwrap();
-            std::fs::copy("/bin/true", dir.join("bin/app")).unwrap();
+            std::fs::copy(&true_prog, dir.join("bin/app")).unwrap();
             let tree = crate::treefs::Tree::open(&dir).unwrap();
             assert!(bundled_libs(&tree).contains_key("libc.so.6"));
             let host: HashMap<String, PathBuf> =
@@ -5091,58 +5217,76 @@ pub mod abi {
             assert!(bundled_for_start(&tree, &man(false), &host).contains_key("libc.so.6"));
             // The version of the system cannot be read (here: a file that defines no GLIBC_x.y): kept.
             let unknown: HashMap<String, PathBuf> =
-                [("libc.so.6".to_string(), PathBuf::from("/bin/true"))].into();
+                [("libc.so.6".to_string(), true_prog.clone())].into();
             assert!(bundled_for_start(&tree, &man(true), &unknown).contains_key("libc.so.6"));
             // No libc of the system in the inventory: kept.
             assert!(bundled_for_start(&tree, &man(true), &HashMap::new()).contains_key("libc.so.6"));
+
+            let bundled = bundled_libs(&tree);
+            let far = std::time::Instant::now() + std::time::Duration::from_secs(60);
+            // A system older than what the program asks: kept (the program of this machine asks at least GLIBC_2.2.5).
+            assert!(
+                glibc_of_system_fits(&tree, "bin/app", &bundled, &[2, 50], 8192, far).is_some()
+            );
+            assert!(glibc_of_system_fits(&tree, "bin/app", &bundled, &[2, 0], 8192, far).is_none());
+            // Past the most files, or past the time: kept.
+            assert!(glibc_of_system_fits(&tree, "bin/app", &bundled, &[2, 50], 0, far).is_none());
+            let past = std::time::Instant::now() - std::time::Duration::from_secs(1);
+            assert!(
+                glibc_of_system_fits(&tree, "bin/app", &bundled, &[2, 50], 8192, past).is_none()
+            );
+            assert_eq!(names_loader_in_tree(&tree, 8192, 0, far), None);
+            // An entry that cannot be read: kept.
+            assert!(
+                glibc_of_system_fits(&tree, "bin/missing", &bundled, &[2, 50], 8192, far).is_none()
+            );
+
+            // A library outside the family that asks GLIBC_PRIVATE belongs to the build of the tree's glibc: it goes with the family.
+            if let Some(private) = find("libc_malloc_debug.so.0") {
+                assert!(
+                    crate::glibc_asks(&private).unwrap().1,
+                    "{} asks GLIBC_PRIVATE",
+                    private.display()
+                );
+                std::fs::copy(&private, dir.join("lib/libc_malloc_debug.so.0")).unwrap();
+                let tree = crate::treefs::Tree::open(&dir).unwrap();
+                assert!(bundled_libs(&tree).contains_key("libc_malloc_debug.so.0"));
+                let start = bundled_for_start(&tree, &man(true), &host);
+                assert!(
+                    !start.contains_key("libc.so.6")
+                        && !start.contains_key("libc_malloc_debug.so.0"),
+                    "{start:?}"
+                );
+                let _ = std::fs::remove_file(dir.join("lib/libc_malloc_debug.so.0"));
+            } else {
+                eprintln!("part skipped: no libc_malloc_debug.so.0 on this machine");
+            }
+            // A program of the tree that names an interpreter inside it (`/t/...`, as GIMP 3.2's after convert): kept.
+            let mut prog = std::fs::read(&true_prog).unwrap();
+            let from: &[u8] = b"/lib64/ld-linux-x86-64.so.2\0";
+            if let Some(at) = prog.windows(from.len()).position(|w| w == from) {
+                prog[at..at + from.len()].copy_from_slice(b"/t/lib/ld-linux-x86-64.so.2\0");
+                std::fs::write(dir.join("bin/tool"), &prog).unwrap();
+                std::fs::set_permissions(
+                    dir.join("bin/tool"),
+                    std::os::unix::fs::PermissionsExt::from_mode(0o755),
+                )
+                .unwrap();
+                let tree = crate::treefs::Tree::open(&dir).unwrap();
+                assert_eq!(names_loader_in_tree(&tree, 8192, 200_000, far), Some(true));
+                assert!(bundled_for_start(&tree, &man(true), &host).contains_key("libc.so.6"));
+                // Without its execute bit the kernel runs no such file: not counted.
+                std::fs::set_permissions(
+                    dir.join("bin/tool"),
+                    std::os::unix::fs::PermissionsExt::from_mode(0o644),
+                )
+                .unwrap();
+                assert_eq!(names_loader_in_tree(&tree, 8192, 200_000, far), Some(false));
+            } else {
+                eprintln!("part skipped: the true program has another interpreter");
+            }
             let _ = std::fs::remove_dir_all(&dir);
         }
-    }
-
-    /// The most files `system_glibc_is_enough` reads; past it the tree keeps its glibc.
-    const GLIBC_CHECK_MAX_FILES: usize = 8192;
-
-    /// Whether the glibc of the system defines the highest `GLIBC_x.y` that `entry` and the libraries of the tree other than its glibc ask.
-    fn system_glibc_is_enough(
-        tree: &crate::treefs::Tree,
-        entry: &str,
-        host: &HashMap<String, PathBuf>,
-        bundled: &HashMap<String, PathBuf>,
-    ) -> bool {
-        let Some(system) = host
-            .get("libc.so.6")
-            .and_then(|p| crate::host::glibc_of_file(p))
-            .and_then(|v| {
-                v.split('.')
-                    .map(|p| p.parse::<u32>().ok())
-                    .collect::<Option<Vec<u32>>>()
-            })
-        else {
-            return false;
-        };
-        let mut files: Vec<PathBuf> = bundled
-            .iter()
-            .filter(|(n, _)| !is_glibc_name(n))
-            .map(|(_, p)| p.clone())
-            .collect();
-        files.push(PathBuf::from(entry));
-        files.sort();
-        files.dedup();
-        if files.len() > GLIBC_CHECK_MAX_FILES {
-            return false;
-        }
-        for rel in files {
-            // Read through the tree: the path is the real one, with no link on the way.
-            let Ok(real) = tree.real_path(&rel) else {
-                return false;
-            };
-            match crate::glibc_needed(&tree.root().join(real)) {
-                Ok(Some(v)) if v > system => return false,
-                Ok(_) => {}
-                Err(_) => return false,
-            }
-        }
-        true
     }
 
     /// The same inventory as `bundled_libs`, from the entries of a package (its signed index) instead of a folder: for an app that has not been installed

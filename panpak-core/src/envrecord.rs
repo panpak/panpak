@@ -468,6 +468,14 @@ pub fn validate_seen(
                         // An entry of the lists the runtime extends must be a folder of the tree, never a word or an empty entry (in PATH an empty entry is the
                         // working folder, and with a record the program starts in the folder of the person).
                         let extended = EXTENDED_BY_RUNTIME.contains(&name.as_str());
+                        // Another variable with an entry outside the tree in front (`PYTHONPATH=/usr/lib/python3:$PYTHONPATH`) is left out alone, as a
+                        // value that replaces the start value (below).
+                        if !extended && name != "G_RESOURCE_OVERLAYS" {
+                            if let Some(e) = entries.iter().find(|e| !entry_ok(name, e, tree)) {
+                                acc.left_out.push((name.clone(), e.to_string()));
+                                continue;
+                            }
+                        }
                         if let Some(e) = entries.iter().find(|e| {
                             !entry_ok(name, e, tree)
                                 || (extended && (e.is_empty() || !path_in_tree(e, tree)))
@@ -1191,6 +1199,33 @@ mod tests {
                 "the rest is taken"
             );
         }
+    }
+
+    #[test]
+    fn an_entry_outside_the_tree_put_in_front_leaves_that_variable_out_alone() {
+        // KEEP is "1" at the start: the script puts a folder of the system in front of it.
+        let acc = check(&[
+            ("KEEP", "/usr/lib/python3:1"),
+            ("PYTHONPATH", &format!("{T}/usr/lib/python3") as &str),
+        ])
+        .unwrap();
+        assert_eq!(
+            acc.left_out,
+            vec![("KEEP".to_string(), "/usr/lib/python3".to_string())]
+        );
+        assert!(!acc.front.contains_key("KEEP") && !acc.set.contains_key("KEEP"));
+        assert_eq!(
+            acc.set["PYTHONPATH"],
+            format!("{T}/usr/lib/python3"),
+            "the rest is taken"
+        );
+        // A folder of the tree in front is still taken in front.
+        let acc = check(&[("KEEP", &format!("{T}/usr/lib:1") as &str)]).unwrap();
+        assert_eq!(acc.front["KEEP"], vec![format!("{T}/usr/lib")]);
+        assert!(acc.left_out.is_empty());
+        // In front of a list that the runtime extends, an entry outside the tree still refuses the record.
+        let e = check(&[("PATH", "/opt/bin:/usr/bin:/bin")]).expect_err("PATH");
+        assert_eq!(e.var.as_deref(), Some("PATH"));
     }
 
     #[test]

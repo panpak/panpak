@@ -176,6 +176,28 @@ def main():
         v, said = converted_version('', metainfo=meta.format('3.1'))
         assert v == 'version = "3.1"', (v, said)
         print('  the highest of AppStream and X-AppImage-Version= (an AppStream file left behind does not lower it)')
+        # Qt (PANPAK-FORMAT.md §7.9): the plugins of the tree and the program that Exec names, also when a wrapper of fixed arguments takes its place.
+        def qt_manifest(name, plugins, entry_sets, exec_args=''):
+            src = tmp / f'qt-src-{name}'
+            (src / 'usr/bin').mkdir(parents=True)
+            (src / 'usr/plugins/platforms').mkdir(parents=True)
+            (src / 'usr/bin/app').write_bytes(Path('/usr/bin/true').read_bytes() + (b'QT_QPA_PLATFORM' if entry_sets else b''))
+            (src / 'usr/bin/app').chmod(0o755)
+            for pl in plugins:
+                (src / 'usr/plugins/platforms' / pl).write_bytes(b'')
+            (src / 'app.desktop').write_text(f'[Desktop Entry]\nName=Q\nExec=app {exec_args}\nX-AppImage-Version=1.0\n')
+            squash(src, tmp / f'qt-{name}.squashfs')
+            out = tmp / f'qt-{name}.panpak'
+            run([BIN / 'panpak', 'convert', tmp / f'qt-{name}.squashfs', '--id', ID, '--stub', BIN / 'panpak-stub', '--secret-file', tmp / 'secret.key', '-o', out], env)
+            return manifest_of(out, tmp, env)
+        both = ['libqxcb.so', 'libqwayland-generic.so']
+        m = qt_manifest('sets', both, True, '--fixed')
+        assert 'x11 = true' in m and 'QT_QPA_PLATFORM = "wayland;xcb"' in m and 'entry = "bin/.panpak-exec"' in m, m
+        m = qt_manifest('respects', both, False)
+        assert 'x11' not in m and 'QT_QPA_PLATFORM = "wayland;xcb"' in m, m
+        m = qt_manifest('xcbonly', ['libqxcb.so'], False)
+        assert 'x11 = true' in m and 'QT_QPA_PLATFORM' not in m, m
+        print('  Qt: Wayland first with both plugins; x11 when only xcb, or when the program that Exec names sets the variable (also behind the wrapper of its arguments)')
         v, said = converted_version('X-AppImage-Version=1.0\n' + '#' * (1 << 20) + '\n')
         assert v is None and 'app.desktop: the desktop file is larger than 1 MiB' in said, (v, said[-300:])
         print('  a desktop file larger than 1 MiB: refused, with its name')

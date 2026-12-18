@@ -582,17 +582,25 @@ pub fn glibc_version_number(name: &str) -> Option<Vec<u32>> {
 /// The highest `GLIBC_x.y` that an ELF file asks of the glibc libraries (`.gnu.version_r`), reading only that section.
 /// `None` when it asks for none (a script, a static file, a file that does not use glibc).
 pub fn glibc_needed(path: &Path) -> Result<Option<Vec<u32>>> {
+    Ok(glibc_asks(path)?.0)
+}
+
+/// What an ELF file asks of the glibc libraries (`.gnu.version_r`): the highest `GLIBC_x.y`, and whether it asks `GLIBC_PRIVATE` (the names
+/// that only the libraries of one build of glibc share: such a file belongs to that build).
+pub fn glibc_asks(path: &Path) -> Result<(Option<Vec<u32>>, bool)> {
     let src = FileSource::open(path)?;
     if !is_elf64(&src) {
-        return Ok(None);
+        return Ok((None, false));
     }
     let mut best: Option<Vec<u32>> = None;
+    let mut private = false;
     let secs = sections(&src)?;
     for s in secs.iter().filter(|s| s.kind == SHT_VERNEED) {
         for (file, ver) in read_verneed(&src, s, &secs).1 {
             if !GLIBC_FILES.contains(&file.as_str()) {
                 continue;
             }
+            private |= ver == "GLIBC_PRIVATE";
             if let Some(v) = glibc_version_number(&ver) {
                 if best.as_ref().is_none_or(|b| v > *b) {
                     best = Some(v);
@@ -600,7 +608,7 @@ pub fn glibc_needed(path: &Path) -> Result<Option<Vec<u32>>> {
             }
         }
     }
-    Ok(best)
+    Ok((best, private))
 }
 
 /// The numeric part of a `GLIBCXX_3.4.30`, `CXXABI_1.3.13` or `GCC_4.8.0` version, to compare them.

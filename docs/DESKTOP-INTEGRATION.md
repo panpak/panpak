@@ -652,8 +652,9 @@ The first run of the harness with the desktop binaries showed two defects of the
 | Icons | (first versions) `.panpak/icons/`, then `usr/share/icons/panpak/`, in the tree | none: handed to `pack` in memory |
 | Removal of the tree | `remove_dir_all` at the end of the success path only | the guard, always; it does not follow links |
 
-What `convert` only reads: the existence check of the entry (`is_file`, follows links, no effect), the first 4 bytes of the entry (ELF or not), the walk of `detects_xcb_only`
-(skips links), the walk of `detects_libcups` (skips links; the first 4 bytes of every regular file, and the whole of each ELF file for its
+What `convert` only reads: the existence check of the entry (`is_file`, follows links, no effect), the first 4 bytes of the entry (ELF or not), the walk of `qt_display`
+(skips links; every regular file of at most 64 KiB, and up to 512 MiB of the program that `Exec=` names for the name `QT_QPA_PLATFORM`),
+the walk for the AppStream file (skips links; at most 64 files `*.xml` of at most 1 MiB in `share/metainfo` or `share/appdata`), the walk of `detects_libcups` (skips links; the first 4 bytes of every regular file, and the whole of each ELF file for its
 `DT_NEEDED` names), the `.desktop` file that it just wrote itself, and the icons (read inside the tree only). `pack` reads the tree with `lstat` and opens regular files only.
 
 `install` and `update` also print a non-blocking warning when the manifest of a signed package has keys this panpak does not know

@@ -392,7 +392,8 @@ what the system lacks.
 
 To try Panpak with apps you already have, `panpak convert` turns an AppImage into a package signed by
 you. A conversion says what it is (`[origin]`: the file, its SHA-256, `signed_by_upstream = false`, and where the author publishes updates of the AppImage when it says so): it is the work of whoever converted it, not a package of the authors.
-The converter can declare the permissions and the window class (so that the task bar shows the icon), the address it is updated from, and the package that it follows:
+Without other permissions declared, a conversion can use your personal folders (Documents, Pictures, Music, Videos, Downloads), the internet,
+sound, notifications and printing; `install` shows them before anything runs. The converter can declare other permissions and the window class (so that the task bar shows the icon), the address it is updated from, and the package that it follows:
 `--permissions`, `--wm-class`, `--append`, `--update-url`, `--update-info`, `--previous`; see [QUICKSTART.md](QUICKSTART.md).
 On a system where the isolated view does not work, a converted app is the only kind that starts, and only without isolation, as its AppImage would:
 it asks you at its first start (or `panpak allow <app-id>`; `panpak deny <app-id>` takes the consent away).
