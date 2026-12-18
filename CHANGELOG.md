@@ -13,7 +13,7 @@
   and a tree deeper than 512 levels stays until the person removes it; after a partial removal with
   four folders already aside the start uses folders of its own, and for an installed app the next starts wait for that copy, each wait at most 10 seconds, then `PANPAK-E2012`). The view makes only one
   mount point in it: the X11 sockets go in a small tmpfs of each copy at `/tmp/.X11-unix`, which the app cannot remove or move (tested),
-  and a view that mounts anything else below `/tmp` keeps a `/tmp` of its own. `/var/tmp` is the folder on disk only when it was prepared
+  and a view that mounts anything else below `/tmp`, or at a place that the host reaches through a link into `/tmp`, keeps a `/tmp` of its own. `/var/tmp` is the folder on disk only when it was prepared
   that way, and otherwise a tmpfs of the copy; that folder is bound by its path after the check, in `~/.cache/panpak/.tmp`, which no view shows
   since the mount points of the view moved out of the trees that the app writes (KL-13). It is memory with the size of the system's `/dev/shm`, as the `/dev/shm` of the app already was; where that folder cannot be
   used each copy keeps a tmpfs of its own with the cap of 256 MiB, never a folder of the small runtime folder. An app without the view

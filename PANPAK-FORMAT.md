@@ -2677,7 +2677,9 @@ While the app runs the outer stub looks at `/tmp` every two seconds; when less t
 The running copies can change what is in the shared `/tmp`, so the view makes only one mount point in it: the X11 sockets go in a small
 tmpfs of each copy at `/tmp/.X11-unix`, mounted at every start before the app runs (empty for an app without X11), so that no copy can put
 a link at that name; a view that mounts anything else below
-`/tmp` (a socket of `sockets_allow`, a granted folder there, a file opened for writing with `panpak open` there) keeps a `/tmp` of its own.
+`/tmp` (a socket of `sockets_allow`, a granted folder there, a file opened for writing with `panpak open` there), or at a place that the
+host reaches through a link that leads into `/tmp` (walked as in §9.2, "Mount points", outside the home and the runtime folder), keeps a
+`/tmp` of its own.
 The client opens these folders, checks them and empties them through descriptors, never following a link; what it cannot remove (a tree
 deeper than 512 levels, for example) is moved aside as `.left-<pid>-<name>` (`<name>` is the folder: the app id, or `shm` for the
 folder in the runtime folder), never used again as a shared folder, and a later start tries again. In the system's

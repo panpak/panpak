@@ -402,7 +402,8 @@ view makes itself (`/`, `/tmp`, `/run`, `/var`, `/var/tmp`, `/dev`, `/dev/shm`, 
 path), when a mount would be strictly below `/var/tmp` or `/dev/shm` of the view, when the home is below `/panpak`, when the walk to the place of a mount
 outside the home goes through the home or below `/var/tmp` or `/dev/shm` (walked as the kernel walks it, one name at a time: a link is replaced by its
 text, read from the folder it is in, also when it leads nowhere on the host; in the view the home is the private home, whose links the app makes, and
-`/var/tmp` and `/dev/shm` are folders that the app writes; a link on the way counts, also one directly in them), when that walk goes through more than
+`/var/tmp` and `/dev/shm` are folders that the app writes; a link on the way counts, also one directly in them; a walk that goes into `/tmp`
+keeps the start from sharing `/tmp`, KL-13), when that walk goes through more than
 40 links or 4096 steps, meets a name that cannot be looked up for another reason than being absent or not a folder, or
 has `..` after an absent name, when a `..` of a place (also one below the runtime folder) or of the runtime folder goes above `/` (bubblewrap before
 0.12 resolves the places from its own temporary root, where that leads to the host: read in its code, not measured; package paths have no `..`), and
@@ -1159,7 +1160,8 @@ Status of the project: pre-beta.
   that copy on it before the app runs; in the view the app can neither remove that folder nor move it away (`EBUSY`, tested in
   `tests/view.py`). A program outside the sandbox can (see above), and so it can put a link at that name before the next start. A view
   that mounts anything else below `/tmp` (a socket of `sockets_allow`, a granted folder, a file opened for writing with `panpak open`
-  there) keeps a `/tmp` of its own. The client empties the folder through descriptors without following links; what it cannot remove (for
+  there), or at a place that the host reaches through a link that leads into `/tmp` (the walk of §2.6, outside the home and the runtime
+  folder), keeps a `/tmp` of its own. The client empties the folder through descriptors without following links; what it cannot remove (for
   example a tree deeper than 512 levels) is moved aside as `.left-<pid>-<name>` and never used again as `/tmp`, `/dev/shm` or `/var/tmp`;
   a later start tries again. In the system's `/dev/shm` `panpak remove` tries again too, and what still cannot be removed stays until a
   restart. The folder of the large temporary files is `~/.cache/panpak/.tmp/<id>`, outside the cache of the app and in no view: what is moved

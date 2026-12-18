@@ -992,7 +992,8 @@ const X11_DIR_SIZE: u64 = 64 * 1024;
 
 /// Whether bubblewrap would make a mount point or a link below `/tmp` for this plan, other than the X11 sockets in `/tmp/.X11-unix`.
 /// With a shared `/tmp` such a point would be made in a folder that the running copies of the app can change, and bubblewrap
-/// follows a link there: then `/tmp` must not be shared. A path with `..` counts as below `/tmp`.
+/// follows a link there: then `/tmp` must not be shared. A path with `..` counts as below `/tmp`, and so does a place that the host reaches
+/// through a link that leads into `/tmp` (`reaches_tmp`).
 pub fn makes_points_in_tmp(plan: &ViewPlan) -> bool {
     let under = |p: &Path| {
         p.starts_with("/tmp")
@@ -1023,6 +1024,33 @@ pub fn makes_points_in_tmp(plan: &ViewPlan) -> bool {
         || plan.home.as_deref().is_some_and(under)
         || plan.runtime_dir.as_deref().is_some_and(under)
         || plan.tree_link.as_deref().is_some_and(under)
+        || reaches_tmp(plan, &x11_ok)
+}
+
+/// Whether a place of the view that is not below `/tmp` by its names is reached on the host through a link that leads into `/tmp`: bubblewrap
+/// follows the link and would make the point in the shared `/tmp`. The places below the private home and below the runtime folder are made in
+/// mounts of the view (the folder of the mounts of the home, the runtime folder) and are not walked; the home and the runtime folder themselves
+/// are. A place that cannot be followed counts as reaching `/tmp`. The same walk as `ViewPlan::check` (`host_reach`), done again only when
+/// `/tmp` would be shared.
+fn reaches_tmp(plan: &ViewPlan, x11_ok: &dyn Fn(&Path) -> bool) -> bool {
+    let runtime: Vec<PathBuf> = plan
+        .runtime_dir
+        .iter()
+        .flat_map(|r| [Some(r.clone()), fs::canonicalize(r).ok()])
+        .flatten()
+        .collect();
+    let home = plan.private_root().map(Path::to_path_buf);
+    let inside = |d: &Path, top: &Path| d != top && d.starts_with(top);
+    plan.destinations()
+        .into_iter()
+        .chain(plan.home.clone())
+        .chain(plan.runtime_dir.clone())
+        .map(|d| plan.norm(&d))
+        .filter(|d| !x11_ok(d))
+        .filter(|d| {
+            !home.as_deref().is_some_and(|h| inside(d, h)) && !runtime.iter().any(|r| inside(d, r))
+        })
+        .any(|d| host_reach(&d).is_none_or(|w| w.iter().any(|r| plan.norm(r).starts_with("/tmp"))))
 }
 
 /// The arguments of `bwrap`. Pure: the same plan gives the same arguments.
@@ -3372,6 +3400,34 @@ mod tests {
         let mut q = base();
         q.runtime_dir = Some("/tmp/run".into());
         assert!(makes_points_in_tmp(&q), "a runtime folder in /tmp");
+    }
+
+    #[test]
+    fn a_place_that_the_host_reaches_through_a_link_into_tmp_keeps_tmp_private() {
+        // A socket rule outside /tmp by its names, below a link of the host that leads into /tmp: bubblewrap would make its mount point in
+        // the shared /tmp. A link that leads elsewhere does not count.
+        let d = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../target")
+            .join(format!("view-tmp-link-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(d.join("elsewhere")).unwrap();
+        let d = fs::canonicalize(&d).unwrap();
+        assert!(
+            !d.starts_with("/tmp"),
+            "the test needs a folder outside /tmp"
+        );
+        std::os::unix::fs::symlink(
+            format!("/tmp/panpak-view-tmp-link-{}", std::process::id()),
+            d.join("to-tmp"),
+        )
+        .unwrap();
+        std::os::unix::fs::symlink(d.join("elsewhere"), d.join("to-elsewhere")).unwrap();
+        let mut q = plan();
+        q.sockets = vec![d.join("to-elsewhere/s")];
+        assert!(!makes_points_in_tmp(&q), "a link that leads outside /tmp");
+        q.sockets = vec![d.join("to-tmp/s")];
+        assert!(makes_points_in_tmp(&q), "a link that leads into /tmp");
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
