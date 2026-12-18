@@ -5457,7 +5457,7 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
         // The converter says what the app is given: the file replaces the defaults below. An app that needs X11 and is given no x11 is said, not silently left to fail.
         let declared = read_permissions_file(file)?;
         if x11 && !declared.contains("x11") {
-            eprintln!("panpak convert: WARNING: this app needs X11 (its Qt has no Wayland plugin, or something forces xcb) and {} does not declare x11: it will probably not start on Wayland", file.display());
+            eprintln!("panpak convert: WARNING: this app needs X11 (its Qt has no Wayland plugin, or something forces X11) and {} does not declare x11: it will probably not start on Wayland", file.display());
         }
         if printing && !declared.contains("printing") {
             eprintln!("panpak convert: WARNING: this app uses libcups and {} does not declare printing: it will not be able to print", file.display());
@@ -5469,7 +5469,7 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
         // X11 only when the app needs it (qt_display).
         toml.push_str(CONVERTED_DEFAULT_PERMISSIONS);
         if x11 {
-            eprintln!("panpak convert: the app needs X11 (a Qt app with the xcb plugin only, or that forces xcb): declaring [permissions] x11 = true");
+            eprintln!("panpak convert: the app needs X11 (a Qt app with the xcb plugin only, or something forces X11): declaring [permissions] x11 = true");
             toml.push_str("x11 = true\n");
         }
         for d in ["documents", "pictures", "music", "videos", "download"] {
@@ -5769,6 +5769,13 @@ fn apprun_is_script(tree: &panpak_core::treefs::Tree) -> bool {
     };
     let mut head = [0u8; 2];
     f.read_exact(&mut head).is_ok() && head == *b"#!"
+}
+
+/// The line of `doctor` for an app that has the `x11` permission (a conversion can get it without the converter writing it, PANPAK-FORMAT.md §7.9).
+fn x11_doctor_line(man: &panpak_core::Manifest) -> Option<&'static str> {
+    (man.permissions.as_ref().and_then(|p| p.x11) == Some(true)).then_some(
+        "WARNING X11: this app has the x11 permission: it can see what other apps show and what you type in them",
+    )
 }
 
 /// What starts a converted app, for `doctor` (PANPAK-FORMAT.md §7.9): the AppRun of the AppImage, or the program that `Exec=` names. The wrappers
@@ -6184,36 +6191,56 @@ fn qt_display(tree: &Path, tree_fs: &panpak_core::treefs::Tree, entry: &str) -> 
 /// The most bytes of a start script, or of a script that it names, read for what it forces.
 const START_SCRIPT_MAX: u64 = 65536;
 
-/// Whether a line of `text` sets `GDK_BACKEND` to a value with `x11`, or `QT_QPA_PLATFORM` to one with `xcb` (quoted or not, also through a
-/// default such as `${VAR:-x11}`). A longer name that ends with one of them (`MY_GDK_BACKEND=`) does not count.
+/// Whether a line of `text` sets `GDK_BACKEND` to `x11` or `QT_QPA_PLATFORM` to `xcb`: the value alone, quoted or not, or as the default of a
+/// variable (`"${GDK_BACKEND:-x11}"`). A comment line, a longer name that ends with one of them (`MY_GDK_BACKEND=`) and a list of backends
+/// (`wayland,x11`, `wayland;xcb`: X11 only as a fallback) do not count.
 fn forces_x11(text: &str) -> bool {
-    text.lines().any(|l| {
-        [("GDK_BACKEND=", "x11"), ("QT_QPA_PLATFORM=", "xcb")]
-            .iter()
-            .any(|(key, v)| {
-                l.match_indices(key).any(|(i, _)| {
-                    let before = l[..i].chars().next_back();
-                    !before.is_some_and(|c| c == '_' || c.is_ascii_alphanumeric())
-                        && l[i + key.len()..]
-                            .split_whitespace()
-                            .next()
-                            .is_some_and(|w| w.contains(v))
+    text.lines()
+        .filter(|l| !l.trim_start().starts_with('#'))
+        .any(|l| {
+            [("GDK_BACKEND=", "x11"), ("QT_QPA_PLATFORM=", "xcb")]
+                .iter()
+                .any(|(key, v)| {
+                    l.match_indices(key).any(|(i, _)| {
+                        let before = l[..i].chars().next_back();
+                        if before.is_some_and(|c| c == '_' || c.is_ascii_alphanumeric()) {
+                            return false;
+                        }
+                        let Some(w) = l[i + key.len()..].split_whitespace().next() else {
+                            return false;
+                        };
+                        let w = w
+                            .trim_end_matches(';')
+                            .trim_matches(|c| c == '"' || c == '\'');
+                        w == *v
+                            || (w.starts_with("${")
+                                && (w.ends_with(&format!(":-{v}}}"))
+                                    || w.ends_with(&format!("-{v}}}"))))
+                    })
                 })
-            })
-    })
+        })
 }
 
 /// Whether the `AppRun` start script of the tree, or a script of the tree that it names by its file name (the hooks it sources:
 /// `apprun-hooks/linuxdeploy-plugin-gtk.sh`), forces X11. Links are not followed; files over `START_SCRIPT_MAX` bytes are not read.
 fn start_script_forces_x11(tree: &Path) -> Result<bool> {
+    // At most START_SCRIPT_MAX bytes are read, also if the file grew after the check: a longer one is not read for this.
     let read_small = |p: &Path| -> Result<Option<String>> {
+        use std::io::Read;
         let Ok(m) = fs::symlink_metadata(p) else {
             return Ok(None);
         };
         if !m.is_file() || m.len() > START_SCRIPT_MAX {
             return Ok(None);
         }
-        Ok(String::from_utf8(fs::read(p)?).ok())
+        let mut b = Vec::new();
+        fs::File::open(p)?
+            .take(START_SCRIPT_MAX + 1)
+            .read_to_end(&mut b)?;
+        if b.len() as u64 > START_SCRIPT_MAX {
+            return Ok(None);
+        }
+        Ok(String::from_utf8(b).ok())
     };
     let Some(apprun) = read_small(&tree.join("AppRun"))? else {
         return Ok(false);
@@ -9764,6 +9791,9 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
                 } else {
                     None
                 };
+                if let Some(line) = x11_doctor_line(&man) {
+                    println!("{line}");
+                }
                 let installed = tree_fs
                     .as_ref()
                     .is_some_and(|t| t.exists(Path::new(&man.app.entry)));
@@ -12284,13 +12314,26 @@ mod tests {
         for (line, forces) in [
             ("export QT_QPA_PLATFORM=xcb", true),
             ("export GDK_BACKEND=\"${GDK_BACKEND:-x11}\"", true),
+            ("export GDK_BACKEND='x11'", true),
             ("export MY_GDK_BACKEND=x11", false),
             ("export GDK_BACKEND=wayland", false),
+            ("export GDK_BACKEND=wayland,x11", false),
+            ("export QT_QPA_PLATFORM=\"wayland;xcb\"", false),
+            ("# export GDK_BACKEND=x11", false),
             ("echo GDK_BACKEND", false),
         ] {
             fs::write(t.join("AppRun"), format!("#!/bin/sh\n{line}\n")).unwrap();
             assert_eq!(start_script_forces_x11(t).unwrap(), forces, "{line}");
         }
+        // A named hook over 64 KiB is not read.
+        fs::write(t.join("AppRun"), "#!/bin/sh\n. ./big-hook.sh\n").unwrap();
+        let mut big = "GDK_BACKEND=x11\n".to_string();
+        big.push_str(&"#".repeat(START_SCRIPT_MAX as usize));
+        fs::write(t.join("big-hook.sh"), &big).unwrap();
+        assert!(!start_script_forces_x11(t).unwrap());
+        fs::write(t.join("big-hook.sh"), "GDK_BACKEND=x11\n").unwrap();
+        assert!(start_script_forces_x11(t).unwrap());
+        fs::remove_file(t.join("big-hook.sh")).unwrap();
         // A named script that is a link is not followed.
         fs::write(t.join("AppRun"), "#!/bin/sh\n. ./hook.sh\n").unwrap();
         fs::write(t.join("real.sh"), "GDK_BACKEND=x11\n").unwrap();
@@ -12300,6 +12343,17 @@ mod tests {
         fs::remove_file(t.join("AppRun")).unwrap();
         assert!(!start_script_forces_x11(t).unwrap());
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn doctor_names_the_x11_permission() {
+        let mut man: panpak_core::Manifest = toml::from_str(
+            "[app]\nid = \"org.example.a\"\nname = \"A\"\nversion = \"1\"\nentry = \"a\"\n[permissions]\nx11 = true\n",
+        )
+        .unwrap();
+        assert!(x11_doctor_line(&man).is_some_and(|l| l.contains("x11 permission")));
+        man.permissions = None;
+        assert_eq!(x11_doctor_line(&man), None);
     }
 
     #[test]

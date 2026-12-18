@@ -1174,3 +1174,38 @@ fn convert_without_a_key_makes_none_and_says_which_command_makes_one() {
     );
     assert_eq!(fs::read_to_string(&key).unwrap(), first);
 }
+
+/// PANPAK-FORMAT.md §7.9: an app started from its AppRun script gets `x11` when a hook that the script sources sets `GDK_BACKEND=x11`
+/// (linuxdeploy's GTK hook); with `--entry` the script is not the start and is not read, and a commented line does not count.
+#[test]
+fn an_apprun_start_whose_hook_forces_x11_gets_x11_and_only_then() {
+    let l = lab("apprun-x11");
+    let with_hook = |hook: &'static [u8]| {
+        let mut nodes = real_layout();
+        nodes[0] = Node::File(
+            "AppRun",
+            b"#!/bin/sh\n. \"$APPDIR\"/apprun-hooks/\"linuxdeploy-plugin-gtk.sh\"\nexec \"$APPDIR/bin/app\" \"$@\"\n".to_vec(),
+        );
+        nodes.push(Node::File(
+            "apprun-hooks/linuxdeploy-plugin-gtk.sh",
+            hook.to_vec(),
+        ));
+        appimage(nodes)
+    };
+    let (o, pkg) = l.convert(
+        &with_hook(b"export GDK_BACKEND=x11 # Crash with Wayland\n"),
+        &[],
+    );
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(text(&o).contains("forces X11"), "{}", text(&o));
+    assert!(l.manifest(&pkg).contains("x11 = true"));
+    let (o, pkg) = l.convert(
+        &with_hook(b"export GDK_BACKEND=x11\n"),
+        &["--entry", "bin/app"],
+    );
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(!l.manifest(&pkg).contains("x11"));
+    let (o, pkg) = l.convert(&with_hook(b"# export GDK_BACKEND=x11\n"), &[]);
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(!l.manifest(&pkg).contains("x11"));
+}

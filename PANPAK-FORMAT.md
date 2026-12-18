@@ -2395,11 +2395,13 @@ here, so that they can go together with `convert`:
   read without following links, up to 512 MiB of the program; a program that a script starts is not read.
 - **A start script that forces X11.** Without `--permissions`, when the start is the `AppRun` script (§7.9, the start script of the
   AppImage), `convert` also gives `x11 = true` when a line of the `AppRun`, or of a regular file of the tree of at most 64 KiB whose file name
-  the `AppRun` holds (the hooks it sources, such as `apprun-hooks/linuxdeploy-plugin-gtk.sh`), sets `GDK_BACKEND` to a value with `x11` or
-  `QT_QPA_PLATFORM` to one with `xcb`: the AppImage uses X11 through Xwayland (Xournal++ 1.3: its GTK hook sets `GDK_BACKEND=x11`, and
-  without X11 it exits with "cannot open display", 2026-12-18). A longer name that ends with one of them does not count; links are not
-  followed. `convert` says it in a NOTE, and `install`, `inspect` and `doctor` show the `x11` permission as for any app. An app started
-  from its program, or with `--entry`, is not read for this.
+  the `AppRun` holds (the hooks it sources, such as `apprun-hooks/linuxdeploy-plugin-gtk.sh`; any file of 4 or more bytes of name that
+  the text of the `AppRun` holds), sets `GDK_BACKEND` to `x11` or `QT_QPA_PLATFORM` to `xcb`: the value alone, quoted or not, or as the
+  default of a variable (`${GDK_BACKEND:-x11}`). The AppImage uses X11 through Xwayland (Xournal++ 1.3: its GTK hook sets
+  `GDK_BACKEND=x11`, and without X11 it exits with "cannot open display", 2026-12-18). A comment line, a longer name that ends with one of
+  them, and a list (`wayland,x11`: X11 only as a fallback) do not count; links are not followed; a file over 64 KiB is not read. `convert`
+  says it in a NOTE; `install` and `inspect` show the `x11` permission as for any app, and `doctor <app>` has a WARNING line for every app
+  with `x11`. An app started from its program, or with `--entry`, is not read for this.
 - **A glibc that the conversion carries (world B, §7).** A converted tree that carries `libc.so.6` outside `.panpak/glibc/` takes the glibc
   family of the system instead, so that the start is the one of a tree without it, when all of these hold: the system's glibc is not older
   than the tree's; the system's `libc.so.6` defines every `GLIBC_x.y` version that the entry and the other libraries of the tree ask (§7,
