@@ -511,6 +511,7 @@ def main():
         put(f"valid-origin-update-info-{fname}.panpak", assemble(STUB, encode_index(*std_index()[:2]), manifest(extra=origin(info)), blobs=std_index()[2]), True)
     for fname, info in [("tag-dot", "gh-releases-zsync|o|r|..|A.zsync"), ("http", "zsync|http://example.org/A.zsync"),
                         ("port", "zsync|https://example.org:8443/A.zsync"), ("ip", "zsync|https://127.0.0.1/A.zsync"),
+                        ("hex-ip", "zsync|https://127.0x1/A.zsync"), ("final-dot", "zsync|https://example.org./A.zsync"),
                         ("one-field", "guess")]:
         bad_manifest(f"invalid-origin-update-info-{fname}.panpak", manifest(extra=origin(info)), "origin.update_info", code="PANPAK-E0007")
     # launch fields and home paths (PANPAK-FORMAT.md section 3.1.2)

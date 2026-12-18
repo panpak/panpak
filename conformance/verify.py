@@ -50,7 +50,7 @@ def update_info_ok(u):
         host = re.split(r"[/?#]", f[1][len("https://"):])[0]
         labels = host.split(".")
         return (len(labels) >= 2 and all(re.fullmatch(r"[A-Za-z0-9-]{1,63}", l) for l in labels)
-                and not labels[-1].isdigit())
+                and labels[-1][:1].isalpha())
     if f[0] == "gh-releases-zsync":
         if len(f) != 5:
             return False

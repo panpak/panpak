@@ -14,6 +14,8 @@ backhand = "0.25"
 panpak-core = { path = "../panpak-core" }
 panpak-icon = { path = "../panpak-icon" }
 toml = "0.8"
+# The URL Standard (WHATWG) parser: a cross-check that a host accepted by origin.update_info is read as a name, never as an IP address.
+url = "2"
 
 [[bin]]
 name = "fuzz_index"

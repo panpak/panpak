@@ -2,8 +2,27 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 use libfuzzer_sys::fuzz_target;
 
+/// The host of every zsync address that the rules of PANPAK-FORMAT.md section 3.1.15 accept is a name for the URL Standard too: the
+/// parser of the `url` crate reads the same host, as a domain, never as an IP address.
+fn same_host_for_the_url_standard(u: &str) {
+    if let Ok(panpak_core::updinfo::UpdateInfo::Zsync { url }) = panpak_core::updinfo::parse(u) {
+        let ours = url["https://".len()..]
+            .split(['/', '?', '#'])
+            .next()
+            .unwrap()
+            .to_ascii_lowercase();
+        if let Ok(parsed) = url::Url::parse(&url) {
+            match parsed.host() {
+                Some(url::Host::Domain(d)) => assert_eq!(d, ours, "{url:?}"),
+                other => panic!("{url:?}: the URL Standard reads the host as {other:?}"),
+            }
+        }
+    }
+}
+
 fuzz_target!(|data: &[u8]| {
     if let Ok(s) = std::str::from_utf8(data) {
+        same_host_for_the_url_standard(s);
         let Ok(man) = toml::from_str::<panpak_core::Manifest>(s) else {
             return;
         };

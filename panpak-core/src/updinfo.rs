@@ -72,7 +72,10 @@ pub fn parse(s: &str) -> Result<UpdateInfo> {
                             && l.len() <= 63
                             && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
                     })
-                    && !labels[labels.len() - 1].bytes().all(|b| b.is_ascii_digit()),
+                    && labels[labels.len() - 1]
+                        .bytes()
+                        .next()
+                        .is_some_and(|b| b.is_ascii_alphabetic()),
                 "the host of the zsync address must be a name such as example.org, without a user, a port or an IP address"
             );
             Ok(UpdateInfo::Zsync { url: url.into() })
@@ -210,6 +213,10 @@ mod tests {
             "zsync|https://a\\b.org/A.zsync",
             "zsync|https://ex%61mple.org/A.zsync",
             "zsync|https://example..org/A.zsync",
+            "zsync|https://example.org./A.zsync",
+            "zsync|https://127.0x1/A.zsync",
+            "zsync|https://127.0.0.0x1/A.zsync",
+            "zsync|https://example.1org/A.zsync",
             "zsync|https://example.org/A.zsync|more",
             "zsync|https://example.org/a b.zsync",
             "gh-releases-zsync|o|r|latest",
@@ -305,15 +312,28 @@ mod tests {
         let n = 4096usize;
         let mut f = vec![0u8; 64];
         f[..6].copy_from_slice(b"\x7fELF\x02\x01");
+        // The name table: a name of 8 MiB that does end (a reader that scans each name to its end reads 32 GiB here), then ".upd_info".
         let names_off = f.len();
-        f.extend(std::iter::repeat_n(b'.', 8 << 20));
+        f.extend(std::iter::repeat_n(b'x', 8 << 20));
+        f.push(0);
+        let upd_name = (f.len() - names_off) as u32;
+        f.extend_from_slice(b".upd_info\0");
+        let names_len = f.len() - names_off;
+        let body_off = f.len();
+        f.extend_from_slice(b"zsync|https://example.org/A.zsync\0");
         let shoff = f.len();
-        for _ in 0..n {
+        let header = |f: &mut Vec<u8>, name: u32, off: usize, size: usize| {
             let mut e = vec![0u8; 64];
-            e[0x18..0x20].copy_from_slice(&(names_off as u64).to_le_bytes());
-            e[0x20..0x28].copy_from_slice(&((8u64) << 20).to_le_bytes());
+            e[..4].copy_from_slice(&name.to_le_bytes());
+            e[0x18..0x20].copy_from_slice(&(off as u64).to_le_bytes());
+            e[0x20..0x28].copy_from_slice(&(size as u64).to_le_bytes());
             f.extend_from_slice(&e);
+        };
+        for _ in 0..n {
+            header(&mut f, 0, names_off, names_len);
         }
+        // Header 4097 (index 4096) is a good .upd_info section.
+        header(&mut f, upd_name, body_off, 34);
         f[0x28..0x30].copy_from_slice(&(shoff as u64).to_le_bytes());
         f[0x3A..0x3C].copy_from_slice(&64u16.to_le_bytes());
         f[0x3C..0x3E].copy_from_slice(&(n as u16).to_le_bytes());
@@ -324,8 +344,16 @@ mod tests {
             "{:?}",
             t.elapsed()
         );
-        f.extend_from_slice(&[0u8; 64]);
+        // With 4097 headers the good one is there, but a table of more than 4096 is not read at all.
         f[0x3C..0x3E].copy_from_slice(&((n + 1) as u16).to_le_bytes());
         assert_eq!(read_section(&f), None);
+        // The same section as the second of two headers is found: the checks above test the bounds, not a broken file.
+        let mut g = f.clone();
+        g.copy_within(shoff + n * 64..shoff + (n + 1) * 64, shoff + 64);
+        g[0x3C..0x3E].copy_from_slice(&2u16.to_le_bytes());
+        assert_eq!(
+            read_section(&g).as_deref(),
+            Some("zsync|https://example.org/A.zsync")
+        );
     }
 }

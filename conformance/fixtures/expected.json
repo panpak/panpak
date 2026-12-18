@@ -602,6 +602,20 @@
   ],
   "ok": false
  },
+ "invalid-origin-update-info-final-dot.panpak": {
+  "code": "PANPAK-E0007",
+  "err": [
+   "origin.update_info"
+  ],
+  "ok": false
+ },
+ "invalid-origin-update-info-hex-ip.panpak": {
+  "code": "PANPAK-E0007",
+  "err": [
+   "origin.update_info"
+  ],
+  "ok": false
+ },
  "invalid-origin-update-info-http.panpak": {
   "code": "PANPAK-E0007",
   "err": [

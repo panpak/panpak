@@ -960,7 +960,8 @@ note, when the text of the section does not follow the rules below. Only a conve
 - The text is 1 to 1024 bytes of printable ASCII without a space (%x21-7E), and has at least two fields. The type, the first field, is 1 to
   32 of `a-z`, `0-9` and `-`.
 - `zsync|<address>`: exactly two fields; the address starts with `https://`, and its host (up to the first `/`, `?` or `#`) is a name of
-  two or more labels of 1 to 63 of `A-Z`, `a-z`, `0-9` and `-`, separated by `.`, the last not all digits: no user, no port, no IP address.
+  two or more labels of 1 to 63 of `A-Z`, `a-z`, `0-9` and `-`, separated by `.`, and the last label starts with a letter. So there is no
+  user, no port, no final dot (it leaves an empty label) and no IP address, in any of its forms (`127.0.0.1`, `127.0x1`, `[::1]`).
 - `gh-releases-zsync|<owner>|<repository>|<tag>|<file>`: exactly five fields. The owner, the repository and the tag are 1 to 100 of `A-Z`,
   `a-z`, `0-9`, `.`, `_` and `-` (the tag `latest` names the newest release); the file is 1 to 200 of the same and `+` and `*` (`*` stands
   for any text) and ends with `.zsync`; none of the four starts with `.`.
