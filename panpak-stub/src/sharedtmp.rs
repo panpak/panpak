@@ -416,7 +416,7 @@ mod tests {
         let other = File::open(&old_lock).unwrap();
         assert!(
             !flock(&other, libc::LOCK_EX | libc::LOCK_NB),
-            "this copy holds the lock of older runtimes: a copy of such a runtime that ends does not empty the folders"
+            "this copy holds the lock of older runtimes: a copy of such a runtime that ends is not the last"
         );
         drop(other);
         let (_, last) = n.ended(true, &[]);

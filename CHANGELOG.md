@@ -34,7 +34,7 @@
   of 50 characters or more, and the app then got the normal Wayland socket, with a warning; it is now `wayland-<pid>` in the short folder. Copies
   of an app started before the update and after it use different folders until the older ones end (two routers, two locks of the copies): the
   commands that need no copy to run (`remove`, `update`, `repair`, the collection, the checks in the background, the emptying of the cache, `data
-  unlock`) and a new start that would empty the shared `/tmp` and `/dev/shm` look at the lock of the older runtimes too, and so does the end of a copy, which removes the stale lock files of the private folders and the
+  unlock`) and a new start that would empty the shared `/var/tmp` and `/dev/shm` look at the lock of the older runtimes too, and so does the end of a copy, which removes the stale lock files of the private folders and the
   mark "in use" only when it is the last; a copy holds the lock of the older runtimes too, when it is there, so that an older copy that ends does
   not remove them, and a start of an older runtime does not empty the shared `/dev/shm` (the folder for large temporary files is not shared with
   older runtimes). An update of Panpak while an app runs does not make its copy unseen. A `panpak` command older than the runtime that started a copy looks only at the old lock and
