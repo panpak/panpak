@@ -63,7 +63,7 @@ fn shared_within(lock: &File, wait: Duration) -> Result<()> {
 
 /// The three folders, and the lock that says this copy is alive. The lock goes with the process.
 pub struct Shared {
-    /// The folder for large temporary files, on disk, in the cache of the app (the app's `TMPDIR`).
+    /// The folder for large temporary files, on disk, outside the cache of the app (`AppDirs::view_tmp`; the app's `TMPDIR`, `/var/tmp` in the view).
     pub disk_tmp: PathBuf,
     pub shm: PathBuf,
     /// The `/tmp` of the view, in memory; None: each copy has a tmpfs of its own.
@@ -394,7 +394,7 @@ mod tests {
 
     fn scenario() {
         let base = std::env::temp_dir().join(format!("panpak-shared-{}", std::process::id()));
-        // The folder for large temporary files is on disk, in the cache of the app: not below the runtime folder.
+        // The folder for large temporary files is on disk, outside the cache of the app: not below the runtime folder.
         let disk = std::env::temp_dir().join(format!("panpak-shared-disk-{}", std::process::id()));
         let _ = fs::remove_dir_all(&disk);
         let _ = fs::remove_dir_all(&base);
