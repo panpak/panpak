@@ -43,10 +43,13 @@ impl HostCtx {
     ///
     /// Only a folder that the user gave the app, or a folder in one that the app cannot write: the app names it as it sees it (the path of the host,
     /// or in the view its place below `/panpak/home`). In a folder that the app can write, the dialog starts at the given folder itself, never below:
-    /// the app could put a link there between this check and the dialog. The path is resolved on the host and must stay inside the given folder.
+    /// the app could put a link there between this check and the dialog. The path is resolved on the host and must stay inside the given folder; when
+    /// it ends below a folder that the app can write (`roots`, such as its own data inside a folder given read-only), the dialog starts at the given
+    /// folder, or nowhere when the given folder is itself below one.
     pub fn start_folder(&self, p: &str) -> Option<String> {
         start_folder(
             self.granted.get().map_or(&[], Vec::as_slice),
+            self.roots(),
             self.view_home.as_deref(),
             p,
         )
@@ -55,6 +58,7 @@ impl HostCtx {
 
 fn start_folder(
     granted: &[(PathBuf, bool)],
+    roots: &[PathBuf],
     view_home: Option<&std::path::Path>,
     p: &str,
 ) -> Option<String> {
@@ -90,8 +94,19 @@ fn start_folder(
     };
     let real_root = std::fs::canonicalize(root).ok()?;
     let real = std::fs::canonicalize(&wanted).ok()?;
-    (real.starts_with(&real_root) && real.is_dir())
-        .then(|| real.into_os_string().into_string().ok())
+    if !real.starts_with(&real_root) || !real.is_dir() {
+        return None;
+    }
+    // Every folder that the app can write, resolved: a path strictly below one of them has names that the app could swap for a link.
+    let writable: Vec<PathBuf> = roots
+        .iter()
+        .chain(granted.iter().filter(|(_, w)| *w).map(|(g, _)| g))
+        .filter_map(|w| std::fs::canonicalize(w).ok())
+        .collect();
+    let swappable = |p: &Path| writable.iter().any(|w| p != w && p.starts_with(w));
+    let start = if swappable(&real) { real_root } else { real };
+    (!swappable(&start))
+        .then(|| start.into_os_string().into_string().ok())
         .flatten()
 }
 
@@ -384,21 +399,26 @@ mod tests {
         let real = |p: &Path| s(&std::fs::canonicalize(p).unwrap());
         // A given folder, by its path or, in the view, by its place below /panpak/home.
         assert_eq!(
-            start_folder(&g, Some(&home), &s(&home.join("Downloads"))),
+            start_folder(&g, &[], Some(&home), &s(&home.join("Downloads"))),
             Some(real(&home.join("Downloads")))
         );
         assert_eq!(
-            start_folder(&g, Some(&home), &format!("{VIEW_HOME_MOUNTS}/Downloads")),
+            start_folder(
+                &g,
+                &[],
+                Some(&home),
+                &format!("{VIEW_HOME_MOUNTS}/Downloads")
+            ),
             Some(real(&home.join("Downloads")))
         );
         // A folder inside a read-only given folder: there.
         assert_eq!(
-            start_folder(&g, Some(&home), &s(&home.join("Music/album"))),
+            start_folder(&g, &[], Some(&home), &s(&home.join("Music/album"))),
             Some(real(&home.join("Music/album")))
         );
         // Inside a writable given folder: the given folder itself, never below (a link could be put there in between).
         assert_eq!(
-            start_folder(&g, Some(&home), &s(&home.join("Downloads/sub"))),
+            start_folder(&g, &[], Some(&home), &s(&home.join("Downloads/sub"))),
             Some(real(&home.join("Downloads")))
         );
         // Not given, the home itself, a file, a missing folder, relative paths, `..` and `.`: dropped.
@@ -417,16 +437,16 @@ mod tests {
             format!("{VIEW_HOME_MOUNTS}/Private"),
             format!("{VIEW_HOME_MOUNTS}/../etc"),
         ] {
-            assert_eq!(start_folder(&g, Some(&home), &p), None, "{p}");
+            assert_eq!(start_folder(&g, &[], Some(&home), &p), None, "{p}");
         }
         std::fs::write(home.join("Music/song"), b"x").unwrap();
         assert_eq!(
-            start_folder(&g, Some(&home), &s(&home.join("Music/song"))),
+            start_folder(&g, &[], Some(&home), &s(&home.join("Music/song"))),
             None
         );
         // Without the view, /panpak/home means nothing.
         assert_eq!(
-            start_folder(&g, None, &format!("{VIEW_HOME_MOUNTS}/Music")),
+            start_folder(&g, &[], None, &format!("{VIEW_HOME_MOUNTS}/Music")),
             None
         );
         let _ = std::fs::remove_dir_all(&home);
@@ -438,15 +458,44 @@ mod tests {
         // A link in a read-only given folder that leads out of it (put there by the user or by another program): dropped.
         symlink(home.join("Private"), home.join("Music/out")).unwrap();
         assert_eq!(
-            start_folder(&g, Some(&home), &s(&home.join("Music/out"))),
+            start_folder(&g, &[], Some(&home), &s(&home.join("Music/out"))),
             None
         );
         // A link inside a writable given folder: the dialog starts at the given folder, whatever the link leads to.
         symlink(home.join("Private"), home.join("Downloads/out")).unwrap();
         let downloads = s(&std::fs::canonicalize(home.join("Downloads")).unwrap());
         assert_eq!(
-            start_folder(&g, Some(&home), &s(&home.join("Downloads/out"))),
+            start_folder(&g, &[], Some(&home), &s(&home.join("Downloads/out"))),
             Some(downloads.clone())
+        );
+        // A folder that the app can write inside a folder given read-only (its own data, with XDG_DATA_HOME there): never below it, the dialog
+        // starts at the given folder; a given folder that is itself below one is dropped.
+        std::fs::create_dir_all(home.join("Music/data/app/sub")).unwrap();
+        let own = vec![home.join("Music/data/app")];
+        let music = s(&std::fs::canonicalize(home.join("Music")).unwrap());
+        assert_eq!(
+            start_folder(&g, &own, Some(&home), &s(&home.join("Music/data/app/sub"))),
+            Some(music.clone())
+        );
+        assert!(
+            start_folder(&g, &own, Some(&home), &s(&home.join("Music/album")))
+                .is_some_and(|p| p.ends_with("Music/album"))
+        );
+        let inside = vec![(home.join("Music/data/app/sub"), false)];
+        assert_eq!(
+            start_folder(
+                &inside,
+                &own,
+                Some(&home),
+                &s(&home.join("Music/data/app/sub"))
+            ),
+            None
+        );
+        // A link of the user in a folder given read-only that leads into a folder the app can write: the given folder.
+        symlink(home.join("Music/data/app/sub"), home.join("Music/to-own")).unwrap();
+        assert_eq!(
+            start_folder(&g, &own, Some(&home), &s(&home.join("Music/to-own"))),
+            Some(music)
         );
         // A read-only folder given inside a writable one counts as writable: its own name could be swapped.
         let nested = vec![
@@ -454,7 +503,7 @@ mod tests {
             (home.join("Downloads/sub"), false),
         ];
         assert_eq!(
-            start_folder(&nested, Some(&home), &s(&home.join("Downloads/sub"))),
+            start_folder(&nested, &[], Some(&home), &s(&home.join("Downloads/sub"))),
             Some(downloads)
         );
         let _ = std::fs::remove_dir_all(&home);

@@ -71,9 +71,9 @@
   `reach`. `inspect` of a package file no longer uses the consent of the installed app (PANPAK-FORMAT.md §3.1.10).
 - **The file dialog starts in the folder that the app asks for, when the user gave the app that folder** (docs/FILE-CHOOSER.md). A browser that
   asks where to save a download opened the dialog in the home, not in `Downloads`: the actor dropped every start folder that was not a document
-  path. Now a folder of the app's user folders or home paths is kept, as the app names it (its path, or in the view its place below
+  path. Now a folder of the app's user folders or home paths, or a folder below one that the app cannot write, is kept, as the app names it (its path, or in the view its place below
   `/panpak/home`), resolved on the host and only if it stays inside the given folder; in a folder that the app can write, the dialog starts at
-  the given folder itself. Any other folder is still dropped. Tests: `the_dialog_starts_in_a_given_folder_only`,
+  the given folder itself, and the same below any folder that the app can write. Any other folder is still dropped. Tests: `the_dialog_starts_in_a_given_folder_only`,
   `a_link_never_takes_the_dialog_out_of_the_given_folder`, `a_folder_of_the_host_is_kept_only_as_the_rule_of_the_actor_maps_it`.
 
 - **Without the isolated view, `install` and `inspect` no longer say what an app cannot do; below Landlock V9 the bus is no longer

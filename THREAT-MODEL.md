@@ -1015,7 +1015,8 @@ Status of the project: pre-beta.
 - **KL-7 The clipboard is not mediated (the file chooser is, since step 11).** The clipboard travels
   over Wayland, which the app can reach: it is not protected. The file chooser of the desktop is given
   through the router and the outer stub (docs/FILE-CHOOSER.md): the app gets the files the user
-  chooses as document-portal paths, never a path of the host. Residual: a dialog the user confirms for a
+  chooses as document-portal paths (in a folder that it can write, the path of the host, which it already sees), and the dialog starts
+  in the folder that the app asks for only when the user gave the app that folder. Residual: a dialog the user confirms for a
   folder gives the app that folder until the grant is taken back (`panpak remove` does it); an app can
   label a dialog badly, as in Flatpak; the dialog of the desktop stays open when the app closes its
   request. Without the document portal the app keeps its toolkit's own dialog.

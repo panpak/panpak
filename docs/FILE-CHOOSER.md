@@ -90,11 +90,14 @@ file is chosen. The user does, in a window of the desktop. The chain:
 2. The router sends the actor a frame (`KIND_FILE_CHOOSER`, reserved in `frames.rs` today and answered "not done by this version"). The actor does not trust
    the frame: it parses it again, keeps only the option keys it knows (`accept_label`, `modal`, `multiple`, `directory`, `filters`, `current_filter`,
    `choices`, `current_name`), and drops the rest. `handle_token` is the actor's own. `current_file` is kept only when it is a document path. `current_folder` is
-   kept when it is a document path, or a folder that the user gave the app (its user folders and its home paths), named as the app sees it: by its path, or
+   kept when it is a document path, or a folder that the user gave the app (its user folders and its home paths) or a folder below one that the app
+   cannot write, named as the app sees it: by its path, or
    in the view by its place below `/panpak/home`. The actor gives the portal the path of the host, resolved on the host, which must stay inside the given
    folder (`HostCtx::start_folder`). In a folder that the app can write the dialog starts at the given folder itself, never below it: the app could put a
-   link there between the check and the dialog. A path with `.`, `..` or empty names, a file, a missing folder and any other folder are dropped, and the
-   dialog starts where the desktop likes. So the dialog cannot be pointed at a folder that the app does not already see.
+   link there between the check and the dialog. The same holds for a resolved path that ends strictly below any folder that the app can write (such as
+   its own data inside a folder given read-only): the dialog starts at the given folder, and not at all when the given folder is itself below one. A
+   path with `.`, `..` or empty names, a file, a missing folder and any other folder are dropped, and the dialog starts where the desktop likes. So the
+   dialog cannot be pointed at a folder that the user did not give the app.
 3. The actor is the requester of the portal, so the answer comes to it directly and no other process can inject a list of files. The actor checks that
    the answer is from the portal's current owner (the unique name from `GetNameOwner`, as the router does).
 4. Each chosen path is opened by the actor (section 4) and shared; the actor builds the list of document paths itself.
