@@ -160,7 +160,9 @@ def check(tmp, runtime):
     run([BIN / 'panpak', 'keygen', '-o', key], env)
     app = make_app(tmp, env, key, 'main', APPRUN)
     store = home / '.local/share/panpak'
-    tree = next(t for t in (store / 'trees').iterdir() if t.is_dir())
+    real_tree = next(t for t in (store / 'trees').iterdir() if t.is_dir())
+    # The store is in the home: the view shows the tree below `/panpak/home` (PANPAK-FORMAT.md §9.2), and the script and the record name it so.
+    tree = Path('/panpak/home') / real_tree.resolve().relative_to(home.resolve())
     ran = store / 'userdata' / app / '.local/share/apprun-ran'
     launcher = home / '.local/bin' / app
 

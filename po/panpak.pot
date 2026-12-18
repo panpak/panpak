@@ -208,6 +208,12 @@ msgstr ""
 msgid "It has no settings or data."
 msgstr ""
 
+msgid "It is {path}. Set it to a folder outside your home that only you can open: on most systems it is /run/user/{uid}, made at login. Change it where it is set today (for example in a shell profile or a session script), then log out and back in."
+msgstr ""
+
+msgid "It is {path}. Set it to a shorter folder that only you can open: on most systems it is /run/user/{uid}, made at login. Change it where it is set today (for example in a shell profile or a session script), then log out and back in."
+msgstr ""
+
 msgid "It receives the notices that the system sends about devices that come and go, with their names and numbers."
 msgstr ""
 
@@ -448,7 +454,13 @@ msgstr ""
 msgid "The profile is your system's own (the one Ubuntu 26.04 turns on by default); it applies to every program that runs /usr/bin/bwrap, and it stays after a restart. An update of apparmor-profiles does not update the copy: run the last two commands again after it."
 msgstr ""
 
+msgid "The runtime folder of your session (XDG_RUNTIME_DIR) is in your home or in a folder that apps write: apps cannot start in the view. panpak doctor says how to move it."
+msgstr ""
+
 msgid "The shell of your desktop and the media keys of your keyboard can play, pause and skip in it."
+msgstr ""
+
+msgid "The sockets that Panpak makes for this app do not fit in 107 bytes: the path of the runtime folder of your session (XDG_RUNTIME_DIR) is too long."
 msgstr ""
 
 msgid "The update of {name} is ready and applies the next time it starts. Close it and open it again."

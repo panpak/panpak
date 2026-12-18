@@ -267,7 +267,7 @@ pub fn after_move(made: &str, now: Option<&str>, app_id: &str, made_has_processe
 /// out (GNOME starts its own scope for the process it started, `app-gnome-<id>-<pid>.scope`), bring it, and whatever was born in the
 /// new scope, back into the scope that was made, so the app stays one unit. Never waited for: the app starts as before.
 fn watch_scope(runtime_dir: PathBuf, app_id: String, made: String, made_cg: String) {
-    let state = runtime_dir.join("panpak").join(&app_id).join(SPLIT_FILE);
+    let state = panpak_core::stalelocks::app_runtime_dir(&runtime_dir, &app_id).join(SPLIT_FILE);
     let until = crate::started().unwrap_or_else(std::time::Instant::now) + WATCH_FOR;
     loop {
         let cg = current_cgroup();
@@ -500,10 +500,7 @@ pub fn start(req: &Request<'_>) -> Result<Layer> {
     let man = req.man;
     // The note of a split is about the last start: removed first, whatever path this start takes (no bus, the desktop's scope, a failure).
     let _ = std::fs::remove_file(
-        req.runtime_dir
-            .join("panpak")
-            .join(&man.app.id)
-            .join(SPLIT_FILE),
+        panpak_core::stalelocks::app_runtime_dir(req.runtime_dir, &man.app.id).join(SPLIT_FILE),
     );
     if panpak_core::allows_session_bus(man.permissions.as_ref()) {
         return Err(Quiet(
@@ -533,7 +530,7 @@ pub fn start(req: &Request<'_>) -> Result<Layer> {
         return Err(Quiet("no user bus: this system has no systemd user manager".into()).into());
     }
     let n = token()?;
-    let app_dir = req.runtime_dir.join("panpak").join(&man.app.id);
+    let app_dir = panpak_core::stalelocks::app_runtime_dir(req.runtime_dir, &man.app.id);
     // `dir` is what the app sees (its sockets only); `proxy_dir` is the proxy's socket, which the app must not see.
     let dir = app_dir.join(format!("dbus-{n}"));
     let proxy_dir = app_dir.join(format!("proxy-{n}"));

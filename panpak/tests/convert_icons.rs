@@ -11,12 +11,22 @@ use std::{
     process::{Command, Output},
 };
 
+/// The runtime folder of a test, beside its home (`<home>.run`), as a session has it outside the home: the isolated view does not make a
+/// runtime folder that is in the home (`PANPAK-E3003`).
+fn runtime_of(home: &Path) -> PathBuf {
+    let mut s = home.as_os_str().to_owned();
+    s.push(".run");
+    PathBuf::from(s)
+}
+
 fn work(name: &str) -> PathBuf {
     let d = Path::new(env!("CARGO_TARGET_TMPDIR"))
         .join(format!("convert-icons-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&d);
-    fs::create_dir_all(d.join("run")).unwrap();
-    fs::set_permissions(d.join("run"), fs::Permissions::from_mode(0o700)).unwrap();
+    let _ = fs::remove_dir_all(runtime_of(&d));
+    fs::create_dir_all(&d).unwrap();
+    fs::create_dir_all(runtime_of(&d)).unwrap();
+    fs::set_permissions(runtime_of(&d), fs::Permissions::from_mode(0o700)).unwrap();
     d
 }
 
@@ -33,7 +43,7 @@ fn cli(home: &Path, args: &[&str]) -> Output {
         .env("XDG_CACHE_HOME", home.join(".cache"))
         .env("PANPAK_TEST_LINK_STORE", "1")
         .env("XDG_DATA_HOME", home.join(".local/share"))
-        .env("XDG_RUNTIME_DIR", home.join("run"))
+        .env("XDG_RUNTIME_DIR", runtime_of(home))
         .env_remove("PANPAK_SECRET_FILE")
         .stdin(std::process::Stdio::null())
         .output()
@@ -74,6 +84,7 @@ impl Drop for Lab {
                 .arg(&self.home)
                 .output();
             let _ = fs::remove_dir_all(&self.home);
+            let _ = fs::remove_dir_all(runtime_of(&self.home));
         }
     }
 }
@@ -936,7 +947,7 @@ fn convert_without_a_key_makes_none_and_says_which_command_makes_one() {
             .env("PANPAK_TEST_LINK_STORE", "1")
             .env("XDG_CONFIG_HOME", l.home.join(".config"))
             .env("XDG_DATA_HOME", l.home.join(".local/share"))
-            .env("XDG_RUNTIME_DIR", l.home.join("run"))
+            .env("XDG_RUNTIME_DIR", runtime_of(&l.home))
             .env_remove("PANPAK_SECRET_FILE")
             .stdin(std::process::Stdio::null())
             .output()

@@ -54,11 +54,11 @@ def losetup(path):
 
 def env_of(user, home):
     return (f'env -i PATH=/usr/bin:/bin HOME={home} XDG_DATA_HOME={home}/data XDG_CACHE_HOME={home}/cache XDG_CONFIG_HOME={home}/config '
-            f'XDG_RUNTIME_DIR={home}/run PANPAK_NO_BACKGROUND=1 LC_ALL=C')
+            f'XDG_RUNTIME_DIR={home}.run PANPAK_NO_BACKGROUND=1 LC_ALL=C')
 
 
 def as_user(user, home, command, check=False, timeout=300):
-    full = f'mkdir -p {home}/run && chmod 700 {home}/run && {env_of(user, home)} {command}'
+    full = f'mkdir -p {home}.run && chmod 700 {home}.run && {env_of(user, home)} {command}'
     return sh(['runuser', '-u', user, '--', 'sh', '-c', full], check=check, timeout=timeout)
 
 

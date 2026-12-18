@@ -1054,3 +1054,15 @@ msgstr "{name}: senza isolamento su questo sistema (permesso da te il {date}). P
 
 msgid "{name}: without isolation on this system, to be asked at its first start"
 msgstr "{name}: senza isolamento su questo sistema, da chiedere al primo avvio"
+
+msgid "The runtime folder of your session (XDG_RUNTIME_DIR) is in your home or in a folder that apps write: apps cannot start in the view. panpak doctor says how to move it."
+msgstr "La cartella runtime della sessione (XDG_RUNTIME_DIR) è nella home o in una cartella scritta dalle app: le app non partono nella vista. panpak doctor spiega come spostarla."
+
+msgid "It is {path}. Set it to a folder outside your home that only you can open: on most systems it is /run/user/{uid}, made at login. Change it where it is set today (for example in a shell profile or a session script), then log out and back in."
+msgstr "Ora è {path}. Impostala su una cartella fuori dalla home che solo tu puoi aprire: sulla maggior parte dei sistemi è /run/user/{uid}, creata all'accesso. Cambiala dove viene impostata oggi (per esempio nel profilo della shell o in uno script della sessione), poi esci e rientra."
+
+msgid "The sockets that Panpak makes for this app do not fit in 107 bytes: the path of the runtime folder of your session (XDG_RUNTIME_DIR) is too long."
+msgstr "I socket che Panpak crea per questa app non stanno in 107 byte: il percorso della cartella runtime della sessione (XDG_RUNTIME_DIR) è troppo lungo."
+
+msgid "It is {path}. Set it to a shorter folder that only you can open: on most systems it is /run/user/{uid}, made at login. Change it where it is set today (for example in a shell profile or a session script), then log out and back in."
+msgstr "Ora è {path}. Impostala su una cartella più corta che solo tu puoi aprire: sulla maggior parte dei sistemi è /run/user/{uid}, creata all'accesso. Cambiala dove viene impostata oggi (per esempio nel profilo della shell o in uno script della sessione), poi esci e rientra."

@@ -83,8 +83,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix='panpak-interrupt-') as tmp:
         tmp = Path(tmp)
         isolation.require_isolated_home(tmp, tmp)
-        runtime = tmp / 'run'
-        runtime.mkdir(mode=0o700)
+        runtime = isolation.runtime_dir('interrupt8-rt-')
         env = dict(os.environ, HOME=str(tmp), XDG_DATA_HOME=str(tmp / 'data'), XDG_CACHE_HOME=str(tmp / 'cache'), XDG_CONFIG_HOME=str(tmp / 'config'), XDG_RUNTIME_DIR=str(runtime), LC_ALL='C')
         env.pop('WAYLAND_DISPLAY', None)
         (tmp / 'secret.key').write_text((bytes([41]) * 32).hex() + '\n')

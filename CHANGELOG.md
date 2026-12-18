@@ -67,6 +67,52 @@
   (except where apps do not start, which is said as before), and the list of what the app cannot do is empty.
   A package that goes from `home = "rw"` to `"ro"` is not counted as asking for more. A panpak older than this one refuses packages with these
   fields with "update panpak".
+- **Nothing is mounted inside the private home of an app any more** (THREAT-MODEL.md §2.6 and KL-47, PANPAK-FORMAT.md §9.2 "Mount points"). The view
+  made the mount points of the home (the environment of the user, the grants, a file of `panpak open`, the store when it is in the home, the cache)
+  inside the private home, which the app can change: a link that the app left there was followed by bubblewrap 0.9.0 (Ubuntu 24.04) at the next start,
+  and a running copy could change the source of `/var/tmp` for a later start, also with bubblewrap 0.13.1. Now these mounts are made below
+  `/panpak/home` and `/panpak/cache`, in the read-only root of the view; the stub makes a link to each at its usual place in the private home, and never
+  goes through those links itself. The large temporary files of the view are in `~/.cache/panpak/.tmp/<id>`, outside the cache of the app, and
+  `remove` removes that folder with the app (it holds only temporary files). What the app had at the place of a mount is moved aside to `<name>.panpak-moved`; the empty mount points
+  left by earlier versions are removed; a link stays, and at a start without that mount it leads to nothing. Before it makes the links and the view
+  the stub refuses a start whose plan a copy of the app could turn (a mount that replaces the bus or the Wayland socket inside a writable grant, a
+  grant that covers `/tmp`, `/run` or the runtime folder, a mount below `/var/tmp` or `/dev/shm` of the view, a home below `/panpak`, a place whose
+  walk on the host, made as the kernel makes it, goes through the home or below `/var/tmp` or `/dev/shm` (a link directly in them too), passes more
+  than 40 links or 4096 steps, meets a folder that cannot be read or has `..` after an absent name, a place with a `..` that goes above `/`, a
+  place that is not walked (below the home or the runtime folder, or any place without a private home) with any `..`, and a
+  runtime folder in the home or below `/var/tmp` or `/dev/shm`, or reached the same way), `panpak open` refuses a file in the folders that Panpak keeps for the apps, and a
+  folder for renaming that is in them or holds them, with or without the view, and in the view without the document portal it refuses a file, or the
+  folder for renaming, that the view would mount from below `/var/tmp` or `/dev/shm`, or over a place of the view (`PANPAK-E5001`). In the view a socket
+  of the manifest gets its Landlock rule only as the socket itself, never through a link or on a folder. The home is also known by the name that
+  `HOME` gives it. The probe of a start script and the compile of the Python files use the same paths as the app; the probe finds the programs of
+  the tree within its time limit. An app without network no longer has the folder of systemd-resolved in its view, only the file of
+  `/etc/resolv.conf`: that folder holds the socket of the resolver, which looks names up for whoever connects. Measured:
+  `docs/bench-data/view-mount-points-2026-12-16/`.
+  A session whose runtime folder (`XDG_RUNTIME_DIR`) is in the home, or below `/var/tmp` or `/dev/shm`, no longer starts apps in the view: the
+  start ends with the new code `PANPAK-E3003`, whose first line (what the notification shows) is "The runtime folder of your session
+  (XDG_RUNTIME_DIR) is in your home or in a folder that apps write: apps cannot start in the view. panpak doctor says how to move it." and whose
+  second line says where it is and how to set it to a folder outside the home (translated); `panpak doctor` names the case (known limit,
+  THREAT-MODEL.md KL-47 (7)). The tests that put the runtime folder in their home now put it beside it, as a session does.
+  The folder of an app in the runtime folder is now `$XDG_RUNTIME_DIR/panpak/<h>`, `<h>` being 32 hex digits of a SHA-256 of the app id, in place of
+  `$XDG_RUNTIME_DIR/panpak/<id>`: it holds the sockets of the app's starts, and a socket path has at most 107 bytes, so the length of the id
+  no longer counts. With the id in the path, the Wayland socket of the security context (`wayland-<pid>-<nanoseconds>`) did not fit with an id
+  of 50 characters or more, and the app then got the normal Wayland socket, with a warning; it is now `wayland-<pid>` in the short folder. Copies
+  of an app started before the update and after it use different folders until the older ones end (two routers, two locks of the copies): the
+  commands that need no copy to run (`remove`, `update`, `repair`, the collection, the checks in the background, the emptying of the cache, `data
+  unlock`) and a new start that would empty the shared `/var/tmp` and `/dev/shm` look at the lock of the older runtimes too, and so does the end of a copy, which removes the stale lock files of the private folders and the
+  mark "in use" only when it is the last; a copy holds the lock of the older runtimes too, when it is there, so that an older copy that ends does
+  not remove them, and a start of an older runtime does not empty the shared `/dev/shm` (the folder for large temporary files is not shared with
+  older runtimes). An update of Panpak while an app runs does not make its copy unseen. A `panpak` command older than the runtime that started a copy looks only at the old lock and
+  does not see that copy. The first start of an app in the view writes its id in the file `id` of its folder and a start of another id that gives the
+  same name is refused, so two apps never share the router or the sockets of the folder. A
+  runtime folder too long for the sockets that a start makes (more than 42 bytes with the sockets of the bus and `printing`, 47 with the
+  sockets of the bus without it, 51 with only the socket of Wayland) is refused before anything is made, with the new code `PANPAK-E3004`, whose first line is "The sockets that Panpak
+  makes for this app do not fit in 107 bytes: the path of the runtime folder of your session (XDG_RUNTIME_DIR) is too long." and whose second
+  line says how to set a shorter one (translated). Before, such a start failed later, socket by socket. Tests:
+  `the_sockets_of_a_start_fit_in_107_bytes_or_the_start_is_refused`, `the_folder_of_an_app_in_the_runtime_folder_has_a_fixed_length_name`.
+  The variables that point into the tree of the app (`[env]` of the manifest and the folders of the tree in `XDG_DATA_DIRS`) name it below
+  `/panpak/home` in the view, as its program does; they named it by its path in the home, which in the view goes through a link that the app
+  can change. Found by `tests/pkgenv.py`; test: `a_list_of_paths_into_the_tree_is_moved_to_the_tree_of_the_view`.
 
 - **A succession signature of the wrong length is an error of `trust::follow`, not a panic.** `check` already refused such a signature
   before `follow` runs, so no package reached it; the fuzz target `fuzz_rotation`, which calls `follow` directly, found it on 2026-12-14.

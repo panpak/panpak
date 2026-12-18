@@ -13,13 +13,23 @@ use std::{
     process::{Command, Output},
 };
 
+/// The runtime folder of a test, beside its home (`<home>.run`), as a session has it outside the home: the isolated view does not make a
+/// runtime folder that is in the home (`PANPAK-E3003`).
+fn runtime_of(home: &Path) -> PathBuf {
+    let mut s = home.as_os_str().to_owned();
+    s.push(".run");
+    PathBuf::from(s)
+}
+
 fn work(name: &str) -> PathBuf {
     let d = Path::new(env!("CARGO_TARGET_TMPDIR"))
         .join(format!("remove-{name}-{}", std::process::id()));
     let _ = Command::new("chmod").args(["-R", "u+w"]).arg(&d).output();
     let _ = fs::remove_dir_all(&d);
-    fs::create_dir_all(d.join("run")).unwrap();
-    fs::set_permissions(d.join("run"), fs::Permissions::from_mode(0o700)).unwrap();
+    let _ = fs::remove_dir_all(runtime_of(&d));
+    fs::create_dir_all(&d).unwrap();
+    fs::create_dir_all(runtime_of(&d)).unwrap();
+    fs::set_permissions(runtime_of(&d), fs::Permissions::from_mode(0o700)).unwrap();
     d
 }
 
@@ -35,7 +45,7 @@ fn cmd(home: &Path, args: &[&str]) -> Command {
         .env("XDG_CONFIG_HOME", home.join(".config"))
         .env("XDG_DATA_HOME", home.join(".local/share"))
         .env("XDG_CACHE_HOME", home.join(".cache"))
-        .env("XDG_RUNTIME_DIR", home.join("run"))
+        .env("XDG_RUNTIME_DIR", runtime_of(home))
         .env_remove("PANPAK_SECRET_FILE")
         .env_remove("PANPAK_TEST_KILL_AT")
         // The store of each test holds the debug `panpak` that `install` puts there (about 100 MB): a link, not a copy (a debug build only).
@@ -75,6 +85,7 @@ impl Drop for Env {
                 .arg(&self.home)
                 .output();
             let _ = std::fs::remove_dir_all(&self.home);
+            let _ = std::fs::remove_dir_all(runtime_of(&self.home));
         }
     }
 }
@@ -227,9 +238,16 @@ impl Env {
         .unwrap();
     }
     fn shared_tmp(&self, id: &str) {
-        let d = self.home.join("run/panpak").join(id);
+        let d = panpak_core::stalelocks::app_runtime_dir(&runtime_of(&self.home), id);
         fs::create_dir_all(d.join("tmp")).unwrap();
         fs::write(d.join("tmp/sock"), "").unwrap();
+        // The folder for large temporary files of the view, outside the cache.
+        let v = self.view_tmp(id);
+        fs::create_dir_all(&v).unwrap();
+        fs::write(v.join("big"), "x").unwrap();
+    }
+    fn view_tmp(&self, id: &str) -> PathBuf {
+        self.cache(id).parent().unwrap().join(".tmp").join(id)
     }
 }
 
@@ -309,8 +327,12 @@ fn remove_takes_the_app_away_and_keeps_the_data_and_a_reinstall_works() {
     );
     assert!(names(&e.store().join("removing")).is_empty());
     assert!(
-        !e.home.join("run/panpak").join(A).exists(),
+        !panpak_core::stalelocks::app_runtime_dir(&runtime_of(&e.home), A).exists(),
         "the shared /tmp is gone"
+    );
+    assert!(
+        !e.view_tmp(A).exists(),
+        "the temporary files of the view are gone"
     );
     // The data stays, and the output says where and how much.
     assert!(e.userdata(A).join(".local/share/file").exists() && e.cache(A).join("file").exists());
@@ -336,7 +358,7 @@ fn a_running_copy_stops_the_removal_and_nothing_is_touched() {
     let e = env("alive");
     e.install(A, "1", "a");
     e.fake_data(A);
-    let lock_dir = e.home.join("run/panpak").join(A);
+    let lock_dir = panpak_core::stalelocks::app_runtime_dir(&runtime_of(&e.home), A);
     fs::create_dir_all(&lock_dir).unwrap();
     let lock = File::create(lock_dir.join("lock")).unwrap();
     // SAFETY: flock on a descriptor of this test.
@@ -360,6 +382,32 @@ fn a_running_copy_stops_the_removal_and_nothing_is_touched() {
             && e.store().join("apps").join(A).join("current").exists()
     );
     assert!(e.userdata(A).join(".local/share/file").exists());
+    drop(lock);
+    assert!(e.remove(&[A]).status.success());
+}
+
+#[test]
+fn a_copy_of_an_older_runtime_stops_the_removal() {
+    let e = env("alive-old");
+    e.install(A, "1", "a");
+    // Runtimes before the short folder name put the lock of the copies in a folder named by the id.
+    let lock = panpak_core::stalelocks::old_copies_lock_path(&runtime_of(&e.home), A).unwrap();
+    fs::create_dir_all(lock.parent().unwrap()).unwrap();
+    let lock = File::create(lock).unwrap();
+    // SAFETY: flock on a descriptor of this test.
+    assert_eq!(
+        unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) },
+        0
+    );
+    let o = e.remove(&[A]);
+    let t = text(&o);
+    assert!(
+        !o.status.success()
+            && t.contains("PANPAK-E2002")
+            && t.contains("is open. Close it and try again"),
+        "{t}"
+    );
+    assert!(e.launcher(A).exists() && e.store().join("apps").join(A).join("current").exists());
     drop(lock);
     assert!(e.remove(&[A]).status.success());
 }
@@ -616,8 +664,8 @@ link_cases! {
     a_link_in_place_of_packages_never_deletes_outside: "packages" => |e| e.store().join("packages");
     a_link_in_place_of_trees_never_deletes_outside: "trees" => |e| e.store().join("trees");
     a_link_in_place_of_userdata_never_deletes_outside: "userdata" => |e| e.store().join("userdata");
-    a_link_in_place_of_run_panpak_id_never_deletes_outside: "run/panpak/<id>" => |e| e.home.join("run/panpak").join(A);
-    a_link_in_place_of_run_panpak_never_deletes_outside: "run/panpak" => |e| e.home.join("run/panpak");
+    a_link_in_place_of_run_panpak_id_never_deletes_outside: "run/panpak/<h>" => |e| panpak_core::stalelocks::app_runtime_dir(&runtime_of(&e.home), A);
+    a_link_in_place_of_run_panpak_never_deletes_outside: "run/panpak" => |e| runtime_of(&e.home).join("panpak");
     a_link_in_place_of_removing_never_deletes_outside: "removing" => |e| e.store().join("removing");
     a_link_in_place_of_dot_cache_panpak_never_deletes_outside: ".cache/panpak" => |e| e.home.join(".cache/panpak");
 }
@@ -1072,7 +1120,7 @@ fn ask_with_a_running_copy_or_a_wrong_id_removes_nothing_and_says_why() {
     only_with_fake_tools!();
     let e = env("ask-busy");
     e.install(A, "1", "a");
-    let lock_dir = e.home.join("run/panpak").join(A);
+    let lock_dir = panpak_core::stalelocks::app_runtime_dir(&runtime_of(&e.home), A);
     fs::create_dir_all(&lock_dir).unwrap();
     let lock = File::create(lock_dir.join("lock")).unwrap();
     // SAFETY: flock on a descriptor of this test.

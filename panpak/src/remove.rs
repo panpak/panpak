@@ -972,14 +972,23 @@ pub fn lock_no_copies(id: &str, what: &str) -> Result<std::fs::File> {
                 format!("cannot use {}: {e}", runtime.display()),
             )
         })?;
-    let rt_app = rt_panpak.create_dir(OsStr::new(id)).map_err(|e| {
+    let rt_name = panpak_core::stalelocks::app_runtime_name(id);
+    let rt_app = rt_panpak.create_dir(OsStr::new(&rt_name)).map_err(|e| {
         coded(
             ErrorCode::E2002,
             format!("cannot use the runtime folder of {id}: {e}"),
         )
     })?;
+    let running = || {
+        coded(ErrorCode::E2002, format!("a copy of {id} is running: close it (all its windows and background processes) and run the command again; {what} was not done"))
+    };
     match rt_app.lock_file(OsStr::new("lock")) {
-        Ok(Some(f)) => Ok(f),
+        // A copy that a runtime before the short folder name started holds only the lock of that time.
+        Ok(Some(f)) => match panpak_core::stalelocks::old_copy_alive(&runtime, id) {
+            Ok(false) => Ok(f),
+            Ok(true) => Err(running()),
+            Err(e) => Err(coded(ErrorCode::E2002, format!("cannot take the lock of {id}: {e:#}"))),
+        },
         Ok(None) => Err(coded(ErrorCode::E2002, format!("a copy of {id} is running: close it (all its windows and background processes) and run the command again; {what} was not done"))),
         Err(e) => Err(coded(ErrorCode::E2002, format!("cannot take the lock of {id}: {e}"))),
     }
@@ -1032,24 +1041,35 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
                 format!("cannot use {}: {e}", runtime.display()),
             )
         })?;
-    let rt_app = rt_panpak.create_dir(OsStr::new(id)).map_err(|e| {
+    let rt_name = panpak_core::stalelocks::app_runtime_name(id);
+    let rt_app = rt_panpak.create_dir(OsStr::new(&rt_name)).map_err(|e| {
         coded(
             ErrorCode::E2002,
             format!("cannot use the runtime folder of {id}: {e}"),
         )
     })?;
-    let _lock = match rt_app.lock_file(OsStr::new("lock")) {
-        Ok(Some(f)) => f,
-        Ok(None) => {
-            return Err(coded(
-                ErrorCode::E2002,
-                i18n::fill(&tr(m::IS_OPEN), &[("name", app_name(&ctx, id))]),
-            ))
-        }
+    let lock = match rt_app.lock_file(OsStr::new("lock")) {
+        Ok(f) => f,
         Err(e) => {
             return Err(coded(
                 ErrorCode::E2002,
                 format!("cannot take the lock of {id}: {e}"),
+            ))
+        }
+    };
+    // A copy that a runtime before the short folder name started holds only the lock of that time (`old_copy_alive`).
+    let old = panpak_core::stalelocks::old_copy_alive(&runtime, id).map_err(|e| {
+        coded(
+            ErrorCode::E2002,
+            format!("cannot take the lock of {id}: {e:#}"),
+        )
+    })?;
+    let _lock = match lock {
+        Some(f) if !old => f,
+        _ => {
+            return Err(coded(
+                ErrorCode::E2002,
+                i18n::fill(&tr(m::IS_OPEN), &[("name", app_name(&ctx, id))]),
             ))
         }
     };
@@ -1262,10 +1282,29 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
     }
 
     // 4. The shared /tmp and /dev/shm of the app in the runtime folder (no copy is alive: we hold the lock).
-    match rt_panpak.remove_all(OsStr::new(id)) {
+    match rt_panpak.remove_all(OsStr::new(&rt_name)) {
         Ok(r) if r.failed == 0 => {}
         Ok(r) => problems.extend(r.failures),
         Err(e) => problems.push(e.to_string()),
+    }
+    // And the folder for large temporary files of the view (`AppDirs::view_tmp`, PANPAK-FORMAT.md §9.6 step 5): only temporary files, so it goes
+    // with the app.
+    if let Some(tmp) = ctx
+        .cache
+        .as_ref()
+        .and_then(|c| c.open_dir_opt(OsStr::new(".tmp")).ok().flatten())
+    {
+        if let Ok(Some(_)) = tmp.lstat(OsStr::new(id)) {
+            match tmp.remove_all(OsStr::new(id)) {
+                Ok(r) if r.failed == 0 => {}
+                Ok(r) => problems.push(format!(
+                    "{}: {}",
+                    dirs.view_tmp.display(),
+                    r.failures.join("; ")
+                )),
+                Err(e) => problems.push(format!("{}: {e}", dirs.view_tmp.display())),
+            }
+        }
     }
 
     let ver = facts

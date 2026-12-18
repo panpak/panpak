@@ -36,8 +36,7 @@ def lab(tag):
     """A fresh store with the app installed, and the pieces that a case needs."""
     work = Path(tempfile.mkdtemp(prefix=f'panpak-gcu-{tag}-', dir=ROOT / 'target' / 'tmp-tests'))
     isolation.require_isolated_home(work, work)
-    runtime = work / 'run'
-    runtime.mkdir(mode=0o700)
+    runtime = isolation.runtime_dir('gcu-rt-')
     env = dict(os.environ, HOME=str(work), XDG_DATA_HOME=str(work / 'data'), XDG_CACHE_HOME=str(work / 'cache'), XDG_CONFIG_HOME=str(work / 'config'),
                XDG_RUNTIME_DIR=str(runtime), LC_ALL='C', PANPAK_NO_BACKGROUND='1')
     env.pop('WAYLAND_DISPLAY', None)
