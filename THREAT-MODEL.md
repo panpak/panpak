@@ -1163,8 +1163,8 @@ Status of the project: pre-beta.
   example a tree deeper than 512 levels) is moved aside as `.left-<pid>-<name>` and never used again as `/tmp`, `/dev/shm` or `/var/tmp`;
   a later start tries again. In the system's `/dev/shm` `panpak remove` tries again too, and what still cannot be removed stays until a
   restart. The folder of the large temporary files is `~/.cache/panpak/.tmp/<id>`, outside the cache of the app and in no view: what is moved
-  aside from it stays in that folder (`.left-<pid>-<id>`), where no copy of the app sees it; a later start and the end of the last copy try
-  again, and a tree deeper than 512 levels stays until the person removes it. After a partial
+  aside from it stays in that folder (`.left-<pid>-<id>`), where no copy of the app sees it; a later start, the end of the last copy and `panpak
+  remove` try again, and a tree deeper than 512 levels stays until the person removes it (`panpak remove` reports it, `PANPAK-E2003`). After a partial
   removal, when four such folders are already aside for that folder, the start uses folders of its own; a copy of an installed app that was alone then keeps
   the lock of the app exclusive until it ends, so the next starts of the app wait for it and give up after 10 seconds with `PANPAK-E2012`, told
   in a notification (a running copy can cause this for its own app only; another program of the person, outside the sandbox, can hold the lock

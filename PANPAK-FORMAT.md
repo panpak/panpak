@@ -2682,8 +2682,8 @@ The client opens these folders, checks them and empties them through descriptors
 deeper than 512 levels, for example) is moved aside as `.left-<pid>-<name>` (`<name>` is the folder: the app id, or `shm` for the
 folder in the runtime folder), never used again as a shared folder, and a later start tries again. In the system's
 `/dev/shm` `panpak remove` tries again too, and what still cannot be removed stays until a restart; a folder moved aside from the folder of
-the large temporary files stays in `$XDG_CACHE_HOME/panpak/.tmp`, which no view shows; a later start and the end of the last copy
-try again, and a tree deeper than 512 levels stays until the person removes it.
+the large temporary files stays in `$XDG_CACHE_HOME/panpak/.tmp`, which no view shows; a later start, the end of the last copy and `panpak
+remove` try again, and a tree deeper than 512 levels stays until the person removes it (`panpak remove` reports it, `PANPAK-E2003`).
 After a partial removal, when four such folders are already aside for that folder, the start uses folders of its own, and a copy of an
 installed app that was alone keeps the lock of the app exclusive until it ends, so the next copies wait. When the folder in the system's `/dev/shm`
 cannot be used, `/tmp` is a tmpfs of the copy with the cap. Without a folder prepared that way,
@@ -2905,7 +2905,7 @@ for both.
    lower-case hex digits;
 4. delete the packages of the app (those whose manifest has the id) and the trees and farms of its roots, except the
    roots that a package left in the store still uses;
-5. delete the shared `/dev/shm` of the app, its shared `/tmp` (`/dev/shm/panpak-<uid>-tmp/<id>`), what was moved aside for them (`.left-<pid>-<id>`, §9.4; a tree deeper than 512 levels is reported and stays until a restart), the folder for large temporary files (`$XDG_CACHE_HOME/panpak/.tmp/<id>`, §9.4) and the mark "in use";
+5. delete the shared `/dev/shm` of the app, its shared `/tmp` (`/dev/shm/panpak-<uid>-tmp/<id>`), the folder for large temporary files (`$XDG_CACHE_HOME/panpak/.tmp/<id>`, §9.4), what was moved aside for them (`.left-<pid>-<id>`, §9.4; a tree deeper than 512 levels is reported, and stays until a restart in `/dev/shm`) and the mark "in use";
 6. keep the settings, data and cache unless `--purge-data` is given, and print where they are and what they weigh. With
    `--purge-data` it MUST ask for a yes (or take `--yes`) before any removal. A data or cache folder that is a link or
    a file is not followed and not removed: the exit status is `PANPAK-E2003` and the message names it.

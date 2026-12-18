@@ -311,6 +311,11 @@ fn remove_takes_the_app_away_and_keeps_the_data_and_a_reinstall_works() {
     e.fake_tree(&root);
     e.fake_data(A);
     e.shared_tmp(A);
+    // What a start moved aside after a partial removal of the folder for large temporary files, and the same name for another app.
+    let tmp = e.view_tmp(A).parent().unwrap().to_path_buf();
+    fs::create_dir_all(tmp.join(format!(".left-77-{A}/deep"))).unwrap();
+    fs::write(tmp.join(format!(".left-77-{A}/deep/f")), "x").unwrap();
+    fs::create_dir_all(tmp.join(".left-77-org.other.App")).unwrap();
     assert!(e.launcher(A).exists() && e.desktop(A).exists());
     let o = e.remove(&[A]);
     let t = text(&o);
@@ -333,6 +338,14 @@ fn remove_takes_the_app_away_and_keeps_the_data_and_a_reinstall_works() {
     assert!(
         !e.view_tmp(A).exists(),
         "the temporary files of the view are gone"
+    );
+    assert!(
+        !tmp.join(format!(".left-77-{A}")).exists(),
+        "what was moved aside for them is gone"
+    );
+    assert!(
+        tmp.join(".left-77-org.other.App").exists(),
+        "what was moved aside for another app stays"
     );
     // The data stays, and the output says where and how much.
     assert!(e.userdata(A).join(".local/share/file").exists() && e.cache(A).join("file").exists());

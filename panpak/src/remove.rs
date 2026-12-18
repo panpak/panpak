@@ -1326,22 +1326,31 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
     // 5. Its shared /tmp and /dev/shm in the system's /dev/shm, which a copy that was killed did not empty: only below a top folder that
     // is ours and private, as the stub makes it.
     problems.extend(remove_in_system_shm(id));
-    // And the folder for large temporary files of the view (`AppDirs::view_tmp`, PANPAK-FORMAT.md §9.6 step 5): only temporary files, so it goes
-    // with the app.
+    // And the folder for large temporary files of the view (`AppDirs::view_tmp`, PANPAK-FORMAT.md §9.6 step 5), with what was moved aside for
+    // it (`.left-<pid>-<id>`, §9.4): only temporary files, so they go with the app.
     if let Some(tmp) = ctx
         .cache
         .as_ref()
         .and_then(|c| c.open_dir_opt(OsStr::new(".tmp")).ok().flatten())
     {
-        if let Ok(Some(_)) = tmp.lstat(OsStr::new(id)) {
-            match tmp.remove_all(OsStr::new(id)) {
-                Ok(r) if r.failed == 0 => {}
-                Ok(r) => problems.push(format!(
-                    "{}: {}",
-                    dirs.view_tmp.display(),
-                    r.failures.join("; ")
-                )),
-                Err(e) => problems.push(format!("{}: {e}", dirs.view_tmp.display())),
+        let left = tmp
+            .list()
+            .map(|l| {
+                l.into_iter()
+                    .filter(|e| panpak_core::safefs::is_left_of(e, OsStr::new(id)))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        for name in std::iter::once(OsString::from(id)).chain(left) {
+            if let Ok(Some(_)) = tmp.lstat(&name) {
+                let shown = dirs.view_tmp.with_file_name(&name);
+                match tmp.remove_all(&name) {
+                    Ok(r) if r.failed == 0 => {}
+                    Ok(r) => {
+                        problems.push(format!("{}: {}", shown.display(), r.failures.join("; ")))
+                    }
+                    Err(e) => problems.push(format!("{}: {e}", shown.display())),
+                }
             }
         }
     }
