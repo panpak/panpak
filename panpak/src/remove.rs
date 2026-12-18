@@ -1047,18 +1047,28 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
             format!("cannot use the runtime folder of {id}: {e}"),
         )
     })?;
-    let _lock = match rt_app.lock_file(OsStr::new("lock")) {
-        Ok(Some(f)) => f,
-        Ok(None) => {
-            return Err(coded(
-                ErrorCode::E2002,
-                i18n::fill(&tr(m::IS_OPEN), &[("name", app_name(&ctx, id))]),
-            ))
-        }
+    let lock = match rt_app.lock_file(OsStr::new("lock")) {
+        Ok(f) => f,
         Err(e) => {
             return Err(coded(
                 ErrorCode::E2002,
                 format!("cannot take the lock of {id}: {e}"),
+            ))
+        }
+    };
+    // A copy that a runtime before the short folder name started holds only the lock of that time (`old_copy_alive`).
+    let old = panpak_core::stalelocks::old_copy_alive(&runtime, id).map_err(|e| {
+        coded(
+            ErrorCode::E2002,
+            format!("cannot take the lock of {id}: {e:#}"),
+        )
+    })?;
+    let _lock = match lock {
+        Some(f) if !old => f,
+        _ => {
+            return Err(coded(
+                ErrorCode::E2002,
+                i18n::fill(&tr(m::IS_OPEN), &[("name", app_name(&ctx, id))]),
             ))
         }
     };

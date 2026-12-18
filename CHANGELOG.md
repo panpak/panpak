@@ -34,10 +34,11 @@
   of 50 characters or more, and the app then got the normal Wayland socket, with a warning; it is now `wayland-<pid>` in the short folder. Copies
   of an app started before the update and after it use different folders until the older ones end (two routers, two locks of the copies): the
   commands that need no copy to run (`remove`, `update`, `repair`, the collection, the checks in the background, the emptying of the cache, `data
-  unlock`) and a new start that would empty the shared `/tmp` and `/dev/shm` look at the lock of the older runtimes too, so an update of Panpak
-  while an app runs does not make its copy unseen. A `panpak` command older than the runtime that started a copy looks only at the old lock and
+  unlock`) and a new start that would empty the shared `/tmp` and `/dev/shm` look at the lock of the older runtimes too, and so does the end of a copy, which empties the folder for large temporary files only when it is
+  the last; a copy holds the lock of the older runtimes too, when it is there, so that an older copy that ends does not empty that folder. An
+  update of Panpak while an app runs does not make its copy unseen. A `panpak` command older than the runtime that started a copy looks only at the old lock and
   does not see that copy. The first start of an app in the view writes its id in the file `id` of its folder and a start of another id that gives the
-  same name is refused, so two apps never share the folder. A
+  same name is refused, so two apps never share the router or the sockets of the folder. A
   runtime folder too long for the sockets that a start makes (more than 42 bytes with the sockets of the bus and `printing`, 47 with the
   sockets of the bus without it, 51 with only the socket of Wayland) is refused before anything is made, with the new code `PANPAK-E3004`, whose first line is "The sockets that Panpak
   makes for this app do not fit in 107 bytes: the path of the runtime folder of your session (XDG_RUNTIME_DIR) is too long." and whose second

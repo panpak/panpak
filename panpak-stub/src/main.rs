@@ -4493,7 +4493,9 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
                 &panpak_core::stalelocks::in_use_marker(dirs),
                 ctx.early_lock.as_ref().and_then(|f| f.try_clone().ok()),
                 // A copy that a runtime before the short folder name started (an update of Panpak while the app runs) uses the same /tmp and /dev/shm.
-                panpak_core::stalelocks::old_copy_alive(rt, &ctx.man.app.id).unwrap_or(true),
+                panpak_core::stalelocks::old_copies_lock_path(rt, &ctx.man.app.id)
+                    .ok()
+                    .as_deref(),
             ) {
                 Ok(s) => Some(s),
                 Err(e) => {

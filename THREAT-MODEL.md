@@ -1250,7 +1250,8 @@ Status of the project: pre-beta.
   copies, the router) is named by 128 bits of a SHA-256 of its id (PANPAK-FORMAT.md §9.2), so that its sockets fit whatever the length of the id.
   Two ids give the same name only by a collision: about 2^128 work to match the id of another author, about 2^64 for two ids that one author
   chooses. The first start of an app in the view writes its id in the folder, and a start of another id is refused, so two apps never share the
-  folder (the router of one serving the other). A runtime folder so long that the sockets do not fit even then is refused with `PANPAK-E3004`.
+  router or the sockets of the folder (the router of one serving the other); the lock of the copies, taken before that check, and a start without
+  the view, which does not write the id, can still be shared. A runtime folder so long that the sockets do not fit even then is refused with `PANPAK-E3004`.
 - **KL-33 An app with `gvfs` can write the folder of the installer when a share of it is mounted.** The folder of the
   installer (`~/.local/share/panpak`: the store, the trees, the packages and the state) is not in the view of any app,
   and Landlock refuses it. But an app with the permission `gvfs` asks `gvfsd`, a process of the session that the sandbox

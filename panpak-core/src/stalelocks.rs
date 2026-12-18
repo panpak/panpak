@@ -301,7 +301,8 @@ pub fn copies_lock_path(runtime_dir: &Path, app_id: &str) -> PathBuf {
 
 /// Make the folder of an app in the runtime folder and write the id of the app in it (the file `id`), or check the one that is there. Two ids give
 /// the same short name only by a collision of 128 bits of SHA-256: about 2^128 work to match the id of another app, about 2^64 for two ids that one
-/// author chooses. A start whose id is not the one of the folder is refused, so two apps never share the folder (its router, its sockets, its lock).
+/// author chooses. A start whose id is not the one of the folder is refused, so two apps never share its router or its sockets (the lock of the copies, which a
+/// start takes before this check, can be shared).
 pub fn claim_app_runtime_dir(runtime_dir: &Path, app_id: &str) -> Result<()> {
     use std::io::{Read, Write};
     use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
@@ -359,8 +360,13 @@ pub fn claim_app_runtime_dir(runtime_dir: &Path, app_id: &str) -> Result<()> {
 /// started holds only that lock until it ends, so the checks of a running copy look at it too: an update of Panpak while an app runs does not make
 /// its copy unseen. Transition only: it can go when no such runtime can still run.
 pub fn old_copy_alive(runtime_dir: &Path, app_id: &str) -> Result<bool> {
+    copy_alive(&old_copies_lock_path(runtime_dir, app_id)?)
+}
+
+/// The path of the lock of the copies that runtimes before the short folder name used (see `old_copy_alive`).
+pub fn old_copies_lock_path(runtime_dir: &Path, app_id: &str) -> Result<PathBuf> {
     crate::validate_app_id(app_id)?;
-    copy_alive(&runtime_dir.join("panpak").join(app_id).join("lock"))
+    Ok(runtime_dir.join("panpak").join(app_id).join("lock"))
 }
 
 /// Whether a copy of the app is alive: its lock, or the lock where older runtimes put it (`old_copy_alive`).
@@ -368,13 +374,24 @@ pub fn copies_alive(runtime_dir: &Path, app_id: &str) -> Result<bool> {
     Ok(copy_alive(&copies_lock_path(runtime_dir, app_id))? || old_copy_alive(runtime_dir, app_id)?)
 }
 
-/// Whether a copy of the app is alive: another process holds its lock.
-pub(crate) fn copy_alive(lock: &Path) -> Result<bool> {
-    let f = match File::open(lock) {
+/// Whether a copy of the app is alive: another process holds its lock. The lock is opened without following a link and without
+/// waiting (a FIFO in its place does not block), and anything but a plain file is an error.
+pub fn copy_alive(lock: &Path) -> Result<bool> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let f = match std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(lock)
+    {
         Ok(f) => f,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
         Err(e) => return Err(e).with_context(|| format!("open {}", lock.display())),
     };
+    anyhow::ensure!(
+        f.metadata()?.is_file(),
+        "{} is not a plain file",
+        lock.display()
+    );
     // SAFETY: flock(2) on a descriptor this function owns; the lock goes with `f`.
     let got = unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0;
     Ok(!got)

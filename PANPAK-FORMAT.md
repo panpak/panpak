@@ -2468,7 +2468,7 @@ where `/home` is a link). A runtime folder that is in the home or below `/var/tm
 name the case (THREAT-MODEL.md KL-47 (7)). The folder of an app in the runtime folder, `$XDG_RUNTIME_DIR/panpak/<h>`, holds the sockets of its
 starts, the lock of its copies and its notes; `<h>` is the first 32 hex digits of the SHA-256 of `panpak app runtime folder`, a zero byte and the app
 id, so that its length does not depend on the id. The first start of the app in the view writes the id in the file `id` of that folder; a start
-whose id is not the one written there MUST be refused, so that two apps never share the folder. The path of a socket has at most 107 bytes: a start whose longest socket there would not fit
+whose id is not the one written there MUST be refused, so that two apps never share the router or the sockets of the folder. The path of a socket has at most 107 bytes: a start whose longest socket there would not fit
 (`/cups-<8 hex>/.cups.sock` with `printing`, else `/proxy-<8 hex>/real`, for the D-Bus layer, which a start makes when the session has a bus that the
 app does not get whole; `/wayland-<pid>` when the compositor's socket is there) MUST be refused before anything is made, with `PANPAK-E3004`, whose
 text names the runtime folder and how to set a shorter one. That is a runtime folder of more than 42 bytes with the D-Bus layer and `printing`, of more

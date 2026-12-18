@@ -387,6 +387,32 @@ fn a_running_copy_stops_the_removal_and_nothing_is_touched() {
 }
 
 #[test]
+fn a_copy_of_an_older_runtime_stops_the_removal() {
+    let e = env("alive-old");
+    e.install(A, "1", "a");
+    // Runtimes before the short folder name put the lock of the copies in a folder named by the id.
+    let lock = panpak_core::stalelocks::old_copies_lock_path(&runtime_of(&e.home), A).unwrap();
+    fs::create_dir_all(lock.parent().unwrap()).unwrap();
+    let lock = File::create(lock).unwrap();
+    // SAFETY: flock on a descriptor of this test.
+    assert_eq!(
+        unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) },
+        0
+    );
+    let o = e.remove(&[A]);
+    let t = text(&o);
+    assert!(
+        !o.status.success()
+            && t.contains("PANPAK-E2002")
+            && t.contains("is open. Close it and try again"),
+        "{t}"
+    );
+    assert!(e.launcher(A).exists() && e.store().join("apps").join(A).join("current").exists());
+    drop(lock);
+    assert!(e.remove(&[A]).status.success());
+}
+
+#[test]
 fn purge_asks_and_without_an_answer_deletes_nothing() {
     let e = env("purge");
     e.install(A, "1", "a");
