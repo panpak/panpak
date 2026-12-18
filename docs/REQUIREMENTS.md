@@ -57,6 +57,8 @@ The tests and the distributions behind these statements are in [COMPATIBILITY.md
 - **systemd** is therefore needed for the bus. Without the bus, the runtime does not need systemd: if it exists, the journal socket and the
   systemd-resolved socket are made available to the app (the resolver only if the app asks for network), and `XDG_RUNTIME_DIR` is used for the sockets.
   The `/tmp` and `/dev/shm` that the copies of an app share are in the system's `/dev/shm` (`/dev/shm` falls back to `XDG_RUNTIME_DIR`).
+- **The sound server** (pipewire-pulse or PulseAudio) serves the PulseAudio socket of `audio`. It lets its clients load modules unless its
+  configuration turns that off; `panpak doctor` says which server runs and that it does not check that setting (THREAT-MODEL.md KL-30).
 - **Also used:** `xdg-open` to open links (the app is told if it fails; on a system whose only browser is a Flatpak, `XDG_DATA_DIRS` must
   list the Flatpak export folders, which the runtime adds when the variable is unset), a Wayland or X11 session for graphical apps, and for `convert` an AppImage
   with a SquashFS image (DwarFS images are not supported).

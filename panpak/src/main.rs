@@ -8769,6 +8769,10 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
     } else {
         println!("NOTE GVfs: the file services of the system are not installed; an app that asks for the permission `gvfs` runs without network locations, shared folders and drives");
     }
+    // The PulseAudio socket of `audio` lets a client load modules into the sound server, outside the sandbox (THREAT-MODEL.md KL-30).
+    for l in panpak_core::soundserver::doctor_lines() {
+        println!("{l}");
+    }
     // An app prints only on the queues of cupsd: a printer that libcups finds on the network but that is not set up is not one (docs/PRINTING.md).
     let found = lpstat_within(&["-e"]);
     let queues = lpstat_within(&["-v"]);

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **The row of `audio` and `panpak doctor` say that the sound server can load components outside the sandbox** (THREAT-MODEL.md KL-30).
+  The description of `audio` adds: "Through the sound system it can also add components that run outside the protection of Panpak."
+  `doctor` names the sound server (pipewire-pulse or PulseAudio) with a NOTE that an app with `audio` can load modules into it unless
+  module loading is turned off there; it does not read that setting. Below PipeWire 1.6.3 it adds that the LADSPA route of CVE-2026-5674
+  may be open.
+
 - **The threat model names the module loading of the PulseAudio socket** (THREAT-MODEL.md KL-30, PANPAK-FORMAT.md §9.9). An app with
   `audio` can load modules into pipewire-pulse, outside the sandbox, as with the `pulseaudio` socket of Flatpak; it is public as
   CVE-2026-5674; from PipeWire 1.6.3 the LADSPA modules open only libraries under their search path, and the other modules that take

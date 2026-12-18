@@ -121,7 +121,7 @@ pub static ROWS: &[Row] = &[
     row("network-any", Level::Attention, "network-wireless-symbolic", "\u{21c4}", "Use the network",
         "Can use the network without limits.", ""),
     row("audio", Level::Attention, "audio-input-microphone-symbolic", "\u{266a}", "Play sound and use the microphone",
-        "It can use the sound system of your session: play sounds, record from the microphone, and capture what other apps are playing.", ""),
+        "It can use the sound system of your session: play sounds, record from the microphone, and capture what other apps are playing. Through the sound system it can also add components that run outside the protection of Panpak.", ""),
     row("folder-write", Level::Attention, "folder-symbolic", "\u{25a3}", "Read, change and delete the files in your {subject} folder",
         "The folder is the one of your user-dirs.dirs, not a copy.", ""),
     row("folder-read", Level::Attention, "folder-symbolic", "\u{25a3}", "Read the files in your {subject} folder",

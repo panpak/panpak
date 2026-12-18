@@ -44,6 +44,7 @@ pub mod removal;
 pub mod safefs;
 pub mod sbom;
 pub mod seccomp;
+pub mod soundserver;
 pub mod stalelocks;
 pub mod startfiles;
 pub mod starts;

@@ -1145,7 +1145,12 @@ Status of the project: pre-beta.
   `module-tunnel-source`). The `pulseaudio` socket of Flatpak gives the same module loading: Panpak is on par with it. The remedy is on
   the host, `pulse.allow-module-loading = false` in the configuration of pipewire-pulse, and it also stops the programs of the host that
   load modules (`pactl load-module` and the audio tools that use it). Without the view and below Landlock V9 any app reaches the socket,
-  not only one with `audio` (KL-4).
+  not only one with `audio` (KL-4). The row of `audio` says that the app can add components that run outside the protection of Panpak,
+  and `panpak doctor` names the sound server it finds among the processes of the user (by name: `pipewire-pulse` or `pulseaudio`) with a
+  NOTE: an app with `audio` can load modules into it unless module loading is turned off there. Doctor does not read the configuration
+  of the server, so it never says that the server refuses; below PipeWire 1.6.3 (read from the name of the loaded libpipewire) it adds
+  that the LADSPA route may be open, since a fix carried by a distribution cannot be seen from the version. When no such process runs (a
+  server started on demand that has not started yet), doctor says nothing about the sound server.
 - **KL-11 `/proc`, `/sys` and `/run` are readable without the view.** The app can list
   processes and read the system bus socket directory. Without the view `/run` is readable: the cookies of the X server and of the session
   manager in `$XDG_RUNTIME_DIR` (both were read in the measures of KL-4), the GVfs mounts (a file of a share was read, KL-4) and the root

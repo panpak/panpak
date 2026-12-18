@@ -65,8 +65,8 @@ msgstr "Può mostrare messaggi nell'area di notifica del tuo desktop, anche ment
 msgid "It can talk to every service of your session, also to start programs and to read what other apps publish. The sandbox does not isolate it any more."
 msgstr "Può parlare con ogni servizio della tua sessione, anche per avviare programmi e leggere ciò che le altre app pubblicano. Il sandbox non la isola più."
 
-msgid "It can use the sound system of your session: play sounds, record from the microphone, and capture what other apps are playing."
-msgstr "Può usare il sistema audio della tua sessione: riprodurre suoni, registrare dal microfono e catturare ciò che riproducono le altre app."
+msgid "It can use the sound system of your session: play sounds, record from the microphone, and capture what other apps are playing. Through the sound system it can also add components that run outside the protection of Panpak."
+msgstr "Può usare il sistema audio della tua sessione: riprodurre suoni, registrare dal microfono e catturare ciò che riproducono le altre app. Attraverso il sistema audio può anche aggiungere componenti che funzionano fuori dalla protezione di Panpak."
 
 msgid "It cannot control your other apps or the services of your desktop."
 msgstr "Non può controllare le altre app né i servizi del tuo desktop."
