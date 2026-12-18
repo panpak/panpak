@@ -1737,7 +1737,8 @@ only: it takes `lib*.so*`, the loader and any file with `.so` in its name. The r
   an installed package and again when the package, the kernel or the library
   inventory changes (it is cached in the store); it is not part of the package,
   so the format does not change. Before this rule the host won in world H.
-- **world B** (glibc in the bundle, outside `.panpak/glibc/`: a converted or hand-made tree): everything in the bundle comes
+- **world B** (glibc in the bundle, outside `.panpak/glibc/`: a converted or hand-made tree; a converted tree whose glibc the system's is
+  enough for is not in world B, §7.9): everything in the bundle comes
   from the bundle, loader included (`ld-linux` run with
   `--library-path`). A package made by `panpak build` is never in world B: its glibc is the family of §7.7. The glibc family (loader+libc+libm+...) is
   atomic: mixing builds dies with `GLIBC_PRIVATE` or
@@ -2001,7 +2002,8 @@ recorder) writes on a pipe what it was given (the file it is, the name it was ru
 runs. Just before the script runs, the runtime's stub in the view writes a start mark on the pipe: a probe without the mark failed before any code of the app
 ran. A probe that does not end within 20 seconds is ended. Then the start goes on.
 
-**What is taken.** What the recorder wrote comes from code of the app: it is taken whole or not at all, and a Reader MUST apply these rules:
+**What is taken.** What the recorder wrote comes from code of the app: it is taken whole or not at all (with the one exception at the end of the
+list), and a Reader MUST apply these rules:
 - exactly one program ran, and it is a `program` of `.panpak/modules`; it is run by the name the script used when that is a path of the tree that leads to the
   same file (a link such as `usr/bin/org.gimp.GIMP.Stable`), else by its own path;
 - the arguments the script was given come last; the ones it put in front are kept, and an argument with a `/` must be a path of the tree;
@@ -2024,7 +2026,13 @@ ran. A probe that does not end within 20 seconds is ended. Then the start goes o
   entry is checked with its separators: no empty entry, exactly one `=`, a resource path that begins with `/` and has no control character (letters, digits
   and `/._-` only, no `..` name), and a folder of the tree as above;
 - a name of letters, digits and `_`, values of at most 32 KiB with no control character, at most 512 variables, at most 1 MiB in all.
-One value that breaks a rule refuses the record.
+One value that breaks a rule refuses the record, with one exception: a variable of the rule "any other variable" whose value has an entry with
+a path outside the tree (an AppImage script may set `FONTCONFIG_FILE=/etc/fonts/fonts.conf` or `GIO_MODULE_DIR=/usr/lib/gio/modules`) is left
+out alone, as if the script had not set it, and the rest of the record is taken. At every start with the record the runtime says on standard
+error which variable it left out and its value. A value outside the tree that breaks another rule (`PATH`, `XDG_DATA_DIRS`, `APPDIR`, a folder of
+`G_RESOURCE_OVERLAYS`) still refuses the record. The reason: one path of the system in a script, which the program would also find without it,
+cost the whole record (FreeCAD 26.3, 2026-12-18), and leaving it out gives the program nothing that the rules above refuse. The record has
+version 3 since this rule; a record of an older version is not read, and the next start probes again.
 
 **The libraries, when the script set `LD_LIBRARY_PATH`.** A start with the record has the library path of the runtime alone. When the script set
 `LD_LIBRARY_PATH` (a value that is not empty and is not the one it was started with), the runtime MUST check, once per version, before the record is kept,
@@ -2339,16 +2347,49 @@ here, so that they can go together with `convert`:
   app starts with no question, and `inspect` says "off, turned off by the app" (§9.10).
 - **The start of the original file.** When the entry of the AppImage is not an ELF program (a script such as `AppRun`), `convert` makes
   `bin/.panpak-run`, which sets `APPDIR` to the root of the tree and runs it; nothing else of the AppImage launcher is kept (QUICKSTART.md).
+  When `Exec=` gives the program fixed arguments, `convert` makes `bin/.panpak-exec`, which sets `APPDIR` in the same way and runs the program
+  with them: a script started by it looks for its folder in `APPDIR` as under the AppImage launcher (Heroic 2.22 looked in the folder of its
+  first argument and found nothing, 2026-12-18).
+- **The entry through links.** The entry is named by its path without links: when the last name or a folder on the way is a link inside the
+  tree (`usr` a link to `.`, as in Audacity 4 and MuseScore 4), `convert` names the file it leads to, which `pack` finds as a file of the tree.
 - **The script that starts the program.** When the program that `Exec=` names (through links inside the tree) is `<name>.bin` and its folder
   has a regular executable file `<name>` that starts with `#!`, `convert` takes that script as the entry: it is how the authors of the app
   start it, while an AppImage may name the binary itself. Being a script, it gets `bin/.panpak-run` (the rule above) and the record of the
   environment at the first start (§7.5). `--entry` chooses another. A built package names its entry itself.
-- **The version of the app.** `--version` gives it. Else `convert` reads `X-AppImage-Version=` of the desktop file: a value that starts with a
-  digit, or with `v` and a digit (the `v` is dropped), up to the first character that is neither a digit nor a dot, without dots at the end
-  (`26.8.3.1.basic` gives `26.8.3.1`, `v0.12.6` gives `0.12.6`). Without such a value `convert` stops and asks for `--version`
-  (`PANPAK-E5002`). `Version=` is the version of the Desktop Entry specification, never of the app, and is not read; AppStream releases are not
-  read either (in the test AppImages they were missing or old in most cases), and the program is never run to ask its version. A built package
-  writes its version in `[app]` itself.
+- **The version of the app.** `--version` gives it. Else `convert` takes the highest (numbers compared as numbers, part by part) of what the AppImage says
+  in three places, and names them in its output:
+  - the AppStream file of the app: a file `*.xml` in a folder `share/metainfo` or `share/appdata` of the tree (at most 64 files of at most 1 MiB
+    are read) whose name, `<id>` or `<launchable type="desktop-id">` names the desktop file that `convert` chose; its highest `<release
+    version=...>`;
+  - `X-AppImage-Version=` of the desktop file;
+  - the name of the AppImage file: the first part between `-` and `_`, after `.AppImage` is taken away, that is a version and has a dot
+    (`Inkscape-1.4.4.AppImage` gives `1.4.4`).
+  Each value is read as a version when it starts with a digit, or with `v` and a digit (the `v` is dropped), up to the first character that is
+  neither a digit nor a dot, without dots at the end (`26.8.3.1.basic` gives `26.8.3.1`, `v0.12.6` gives `0.12.6`). The highest wins because
+  an AppStream file or a desktop key that the authors forgot to update is lower than the others, never higher. When none of the three says a
+  version, `convert` makes one from the time of the conversion, `0.YYYYMMDD.HHMMSS` in UTC, and says so: it grows at each conversion, and
+  its form says that the version was made, not declared; no field of the manifest says where the version came from. The version is the text
+  that a person reads; what is newer is decided by `[release].revision` (§3.1.10).
+  `Version=` is the version of the Desktop Entry specification, never of the app, and is not read, and the program is never run to ask its
+  version. A built package writes its version in `[app]` itself.
+- **The default permissions.** Without `--permissions`, `convert` declares: the five personal folders of the person (`documents`, `pictures`,
+  `music`, `videos`, `download` in `xdg_dirs`, `rw`: never the whole home nor a hidden folder), `network`, `audio`, `notifications` and
+  `printing`; the window, the GPU and the file dialog are given to every app. The reason: the AppImage saw the whole home, and the apps that
+  work on files (a vault of Obsidian or Logseq, a project of Kdenlive or Shotcut) keep them in the personal folders; a file elsewhere is opened
+  with the file dialog. With `--permissions` the file gives every permission, and nothing of this list is added (`x11` below is).
+- **X11 and Qt.** `convert` reads the Qt platform plugins of the tree (`libqwayland*.so`, `libqxcb.so`) and declares `x11 = true` when the app
+  has no Wayland plugin, when a script of the tree sets `QT_QPA_PLATFORM` to a value with `xcb`, or when it has both plugins and its entry
+  program holds the name `QT_QPA_PLATFORM` (a Qt app that sets the platform itself: Audacity 4 and MuseScore 4 put `xcb` over the value they
+  were started with, 2026-12-18). A tree with a Wayland plugin gets `QT_QPA_PLATFORM = "wayland;xcb"` in `[launch.env]`: Wayland first, X11
+  only when it is not there or the app forces it. The name alone does not tell an app that respects the variable (Krita 6.0 sets `xcb` only
+  when the variable is not set) from one that does not: such an app runs on Wayland and has the X11 permission it does not use, and `install`
+  and `inspect` show it. The tree is read without following links, up to 512 MiB for the entry program.
+- **A glibc that the conversion carries (world B, §7).** A converted tree that carries `libc.so.6` outside `.panpak/glibc/` takes the glibc
+  family of the system when the system's `libc.so.6` defines every `GLIBC_x.y` version that the entry program and the other libraries of the
+  tree ask (§7, `.gnu.version_r`): an AppImage carries an old glibc for old systems (Cura 5.14 carries 2.35 and runs it only on a system older
+  than that), and its newer libraries can ask more of it than it has. Then the tree is not in world B for the decision of §7: its glibc
+  members come from the system, its other libraries from the tree. When the system's glibc is not enough, or a file cannot be read (at most
+  8192 files), the tree stays in world B. A built package never carries a glibc outside `.panpak/glibc/`.
 
 - **The start without the isolated view.** On a system where the isolated view does not work, a converted package is the only one that starts
   (§9.2, layer 3), and only without isolation, as the AppImage it comes from runs: Gate 1, a converted app is never worse off than its
@@ -2391,9 +2432,8 @@ the runtime NOT apply the `AbstractUnixSocket` scope and add the
 explicit rule for `/tmp/.X11-unix` (also ResolveUnix if supported);
 the signal scope stays active. `install` MUST warn that X11 allows
 observing other apps' input and screen. `convert` declares the
-permission if it finds a script forcing `QT_QPA_PLATFORM=xcb` or xcb
-plugins without Wayland plugins. It is a signed concession to review
-before distributing the converted package.
+permission by the rule of §7.9 ("X11 and Qt"). It is a signed
+concession to review before distributing the converted package.
 
 - App tree: Landlock read+execute, never write. After materialization,
   tree and blob files and dirs lose their write bits (`chmod a-w`,

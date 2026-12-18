@@ -16,6 +16,7 @@ inside the tree after going through another link is still taken (the desktop fil
 """
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -134,13 +135,17 @@ def main():
         manifest = manifest_of(out5, tmp, env)
         assert 'entry = "opt/tool/program/tool.bin"' in manifest, f'--entry no longer wins over the script:\n{p.stdout}{p.stderr}\n{manifest}'
         print('  a script next to <name>.bin: it is the entry, and --entry still chooses another')
-        # The version: from X-AppImage-Version= (cut after the numbers), never from Version= (the version of the Desktop Entry specification).
+        # The version (PANPAK-FORMAT.md §7.9): the highest of the AppStream file of the app, X-AppImage-Version= (cut after the numbers) and the name
+        # of the file, never Version= (the version of the Desktop Entry specification); none: made from the date of the conversion.
         cases = iter(range(100))
 
-        def converted_version(desktop, *extra):
+        def converted_version(desktop, *extra, metainfo=None):
             n = next(cases)
             src = tmp / f'ver-src-{n}'
             (src / 'usr/bin').mkdir(parents=True)
+            if metainfo is not None:
+                (src / 'usr/share/metainfo').mkdir(parents=True)
+                (src / 'usr/share/metainfo/app.metainfo.xml').write_text(metainfo)
             (src / 'usr/bin/app').write_bytes(Path('/usr/bin/true').read_bytes())
             (src / 'usr/bin/app').chmod(0o755)
             (src / 'app.desktop').write_text('[Desktop Entry]\nName=Ver\nExec=app\n' + desktop)
@@ -157,14 +162,24 @@ def main():
         assert v == 'version = "0.12.6"', (v, said)
         v, said = converted_version('X-AppImage-Version=26.8.3.1.basic\n', '--version', '7.1')
         assert v == 'version = "7.1"', (v, said)
-        v, said = converted_version('Version=1.5\n')
-        assert v is None and 'PANPAK-E5002: the AppImage does not say the version of the app (its desktop file has no X-AppImage-Version=): give it with --version <version>' in said, (v, said)
-        v, said = converted_version('X-AppImage-Version=autoUpdateMode.glibc2.17\n')
-        assert v is None and 'its desktop file says X-AppImage-Version=autoUpdateMode.glibc2.17, and a version starts with a digit' in said, (v, said)
+        dated = re.compile(r'version = "0\.20[0-9]{6}\.[0-9]{6}"')
+        for desktop in ('Version=1.5\n', 'X-AppImage-Version=autoUpdateMode.glibc2.17\n'):
+            v, said = converted_version(desktop)
+            assert v is not None and dated.fullmatch(v), (desktop, v, said)
+            assert 'the AppImage says no version (no AppStream release, no X-AppImage-Version, none in the file name)' in said, said
+        print('  no version said: one made from the date of the conversion, and said')
+        meta = '<component><id>app</id><releases><release version="{}"/></releases></component>'
+        v, said = converted_version('X-AppImage-Version=1.5\n', metainfo=meta.format('2.0.1'))
+        assert v == 'version = "2.0.1"' and 'AppStream 2.0.1, desktop file 1.5, file name none' in said, (v, said)
+        v, said = converted_version('X-AppImage-Version=6.0.5\n', metainfo=meta.format('5.3.5'))
+        assert v == 'version = "6.0.5"', (v, said)
+        v, said = converted_version('', metainfo=meta.format('3.1'))
+        assert v == 'version = "3.1"', (v, said)
+        print('  the highest of AppStream and X-AppImage-Version= (an AppStream file left behind does not lower it)')
         v, said = converted_version('X-AppImage-Version=1.0\n' + '#' * (1 << 20) + '\n')
         assert v is None and 'app.desktop: the desktop file is larger than 1 MiB' in said, (v, said[-300:])
         print('  a desktop file larger than 1 MiB: refused, with its name')
-        print('  the version: from X-AppImage-Version= (26.8.3.1.basic gives 26.8.3.1, v0.12.6 gives 0.12.6), never from Version=; else --version is asked')
+        print('  the version: X-AppImage-Version= cut after the numbers (26.8.3.1.basic gives 26.8.3.1, v0.12.6 gives 0.12.6), never Version=')
         print('convert links PASS')
         subprocess.run(['chmod', '-R', 'u+w', str(tmp)], check=False)
 

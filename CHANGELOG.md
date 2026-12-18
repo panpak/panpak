@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **Conversions of AppImages start in more cases** (PANPAK-FORMAT.md §7.5, §7.9).
+  - The version is the highest of the AppStream file of the app, `X-AppImage-Version=` and the file name; with none, one made from the date of
+    the conversion (`0.YYYYMMDD.HHMMSS`), and `convert` no longer stops to ask for `--version`.
+  - Without `--permissions`, a conversion gets the personal folders (Documents, Pictures, Music, Videos, Downloads), the internet, sound,
+    notifications and printing.
+  - Qt: `x11` only when the app has no Wayland plugin or forces xcb (a script, or its program sets `QT_QPA_PLATFORM`); a Qt with a Wayland
+    plugin starts with `QT_QPA_PLATFORM=wayland;xcb`.
+  - The wrapper of fixed `Exec=` arguments sets `APPDIR` too; an entry reached through a folder link (`usr -> .`) is named by its real path.
+  - The record of a start script leaves out a single variable with a path outside the tree, instead of refusing the whole record, and says so at
+    each start (record version 3).
+  - A converted tree with an old glibc runs on the system's glibc when the system's is enough for all its files.
+
 - **The row of `audio` and `panpak doctor` say that the sound server can load components outside the sandbox** (THREAT-MODEL.md KL-30).
   The description of `audio` adds: "Through the sound system it can also add components that run outside the protection of Panpak."
   `doctor` names the sound server (pipewire-pulse or PulseAudio) with a NOTE that an app with `audio` can load modules into it unless

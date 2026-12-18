@@ -62,8 +62,11 @@ def main():
         (tmp / 'secret.key').write_text((bytes([41]) * 32).hex() + '\n')
         (tmp / 'secret.key').chmod(0o600)
         pkg = tmp / 'r.panpak'
+        # No permission at all: a converted app gets the personal folders by default (PANPAK-FORMAT.md §7.9), and the checks below are about the
+        # file that `panpak open` gives.
+        (tmp / 'none.toml').write_text('[permissions]\n')
         run([BIN / 'panpak', 'convert', image, '--id', ID, '--name', 'R', '--version', '1', '--entry', 'hello', '--stub', BIN / 'panpak-stub',
-             '--secret-file', tmp / 'secret.key', '-o', pkg], env)
+             '--permissions', tmp / 'none.toml', '--secret-file', tmp / 'secret.key', '-o', pkg], env)
         run([BIN / 'panpak', 'install', '--yes', '--trust-first-key', '--runtime', BIN / 'panpak-stub', pkg], env)
         run([BIN / 'panpak', 'allow', ID], env)
 

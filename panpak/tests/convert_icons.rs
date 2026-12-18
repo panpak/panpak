@@ -494,14 +494,30 @@ fn the_permissions_option_declares_what_the_converter_gives_the_app_and_reads_no
             && m.contains("name = \"pictures\""),
         "{m}"
     );
-    // Without the option the manifest has none of it.
+    // The file replaces the default permissions of a converted app: the personal folders that it does not name are not given.
+    assert!(
+        !m.contains("name = \"music\"") && !m.contains("printing"),
+        "{m}"
+    );
+    // Without the option the manifest has the default permissions (PANPAK-FORMAT.md §7.9): the five personal folders, the internet, sound,
+    // notifications and printing.
     let (o, plain) = l.convert(&appimage(real_layout()), &[]);
     assert!(o.status.success(), "{}", text(&o));
-    assert!(
-        !l.manifest(&plain).contains("network"),
-        "{}",
-        l.manifest(&plain)
-    );
+    let m = l.manifest(&plain);
+    for want in [
+        "network = true",
+        "audio = true",
+        "notifications = true",
+        "printing = true",
+        "name = \"documents\"",
+        "name = \"pictures\"",
+        "name = \"music\"",
+        "name = \"videos\"",
+        "name = \"download\"",
+    ] {
+        assert!(m.contains(want), "{want} missing:\n{m}");
+    }
+    assert!(!m.contains("home_paths") && !m.contains("x11"), "{m}");
     // Another section in the file is not read: a converter gives permissions, not another table of the manifest.
     fs::write(
         &file,

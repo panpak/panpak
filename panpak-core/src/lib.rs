@@ -5026,6 +5026,125 @@ pub mod abi {
         map
     }
 
+    /// The inventory of the tree for a start (PANPAK-FORMAT.md §7.9): `bundled_libs`, except for a converted package whose tree carries its own glibc
+    /// (an AppImage that carries one, as Cura's runs it only on an older system): its glibc is left out when the system's defines the highest
+    /// `GLIBC_x.y` that the entry and the libraries of the tree ask, so that the start is the one of a tree without it (the system's glibc, the
+    /// program run as usual and not by the loader of the tree). When the system's is older, or a file cannot be read, the tree keeps it.
+    pub fn bundled_for_start(
+        tree: &crate::treefs::Tree,
+        man: &crate::Manifest,
+        host: &HashMap<String, PathBuf>,
+    ) -> HashMap<String, PathBuf> {
+        let mut bundled = bundled_libs(tree);
+        if man.origin.is_some()
+            && bundled.contains_key("libc.so.6")
+            && system_glibc_is_enough(tree, &man.app.entry, host, &bundled)
+        {
+            bundled.retain(|n, _| !is_glibc_name(n));
+        }
+        bundled
+    }
+
+    #[cfg(test)]
+    mod start_glibc_tests {
+        use super::*;
+
+        fn man(origin: bool) -> crate::Manifest {
+            let o = if origin {
+                "[origin]\nconverted_from = \"X.AppImage\"\nversion = \"1\"\nsha256 = \"00\"\nsigned_by_upstream = false\n"
+            } else {
+                ""
+            };
+            toml::from_str(&format!(
+                "[app]\nid = \"org.example.App\"\nname = \"App\"\nversion = \"1\"\nentry = \"bin/app\"\n{o}"
+            ))
+            .unwrap()
+        }
+
+        #[test]
+        fn a_converted_tree_leaves_its_glibc_out_only_when_the_system_one_is_enough() {
+            // The glibc of this machine stands for both: the tree's copy and the system's. A program of this machine asks no more than it defines.
+            let host_libc = [
+                "/lib/x86_64-linux-gnu/libc.so.6",
+                "/lib64/libc.so.6",
+                "/usr/lib64/libc.so.6",
+            ]
+            .into_iter()
+            .map(PathBuf::from)
+            .find(|p| p.is_file());
+            let (Some(host_libc), true) = (host_libc, Path::new("/bin/true").is_file()) else {
+                return; // not a glibc system
+            };
+            let dir =
+                std::env::temp_dir().join(format!("panpak-startglibc-{}", std::process::id()));
+            std::fs::create_dir_all(dir.join("bin")).unwrap();
+            std::fs::create_dir_all(dir.join("lib")).unwrap();
+            std::fs::copy(&host_libc, dir.join("lib/libc.so.6")).unwrap();
+            std::fs::copy("/bin/true", dir.join("bin/app")).unwrap();
+            let tree = crate::treefs::Tree::open(&dir).unwrap();
+            assert!(bundled_libs(&tree).contains_key("libc.so.6"));
+            let host: HashMap<String, PathBuf> =
+                [("libc.so.6".to_string(), host_libc.clone())].into();
+            // Converted, the system's glibc is enough: the tree's is left out.
+            assert!(!bundled_for_start(&tree, &man(true), &host).contains_key("libc.so.6"));
+            // Not converted (a built package's included glibc follows §7): kept.
+            assert!(bundled_for_start(&tree, &man(false), &host).contains_key("libc.so.6"));
+            // The version of the system cannot be read (here: a file that defines no GLIBC_x.y): kept.
+            let unknown: HashMap<String, PathBuf> =
+                [("libc.so.6".to_string(), PathBuf::from("/bin/true"))].into();
+            assert!(bundled_for_start(&tree, &man(true), &unknown).contains_key("libc.so.6"));
+            // No libc of the system in the inventory: kept.
+            assert!(bundled_for_start(&tree, &man(true), &HashMap::new()).contains_key("libc.so.6"));
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    /// The most files `system_glibc_is_enough` reads; past it the tree keeps its glibc.
+    const GLIBC_CHECK_MAX_FILES: usize = 8192;
+
+    /// Whether the glibc of the system defines the highest `GLIBC_x.y` that `entry` and the libraries of the tree other than its glibc ask.
+    fn system_glibc_is_enough(
+        tree: &crate::treefs::Tree,
+        entry: &str,
+        host: &HashMap<String, PathBuf>,
+        bundled: &HashMap<String, PathBuf>,
+    ) -> bool {
+        let Some(system) = host
+            .get("libc.so.6")
+            .and_then(|p| crate::host::glibc_of_file(p))
+            .and_then(|v| {
+                v.split('.')
+                    .map(|p| p.parse::<u32>().ok())
+                    .collect::<Option<Vec<u32>>>()
+            })
+        else {
+            return false;
+        };
+        let mut files: Vec<PathBuf> = bundled
+            .iter()
+            .filter(|(n, _)| !is_glibc_name(n))
+            .map(|(_, p)| p.clone())
+            .collect();
+        files.push(PathBuf::from(entry));
+        files.sort();
+        files.dedup();
+        if files.len() > GLIBC_CHECK_MAX_FILES {
+            return false;
+        }
+        for rel in files {
+            // Read through the tree: the path is the real one, with no link on the way.
+            let Ok(real) = tree.real_path(&rel) else {
+                return false;
+            };
+            match crate::glibc_needed(&tree.root().join(real)) {
+                Ok(Some(v)) if v > system => return false,
+                Ok(_) => {}
+                Err(_) => return false,
+            }
+        }
+        true
+    }
+
     /// The same inventory as `bundled_libs`, from the entries of a package (its signed index) instead of a folder: for an app that has not been installed
     /// or started yet, whose tree is not on disk. The index says which files are ELF files and what their SONAME is, so no file is opened. A link to a library
     /// is registered under its own name, as above.

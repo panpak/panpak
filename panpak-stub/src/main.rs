@@ -3750,6 +3750,13 @@ fn real_main() -> Result<()> {
             launch_args: &launch_args,
         };
         if let Some(acc) = recorded_environment(&rec, &cmd) {
+            // Said at every start (the log of the start): what the record leaves out of what the script set (PANPAK-FORMAT.md §7.5).
+            for (k, e) in &acc.left_out {
+                eprintln!(
+                    "panpak: the start script set {k} with a path outside the tree ({}); not taken",
+                    e.escape_debug()
+                );
+            }
             cmd = command_from_record(&tree, &acc, &cmd, &launch_args, &app_args);
             stage("the recorded environment of the start script is used");
         }

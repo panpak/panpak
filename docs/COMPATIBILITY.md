@@ -101,7 +101,7 @@ Open, in the converter unless noted:
 - Medium: DwarFS AppImages unsupported; entry taken from `usr/bin` only, symlinks not followed.
 - Medium: `AppRun` as entry loses `APPDIR` (Bitwarden, Simplenote).
 - Medium: AppImages that rely on system libraries that are absent (LMMS, OpenShot, Shotcut, OrcaSlicer, Nextcloud with KF6) must be told clearly at convert and at install, not crash at start.
-- Low: default name (the id; until 2026-12-14 also the version `1.0`, which `convert` no longer gives: it takes `X-AppImage-Version=` or asks for `--version`); `doctor` reports only the first unresolved library, which makes the loop that allows missing libraries one by one take 29 to 39 rounds for Audacity, Kdenlive, QOwnNotes, GIMP, Nextcloud and Cura.
+- Low: default name (the id; until 2026-12-14 also the version `1.0`, which `convert` no longer gives: it takes the highest version that the AppImage says, or one made from the date of the conversion, PANPAK-FORMAT.md §7.9); `doctor` reports only the first unresolved library, which makes the loop that allows missing libraries one by one take 29 to 39 rounds for Audacity, Kdenlive, QOwnNotes, GIMP, Nextcloud and Cura.
 - Medium, resolution (defect 26, not the converter): Cura (PyInstaller) gets `libc.so.6` from the farm and fails with `GLIBC_2.38 not found`: a libc of the bundle is chosen next to libraries that need a newer one.
 - Medium, launch (defect 27): Etcher aborts on the Chromium SUID sandbox (`chrome-sandbox` found, not setuid; user namespaces cannot be nested in the view). Other Electron apps ran without `--no-sandbox`. Needs a launch option or a documented flag.
 

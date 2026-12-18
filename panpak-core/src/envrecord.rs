@@ -18,7 +18,9 @@ pub const RECORD_FD_VAR: &str = "PANPAK_ENV_RECORD_FD";
 /// The version of the record file; another version is not used (the script runs, and a new probe writes the file again).
 /// 2: the names the runtime sets are never taken and the lists it extends take only folders of the tree in front (a record of version 1, made before by a
 /// build of main, could hold `QT_QPA_PLATFORMTHEME` or a replaced `PATH`: it is not used, and the next start probes again).
-pub const RECORD_VERSION: u32 = 2;
+/// 3: a variable with a path outside the tree is left out alone, where it used to refuse the whole record (a refused record of version 2 stopped the
+/// probes: the next start probes again).
+pub const RECORD_VERSION: u32 = 3;
 /// The most bytes the outer stub reads from the recorder, and keeps in a record file.
 pub const MAX_OBSERVED: usize = 1 << 20;
 /// The most programs the recorder may report in one probe: a frame more than one is already a refusal.
@@ -247,6 +249,10 @@ pub struct Accepted {
     pub front: BTreeMap<String, Vec<String>>,
     /// Variables the script removed.
     pub remove: Vec<String>,
+    /// Variables the script set to a value with a path outside the tree: not taken, each with the entry that is outside (PANPAK-FORMAT.md §7.5). The
+    /// start says them every time, so that a change of behaviour is never silent.
+    #[serde(default)]
+    pub left_out: Vec<(String, String)>,
 }
 
 /// Is `p` a path inside `tree`: absolute, with plain names only (no `.`, no `..`), and the tree or below it?
@@ -481,11 +487,18 @@ pub fn validate_seen(
                     }
                     None => {
                         if let Some(e) = b.split(':').find(|e| !entry_ok(name, e, tree)) {
-                            return Err(Refusal::at(
-                                format!("the value of {name} has a path outside the tree"),
-                                name,
-                                e,
-                            ));
+                            // `G_RESOURCE_OVERLAYS` has a form of its own: an entry that breaks it refuses the record, as before.
+                            if name == "G_RESOURCE_OVERLAYS" {
+                                return Err(Refusal::at(
+                                    format!("the value of {name} has a path outside the tree"),
+                                    name,
+                                    e,
+                                ));
+                            }
+                            // Any other value with a path outside the tree (`FONTCONFIG_FILE=/etc/fonts/fonts.conf`) is left out alone; the rest of the
+                            // record is taken.
+                            acc.left_out.push((name.clone(), e.to_string()));
+                            continue;
                         }
                         acc.set.insert(name.clone(), b.clone());
                     }
@@ -1144,13 +1157,45 @@ mod tests {
     }
 
     #[test]
-    fn one_value_with_a_path_outside_the_tree_refuses_the_whole_record_and_names_it() {
+    fn one_value_with_a_path_outside_the_tree_is_left_out_alone_and_named() {
+        for (name, value, outside) in [
+            (
+                "GIO_MODULE_DIR",
+                "/usr/lib/gio/modules",
+                "/usr/lib/gio/modules",
+            ),
+            (
+                "GTK_PATH",
+                &format!("{T}/../etc") as &str,
+                &format!("{T}/../etc") as &str,
+            ),
+            ("GTK_PATH", &format!("{T}/./x"), &format!("{T}/./x")),
+            ("GTK_PATH", &format!("{T}x/lib"), &format!("{T}x/lib")),
+            ("PYTHONHOME", "relative/dir", "relative/dir"),
+            (
+                "FONTCONFIG_FILE",
+                "/etc/fonts/fonts.conf",
+                "/etc/fonts/fonts.conf",
+            ),
+        ] {
+            let both = [
+                (name, value),
+                ("PYTHONPATH", &format!("{T}/usr/lib/python3") as &str),
+            ];
+            let acc = check(&both).unwrap_or_else(|e| panic!("{name}={value}: {e:?}"));
+            assert!(!acc.set.contains_key(name), "{name}={value}");
+            assert_eq!(acc.left_out, vec![(name.to_string(), outside.to_string())]);
+            assert_eq!(
+                acc.set["PYTHONPATH"],
+                format!("{T}/usr/lib/python3"),
+                "the rest is taken"
+            );
+        }
+    }
+
+    #[test]
+    fn a_value_that_breaks_another_rule_still_refuses_the_whole_record_and_names_it() {
         for (name, value) in [
-            ("GIO_MODULE_DIR", "/usr/lib/gio/modules"),
-            ("GTK_PATH", &format!("{T}/../etc") as &str),
-            ("GTK_PATH", &format!("{T}/./x")),
-            ("GTK_PATH", &format!("{T}x/lib")),
-            ("PYTHONHOME", "relative/dir"),
             ("PATH", "/opt/bin:/usr/bin:/bin"),
             ("APPDIR", "/s/trees"),
             ("G_RESOURCE_OVERLAYS", "/org/gtk=/etc/x"),
@@ -1167,11 +1212,14 @@ mod tests {
         // A name the runtime does not set (KEEP is in the start environment of `check`).
         let acc = check(&[("KEEP", &format!("{T}/usr/share"))]).unwrap();
         assert_eq!(acc.set["KEEP"], format!("{T}/usr/share"));
-        let e = check(&[("KEEP", &format!("/usr/share:{T}/usr/share"))]).unwrap_err();
-        assert_eq!(
-            e.var.as_deref(),
-            Some("KEEP"),
+        let acc = check(&[("KEEP", &format!("/usr/share:{T}/usr/share"))]).unwrap();
+        assert!(
+            !acc.set.contains_key("KEEP"),
             "the whole value is checked, and /usr/share is outside"
+        );
+        assert_eq!(
+            acc.left_out,
+            vec![("KEEP".to_string(), "/usr/share".to_string())]
         );
     }
 

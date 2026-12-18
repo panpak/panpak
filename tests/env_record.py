@@ -200,8 +200,19 @@ def check(tmp, runtime):
     out = run([BIN / 'panpak', 'doctor'], env, ok=False).stdout
     assert 'Fast start is not available' not in out, 'doctor says no fast start for an app that has one'
 
-    # Two apps whose script cannot be recorded: they start the normal way, and doctor says so.
-    for name, script, reason in (('twice', TWICE, '2 programs'), ('outside', OUTSIDE, 'GIO_MODULE_DIR')):
+    # A script that sets one value with a path outside the tree: only that variable is left out, the rest of the record is taken, and every start
+    # says what was left out (PANPAK-FORMAT.md §7.5).
+    app2 = make_app(tmp, env, key, 'outside', OUTSIDE)
+    for n in (1, 2):
+        p = run([home / '.local/bin' / app2], env)
+        assert 'was not recorded' not in p.stderr, p.stderr
+        assert 'the start script set GIO_MODULE_DIR with a path outside the tree (/usr/lib/gio/modules); not taken' in p.stderr, (n, p.stderr)
+        assert envmap(p.stdout).get('GIO_MODULE_DIR') != '/usr/lib/gio/modules', p.stdout
+    out = run([BIN / 'panpak', 'doctor'], env, ok=False).stdout
+    assert not any('outside' in l and 'Fast start' in l for l in out.splitlines()), out
+    print('  outside: the variable with a path outside the tree is left out, the rest is recorded, each start says it')
+    # An app whose script cannot be recorded: it starts the normal way, and doctor says so.
+    for name, script, reason in (('twice', TWICE, '2 programs'),):
         app2 = make_app(tmp, env, key, name, script)
         p = run([home / '.local/bin' / app2], env)
         assert 'MYAPP_WORD' not in p.stdout and 'PATH=' in p.stdout, p.stdout
