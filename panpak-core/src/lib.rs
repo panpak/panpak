@@ -7763,8 +7763,8 @@ pub mod abi {
     /// For a conversion: the libraries of the graphics stack (`SYSTEM_ONLY`: `libdrm`, `libgbm`, Vulkan, the Wayland client) that the tree carries and
     /// no program of it asks for, with the system's copy, when the system has one and the tree carries no glibc (PANPAK-FORMAT.md §7.9; a build
     /// never copies them, §7 addition 1a). Such a copy is asked for by a
-    /// library of the system (Mesa, which the start takes from the system with `libGL`): without this rule the farm would link the tree's copy, found
-    /// first, and an older `libdrm` next to a newer Mesa stops OpenGL (FreeCAD 1.0.2: "Could not initialize GLX").
+    /// library of the system (Mesa, when the libglvnd family comes from the system): without this rule the farm would link the tree's copy, found
+    /// first (FreeCAD 26.3 carries a `libdrm.so.2` that its `AppRun` does not use; "Could not initialize GLX" is the expected effect, not measured).
     fn system_copies_of_unasked(
         decisions: &[(String, Source)],
         host: &HashMap<String, PathBuf>,
@@ -8375,10 +8375,21 @@ pub mod abi {
         for (name, rel) in others {
             links.push((name.as_str(), tree.join(rel)));
         }
+        // With an included glibc (world B) the entry `loader` is the loader of this architecture in the folder of the tree's `libc.so.6` that the
+        // farm links (by its real path), so a program whose interpreter is `/t/.farm/loader` (a conversion, PANPAK-FORMAT.md §7.9) gets a loader and
+        // a libc of one build. With no such file next to it, the entry stays as the resolution chose it, never another loader of the tree.
+        let libc_loader = loader.as_ref().and_then(|_| {
+            let rel = bundled.get("libc.so.6")?;
+            let real = tree_fs.real_path(rel).ok()?;
+            let cand = real.parent()?.join(loader_name());
+            tree_fs
+                .symlink_metadata(&cand)
+                .ok()
+                .filter(|m| m.is_file())
+                .map(|_| tree.join(cand))
+        });
         for (name, target) in entries {
-            // With an included glibc (world B) the entry `loader` is the tree's loader, of the same build as the tree's `libc.so.6` that the farm
-            // links: a program whose interpreter is `/t/.farm/loader` (a conversion, PANPAK-FORMAT.md §7.9) gets the two together.
-            let target = match &loader {
+            let target = match &libc_loader {
                 Some(l) if name == LOADER_ENTRY => l.clone(),
                 _ => target.clone(),
             };
@@ -8546,18 +8557,22 @@ pub mod abi {
         use super::*;
 
         #[test]
-        fn in_world_b_the_loader_of_the_farm_is_the_one_of_the_tree() {
+        fn in_world_b_the_loader_of_the_farm_is_the_one_next_to_the_libc_of_the_tree() {
             let dir =
                 std::env::temp_dir().join(format!("panpak-farmloader-{}", std::process::id()));
             let _ = fs::remove_dir_all(&dir);
             let (store, tree) = (dir.join("store"), dir.join("store/trees/abc"));
             fs::create_dir_all(tree.join("lib")).unwrap();
             fs::write(tree.join("lib/libc.so.6"), b"libc").unwrap();
-            fs::write(tree.join("lib/ld-linux-x86-64.so.2"), b"loader").unwrap();
-            let tree_fs = crate::treefs::Tree::open(&tree).unwrap();
+            fs::write(tree.join("lib").join(loader_name()), b"loader").unwrap();
+            // Another copy of glibc with its own loader, and a 32-bit loader, that a walk of the tree could find first.
+            fs::create_dir_all(tree.join("a/other")).unwrap();
+            fs::write(tree.join("a/other").join(loader_name()), b"other build").unwrap();
+            fs::write(tree.join("a/ld-linux.so.2"), b"32-bit").unwrap();
             let system = PathBuf::from(SYSTEM_LOADER);
             let entries = vec![(LOADER_ENTRY.to_string(), system.clone())];
             let loader_of = |bundled: &HashMap<String, PathBuf>| {
+                let tree_fs = crate::treefs::Tree::open(&tree).unwrap();
                 apply(&store, "abc", &tree_fs, &[], &entries, bundled, &[]).unwrap();
                 let link = store.join("farms/abc").join(LOADER_ENTRY);
                 let t = fs::read_link(&link).unwrap();
@@ -8567,14 +8582,21 @@ pub mod abi {
                     fs::canonicalize(store.join("farms/abc").join(t)).unwrap()
                 }
             };
-            // The tree carries its glibc (world B): its loader, of the build of its libc.
+            // The tree carries its glibc (world B): the loader next to its libc, of the same build.
             let mut bundled = HashMap::new();
             bundled.insert("libc.so.6".to_string(), PathBuf::from("lib/libc.so.6"));
             assert_eq!(
                 loader_of(&bundled),
-                fs::canonicalize(tree.join("lib/ld-linux-x86-64.so.2")).unwrap()
+                fs::canonicalize(tree.join("lib").join(loader_name())).unwrap()
             );
-            // It does not (the system's glibc): the system's loader, as the resolution chose.
+            // No loader next to the libc: the entry stays the one the resolution chose, never another loader of the tree.
+            fs::rename(
+                tree.join("lib").join(loader_name()),
+                tree.join("a").join(loader_name()),
+            )
+            .unwrap();
+            assert_eq!(loader_of(&bundled), system);
+            // It carries none (the system's glibc): the system's loader, as the resolution chose.
             assert_eq!(loader_of(&HashMap::new()), system);
             let _ = fs::remove_dir_all(&dir);
         }

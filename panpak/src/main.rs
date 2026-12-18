@@ -5753,10 +5753,6 @@ fn toml_str(s: &str) -> String {
     toml::Value::String(s.to_string()).to_string()
 }
 
-/// Conservative evidence: a script forcing QT_QPA_PLATFORM=xcb or
-/// xcb plugins with no Wayland plugin at all. Do not infer from mere Qt use.
-/// The links of an AppImage that `convert` did not take (they point outside the tree), and what the converted app cannot do without: its entry, and a library
-/// that a program of the tree asks for by name and nothing else in the tree provides. Returns the message of the first indispensable one.
 /// Whether the AppImage has, at its root, an `AppRun` that is a regular file starting with `#!` (a script): then it is the entry of the conversion
 /// (PANPAK-FORMAT.md §7.9). A link (Nextcloud's `AppRun` is one to its program) or an ELF `AppRun` (Krita's, LibreOffice's) leaves the entry to `Exec=`.
 fn apprun_is_script(tree: &panpak_core::treefs::Tree) -> bool {
@@ -5771,10 +5767,15 @@ fn apprun_is_script(tree: &panpak_core::treefs::Tree) -> bool {
 /// What starts a converted app, for `doctor` (PANPAK-FORMAT.md §7.9): the AppRun of the AppImage, or the program that `Exec=` names. The wrappers
 /// `bin/.panpak-run` and `bin/.panpak-exec` are read for the file they run.
 fn converted_start(tree: &panpak_core::treefs::Tree, entry: &str) -> String {
+    use std::io::Read;
+    // A file of the package, read outside the sandbox: at most the size of the wrappers that `convert` writes, and only a plain path of the tree
+    // is printed (no control byte reaches the terminal).
     let runs = if entry == "bin/.panpak-run" || entry == "bin/.panpak-exec" {
-        tree.read(Path::new(entry))
+        tree.open_regular_nofollow(Path::new(entry))
             .ok()
-            .and_then(|b| {
+            .and_then(|f| {
+                let mut b = Vec::new();
+                f.take(4096).read_to_end(&mut b).ok()?;
                 let t = String::from_utf8_lossy(&b).into_owned();
                 t.lines().find_map(|l| {
                     l.strip_prefix("exec \"$TREE\"/").map(|r| {
@@ -5785,6 +5786,11 @@ fn converted_start(tree: &panpak_core::treefs::Tree, entry: &str) -> String {
                             .to_string()
                     })
                 })
+            })
+            .filter(|w| {
+                !w.is_empty()
+                    && !w.chars().any(char::is_control)
+                    && panpak_core::safe_path(w).is_ok()
             })
             .unwrap_or_else(|| entry.to_string())
     } else {
@@ -6059,6 +6065,8 @@ fn launcher_script_of(tree: &panpak_core::treefs::Tree, program: &str) -> Option
     (head == *b"#!").then(|| script.to_string())
 }
 
+/// The links of an AppImage that `convert` did not take (they point outside the tree), and what the converted app cannot do without: its entry, and a library
+/// that a program of the tree asks for by name and nothing else in the tree provides. Returns the message of the first indispensable one.
 fn indispensable_dropped_link(
     tree: &Path,
     dropped: &[(PathBuf, String)],
@@ -6120,6 +6128,8 @@ struct QtDisplay {
 /// The most bytes of the entry read for the name `QT_QPA_PLATFORM` (MuseScore 4 is about 100 MB).
 const QT_SCAN_MAX: u64 = 512 << 20;
 
+/// Conservative evidence: a script forcing QT_QPA_PLATFORM=xcb or
+/// xcb plugins with no Wayland plugin at all. Do not infer from mere Qt use.
 fn qt_display(tree: &Path, tree_fs: &panpak_core::treefs::Tree, entry: &str) -> Result<QtDisplay> {
     let mut stack = vec![tree.to_path_buf()];
     let (mut xcb, mut wayland, mut script_forces) = (false, false, false);
@@ -12380,6 +12390,30 @@ mod tests {
         assert_eq!(
             converted_start(&tree(), "usr/bin/krita"),
             "start: usr/bin/krita, the program that the desktop file of the AppImage names"
+        );
+        // A wrapper that is not one `convert` wrote: an escape byte or a path out of the tree is not printed, and a large file is read only in part.
+        fs::write(
+            dir.join("bin/.panpak-exec"),
+            b"#!/bin/sh\nexec \"$TREE\"/\x1b[2Jx\n",
+        )
+        .unwrap();
+        assert_eq!(
+            converted_start(&tree(), "bin/.panpak-exec"),
+            "start: bin/.panpak-exec, the program that the desktop file of the AppImage names"
+        );
+        fs::write(
+            dir.join("bin/.panpak-exec"),
+            b"#!/bin/sh\nexec \"$TREE\"/../../etc/x\n",
+        )
+        .unwrap();
+        assert!(
+            converted_start(&tree(), "bin/.panpak-exec").starts_with("start: bin/.panpak-exec,")
+        );
+        let mut big = vec![b'#'; 8 << 20];
+        big.extend_from_slice(b"\nexec \"$TREE\"/AppRun\n");
+        fs::write(dir.join("bin/.panpak-exec"), big).unwrap();
+        assert!(
+            converted_start(&tree(), "bin/.panpak-exec").starts_with("start: bin/.panpak-exec,")
         );
         // The values the AppRun sees through each wrapper: APPDIR the root of the tree, whatever the caller had; Panpak gives no APPIMAGE, ARGV0 or OWD.
         use std::os::unix::fs::PermissionsExt;

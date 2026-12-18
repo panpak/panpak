@@ -7,7 +7,9 @@ The AppImage of the test has two copies of the host's `pwd`:
   program starts only from the root of the tree (the shape of GIMP 3.2: `.//usr/lib64/ld-linux-x86-64.so.2`);
 - `usr/bin/other`: a relative interpreter of another form (`./...`), which is left as it is and named by `convert`;
 - `usr/farm/pwd` (the name `pwd` again): a relative interpreter that leads to nothing in the tree (`nowhere/...`, the shape of Cura 5.14: `lib64/ld-linux-x86-64.so.2`),
-  which becomes the entry `loader` of the farm, `/t/.farm/loader` padded with NUL bytes (PANPAK-FORMAT.md section 7.9).
+  which becomes the entry `loader` of the farm, `/t/.farm/loader` padded with NUL bytes (PANPAK-FORMAT.md section 7.9);
+- `usr/keep/a` and `usr/keep/b`: a relative interpreter that leads to a file of the AppImage, directly (`ld/mmm...`) and through a folder link
+  (`lk/mmm...`, `lk -> ld`): both left as they are and named.
 
 Checked: the bytes of the converted files (`pwd` differs from the input in the two bytes `./` -> `/t` only, `other` not at all), two conversions give the
 same index, the manifest has no field for it, the app started from a folder outside the tree prints
@@ -105,6 +107,15 @@ def check(tmp, runtime, host, off, host_interp, loader, rel_loader, with_interp)
     where_in = with_interp(b'.//' + rel_loader.encode())
     other_in = with_interp(b'./' + b'x' * (len(host_interp) - 2))
     farm_in = with_interp(b'nowhere/' + b'n' * (len(host_interp) - 8))
+    # A loader file whose relative path has the length of the host's interpreter, reached directly and through a link of the AppImage.
+    m = 'm' * (len(host_interp) - 3)
+    shutil.copyfile(loader, src / 'ld' / m)
+    (src / 'lk').symlink_to('ld')
+    keep_in = {'usr/keep/a': with_interp(b'ld/' + m.encode()), 'usr/keep/b': with_interp(b'lk/' + m.encode())}
+    (src / 'usr/keep').mkdir(parents=True)
+    for p, b in keep_in.items():
+        (src / p).write_bytes(b)
+        (src / p).chmod(0o755)
     (src / 'usr/bin/pwd').write_bytes(where_in)
     (src / 'usr/bin/other').write_bytes(other_in)
     (src / 'usr/farm/pwd').write_bytes(farm_in)
@@ -121,7 +132,8 @@ def check(tmp, runtime, host, off, host_interp, loader, rel_loader, with_interp)
     p = convert(pkg)
     said = p.stdout + p.stderr
     assert 'the interpreter of 1 program(s) was relative to the working folder' in said, said
-    assert 'NOTE: 1 program(s) name a relative interpreter of another form' in said and 'usr/bin/other -> ./xx' in said, said
+    assert 'NOTE: 3 program(s) name a relative interpreter of another form' in said and 'usr/bin/other -> ./xx' in said, said
+    assert f'usr/keep/a -> ld/{m}' in said and f'usr/keep/b -> lk/{m}' in said, said
     assert 'the interpreter of 1 program(s) named a loader relative to the working folder that is not in the AppImage (nowhere/nn' in said and '/t/.farm/loader' in said, said
     print('  convert: one interpreter rewritten to /t, one to the loader of the farm, the other relative form left and named')
 
@@ -148,6 +160,8 @@ def check(tmp, runtime, host, off, host_interp, loader, rel_loader, with_interp)
     changed = [i for i in range(len(where_in)) if where_in[i] != where_out[i]]
     assert changed == [off, off + 1] and where_out[off:off + 3] == b'/t/', changed
     assert (tree / 'usr/bin/other').read_bytes() == other_in, 'the other relative form was changed'
+    for p, b in keep_in.items():
+        assert (tree / p).read_bytes() == b, f'{p}: a relative interpreter that leads to a file was changed'
     farm_out = (tree / 'usr/farm/pwd').read_bytes()
     want = bytearray(farm_in)
     want[off:off + len(host_interp)] = b'/t/.farm/loader'.ljust(len(host_interp), b'\0')

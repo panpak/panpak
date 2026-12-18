@@ -2411,19 +2411,21 @@ here, so that they can go together with `convert`:
   glibc), and an app that changes by itself to a folder of its tree that holds a loader at the relative path its programs name, and
   starts one of them from there: that program gets the tree's loader with the system's libc and may not start. A built package never carries a glibc outside `.panpak/glibc/`.
 
-- **The graphics stack that no program asks for.** The libraries that come only from the system (§7, addition 1a, next to `libGL`, which
-  `prefer_host` gives: `libdrm*`, `libgbm*`, Vulkan, the Wayland client) come from the system also when a conversion carries them and no program
-  of its tree asks for them by name, when the system has them and the tree carries no glibc: a library of the system (Mesa, taken from the
-  system with `libGL`) asks for them, and the farm would otherwise give it the tree's copy. FreeCAD 1.0.2 carries an old `libdrm.so.2` in a
-  folder its `AppRun` does not use (`usr/__clobbers__/...`); next to the system's Mesa, OpenGL on X11 is expected to fail with it ("Could not
-  initialize GLX"). A built package never carries them (§7, addition 1a).
+- **The graphics stack that no program asks for.** The libraries that come only from the system (§7, addition 1a: `libdrm*`, `libgbm*`,
+  Vulkan, the Wayland client) come from the system also when a conversion carries them and no program of its tree asks for them by name, when
+  the system has them and the tree carries no glibc: a library of the system asks for them (Mesa, which the process gets when the libglvnd
+  family comes from the system, rule 1b), and the farm would otherwise give it the tree's copy. FreeCAD 26.3 carries a `libdrm.so.2` in a
+  folder its `AppRun` does not use (`usr/__clobbers__/libdrm-conda-x86_64/...`); next to the system's Mesa, OpenGL on X11 is expected to fail
+  with it ("Could not initialize GLX", not measured with and without the rule yet). A built package never carries them (§7, addition 1a).
 - **A relative interpreter that leads nowhere.** A program whose interpreter is a relative path of another form than `.//X` (§7.4), with no `.`
   or `..` component, that leads to no file from the root of the tree (nor through a link of the AppImage), gets the entry `loader` of the farm,
   `/t/.farm/loader`, written in place and padded with NUL bytes, and the package asks for runtime 2 (§6.1). Such a program asks for a loader in
   the working folder, which its start script chose by changing folder (Cura 5.14.1's programs name `lib64/ld-linux-x86-64.so.2`, and its
   `AppRun` changes to the folder of the runtime it picks); the runtime does not change the folder. The entry `loader` is the loader of the glibc
-  chosen for the tree: the system's, or with a tree that keeps its glibc (world B) the tree's own loader, of the build of its `libc.so.6`. A
-  relative path that leads to a file stays as it is, and `convert` names it.
+  chosen for the tree: the system's, or with a tree that keeps its glibc (world B) the loader of the machine's architecture in the folder of the
+  tree's `libc.so.6` (by its real path), so that the two are of one build; with no loader there, the system's. A
+  relative path that leads to a file stays as it is, and `convert` names it. A program under `/t` needs the isolated view (§7.4): without it
+  the package is refused (`PANPAK-E2009`), as for `.//X`.
 - **The start script of the AppImage.** When the root of the AppImage has an `AppRun` that is a regular file starting with `#!`, and `--entry`
   is not given, the entry is that `AppRun`, as the AppImage starts, with the fixed arguments of `Exec=` when it has them (`bin/.panpak-exec`),
   else through `bin/.panpak-run` (the values it gets are under "The start of the original file" above). The script prepares what the program

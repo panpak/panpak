@@ -19,7 +19,7 @@
     `/t/.farm/loader` by `convert`, and with a tree that keeps its glibc that entry is the tree's own loader.
   - When the `AppRun` of the AppImage is a script, it is the start, as the AppImage starts; `doctor` says which is the start of a conversion.
   - The graphics libraries that come only from the system (`libdrm`, `libgbm`, Vulkan, the Wayland client) come from it also when a conversion
-    carries them and no program of it asks for them.
+    with no glibc of its own carries them and no program of it asks for them.
 
 - **The row of `audio` and `panpak doctor` say that the sound server can load components outside the sandbox** (THREAT-MODEL.md KL-30).
   The description of `audio` adds: "Through the sound system it can also add components that run outside the protection of Panpak."
