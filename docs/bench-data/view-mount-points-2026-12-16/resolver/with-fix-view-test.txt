@@ -1,0 +1,31 @@
+['pin: /home/user/work/mfw/home/.local/share/panpak/apps/org.example.dirs/trust', 'installed: org.example.dirs (runtime 2)', 'launcher: /home/user/work/mfw/home/.local/bin/org.example.dirs']
+sockets of containers, snap and LXD, and one in /var/tmp: not reachable
+view, plain app: ok ( systemd | runtime: panpak,wayland-0 )
+no network: no interface but lo, no datagram or connection reached the host, no name resolution
+a link at the place of a mount of the home: not followed
+without the view: TCP is refused and UDP gets through (known limit, THREAT-MODEL.md)
+control: without the view the socket in /var/tmp is reachable
+no bubblewrap: starts as before (bus socket: ok )
+audio with the permission, the PulseAudio socket only: ok
+the native PipeWire socket with its own line: ok
+home paths (rw and ro) in the view: ok
+a listed bus is visible, nothing else is: ok
+a folder in sockets_allow opens nothing: ok
+X11 only with the permission: ok
+panpak open: read-only with --read-only, writable by default: ok
+panpak open of a file below /var/tmp: refused at the start: ok
+xdg_dirs (rw and ro) in the view: ok
+a granted folder that holds the runtime folder: the start is refused: ok
+xdg_dirs: changed, linked and hostile folders refused: ok
+addresses: https and mailto pass, file: and attach are refused, GIO goes through the opener: panpak-opener.desktop
+first copy ready after 4.3 s
+outer stub while the app runs: VmRSS 5164 kB, VmHWM 5164 kB, threads 5
+copies of one app share TMPDIR (on disk) and /dev/shm, the last one to end empties TMPDIR, a start with none alive begins empty: ok
+stale lock files: no search after a normal end or while a copy is alive, search after SIGKILL, links not followed, nothing else touched: ok
+URL schemes: declared in the entry, known to the desktop, the address reaches the launcher: ok
+browser started by the opener: own session, no inherited descriptors, alive after the app ended: 4 process(es)
+network = true: same network namespace, a datagram and a TCP connection reach the host, names resolve
+FUSE tree of GVfs: in the view as a mount with gvfs, absent without it, left out (and the app starts) when its daemon is dead or stuck, absent when not mounted, a folder, a link; never made
+a missing tree is repaired, then 6 starts at once: all started
+doctor: ok
+all view tests passed

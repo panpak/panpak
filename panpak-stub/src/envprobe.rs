@@ -78,6 +78,33 @@ pub fn exe_in_a_tree(exe: &Path) -> bool {
     })
 }
 
+/// The real paths in the tree of the programs, their links resolved inside the tree, never outside it (`treefs::Tree::real_path`, at most 40
+/// links each). A name that does not resolve inside the tree is left out: it gets no stub, and if the script runs it, it runs in the view of the
+/// probe. The links are the package's: past `limit` from `began` the probe stops, as at its time limit.
+fn program_points(
+    tree_fs: Option<&panpak_core::treefs::Tree>,
+    programs: &[String],
+    began: Instant,
+    limit: Duration,
+) -> Result<Vec<PathBuf>, String> {
+    let Some(tree_fs) = tree_fs else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::new();
+    for rel in programs.iter().filter(|rel| plain_relative(rel)) {
+        if began.elapsed() > limit {
+            return Err(format!(
+                "the programs of the tree were not found in {:.1} s",
+                limit.as_secs_f64()
+            ));
+        }
+        out.extend(tree_fs.real_path(Path::new(rel.as_str())).ok());
+    }
+    out.sort();
+    out.dedup();
+    Ok(out)
+}
+
 /// Is `rel` a plain relative path (names only, no `..`, no `.`, not absolute), as a mount place inside the tree must be?
 fn plain_relative(rel: &str) -> bool {
     !rel.is_empty()
@@ -92,6 +119,8 @@ fn plain_relative(rel: &str) -> bool {
 pub struct Outcome {
     pub data: Vec<u8>,
     pub status: std::process::ExitStatus,
+    /// The tree as the view of the probe showed it (below `HOME_MOUNTS` when the store is in the home): the paths the recorder saw begin with it.
+    pub tree_seen: PathBuf,
 }
 
 /// Run the probe and return what was read, or, as an error, why the probe did not run to its end (a fault of the machine: the pipe, bubblewrap, the
@@ -142,47 +171,27 @@ fn run_inner(p: &Probe) -> Result<Result<Outcome, String>> {
         data: p.host_dirs.root.clone(),
         cache: p.host_dirs.cache.clone(),
     });
-    let mounts: Vec<view::Mount> = p
-        .programs
-        .iter()
-        .filter(|rel| plain_relative(rel))
-        .map(|rel| view::Mount::ro(stub.clone(), tree.join(rel)))
-        .collect();
+    // Each program at its real path in the tree (its links resolved inside the tree, never outside it): bubblewrap makes the mount point by that
+    // path, so it never follows a link of the tree, and the kernel that runs a program through a link of the tree reaches the stub there.
+    // The time limit of the probe counts from here: the links of the tree are the package's.
+    let began = Instant::now();
+    let limit = probe_timeout();
+    let tree_fs = panpak_core::treefs::Tree::open(&tree).ok();
+    let mounts: Vec<view::Mount> = match program_points(tree_fs.as_ref(), p.programs, began, limit)
+    {
+        Ok(points) => points
+            .into_iter()
+            .map(|real| view::Mount::ro(stub.clone(), tree.join(real)))
+            .collect(),
+        Err(e) => return Ok(Err(e)),
+    };
     let mut env_set = p.env_set.clone();
     env_set.retain(|(k, _)| k != panpak_core::envrecord::RECORD_FD_VAR);
     env_set.push((
         panpak_core::envrecord::RECORD_FD_VAR.to_string(),
         write_end.as_raw_fd().to_string(),
     ));
-    let mut rw: Vec<PathBuf> = p.home.iter().cloned().collect();
-    rw.extend(p.runtime_dir.map(Path::to_path_buf));
-    if p.home.is_none() {
-        rw.extend(p.host_dirs.roots().iter().map(|r| r.to_path_buf()));
-    }
-    let job = view::Job {
-        version: view::JOB_VERSION,
-        tree: p.tree.to_path_buf(),
-        manifest: p.man.clone(),
-        rw,
-        ro: Vec::new(),
-        sockets: Vec::new(),
-        allow_unfiltered: false,
-        home_list: None,
-        cameras: Vec::new(),
-        exec: Vec::new(),
-        open: None,
-        program: p.entry.to_path_buf(),
-        args: p.launch_args.to_vec(),
-        env_set,
-        env_remove: p.env_remove.clone(),
-        dbus_wait: None,
-    };
-    let fd = view::job_memfd(&job)?;
-    // SAFETY: the memfd was just made; it is closed when this value goes. Close-on-exec here, inheritable in the child only, as the pipe.
-    let job_fd = unsafe { OwnedFd::from_raw_fd(fd) };
-    // SAFETY: fcntl on a descriptor owned here.
-    unsafe { libc::fcntl(job_fd.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) };
-    let plan = view::ViewPlan {
+    let mut plan = view::ViewPlan {
         root: view::root_layout(Path::new("/")),
         hidden: Vec::new(),
         runtime_dir: p.runtime_dir.map(Path::to_path_buf),
@@ -190,6 +199,7 @@ fn run_inner(p: &Probe) -> Result<Result<Outcome, String>> {
         ro_run_dirs: Vec::new(),
         x11: Vec::new(),
         home: p.home.clone(),
+        home_alias: p.home.as_deref().and_then(view::home_alias),
         private_home: private,
         layers: view::Layers::default(),
         binds: view::merge_binds(binds),
@@ -206,8 +216,46 @@ fn run_inner(p: &Probe) -> Result<Result<Outcome, String>> {
         cameras: Vec::new(),
         env: Vec::new(),
         stub,
-        fd: job_fd.as_raw_fd(),
+        fd: -1,
     };
+    plan.check()?;
+    // The paths of the job are those of the view, as at a start of the app (`ViewPlan::place`): never a name of the private home.
+    let mut rw: Vec<PathBuf> = p.home.iter().cloned().collect();
+    rw.extend(p.runtime_dir.map(Path::to_path_buf));
+    if p.home.is_none() {
+        rw.extend(p.host_dirs.roots().iter().map(|r| r.to_path_buf()));
+    } else {
+        // As at a start of the app: the folder of the mounts of the home only when the view puts something there (the store in the home).
+        rw.push(PathBuf::from(view::CACHE_MOUNT));
+        if plan.home_links().len() > 1 {
+            rw.push(PathBuf::from(view::HOME_MOUNTS));
+        }
+    }
+    let job = view::Job {
+        version: view::JOB_VERSION,
+        tree: plan.place(&tree),
+        manifest: p.man.clone(),
+        rw,
+        ro: Vec::new(),
+        sockets: Vec::new(),
+        allow_unfiltered: false,
+        home_list: None,
+        cameras: Vec::new(),
+        exec: Vec::new(),
+        open: None,
+        program: plan.place(p.entry),
+        args: p.launch_args.to_vec(),
+        env_set,
+        env_remove: p.env_remove.clone(),
+        dbus_wait: None,
+    };
+    let fd = view::job_memfd(&job)?;
+    // SAFETY: the memfd was just made; it is closed when this value goes. Close-on-exec here, inheritable in the child only, as the pipe.
+    let job_fd = unsafe { OwnedFd::from_raw_fd(fd) };
+    // SAFETY: fcntl on a descriptor owned here.
+    unsafe { libc::fcntl(job_fd.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) };
+    plan.fd = job_fd.as_raw_fd();
+    let tree_seen = job.tree.clone();
     let args = view::bwrap_args(&plan);
     let inherit = [write_end.as_raw_fd(), job_fd.as_raw_fd()];
     let mut cmd = Command::new(panpak_core::BWRAP);
@@ -237,8 +285,6 @@ fn run_inner(p: &Probe) -> Result<Result<Outcome, String>> {
             .read_to_end(&mut out);
         let _ = tx.send(out);
     });
-    let began = Instant::now();
-    let limit = probe_timeout();
     let status = loop {
         if let Some(status) = child.try_wait()? {
             break status;
@@ -256,7 +302,11 @@ fn run_inner(p: &Probe) -> Result<Result<Outcome, String>> {
     };
     // The view ended; the pipe ends with it. A process of the host that still held the write end would keep it open: the read has a bound too.
     match rx.recv_timeout(Duration::from_secs(2)) {
-        Ok(data) => Ok(Ok(Outcome { data, status })),
+        Ok(data) => Ok(Ok(Outcome {
+            data,
+            status,
+            tree_seen,
+        })),
         Err(_) => Ok(Err(
             "the record of the start could not be read to its end".into()
         )),
@@ -266,6 +316,40 @@ fn run_inner(p: &Probe) -> Result<Result<Outcome, String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_programs_are_found_inside_the_tree_within_the_time_limit() {
+        let d = std::env::temp_dir().join(format!("panpak-points-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("usr/bin")).unwrap();
+        std::fs::write(d.join("usr/bin/real"), b"").unwrap();
+        std::os::unix::fs::symlink("real", d.join("usr/bin/app")).unwrap();
+        std::os::unix::fs::symlink("/etc/passwd", d.join("usr/bin/out")).unwrap();
+        std::os::unix::fs::symlink("loop", d.join("usr/bin/loop")).unwrap();
+        let tree = panpak_core::treefs::Tree::open(&d).unwrap();
+        let programs: Vec<String> = [
+            "usr/bin/app",
+            "usr/bin/real",
+            "usr/bin/out",
+            "usr/bin/loop",
+            "../x",
+            "usr/bin/none",
+        ]
+        .map(String::from)
+        .to_vec();
+        let points = program_points(Some(&tree), &programs, Instant::now(), PROBE_TIMEOUT).unwrap();
+        assert_eq!(
+            points,
+            vec![PathBuf::from("usr/bin/real")],
+            "a link is resolved inside the tree and counted once; a way out of the tree, a loop, `..` and a missing name get no point"
+        );
+        let late = Instant::now() - Duration::from_secs(1);
+        assert!(
+            program_points(Some(&tree), &programs, late, Duration::from_millis(1)).is_err(),
+            "past the time limit the probe stops"
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     #[test]
     fn only_a_file_of_a_tree_of_the_store_is_a_recorder() {

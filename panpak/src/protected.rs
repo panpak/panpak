@@ -630,12 +630,11 @@ fn start_not_kept(app_id: &str, with_file: bool) -> bool {
     with_file || another_copy_runs(app_id)
 }
 
-/// Whether a copy of the app holds the lock that the copies hold while they run (`$XDG_RUNTIME_DIR/panpak/<id>/lock`, shared): asked before this
-/// start takes it, without waiting. No lock file: no copy ran in this session. Anything that cannot be looked at counts as a copy that runs. The
-/// exclusive lock is held only for the test: a copy that starts in that moment waits for it, or does not empty the shared folders that time.
+/// Whether a copy of the app holds the lock that the copies hold while they run (`$XDG_RUNTIME_DIR/panpak/<h>/lock`, shared, PANPAK-FORMAT.md
+/// §9.2), or the lock where runtimes before the short folder name put it (`stalelocks::old_copy_alive`): asked before this start takes it,
+/// without waiting. No lock file counts as no copy. Anything that cannot be looked at (a link, a FIFO, another error) counts as a copy that runs.
+/// The exclusive lock is held only for the test: a copy that starts in that moment waits for it, or does not empty the shared folders that time.
 fn another_copy_runs(app_id: &str) -> bool {
-    use std::os::unix::fs::OpenOptionsExt;
-    use std::os::unix::io::AsRawFd;
     if panpak_core::validate_app_id(app_id).is_err() {
         return true;
     }
@@ -645,16 +644,7 @@ fn another_copy_runs(app_id: &str) -> bool {
     else {
         return true;
     };
-    let lock = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
-        .open(runtime.join("panpak").join(app_id).join("lock"));
-    let lock = match lock {
-        Ok(f) => f,
-        Err(e) => return e.kind() != std::io::ErrorKind::NotFound,
-    };
-    // SAFETY: plain flock(2) on a descriptor this process owns; the lock goes with the descriptor, at the end of this function.
-    unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) != 0 }
+    panpak_core::stalelocks::copies_alive(&runtime, app_id).unwrap_or(true)
 }
 
 /// `panpak protected-start <app-id> [--with-file]`: run by the stub at a start, before anything of the app is read, when the app is marked as in

@@ -1,0 +1,32 @@
+# The regression check of the invariant, on the maintainer's computer, 2026-12-16T11:03:28+01:00
+kernel: 7.0.0-44-generic
+bubblewrap 0.11.1 (0.11.1-1ubuntu0.3)
+landlock ABI: 8
+
+## main dea264a + the check alone (worktree wt-mainproof): view::tests::proof_a_link_at_a_mount_point_of_the_home
+dea264a Reference hashes of the reproducible build of this branch (generated)
+ panpak-stub/src/view.rs | 56 +++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 56 insertions(+)
+running 1 test
+view::tests::proof_a_link_at_a_mount_point_of_the_home --- FAILED
+failures:
+---- view::tests::proof_a_link_at_a_mount_point_of_the_home stdout ----
+thread 'view::tests::proof_a_link_at_a_mount_point_of_the_home' (681102) panicked at panpak-stub/src/view.rs:2035:9:
+status ExitStatus(unix_wait_status(0)), made in the folder of the test: ["stub"], 
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+failures:
+    view::tests::proof_a_link_at_a_mount_point_of_the_home
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 147 filtered out; finished in 0.02s
+error: test failed, to rerun pass `-p panpak-stub --bin panpak-stub`
+
+## the fix (worktree wt-mountfix, uncommitted at this time, base dea264a): the same check in view::tests::the_layered_home_in_a_real_view, and the unit tests
+dea264a Reference hashes of the reproducible build of this branch (generated)
+ M panpak-core/src/layout.rs
+ M panpak-stub/src/main.rs
+ M panpak-stub/src/sharedtmp.rs
+ M panpak-stub/src/view.rs
+ M panpak/src/remove.rs
+?? panpak-stub/src/homelinks.rs
+running 7 tests
+.......
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 147 filtered out; finished in 0.05s

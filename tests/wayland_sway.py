@@ -13,7 +13,7 @@ runtime folder of its own, with a Sway of its own.
    socket it was given: the ordinary ones (`wl_compositor`, `xdg_wm_base`) are there and the privileged ones are not.
 3. While the app runs, the compositor sees a context for it (`panpak.<id>`): Sway hides the privileged globals only from
    connections that have one, so the difference of 2 is the proof.
-4. A second socket in the runtime folder (`panpak/<id>/wayland-*`) exists while the app runs and is gone after.
+4. A second socket in the runtime folder (`panpak/<h>/wayland-<pid>`) exists while the app runs and is gone after.
 """
 import json
 import os
@@ -140,7 +140,7 @@ def main():
             time.sleep(0.05)
         need(result.exists(), 'the app did not start or did not reach the compositor: ' + (held.poll() is not None and held.communicate()[1] or ''))
         inside = json.loads(result.read_text())
-        extra_sock = sorted((runtime / 'panpak' / ID).glob('wayland-*'))
+        extra_sock = sorted(isolation.app_runtime_dir(runtime, ID).glob('wayland-*'))
         need(len(extra_sock) == 1, f'expected one socket of the context while the app runs: {extra_sock}')
         need('wl_compositor' in inside and 'xdg_wm_base' in inside, f'the ordinary globals are missing: {inside}')
         hidden = sorted(set(normal) - set(inside))
@@ -150,7 +150,7 @@ def main():
         held.terminate()
         held.communicate(timeout=30)
         time.sleep(0.3)
-        need(not list((runtime / 'panpak' / ID).glob('wayland-*')), 'the socket of the context is still there after the app ended')
+        need(not list(isolation.app_runtime_dir(runtime, ID).glob('wayland-*')), 'the socket of the context is still there after the app ended')
         print('the socket of the context is removed when the app ends: ok')
         run(REL / 'panpak', 'remove', ID)
         print('all wayland (sway) tests passed')

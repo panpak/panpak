@@ -52,8 +52,7 @@ def pack(tmp, env, version, changed=()):
 
 
 def env_for(home):
-    runtime = home / 'run'
-    runtime.mkdir(mode=0o700, exist_ok=True)
+    runtime = isolation.runtime_dir('move-rt-')
     env = dict(os.environ, HOME=str(home), XDG_DATA_HOME=str(home / 'data'), XDG_CACHE_HOME=str(home / 'cache'), XDG_CONFIG_HOME=str(home / 'config'),
                XDG_RUNTIME_DIR=str(runtime), LC_ALL='C', PANPAK_NO_BACKGROUND='1')
     env.pop('WAYLAND_DISPLAY', None)

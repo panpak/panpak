@@ -19,6 +19,7 @@ import subprocess
 import sys
 import threading
 import time
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tests'))
@@ -234,6 +235,8 @@ try:
     out['dns'] = 'ok'
 except OSError as e:
     out['dns'] = 'fail'
+# The socket of systemd-resolved, which looks names up for whoever connects: only its presence is looked at.
+out['resolver_socket'] = 'present' if os.path.lexists('/run/systemd/resolve/io.systemd.Resolve') else 'absent'
 
 # The FUSE tree of GVfs: is `$XDG_RUNTIME_DIR/gvfs` a mount of its own (another device than the runtime folder), and can the app list it (Landlock lets it)?
 try:
@@ -611,7 +614,26 @@ def main():
             print('sockets of containers, snap and LXD, and one in /var/tmp: not reachable')
             print('view, plain app: ok (', rep['run_entries'], '| runtime:', rep['rt_entries'], ')')
             assert rep['dns'] == 'fail', 'name resolution works for an app with no network'
+            # The folder of systemd-resolved is not in the view of an app with no network: its socket would look names up for the app.
+            assert rep['resolver_socket'] == 'absent', 'the socket of the resolver is in the view of an app with no network'
             print('no network: no interface but lo, no datagram or connection reached the host, no name resolution')
+            # THREAT-MODEL.md, "Mount points of the view": nothing is mounted inside the private home, and a link left at the place of a mount is
+            # never followed. The link leads to a folder of the test inside the private home of the app (inside the work folder of the test).
+            data = h / '.local/share/panpak/userdata' / app_dirs.ID
+            plant = data / 'plant'
+            plant.mkdir()
+            stubs = sorted((data / '.local/share/panpak/runtimes').glob('*/panpak-stub'))
+            assert stubs and all(os.readlink(s).startswith('/panpak/home/') for s in stubs), stubs
+            for s in stubs:
+                s.unlink()
+                s.symlink_to('../../../../../plant/stub')
+            p, rep = run_report(lab, [], mask=False)
+            assert p.returncode == 0, p.stderr
+            check(rep, store_runtime='present', read_gtk='ok')
+            assert not any(plant.iterdir()), f'a mount point was made through a link of the private home: {list(plant.iterdir())}'
+            assert all(os.readlink(s).startswith('/panpak/home/') for s in stubs), [os.readlink(s) for s in stubs]
+            plant.rmdir()
+            print('a link at the place of a mount of the home: not followed')
 
         # 2. Where bubblewrap cannot be used only a package converted from an AppImage starts, without isolation and after the person allowed
         # it (PANPAK-FORMAT.md §7.9, §9.2). A package made here is installed with a warning and does not start.
@@ -837,6 +859,17 @@ def main():
             assert (rep['open_write'] == 'ok') == (want == 'ok'), (flag, rep['open_write'])
         assert doc.read_text() == 'hello\nmore\n', doc.read_text()
         print('panpak open: read-only with --read-only, writable by default: ok')
+        if view_here:
+            # A file that the view would mount below /var/tmp, which the app writes in its view: refused by the check of the start on the path
+            # that is mounted, before the view is made (the check of the plan would refuse it too, with another reason).
+            fd, vt = tempfile.mkstemp(prefix='panpak-view-test-', dir='/var/tmp')
+            os.close(fd)
+            try:
+                q = lab.cli('open', app_dirs.ID, vt, check=False)
+            finally:
+                os.unlink(vt)
+            assert q.returncode != 0 and 'which the app writes in its view' in q.stdout + q.stderr, q.stdout + q.stderr
+            print('panpak open of a file below /var/tmp: refused at the start: ok')
 
         # 6b. User folders (xdg_dirs): the folder of user-dirs.dirs comes back into the empty home, nothing else.
         for rel in ('Music', 'Documents', 'Pictures'):
@@ -853,21 +886,36 @@ def main():
         if view_here:
             _, rep = run_report(lab, [], mask=False)
             check(rep, list_music='1', write_music='ok', list_docs='0', write_docs='err30', list_pics='err2', write_pics='err2')
-            # The home is the private home of the app: the granted folders are in it, the other user folders are not. Empty
-            # mount points of earlier grants stay (Notes, Docs): the app sees empty folders there, never the real ones.
+            # The home is the private home of the app: the granted folders are in it, the other user folders are not. The links of
+            # earlier grants stay (Notes, Docs): they lead to no mount, so the app finds nothing there, never the real ones.
             entries = rep['home_entries'].split(',')
             assert {'Documents', 'Music', '.config', '.local', '.cache'} <= set(entries) and not {'Pictures', 'Videos', 'Downloads', '.ssh'} & set(entries), entries
             assert 'XDG_MUSIC_DIR="$HOME/Music"|' in rep['user_dirs_file'] and 'XDG_PICTURES_DIR="$HOME/"|' in rep['user_dirs_file'], rep['user_dirs_file']
             assert (h / 'Music/w.txt').read_text() == 'x', 'the write in the music folder did not reach the real folder'
             print('xdg_dirs (rw and ro) in the view: ok')
+            # A granted folder that holds the runtime folder would cover what the view makes there (the bus, the opener): the start is refused
+            # by the check of the plan, before the links of the home and the view are made. The first refusal named is the socket of the opener
+            # inside the grant when the stub could make it (a short path), else the runtime folder itself.
+            rt = h / 'Music/rt'
+            rt.mkdir(mode=0o700)
+            saved = lab.env['XDG_RUNTIME_DIR']
+            lab.env['XDG_RUNTIME_DIR'] = str(rt)
+            try:
+                code, rep, err = lab.run()
+            finally:
+                lab.env['XDG_RUNTIME_DIR'] = saved
+            assert code != 0 and not rep and ('which the view makes of its own' in err or 'inside a folder that the app may write' in err), (code, rep, err[-400:])
+            shutil.rmtree(rt)
+            print('a granted folder that holds the runtime folder: the start is refused: ok')
         # A folder that changed since install is refused at the start, with a warning.
         (h / '.config/user-dirs.dirs').write_text('XDG_MUSIC_DIR="$HOME/Pictures"\nXDG_DOCUMENTS_DIR="$HOME/Documents"\n')
         _, rep, err = lab.run()
         assert 'the music folder changed since install' in err, err
         if view_here:
-            # Not granted any more: the folder of the old grant is an empty folder of the private home (its mount point), the
-            # real one with song.txt is not there, and a write goes to the private home.
-            check(rep, list_music='0', list_pics='err2')
+            # Not granted any more: the place of the old grant is a link of Panpak that leads to no mount (THREAT-MODEL.md, "Mount
+            # points of the view"), the real folder with song.txt is not there, and a write there fails.
+            check(rep, list_music='err2', write_music='err2', list_pics='err2')
+            assert os.readlink(h / '.local/share/panpak/userdata' / app_dirs.ID / 'Music') == '/panpak/home/Music'
             assert (h / 'Music/w.txt').read_text() == 'x' and not (h / 'Music/w2.txt').exists()
             check(rep, list_docs='0')
         # A folder that is now a link is refused too.
@@ -912,14 +960,14 @@ def main():
             print('addresses: https and mailto pass, file: and attach are refused, GIO goes through the opener:', rep['gio_https'])
         lab.env['PATH'] = lab.env['PATH'].split(':', 1)[1]
 
-        # 6d. Copies of one app that run together share TMPDIR (a folder of the cache, on disk), /dev/shm and /tmp (folders of the system's /dev/shm).
-        # A start with no copy alive begins empty, and the last copy to end empties TMPDIR and /tmp.
+        # 6d. Copies of one app that run together share TMPDIR (a folder on disk, outside the cache of the app), /dev/shm and /tmp (folders of the
+        # system's /dev/shm). A start with no copy alive begins empty, and the last copy to end empties TMPDIR and /tmp.
         if view_here:
             lab.install('')
-            shared = Path(lab.runtime) / 'panpak' / app_dirs.ID
+            shared = isolation.app_runtime_dir(lab.runtime, app_dirs.ID)
             shm_dir = Path('/dev/shm') / f'panpak-{os.getuid()}' / app_dirs.ID   # the shared /dev/shm of the copies: in the system's own
             tmp_dir = Path('/dev/shm') / f'panpak-{os.getuid()}-tmp' / app_dirs.ID   # the shared /tmp of the copies, beside it
-            disktmp = h / '.cache/panpak' / app_dirs.ID / 'tmp'   # TMPDIR of the copies: on disk, in the cache of the app
+            disktmp = h / '.cache/panpak/.tmp' / app_dirs.ID   # TMPDIR of the copies: on disk, outside the cache of the app
             launcher = str(h / '.local/bin' / app_dirs.ID)
             first_err = work / 'first.err'
             first = subprocess.Popen([launcher, '--hold'], env=lab.env, stdout=subprocess.DEVNULL, stderr=first_err.open('wb'))
@@ -1089,6 +1137,8 @@ def main():
             assert rep['tcp_loopback'] == 'ok', rep['tcp_loopback']
             assert 'tcp' in net_got, net_got
             # Names: the resolver socket is in the view for an app that asks for network.
+            if os.path.exists('/run/systemd/resolve/io.systemd.Resolve'):
+                assert rep['resolver_socket'] == 'present', 'the socket of the resolver is not in the view of an app with network'
             if subprocess.run(['getent', 'hosts', 'example.com'], capture_output=True).returncode == 0:
                 assert rep['dns'] == 'ok', 'name resolution fails for an app with network'
             print('network = true: same network namespace, a datagram and a TCP connection reach the host, names resolve')

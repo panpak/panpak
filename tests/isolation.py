@@ -22,6 +22,7 @@ file they create or delete MUST stay inside their own work directory:
   that file first.
 """
 import atexit
+import hashlib
 import os
 import pwd
 import shutil
@@ -117,6 +118,21 @@ def owned_mkdtemp(prefix, dir=None):
     d = tempfile.mkdtemp(prefix=prefix, dir=dir)
     (Path(d) / OWNED_MARK).write_text(str(os.getpid()))
     return d
+
+
+def app_runtime_dir(runtime, app_id):
+    """The folder of an app in the runtime folder, as panpak_core::stalelocks::app_runtime_dir names it: `<runtime>/panpak/<32 hex>`."""
+    h = hashlib.sha256(b'panpak app runtime folder\0' + app_id.encode()).hexdigest()[:32]
+    return Path(runtime) / 'panpak' / h
+
+
+def runtime_dir(prefix):
+    """A runtime folder for a test outside its home, as a session has one (`/run/user/<uid>`): the isolated view does not make a runtime
+    folder that is in the home (PANPAK-E3003). Mode 0700; removed when the test ends."""
+    d = owned_mkdtemp(prefix)
+    os.chmod(d, 0o700)
+    atexit.register(lambda: remove_owned(d, tempfile.gettempdir()))
+    return Path(d)
 
 
 def _may_delete(path, work):

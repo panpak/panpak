@@ -6400,7 +6400,8 @@ fn loader_lines(
 /// cleaned: the name of the app, the kind of error, the unit the part is in now and the stub's reason; None when the last start was one unit. A note that
 /// cannot be read as four fields is a failure of unknown kind in an unknown unit ("-", as the stub writes it).
 fn scope_split(store: &Path, runtime: &Path, id: &str) -> Option<ScopeSplit> {
-    let raw = read_note(&runtime.join("panpak").join(id).join("scope-split"))?;
+    let raw =
+        read_note(&panpak_core::stalelocks::app_runtime_dir(runtime, id).join("scope-split"))?;
     let f: Vec<String> = raw.trim_end().splitn(4, '\t').map(clean_note).collect();
     let (kind, unit, reason) = match f.as_slice() {
         [_made, now, kind, reason] => (kind.clone(), now.clone(), reason.clone()),
@@ -7568,6 +7569,41 @@ fn install_not_working_text(
         t.push_str(&format!("\n  {program}: missing {}", libs.join(", ")));
     }
     t
+}
+
+/// The line of `doctor` when the runtime folder of the session is where the view cannot make it (the stub refuses the start with
+/// `PANPAK-E3003`): in the home, or below `/var/tmp` or `/dev/shm`, by its name or by its real path. `None` when it is not.
+fn runtime_dir_not_for_view() -> Option<String> {
+    let rt = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?);
+    if !rt.is_absolute() {
+        return None;
+    }
+    let real = fs::canonicalize(&rt).unwrap_or_else(|_| rt.clone());
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .filter(|h| h.is_absolute() && h != Path::new("/"));
+    let real_home = home.as_ref().and_then(|h| fs::canonicalize(h).ok());
+    let in_home = [Some(&rt), Some(&real)].into_iter().flatten().any(|p| {
+        home.as_ref().is_some_and(|h| p.starts_with(h))
+            || real_home.as_ref().is_some_and(|h| p.starts_with(h))
+    });
+    let written = ["/var/tmp", "/dev/shm"]
+        .into_iter()
+        .find(|w| rt.starts_with(w) || real.starts_with(w));
+    let place = if in_home {
+        "in your home folder".to_string()
+    } else {
+        format!("below {}, a folder that apps write", written?)
+    };
+    // SAFETY: getuid has no failure and no side effect.
+    let uid = unsafe { libc::getuid() };
+    let shown: String = rt
+        .display()
+        .to_string()
+        .chars()
+        .filter(|c| !c.is_control())
+        .collect();
+    Some(format!("runtime folder: XDG_RUNTIME_DIR is {shown}, {place}; the isolated view cannot make it there, so apps in the view do not start (PANPAK-E3003). Set XDG_RUNTIME_DIR to a folder outside your home that only you can open (on most systems the login makes /run/user/{uid}) where it is set now, such as a shell profile or a session script, then log out and back in"))
 }
 
 /// The line of `doctor` for the apps with their own sandbox (PANPAK-FORMAT.md §9.10): available when the isolated view works and, in a view, the test child
@@ -8748,6 +8784,9 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
             let v = panpak_core::bwrap_version().unwrap_or_else(|| "version unknown".to_string());
             println!("OK   isolated view: {v} at {} works (private /tmp and /run, only allowed sockets; the app has its own home, with your fonts, themes and settings in it, read-only)", panpak_core::BWRAP);
             own_sandbox_doctor_line(true);
+            if let Some(why) = runtime_dir_not_for_view() {
+                line(false, &why);
+            }
         }
         panpak_core::ViewStatus::Unusable(why) => {
             println!("NOTE isolated view: not available, {}", why.reason());
