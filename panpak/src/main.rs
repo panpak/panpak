@@ -5379,7 +5379,7 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
     // X11 through Xwayland (PANPAK-FORMAT.md §7.9). Only for the AppRun that is the start.
     let start_forces = starts_apprun && start_script_forces_x11(&tree)?;
     if start_forces {
-        println!("convert: NOTE: the start script of the AppImage forces X11 (GDK_BACKEND=x11 or QT_QPA_PLATFORM=xcb): the app is given x11");
+        println!("convert: NOTE: the AppImage's start script forces X11 (GDK_BACKEND=x11 or QT_QPA_PLATFORM=xcb), so the app is given x11");
     }
     let x11 = qt.x11 || start_forces;
     let printing = detects_libcups(&tree)?;
@@ -5774,7 +5774,7 @@ fn apprun_is_script(tree: &panpak_core::treefs::Tree) -> bool {
 /// The line of `doctor` for an app that has the `x11` permission (a conversion can get it without the converter writing it, PANPAK-FORMAT.md §7.9).
 fn x11_doctor_line(man: &panpak_core::Manifest) -> Option<&'static str> {
     (man.permissions.as_ref().and_then(|p| p.x11) == Some(true)).then_some(
-        "WARNING X11: this app has the x11 permission: it can see what other apps show and what you type in them",
+        "NOTE X11: this app has the x11 permission: it can see the windows of other X11 apps and what you type in them",
     )
 }
 
@@ -12351,7 +12351,10 @@ mod tests {
             "[app]\nid = \"org.example.a\"\nname = \"A\"\nversion = \"1\"\nentry = \"a\"\n[permissions]\nx11 = true\n",
         )
         .unwrap();
-        assert!(x11_doctor_line(&man).is_some_and(|l| l.contains("x11 permission")));
+        assert_eq!(
+            x11_doctor_line(&man),
+            Some("NOTE X11: this app has the x11 permission: it can see the windows of other X11 apps and what you type in them")
+        );
         man.permissions = None;
         assert_eq!(x11_doctor_line(&man), None);
     }

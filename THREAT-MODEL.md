@@ -454,8 +454,8 @@ reopens non-X11 abstract sockets: Landlock cannot limit it to the X
 server alone. Explicit rule for `/tmp/.X11-unix`; `/tmp` is writable
 (without the view the machine's, in the view the folder of the app),
 so no per-path X11 deny is promised by default.
-Warning at install and at every start: X11 allows observing other apps'
-input and screen. Proven with real `xdpyinfo` on Xvfb and XWayland:
+Warning at install and at every start: X11 allows observing the input and
+the windows of the other apps of the same X server (X11 apps, not Wayland windows). Proven with real `xdpyinfo` on Xvfb and XWayland:
 default refused, opt-in works; signals to the parent still denied.
 Known limit: an app with `x11 = true` and the network reaches the abstract
 sockets of the host, also in the isolated view, as Flatpak with

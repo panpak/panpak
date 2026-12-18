@@ -1197,7 +1197,11 @@ fn an_apprun_start_whose_hook_forces_x11_gets_x11_and_only_then() {
         &[],
     );
     assert!(o.status.success(), "{}", text(&o));
-    assert!(text(&o).contains("forces X11"), "{}", text(&o));
+    assert!(
+        text(&o).contains("the AppImage's start script forces X11 (GDK_BACKEND=x11 or QT_QPA_PLATFORM=xcb), so the app is given x11"),
+        "{}",
+        text(&o)
+    );
     assert!(l.manifest(&pkg).contains("x11 = true"));
     let (o, pkg) = l.convert(
         &with_hook(b"export GDK_BACKEND=x11\n"),

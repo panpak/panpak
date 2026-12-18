@@ -2400,7 +2400,7 @@ here, so that they can go together with `convert`:
   default of a variable (`${GDK_BACKEND:-x11}`). The AppImage uses X11 through Xwayland (Xournal++ 1.3: its GTK hook sets
   `GDK_BACKEND=x11`, and without X11 it exits with "cannot open display", 2026-12-18). A comment line, a longer name that ends with one of
   them, and a list (`wayland,x11`: X11 only as a fallback) do not count; links are not followed; a file over 64 KiB is not read. `convert`
-  says it in a NOTE; `install` and `inspect` show the `x11` permission as for any app, and `doctor <app>` has a WARNING line for every app
+  says it in a NOTE; `install` and `inspect` show the `x11` permission as for any app, and `doctor <app>` has a NOTE line for every app
   with `x11`. An app started from its program, or with `--entry`, is not read for this.
 - **A glibc that the conversion carries (world B, §7).** A converted tree that carries `libc.so.6` outside `.panpak/glibc/` takes the glibc
   family of the system instead, so that the start is the one of a tree without it, when all of these hold: the system's glibc is not older
@@ -2482,7 +2482,8 @@ kernel 6.7), erofs mounts.
 the runtime NOT apply the `AbstractUnixSocket` scope and add the
 explicit rule for `/tmp/.X11-unix` (also ResolveUnix if supported);
 the signal scope stays active. `install` MUST warn that X11 allows
-observing other apps' input and screen. `convert` declares the
+observing the input and the windows of the other apps of the same X
+server (X11 apps; Wayland windows are not seen). `convert` declares the
 permission by the rule of §7.9 ("X11 and Qt"). It is a signed
 concession to review before distributing the converted package.
 
