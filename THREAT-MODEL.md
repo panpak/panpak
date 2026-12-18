@@ -867,7 +867,8 @@ properties filter and the category `camera` are implemented; `remote_desktop` is
   portal that cannot be looked at, count as the portal; a portal that starts after the check is not seen (`panpak list` run before the portal of the
   session; at a start the stub looks again later, so for a few moments the two can differ). Without the document portal, a file opened with the app
   at its start for writing is given to the app directly, and with `--write-rename` the right to write, create and remove in its folder too (not the
-  home or the folders that hold it, nor a place that starts programs that Panpak knows, which is not a complete list, KL-14): that start is not told
+  home or the folders that hold it, nor the folders that Panpak keeps for the apps, nor a place that starts programs that Panpak knows, which is
+  not a complete list, KL-14): that start is not told
   that the app runs without internet (`panpak protected-start --with-file`); a file opened for reading only does not change it (the stub, like
   `panpak open`, takes only a regular file for it: the type is checked once at the start, and a swap by a writer of its folder between the check
   and the mount is not covered, as for `sockets_allow` below). One router serves all the copies of an app, and a copy that runs may not be kept in
@@ -877,8 +878,8 @@ properties filter and the category `camera` are implemented; `remote_desktop` is
   missing lock file as none. A copy counts from when it holds the lock, after its own notice, its questions in a terminal and the update applied
   at the start: two starts close together can both be told that the app runs without internet. A copy that holds no lock in this runtime folder
   is not seen: one started with another `XDG_RUNTIME_DIR` or none, one that runs on after the runtime folder was made again at a new login, and a
-  copy started without the view, which holds the lock itself and can let it go (KL-4); and `--write-rename` does not refuse a file in the runtime
-  folder of Panpak, whose copy could then change the lock (deduced). A notice says the state at the start of its own copy: a copy that was told
+  copy started without the view, which holds the lock itself and can let it go (KL-4). A file in the folders that Panpak keeps for the apps,
+  the runtime folder of Panpak among them, is refused by `panpak open` and by the stub, and so is a folder for renaming that holds them (§2.6). A notice says the state at the start of its own copy: a copy that was told
   that it runs without internet is not told again when a copy that is not kept in starts after it, so that notice no longer holds, and it can
   reach that copy (deduced, not measured). Every other permission, a new
   one too, counts as a way to programs of the computer that have the network, and the texts say that the app can reach them: X11 (it can type in the
