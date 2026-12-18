@@ -1132,19 +1132,20 @@ Status of the project: pre-beta.
   The PulseAudio socket also lets a client load modules into pipewire-pulse, which runs outside the sandbox: `do_load_module` and
   `do_unload_module` (`module-protocol-pulse/pulse-server.c` on PipeWire master 7c402ab) check only the global setting
   `pulse.allow-module-loading`, which is on unless the configuration turns it off (the shipped `pipewire-pulse.conf` shows
-  `#pulse.allow-module-loading = true`), and not the access of the client: a Flatpak client is marked `flatpak`, but loading a
-  module does not look at it (read in the source; no module was loaded in any test). This is public as CVE-2026-5674 (Red Hat: CVSS
-  8.8): an app in a sandbox, a Flatpak among them, loads a library through the pulse layer and runs code outside the sandbox. From
-  PipeWire 1.6.3 the LADSPA modules open only libraries under the LADSPA search path (commit 6bc07dfe0e, "only dlopen from the defined
-  search paths"); 1.6.6 relaxes that for the other users of the filter graph and keeps it for the LADSPA modules of the pulse layer
-  (aae60d8db). No advisory names the fixed version: that this change closes the route of the CVE comes from reading the code. A
-  PipeWire below 1.6.3 without such a change in its package leaves the route open; the CVE tracker of Ubuntu lists 26.04 (PipeWire
+  `#pulse.allow-module-loading = true`), and not the access of the client: a Flatpak client is marked `flatpak`, but loading a module does
+  not look at it (read in the source; no module was loaded in any test). This is public as CVE-2026-5674 (Red Hat: CVSS 8.8): an app in a
+  sandbox, a Flatpak among them, loads a library through the pulse layer and runs code outside the sandbox. From PipeWire 1.6.3 the LADSPA
+  modules open only libraries under the LADSPA search path (commit 6bc07dfe0e, "only dlopen from the defined search paths"); 1.6.6 relaxes
+  that for filter-chain and keeps it for the LADSPA modules of the pulse layer and the filter graphs of audioconvert (aae60d8db). No
+  advisory names the fixed version: that this change closes the route of the CVE comes from reading the code. In 1.6.2 (read) they open a
+  library at any absolute path, so a package without such a change leaves the route open; the CVE tracker of Ubuntu lists 26.04 (PipeWire
   1.6.2) and 24.04 as vulnerable (read 2026-12-18). While module loading is on, the other modules that take values from the client stay
   loadable on master (7c402ab; no version read limits them), among them a FIFO at a path the client chooses (`module-pipe-sink`,
   `module-pipe-source`), a TCP listener (`module-native-protocol-tcp`) and a tunnel to a server it names (`module-tunnel-sink`,
-  `module-tunnel-source`). Without the view and below Landlock V9 any app reaches the socket, not only one with `audio` (KL-4). The `pulseaudio` socket of Flatpak gives the same: Panpak is on par with it. The
-  remedy is on the host, `pulse.allow-module-loading = false` in the configuration of pipewire-pulse, and it also stops the programs of
-  the host that load modules (`pactl load-module` and the audio tools that use it).
+  `module-tunnel-source`). The `pulseaudio` socket of Flatpak gives the same module loading: Panpak is on par with it. The remedy is on
+  the host, `pulse.allow-module-loading = false` in the configuration of pipewire-pulse, and it also stops the programs of the host that
+  load modules (`pactl load-module` and the audio tools that use it). Without the view and below Landlock V9 any app reaches the socket,
+  not only one with `audio` (KL-4).
 - **KL-11 `/proc`, `/sys` and `/run` are readable without the view.** The app can list
   processes and read the system bus socket directory. Without the view `/run` is readable: the cookies of the X server and of the session
   manager in `$XDG_RUNTIME_DIR` (both were read in the measures of KL-4), the GVfs mounts (a file of a share was read, KL-4) and the root

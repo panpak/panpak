@@ -2628,7 +2628,7 @@ socket named by `WAYLAND_DISPLAY`, the journal sockets `/run/systemd/journal/soc
 `/run/systemd/journal/dev-log`, the resolver socket `/run/systemd/resolve/io.systemd.Resolve` (only for an app with network), and, with
 `audio = true`, `$XDG_RUNTIME_DIR/pulse/native`, the socket of the PulseAudio protocol (served by pipewire-pulse or by PulseAudio).
 That protocol carries no video: pipewire-pulse makes no object for a video node, so `audio` gives no camera and no stream of screen
-sharing (it can load modules into the sound server, THREAT-MODEL.md KL-30). In the view, when that socket exists, the runtime sets `PULSE_SERVER` to `unix:` and its path (§9.1).
+sharing. An app with it can also load modules into the sound server (THREAT-MODEL.md KL-30). In the view, when that socket exists, the runtime sets `PULSE_SERVER` to `unix:` and its path (§9.1).
 `sockets_allow` is accepted when at least one of Landlock V9 and the view is available. An entry of `sockets_allow` MUST name a socket
 itself: the runtime puts an entry in the view and gives it a Landlock rule only when its last part, not followed if it is a link, is a
 socket. A folder (which would open every socket under it), a link or a file is left out with a warning, and the app does not get it. In the view the
