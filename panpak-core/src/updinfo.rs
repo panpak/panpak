@@ -88,7 +88,7 @@ pub fn parse(s: &str) -> Result<UpdateInfo> {
                 "the file is 1 to 200 of A-Z, a-z, 0-9, ., _, -, + and *, and ends with .zsync"
             );
             ensure!(
-                !file.starts_with('.') && !owner.starts_with('.') && !repo.starts_with('.'),
+                [owner, repo, tag, file].iter().all(|n| !n.starts_with('.')),
                 "a name does not start with ."
             );
             Ok(UpdateInfo::GithubReleasesZsync {
@@ -200,6 +200,8 @@ mod tests {
             "gh-releases-zsync|..|r|latest|A.zsync",
             "gh-releases-zsync|o|r|latest|../A.zsync",
             "gh-releases-zsync|o|r|v1/../x|A.zsync",
+            "gh-releases-zsync|o|r|..|A.zsync",
+            "gh-releases-zsync|o|r|.x|A.zsync",
             "Zsync|https://example.org/A.zsync",
             "zsync|https://example.org/\u{e9}.zsync",
         ] {
