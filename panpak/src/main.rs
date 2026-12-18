@@ -5098,9 +5098,18 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
     // The index says how many entries there are, how large the files are and how deep the paths go: it is checked before a folder is made. Then the work folder is on disk (the cache of the
     // user), never the temporary folder, which is often in memory.
     let (mut n_entries, mut n_bytes, mut n_largest) = (0u64, 0u64, 0u64);
+    // Every path of the AppImage, and whether it is a link: a relative interpreter is checked against them while the files are written (below).
+    let mut paths: HashMap<PathBuf, bool> = HashMap::new();
     for node in fs.files() {
         n_entries += 1;
         treewriter::check_path(node.fullpath.strip_prefix("/").unwrap_or(&node.fullpath))?;
+        paths.insert(
+            node.fullpath
+                .strip_prefix("/")
+                .unwrap_or(&node.fullpath)
+                .to_path_buf(),
+            matches!(node.inner, backhand::InnerNode::Symlink(_)),
+        );
         if let backhand::InnerNode::File(h) = &node.inner {
             let n = h.file_len() as u64;
             n_bytes = n_bytes.saturating_add(n);
@@ -5117,6 +5126,11 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
     let mut made_links: Vec<PathBuf> = Vec::new();
     let (mut interp_rewritten, mut interp_left): (Vec<PathBuf>, Vec<(PathBuf, String)>) =
         (Vec::new(), Vec::new());
+    let mut interp_farm: Vec<(PathBuf, String)> = Vec::new();
+    // Whether a relative interpreter may lead somewhere from the root of the tree: the path is in the AppImage, or a name on the way is a link
+    // (not followed here: such a path is left as it is).
+    let leads_somewhere =
+        |p: &Path| p.ancestors().any(|a| paths.get(a) == Some(&true)) || paths.contains_key(p);
     for node in fs.files() {
         let rel = node.fullpath.strip_prefix("/").unwrap_or(&node.fullpath);
         if rel.as_os_str().is_empty() {
@@ -5137,7 +5151,18 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
                         interp_rewritten.push(rel.to_path_buf())
                     }
                     panpak_core::interp::Rewrite::Left(i) => {
-                        interp_left.push((rel.to_path_buf(), i))
+                        // A relative loader that is not in the AppImage: the start script chose it by changing the working folder. The program gets
+                        // the loader of the farm, which is the loader of the glibc chosen for the tree (PANPAK-FORMAT.md §7.9).
+                        match panpak_core::interp::relative_to_farm(
+                            &file,
+                            panpak_core::abi::FARM_LOADER,
+                            leads_somewhere,
+                        )
+                        .with_context(|| format!("rewrite the interpreter of {}", rel.display()))?
+                        {
+                            Some(old) => interp_farm.push((rel.to_path_buf(), old)),
+                            None => interp_left.push((rel.to_path_buf(), i)),
+                        }
                     }
                     panpak_core::interp::Rewrite::Untouched => {}
                 }
@@ -5179,6 +5204,13 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
             "convert: the interpreter of {} program(s) was relative to the working folder (.//...) and now names the tree at {}/... (the app starts only in the isolated view)",
             interp_rewritten.len(),
             panpak_core::interp::TREE_LINK
+        );
+    }
+    if let Some((_, old)) = interp_farm.first() {
+        println!(
+            "convert: the interpreter of {} program(s) named a loader relative to the working folder that is not in the AppImage ({old}, which its start script finds by changing folder) and now names the loader of the glibc chosen at start, {}",
+            interp_farm.len(),
+            panpak_core::abi::FARM_LOADER
         );
     }
     if !interp_left.is_empty() {
@@ -5240,6 +5272,8 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
             }
         }
     }
+    // The program that `Exec=` names, when the entry is another file (the AppRun): the Qt check reads it (PANPAK-FORMAT.md §7.9).
+    let mut exec_program: Option<String> = None;
     let mut entry = if let Some(e) = entry_ov {
         e.to_string()
     } else if let Some(e) = dexec.filter(|e| !e.is_empty()) {
@@ -5267,12 +5301,19 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
         }
         let found = found.with_context(|| format!("entry not found for Exec={e} (use --entry)"))?;
         let program = entry_through_links(&tree_fs, &found)?;
-        match launcher_script_of(&tree_fs, &program) {
-            Some(script) => {
-                println!("convert: NOTE: the entry is {script}, the script next to {program} that starts it (use --entry to choose another)");
-                script
+        if apprun_is_script(&tree_fs) {
+            // The AppImage starts its AppRun, whatever `Exec=` names, and so does an integration tool: the script prepares what the program needs.
+            println!("convert: NOTE: the entry is AppRun, the start script of the AppImage, as the AppImage starts (Exec= names {program}; use --entry to choose another)");
+            exec_program = Some(program);
+            "AppRun".to_string()
+        } else {
+            match launcher_script_of(&tree_fs, &program) {
+                Some(script) => {
+                    println!("convert: NOTE: the entry is {script}, the script next to {program} that starts it (use --entry to choose another)");
+                    script
+                }
+                None => program,
             }
-            None => program,
         }
     } else {
         anyhow::bail!("Exec not found in .desktop (use --entry)");
@@ -5302,7 +5343,7 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
     // (the same rule as for the recorded environment, PANPAK-FORMAT.md §7.5). No cd: the app starts in the folder of the person.
     // Exec with fixed arguments (e.g. `python3.8 -m mu`): wrapper passing them.
     // The program that Exec names, before a wrapper takes its place: the Qt check reads it (PANPAK-FORMAT.md §7.9).
-    let program = entry.clone();
+    let program = exec_program.unwrap_or_else(|| entry.clone());
     {
         let mut magic = [0u8; 4];
         let is_elf = tree_fs
@@ -5716,6 +5757,46 @@ fn toml_str(s: &str) -> String {
 /// xcb plugins with no Wayland plugin at all. Do not infer from mere Qt use.
 /// The links of an AppImage that `convert` did not take (they point outside the tree), and what the converted app cannot do without: its entry, and a library
 /// that a program of the tree asks for by name and nothing else in the tree provides. Returns the message of the first indispensable one.
+/// Whether the AppImage has, at its root, an `AppRun` that is a regular file starting with `#!` (a script): then it is the entry of the conversion
+/// (PANPAK-FORMAT.md §7.9). A link (Nextcloud's `AppRun` is one to its program) or an ELF `AppRun` (Krita's, LibreOffice's) leaves the entry to `Exec=`.
+fn apprun_is_script(tree: &panpak_core::treefs::Tree) -> bool {
+    use std::io::Read;
+    let Ok(mut f) = tree.open_regular_nofollow(Path::new("AppRun")) else {
+        return false;
+    };
+    let mut head = [0u8; 2];
+    f.read_exact(&mut head).is_ok() && head == *b"#!"
+}
+
+/// What starts a converted app, for `doctor` (PANPAK-FORMAT.md §7.9): the AppRun of the AppImage, or the program that `Exec=` names. The wrappers
+/// `bin/.panpak-run` and `bin/.panpak-exec` are read for the file they run.
+fn converted_start(tree: &panpak_core::treefs::Tree, entry: &str) -> String {
+    let runs = if entry == "bin/.panpak-run" || entry == "bin/.panpak-exec" {
+        tree.read(Path::new(entry))
+            .ok()
+            .and_then(|b| {
+                let t = String::from_utf8_lossy(&b).into_owned();
+                t.lines().find_map(|l| {
+                    l.strip_prefix("exec \"$TREE\"/").map(|r| {
+                        r.split_whitespace()
+                            .next()
+                            .unwrap_or("")
+                            .trim_matches('\'')
+                            .to_string()
+                    })
+                })
+            })
+            .unwrap_or_else(|| entry.to_string())
+    } else {
+        entry.to_string()
+    };
+    if runs == "AppRun" {
+        "start: the AppRun of the AppImage (its start script), as the AppImage starts".to_string()
+    } else {
+        format!("start: {runs}, the program that the desktop file of the AppImage names")
+    }
+}
+
 /// `bin/.panpak-run` for an entry that is not an ELF program: `APPDIR` is the root of the tree, and nothing else of the AppImage launcher.
 fn appdir_wrapper(entry: &str) -> String {
     format!("#!/bin/sh\n# Generated by `panpak convert`: APPDIR, as the AppImage launcher sets it.\nHERE=$(CDPATH= cd -- \"$(dirname -- \"$0\")\" && pwd)\nTREE=${{HERE%/bin}}\nexport APPDIR=\"$TREE\"\nexec \"$TREE\"/{} \"$@\"\n", sh_quote(entry))
@@ -9608,6 +9689,9 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
                 let host = panpak_core::abi::host_libs();
                 // From the tree, the same inventory as the stub's start (a converted tree may leave its glibc out, PANPAK-FORMAT.md §7.9).
                 let bundled = if let Some(t) = tree_fs.as_ref().filter(|_| installed) {
+                    if man.origin.is_some() {
+                        println!("     {}", converted_start(t, &man.app.entry));
+                    }
                     let (bundled, bound) =
                         panpak_core::abi::bundled_for_start_with_bound(t, &man, &host);
                     if let Some(what) = bound {
@@ -12251,6 +12335,87 @@ mod tests {
         fs::write(meta.join("org.big.metainfo.xml"), big).unwrap();
         assert_eq!(appstream_version(&dir, Some("org.big.desktop")), None);
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn an_apprun_that_is_a_script_is_the_start_and_doctor_names_it() {
+        let dir = std::env::temp_dir().join(format!("panpak-apprun-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("bin")).unwrap();
+        let tree = || panpak_core::treefs::Tree::open(&dir).unwrap();
+        // No AppRun, an ELF AppRun, a link: the entry stays the program of `Exec=`.
+        assert!(!apprun_is_script(&tree()));
+        fs::write(dir.join("AppRun"), b"\x7fELF....").unwrap();
+        assert!(!apprun_is_script(&tree()));
+        fs::remove_file(dir.join("AppRun")).unwrap();
+        fs::write(dir.join("run.sh"), b"#!/bin/sh\n").unwrap();
+        std::os::unix::fs::symlink("run.sh", dir.join("AppRun")).unwrap();
+        assert!(!apprun_is_script(&tree()));
+        fs::remove_file(dir.join("AppRun")).unwrap();
+        // A script: the start.
+        fs::write(
+            dir.join("AppRun"),
+            b"#!/bin/sh\nexec \"$APPDIR\"/usr/bin/app \"$@\"\n",
+        )
+        .unwrap();
+        assert!(apprun_is_script(&tree()));
+        // doctor: through each wrapper, and the entry itself.
+        fs::write(dir.join("bin/.panpak-run"), appdir_wrapper("AppRun")).unwrap();
+        assert!(converted_start(&tree(), "bin/.panpak-run").contains("the AppRun of the AppImage"));
+        fs::write(
+            dir.join("bin/.panpak-exec"),
+            exec_wrapper("AppRun", &["'--no-sandbox'".to_string()]),
+        )
+        .unwrap();
+        assert!(converted_start(&tree(), "bin/.panpak-exec").contains("the AppRun of the AppImage"));
+        fs::write(
+            dir.join("bin/.panpak-exec"),
+            exec_wrapper("usr/bin/app", &["'-x'".to_string()]),
+        )
+        .unwrap();
+        assert_eq!(
+            converted_start(&tree(), "bin/.panpak-exec"),
+            "start: usr/bin/app, the program that the desktop file of the AppImage names"
+        );
+        assert_eq!(
+            converted_start(&tree(), "usr/bin/krita"),
+            "start: usr/bin/krita, the program that the desktop file of the AppImage names"
+        );
+        // The values the AppRun sees through each wrapper: APPDIR the root of the tree, whatever the caller had; Panpak gives no APPIMAGE, ARGV0 or OWD.
+        use std::os::unix::fs::PermissionsExt;
+        fs::write(dir.join("AppRun"), b"#!/bin/sh\necho \"APPDIR=$APPDIR APPIMAGE=${APPIMAGE-unset} ARGV0=${ARGV0-unset} OWD=${OWD-unset} $*\"\n").unwrap();
+        fs::write(dir.join("bin/.panpak-run"), appdir_wrapper("AppRun")).unwrap();
+        fs::write(
+            dir.join("bin/.panpak-exec"),
+            exec_wrapper("AppRun", &["'--no-sandbox'".to_string()]),
+        )
+        .unwrap();
+        for f in ["AppRun", "bin/.panpak-run", "bin/.panpak-exec"] {
+            fs::set_permissions(dir.join(f), fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let root = fs::canonicalize(&dir).unwrap();
+        for (w, args) in [
+            ("bin/.panpak-run", "a"),
+            ("bin/.panpak-exec", "--no-sandbox a"),
+        ] {
+            let out = std::process::Command::new(dir.join(w))
+                .arg("a")
+                .env_remove("APPIMAGE")
+                .env_remove("ARGV0")
+                .env_remove("OWD")
+                .env("APPDIR", "/elsewhere")
+                .output()
+                .unwrap();
+            assert_eq!(
+                String::from_utf8_lossy(&out.stdout).trim(),
+                format!(
+                    "APPDIR={} APPIMAGE=unset ARGV0=unset OWD=unset {args}",
+                    root.display()
+                ),
+                "{w}"
+            );
+        }
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

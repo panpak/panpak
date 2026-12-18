@@ -196,6 +196,38 @@ pub fn rewrite(f: &File) -> io::Result<Rewrite> {
     Ok(Rewrite::Rewritten)
 }
 
+/// For `convert`: a program whose interpreter is a relative path of another form than `.//X` (which `rewrite` handles), that leads to nothing from the
+/// root of the tree (`leads_somewhere` says no), gets the entry `loader` of the farm (`to`, shorter) as interpreter, in place, padded with NUL bytes
+/// (PANPAK-FORMAT.md §7.9). Such a program asks for a loader relative to the working folder, which its start script chose (Cura 5.14's
+/// `lib64/ld-linux-x86-64.so.2`, found in the folder of the runtime its `AppRun` picks); the runtime does not change the folder, and the farm holds the
+/// loader of the glibc chosen for the tree. A path with `..`, `.`, a control byte, no NUL at the end, or that leads somewhere is left as it is.
+/// The text of the old interpreter when it was rewritten.
+pub fn relative_to_farm(
+    f: &File,
+    to: &str,
+    leads_somewhere: impl Fn(&Path) -> bool,
+) -> io::Result<Option<String>> {
+    let Some(i) = read(f)? else {
+        return Ok(None);
+    };
+    let Ok(text) = std::str::from_utf8(&i.path) else {
+        return Ok(None);
+    };
+    let plain = !text.is_empty()
+        && !text.starts_with('/')
+        && text.bytes().all(|b| b >= 0x20 && b != 0x7f)
+        && text
+            .split('/')
+            .all(|c| !c.is_empty() && c != "." && c != "..");
+    if !plain || !i.ends_with_nul || leads_somewhere(Path::new(text)) {
+        return Ok(None);
+    }
+    Ok(match to_farm(f, text, to)? {
+        ToFarm::Rewritten => Some(text.to_string()),
+        _ => None,
+    })
+}
+
 /// What `to_farm` did to a program.
 #[derive(Debug, PartialEq, Eq)]
 pub enum ToFarm {
@@ -272,6 +304,57 @@ mod tests {
         fs::remove_file(&p).unwrap();
     }
     use std::{fs, io::Write, path::PathBuf};
+
+    #[test]
+    fn a_relative_interpreter_that_leads_nowhere_becomes_the_loader_of_the_farm() {
+        let p = std::env::temp_dir().join(format!("panpak-interp-rel-{}", std::process::id()));
+        let rw = |p: &PathBuf| {
+            fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(p)
+                .unwrap()
+        };
+        let to = "/t/.farm/loader";
+        let mut want = elf64(b"lib64/ld-linux-x86-64.so.2\0", 200);
+        fs::write(&p, &want).unwrap();
+        // It leads to a file of the tree: left as it is.
+        assert_eq!(relative_to_farm(&rw(&p), to, |_| true).unwrap(), None);
+        assert_eq!(fs::read(&p).unwrap(), want);
+        // It leads nowhere (Cura 5.14): the loader of the farm, padded with NUL bytes; nothing else of the file changes.
+        let asked = std::cell::RefCell::new(None);
+        let got = relative_to_farm(&rw(&p), to, |q| {
+            *asked.borrow_mut() = Some(q.to_path_buf());
+            false
+        })
+        .unwrap();
+        assert_eq!(got.as_deref(), Some("lib64/ld-linux-x86-64.so.2"));
+        assert_eq!(
+            asked.into_inner(),
+            Some(PathBuf::from("lib64/ld-linux-x86-64.so.2"))
+        );
+        want[200..227].copy_from_slice(b"/t/.farm/loader\0\0\0\0\0\0\0\0\0\0\0\0");
+        assert_eq!(fs::read(&p).unwrap(), want);
+        // Absolute, `.//` (for `rewrite`), `..`, `./`, not an ELF: left.
+        for interp in [
+            &b"/lib64/ld-linux-x86-64.so.2\0"[..],
+            b".//usr/lib64/ld-linux-x86-64.so.2\0",
+            b"../lib64/ld-linux-x86-64.so.2\0",
+            b"./ld-linux-x86-64.so.2\0",
+        ] {
+            let b = elf64(interp, 200);
+            fs::write(&p, &b).unwrap();
+            assert_eq!(
+                relative_to_farm(&rw(&p), to, |_| false).unwrap(),
+                None,
+                "{interp:?}"
+            );
+            assert_eq!(fs::read(&p).unwrap(), b);
+        }
+        fs::write(&p, b"#!/bin/sh\n").unwrap();
+        assert_eq!(relative_to_farm(&rw(&p), to, |_| false).unwrap(), None);
+        fs::remove_file(&p).unwrap();
+    }
 
     /// An ELF64 with one program header of type PT_INTERP whose segment (the bytes `interp`) starts at `at`.
     fn elf64(interp: &[u8], at: usize) -> Vec<u8> {

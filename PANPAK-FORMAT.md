@@ -2011,7 +2011,8 @@ list), and a Reader MUST apply these rules:
   `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME`, `XDG_RUNTIME_DIR`, `XDG_CONFIG_DIRS`, `TMPDIR`, `SQLITE_TMPDIR`), the portal switches of the
   toolkits (`GTK_USE_PORTAL`, `IBUS_USE_PORTAL` (§9.5), `QT_QPA_PLATFORMTHEME`: the hook of linuxdeploy-plugin-qt in a Qt AppImage sets `gtk2` or `gtk3`, which would take the portal
   away at every start with the record, also over `[launch]` `env`), `GIO_USE_VFS` and `CUPS_SERVER` (§3.1.5), `PULSE_SERVER` (§9.1), `GTK_THEME` and `PYTHONPYCACHEPREFIX` (§7.6); the variables of the AppImage launcher (`OWD`,
-  `APPIMAGE`, `ARGV0`) and of the shell (`PWD`, `OLDPWD`, `SHLVL`, `_`); the working folder is not taken either (the program starts in the folder of the person,
+  `APPIMAGE`, `ARGV0`; the start script itself gets `APPDIR`, the root of the tree, and never the other three, §7.9 "The start of the original
+  file") and of the shell (`PWD`, `OLDPWD`, `SHLVL`, `_`); the working folder is not taken either (the program starts in the folder of the person,
   §7.4). The list of the names the runtime sets is one table of the implementation, and a test of the runtime fails when the runtime sets a name that is
   not in it;
 - the lists the runtime extends with folders of its own (`PATH`, `XDG_DATA_DIRS`): only folders of the tree put in front of the value of the start are taken;
@@ -2348,6 +2349,9 @@ here, so that they can go together with `convert`:
   app starts with no question, and `inspect` says "off, turned off by the app" (§9.10).
 - **The start of the original file.** When the entry of the AppImage is not an ELF program (a script such as `AppRun`), `convert` makes
   `bin/.panpak-run`, which sets `APPDIR` to the root of the tree and runs it; nothing else of the AppImage launcher is kept (QUICKSTART.md).
+  The values a start script gets: `APPDIR` is the root of the tree, whatever the caller had; Panpak never gives `APPIMAGE` (it would name a
+  file that does not exist, and an app that sees it may try to update or integrate itself), `ARGV0` or `OWD` (they describe one start of the
+  AppImage launcher); the record of §7.5 never takes them.
   When `Exec=` gives the program fixed arguments, `convert` makes `bin/.panpak-exec`, which sets `APPDIR` in the same way and runs the program
   with them: a script started by it looks for its folder in `APPDIR` as under the AppImage launcher (the `AppRun` of Heroic 2.22.4, started with
   `--no-sandbox`, looks for a file of that name in its folder and the ones above it, and ends with an empty `APPDIR`).
@@ -2392,8 +2396,10 @@ here, so that they can go together with `convert`:
 - **A glibc that the conversion carries (world B, §7).** A converted tree that carries `libc.so.6` outside `.panpak/glibc/` takes the glibc
   family of the system instead, so that the start is the one of a tree without it, when all of these hold: the system's glibc is not older
   than the tree's; the system's `libc.so.6` defines every `GLIBC_x.y` version that the entry and the other libraries of the tree ask (§7,
-  `.gnu.version_r`); and no executable file of the tree names an interpreter inside the tree (`/t/...` or a relative path: GIMP 3.2's programs
-  do, and would run the tree's loader with the system's libc). Then the glibc members of the tree, and every library of the tree that asks
+  `.gnu.version_r`); and no executable file of the tree names an interpreter of the tree: `/t/...` (GIMP 3.2's programs do, and would run the tree's
+  loader with the system's libc), or a relative path that, read from the root of the tree, leads to a file, or that holds `..`. A relative
+  path that leads to nothing from the root is not counted: the kernel reads it from the working folder, which the runtime does not change
+  (Cura 5.14.1's programs name `lib64/ld-linux-x86-64.so.2`, and its `AppRun` first changes to the folder of the runtime it picks). Then the glibc members of the tree, and every library of the tree that asks
   `GLIBC_PRIVATE` (it belongs to the build of that glibc, as `libc_malloc_debug.so.0`), are left out and come from the system
   when it has them; the other libraries come from the tree. The reason: an AppImage carries an old glibc for old systems (Cura 5.14.1 carries
   2.35 with its loader in `runtime/compat`, and its `AppRun.env` names 2.35 as the version below which its `AppRun` uses them), and its newer libraries can ask more of it than it has
@@ -2402,8 +2408,28 @@ here, so that they can go together with `convert`:
   files and folders seen, 4096 version needs in one file. Past one, the tree keeps its glibc, as before the check existed, and `doctor` says
   which bound was passed. Read for the versions: the entry and the libraries of the inventory of the tree (§7), not every program of the
   tree. Not covered: a start script that runs the tree's loader by its path itself (an `AppRun` that does so on a system newer than its
-  glibc). A built package never carries a glibc outside `.panpak/glibc/`.
+  glibc), and an app that changes by itself to a folder of its tree that holds a loader at the relative path its programs name, and
+  starts one of them from there: that program gets the tree's loader with the system's libc and may not start. A built package never carries a glibc outside `.panpak/glibc/`.
 
+- **The graphics stack that no program asks for.** The libraries that come only from the system (§7, addition 1a, next to `libGL`, which
+  `prefer_host` gives: `libdrm*`, `libgbm*`, Vulkan, the Wayland client) come from the system also when a conversion carries them and no program
+  of its tree asks for them by name, when the system has them and the tree carries no glibc: a library of the system (Mesa, taken from the
+  system with `libGL`) asks for them, and the farm would otherwise give it the tree's copy. FreeCAD 1.0.2 carries an old `libdrm.so.2` in a
+  folder its `AppRun` does not use (`usr/__clobbers__/...`); next to the system's Mesa, OpenGL on X11 is expected to fail with it ("Could not
+  initialize GLX"). A built package never carries them (§7, addition 1a).
+- **A relative interpreter that leads nowhere.** A program whose interpreter is a relative path of another form than `.//X` (§7.4), with no `.`
+  or `..` component, that leads to no file from the root of the tree (nor through a link of the AppImage), gets the entry `loader` of the farm,
+  `/t/.farm/loader`, written in place and padded with NUL bytes, and the package asks for runtime 2 (§6.1). Such a program asks for a loader in
+  the working folder, which its start script chose by changing folder (Cura 5.14.1's programs name `lib64/ld-linux-x86-64.so.2`, and its
+  `AppRun` changes to the folder of the runtime it picks); the runtime does not change the folder. The entry `loader` is the loader of the glibc
+  chosen for the tree: the system's, or with a tree that keeps its glibc (world B) the tree's own loader, of the build of its `libc.so.6`. A
+  relative path that leads to a file stays as it is, and `convert` names it.
+- **The start script of the AppImage.** When the root of the AppImage has an `AppRun` that is a regular file starting with `#!`, and `--entry`
+  is not given, the entry is that `AppRun`, as the AppImage starts, with the fixed arguments of `Exec=` when it has them (`bin/.panpak-exec`),
+  else through `bin/.panpak-run` (the values it gets are under "The start of the original file" above). The script prepares what the program
+  needs (Inkscape's sets the loaders of GdkPixbuf and runs the tree's loader; GIMP's sets the paths of its Python plug-ins); with the program of
+  `Exec=` as the entry they were missing. An `AppRun` that is an ELF program or a link leaves the entry to `Exec=`. The Qt check of this
+  section reads the program of `Exec=` in both cases. `doctor` says which is the start of an installed conversion.
 - **The start without the isolated view.** On a system where the isolated view does not work, a converted package is the only one that starts
   (§9.2, layer 3), and only without isolation, as the AppImage it comes from runs: Gate 1, a converted app is never worse off than its
   original file. Two kinds of converted package do not start there either, and are shown and treated as any package that does not start:
