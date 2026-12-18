@@ -120,6 +120,30 @@ def owned_mkdtemp(prefix, dir=None):
     return d
 
 
+def short_runtime_dir(prefix):
+    """A runtime folder for a test outside /tmp and outside its home, as on a real system, and short enough for the sockets that Panpak makes
+    in it: the folder of an app there is `panpak/<32 hex>`, the longest socket below it has 25 bytes and a Unix socket path holds 107, so the
+    runtime folder has at most 42. In the checkout when its path is short enough (as on the CI), otherwise in `/run/user/<uid>` when that is a
+    private folder of this user. Mode 0700; returned as a string; the caller removes it with `remove_owned(d, Path(d).parent)`."""
+    root = Path(__file__).resolve().parents[1]
+    uid = os.getuid()
+    places = [root]
+    run = Path(f'/run/user/{uid}')
+    try:
+        st = run.stat()
+        if st.st_uid == uid and st.st_mode & 0o077 == 0 and os.access(run, os.W_OK):
+            places.append(run)
+    except OSError:
+        pass
+    for base in places:
+        # mkdtemp adds a `/` and 8 letters to the prefix.
+        if len(str(base).encode()) + 1 + len(prefix) + 8 <= 42:
+            d = owned_mkdtemp(prefix, dir=base)
+            os.chmod(d, 0o700)
+            return d
+    raise SystemExit(f'no short place for the runtime folder of the test: the checkout {root} is too long and /run/user/{uid} cannot be used')
+
+
 def app_runtime_dir(runtime, app_id):
     """The folder of an app in the runtime folder, as panpak_core::stalelocks::app_runtime_dir names it: `<runtime>/panpak/<32 hex>`."""
     h = hashlib.sha256(b'panpak app runtime folder\0' + app_id.encode()).hexdigest()[:32]

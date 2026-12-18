@@ -99,9 +99,9 @@ class Lab:
         self.home.mkdir(parents=True)
         assert not long_home or len(str(self.home)) > 60
         # With `runtime_beside`, not below /tmp, as on a real system (/run/user/<uid>): a runtime folder below /tmp is a mount point in the
-        # /tmp of the view, which then cannot be the shared /tmp of the app. It is in the work folder, whose path must stay short: the sockets of
-        # the session and of the view are in it (a Unix socket path holds 107 bytes).
-        self.runtime = isolation.owned_mkdtemp('rt-', dir=work) if runtime_beside else isolation.owned_mkdtemp('dirs-rt-')
+        # /tmp of the view, which then cannot be the shared /tmp of the app. Its path must stay short: the sockets of the session and of the view
+        # are in it (a Unix socket path holds 107 bytes), so it is not in the work folder (`isolation.short_runtime_dir`).
+        self.runtime = isolation.short_runtime_dir('r') if runtime_beside else isolation.owned_mkdtemp('dirs-rt-')
         self.env = {'PATH': os.environ['PATH'], 'HOME': str(self.home), 'XDG_RUNTIME_DIR': self.runtime, 'PANPAK_TEST_REAL_HOME': str(self.home)}
         # A private session bus for the app to (not) find, and fake agent variables.
         self.bus_address = f'unix:path={self.runtime}/bus'
@@ -510,7 +510,7 @@ def main():
     for bus in (lab.bus, lab.sysbus):
         bus.terminate()
         bus.wait(timeout=5)
-    isolation.remove_owned(lab.runtime, work)
+    isolation.remove_owned(lab.runtime, Path(lab.runtime).parent)
 
 
 if __name__ == '__main__':
