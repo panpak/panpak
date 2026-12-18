@@ -1500,6 +1500,30 @@ fn access_for(
     Ok(access)
 }
 
+/// The folders that the user gave the app, as paths of the host, with whether it can write them: its user folders (`granted`, from `xdg_grants`)
+/// and its home paths. Where the file dialog may start when the app asks (`HostCtx::start_folder`).
+fn granted_folders(
+    man: &panpak_core::Manifest,
+    granted: &[(String, String)],
+    access: &Access,
+) -> Vec<(PathBuf, bool)> {
+    let Some(home) = dirs::home_dir() else {
+        return Vec::new();
+    };
+    let xdg = granted.iter().map(|(_, rel)| home.join(rel)).map(|p| {
+        let w = access.rw.contains(&p);
+        (p, w)
+    });
+    let paths = man
+        .permissions
+        .as_ref()
+        .and_then(|p| p.home_paths.as_deref())
+        .unwrap_or_default()
+        .iter()
+        .map(|h| (home.join(&h.path), h.access == "rw"));
+    xdg.chain(paths).collect()
+}
+
 /// The user folders the app may use: the ones pinned at install that `user-dirs.dirs` still names the
 /// same way. A folder that changed, or that fails the rules now, is not granted (with a warning).
 /// Granted folders go into `access`: `rw` ones are writable, `ro` ones readable. Returns (name, path
@@ -3382,6 +3406,8 @@ fn real_main() -> Result<()> {
     }
     // Filled in below, when the folders the app can write are known; the file dialog reads it (links in those folders are not trusted).
     let writable_roots: std::sync::Arc<std::sync::OnceLock<Vec<PathBuf>>> = Default::default();
+    let granted_dirs: std::sync::Arc<std::sync::OnceLock<Vec<(PathBuf, bool)>>> =
+        Default::default();
     let dbus_early = std::env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute() && view_usable)
@@ -3390,6 +3416,7 @@ fn real_main() -> Result<()> {
                 man: &man,
                 runtime_dir: &rt,
                 writable_roots: writable_roots.clone(),
+                granted: granted_dirs.clone(),
             })
         });
 
@@ -3504,6 +3531,7 @@ fn real_main() -> Result<()> {
     let mut access = access_for(&man, &host_dirs, layered)?;
     let granted = xdg_grants(&man, &store, installed_mode, &mut access)?;
     let _ = writable_roots.set(access.rw.clone());
+    let _ = granted_dirs.set(granted_folders(&man, &granted, &access));
     if !granted.is_empty()
         || man
             .permissions

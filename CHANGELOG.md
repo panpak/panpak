@@ -69,6 +69,12 @@
   the two decisions; the texts say that the program files it downloads cannot start, not that it runs no program it downloads (code in
   memory or given to an interpreter still runs); with the internet turned back on, no text says that the app runs without it; for an app that does not start here only that the author reported a serious problem. `panpak protected --json` gives it as
   `reach`. `inspect` of a package file no longer uses the consent of the installed app (PANPAK-FORMAT.md §3.1.10).
+- **The file dialog starts in the folder that the app asks for, when the user gave the app that folder** (docs/FILE-CHOOSER.md). A browser that
+  asks where to save a download opened the dialog in the home, not in `Downloads`: the actor dropped every start folder that was not a document
+  path. Now a folder of the app's user folders or home paths is kept, as the app names it (its path, or in the view its place below
+  `/panpak/home`), resolved on the host and only if it stays inside the given folder; in a folder that the app can write, the dialog starts at
+  the given folder itself. Any other folder is still dropped. Tests: `the_dialog_starts_in_a_given_folder_only`,
+  `a_link_never_takes_the_dialog_out_of_the_given_folder`, `a_folder_of_the_host_is_kept_only_as_the_rule_of_the_actor_maps_it`.
 
 - **Without the isolated view, `install` and `inspect` no longer say what an app cannot do; below Landlock V9 the bus is no longer
   "none"** (THREAT-MODEL.md KL-4). Below V9 every app can connect to the session bus by its path, and through it ask the user's systemd to

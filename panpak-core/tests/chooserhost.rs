@@ -155,6 +155,8 @@ fn ctx() -> HostCtx {
         app_id: "panpak.org.example.App".into(),
         runtime_dir: "/run/user/1000".into(),
         writable_roots: Arc::new(OnceLock::new()),
+        granted: Arc::new(OnceLock::new()),
+        view_home: None,
     }
 }
 

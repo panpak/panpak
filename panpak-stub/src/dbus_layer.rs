@@ -114,6 +114,8 @@ pub struct Request<'a> {
     pub runtime_dir: &'a Path,
     /// The folders the app can write on the host; the stub fills it in when it has worked them out, before the app starts (the file dialog uses it).
     pub writable_roots: std::sync::Arc<std::sync::OnceLock<Vec<PathBuf>>>,
+    /// The folders that the user gave the app, with whether it can write them; filled in with `writable_roots` (the file dialog may start in one).
+    pub granted: std::sync::Arc<std::sync::OnceLock<Vec<(PathBuf, bool)>>>,
 }
 
 fn token() -> Result<String> {
@@ -560,6 +562,9 @@ pub fn start(req: &Request<'_>) -> Result<Layer> {
         app_id: format!("panpak.{}", man.app.id),
         runtime_dir: req.runtime_dir.to_string_lossy().into_owned(),
         writable_roots: req.writable_roots.clone(),
+        granted: req.granted.clone(),
+        // The layer runs only with the isolated view, whose home is at the path of the home of the user.
+        view_home: dirs::home_dir(),
     });
     let spec = crate::busrouter::Spec {
         app_dir: app_dir.clone(),
@@ -942,6 +947,7 @@ mod tests {
             man: &m,
             runtime_dir: Path::new("/nonexistent"),
             writable_roots: Default::default(),
+            granted: Default::default(),
         })
         .err()
         .expect("no layer");

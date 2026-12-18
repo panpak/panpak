@@ -89,8 +89,12 @@ file is chosen. The user does, in a window of the desktop. The chain:
    per copy at a time (a second call is answered with `Response` 1 at once, "cancelled", as every dialog that gives no file); sizes are bounded.
 2. The router sends the actor a frame (`KIND_FILE_CHOOSER`, reserved in `frames.rs` today and answered "not done by this version"). The actor does not trust
    the frame: it parses it again, keeps only the option keys it knows (`accept_label`, `modal`, `multiple`, `directory`, `filters`, `current_filter`,
-   `choices`, `current_name`), and drops the rest. `handle_token` is the actor's own. `current_folder` and `current_file` are kept only when they resolve inside
-   a place the view shows (a granted folder, or a document path), so the dialog cannot be pointed at a folder for a reason other than the app already seeing it.
+   `choices`, `current_name`), and drops the rest. `handle_token` is the actor's own. `current_file` is kept only when it is a document path. `current_folder` is
+   kept when it is a document path, or a folder that the user gave the app (its user folders and its home paths), named as the app sees it: by its path, or
+   in the view by its place below `/panpak/home`. The actor gives the portal the path of the host, resolved on the host, which must stay inside the given
+   folder (`HostCtx::start_folder`). In a folder that the app can write the dialog starts at the given folder itself, never below it: the app could put a
+   link there between the check and the dialog. A path with `.`, `..` or empty names, a file, a missing folder and any other folder are dropped, and the
+   dialog starts where the desktop likes. So the dialog cannot be pointed at a folder that the app does not already see.
 3. The actor is the requester of the portal, so the answer comes to it directly and no other process can inject a list of files. The actor checks that
    the answer is from the portal's current owner (the unique name from `GetNameOwner`, as the router does).
 4. Each chosen path is opened by the actor (section 4) and shared; the actor builds the list of document paths itself.

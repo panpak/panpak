@@ -121,7 +121,8 @@ impl Actor {
         };
         let doc_prefix = format!("{}/doc/", self.ctx.runtime_dir);
         // The call is parsed again here: the router is not trusted to have filtered it.
-        let call = match filechooser::parse_call(raw, &doc_prefix) {
+        let ctx = self.ctx.clone();
+        let call = match filechooser::parse_call_with(raw, &doc_prefix, &|p| ctx.start_folder(p)) {
             Ok(c) => c,
             Err(e) => {
                 self.refused(&writer, token, &panpak_core::err_text(&e));
@@ -194,6 +195,8 @@ mod tests {
             app_id: "panpak.org.example.App".into(),
             runtime_dir: "/run/user/1000".into(),
             writable_roots: Arc::new(OnceLock::new()),
+            granted: Arc::new(OnceLock::new()),
+            view_home: None,
         }
     }
 
