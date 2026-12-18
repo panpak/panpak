@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **The threat model names the module loading of the PulseAudio socket** (THREAT-MODEL.md KL-30, PANPAK-FORMAT.md §9.9). An app with
+  `audio` can load modules into pipewire-pulse, outside the sandbox, as with the `pulseaudio` socket of Flatpak; it is public as
+  CVE-2026-5674, whose LADSPA route PipeWire closed in 1.6.6. The remedy is a setting of the host, `pulse.allow-module-loading = false`.
+  Documents only.
+
 - **A converted package keeps where the author of its AppImage publishes the updates** (PANPAK-FORMAT.md §3.1.15). `convert` reads the
   `.upd_info` section of the runtime of the AppImage (`zsync|<https address>` or `gh-releases-zsync|<owner>|<repository>|<tag>|<file>`) and
   writes it as `origin.update_info` in the signed manifest; `--update-info` gives it when the AppImage does not, and takes its place. A text out

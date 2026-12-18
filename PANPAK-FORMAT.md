@@ -3095,7 +3095,8 @@ Without kernel support for seccomp filters, or on an architecture the filter doe
   the app gets the normal socket and the runtime prints a warning.
 - The audio permission gives the PulseAudio socket of the session. The server treats playing and recording as the same client, so an app
   with `audio = true` can record from the microphone and capture what other apps are playing (the monitors of the outputs). `install` says so.
-  The native socket of PipeWire is a permission of its own (§9.2).
+  The native socket of PipeWire is a permission of its own (§9.2). The PulseAudio protocol also lets a client load modules into the sound
+  server, outside the sandbox; a server that refuses it needs a setting on the host (THREAT-MODEL.md KL-30, CVE-2026-5674).
 
 ### 9.10 Apps with their own sandbox [NORMATIVE for the policy; the program is INFORMATIVE]
 
