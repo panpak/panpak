@@ -135,12 +135,14 @@ pub fn read_section(head: &[u8]) -> Option<String> {
         head.get(off..off.checked_add(size)?)
     };
     let names = range(strndx)?;
+    // Each name is compared on its first ten bytes only, and the body is read up to MAX_LEN + 1 bytes: a file whose names have no end, or whose
+    // section is tens of MiB, costs no more than a small one (the text is then too long for `parse`).
+    const WANT: &[u8] = b".upd_info\0";
     for i in 0..num {
         let n = u32_at(table, i * entsize)? as usize;
-        let name = names.get(n..)?;
-        let end = name.iter().position(|&b| b == 0)?;
-        if &name[..end] == b".upd_info" {
+        if names.get(n..n.saturating_add(WANT.len())) == Some(WANT) {
             let body = range(i)?;
+            let body = &body[..body.len().min(MAX_LEN + 1)];
             let end = body.iter().position(|&b| b == 0).unwrap_or(body.len());
             let text = std::str::from_utf8(&body[..end]).ok()?;
             return (!text.is_empty()).then(|| text.to_string());
@@ -263,5 +265,37 @@ mod tests {
         let mut big = elf_with(Some(b"x\0"));
         big[0x28..0x30].copy_from_slice(&u64::MAX.to_le_bytes());
         assert_eq!(read_section(&big), None);
+        // A body longer than MAX_LEN is read only up to MAX_LEN + 1 bytes, which `parse` then refuses.
+        let long = format!("zsync|https://example.org/{}", "a".repeat(4 * MAX_LEN));
+        let got = read_section(&elf_with(Some(long.as_bytes()))).unwrap();
+        assert_eq!(got.len(), MAX_LEN + 1);
+        assert!(parse(&got).is_err());
+    }
+
+    /// 4096 section headers that all name the same name of 8 MiB with no end: each name is looked at on ten bytes, so this is quick, and
+    /// more than 4096 headers are not read at all.
+    #[test]
+    fn hostile_section_tables_cost_little() {
+        let n = 4096usize;
+        let mut f = vec![0u8; 64];
+        f[..6].copy_from_slice(b"\x7fELF\x02\x01");
+        let names_off = f.len();
+        f.extend(std::iter::repeat_n(b'.', 8 << 20));
+        let shoff = f.len();
+        for _ in 0..n {
+            let mut e = vec![0u8; 64];
+            e[0x18..0x20].copy_from_slice(&(names_off as u64).to_le_bytes());
+            e[0x20..0x28].copy_from_slice(&((8u64) << 20).to_le_bytes());
+            f.extend_from_slice(&e);
+        }
+        f[0x28..0x30].copy_from_slice(&(shoff as u64).to_le_bytes());
+        f[0x3A..0x3C].copy_from_slice(&64u16.to_le_bytes());
+        f[0x3C..0x3E].copy_from_slice(&(n as u16).to_le_bytes());
+        let t = std::time::Instant::now();
+        assert_eq!(read_section(&f), None);
+        assert!(t.elapsed() < std::time::Duration::from_secs(2), "{:?}", t.elapsed());
+        f.extend_from_slice(&[0u8; 64]);
+        f[0x3C..0x3E].copy_from_slice(&((n + 1) as u16).to_le_bytes());
+        assert_eq!(read_section(&f), None);
     }
 }
