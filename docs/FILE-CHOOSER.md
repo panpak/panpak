@@ -97,7 +97,9 @@ file is chosen. The user does, in a window of the desktop. The chain:
    link there between the check and the dialog. The same holds for a resolved path that ends strictly below any folder that the app can write (such as
    its own data inside a folder given read-only): the dialog starts at the given folder, and not at all when the given folder is itself below one. A
    path with `.`, `..` or empty names, a file, a missing folder and any other folder are dropped, and the dialog starts where the desktop likes. So the
-   dialog cannot be pointed at a folder that the user did not give the app.
+   dialog cannot be pointed at a folder that the user did not give the app. The folder is resolved on the thread of the dialog, not on the thread that
+   reads the requests of the router: a mount that does not answer holds that dialog, and no other dialog of the copy starts until it ends; it never
+   holds the opening of addresses.
 3. The actor is the requester of the portal, so the answer comes to it directly and no other process can inject a list of files. The actor checks that
    the answer is from the portal's current owner (the unique name from `GetNameOwner`, as the router does).
 4. Each chosen path is opened by the actor (section 4) and shared; the actor builds the list of document paths itself.
