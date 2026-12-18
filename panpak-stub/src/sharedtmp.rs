@@ -30,7 +30,9 @@ pub struct Shared {
     marker: PathBuf,
     lock: File,
     /// The lock of the copies of older runtimes (`stalelocks::old_copies_lock_path`), held shared while this copy runs, when the file is
-    /// there: a copy of such a runtime that ends then does not take the folders for its own and empty them.
+    /// there: a copy of such a runtime that ends then is not the last, so it does not remove the lock files of the private folders (which
+    /// this copy uses too) nor the mark "in use"; and a start of such a runtime does not empty the shared `/dev/shm`. The folder for large
+    /// temporary files is not shared with them: older runtimes use another one.
     old: std::cell::Cell<Option<File>>,
     old_path: Option<PathBuf>,
 }
@@ -116,7 +118,8 @@ pub fn early_lock(runtime_dir: &Path, app_id: &str) -> Result<File> {
 
 /// Prepare `disk_tmp` and `shm`, take the lock and, when no other copy holds it, empty them. `early` is the
 /// lock from `early_lock` if there is one. `old_lock`: where runtimes before the short folder name put the lock of the copies; while
-/// a copy holds it the folders are not emptied, and this copy holds it too when the file is there (see `Shared::old`).
+/// a copy of such a runtime holds it this copy is not alone, so nothing is emptied and no stale lock file is searched, and this copy
+/// holds it too when the file is there (see `Shared::old`).
 pub fn prepare(
     base: &Path,
     disk_tmp: &Path,
@@ -137,10 +140,7 @@ pub fn prepare(
             .context("open the lock file")?,
     };
     let (tmp, shm) = (disk_tmp.to_path_buf(), shm.to_path_buf());
-    let older_copy =
-        old_lock.is_some_and(|p| panpak_core::stalelocks::copy_alive(p).unwrap_or(true));
-    // Taken after the check above: the check takes the lock exclusively, and would see this one.
-    let old = old_lock.and_then(hold_shared);
+    let (older_copy, old) = old_lock.map_or((false, None), hold_shared);
     // Alone: the exclusive lock is ours, nobody else is in the folders, so empty them. The others
     // wait on the shared lock below until this is done.
     let alone = !older_copy && flock(&lock, libc::LOCK_EX | libc::LOCK_NB);
@@ -173,15 +173,25 @@ pub fn prepare(
     })
 }
 
-/// The lock of older runtimes, held shared, when it is a plain file (not followed if it is a link; a FIFO does not block). Without
-/// waiting: a copy of an older runtime that holds it exclusively is ending, and nothing can be done for it.
-fn hold_shared(p: &Path) -> Option<File> {
-    let f = OpenOptions::new()
+/// The lock of older runtimes, by one open: whether a copy of such a runtime is alive (another process holds the lock), and the lock
+/// held shared, when the file is there. Not followed if it is a link, a FIFO does not block, and anything but a plain file counts as a
+/// copy alive. Without waiting: a copy of an older runtime that holds it exclusively is starting or ending, and is alive.
+fn hold_shared(p: &Path) -> (bool, Option<File>) {
+    let f = match OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(p)
-        .ok()?;
-    (f.metadata().ok()?.is_file() && flock(&f, libc::LOCK_SH | libc::LOCK_NB)).then_some(f)
+    {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return (false, None),
+        Err(_) => return (true, None),
+    };
+    if !f.metadata().is_ok_and(|m| m.is_file()) {
+        return (true, None);
+    }
+    let alive = !flock(&f, libc::LOCK_EX | libc::LOCK_NB);
+    let held = flock(&f, libc::LOCK_SH | libc::LOCK_NB);
+    (alive, held.then_some(f))
 }
 
 impl Shared {

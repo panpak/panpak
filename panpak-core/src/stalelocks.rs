@@ -635,5 +635,16 @@ mod tests {
         drop(held);
         assert!(!copies_alive(&rt, "org.example.app").unwrap());
         assert!(old_copy_alive(&rt, "../x").is_err());
+        // A FIFO in place of the lock does not block the check, and a link is not followed: both are errors.
+        fs::remove_file(old.join("lock")).unwrap();
+        let fifo =
+            std::ffi::CString::new(old.join("lock").into_os_string().into_encoded_bytes()).unwrap();
+        // SAFETY: mkfifo(3) on a path of this test.
+        assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+        assert!(old_copy_alive(&rt, "org.example.app").is_err());
+        fs::remove_file(old.join("lock")).unwrap();
+        fs::write(rt.join("target"), b"").unwrap();
+        std::os::unix::fs::symlink(rt.join("target"), old.join("lock")).unwrap();
+        assert!(old_copy_alive(&rt, "org.example.app").is_err());
     }
 }

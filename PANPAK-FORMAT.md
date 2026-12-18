@@ -1343,7 +1343,7 @@ waiting, applies and says so on standard error, or leaves the update for later (
 `panpak background [--force] [--exit] <app id>` is the job of one app. It is started in two ways, always detached (its own session), at the lowest CPU priority (nice 19) and I/O class (idle):
 
 - **When the last copy of the app ends**, with `--exit`. The outer stub stays while the app runs; when the app ends and the exclusive lock of the copies (`$XDG_RUNTIME_DIR/panpak/<h>/lock`, §9.2) can be
-  taken, no other copy is alive: the stub lets the lock go and starts the job. It does, in this order, what the app left undone: it applies the staged update (6.6, with its rules: a version that asks for new
+  taken, and no copy of an older runtime holds the lock where that runtime put it (`$XDG_RUNTIME_DIR/panpak/<id>/lock`), no other copy is alive: the stub lets the lock go and starts the job. It does, in this order, what the app left undone: it applies the staged update (6.6, with its rules: a version that asks for new
   permissions waits), repairs the files that were found damaged (this may use the network), and then does the rest of the job if it is due.
 - **At the start of an app** when `apps/<id>/update-state` says the daily job is due (`next_check` is in the past, or there is no file, or `needs_stamp` is not the
   one of this panpak; one small read), 20 s after the start, for the app that never ends.
