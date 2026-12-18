@@ -58,10 +58,10 @@ def main():
     with tempfile.TemporaryDirectory(prefix='panpak-menu-hide-') as tmp:
         tmp = Path(tmp)
         isolation.require_isolated_home(tmp, tmp)
-        env = dict(os.environ, HOME=str(tmp), XDG_CONFIG_HOME=str(tmp / 'config'), XDG_CACHE_HOME=str(tmp / 'cache'), XDG_DATA_HOME=str(tmp / 'data'), XDG_RUNTIME_DIR=str(tmp / 'run'), LC_ALL='C')
+        runtime = isolation.runtime_dir('menuhide-rt-')
+        env = dict(os.environ, HOME=str(tmp), XDG_CONFIG_HOME=str(tmp / 'config'), XDG_CACHE_HOME=str(tmp / 'cache'), XDG_DATA_HOME=str(tmp / 'data'), XDG_RUNTIME_DIR=str(runtime), LC_ALL='C')
         for k in ('WAYLAND_DISPLAY', 'DISPLAY', 'DBUS_SESSION_BUS_ADDRESS', 'XDG_CURRENT_DESKTOP'):
             env.pop(k, None)
-        (tmp / 'run').mkdir(mode=0o700)
 
         def run(*args, ok=True, binary=BIN, extra=None):
             p = subprocess.run([str(binary / 'panpak'), *map(str, args)], env=dict(env, **(extra or {})), capture_output=True, text=True, timeout=120)
@@ -198,9 +198,8 @@ def main():
         log = tmp / 'zenity.log'
         # A Wayland socket that is really there (a window tool is used only with a display that can be reached).
         import socket
-        (tmp / 'run').mkdir(exist_ok=True)
         wsock = socket.socket(socket.AF_UNIX)
-        wsock.bind(str(tmp / 'run/wayland-fake'))
+        wsock.bind(str(runtime / 'wayland-fake'))
         asked = lambda press, **more: run('identity-lost', ID, binary=DEBUG, extra=dict({'WAYLAND_DISPLAY': 'wayland-fake', 'PANPAK_TEST_TOOLS_DIR': str(tools), 'PANPAK_FAKE_LOG': str(log), 'PANPAK_FAKE_PRESS': press}, **more))
         asked('first')
         need(not log.exists(), 'nothing is asked while the entry is right')

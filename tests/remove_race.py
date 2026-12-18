@@ -72,7 +72,7 @@ def main():
     need(p.returncode == 0, p.stdout + p.stderr)
     launcher = home / '.local/bin' / ID
     ran = home / f'.local/share/panpak/userdata/{ID}/.local/share/ran'
-    lockfile = runtime / 'panpak' / ID / 'lock'
+    lockfile = isolation.app_runtime_dir(runtime, ID) / 'lock'
 
     # --- 1. a start during a slow removal
     slow = subprocess.Popen([str(DEBUG_PANPAK), 'remove', ID], env={**env, 'PANPAK_TEST_PAUSE_MS': '3000'}, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)

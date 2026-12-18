@@ -27,6 +27,7 @@ mod camera;
 mod chooser;
 mod dbus_layer;
 mod envprobe;
+mod homelinks;
 mod opener;
 mod probe;
 mod pyccache;
@@ -1687,6 +1688,29 @@ fn add_camera_rules(
     Ok(rs)
 }
 
+/// The descriptor for a Landlock rule on the socket at `path`: the socket itself (`O_NOFOLLOW`), or `None` with a line when it is a folder, a link
+/// or a file, and without one when it is not there.
+fn socket_rule_fd(path: &Path) -> Option<std::os::fd::OwnedFd> {
+    match panpak_core::open_socket_o_path(path) {
+        Ok(fd) => Some(fd),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) if e.kind() == std::io::ErrorKind::InvalidInput => {
+            eprintln!(
+                "panpak: {} is not a socket (a folder, a link or a file), rule omitted (access remains denied)",
+                path.display()
+            );
+            None
+        }
+        Err(e) => {
+            eprintln!(
+                "panpak: WARNING: socket {}: rule omitted ({e}); access remains denied",
+                path.display()
+            );
+            None
+        }
+    }
+}
+
 /// Build the ruleset. With `fine_dev` try per-single-node rules
 /// on /dev (null, zero, full, urandom, random, tty) + dri/shm dirs;
 /// otherwise whole /dev in RW (privileged nodes DAC-protected).
@@ -2039,13 +2063,21 @@ fn build_ruleset(
     // manifest; under appdata/tmp they already pass via ResolveUnix.
     if new_unix {
         for path in &access.sockets {
-            if let Some(fd) = rule_fd(path) {
+            // In the view each is the socket itself, not followed if it is a link and left out if it is not a socket (PANPAK-FORMAT.md §9.2):
+            // a folder or a link put at its place would have the rule cover what is below it.
+            let fd = if access.in_view {
+                socket_rule_fd(path)
+            } else {
+                rule_fd(path)
+            };
+            if let Some(fd) = fd {
                 let rights = AccessFs::ReadFile | AccessFs::WriteFile | AccessFs::ResolveUnix;
                 rs = rs.add_rule(PathBeneath::new(fd, rights))?;
             }
         }
     }
-    for s in socks.iter().filter(|_| new_unix) {
+    // In the view the job carries them, at their places in the view (`access.sockets` above): only a start without the view finds them by name.
+    for s in socks.iter().filter(|_| new_unix && !access.in_view) {
         let path = panpak_core::expand_socket_path(s)?;
         // The socket itself: a folder would cover every socket under it, a link anything (PANPAK-FORMAT.md §9.2).
         match panpak_core::open_socket_o_path(&path) {
@@ -2305,17 +2337,23 @@ const STARTUP_PLACES: &[&str] = &[
 fn rename_scope_refusal(file: &Path, home: Option<&Path>) -> Option<String> {
     let parent = file.parent()?;
     let hint = "use the default (only the file), or move the file into a folder of its own";
-    let home = home?;
-    if home.starts_with(parent) {
-        return Some(format!("--write-rename would let the app create and replace files anywhere below {}, which holds your home folder; {hint}", parent.display()));
-    }
-    for place in STARTUP_PLACES {
-        let path = home.join(place);
-        if path.starts_with(parent) || parent.starts_with(&path) {
-            return Some(format!("--write-rename would let the app create and replace files anywhere below {}, which holds or lies in ~/{place} (a program started from there runs later, outside the sandbox); {hint}", parent.display()));
+    // The home and the places that start programs first, for the reason that the person knows; then the folders that Panpak keeps for the apps,
+    // which do not depend on knowing the home.
+    if let Some(home) = home {
+        if home.starts_with(parent) {
+            return Some(format!("--write-rename would let the app create and replace files anywhere below {}, which holds your home folder; {hint}", parent.display()));
+        }
+        for place in STARTUP_PLACES {
+            let path = home.join(place);
+            if path.starts_with(parent) || parent.starts_with(&path) {
+                return Some(format!("--write-rename would let the app create and replace files anywhere below {}, which holds or lies in ~/{place} (a program started from there runs later, outside the sandbox); {hint}", parent.display()));
+            }
         }
     }
-    None
+    panpak_core::private_roots()
+        .into_iter()
+        .find(|r| r.starts_with(parent))
+        .map(|r| format!("--write-rename would let the app create and replace files anywhere below {}, which holds the folders that Panpak keeps for the apps ({}); {hint}", parent.display(), r.display()))
 }
 
 /// What to say when `--panpak-open-rename` was given and the document portal serves the file instead: the flag is for a start without the
@@ -2366,6 +2404,19 @@ fn split_stub_flags(args: Vec<String>) -> Result<StubFlags> {
             let abs = std::fs::canonicalize(&p)
                 .context("check the path")
                 .with_context(|| format!("open: cannot open file: {p}"))?;
+            // A file of the folders that Panpak keeps for the apps is that app's to open, with or without the view and the document portal: given to
+            // another start, it would be opened or mounted by a path whose names a copy of that app can change.
+            if let Some(r) = panpak_core::private_roots()
+                .into_iter()
+                .find(|r| abs.starts_with(r))
+            {
+                bail_code!(
+                    ErrorCode::E5001,
+                    "refused: {} is in the folders that Panpak keeps for the apps ({}); copy it to another folder first",
+                    abs.display(),
+                    r.display()
+                );
+            }
             if open_rename {
                 let home = dirs::home_dir().and_then(|h| std::fs::canonicalize(h).ok());
                 if let Some(why) = rename_scope_refusal(&abs, home.as_deref()) {
@@ -3268,6 +3319,21 @@ fn real_main() -> Result<()> {
     // The filtered session bus takes 15 to 25 ms to come up (a systemd scope, the proxy): its checks are made now and
     // the rest runs on a thread while the package is verified, the view is made and the app is prepared.
     let view_usable = panpak_core::view_status().usable();
+    // Every socket that the start makes for the view is in the folder of the app in the runtime folder: a runtime folder too long for the ones that
+    // this start makes is refused here, before anything is made, instead of sockets that fail one by one later (and Wayland without its security context).
+    if view_usable {
+        if let Some(rt) = std::env::var_os("XDG_RUNTIME_DIR")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+        {
+            panpak_core::stalelocks::claim_app_runtime_dir(&rt, &man.app.id)?;
+            let wayland = std::env::var("WAYLAND_DISPLAY").ok();
+            if let Some(longest) = longest_socket(&rt, man.permissions.as_ref(), wayland.as_deref())
+            {
+                sockets_fit(&rt, &man.app.id, longest)?;
+            }
+        }
+    }
     // Filled in below, when the folders the app can write are known; the file dialog reads it (links in those folders are not trusted).
     let writable_roots: std::sync::Arc<std::sync::OnceLock<Vec<PathBuf>>> = Default::default();
     let dbus_early = std::env::var_os("XDG_RUNTIME_DIR")
@@ -3851,9 +3917,17 @@ fn recorded_environment(r: &EnvStart, cmd: &Command) -> Option<panpak_core::envr
         }
     };
     let set: std::collections::BTreeSet<String> = programs.into_iter().collect();
-    // The paths the recorder saw are the real ones (the view mounts the tree at its real path): the tree is compared by its real path too.
+    // The paths the recorder saw are those of the view of the probe (the tree below `HOME_MOUNTS` when the store is in the home, else at its real
+    // path): the tree is compared by that path too.
     let real_tree = fs::canonicalize(r.tree).unwrap_or_else(|_| r.tree.to_path_buf());
-    let acc = match er::validate(&frames, &start, r.launch_args, &set, &real_tree) {
+    let acc = match er::validate_seen(
+        &frames,
+        &start,
+        r.launch_args,
+        &set,
+        &out.tree_seen,
+        &real_tree,
+    ) {
         Ok(acc) => acc,
         Err(why) => return refuse(why),
     };
@@ -3869,6 +3943,15 @@ fn recorded_environment(r: &EnvStart, cmd: &Command) -> Option<panpak_core::envr
             runtime_dirs.extend(program.parent().map(Path::to_path_buf));
         }
         runtime_dirs.extend(r.plan.ld_path.iter().cloned());
+        // The script named the tree as the view of the probe showed it; the check reads the tree where the host has it.
+        let path: String = path
+            .split(':')
+            .map(|d| match Path::new(d).strip_prefix(&out.tree_seen) {
+                Ok(rest) => real_tree.join(rest).to_string_lossy().into_owned(),
+                Err(_) => d.to_string(),
+            })
+            .collect::<Vec<_>>()
+            .join(":");
         let checked = er::check_libraries(&program, &real_tree, &runtime_dirs, &path);
         stage("libraries checked without the library path of the start script");
         if let Err(why) = checked {
@@ -4176,8 +4259,8 @@ fn check_farm(tree: &Path, farm: &Path, root_hex: &str) -> Result<()> {
 fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
     let perms = ctx.man.permissions.as_ref();
     let x11 = perms.is_some_and(|p| p.x11 == Some(true));
-    // `/tmp` of the view is a small tmpfs (memory, with a cap). TMPDIR is the folder for large temporary files, on disk, in the cache of the
-    // app (`~/.cache/tmp` in the view): `real_main` set it from the folders as the view shows them.
+    // `/tmp` of the view is a small tmpfs (memory, with a cap). TMPDIR is the folder for large temporary files, on disk, outside the cache of
+    // the app (`AppDirs::view_tmp`), at `/var/tmp` in the view.
     // Sockets: the ones the manifest lists and the ones every app gets. Only existing ones.
     let mut sockets = Vec::new();
     for s in perms
@@ -4205,17 +4288,27 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
             .filter(|s| wayland.as_ref().is_none_or(|w| **s != w.display))
             .cloned(),
     );
+    // Name resolution. An app with network gets the folders in `/run` of the resolver and of `/etc/resolv.conf`; an app without network only the
+    // file that `/etc/resolv.conf` leads to, never the folder of systemd-resolved: that folder holds the socket of the resolver, which looks names
+    // up for whoever connects, and below Landlock V9 only the view keeps a socket by path away (THREAT-MODEL.md §3, the network).
     let mut ro_run_dirs = Vec::new();
-    for d in [
-        Some(PathBuf::from("/run/systemd/resolve")),
-        panpak_core::resolv_conf_run_dir(),
-    ]
-    .into_iter()
-    .flatten()
-    {
-        if d.is_dir() {
-            ro_run_dirs.push(d);
+    if panpak_core::network_requested(perms) {
+        for d in [
+            Some(PathBuf::from("/run/systemd/resolve")),
+            panpak_core::resolv_conf_run_dir(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if d.is_dir() {
+                ro_run_dirs.push(d);
+            }
         }
+    } else if let Some(f) = fs::canonicalize("/etc/resolv.conf")
+        .ok()
+        .filter(|f| f.starts_with("/run") && f.is_file())
+    {
+        ro_run_dirs.push(f);
     }
     let runtime_text = ctx
         .runtime_dir
@@ -4296,23 +4389,40 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         .filter(|b| !covers_home(&b.path))
         .collect();
     if let Some((path, grant)) = ctx.open {
-        // The file is writable in the view only if the grant lets the app write it.
+        // The file that the view mounts by its path (no document portal), or its folder with `--panpak-open-rename`, as it is mounted: never in or
+        // holding the folders that Panpak keeps for the apps, never a place that the view makes of its own, never below a folder that the app
+        // writes (THREAT-MODEL.md, "Mount points of the view").
+        let bound = if grant.rename {
+            view::existing_parent(path).map(|p| real(&p))
+        } else {
+            Some(real(path))
+        };
+        if let Some(why) = bound.as_deref().and_then(|b| {
+            view::open_mount_refusal(b, &panpak_core::private_roots(), ctx.runtime_dir)
+        }) {
+            bail_code!(ErrorCode::E5001, "refused: {why}");
+        }
+        // The file is writable in the view only if the grant lets the app write it. The place mounted is the one checked above, for reading
+        // too (not resolved again with the other read-only paths below).
         if grant.rename {
             binds.extend(
-                view::existing_parent(path)
-                    .map(|p| view::Bind {
-                        path: real(&p),
-                        rw: true,
-                    })
+                bound
+                    .map(|path| view::Bind { path, rw: true })
                     .filter(|b| !covers_home(&b.path)),
             );
         } else if grant.write {
-            binds.push(view::Bind {
-                path: real(path),
-                rw: true,
-            });
+            binds.extend(bound.map(|path| view::Bind { path, rw: true }));
         } else {
-            ro_wanted.push(path.clone());
+            binds.extend(
+                bound
+                    .filter(|p| {
+                        p.exists()
+                            && (in_home(p)
+                                || ctx.runtime_dir.is_some_and(|rt| p.starts_with(rt))
+                                || !view::in_system_view(p))
+                    })
+                    .map(|path| view::Bind { path, rw: false }),
+            );
         }
     }
     for p in ro_wanted {
@@ -4375,12 +4485,17 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         .zip(app_dirs.as_ref())
         .and_then(|(rt, dirs)| {
             match sharedtmp::prepare(
-                &rt.join("panpak").join(&ctx.man.app.id),
-                &dirs.tmp,
-                &sharedtmp::system_shm(&ctx.man.app.id)
-                    .unwrap_or_else(|| rt.join("panpak").join(&ctx.man.app.id).join("shm")),
+                &panpak_core::stalelocks::app_runtime_dir(rt, &ctx.man.app.id),
+                &dirs.view_tmp,
+                &sharedtmp::system_shm(&ctx.man.app.id).unwrap_or_else(|| {
+                    panpak_core::stalelocks::app_runtime_dir(rt, &ctx.man.app.id).join("shm")
+                }),
                 &panpak_core::stalelocks::in_use_marker(dirs),
                 ctx.early_lock.as_ref().and_then(|f| f.try_clone().ok()),
+                // A copy that a runtime before the short folder name started (an update of Panpak while the app runs) uses the same /dev/shm, lock files and mark "in use".
+                panpak_core::stalelocks::old_copies_lock_path(rt, &ctx.man.app.id)
+                    .ok()
+                    .as_deref(),
             ) {
                 Ok(s) => Some(s),
                 Err(e) => {
@@ -4434,7 +4549,7 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         hidden: ctx.hidden.clone(),
         tmp_size: view::TMP_SIZE,
         watch_tmp: Some(ctx.man.app.name.clone()),
-        var_tmp: app_dirs.as_ref().map(|d| d.tmp.clone()),
+        var_tmp: app_dirs.as_ref().map(|d| d.view_tmp.clone()),
         shared_shm: shared.as_ref().map(|s| s.shm.clone()),
         mounts,
         symlinks,
@@ -4442,6 +4557,7 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         sockets: view::unique(sockets),
         ro_run_dirs: view::unique(ro_run_dirs),
         x11: x11_sockets,
+        home_alias: home.as_deref().and_then(view::home_alias),
         home,
         private_home: private.as_ref().map(|(_, d)| view::PrivateHome {
             data: d.root.clone(),
@@ -4457,16 +4573,58 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         stub,
         fd: -1,
     };
-    // Landlock inside the view also lets the app write in its runtime folder (a tmpfs of its own). The two roots of the
-    // app are the home (with the cache in it) there.
+    // What the view refuses to make (`ViewPlan::check`), before the links of the home and the view are made.
+    plan.check()?;
+    // The links of the private home to the mounts of the view (`view::HomeLink`): made through descriptors, never through a link. They are only
+    // for the app: from here on the stub and the inner stub use the paths below the folder of the mounts (`plan.place`), never those links.
+    if let Some((_, dirs)) = private.as_ref() {
+        for l in plan.home_links() {
+            let base = if l.in_cache { &dirs.cache } else { &dirs.root };
+            match homelinks::make(base, &l) {
+                Ok(homelinks::Made::Done) => {}
+                Ok(homelinks::Made::Moved(to)) => eprintln!(
+                    "panpak: {} was in the place of a mount of the view: moved to {}",
+                    base.join(&l.rel).display(),
+                    to.to_string_lossy()
+                ),
+                Ok(homelinks::Made::Skipped(why)) => eprintln!(
+                    "panpak: ~/{}{} is not linked to the view: {why}",
+                    if l.in_cache { ".cache/" } else { "" },
+                    l.rel.display()
+                ),
+                Err(e) => eprintln!(
+                    "panpak: WARNING: ~/{}{}: link to the view not made: {e}",
+                    if l.in_cache { ".cache/" } else { "" },
+                    l.rel.display()
+                ),
+            }
+        }
+    }
+    // A path inside the private folders of the app that is not a mount is left out of the rules: the roots already cover it, and its names are
+    // the app's to change.
+    let seen = |p: &Path| plan.seen(p);
+    // Bubblewrap starts the inner stub, and the inner stub reads the tree, from their mounts: never through a name of the private home.
+    ensure!(
+        seen(&plan.stub).is_some() && seen(ctx.tree).is_some(),
+        "the stub or the tree of the app is in the private home of the app and is not mounted in the view"
+    );
+    // Landlock inside the view also lets the app write in its runtime folder (a tmpfs of its own). The roots of the app there are the home, its
+    // cache and the folder of the mounts of the home (THREAT-MODEL.md, "Mount points of the view"): the rules are the same as when those mounts
+    // were inside the home.
     let mut job_rw: Vec<PathBuf> = ctx
         .access
         .rw
         .iter()
         .filter(|p| !is_root(p))
-        .cloned()
+        .filter_map(|p| seen(p))
         .collect();
     job_rw.extend(private.as_ref().map(|(h, _)| h.clone()));
+    if private.is_some() {
+        job_rw.push(PathBuf::from(view::CACHE_MOUNT));
+        if plan.home_links().len() > 1 {
+            job_rw.push(PathBuf::from(view::HOME_MOUNTS));
+        }
+    }
     // TMPDIR: the folder on disk is mounted at /var/tmp (not in `access`: a grant there would bind the host's /var/tmp), and a rule is by path.
     job_rw.extend(
         private
@@ -4475,18 +4633,30 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
     );
     job_rw.extend(ctx.runtime_dir.map(Path::to_path_buf));
     // With X11 access the app reads the Xauthority file, which is put back into the view above.
-    let mut job_ro = ctx.access.ro.clone();
-    job_ro.extend(xauthority);
+    let mut job_ro: Vec<PathBuf> = ctx.access.ro.iter().filter_map(|p| seen(p)).collect();
+    job_ro.extend(xauthority.as_deref().and_then(seen));
     if let Some(q) = ctx.theme.take() {
         if let Some(theme) = gtk_dark_theme(Some(q)) {
             cmd.env("GTK_THEME", theme);
         }
         stage("theme answered");
     }
+    // The variables that point into the tree (`[env]` of the manifest, `XDG_DATA_DIRS`) name it as the view has it: below `/panpak/home` when the
+    // store is in the home, never through the links of the private home, which the app can change (PANPAK-FORMAT.md §9.2).
+    let view_tree = plan.place(ctx.tree);
+    if view_tree != ctx.tree {
+        let found: Vec<(std::ffi::OsString, std::ffi::OsString)> = cmd
+            .get_envs()
+            .filter_map(|(k, v)| Some((k.to_owned(), retarget(v?, ctx.tree, &view_tree)?)))
+            .collect();
+        for (k, v) in found {
+            cmd.env(k, v);
+        }
+    }
     let parts = view::Job::command_of(cmd)?;
     let job = view::Job {
         version: view::JOB_VERSION,
-        tree: ctx.tree.to_path_buf(),
+        tree: plan.place(ctx.tree),
         manifest: ctx.man.clone(),
         rw: job_rw,
         ro: job_ro,
@@ -4496,6 +4666,12 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
             .iter()
             .cloned()
             .chain(dbus.iter().flat_map(|l| l.landlock_sockets.iter().cloned()))
+            // The sockets of the manifest, at the places where the view mounts them: the inner stub does not look for them again by their names.
+            .chain(plan.sockets.iter().cloned())
+            // A socket that the view does not mount (inside a writable grant, which already gives it) gets no rule of its own: its name there is
+            // one that a copy of the app can change.
+            .filter(|p| plan.mounted(p))
+            .filter_map(|p| seen(&p))
             .collect(),
         allow_unfiltered: ctx.allow_unfiltered,
         home_list: ctx.access.home_list.clone(),
@@ -4504,12 +4680,14 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
             .runtime_dir
             .map(|rt| vec![rt.join(opener::BIN_DIR)])
             .unwrap_or_default(),
-        open: ctx.open.map(|(p, g)| view::JobOpen {
-            path: p.clone(),
-            write: g.write,
-            rename: g.rename,
+        open: ctx.open.and_then(|(p, g)| {
+            seen(p).map(|path| view::JobOpen {
+                path,
+                write: g.write,
+                rename: g.rename,
+            })
         }),
-        program: parts.program,
+        program: plan.place(&parts.program),
         args: parts.args,
         env_set: parts.env_set,
         env_remove: parts.env_remove,
@@ -4657,7 +4835,7 @@ fn wayland_context(ctx: &ViewStart) -> Option<WaylandContext> {
         return None;
     }
     let id = &ctx.man.app.id;
-    let dir = rt.join("panpak").join(id);
+    let dir = panpak_core::stalelocks::app_runtime_dir(rt, id);
     let made = (|| -> Result<(Listener, Outcome)> {
         use std::os::unix::fs::DirBuilderExt;
         fs::DirBuilder::new()
@@ -4669,7 +4847,11 @@ fn wayland_context(ctx: &ViewStart) -> Option<WaylandContext> {
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos());
         let instance = format!("{}-{}", std::process::id(), nanos);
-        let listener = Listener::create(&dir.join(format!("wayland-{instance}")))?;
+        // The file is named by the process id only (the compositor gets the whole instance): the path of a socket has at most 107 bytes,
+        // and the folder already holds the app id. A socket left there by a copy that was killed under the same process id goes first.
+        let path = dir.join(format!("wayland-{}", std::process::id()));
+        let _ = fs::remove_file(&path);
+        let listener = Listener::create(&path)?;
         let app_id = format!("panpak.{id}");
         let out = register(
             &host,
@@ -4703,11 +4885,100 @@ fn wayland_context(ctx: &ViewStart) -> Option<WaylandContext> {
     }
 }
 
-/// Set up the way to open addresses from the view: the socket and the server (outer side), the stub
-/// as `xdg-open` and its relatives (links first in `PATH`, and over the system's own `xdg-open`, so
-/// that a full path is covered too), `BROWSER`, and a private `mimeapps.list` for GIO. Needs the
-/// real `xdg-open` in the `PATH` of this process and a plain runtime folder; otherwise nothing is set
-/// up and the view has no `xdg-open` that works. Failures only turn the channel off.
+/// The path of a socket has at most 107 bytes (`sun_path`). Of the sockets that a start makes in the folder of the app in the runtime folder
+/// (`<runtime>/panpak/<32 hex>`, `app_runtime_dir`), the longest are those of
+/// the D-Bus layer, made when the session has a bus that the app does not get whole: `/cups-<8 hex>/.cups.sock` with the permission `printing`, else
+/// `/proxy-<8 hex>/real` (the router, `/router-2.sock`, and the bus, `/dbus-<8 hex>/.bus` and `a11y`, are shorter); and `/wayland-<pid>`, made when the
+/// compositor's socket is there (a process id has at most 7 digits). The longest of those that this start makes, or `None`. The opener of addresses
+/// (`/open.<pid>.sock`) is not counted: when its socket does not fit, only that channel is off (`open_channel`).
+fn longest_socket(
+    runtime: &Path,
+    perms: Option<&panpak_core::Permissions>,
+    wayland_display: Option<&str>,
+) -> Option<usize> {
+    use std::os::unix::fs::FileTypeExt;
+    let layer = !panpak_core::allows_session_bus(perms)
+        && panpak_core::dbus::session_bus_path().is_some()
+        && runtime.join("bus").exists();
+    let wayland = wayland_display
+        .filter(|w| !w.is_empty())
+        .and_then(|w| {
+            panpak_core::implied_sockets(None, Some(runtime), Some(w))
+                .into_iter()
+                .next()
+        })
+        .is_some_and(|s| fs::symlink_metadata(s).is_ok_and(|m| m.file_type().is_socket()));
+    [
+        layer.then(|| {
+            if dbus_layer::printing(perms) {
+                "/cups-00000000/.cups.sock".len()
+            } else {
+                "/proxy-00000000/real".len()
+            }
+        }),
+        wayland.then(|| "/wayland-4194304".len()),
+    ]
+    .into_iter()
+    .flatten()
+    .max()
+}
+
+/// `PANPAK-E3004` when the longest socket that the start makes (`longest_socket`) does not fit in the folder of the app in the runtime folder, whose
+/// name has a fixed length: only a long runtime folder can make it so.
+fn sockets_fit(runtime: &Path, id: &str, longest: usize) -> Result<()> {
+    use panpak_core::{
+        i18n::{fill, tr},
+        messages as m,
+    };
+    if panpak_core::stalelocks::app_runtime_dir(runtime, id)
+        .as_os_str()
+        .len()
+        + longest
+        <= 107
+    {
+        return Ok(());
+    }
+    // SAFETY: getuid has no failure and no side effect.
+    let uid = unsafe { libc::getuid() };
+    let path: String = runtime
+        .display()
+        .to_string()
+        .chars()
+        .filter(|c| !c.is_control())
+        .collect();
+    // The first line is what a notification shows; the second says how.
+    Err(panpak_core::coded(
+        ErrorCode::E3004,
+        format!(
+            "{}\n{}",
+            tr(m::SOCKET_PATHS_TOO_LONG),
+            fill(
+                &tr(m::SOCKET_PATHS_HOW),
+                &[("path", path), ("uid", uid.to_string())]
+            )
+        ),
+    ))
+}
+
+/// A list of paths (`:` between them) with every item that is `from` or below it moved to `to`; None when no item is.
+fn retarget(list: &std::ffi::OsStr, from: &Path, to: &Path) -> Option<std::ffi::OsString> {
+    use std::os::unix::ffi::{OsStrExt, OsStringExt};
+    let from = from.as_os_str().as_bytes();
+    let mut changed = false;
+    let items: Vec<Vec<u8>> = list
+        .as_bytes()
+        .split(|b| *b == b':')
+        .map(|item| match item.strip_prefix(from) {
+            Some(rest) if rest.is_empty() || rest.starts_with(b"/") => {
+                changed = true;
+                [to.as_os_str().as_bytes(), rest].concat()
+            }
+            _ => item.to_vec(),
+        })
+        .collect();
+    changed.then(|| std::ffi::OsString::from_vec(items.join(&b':')))
+}
+
 /// The part of `[host]` that the start looks at (PANPAK-FORMAT.md §3.1.11): what the session gives (the display server, the portals, the bus) and the Landlock ABI.
 /// Nothing is read when the package names none of them.
 fn start_host_check(man: &panpak_core::Manifest, forced: bool) -> Result<()> {
@@ -4723,6 +4994,11 @@ fn start_host_check(man: &panpak_core::Manifest, forced: bool) -> Result<()> {
     Ok(())
 }
 
+/// Set up the way to open addresses from the view: the socket and the server (outer side), the stub
+/// as `xdg-open` and its relatives (links first in `PATH`, and over the system's own `xdg-open`, so
+/// that a full path is covered too), `BROWSER`, and a private `mimeapps.list` for GIO. Needs the
+/// real `xdg-open` in the `PATH` of this process and a plain runtime folder; otherwise nothing is set
+/// up and the view has no `xdg-open` that works. Failures only turn the channel off.
 fn open_channel(
     ctx: &ViewStart,
     cmd: &mut Command,
@@ -4740,7 +5016,7 @@ fn open_channel(
         eprintln!("panpak: no xdg-open found in PATH; the app cannot open addresses");
         return none;
     };
-    let dir = Path::new(rt).join("panpak").join(&ctx.man.app.id);
+    let dir = panpak_core::stalelocks::app_runtime_dir(Path::new(rt), &ctx.man.app.id);
     // The socket now (the view mounts it); the receiver once the stub is in the final scope of the app (see `start_view`).
     let server = match std::env::current_exe()
         .context("path of the stub")
@@ -8922,6 +9198,7 @@ mod tests {
             state: root.join("state"),
             tmp: root.join("tmp"),
             cache: root.join("cache"),
+            view_tmp: root.join("view-tmp"),
         };
         for p in [&d.config, &d.data, &d.state, &d.tmp, &d.cache] {
             fs::create_dir_all(p).unwrap();
@@ -9024,6 +9301,28 @@ mod tests {
     }
 
     #[test]
+    fn a_socket_rule_in_the_view_is_on_the_socket_itself() {
+        // A folder or a link at the place of a socket gets no rule: a rule on a folder would cover what is below it.
+        let d = std::env::temp_dir().join(format!("socket-rule-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(d.join("folder")).unwrap();
+        let _listener = std::os::unix::net::UnixListener::bind(d.join("sock")).unwrap();
+        std::os::unix::fs::symlink(d.join("folder"), d.join("link")).unwrap();
+        std::os::unix::fs::symlink(d.join("sock"), d.join("link-to-sock")).unwrap();
+        let got = |n: &str| socket_rule_fd(&d.join(n)).is_some();
+        let (sock, folder, link, link_sock, absent) = (
+            got("sock"),
+            got("folder"),
+            got("link"),
+            got("link-to-sock"),
+            got("absent"),
+        );
+        let _ = fs::remove_dir_all(&d);
+        assert!(sock);
+        assert!(!folder && !link && !link_sock && !absent);
+    }
+
+    #[test]
     fn the_folder_of_write_rename_is_not_the_home_nor_a_place_that_starts_programs() {
         let home = Path::new("/home/u");
         let refused = |f: &str| rename_scope_refusal(Path::new(f), Some(home)).is_some();
@@ -9052,6 +9351,20 @@ mod tests {
             why.contains("the default") && why.contains("folder of its own"),
             "{why}"
         );
+        // The reason that the person knows comes first: the home, then a place that starts programs, then the folders of Panpak.
+        assert!(why.contains("holds your home folder"), "{why}");
+        let why = rename_scope_refusal(Path::new("/home/u/.local/x"), Some(home)).unwrap();
+        assert!(
+            why.contains("~/.local/") && why.contains("outside the sandbox"),
+            "{why}"
+        );
+        // `/` holds the home and the folders of Panpak (in the system's `/dev/shm` too, wherever the home of the runner is): the home is said.
+        let why = rename_scope_refusal(Path::new("/doc.txt"), Some(home)).unwrap();
+        assert!(why.contains("holds your home folder"), "{why}");
+        // Without a home, the folders that Panpak keeps for the apps are still refused: `/` holds them.
+        let why = rename_scope_refusal(Path::new("/doc.txt"), None).unwrap();
+        assert!(why.contains("the folders that Panpak keeps"), "{why}");
+        assert!(rename_scope_refusal(Path::new("/mnt/data/note.txt"), None).is_none());
     }
 
     #[test]
@@ -9094,5 +9407,71 @@ mod tests {
             "read only: nothing to say"
         );
         assert_eq!(open_flags_note(None), None);
+    }
+
+    #[test]
+    fn a_list_of_paths_into_the_tree_is_moved_to_the_tree_of_the_view() {
+        let (from, to) = (
+            Path::new("/h/.local/share/panpak/trees/ab"),
+            Path::new("/panpak/home/.local/share/panpak/trees/ab"),
+        );
+        let r =
+            |v: &str| retarget(std::ffi::OsStr::new(v), from, to).map(|o| o.into_string().unwrap());
+        assert_eq!(
+            r("/h/.local/share/panpak/trees/ab/share:/usr/share").as_deref(),
+            Some("/panpak/home/.local/share/panpak/trees/ab/share:/usr/share")
+        );
+        assert_eq!(
+            r("/h/.local/share/panpak/trees/ab").as_deref(),
+            Some("/panpak/home/.local/share/panpak/trees/ab")
+        );
+        assert_eq!(r("/h/.local/share/panpak/trees/abc/x"), None);
+        assert_eq!(r("keyfile"), None);
+    }
+
+    #[test]
+    fn the_wayland_socket_of_the_compositor_counts_in_the_longest_socket() {
+        let rt = tmpdir("wl-longest");
+        // No bus in this runtime folder: no D-Bus layer, so only Wayland can count.
+        assert_eq!(longest_socket(&rt, None, Some("wayland-0")), None);
+        let _compositor = std::os::unix::net::UnixListener::bind(rt.join("wayland-0")).unwrap();
+        assert_eq!(
+            longest_socket(&rt, None, Some("wayland-0")),
+            Some("/wayland-4194304".len())
+        );
+        assert_eq!(longest_socket(&rt, None, None), None);
+        assert_eq!(longest_socket(&rt, None, Some("")), None);
+    }
+
+    #[test]
+    fn the_sockets_of_a_start_fit_in_107_bytes_or_the_start_is_refused() {
+        // The folder of the app has a fixed length: the id does not count.
+        let long_id = format!("org.e.{}", "x".repeat(122));
+        let short = panpak_core::stalelocks::app_runtime_dir(Path::new("/run/user/1000"), "a.b.c");
+        let long = panpak_core::stalelocks::app_runtime_dir(Path::new("/run/user/1000"), &long_id);
+        assert_eq!(short.as_os_str().len(), long.as_os_str().len());
+        assert_eq!(short.as_os_str().len(), "/run/user/1000/panpak/".len() + 32);
+        let cups = "/cups-00000000/.cups.sock".len();
+        assert!(sockets_fit(Path::new("/run/user/1000"), &long_id, cups).is_ok());
+        // A runtime folder of 42 bytes fits the longest socket; one more byte does not.
+        let rt = |n: usize| PathBuf::from(format!("/{}", "r".repeat(n - 1)));
+        assert!(sockets_fit(&rt(42), &long_id, cups).is_ok());
+        let e = sockets_fit(&rt(43), "a.b.c", cups).unwrap_err();
+        assert_eq!(panpak_core::code_of(&e, ErrorCode::E2000), ErrorCode::E3004);
+        let text = panpak_core::err_text(&e);
+        assert!(text.contains(&"r".repeat(42)), "{text}");
+        assert!(!text.contains("id"), "{text}");
+        assert!(sockets_fit(&rt(47), "a.b.c", "/proxy-00000000/real".len()).is_ok());
+        // The names that the start makes, at their longest, are not longer than the ones counted.
+        let pid = "4194304";
+        for name in [
+            format!("/open.{pid}.sock"),
+            "/dbus-00000000/.bus".into(),
+            "/dbus-00000000/a11y".into(),
+            format!("/wayland-{pid}"),
+            "/router-2.sock".into(),
+        ] {
+            assert!(name.len() <= "/proxy-00000000/real".len(), "{name}");
+        }
     }
 }
