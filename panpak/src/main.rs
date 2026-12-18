@@ -3914,7 +3914,7 @@ fn cmd_pack(
     // The manifest is complete here (the libraries found in the files are in `abi.needs`): check it with
     // the rules `install` applies, before anything is written or signed. A package that install refuses
     // must not exist.
-    panpak_core::validate_manifest(&man)
+    panpak_core::validate_manifest_to_sign(&man)
         .context("the manifest that would be signed is invalid; nothing was written")?;
 
     let out_path = match out {
@@ -4351,7 +4351,8 @@ fn cmd_resign(pkg: &Path, secret: &str, edits: &Resign, out: &Path) -> Result<()
     panpak_core::check_format(&man)?;
     panpak_core::trust::check(&man).context("[trust] of the package")?;
     panpak_core::check_release(&man)?;
-    panpak_core::validate_manifest(&man).context("the manifest that would be signed is invalid")?;
+    panpak_core::validate_manifest_to_sign(&man)
+        .context("the manifest that would be signed is invalid")?;
     let toml_b = toml::to_string(&man)?.into_bytes();
     let msg = panpak_core::package_message(ft.version, ft.flags, &ft.root, &toml_b);
     let sig = {
@@ -7865,7 +7866,7 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
             o.converted_from
         );
         if let Some(u) = &o.update_info {
-            println!("updates of the original file (not followed by this panpak): {u}");
+            println!("{}", panpak_core::updinfo::shown(u));
         }
         // The scripts of the app are not rewritten; one that sets LD_LIBRARY_PATH itself overrides the library path of panpak for the programs it starts.
         if let Some(line) = scripts_with_own_library_path(&opened) {
@@ -9538,6 +9539,15 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
                         ),
                     );
                     line(true, &format!("original sha256: {}", o.sha256));
+                    if let Some(u) = &o.update_info {
+                        // An ignored text is a note, not a fault of the package (PANPAK-FORMAT.md section 3.1.15).
+                        let shown = panpak_core::updinfo::shown(u);
+                        if panpak_core::updinfo::parse(u).is_ok() {
+                            line(true, &shown);
+                        } else {
+                            println!("NOTE {shown}");
+                        }
+                    }
                     if !o.signed_by_upstream {
                         line(true, "NOTE: signed by the converter, not upstream");
                     }

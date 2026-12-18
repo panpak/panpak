@@ -541,6 +541,18 @@ fn desktop(d: &crate::Desktop) -> Result<()> {
 
 /// Validate every manifest field that is used as a path, a file name, text in a
 /// .desktop file or text printed to the user.
+/// The checks of a manifest that is about to be signed (`pack`, `convert`, `resign`): the checks of a Reader, and the fields that a Reader
+/// ignores when they break their rules, which a Writer never writes so (`origin.update_info`, PANPAK-FORMAT.md section 3.1.15).
+pub fn validate_manifest_to_sign(man: &Manifest) -> Result<()> {
+    validate_manifest(man)?;
+    if let Some(u) = man.origin.as_ref().and_then(|o| o.update_info.as_deref()) {
+        if let Err(e) = crate::updinfo::parse(u) {
+            return Err(bad_field("origin.update_info", &e.to_string()));
+        }
+    }
+    Ok(())
+}
+
 pub fn validate_manifest(man: &Manifest) -> Result<()> {
     validate_app_id(&man.app.id)?;
     display_text("app.name", &man.app.name, MAX_NAME_LEN)?;
@@ -693,11 +705,8 @@ pub fn validate_manifest(man: &Manifest) -> Result<()> {
                 "must be 64 lowercase hex digits",
             ));
         }
-        if let Some(u) = &o.update_info {
-            if let Err(e) = crate::updinfo::parse(u) {
-                return Err(bad_field("origin.update_info", &e.to_string()));
-            }
-        }
+        // origin.update_info is not checked here: a Reader ignores a text out of the rules of section 3.1.15 (`updinfo::shown`) and does
+        // not reject the package for it, so that a later version may widen the rules of a known type.
     }
     if let Some(u) = man.update.as_ref().and_then(|u| u.url.as_deref()) {
         if u.len() > MAX_URL_LEN || u.bytes().any(|b| b <= b' ' || b == 0x7f) {
@@ -999,7 +1008,8 @@ mod tests {
                 "{f:?} {s:?}"
             );
         }
-        // The update information of the AppImage (section 3.1.15): a known type is checked field by field, another type is kept.
+        // The update information of the AppImage (section 3.1.15): a Reader keeps the package whatever the text says; the text is ignored
+        // when it breaks the rules (updinfo::shown says so).
         let with_info = |u: &str| {
             let mut m = origin("Foo-1.0-x86_64.AppImage", &sha);
             m.origin.as_mut().unwrap().update_info = Some(u.into());
@@ -1013,7 +1023,14 @@ mod tests {
             "zsync|Foo.AppImage.zsync",
             "zsync|https://example.org/a\nb",
         ] {
-            assert_eq!(code(with_info(bad)), ErrorCode::E0007, "{bad:?}");
+            assert!(with_info(bad).is_ok(), "{bad:?}");
+            let mut m = origin("Foo-1.0-x86_64.AppImage", &sha);
+            m.origin.as_mut().unwrap().update_info = Some(bad.into());
+            assert_eq!(
+                code(validate_manifest_to_sign(&m)),
+                ErrorCode::E0007,
+                "{bad:?}"
+            );
         }
         let toml_text = format!(
             "[app]\nid=\"org.example.app\"\nname=\"App\"\nversion=\"1.0\"\nentry=\"bin/app\"\n[origin]\nconverted_from=\"A.AppImage\"\nversion=\"1\"\nsha256=\"{sha}\"\nsigned_by_upstream=false\nupdate_info=\"zsync|https://example.org/A.zsync\"\n"

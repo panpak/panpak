@@ -113,6 +113,17 @@ pub fn parse(s: &str) -> Result<UpdateInfo> {
     }
 }
 
+/// The line that `inspect` and `doctor` show for `origin.update_info`. A Reader ignores a text out of the rules (section 3.1.15) and says why,
+/// without the text itself, which may hold anything.
+pub fn shown(u: &str) -> String {
+    match parse(u) {
+        Ok(_) => format!("updates of the original file (not followed by this panpak): {u}"),
+        Err(e) => format!(
+            "updates of the original file: ignored, the text does not follow PANPAK-FORMAT.md section 3.1.15 ({e})"
+        ),
+    }
+}
+
 /// The text of the `.upd_info` section of the ELF runtime at the start of an AppImage, up to its first NUL; `None` when the file is not a
 /// little-endian ELF64, has no such section, or the section is empty or out of `head`. `head` is the start of the file (the runtime is small;
 /// `convert` reads 64 MiB).
@@ -195,6 +206,15 @@ mod tests {
                 kind: "pling-v1-zsync".into()
             }
         );
+    }
+
+    #[test]
+    fn the_shown_line_names_a_good_text_and_never_a_bad_one() {
+        let good = "zsync|https://example.org/A.zsync";
+        assert!(shown(good).ends_with(good));
+        let bad = shown("zsync|https://127.0x1/\u{1b}[2J.zsync");
+        assert!(bad.starts_with("updates of the original file: ignored,"));
+        assert!(!bad.contains('\u{1b}') && !bad.contains("127.0x1"), "{bad}");
     }
 
     #[test]

@@ -513,7 +513,8 @@ def main():
                         ("port", "zsync|https://example.org:8443/A.zsync"), ("ip", "zsync|https://127.0.0.1/A.zsync"),
                         ("hex-ip", "zsync|https://127.0x1/A.zsync"), ("final-dot", "zsync|https://example.org./A.zsync"),
                         ("one-field", "guess")]:
-        bad_manifest(f"invalid-origin-update-info-{fname}.panpak", manifest(extra=origin(info)), "origin.update_info", code="PANPAK-E0007")
+        # a Reader keeps the package and ignores the field (only a Writer refuses such a text)
+        put(f"valid-origin-update-info-ignored-{fname}.panpak", assemble(STUB, encode_index(*std_index()[:2]), manifest(extra=origin(info)), blobs=std_index()[2]), True)
     # launch fields and home paths (PANPAK-FORMAT.md section 3.1.2)
     put("valid-launch-home.panpak", assemble(STUB, encode_index(*std_index()[:2]), manifest(extra=(
         '[permissions]\naudio = true\nnetwork = true\nnetwork_allow_tcp = [2658]\nnetwork_bind_tcp = [2658]\n'

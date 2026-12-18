@@ -965,9 +965,11 @@ note, when the text of the section does not follow the rules below. Only a conve
 - `gh-releases-zsync|<owner>|<repository>|<tag>|<file>`: exactly five fields. The owner, the repository and the tag are 1 to 100 of `A-Z`,
   `a-z`, `0-9`, `.`, `_` and `-` (the tag `latest` names the newest release); the file is 1 to 200 of the same and `+` and `*` (`*` stands
   for any text) and ends with `.zsync`; none of the four starts with `.`.
-- A Reader MUST reject a manifest whose `origin.update_info` breaks a rule above (`PANPAK-E0007`). A text of a type that is not named above
-  is kept and not used, so that a later version can name more types; `[origin]` is not a critical section, and a Reader that does not know
-  this key ignores it.
+- A Writer (`convert`, `pack`, `resign`) MUST NOT sign a manifest whose `origin.update_info` breaks a rule above (`PANPAK-E0007`).
+- A Reader MUST NOT reject a package because its `origin.update_info` breaks a rule above: it ignores the field, and `inspect` and
+  `doctor` say that it was ignored and which rule it breaks, without showing the text. So a later version can widen the rules of a type
+  without old Readers refusing its packages. A text of a type that is not named above is kept and not used, so that a later version can
+  name more types; `[origin]` is not a critical section, and a Reader that does not know this key ignores it.
 
 This version of the format gives the field no effect beyond `inspect`, which shows it: nothing follows it, nothing is downloaded from it,
 and it gives no trust. The signature of the package says only that the converter wrote it.
@@ -2368,7 +2370,7 @@ here, so that they can go together with `convert`:
   package that is run from its file, not installed, asks at every start. `doctor` names each converted app that starts there with its consent and its date, and says of the others that they cannot start.
   When the view works, the consent is not read: the app runs isolated.
 - **Where the original file is updated (§3.1.15).** `origin.update_info` is the update information of the AppImage, kept as `convert`
-  found it or as the converter gave it; it has no effect yet.
+  found it or as the converter gave it; it has no effect yet, and a Reader ignores it when it breaks the rules.
 - **`[origin]` is written by `convert` only.** `pack` MUST refuse a manifest with `[origin]` (`PANPAK-E0007`): a package packed by hand
   cannot say that it was converted to start without the view. This is no barrier against a modified tool: a signer that writes `[origin]`
   gets only what a converted AppImage gets, a start without isolation after the person allowed it.

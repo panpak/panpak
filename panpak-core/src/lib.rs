@@ -85,8 +85,8 @@ pub use userdirs::{
     resolve_xdg_dir, user_dirs_key, USER_DIRS_MARKER, XDG_DIR_NAMES,
 };
 pub use validate::{
-    validate_app_id, validate_manifest, BROAD_HOME_PATHS, FORBIDDEN_ENV, FORBIDDEN_ENV_PREFIXES,
-    FORBIDDEN_HOME_PATHS, MAX_APP_ID_LEN, PLACEHOLDERS,
+    validate_app_id, validate_manifest, validate_manifest_to_sign, BROAD_HOME_PATHS, FORBIDDEN_ENV,
+    FORBIDDEN_ENV_PREFIXES, FORBIDDEN_HOME_PATHS, MAX_APP_ID_LEN, PLACEHOLDERS,
 };
 pub use view::{
     bwrap_version, gio_local_vfs, gvfs_fuse_state, gvfs_installed, implied_sockets, is_socket_path,

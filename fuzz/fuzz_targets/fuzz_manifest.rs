@@ -60,17 +60,26 @@ fuzz_target!(|data: &[u8]| {
             let entry =
                 panpak_core::safe_path(&man.app.entry).expect("accepted entry must be a safe path");
             assert!(base.join(entry).starts_with(base));
-            // An accepted update information of the AppImage is printable ASCII, and a known type has an https address or plain names.
+            // The update information of the AppImage: a text out of the rules is kept in an accepted manifest and ignored, and the line
+            // shown for it is plain ASCII without control characters; a text by the rules is printable ASCII, and a known type has an https address with a
+            // name for the URL Standard, or plain names.
             if let Some(u) = man.origin.as_ref().and_then(|o| o.update_info.as_deref()) {
-                assert!(u.len() <= panpak_core::updinfo::MAX_LEN && u.bytes().all(|b| (0x21..=0x7e).contains(&b)));
-                match panpak_core::updinfo::parse(u).expect("accepted update_info must parse") {
-                    panpak_core::updinfo::UpdateInfo::Zsync { url } => assert!(url.starts_with("https://")),
-                    panpak_core::updinfo::UpdateInfo::GithubReleasesZsync { owner, repo, tag, file } => {
-                        for n in [&owner, &repo, &tag, &file] {
-                            assert!(!n.contains('/') && !n.starts_with('.'));
+                same_host_for_the_url_standard(u);
+                let line = panpak_core::updinfo::shown(u);
+                match panpak_core::updinfo::parse(u) {
+                    Ok(info) => {
+                        assert!(u.len() <= panpak_core::updinfo::MAX_LEN && u.bytes().all(|b| (0x21..=0x7e).contains(&b)));
+                        match info {
+                            panpak_core::updinfo::UpdateInfo::Zsync { url } => assert!(url.starts_with("https://")),
+                            panpak_core::updinfo::UpdateInfo::GithubReleasesZsync { owner, repo, tag, file } => {
+                                for n in [&owner, &repo, &tag, &file] {
+                                    assert!(!n.contains('/') && !n.starts_with('.'));
+                                }
+                            }
+                            panpak_core::updinfo::UpdateInfo::Other { .. } => {}
                         }
                     }
-                    panpak_core::updinfo::UpdateInfo::Other { .. } => {}
+                    Err(_) => assert!(line.is_ascii() && !line.bytes().any(|b| b < 0x20)),
                 }
             }
         }
