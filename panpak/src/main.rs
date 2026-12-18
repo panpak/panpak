@@ -5343,6 +5343,7 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
     // (the same rule as for the recorded environment, PANPAK-FORMAT.md §7.5). No cd: the app starts in the folder of the person.
     // Exec with fixed arguments (e.g. `python3.8 -m mu`): wrapper passing them.
     // The program that Exec names, before a wrapper takes its place: the Qt check reads it (PANPAK-FORMAT.md §7.9).
+    let starts_apprun = exec_program.is_some();
     let program = exec_program.unwrap_or_else(|| entry.clone());
     {
         let mut magic = [0u8; 4];
@@ -5374,7 +5375,13 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
         }
     }
     let qt = qt_display(&tree, &tree_fs, &program)?;
-    let x11 = qt.x11;
+    // A start script that forces X11 on its toolkit (linuxdeploy's GTK hook sets GDK_BACKEND=x11): the app gets x11, as its AppImage uses
+    // X11 through Xwayland (PANPAK-FORMAT.md §7.9). Only for the AppRun that is the start.
+    let start_forces = starts_apprun && start_script_forces_x11(&tree)?;
+    if start_forces {
+        println!("convert: NOTE: the start script of the AppImage forces X11 (GDK_BACKEND=x11 or QT_QPA_PLATFORM=xcb): the app is given x11");
+    }
+    let x11 = qt.x11 || start_forces;
     let printing = detects_libcups(&tree)?;
     let name = name_ov
         .map(|s| s.to_string())
@@ -6172,6 +6179,72 @@ fn qt_display(tree: &Path, tree_fs: &panpak_core::treefs::Tree, entry: &str) -> 
         wayland,
         x11: !wayland || script_forces || entry_sets,
     })
+}
+
+/// The most bytes of a start script, or of a script that it names, read for what it forces.
+const START_SCRIPT_MAX: u64 = 65536;
+
+/// Whether a line of `text` sets `GDK_BACKEND` to a value with `x11`, or `QT_QPA_PLATFORM` to one with `xcb` (quoted or not, also through a
+/// default such as `${VAR:-x11}`). A longer name that ends with one of them (`MY_GDK_BACKEND=`) does not count.
+fn forces_x11(text: &str) -> bool {
+    text.lines().any(|l| {
+        [("GDK_BACKEND=", "x11"), ("QT_QPA_PLATFORM=", "xcb")]
+            .iter()
+            .any(|(key, v)| {
+                l.match_indices(key).any(|(i, _)| {
+                    let before = l[..i].chars().next_back();
+                    !before.is_some_and(|c| c == '_' || c.is_ascii_alphanumeric())
+                        && l[i + key.len()..]
+                            .split_whitespace()
+                            .next()
+                            .is_some_and(|w| w.contains(v))
+                })
+            })
+    })
+}
+
+/// Whether the `AppRun` start script of the tree, or a script of the tree that it names by its file name (the hooks it sources:
+/// `apprun-hooks/linuxdeploy-plugin-gtk.sh`), forces X11. Links are not followed; files over `START_SCRIPT_MAX` bytes are not read.
+fn start_script_forces_x11(tree: &Path) -> Result<bool> {
+    let read_small = |p: &Path| -> Result<Option<String>> {
+        let Ok(m) = fs::symlink_metadata(p) else {
+            return Ok(None);
+        };
+        if !m.is_file() || m.len() > START_SCRIPT_MAX {
+            return Ok(None);
+        }
+        Ok(String::from_utf8(fs::read(p)?).ok())
+    };
+    let Some(apprun) = read_small(&tree.join("AppRun"))? else {
+        return Ok(false);
+    };
+    if forces_x11(&apprun) {
+        return Ok(true);
+    }
+    let mut stack = vec![tree.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        for e in fs::read_dir(dir)? {
+            let e = e?;
+            let kind = e.file_type()?;
+            if kind.is_dir() {
+                stack.push(e.path());
+                continue;
+            }
+            let name = e.file_name();
+            let name = name.to_string_lossy();
+            if !kind.is_file()
+                || name.len() < 4
+                || name == "AppRun"
+                || !apprun.contains(name.as_ref())
+            {
+                continue;
+            }
+            if read_small(&e.path())?.is_some_and(|t| forces_x11(&t)) {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
 }
 
 /// Whether the regular file `rel` of the tree (an ELF program) holds `needle`, read in blocks, at most `QT_SCAN_MAX` bytes. A script or a file
@@ -12185,6 +12258,49 @@ mod tests {
         assert!(!notes(&["lib/libQt6Core.so.6", "x/libqxdgdesktopportal.so"]).is_empty());
     }
     use super::*;
+
+    #[test]
+    fn a_start_script_that_forces_x11_is_seen_in_it_and_in_the_scripts_it_names() {
+        let dir = std::env::temp_dir().join(format!("panpak-startx11-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let t = dir.as_path();
+        fs::create_dir_all(t.join("apprun-hooks")).unwrap();
+        // linuxdeploy's AppRun and its GTK hook (Xournal++ 1.3).
+        fs::write(t.join("AppRun"), "#!/bin/sh\nsource \"$this_dir\"/apprun-hooks/\"linuxdeploy-plugin-gtk.sh\"\nexec \"$this_dir\"/AppRun.wrapped \"$@\"\n").unwrap();
+        fs::write(
+            t.join("apprun-hooks/linuxdeploy-plugin-gtk.sh"),
+            "#!/bin/sh\nexport GDK_BACKEND=x11 # Crash with Wayland\n",
+        )
+        .unwrap();
+        assert!(start_script_forces_x11(t).unwrap());
+        // A hook that the AppRun does not name is not read.
+        fs::rename(
+            t.join("apprun-hooks/linuxdeploy-plugin-gtk.sh"),
+            t.join("apprun-hooks/other.sh"),
+        )
+        .unwrap();
+        assert!(!start_script_forces_x11(t).unwrap());
+        // In the AppRun itself, Qt's form too; a longer name, or another value, does not count.
+        for (line, forces) in [
+            ("export QT_QPA_PLATFORM=xcb", true),
+            ("export GDK_BACKEND=\"${GDK_BACKEND:-x11}\"", true),
+            ("export MY_GDK_BACKEND=x11", false),
+            ("export GDK_BACKEND=wayland", false),
+            ("echo GDK_BACKEND", false),
+        ] {
+            fs::write(t.join("AppRun"), format!("#!/bin/sh\n{line}\n")).unwrap();
+            assert_eq!(start_script_forces_x11(t).unwrap(), forces, "{line}");
+        }
+        // A named script that is a link is not followed.
+        fs::write(t.join("AppRun"), "#!/bin/sh\n. ./hook.sh\n").unwrap();
+        fs::write(t.join("real.sh"), "GDK_BACKEND=x11\n").unwrap();
+        std::os::unix::fs::symlink("real.sh", t.join("hook.sh")).unwrap();
+        assert!(!start_script_forces_x11(t).unwrap());
+        // No AppRun: nothing forced.
+        fs::remove_file(t.join("AppRun")).unwrap();
+        assert!(!start_script_forces_x11(t).unwrap());
+        fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn qt_display_follows_the_plugins_and_what_forces_xcb() {

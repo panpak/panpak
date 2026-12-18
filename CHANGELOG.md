@@ -9,6 +9,8 @@
     notifications and printing.
   - Qt: `x11` only when the app carries the xcb plugin and has no Wayland plugin or forces xcb (a script, or its program sets
     `QT_QPA_PLATFORM`); a Qt with a Wayland plugin starts with `QT_QPA_PLATFORM=wayland;xcb`.
+  - An app started from its `AppRun` script gets `x11` when that script, or a hook it sources, sets `GDK_BACKEND=x11` or
+    `QT_QPA_PLATFORM=xcb` (Xournal++).
   - The wrapper of fixed `Exec=` arguments sets `APPDIR` too; an entry reached through a folder link (`usr -> .`) is named by its real path.
   - The record of a start script leaves out a single variable with a path outside the tree (its value or an entry put in front), instead of
     refusing the whole record, and says so at each start (record version 3: every record is made again once, at the next start).

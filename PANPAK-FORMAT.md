@@ -2393,6 +2393,13 @@ here, so that they can go together with `convert`:
   not tell an app that respects the variable from one that does not: Krita 6.0.5 holds it and made a Wayland window with
   `QT_QPA_PLATFORM=wayland` (2026-12-18), so it gets an X11 permission that it does not use, and `install` and `inspect` show it. The tree is
   read without following links, up to 512 MiB of the program; a program that a script starts is not read.
+- **A start script that forces X11.** Without `--permissions`, when the start is the `AppRun` script (§7.9, the start script of the
+  AppImage), `convert` also gives `x11 = true` when a line of the `AppRun`, or of a regular file of the tree of at most 64 KiB whose file name
+  the `AppRun` holds (the hooks it sources, such as `apprun-hooks/linuxdeploy-plugin-gtk.sh`), sets `GDK_BACKEND` to a value with `x11` or
+  `QT_QPA_PLATFORM` to one with `xcb`: the AppImage uses X11 through Xwayland (Xournal++ 1.3: its GTK hook sets `GDK_BACKEND=x11`, and
+  without X11 it exits with "cannot open display", 2026-12-18). A longer name that ends with one of them does not count; links are not
+  followed. `convert` says it in a NOTE, and `install`, `inspect` and `doctor` show the `x11` permission as for any app. An app started
+  from its program, or with `--entry`, is not read for this.
 - **A glibc that the conversion carries (world B, §7).** A converted tree that carries `libc.so.6` outside `.panpak/glibc/` takes the glibc
   family of the system instead, so that the start is the one of a tree without it, when all of these hold: the system's glibc is not older
   than the tree's; the system's `libc.so.6` defines every `GLIBC_x.y` version that the entry and the other libraries of the tree ask (§7,
