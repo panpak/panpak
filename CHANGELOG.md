@@ -18,7 +18,8 @@
   since the mount points of the view moved out of the trees that the app writes (KL-13). It is memory with the size of the system's `/dev/shm`, as the `/dev/shm` of the app already was; where that folder cannot be
   used each copy keeps a tmpfs of its own with the cap of 256 MiB, never a folder of the small runtime folder. An app without the view
   (a converted app the person allowed) reaches it at its known path (KL-13). `panpak remove` now also takes away the folders of the app
-  in the system's `/dev/shm`. The notice of a full `/tmp` gives the size of the file system, and it is translated. The comment of the stub
+  in the system's `/dev/shm`. A file in the shared `/tmp` of an app, and a folder for renaming that holds one, is refused by `panpak open` and by the
+  stub, as in the other folders that Panpak keeps for the apps (`PANPAK-E5001`). The notice of a full `/tmp` gives the size of the file system, and it is translated. The comment of the stub
   that said the copies share `/tmp` was wrong before and is true now. Known limits written in THREAT-MODEL.md: the programs of the person
   outside the sandbox, and an app without isolation, reach the shared `/tmp` of the apps in the view (KL-13); an app with `x11` and the
   network reaches the abstract sockets of the host also in the view, as with Flatpak and `--share=network`, and the session manager

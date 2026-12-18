@@ -2565,7 +2565,7 @@ rights that the home has (§9); a path of the private home that is not a mount g
 path of the user or of the store, or a folder that the runtime keeps for this app, never one of another app (a socket of `sockets_allow` is
 mounted from its own path, wherever it is): the temporary files of the view have a
 folder of their own (§9.1). The runtime refuses (`PANPAK-E5001`; the person copies the file to another folder) a file given to `panpak open` that is in
-the folders that it keeps for the apps (`$XDG_DATA_HOME/panpak/userdata`, `$XDG_CACHE_HOME/panpak`, `/dev/shm/panpak-<uid>`, `$XDG_RUNTIME_DIR/panpak`),
+the folders that it keeps for the apps (`$XDG_DATA_HOME/panpak/userdata`, `$XDG_CACHE_HOME/panpak`, `/dev/shm/panpak-<uid>`, `/dev/shm/panpak-<uid>-tmp`, `$XDG_RUNTIME_DIR/panpak`),
 with or without the view and the document portal, and a folder for renaming that is in them or holds them. It also refuses a file that the view mounts by
 its path (without the document portal), or the folder of a file opened for renaming, strictly below `/var/tmp` or `/dev/shm`, or that is or holds a place
 that the view makes itself, checked on the path that the view mounts. Before it makes the links of the home and runs bubblewrap, the runtime refuses to start

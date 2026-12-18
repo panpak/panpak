@@ -416,7 +416,7 @@ starts. The check costs, at each start, one `realpath` of the runtime folder, an
 and, when that differs, by its real path) and to each place of a mount outside the home and the runtime folder, with one `readlink` for each link on
 the way; in the view, one `fstat`
 for each socket rule. A file given to `panpak open` that is in the folders that Panpak keeps for the apps (their homes, their caches with the sources of
-their `/var/tmp`, their shared memory, the folders of their views in the runtime folder) is refused (`PANPAK-E5001`) with and without the view and the
+their `/var/tmp`, their shared memory and their shared `/tmp`, the folders of their views in the runtime folder) is refused (`PANPAK-E5001`) with and without the view and the
 document portal, and so is a folder for renaming that is in them or holds them. A file that the view mounts by its path (without the document portal), or
 the folder of a file opened for renaming, is also refused strictly below `/var/tmp` or `/dev/shm`, and when it is or holds a place that the view makes
 itself; that check is made on the path that is mounted, where the view mounts it. In the view a socket of the
