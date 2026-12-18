@@ -2547,8 +2547,10 @@ ssh-agent, audio servers) with independent layers, and uses every layer the mach
 
 **Mount points.** Bubblewrap makes the mount point of each mount of the view, and follows a symbolic link that it finds on the way. A runtime MUST make every
 mount point of the view in a tree that no app can have changed: a file system that bubblewrap makes new in the same call (the root of the view, `/run`,
-`/tmp`, `/var`, the runtime folder) or a read-only folder of the system, never strictly below `/var/tmp` or `/dev/shm` of the view (folders of the host that
-the copies of the app write). It MUST NOT make one inside the private home or the cache of the app, which the app
+`/tmp` when it is not shared, `/var`, the runtime folder) or a read-only folder of the system, never strictly below `/var/tmp` or `/dev/shm` of the view (folders of the host that
+the copies of the app write). A shared `/tmp` (§9.4) is a folder of the host that the running copies of the app and the programs of the person outside
+the sandbox write: its only mount point MUST be `/tmp/.X11-unix`, and a view that would make another one there, by its names or through a link of the
+host, MUST keep a `/tmp` of its own. It MUST NOT make one inside the private home or the cache of the app, which the app
 and its running copies can change, nor strictly inside a folder that the app may write by a grant (that folder already shows what is there). So every mount
 that the app finds in its home (a granted folder, a file opened with `panpak open`, the environment of the user, the tree, the farm and the stub when the
 store is in the home folder, a socket) is made at the same path below `/panpak/home`, and the cache at `/panpak/cache`; the root of the view is made

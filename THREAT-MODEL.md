@@ -367,14 +367,16 @@ then call `PermissionStore.DeletePermission` for the app and revoke its document
 
 ### 2.6 Mount points of the view (tested in tests/view.py and the unit tests of the stub)
 
-**The invariant.** Bubblewrap never makes a mount point by following a symbolic link that an app can write. Every mount point of the view is in a
-tree that no app can have changed: a file system that bubblewrap makes new in the same call (the root of the view, `/run`, `/tmp`, `/var`, the runtime
-folder) or a read-only folder of the system, never strictly below `/var/tmp` or `/dev/shm` of the view (folders of the host that the copies of the app
-write), with one kind of exception: a mount nested in a folder of the user that the view mounts (an empty file over
+**The invariant.** Bubblewrap never makes a mount point by following a symbolic link that an app in the isolated view can write. Every mount point of
+the view is in a tree that no app can have changed: a file system that bubblewrap makes new in the same call (the root of the view, `/run`, `/tmp` when it
+is not shared, `/var`, the runtime folder) or a read-only folder of the system, never strictly below `/var/tmp` or `/dev/shm` of the view (folders of the
+host that the copies of the app write), with two kinds of exception. The shared `/tmp` of the copies of an app (KL-13) is a folder of the host: the view
+makes only the point `/tmp/.X11-unix` there, which a copy in the view can neither remove nor move (tested), and a program of the person outside the
+sandbox, an app without isolation among them, can put a link at that name before a start (KL-13). The other: a mount nested in a folder of the user that the view mounts (an empty file over
 a private file of the environment of the user, such as `gtk-3.0/bookmarks`; a writable folder below a read-only grant; a file or socket opened inside a
 read-only grant) has its point in that folder of the user, which this app cannot write in this view but another program of the user, or another app with
 a writable grant of it, can (KL-47 (5)). The sources of the mounts are paths of the user or of the store, and folders that Panpak keeps for this app
-(its private home and cache, the source of its `/var/tmp`, its shared memory, the folder of its view in the runtime folder), never those of another app,
+(its private home and cache, the source of its `/var/tmp`, its shared memory and its shared `/tmp`, the folder of its view in the runtime folder), never those of another app,
 except a socket that the manifest names in `sockets_allow`, which is mounted from its own path wherever it is.
 The stub, bubblewrap and the inner stub never resolve a name that an app can change on their way to the inner stub, the tree, the program or a
 Landlock rule.
