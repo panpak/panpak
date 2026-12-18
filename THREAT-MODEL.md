@@ -1151,6 +1151,25 @@ Status of the project: pre-beta.
   of the server, so it never says that the server refuses; below PipeWire 1.6.3 (read from the name of the loaded libpipewire) it adds
   that the LADSPA route may be open, since a fix carried by a distribution cannot be seen from the version. When no such process runs (a
   server started on demand that has not started yet), doctor says nothing about the sound server.
+
+  To turn module loading off on the host, for pipewire-pulse a drop-in file such as
+  `~/.config/pipewire/pipewire-pulse.conf.d/no-module-loading.conf` (or the same name under `/etc/pipewire/pipewire-pulse.conf.d/` for
+  every user) holds the option inside `pulse.properties`:
+
+  ```
+  pulse.properties = {
+      pulse.allow-module-loading = false
+  }
+  ```
+
+  For PulseAudio, the `daemon.conf` that it reads (usually `~/.config/pulse/daemon.conf` when it exists, else `/etc/pulse/daemon.conf`)
+  holds:
+
+  ```
+  allow-module-loading = no
+  ```
+
+  The server reads its configuration when it starts: `systemctl --user restart pipewire-pulse` (or `pulseaudio`), or a new login.
 - **KL-11 `/proc`, `/sys` and `/run` are readable without the view.** The app can list
   processes and read the system bus socket directory. Without the view `/run` is readable: the cookies of the X server and of the session
   manager in `$XDG_RUNTIME_DIR` (both were read in the measures of KL-4), the GVfs mounts (a file of a share was read, KL-4) and the root
