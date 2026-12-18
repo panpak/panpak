@@ -87,7 +87,11 @@ def main():
     need(p.returncode == 0, f'the app failed ({p.returncode}): {p.stdout}{p.stderr}')
     res = json.loads((home / f'.local/share/panpak/userdata/{ID}/.local/share/result.json').read_text())
     e, root = res['env'], res['root']
-    need(root.startswith(str(home)) and '/trees/' in root, f'the tree is where the store keeps it: {root}')
+    # In the isolated view the store in the home has its path below /panpak/home (PANPAK-FORMAT.md §9.2, "Mount points"); without the view it
+    # is the path of the store.
+    view = os.path.exists('/usr/bin/bwrap') and subprocess.run(['/usr/bin/bwrap', '--unshare-user', '--ro-bind', '/', '/', '/usr/bin/true'], capture_output=True).returncode == 0
+    trees = '/panpak/home/.local/share/panpak/trees/' if view else f'{home}/.local/share/panpak/trees/'
+    need(root.startswith(trees), f'the tree is where the store keeps it, as the {"view" if view else "system"} names it: {root}')
     need(e['GSETTINGS_SCHEMA_DIR'] == f'{root}/share/glib-2.0/schemas', f"GSETTINGS_SCHEMA_DIR: {e['GSETTINGS_SCHEMA_DIR']}")
     need(e['QT_PLUGIN_PATH'] == f'{root}/plugins:{root}/lib/qt6/plugins', f"QT_PLUGIN_PATH: {e['QT_PLUGIN_PATH']}")
     need(e['GDK_PIXBUF_MODULE_FILE'] == f'{root}/lib/loaders.cache', f"GDK_PIXBUF_MODULE_FILE: {e['GDK_PIXBUF_MODULE_FILE']}")

@@ -22,7 +22,8 @@ sys.path.insert(0, str(ROOT / 'tests'))
 import isolation  # noqa: E402
 
 ID = 'org.example.dirs'
-# With a usable /usr/bin/bwrap the app runs in the isolated view (tests/view.py), where /tmp is a tmpfs with a size cap and TMPDIR is a folder of the cache.
+# With a usable /usr/bin/bwrap the app runs in the isolated view (tests/view.py), where /tmp is a tmpfs with a size cap and TMPDIR is a folder on disk
+# outside the cache of the app (`~/.cache/panpak/.tmp/<id>`).
 VIEW = subprocess.run(['/usr/bin/bwrap', '--unshare-user', '--ro-bind', '/', '/', '/usr/bin/true'], capture_output=True).returncode == 0
 # The folders of the app are the home in the view (see tests/view.py); this test checks that layout.
 PROBE = r'''#!/bin/sh
@@ -253,7 +254,13 @@ def main():
     assert rep['env_XDG_CACHE_HOME'] == f'{h}/.cache'
     # /tmp is a tmpfs of the view with a size cap (the 300 MB write above fails); TMPDIR is /var/tmp, the folder of the cache mounted there (on disk, a short path whatever the home), for large files.
     assert rep['env_TMPDIR'] == '/var/tmp' and rep['env_SQLITE_TMPDIR'] == '/var/tmp', (rep['env_TMPDIR'], rep['env_SQLITE_TMPDIR'])
-    assert (cache / 'tmp').is_dir() and not any((cache / 'tmp').iterdir()), 'the last copy to end empties TMPDIR'
+    # In the view TMPDIR is a folder outside the cache, which no app can see (THREAT-MODEL.md, "Mount points of the view").
+    disk_tmp = h / '.cache/panpak/.tmp' / ID if VIEW else cache / 'tmp'
+    assert disk_tmp.is_dir() and not any(disk_tmp.iterdir()), 'the last copy to end empties TMPDIR'
+    if VIEW:
+        # Nothing is mounted inside the private home: the mounts are links to the folder of the mounts of the view.
+        assert os.readlink(userdata / '.cache') == '/panpak/cache', os.readlink(userdata / '.cache')
+        assert os.readlink(cfg / 'gtk-3.0') == '/panpak/home/.config/gtk-3.0', os.readlink(cfg / 'gtk-3.0')
     assert rep['env_XDG_CONFIG_DIRS'] == '/etc/xdg', rep['env_XDG_CONFIG_DIRS']
     assert rep['env_XDG_DATA_DIRS'] == '/usr/local/share:/usr/share', rep['env_XDG_DATA_DIRS']
     assert not (cfg / 'fontconfig/fonts.conf').exists(), 'no generated fonts.conf in the view: fontconfig reads the real one'

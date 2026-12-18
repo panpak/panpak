@@ -22,8 +22,11 @@ pub const VIEW_TMP: &str = "/var/tmp";
 /// - `root`  = `$XDG_DATA_HOME/panpak/userdata/<id>`: the private home of the app, the only folder of its data. It holds
 ///   `.config`, `.local/share` and `.local/state`. In the isolated view it is mounted at the path of the real home;
 ///   without the view it is the `HOME` of the app;
-/// - `cache` = `$XDG_CACHE_HOME/panpak/<id>`, mounted as `~/.cache` in the view; `cache/tmp` is the folder for large
-///   temporary files.
+/// - `cache` = `$XDG_CACHE_HOME/panpak/<id>`, mounted at `/panpak/cache` in the view (`~/.cache` is a link to it); `cache/tmp` is the folder for large
+///   temporary files without the view;
+/// - `view_tmp` = `$XDG_CACHE_HOME/panpak/.tmp/<id>`, the folder for large temporary files in the view (`/var/tmp`). It is
+///   outside the cache, in a folder that no app can see: bubblewrap opens it by path, and a name that the app can change
+///   could be replaced by a link (THREAT-MODEL.md, "Mount points of the view").
 #[derive(Debug, Clone)]
 pub struct AppDirs {
     pub root: PathBuf,
@@ -32,6 +35,7 @@ pub struct AppDirs {
     pub state: PathBuf,
     pub tmp: PathBuf,
     pub cache: PathBuf,
+    pub view_tmp: PathBuf,
 }
 
 /// Paths of the app folders for `id`, from the XDG variables of the caller.
@@ -48,6 +52,30 @@ pub fn app_dirs(id: &str) -> Result<AppDirs> {
         .join("panpak")
         .join(id);
     Ok(AppDirs::below(root, cache))
+}
+
+/// The folders that hold the private folders of every app: their homes (`userdata`), their caches with the temporary files of their views
+/// (`panpak` in the cache), their shared memory (`/dev/shm/panpak-<uid>`) and the folders of their views in the runtime folder (`panpak` there).
+/// As the environment names them, and canonical when they exist.
+pub fn private_roots() -> Vec<PathBuf> {
+    // SAFETY: getuid has no failure and no argument.
+    let uid = unsafe { libc::getuid() };
+    let named = [
+        dirs::data_dir().map(|d| d.join("panpak").join("userdata")),
+        dirs::cache_dir().map(|d| d.join("panpak")),
+        Some(PathBuf::from(format!("/dev/shm/panpak-{uid}"))),
+        dirs::runtime_dir().map(|d| d.join("panpak")),
+    ];
+    let mut out = Vec::new();
+    for p in named.into_iter().flatten() {
+        if let Ok(c) = fs::canonicalize(&p) {
+            if c != p {
+                out.push(c);
+            }
+        }
+        out.push(p);
+    }
+    out
 }
 
 /// Directory with mode 0700. An existing real directory is kept (and its mode
@@ -78,6 +106,11 @@ fn private_dir(path: &Path) -> Result<()> {
 impl AppDirs {
     /// The folders of an app whose private home is `root` and whose cache is `cache`.
     fn below(root: PathBuf, cache: PathBuf) -> AppDirs {
+        // An app id never starts with a dot, so `.tmp` is never the cache of an app.
+        let view_tmp = match (cache.parent(), cache.file_name()) {
+            (Some(p), Some(id)) => p.join(".tmp").join(id),
+            _ => cache.join("tmp"),
+        };
         AppDirs {
             config: root.join(".config"),
             data: root.join(".local").join("share"),
@@ -85,6 +118,7 @@ impl AppDirs {
             tmp: cache.join("tmp"),
             root,
             cache,
+            view_tmp,
         }
     }
 
@@ -693,6 +727,18 @@ mod tests {
             "0".repeat(64)
         ))
         .unwrap()
+    }
+
+    #[test]
+    fn the_private_folders_of_the_apps_are_all_named() {
+        // Every folder that the apps write as their own: their homes, their caches, their shared memory, the folders of their views.
+        let roots = private_roots();
+        let uid = unsafe { libc::getuid() };
+        let named = |p: PathBuf| roots.contains(&p);
+        assert!(dirs::data_dir().is_none_or(|d| named(d.join("panpak/userdata"))));
+        assert!(dirs::cache_dir().is_none_or(|d| named(d.join("panpak"))));
+        assert!(named(PathBuf::from(format!("/dev/shm/panpak-{uid}"))));
+        assert!(dirs::runtime_dir().is_none_or(|d| named(d.join("panpak"))));
     }
 
     fn dirs_at(base: &str) -> AppDirs {

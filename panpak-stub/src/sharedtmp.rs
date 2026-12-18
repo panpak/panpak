@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The folders of an app in the isolated view that its copies share: `/dev/shm` (a folder in
-//! `$XDG_RUNTIME_DIR/panpak/<id>/`) and the folder for large temporary files, `TMPDIR`
-//! (`~/.cache/panpak/<id>/tmp` on disk, `~/.cache/tmp` in the view). The copies of the same app that
+//! `$XDG_RUNTIME_DIR/panpak/<h>/` (`app_runtime_dir`)) and the folder for large temporary files, `TMPDIR`
+//! (`~/.cache/panpak/.tmp/<id>` on disk, outside the cache of the app; `/var/tmp` in the view). The copies of the same app that
 //! run at the same time share them (their lock files, local sockets and shared memory names meet), no
 //! other app does. `/tmp` itself is not shared: each copy has a tmpfs with a size cap.
 //! A lock file tells whether a copy is alive: the first copy to start, when none is alive, empties
@@ -29,6 +29,12 @@ pub struct Shared {
     pub alone: bool,
     marker: PathBuf,
     lock: File,
+    /// The lock of the copies of older runtimes (`stalelocks::old_copies_lock_path`), held shared while this copy runs, when the file is
+    /// there: a copy of such a runtime that ends then is not the last, so it does not remove the lock files of the private folders (which
+    /// this copy uses too) nor the mark "in use"; and a start of such a runtime does not empty the shared `/dev/shm`. The folder for large
+    /// temporary files is not shared with them: older runtimes use another one.
+    old: std::cell::Cell<Option<File>>,
+    old_path: Option<PathBuf>,
 }
 
 fn flock(f: &File, op: libc::c_int) -> bool {
@@ -90,7 +96,7 @@ fn reset(p: &Path) -> Result<()> {
 /// finds (the caller checks) that the app is gone. The lock goes with the returned file and with the copies of its
 /// descriptor; `prepare` takes it over.
 pub fn early_lock(runtime_dir: &Path, app_id: &str) -> Result<File> {
-    let base = runtime_dir.join("panpak").join(app_id);
+    let base = panpak_core::stalelocks::app_runtime_dir(runtime_dir, app_id);
     private_dir(&base)?;
     let lock = OpenOptions::new()
         .create(true)
@@ -111,13 +117,16 @@ pub fn early_lock(runtime_dir: &Path, app_id: &str) -> Result<File> {
 }
 
 /// Prepare `disk_tmp` and `shm`, take the lock and, when no other copy holds it, empty them. `early` is the
-/// lock from `early_lock` if there is one.
+/// lock from `early_lock` if there is one. `old_lock`: where runtimes before the short folder name put the lock of the copies; while
+/// a copy of such a runtime holds it this copy is not alone, so nothing is emptied and no stale lock file is searched, and this copy
+/// holds it too when the file is there (see `Shared::old`).
 pub fn prepare(
     base: &Path,
     disk_tmp: &Path,
     shm: &Path,
     marker: &Path,
     early: Option<File>,
+    old_lock: Option<&Path>,
 ) -> Result<Shared> {
     private_dir(base)?;
     let lock = match early {
@@ -131,9 +140,10 @@ pub fn prepare(
             .context("open the lock file")?,
     };
     let (tmp, shm) = (disk_tmp.to_path_buf(), shm.to_path_buf());
+    let (older_copy, old) = old_lock.map_or((false, None), hold_shared);
     // Alone: the exclusive lock is ours, nobody else is in the folders, so empty them. The others
     // wait on the shared lock below until this is done.
-    let alone = flock(&lock, libc::LOCK_EX | libc::LOCK_NB);
+    let alone = !older_copy && flock(&lock, libc::LOCK_EX | libc::LOCK_NB);
     let stale = alone && fs::symlink_metadata(marker).is_ok();
     if alone {
         reset(&tmp)?;
@@ -158,7 +168,30 @@ pub fn prepare(
         alone,
         marker: marker.to_path_buf(),
         lock,
+        old: std::cell::Cell::new(old),
+        old_path: old_lock.map(Path::to_path_buf),
     })
+}
+
+/// The lock of older runtimes, by one open: whether a copy of such a runtime is alive (another process holds the lock), and the lock
+/// held shared, when the file is there. Not followed if it is a link, a FIFO does not block, and anything but a plain file counts as a
+/// copy alive. Without waiting: a copy of an older runtime that holds it exclusively is starting or ending, and is alive.
+fn hold_shared(p: &Path) -> (bool, Option<File>) {
+    let f = match OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(p)
+    {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return (false, None),
+        Err(_) => return (true, None),
+    };
+    if !f.metadata().is_ok_and(|m| m.is_file()) {
+        return (true, None);
+    }
+    let alive = !flock(&f, libc::LOCK_EX | libc::LOCK_NB);
+    let held = flock(&f, libc::LOCK_SH | libc::LOCK_NB);
+    (alive, held.then_some(f))
 }
 
 impl Shared {
@@ -171,6 +204,13 @@ impl Shared {
     pub fn ended(&self, clean: bool, roots: &[&Path]) -> (Vec<PathBuf>, bool) {
         if !flock(&self.lock, libc::LOCK_EX | libc::LOCK_NB) {
             return (Vec::new(), false);
+        }
+        // No copy of this runtime is alive; a copy of an older one may be (it holds only its own lock): then this is not the last.
+        drop(self.old.take());
+        if let Some(p) = &self.old_path {
+            if panpak_core::stalelocks::copy_alive(p).unwrap_or(true) {
+                return (Vec::new(), false);
+            }
         }
         let gone = panpak_core::stalelocks::remove(roots);
         // Nobody is alive: what the copies left in the folder for large temporary files goes now, not at the next start.
@@ -230,7 +270,7 @@ mod tests {
         fs::write(base.join("shm/old"), b"x").unwrap();
         std::os::unix::fs::symlink("/etc", disk.join("link")).unwrap();
         let mark = base.with_extension("in-use");
-        let a = prepare(&base, &disk, &base.join("shm"), &mark, None).unwrap();
+        let a = prepare(&base, &disk, &base.join("shm"), &mark, None, None).unwrap();
         assert!(!a.stale, "no mark: the last run ended normally");
         assert!(
             !a.disk_tmp.join("qipc_stale").exists()
@@ -243,17 +283,17 @@ mod tests {
         );
         fs::write(a.disk_tmp.join("qipc_live"), b"x").unwrap();
         // A second copy (another open file description, so a real second holder) keeps the files.
-        let b = prepare(&base, &disk, &base.join("shm"), &mark, None).unwrap();
+        let b = prepare(&base, &disk, &base.join("shm"), &mark, None, None).unwrap();
         assert!(b.disk_tmp.join("qipc_live").exists());
         assert!(!b.stale);
         assert_eq!(a.disk_tmp, b.disk_tmp);
         drop(a);
         // One copy is still alive: nothing is emptied.
-        let c = prepare(&base, &disk, &base.join("shm"), &mark, None).unwrap();
+        let c = prepare(&base, &disk, &base.join("shm"), &mark, None, None).unwrap();
         assert!(c.disk_tmp.join("qipc_live").exists());
         drop((b, c));
         // Nobody is alive any more: the next start empties the folders.
-        let d = prepare(&base, &disk, &base.join("shm"), &mark, None).unwrap();
+        let d = prepare(&base, &disk, &base.join("shm"), &mark, None, None).unwrap();
         assert!(!d.disk_tmp.join("qipc_live").exists());
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(
@@ -269,9 +309,9 @@ mod tests {
         // The mark: made at every start; a normal end removes it only for the last copy; a start with none alive
         // that finds it reports a stale run, and one that does not find it does not.
         let _ = fs::remove_file(&mark);
-        let x = prepare(&base, &disk, &base.join("shm"), &mark, None).unwrap();
+        let x = prepare(&base, &disk, &base.join("shm"), &mark, None, None).unwrap();
         assert!(mark.exists() && !x.stale);
-        let y = prepare(&base, &disk, &base.join("shm"), &mark, None).unwrap();
+        let y = prepare(&base, &disk, &base.join("shm"), &mark, None, None).unwrap();
         let locks = base.with_extension("locks");
         let _ = fs::remove_dir_all(&locks);
         fs::create_dir_all(&locks).unwrap();
@@ -310,8 +350,8 @@ mod tests {
         drop((x, y));
         // An end that is not normal (the app crashed, the runtime saw no clean status) still clears the lock files, and keeps the mark.
         let (p, q) = (
-            prepare(&base, &disk, &base.join("shm"), &mark, None).unwrap(),
-            prepare(&base, &disk, &base.join("shm"), &mark, None).unwrap(),
+            prepare(&base, &disk, &base.join("shm"), &mark, None, None).unwrap(),
+            prepare(&base, &disk, &base.join("shm"), &mark, None, None).unwrap(),
         );
         fs::write(&lockfile, b"2\nqbittorrent\nhost\n\n0123-4567\n").unwrap();
         fs::write(locks.join("notes.txt"), b"2\nmy notes\nabout locks\n").unwrap();
@@ -326,15 +366,66 @@ mod tests {
         drop(q);
         let _ = fs::remove_file(&mark);
         let _ = fs::remove_dir_all(&locks);
-        let z = prepare(&base, &disk, &base.join("shm"), &mark, None).unwrap();
+        let z = prepare(&base, &disk, &base.join("shm"), &mark, None, None).unwrap();
         assert!(!z.stale);
         drop(z); // killed: nothing removed the mark
-        let w = prepare(&base, &disk, &base.join("shm"), &mark, None).unwrap();
+        let w = prepare(&base, &disk, &base.join("shm"), &mark, None, None).unwrap();
         assert!(w.stale, "the mark was left: the run did not end normally");
         drop(w);
-        let v = prepare(&base, &disk, &base.join("shm"), &mark, None).unwrap();
+        let v = prepare(&base, &disk, &base.join("shm"), &mark, None, None).unwrap();
         assert!(v.stale);
         drop(v);
+        // A copy of an older runtime holds only the lock of that time (another path).
+        let old_dir = base.with_extension("old");
+        let _ = fs::remove_dir_all(&old_dir);
+        fs::create_dir_all(&old_dir).unwrap();
+        let old_lock = old_dir.join("lock");
+        let older = File::create(&old_lock).unwrap();
+        assert!(flock(&older, libc::LOCK_SH));
+        fs::write(disk.join("of-the-older-copy"), b"x").unwrap();
+        let n = prepare(
+            &base,
+            &disk,
+            &base.join("shm"),
+            &mark,
+            None,
+            Some(&old_lock),
+        )
+        .unwrap();
+        assert!(
+            !n.alone && n.disk_tmp.join("of-the-older-copy").exists(),
+            "a copy of an older runtime is alive: nothing is emptied at the start"
+        );
+        assert_eq!(
+            n.ended(true, &[]),
+            (vec![], false),
+            "a copy of an older runtime is alive: this is not the last copy"
+        );
+        assert!(n.disk_tmp.join("of-the-older-copy").exists());
+        drop(n);
+        let n = prepare(
+            &base,
+            &disk,
+            &base.join("shm"),
+            &mark,
+            None,
+            Some(&old_lock),
+        )
+        .unwrap();
+        drop(older);
+        let other = File::open(&old_lock).unwrap();
+        assert!(
+            !flock(&other, libc::LOCK_EX | libc::LOCK_NB),
+            "this copy holds the lock of older runtimes: a copy of such a runtime that ends is not the last"
+        );
+        drop(other);
+        let (_, last) = n.ended(true, &[]);
+        assert!(
+            last && !n.disk_tmp.join("of-the-older-copy").exists(),
+            "no copy of any runtime is alive: the last one empties the folder"
+        );
+        drop(n);
+        fs::remove_dir_all(&old_dir).unwrap();
         let _ = fs::remove_file(&mark);
         fs::remove_dir_all(&base).unwrap();
         let _ = fs::remove_dir_all(&disk);

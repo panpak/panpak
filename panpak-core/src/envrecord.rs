@@ -297,13 +297,27 @@ fn overlay_ok(e: &str, tree: &Path) -> bool {
 }
 
 /// Validate what the probe saw. `start` is the environment the script was started with, `launch_args` the arguments it was given (the fixed ones of the
-/// manifest), `programs` the programs of the tree (relative paths), `tree` the root of the tree as the view showed it. All or nothing.
+/// manifest), `programs` the programs of the tree (relative paths), `tree` the root of the tree as the view showed it, which is also where the host
+/// has it. All or nothing.
 pub fn validate(
     frames: &[Observed],
     start: &BTreeMap<String, String>,
     launch_args: &[String],
     programs: &BTreeSet<String>,
     tree: &Path,
+) -> Result<Accepted, Refusal> {
+    validate_seen(frames, start, launch_args, programs, tree, tree)
+}
+
+/// `validate`, when the view showed the tree at `tree` and the host has it at `real` (the view mounts it below the folder of the mounts of the home):
+/// the paths are compared with `tree`, and the files are read at `real`.
+pub fn validate_seen(
+    frames: &[Observed],
+    start: &BTreeMap<String, String>,
+    launch_args: &[String],
+    programs: &BTreeSet<String>,
+    tree: &Path,
+    real: &Path,
 ) -> Result<Accepted, Refusal> {
     let o = match frames {
         [] => return Err(Refusal::new("the start script ran no program of the app")),
@@ -340,10 +354,10 @@ pub fn validate(
     // The name the script ran it by (often a link of the tree, as `org.gimp.GIMP.Stable`): kept when it is a path of the tree that leads to the same file.
     let argv0 = text(&o.argv0, "the name of the program")?;
     // Both resolved through the tree (`treefs`): a name that leads out of the tree is not the same file.
-    let tree_fs = crate::treefs::Tree::open(tree).ok();
+    let tree_fs = crate::treefs::Tree::open(real).ok();
     let same_file = |a: &str| {
         let Some(t) = &tree_fs else { return false };
-        let real = |p: &str| t.below(Path::new(p)).and_then(|r| t.real_path(r).ok());
+        let real = |p: &str| rel_of(p).and_then(|r| t.real_path(Path::new(&r)).ok());
         real(a).zip(real(&exe)).is_some_and(|(x, y)| x == y)
     };
     let program = match rel_of(&argv0) {
@@ -1017,6 +1031,33 @@ mod tests {
 
     fn check(env: &[(&str, &str)]) -> Result<Accepted, Refusal> {
         validate(&[frame(env)], &start(), &[], &progs(), &tree())
+    }
+
+    #[test]
+    fn the_paths_are_compared_with_the_tree_as_the_view_showed_it() {
+        // The probe's view showed the tree at T (below the folder of the mounts of the home); the host has it elsewhere, where only files are read.
+        let f = frame(&[("PATH", &format!("{T}/usr/bin:/usr/bin:/bin"))]);
+        let acc = validate_seen(
+            std::slice::from_ref(&f),
+            &start(),
+            &[],
+            &progs(),
+            &tree(),
+            Path::new("/x/trees/abc"),
+        )
+        .unwrap();
+        assert_eq!(acc.program, "usr/bin/gimp-3.2");
+        assert_eq!(acc.front.get("PATH"), Some(&vec![format!("{T}/usr/bin")]));
+        // The real path of the tree is not the one the paths are compared with.
+        assert!(validate_seen(
+            &[f],
+            &start(),
+            &[],
+            &progs(),
+            Path::new("/x/trees/abc"),
+            &tree()
+        )
+        .is_err());
     }
 
     #[test]
