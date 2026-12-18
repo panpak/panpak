@@ -413,11 +413,12 @@ when the walk to the runtime folder does any of that; the home is known by its c
 not walked (below the home or below the runtime folder, or any place when the view has no private home) is refused when it has a `..` at all, since its
 names would not say where it leads. The walks are made when the view has a private home; without one (no home, `/` as the home, or the folders of the
 app not available) only the names are checked: a place or the runtime folder with a `..`, or below `/var/tmp` or `/dev/shm`, is refused, so there the
-invariant holds for the names only. A place below the runtime folder, a
+invariant holds for the names only. When `/tmp` would be shared (KL-13) every place outside the private home and the runtime folder, the home and the
+runtime folder are walked once more, with or without a private home, to find one that leads into `/tmp`: then `/tmp` is not shared. A place below the runtime folder, a
 new file system of the view, is not looked up on the host, so a folder there that a program of the session serves (GVfs) is never asked for while the app
 starts. The check costs, at each start, one `realpath` of the runtime folder, and one `lstat` for each name on the walk to the runtime folder (by its name
 and, when that differs, by its real path) and to each place of a mount outside the home and the runtime folder, with one `readlink` for each link on
-the way; in the view, one `fstat`
+the way, and, when `/tmp` would be shared, one more `realpath` of the runtime folder and the same walks again; in the view, one `fstat`
 for each socket rule. A file given to `panpak open` that is in the folders that Panpak keeps for the apps (their homes, their caches with the sources of
 their `/var/tmp`, their shared memory and their shared `/tmp`, the folders of their views in the runtime folder) is refused (`PANPAK-E5001`) with and without the view and the
 document portal, and so is a folder for renaming that is in them or holds them. A file that the view mounts by its path (without the document portal), or

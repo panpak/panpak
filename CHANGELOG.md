@@ -9,7 +9,7 @@
   (private to the person), shared by the copies of the app and by no other app in the view, emptied by the first copy that starts with
   none alive and by the last copy that ends, through descriptors and without following links (what cannot be removed is moved aside, never used
   again as a shared folder and tried again at a later start; in the system's `/dev/shm` also by `panpak remove`, and kept until a restart if it
-  still cannot go; from the folder on disk it stays in `~/.cache/panpak/.tmp`, which no view shows, tried again at a later start and by `panpak remove`,
+  still cannot go; from the folder on disk it stays in `~/.cache/panpak/.tmp`, which no view shows, tried again at a later start, at the end of the last copy and by `panpak remove`,
   and a tree deeper than 512 levels stays until the person removes it; after a partial removal with
   four folders already aside the start uses folders of its own, and for an installed app the next starts wait for that copy, each wait at most 10 seconds, then `PANPAK-E2012`). The view makes only one
   mount point in it: the X11 sockets go in a small tmpfs of each copy at `/tmp/.X11-unix`, which the app cannot remove or move (tested),
