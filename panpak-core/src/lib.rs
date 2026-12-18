@@ -8381,7 +8381,10 @@ pub mod abi {
         let libc_loader = loader.as_ref().and_then(|_| {
             let rel = bundled.get("libc.so.6")?;
             let real = tree_fs.real_path(rel).ok()?;
-            let cand = real.parent()?.join(loader_name());
+            // The loader of a glibc before 2.34 is a link to `ld-2.xx.so` next to it: followed inside the tree, and the file it leads to is taken.
+            let cand = tree_fs
+                .real_path(&real.parent()?.join(loader_name()))
+                .ok()?;
             tree_fs
                 .symlink_metadata(&cand)
                 .ok()
@@ -8589,9 +8592,21 @@ pub mod abi {
                 loader_of(&bundled),
                 fs::canonicalize(tree.join("lib").join(loader_name())).unwrap()
             );
-            // No loader next to the libc: the entry stays the one the resolution chose, never another loader of the tree.
+            // The loader next to the libc is a link to the file of its build (glibc before 2.34: `ld-2.31.so`): that file.
             fs::rename(
                 tree.join("lib").join(loader_name()),
+                tree.join("lib/ld-2.31.so"),
+            )
+            .unwrap();
+            std::os::unix::fs::symlink("ld-2.31.so", tree.join("lib").join(loader_name())).unwrap();
+            assert_eq!(
+                loader_of(&bundled),
+                fs::canonicalize(tree.join("lib/ld-2.31.so")).unwrap()
+            );
+            // No loader next to the libc: the entry stays the one the resolution chose, never another loader of the tree.
+            fs::remove_file(tree.join("lib").join(loader_name())).unwrap();
+            fs::rename(
+                tree.join("lib/ld-2.31.so"),
                 tree.join("a").join(loader_name()),
             )
             .unwrap();

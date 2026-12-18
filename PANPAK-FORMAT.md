@@ -2423,7 +2423,8 @@ here, so that they can go together with `convert`:
   the working folder, which its start script chose by changing folder (Cura 5.14.1's programs name `lib64/ld-linux-x86-64.so.2`, and its
   `AppRun` changes to the folder of the runtime it picks); the runtime does not change the folder. The entry `loader` is the loader of the glibc
   chosen for the tree: the system's, or with a tree that keeps its glibc (world B) the loader of the machine's architecture in the folder of the
-  tree's `libc.so.6` (by its real path), so that the two are of one build; with no loader there, the system's. A
+  tree's `libc.so.6` (by its real path; a link there, as glibc before 2.34 has, is followed inside the tree), so that the two are of
+  one build; with no loader there, the system's. A
   relative path that leads to a file stays as it is, and `convert` names it. A program under `/t` needs the isolated view (§7.4): without it
   the package is refused (`PANPAK-E2009`), as for `.//X`.
 - **The start script of the AppImage.** When the root of the AppImage has an `AppRun` that is a regular file starting with `#!`, and `--entry`
