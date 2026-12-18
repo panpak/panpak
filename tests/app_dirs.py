@@ -150,10 +150,11 @@ class Lab:
         self.cli('pack', tree, '--stub', self.stub, '--secret-file', self.key, '-o', pkg)
         return pkg
 
-    def convert(self, permissions=''):
+    def convert(self, permissions='[permissions]\n'):
         """The probe app converted from an AppImage (its signed manifest has [origin]): without the isolated view only such a package
         starts, without isolation and after the person allowed it (PANPAK-FORMAT.md §7.9). `convert` writes no revision, so the package is
-        signed again with the next one, as an update of the installed app. Return the package path."""
+        signed again with the next one, as an update of the installed app. Return the package path. The permissions are given (none by
+        default), so the probe has no network and no folder: the default permissions of a conversion are tested in `convert_icons.rs`."""
         self.n += 1
         src = self.work / f'appdir{self.n}'
         (src / 'bin').mkdir(parents=True)
