@@ -639,7 +639,7 @@ fn host_reach(p: &Path) -> Option<Vec<PathBuf>> {
 
 /// The runtime folder of the session is in the home (the private home in the view), below a folder that the app writes, or reached through
 /// either: the view cannot make it there, and the person is told why and what to do (`PANPAK-E3003`; `panpak doctor` names the case too).
-fn runtime_dir_refused(r: &Path) -> anyhow::Error {
+pub(crate) fn runtime_dir_refused(r: &Path) -> anyhow::Error {
     use panpak_core::{
         i18n::{fill, tr},
         messages as m,

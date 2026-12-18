@@ -28,6 +28,8 @@
   from the desktop is told in a notification: "Another copy of the app is holding it, or Panpak is updating, repairing or removing it. Close
   the windows of the app or wait a few seconds, then try again." (translated; short enough for the 200 characters of the notification).
   A waiting start now tries the lock every 50 ms instead of being woken by the kernel. Test: `a_start_gives_up_when_the_lock_stays_exclusive`.
+  A start that opens a file from the desktop is now told in a notification also when the runtime folder of the session cannot be used by the
+  view (`PANPAK-E3003`, `PANPAK-E3004`): the first lines of those texts name no file.
 
 - **Without the isolated view only a package converted from an AppImage starts, after the person allows it** (PANPAK-FORMAT.md §7.9
   and §9.2, THREAT-MODEL.md KL-4, decision 0013; it replaces the two warnings of the entry below). A package built or packed by hand,

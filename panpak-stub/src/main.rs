@@ -2634,15 +2634,19 @@ fn main() {
         }
         let text = panpak_core::render(&e, ErrorCode::E2000);
         eprintln!("{text}");
-        // The refusal of a start without the view and without the consent (PANPAK-E2011) names no file, so it is told for a start that opens one too.
-        // A start given up while it waited for the lock of the app (PANPAK-E2012) names no file either: a document opened from the desktop is told too.
-        let names_no_file = matches!(
-            panpak_core::code_of(&e, ErrorCode::E2000),
-            ErrorCode::E2011 | ErrorCode::E2012
-        );
-        tell_blocked_start(&text, names_no_file);
+        tell_blocked_start(&text, names_no_file(&e));
         std::process::exit(1);
     }
+}
+
+/// The refusals whose first line, the text of the notification, names no file, so that they are told for a start that opens one too: a start
+/// without the view and without the consent (PANPAK-E2011), a start given up while it waited for the lock of the app (PANPAK-E2012), and a
+/// runtime folder of the session that the view cannot use (PANPAK-E3003, PANPAK-E3004).
+fn names_no_file(e: &anyhow::Error) -> bool {
+    matches!(
+        panpak_core::code_of(e, ErrorCode::E2000),
+        ErrorCode::E2011 | ErrorCode::E2012 | ErrorCode::E3003 | ErrorCode::E3004
+    )
 }
 
 /// A start of an installed app that Panpak itself stopped before the app ran (the signature does not verify, a requirement of `[host]` is not met, a permission is refused, the files are
@@ -5301,6 +5305,30 @@ fn run_inner(fd: i32) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_runtime_folder_the_view_cannot_use_is_told_also_for_a_start_that_opens_a_file() {
+        // PANPAK-E3003 and PANPAK-E3004 hold the runtime folder in their second line only: the first line, what the notification shows,
+        // names no path, so a start of a document from the desktop is told too.
+        let long = std::path::PathBuf::from(format!("/run/{}", "r".repeat(90)));
+        for e in [
+            super::view::runtime_dir_refused(&long),
+            super::sockets_fit(&long, "org.example.App", 20).unwrap_err(),
+        ] {
+            assert!(super::names_no_file(&e), "{e:#}");
+            let text = panpak_core::render(&e, panpak_core::ErrorCode::E2000);
+            let first = text.lines().next().unwrap();
+            assert!(
+                !first.contains("rrrr"),
+                "the first line names the folder: {first}"
+            );
+            assert!(text.contains("rrrr"), "the second line names it: {text}");
+        }
+        assert!(!super::names_no_file(&panpak_core::coded(
+            panpak_core::ErrorCode::E5001,
+            "open: not a regular file".to_string()
+        )));
+    }
+
     #[test]
     fn every_name_the_stub_sets_is_never_recorded() {
         // The names the stub sets or removes on the command of the app, read from its own sources (the part before their tests): each must be one that the
