@@ -454,11 +454,10 @@ reopens non-X11 abstract sockets: Landlock cannot limit it to the X
 server alone. Explicit rule for `/tmp/.X11-unix`; `/tmp` is writable
 (without the view the machine's, in the view the folder of the app),
 so no per-path X11 deny is promised by default.
-Warning at install and at every start: X11 allows observing the input and
-the windows of the other apps of the same X server (X11 apps, not Wayland windows); the line of `doctor <app>` also says that the app can
-control them. Proven with real `xdpyinfo` on Xvfb and XWayland:
-default refused, opt-in works; signals to the parent still denied.
-An X11 app can also control the other X11 apps. Read in the sources, not measured here: `XSendEvent` sends an event to any window of the
+Proven with real `xdpyinfo` on Xvfb and XWayland: default refused, opt-in works; signals to the parent still denied.
+Warning at install, at every start and in `doctor <app>`: the app can see the windows of the other X11 apps of the same X server and what
+is typed in them, and control them (not Wayland windows).
+How it controls them, read in the sources, not measured here: `XSendEvent` sends an event to any window of the
 X server with no check on who sends it, and GTK 3 and Qt act on such key events; the fake keys and clicks of XTEST stay in Xwayland,
 unless the compositor set it up to pass them through libei, where GNOME (the RemoteDesktop portal) and KWin ask the user first. Wayland
 windows get input from an X11 app only that way.
@@ -957,7 +956,7 @@ Status of the project: pre-beta.
   view when the app has the network (as with Flatpak and `--share=network`; the session
   manager refuses it without the cookie, §3). In practice: use
   Wayland where possible and do not grant `x11` to an app you do not trust. `install` and
-  every start print a warning. See §3 (X11 opt-in) and `PANPAK-FORMAT.md` §3.1.
+  every start print a warning, and `doctor <app>` says it too. See §3 (X11 opt-in) and `PANPAK-FORMAT.md` §3.1.
 - **KL-2 Copies of an app without X11 do not see each other's System V IPC.** Each copy has
   its own IPC namespace, so a single-instance guard that uses System V semaphores or
   shared memory does not find the other copy. In practice: such an app may open a second

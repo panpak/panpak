@@ -2487,12 +2487,12 @@ kernel 6.7), erofs mounts.
 `[permissions].x11` is optional, default false. Only with `true` does
 the runtime NOT apply the `AbstractUnixSocket` scope and add the
 explicit rule for `/tmp/.X11-unix` (also ResolveUnix if supported);
-the signal scope stays active. `install` MUST warn that X11 allows
-observing the input and the windows of the other apps of the same X
-server (X11 apps; Wayland windows are not seen). An X11 app can also
-control the other X11 apps; Wayland windows get input from it only when
-the compositor or a portal allows it after asking (THREAT-MODEL.md §3).
-`doctor <app>` says that the app can see and control them. `convert` declares the
+the signal scope stays active. `install`, every start and
+`doctor <app>` MUST say that the app can see the windows of the other
+X11 apps of the same X server and what is typed in them, and control
+them (Wayland windows are not seen; they get input from an X11 app only
+when the compositor or a portal allows it after asking, THREAT-MODEL.md
+§3). `convert` declares the
 permission by the rule of §7.9 ("X11 and Qt"). It is a signed
 concession to review before distributing the converted package.
 

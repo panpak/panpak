@@ -376,7 +376,7 @@ msgstr ""
 msgid "See the programs you run, with their commands, and end them"
 msgstr ""
 
-msgid "See what other apps show and what you type in them (X11)"
+msgid "See the windows of other X11 apps and what you type in them, and control them (X11)"
 msgstr ""
 
 msgid "Show details"
@@ -637,7 +637,7 @@ msgstr ""
 msgid "With \"no\" it does not start."
 msgstr ""
 
-msgid "X11 has no walls between apps: this app can read the windows and the keyboard input of the others."
+msgid "X11 has no walls between X11 apps: this app can read the windows of the other X11 apps and what you type in them, and control them. Wayland windows are not seen."
 msgstr ""
 
 msgid "Yes, keep it hidden"
@@ -694,7 +694,7 @@ msgstr ""
 msgid "it can use your SSH keys"
 msgstr ""
 
-msgid "it can watch other apps (X11)"
+msgid "it can watch and control other X11 apps"
 msgstr ""
 
 msgid "it has everything the app needs"

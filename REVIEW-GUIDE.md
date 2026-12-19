@@ -110,9 +110,10 @@ before trusting beyond the smoke.
 - Direct execution of a `.panpak` = trust in the download (TOFU not
   authenticated; compare the fingerprint out of band).
 - UDP NEVER filtered by any ABI (TCP bind/connect only).
-- X11 opt-in and bind permission open wide accesses (input/screen
-  observation; port reachable from other machines too: Landlock
-  filters ports, not addresses). Warnings at install and start.
+- X11 opt-in and bind permission open wide accesses (X11: the windows
+  of the other X11 apps, what is typed in them, and control of them;
+  bind: port reachable from other machines too: Landlock filters
+  ports, not addresses). Warnings at install and start; doctor too for X11.
 - Up to and including V8, `connect()` to filesystem sockets NOT
   mediated (session D-Bus reachable); abstract scopes denied by default.
 - Seccomp is a deny list (the calls of PANPAK-FORMAT §9.8); `/proc` `/sys` `/run` readable; shared `/tmp`.

@@ -1871,7 +1871,7 @@ fn build_ruleset(
     }
     let mut rs = b.create()?;
     if x11 {
-        eprintln!("panpak: WARNING X11: the app can observe other apps' input and screen; abstract sockets are not isolated");
+        eprintln!("panpak: WARNING X11: the app can see the windows of other X11 apps and what you type in them, and control them (not Wayland windows); abstract sockets are not isolated");
         if let Some(fd) = rule_fd(Path::new("/tmp/.X11-unix")) {
             let mut access = AccessFs::from_read(abi);
             if new_unix {

@@ -8816,7 +8816,7 @@ fn cmd_install(
         .and_then(|p| p.x11)
         .unwrap_or(false)
     {
-        println!("WARNING X11: this app can observe other apps' input and screen. Abstract-socket isolation will be disabled.");
+        println!("WARNING X11: this app can see the windows of other X11 apps and what you type in them, and control them (not Wayland windows). Abstract-socket isolation will be disabled.");
     }
     // Never install/run a stub different from the signed one.
     let (idx_chunks, idx_entries) = panpak_core::parse_index(&raw_index)?;

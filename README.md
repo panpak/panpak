@@ -196,7 +196,7 @@ below is printed by `panpak permissions --markdown`, and a test fails when it is
 |---|---|---|
 | \[!!!\] Not isolated | Asks to run with full access to the computer, like a normally installed program. You will be asked at its first start. |  |
 | \[!!!\] Not isolated | Use the message bus of your whole desktop | It can talk to every service of your session, also to start programs and to read what other apps publish. The sandbox does not isolate it any more. |
-| \[!!\] High risk | See what other apps show and what you type in them (X11) | X11 has no walls between apps: this app can read the windows and the keyboard input of the others. |
+| \[!!\] High risk | See the windows of other X11 apps and what you type in them, and control them (X11) | X11 has no walls between X11 apps: this app can read the windows of the other X11 apps and what you type in them, and control them. Wayland windows are not seen. |
 | \[!!\] High risk | Use the sound and video system of your session directly | It can see and record every sound and video stream of your session, including the cameras and the screens that other apps share, without asking. |
 | \[!!\] High risk | Read, change and delete everything in your home folder | The whole home folder is open to it, with your documents, settings and everything other programs keep there. |
 | \[!!\] High risk | Read everything in your home folder | The whole home folder is open to it for reading: your documents, settings and everything other programs keep there. |

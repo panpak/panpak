@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **The X11 warnings say what X11 allows.** The install screen, the warning of `install`, the warning at every start and the summary now say
+  that an app with `x11` can see the windows of the other X11 apps and what is typed in them, and control them, and that Wayland windows are
+  not seen (before: "other apps", without control). Two Italian texts no longer say "sandbox" for the isolation of Panpak.
+
 - **Conversions of AppImages start in more cases** (PANPAK-FORMAT.md §7.5, §7.9).
   - The version is the highest of the AppStream file of the app, `X-AppImage-Version=` and the file name; with none, one made from the date of
     the conversion (`0.YYYYMMDD.HHMMSS`), and `convert` no longer stops to ask for `--version`.
