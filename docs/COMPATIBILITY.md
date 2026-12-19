@@ -102,8 +102,8 @@ private home of the app, where nothing reads it.
 
 A local prototype of the parity model (the start is the `AppRun`, `x11` for every conversion with Wayland first, X11 by the path socket
 with the isolation of abstract sockets on, the `systemd-run` of the view) against the model of #231, on Fedora Silverblue 45 and Bluefin 44,
-in the same environment: 28 of 39 alive on Silverblue and 29 on Bluefin, against 27 and 28. The table of the final build replaces these
-numbers. Known limits that come with it:
+in the same environment: 28 of 39 alive on Silverblue and 29 on Bluefin, against 27 and 28 (`docs/bench-data/appimage-parity-2026-12-19/`).
+The table of the final build replaces these numbers. Known limits that come with it:
 
 - **11 apps open their window on X11**, the same on both systems: Qt without a Wayland plugin in the AppImage (AppImageUpdate, Hydrogen,
   Nextcloud, Whatsie); a program that forces xcb ("Gui platform: xcb": Audacity, MuseScore); a start script that forces X11 (FreeCAD reads

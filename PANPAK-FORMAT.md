@@ -2358,7 +2358,7 @@ here, so that they can go together with `convert`:
 - **The app's own sandbox (§3.1.13).** Without `--permissions`, `convert` writes `inner_sandbox = "chromium"` when the AppImage carries a
   Chromium browser: a regular file named `chrome-sandbox` (the helper of Chromium's own sandbox), and no Electron app, that is no path that
   ends with `resources/app.asar` or `resources/app` (Electron apps carry their own `chrome-sandbox` next to it; Thorium 138 is a browser, and
-  Obsidian, Joplin, Bitwarden and five other Electron apps of the 39 AppImages tried are not, 2026-12-19). The app gets the shapes of the
+  Obsidian, Joplin, Bitwarden and five other Electron apps of the 39 AppImages tried are not, read from their files, 2026-12-19). The app gets the shapes of the
   browsers of Panpak (§9.10) and nothing more, it starts only in the isolated view, and `convert` and `doctor <app>` say so. Without it
   such a browser stops before its window ("The SUID sandbox helper binary was found, but is not configured correctly"). The sign is chosen by
   the author of the AppImage: an app that imitates it gets the same shapes (THREAT-MODEL.md). `--no-sandbox` is never added, and `convert`
@@ -2379,7 +2379,8 @@ here, so that they can go together with `convert`:
   has. The reason: the `AppRun` prepares what the program needs (Inkscape's sets the loaders of GdkPixbuf and runs the tree's loader, GIMP's
   sets the paths of its Python plug-ins), and the rules that guessed a better start from the files (the program of `Exec=`, a script next to
   `<name>.bin`, an `AppRun` that runs `systemd-run`) are gone: the measure of the 39 AppImages on Fedora Silverblue 45 and Bluefin 44
-  (2026-12-19) started more of them from the `AppRun` with the rules below than with those guesses.
+  (2026-12-19) started more of them from the `AppRun` with the rules below than with those guesses: 28 and 29 of 39 alive after 30 s,
+  against 27 and 28 (a prototype of these rules, `docs/bench-data/appimage-parity-2026-12-19/`).
 - **A static start program.** An `AppRun` that is an ELF program without an interpreter (a static program, as sharun and the `AppRun` of
   appimage-builder are) starts without `LD_LIBRARY_PATH` (§7.1): `bin/.panpak-run` unsets it, and `convert` says so. A static program reads
   the variable only with its own glibc, and an old one stops before `main` on `$ORIGIN` (the static `AppRun` of bauh 0.10.7, built with
@@ -2424,8 +2425,8 @@ here, so that they can go together with `convert`:
   its own order (Wayland first), and Electron the rule of every package (§9). Nothing of the tree is read to choose: the toolkit chooses as it
   does outside Panpak, where X11 is always there through Xwayland. The reason: the rules that read the tree (the Qt plugins it carries, a start
   script that forces X11, a program that sets `QT_QPA_PLATFORM`) missed apps at each new sample, and an app that needs X11 and lacks it opens
-  no window. 11 of the 39 AppImages tried on Fedora Silverblue 45 and Bluefin 44 opened their window on X11 (2026-12-19; their causes in
-  docs/COMPATIBILITY.md). The price is the X11 permission for every conversion, shown in `install`, `inspect` and `doctor <app>` (§9).
+  no window. 11 of the 39 AppImages tried on Fedora Silverblue 45 and Bluefin 44 opened their window on X11 (2026-12-19,
+  `docs/bench-data/appimage-parity-2026-12-19/`; their causes in docs/COMPATIBILITY.md). The price is the X11 permission for every conversion, shown in `install`, `inspect` and `doctor <app>` (§9).
 - **`systemd-run` in the view.** In the isolated view of a conversion, when the system has `/usr/bin/systemd-run`, that path holds a small
   script of the runtime instead: it passes over the options (`-E`/`--setenv` set a variable, `--working-directory` changes the folder) and runs
   the command in the same process, already in the unit of the app (§9.3). The script is a sealed file in memory, mounted read-only. An
