@@ -1246,4 +1246,18 @@ fn an_apprun_that_starts_through_systemd_run_user_is_not_the_start() {
         "{}",
         text(&o)
     );
+    // An AppRun over 64 KiB is not read for this: the line after the cap does not count, and the AppRun stays the start.
+    let mut big = b"#!/bin/sh\n#".to_vec();
+    big.extend(std::iter::repeat_n(b'#', 65536));
+    big.extend_from_slice(b"\nexec systemd-run --user --scope \"$APPDIR/bin/app\" \"$@\"\n");
+    let mut nodes = real_layout();
+    nodes[0] = Node::File("AppRun", big);
+    let (o, _) = l.convert(&appimage(nodes), &[]);
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(text(&o).contains("the entry is AppRun"), "{}", text(&o));
+    assert!(
+        !text(&o).contains("systemd-run --user, which"),
+        "{}",
+        text(&o)
+    );
 }

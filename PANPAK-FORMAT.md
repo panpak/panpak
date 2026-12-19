@@ -2403,11 +2403,11 @@ here, so that they can go together with `convert`:
   says it in a NOTE; `install` and `inspect` show the `x11` permission as for any app, and `doctor <app>` has a NOTE line for every app
   with `x11`. An app started from its program, or with `--entry`, is not read for this.
 - **A start script that runs the app through `systemd-run`.** When the `AppRun` script has a line, not a comment, that runs `systemd-run`
-  with the option `--user` (KeePassXC 2.7: its own scope for the app), the `AppRun` is not the start: in the sandbox there is no user
+  with the option `--user` (KeePassXC 2.8.0: its own scope for the app), the `AppRun` is not the start: in the sandbox there is no user
   manager to reach, and the AppRun exits with "Failed to connect to user scope bus" (Bluefin 44, 2026-12-18). The program that `Exec=`
   names starts instead, as before the `AppRun` became the start, and `convert` says why in a NOTE; `doctor <app>` shows the start. Only the
   `AppRun` is read, at most 64 KiB, without following a link. What the `AppRun` does besides is lost: KeePassXC chooses its modes `cli` and
-  `proxy` from its first argument, which `Exec=` does not give (docs/COMPATIBILITY.md).
+  `proxy` from its arguments and environment, which the start of `Exec=` does not give (docs/COMPATIBILITY.md).
 - **A glibc that the conversion carries (world B, §7).** A converted tree that carries `libc.so.6` outside `.panpak/glibc/` takes the glibc
   family of the system instead, so that the start is the one of a tree without it, when all of these hold: the system's glibc is not older
   than the tree's; the system's `libc.so.6` defines every `GLIBC_x.y` version that the entry and the other libraries of the tree ask (§7,
@@ -2443,7 +2443,7 @@ here, so that they can go together with `convert`:
   relative path that leads to a file stays as it is, and `convert` names it. A program under `/t` needs the isolated view (§7.4): without it
   the package is refused (`PANPAK-E2009`), as for `.//X`.
 - **The start script of the AppImage.** When the root of the AppImage has an `AppRun` that is a regular file starting with `#!`, and `--entry`
-  is not given, the entry is that `AppRun`, as the AppImage starts, with the fixed arguments of `Exec=` when it has them (`bin/.panpak-exec`),
+  is not given, the entry is that `AppRun` (unless it runs `systemd-run --user`, above), as the AppImage starts, with the fixed arguments of `Exec=` when it has them (`bin/.panpak-exec`),
   else through `bin/.panpak-run` (the values it gets are under "The start of the original file" above). The script prepares what the program
   needs (Inkscape's sets the loaders of GdkPixbuf and runs the tree's loader; GIMP's sets the paths of its Python plug-ins); with the program of
   `Exec=` as the entry they were missing. An `AppRun` that is an ELF program or a link leaves the entry to `Exec=`. The Qt check of this
@@ -2489,9 +2489,10 @@ the runtime NOT apply the `AbstractUnixSocket` scope and add the
 explicit rule for `/tmp/.X11-unix` (also ResolveUnix if supported);
 the signal scope stays active. `install` MUST warn that X11 allows
 observing the input and the windows of the other apps of the same X
-server, and controlling them (X11 apps; Wayland windows are not seen,
-and they get input from an X11 app only when the compositor or a portal
-allows it after asking). `convert` declares the
+server (X11 apps; Wayland windows are not seen). An X11 app can also
+control the other X11 apps; Wayland windows get input from it only when
+the compositor or a portal allows it after asking (THREAT-MODEL.md §3).
+`doctor <app>` says both. `convert` declares the
 permission by the rule of §7.9 ("X11 and Qt"). It is a signed
 concession to review before distributing the converted package.
 

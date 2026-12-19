@@ -54,15 +54,17 @@ start, the loader-symbol problem) against 35 ms now.
 
 ## AppImages whose start script uses `systemd-run` (2026-12-18)
 
-KeePassXC 2.7's `AppRun` starts the app with `systemd-run --user --scope` when `systemd-run` exists. In the sandbox there is no user manager
-to reach, so it exits with "Failed to connect to user scope bus via local transport" (Bluefin 44, the build of PR #231 before this rule; the
-native AppImage starts). `convert` now starts the program that `Exec=` names instead (PANPAK-FORMAT.md §7.9). What is lost compared with the
-`AppRun`:
+KeePassXC 2.8.0's `AppRun` starts the app with `systemd-run --user --scope` when `systemd-run` exists. In the sandbox there is no user
+manager to reach, so it exits with "Failed to connect to user scope bus via local transport" (Bluefin 44, the build of PR #231 before this
+rule; the native AppImage starts). `convert` now starts the program that `Exec=` names instead (PANPAK-FORMAT.md §7.9). What is lost
+compared with the `AppRun`:
 
-- the modes `cli` and `proxy`, which the `AppRun` chooses from its first argument (`keepassxc.AppImage cli ...` runs `keepassxc-cli`,
-  `proxy` runs the browser proxy) or from the name it was started by: `Exec=keepassxc %f` passes a file, never these words;
-- the copy of its icon and `.desktop` into the home, which the `AppRun` does at every start and which in the sandbox lands in the private
-  home of the app, where nothing reads it;
+- the modes `cli` and `proxy`, which the `AppRun` chooses from its first argument (`cli` runs `keepassxc-cli`, `proxy` the browser proxy),
+  from its second argument (`keepassxc-browser@keepassxc.org`) or from `CHROME_WRAPPER` and `MOZ_LAUNCHED_CHILD` (a browser starting the
+  proxy): `Exec=keepassxc %f` passes a file, never these. Its choice by the name it was started by (`ARGV0`) was never there: a
+  conversion does not set `ARGV0`;
+- the copy of its icon and `.desktop` into the home when they are missing or different, which in the sandbox lands in the private home of
+  the app, where nothing reads it;
 - its own systemd scope: Panpak already puts every app in a scope of its own.
 
 ## Sizes (package / installed tree)
