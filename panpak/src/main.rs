@@ -871,7 +871,12 @@ fn cmd_update(
         // New permissions need a yes before anything is downloaded (current stays on a no). A staging for later (`--stage`: the background job, with no
         // one to ask) downloads and prepares all the same and leaves the question to whoever applies it.
         if !quiet {
-            print_isolation(&man);
+            let x11 = x11_sign(
+                &man,
+                &entries,
+                &mut read_from_store_tree(store.join("trees").join(&root_hex)),
+            );
+            print_isolation(&man, x11);
         }
         if !stage_only {
             accept_new_permissions(&added, yes, accept_new, "update")?;
@@ -1263,7 +1268,15 @@ fn cmd_apply(
         if at_start {
             return skip("it asks for permissions that the installed version does not have, and only you can accept them: `panpak update --accept-new-permissions`");
         }
-        print_isolation(man);
+        let new_entries = panpak_core::parse_index(&new.raw_index)
+            .map(|(_, e)| e)
+            .unwrap_or_default();
+        let x11 = x11_sign(
+            man,
+            &new_entries,
+            &mut read_from_store_tree(store.join("trees").join(&new_root)),
+        );
+        print_isolation(man, x11);
         accept_new_permissions(&added, yes, accept_new, "update")?;
     } else if state.is_some_and(|s| s.needs_accept) && at_start {
         // It asked for permissions when it was staged, and no longer does (the installed version changed meanwhile): nothing to wait for.
@@ -5732,9 +5745,61 @@ fn has_x11(man: &panpak_core::Manifest) -> bool {
     man.permissions.as_ref().and_then(|p| p.x11) == Some(true)
 }
 
-/// The sign of the system's libxcb (PANPAK-FORMAT.md §9), read only for an app with the `x11` permission: `None` for the others.
-fn x11_sign(man: &panpak_core::Manifest) -> Option<panpak_core::xcbpath::Sign> {
-    has_x11(man).then(|| panpak_core::xcbpath::of_system(&panpak_core::abi::host_libs()))
+/// The sign for an app with the `x11` permission (PANPAK-FORMAT.md §9), as the stub reads it: the system's libxcb, then every copy of libxcb in the
+/// tree (`entries`, `xcbpath::app_copies`), whose bytes `read` gives. A copy that `read` cannot give (the files of the version are not here yet) counts as
+/// unreadable: a line never says that the scope stays on without having read every copy. `None` for an app without the permission.
+fn x11_sign(
+    man: &panpak_core::Manifest,
+    entries: &[panpak_core::Entry],
+    read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+) -> Option<panpak_core::xcbpath::Sign> {
+    use panpak_core::xcbpath::{self, Sign};
+    has_x11(man).then(|| {
+        let system = xcbpath::of_system(&panpak_core::abi::host_libs());
+        if !system.reads_path() {
+            return system;
+        }
+        let copies = xcbpath::app_copies(entries);
+        xcbpath::with_app(
+            system,
+            copies
+                .iter()
+                .take(xcbpath::MAX_APP_COPIES + 1)
+                .map(|c| match read(c) {
+                    Some(b) if b.len() as u64 <= xcbpath::MAX_SIZE => xcbpath::sign_of_bytes(&b),
+                    _ => Sign::Unreadable,
+                }),
+        )
+    })
+}
+
+/// A file of a package file, for `x11_sign`.
+fn read_from_package<'a>(
+    f: &'a mut fs::File,
+    raw_index: &'a [u8],
+) -> impl FnMut(&str) -> Option<Vec<u8>> + 'a {
+    move |p| {
+        panpak_core::read_package_file(f, raw_index, p, panpak_core::xcbpath::MAX_SIZE as usize)
+            .ok()
+    }
+}
+
+/// A file of a tree of the store, for `x11_sign`: only when the tree is complete, and through `treefs` (a link out of the tree is not followed).
+fn read_from_store_tree(tree: PathBuf) -> impl FnMut(&str) -> Option<Vec<u8>> {
+    move |p| {
+        use std::io::Read;
+        if !tree.join(".complete").exists() {
+            return None;
+        }
+        let t = panpak_core::treefs::Tree::open(&tree).ok()?;
+        let mut b = Vec::new();
+        t.open_file(Path::new(p))
+            .ok()?
+            .take(panpak_core::xcbpath::MAX_SIZE + 1)
+            .read_to_end(&mut b)
+            .ok()?;
+        Some(b)
+    }
 }
 
 /// The line of `doctor` for an app that has the `x11` permission (every converted app has it, PANPAK-FORMAT.md §7.9), with whether the scope of
@@ -7572,7 +7637,11 @@ fn allowed_outside(app_id: &str) -> bool {
 }
 
 /// Print what the package may do and may not do, from the table of permissions, then how it is isolated and its extra start arguments.
-fn print_permissions(man: &panpak_core::Manifest, under_t: usize) {
+fn print_permissions(
+    man: &panpak_core::Manifest,
+    under_t: usize,
+    x11: Option<panpak_core::xcbpath::Sign>,
+) {
     for l in panpak_core::permissions::render_block(
         panpak_core::i18n::current(),
         perm_style(),
@@ -7584,17 +7653,17 @@ fn print_permissions(man: &panpak_core::Manifest, under_t: usize) {
     ) {
         println!("{l}");
     }
-    print_isolation(man);
+    print_isolation(man, x11);
 }
 
-/// Print how the package is isolated on this machine, and its extra start arguments and variables.
-fn print_isolation(man: &panpak_core::Manifest) {
+/// Print how the package is isolated on this machine, and its extra start arguments and variables. `x11`: the sign of `x11_sign`.
+fn print_isolation(man: &panpak_core::Manifest, x11: Option<panpak_core::xcbpath::Sign>) {
     let view = panpak_core::view_status();
     let iso = panpak_core::socket_isolation(
         panpak_core::detect_abi().ok(),
         man.permissions.as_ref(),
         view.usable(),
-        x11_sign(man).is_some_and(|s| s.reads_path()),
+        x11.is_some_and(|s| s.reads_path()),
     );
     println!("isolation layers: {}", iso.layers());
     if let panpak_core::ViewStatus::Unusable(why) = &view {
@@ -8159,7 +8228,25 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
         }
     }
     println!();
-    print_isolation(&man);
+    let raw = opened.raw_index.clone();
+    let x11 = {
+        let entries = panpak_core::parse_index(&opened.raw_index)
+            .map(|(_, e)| e)
+            .unwrap_or_default();
+        if opened.is_record {
+            let tree = store_dir()?
+                .join("trees")
+                .join(panpak_core::hex(&opened.footer.root));
+            x11_sign(&man, &entries, &mut read_from_store_tree(tree))
+        } else {
+            x11_sign(
+                &man,
+                &entries,
+                &mut read_from_package(&mut opened.file, &raw),
+            )
+        }
+    };
+    print_isolation(&man, x11);
     if !not_working.is_empty() {
         println!();
         println!("programs that will not work on this system (libraries of the system that they need are missing; the app starts, and these programs do not):");
@@ -8570,7 +8657,21 @@ fn cmd_install(
             .map(|r| panpak_core::unknown_manifest_keys_in(&r.man_b))
             .unwrap_or_default(),
     });
-    if let Some(sign) = x11_sign(&man) {
+    // Read once: the line below and the isolation lines say the same.
+    let x11 = {
+        let entries = panpak_core::parse_index(&raw_index)
+            .map(|(_, e)| e)
+            .unwrap_or_default();
+        match file.as_mut() {
+            Some(f) => x11_sign(&man, &entries, &mut read_from_package(f, &raw_index)),
+            None => x11_sign(
+                &man,
+                &entries,
+                &mut read_from_store_tree(store.join("trees").join(panpak_core::hex(&ft.root))),
+            ),
+        }
+    };
+    if let Some(sign) = x11 {
         println!(
             "WARNING X11: this app can see the windows of other X11 apps and what you type in them, and control them (not Wayland windows), and it can read what you copy in any app, Wayland apps too, at any time.{}",
             if sign.reads_path() { "" } else { " Abstract-socket isolation will be disabled." }
@@ -8647,7 +8748,7 @@ fn cmd_install(
     if let Some(have) = panpak_core::trust::read(&appdir).filter(|s| s.pin().is_some()) {
         ensure_code!(have.roots.iter().any(|r| r.trim() == key.trim()), ErrorCode::E1004, "key DIFFERS from the pinned key: possible attack or changed author; to change the key the author makes a succession (an update), or you remove the app and install it again");
         ensure_code!(have.recovery.as_deref() == Some(new_trust.recovery.as_str()), ErrorCode::E1004, "the recovery commitment of this package differs from the one this app pinned: only a succession signed by the recovery key changes it");
-        print_isolation(&man);
+        print_isolation(&man, x11);
         print_xdg_dirs(&xdg_found, &xdg_problems);
         // Installing over an installed app is an update: it is told by the revision (an older package, a fork, a package below the floor or of
         // another channel is refused), and new permissions need a yes.
@@ -8749,7 +8850,7 @@ fn cmd_install(
             }
         }
         println!();
-        print_permissions(&man, under_t_without_view(&ft.root, &raw_index));
+        print_permissions(&man, under_t_without_view(&ft.root, &raw_index), x11);
         print_xdg_dirs(&xdg_found, &xdg_problems);
         // The key is for the details when the domain confirms it; without that confirmation it is the only thing that says who this is.
         if confirmed && !first.show_key {
@@ -9592,7 +9693,10 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
                 } else {
                     None
                 };
-                if let Some(line) = x11_sign(&man).and_then(|sign| x11_doctor_line(&man, sign)) {
+                if let Some(line) =
+                    x11_sign(&man, &entries, &mut read_from_store_tree(tree.clone()))
+                        .and_then(|sign| x11_doctor_line(&man, sign))
+                {
                     println!("{line}");
                 }
                 if let Some(line) = converted_own_sandbox_line(&man) {
@@ -12306,6 +12410,10 @@ mod tests {
         assert_eq!(
             x11_doctor_line(&man, Sign::Unreadable),
             Some(format!("{base}; abstract sockets are not isolated: the X11 library of the system could not be read"))
+        );
+        assert_eq!(
+            x11_doctor_line(&man, Sign::AppCopy),
+            Some(format!("{base}; abstract sockets are not isolated: the app carries its own X11 library (libxcb older than 1.16, or a copy that could not be read), which cannot reach the display by its path"))
         );
         man.permissions = None;
         assert_eq!(x11_doctor_line(&man, Sign::ReadsPath), None);

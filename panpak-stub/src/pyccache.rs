@@ -493,7 +493,8 @@ fn command(c: &Compile) -> Result<(Command, OwnedFd)> {
         allow_unfiltered: false,
         home_list: None,
         cameras: Vec::new(),
-        x11_path: None,
+        // No display in the view of the compile (no X11, no network): the scope of abstract sockets stays on (PANPAK-FORMAT.md §9).
+        x11_path: Some(String::new()),
         exec: Vec::new(),
         open: None,
         program: at(&c.python),

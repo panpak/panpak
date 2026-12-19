@@ -242,7 +242,8 @@ fn run_inner(p: &Probe) -> Result<Result<Outcome, String>> {
         allow_unfiltered: false,
         home_list: None,
         cameras: Vec::new(),
-        x11_path: None,
+        // No display in the view of the probe (no X11, its own network namespace): the scope of abstract sockets stays on (PANPAK-FORMAT.md §9).
+        x11_path: Some(String::new()),
         exec: Vec::new(),
         open: None,
         program: plan.place(p.entry),

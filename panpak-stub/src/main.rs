@@ -2133,16 +2133,38 @@ fn build_ruleset(
 }
 
 /// The `x11_path` of an X11 app (`Access::x11_path`), from the `DISPLAY` of the session (PANPAK-FORMAT.md §9), and the line that says why the scope
-/// of abstract sockets is off, if it is.
-fn x11_path_display() -> Option<String> {
+/// of abstract sockets is off, if it is. The sign is the system's and that of every copy of libxcb in the tree (`xcbpath::with_app`).
+fn x11_path_display(tree: &Path, entries: &[Entry]) -> Option<String> {
     let display = std::env::var("DISPLAY").unwrap_or_default();
     let (path, why) = x11_display_choice(&display, || {
-        panpak_core::xcbpath::of_system(&panpak_core::abi::host_libs())
+        let system = panpak_core::xcbpath::of_system(&panpak_core::abi::host_libs());
+        panpak_core::xcbpath::with_app(system, app_signs(tree, entries))
     });
     if let Some(why) = why {
         eprintln!("panpak: abstract sockets are not isolated for this X11 app: {why}");
     }
     path
+}
+
+/// The signs of the copies of libxcb in the tree (`xcbpath::app_copies`), read through `treefs`: a copy that is a link out of the tree, or that cannot be
+/// opened, is unreadable. At most `MAX_APP_COPIES + 1` are read (more count as unreadable anyway).
+fn app_signs(tree: &Path, entries: &[Entry]) -> Vec<panpak_core::xcbpath::Sign> {
+    use panpak_core::xcbpath::{self, Sign};
+    let copies = xcbpath::app_copies(entries);
+    if copies.is_empty() {
+        return Vec::new();
+    }
+    let Ok(t) = panpak_core::treefs::Tree::open(tree) else {
+        return vec![Sign::Unreadable];
+    };
+    copies
+        .iter()
+        .take(xcbpath::MAX_APP_COPIES + 1)
+        .map(|c| {
+            t.open_file(Path::new(c))
+                .map_or(Sign::Unreadable, xcbpath::sign_of_reader)
+        })
+        .collect()
 }
 
 /// No `DISPLAY`: no display to reach, the scope stays on and the library is not read. Else the path form when the system's libxcb reads it and
@@ -3577,7 +3599,7 @@ fn real_main() -> Result<()> {
     };
     let mut access = access_for(&man, &host_dirs, layered)?;
     if man.permissions.as_ref().and_then(|p| p.x11) == Some(true) {
-        access.x11_path = x11_path_display();
+        access.x11_path = x11_path_display(&tree, &entries);
     }
     let granted = xdg_grants(&man, &store, installed_mode, &mut access)?;
     let _ = writable_roots.set(access.rw.clone());

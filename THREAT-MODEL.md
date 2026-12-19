@@ -452,14 +452,18 @@ through a link (unit test of the stub); the paths of a recorded environment comp
 
 **X11 opt-in (`[permissions] x11 = true`)**: default false. Explicit rule for `/tmp/.X11-unix`; `/tmp` is writable (without the view the
 machine's, in the view the folder of the app), so no per-path X11 deny is promised by default. The abstract-socket scope (not the signal
-scope) depends on the system's libxcb (PANPAK-FORMAT.md §9): when it reaches the display by the path of its socket (libxcb 1.16 and later),
-the scope stays on and the runtime gives `DISPLAY` as that path; otherwise it is off, and non-X11 abstract sockets are open too, because
+scope) depends on the system's libxcb and on every copy of libxcb in the tree (PANPAK-FORMAT.md §9): when they all reach the display by the
+path of its socket (libxcb 1.16 and later), the scope stays on and the runtime gives `DISPLAY` as that path; otherwise it is off, and non-X11 abstract sockets are open too, because
 Landlock cannot limit it to the X server alone. Measured with the scope on (`docs/bench-data/libxcb-path-2026-12-19/`): libxcb 1.15
 (Ubuntu 24.04) reaches no form of `DISPLAY`, 1.17.0 (Ubuntu 26.04, Fedora 45) reaches both path forms. The sign is the string `unix:`
 in the file of the library, read as data, because no exported symbol changed between 1.15 and 1.17.0 (the same 676). Its weak point: a
 compiler can write the `strncmp` of five bytes inline and drop the string; then the sign is missing and the scope stays off, as before
 this rule. The opposite, the string in a libxcb that does not read the path, is in no source read; it would leave the app without its
-window, never widen the sandbox. `install`, `doctor <app>` and every start say which case holds.
+window, never widen the sandbox. The copies of the tree are read too because a start script can load them before the system's (the binary
+`AppRun` of appimage-builder puts the folders of the app first in `LD_LIBRARY_PATH`; Cura 5.14 then loads its libxcb 1.15 and, with
+`DISPLAY` as a path, did not start: `docs/bench-data/final-parity-2026-12-19/`). A copy that the index does not name as libxcb (another
+SONAME and another file name) is not read: then the app may fail to reach the display, and gets nothing more. `install`, `doctor <app>` and
+every start say which case holds.
 Proven with real `xdpyinfo` on Xvfb and XWayland: default refused, opt-in works; signals to the parent still denied.
 Warning at install, at every start and in `doctor <app>`: the app can see the windows of the other X11 apps of the same X server and what
 is typed in them, and control them (not Wayland windows), and it can read what is copied in any app, Wayland apps too, at any time.
@@ -958,8 +962,8 @@ Status of the project: pre-beta.
 
 - **KL-1 X11 gives no isolation.** With `x11 = true` the app can read the keys and the
   screen of other windows of the same X server and inject input, and read what is copied in any app, Wayland apps too, at any time
-  (measured on GNOME, §3). When the system's libxcb cannot reach the display by the path of its socket (libxcb before 1.16, as on
-  Ubuntu 24.04, or a library that does not hold the sign of §3), the option also turns off the abstract-socket scope, so non-X11 abstract
+  (measured on GNOME, §3). When the system's libxcb or a copy of libxcb in the tree cannot reach the display by the path of its socket
+  (libxcb before 1.16, as on Ubuntu 24.04 or in Cura 5.14, or a library that does not hold the sign of §3), the option also turns off the abstract-socket scope, so non-X11 abstract
   sockets are open too, also in the isolated view when the app has the network (as with Flatpak and `--share=network`; the session
   manager refuses it without the cookie, §3). The sign can be missing from a libxcb that reads the path (a compiler that writes the
   comparison inline): then the scope stays off, the side of before. Every converted app has `x11` (PANPAK-FORMAT.md §7.9). In practice: use

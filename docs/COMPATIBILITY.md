@@ -112,7 +112,9 @@ The table of the final build replaces these numbers. Known limits that come with
   Opal, JavaFX; Vision, Avalonia). The Electron apps stay on Wayland. Each such app can see and control the other X11 apps and read what
   is copied (THREAT-MODEL.md KL-1).
 - **Cura 5.14** died: its own libxcb is older than 1.16 and does not read `DISPLAY` as a path ("could not connect to display
-  /tmp/.X11-unix/X0"). The parity PR takes `libxcb.so.1` from the system (PANPAK-FORMAT.md §7, list 1a); to be measured.
+  /tmp/.X11-unix/X0"). Its `AppRun` (appimage-builder's) puts the folders of the app first in `LD_LIBRARY_PATH`, so it loads that copy
+  even though list 1a names the system's. The runtime now reads the copies of the tree too (PANPAK-FORMAT.md §9): for Cura the isolation
+  of abstract sockets is off and `DISPLAY` stays as the session gives it; to be measured in the final measure.
 - **LibreOffice 26.8** exits with 81 at its first start, also native from its `AppRun` (it asks to be started again, and the second start
   stays open; Silverblue): the conversion does as the AppImage. A note for those who publish the AppImage: the first start of the profile
   restarts itself through the `AppRun`, which a desktop entry does not do again.

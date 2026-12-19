@@ -1592,7 +1592,8 @@ only: it takes `lib*.so*`, the loader and any file with `.so` in its name. The r
      `libresolv`, `libutil`, `libanl`, `libBrokenLocale`, `libmvec`,
      `libthread_db`, `libcidn`, `libnss_*`), the graphics libraries that must match the driver (`libvulkan`, `libgbm`, `libdrm`, `libdrm_*`,
      `libxcb-dri3`, `libnvidia-*`), `libxcb.so.1` (the X11 client library: the runtime chooses how an app with `x11` reaches the display
-     from the system's copy, §9, so the process uses that copy), and the Wayland client libraries (`libwayland-client`, `libwayland-egl`, `libwayland-cursor`), which the
+     from the system's copy, §9, so the process uses that copy; a start script can still put the folders of the app first, so §9 reads the
+     app's copies too), and the Wayland client libraries (`libwayland-client`, `libwayland-egl`, `libwayland-cursor`), which the
      host's EGL calls into and which must be the same copy in the process (measured: a bundled 1.23 next to a newer host Mesa made
      `eglGetDisplay` fail). Two exceptions, for a package that carries them in its reserved folders: the glibc family of `.panpak/glibc/` and the
      Wayland family of `.panpak/wayland/` follow §7.7, which chooses one side for the whole family, so that the process still has one copy.
@@ -2512,15 +2513,20 @@ kernel 6.7), erofs mounts.
 
 `[permissions].x11` is optional, default false. With `true` the runtime adds the explicit rule for `/tmp/.X11-unix` (also ResolveUnix if
 supported), and the `AbstractUnixSocket` scope depends on the X11 library of the system:
-- when the system's `libxcb.so.1` reaches the display by the path of its socket (libxcb 1.16 and later), the scope stays on and the runtime
-  sets `DISPLAY` to that path, `/tmp/.X11-unix/X<n>`, for a local display `:<n>` or `:<n>.0`. The sign is read from
+- when the system's `libxcb.so.1` and every copy of `libxcb.so.1` in the tree reach the display by the path of its socket (libxcb 1.16 and
+  later), the scope stays on and the runtime sets `DISPLAY` to that path, `/tmp/.X11-unix/X<n>`, for a local display `:<n>` or `:<n>.0`. The sign is read from
   the file, never by running it: the bytes `unix:` with a NUL byte before and after, which libxcb holds since 1.16 for the form `unix:<path>`
   (1.15 has none); the file is read as data, at most 16 MiB (`docs/bench-data/libxcb-path-2026-12-19/`: with the scope on, 1.15 reaches no
-  form, 1.17.0 reaches both path forms);
+  form, 1.17.0 reaches both path forms). The copies of the tree are the files that the signed index (§4) lists with the SONAME
+  `libxcb.so.1`, or whose name is `libxcb.so.1` or begins with `libxcb.so.1.`, read through the tree, at most 16 of them: a start script
+  can put the folders of the app before the system's in `LD_LIBRARY_PATH` (the binary `AppRun` of appimage-builder does), and the process
+  then loads the app's copy (Cura 5.14: libxcb 1.15, which with `DISPLAY` as a path does not start, `docs/bench-data/final-parity-2026-12-19/`);
 - when the session has no `DISPLAY` there is no display to reach: the scope stays on, `DISPLAY` stays unset and the library is not read;
-- otherwise (no sign, a file that cannot be read, no `libxcb.so.1` on the system, or a `DISPLAY` that is not a local display) the scope is
-  not applied, as before: libxcb 1.15 tries the abstract socket first and stops on the error of Landlock. `install` cannot know the
-  `DISPLAY` of a later start: it says what the library allows.
+- otherwise (no sign, a file that cannot be read, no `libxcb.so.1` on the system, a copy of the tree without the sign or that cannot be
+  read, more than 16 copies, or a `DISPLAY` that is not a local display) the scope is not applied, as before: libxcb 1.15 tries the
+  abstract socket first and stops on the error of Landlock. `install` cannot know the `DISPLAY` of a later start: it says what the
+  libraries allow; where the files of the version cannot be read yet (an update before its download), the copies count as unreadable, so a
+  line never says that the scope stays on without having read them.
 The signal scope stays active in both cases. `install`, `doctor <app>` and every start say which case holds, and `install` adds
 "Abstract-socket isolation will be disabled." only in the second. `install`, every start and `doctor <app>` MUST say that the app can see
 the windows of the other X11 apps of the same X server and what is typed in them, and control them, and that it can read what is copied in
