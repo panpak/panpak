@@ -2133,12 +2133,15 @@ fn build_ruleset(
 }
 
 /// The `x11_path` of an X11 app (`Access::x11_path`), from the `DISPLAY` of the session (PANPAK-FORMAT.md §9), and the line that says why the scope
-/// of abstract sockets is off, if it is. The sign is the system's and that of every copy of libxcb in the tree (`xcbpath::with_app`).
+/// of abstract sockets is off, if it is. The sign is the system's and that of every copy of libxcb in the tree (`app_sign`).
 fn x11_path_display(tree: &Path, entries: &[Entry]) -> Option<String> {
     let display = std::env::var("DISPLAY").unwrap_or_default();
     let (path, why) = x11_display_choice(&display, || {
-        let system = panpak_core::xcbpath::of_system(&panpak_core::abi::host_libs());
-        panpak_core::xcbpath::with_app(system, app_signs(tree, entries))
+        app_sign(
+            panpak_core::xcbpath::of_system(&panpak_core::abi::host_libs()),
+            tree,
+            entries,
+        )
     });
     if let Some(why) = why {
         eprintln!("panpak: abstract sockets are not isolated for this X11 app: {why}");
@@ -2146,25 +2149,23 @@ fn x11_path_display(tree: &Path, entries: &[Entry]) -> Option<String> {
     path
 }
 
-/// The signs of the copies of libxcb in the tree (`xcbpath::app_copies`), read through `treefs`: a copy that is a link out of the tree, or that cannot be
-/// opened, is unreadable. At most `MAX_APP_COPIES + 1` are read (more count as unreadable anyway).
-fn app_signs(tree: &Path, entries: &[Entry]) -> Vec<panpak_core::xcbpath::Sign> {
+/// The sign for the app (`xcbpath::for_app`): the copies of libxcb in the tree are read through `treefs` only when the system's library has the sign,
+/// one at a time, at most `MAX_APP_COPIES`; a copy that is a link out of the tree, a folder or a file that cannot be opened is unreadable.
+fn app_sign(
+    system: panpak_core::xcbpath::Sign,
+    tree: &Path,
+    entries: &[Entry],
+) -> panpak_core::xcbpath::Sign {
     use panpak_core::xcbpath::{self, Sign};
     let copies = xcbpath::app_copies(entries);
-    if copies.is_empty() {
-        return Vec::new();
-    }
-    let Ok(t) = panpak_core::treefs::Tree::open(tree) else {
-        return vec![Sign::Unreadable];
-    };
-    copies
-        .iter()
-        .take(xcbpath::MAX_APP_COPIES + 1)
-        .map(|c| {
-            t.open_file(Path::new(c))
-                .map_or(Sign::Unreadable, xcbpath::sign_of_reader)
-        })
-        .collect()
+    let t = (system.reads_path() && !copies.is_empty())
+        .then(|| panpak_core::treefs::Tree::open(tree).ok())
+        .flatten();
+    xcbpath::for_app(system, &copies, |c| {
+        t.as_ref()
+            .and_then(|t| t.open_file(Path::new(c)).ok())
+            .map_or(Sign::Unreadable, xcbpath::sign_of_reader)
+    })
 }
 
 /// No `DISPLAY`: no display to reach, the scope stays on and the library is not read. Else the path form when the system's libxcb reads it and
@@ -5422,6 +5423,58 @@ fn run_inner(fd: i32) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_copies_of_libxcb_in_the_tree_are_read_through_the_tree() {
+        use super::*;
+        use panpak_core::xcbpath::{Sign, MAX_APP_COPIES};
+        let dir =
+            std::env::temp_dir().join(format!("panpak-stub-xcbcopies-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let tree = dir.join("tree");
+        std::fs::create_dir_all(tree.join("lib")).unwrap();
+        std::fs::write(dir.join("outside.so"), b"\0unix:\0").unwrap();
+        std::fs::write(tree.join("lib/new.so"), b"\0unix:\0").unwrap();
+        std::fs::write(tree.join("lib/old.so"), b"\0unix\0").unwrap();
+        std::os::unix::fs::symlink("../../outside.so", tree.join("lib/out.so")).unwrap();
+        let copy = |p: &str| Entry {
+            path: PathBuf::from(p),
+            mode: 0o644,
+            kind: Kind::File { chunks: vec![] },
+            info: panpak_core::FileInfo {
+                soname: Some("libxcb.so.1".into()),
+                ..Default::default()
+            },
+        };
+        let sign = |ps: &[&str]| {
+            app_sign(
+                Sign::ReadsPath,
+                &tree,
+                &ps.iter().map(|p| copy(p)).collect::<Vec<_>>(),
+            )
+        };
+        // A copy with the sign keeps the scope; one without it, one that leads out of the tree, or one that is missing turn it off.
+        assert_eq!(sign(&["lib/new.so"]), Sign::ReadsPath);
+        assert_eq!(sign(&["lib/new.so", "lib/old.so"]), Sign::AppCopy);
+        assert_eq!(sign(&["lib/out.so"]), Sign::AppCopy);
+        assert_eq!(sign(&["lib/missing.so"]), Sign::AppCopy);
+        // More copies than the bound: off, even when each has the sign.
+        let many: Vec<String> = (0..=MAX_APP_COPIES)
+            .map(|i| format!("lib/n{i}.so"))
+            .collect();
+        for p in &many {
+            std::fs::write(tree.join(p), b"\0unix:\0").unwrap();
+        }
+        let refs: Vec<&str> = many.iter().map(String::as_str).collect();
+        assert_eq!(sign(&refs[..MAX_APP_COPIES]), Sign::ReadsPath);
+        assert_eq!(sign(&refs), Sign::AppCopy);
+        // Without the system's sign the tree is not opened: a tree that does not exist gives the system's sign.
+        assert_eq!(
+            app_sign(Sign::NoSign, &dir.join("absent"), &[copy("lib/new.so")]),
+            Sign::NoSign
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn the_scope_of_an_x11_app_follows_display_and_the_library_of_the_system() {
         use panpak_core::xcbpath::Sign;

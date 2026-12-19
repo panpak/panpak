@@ -2518,15 +2518,17 @@ supported), and the `AbstractUnixSocket` scope depends on the X11 library of the
   the file, never by running it: the bytes `unix:` with a NUL byte before and after, which libxcb holds since 1.16 for the form `unix:<path>`
   (1.15 has none); the file is read as data, at most 16 MiB (`docs/bench-data/libxcb-path-2026-12-19/`: with the scope on, 1.15 reaches no
   form, 1.17.0 reaches both path forms). The copies of the tree are the files that the signed index (§4) lists with the SONAME
-  `libxcb.so.1`, or whose name is `libxcb.so.1` or begins with `libxcb.so.1.`, read through the tree, at most 16 of them: a start script
+  `libxcb.so.1`, or whose name is `libxcb.so.1` or begins with `libxcb.so.1.`, read through the tree one at a time (with more than 16 of
+  them none is read and the scope is off): a start script
   can put the folders of the app before the system's in `LD_LIBRARY_PATH` (the binary `AppRun` of appimage-builder does), and the process
   then loads the app's copy (Cura 5.14: libxcb 1.15, which with `DISPLAY` as a path does not start, `docs/bench-data/final-parity-2026-12-19/`);
 - when the session has no `DISPLAY` there is no display to reach: the scope stays on, `DISPLAY` stays unset and the library is not read;
 - otherwise (no sign, a file that cannot be read, no `libxcb.so.1` on the system, a copy of the tree without the sign or that cannot be
   read, more than 16 copies, or a `DISPLAY` that is not a local display) the scope is not applied, as before: libxcb 1.15 tries the
   abstract socket first and stops on the error of Landlock. `install` cannot know the `DISPLAY` of a later start: it says what the
-  libraries allow; where the files of the version cannot be read yet (an update before its download), the copies count as unreadable, so a
-  line never says that the scope stays on without having read them.
+  libraries allow; where the files of the version cannot be read yet (an install from an address or an update, before the download), the
+  copies count as unreadable, and so does an index that cannot be read, so a line never says that the scope stays on without having read
+  them.
 The signal scope stays active in both cases. `install`, `doctor <app>` and every start say which case holds, and `install` adds
 "Abstract-socket isolation will be disabled." only in the second. `install`, every start and `doctor <app>` MUST say that the app can see
 the windows of the other X11 apps of the same X server and what is typed in them, and control them, and that it can read what is copied in
@@ -2785,8 +2787,8 @@ start that `PIPEWIRE_REMOTE` gives; a name without it is a plain local service).
 sound and video system of your session directly", once however many such entries there are, and not as a plain local service; an update
 that adds it counts it as new.
 The runtime reports the active layers (`panpak doctor`, `install`, `update`). Abstract Unix sockets are
-not hidden by the view; they are blocked only by the Landlock scope, which `x11 = true` turns off when the system's libxcb cannot reach the
-display by its path (§9).
+not hidden by the view; they are blocked only by the Landlock scope, which `x11 = true` turns off when the system's libxcb, or a copy of
+libxcb in the tree, cannot reach the display by its path (§9).
 The outer runtime verifies the package; the inner one, which Landlock then restricts, receives the
 decisions of the outer one and does not verify the package again (THREAT-MODEL.md §3).
 

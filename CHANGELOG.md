@@ -7,11 +7,12 @@
     an `AppRun` needs `--entry`. The rules that chose another start (the program of `Exec=`, a script next to `<name>.bin`, an `AppRun` that runs
     `systemd-run`) are gone. In the view of a conversion `systemd-run` is a small script of the runtime that runs the command in place.
   - Every conversion gets `x11`, with `QT_QPA_PLATFORM=wayland;xcb` and `SDL_VIDEODRIVER=wayland,x11`: the toolkit chooses as outside Panpak.
-    Nothing of the tree is read for X11 any more.
+    Nothing of the tree is read to choose the toolkit any more.
   - X11 keeps the isolation of abstract sockets when the system's libxcb reaches the display by its path (libxcb 1.16 and later): the runtime
     gives `DISPLAY` as `/tmp/.X11-unix/X<n>`. With an older libxcb (Ubuntu 24.04) the isolation is off for apps with X11, as before; `install`,
-    `doctor <app>` and every start say which case holds. `libxcb.so.1` always comes from the system; the copies of `libxcb.so.1` in the tree
-    are read too, because a start script can load them first (Cura 5.14's): one without the sign turns the isolation off for that app.
+    `doctor <app>` and every start say which case holds. The farm gives the system's `libxcb.so.1`, but a start script can load the app's
+    copy first (Cura 5.14's does), so the copies of `libxcb.so.1` in the tree are read too: one without the sign turns the isolation off
+    for that app.
   - The X11 texts add that the app can read what is copied in any app, Wayland apps too, at any time (measured on GNOME).
   - A static `AppRun` starts without `LD_LIBRARY_PATH` (bauh 0.10.7); an interpreter in a folder that the app writes (`/tmp`, `/dev/shm`, a
     home) is rewritten to the loader of the farm.

@@ -463,7 +463,9 @@ window, never widen the sandbox. The copies of the tree are read too because a s
 `AppRun` of appimage-builder puts the folders of the app first in `LD_LIBRARY_PATH`; Cura 5.14 then loads its libxcb 1.15 and, with
 `DISPLAY` as a path, did not start: `docs/bench-data/final-parity-2026-12-19/`). A copy that the index does not name as libxcb (another
 SONAME and another file name) is not read: then the app may fail to reach the display, and gets nothing more. `install`, `doctor <app>` and
-every start say which case holds.
+every start say which case holds. An update that adds a copy without the sign turns the scope off with no question: `x11` was already
+granted, the permission screen never promises the scope to an app with `x11`, and the update prints its isolation lines before the
+download, when the copies cannot be read yet (they count as unreadable there); the start and `doctor <app>` say it afterwards.
 Proven with real `xdpyinfo` on Xvfb and XWayland: default refused, opt-in works; signals to the parent still denied.
 Warning at install, at every start and in `doctor <app>`: the app can see the windows of the other X11 apps of the same X server and what
 is typed in them, and control them (not Wayland windows), and it can read what is copied in any app, Wayland apps too, at any time.

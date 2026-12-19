@@ -873,7 +873,7 @@ fn cmd_update(
         if !quiet {
             let x11 = x11_sign(
                 &man,
-                &entries,
+                Some(&entries),
                 &mut read_from_store_tree(store.join("trees").join(&root_hex)),
             );
             print_isolation(&man, x11);
@@ -1270,10 +1270,10 @@ fn cmd_apply(
         }
         let new_entries = panpak_core::parse_index(&new.raw_index)
             .map(|(_, e)| e)
-            .unwrap_or_default();
+            .ok();
         let x11 = x11_sign(
             man,
-            &new_entries,
+            new_entries.as_deref(),
             &mut read_from_store_tree(store.join("trees").join(&new_root)),
         );
         print_isolation(man, x11);
@@ -5746,30 +5746,39 @@ fn has_x11(man: &panpak_core::Manifest) -> bool {
 }
 
 /// The sign for an app with the `x11` permission (PANPAK-FORMAT.md §9), as the stub reads it: the system's libxcb, then every copy of libxcb in the
-/// tree (`entries`, `xcbpath::app_copies`), whose bytes `read` gives. A copy that `read` cannot give (the files of the version are not here yet) counts as
-/// unreadable: a line never says that the scope stays on without having read every copy. `None` for an app without the permission.
+/// tree (`entries`, `xcbpath::app_copies`), whose bytes `read` gives (`x11_sign_of`). `None` for an app without the permission.
 fn x11_sign(
     man: &panpak_core::Manifest,
-    entries: &[panpak_core::Entry],
+    entries: Option<&[panpak_core::Entry]>,
     read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
 ) -> Option<panpak_core::xcbpath::Sign> {
-    use panpak_core::xcbpath::{self, Sign};
     has_x11(man).then(|| {
-        let system = xcbpath::of_system(&panpak_core::abi::host_libs());
-        if !system.reads_path() {
-            return system;
-        }
-        let copies = xcbpath::app_copies(entries);
-        xcbpath::with_app(
-            system,
-            copies
-                .iter()
-                .take(xcbpath::MAX_APP_COPIES + 1)
-                .map(|c| match read(c) {
-                    Some(b) if b.len() as u64 <= xcbpath::MAX_SIZE => xcbpath::sign_of_bytes(&b),
-                    _ => Sign::Unreadable,
-                }),
+        x11_sign_of(
+            panpak_core::xcbpath::of_system(&panpak_core::abi::host_libs()),
+            entries,
+            read,
         )
+    })
+}
+
+/// `x11_sign` from the system's sign. A copy that `read` cannot give (the files of the version are not here yet) or that is larger than
+/// `xcbpath::MAX_SIZE` counts as unreadable, and an index that could not be read (`entries` is `None`) as a copy without the sign: a line never
+/// says that the scope stays on without having read every copy.
+fn x11_sign_of(
+    system: panpak_core::xcbpath::Sign,
+    entries: Option<&[panpak_core::Entry]>,
+    read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+) -> panpak_core::xcbpath::Sign {
+    use panpak_core::xcbpath::{self, Sign};
+    if !system.reads_path() {
+        return system;
+    }
+    let Some(entries) = entries else {
+        return Sign::AppCopy;
+    };
+    xcbpath::for_app(system, &xcbpath::app_copies(entries), |c| match read(c) {
+        Some(b) if b.len() as u64 <= xcbpath::MAX_SIZE => xcbpath::sign_of_bytes(&b),
+        _ => Sign::Unreadable,
     })
 }
 
@@ -8232,16 +8241,16 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
     let x11 = {
         let entries = panpak_core::parse_index(&opened.raw_index)
             .map(|(_, e)| e)
-            .unwrap_or_default();
+            .ok();
         if opened.is_record {
             let tree = store_dir()?
                 .join("trees")
                 .join(panpak_core::hex(&opened.footer.root));
-            x11_sign(&man, &entries, &mut read_from_store_tree(tree))
+            x11_sign(&man, entries.as_deref(), &mut read_from_store_tree(tree))
         } else {
             x11_sign(
                 &man,
-                &entries,
+                entries.as_deref(),
                 &mut read_from_package(&mut opened.file, &raw),
             )
         }
@@ -8659,14 +8668,16 @@ fn cmd_install(
     });
     // Read once: the line below and the isolation lines say the same.
     let x11 = {
-        let entries = panpak_core::parse_index(&raw_index)
-            .map(|(_, e)| e)
-            .unwrap_or_default();
+        let entries = panpak_core::parse_index(&raw_index).map(|(_, e)| e).ok();
         match file.as_mut() {
-            Some(f) => x11_sign(&man, &entries, &mut read_from_package(f, &raw_index)),
+            Some(f) => x11_sign(
+                &man,
+                entries.as_deref(),
+                &mut read_from_package(f, &raw_index),
+            ),
             None => x11_sign(
                 &man,
-                &entries,
+                entries.as_deref(),
                 &mut read_from_store_tree(store.join("trees").join(panpak_core::hex(&ft.root))),
             ),
         }
@@ -9693,9 +9704,12 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
                 } else {
                     None
                 };
-                if let Some(line) =
-                    x11_sign(&man, &entries, &mut read_from_store_tree(tree.clone()))
-                        .and_then(|sign| x11_doctor_line(&man, sign))
+                if let Some(line) = x11_sign(
+                    &man,
+                    Some(&entries),
+                    &mut read_from_store_tree(tree.clone()),
+                )
+                .and_then(|sign| x11_doctor_line(&man, sign))
                 {
                     println!("{line}");
                 }
@@ -12392,6 +12406,94 @@ mod tests {
     }
 
     #[test]
+    fn the_x11_sign_reads_every_copy_and_never_says_more_than_it_read() {
+        use panpak_core::xcbpath::{Sign, MAX_SIZE};
+        let copy = |p: &str| panpak_core::Entry {
+            path: PathBuf::from(p),
+            mode: 0o644,
+            kind: panpak_core::Kind::File { chunks: vec![] },
+            info: panpak_core::FileInfo {
+                soname: Some("libxcb.so.1".into()),
+                ..Default::default()
+            },
+        };
+        let entries = vec![copy("a/libxcb.so.1.1.0"), copy("b/libxcb.so.1.1.0")];
+        let new = b"\0unix:\0".to_vec();
+        let mut both_new = |_: &str| Some(new.clone());
+        assert_eq!(
+            x11_sign_of(Sign::ReadsPath, Some(&entries), &mut both_new),
+            Sign::ReadsPath
+        );
+        // One copy without the sign, one that cannot be read, one larger than the bound: off.
+        let mut one_old = |p: &str| {
+            Some(if p.starts_with('b') {
+                b"\0unix\0".to_vec()
+            } else {
+                new.clone()
+            })
+        };
+        assert_eq!(
+            x11_sign_of(Sign::ReadsPath, Some(&entries), &mut one_old),
+            Sign::AppCopy
+        );
+        let mut none = |_: &str| None;
+        assert_eq!(
+            x11_sign_of(Sign::ReadsPath, Some(&entries), &mut none),
+            Sign::AppCopy
+        );
+        let mut big = |_: &str| {
+            let mut b = new.clone();
+            b.resize(MAX_SIZE as usize + 1, 0);
+            Some(b)
+        };
+        assert_eq!(
+            x11_sign_of(Sign::ReadsPath, Some(&entries), &mut big),
+            Sign::AppCopy
+        );
+        // An index that could not be read: off. No copy: on.
+        assert_eq!(
+            x11_sign_of(Sign::ReadsPath, None, &mut both_new),
+            Sign::AppCopy
+        );
+        assert_eq!(
+            x11_sign_of(Sign::ReadsPath, Some(&[]), &mut none),
+            Sign::ReadsPath
+        );
+        // Without the system's sign nothing is read.
+        let mut never = |_: &str| -> Option<Vec<u8>> { panic!("read without the system's sign") };
+        assert_eq!(
+            x11_sign_of(Sign::NoSign, Some(&entries), &mut never),
+            Sign::NoSign
+        );
+    }
+
+    #[test]
+    fn a_tree_of_the_store_is_read_only_when_complete_and_inside_it() {
+        use panpak_core::xcbpath::MAX_SIZE;
+        let dir =
+            std::env::temp_dir().join(format!("panpak-x11-store-tree-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let tree = dir.join("tree");
+        fs::create_dir_all(&tree).unwrap();
+        fs::write(dir.join("outside"), b"\0unix:\0").unwrap();
+        fs::write(tree.join("lib.so"), b"\0unix:\0").unwrap();
+        std::os::unix::fs::symlink("../outside", tree.join("out.so")).unwrap();
+        fs::File::create(tree.join("big.so"))
+            .unwrap()
+            .set_len(MAX_SIZE + 10)
+            .unwrap();
+        // Not complete: nothing is read.
+        assert_eq!(read_from_store_tree(tree.clone())("lib.so"), None);
+        fs::write(tree.join(".complete"), b"").unwrap();
+        let mut read = read_from_store_tree(tree.clone());
+        assert_eq!(read("lib.so").as_deref(), Some(&b"\0unix:\0"[..]));
+        // A link out of the tree is not followed; a large file is read only one byte past the bound.
+        assert_eq!(read("out.so"), None);
+        assert_eq!(read("big.so").map(|b| b.len() as u64), Some(MAX_SIZE + 1));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn doctor_names_the_x11_permission() {
         let mut man: panpak_core::Manifest = toml::from_str(
             "[app]\nid = \"org.example.a\"\nname = \"A\"\nversion = \"1\"\nentry = \"a\"\n[permissions]\nx11 = true\n",
@@ -12413,7 +12515,7 @@ mod tests {
         );
         assert_eq!(
             x11_doctor_line(&man, Sign::AppCopy),
-            Some(format!("{base}; abstract sockets are not isolated: the app carries its own X11 library (libxcb older than 1.16, or a copy that could not be read), which cannot reach the display by its path"))
+            Some(format!("{base}; abstract sockets are not isolated: the app carries its own X11 library (libxcb), and not every copy of it shows that it reaches the display by its path (older than 1.16, unreadable, or more than 16 copies)"))
         );
         man.permissions = None;
         assert_eq!(x11_doctor_line(&man, Sign::ReadsPath), None);

@@ -13,7 +13,7 @@
 //!
 //! The app may load its own copy instead: a converted app starts from its `AppRun`, and an `AppRun` can put the folders of the app before the
 //! system's in `LD_LIBRARY_PATH` (the binary `AppRun` of appimage-builder does: Cura 5.14 then loads its libxcb, older than 1.16). So every copy of
-//! `libxcb.so.1` in the tree must have the sign too (`app_copies`, `with_app`); otherwise the scope is off for that app, as without the sign.
+//! `libxcb.so.1` in the tree must have the sign too (`app_copies`, `for_app`); otherwise the scope is off for that app, as without the sign.
 use std::{collections::HashMap, fs::File, io::Read, path::Path, path::PathBuf};
 
 /// The library whose file is read.
@@ -22,7 +22,7 @@ pub const SONAME: &str = "libxcb.so.1";
 /// A larger file is not read (libxcb is under 200 KiB): taken as unreadable.
 pub const MAX_SIZE: u64 = 16 << 20;
 
-/// More copies of libxcb in one tree are not read: the app's copies are taken as unreadable.
+/// With more copies of libxcb in one tree none is read: the scope is off for that app.
 pub const MAX_APP_COPIES: usize = 16;
 
 /// The string `unix:` alone: a NUL byte before and after.
@@ -39,7 +39,8 @@ pub enum Sign {
     Unreadable,
     /// The system has no `libxcb.so.1`: the scope is off for X11 apps.
     NoLibrary,
-    /// A copy of `libxcb.so.1` in the tree of the app has no sign or cannot be read: the scope is off for that app.
+    /// A copy of `libxcb.so.1` in the tree of the app has no sign or cannot be read, or the tree has more than `MAX_APP_COPIES`: the scope is off for
+    /// that app.
     AppCopy,
 }
 
@@ -55,7 +56,7 @@ impl Sign {
             Sign::NoSign => "the X11 library of the system (libxcb older than 1.16) cannot reach the display by its path",
             Sign::Unreadable => "the X11 library of the system could not be read",
             Sign::NoLibrary => "the system has no X11 library (libxcb)",
-            Sign::AppCopy => "the app carries its own X11 library (libxcb older than 1.16, or a copy that could not be read), which cannot reach the display by its path",
+            Sign::AppCopy => "the app carries its own X11 library (libxcb), and not every copy of it shows that it reaches the display by its path (older than 1.16, unreadable, or more than 16 copies)",
         }
     }
 }
@@ -106,18 +107,21 @@ pub fn app_copies(entries: &[crate::Entry]) -> Vec<String> {
     out
 }
 
-/// The sign for an app: the system's, then each copy of the tree (`app_copies`, read by the caller). More than `MAX_APP_COPIES` copies count as
-/// unreadable.
-pub fn with_app(system: Sign, copies: impl IntoIterator<Item = Sign>) -> Sign {
+/// The sign for an app: the system's first (without its sign no copy is read), then the copies of the tree (`app_copies`) in order, each read by
+/// `read` (the caller's reader, which gives `Unreadable` for a copy it cannot read); the first copy without the sign stops the reading. With more
+/// than `MAX_APP_COPIES` copies none is read.
+pub fn for_app(system: Sign, copies: &[String], mut read: impl FnMut(&str) -> Sign) -> Sign {
     if !system.reads_path() {
         return system;
     }
-    for (i, s) in copies.into_iter().enumerate() {
-        if i >= MAX_APP_COPIES || !s.reads_path() {
-            return Sign::AppCopy;
-        }
+    if copies.len() > MAX_APP_COPIES {
+        return Sign::AppCopy;
     }
-    Sign::ReadsPath
+    if copies.iter().all(|c| read(c).reads_path()) {
+        Sign::ReadsPath
+    } else {
+        Sign::AppCopy
+    }
 }
 
 /// The sign of the system's libxcb, from the map of the system's libraries (`abi::host_libs`).
@@ -246,27 +250,39 @@ mod tests {
     #[test]
     fn a_copy_of_the_tree_without_the_sign_turns_the_scope_off() {
         use Sign::*;
-        // The system first: without its sign the app's copies do not matter.
-        assert_eq!(with_app(NoSign, [ReadsPath]), NoSign);
-        assert_eq!(with_app(NoLibrary, []), NoLibrary);
+        let names = |n: usize| (0..n).map(|i| format!("c{i}")).collect::<Vec<_>>();
+        // Each copy's sign by its name, and how many were read.
+        let run = |system: Sign, copies: &[String], signs: &[Sign]| {
+            let mut read = 0;
+            let s = for_app(system, copies, |c| {
+                read += 1;
+                signs[c[1..].parse::<usize>().unwrap()]
+            });
+            (s, read)
+        };
+        // The system first: without its sign no copy is read.
+        assert_eq!(run(NoSign, &names(1), &[ReadsPath]), (NoSign, 0));
+        assert_eq!(run(NoLibrary, &[], &[]), (NoLibrary, 0));
         // No copy, or every copy with the sign: the scope stays on.
-        assert_eq!(with_app(ReadsPath, []), ReadsPath);
-        assert_eq!(with_app(ReadsPath, [ReadsPath, ReadsPath]), ReadsPath);
-        // A copy without the sign (Cura 5.14: libxcb 1.15 in usr/lib/x86_64-linux-gnu) or that cannot be read: off.
-        assert_eq!(with_app(ReadsPath, [ReadsPath, NoSign]), AppCopy);
-        assert_eq!(with_app(ReadsPath, [Unreadable]), AppCopy);
+        assert_eq!(run(ReadsPath, &[], &[]), (ReadsPath, 0));
+        assert_eq!(run(ReadsPath, &names(2), &[ReadsPath; 2]), (ReadsPath, 2));
+        // A copy without the sign (Cura 5.14: libxcb 1.15 in usr/lib/x86_64-linux-gnu) or that cannot be read: off, and the reading stops there.
         assert_eq!(
-            with_app(ReadsPath, [sign_of_bytes(b"\0unix\0/tmp/.X11-unix/X\0")]),
-            AppCopy
+            run(ReadsPath, &names(3), &[NoSign, ReadsPath, ReadsPath]),
+            (AppCopy, 1)
         );
-        // Too many copies: off.
+        assert_eq!(run(ReadsPath, &names(1), &[Unreadable]), (AppCopy, 1));
+        let old = sign_of_bytes(b"\0unix\0/tmp/.X11-unix/X\0");
+        assert_eq!(run(ReadsPath, &names(1), &[old]), (AppCopy, 1));
+        // Too many copies: off, and none is read.
+        let many = vec![ReadsPath; MAX_APP_COPIES + 1];
         assert_eq!(
-            with_app(ReadsPath, vec![ReadsPath; MAX_APP_COPIES]),
-            ReadsPath
+            run(ReadsPath, &names(MAX_APP_COPIES), &many),
+            (ReadsPath, MAX_APP_COPIES)
         );
         assert_eq!(
-            with_app(ReadsPath, vec![ReadsPath; MAX_APP_COPIES + 1]),
-            AppCopy
+            run(ReadsPath, &names(MAX_APP_COPIES + 1), &many),
+            (AppCopy, 0)
         );
     }
 
