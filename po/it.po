@@ -62,7 +62,7 @@ msgstr "Vi può mostrare un'icona e un menu, e vede quali icone ci sono."
 msgid "It can show messages in the notification area of your desktop, also while it works in the background."
 msgstr "Può mostrare messaggi nell'area di notifica del tuo desktop, anche mentre lavora in secondo piano."
 
-msgid "It can talk to every service of your session, also to start programs and to read what other apps publish. The sandbox does not isolate it any more."
+msgid "It can talk to every service of your session, also to start programs and to read what other apps publish. Panpak no longer isolates it."
 msgstr "Può parlare con ogni servizio della tua sessione, anche per avviare programmi e leggere ciò che le altre app pubblicano. Panpak non la isola più."
 
 msgid "It can use the sound system of your session: play sounds, record from the microphone, and capture what other apps are playing. Through the sound system it can also add components that run outside the protection of Panpak."
@@ -742,7 +742,7 @@ msgstr "Tornato a {name} {old}. I tuoi documenti non sono toccati; le impostazio
 msgid "Can access network locations, shared folders and connected drives through your system's file services. This lets it read and modify any of your files."
 msgstr "Può accedere a posizioni di rete, cartelle condivise e unità collegate tramite i servizi di file del tuo sistema. Così può leggere e modificare tutti i tuoi file."
 
-msgid "The file services of your system (GVfs) open network locations, shared folders and drives for the app, outside its sandbox: what they can reach, the app can reach."
+msgid "The file services of your system (GVfs) open network locations, shared folders and drives for the app, outside its isolation: what they reach, the app reaches."
 msgstr "I servizi di file del tuo sistema (GVfs) aprono per l'app posizioni di rete, cartelle condivise e unità, fuori dal suo isolamento: ciò che raggiungono loro, lo raggiunge l'app."
 
 msgid "it reaches your files through the file services of your system"

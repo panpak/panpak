@@ -195,7 +195,7 @@ below is printed by `panpak permissions --markdown`, and a test fails when it is
 | Level | What the app may do | What it means |
 |---|---|---|
 | \[!!!\] Not isolated | Asks to run with full access to the computer, like a normally installed program. You will be asked at its first start. |  |
-| \[!!!\] Not isolated | Use the message bus of your whole desktop | It can talk to every service of your session, also to start programs and to read what other apps publish. The sandbox does not isolate it any more. |
+| \[!!!\] Not isolated | Use the message bus of your whole desktop | It can talk to every service of your session, also to start programs and to read what other apps publish. Panpak no longer isolates it. |
 | \[!!\] High risk | See the windows of other X11 apps and what you type in them, and control them (X11) | X11 has no walls between X11 apps: this app can read the windows of the other X11 apps and what you type in them, and control them. Wayland windows are not seen. |
 | \[!!\] High risk | Use the sound and video system of your session directly | It can see and record every sound and video stream of your session, including the cameras and the screens that other apps share, without asking. |
 | \[!!\] High risk | Read, change and delete everything in your home folder | The whole home folder is open to it, with your documents, settings and everything other programs keep there. |
@@ -217,7 +217,7 @@ below is printed by `panpak permissions --markdown`, and a test fails when it is
 | \[!\] Attention | Read *x* in your home folder | A place in your home folder that belongs to you, not to the app, is open to it for reading. The app cannot change it. |
 | \[!\] Attention | Read the disks you connect and the shared folders of the system |  |
 | \[!\] Attention | Talk to the local service *x* | It can connect to this Unix socket, and so to the program that listens on it. |
-| \[!!\] High risk | Can access network locations, shared folders and connected drives through your system's file services. This lets it read and modify any of your files. | The file services of your system (GVfs) open network locations, shared folders and drives for the app, outside its sandbox: what they can reach, the app can reach. |
+| \[!!\] High risk | Can access network locations, shared folders and connected drives through your system's file services. This lets it read and modify any of your files. | The file services of your system (GVfs) open network locations, shared folders and drives for the app, outside its isolation: what they reach, the app reaches. |
 | \[!\] Attention | Be told when devices are plugged in or removed (*x*) | It receives the notices that the system sends about devices that come and go, with their names and numbers. |
 | \[!\] Attention | Can access the camera without requiring additional confirmation each time it is used. | If a virtual camera (such as OBS's) stops while this app is open, this app can take its place for the other apps. |
 | \[!\] Attention | Can protect the web pages it opens, isolating them from the rest of the app and of the computer. | To do this, the app needs to create separate spaces for users, processes and network connections, and keep its processes confined to a limited part of the system. To allow this, Panpak enables certain system features that it normally keeps disabled. |
