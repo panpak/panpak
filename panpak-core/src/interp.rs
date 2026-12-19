@@ -228,6 +228,47 @@ pub fn relative_to_farm(
     })
 }
 
+/// The folders that an app writes in the isolated view, under which an interpreter names a loader that the app itself puts there: the temporary folders and
+/// the home (`/var/home` on Fedora Atomic). The view does not run a file written there (W^X, PANPAK-FORMAT.md §3.1.8).
+pub const WRITABLE_FOLDERS: &[&str] = &[
+    "/tmp/",
+    "/var/tmp/",
+    "/dev/shm/",
+    "/home/",
+    "/var/home/",
+    "/root/",
+];
+
+/// For `convert`: a program whose interpreter is an absolute path under one of `WRITABLE_FOLDERS` gets the entry `loader` of the farm (`to`, shorter)
+/// as interpreter, in place, padded with NUL bytes (PANPAK-FORMAT.md §7.9). Such a program asks for a loader that its start script writes at each start
+/// (appimage-builder's AppRun copies the loader it chose to `/tmp/appimage-<id>-ld-linux-x86-64.so.2`); in the view that file is written by the app and
+/// is not run, and the farm holds the loader of the glibc chosen for the tree. A path with `.`, `..`, an empty name, a control byte or no NUL at the
+/// end is left as it is, and so is every other absolute path (the loaders of the system). The text of the old interpreter when it was rewritten.
+pub fn writable_to_farm(f: &File, to: &str) -> io::Result<Option<String>> {
+    let Some(i) = read(f)? else {
+        return Ok(None);
+    };
+    let Ok(text) = std::str::from_utf8(&i.path) else {
+        return Ok(None);
+    };
+    let Some(prefix) = WRITABLE_FOLDERS.iter().find(|p| text.starts_with(*p)) else {
+        return Ok(None);
+    };
+    let rest = &text[prefix.len()..];
+    let plain = !rest.is_empty()
+        && text.bytes().all(|b| b >= 0x20 && b != 0x7f)
+        && rest
+            .split('/')
+            .all(|c| !c.is_empty() && c != "." && c != "..");
+    if !plain || !i.ends_with_nul {
+        return Ok(None);
+    }
+    Ok(match to_farm(f, text, to)? {
+        ToFarm::Rewritten => Some(text.to_string()),
+        _ => None,
+    })
+}
+
 /// What `to_farm` did to a program.
 #[derive(Debug, PartialEq, Eq)]
 pub enum ToFarm {
@@ -353,6 +394,72 @@ mod tests {
         }
         fs::write(&p, b"#!/bin/sh\n").unwrap();
         assert_eq!(relative_to_farm(&rw(&p), to, |_| false).unwrap(), None);
+        fs::remove_file(&p).unwrap();
+    }
+
+    #[test]
+    fn a_loader_in_a_folder_that_the_app_writes_becomes_the_loader_of_the_farm() {
+        let p = std::env::temp_dir().join(format!("panpak-interp-tmp-{}", std::process::id()));
+        let rw = |p: &PathBuf| {
+            fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(p)
+                .unwrap()
+        };
+        let to = "/t/.farm/loader";
+        // appimage-builder's form (bauh 0.10.7): the loader that its AppRun copies to /tmp at each start.
+        let tmp = b"/tmp/appimage-FN6qZ1D-ld-linux-x86-64.so.2\0";
+        let mut want = elf64(tmp, 200);
+        fs::write(&p, &want).unwrap();
+        assert_eq!(
+            writable_to_farm(&rw(&p), to).unwrap().as_deref(),
+            Some("/tmp/appimage-FN6qZ1D-ld-linux-x86-64.so.2")
+        );
+        let mut seg = b"/t/.farm/loader".to_vec();
+        seg.resize(tmp.len(), 0);
+        want[200..200 + tmp.len()].copy_from_slice(&seg);
+        assert_eq!(fs::read(&p).unwrap(), want);
+        // Again: it is the farm's now, nothing changes.
+        assert_eq!(writable_to_farm(&rw(&p), to).unwrap(), None);
+        assert_eq!(fs::read(&p).unwrap(), want);
+        for (interp, moved) in [
+            (&b"/var/tmp/x/ld.so\0"[..], true),
+            (b"/dev/shm/ld-linux.so.2\0", true),
+            (b"/home/someone/.cache/ld.so\0", true),
+            (b"/var/home/someone/ld.so\0", true),
+            (b"/root/.cache/ld-linux.so.2\0", true),
+            // The loaders of the system, the tree under /t, relative forms, other places: left as they are.
+            (b"/lib64/ld-linux-x86-64.so.2\0", false),
+            (b"/usr/lib64/ld-linux-x86-64.so.2\0", false),
+            (b"/t/usr/lib64/ld-linux-x86-64.so.2\0", false),
+            (b"/run/user/1000/ld.so\0", false),
+            (b"lib64/ld-linux-x86-64.so.2\0", false),
+            (b"/tmpx/ld.so\0", false),
+            // `..`, `.`, an empty name, only the folder, a control byte: left.
+            (b"/tmp/../lib64/ld.so\0", false),
+            (b"/tmp/./ld.so\0", false),
+            (b"/tmp//ld.so\0", false),
+            (b"/tmp/\0", false),
+            (b"/tmp/l\x1bd.so\0", false),
+            // Too short to take `/t/.farm/loader` and a NUL: `to_farm` leaves it.
+            (b"/tmp/l\0", false),
+        ] {
+            let b = elf64(interp, 200);
+            fs::write(&p, &b).unwrap();
+            let got = writable_to_farm(&rw(&p), to).unwrap();
+            assert_eq!(got.is_some(), moved, "{interp:?}");
+            if !moved {
+                assert_eq!(fs::read(&p).unwrap(), b, "{interp:?}");
+            }
+        }
+        // No NUL at the end of the segment: the kernel refuses it, left.
+        let b = elf64(b"/tmp/appimage-x-ld-linux-x86-64.so.2", 200);
+        fs::write(&p, &b).unwrap();
+        assert_eq!(writable_to_farm(&rw(&p), to).unwrap(), None);
+        assert_eq!(fs::read(&p).unwrap(), b);
+        fs::write(&p, b"#!/bin/sh\n").unwrap();
+        assert_eq!(writable_to_farm(&rw(&p), to).unwrap(), None);
         fs::remove_file(&p).unwrap();
     }
 

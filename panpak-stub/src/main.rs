@@ -1399,6 +1399,9 @@ struct Access {
     mount_roots: Vec<PathBuf>,
     /// The capture devices of the category `camera` (PANPAK-FORMAT.md §3.1.5), asked at this start: read, write and the device ioctl right.
     cameras: Vec<PathBuf>,
+    /// For an app with `x11 = true`: `DISPLAY` as a path, given when the system's libxcb reads that form; the scope of abstract sockets then stays
+    /// on (PANPAK-FORMAT.md §9.2). `None`: the scope is off for the X11 app, as without the sign.
+    x11_path: Option<String>,
 }
 
 /// The writable roots that may be resolved (`canonicalize`) before the app starts: all but the roots of FUSE mounts (the stat of a stuck one cannot be ended).
@@ -1861,8 +1864,10 @@ fn build_ruleset(
     if handle_net {
         b = b.handle_access(AccessNet::from_all(abi))?;
     }
+    // An X11 app keeps the scope when the system's libxcb reaches the display by its path (`x11_path`, PANPAK-FORMAT.md §9.2).
+    let x11_scope_off = x11 && access.x11_path.is_none();
     if new_scope {
-        let scopes = if x11 {
+        let scopes = if x11_scope_off {
             Scope::from_all(abi) & !Scope::AbstractUnixSocket
         } else {
             Scope::from_all(abi)
@@ -1871,7 +1876,10 @@ fn build_ruleset(
     }
     let mut rs = b.create()?;
     if x11 {
-        eprintln!("panpak: WARNING X11: the app can see the windows of other X11 apps and what you type in them, and control them (not Wayland windows); abstract sockets are not isolated");
+        eprintln!(
+            "panpak: WARNING X11: the app can see the windows of other X11 apps and what you type in them, and control them (not Wayland windows), and read what you copy in any app, at any time{}",
+            if x11_scope_off { "; abstract sockets are not isolated" } else { "" }
+        );
         if let Some(fd) = rule_fd(Path::new("/tmp/.X11-unix")) {
             let mut access = AccessFs::from_read(abi);
             if new_unix {
@@ -2121,6 +2129,25 @@ fn build_ruleset(
         }
     }
     Ok(rs)
+}
+
+/// `DISPLAY` as a path for an X11 app, when the system's libxcb reads that form and `DISPLAY` is a local display (PANPAK-FORMAT.md §9);
+/// otherwise `None`, and the line that says why.
+fn x11_path_display() -> Option<String> {
+    let sign = panpak_core::xcbpath::of_system(&panpak_core::abi::host_libs());
+    if !sign.reads_path() {
+        eprintln!(
+            "panpak: abstract sockets are not isolated for this X11 app: {}",
+            sign.why_not()
+        );
+        return None;
+    }
+    let display = std::env::var("DISPLAY").unwrap_or_default();
+    let p = panpak_core::xcbpath::path_display(&display);
+    if p.is_none() {
+        eprintln!("panpak: abstract sockets are not isolated for this X11 app: DISPLAY is not a local display ({})", display.escape_debug());
+    }
+    p
 }
 
 /// Landlock from the manifest permissions (spec §3.1, policy in PANPAK-FORMAT.md §9):
@@ -3529,6 +3556,9 @@ fn real_main() -> Result<()> {
         None => host_dirs.clone(),
     };
     let mut access = access_for(&man, &host_dirs, layered)?;
+    if man.permissions.as_ref().and_then(|p| p.x11) == Some(true) {
+        access.x11_path = x11_path_display();
+    }
     let granted = xdg_grants(&man, &store, installed_mode, &mut access)?;
     let _ = writable_roots.set(access.rw.clone());
     let _ = granted_dirs.set(granted_folders(&man, &granted, &access));
@@ -3760,6 +3790,10 @@ fn real_main() -> Result<()> {
             cmd = command_from_record(&tree, &acc, &cmd, &launch_args, &app_args);
             stage("the recorded environment of the start script is used");
         }
+    }
+    // The X11 app reaches the display by the path of its socket, with the scope of abstract sockets on (PANPAK-FORMAT.md §9.2).
+    if let Some(d) = &access.x11_path {
+        cmd.env("DISPLAY", d);
     }
     let open_arg = open_file.as_ref().map(|(p, w)| (p.as_path(), *w));
     #[cfg(target_arch = "x86_64")]
@@ -4733,6 +4767,7 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         env: Vec::new(),
         stub,
         fd: -1,
+        systemd_run: None,
     };
     // A mount point that bubblewrap makes in the shared /tmp is made in a folder that the running copies can change: such a view keeps
     // a /tmp of its own (PANPAK-FORMAT.md section 9.4).
@@ -4843,6 +4878,7 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         allow_unfiltered: ctx.allow_unfiltered,
         home_list: ctx.access.home_list.clone(),
         cameras: ctx.access.cameras.clone(),
+        x11_path: ctx.access.x11_path.clone(),
         exec: ctx
             .runtime_dir
             .map(|rt| vec![rt.join(opener::BIN_DIR)])
@@ -4878,8 +4914,17 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         }
     });
     let fd = view::job_memfd(&job)?;
+    // A converted app gets the `systemd-run` of the view, which runs the command in place (PANPAK-FORMAT.md §7.9). Inherited by bwrap, like the job.
+    let systemd_run = if ctx.man.origin.is_some()
+        && fs::symlink_metadata(view::SYSTEMD_RUN_PATH).is_ok_and(|m| m.is_file())
+    {
+        Some(view::systemd_run_memfd()?)
+    } else {
+        None
+    };
     let plan = view::ViewPlan {
         fd,
+        systemd_run,
         env: view_env(&job.env_set),
         ..plan
     };
@@ -5294,6 +5339,7 @@ fn run_inner(fd: i32) -> Result<()> {
         home_list: job.home_list.clone(),
         exec: job.exec.clone(),
         cameras: job.cameras.clone(),
+        x11_path: job.x11_path.clone(),
         ..Access::default()
     };
     let open = job.open.as_ref().map(|o| {

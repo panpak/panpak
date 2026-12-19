@@ -1,0 +1,37 @@
+Subject: Unpack the packed shared_files_table as mkdwarfs packs it (issue #6)
+
+With options.packed_shared_files_table, mkdwarfs (src/writer/internal/metadata_builder.cpp) stores, for each shared content in order,
+the number of its files minus 2. The table unpacks to the index of that content repeated (value + 2) times. The published code repeated
+the stored value itself 2, 3, 4... times, so files of a packed image were read with the wrong content, or the image was refused
+("inodes table too short"). The bound on the unpacked length is kept: it is the number of inodes.
+
+---
+--- a/src/archive.rs
++++ b/src/archive.rs
+@@ -478,18 +478,18 @@
+             {
+                 trace_time!("unpack shared files");
+ 
+-                let unpacked_len = std::iter::zip(shared, 2..)
+-                    .try_fold(0u32, |sum, (&cnt, dups)| {
+-                        cnt.checked_mul(dups)?.checked_add(sum)
+-                    })
++                // Panpak: the packed table holds, for each shared content in order, the number of its files minus 2 (metadata_builder.cpp
++                // of mkdwarfs); it unpacks to the index of that content repeated that many times (dwarfs-rs issue #6).
++                let unpacked_len = shared
++                    .iter()
++                    .try_fold(0u32, |sum, &cnt| cnt.checked_add(2)?.checked_add(sum))
+                     // Use inode count as a loose upper bound, to guard from length exploding.
+                     .filter(|&n| n < m.inodes.len() as u32)
+                     .context("length overflow for packed shared files")?;
+                 let mut unpacked = Vec::with_capacity(unpacked_len as usize);
+-                unpacked.extend(
+-                    std::iter::zip(shared, 2usize..)
+-                        .flat_map(|(&cnt, dups)| std::iter::repeat_n(cnt, dups)),
+-                );
++                for (idx, &cnt) in (0u32..).zip(shared) {
++                    unpacked.extend(std::iter::repeat_n(idx, cnt as usize + 2));
++                }
+                 m.shared_files_table = Some(unpacked);
+             }
+         }

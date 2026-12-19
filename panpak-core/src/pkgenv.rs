@@ -53,6 +53,7 @@ pub const ALLOWED: &[Allowed] = &[
     Allowed { name: "XCURSOR_PATH", kind: Kind::PathList, why: "cursor themes that the app ships" },
     Allowed { name: "GSETTINGS_BACKEND", kind: Kind::Word(&["keyfile", "memory"]), why: "settings in a file of the private config folder instead of dconf, which the sandbox does not reach" },
     Allowed { name: "GDK_BACKEND", kind: Kind::Word(&["wayland", "x11", "wayland,x11", "x11,wayland"]), why: "which display protocol GTK uses" },
+    Allowed { name: "SDL_VIDEODRIVER", kind: Kind::Word(&["wayland", "x11", "wayland,x11", "x11,wayland"]), why: "which display protocol SDL uses" },
     Allowed { name: "QT_QPA_PLATFORM", kind: Kind::Word(&["wayland", "xcb", "wayland;xcb", "xcb;wayland"]), why: "which display protocol Qt uses" },
     Allowed { name: "GTK_A11Y", kind: Kind::Word(&["none"]), why: "no accessibility bus (the filtered bus does not carry it)" },
     Allowed { name: "ELECTRON_OZONE_PLATFORM_HINT", kind: Kind::Word(&["auto", "wayland", "x11"]), why: "which display protocol Electron uses" },

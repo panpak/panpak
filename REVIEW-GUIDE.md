@@ -86,9 +86,11 @@ hashes in `REPRODUCIBLE-HASHES.md`), `python3 conformance/run.py --rust`,
 6. **Bound stub** (`[runtime].stub_hash`, `verify_stub_range`):
    fuzz `fuzz_stub`? no — `verify_accepts_*` / `verify_rejects_*` tests.
    The stub run in `run-mode` is the installed runtime.
-7. **ELF scanner + SquashFS** (convert): fuzz `fuzz_elf`,
-   `fuzz_squash`; the signed report of the modules (PANPAK-FORMAT.md §7.2). NOT covered: DwarFS
-   (refused), upstream-signed AppImages (`signed_by_upstream=false`).
+7. **ELF scanner + SquashFS + DwarFS** (convert): fuzz `fuzz_elf`,
+   `fuzz_squash`, `fuzz_dwarfs` (the pinned reader of `third_party/dwarfs`, zstd only, its fixes in
+   `PANPAK-CHANGES.md`; a panic of it is an error of convert, `panpak/src/image.rs`); the signed report
+   of the modules (PANPAK-FORMAT.md §7.2). NOT covered: DwarFS with other compressions (refused),
+   upstream-signed AppImages (`signed_by_upstream=false`).
 8. **HTTP update** (HTTPS only, localhost only with flag, max 3
    redirects without downgrade, verified Ranges): fuzz `fuzz_http`,
    e2e against hostile server (loop/slowloris/huge bodies/lying

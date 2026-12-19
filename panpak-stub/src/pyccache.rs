@@ -493,6 +493,7 @@ fn command(c: &Compile) -> Result<(Command, OwnedFd)> {
         allow_unfiltered: false,
         home_list: None,
         cameras: Vec::new(),
+        x11_path: None,
         exec: Vec::new(),
         open: None,
         program: at(&c.python),
@@ -543,6 +544,7 @@ fn command(c: &Compile) -> Result<(Command, OwnedFd)> {
         env: Vec::new(),
         stub,
         fd: job_fd.as_raw_fd(),
+        systemd_run: None,
     };
     plan.check()?;
     let mut cmd = Command::new(panpak_core::BWRAP);

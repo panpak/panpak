@@ -91,8 +91,8 @@ pub static ROWS: &[Row] = &[
     row("desktop-bus", Level::NotIsolated, "dialog-warning-symbolic", "\u{26a0}", "Use the message bus of your whole desktop",
         "It can talk to every service of your session, also to start programs and to read what other apps publish. Panpak no longer isolates it.",
         "it can talk to every service of your desktop"),
-    row("x11", Level::High, "dialog-warning-symbolic", "\u{26a0}", "See the windows of other X11 apps and what you type in them, and control them (X11)",
-        "X11 has no walls between X11 apps: this app can read the windows of the other X11 apps and what you type in them, and control them. Wayland windows are not seen.", "it can watch and control other X11 apps"),
+    row("x11", Level::High, "dialog-warning-symbolic", "\u{26a0}", "See the windows of other X11 apps and what you type in them, control them, and read what you copy (X11)",
+        "X11 has no walls between X11 apps: this app can read the windows of the other X11 apps and what you type in them, and control them. It can also read what you copy in any app, Wayland apps too, at any time. Wayland windows are not seen.", "it can watch and control other X11 apps and read what you copy"),
     row("pipewire", Level::High, "audio-card-symbolic", "\u{266b}", "Use the sound and video system of your session directly",
         "It can see and record every sound and video stream of your session, including the cameras and the screens that other apps share, without asking.",
         "it can see and record every sound and video stream of your session"),
@@ -1089,7 +1089,7 @@ mod tests {
             ),
             ("not-isolated", "[!!!]", "Not isolated")
         );
-        assert_eq!(summary(None, &its, ALL, false), "No isolation: it asks to run with full access to the computer, like a normally installed program; it can watch and control other X11 apps");
+        assert_eq!(summary(None, &its, ALL, false), "No isolation: it asks to run with full access to the computer, like a normally installed program; it can watch and control other X11 apps and read what you copy");
         // What this system keeps does not count for an app that can leave the isolation.
         let no_view = Enforced {
             view: false,
@@ -1098,7 +1098,7 @@ mod tests {
         };
         // Without the view a package that is not converted does not start, whatever it asks for; a converted one starts without isolation.
         assert!(summary(None, &its, no_view, false).starts_with("Does not start on this system"));
-        assert_eq!(summary(None, &its, no_view, true), "No isolation: on this system Panpak cannot keep its apps in a space separate from the rest of the computer; it asks to run with full access to the computer, like a normally installed program; it can watch and control other X11 apps");
+        assert_eq!(summary(None, &its, no_view, true), "No isolation: on this system Panpak cannot keep its apps in a space separate from the rest of the computer; it asks to run with full access to the computer, like a normally installed program; it can watch and control other X11 apps and read what you copy");
         assert_eq!(
             (
                 isolation_word(&its, ALL, false),
@@ -1468,7 +1468,7 @@ mod tests {
         );
         assert_eq!(summary(None, &ok, ALL, false), "Full isolation");
         let bad = items_in(None, &man("[permissions]\nx11=true\n[[permissions.home_paths]]\npath=\".\"\naccess=\"rw\"\n[[permissions.home_paths]]\npath=\".ssh\"\naccess=\"ro\"\n"));
-        assert_eq!(summary(None, &bad, ALL, false), "Partial isolation: it can watch and control other X11 apps; it reaches your whole home folder; it reaches passwords, keys or startup files");
+        assert_eq!(summary(None, &bad, ALL, false), "Partial isolation: it can watch and control other X11 apps and read what you copy; it reaches your whole home folder; it reaches passwords, keys or startup files");
     }
 
     #[test]
@@ -1482,7 +1482,7 @@ mod tests {
         let notes = items_in(None, &man("[permissions]\nx11=true\n[[permissions.home_paths]]\npath=\"Notes\"\naccess=\"ro\"\n"));
         // With the view and every layer: what the permissions say, as before.
         assert_eq!(summary(None, &plain, ALL, false), "Full isolation");
-        assert_eq!(summary(None, &notes, ALL, false), "Partial isolation: it can watch and control other X11 apps. The app can read the files in Notes.");
+        assert_eq!(summary(None, &notes, ALL, false), "Partial isolation: it can watch and control other X11 apps and read what you copy. The app can read the files in Notes.");
         assert_eq!(
             (
                 isolation_word(&plain, ALL, false),
@@ -1509,7 +1509,7 @@ mod tests {
             assert_eq!(
                 summary(None, &notes, nv, true),
                 format!(
-                    "{free}; it can watch and control other X11 apps. The app can read the files in Notes."
+                    "{free}; it can watch and control other X11 apps and read what you copy. The app can read the files in Notes."
                 )
             );
             assert_eq!(

@@ -2,22 +2,37 @@
 
 ## Unreleased
 
+- **A conversion runs as its AppImage runs** (PANPAK-FORMAT.md §7.9, §9; THREAT-MODEL.md §3, KL-1).
+  - The start is always the `AppRun` of the AppImage, with the arguments of `Exec=` only when `Exec=` names the `AppRun`; an AppImage without
+    an `AppRun` needs `--entry`. The rules that chose another start (the program of `Exec=`, a script next to `<name>.bin`, an `AppRun` that runs
+    `systemd-run`) are gone. In the view of a conversion `systemd-run` is a small script of the runtime that runs the command in place.
+  - Every conversion gets `x11`, with `QT_QPA_PLATFORM=wayland;xcb` and `SDL_VIDEODRIVER=wayland,x11`: the toolkit chooses as outside Panpak.
+    Nothing of the tree is read for X11 any more.
+  - X11 keeps the isolation of abstract sockets when the system's libxcb reaches the display by its path (libxcb 1.16 and later): the runtime
+    gives `DISPLAY` as `/tmp/.X11-unix/X<n>`. With an older libxcb (Ubuntu 24.04) the isolation is off for apps with X11, as before; `install`,
+    `doctor <app>` and every start say which case holds. `libxcb.so.1` always comes from the system.
+  - The X11 texts add that the app can read what is copied in any app, Wayland apps too, at any time (measured on GNOME).
+  - A static `AppRun` starts without `LD_LIBRARY_PATH` (bauh 0.10.7); an interpreter in a folder that the app writes (`/tmp`, `/dev/shm`, a
+    home) is rewritten to the loader of the farm.
+  - `convert` reads the image where the runtime ends, squashfs blocks up to 1 MiB (PrismLauncher), and DwarFS images compressed with zstd
+    (VSCodium, RPCS3), through a pinned copy of the crate `dwarfs` with five fixes (`third_party/dwarfs/`); a malformed image is an error,
+    never a crash. A squashfs image is read through a window that checks every position (an overflow in backhand, found by fuzzing).
+  - The version is the first of the file name, `X-AppImage-Version=` and the AppStream file (bauh said `089`); `convert` names the source.
+  - An AppImage that carries a Chromium browser (`chrome-sandbox` and no Electron app) gets `inner_sandbox = "chromium"` (Thorium).
+  - `origin.update_info` knows `electron-builder|github|<owner>|<repository>` and `electron-builder|generic|<https address>` (named, not yet
+    read from the AppImage).
+  - The record of a start script takes a path with `..` when, normalized, it stays in the tree through folders (ScreenCloud).
+
 - **The X11 warnings say what X11 allows.** The install screen, the warning of `install`, the warning at every start and the summary now say
   that an app with `x11` can see the windows of the other X11 apps and what is typed in them, and control them, and that Wayland windows are
   not seen (before: "other apps", without control). Two texts, in English and Italian, no longer say "sandbox" for the isolation of Panpak (the
   session bus, GVfs).
 
 - **Conversions of AppImages start in more cases** (PANPAK-FORMAT.md §7.5, §7.9).
-  - The version is the highest of the AppStream file of the app, `X-AppImage-Version=` and the file name; with none, one made from the date of
-    the conversion (`0.YYYYMMDD.HHMMSS`), and `convert` no longer stops to ask for `--version`.
+  - The version is read from the AppImage (the order is in the entry above); with none, one made from the date of the conversion
+    (`0.YYYYMMDD.HHMMSS`), and `convert` no longer stops to ask for `--version`.
   - Without `--permissions`, a conversion gets the personal folders (Documents, Pictures, Music, Videos, Downloads), the internet, sound,
-    notifications and printing.
-  - Qt: `x11` only when the app carries the xcb plugin and has no Wayland plugin or forces xcb (a script, or its program sets
-    `QT_QPA_PLATFORM`); a Qt with a Wayland plugin starts with `QT_QPA_PLATFORM=wayland;xcb`.
-  - An app started from its `AppRun` script gets `x11` when that script, or a small file of the tree whose name it holds (a hook it
-    sources), sets `GDK_BACKEND=x11` or
-    `QT_QPA_PLATFORM=xcb` (Xournal++). `doctor <app>` names the `x11` permission of any app: it can see the windows of other X11 apps
-    and what is typed in them, and control them.
+    notifications and printing (and `x11`, entry above). `doctor <app>` names the `x11` permission of any app.
   - The wrapper of fixed `Exec=` arguments sets `APPDIR` too; an entry reached through a folder link (`usr -> .`) is named by its real path.
   - The record of a start script leaves out a single variable with a path outside the tree (its value or an entry put in front), instead of
     refusing the whole record, and says so at each start (record version 3: every record is made again once, at the next start).
@@ -26,9 +41,7 @@
     The check has count bounds; past one the tree keeps its glibc and `doctor` says so.
     A relative interpreter that leads to a file from the root of the tree counts as the tree's loader; one that leads nowhere is rewritten to
     `/t/.farm/loader` by `convert`, and with a tree that keeps its glibc that entry is the tree's own loader.
-  - When the `AppRun` of the AppImage is a script, it is the start, as the AppImage starts; `doctor` says which is the start of a conversion.
-    An `AppRun` that runs the app through `systemd-run --user` (KeePassXC) is not the start: the program of `Exec=` starts, and `convert`
-    says why (docs/COMPATIBILITY.md lists what is lost).
+  - The `AppRun` of the AppImage is the start (entry above); `doctor` says which is the start of a conversion.
   - The graphics libraries that come only from the system (`libdrm`, `libgbm`, Vulkan, the Wayland client) come from it also when a conversion
     with no glibc of its own carries them and no program of it asks for them.
 

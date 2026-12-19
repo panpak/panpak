@@ -229,7 +229,7 @@ limits), `distro-matrix.md` (multi-distro tests).
 panpak convert Etcher.AppImage --id io.example.app --stub ./target/x86_64-unknown-linux-musl/release/panpak-stub -o app.panpak
 # the key is the personal one of ~/.config/panpak/secret.key, made before with `panpak key new` (--secret-file uses another)
 # the chunks are compressed at zstd level 3, to be quick; `--level 19` makes the package as small as `pack` does, for a conversion that you publish
-# the version is the highest that the AppImage says (its AppStream file, X-AppImage-Version=, the file name); none: one made from the date; or give it: --version 4.0.1
+# the version is the first that the AppImage says (the file name, X-AppImage-Version=, its AppStream file); none: one made from the date; or give it: --version 4.0.1
 ```
 
 The manifest declares `[origin]` (file, version, SHA-256, never signed
@@ -249,25 +249,23 @@ Programs that find their loader relative to the working folder (`.//usr/lib64/ld
 `/t/usr/lib64/...`, the tree of the app in the isolated view; `convert` says how many, and the app then starts only where bubblewrap works
 (PANPAK-FORMAT.md §7.4). A relative interpreter of another form is left as it is, and `convert` names those programs.
 
-The entry is the program that `Exec=` of the desktop file names (in the tree, or in `usr/bin` or `bin`), as the AppRun of the AppImage runs it; when that is a link inside the
-tree (`usr/bin/libreoffice26.8 -> ../../opt/libreoffice26.8/program/soffice.bin`), the entry is the file it leads to. When that file is `<name>.bin` and the folder
-has an executable script `<name>` (a regular file, not a link, that starts with `#!`), the script is the entry, through `bin/.panpak-run` as below: it is how the authors of the app start it (LibreOffice's `soffice` runs `oosplash`,
-which starts LibreOffice again when it asks so, with the code 81, at the first start of a new profile; started directly, `soffice.bin` exits and opens no window).
-`--entry` chooses another. When the entry is not an
-ELF program (a script such as `AppRun`), `convert` makes `bin/.panpak-run`, which sets `APPDIR` to the root of the tree and runs it; when `Exec=` gives fixed
-arguments, `bin/.panpak-exec` sets `APPDIR` too and passes them. The other variables of the AppImage
-launcher (`APPIMAGE`, `ARGV0`, `OWD`) are not set, and the app starts in the folder of the person.
+The start is the `AppRun` at the root of the AppImage, as the AppImage starts (PANPAK-FORMAT.md §7.9): `convert` makes `bin/.panpak-run`, which
+sets `APPDIR` to the root of the tree and runs it; when `Exec=` of the desktop file names `AppRun` with fixed arguments (`AppRun --no-sandbox
+%U`), `bin/.panpak-exec` sets `APPDIR` too and passes them. The other variables of the AppImage launcher (`APPIMAGE`, `ARGV0`, `OWD`) are not
+set, and the app starts in the folder of the person. A static `AppRun` starts without the library path of the runtime. `--entry` chooses
+another start, and is needed for an AppImage without an `AppRun`. `convert` reads squashfs images and DwarFS images compressed with zstd.
 
 The libraries that the entry needs must be in the AppImage or on the system, or install stops and names them. A program of the AppImage that the entry does not run
 (LibreOffice's file picker for KDE, which only its KDE plug-in starts) may need libraries that the system lacks: as with the AppImage, that program does not work and
 the rest of the app does. `panpak install`, `panpak doctor` and `panpak inspect` name those programs and the libraries; once the libraries are installed, the programs
 work without installing the app again (PANPAK-FORMAT.md §7.2).
 
-When the entry is the `AppRun` script, the first start records the environment it prepares (in the isolated view) and the next starts run its program directly, faster (PANPAK-FORMAT.md §7.5); `panpak doctor --details` says why when that is not possible, and `panpak doctor --fix` lets it try again.
+When the start is the `AppRun` script, the first start records the environment it prepares (in the isolated view) and the next starts run its program directly, faster (PANPAK-FORMAT.md §7.5); `panpak doctor --details` says why when that is not possible, and `panpak doctor --fix` lets it try again.
 
 Without a permissions file, a conversion gets the personal folders (Documents, Pictures, Music, Videos, Downloads: never the whole home nor a
-hidden folder), the internet, sound, notifications and printing; `x11` when its Qt has only the xcb plugin or forces it, and Wayland first for a Qt
-that has both (PANPAK-FORMAT.md §7.9). A file elsewhere is opened with the file dialog. To declare other permissions, give a file with
+hidden folder), the internet, sound, notifications, printing and `x11`, with Wayland first for Qt and SDL, so that the app chooses Wayland or
+X11 as outside Panpak; an AppImage that carries a Chromium browser also gets its own sandbox (`inner_sandbox = "chromium"`) (PANPAK-FORMAT.md
+§7.9). A file elsewhere is opened with the file dialog. To declare other permissions, give a file with
 the `[permissions]` tables and `[launch.env]` (the environment of the launch, such as `QT_QPA_PLATFORMTHEME`; nothing else is read from it, no start arguments): `--permissions perms.toml`. The desktop shows the icon of an app in the task bar by the window class that its windows have, which is not always the one in the desktop file of the AppImage: if the task bar shows a gear, `--wm-class <class>` sets it (the class is the `app_id` or `WM_CLASS` of the window; `[desktop] wm_class` in the recipe of a `panpak build`). The update information of the AppImage (`zsync|...` or `gh-releases-zsync|...`) goes into `[origin]` as `update_info` (PANPAK-FORMAT.md §3.1.15); `--update-info <type|fields>` gives it when the AppImage does not say it; nothing follows it yet. To publish updates of the conversions, `--update-url https://example.org/app.panpak` writes `[update].url`, and
 `--previous old.panpak` makes the new conversion follow the old one (the revision goes up and the history continues, as with `pack --previous`).
 `--append <path in the tree>=<file>` adds the text of a file at the end of a file of the program that the AppImage has (a setting that the converter chooses for everyone who installs the conversion; for example GIMP's system `gimprc`, where its check for updates is turned off because the updates of the conversion come from Panpak). The file of the tree must be there, a regular file, with no link on the way; the text is at most 4 KiB; when it starts with a comment line (`# ...`), the report of the conversion says it as the reason: `appended 82 bytes to usr/etc/gimp/3.0/gimprc (Update check turned off: Panpak delivers this app's updates.)`. The program reads its own settings after this file, so a person can still say otherwise.

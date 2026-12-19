@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# A pinned copy of the crate dwarfs 0.2.1 (https://github.com/oxalica/dwarfs-rs, crates.io sha256
+# 6f3693d0282f0db67b1a113d74ea641e530fbe7b5e535c200b6ebcba5e6b2ab5), read only by `panpak convert`.
+# What differs from the published crate is listed in PANPAK-CHANGES.md.
+[package]
+name = "dwarfs"
+version = "0.2.1+panpak.1"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "A library for reading DwarFS archives (pinned copy for Panpak: zstd only)"
+repository = "https://github.com/oxalica/dwarfs-rs"
+publish = false
+
+[features]
+default = ["zstd"]
+zstd = ["dep:zstd-safe"]
+
+[dependencies]
+bstr = { version = "1.12.0", default-features = false, features = ["std", "serde"] }
+lru = "0.14.0"
+positioned-io = { version = "0.3.4", default-features = false }
+serde = { version = "1.0.219", features = ["derive"] }
+sha2 = "0.10.9"
+xxhash-rust = { version = "0.8.15", features = ["xxh3"] }
+zerocopy = { version = "0.8.25", features = ["derive", "std"] }
+# The zstd-safe of zstd 0.14, the one copy that panpak-core and the stub use (scripts/check-zstd-copies.sh).
+zstd-safe = { version = "8.2.0", default-features = false, features = ["std"], optional = true }
+
+[lints.rust]
+# The code of the other features of the published crate (log, lz4, lzma, serialize) is left in place and never compiled.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("log", "lz4", "lzma", "serialize"))', 'cfg(docsrs)', 'cfg(fuzzing)'] }

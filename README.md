@@ -196,7 +196,7 @@ below is printed by `panpak permissions --markdown`, and a test fails when it is
 |---|---|---|
 | \[!!!\] Not isolated | Asks to run with full access to the computer, like a normally installed program. You will be asked at its first start. |  |
 | \[!!!\] Not isolated | Use the message bus of your whole desktop | It can talk to every service of your session, also to start programs and to read what other apps publish. Panpak no longer isolates it. |
-| \[!!\] High risk | See the windows of other X11 apps and what you type in them, and control them (X11) | X11 has no walls between X11 apps: this app can read the windows of the other X11 apps and what you type in them, and control them. Wayland windows are not seen. |
+| \[!!\] High risk | See the windows of other X11 apps and what you type in them, control them, and read what you copy (X11) | X11 has no walls between X11 apps: this app can read the windows of the other X11 apps and what you type in them, and control them. It can also read what you copy in any app, Wayland apps too, at any time. Wayland windows are not seen. |
 | \[!!\] High risk | Use the sound and video system of your session directly | It can see and record every sound and video stream of your session, including the cameras and the screens that other apps share, without asking. |
 | \[!!\] High risk | Read, change and delete everything in your home folder | The whole home folder is open to it, with your documents, settings and everything other programs keep there. |
 | \[!!\] High risk | Read everything in your home folder | The whole home folder is open to it for reading: your documents, settings and everything other programs keep there. |
@@ -262,7 +262,7 @@ delta updates that are downloaded in the background and applied when the app is 
 [THREAT-MODEL.md](THREAT-MODEL.md#5-known-limitations)):
 
 - GNOME's compositor does not offer a Wayland security context yet; there the app has the normal
-  Wayland socket. X11 apps are not isolated from each other.
+  Wayland socket. X11 apps are not isolated from each other, and an X11 app can read what you copy in any app.
 - The audio permission includes the microphone.
 - Where the desktop has the document portal, apps use the file dialog of the desktop: they get the files you
   choose (and the files you open them with) as document-portal paths, and nothing else of your folders. Without it

@@ -11,6 +11,8 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 backhand = "0.25"
+# The pinned DwarFS reader of `panpak convert` (third_party/dwarfs/PANPAK-CHANGES.md).
+dwarfs = { path = "../third_party/dwarfs" }
 panpak-core = { path = "../panpak-core" }
 panpak-icon = { path = "../panpak-icon" }
 toml = "0.8"
@@ -52,6 +54,10 @@ path = "fuzz_targets/fuzz_zstd.rs"
 [[bin]]
 name = "fuzz_squash"
 path = "fuzz_targets/fuzz_squash.rs"
+
+[[bin]]
+name = "fuzz_dwarfs"
+path = "fuzz_targets/fuzz_dwarfs.rs"
 
 [[bin]]
 name = "fuzz_http"

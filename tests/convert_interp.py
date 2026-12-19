@@ -24,6 +24,7 @@ import sys
 import tempfile
 
 import isolation
+import appimage_head
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tests'))
@@ -124,6 +125,7 @@ def check(tmp, runtime, host, off, host_interp, loader, rel_loader, with_interp)
     (src / 'where.desktop').write_text('[Desktop Entry]\nType=Application\nName=Where\nExec=pwd\nIcon=where\n')
     image = tmp / 'where.squashfs'
     run(['mksquashfs', src, image, '-noappend', '-no-progress', '-quiet', '-all-root'], os.environ)
+    appimage_head.wrap(image)
 
     def convert(out, entry='usr/bin/pwd', app_id=ID):
         return run([BIN / 'panpak', 'convert', image, '--version', '1.0', '--id', app_id, '--stub', BIN / 'panpak-stub', '--secret-file', key, '--entry', entry, '-o', out], env)

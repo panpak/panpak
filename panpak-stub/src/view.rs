@@ -31,6 +31,9 @@ pub struct Job {
     /// The capture devices that the view mounts (category `camera`, PANPAK-FORMAT.md §3.1.5): Landlock gives them read, write and the device ioctl right.
     #[serde(default)]
     pub cameras: Vec<PathBuf>,
+    /// `DISPLAY` as a path for an X11 app whose system's libxcb reads it: the inner stub keeps the scope of abstract sockets (PANPAK-FORMAT.md §9.2).
+    #[serde(default)]
+    pub x11_path: Option<String>,
     /// Places inside a writable folder where the app may still execute: the names of the opener (`xdg-open`, the stub mounted read-only in the runtime folder).
     #[serde(default)]
     pub exec: Vec<PathBuf>,
@@ -195,6 +198,52 @@ pub fn job_memfd(job: &Job) -> Result<i32> {
         ensure!(
             libc::fcntl(fd, libc::F_ADD_SEALS, seals) == 0,
             "seal the job: {}",
+            std::io::Error::last_os_error()
+        );
+        Ok(std::os::unix::io::IntoRawFd::into_raw_fd(f))
+    }
+}
+
+/// Where `systemd-run` is, on the host and in the view.
+pub const SYSTEMD_RUN_PATH: &str = "/usr/bin/systemd-run";
+
+/// `systemd-run` in the view of a converted app (PANPAK-FORMAT.md §7.9): an AppRun may start its program through `systemd-run --user --scope`
+/// (KeePassXC 2.8). The app already runs in its own unit and the view has no user manager, so the command runs in place: the options are read and
+/// dropped, except `--setenv`/`-E` (exported) and `--working-directory` (the folder of the command). What `systemd-run` would add (limits, a unit
+/// name, properties) is not there; nothing of it is a confinement that the view needs.
+pub const SYSTEMD_RUN: &str = r#"#!/bin/sh
+# systemd-run in the isolated view of Panpak: the app is already in its own unit, the command runs in place.
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --) shift; break ;;
+    -E|--setenv) export "$2"; shift 2 ;;
+    --setenv=*) export "${1#--setenv=}"; shift ;;
+    --working-directory) cd "$2" || exit 1; shift 2 ;;
+    --working-directory=*) cd "${1#--working-directory=}" || exit 1; shift ;;
+    -p|--property|-u|--unit|--slice|--description|-H|--host|-M|--machine|--uid|--gid|--nice|--service-type|--on-active|--on-boot|--on-startup|--on-unit-active|--on-unit-inactive|--on-calendar|--on-clock-change|--on-timezone-change|--path-property|--socket-property|--timer-property)
+      shift 2 ;;
+    -*) shift ;;
+    *) break ;;
+  esac
+done
+[ $# -gt 0 ] || { echo "systemd-run (Panpak): no command" >&2; exit 1; }
+exec "$@"
+"#;
+
+/// A sealed memfd with `SYSTEMD_RUN`, inherited by bubblewrap, which reads it into the view (`--ro-bind-data`).
+pub fn systemd_run_memfd() -> Result<i32> {
+    // SAFETY: plain system calls on a descriptor created here.
+    unsafe {
+        let fd = libc::memfd_create(c"panpak-systemd-run".as_ptr(), libc::MFD_ALLOW_SEALING);
+        ensure!(fd >= 0, "memfd_create: {}", std::io::Error::last_os_error());
+        let mut f = std::fs::File::from_raw_fd(fd);
+        f.write_all(SYSTEMD_RUN.as_bytes())?;
+        std::io::Seek::rewind(&mut f)?;
+        let seals =
+            libc::F_SEAL_SEAL | libc::F_SEAL_SHRINK | libc::F_SEAL_GROW | libc::F_SEAL_WRITE;
+        ensure!(
+            libc::fcntl(fd, libc::F_ADD_SEALS, seals) == 0,
+            "seal the systemd-run of the view: {}",
             std::io::Error::last_os_error()
         );
         Ok(std::os::unix::io::IntoRawFd::into_raw_fd(f))
@@ -457,6 +506,9 @@ pub struct ViewPlan {
     pub env: Vec<(String, String)>,
     pub stub: PathBuf,
     pub fd: i32,
+    /// A sealed memfd with `SYSTEMD_RUN`, mounted read-only on `/usr/bin/systemd-run` (a converted app, when the host has the program; PANPAK-FORMAT.md
+    /// §7.9). `None` for the others.
+    pub systemd_run: Option<i32>,
 }
 
 /// The place below `HOME_MOUNTS` of `p`, a path strictly below the home `h`: only its plain names are kept, whatever the path held.
@@ -1277,6 +1329,17 @@ fn view_args(plan: &ViewPlan) -> Vec<OsString> {
             plan.place(link).into_os_string(),
         ]);
     }
+    // `systemd-run` of a converted app: the app is in its own unit already, and the view has no user manager to start another one; the command
+    // runs in place (PANPAK-FORMAT.md §7.9). bwrap reads the memfd into a file of its own and mounts that read-only.
+    if let Some(fd) = plan.systemd_run {
+        a.extend([
+            os("--perms"),
+            os("0755"),
+            os("--ro-bind-data"),
+            OsString::from(fd.to_string()),
+            os(SYSTEMD_RUN_PATH),
+        ]);
+    }
     // Nothing can be created in an empty home folder any more, outside the binds. The private home stays writable.
     if let (Some(h), None) = (&plan.home, &plan.private_home) {
         a.extend([os("--remount-ro"), h.as_os_str().into()]);
@@ -1859,6 +1922,7 @@ mod tests {
             env: Vec::new(),
             stub: "/home/u/.local/share/panpak/runtimes/1/panpak-stub".into(),
             fd: 7,
+            systemd_run: None,
         }
     }
 
@@ -1888,6 +1952,10 @@ mod tests {
                 "--tmpfs" | "--dev" | "--proc" | "--mqueue" => {
                     out.push(a[i + 1].clone());
                     i += 2;
+                }
+                "--ro-bind-data" => {
+                    out.push(a[i + 2].clone());
+                    i += 3;
                 }
                 "--remount-ro" | "--size" | "--perms" | "--chdir" => i += 2,
                 _ => i += 1,
@@ -3466,6 +3534,90 @@ mod tests {
     }
 
     #[test]
+    fn the_systemd_run_of_a_converted_app_is_a_sealed_file_mounted_read_only_and_runs_the_command_in_place(
+    ) {
+        // bwrap: the file is read from the descriptor and mounted read-only on /usr/bin/systemd-run, outside every tree that the app writes.
+        let mut p = plan();
+        assert!(!view_args(&p).iter().any(|a| a == "--ro-bind-data"));
+        p.systemd_run = Some(9);
+        let a: Vec<String> = view_args(&p)
+            .iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        let i = a.iter().position(|x| x == "--ro-bind-data").unwrap();
+        assert_eq!(
+            &a[i - 2..i + 3],
+            ["--perms", "0755", "--ro-bind-data", "9", SYSTEMD_RUN_PATH]
+        );
+        // The memfd holds the script and is sealed against any change.
+        let fd = systemd_run_memfd().unwrap();
+        // SAFETY: the descriptor was just made and is owned here.
+        let mut f = unsafe { std::fs::File::from_raw_fd(fd) };
+        let mut text = String::new();
+        std::io::Read::read_to_string(&mut f, &mut text).unwrap();
+        assert_eq!(text, SYSTEMD_RUN);
+        assert!(std::io::Write::write_all(&mut f, b"x").is_err());
+        // SAFETY: fcntl on a descriptor owned here.
+        let seals = unsafe { libc::fcntl(fd, libc::F_GET_SEALS) };
+        assert_eq!(seals & libc::F_SEAL_SEAL, libc::F_SEAL_SEAL);
+        // The script: the options of systemd-run are dropped, --setenv/-E are exported, --working-directory is the folder of the command.
+        let dir = std::env::temp_dir().join(format!("panpak-systemd-run-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("w")).unwrap();
+        let script = dir.join("systemd-run");
+        std::fs::write(&script, SYSTEMD_RUN).unwrap();
+        let run = |args: &[&str]| {
+            let out = Command::new("/bin/sh")
+                .arg(&script)
+                .args(args)
+                .current_dir(&dir)
+                .output()
+                .unwrap();
+            (
+                out.status.code(),
+                String::from_utf8_lossy(&out.stdout).into_owned(),
+                String::from_utf8_lossy(&out.stderr).into_owned(),
+            )
+        };
+        // KeePassXC 2.8: `systemd-run --user --scope --quiet --unit=... -- program args`.
+        let (code, out, _) = run(&[
+            "--user",
+            "--scope",
+            "--quiet",
+            "--unit=app-x.scope",
+            "-p",
+            "MemoryMax=1G",
+            "--",
+            "/bin/sh",
+            "-c",
+            "echo \"$0 $1|$PWD|${A-unset}|${B-unset}\"",
+            "one",
+            "two",
+        ]);
+        assert_eq!(code, Some(0));
+        assert_eq!(out.trim(), format!("one two|{}|unset|unset", dir.display()));
+        let w = dir.join("w");
+        let wd = format!("--working-directory={}", w.display());
+        let (code, out, _) = run(&[
+            "--user",
+            "-E",
+            "A=1",
+            "--setenv=B=2 3",
+            &wd,
+            "/bin/sh",
+            "-c",
+            "echo \"$PWD|$A|$B\"",
+        ]);
+        assert_eq!(code, Some(0));
+        assert_eq!(out.trim(), format!("{}|1|2 3", w.display()));
+        // Without a command: an error, nothing runs.
+        let (code, _, err) = run(&["--user", "--scope"]);
+        assert_eq!(code, Some(1));
+        assert!(err.contains("no command"), "{err}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn the_job_survives_the_trip_and_only_a_sealed_memfd_is_read() {
         let man: panpak_core::Manifest = toml::from_str(
             "[app]\nid=\"org.example.app\"\nname=\"App\"\nversion=\"1\"\nentry=\"bin/app\"\n[permissions]\nx11=true\naudio=true\n[update]\nkey=\"ed25519:00\"\n",
@@ -3486,6 +3638,7 @@ mod tests {
             allow_unfiltered: true,
             home_list: None,
             cameras: Vec::new(),
+            x11_path: None,
             exec: vec![],
             open: Some(JobOpen {
                 path: "/f".into(),

@@ -304,7 +304,7 @@ fn install_shows_the_summary_the_levels_in_words_and_what_it_cannot_do() {
             pkg.to_str().unwrap(),
         ],
     ));
-    assert!(t.contains(&format!("{}\n", first_line(sys, "Partial isolation: it can watch and control other X11 apps. The app can read the files in Notes."))), "{sys:?}: {t}");
+    assert!(t.contains(&format!("{}\n", first_line(sys, "Partial isolation: it can watch and control other X11 apps and read what you copy. The app can read the files in Notes."))), "{sys:?}: {t}");
     assert!(
         t.contains("[!!] High risk") && t.contains("[!] Attention") && t.contains("[ ] Normal"),
         "{t}"

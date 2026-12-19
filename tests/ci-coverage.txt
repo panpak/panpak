@@ -2,6 +2,7 @@
 # (tests/ci-workflow-test.py fails for any other). A line: <path> | <kind> | <reason>.
 # kind: helper = not a test (a library, a fake, a server or a tool that tests use); manual = a test or a measurement that needs
 # what the CI does not have (a virtual machine, a desktop session, a real app) and is run by hand. The reason of a manual one says when to run it.
+tests/appimage_head.py | helper | the runtime put in front of the squashfs images that the convert tests make, imported by them
 tests/isolation.py | helper | the rules for isolated homes, imported by the tests
 tests/incremental.py | helper | the packages and the Range server that the tests of the store build on (also a test with its own arguments)
 tests/range_server.py | helper | an HTTP server with Range support, started by the tests of update

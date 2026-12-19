@@ -61,7 +61,7 @@ The tests and the distributions behind these statements are in [COMPATIBILITY.md
   configuration turns that off; `panpak doctor` says which server runs and that it does not check that setting (THREAT-MODEL.md KL-30).
 - **Also used:** `xdg-open` to open links (the app is told if it fails; on a system whose only browser is a Flatpak, `XDG_DATA_DIRS` must
   list the Flatpak export folders, which the runtime adds when the variable is unset), a Wayland or X11 session for graphical apps, and for `convert` an AppImage
-  with a SquashFS image (DwarFS images are not supported).
+  with a squashfs 4 image or a DwarFS image compressed with zstd (or not compressed).
 
 ## To build Panpak
 

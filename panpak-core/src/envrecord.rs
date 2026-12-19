@@ -255,6 +255,57 @@ pub struct Accepted {
     pub left_out: Vec<(String, String)>,
 }
 
+/// Is `p` a path inside `tree`, with a `..` taken when it stays in the tree (PANPAK-FORMAT.md §7.5)? Absolute, no empty name and no `.`; a `..` steps
+/// back over a name below the tree, and that name and every name before it below the tree is a folder of the copy of the tree at `real` and not a link,
+/// so the kernel goes where the path, normalized, says (ScreenCloud 1.6: `PYTHONHOME=<tree>/usr/local/bin/..`). The normalized path is the tree or below
+/// it, and no `..` steps out of the tree on the way. The tree is read-only once installed, so the answer holds at later starts.
+pub fn path_in_tree_at(p: &str, tree: &Path, real: &Path) -> bool {
+    let Some(r) = p.strip_prefix('/') else {
+        return false;
+    };
+    let names: Vec<&str> = r.strip_suffix('/').unwrap_or(r).split('/').collect();
+    if !names.contains(&"..") {
+        return path_in_tree(p, tree);
+    }
+    if names.iter().any(|c| c.is_empty() || *c == ".") || p.chars().any(char::is_control) {
+        return false;
+    }
+    let base: Vec<&str> = tree
+        .components()
+        .filter_map(|c| match c {
+            Component::Normal(n) => n.to_str(),
+            _ => None,
+        })
+        .collect();
+    if tree
+        .components()
+        .any(|c| !matches!(c, Component::RootDir | Component::Normal(_)))
+    {
+        return false;
+    }
+    let mut stack: Vec<&str> = Vec::new();
+    for c in names {
+        if c != ".." {
+            stack.push(c);
+            continue;
+        }
+        // Only a name below the tree is stepped back over, and the names below the tree up to it are folders, not links.
+        if stack.len() <= base.len() || stack[..base.len()] != base[..] {
+            return false;
+        }
+        let mut at = real.to_path_buf();
+        for n in &stack[base.len()..] {
+            at.push(n);
+            match std::fs::symlink_metadata(&at) {
+                Ok(m) if m.is_dir() => {}
+                _ => return false,
+            }
+        }
+        stack.pop();
+    }
+    stack.len() >= base.len() && stack[..base.len()] == base[..]
+}
+
 /// Is `p` a path inside `tree`: absolute, with plain names only (no `.`, no `..`), and the tree or below it?
 pub fn path_in_tree(p: &str, tree: &Path) -> bool {
     // The text itself, not `Path::components`, which drops a `.` in the middle: every name between the slashes is a plain one (a slash at the end is allowed).
@@ -276,12 +327,12 @@ pub fn path_in_tree(p: &str, tree: &Path) -> bool {
 /// `<resource path>=<folder>` for each entry of its list: the resource path names no file (it is the name of a resource inside the program), so only the
 /// folder is a path. Each entry is checked, the separators too: no empty entry, exactly one `=`, a resource path that begins with `/` and has no control
 /// character (only letters, digits and `/._-`, no `..`), and a folder of the tree.
-fn entry_ok(name: &str, e: &str, tree: &Path) -> bool {
+fn entry_ok(name: &str, e: &str, tree: &Path, real: &Path) -> bool {
     if name == "G_RESOURCE_OVERLAYS" {
         return overlay_ok(e, tree);
     }
     if e.contains('/') {
-        return path_in_tree(e, tree);
+        return path_in_tree_at(e, tree, real);
     }
     true
 }
@@ -471,14 +522,15 @@ pub fn validate_seen(
                         // Another variable with an entry outside the tree in front (`PYTHONPATH=/usr/lib/python3:$PYTHONPATH`) is left out alone, as a
                         // value that replaces the start value (below).
                         if !extended && name != "G_RESOURCE_OVERLAYS" {
-                            if let Some(e) = entries.iter().find(|e| !entry_ok(name, e, tree)) {
+                            if let Some(e) = entries.iter().find(|e| !entry_ok(name, e, tree, real))
+                            {
                                 acc.left_out.push((name.clone(), e.to_string()));
                                 continue;
                             }
                         }
                         if let Some(e) = entries.iter().find(|e| {
-                            !entry_ok(name, e, tree)
-                                || (extended && (e.is_empty() || !path_in_tree(e, tree)))
+                            !entry_ok(name, e, tree, real)
+                                || (extended && (e.is_empty() || !path_in_tree_at(e, tree, real)))
                         }) {
                             return Err(Refusal::at(
                                 format!(
@@ -494,7 +546,7 @@ pub fn validate_seen(
                         return Err(Refusal::at(format!("the start script replaced {name}, which the runtime extends: only folders of the tree put in front are taken"), name, b));
                     }
                     None => {
-                        if let Some(e) = b.split(':').find(|e| !entry_ok(name, e, tree)) {
+                        if let Some(e) = b.split(':').find(|e| !entry_ok(name, e, tree, real)) {
                             // `G_RESOURCE_OVERLAYS` has a form of its own: an entry that breaks it refuses the record, as before.
                             if name == "G_RESOURCE_OVERLAYS" {
                                 return Err(Refusal::at(
@@ -1162,6 +1214,70 @@ mod tests {
         assert_eq!(a, manifest_part(&base("")));
         assert_ne!(a, manifest_part(&base("[launch]\nargs = [\"--x\"]\n")));
         assert_ne!(a, manifest_part(&base("[env]\nFOO = \"bar\"\n")));
+    }
+
+    #[test]
+    fn a_dot_dot_is_taken_only_over_folders_of_the_tree_and_never_out_of_it() {
+        // The copy of the tree on disk: usr/local/bin a folder, usr/local/bin/app a file, a link to a folder of the tree and one out of it.
+        let real =
+            std::env::temp_dir().join(format!("panpak-envrecord-dotdot-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&real);
+        std::fs::create_dir_all(real.join("usr/local/bin")).unwrap();
+        std::fs::create_dir_all(real.join("usr/lib")).unwrap();
+        std::fs::write(real.join("usr/local/bin/app"), b"").unwrap();
+        std::os::unix::fs::symlink("usr/local", real.join("inner")).unwrap();
+        std::os::unix::fs::symlink("/etc", real.join("usr/out")).unwrap();
+        let tree = tree();
+        let ok = |p: &str| path_in_tree_at(&p.replace("<T>", T), &tree, &real);
+        // ScreenCloud 1.6: PYTHONHOME=<tree>/usr/local/bin/.. is the folder usr/local of the tree.
+        for p in [
+            "<T>/usr/local/bin/..",
+            "<T>/usr/local/bin/../",
+            "<T>/usr/local/bin/../../lib",
+            "<T>/usr/local/..",
+            "<T>/usr/..",
+        ] {
+            assert!(ok(p), "{p}");
+        }
+        // A path without `..` is checked as before, with or without the copy.
+        assert!(ok("<T>/usr/lib") && ok("<T>") && ok("<T>/not/there"));
+        for p in [
+            // Out of the tree, or through its root.
+            "<T>/..",
+            "<T>/usr/../..",
+            "<T>/usr/../../etc",
+            "<T>/../T/usr",
+            // Over a link (to a folder of the tree, or out of it), a file, or a name that is not there.
+            "<T>/inner/bin/..",
+            "<T>/inner/..",
+            "<T>/usr/out/..",
+            "<T>/usr/out/x/..",
+            "<T>/usr/local/bin/app/..",
+            "<T>/usr/missing/..",
+            // A `.` or an empty name next to a `..`, or a path that is not absolute.
+            "<T>/usr/./local/..",
+            "<T>/usr//local/..",
+            "usr/local/..",
+            "/elsewhere/a/..",
+        ] {
+            assert!(!ok(p), "{p}");
+        }
+        // Through the record: the value is taken as the script set it.
+        let f = frame(&[("PYTHONHOME", &format!("{T}/usr/local/bin/.."))]);
+        let acc = validate_seen(&[f], &start(), &[], &progs(), &tree, &real).unwrap();
+        assert_eq!(
+            acc.set.get("PYTHONHOME"),
+            Some(&format!("{T}/usr/local/bin/.."))
+        );
+        assert!(acc.left_out.is_empty());
+        // Out of the tree through `..`: left out alone, as any path outside.
+        let f = frame(&[("PYTHONHOME", &format!("{T}/usr/out/.."))]);
+        let acc = validate_seen(&[f], &start(), &[], &progs(), &tree, &real).unwrap();
+        assert_eq!(
+            acc.left_out,
+            vec![("PYTHONHOME".to_string(), format!("{T}/usr/out/.."))]
+        );
+        let _ = std::fs::remove_dir_all(&real);
     }
 
     #[test]

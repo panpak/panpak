@@ -19,6 +19,7 @@ mod floorcheck;
 mod gc;
 mod happy;
 mod icons;
+mod image;
 mod protected;
 mod ranges;
 mod remove;
@@ -4943,19 +4944,6 @@ fn read_permissions_file(p: &Path) -> Result<String> {
     })
 }
 
-/// Fast check of a squashfs v4 superblock: magic+version+block_size.
-fn valid_squashfs_sb(b: &[u8]) -> bool {
-    if b.len() < 32 || &b[0..4] != b"hsqs" {
-        return false;
-    }
-    let u16le = |o: usize| u16::from_le_bytes([b[o], b[o + 1]]);
-    let u32le = |o: usize| u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]);
-    u16le(28) == 4 // s_major
-        && matches!(u32le(12), 4096 | 8192 | 16384 | 32768 | 65536 | 131072) // block_size
-        && u32le(4) > 0 // inodes
-        && u32le(4) < 100_000_000
-}
-
 /// `convert --append <path>=<file>`: the text of `file` is added at the end of the file `path` of the unpacked tree. For a setting of a program that the converter
 /// chooses for everyone who installs the conversion (GIMP's system `gimprc`: its check for updates is off, the updates come from Panpak). The file of the tree MUST be a
 /// regular file that is there (no link on the way, no new file), at most 1 MiB; the text at most 4 KiB. When the text starts with a comment line (`# ...`), the report says it as the
@@ -5053,24 +5041,24 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
         }
     }
     let mut f = File::open(src)?;
-    // Look for the squashfs v4 magic ("hsqs") in the first 64 MiB, validating the
-    // superblock (the ELF runtime contains false positives).
+    let len = f.metadata()?.len();
+    // The image starts where the ELF of the runtime ends (PANPAK-FORMAT.md §7.1); the runtime is read whole, up to 64 MiB.
     let mut probe = Vec::new();
     std::io::Read::by_ref(&mut f)
         .take(64 << 20)
         .read_to_end(&mut probe)?;
-    let mut off = None;
-    let mut i = 0;
-    while let Some(k) = probe[i..].windows(4).position(|w| w == b"hsqs") {
-        let o = i + k;
-        if valid_squashfs_sb(&probe[o..]) {
-            off = Some(o as u64);
-            break;
+    let image_kind =
+        panpak_core::appimage::image_of(&probe, len).map_err(|e| anyhow::anyhow!("{e}"))?;
+    let off = match image_kind {
+        panpak_core::appimage::Image::Squashfs(off) => {
+            println!("convert: squashfs 4 image at the end of the runtime, offset {off}");
+            off
         }
-        i = o + 1;
-    }
-    let off = off.context("squashfs v4 superblock not found (v4 only, no FUSE)")?;
-    println!("convert: squashfs v4 at offset {off}");
+        panpak_core::appimage::Image::Dwarfs(off) => {
+            println!("convert: DwarFS image at the end of the runtime, offset {off}");
+            off
+        }
+    };
     // Where the author publishes the updates of the original file (section 3.1.15): from --update-info, else from the `.upd_info` section of the
     // runtime of the AppImage, kept only when it follows the rules.
     let update_info: Option<String> = match update_info {
@@ -5089,9 +5077,8 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
             None => None,
         },
     };
-    let reader = std::io::BufReader::new(File::open(src)?);
-    let fs = backhand::FilesystemReader::from_reader_with_offset(reader, off)
-        .map_err(|e| anyhow::anyhow!("unreadable squashfs: {e}"))?;
+    let mut img = image::Image::open(src, &image_kind)?;
+    let nodes = img.nodes()?;
 
     // The tree is a private folder (mkdtemp, 0700) that goes away with `tmp`, on every way out. Everything written below it goes
     // through folder descriptors that never follow a link (treewriter.rs): the AppImage is untrusted input.
@@ -5100,18 +5087,14 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
     let (mut n_entries, mut n_bytes, mut n_largest) = (0u64, 0u64, 0u64);
     // Every path of the AppImage, and whether it is a link: a relative interpreter is checked against them while the files are written (below).
     let mut paths: HashMap<PathBuf, bool> = HashMap::new();
-    for node in fs.files() {
+    for node in &nodes {
         n_entries += 1;
-        treewriter::check_path(node.fullpath.strip_prefix("/").unwrap_or(&node.fullpath))?;
+        treewriter::check_path(&node.path)?;
         paths.insert(
-            node.fullpath
-                .strip_prefix("/")
-                .unwrap_or(&node.fullpath)
-                .to_path_buf(),
-            matches!(node.inner, backhand::InnerNode::Symlink(_)),
+            node.path.clone(),
+            matches!(node.kind, image::Kind::Symlink(_)),
         );
-        if let backhand::InnerNode::File(h) = &node.inner {
-            let n = h.file_len() as u64;
+        if let image::Kind::File { len: n } = node.kind {
             n_bytes = n_bytes.saturating_add(n);
             n_largest = n_largest.max(n);
         }
@@ -5121,27 +5104,31 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
     let tmp = treewriter::TempTree::new_in(&work, "unpack")?;
     let tree = tmp.path().to_path_buf();
     let mut tw = treewriter::TreeWriter::new(&tree)?;
-    let mut desktop: Option<PathBuf> = None;
     let mut dropped_links: Vec<(PathBuf, String)> = Vec::new();
     let mut made_links: Vec<PathBuf> = Vec::new();
     let (mut interp_rewritten, mut interp_left): (Vec<PathBuf>, Vec<(PathBuf, String)>) =
         (Vec::new(), Vec::new());
     let mut interp_farm: Vec<(PathBuf, String)> = Vec::new();
+    let mut interp_writable: Vec<(PathBuf, String)> = Vec::new();
     // Whether a relative interpreter may lead somewhere from the root of the tree: the path is in the AppImage, or a name on the way is a link
     // (not followed here: such a path is left as it is).
     let leads_somewhere =
         |p: &Path| p.ancestors().any(|a| paths.get(a) == Some(&true)) || paths.contains_key(p);
-    for node in fs.files() {
-        let rel = node.fullpath.strip_prefix("/").unwrap_or(&node.fullpath);
-        if rel.as_os_str().is_empty() {
-            continue;
-        }
-        let dst = tree.join(rel);
-        match &node.inner {
-            backhand::InnerNode::Dir(_) => tw.make_dir(rel)?,
-            backhand::InnerNode::File(h) => {
-                let mut r = fs.file(h).reader();
-                let file = tw.write_from(rel, &mut r, node.header.permissions as u32 & 0o7777)?;
+    // The desktop file of the AppImage is the first one at its root, in the order of the paths.
+    let desktop: Option<PathBuf> = nodes
+        .iter()
+        .find(|n| {
+            n.path.extension().is_some_and(|e| e == "desktop")
+                && n.path.parent().is_some_and(|p| p.as_os_str().is_empty())
+        })
+        .map(|n| tree.join(&n.path));
+    for i in img.write_order(&nodes) {
+        let node = &nodes[i];
+        let rel = node.path.as_path();
+        match &node.kind {
+            image::Kind::Dir => tw.make_dir(rel)?,
+            image::Kind::File { .. } => {
+                let file = img.read(node, |r| tw.write_from(rel, r, node.mode))?;
                 // A program that names its loader relative to the working folder (`.//usr/lib64/ld-linux-x86-64.so.2`) starts only from the root of the
                 // tree; in the isolated view the tree is also at `/t`, so the interpreter is rewritten to that path, in place (PANPAK-FORMAT.md §7.4).
                 match panpak_core::interp::rewrite(&file)
@@ -5164,34 +5151,31 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
                             None => interp_left.push((rel.to_path_buf(), i)),
                         }
                     }
-                    panpak_core::interp::Rewrite::Untouched => {}
+                    panpak_core::interp::Rewrite::Untouched => {
+                        // A loader in a folder that the app writes (appimage-builder's AppRun copies the one it chose to /tmp at each start): the view does
+                        // not run what the app wrote, so the program gets the loader of the farm (PANPAK-FORMAT.md §7.9).
+                        if let Some(old) = panpak_core::interp::writable_to_farm(
+                            &file,
+                            panpak_core::abi::FARM_LOADER,
+                        )
+                        .with_context(|| format!("rewrite the interpreter of {}", rel.display()))?
+                        {
+                            interp_writable.push((rel.to_path_buf(), old));
+                        }
+                    }
                 }
             }
-            backhand::InnerNode::Symlink(s) => {
+            image::Kind::Symlink(link) => {
                 // A link that points outside the tree (absolute, or climbing above the root) is not taken: the runtime refuses it, and it would point at
                 // the files of the machine the AppImage was made on. It is listed below, and it stops the conversion when the app cannot do without it.
-                if panpak_core::link_escapes(rel, &s.link.to_string_lossy()) {
-                    dropped_links.push((rel.to_path_buf(), s.link.to_string_lossy().into_owned()));
+                if panpak_core::link_escapes(rel, &link.to_string_lossy()) {
+                    dropped_links.push((rel.to_path_buf(), link.to_string_lossy().into_owned()));
                 } else {
-                    tw.symlink(rel, &s.link)?;
+                    tw.symlink(rel, link)?;
                     made_links.push(rel.to_path_buf());
                 }
             }
-            _other => eprintln!("convert: skipping special node {}", node.fullpath.display()),
-        }
-        if desktop.is_none()
-            && node
-                .fullpath
-                .extension()
-                .map(|e| e == "desktop")
-                .unwrap_or(false)
-            && node
-                .fullpath
-                .parent()
-                .map(|p| p.as_os_str().is_empty() || p == std::path::Path::new("/"))
-                .unwrap_or(false)
-        {
-            desktop = Some(dst);
+            image::Kind::Other => eprintln!("convert: skipping special node /{}", rel.display()),
         }
     }
     // `link_escapes` looks at one link by itself. Two links that are each inside can lead out together (`d/e/l -> ..` and `x -> d/e/l/../../secret`), and what
@@ -5210,6 +5194,13 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
         println!(
             "convert: the interpreter of {} program(s) named a loader relative to the working folder that is not in the AppImage ({old}, which its start script finds by changing folder) and now names the loader of the glibc chosen at start, {}",
             interp_farm.len(),
+            panpak_core::abi::FARM_LOADER
+        );
+    }
+    if let Some((_, old)) = interp_writable.first() {
+        println!(
+            "convert: the interpreter of {} program(s) named a loader in a folder that the app writes ({old}: its start script puts one there at each start), which the isolated view does not run; it now names the loader of the glibc chosen at start, {}",
+            interp_writable.len(),
             panpak_core::abi::FARM_LOADER
         );
     }
@@ -5272,58 +5263,27 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
             }
         }
     }
-    // The program that `Exec=` names, when the entry is another file (the AppRun): the Qt check reads it (PANPAK-FORMAT.md §7.9).
-    let mut exec_program: Option<String> = None;
+    // The start of a converted app is its `AppRun`, by its name at the root of the tree, as the runtime of the AppImage starts it, whatever `Exec=` names
+    // (PANPAK-FORMAT.md §7.9). The arguments of `Exec=` are kept only when `Exec=` names the AppRun (Heroic: `AppRun --no-sandbox %U`), as a desktop
+    // integrator starts it; when `Exec=` names another program, the AppRun starts that program itself and the arguments are not the AppRun's.
+    let exec_names_apprun = dexec
+        .as_deref()
+        .is_some_and(|e| Path::new(e).file_name().is_some_and(|n| n == "AppRun"));
+    let starts_apprun = entry_ov.is_none();
+    if starts_apprun && !exec_names_apprun {
+        dexec_args.clear();
+    }
     let mut entry = if let Some(e) = entry_ov {
         e.to_string()
-    } else if let Some(e) = dexec.filter(|e| !e.is_empty()) {
-        // Exec may be absolute (/usr/bin/x), relative or bare (PATH).
-        let cand = e.trim_start_matches('/');
-        let mut found = None;
-        for c in [
-            cand.to_string(),
-            format!("usr/bin/{cand}"),
-            format!("bin/{cand}"),
-        ] {
-            if tree_fs.is_file(Path::new(&c)) {
-                found = Some(c);
-                break;
-            }
-        }
-        if found.is_none() {
-            if let Some((p, t)) = dropped_links.iter().find(|(p, _)| {
-                p.to_str().is_some_and(|p| {
-                    p == cand || p == format!("usr/bin/{cand}") || p == format!("bin/{cand}")
-                })
-            }) {
-                anyhow::bail!("the entry {} (Exec={e}) is a link to {t:?}, outside the AppImage: it points at a file of the machine that made it; use --entry with the real program", p.display());
-            }
-        }
-        let found = found.with_context(|| format!("entry not found for Exec={e} (use --entry)"))?;
-        let program = entry_through_links(&tree_fs, &found)?;
-        let apprun_script = apprun_is_script(&tree_fs);
-        // An AppRun that starts the program through `systemd-run --user` (its own scope) cannot work in the sandbox, which has no user
-        // manager: the program that `Exec=` names starts instead (PANPAK-FORMAT.md §7.9).
-        let through_systemd = apprun_script && apprun_starts_through_systemd_run(&tree_fs);
-        if through_systemd {
-            println!("convert: NOTE: the AppImage's start script runs the app through systemd-run --user, which cannot work in the sandbox: the entry is {program}, as Exec= names it (use --entry to choose another)");
-        }
-        if apprun_script && !through_systemd {
-            // The AppImage starts its AppRun, whatever `Exec=` names, and so does an integration tool: the script prepares what the program needs.
-            println!("convert: NOTE: the entry is AppRun, the start script of the AppImage, as the AppImage starts (Exec= names {program}; use --entry to choose another)");
-            exec_program = Some(program);
-            "AppRun".to_string()
-        } else {
-            match launcher_script_of(&tree_fs, &program) {
-                Some(script) => {
-                    println!("convert: NOTE: the entry is {script}, the script next to {program} that starts it (use --entry to choose another)");
-                    script
-                }
-                None => program,
-            }
-        }
+    } else if tree_fs.symlink_metadata(Path::new("AppRun")).is_ok()
+        || dropped_links.iter().any(|(p, _)| p == Path::new("AppRun"))
+    {
+        println!(
+            "convert: the entry is AppRun, as the AppImage starts (use --entry to choose another)"
+        );
+        "AppRun".to_string()
     } else {
-        anyhow::bail!("Exec not found in .desktop (use --entry)");
+        anyhow::bail!("the AppImage has no AppRun at its root (use --entry)");
     };
     if !dropped_links.is_empty() {
         let shown: Vec<String> = dropped_links
@@ -5344,14 +5304,10 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
     for (path, file) in appends {
         append_to_tree_file(&mut tw, &tree, path, file)?;
     }
-    // Non-ELF entry (typically AppRun): a wrapper that sets APPDIR to the root of the tree, which AppRun scripts use to find
-    // their files. Nothing else of the AppImage launcher: APPIMAGE would name a file that does not exist (the tree is not an
-    // AppImage, and an app that sees it may try to update or integrate itself), ARGV0 and OWD describe one start of the launcher
-    // (the same rule as for the recorded environment, PANPAK-FORMAT.md §7.5). No cd: the app starts in the folder of the person.
-    // Exec with fixed arguments (e.g. `python3.8 -m mu`): wrapper passing them.
-    // The program that Exec names, before a wrapper takes its place: the Qt check reads it (PANPAK-FORMAT.md §7.9).
-    let starts_apprun = exec_program.is_some();
-    let program = exec_program.unwrap_or_else(|| entry.clone());
+    // The entry of the AppRun goes through a wrapper that sets APPDIR to the root of the tree, as the AppImage launcher does; so does a non-ELF entry given
+    // with --entry. Nothing else of the AppImage launcher: APPIMAGE would name a file that does not exist (the tree is not an AppImage, and an app that
+    // sees it may try to update or integrate itself), ARGV0 and OWD describe one start of the launcher (the same rule as for the recorded environment,
+    // PANPAK-FORMAT.md §7.5). No cd: the app starts in the folder of the person. A static AppRun gets no LD_LIBRARY_PATH (below).
     {
         let mut magic = [0u8; 4];
         let is_elf = tree_fs
@@ -5361,34 +5317,37 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
                 f.read_exact(&mut magic).map(|_| magic == *b"\x7fELF")
             })
             .unwrap_or(false);
+        // A static AppRun (an ELF with no program interpreter) loads no library, and an old static glibc crashes before `main` on the `$ORIGIN` of the
+        // runtime's library path (bauh 0.10.7, appimage-builder; PANPAK-FORMAT.md §7.9): it starts without one, as it starts outside Panpak. What it
+        // starts gets the environment it gives.
+        let static_start = starts_apprun
+            && is_elf
+            && tree_fs
+                .open_regular(Path::new(&entry))
+                .ok()
+                .and_then(|f| panpak_core::interp::read(&f).ok())
+                .is_some_and(|i| i.is_none());
+        if static_start {
+            println!("convert: NOTE: the AppRun is a static program: it starts without the library path of the runtime, as outside Panpak");
+        }
         if !dexec_args.is_empty() {
             // Quote arguments for sh (no creative eval).
             let quoted: Vec<String> = dexec_args
                 .iter()
                 .map(|a| format!("'{}'", a.replace('\'', "'\\''")))
                 .collect();
-            // APPDIR as in `appdir_wrapper`: the AppImage launcher sets it whatever Exec says, and an AppRun started with arguments (Heroic: `AppRun
-            // --no-sandbox`) may look for its folder by its first argument when it is not set.
-            let wrap = exec_wrapper(&entry, &quoted);
+            let wrap = exec_wrapper(&entry, &quoted, static_start);
             tw.replace_file(Path::new("bin/.panpak-exec"), wrap.as_bytes(), 0o755)?;
             entry = "bin/.panpak-exec".to_string();
-        } else if !is_elf {
+        } else if !is_elf || starts_apprun {
             tw.replace_file(
                 Path::new("bin/.panpak-run"),
-                appdir_wrapper(&entry).as_bytes(),
+                appdir_wrapper(&entry, static_start).as_bytes(),
                 0o755,
             )?;
             entry = "bin/.panpak-run".to_string();
         }
     }
-    let qt = qt_display(&tree, &tree_fs, &program)?;
-    // A start script that forces X11 on its toolkit (linuxdeploy's GTK hook sets GDK_BACKEND=x11): the app gets x11, as its AppImage uses
-    // X11 through Xwayland (PANPAK-FORMAT.md §7.9). Only for the AppRun that is the start.
-    let start_forces = starts_apprun && start_script_forces_x11(&tree)?;
-    if start_forces {
-        println!("convert: NOTE: the AppImage's start script forces X11 (GDK_BACKEND=x11 or QT_QPA_PLATFORM=xcb), so the app is given x11");
-    }
-    let x11 = qt.x11 || start_forces;
     let printing = detects_libcups(&tree)?;
     let name = name_ov
         .map(|s| s.to_string())
@@ -5406,17 +5365,14 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
                 desktop: dver.as_deref().and_then(version_of_appimage_key),
                 file_name: version_of_file_name(&src_name_of(src)),
             };
-            match found.highest() {
-                Some(v) => {
-                    println!(
-                        "convert: version {v}, the highest the AppImage says ({})",
-                        found.said()
-                    );
+            match found.first() {
+                Some((v, source)) => {
+                    println!("convert: version {v}, from the {source} ({})", found.said());
                     v
                 }
                 None => {
                     let v = conversion_date_version(std::time::SystemTime::now());
-                    println!("convert: NOTE: the AppImage says no version (no AppStream release, no X-AppImage-Version, none in the file name): version {v}, made from the date of the conversion (give one with --version)");
+                    println!("convert: NOTE: the AppImage says no version with a dot (not in the file name, not in X-AppImage-Version, not in an AppStream release; {}): version {v}, made from the date of the conversion (give one with --version)", found.said());
                     v
                 }
             }
@@ -5463,31 +5419,32 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
     if let Some(file) = perms_ov {
         // The converter says what the app is given: the file replaces the defaults below. An app that needs X11 and is given no x11 is said, not silently left to fail.
         let declared = read_permissions_file(file)?;
-        if x11 && !declared.contains("x11") {
-            eprintln!("panpak convert: WARNING: this app needs X11 (its Qt has no Wayland plugin, or something forces X11) and {} does not declare x11: it will probably not start on Wayland", file.display());
+        if !declared.contains("x11") {
+            eprintln!("panpak convert: NOTE: {} does not declare x11, which a converted app gets by default: if the app uses X11 it will open no window", file.display());
         }
         if printing && !declared.contains("printing") {
             eprintln!("panpak convert: WARNING: this app uses libcups and {} does not declare printing: it will not be able to print", file.display());
+        }
+        if chromium_browser(&nodes) && !declared.contains("inner_sandbox") {
+            eprintln!("panpak convert: NOTE: the AppImage carries a Chromium browser and {} does not declare inner_sandbox = \"chromium\": without it the browser stops before its window", file.display());
         }
         toml.push_str(&declared);
     } else {
         // What a converted app gets when the converter declares nothing (PANPAK-FORMAT.md §7.9): the personal folders, the network, sound,
         // notifications and printing, as an AppImage that sees the home and the network would use them; the rest through the file dialog.
-        // X11 only when the app needs it (qt_display).
+        // X11 too, as an AppImage has it: each toolkit chooses as it does outside Panpak, Wayland first where the environment below says so.
         toml.push_str(CONVERTED_DEFAULT_PERMISSIONS);
-        if x11 {
-            eprintln!("panpak convert: the app needs X11 (a Qt app with the xcb plugin only, or something forces X11): declaring [permissions] x11 = true");
-            toml.push_str("x11 = true\n");
+        println!("convert: x11 = true, as for every converted app: the toolkit chooses Wayland or X11 as it does outside Panpak, Wayland first for Qt and SDL (PANPAK-FORMAT.md §7.9)");
+        if chromium_browser(&nodes) {
+            toml.push_str("inner_sandbox = \"chromium\"\n");
+            println!("convert: NOTE: the AppImage carries chrome-sandbox and no Electron app: it is taken as a Chromium browser, which runs its own sandbox for its pages (inner_sandbox = \"chromium\", the shapes of the browsers of Panpak, PANPAK-FORMAT.md §7.9); it starts only in the isolated view");
         }
         for d in ["documents", "pictures", "music", "videos", "download"] {
             toml.push_str(&format!(
                 "[[permissions.xdg_dirs]]\nname = \"{d}\"\naccess = \"rw\"\n"
             ));
         }
-        if qt.wayland {
-            // Wayland first, X11 when it is not there (or when the app is given X11 and forces it).
-            toml.push_str("[launch.env]\nQT_QPA_PLATFORM = \"wayland;xcb\"\n");
-        }
+        toml.push_str(CONVERTED_LAUNCH_ENV);
     }
     // The window class and the icons: the desktop groups windows by the class and shows the icon in the menu.
     let mut desktop_keys = String::new();
@@ -5767,57 +5724,39 @@ fn toml_str(s: &str) -> String {
     toml::Value::String(s.to_string()).to_string()
 }
 
-/// Whether the AppImage has, at its root, an `AppRun` that is a regular file starting with `#!` (a script): then it is the entry of the conversion
-/// (PANPAK-FORMAT.md §7.9). A link (Nextcloud's `AppRun` is one to its program) or an ELF `AppRun` (Krita's, LibreOffice's) leaves the entry to `Exec=`.
-fn apprun_is_script(tree: &panpak_core::treefs::Tree) -> bool {
-    use std::io::Read;
-    let Ok(mut f) = tree.open_regular_nofollow(Path::new("AppRun")) else {
-        return false;
-    };
-    let mut head = [0u8; 2];
-    f.read_exact(&mut head).is_ok() && head == *b"#!"
+/// The line of `doctor` for a converted Chromium browser (PANPAK-FORMAT.md §7.9): it runs its own sandbox with the shapes of the browsers.
+fn converted_own_sandbox_line(man: &panpak_core::Manifest) -> Option<String> {
+    let p = panpak_core::inner_sandbox::of(man)?;
+    man.origin.is_some().then(|| format!(
+        "NOTE own sandbox: converted from an AppImage that carries a Chromium browser: it runs its own sandbox for its pages (inner_sandbox = \"{}\", the shapes of the browsers of Panpak), only in the isolated view",
+        p.name
+    ))
 }
 
-/// Whether the `AppRun` start script runs a program through `systemd-run --user`: a line that is not a comment has the word `systemd-run`
-/// followed by options among which is `--user`. Only the AppRun is read, without following a link, and at most `START_SCRIPT_MAX` bytes.
-fn apprun_starts_through_systemd_run(tree: &panpak_core::treefs::Tree) -> bool {
-    use std::io::Read;
-    let Ok(f) = tree.open_regular_nofollow(Path::new("AppRun")) else {
-        return false;
-    };
-    let mut b = Vec::new();
-    if f.take(START_SCRIPT_MAX + 1).read_to_end(&mut b).is_err()
-        || b.len() as u64 > START_SCRIPT_MAX
-    {
-        return false;
-    }
-    runs_through_systemd_run(&String::from_utf8_lossy(&b))
+/// True for an app with the `x11` permission.
+fn has_x11(man: &panpak_core::Manifest) -> bool {
+    man.permissions.as_ref().and_then(|p| p.x11) == Some(true)
 }
 
-/// Whether a line of `text` that is not a comment runs `systemd-run` with the option `--user` (see `apprun_starts_through_systemd_run`).
-fn runs_through_systemd_run(text: &str) -> bool {
-    text.lines()
-        .filter(|l| !l.trim_start().starts_with('#'))
-        .any(|l| {
-            let words: Vec<&str> = l
-                .split(|c: char| c.is_whitespace() || c == '"' || c == '\'' || c == ';' || c == '(')
-                .filter(|w| !w.is_empty())
-                .collect();
-            words.iter().enumerate().any(|(i, w)| {
-                (*w == "systemd-run" || w.ends_with("/systemd-run"))
-                    && words[i + 1..]
-                        .iter()
-                        .take_while(|o| o.starts_with('-'))
-                        .any(|o| *o == "--user")
-            })
-        })
+/// The sign of the system's libxcb (PANPAK-FORMAT.md §9.2), read only for an app with the `x11` permission: `None` for the others.
+fn x11_sign(man: &panpak_core::Manifest) -> Option<panpak_core::xcbpath::Sign> {
+    has_x11(man).then(|| panpak_core::xcbpath::of_system(&panpak_core::abi::host_libs()))
 }
 
-/// The line of `doctor` for an app that has the `x11` permission (a conversion can get it without the converter writing it, PANPAK-FORMAT.md §7.9).
-fn x11_doctor_line(man: &panpak_core::Manifest) -> Option<&'static str> {
-    (man.permissions.as_ref().and_then(|p| p.x11) == Some(true)).then_some(
-        "NOTE X11: this app has the x11 permission: it can see the windows of other X11 apps and what you type in them, and control them",
-    )
+/// The line of `doctor` for an app that has the `x11` permission (every converted app has it, PANPAK-FORMAT.md §7.9), with whether the scope of
+/// abstract sockets stays on (`sign` of the system's libxcb, §9.2).
+fn x11_doctor_line(
+    man: &panpak_core::Manifest,
+    sign: panpak_core::xcbpath::Sign,
+) -> Option<String> {
+    has_x11(man).then(|| {
+        let base = "NOTE X11: this app has the x11 permission: it can see the windows of other X11 apps and what you type in them, and control them, and read what you copy in any app, at any time";
+        if sign.reads_path() {
+            format!("{base}; abstract sockets stay isolated (it reaches the display by the path of its socket)")
+        } else {
+            format!("{base}; abstract sockets are not isolated: {}", sign.why_not())
+        }
+    })
 }
 
 /// What starts a converted app, for `doctor` (PANPAK-FORMAT.md §7.9): the AppRun of the AppImage, or the program that `Exec=` names. The wrappers
@@ -5853,46 +5792,25 @@ fn converted_start(tree: &panpak_core::treefs::Tree, entry: &str) -> String {
         entry.to_string()
     };
     if runs == "AppRun" {
-        "start: the AppRun of the AppImage (its start script), as the AppImage starts".to_string()
+        "start: the AppRun of the AppImage, as the AppImage starts".to_string()
     } else {
-        format!("start: {runs}, the program that the desktop file of the AppImage names")
+        format!("start: {runs}, not the AppRun of the AppImage (given with --entry, or chosen from the desktop file by an older convert)")
     }
 }
 
-/// `bin/.panpak-run` for an entry that is not an ELF program: `APPDIR` is the root of the tree, and nothing else of the AppImage launcher.
-fn appdir_wrapper(entry: &str) -> String {
-    format!("#!/bin/sh\n# Generated by `panpak convert`: APPDIR, as the AppImage launcher sets it.\nHERE=$(CDPATH= cd -- \"$(dirname -- \"$0\")\" && pwd)\nTREE=${{HERE%/bin}}\nexport APPDIR=\"$TREE\"\nexec \"$TREE\"/{} \"$@\"\n", sh_quote(entry))
+/// `bin/.panpak-run` for the AppRun, and for an entry given with `--entry` that is not an ELF program: `APPDIR` is the root of the tree, and nothing
+/// else of the AppImage launcher; with `no_library_path`, no `LD_LIBRARY_PATH` (a static AppRun, PANPAK-FORMAT.md §7.9).
+fn appdir_wrapper(entry: &str, no_library_path: bool) -> String {
+    format!("#!/bin/sh\n# Generated by `panpak convert`: APPDIR, as the AppImage launcher sets it.\nHERE=$(CDPATH= cd -- \"$(dirname -- \"$0\")\" && pwd)\nTREE=${{HERE%/bin}}\nexport APPDIR=\"$TREE\"\n{}exec \"$TREE\"/{} \"$@\"\n", no_library_path_line(no_library_path), sh_quote(entry))
 }
 
-/// The entry that `Exec=` names, as a regular file of the tree: when `rel` is a symbolic link (`usr/bin/libreoffice26.8 ->
-/// ../../opt/libreoffice26.8/program/soffice.bin`), or a folder on its way is one (`usr -> .` in Audacity 4 and MuseScore 4, so `usr/bin/x` is
-/// `bin/x`), the file it leads to, which is what the AppRun of the AppImage runs: the manifest names a path without links. The links that
-/// lead out of the tree were not taken, so the end is inside it; a path that is not is an error, not a guess.
-fn entry_through_links(tree: &panpak_core::treefs::Tree, rel: &str) -> Result<String> {
-    let through_link = tree
-        .symlink_metadata(Path::new(rel))?
-        .file_type()
-        .is_symlink()
-        || tree
-            .real_parent(Path::new(rel))
-            .is_ok_and(|p| p != Path::new(rel));
-    if !through_link {
-        return Ok(rel.to_string());
+/// The line of a wrapper that starts a static AppRun: no `LD_LIBRARY_PATH` (PANPAK-FORMAT.md §7.9).
+fn no_library_path_line(no_library_path: bool) -> &'static str {
+    if no_library_path {
+        "# A static start program: no library path of the runtime, as outside Panpak.\nunset LD_LIBRARY_PATH\n"
+    } else {
+        ""
     }
-    let leads_out = || {
-        anyhow::anyhow!(
-            "the entry {rel} leads out of the AppImage: use --entry with the real program"
-        )
-    };
-    let real = match tree.real_path(Path::new(rel)) {
-        Ok(r) => r,
-        Err(e) if e.raw_os_error() == Some(libc::EXDEV) => return Err(leads_out()),
-        Err(e) => return Err(anyhow::Error::new(e).context(format!("the entry {rel}"))),
-    };
-    real.to_str()
-        .filter(|p| !p.is_empty())
-        .map(str::to_string)
-        .ok_or_else(leads_out)
 }
 
 /// The version of a converted app from `X-AppImage-Version=` of its desktop file (PANPAK-FORMAT.md §7.9): a value that starts with a digit, or with
@@ -5914,9 +5832,29 @@ fn version_of_appimage_key(value: &str) -> Option<String> {
     Some(v[..end].trim_end_matches('.').to_string())
 }
 
+/// A Chromium browser in the AppImage (PANPAK-FORMAT.md §7.9): a file `chrome-sandbox` (the helper of Chromium's own sandbox) that is not a link, and no
+/// Electron app (`resources/app.asar` or `resources/app`, which Electron apps carry next to their own `chrome-sandbox`). `paths` are the paths of the
+/// AppImage, each with whether it is a link. The author of the AppImage decides what it carries: an app that looks like a browser gets the shapes of the
+/// browsers and nothing more (THREAT-MODEL.md).
+fn chromium_browser(nodes: &[image::Node]) -> bool {
+    let electron = nodes
+        .iter()
+        .any(|n| n.path.ends_with("resources/app.asar") || n.path.ends_with("resources/app"));
+    !electron
+        && nodes.iter().any(|n| {
+            matches!(n.kind, image::Kind::File { .. })
+                && n.path.file_name().is_some_and(|f| f == "chrome-sandbox")
+        })
+}
+
 /// The permissions of a converted app when the converter gives no file of permissions (PANPAK-FORMAT.md §7.9); `x11` and the personal folders follow.
 const CONVERTED_DEFAULT_PERMISSIONS: &str =
-    "[permissions]\nnetwork = true\naudio = true\nnotifications = true\nprinting = true\n";
+    "[permissions]\nnetwork = true\naudio = true\nnotifications = true\nprinting = true\nx11 = true\n";
+
+/// The environment of a converted app when the converter gives no file of permissions (PANPAK-FORMAT.md §7.9): Wayland first, X11 when the toolkit has no
+/// Wayland or the app forces X11, the same for every app (GTK and Electron choose by themselves).
+const CONVERTED_LAUNCH_ENV: &str =
+    "[launch.env]\nQT_QPA_PLATFORM = \"wayland;xcb\"\nSDL_VIDEODRIVER = \"wayland,x11\"\n";
 
 /// The versions that an AppImage says of its app, each normalized as `version_of_appimage_key` does (PANPAK-FORMAT.md §7.9).
 #[derive(Debug, Default)]
@@ -5930,24 +5868,32 @@ struct AppImageVersions {
 }
 
 impl AppImageVersions {
-    /// The highest of the three: an AppStream file is sometimes left behind by the authors (Krita 6.0.5 carries the one of 5.3.5).
-    fn highest(&self) -> Option<String> {
-        [&self.appstream, &self.desktop, &self.file_name]
-            .into_iter()
-            .flatten()
-            // Only a version that `[app].version` takes (at most 64 bytes, PANPAK-FORMAT.md §3.1): a longer one would stop the conversion.
-            .filter(|v| v.len() <= 64)
-            .max_by(|a, b| cmp_versions(a, b))
-            .cloned()
+    /// The version of the first source that says one, in a fixed order (PANPAK-FORMAT.md §7.9): the name of the file, which the author gives each release
+    /// and which the releases of `origin.update_info` share; `X-AppImage-Version=`, written by the build tool, sometimes a build counter (bauh 0.10.7
+    /// says 089, AppImageUpdate 255); the AppStream file, sometimes left behind (Krita 6.0.5 carries 5.3.5, MuseScore 4.7.8 4.6.5, Hydrogen 1.2.7
+    /// 1.2.6). Only a version with a dot counts, which leaves the build counters out, and only one that `[app].version` takes (at most 64 bytes,
+    /// §3.1). Returns the version and the name of its source.
+    fn first(&self) -> Option<(String, &'static str)> {
+        [
+            (&self.file_name, "file name"),
+            (&self.desktop, "X-AppImage-Version of the desktop file"),
+            (&self.appstream, "AppStream file"),
+        ]
+        .into_iter()
+        .find_map(|(v, source)| {
+            v.as_ref()
+                .filter(|v| v.contains('.') && v.len() <= 64)
+                .map(|v| (v.clone(), source))
+        })
     }
 
     fn said(&self) -> String {
         let show = |v: &Option<String>| v.clone().unwrap_or_else(|| "none".into());
         format!(
-            "AppStream {}, desktop file {}, file name {}",
-            show(&self.appstream),
+            "file name {}, X-AppImage-Version {}, AppStream {}",
+            show(&self.file_name),
             show(&self.desktop),
-            show(&self.file_name)
+            show(&self.appstream)
         )
     }
 }
@@ -5959,8 +5905,8 @@ fn glibc_bound_note(what: &str) -> String {
 
 /// `bin/.panpak-exec`: runs `entry` with the fixed arguments of `Exec=` (each already quoted for sh) and the person's, with `APPDIR` set to the root
 /// of the tree as the AppImage launcher sets it.
-fn exec_wrapper(entry: &str, quoted: &[String]) -> String {
-    format!("#!/bin/sh\n# Generated by `panpak convert`: fixed Exec arguments, and APPDIR as the AppImage launcher sets it.\nHERE=$(CDPATH= cd -- \"$(dirname -- \"$0\")\" && pwd)\nTREE=${{HERE%/bin}}\nexport APPDIR=\"$TREE\"\nexec \"$TREE\"/{} {} \"$@\"\n", sh_quote(entry), quoted.join(" "))
+fn exec_wrapper(entry: &str, quoted: &[String], no_library_path: bool) -> String {
+    format!("#!/bin/sh\n# Generated by `panpak convert`: fixed Exec arguments, and APPDIR as the AppImage launcher sets it.\nHERE=$(CDPATH= cd -- \"$(dirname -- \"$0\")\" && pwd)\nTREE=${{HERE%/bin}}\nexport APPDIR=\"$TREE\"\n{}exec \"$TREE\"/{} {} \"$@\"\n", no_library_path_line(no_library_path), sh_quote(entry), quoted.join(" "))
 }
 
 fn src_name_of(src: &Path) -> String {
@@ -6098,29 +6044,6 @@ fn conversion_date_version(now: std::time::SystemTime) -> String {
     )
 }
 
-/// The script that starts `program` (a path of the tree), when the authors of the app made one: `program` is `<dir>/<name>.bin` and
-/// `<dir>/<name>` is an executable regular file that starts with `#!`. It is the program the app is meant to be started with (it sets up
-/// what the binary needs, as LibreOffice's `soffice` runs `oosplash`, which starts `soffice.bin` again when it asks so with the code 81),
-/// while an AppImage may name the binary itself. A rule of converted packages only (PANPAK-FORMAT.md §7.9); `--entry` overrides it.
-fn launcher_script_of(tree: &panpak_core::treefs::Tree, program: &str) -> Option<String> {
-    use std::io::Read;
-    use std::os::unix::fs::PermissionsExt;
-    let script = program.strip_suffix(".bin")?;
-    if script.is_empty() || script.ends_with('/') {
-        return None;
-    }
-    let md = tree.symlink_metadata(Path::new(script)).ok()?;
-    if !md.file_type().is_file() || md.permissions().mode() & 0o111 == 0 {
-        return None;
-    }
-    let mut head = [0u8; 2];
-    tree.open_regular(Path::new(script))
-        .ok()?
-        .read_exact(&mut head)
-        .ok()?;
-    (head == *b"#!").then(|| script.to_string())
-}
-
 /// The links of an AppImage that `convert` did not take (they point outside the tree), and what the converted app cannot do without: its entry, and a library
 /// that a program of the tree asks for by name and nothing else in the tree provides. Returns the message of the first indispensable one.
 fn indispensable_dropped_link(
@@ -6169,189 +6092,6 @@ fn indispensable_dropped_link(
         }
     }
     Ok(None)
-}
-
-/// What a converted Qt app needs of the display (PANPAK-FORMAT.md §7.9).
-#[derive(Debug, Default, PartialEq, Eq)]
-struct QtDisplay {
-    /// The tree carries the Wayland plugin of Qt: the app is told to try Wayland first (`QT_QPA_PLATFORM=wayland;xcb`).
-    wayland: bool,
-    /// The app needs X11: it carries the xcb plugin and no Wayland plugin, or something forces xcb (a script of the tree that sets
-    /// `QT_QPA_PLATFORM` to xcb, or a program entry that sets the variable itself: Audacity 4 and MuseScore 4 replace any value but `offscreen`).
-    x11: bool,
-}
-
-/// The most bytes of the entry read for the name `QT_QPA_PLATFORM` (MuseScore 4 is about 100 MB).
-const QT_SCAN_MAX: u64 = 512 << 20;
-
-/// Conservative evidence: a script forcing QT_QPA_PLATFORM=xcb or
-/// xcb plugins with no Wayland plugin at all. Do not infer from mere Qt use.
-fn qt_display(tree: &Path, tree_fs: &panpak_core::treefs::Tree, entry: &str) -> Result<QtDisplay> {
-    let mut stack = vec![tree.to_path_buf()];
-    let (mut xcb, mut wayland, mut script_forces) = (false, false, false);
-    while let Some(dir) = stack.pop() {
-        for entry in fs::read_dir(dir)? {
-            let entry = entry?;
-            let kind = entry.file_type()?;
-            if kind.is_symlink() {
-                continue;
-            }
-            if kind.is_dir() {
-                stack.push(entry.path());
-                continue;
-            }
-            let name = entry.file_name();
-            let name = name.to_string_lossy();
-            xcb |= name == "libqxcb.so";
-            wayland |= name.starts_with("libqwayland") && name.ends_with(".so");
-            if !script_forces && entry.metadata()?.len() <= 65536 {
-                let b = fs::read(entry.path())?;
-                if let Ok(s) = std::str::from_utf8(&b) {
-                    // `QT_QPA_PLATFORM=xcb`, quoted or not, and `QT_QPA_PLATFORM="${FREECAD_QT_QPA_PLATFORM:-xcb}"` (FreeCAD's AppRun).
-                    script_forces = s.lines().any(|l| {
-                        l.split_once("QT_QPA_PLATFORM=")
-                            .is_some_and(|(before, v)| !before.ends_with('_') && v.contains("xcb"))
-                    });
-                }
-            }
-        }
-    }
-    if !xcb {
-        return Ok(QtDisplay {
-            wayland,
-            x11: false,
-        });
-    }
-    let entry_sets =
-        wayland && !script_forces && file_holds(tree_fs, Path::new(entry), b"QT_QPA_PLATFORM")?;
-    Ok(QtDisplay {
-        wayland,
-        x11: !wayland || script_forces || entry_sets,
-    })
-}
-
-/// The most bytes of a start script, or of a script that it names, read for what it forces.
-const START_SCRIPT_MAX: u64 = 65536;
-
-/// Whether a line of `text` sets `GDK_BACKEND` to `x11` or `QT_QPA_PLATFORM` to `xcb`: the value alone, quoted or not, or as the default of a
-/// variable (`"${GDK_BACKEND:-x11}"`). A comment line, a longer name that ends with one of them (`MY_GDK_BACKEND=`) and a list of backends
-/// (`wayland,x11`, `wayland;xcb`: X11 only as a fallback) do not count.
-fn forces_x11(text: &str) -> bool {
-    text.lines()
-        .filter(|l| !l.trim_start().starts_with('#'))
-        .any(|l| {
-            [("GDK_BACKEND=", "x11"), ("QT_QPA_PLATFORM=", "xcb")]
-                .iter()
-                .any(|(key, v)| {
-                    l.match_indices(key).any(|(i, _)| {
-                        let before = l[..i].chars().next_back();
-                        if before.is_some_and(|c| c == '_' || c.is_ascii_alphanumeric()) {
-                            return false;
-                        }
-                        let Some(w) = l[i + key.len()..].split_whitespace().next() else {
-                            return false;
-                        };
-                        let w = w
-                            .trim_end_matches(';')
-                            .trim_matches(|c| c == '"' || c == '\'');
-                        w == *v
-                            || (w.starts_with("${")
-                                && (w.ends_with(&format!(":-{v}}}"))
-                                    || w.ends_with(&format!("-{v}}}"))))
-                    })
-                })
-        })
-}
-
-/// Whether the `AppRun` start script of the tree, or a script of the tree that it names by its file name (the hooks it sources:
-/// `apprun-hooks/linuxdeploy-plugin-gtk.sh`), forces X11. Links are not followed; files over `START_SCRIPT_MAX` bytes are not read.
-fn start_script_forces_x11(tree: &Path) -> Result<bool> {
-    // At most START_SCRIPT_MAX bytes are read, also if the file grew after the check: a longer one is not read for this.
-    let read_small = |p: &Path| -> Result<Option<String>> {
-        use std::io::Read;
-        let Ok(m) = fs::symlink_metadata(p) else {
-            return Ok(None);
-        };
-        if !m.is_file() || m.len() > START_SCRIPT_MAX {
-            return Ok(None);
-        }
-        let mut b = Vec::new();
-        fs::File::open(p)?
-            .take(START_SCRIPT_MAX + 1)
-            .read_to_end(&mut b)?;
-        if b.len() as u64 > START_SCRIPT_MAX {
-            return Ok(None);
-        }
-        Ok(String::from_utf8(b).ok())
-    };
-    let Some(apprun) = read_small(&tree.join("AppRun"))? else {
-        return Ok(false);
-    };
-    if forces_x11(&apprun) {
-        return Ok(true);
-    }
-    let mut stack = vec![tree.to_path_buf()];
-    while let Some(dir) = stack.pop() {
-        for e in fs::read_dir(dir)? {
-            let e = e?;
-            let kind = e.file_type()?;
-            if kind.is_dir() {
-                stack.push(e.path());
-                continue;
-            }
-            let name = e.file_name();
-            let name = name.to_string_lossy();
-            if !kind.is_file()
-                || name.len() < 4
-                || name == "AppRun"
-                || !apprun.contains(name.as_ref())
-            {
-                continue;
-            }
-            if read_small(&e.path())?.is_some_and(|t| forces_x11(&t)) {
-                return Ok(true);
-            }
-        }
-    }
-    Ok(false)
-}
-
-/// Whether the regular file `rel` of the tree (an ELF program) holds `needle`, read in blocks, at most `QT_SCAN_MAX` bytes. A script or a file
-/// that cannot be opened as a regular file gives false.
-fn file_holds(tree: &panpak_core::treefs::Tree, rel: &Path, needle: &[u8]) -> Result<bool> {
-    file_holds_within(tree, rel, needle, QT_SCAN_MAX)
-}
-
-fn file_holds_within(
-    tree: &panpak_core::treefs::Tree,
-    rel: &Path,
-    needle: &[u8],
-    max: u64,
-) -> Result<bool> {
-    use std::io::Read;
-    let Ok(f) = tree.open_regular(rel) else {
-        return Ok(false);
-    };
-    let mut f = f.take(max);
-    let mut buf = vec![0u8; 1 << 20];
-    let mut carry: Vec<u8> = Vec::new();
-    let mut first = true;
-    loop {
-        let n = f.read(&mut buf)?;
-        if n == 0 {
-            return Ok(false);
-        }
-        if first && !buf[..n].starts_with(b"\x7fELF") {
-            return Ok(false);
-        }
-        first = false;
-        carry.extend_from_slice(&buf[..n]);
-        if carry.windows(needle.len()).any(|w| w == needle) {
-            return Ok(true);
-        }
-        let keep = needle.len().saturating_sub(1).min(carry.len());
-        carry.drain(..carry.len() - keep);
-    }
 }
 
 /// Most bytes read from one run of `lpstat`.
@@ -7835,6 +7575,7 @@ fn print_isolation(man: &panpak_core::Manifest) {
         panpak_core::detect_abi().ok(),
         man.permissions.as_ref(),
         view.usable(),
+        x11_sign(man).is_some_and(|s| s.reads_path()),
     );
     println!("isolation layers: {}", iso.layers());
     if let panpak_core::ViewStatus::Unusable(why) = &view {
@@ -8810,13 +8551,11 @@ fn cmd_install(
             .map(|r| panpak_core::unknown_manifest_keys_in(&r.man_b))
             .unwrap_or_default(),
     });
-    if man
-        .permissions
-        .as_ref()
-        .and_then(|p| p.x11)
-        .unwrap_or(false)
-    {
-        println!("WARNING X11: this app can see the windows of other X11 apps and what you type in them, and control them (not Wayland windows). Abstract-socket isolation will be disabled.");
+    if let Some(sign) = x11_sign(&man) {
+        println!(
+            "WARNING X11: this app can see the windows of other X11 apps and what you type in them, and control them (not Wayland windows), and it can read what you copy in any app, at any time.{}",
+            if sign.reads_path() { "" } else { " Abstract-socket isolation will be disabled." }
+        );
     }
     // Never install/run a stub different from the signed one.
     let (idx_chunks, idx_entries) = panpak_core::parse_index(&raw_index)?;
@@ -9341,7 +9080,8 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
     }
     // Without the view the line says only that Panpak does not filter the sockets: what Landlock still does there is in THREAT-MODEL.md KL-4,
     // as a fact and not as a promise.
-    let iso = panpak_core::socket_isolation(panpak_core::detect_abi().ok(), None, view.usable());
+    let iso =
+        panpak_core::socket_isolation(panpak_core::detect_abi().ok(), None, view.usable(), false);
     if view.usable() {
         println!(
             "{} local sockets: active layers: {}",
@@ -9833,7 +9573,10 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
                 } else {
                     None
                 };
-                if let Some(line) = x11_doctor_line(&man) {
+                if let Some(line) = x11_sign(&man).and_then(|sign| x11_doctor_line(&man, sign)) {
+                    println!("{line}");
+                }
+                if let Some(line) = converted_own_sandbox_line(&man) {
                     println!("{line}");
                 }
                 let installed = tree_fs
@@ -11680,8 +11423,202 @@ mod tests {
     }
 
     #[test]
+    fn the_version_comes_from_the_first_source_in_a_fixed_order() {
+        use super::{conversion_date_version, version_of_file_name, AppImageVersions};
+        for (name, v) in [
+            ("krita-6.0.5-x86_64.AppImage", Some("6.0.5")),
+            ("audacity-linux-4.0.2-x86_64.AppImage", Some("4.0.2")),
+            (
+                "MuseScore-Studio-4.7.8.261202124-x86_64.AppImage",
+                Some("4.7.8.261202124"),
+            ),
+            ("UltiMaker-Cura-5.14.1-linux-X64.AppImage", Some("5.14.1")),
+            ("Inkscape-1.4.4.AppImage", Some("1.4.4")),
+            ("LibreOffice-latest.standard.AppImage", None),
+            ("app_x86_64.AppImage", None),
+            ("Obsidian-v1.9.10.AppImage", Some("1.9.10")),
+            ("Opal-x86_64-1.5.2.AppImage", Some("1.5.2")),
+            ("bauh-0.10.7-x86_64.AppImage", Some("0.10.7")),
+        ] {
+            assert_eq!(version_of_file_name(name).as_deref(), v, "{name}");
+        }
+        let v = |file: Option<&str>, desktop: Option<&str>, appstream: Option<&str>| {
+            AppImageVersions {
+                file_name: file.map(Into::into),
+                desktop: desktop.map(Into::into),
+                appstream: appstream.map(Into::into),
+            }
+            .first()
+        };
+        // The name of the file first: bauh says 089 in X-AppImage-Version, a build counter; MuseScore's AppStream is behind (4.6.5).
+        assert_eq!(
+            v(Some("0.10.7"), Some("089"), None),
+            Some(("0.10.7".into(), "file name"))
+        );
+        assert_eq!(
+            v(Some("4.7.8.261202124"), None, Some("4.6.5")),
+            Some(("4.7.8.261202124".into(), "file name"))
+        );
+        // Then X-AppImage-Version (Krita 6.0.5, whose AppStream says 5.3.5), then AppStream.
+        assert_eq!(
+            v(None, Some("6.0.5"), Some("5.3.5")),
+            Some(("6.0.5".into(), "X-AppImage-Version of the desktop file"))
+        );
+        assert_eq!(
+            v(None, None, Some("1.2.6")),
+            Some(("1.2.6".into(), "AppStream file"))
+        );
+        // A version without a dot is a build counter, not a version (bauh renamed, AppImageUpdate's 255): the next source, then the date.
+        assert_eq!(v(None, Some("089"), None), None);
+        assert_eq!(
+            v(None, Some("255"), Some("2.0")),
+            Some(("2.0".into(), "AppStream file"))
+        );
+        // A version longer than the manifest takes (64 bytes) is not chosen.
+        let long = format!("1.{}", "1".repeat(70));
+        assert_eq!(
+            v(Some(&long), Some("2.0"), None),
+            Some(("2.0".into(), "X-AppImage-Version of the desktop file"))
+        );
+        assert_eq!(v(None, None, None), None);
+        // The version made from the date of the conversion grows.
+        let t = |s: u64| std::time::UNIX_EPOCH + std::time::Duration::from_secs(s);
+        assert_eq!(conversion_date_version(t(0)), "0.19700101.000000");
+        assert_eq!(
+            conversion_date_version(t(1_797_635_045)),
+            "0.20261218.230405"
+        );
+        assert_eq!(conversion_date_version(t(951_782_400)), "0.20000229.000000");
+        assert!(super::cmp_versions(
+            &conversion_date_version(t(1_797_635_046)),
+            &conversion_date_version(t(1_797_635_045))
+        )
+        .is_gt());
+    }
+
+    #[test]
+    fn the_wrappers_set_appdir_pass_the_fixed_arguments_and_drop_the_library_path_only_for_a_static_start(
+    ) {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = scratch("wrappers");
+        std::fs::create_dir_all(dir.join("bin")).unwrap();
+        std::fs::write(
+            dir.join("AppRun"),
+            "#!/bin/sh\nprintf '%s|' \"$APPDIR\" \"${LD_LIBRARY_PATH-unset}\" \"${APPIMAGE-unset}\" \"$@\"\n",
+        )
+        .unwrap();
+        let root = std::fs::canonicalize(&dir).unwrap();
+        for (file, body, args, path) in [
+            (
+                "bin/.panpak-run",
+                super::appdir_wrapper("AppRun", false),
+                "a b|",
+                "/x",
+            ),
+            (
+                "bin/.panpak-run",
+                super::appdir_wrapper("AppRun", true),
+                "a b|",
+                "unset",
+            ),
+            (
+                "bin/.panpak-exec",
+                super::exec_wrapper("AppRun", &["'--no-sandbox'".to_string()], false),
+                "--no-sandbox|a b|",
+                "/x",
+            ),
+            (
+                "bin/.panpak-exec",
+                super::exec_wrapper("AppRun", &["'--no-sandbox'".to_string()], true),
+                "--no-sandbox|a b|",
+                "unset",
+            ),
+        ] {
+            std::fs::write(dir.join(file), &body).unwrap();
+            for f in ["AppRun", file] {
+                std::fs::set_permissions(dir.join(f), std::fs::Permissions::from_mode(0o755))
+                    .unwrap();
+            }
+            let out = std::process::Command::new(dir.join(file))
+                .arg("a b")
+                .env("APPDIR", "/elsewhere")
+                .env("LD_LIBRARY_PATH", "/x")
+                .env_remove("APPIMAGE")
+                .output()
+                .unwrap();
+            assert_eq!(
+                String::from_utf8_lossy(&out.stdout),
+                format!("{}|{path}|unset|{args}", root.display()),
+                "{body}"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn doctor_names_the_start_of_a_converted_app() {
+        use super::{appdir_wrapper, converted_start, exec_wrapper};
+        let dir = scratch("converted-start");
+        std::fs::create_dir_all(dir.join("bin")).unwrap();
+        let tree = || panpak_core::treefs::Tree::open(&dir).unwrap();
+        for static_start in [false, true] {
+            std::fs::write(
+                dir.join("bin/.panpak-run"),
+                appdir_wrapper("AppRun", static_start),
+            )
+            .unwrap();
+            assert_eq!(
+                converted_start(&tree(), "bin/.panpak-run"),
+                "start: the AppRun of the AppImage, as the AppImage starts"
+            );
+            std::fs::write(
+                dir.join("bin/.panpak-exec"),
+                exec_wrapper("AppRun", &["'--no-sandbox'".to_string()], static_start),
+            )
+            .unwrap();
+            assert_eq!(
+                converted_start(&tree(), "bin/.panpak-exec"),
+                "start: the AppRun of the AppImage, as the AppImage starts"
+            );
+        }
+        let other = "start: usr/bin/app, not the AppRun of the AppImage (given with --entry, or chosen from the desktop file by an older convert)";
+        std::fs::write(
+            dir.join("bin/.panpak-exec"),
+            exec_wrapper("usr/bin/app", &["'-x'".to_string()], false),
+        )
+        .unwrap();
+        assert_eq!(converted_start(&tree(), "bin/.panpak-exec"), other);
+        assert_eq!(converted_start(&tree(), "usr/bin/app"), other);
+        // A wrapper that is not one `convert` wrote: an escape byte or a path out of the tree is not printed, and a large file is read only in part.
+        std::fs::write(
+            dir.join("bin/.panpak-exec"),
+            b"#!/bin/sh\nexec \"$TREE\"/\x1b[2Jx\n",
+        )
+        .unwrap();
+        assert!(
+            converted_start(&tree(), "bin/.panpak-exec").starts_with("start: bin/.panpak-exec,")
+        );
+        std::fs::write(
+            dir.join("bin/.panpak-exec"),
+            b"#!/bin/sh\nexec \"$TREE\"/../../etc/x\n",
+        )
+        .unwrap();
+        assert!(
+            converted_start(&tree(), "bin/.panpak-exec").starts_with("start: bin/.panpak-exec,")
+        );
+        let mut big = vec![b'#'; 8 << 20];
+        big.extend_from_slice(b"\nexec \"$TREE\"/AppRun\n");
+        std::fs::write(dir.join("bin/.panpak-exec"), big).unwrap();
+        assert!(
+            converted_start(&tree(), "bin/.panpak-exec").starts_with("start: bin/.panpak-exec,")
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn the_appimage_wrapper_sets_appdir_and_nothing_else_of_the_launcher() {
-        let w = super::appdir_wrapper("opt/my app/run.sh");
+        let w = super::appdir_wrapper("opt/my app/run.sh", false);
+        assert!(!w.contains("LD_LIBRARY_PATH"), "{w}");
         assert!(w.contains("export APPDIR=\"$TREE\"\n"), "{w}");
         assert!(
             w.ends_with("exec \"$TREE\"/'opt/my app/run.sh' \"$@\"\n"),
@@ -11693,40 +11630,6 @@ mod tests {
         // The only cd is the one in a subshell that finds the folder of the script: the app starts in the folder of the person.
         assert_eq!(w.matches("cd ").count(), 1, "{w}");
         assert!(w.contains("HERE=$(CDPATH= cd -- "), "{w}");
-    }
-
-    #[test]
-    fn an_entry_that_is_a_link_inside_the_tree_becomes_the_file_it_leads_to() {
-        let d = scratch("entry-link");
-        let t = d.join("tree");
-        std::fs::create_dir_all(t.join("usr/bin")).unwrap();
-        std::fs::create_dir_all(t.join("opt/lo/program")).unwrap();
-        std::fs::write(t.join("opt/lo/program/soffice.bin"), b"x").unwrap();
-        std::os::unix::fs::symlink("../../opt/lo/program/soffice.bin", t.join("usr/bin/lo"))
-            .unwrap();
-        std::os::unix::fs::symlink("lo", t.join("usr/bin/lo-again")).unwrap();
-        let tf = panpak_core::treefs::Tree::open(&t).unwrap();
-        assert_eq!(
-            super::entry_through_links(&tf, "usr/bin/lo").unwrap(),
-            "opt/lo/program/soffice.bin"
-        );
-        assert_eq!(
-            super::entry_through_links(&tf, "usr/bin/lo-again").unwrap(),
-            "opt/lo/program/soffice.bin"
-        );
-        assert_eq!(
-            super::entry_through_links(&tf, "opt/lo/program/soffice.bin").unwrap(),
-            "opt/lo/program/soffice.bin"
-        );
-        // A link that leads out of the tree (convert does not take those; here made by hand) is an error.
-        std::fs::write(d.join("outside"), b"x").unwrap();
-        std::os::unix::fs::symlink("../../../outside", t.join("usr/bin/out")).unwrap();
-        let e = super::entry_through_links(&tf, "usr/bin/out").unwrap_err();
-        assert!(
-            format!("{e:#}").contains("leads out of the AppImage"),
-            "{e:#}"
-        );
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
@@ -11749,48 +11652,6 @@ mod tests {
         ] {
             assert_eq!(version_of_appimage_key(key).as_deref(), want, "{key}");
         }
-    }
-
-    #[test]
-    fn the_script_next_to_a_dot_bin_program_is_the_entry_only_when_it_is_an_executable_script() {
-        use std::os::unix::fs::PermissionsExt;
-        let d = scratch("launcher-script");
-        let t = d.join("tree");
-        std::fs::create_dir_all(t.join("p")).unwrap();
-        let put = |name: &str, body: &[u8], mode: u32| {
-            std::fs::write(t.join(name), body).unwrap();
-            std::fs::set_permissions(t.join(name), std::fs::Permissions::from_mode(mode)).unwrap();
-        };
-        put("p/soffice.bin", b"\x7fELF", 0o755);
-        put("p/soffice", b"#!/bin/sh\nexec oosplash \"$@\"\n", 0o755);
-        put("p/notexec.bin", b"\x7fELF", 0o755);
-        put("p/notexec", b"#!/bin/sh\n", 0o644);
-        put("p/elf.bin", b"\x7fELF", 0o755);
-        put("p/elf", b"\x7fELF", 0o755);
-        put("p/alone.bin", b"\x7fELF", 0o755);
-        put("p/plain", b"\x7fELF", 0o755);
-        put("p/link.bin", b"\x7fELF", 0o755);
-        put("p/target", b"#!/bin/sh\n", 0o755);
-        std::os::unix::fs::symlink("target", t.join("p/link")).unwrap();
-        put(".bin", b"\x7fELF", 0o755);
-        let tf = panpak_core::treefs::Tree::open(&t).unwrap();
-        assert_eq!(
-            super::launcher_script_of(&tf, "p/soffice.bin").as_deref(),
-            Some("p/soffice")
-        );
-        // Not executable, not a script, missing, a link, no `.bin`, nothing before `.bin`: the program stays the entry.
-        for program in [
-            "p/notexec.bin",
-            "p/elf.bin",
-            "p/alone.bin",
-            "p/link.bin",
-            "p/plain",
-            ".bin",
-            "p/.bin",
-        ] {
-            assert_eq!(super::launcher_script_of(&tf, program), None, "{program}");
-        }
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
@@ -12332,81 +12193,60 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_start_script_that_runs_the_app_through_systemd_run_user_is_seen_and_only_then() {
-        // The form of KeePassXC's AppRun: the command in a variable, systemd-run checked with `command -v` first.
-        let keepassxc = "if command -v systemd-run &>/dev/null; then\n    EXEC=\"exec systemd-run --user --scope --slice=app.slice --unit=app-x.scope\"\nfi\n$EXEC keepassxc \"$@\"\n";
-        assert!(runs_through_systemd_run(keepassxc));
-        assert!(runs_through_systemd_run(
-            "exec /usr/bin/systemd-run --scope --user app\n"
+    fn a_chromium_browser_is_chrome_sandbox_without_an_electron_app_and_doctor_names_it() {
+        // (path, is a link): a regular file or a link.
+        let paths = |v: &[(&str, bool)]| -> Vec<image::Node> {
+            v.iter()
+                .map(|(p, l)| {
+                    let kind = if *l {
+                        image::Kind::Symlink(PathBuf::from("x"))
+                    } else {
+                        image::Kind::File { len: 1 }
+                    };
+                    image::Node::for_test(p, kind)
+                })
+                .collect()
+        };
+        // Thorium 138: usr/bin/chrome-sandbox.
+        assert!(chromium_browser(&paths(&[
+            ("usr/bin/chrome-sandbox", false),
+            ("usr/bin/thorium", false)
+        ])));
+        // An Electron app (Obsidian, Joplin): chrome-sandbox next to resources/app.asar, or resources/app.
+        assert!(!chromium_browser(&paths(&[
+            ("chrome-sandbox", false),
+            ("resources/app.asar", false)
+        ])));
+        assert!(!chromium_browser(&paths(&[
+            ("opt/x/chrome-sandbox", false),
+            ("opt/x/resources/app", false)
+        ])));
+        // A link named chrome-sandbox, a longer name, nothing.
+        assert!(!chromium_browser(&paths(&[(
+            "usr/bin/chrome-sandbox",
+            true
+        )])));
+        // A folder of that name is not the helper.
+        let mut dir = paths(&[("usr/bin/chrome-sandbox", false)]);
+        dir[0].kind = image::Kind::Dir;
+        assert!(!chromium_browser(&dir));
+        assert!(!chromium_browser(&paths(&[(
+            "usr/bin/chrome-sandbox2",
+            false
+        )])));
+        assert!(!chromium_browser(&paths(&[])));
+        let m = |extra: &str| -> panpak_core::Manifest {
+            toml::from_str(&format!("[app]\nid = \"org.example.a\"\nname = \"A\"\nversion = \"1\"\nentry = \"AppRun\"\n[permissions]\ninner_sandbox = \"chromium\"\n{extra}")).unwrap()
+        };
+        assert_eq!(
+            converted_own_sandbox_line(&m("")),
+            None,
+            "a package built from source has a line of its own"
+        );
+        let c = m("[origin]\nconverted_from = \"t.AppImage\"\nversion = \"1\"\nsha256 = \"00\"\nsigned_by_upstream = false\n");
+        assert!(converted_own_sandbox_line(&c).unwrap().starts_with(
+            "NOTE own sandbox: converted from an AppImage that carries a Chromium browser"
         ));
-        assert!(!runs_through_systemd_run(
-            "command -v systemd-run >/dev/null && echo yes\n"
-        ));
-        assert!(!runs_through_systemd_run(
-            "exec systemd-run --scope app --user\n"
-        ));
-        assert!(!runs_through_systemd_run(
-            "# exec systemd-run --user --scope app\n"
-        ));
-        assert!(!runs_through_systemd_run(
-            "exec my-systemd-run --user app\n"
-        ));
-    }
-
-    #[test]
-    fn a_start_script_that_forces_x11_is_seen_in_it_and_in_the_scripts_it_names() {
-        let dir = std::env::temp_dir().join(format!("panpak-startx11-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        let t = dir.as_path();
-        fs::create_dir_all(t.join("apprun-hooks")).unwrap();
-        // linuxdeploy's AppRun and its GTK hook (Xournal++ 1.3).
-        fs::write(t.join("AppRun"), "#!/bin/sh\nsource \"$this_dir\"/apprun-hooks/\"linuxdeploy-plugin-gtk.sh\"\nexec \"$this_dir\"/AppRun.wrapped \"$@\"\n").unwrap();
-        fs::write(
-            t.join("apprun-hooks/linuxdeploy-plugin-gtk.sh"),
-            "#!/bin/sh\nexport GDK_BACKEND=x11 # Crash with Wayland\n",
-        )
-        .unwrap();
-        assert!(start_script_forces_x11(t).unwrap());
-        // A hook that the AppRun does not name is not read.
-        fs::rename(
-            t.join("apprun-hooks/linuxdeploy-plugin-gtk.sh"),
-            t.join("apprun-hooks/other.sh"),
-        )
-        .unwrap();
-        assert!(!start_script_forces_x11(t).unwrap());
-        // In the AppRun itself, Qt's form too; a longer name, or another value, does not count.
-        for (line, forces) in [
-            ("export QT_QPA_PLATFORM=xcb", true),
-            ("export GDK_BACKEND=\"${GDK_BACKEND:-x11}\"", true),
-            ("export GDK_BACKEND='x11'", true),
-            ("export MY_GDK_BACKEND=x11", false),
-            ("export GDK_BACKEND=wayland", false),
-            ("export GDK_BACKEND=wayland,x11", false),
-            ("export QT_QPA_PLATFORM=\"wayland;xcb\"", false),
-            ("# export GDK_BACKEND=x11", false),
-            ("echo GDK_BACKEND", false),
-        ] {
-            fs::write(t.join("AppRun"), format!("#!/bin/sh\n{line}\n")).unwrap();
-            assert_eq!(start_script_forces_x11(t).unwrap(), forces, "{line}");
-        }
-        // A named hook over 64 KiB is not read.
-        fs::write(t.join("AppRun"), "#!/bin/sh\n. ./big-hook.sh\n").unwrap();
-        let mut big = "GDK_BACKEND=x11\n".to_string();
-        big.push_str(&"#".repeat(START_SCRIPT_MAX as usize));
-        fs::write(t.join("big-hook.sh"), &big).unwrap();
-        assert!(!start_script_forces_x11(t).unwrap());
-        fs::write(t.join("big-hook.sh"), "GDK_BACKEND=x11\n").unwrap();
-        assert!(start_script_forces_x11(t).unwrap());
-        fs::remove_file(t.join("big-hook.sh")).unwrap();
-        // A named script that is a link is not followed.
-        fs::write(t.join("AppRun"), "#!/bin/sh\n. ./hook.sh\n").unwrap();
-        fs::write(t.join("real.sh"), "GDK_BACKEND=x11\n").unwrap();
-        std::os::unix::fs::symlink("real.sh", t.join("hook.sh")).unwrap();
-        assert!(!start_script_forces_x11(t).unwrap());
-        // No AppRun: nothing forced.
-        fs::remove_file(t.join("AppRun")).unwrap();
-        assert!(!start_script_forces_x11(t).unwrap());
-        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -12415,120 +12255,22 @@ mod tests {
             "[app]\nid = \"org.example.a\"\nname = \"A\"\nversion = \"1\"\nentry = \"a\"\n[permissions]\nx11 = true\n",
         )
         .unwrap();
+        use panpak_core::xcbpath::Sign;
+        let base = "NOTE X11: this app has the x11 permission: it can see the windows of other X11 apps and what you type in them, and control them, and read what you copy in any app, at any time";
         assert_eq!(
-            x11_doctor_line(&man),
-            Some("NOTE X11: this app has the x11 permission: it can see the windows of other X11 apps and what you type in them, and control them")
+            x11_doctor_line(&man, Sign::ReadsPath),
+            Some(format!("{base}; abstract sockets stay isolated (it reaches the display by the path of its socket)"))
+        );
+        assert_eq!(
+            x11_doctor_line(&man, Sign::NoSign),
+            Some(format!("{base}; abstract sockets are not isolated: the X11 library of the system (libxcb older than 1.16) cannot reach the display by its path"))
+        );
+        assert_eq!(
+            x11_doctor_line(&man, Sign::Unreadable),
+            Some(format!("{base}; abstract sockets are not isolated: the X11 library of the system could not be read"))
         );
         man.permissions = None;
-        assert_eq!(x11_doctor_line(&man), None);
-    }
-
-    #[test]
-    fn qt_display_follows_the_plugins_and_what_forces_xcb() {
-        let dir = std::env::temp_dir().join(format!("panpak-xcb-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
-        let qt = |dir: &Path| {
-            let t = panpak_core::treefs::Tree::open(dir).unwrap();
-            qt_display(dir, &t, "app").unwrap()
-        };
-        let (none, x11, wl, both) = (
-            QtDisplay {
-                wayland: false,
-                x11: false,
-            },
-            QtDisplay {
-                wayland: false,
-                x11: true,
-            },
-            QtDisplay {
-                wayland: true,
-                x11: false,
-            },
-            QtDisplay {
-                wayland: true,
-                x11: true,
-            },
-        );
-        assert_eq!(qt(&dir), none);
-        fs::write(dir.join("libqxcb.so"), b"ELF").unwrap();
-        assert_eq!(qt(&dir), x11);
-        fs::write(dir.join("libqwayland.so"), b"ELF").unwrap();
-        assert_eq!(qt(&dir), wl);
-        // A program that names the variable sets the platform itself.
-        fs::write(dir.join("app"), b"\x7fELF....xcb\0QT_QPA_PLATFORM\0").unwrap();
-        assert_eq!(qt(&dir), both);
-        // A script with the name is not a program: only an ELF entry counts.
-        fs::write(dir.join("app"), b"#!/bin/sh\necho QT_QPA_PLATFORM\n").unwrap();
-        assert_eq!(qt(&dir), wl);
-        // A script of the tree that forces xcb, in the forms seen in AppImages; another variable whose name ends the same does not count.
-        fs::write(
-            dir.join("AppRun"),
-            b"#!/bin/sh\nexport FREECAD_QT_QPA_PLATFORM=xcb\n",
-        )
-        .unwrap();
-        assert_eq!(qt(&dir), wl);
-        for line in [
-            "export QT_QPA_PLATFORM=xcb",
-            "export QT_QPA_PLATFORM=\"${FREECAD_QT_QPA_PLATFORM:-xcb}\"",
-            "QT_QPA_PLATFORM='xcb'",
-        ] {
-            fs::write(dir.join("AppRun"), format!("#!/bin/sh\n{line}\n")).unwrap();
-            assert_eq!(qt(&dir), both, "{line}");
-        }
-        fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn the_version_is_the_highest_that_the_appimage_says() {
-        for (name, v) in [
-            ("krita-6.0.5-x86_64.AppImage", Some("6.0.5")),
-            ("audacity-linux-4.0.2-x86_64.AppImage", Some("4.0.2")),
-            (
-                "MuseScore-Studio-4.7.8.261202124-x86_64.AppImage",
-                Some("4.7.8.261202124"),
-            ),
-            ("UltiMaker-Cura-5.14.1-linux-X64.AppImage", Some("5.14.1")),
-            ("Inkscape-1.4.4.AppImage", Some("1.4.4")),
-            ("LibreOffice-latest.standard.AppImage", None),
-            ("app_x86_64.AppImage", None),
-            ("Obsidian-v1.9.10.AppImage", Some("1.9.10")),
-        ] {
-            assert_eq!(version_of_file_name(name).as_deref(), v, "{name}");
-        }
-        // An AppStream file left behind by the authors (Krita 6.0.5 carries the one of 5.3.5): the highest wins.
-        let found = AppImageVersions {
-            appstream: Some("5.3.5".into()),
-            desktop: Some("6.0.5".into()),
-            file_name: Some("6.0.5".into()),
-        };
-        assert_eq!(found.highest().as_deref(), Some("6.0.5"));
-        let found = AppImageVersions {
-            appstream: Some("4.6.5".into()),
-            desktop: None,
-            file_name: Some("4.7.8.261202124".into()),
-        };
-        assert_eq!(found.highest().as_deref(), Some("4.7.8.261202124"));
-        assert_eq!(AppImageVersions::default().highest(), None);
-        // The version made from the date of the conversion grows.
-        let t = |s: u64| std::time::UNIX_EPOCH + std::time::Duration::from_secs(s);
-        assert_eq!(conversion_date_version(t(0)), "0.19700101.000000");
-        assert_eq!(
-            conversion_date_version(t(1_797_635_045)),
-            "0.20261218.230405"
-        );
-        assert_eq!(conversion_date_version(t(951_782_400)), "0.20000229.000000");
-        assert!(cmp_versions(
-            &conversion_date_version(t(1_797_635_046)),
-            &conversion_date_version(t(1_797_635_045))
-        )
-        .is_gt());
-        // The form of app.version (validate.rs): a digit first, then digits and dots here.
-        let v = conversion_date_version(t(1_797_635_045));
-        assert!(
-            v.len() <= 64
-                && v.starts_with('0')
-                && v.chars().all(|c| c.is_ascii_digit() || c == '.')
-        );
+        assert_eq!(x11_doctor_line(&man, Sign::ReadsPath), None);
     }
 
     #[test]
@@ -12585,111 +12327,6 @@ mod tests {
     }
 
     #[test]
-    fn an_apprun_that_is_a_script_is_the_start_and_doctor_names_it() {
-        let dir = std::env::temp_dir().join(format!("panpak-apprun-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(dir.join("bin")).unwrap();
-        let tree = || panpak_core::treefs::Tree::open(&dir).unwrap();
-        // No AppRun, an ELF AppRun, a link: the entry stays the program of `Exec=`.
-        assert!(!apprun_is_script(&tree()));
-        fs::write(dir.join("AppRun"), b"\x7fELF....").unwrap();
-        assert!(!apprun_is_script(&tree()));
-        fs::remove_file(dir.join("AppRun")).unwrap();
-        fs::write(dir.join("run.sh"), b"#!/bin/sh\n").unwrap();
-        std::os::unix::fs::symlink("run.sh", dir.join("AppRun")).unwrap();
-        assert!(!apprun_is_script(&tree()));
-        fs::remove_file(dir.join("AppRun")).unwrap();
-        // A script: the start.
-        fs::write(
-            dir.join("AppRun"),
-            b"#!/bin/sh\nexec \"$APPDIR\"/usr/bin/app \"$@\"\n",
-        )
-        .unwrap();
-        assert!(apprun_is_script(&tree()));
-        // doctor: through each wrapper, and the entry itself.
-        fs::write(dir.join("bin/.panpak-run"), appdir_wrapper("AppRun")).unwrap();
-        assert!(converted_start(&tree(), "bin/.panpak-run").contains("the AppRun of the AppImage"));
-        fs::write(
-            dir.join("bin/.panpak-exec"),
-            exec_wrapper("AppRun", &["'--no-sandbox'".to_string()]),
-        )
-        .unwrap();
-        assert!(converted_start(&tree(), "bin/.panpak-exec").contains("the AppRun of the AppImage"));
-        fs::write(
-            dir.join("bin/.panpak-exec"),
-            exec_wrapper("usr/bin/app", &["'-x'".to_string()]),
-        )
-        .unwrap();
-        assert_eq!(
-            converted_start(&tree(), "bin/.panpak-exec"),
-            "start: usr/bin/app, the program that the desktop file of the AppImage names"
-        );
-        assert_eq!(
-            converted_start(&tree(), "usr/bin/krita"),
-            "start: usr/bin/krita, the program that the desktop file of the AppImage names"
-        );
-        // A wrapper that is not one `convert` wrote: an escape byte or a path out of the tree is not printed, and a large file is read only in part.
-        fs::write(
-            dir.join("bin/.panpak-exec"),
-            b"#!/bin/sh\nexec \"$TREE\"/\x1b[2Jx\n",
-        )
-        .unwrap();
-        assert_eq!(
-            converted_start(&tree(), "bin/.panpak-exec"),
-            "start: bin/.panpak-exec, the program that the desktop file of the AppImage names"
-        );
-        fs::write(
-            dir.join("bin/.panpak-exec"),
-            b"#!/bin/sh\nexec \"$TREE\"/../../etc/x\n",
-        )
-        .unwrap();
-        assert!(
-            converted_start(&tree(), "bin/.panpak-exec").starts_with("start: bin/.panpak-exec,")
-        );
-        let mut big = vec![b'#'; 8 << 20];
-        big.extend_from_slice(b"\nexec \"$TREE\"/AppRun\n");
-        fs::write(dir.join("bin/.panpak-exec"), big).unwrap();
-        assert!(
-            converted_start(&tree(), "bin/.panpak-exec").starts_with("start: bin/.panpak-exec,")
-        );
-        // The values the AppRun sees through each wrapper: APPDIR the root of the tree, whatever the caller had; Panpak gives no APPIMAGE, ARGV0 or OWD.
-        use std::os::unix::fs::PermissionsExt;
-        fs::write(dir.join("AppRun"), b"#!/bin/sh\necho \"APPDIR=$APPDIR APPIMAGE=${APPIMAGE-unset} ARGV0=${ARGV0-unset} OWD=${OWD-unset} $*\"\n").unwrap();
-        fs::write(dir.join("bin/.panpak-run"), appdir_wrapper("AppRun")).unwrap();
-        fs::write(
-            dir.join("bin/.panpak-exec"),
-            exec_wrapper("AppRun", &["'--no-sandbox'".to_string()]),
-        )
-        .unwrap();
-        for f in ["AppRun", "bin/.panpak-run", "bin/.panpak-exec"] {
-            fs::set_permissions(dir.join(f), fs::Permissions::from_mode(0o755)).unwrap();
-        }
-        let root = fs::canonicalize(&dir).unwrap();
-        for (w, args) in [
-            ("bin/.panpak-run", "a"),
-            ("bin/.panpak-exec", "--no-sandbox a"),
-        ] {
-            let out = std::process::Command::new(dir.join(w))
-                .arg("a")
-                .env_remove("APPIMAGE")
-                .env_remove("ARGV0")
-                .env_remove("OWD")
-                .env("APPDIR", "/elsewhere")
-                .output()
-                .unwrap();
-            assert_eq!(
-                String::from_utf8_lossy(&out.stdout).trim(),
-                format!(
-                    "APPDIR={} APPIMAGE=unset ARGV0=unset OWD=unset {args}",
-                    root.display()
-                ),
-                "{w}"
-            );
-        }
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
     fn the_note_of_a_passed_glibc_bound_names_it_and_the_glibc_kept() {
         let n = glibc_bound_note("more than 8192 executable files");
         assert!(n.starts_with("NOTE glibc: "), "{n}");
@@ -12698,98 +12335,6 @@ mod tests {
                 && n.contains("starts with the glibc it carries"),
             "{n}"
         );
-    }
-
-    #[test]
-    fn the_wrapper_of_fixed_arguments_sets_appdir_to_the_tree_and_passes_them() {
-        let dir = std::env::temp_dir().join(format!("panpak-execwrap-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(dir.join("bin")).unwrap();
-        fs::write(
-            dir.join("AppRun"),
-            "#!/bin/sh\nprintf '%s|' \"$APPDIR\" \"$@\"\n",
-        )
-        .unwrap();
-        fs::set_permissions(
-            dir.join("AppRun"),
-            std::os::unix::fs::PermissionsExt::from_mode(0o755),
-        )
-        .unwrap();
-        fs::write(
-            dir.join("bin/.panpak-exec"),
-            exec_wrapper("AppRun", &["'--no-sandbox'".to_string()]),
-        )
-        .unwrap();
-        fs::set_permissions(
-            dir.join("bin/.panpak-exec"),
-            std::os::unix::fs::PermissionsExt::from_mode(0o755),
-        )
-        .unwrap();
-        let out = std::process::Command::new(dir.join("bin/.panpak-exec"))
-            .arg("a b")
-            .env_remove("APPDIR")
-            .output()
-            .unwrap();
-        let real = fs::canonicalize(&dir).unwrap();
-        assert_eq!(
-            String::from_utf8_lossy(&out.stdout),
-            format!("{}|--no-sandbox|a b|", real.display())
-        );
-        fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn a_version_longer_than_the_manifest_takes_is_not_chosen() {
-        let long = format!("1.{}", "1".repeat(70));
-        let v = AppImageVersions {
-            appstream: Some(long.clone()),
-            desktop: Some("2.0".into()),
-            file_name: None,
-        };
-        assert_eq!(v.highest().as_deref(), Some("2.0"));
-        assert_eq!(
-            version_of_appimage_key(&long).as_deref(),
-            Some(long.as_str()),
-            "the reader alone keeps it"
-        );
-    }
-
-    #[test]
-    fn the_entry_is_named_without_the_links_on_its_way() {
-        let dir = std::env::temp_dir().join(format!("panpak-entrylinks-{}", std::process::id()));
-        fs::create_dir_all(dir.join("bin")).unwrap();
-        fs::write(dir.join("bin/app"), b"x").unwrap();
-        std::os::unix::fs::symlink(".", dir.join("usr")).unwrap();
-        std::os::unix::fs::symlink("app", dir.join("bin/app-link")).unwrap();
-        let t = panpak_core::treefs::Tree::open(&dir).unwrap();
-        // Audacity 4 and MuseScore 4: `usr -> .`, so the desktop file's program is found as usr/bin/x and is bin/x.
-        assert_eq!(entry_through_links(&t, "usr/bin/app").unwrap(), "bin/app");
-        assert_eq!(entry_through_links(&t, "bin/app").unwrap(), "bin/app");
-        assert_eq!(
-            entry_through_links(&t, "usr/bin/app-link").unwrap(),
-            "bin/app"
-        );
-        fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn the_name_is_found_across_two_blocks() {
-        let dir = std::env::temp_dir().join(format!("panpak-holds-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
-        let mut b = b"\x7fELF".to_vec();
-        b.resize((1 << 20) - 5, 0);
-        b.extend_from_slice(b"QT_QPA_PLATFORM");
-        fs::write(dir.join("p"), &b).unwrap();
-        let t = panpak_core::treefs::Tree::open(&dir).unwrap();
-        assert!(file_holds(&t, Path::new("p"), b"QT_QPA_PLATFORM").unwrap());
-        assert!(!file_holds(&t, Path::new("p"), b"QT_QPA_PLATFORMX").unwrap());
-        // Past the most bytes read, the name is not seen: the bound holds.
-        assert!(!file_holds_within(&t, Path::new("p"), b"QT_QPA_PLATFORM", 1 << 20).unwrap());
-        assert!(file_holds_within(&t, Path::new("p"), b"QT_QPA_PLATFORM", (1 << 20) + 10).unwrap());
-        // A file that does not start as an ELF file is not read.
-        fs::write(dir.join("s"), b"#!/bin/sh\nQT_QPA_PLATFORM=xcb\n").unwrap();
-        assert!(!file_holds(&t, Path::new("s"), b"QT_QPA_PLATFORM").unwrap());
-        fs::remove_dir_all(dir).unwrap();
     }
 
     /// Minimal hand-built ELF64 with DT_NEEDED libc.so.6.

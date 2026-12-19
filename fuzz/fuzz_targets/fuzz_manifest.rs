@@ -2,10 +2,15 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 use libfuzzer_sys::fuzz_target;
 
-/// The host of every zsync address that the rules of PANPAK-FORMAT.md section 3.1.15 accept is a name for the URL Standard too: the
-/// parser of the `url` crate reads the same host, as a domain, never as an IP address.
+/// The host of every https address that the rules of PANPAK-FORMAT.md section 3.1.15 accept (zsync, electron-builder generic) is a name for the
+/// URL Standard too: the parser of the `url` crate reads the same host, as a domain, never as an IP address.
 fn same_host_for_the_url_standard(u: &str) {
-    if let Ok(panpak_core::updinfo::UpdateInfo::Zsync { url }) = panpak_core::updinfo::parse(u) {
+    let url = match panpak_core::updinfo::parse(u) {
+        Ok(panpak_core::updinfo::UpdateInfo::Zsync { url })
+        | Ok(panpak_core::updinfo::UpdateInfo::ElectronBuilderGeneric { url }) => url,
+        _ => return,
+    };
+    {
         let ours = url["https://".len()..]
             .split(['/', '?', '#'])
             .next()
@@ -85,6 +90,17 @@ fuzz_target!(|data: &[u8]| {
                                 for n in [&owner, &repo, &tag, &file] {
                                     assert!(!n.contains('/') && !n.starts_with('.'));
                                 }
+                            }
+                            panpak_core::updinfo::UpdateInfo::ElectronBuilderGithub {
+                                owner,
+                                repo,
+                            } => {
+                                for n in [&owner, &repo] {
+                                    assert!(!n.contains('/') && !n.starts_with('.'));
+                                }
+                            }
+                            panpak_core::updinfo::UpdateInfo::ElectronBuilderGeneric { url } => {
+                                assert!(url.starts_with("https://"))
                             }
                             panpak_core::updinfo::UpdateInfo::Other { .. } => {}
                         }

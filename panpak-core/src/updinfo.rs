@@ -3,8 +3,9 @@
 //! its updates, as the AppImage says it in the `.upd_info` section of its runtime. `convert` reads it and writes it into the signed manifest of a
 //! converted package; nothing in this version follows it.
 //!
-//! The text has the form of the AppImage specification, `type|field|...`. Two types are known and checked field by field; a text of another type
-//! is kept and not used, so that a later version can know more types without a new generation of the format.
+//! The text has the form of the AppImage specification, `type|field|...`. Three types are known and checked field by field: the two of the AppImage
+//! specification, and `electron-builder`, the channel of the Electron apps that electron-builder makes (their `resources/app-update.yml`), which
+//! have no `.upd_info`. A text of another type is kept and not used, so that a later version can know more types without a new generation of the format.
 
 use anyhow::{bail, ensure, Result};
 
@@ -23,6 +24,11 @@ pub enum UpdateInfo {
         tag: String,
         file: String,
     },
+    /// `electron-builder|github|<owner>|<repository>`: the releases of a repository of GitHub, whose `latest-linux.yml` names the AppImage and its
+    /// SHA-512.
+    ElectronBuilderGithub { owner: String, repo: String },
+    /// `electron-builder|generic|<https address of the folder that holds latest-linux.yml>`.
+    ElectronBuilderGeneric { url: String },
     /// A type that this version does not know: kept, not used.
     Other { kind: String },
 }
@@ -32,6 +38,30 @@ fn name_chars(s: &str, max: usize, extra: &[u8]) -> bool {
         && s.len() <= max
         && s.bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b) || extra.contains(&b))
+}
+
+/// An address of `https` whose host is a name of the DNS: no user, no port, no address of IP (section 3.1.15). `what` names the field in the error.
+fn https_address(url: &str, what: &str) -> Result<()> {
+    let Some(rest) = url.strip_prefix("https://") else {
+        bail!("the address of {what} must start with https://");
+    };
+    // The host is a name of the DNS: no user, no port, no address of IP, nothing that a parser of addresses reads in another way.
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let labels: Vec<&str> = host.split('.').collect();
+    ensure!(
+        labels.len() >= 2
+            && labels.iter().all(|l| {
+                !l.is_empty()
+                    && l.len() <= 63
+                    && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            })
+            && labels[labels.len() - 1]
+                .bytes()
+                .next()
+                .is_some_and(|b| b.is_ascii_alphabetic()),
+        "the host of the {what} address must be a name such as example.org, without a user, a port or an IP address"
+    );
+    Ok(())
 }
 
 /// Check a text by the rules of section 3.1.15. Every byte is printable ASCII without a space; the first field is the type.
@@ -59,25 +89,7 @@ pub fn parse(s: &str) -> Result<UpdateInfo> {
                 "zsync takes one field: zsync|<https address>"
             );
             let url = fields[1];
-            let Some(rest) = url.strip_prefix("https://") else {
-                bail!("the address of zsync must start with https://");
-            };
-            // The host is a name of the DNS: no user, no port, no address of IP, nothing that a parser of addresses reads in another way.
-            let host = rest.split(['/', '?', '#']).next().unwrap_or("");
-            let labels: Vec<&str> = host.split('.').collect();
-            ensure!(
-                labels.len() >= 2
-                    && labels.iter().all(|l| {
-                        !l.is_empty()
-                            && l.len() <= 63
-                            && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
-                    })
-                    && labels[labels.len() - 1]
-                        .bytes()
-                        .next()
-                        .is_some_and(|b| b.is_ascii_alphabetic()),
-                "the host of the zsync address must be a name such as example.org, without a user, a port or an IP address"
-            );
+            https_address(url, "zsync")?;
             Ok(UpdateInfo::Zsync { url: url.into() })
         }
         "gh-releases-zsync" => {
@@ -109,6 +121,38 @@ pub fn parse(s: &str) -> Result<UpdateInfo> {
                 file: file.into(),
             })
         }
+        "electron-builder" => match fields.get(1).copied() {
+            Some("github") => {
+                ensure!(
+                    fields.len() == 4,
+                    "electron-builder|github takes two fields: electron-builder|github|<owner>|<repository>"
+                );
+                let (owner, repo) = (fields[2], fields[3]);
+                ensure!(
+                    name_chars(owner, 100, b"") && name_chars(repo, 100, b""),
+                    "the owner and the repository are 1 to 100 of A-Z, a-z, 0-9, ., _ and -"
+                );
+                ensure!(
+                    !owner.starts_with('.') && !repo.starts_with('.'),
+                    "a name does not start with ."
+                );
+                Ok(UpdateInfo::ElectronBuilderGithub {
+                    owner: owner.into(),
+                    repo: repo.into(),
+                })
+            }
+            Some("generic") => {
+                ensure!(
+                    fields.len() == 3,
+                    "electron-builder|generic takes one field: electron-builder|generic|<https address>"
+                );
+                https_address(fields[2], "electron-builder")?;
+                Ok(UpdateInfo::ElectronBuilderGeneric {
+                    url: fields[2].into(),
+                })
+            }
+            _ => bail!("the provider of electron-builder is github or generic"),
+        },
         _ => Ok(UpdateInfo::Other { kind: kind.into() }),
     }
 }
@@ -200,6 +244,20 @@ mod tests {
                 file: "FreeCAD*x86_64*.AppImage.zsync".into()
             }
         );
+        // The Electron apps of electron-builder (tldraw 1.27, Super Productivity): the channel of resources/app-update.yml.
+        assert_eq!(
+            parse("electron-builder|github|super-productivity|super-productivity").unwrap(),
+            UpdateInfo::ElectronBuilderGithub {
+                owner: "super-productivity".into(),
+                repo: "super-productivity".into()
+            }
+        );
+        assert_eq!(
+            parse("electron-builder|generic|https://updates.example.org/app/").unwrap(),
+            UpdateInfo::ElectronBuilderGeneric {
+                url: "https://updates.example.org/app/".into()
+            }
+        );
         assert_eq!(
             parse("pling-v1-zsync|1234|App*.AppImage").unwrap(),
             UpdateInfo::Other {
@@ -248,6 +306,18 @@ mod tests {
             "gh-releases-zsync|o|r|..|A.zsync",
             "gh-releases-zsync|o|r|.x|A.zsync",
             "Zsync|https://example.org/A.zsync",
+            "electron-builder|github|o",
+            "electron-builder|github|o|r|x",
+            "electron-builder|github|o/x|r",
+            "electron-builder|github|..|r",
+            "electron-builder|github|o|.r",
+            "electron-builder|generic|http://example.org/",
+            "electron-builder|generic|https://127.0.0.1/",
+            "electron-builder|generic|https://user@example.org/",
+            "electron-builder|generic|https://example.org/|x",
+            "electron-builder|s3|bucket",
+            "electron-builder|",
+            "electron-builder|GitHub|o|r",
             "zsync|https://example.org/\u{e9}.zsync",
         ] {
             assert!(parse(bad).is_err(), "{bad:?} must be refused");

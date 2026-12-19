@@ -679,6 +679,7 @@ or `QT_PLUGIN_PATH` needs a shell script as its entry, which works the path out 
 | `XCURSOR_PATH` | path list | cursor themes the app ships |
 | `GSETTINGS_BACKEND` | `keyfile`, `memory` | settings in a file of the private config folder, because dconf is not reachable from the sandbox |
 | `GDK_BACKEND` | `wayland`, `x11`, `wayland,x11`, `x11,wayland` | the display protocol of GTK |
+| `SDL_VIDEODRIVER` | `wayland`, `x11`, `wayland,x11`, `x11,wayland` | the display protocol of SDL |
 | `QT_QPA_PLATFORM` | `wayland`, `xcb`, `wayland;xcb`, `xcb;wayland` | the display protocol of Qt |
 | `GTK_A11Y` | `none` | no accessibility bus (the filtered bus does not carry it) |
 | `ELECTRON_OZONE_PLATFORM_HINT` | `auto`, `wayland`, `x11` | the display protocol of Electron |
@@ -965,6 +966,12 @@ note, when the text of the section does not follow the rules below. Only a conve
 - `gh-releases-zsync|<owner>|<repository>|<tag>|<file>`: exactly five fields. The owner, the repository and the tag are 1 to 100 of `A-Z`,
   `a-z`, `0-9`, `.`, `_` and `-` (the tag `latest` names the newest release); the file is 1 to 200 of the same and `+` and `*` (`*` stands
   for any text) and ends with `.zsync`; none of the four starts with `.`.
+- `electron-builder|github|<owner>|<repository>`: exactly four fields; the owner and the repository follow the rule of
+  `gh-releases-zsync`. `electron-builder|generic|<address>`: exactly three fields; the address follows the rule of `zsync`. Another
+  provider is a break of the rules. These name where an Electron app built with electron-builder looks for its updates
+  (`resources/app-update.yml` in its tree: the provider, and the owner and repository or the address); its AppImage has no `.upd_info`
+  (Super Productivity 20.4.0 and tldraw, 2026-12-19). `convert` does not read that file yet: the type is named now, before the format is frozen, so that
+  a later version can write it without a new type, and `--update-info` gives it today.
 - A Writer (`convert`, `pack`, `resign`) MUST NOT sign a manifest whose `origin.update_info` breaks a rule above (`PANPAK-E0007`).
 - A Reader MUST NOT reject a package because its `origin.update_info` breaks a rule above: it ignores the field, and `inspect` and
   `doctor` say that it was ignored and which rule it breaks, without showing the text. So a later version can widen the rules of a type
@@ -1584,14 +1591,16 @@ only: it takes `lib*.so*`, the loader and any file with `.so` in its name. The r
      (`ld-linux*`, `libc`, `libm`, `libdl`, `librt`, `libpthread`,
      `libresolv`, `libutil`, `libanl`, `libBrokenLocale`, `libmvec`,
      `libthread_db`, `libcidn`, `libnss_*`), the graphics libraries that must match the driver (`libvulkan`, `libgbm`, `libdrm`, `libdrm_*`,
-     `libxcb-dri3`, `libnvidia-*`), and the Wayland client libraries (`libwayland-client`, `libwayland-egl`, `libwayland-cursor`), which the
+     `libxcb-dri3`, `libnvidia-*`), `libxcb.so.1` (the X11 client library: the runtime chooses how an app with `x11` reaches the display
+     from the system's copy, §9, so the process uses that copy), and the Wayland client libraries (`libwayland-client`, `libwayland-egl`, `libwayland-cursor`), which the
      host's EGL calls into and which must be the same copy in the process (measured: a bundled 1.23 next to a newer host Mesa made
      `eglGetDisplay` fail). Two exceptions, for a package that carries them in its reserved folders: the glibc family of `.panpak/glibc/` and the
      Wayland family of `.panpak/wayland/` follow §7.7, which chooses one side for the whole family, so that the process still has one copy.
      A copy of these libraries anywhere else in the tree keeps the rule of this list. An entry MUST be on every supported desktop by default, with a check: glibc is what the runtime needs; `libvulkan.so.1`,
      `libgbm.so.1`, `libdrm.so.2`, `libdrm_amdgpu.so.1`, `libdrm_intel.so.1`, `libxcb-dri3.so.0` and the three Wayland libraries were found by
      `ldconfig -p` on a default install of Fedora 45 Silverblue and of Ubuntu 26.04.1 (2026-12-01; the raw files in `docs/bench-data/glvnd/`,
-     test 6); `libnvidia-*` is the NVIDIA driver itself, present when that driver is. An entry without such a check does not go on the list.
+     test 6); `libxcb.so.1` was found on default installs of Ubuntu 24.04.5, Ubuntu 26.04.1 and Fedora 45 KDE (2026-12-19,
+     `docs/bench-data/libxcb-path-2026-12-19/`); `libnvidia-*` is the NVIDIA driver itself, present when that driver is. An entry without such a check does not go on the list.
      1b. *The system preferred, the package as the fallback*: the libglvnd family (`libGLdispatch.so.0`, `libGL.so.1`, `libGLX.so.0`,
      `libOpenGL.so.0`, `libEGL.so.1`, `libGLESv1_CM.so.1`, `libGLESv2.so.2`), the only one on this list. It is atomic, with its own order.
      "The system has the complete family" means: the system has `libGLdispatch` and every member that the package carries or asks for. Then all
@@ -2020,8 +2029,11 @@ list), and a Reader MUST apply these rules:
 - `APPDIR` only when it is the root of the tree;
 - never taken either: the ways to the session that the runtime gives or takes away (`DBUS_SESSION_BUS_ADDRESS`, `DBUS_SYSTEM_BUS_ADDRESS`, `AT_SPI_BUS_ADDRESS`,
   `SSH_AUTH_SOCK`, `GPG_AGENT_INFO`, `SSH_AGENT_PID`, `WAYLAND_DISPLAY`, `DISPLAY`, `XAUTHORITY`, `BROWSER`);
-- any other variable the script changed: every entry of its value (between `:`) that has a `/` is an absolute path inside the tree, with no `.` or `..`
-  name; a plain word is taken as it is; entries put in front of the value of the start are kept as entries in front (the rest is the value of the start
+- any other variable the script changed: every entry of its value (between `:`) that has a `/` is an absolute path inside the tree, with no empty
+  name and no `.` name; a `..` name is taken only when the path, normalized, stays in the tree at each step, and every name it steps back over, and
+  every name before it below the tree, is a folder of the tree and not a link (ScreenCloud 1.6 sets `PYTHONHOME=<tree>/usr/local/bin/..`), so the
+  kernel goes where the normalized path says; the tree is read-only once installed, so the answer holds at later starts; a plain word is taken
+  as it is; entries put in front of the value of the start are kept as entries in front (the rest is the value of the start
   at the next starts); a variable the script removed is removed;
 - `G_RESOURCE_OVERLAYS` has the form `<resource>=<folder>` for each entry of its list (the entries are separated by `:`), and only the folder is a path. Each
   entry is checked with its separators: no empty entry, exactly one `=`, a resource path that begins with `/` and has no control character (letters, digits
@@ -2343,71 +2355,79 @@ here, so that they can go together with `convert`:
 - **A Qt that the package keeps (§7, rule 3).** A conversion keeps its own Qt only when a file of its tree asks the private API of that Qt; a
   Qt name that a main program needs and the conversion lacks comes from the system, as the original file gets it. A built package keeps its
   Qt whenever it carries the core, and the same lack is an error.
-- **The app's own sandbox (§3.1.13).** `panpak convert` never writes `permissions.inner_sandbox`: the person who converts declares it in the
-  permissions file (`--permissions`), and checks that the app does not turn its own sandbox off (`--no-sandbox` in its start, `sandbox:
-  false` in an Electron app), which a conversion in one pass cannot read. For an app that does, the key opens its shapes for nothing, the
-  app starts with no question, and `inspect` says "off, turned off by the app" (§9.10).
-- **The start of the original file.** When the entry of the AppImage is not an ELF program (a script such as `AppRun`), `convert` makes
-  `bin/.panpak-run`, which sets `APPDIR` to the root of the tree and runs it; nothing else of the AppImage launcher is kept (QUICKSTART.md).
-  The values a start script gets: `APPDIR` is the root of the tree, whatever the caller had; Panpak never gives `APPIMAGE` (it would name a
-  file that does not exist, and an app that sees it may try to update or integrate itself), `ARGV0` or `OWD` (they describe one start of the
-  AppImage launcher); the record of §7.5 never takes them.
-  When `Exec=` gives the program fixed arguments, `convert` makes `bin/.panpak-exec`, which sets `APPDIR` in the same way and runs the program
-  with them: a script started by it looks for its folder in `APPDIR` as under the AppImage launcher (the `AppRun` of Heroic 2.22.4, started with
-  `--no-sandbox`, looks for a file of that name in its folder and the ones above it, and ends with an empty `APPDIR`).
-- **The entry through links.** The entry is named by its path without links: when the last name or a folder on the way is a link inside the
-  tree (`usr` a link to `.`, as in Audacity 4 and MuseScore 4), `convert` names the file it leads to, which `pack` finds as a file of the tree.
-- **The script that starts the program.** When the program that `Exec=` names (through links inside the tree) is `<name>.bin` and its folder
-  has a regular executable file `<name>` that starts with `#!`, `convert` takes that script as the entry: it is how the authors of the app
-  start it, while an AppImage may name the binary itself. Being a script, it gets `bin/.panpak-run` (the rule above) and the record of the
-  environment at the first start (§7.5). `--entry` chooses another. A built package names its entry itself.
-- **The version of the app.** `--version` gives it. Else `convert` takes the highest (numbers compared as numbers, part by part) of what the AppImage says
-  in three places, and names them in its output:
-  - the AppStream file of the app: a file `*.xml` in a folder `share/metainfo` or `share/appdata` of the tree (at most 64 files of at most 1 MiB
-    are read) whose name, `<id>` or `<launchable type="desktop-id">` names the desktop file that `convert` chose; its highest `<release
-    version=...>`;
-  - `X-AppImage-Version=` of the desktop file;
-  - the name of the AppImage file: the first part between `-` and `_`, after `.AppImage` is taken away, that is a version and has a dot
-    (`Inkscape-1.4.4.AppImage` gives `1.4.4`).
+- **The app's own sandbox (§3.1.13).** Without `--permissions`, `convert` writes `inner_sandbox = "chromium"` when the AppImage carries a
+  Chromium browser: a regular file named `chrome-sandbox` (the helper of Chromium's own sandbox), and no Electron app, that is no path that
+  ends with `resources/app.asar` or `resources/app` (Electron apps carry their own `chrome-sandbox` next to it; Thorium 138 is a browser, and
+  Obsidian, Joplin, Bitwarden and five other Electron apps of the 39 AppImages tried are not, 2026-12-19). The app gets the shapes of the
+  browsers of Panpak (§9.10) and nothing more, it starts only in the isolated view, and `convert` and `doctor <app>` say so. Without it
+  such a browser stops before its window ("The SUID sandbox helper binary was found, but is not configured correctly"). The sign is chosen by
+  the author of the AppImage: an app that imitates it gets the same shapes (THREAT-MODEL.md). `--no-sandbox` is never added. With
+  `--permissions` the file decides, and `convert` warns when it does not declare `inner_sandbox` for such an AppImage. An Electron app keeps
+  the rule of before: the person who converts declares it, and checks that the app does not turn its own sandbox off (`--no-sandbox` in its
+  start, `sandbox: false`), which a conversion in one pass cannot read; for an app that does, the key opens its shapes for nothing, and
+  `inspect` says "off, turned off by the app" (§9.10).
+- **The start of the original file.** The start of a conversion is the `AppRun` at the root of the AppImage, as the runtime of the AppImage
+  starts it; an AppImage without an `AppRun` is refused unless `--entry` names the program. `convert` makes `bin/.panpak-run`, which sets
+  `APPDIR` to the root of the tree and runs the `AppRun` with the arguments of the start. When `Exec=` of the desktop file names `AppRun` with
+  fixed arguments (Heroic 2.22.4: `AppRun --no-sandbox %U`), `convert` makes `bin/.panpak-exec` instead, which sets `APPDIR` in the same way
+  and passes them first; the arguments of an `Exec=` that names another program are not used, as the AppImage does not use them. The values a
+  start script gets: `APPDIR` is the root of the tree, whatever the caller had; Panpak never gives `APPIMAGE` (it would name a file that does
+  not exist, and an app that sees it may try to update or integrate itself), `ARGV0` or `OWD` (they describe one start of the AppImage
+  launcher); the record of §7.5 never takes them. `--entry` chooses another start, and `doctor <app>` says which one an installed conversion
+  has. The reason: the `AppRun` prepares what the program needs (Inkscape's sets the loaders of GdkPixbuf and runs the tree's loader, GIMP's
+  sets the paths of its Python plug-ins), and the rules that guessed a better start from the files (the program of `Exec=`, a script next to
+  `<name>.bin`, an `AppRun` that runs `systemd-run`) are gone: the measure of the 39 AppImages on Fedora Silverblue 45 and Bluefin 44
+  (2026-12-19) started more of them from the `AppRun` with the rules below than with those guesses.
+- **A static start program.** An `AppRun` that is an ELF program without an interpreter (a static program, as sharun and the `AppRun` of
+  appimage-builder are) starts without `LD_LIBRARY_PATH` (§7.1): `bin/.panpak-run` unsets it, and `convert` says so. A static program reads
+  the variable only with its own glibc, and an old one stops before `main` on `$ORIGIN` (the static `AppRun` of bauh 0.10.7, built with
+  the glibc of Ubuntu 16.04, 2026-12-19); outside Panpak it gets no such value either. The programs it starts get the variable again only
+  if it sets one.
+- **The image of the AppImage.** The image starts where the ELF of the runtime ends (the end of its table of section headers), as the runtime
+  of the AppImage finds it; nothing else of the runtime is read but the `.upd_info` section (§3.1.15). `convert` reads two kinds there:
+  squashfs 4 (blocks up to 1 MiB, the size of PrismLauncher 11) and DwarFS (format 2.3 to 2.5, blocks compressed with zstd or not at all;
+  VSCodium 1.143 and RPCS3 0.0.44 are DwarFS, 2026-12-19). Anything else is refused with what was found. The image is read as data, by
+  readers that run as the person who converts: the DwarFS reader keeps at most 64 MiB of metadata and 256 MiB of unpacked blocks, refuses a
+  name that is not one plain name or not UTF-8 and a folder found twice, and a malformed image stops `convert` with an error, never a crash
+  (`third_party/dwarfs/PANPAK-CHANGES.md`).
+- **The version of the app.** `--version` gives it. Else `convert` takes the first of three sources, in this order, that says a version, and
+  names in its output the one it took and what each said:
+  1. the name of the AppImage file: the first part between `-` and `_`, after `.AppImage` is taken away, that is a version
+     (`Inkscape-1.4.4.AppImage` gives `1.4.4`);
+  2. `X-AppImage-Version=` of the desktop file;
+  3. the AppStream file of the app: a file `*.xml` in a folder `share/metainfo` or `share/appdata` of the tree (at most 64 files of at most
+     1 MiB are read) whose name, `<id>` or `<launchable type="desktop-id">` names the desktop file that `convert` chose; its highest `<release
+     version=...>`.
   Each value is read as a version when it starts with a digit, or with `v` and a digit (the `v` is dropped), up to the first character that is
-  neither a digit nor a dot, without dots at the end (`26.8.3.1.basic` gives `26.8.3.1`, `v0.12.6` gives `0.12.6`). The highest wins because
-  an AppStream file that the authors forgot to update was lower than the version of the file in the AppImages tried (Krita 6.0.5 carries the
-  one of 5.3.5, MuseScore 4.7.8 the one of 4.6.5, 2026-12-18); a higher value that is wrong is not caught. When none of the three says a
-  version, `convert` makes one from the time of the conversion, `0.YYYYMMDD.HHMMSS` in UTC, and says so: it grows at each conversion, and
-  its form says that the version was made, not declared; no field of the manifest says where the version came from. The version is the text
-  that a person reads; what is newer is decided by `[release].revision` (§3.1.10).
-  `Version=` is the version of the Desktop Entry specification, never of the app, and is not read, and the program is never run to ask its
-  version. A built package writes its version in `[app]` itself.
+  neither a digit nor a dot, without dots at the end (`26.8.3.1.basic` gives `26.8.3.1`, `v0.12.6` gives `0.12.6`), and only when it has a
+  dot and at most 64 bytes. The order, not the highest value: the name of the file is the one the author changes at each release, while an
+  AppStream file was often left behind (Krita 6.0.5 carries the one of 5.3.5, MuseScore 4.7.8 the one of 4.6.5) and a desktop file can carry
+  an unrelated number (bauh 0.10.7 says `X-AppImage-Version=089`), 2026-12-19. When none of the three says a version, `convert` makes one from
+  the time of the conversion, `0.YYYYMMDD.HHMMSS` in UTC, and says so: it grows at each conversion, and its form says that the version was
+  made, not declared; no field of the manifest says where the version came from. The version is the text that a person reads; what is newer
+  is decided by `[release].revision` (§3.1.10). `Version=` is the version of the Desktop Entry specification, never of the app, and is not
+  read, and the program is never run to ask its version. A built package writes its version in `[app]` itself.
 - **The default permissions.** Without `--permissions`, `convert` declares: the five personal folders of the person (`documents`, `pictures`,
   `music`, `videos`, `download` in `xdg_dirs`, `rw`: never the whole home nor a hidden folder), `network`, `audio`, `notifications` and
-  `printing`; the window, the GPU and the file dialog are given to every app. The reason: the AppImage saw the whole home, and the apps that
+  `printing`, `x11` with the environment of "X11 and Wayland" below, and for a Chromium browser `inner_sandbox` (above); the window, the GPU
+  and the file dialog are given to every app. The reason: the AppImage saw the whole home, and the apps that
   work on files (a vault of Obsidian or Logseq, a project of Kdenlive or Shotcut) keep them in the personal folders; a file elsewhere is opened
-  with the file dialog. With `--permissions` the file gives every permission: nothing of this list is added, nor `x11` or `[launch.env]`
-  below, and `convert` warns when the app needs X11 or prints and the file does not say so.
-- **X11 and Qt.** Without `--permissions`, `convert` reads the Qt platform plugins of the tree (`libqwayland*.so`, `libqxcb.so`). A tree
-  that carries `libqxcb.so` gets `x11 = true` when it has no Wayland plugin, when a file of the tree of at most 64 KiB has a line that sets
-  `QT_QPA_PLATFORM` to a value with `xcb` (a start script; a comment counts too), or when it has both plugins and the program that `Exec=`
-  names (before a wrapper of §7.9 takes its place) holds the name `QT_QPA_PLATFORM`: a Qt app that sets the platform itself (Audacity 4.0.2
-  and MuseScore 4.7.8 load the xcb plugin also when `QT_QPA_PLATFORM=wayland` is given, 2026-12-18). A tree with a Wayland plugin gets
-  `QT_QPA_PLATFORM = "wayland;xcb"` in `[launch.env]`: Wayland first, X11 only when it is not there or the app forces it. The name alone does
-  not tell an app that respects the variable from one that does not: Krita 6.0.5 holds it and made a Wayland window with
-  `QT_QPA_PLATFORM=wayland` (2026-12-18), so it gets an X11 permission that it does not use, and `install` and `inspect` show it. The tree is
-  read without following links, up to 512 MiB of the program; a program that a script starts is not read.
-- **A start script that forces X11.** Without `--permissions`, when the start is the `AppRun` script (§7.9, the start script of the
-  AppImage), `convert` also gives `x11 = true` when a line of the `AppRun`, or of a regular file of the tree of at most 64 KiB whose file name
-  the `AppRun` holds (the hooks it sources, such as `apprun-hooks/linuxdeploy-plugin-gtk.sh`; any file of 4 or more bytes of name that
-  the text of the `AppRun` holds), sets `GDK_BACKEND` to `x11` or `QT_QPA_PLATFORM` to `xcb`: the value alone, quoted or not, or as the
-  default of a variable (`${GDK_BACKEND:-x11}`). The AppImage uses X11 through Xwayland (Xournal++ 1.3: its GTK hook sets
-  `GDK_BACKEND=x11`, and without X11 it exits with "cannot open display", 2026-12-18). A comment line, a longer name that ends with one of
-  them, and a list (`wayland,x11`: X11 only as a fallback) do not count; links are not followed; a file over 64 KiB is not read. `convert`
-  says it in a NOTE; `install` and `inspect` show the `x11` permission as for any app, and `doctor <app>` has a NOTE line for every app
-  with `x11`. An app started from its program, or with `--entry`, is not read for this.
-- **A start script that runs the app through `systemd-run`.** When the `AppRun` script has a line, not a comment, that runs `systemd-run`
-  with the option `--user` (KeePassXC 2.8.0: its own scope for the app), the `AppRun` is not the start: in the sandbox there is no user
-  manager to reach, and the AppRun exits with "Failed to connect to user scope bus" (Bluefin 44, 2026-12-18). The program that `Exec=`
-  names starts instead, as before the `AppRun` became the start, and `convert` says why in a NOTE; `doctor <app>` shows the start. Only the
-  `AppRun` is read, at most 64 KiB, without following a link. What the `AppRun` does besides is lost: KeePassXC chooses its modes `cli` and
-  `proxy` from its arguments and environment, which the start of `Exec=` does not give (docs/COMPATIBILITY.md).
+  with the file dialog. With `--permissions` the file gives every permission: nothing of this list is added, nor `[launch.env]`, and
+  `convert` warns when the file does not give `x11` (an app that uses X11 opens no window), `printing` to an app that uses libcups, or
+  `inner_sandbox` to a Chromium browser.
+- **X11 and Wayland.** Without `--permissions` every conversion gets `x11 = true` and, in `[launch.env]`, `QT_QPA_PLATFORM = "wayland;xcb"`
+  and `SDL_VIDEODRIVER = "wayland,x11"`: Wayland first, X11 when Wayland is not there or the app forces it, the same for every app; GTK keeps
+  its own order (Wayland first), and Electron the rule of every package (§9). Nothing of the tree is read to choose: the toolkit chooses as it
+  does outside Panpak, where X11 is always there through Xwayland. The reason: the rules that read the tree (the Qt plugins it carries, a start
+  script that forces X11, a program that sets `QT_QPA_PLATFORM`) missed apps at each new sample, and an app that needs X11 and lacks it opens
+  no window. 11 of the 39 AppImages tried on Fedora Silverblue 45 and Bluefin 44 opened their window on X11 (2026-12-19; their causes in
+  docs/COMPATIBILITY.md). The price is the X11 permission for every conversion, shown in `install`, `inspect` and `doctor <app>` (§9).
+- **`systemd-run` in the view.** In the isolated view of a conversion, when the system has `/usr/bin/systemd-run`, that path holds a small
+  script of the runtime instead: it passes over the options (`-E`/`--setenv` set a variable, `--working-directory` changes the folder) and runs
+  the command in the same process, already in the unit of the app (§9.3). The script is a sealed file in memory, mounted read-only. An
+  `AppRun` that starts its program through `systemd-run --user` (KeePassXC 2.8.0, for a scope of its own) then starts it; the real program
+  would need the user manager, which the view does not give ("Failed to connect to user scope bus", Bluefin 44, 2026-12-18). Without a
+  command the script exits with 1. A built package has no such script.
 - **A glibc that the conversion carries (world B, §7).** A converted tree that carries `libc.so.6` outside `.panpak/glibc/` takes the glibc
   family of the system instead, so that the start is the one of a tree without it, when all of these hold: the system's glibc is not older
   than the tree's; the system's `libc.so.6` defines every `GLIBC_x.y` version that the entry and the other libraries of the tree ask (§7,
@@ -2442,12 +2462,11 @@ here, so that they can go together with `convert`:
   one build; with no loader there, the system's. A
   relative path that leads to a file stays as it is, and `convert` names it. A program under `/t` needs the isolated view (§7.4): without it
   the package is refused (`PANPAK-E2009`), as for `.//X`.
-- **The start script of the AppImage.** When the root of the AppImage has an `AppRun` that is a regular file starting with `#!`, and `--entry`
-  is not given, the entry is that `AppRun` (unless it runs `systemd-run --user`, above), as the AppImage starts, with the fixed arguments of `Exec=` when it has them (`bin/.panpak-exec`),
-  else through `bin/.panpak-run` (the values it gets are under "The start of the original file" above). The script prepares what the program
-  needs (Inkscape's sets the loaders of GdkPixbuf and runs the tree's loader; GIMP's sets the paths of its Python plug-ins); with the program of
-  `Exec=` as the entry they were missing. An `AppRun` that is an ELF program or a link leaves the entry to `Exec=`. The Qt check of this
-  section reads the program of `Exec=` in both cases. `doctor` says which is the start of an installed conversion.
+- **An interpreter in a folder that the app writes.** A program whose interpreter is an absolute path in `/tmp`, `/var/tmp`, `/dev/shm` or a
+  home (`/home`, `/var/home`, `/root`), made of plain names, gets the entry `loader` of the farm as above, written in place and padded with
+  NUL bytes, and `convert` names the old path. Its start script writes a loader there at each start (appimage-builder: bauh 0.10.7's
+  programs name `/tmp/appimage-<id>-ld-linux-x86-64.so.2`, which its `AppRun` makes), and the view runs nothing that the app wrote. An
+  interpreter of the system (`/lib64/ld-linux-x86-64.so.2` and the others) stays as it is.
 - **The start without the isolated view.** On a system where the isolated view does not work, a converted package is the only one that starts
   (§9.2, layer 3), and only without isolation, as the AppImage it comes from runs: Gate 1, a converted app is never worse off than its
   original file. Two kinds of converted package do not start there either, and are shown and treated as any package that does not start:
@@ -2484,17 +2503,21 @@ kernel 6.7), erofs mounts.
 
 ## 9. Runtime sandbox (stub policy) [NORMATIVE for [permissions]; kernel details are INFORMATIVE]
 
-`[permissions].x11` is optional, default false. Only with `true` does
-the runtime NOT apply the `AbstractUnixSocket` scope and add the
-explicit rule for `/tmp/.X11-unix` (also ResolveUnix if supported);
-the signal scope stays active. `install`, every start and
-`doctor <app>` MUST say that the app can see the windows of the other
-X11 apps of the same X server and what is typed in them, and control
-them (Wayland windows are not seen; they get input from an X11 app only
-when the compositor or a portal allows it after asking, THREAT-MODEL.md
-§3). `convert` declares the
-permission by the rule of §7.9 ("X11 and Qt"). It is a signed
-concession to review before distributing the converted package.
+`[permissions].x11` is optional, default false. With `true` the runtime adds the explicit rule for `/tmp/.X11-unix` (also ResolveUnix if
+supported), and the `AbstractUnixSocket` scope depends on the X11 library of the system:
+- when the system's `libxcb.so.1` reaches the display by the path of its socket (libxcb 1.16 and later), the scope stays on and the runtime
+  sets `DISPLAY` to that path, `/tmp/.X11-unix/X<n>`, for a local display `:<n>` or `:<n>.0`. The sign is read from
+  the file, never by running it: the bytes `unix:` with a NUL byte before and after, which libxcb holds since 1.16 for the form `unix:<path>`
+  (1.15 has none); the file is read as data, at most 16 MiB (`docs/bench-data/libxcb-path-2026-12-19/`: with the scope on, 1.15 reaches no
+  form, 1.17.0 reaches both path forms);
+- otherwise (no sign, a file that cannot be read, no `libxcb.so.1` on the system, or a `DISPLAY` that is not a local display) the scope is
+  not applied, as before: libxcb 1.15 tries the abstract socket first and stops on the error of Landlock.
+The signal scope stays active in both cases. `install`, `doctor <app>` and every start say which case holds, and `install` adds
+"Abstract-socket isolation will be disabled." only in the second. `install`, every start and `doctor <app>` MUST say that the app can see
+the windows of the other X11 apps of the same X server and what is typed in them, and control them, and that it can read what is copied in
+any app, Wayland apps too, at any time (Wayland windows are not seen; they get input from an X11 app only when the compositor or a portal
+allows it after asking; THREAT-MODEL.md §3). `convert` declares the permission for every conversion (§7.9, "X11 and Wayland"). It is a
+signed concession to review before distributing the converted package.
 
 - App tree: Landlock read+execute, never write. After materialization,
   tree and blob files and dirs lose their write bits (`chmod a-w`,
@@ -2650,7 +2673,8 @@ ssh-agent, audio servers) with independent layers, and uses every layer the mach
    `panpak open` as granted, and from the store the tree, the library folder `farms/<root>`, the loader and
    the stub (read-only); the link `/t` to the tree of the app, for every app (§7.4; a link of the host's `/` with that name is not put in the view); a new tmpfs for `$XDG_RUNTIME_DIR`
    with only the sockets of the policy below and, with `permissions.gvfs`, the FUSE tree of GVfs (§3.1.5) as a bind mount; with `permissions.printing`, the folder of the print socket of the router at `/run/cups` (read-only, §3.1.5); for an app with network (`network = true` or a TCP port) the folder in `/run` that holds the target of `/etc/resolv.conf` and the folder of systemd-resolved, read-only (name resolution), and for an app without network only that target file: the folder of systemd-resolved holds the socket of the resolver, which MUST NOT be in the view of an app without network unless its manifest names it in `sockets_allow`;
-   the X11 socket of `$DISPLAY` only with `x11 = true`. A folder of the system is hidden (an empty read-only tmpfs over it) only by this closed
+   the X11 socket of `$DISPLAY` only with `x11 = true` (through it the app also reaches the clipboard and the primary selection of the
+   session, which Xwayland passes between X11 and Wayland apps: THREAT-MODEL.md §3). A folder of the system is hidden (an empty read-only tmpfs over it) only by this closed
    rule: where the farm of the app links the package's `libenchant-2.so.2` (§7.7) and the package does not include a glibc (§7), the folders of the providers of Enchant,
    `/usr/lib/x86_64-linux-gnu/enchant-2`, `/usr/lib64/enchant-2` and `/usr/lib/enchant-2`. Each is resolved on the system first and hidden at
    its real path, once, only when that is a folder inside `/usr`; a link in its path is never given to bubblewrap, and one whose target is not a
@@ -2746,7 +2770,8 @@ start that `PIPEWIRE_REMOTE` gives; a name without it is a plain local service).
 sound and video system of your session directly", once however many such entries there are, and not as a plain local service; an update
 that adds it counts it as new.
 The runtime reports the active layers (`panpak doctor`, `install`, `update`). Abstract Unix sockets are
-not hidden by the view; they are blocked only by the Landlock scope, which `x11 = true` turns off.
+not hidden by the view; they are blocked only by the Landlock scope, which `x11 = true` turns off when the system's libxcb cannot reach the
+display by its path (§9).
 The outer runtime verifies the package; the inner one, which Landlock then restricts, receives the
 decisions of the outer one and does not verify the package again (THREAT-MODEL.md §3).
 

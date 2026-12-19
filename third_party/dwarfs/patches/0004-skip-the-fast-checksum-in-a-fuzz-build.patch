@@ -1,0 +1,21 @@
+Subject: Skip the fast checksum of a section in a fuzz build (for Panpak only)
+
+Every section carries an XXH3-64 checksum of its payload, so nearly every input that a fuzzer changes is refused before the payload is
+parsed. With --cfg fuzzing, which cargo-fuzz sets and no shipped build does, validate_fast_checksum accepts any payload, so the fuzzer reaches
+the decompression, the schema and the metadata. Not proposed upstream as is (upstream has no fuzz target); a fuzz build of Panpak only.
+
+---
+--- a/src/section.rs
++++ b/src/section.rs
+@@ -190,6 +190,11 @@
+     /// Returns `Err` if the length of `payload` disagree with the header, or the
+     /// checksum mismatches.
+     pub fn validate_fast_checksum(&self, payload: &[u8]) -> Result<()> {
++        // Panpak: in a fuzz build (cargo-fuzz sets `--cfg fuzzing`) a changed byte must reach the parsers, not stop at the checksum. Never set
++        // in a build that is shipped.
++        if cfg!(fuzzing) {
++            return Ok(());
++        }
+         let h = self.calculate_fast_checksum(payload)?;
+         if h != self.fast_hash {
+             bail!(ErrorInner::ChecksumMismatch);

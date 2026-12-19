@@ -32,7 +32,7 @@ Flatpak" phase. Inkscape's site was unreachable, so it was not added.
 | FreeCAD 1.1.4 | Qt 6 | converts and installs (round 2); does not start | | `libQt63DAnimation.so.6` and other Qt 6 libraries missing on the host, not in the image;  `abi.needs` holds a name the install validation rejects (fixed in round 2: a `DT_NEEDED` with a path, `/home/runner/work/FreeCAD/.../libsqlite3.so`, in the plugin `libqsqlite.so`) |
 | GIMP 3.2.6 | GTK 3 | works (with `--entry usr/bin/gimp-3.2`) | 4.26 s / 0.64 s | convert now passes (`libLLVM`); 39 `allow_missing`; 278 MB / 824 MB |
 | balenaEtcher 2.1.3 (prerelease) | Electron | converts now; aborts | | Chromium: `The SUID sandbox helper binary was found, but is not configured correctly`; needs `--no-sandbox` (see Defects); root case not reached |
-| VSCodium 1.143 | Electron | not converted | | "anylinux" AppImage is DwarFS, convert reads squashfs only (DwarFS) |
+| VSCodium 1.143 | Electron | converts (DwarFS, 2026-12-19) | | the "anylinux" AppImage is DwarFS; the tree that `convert` reads is the one of `dwarfsextract`, file by file; the start is measured with the parity PR |
 | LMMS 1.2.2 | Qt 5 | fails | | image does not carry Qt 5 or `libFLAC.so.8`; host has none |
 | OpenShot 4.0.1 | Qt/PyQt | fails | | image expects host libs not present (Qt5Designer, ImageMagick 6, OpenEXR 2.3) |
 | Shotcut 26.9.27 | Qt 6 | fails | | many Qt 6 libs and `libCuteLogger.so` reported missing (libraries in `AppRun` paths) |
@@ -88,22 +88,37 @@ have; KeePassXC needs `libcrypto.so.3`, also missing for its conversion. A vault
 folders, opened with the file dialog, was opened and opened again after a restart (by hand, Silverblue). The older rows of the table above
 (Cura, FreeCAD and others marked "does not start") are of earlier versions and builds.
 
-## AppImages whose start script uses `systemd-run` (2026-12-18)
+## AppImages whose start script uses `systemd-run` (2026-12-18, changed 2026-12-19)
 
 KeePassXC 2.8.0's `AppRun` starts the app with `systemd-run --user --scope` when `systemd-run` exists. In the sandbox there is no user
-manager to reach, so it exits with "Failed to connect to user scope bus via local transport" (Bluefin 44, the build of PR #231 before this
-rule; the native AppImage starts). `convert` now starts the program that `Exec=` names instead (PANPAK-FORMAT.md §7.9). What is lost
-compared with the `AppRun`:
+manager to reach, so it exits with "Failed to connect to user scope bus via local transport" (Bluefin 44, the build of PR #231 before its
+rule; the native AppImage starts). Since the parity model (PANPAK-FORMAT.md §7.9) the `AppRun` is still the start, and in the view of a
+conversion `systemd-run` is a small script of the runtime that runs the command in place, so the modes `cli` and `proxy` that the
+`AppRun` chooses from its arguments are kept. What is lost: the limits and the name of the scope that the `AppRun` asks for (Panpak
+already puts every app in a scope of its own), and the copy of its icon and `.desktop` into the home, which in the sandbox lands in the
+private home of the app, where nothing reads it.
 
-- the modes `cli` and `proxy`, which the `AppRun` chooses from its first argument (`cli` runs `keepassxc-cli`, `proxy` the browser proxy),
-  from its second argument (`keepassxc-browser@keepassxc.org`) or from `CHROME_WRAPPER` and `MOZ_LAUNCHED_CHILD` (a browser starting the
-  proxy): `Exec=keepassxc %f` passes a file, never these. Its choice by the name it was started by (`ARGV0`) was never there: a
-  conversion does not set `ARGV0`;
-- the copy of its icon and `.desktop` into the home when they are missing or different, which in the sandbox lands in the private home of
-  the app, where nothing reads it;
-- its own systemd scope: Panpak already puts every app in a scope of its own.
+## The parity model: 39 AppImages (2026-12-19)
 
-## Sizes (package / installed tree)
+A local prototype of the parity model (the start is the `AppRun`, `x11` for every conversion with Wayland first, X11 by the path socket
+with the isolation of abstract sockets on, the `systemd-run` of the view) against the model of #231, on Fedora Silverblue 45 and Bluefin 44,
+in the same environment: 28 of 39 alive on Silverblue and 29 on Bluefin, against 27 and 28. The table of the final build replaces these
+numbers. Known limits that come with it:
+
+- **11 apps open their window on X11**, the same on both systems: Qt without a Wayland plugin in the AppImage (AppImageUpdate, Hydrogen,
+  Nextcloud, Whatsie); a program that forces xcb ("Gui platform: xcb": Audacity, MuseScore); a start script that forces X11 (FreeCAD reads
+  `FREECAD_QT_QPA_PLATFORM`, not `QT_QPA_PLATFORM`; RawTherapee, the GTK hook of linuxdeploy); a toolkit that has only X11 (Cryptomator and
+  Opal, JavaFX; Vision, Avalonia). The Electron apps stay on Wayland. Each such app can see and control the other X11 apps and read what
+  is copied (THREAT-MODEL.md KL-1).
+- **Cura 5.14** died: its own libxcb is older than 1.16 and does not read `DISPLAY` as a path ("could not connect to display
+  /tmp/.X11-unix/X0"). The parity PR takes `libxcb.so.1` from the system (PANPAK-FORMAT.md §7, list 1a); to be measured.
+- **LibreOffice 26.8** exits with 81 at its first start, also native from its `AppRun` (it asks to be started again, and the second start
+  stays open; Silverblue): the conversion does as the AppImage. A note for those who publish the AppImage: the first start of the profile
+  restarts itself through the `AppRun`, which a desktop entry does not do again.
+- **Xournal++ 1.3** died on Silverblue twice of two with an error of uim, the input method library it carries; on Bluefin it dies native
+  too. Cause not found.
+
+## Sizes (package / installed tree)## Sizes (package / installed tree)
 
 MuseScore 219 MB / 942 MB; PCSX2 70 MB / 186 MB; qBittorrent 127 MB / 305 MB; Krita 435 MB / 1100 MB;
 Jitsi 140 MB / 336 MB; Obsidian 149 MB / 360 MB; Zulip 135 MB / 308 MB; Neovim 16 MB / 36 MB; PrusaSlicer 105 MB / 249 MB;
@@ -149,10 +164,11 @@ Open, in the converter unless noted:
 
 - Fixed (defect 57): a symbolic link that points outside the AppImage (absolute, or climbing above the root) is left out by `convert` and listed in a note; `convert` stops with a clear error when it is the entry or a library that a program of the tree asks for. `pack` and `build` refuse such a link and say which one and how to correct it.
 - Medium: libraries in directories that only `AppRun` adds to `LD_LIBRARY_PATH`, or `$ORIGIN` neighbours (`libffmpeg.so`), reported missing.
-- Medium: DwarFS AppImages unsupported; entry taken from `usr/bin` only, symlinks not followed.
+- Medium: DwarFS AppImages compressed with another algorithm than zstd, and images other than squashfs 4 and DwarFS, are refused (since
+  2026-12-19 `convert` reads DwarFS with zstd; before, no DwarFS at all).
 - Medium: `AppRun` as entry loses `APPDIR` (Bitwarden, Simplenote).
 - Medium: AppImages that rely on system libraries that are absent (LMMS, OpenShot, Shotcut, OrcaSlicer, Nextcloud with KF6) must be told clearly at convert and at install, not crash at start.
-- Low: default name (the id; until 2026-12-14 also the version `1.0`, which `convert` no longer gives: it takes the highest version that the AppImage says, or one made from the date of the conversion, PANPAK-FORMAT.md §7.9); `doctor` reports only the first unresolved library, which makes the loop that allows missing libraries one by one take 29 to 39 rounds for Audacity, Kdenlive, QOwnNotes, GIMP, Nextcloud and Cura.
+- Low: default name (the id; until 2026-12-14 also the version `1.0`, which `convert` no longer gives: it takes the version that the AppImage says, in a fixed order, or one made from the date of the conversion, PANPAK-FORMAT.md §7.9); `doctor` reports only the first unresolved library, which makes the loop that allows missing libraries one by one take 29 to 39 rounds for Audacity, Kdenlive, QOwnNotes, GIMP, Nextcloud and Cura.
 - Medium, resolution (defect 26, not the converter): Cura (PyInstaller) gets `libc.so.6` from the farm and fails with `GLIBC_2.38 not found`: a libc of the bundle is chosen next to libraries that need a newer one.
 - Medium, launch (defect 27): Etcher aborts on the Chromium SUID sandbox (`chrome-sandbox` found, not setuid; user namespaces cannot be nested in the view). Other Electron apps ran without `--no-sandbox`. Needs a launch option or a documented flag.
 

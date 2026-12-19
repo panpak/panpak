@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BIN = ROOT / 'target/x86_64-unknown-linux-musl/release'
 sys.path.insert(0, str(ROOT / 'tests'))
 import isolation  # noqa: E402
+import appimage_head
 
 ID = 'org.example.dirs'
 # With a usable /usr/bin/bwrap the app runs in the isolated view (tests/view.py), where /tmp is a folder of the system's /dev/shm shared by the
@@ -164,6 +165,7 @@ class Lab:
         (src / 'dirs.desktop').write_text('[Desktop Entry]\nType=Application\nName=Dirs\nExec=probe\nIcon=dirs\n')
         image = self.work / f'appdir{self.n}.squashfs'
         subprocess.run(['mksquashfs', src, image, '-noappend', '-no-progress', '-quiet', '-all-root'], check=True, capture_output=True)
+        appimage_head.wrap(image)
         args = ['convert', image, '--version', str(self.n), '--id', ID, '--name', 'Dirs', '--stub', self.stub, '--secret-file', self.key,
                 '--entry', 'bin/probe', '-o', self.work / f'c{self.n}.panpak']
         if permissions:

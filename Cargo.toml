@@ -1,6 +1,7 @@
 [workspace]
 members = ["panpak-core", "panpak-stub", "panpak", "panpak-icon"]
-exclude = ["fuzz"]
+# third_party/dwarfs: a pinned copy of a published crate (its PANPAK-CHANGES.md), built as a dependency of panpak, not linted as ours.
+exclude = ["fuzz", "third_party/dwarfs"]
 resolver = "2"
 
 # Same stripping for every toolchain (Zig would otherwise strip by default and

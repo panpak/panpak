@@ -29,6 +29,7 @@ import sys
 import tempfile
 
 import isolation
+import appimage_head
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tests'))
@@ -132,6 +133,7 @@ def make_app(tmp, env, key, name, apprun, extra=None):
     (src / f'{name}.desktop').write_text(f'[Desktop Entry]\nType=Application\nName={name}\nExec=AppRun\nIcon={name}\n')
     image = tmp / f'{name}.squashfs'
     run(['mksquashfs', src, image, '-noappend', '-no-progress', '-quiet', '-all-root'], os.environ)
+    appimage_head.wrap(image)
     pkg = tmp / f'{name}.panpak'
     app_id = f'org.example.envrec{name}'
     run([BIN / 'panpak', 'convert', image, '--version', '1.0', '--id', app_id, '--stub', BIN / 'panpak-stub', '--secret-file', key, '--entry', 'AppRun', '-o', pkg], env)

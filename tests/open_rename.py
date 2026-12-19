@@ -14,6 +14,7 @@ import sys
 import tempfile
 
 import isolation
+import appimage_head
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tests'))
@@ -59,6 +60,7 @@ def main():
         (tree / 'r.desktop').write_text('[Desktop Entry]\nType=Application\nName=R\nExec=hello\nIcon=r\n')
         image = tmp / 'r.squashfs'
         run(['mksquashfs', tree, image, '-noappend', '-no-progress', '-quiet', '-all-root'], env)
+        appimage_head.wrap(image)
         (tmp / 'secret.key').write_text((bytes([41]) * 32).hex() + '\n')
         (tmp / 'secret.key').chmod(0o600)
         pkg = tmp / 'r.panpak'

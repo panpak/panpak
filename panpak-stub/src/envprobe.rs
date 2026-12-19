@@ -217,6 +217,7 @@ fn run_inner(p: &Probe) -> Result<Result<Outcome, String>> {
         env: Vec::new(),
         stub,
         fd: -1,
+        systemd_run: None,
     };
     plan.check()?;
     // The paths of the job are those of the view, as at a start of the app (`ViewPlan::place`): never a name of the private home.
@@ -241,6 +242,7 @@ fn run_inner(p: &Probe) -> Result<Result<Outcome, String>> {
         allow_unfiltered: false,
         home_list: None,
         cameras: Vec::new(),
+        x11_path: None,
         exec: Vec::new(),
         open: None,
         program: plan.place(p.entry),
@@ -255,16 +257,28 @@ fn run_inner(p: &Probe) -> Result<Result<Outcome, String>> {
     // SAFETY: fcntl on a descriptor owned here.
     unsafe { libc::fcntl(job_fd.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) };
     plan.fd = job_fd.as_raw_fd();
+    // The start script runs as at a start of the app: with the `systemd-run` of the view (PANPAK-FORMAT.md §7.9), when the host has the program.
+    let systemd_run =
+        if std::fs::symlink_metadata(view::SYSTEMD_RUN_PATH).is_ok_and(|m| m.is_file()) {
+            // SAFETY: the memfd was just made; close-on-exec here, inheritable in the child only.
+            let f = unsafe { OwnedFd::from_raw_fd(view::systemd_run_memfd()?) };
+            unsafe { libc::fcntl(f.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) };
+            Some(f)
+        } else {
+            None
+        };
+    plan.systemd_run = systemd_run.as_ref().map(|f| f.as_raw_fd());
     let tree_seen = job.tree.clone();
     let args = view::bwrap_args(&plan);
-    let inherit = [write_end.as_raw_fd(), job_fd.as_raw_fd()];
+    let mut inherit = vec![write_end.as_raw_fd(), job_fd.as_raw_fd()];
+    inherit.extend(plan.systemd_run);
     let mut cmd = Command::new(panpak_core::BWRAP);
     cmd.args(&args).stdin(Stdio::null()).stdout(Stdio::null());
     // SAFETY: only fcntl, which is async-signal-safe, between fork and exec.
     unsafe {
         use std::os::unix::process::CommandExt;
         cmd.pre_exec(move || {
-            for fd in inherit {
+            for &fd in &inherit {
                 if libc::fcntl(fd, libc::F_SETFD, 0) != 0 {
                     return Err(std::io::Error::last_os_error());
                 }
@@ -277,6 +291,7 @@ fn run_inner(p: &Probe) -> Result<Result<Outcome, String>> {
         .with_context(|| format!("cannot run {}", panpak_core::BWRAP))?;
     drop(write_end);
     drop(job_fd);
+    drop(systemd_run);
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let mut out = Vec::new();

@@ -76,7 +76,9 @@ fake = [a for a in sys.argv[1:] if a.startswith('/var/tmp/')]
 if fake:
     out['sock_outside_run'] = conn(fake[0])
 disp = os.environ.get('DISPLAY', '')
-out['sock_x11'] = conn('/tmp/.X11-unix/X' + disp[1:].split('.')[0]) if disp.startswith(':') else 'nodisplay'
+# DISPLAY is :N, or the path of the socket when the system's libxcb reads that form (PANPAK-FORMAT.md §9.2).
+out['sock_x11'] = conn('/tmp/.X11-unix/X' + disp[1:].split('.')[0]) if disp.startswith(':') else conn(disp) if disp.startswith('/tmp/.X11-unix/') else 'nodisplay'
+out['env_DISPLAY'] = disp
 # The real home of the user: in the view it is HOME; without the view HOME is the private home of the app.
 home = os.environ.get('PANPAK_TEST_REAL_HOME') or os.path.expanduser('~')
 out['sock_ssh_cm'] = conn(home + '/.ssh/cm-test')
@@ -483,6 +485,19 @@ def check(rep, **want):
     app_dirs.expect(rep, **want)
 
 
+def libxcb_reads_path():
+    """The sign of panpak_core::xcbpath: the string unix: alone in the file of the system's libxcb.so.1 (from ldconfig -p)."""
+    out = subprocess.run(['ldconfig', '-p'], capture_output=True, text=True, env={'LC_ALL': 'C', 'PATH': '/usr/sbin:/sbin:/usr/bin:/bin'}).stdout
+    paths = [line.split(' => ')[-1].strip() for line in out.splitlines() if line.strip().startswith('libxcb.so.1 ') and 'x86-64' in line]
+    if not paths:
+        return False
+    try:
+        data = Path(paths[0]).read_bytes()
+    except OSError:
+        return False
+    return len(data) <= 16 << 20 and b'\0unix:\0' in data
+
+
 def main():
     work = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / 'target/view-test'
     if work.exists():
@@ -835,9 +850,14 @@ def main():
             _, rep = run_report(lab, [], mask=False)
             check(rep, x11_dir='empty', sock_x11='absent', home_xauthority='absent')
             p = lab.install('[permissions]\nx11 = true\n')
-            assert 'X11 access' in p.stdout and 'abstract Unix sockets stay open' in p.stdout, p.stdout
+            # The scope of abstract sockets stays on when the system's libxcb reads DISPLAY as a path (libxcb 1.16 and later, PANPAK-FORMAT.md §9.2).
+            reads_path = libxcb_reads_path()
+            assert 'WARNING X11' in p.stdout, p.stdout
+            assert ('Abstract-socket isolation will be disabled' in p.stdout) != reads_path, (reads_path, p.stdout)
+            assert ('abstract Unix sockets stay open' in p.stdout) != reads_path, (reads_path, p.stdout)
             _, rep = run_report(lab, [], mask=False)
-            check(rep, x11_dir='present', sock_x11='ok', home_xauthority='present', read_xauthority='ok')
+            check(rep, x11_dir='present', sock_x11='ok', home_xauthority='present', read_xauthority='ok',
+                  env_DISPLAY='/tmp/.X11-unix/X97' if reads_path else ':97')
             assert rep['ns_ipc'] == host_ns['ipc'], 'IPC namespace must be shared with X11'
             assert rep['ns_pid'] != host_ns['pid']
             print('X11 only with the permission: ok')

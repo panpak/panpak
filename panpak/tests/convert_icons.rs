@@ -116,7 +116,23 @@ enum Node<'a> {
 }
 
 /// An AppImage: some bytes of "runtime" and a squashfs with the given nodes (parents are made as needed).
-fn appimage(nodes: Vec<Node>) -> Vec<u8> {
+fn appimage(mut nodes: Vec<Node>) -> Vec<u8> {
+    // Every AppImage has an `AppRun` at its root, the start of a conversion (PANPAK-FORMAT.md §7.9): a test that does not give one gets a script
+    // that runs `bin/app`.
+    if !nodes
+        .iter()
+        .any(|n| matches!(n, Node::File("AppRun", _) | Node::Link("AppRun", _)))
+    {
+        nodes.push(Node::File(
+            "AppRun",
+            b"#!/bin/sh\nexec \"$APPDIR/bin/app\" \"$@\"\n".to_vec(),
+        ));
+    }
+    appimage_without_apprun(nodes)
+}
+
+/// The AppImage of exactly `nodes`.
+fn appimage_without_apprun(nodes: Vec<Node>) -> Vec<u8> {
     use backhand::{FilesystemWriter, NodeHeader};
     let h = NodeHeader::new(0o755, 0, 0, 0);
     let mut w = FilesystemWriter::default();
@@ -136,7 +152,13 @@ fn appimage(nodes: Vec<Node>) -> Vec<u8> {
             }
         }
     }
+    // The runtime: the smallest ELF64 header whose table of section headers (none) ends at 4096, where the image starts (PANPAK-FORMAT.md
+    // §7.9, "The image of the AppImage").
     let mut out = vec![0u8; 4096];
+    out[0..4].copy_from_slice(b"\x7fELF");
+    (out[4], out[5], out[6]) = (2, 1, 1);
+    out[0x28..0x30].copy_from_slice(&4096u64.to_le_bytes());
+    out[0x3a..0x3c].copy_from_slice(&64u16.to_le_bytes());
     let mut sq = Cursor::new(Vec::new());
     w.write(&mut sq).unwrap();
     out.extend_from_slice(&sq.into_inner());
@@ -380,19 +402,31 @@ fn a_usr_link_to_a_folder_outside_the_tree_is_never_written_through_or_read() {
 }
 
 #[test]
-fn a_bin_link_to_a_folder_outside_the_tree_stops_the_wrapper_from_being_written() {
+fn a_bin_link_to_a_folder_outside_the_tree_is_not_taken_and_the_wrapper_is_never_written_through_it(
+) {
     let l = lab("bin-outside");
     let outside = l.home.join("outside-bin");
     fs::create_dir_all(&outside).unwrap();
     fs::write(outside.join("app"), "#!/bin/sh\nexit 0\n").unwrap();
     let abs = outside.to_str().unwrap().to_string();
-    // The entry is a script (so convert wants a wrapper in `bin/`), and `bin` leads out of the tree.
+    // The start is the AppRun script (so convert writes a wrapper in `bin/`), and `bin` leads out of the tree: the link is not taken, and the
+    // wrapper goes into a folder `bin` of the tree.
     let image = appimage(vec![
         Node::File("app.desktop", desktop_file()),
         Node::Link("bin", &abs),
     ]);
-    let (o, _) = l.convert(&image, &[]);
-    assert!(!o.status.success(), "{}", text(&o));
+    let (o, pkg) = l.convert(&image, &[]);
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(
+        text(&o).contains("1 symbolic link(s) point outside the AppImage and were not taken"),
+        "{}",
+        text(&o)
+    );
+    assert!(
+        l.manifest(&pkg).contains("entry = \"bin/.panpak-run\""),
+        "{}",
+        l.manifest(&pkg)
+    );
     let names: Vec<_> = fs::read_dir(&outside)
         .unwrap()
         .flatten()
@@ -500,7 +534,7 @@ fn the_permissions_option_declares_what_the_converter_gives_the_app_and_reads_no
         "{m}"
     );
     // Without the option the manifest has the default permissions (PANPAK-FORMAT.md §7.9): the five personal folders, the internet, sound,
-    // notifications and printing.
+    // notifications, printing and X11, with Wayland first for Qt and SDL.
     let (o, plain) = l.convert(&appimage(real_layout()), &[]);
     assert!(o.status.success(), "{}", text(&o));
     let m = l.manifest(&plain);
@@ -517,7 +551,16 @@ fn the_permissions_option_declares_what_the_converter_gives_the_app_and_reads_no
     ] {
         assert!(m.contains(want), "{want} missing:\n{m}");
     }
-    assert!(!m.contains("home_paths") && !m.contains("x11"), "{m}");
+    assert!(
+        !m.contains("home_paths") && !m.contains("inner_sandbox"),
+        "{m}"
+    );
+    assert!(
+        m.contains(
+            "[launch.env]\nQT_QPA_PLATFORM = \"wayland;xcb\"\nSDL_VIDEODRIVER = \"wayland,x11\"\n"
+        ),
+        "{m}"
+    );
     // Exactly these, and nothing else under [permissions].
     let block: Vec<&str> = m
         .lines()
@@ -529,6 +572,7 @@ fn the_permissions_option_declares_what_the_converter_gives_the_app_and_reads_no
         .collect();
     let mut want = vec![
         "[permissions]",
+        "x11 = true",
         "network = true",
         "audio = true",
         "notifications = true",
@@ -801,6 +845,8 @@ fn with_update_section(mut image: Vec<u8>, info: &str) -> Vec<u8> {
     let mut body = info.as_bytes().to_vec();
     body.resize(info.len() + 64, 0);
     f.extend_from_slice(&body);
+    // The table of section headers last, so that it ends where the image starts (PANPAK-FORMAT.md §7.9, "The image of the AppImage").
+    f.resize(4096 - 3 * 64, 0);
     let shoff = f.len();
     for (name, off, size) in [
         (0u32, 0usize, 0usize),
@@ -817,7 +863,7 @@ fn with_update_section(mut image: Vec<u8>, info: &str) -> Vec<u8> {
     f[0x3A..0x3C].copy_from_slice(&64u16.to_le_bytes());
     f[0x3C..0x3E].copy_from_slice(&3u16.to_le_bytes());
     f[0x3E..0x40].copy_from_slice(&1u16.to_le_bytes());
-    assert!(f.len() <= 4096);
+    assert_eq!(f.len(), 4096);
     image[..f.len()].copy_from_slice(&f);
     image
 }
@@ -978,7 +1024,7 @@ fn an_entry_that_is_a_link_outside_the_appimage_stops_the_conversion_with_a_clea
         Node::File("app.desktop", desktop_file()),
         Node::Link("usr/bin/app", "/opt/app/bin/app"),
     ]);
-    let (o, _) = l.convert(&image, &[]);
+    let (o, _) = l.convert(&image, &["--entry", "usr/bin/app"]);
     let t = text(&o);
     assert!(!o.status.success(), "{t}");
     assert!(
@@ -1175,89 +1221,68 @@ fn convert_without_a_key_makes_none_and_says_which_command_makes_one() {
     assert_eq!(fs::read_to_string(&key).unwrap(), first);
 }
 
-/// PANPAK-FORMAT.md §7.9: an app started from its AppRun script gets `x11` when a hook that the script sources sets `GDK_BACKEND=x11`
-/// (linuxdeploy's GTK hook); with `--entry` the script is not the start and is not read, and a commented line does not count.
+/// The start of a conversion is always its `AppRun`, as the runtime of the AppImage starts it (PANPAK-FORMAT.md §7.9): also when it forces X11
+/// in a hook or runs the app through `systemd-run --user` (the view gives a `systemd-run` of its own), and every conversion gets `x11`. The arguments
+/// of `Exec=` are kept only when `Exec=` names the `AppRun`; an AppImage without an `AppRun` needs `--entry`.
 #[test]
-fn an_apprun_start_whose_hook_forces_x11_gets_x11_and_only_then() {
-    let l = lab("apprun-x11");
-    let with_hook = |hook: &'static [u8]| {
-        let mut nodes = real_layout();
-        nodes[0] = Node::File(
-            "AppRun",
-            b"#!/bin/sh\n. \"$APPDIR\"/apprun-hooks/\"linuxdeploy-plugin-gtk.sh\"\nexec \"$APPDIR/bin/app\" \"$@\"\n".to_vec(),
-        );
-        nodes.push(Node::File(
-            "apprun-hooks/linuxdeploy-plugin-gtk.sh",
-            hook.to_vec(),
-        ));
-        appimage(nodes)
-    };
-    let (o, pkg) = l.convert(
-        &with_hook(b"export GDK_BACKEND=x11 # Crash with Wayland\n"),
-        &[],
-    );
-    assert!(o.status.success(), "{}", text(&o));
-    assert!(
-        text(&o).contains("the AppImage's start script forces X11 (GDK_BACKEND=x11 or QT_QPA_PLATFORM=xcb), so the app is given x11"),
-        "{}",
-        text(&o)
-    );
-    assert!(l.manifest(&pkg).contains("x11 = true"));
-    let (o, pkg) = l.convert(
-        &with_hook(b"export GDK_BACKEND=x11\n"),
-        &["--entry", "bin/app"],
-    );
-    assert!(o.status.success(), "{}", text(&o));
-    assert!(!l.manifest(&pkg).contains("x11"));
-    let (o, pkg) = l.convert(&with_hook(b"# export GDK_BACKEND=x11\n"), &[]);
-    assert!(o.status.success(), "{}", text(&o));
-    assert!(!l.manifest(&pkg).contains("x11"));
-}
-
-/// An AppRun that starts the program through `systemd-run --user` (KeePassXC) is not the start of the conversion: the program that `Exec=` names
-/// starts, and `convert` says why. A commented line does not count.
-#[test]
-fn an_apprun_that_starts_through_systemd_run_user_is_not_the_start() {
-    let l = lab("apprun-systemd-run");
-    let with_apprun = |apprun: &'static [u8]| {
+fn the_start_is_the_apprun_whatever_it_does_and_every_conversion_gets_x11() {
+    let l = lab("apprun-start");
+    let with = |apprun: &'static [u8], exec: &str| {
         let mut nodes = real_layout();
         nodes[0] = Node::File("AppRun", apprun.to_vec());
+        nodes[1] = Node::File(
+            "app.desktop",
+            format!("[Desktop Entry]\nType=Application\nName=Converted\nExec={exec}\nIcon=app\n")
+                .into_bytes(),
+        );
         appimage(nodes)
     };
-    let (o, _) = l.convert(
-        &with_apprun(b"#!/bin/bash\nEXEC=exec\nif command -v systemd-run &>/dev/null; then\n    EXEC=\"exec systemd-run --user --scope --unit=app-x.scope\"\nfi\n$EXEC \"$APPDIR/bin/app\" \"$@\"\n"),
+    for apprun in [
+        &b"#!/bin/sh\nexport GDK_BACKEND=x11\nexec \"$APPDIR/bin/app\" \"$@\"\n"[..],
+        &b"#!/bin/bash\nexec systemd-run --user --scope --unit=app-x.scope \"$APPDIR/bin/app\" \"$@\"\n"[..],
+    ] {
+        let (o, pkg) = l.convert(&with(apprun, "app --flag %U"), &[]);
+        assert!(o.status.success(), "{}", text(&o));
+        assert!(
+            text(&o).contains("the entry is AppRun, as the AppImage starts (use --entry to choose another)"),
+            "{}",
+            text(&o)
+        );
+        let m = l.manifest(&pkg);
+        // `Exec=` names another program: its arguments are not the AppRun's.
+        assert!(m.contains("entry = \"bin/.panpak-run\"") && m.contains("x11 = true"), "{m}");
+    }
+    // `Exec=` names the AppRun with a fixed argument (Heroic: `AppRun --no-sandbox %U`): the wrapper passes it.
+    let (o, pkg) = l.convert(
+        &with(
+            b"#!/bin/sh\nexec \"$APPDIR/bin/app\" \"$@\"\n",
+            "AppRun --no-sandbox %U",
+        ),
         &[],
     );
     assert!(o.status.success(), "{}", text(&o));
     assert!(
-        text(&o).contains("the AppImage's start script runs the app through systemd-run --user, which cannot work in the sandbox: the entry is bin/app, as Exec= names it"),
+        l.manifest(&pkg).contains("entry = \"bin/.panpak-exec\""),
         "{}",
-        text(&o)
+        l.manifest(&pkg)
     );
-    assert!(!text(&o).contains("the entry is AppRun"), "{}", text(&o));
-    let (o, _) = l.convert(
-        &with_apprun(b"#!/bin/sh\n# exec systemd-run --user --scope \"$APPDIR/bin/app\"\nexec \"$APPDIR/bin/app\" \"$@\"\n"),
-        &[],
-    );
-    assert!(o.status.success(), "{}", text(&o));
-    assert!(text(&o).contains("the entry is AppRun"), "{}", text(&o));
+    // No AppRun at the root: refused, and `--entry` names the program.
+    let image = appimage_without_apprun(vec![
+        Node::File("app.desktop", desktop_file()),
+        Node::File("bin/app", b"#!/bin/sh\nexit 0\n".to_vec()),
+    ]);
+    let (o, _) = l.convert(&image, &[]);
+    assert!(!o.status.success(), "{}", text(&o));
     assert!(
-        !text(&o).contains("systemd-run --user, which"),
+        text(&o).contains("the AppImage has no AppRun at its root (use --entry)"),
         "{}",
         text(&o)
     );
-    // An AppRun over 64 KiB is not read for this: the line after the cap does not count, and the AppRun stays the start.
-    let mut big = b"#!/bin/sh\n#".to_vec();
-    big.extend(std::iter::repeat_n(b'#', 65536));
-    big.extend_from_slice(b"\nexec systemd-run --user --scope \"$APPDIR/bin/app\" \"$@\"\n");
-    let mut nodes = real_layout();
-    nodes[0] = Node::File("AppRun", big);
-    let (o, _) = l.convert(&appimage(nodes), &[]);
+    let (o, pkg) = l.convert(&image, &["--entry", "bin/app"]);
     assert!(o.status.success(), "{}", text(&o));
-    assert!(text(&o).contains("the entry is AppRun"), "{}", text(&o));
     assert!(
-        !text(&o).contains("systemd-run --user, which"),
+        l.manifest(&pkg).contains("x11 = true"),
         "{}",
-        text(&o)
+        l.manifest(&pkg)
     );
 }

@@ -22,6 +22,7 @@ import sys
 import tempfile
 
 import isolation
+import appimage_head
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tests'))
@@ -35,6 +36,14 @@ def disk_dir():
 
 
 ID = 'org.example.leak'
+
+APPRUN = '#!/bin/sh\nexec "$APPDIR/usr/bin/app" "$@"\n'
+
+
+def apprun(src):
+    """The AppRun at the root, as every AppImage has: `convert` starts the app through it (PANPAK-FORMAT.md §7.9)."""
+    (src / 'AppRun').write_text(APPRUN)
+    (src / 'AppRun').chmod(0o755)
 SECRET = '[Desktop Entry]\nName=LEAKED-FROM-A-HOST-FILE\nExec=app\nVersion=9.9\n'
 GOOD = '[Desktop Entry]\nName=Honest Name\nExec=app\nVersion=1.2\n'
 
@@ -54,6 +63,7 @@ def manifest_of(package, tmp, env):
 
 def squash(src, out):
     run(['mksquashfs', src, out, '-noappend', '-no-progress', '-quiet', '-all-root'], os.environ)
+    appimage_head.wrap(out)
 
 
 def main():
@@ -95,6 +105,7 @@ def main():
         (fine / 'usr/share/real.desktop').write_text(GOOD)
         os.symlink('usr/share/real.desktop', fine / 'mid.desktop')
         os.symlink('mid.desktop', fine / 'app.desktop')
+        apprun(fine)
         squash(fine, tmp / 'fine.squashfs')
         out2 = tmp / 'fine.panpak'
         p = run([BIN / 'panpak', 'convert', tmp / 'fine.squashfs', '--version', '1.0', '--id', ID, '--stub', BIN / 'panpak-stub', '--secret-file', tmp / 'secret.key', '-o', out2], env)
@@ -102,8 +113,8 @@ def main():
         assert 'Honest Name' in manifest, f'a chain of links inside the tree is no longer read:\n{p.stdout}{p.stderr}\n{manifest}'
         print('  a chain of links that stays inside the tree: read as before')
 
-        # Exec= names a relative link inside the tree (LibreOffice: usr/bin/libreoffice26.8 -> ../../opt/libreoffice26.8/program/soffice.bin): the entry is the
-        # program it leads to, as the AppRun of the AppImage runs it. Before the fix the entry was the link, and pack refused it.
+        # The start is the AppRun (PANPAK-FORMAT.md §7.9), so a link that Exec names (LibreOffice: usr/bin/libreoffice26.8 ->
+        # ../../opt/libreoffice26.8/program/soffice.bin) is no longer followed to find the entry; --entry names a file, and a link given to it is refused.
         lnk = tmp / 'link-src'
         (lnk / 'usr/bin').mkdir(parents=True)
         (lnk / 'opt/tool/program').mkdir(parents=True)
@@ -112,34 +123,27 @@ def main():
         real.chmod(0o755)
         os.symlink('../../opt/tool/program/tool.bin', lnk / 'usr/bin/tool')
         (lnk / 'tool.desktop').write_text('[Desktop Entry]\nName=Tool\nExec=tool %U\nVersion=1.0\n')
+        apprun(lnk)
         squash(lnk, tmp / 'link.squashfs')
         out3 = tmp / 'link.panpak'
-        p = run([BIN / 'panpak', 'convert', tmp / 'link.squashfs', '--version', '1.0', '--id', ID, '--stub', BIN / 'panpak-stub', '--secret-file', tmp / 'secret.key', '-o', out3], env)
+        common = ['--version', '1.0', '--id', ID, '--stub', BIN / 'panpak-stub', '--secret-file', tmp / 'secret.key']
+        p = run([BIN / 'panpak', 'convert', tmp / 'link.squashfs', *common, '--entry', 'opt/tool/program/tool.bin', '-o', out3], env)
         manifest = manifest_of(out3, tmp, env)
-        assert 'entry = "opt/tool/program/tool.bin"' in manifest, f'the entry is not the file the link leads to:\n{p.stdout}{p.stderr}\n{manifest}'
-        print('  Exec= names a relative link: the entry is the program it leads to')
+        assert 'entry = "opt/tool/program/tool.bin"' in manifest, f'--entry does not choose the file:\n{p.stdout}{p.stderr}\n{manifest}'
+        p = run([BIN / 'panpak', 'convert', tmp / 'link.squashfs', *common, '--entry', 'usr/bin/tool', '-o', tmp / 'link-entry.panpak'], env, ok=False)
+        assert p.returncode != 0 and 'app.entry not found as a file in tree: usr/bin/tool' in p.stderr, p.stdout + p.stderr
+        out4 = tmp / 'link-apprun.panpak'
+        p = run([BIN / 'panpak', 'convert', tmp / 'link.squashfs', '--version', '1.0', '--id', ID, '--stub', BIN / 'panpak-stub', '--secret-file', tmp / 'secret.key',
+                 '-o', out4], env)
+        assert 'the entry is AppRun, as the AppImage starts' in p.stdout, f'without --entry the start is not the AppRun:\n{p.stdout}{p.stderr}'
+        print('  the start is the AppRun; --entry chooses a file, and a link given to it is refused')
 
-        # The program is <name>.bin and the authors put the script that starts it next to it (LibreOffice: soffice next to soffice.bin): the
-        # script is the entry, through bin/.panpak-run since it is not an ELF program; --entry still chooses another.
-        script = lnk / 'opt/tool/program/tool'
-        script.write_text('#!/bin/sh\nexec "$(dirname "$0")/tool.bin" "$@"\n')
-        script.chmod(0o755)
-        squash(lnk, tmp / 'script.squashfs')
-        out4 = tmp / 'script.panpak'
-        p = run([BIN / 'panpak', 'convert', tmp / 'script.squashfs', '--version', '1.0', '--id', ID, '--stub', BIN / 'panpak-stub', '--secret-file', tmp / 'secret.key', '-o', out4], env)
-        manifest = manifest_of(out4, tmp, env)
-        assert 'entry = "bin/.panpak-run"' in manifest, f'the script next to tool.bin is not the entry:\n{p.stdout}{p.stderr}\n{manifest}'
-        assert 'the script next to opt/tool/program/tool.bin that starts it' in p.stdout, f'convert does not say which script it took:\n{p.stdout}{p.stderr}'
-        out5 = tmp / 'script-entry.panpak'
-        p = run([BIN / 'panpak', 'convert', tmp / 'script.squashfs', '--version', '1.0', '--id', ID, '--stub', BIN / 'panpak-stub', '--secret-file', tmp / 'secret.key', '--entry', 'opt/tool/program/tool.bin', '-o', out5], env)
-        manifest = manifest_of(out5, tmp, env)
-        assert 'entry = "opt/tool/program/tool.bin"' in manifest, f'--entry no longer wins over the script:\n{p.stdout}{p.stderr}\n{manifest}'
-        print('  a script next to <name>.bin: it is the entry, and --entry still chooses another')
-        # The version (PANPAK-FORMAT.md §7.9): the highest of the AppStream file of the app, X-AppImage-Version= (cut after the numbers) and the name
-        # of the file, never Version= (the version of the Desktop Entry specification); none: made from the date of the conversion.
+        # The version (PANPAK-FORMAT.md §7.9): the first with a dot of the name of the file, X-AppImage-Version= (cut after the numbers) and the
+        # AppStream file of the app, in this order, never Version= (the version of the Desktop Entry specification); none: made from the date of the
+        # conversion.
         cases = iter(range(100))
 
-        def converted_version(desktop, *extra, metainfo=None):
+        def converted_version(desktop, *extra, metainfo=None, name=None):
             n = next(cases)
             src = tmp / f'ver-src-{n}'
             (src / 'usr/bin').mkdir(parents=True)
@@ -149,9 +153,11 @@ def main():
             (src / 'usr/bin/app').write_bytes(Path('/usr/bin/true').read_bytes())
             (src / 'usr/bin/app').chmod(0o755)
             (src / 'app.desktop').write_text('[Desktop Entry]\nName=Ver\nExec=app\n' + desktop)
-            squash(src, tmp / f'ver-{n}.squashfs')
+            apprun(src)
+            image = tmp / (name or f'ver-{n}.squashfs')
+            squash(src, image)
             out = tmp / f'ver-{n}.panpak'
-            p = run([BIN / 'panpak', 'convert', tmp / f'ver-{n}.squashfs', '--id', ID, '--stub', BIN / 'panpak-stub', '--secret-file', tmp / 'secret.key', *extra,
+            p = run([BIN / 'panpak', 'convert', image, '--id', ID, '--stub', BIN / 'panpak-stub', '--secret-file', tmp / 'secret.key', *extra,
                      '-o', out], env, ok=False)
             if p.returncode != 0:
                 return None, p.stdout + p.stderr
@@ -166,17 +172,21 @@ def main():
         for desktop in ('Version=1.5\n', 'X-AppImage-Version=autoUpdateMode.glibc2.17\n'):
             v, said = converted_version(desktop)
             assert v is not None and dated.fullmatch(v), (desktop, v, said)
-            assert 'the AppImage says no version (no AppStream release, no X-AppImage-Version, none in the file name)' in said, said
+            assert 'the AppImage says no version with a dot' in said and 'made from the date of the conversion' in said, said
         print('  no version said: one made from the date of the conversion, and said')
         meta = '<component><id>app</id><releases><release version="{}"/></releases></component>'
         v, said = converted_version('X-AppImage-Version=1.5\n', metainfo=meta.format('2.0.1'))
-        assert v == 'version = "2.0.1"' and 'AppStream 2.0.1, desktop file 1.5, file name none' in said, (v, said)
+        assert v == 'version = "1.5"' and 'from the X-AppImage-Version of the desktop file' in said and 'X-AppImage-Version 1.5, AppStream 2.0.1' in said, (v, said)
         v, said = converted_version('X-AppImage-Version=6.0.5\n', metainfo=meta.format('5.3.5'))
         assert v == 'version = "6.0.5"', (v, said)
         v, said = converted_version('', metainfo=meta.format('3.1'))
-        assert v == 'version = "3.1"', (v, said)
-        print('  the highest of AppStream and X-AppImage-Version= (an AppStream file left behind does not lower it)')
-        # Qt (PANPAK-FORMAT.md §7.9): the plugins of the tree and the program that Exec names, also when a wrapper of fixed arguments takes its place.
+        assert v == 'version = "3.1"' and 'from the AppStream file' in said, (v, said)
+        # bauh 0.10.7: the build tool wrote X-AppImage-Version=089; the name of the file wins, and a version without a dot never counts.
+        v, said = converted_version('X-AppImage-Version=089\n', name='bauh-0.10.7-x86_64.AppImage')
+        assert v == 'version = "0.10.7"' and 'from the file name' in said, (v, said)
+        print('  the first of the file name, X-AppImage-Version= and AppStream, and convert names the source')
+        # X11 and Wayland (PANPAK-FORMAT.md §7.9): every converted app gets x11 and the same preference for Wayland, whatever its plugins or its
+        # program say; the toolkit chooses as it does outside Panpak.
         def qt_manifest(name, plugins, entry_sets, exec_args=''):
             src = tmp / f'qt-src-{name}'
             (src / 'usr/bin').mkdir(parents=True)
@@ -185,19 +195,20 @@ def main():
             (src / 'usr/bin/app').chmod(0o755)
             for pl in plugins:
                 (src / 'usr/plugins/platforms' / pl).write_bytes(b'')
-            (src / 'app.desktop').write_text(f'[Desktop Entry]\nName=Q\nExec=app {exec_args}\nX-AppImage-Version=1.0\n')
+            (src / 'app.desktop').write_text(f'[Desktop Entry]\nName=Q\nExec=AppRun {exec_args}\nX-AppImage-Version=1.0\n')
+            apprun(src)
             squash(src, tmp / f'qt-{name}.squashfs')
             out = tmp / f'qt-{name}.panpak'
             run([BIN / 'panpak', 'convert', tmp / f'qt-{name}.squashfs', '--id', ID, '--stub', BIN / 'panpak-stub', '--secret-file', tmp / 'secret.key', '-o', out], env)
             return manifest_of(out, tmp, env)
-        both = ['libqxcb.so', 'libqwayland-generic.so']
-        m = qt_manifest('sets', both, True, '--fixed')
-        assert 'x11 = true' in m and 'QT_QPA_PLATFORM = "wayland;xcb"' in m and 'entry = "bin/.panpak-exec"' in m, m
-        m = qt_manifest('respects', both, False)
-        assert 'x11' not in m and 'QT_QPA_PLATFORM = "wayland;xcb"' in m, m
-        m = qt_manifest('xcbonly', ['libqxcb.so'], False)
-        assert 'x11 = true' in m and 'QT_QPA_PLATFORM' not in m, m
-        print('  Qt: Wayland first with both plugins; x11 when only xcb, or when the program that Exec names sets the variable (also behind the wrapper of its arguments)')
+        for name, plugins, sets, args in (('sets', ['libqxcb.so', 'libqwayland-generic.so'], True, '--fixed'),
+                                          ('respects', ['libqxcb.so', 'libqwayland-generic.so'], False, ''),
+                                          ('xcbonly', ['libqxcb.so'], False, '')):
+            m = qt_manifest(name, plugins, sets, args)
+            assert 'x11 = true' in m and 'QT_QPA_PLATFORM = "wayland;xcb"' in m and 'SDL_VIDEODRIVER = "wayland,x11"' in m, (name, m)
+            if args:
+                assert 'entry = "bin/.panpak-exec"' in m, (name, m)
+        print('  X11 and Wayland: x11 and the same preference for Wayland for every converted app; Exec=AppRun with arguments goes through its wrapper')
         v, said = converted_version('X-AppImage-Version=1.0\n' + '#' * (1 << 20) + '\n')
         assert v is None and 'app.desktop: the desktop file is larger than 1 MiB' in said, (v, said[-300:])
         print('  a desktop file larger than 1 MiB: refused, with its name')

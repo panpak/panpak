@@ -3,6 +3,7 @@
 //!
 //! All numbers in the format are little-endian. See PANPAK-FORMAT.md.
 
+pub mod appimage;
 pub mod applock;
 pub mod bgstate;
 pub mod cachewipe;
@@ -61,6 +62,7 @@ mod userdirs;
 mod validate;
 mod view;
 pub mod wayland;
+pub mod xcbpath;
 pub use elfsym::{
     elf_soname, glibc_asks, glibc_needed, glibc_version_number, parse_syms, read_elf_info,
     sym_hash, version_number, ElfInfo, ElfSyms, Needed, TooManyVersionNeeds, MAX_VERSION_NEEDS,
@@ -5606,6 +5608,9 @@ pub mod abi {
         "libwayland-client.so.0",
         "libwayland-egl.so.1",
         "libwayland-cursor.so.0",
+        // The X11 client library: the runtime gives `DISPLAY` as the path of the socket where the system's copy reads that form (PANPAK-FORMAT.md §9.2),
+        // and decides from the system's copy; a copy of the app's (Cura 5.14 carries an older one) would read the display otherwise.
+        "libxcb.so.1",
     ];
 
     /// Libraries internal to Mesa that an app must not ask for: `libglapi` (absent on Fedora 45 and Ubuntu 26.04 by default; Mesa 25.2 and later

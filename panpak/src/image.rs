@@ -1,0 +1,417 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! The file system image of an AppImage, as `convert` reads it (PANPAK-FORMAT.md §7.1): squashfs 4, or DwarFS with zstd. The image is untrusted
+//! input, read as data: nothing of the AppImage runs. Both readers give the same list of nodes, in the order of their paths, so `convert` writes the
+//! tree in one way whatever the image.
+
+use anyhow::{anyhow, bail, ensure, Context, Result};
+use std::io::Read;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::path::{Component, Path, PathBuf};
+
+/// What a node is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Kind {
+    Dir,
+    File {
+        len: u64,
+    },
+    Symlink(PathBuf),
+    /// A device, a pipe or a socket: not taken.
+    Other,
+}
+
+/// One path of the image, relative to its root (the root itself is not listed).
+#[derive(Debug, Clone)]
+pub struct Node {
+    pub path: PathBuf,
+    pub kind: Kind,
+    /// The mode bits (`0o7777`).
+    pub mode: u32,
+    /// Where the reader finds it again.
+    id: u32,
+    /// Where the content of a DwarFS file starts: its first block and the place in it (0 for the rest).
+    start: u64,
+}
+
+impl Node {
+    /// A node that no reader made, for the tests of what `convert` reads from the list.
+    #[cfg(test)]
+    pub fn for_test(path: &str, kind: Kind) -> Node {
+        Node {
+            path: PathBuf::from(path),
+            kind,
+            mode: 0o755,
+            id: 0,
+            start: 0,
+        }
+    }
+}
+
+type DwarfsReader = dwarfs::positioned_io::Slice<std::fs::File>;
+
+/// An open image.
+pub enum Image {
+    Squashfs(Box<backhand::FilesystemReader<'static>>),
+    Dwarfs {
+        index: Box<dwarfs::ArchiveIndex>,
+        archive: Box<dwarfs::Archive<DwarfsReader>>,
+    },
+}
+
+/// The metadata that the DwarFS reader takes.
+const DWARFS_METADATA_MAX: usize = 64 << 20;
+/// The unpacked blocks that the reader keeps: four blocks of 64 MiB, the size of the blocks of VSCodium 1.143 and RPCS3 0.0.44. With one, a file whose
+/// pieces lie in several blocks unpacks the same block again and again (the crate keeps 512 MiB by default).
+const DWARFS_CACHE_MAX: usize = 256 << 20;
+
+/// Run a step of a reader of the image (`kind`: squashfs or DwarFS). The published DwarFS crate answers some malformed images with a panic
+/// (dwarfs-rs issue #5, fixed in the pinned copy, third_party/dwarfs/PANPAK-CHANGES.md); any panic that is left, in either reader, becomes an
+/// error that says so, never a crash of `convert`.
+fn guarded<T>(kind: &str, what: &str, f: impl FnOnce() -> Result<T>) -> Result<T> {
+    catch_unwind(AssertUnwindSafe(f)).unwrap_or_else(|_| {
+        Err(anyhow!(
+            "the {kind} image of the AppImage is malformed: its reader stopped while it {what}; nothing of it is kept"
+        ))
+    })
+}
+
+impl Image {
+    /// Open the image found at the end of the runtime (`panpak_core::appimage::image_of`).
+    pub fn open(src: &Path, kind: &panpak_core::appimage::Image) -> Result<Image> {
+        match *kind {
+            panpak_core::appimage::Image::Squashfs(off) => {
+                guarded("squashfs", "read its index", || {
+                    let window =
+                        panpak_core::appimage::Window::new(std::fs::File::open(src)?, off)?;
+                    let fs = backhand::FilesystemReader::from_reader_with_offset(
+                        std::io::BufReader::new(window),
+                        0,
+                    )
+                    .map_err(|e| anyhow!("unreadable squashfs: {e}"))?;
+                    Ok(Image::Squashfs(Box::new(fs)))
+                })
+            }
+            panpak_core::appimage::Image::Dwarfs(off) => {
+                guarded("DwarFS", "read its index", || {
+                    let file = std::fs::File::open(src)?;
+                    // The image runs from the end of the runtime to the end of the file; the reader needs its size.
+                    let len = file
+                        .metadata()?
+                        .len()
+                        .checked_sub(off)
+                        .context("the image starts past the end of the file")?;
+                    let mut config = dwarfs::archive::Config::default();
+                    config
+                        .metadata_size_limit(DWARFS_METADATA_MAX)
+                        .block_cache_size_limit(DWARFS_CACHE_MAX);
+                    let (index, archive) = dwarfs::Archive::new_with_config(
+                        dwarfs::positioned_io::Slice::new(file, off, Some(len)),
+                        &config,
+                    )
+                    .map_err(|e| anyhow!("unreadable DwarFS image: {e}"))?;
+                    Ok(Image::Dwarfs {
+                        index: Box::new(index),
+                        archive: Box::new(archive),
+                    })
+                })
+            }
+        }
+    }
+
+    /// Every node of the image but its root, in the order of their paths.
+    pub fn nodes(&self) -> Result<Vec<Node>> {
+        match self {
+            Image::Squashfs(fs) => {
+                let mut out = Vec::new();
+                for (id, node) in (0u32..).zip(fs.root.nodes.iter()) {
+                    let path = node
+                        .fullpath
+                        .strip_prefix("/")
+                        .unwrap_or(&node.fullpath)
+                        .to_path_buf();
+                    if path.as_os_str().is_empty() {
+                        continue;
+                    }
+                    let kind = match &node.inner {
+                        backhand::InnerNode::Dir(_) => Kind::Dir,
+                        backhand::InnerNode::File(h) => Kind::File {
+                            len: h.file_len() as u64,
+                        },
+                        backhand::InnerNode::Symlink(s) => Kind::Symlink(s.link.clone()),
+                        _ => Kind::Other,
+                    };
+                    out.push(Node {
+                        path,
+                        kind,
+                        mode: node.header.permissions as u32 & 0o7777,
+                        id,
+                        start: 0,
+                    });
+                }
+                Ok(out)
+            }
+            Image::Dwarfs { index, .. } => {
+                guarded("DwarFS", "listed its files", || dwarfs_nodes(index))
+            }
+        }
+    }
+
+    /// The order in which `convert` writes the nodes (indexes into `nodes`, which are in the order of their paths). Squashfs: that order. DwarFS
+    /// keeps the content in large compressed blocks, by likeness rather than by path, and the reader keeps few of them unpacked: the folders and
+    /// links come first in the order of their paths, then the files in the order of their content, so each block is unpacked about once.
+    pub fn write_order(&self, nodes: &[Node]) -> Vec<usize> {
+        let mut order: Vec<usize> = (0..nodes.len()).collect();
+        if matches!(self, Image::Dwarfs { .. }) {
+            order.sort_by_key(|&i| match nodes[i].kind {
+                Kind::File { .. } => (1, nodes[i].start, i),
+                _ => (0, 0, i),
+            });
+        }
+        order
+    }
+
+    /// Give the content of a file node to `f`.
+    pub fn read<T>(
+        &mut self,
+        node: &Node,
+        f: impl FnOnce(&mut dyn Read) -> Result<T>,
+    ) -> Result<T> {
+        ensure!(
+            matches!(node.kind, Kind::File { .. }),
+            "{} is not a file",
+            node.path.display()
+        );
+        match self {
+            Image::Squashfs(fs) => guarded("squashfs", "read a file", || {
+                // `files()` is this list, in this order (backhand 0.25): the node is taken by its place, not searched for.
+                let n = fs
+                    .root
+                    .nodes
+                    .get(node.id as usize)
+                    .context("a node of the image went missing")?;
+                let backhand::InnerNode::File(h) = &n.inner else {
+                    bail!("{} is not a file", node.path.display());
+                };
+                let mut r = fs.file(h).reader();
+                f(&mut r)
+            }),
+            Image::Dwarfs { index, archive } => guarded("DwarFS", "read a file", || {
+                let file = index
+                    .get_inode(node.id)
+                    .and_then(|i| i.as_file())
+                    .context("a node of the image went missing")?;
+                let mut r = dwarfs::AsChunks::as_reader(&file, archive);
+                f(&mut r)
+            }),
+        }
+    }
+}
+
+/// One name of a DwarFS folder: a plain name, which `convert` joins to the path of its folder.
+fn plain_name(name: &str) -> Result<&str> {
+    let mut c = Path::new(name).components();
+    ensure!(
+        matches!((c.next(), c.next()), (Some(Component::Normal(_)), None))
+            && !name.contains(['/', '\0']),
+        "the DwarFS image has an entry named {:?}, which is not a plain name",
+        name
+    );
+    Ok(name)
+}
+
+fn dwarfs_nodes(index: &dwarfs::ArchiveIndex) -> Result<Vec<Node>> {
+    let mut out = Vec::new();
+    // A folder is listed once: an image whose folders lead back to one of them (a loop) is refused, not walked for ever.
+    let mut seen = std::collections::HashSet::new();
+    let root = index.root();
+    seen.insert(dwarfs::archive::IsInode::inode_num(&root));
+    let mut stack: Vec<(PathBuf, dwarfs::Dir<'_>)> = vec![(PathBuf::new(), root)];
+    while let Some((dir_path, dir)) = stack.pop() {
+        for entry in dir.entries() {
+            let path = dir_path.join(plain_name(entry.name())?);
+            let inode = entry.inode();
+            let mode = dwarfs::archive::IsInode::metadata(&inode)
+                .file_type_mode()
+                .mode_bits()
+                & 0o7777;
+            let id = dwarfs::archive::IsInode::inode_num(&inode);
+            let mut start = 0;
+            let kind = match inode.classify() {
+                dwarfs::InodeKind::Directory(d) => {
+                    ensure!(
+                        seen.insert(id),
+                        "the DwarFS image has a folder in more than one place ({}): it is refused",
+                        path.display()
+                    );
+                    stack.push((path.clone(), d));
+                    Kind::Dir
+                }
+                dwarfs::InodeKind::File(f) => {
+                    let chunks = dwarfs::AsChunks::as_chunks(&f);
+                    if let Some(c) = chunks.clone().next() {
+                        start = (u64::from(c.section_idx()) << 32) | u64::from(c.offset());
+                    }
+                    Kind::File {
+                        len: chunks.total_size(),
+                    }
+                }
+                dwarfs::InodeKind::Symlink(s) => Kind::Symlink(PathBuf::from(s.target())),
+                // A device, a pipe, a socket, and any kind that a later version of the reader may add.
+                _ => Kind::Other,
+            };
+            out.push(Node {
+                path,
+                kind,
+                mode,
+                id,
+                start,
+            });
+        }
+    }
+    // The tree writer opens each folder once when the paths come in their order (treewriter.rs), as squashfs gives them.
+    out.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_dwarfs_name_is_one_plain_name() {
+        for good in ["a", "lib.so.1", "..a", "a b"] {
+            assert!(plain_name(good).is_ok(), "{good}");
+        }
+        for bad in ["", ".", "..", "a/b", "/a", "a\0b", "a/"] {
+            assert!(plain_name(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    fn seed(name: &str) -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../fuzz/corpus/fuzz_dwarfs")
+            .join(name)
+    }
+
+    fn read_all(img: &mut Image, nodes: &[Node]) -> Vec<(String, Vec<u8>)> {
+        let mut out = Vec::new();
+        for n in nodes.iter().filter(|n| matches!(n.kind, Kind::File { .. })) {
+            let data = img.read(n, |r| {
+                let mut v = Vec::new();
+                r.read_to_end(&mut v)?;
+                Ok(v)
+            });
+            out.push((n.path.display().to_string(), data.unwrap()));
+        }
+        out
+    }
+
+    #[test]
+    fn dwarfs_images_made_by_mkdwarfs_are_read_as_dwarfsextract_reads_them() {
+        // shared-packed: a packed shared_files_table (dwarfs-rs issue #6), which the published crate refuses ("inodes table too short").
+        for name in ["seed-shared-packed", "seed-shared-unpacked"] {
+            let mut img =
+                Image::open(&seed(name), &panpak_core::appimage::Image::Dwarfs(0)).unwrap();
+            let nodes = img.nodes().unwrap();
+            let files = read_all(&mut img, &nodes);
+            let want: Vec<(String, Vec<u8>)> = [
+                ("pairs/a1", "A2\n"),
+                ("pairs/a2", "A2\n"),
+                ("pairs/b1", "B2\n"),
+                ("pairs/b2", "B2\n"),
+                ("pairs/u1", "U2\n"),
+                ("three/a1", "A\n"),
+                ("three/a2", "A\n"),
+                ("three/a3", "A\n"),
+                ("three/u1", "U\n"),
+            ]
+            .iter()
+            .map(|(p, d)| (p.to_string(), d.as_bytes().to_vec()))
+            .collect();
+            assert_eq!(files, want, "{name}");
+        }
+        // The tree of an app: folders, files with their modes, an empty file, an empty folder, links; the order of the paths.
+        let mut img = Image::open(
+            &seed("seed-app-pack-all"),
+            &panpak_core::appimage::Image::Dwarfs(0),
+        )
+        .unwrap();
+        let nodes = img.nodes().unwrap();
+        let paths: Vec<String> = nodes.iter().map(|n| n.path.display().to_string()).collect();
+        let mut sorted = paths.clone();
+        sorted.sort();
+        assert_eq!(paths, sorted);
+        let find = |p: &str| {
+            nodes
+                .iter()
+                .find(|n| n.path == Path::new(p))
+                .unwrap()
+                .clone()
+        };
+        assert_eq!(find("AppRun").mode, 0o755);
+        assert_eq!(find("usr/lib/data.bin").kind, Kind::File { len: 40000 });
+        assert_eq!(find("usr/share/doc/app/empty").kind, Kind::File { len: 0 });
+        assert_eq!(find("usr/share/empty-folder").kind, Kind::Dir);
+        assert_eq!(
+            find("usr/lib/data.link").kind,
+            Kind::Symlink(PathBuf::from("data.bin"))
+        );
+        let files = read_all(&mut img, &nodes);
+        assert_eq!(
+            files.iter().find(|(p, _)| p == "usr/bin/app").unwrap().1,
+            b"#!/bin/sh\necho dwarfs-app-ok\n"
+        );
+        assert_eq!(files.len(), 6);
+    }
+
+    #[test]
+    fn a_dwarfs_name_that_is_not_utf8_is_an_error_not_a_panic() {
+        // dwarfs-rs issue #5: the published crate panics on such a name; the pinned copy refuses the image.
+        for name in ["seed-non-utf8-name", "seed-non-utf8-name-packed"] {
+            let e = Image::open(&seed(name), &panpak_core::appimage::Image::Dwarfs(0))
+                .err()
+                .expect(name);
+            assert!(
+                e.to_string().starts_with("unreadable DwarFS image: "),
+                "{name}: {e}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_squashfs_position_that_would_wrap_is_refused_by_the_window_not_by_a_panic() {
+        // Found by fuzz_squash: the superblock gives a position that backhand 0.25 adds to the offset of the image without a check.
+        let src = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../fuzz/corpus/fuzz_squash/regress-offset-overflow");
+        let head = std::fs::read(&src).unwrap();
+        let kind = panpak_core::appimage::image_of(&head, head.len() as u64).unwrap();
+        assert!(matches!(kind, panpak_core::appimage::Image::Squashfs(64)));
+        let e = Image::open(&src, &kind).err().expect("a malformed image");
+        assert!(!e.to_string().contains("its reader stopped"), "{e}");
+    }
+
+    #[test]
+    fn a_panic_of_the_reader_is_an_error_that_says_so() {
+        let e =
+            guarded::<()>("DwarFS", "read a file", || panic!("index out of bounds")).unwrap_err();
+        assert_eq!(
+            e.to_string(),
+            "the DwarFS image of the AppImage is malformed: its reader stopped while it read a file; nothing of it is kept"
+        );
+        let e = guarded::<()>("squashfs", "read its index", || {
+            panic!("attempt to add with overflow")
+        })
+        .unwrap_err();
+        assert_eq!(
+            e.to_string(),
+            "the squashfs image of the AppImage is malformed: its reader stopped while it read its index; nothing of it is kept"
+        );
+        assert_eq!(guarded("DwarFS", "x", || Ok(3)).unwrap(), 3);
+        assert!(
+            guarded::<()>("DwarFS", "x", || bail!("plain error"))
+                .unwrap_err()
+                .to_string()
+                == "plain error"
+        );
+    }
+}

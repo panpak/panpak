@@ -457,7 +457,8 @@ pub fn fonts_conf(real_config: &Path, real_data: &Path, home: &Path) -> String {
     )
 }
 
-/// Printed when abstract Unix sockets stay open in the isolated view: X11 access turns the Landlock scope off, and a
+/// Printed when abstract Unix sockets stay open in the isolated view: X11 access turns the Landlock scope off when the system's libxcb cannot
+/// reach the display by its path, and a
 /// kernel below Landlock V6 has no scope. The isolated view cannot hide them (they live in the
 /// network namespace, which the app shares). Without the view nothing is printed: the level of the app says it all (PANPAK-FORMAT.md §9.2).
 pub const ABSTRACT_SOCKETS_WARNING: &str = "WARNING: abstract Unix sockets stay open (X11 access, or a kernel without the Landlock scope; some D-Bus and agent sockets): this app is only partially isolated";
@@ -474,8 +475,8 @@ pub enum SocketIsolation {
     NoView,
     /// The manifest lists a D-Bus socket.
     ManifestAllowsBus,
-    /// Abstract sockets stay reachable: X11 access turns the Landlock scope off, and below
-    /// Landlock V6 there is no scope.
+    /// Abstract sockets stay reachable: X11 access turns the Landlock scope off when the system's libxcb cannot reach the display by its path,
+    /// and below Landlock V6 there is no scope.
     AbstractSocketsOpen,
 }
 
@@ -501,7 +502,7 @@ pub struct IsolationReport {
     pub view: bool,
     /// Landlock V9 denies connecting to path sockets that the policy does not list.
     pub landlock_paths: bool,
-    /// The Landlock scope (V6) blocks abstract Unix sockets (off with X11 access).
+    /// The Landlock scope (V6) blocks abstract Unix sockets (off with X11 access when the system's libxcb cannot reach the display by its path).
     pub landlock_abstract: bool,
 }
 
@@ -560,15 +561,17 @@ pub fn allows_desktop_bus(perms: Option<&crate::Permissions>) -> bool {
 
 /// The isolation of an app from local sockets: `abi` is the Landlock ABI of the kernel (None if
 /// Landlock is missing), `perms` the manifest permissions (None for the kernel alone) and `view`
-/// whether the isolated view can be built here (`view_status().usable()`).
+/// whether the isolated view can be built here (`view_status().usable()`), `x11_scope` whether an app with `x11 = true` keeps the scope of
+/// abstract sockets because the system's libxcb reaches the display by its path (`crate::xcbpath`, PANPAK-FORMAT.md §9.2).
 pub fn socket_isolation(
     abi: Option<landlock::ABI>,
     perms: Option<&crate::Permissions>,
     view: bool,
+    x11_scope: bool,
 ) -> IsolationReport {
     let landlock_paths = abi.is_some_and(|a| a >= landlock::ABI::V9);
     let x11 = perms.is_some_and(|p| p.x11 == Some(true));
-    let landlock_abstract = abi.is_some_and(|a| a >= landlock::ABI::V6) && !x11;
+    let landlock_abstract = abi.is_some_and(|a| a >= landlock::ABI::V6) && (!x11 || x11_scope);
     let level = if !view {
         SocketIsolation::NoView
     } else if allows_desktop_bus(perms) {
@@ -847,19 +850,19 @@ mod tests {
             Some(ABI::V9),
         ] {
             for m in [&plain, &bus, &x11, &wl] {
-                let r = socket_isolation(abi, m.permissions.as_ref(), false);
+                let r = socket_isolation(abi, m.permissions.as_ref(), false, false);
                 assert_eq!(r.level, SocketIsolation::NoView, "{abi:?}");
                 assert_eq!(r.level.warning(), None);
                 assert!(!r.view);
             }
         }
-        let r = socket_isolation(Some(ABI::V9), None, false);
+        let r = socket_isolation(Some(ABI::V9), None, false, false);
         assert_eq!(
             r.layers(),
             "Landlock path sockets (V9) + Landlock abstract-socket scope (V6)"
         );
         // The view alone, with the Landlock of this kernel (V8) or a bare kernel.
-        let r = socket_isolation(Some(ABI::V8), plain.permissions.as_ref(), true);
+        let r = socket_isolation(Some(ABI::V8), plain.permissions.as_ref(), true, false);
         assert_eq!(
             (r.level, r.view, r.landlock_paths, r.landlock_abstract),
             (SocketIsolation::Isolated, true, false, true)
@@ -869,27 +872,40 @@ mod tests {
             "isolated view (bubblewrap) + Landlock abstract-socket scope (V6)"
         );
         assert_eq!(
-            socket_isolation(Some(ABI::V8), x11.permissions.as_ref(), true).level,
+            socket_isolation(Some(ABI::V8), x11.permissions.as_ref(), true, false).level,
+            SocketIsolation::AbstractSocketsOpen
+        );
+        // The system's libxcb reaches the display by its path: the X11 app keeps the scope (PANPAK-FORMAT.md §9.2).
+        let r = socket_isolation(Some(ABI::V8), x11.permissions.as_ref(), true, true);
+        assert_eq!(r.level, SocketIsolation::Isolated);
+        assert!(r.landlock_abstract);
+        // The sign changes nothing for an app without X11, nor below V6.
+        assert_eq!(
+            socket_isolation(Some(ABI::V8), plain.permissions.as_ref(), true, true),
+            socket_isolation(Some(ABI::V8), plain.permissions.as_ref(), true, false)
+        );
+        assert_eq!(
+            socket_isolation(Some(ABI::V5), x11.permissions.as_ref(), true, true).level,
             SocketIsolation::AbstractSocketsOpen
         );
         assert_eq!(
-            socket_isolation(Some(ABI::V8), bus.permissions.as_ref(), true).level,
+            socket_isolation(Some(ABI::V8), bus.permissions.as_ref(), true, false).level,
             SocketIsolation::ManifestAllowsBus
         );
         // Without the V6 scope the abstract sockets are open even with the view.
         assert_eq!(
-            socket_isolation(Some(ABI::V5), None, true).level,
+            socket_isolation(Some(ABI::V5), None, true, false).level,
             SocketIsolation::AbstractSocketsOpen
         );
         assert_eq!(
-            socket_isolation(None, None, true).level,
+            socket_isolation(None, None, true, false).level,
             SocketIsolation::AbstractSocketsOpen
         );
         // Both layers.
-        let r = socket_isolation(Some(ABI::V9), None, true);
+        let r = socket_isolation(Some(ABI::V9), None, true, false);
         assert_eq!(r.level, SocketIsolation::Isolated);
         assert_eq!(r.layers(), "isolated view (bubblewrap) + Landlock path sockets (V9) + Landlock abstract-socket scope (V6)");
-        assert_eq!(socket_isolation(None, None, false).layers(), "none");
+        assert_eq!(socket_isolation(None, None, false, false).layers(), "none");
         assert_eq!(SocketIsolation::Isolated.warning(), None);
         assert_eq!(
             SocketIsolation::AbstractSocketsOpen.warning(),
@@ -926,11 +942,11 @@ mod tests {
         // Either bus listed makes the isolation level "manifest allows the bus" in the view.
         let v9 = Some(landlock::ABI::V9);
         assert_eq!(
-            socket_isolation(v9, sys.permissions.as_ref(), true).level,
+            socket_isolation(v9, sys.permissions.as_ref(), true, false).level,
             SocketIsolation::ManifestAllowsBus
         );
         assert_eq!(
-            socket_isolation(v9, sess.permissions.as_ref(), true).level,
+            socket_isolation(v9, sess.permissions.as_ref(), true, false).level,
             SocketIsolation::ManifestAllowsBus
         );
     }
