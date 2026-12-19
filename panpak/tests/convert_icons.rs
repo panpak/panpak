@@ -1261,7 +1261,7 @@ fn the_start_is_the_apprun_whatever_it_does_and_every_conversion_gets_x11() {
     );
     browser[1] = Node::File(
         "app.desktop",
-        b"[Desktop Entry]\nType=Application\nName=Browser\nExec=AppRun --no-sandbox %U\nIcon=app\n"
+        b"[Desktop Entry]\nType=Application\nName=Browser\nExec=AppRun --no-sandbox -no-sandbox=1 %U\nIcon=app\n"
             .to_vec(),
     );
     browser.push(Node::File(

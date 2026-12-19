@@ -198,6 +198,15 @@ fn is_main(p: &Proc, init: &Proc) -> bool {
     p.ppid == init.pid && p.ns_pid == 2 && p.depth == init.depth && p.filters > init.filters
 }
 
+/// Whether `arg` is the switch `switch` (written `--name`) as Chromium reads it on Linux: `--name` or `-name`, alone or with `=value`.
+pub fn is_switch(arg: &str, switch: &str) -> bool {
+    let name = switch.trim_start_matches('-');
+    let Some(rest) = arg.strip_prefix("--").or_else(|| arg.strip_prefix('-')) else {
+        return false;
+    };
+    rest == name || rest.strip_prefix(name).is_some_and(|v| v.starts_with('='))
+}
+
 /// The verification of §9.10 on a snapshot of the processes of the app, with `main` its main process. Fails closed: what it cannot place counts
 /// against "on".
 pub fn judge(profile: &Profile, main: i32, procs: &[Proc]) -> Verdict {
@@ -206,13 +215,15 @@ pub fn judge(profile: &Profile, main: i32, procs: &[Proc]) -> Verdict {
     };
     let has = |p: &Proc, a: &str| p.args.iter().any(|x| x == a);
     let rules = &profile.pages;
+    // The switch that turns the sandbox off, in each spelling that Chromium reads: one or two dashes, with or without a value.
+    let off = |p: &Proc| p.args.iter().any(|x| is_switch(x, rules.off));
     let pages: Vec<&Proc> = procs
         .iter()
         .filter(|p| p.pid != main && has(p, rules.page))
         .collect();
     // In a rewritten main process the parts may come from the person's arguments: there the switch counts only from the pages, which get it
     // from the browser when it is on.
-    if (!m.rewritten && has(m, rules.off)) || pages.iter().any(|p| has(p, rules.off)) {
+    if (!m.rewritten && off(m)) || pages.iter().any(|p| off(p)) {
         return Verdict::OffByApp;
     }
     for p in &pages {
@@ -690,6 +701,18 @@ mod tests {
             &["/t/brave", "--type=renderer", "--no-sandbox"],
         ));
         assert_eq!(judge(p, 11, &page_off), Verdict::OffByApp);
+        // One dash, or a value: Chromium reads them as the same switch.
+        for spelling in ["-no-sandbox", "--no-sandbox=1", "-no-sandbox=x"] {
+            let mut off = t.clone();
+            off.iter_mut()
+                .find(|x| x.pid == 11)
+                .unwrap()
+                .args
+                .push(spelling.into());
+            assert_eq!(judge(p, 11, &off), Verdict::OffByApp, "{spelling}");
+        }
+        assert!(!is_switch("--no-sandboxes", "--no-sandbox"));
+        assert!(!is_switch("no-sandbox", "--no-sandbox"));
         // The main process is gone.
         assert!(matches!(judge(p, 99, &t), Verdict::NotOn(_)));
     }

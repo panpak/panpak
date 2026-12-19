@@ -5262,7 +5262,7 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
     // A converted Chromium browser runs its own sandbox for its pages (§7.9): `--no-sandbox` from `Exec=` would turn it off, so it is dropped.
     if chromium_browser(&nodes) {
         let before = dexec_args.len();
-        dexec_args.retain(|a| a != "--no-sandbox" && !a.starts_with("--no-sandbox="));
+        dexec_args.retain(|a| !panpak_core::inner_sandbox::is_switch(a, "--no-sandbox"));
         if dexec_args.len() != before {
             println!("convert: NOTE: --no-sandbox in Exec= is dropped: a Chromium browser runs its own sandbox for its pages in Panpak (PANPAK-FORMAT.md §7.9)");
         }
@@ -5732,13 +5732,13 @@ fn has_x11(man: &panpak_core::Manifest) -> bool {
     man.permissions.as_ref().and_then(|p| p.x11) == Some(true)
 }
 
-/// The sign of the system's libxcb (PANPAK-FORMAT.md §9.2), read only for an app with the `x11` permission: `None` for the others.
+/// The sign of the system's libxcb (PANPAK-FORMAT.md §9), read only for an app with the `x11` permission: `None` for the others.
 fn x11_sign(man: &panpak_core::Manifest) -> Option<panpak_core::xcbpath::Sign> {
     has_x11(man).then(|| panpak_core::xcbpath::of_system(&panpak_core::abi::host_libs()))
 }
 
 /// The line of `doctor` for an app that has the `x11` permission (every converted app has it, PANPAK-FORMAT.md §7.9), with whether the scope of
-/// abstract sockets stays on (`sign` of the system's libxcb, §9.2).
+/// abstract sockets stays on (`sign` of the system's libxcb, §9).
 fn x11_doctor_line(
     man: &panpak_core::Manifest,
     sign: panpak_core::xcbpath::Sign,
