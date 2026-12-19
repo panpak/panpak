@@ -52,6 +52,42 @@ with the new view and 36 ms with the old one (both with `ldconfig` in `PATH`), s
 nothing measurable. With `/sbin` missing from `PATH` the old build took 135 ms (inventory scan on every
 start, the loader-symbol problem) against 35 ms now.
 
+## 19 AppImages on Fedora Atomic (2026-12-18 and 2026-12-19, PR #231)
+
+Each AppImage converted with `--id` only (no `--version`, `--entry` or `--permissions`), installed, started from its launcher and looked at
+after 30 s: "window" means alive with a Wayland toplevel acknowledged or a new X11 window. "Native" is the AppImage started as downloaded,
+alive after 30 s (its window was not checked). Machines: Fedora Silverblue 45 (kernel 7.3.4, glibc 2.44, no FUSE 2) and Bluefin 44
+(kernel 7.2.7, glibc 2.43, FUSE 2), test VMs. Builds: Silverblue 20fe2f2 (Xournal++ again with cf94079), Bluefin cf94079 (KeePassXC again
+with the commit of the `systemd-run` rule below). The measure files are kept by the maintainer; not in the repository.
+
+| App | Silverblue native | Silverblue Panpak | Bluefin native | Bluefin Panpak |
+|---|---|---|---|---|
+| Audacity 4.0.2 | yes | window | yes | window |
+| Bitwarden 2026.11.2 | no | window | yes | window |
+| UltiMaker Cura 5.14.1 | yes | window | yes | window |
+| FreeCAD 26.3 | yes | window | yes | window |
+| GIMP 3.2.8 | yes | window | yes | window |
+| Heroic 2.22.4 | no | window | yes | window |
+| Inkscape 1.4.4 | yes | window | yes | window |
+| Joplin 3.7.24 | yes | window | yes | window |
+| Kdenlive 26.12.0 | yes | window | yes | window |
+| KeePassXC 2.8.0 | no | not installed (`libcrypto.so.3` missing) | yes | window |
+| Krita 6.0.5 | yes | window | yes | window |
+| LibreOffice (latest standard) | no | window | yes | window |
+| Logseq 2.0.4 | yes | window | yes | window |
+| MuseScore Studio 4.7.8 | yes | window | yes | window |
+| Nextcloud 34.0.8 | yes | window | yes | window |
+| Obsidian 1.15.1 | no | window | yes | window |
+| Shotcut 26.11.15 | no | window | yes | window |
+| Xournal++ 1.3.8 | yes | alive, no window | no | no (the same `uim` error as native) |
+| Zettlr 4.11.1 | yes | window | yes | window |
+
+Totals: Silverblue, Panpak 17 of 19 with a window (18 alive), native 13 alive; Bluefin, Panpak 18 of 19 with a window, native 18 alive.
+On Silverblue five of the six native AppImages that do not start need FUSE 2 ("error loading libfuse.so.2"), which the system does not
+have; KeePassXC needs `libcrypto.so.3`, also missing for its conversion. A vault of Obsidian outside the personal
+folders, opened with the file dialog, was opened and opened again after a restart (by hand, Silverblue). The older rows of the table above
+(Cura, FreeCAD and others marked "does not start") are of earlier versions and builds.
+
 ## AppImages whose start script uses `systemd-run` (2026-12-18)
 
 KeePassXC 2.8.0's `AppRun` starts the app with `systemd-run --user --scope` when `systemd-run` exists. In the sandbox there is no user
