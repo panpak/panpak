@@ -938,6 +938,11 @@ impl<R: ReadAt + ?Sized> Archive<R> {
         self.unpack_limit = limit;
     }
 
+    /// Panpak: the limit that `set_unpack_limit` set (`u64::MAX` if none).
+    pub fn unpack_limit(&self) -> u64 {
+        self.unpack_limit
+    }
+
     /// Cache a block section's content if it's not available yet.
     ///
     /// Calculates file offset, handles cache miss and out-of-range errors on short read.

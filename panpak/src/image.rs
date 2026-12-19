@@ -69,7 +69,7 @@ const DWARFS_CACHE_MAX: usize = 256 << 20;
 const DWARFS_UNPACK_FACTOR: u64 = 4;
 const DWARFS_UNPACK_SLACK: u64 = 1 << 30;
 
-fn dwarfs_unpack_limit(file_bytes: u64) -> u64 {
+pub(crate) fn dwarfs_unpack_limit(file_bytes: u64) -> u64 {
     file_bytes
         .saturating_mul(DWARFS_UNPACK_FACTOR)
         .saturating_add(DWARFS_UNPACK_SLACK)
@@ -134,6 +134,15 @@ impl Image {
     pub fn limit_unpacking(&mut self, file_bytes: u64) {
         if let Image::Dwarfs { archive, .. } = self {
             archive.set_unpack_limit(dwarfs_unpack_limit(file_bytes));
+        }
+    }
+
+    /// The limit of bytes unpacked that `limit_unpacking` gave (`None` for squashfs).
+    #[cfg(test)]
+    pub fn unpack_limit(&self) -> Option<u64> {
+        match self {
+            Image::Dwarfs { archive, .. } => Some(archive.unpack_limit()),
+            _ => None,
         }
     }
 
@@ -258,6 +267,9 @@ struct WalkLimits {
     path_len: usize,
     /// Bytes of all the paths and link targets together.
     total: usize,
+    /// Chunks counted for the sizes of the files: many entries can lead to one file with millions of empty chunks, so the time of the walk is bounded
+    /// too. A file met again (a hard link) is not counted again.
+    chunks: u64,
 }
 
 impl Default for WalkLimits {
@@ -267,6 +279,7 @@ impl Default for WalkLimits {
             depth: crate::treewriter::MAX_DEPTH,
             path_len: panpak_core::MAX_PATH_LEN,
             total: 256 << 20,
+            chunks: 1 << 24,
         }
     }
 }
@@ -280,6 +293,8 @@ fn dwarfs_nodes_within(index: &dwarfs::ArchiveIndex, lim: &WalkLimits) -> Result
     let mut total = 0usize;
     // A folder is listed once: an image whose folders lead back to one of them (a loop) is refused, not walked for ever.
     let mut seen = std::collections::HashSet::new();
+    let mut sizes: std::collections::HashMap<u32, u64> = std::collections::HashMap::new();
+    let mut steps = 0u64;
     let root = index.root();
     seen.insert(dwarfs::archive::IsInode::inode_num(&root));
     let mut stack: Vec<(PathBuf, dwarfs::Dir<'_>)> = vec![(PathBuf::new(), root)];
@@ -332,9 +347,24 @@ fn dwarfs_nodes_within(index: &dwarfs::ArchiveIndex, lim: &WalkLimits) -> Result
                     if let Some(c) = chunks.clone().next() {
                         start = (u64::from(c.section_idx()) << 32) | u64::from(c.offset());
                     }
-                    Kind::File {
-                        len: chunks.total_size(),
-                    }
+                    let len = match sizes.get(&id) {
+                        Some(&l) => l,
+                        None => {
+                            let mut l = 0u64;
+                            for c in chunks {
+                                steps += 1;
+                                ensure!(
+                                    steps <= lim.chunks,
+                                    "the files of the DwarFS image have more than {} chunks: it is refused",
+                                    lim.chunks
+                                );
+                                l = l.saturating_add(u64::from(c.size()));
+                            }
+                            sizes.insert(id, l);
+                            l
+                        }
+                    };
+                    Kind::File { len }
                 }
                 dwarfs::InodeKind::Symlink(s) => {
                     let target = s.target();
@@ -489,6 +519,7 @@ mod tests {
             depth: 128,
             path_len: 4096,
             total: 1 << 20,
+            chunks: 1 << 20,
         };
         assert_eq!(dwarfs_nodes_within(index, &big).unwrap().len(), all.len());
         let cases = [
@@ -508,6 +539,7 @@ mod tests {
                 "bytes",
             ),
             (WalkLimits { total: 40, ..big }, "MiB"),
+            (WalkLimits { chunks: 0, ..big }, "chunks"),
         ];
         for (lim, said) in cases {
             let e = dwarfs_nodes_within(index, &lim).unwrap_err().to_string();

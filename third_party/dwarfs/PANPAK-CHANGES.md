@@ -47,9 +47,10 @@ Source: `https://static.crates.io/crates/dwarfs/dwarfs-0.2.1.crate`, sha256
 `panpak/src/image.rs` runs every step of the reader inside `catch_unwind`: if a malformed image still makes it panic, `convert` stops with an
 error that says the image is malformed, and the half-written tree goes away with its temporary folder. It also gives the reader its limits
 (64 MiB of metadata, 256 MiB of unpacked blocks kept, four times the bytes of the files plus 1 GiB unpacked in all), bounds the walk of the index while it lists it (1,000,000 entries, 128 names or 4096
-bytes in a path or a link target, 256 MiB of paths in all), refuses an entry whose name is not one plain name, and refuses a folder found in two
-places (a loop). The fuzz target `fuzz_dwarfs` walks images with the same steps and the same limits (it repeats them: it does not call
-`image.rs`, which is part of the `panpak` program).
+bytes in a path or a link target, 256 MiB of paths in all, 2^24 chunks counted for the sizes of the files), refuses an entry whose name is not one plain name, and refuses a folder found in two
+places (a loop). The fuzz target `fuzz_dwarfs` walks images with the same steps of the reader and the limits of the metadata and of the cache
+(64 MiB, 256 MiB), and reads at most 16 MiB of each file; it does not call `image.rs`, which is part of the `panpak` program, so the bounds
+of the walk and the limit of the bytes unpacked are tested there, by unit tests.
 
 The copy adds one crate that Panpak had only in another version: `hashbrown` 0.15 (through `lru` 0.14), next to the `hashbrown` 0.16 of
 `indexmap`. `cargo deny` accepts it.

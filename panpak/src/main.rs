@@ -5084,23 +5084,8 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
     // through folder descriptors that never follow a link (treewriter.rs): the AppImage is untrusted input.
     // The index says how many entries there are, how large the files are and how deep the paths go: it is checked before a folder is made. Then the work folder is on disk (the cache of the
     // user), never the temporary folder, which is often in memory.
-    let (mut n_entries, mut n_bytes, mut n_largest) = (0u64, 0u64, 0u64);
     // Every path of the AppImage, and whether it is a link: a relative interpreter is checked against them while the files are written (below).
-    let mut paths: HashMap<PathBuf, bool> = HashMap::new();
-    for node in &nodes {
-        n_entries += 1;
-        treewriter::check_path(&node.path)?;
-        paths.insert(
-            node.path.clone(),
-            matches!(node.kind, image::Kind::Symlink(_)),
-        );
-        if let image::Kind::File { len: n } = node.kind {
-            n_bytes = n_bytes.saturating_add(n);
-            n_largest = n_largest.max(n);
-        }
-    }
-    treewriter::Limits::default().check_index(n_entries, n_bytes, n_largest)?;
-    img.limit_unpacking(n_bytes);
+    let paths = check_image_index(&mut img, &nodes)?;
     let work = treewriter::work_dir(dirs::cache_dir().as_deref(), "convert")?;
     let tmp = treewriter::TempTree::new_in(&work, "unpack")?;
     let tree = tmp.path().to_path_buf();
@@ -5839,6 +5824,31 @@ fn version_of_appimage_key(value: &str) -> Option<String> {
         .find(|c: char| !(c.is_ascii_digit() || c == '.'))
         .unwrap_or(v.len());
     Some(v[..end].trim_end_matches('.').to_string())
+}
+
+/// The checks of the index of an AppImage's image before anything is written (`treewriter::Limits::check_index`: entries, bytes, the largest file),
+/// and the limit of bytes that the DwarFS reader may unpack, from the bytes of the files. Returns every path and whether it is a link.
+fn check_image_index(
+    img: &mut image::Image,
+    nodes: &[image::Node],
+) -> Result<HashMap<PathBuf, bool>> {
+    let (mut n_entries, mut n_bytes, mut n_largest) = (0u64, 0u64, 0u64);
+    let mut paths: HashMap<PathBuf, bool> = HashMap::new();
+    for node in nodes {
+        n_entries += 1;
+        treewriter::check_path(&node.path)?;
+        paths.insert(
+            node.path.clone(),
+            matches!(node.kind, image::Kind::Symlink(_)),
+        );
+        if let image::Kind::File { len: n } = node.kind {
+            n_bytes = n_bytes.saturating_add(n);
+            n_largest = n_largest.max(n);
+        }
+    }
+    treewriter::Limits::default().check_index(n_entries, n_bytes, n_largest)?;
+    img.limit_unpacking(n_bytes);
+    Ok(paths)
 }
 
 /// A Chromium browser in the AppImage (PANPAK-FORMAT.md §7.9): a file `chrome-sandbox` (the helper of Chromium's own sandbox) that is not a link, and no
@@ -11562,6 +11572,25 @@ mod tests {
             );
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn convert_gives_the_dwarfs_reader_its_limit_of_bytes_unpacked() {
+        let seed = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../fuzz/corpus/fuzz_dwarfs/seed-app-default");
+        let mut img = image::Image::open(&seed, &panpak_core::appimage::Image::Dwarfs(0)).unwrap();
+        assert_eq!(img.unpack_limit(), Some(u64::MAX));
+        let nodes = img.nodes().unwrap();
+        let bytes: u64 = nodes
+            .iter()
+            .map(|n| match n.kind {
+                image::Kind::File { len } => len,
+                _ => 0,
+            })
+            .sum();
+        let paths = check_image_index(&mut img, &nodes).unwrap();
+        assert_eq!(paths.len(), nodes.len());
+        assert_eq!(img.unpack_limit(), Some(image::dwarfs_unpack_limit(bytes)));
     }
 
     #[test]
