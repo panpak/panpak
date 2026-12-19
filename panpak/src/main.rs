@@ -5273,6 +5273,14 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
     if starts_apprun && !exec_names_apprun {
         dexec_args.clear();
     }
+    // A converted Chromium browser runs its own sandbox for its pages (§7.9): `--no-sandbox` from `Exec=` would turn it off, so it is dropped.
+    if chromium_browser(&nodes) {
+        let before = dexec_args.len();
+        dexec_args.retain(|a| a != "--no-sandbox" && !a.starts_with("--no-sandbox="));
+        if dexec_args.len() != before {
+            println!("convert: NOTE: --no-sandbox in Exec= is dropped: a Chromium browser runs its own sandbox for its pages in Panpak (PANPAK-FORMAT.md §7.9)");
+        }
+    }
     let mut entry = if let Some(e) = entry_ov {
         e.to_string()
     } else if tree_fs.symlink_metadata(Path::new("AppRun")).is_ok()
@@ -5437,7 +5445,7 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
         println!("convert: x11 = true, as for every converted app: the toolkit chooses Wayland or X11 as it does outside Panpak, Wayland first for Qt and SDL (PANPAK-FORMAT.md §7.9)");
         if chromium_browser(&nodes) {
             toml.push_str("inner_sandbox = \"chromium\"\n");
-            println!("convert: NOTE: the AppImage carries chrome-sandbox and no Electron app: it is taken as a Chromium browser, which runs its own sandbox for its pages (inner_sandbox = \"chromium\", the shapes of the browsers of Panpak, PANPAK-FORMAT.md §7.9); it starts only in the isolated view");
+            println!("convert: NOTE: the AppImage carries chrome-sandbox and no Electron app: it is taken as a Chromium browser, which runs its own sandbox for its pages (inner_sandbox = \"chromium\", the shapes of the browsers of Panpak, PANPAK-FORMAT.md §7.9); it starts only in the isolated view, and if its AppRun turns that sandbox off, `panpak inspect` says so");
         }
         for d in ["documents", "pictures", "music", "videos", "download"] {
             toml.push_str(&format!(
@@ -5728,7 +5736,7 @@ fn toml_str(s: &str) -> String {
 fn converted_own_sandbox_line(man: &panpak_core::Manifest) -> Option<String> {
     let p = panpak_core::inner_sandbox::of(man)?;
     man.origin.is_some().then(|| format!(
-        "NOTE own sandbox: converted from an AppImage that carries a Chromium browser: it runs its own sandbox for its pages (inner_sandbox = \"{}\", the shapes of the browsers of Panpak), only in the isolated view",
+        "NOTE own sandbox: converted from an AppImage that carries a Chromium browser: it can run its own sandbox for its pages (inner_sandbox = \"{}\", the shapes of the browsers of Panpak), only in the isolated view; whether it does, while it runs, `panpak inspect` says",
         p.name
     ))
 }

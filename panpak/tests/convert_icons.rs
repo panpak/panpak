@@ -1252,6 +1252,34 @@ fn the_start_is_the_apprun_whatever_it_does_and_every_conversion_gets_x11() {
         // `Exec=` names another program: its arguments are not the AppRun's.
         assert!(m.contains("entry = \"bin/.panpak-run\"") && m.contains("x11 = true"), "{m}");
     }
+    // A Chromium browser (chrome-sandbox, no Electron app) runs its own sandbox: `--no-sandbox` of `Exec=` is dropped, so no argument is left and
+    // the start needs no wrapper of arguments.
+    let mut browser = real_layout();
+    browser[0] = Node::File(
+        "AppRun",
+        b"#!/bin/sh\nexec \"$APPDIR/bin/app\" \"$@\"\n".to_vec(),
+    );
+    browser[1] = Node::File(
+        "app.desktop",
+        b"[Desktop Entry]\nType=Application\nName=Browser\nExec=AppRun --no-sandbox %U\nIcon=app\n"
+            .to_vec(),
+    );
+    browser.push(Node::File(
+        "opt/browser/chrome-sandbox",
+        b"\x7fELF".to_vec(),
+    ));
+    let (o, pkg) = l.convert(&appimage(browser), &[]);
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(
+        text(&o).contains("convert: NOTE: --no-sandbox in Exec= is dropped"),
+        "{}",
+        text(&o)
+    );
+    let m = l.manifest(&pkg);
+    assert!(
+        m.contains("inner_sandbox = \"chromium\"") && m.contains("entry = \"bin/.panpak-run\""),
+        "{m}"
+    );
     // `Exec=` names the AppRun with a fixed argument (Heroic: `AppRun --no-sandbox %U`): the wrapper passes it.
     let (o, pkg) = l.convert(
         &with(

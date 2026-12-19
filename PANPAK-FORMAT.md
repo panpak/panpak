@@ -2361,7 +2361,9 @@ here, so that they can go together with `convert`:
   Obsidian, Joplin, Bitwarden and five other Electron apps of the 39 AppImages tried are not, 2026-12-19). The app gets the shapes of the
   browsers of Panpak (§9.10) and nothing more, it starts only in the isolated view, and `convert` and `doctor <app>` say so. Without it
   such a browser stops before its window ("The SUID sandbox helper binary was found, but is not configured correctly"). The sign is chosen by
-  the author of the AppImage: an app that imitates it gets the same shapes (THREAT-MODEL.md). `--no-sandbox` is never added. With
+  the author of the AppImage: an app that imitates it gets the same shapes (THREAT-MODEL.md). `--no-sandbox` is never added, and `convert`
+  drops it (and `--no-sandbox=...`) from the arguments of `Exec=`; an `AppRun` that passes it itself cannot be seen by a conversion in one
+  pass, and then `inspect` says "off, turned off by the app" (§9.10). With
   `--permissions` the file decides, and `convert` warns when it does not declare `inner_sandbox` for such an AppImage. An Electron app keeps
   the rule of before: the person who converts declares it, and checks that the app does not turn its own sandbox off (`--no-sandbox` in its
   start, `sandbox: false`), which a conversion in one pass cannot read; for an app that does, the key opens its shapes for nothing, and
