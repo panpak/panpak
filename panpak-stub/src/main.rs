@@ -4915,13 +4915,7 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
     });
     let fd = view::job_memfd(&job)?;
     // A converted app gets the `systemd-run` of the view, which runs the command in place (PANPAK-FORMAT.md §7.9). Inherited by bwrap, like the job.
-    let systemd_run = if ctx.man.origin.is_some()
-        && fs::symlink_metadata(view::SYSTEMD_RUN_PATH).is_ok_and(|m| m.is_file())
-    {
-        Some(view::systemd_run_memfd()?)
-    } else {
-        None
-    };
+    let systemd_run = view::systemd_run_for(ctx.man.origin.is_some())?;
     let plan = view::ViewPlan {
         fd,
         systemd_run,

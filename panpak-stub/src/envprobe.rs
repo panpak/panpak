@@ -257,16 +257,17 @@ fn run_inner(p: &Probe) -> Result<Result<Outcome, String>> {
     // SAFETY: fcntl on a descriptor owned here.
     unsafe { libc::fcntl(job_fd.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) };
     plan.fd = job_fd.as_raw_fd();
-    // The start script runs as at a start of the app: with the `systemd-run` of the view (PANPAK-FORMAT.md §7.9), when the host has the program.
-    let systemd_run =
-        if std::fs::symlink_metadata(view::SYSTEMD_RUN_PATH).is_ok_and(|m| m.is_file()) {
+    // The start script runs as at a start of the app: a converted app with the `systemd-run` of the view (PANPAK-FORMAT.md §7.9), a built package
+    // without it.
+    let systemd_run = match view::systemd_run_for(p.man.origin.is_some())? {
+        Some(fd) => {
             // SAFETY: the memfd was just made; close-on-exec here, inheritable in the child only.
-            let f = unsafe { OwnedFd::from_raw_fd(view::systemd_run_memfd()?) };
+            let f = unsafe { OwnedFd::from_raw_fd(fd) };
             unsafe { libc::fcntl(f.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) };
             Some(f)
-        } else {
-            None
-        };
+        }
+        None => None,
+    };
     plan.systemd_run = systemd_run.as_ref().map(|f| f.as_raw_fd());
     let tree_seen = job.tree.clone();
     let args = view::bwrap_args(&plan);

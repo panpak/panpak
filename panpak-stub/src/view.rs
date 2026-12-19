@@ -230,6 +230,16 @@ done
 exec "$@"
 "#;
 
+/// The memfd of `systemd_run_memfd` for an app that gets the `systemd-run` of the view: only a converted app (`converted`, the manifest has `[origin]`),
+/// and only when the host has the program (a regular file, not a link); else none. The start and the probe of the first start both ask here, so a built
+/// package never gets the script (PANPAK-FORMAT.md §7.9).
+pub fn systemd_run_for(converted: bool) -> Result<Option<i32>> {
+    if !converted || !std::fs::symlink_metadata(SYSTEMD_RUN_PATH).is_ok_and(|m| m.is_file()) {
+        return Ok(None);
+    }
+    systemd_run_memfd().map(Some)
+}
+
 /// A sealed memfd with `SYSTEMD_RUN`, inherited by bubblewrap, which reads it into the view (`--ro-bind-data`).
 pub fn systemd_run_memfd() -> Result<i32> {
     // SAFETY: plain system calls on a descriptor created here.
@@ -3536,6 +3546,8 @@ mod tests {
     #[test]
     fn the_systemd_run_of_a_converted_app_is_a_sealed_file_mounted_read_only_and_runs_the_command_in_place(
     ) {
+        // A built package never gets it, whatever the host has.
+        assert_eq!(systemd_run_for(false).unwrap(), None);
         // bwrap: the file is read from the descriptor and mounted read-only on /usr/bin/systemd-run, outside every tree that the app writes.
         let mut p = plan();
         assert!(!view_args(&p).iter().any(|a| a == "--ro-bind-data"));
