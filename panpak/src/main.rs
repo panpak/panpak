@@ -5301,7 +5301,14 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
         }
         let found = found.with_context(|| format!("entry not found for Exec={e} (use --entry)"))?;
         let program = entry_through_links(&tree_fs, &found)?;
-        if apprun_is_script(&tree_fs) {
+        let apprun_script = apprun_is_script(&tree_fs);
+        // An AppRun that starts the program through `systemd-run --user` (its own scope) cannot work in the sandbox, which has no user
+        // manager: the program that `Exec=` names starts instead (PANPAK-FORMAT.md §7.9).
+        let through_systemd = apprun_script && apprun_starts_through_systemd_run(&tree_fs);
+        if through_systemd {
+            println!("convert: NOTE: the AppImage's start script runs the app through systemd-run --user, which cannot work in the sandbox: the entry is {program}, as Exec= names it (use --entry to choose another)");
+        }
+        if apprun_script && !through_systemd {
             // The AppImage starts its AppRun, whatever `Exec=` names, and so does an integration tool: the script prepares what the program needs.
             println!("convert: NOTE: the entry is AppRun, the start script of the AppImage, as the AppImage starts (Exec= names {program}; use --entry to choose another)");
             exec_program = Some(program);
@@ -5771,10 +5778,45 @@ fn apprun_is_script(tree: &panpak_core::treefs::Tree) -> bool {
     f.read_exact(&mut head).is_ok() && head == *b"#!"
 }
 
+/// Whether the `AppRun` start script runs a program through `systemd-run --user`: a line that is not a comment has the word `systemd-run`
+/// followed by options among which is `--user`. Only the AppRun is read, without following a link, and at most `START_SCRIPT_MAX` bytes.
+fn apprun_starts_through_systemd_run(tree: &panpak_core::treefs::Tree) -> bool {
+    use std::io::Read;
+    let Ok(f) = tree.open_regular_nofollow(Path::new("AppRun")) else {
+        return false;
+    };
+    let mut b = Vec::new();
+    if f.take(START_SCRIPT_MAX + 1).read_to_end(&mut b).is_err()
+        || b.len() as u64 > START_SCRIPT_MAX
+    {
+        return false;
+    }
+    runs_through_systemd_run(&String::from_utf8_lossy(&b))
+}
+
+/// Whether a line of `text` that is not a comment runs `systemd-run` with the option `--user` (see `apprun_starts_through_systemd_run`).
+fn runs_through_systemd_run(text: &str) -> bool {
+    text.lines()
+        .filter(|l| !l.trim_start().starts_with('#'))
+        .any(|l| {
+            let words: Vec<&str> = l
+                .split(|c: char| c.is_whitespace() || c == '"' || c == '\'' || c == ';' || c == '(')
+                .filter(|w| !w.is_empty())
+                .collect();
+            words.iter().enumerate().any(|(i, w)| {
+                (*w == "systemd-run" || w.ends_with("/systemd-run"))
+                    && words[i + 1..]
+                        .iter()
+                        .take_while(|o| o.starts_with('-'))
+                        .any(|o| *o == "--user")
+            })
+        })
+}
+
 /// The line of `doctor` for an app that has the `x11` permission (a conversion can get it without the converter writing it, PANPAK-FORMAT.md §7.9).
 fn x11_doctor_line(man: &panpak_core::Manifest) -> Option<&'static str> {
     (man.permissions.as_ref().and_then(|p| p.x11) == Some(true)).then_some(
-        "NOTE X11: this app has the x11 permission: it can see the windows of other X11 apps and what you type in them",
+        "NOTE X11: this app has the x11 permission: it can see the windows of other X11 apps and what you type in them, and control them",
     )
 }
 
@@ -12290,6 +12332,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_start_script_that_runs_the_app_through_systemd_run_user_is_seen_and_only_then() {
+        // The form of KeePassXC's AppRun: the command in a variable, systemd-run checked with `command -v` first.
+        let keepassxc = "if command -v systemd-run &>/dev/null; then\n    EXEC=\"exec systemd-run --user --scope --slice=app.slice --unit=app-x.scope\"\nfi\n$EXEC keepassxc \"$@\"\n";
+        assert!(runs_through_systemd_run(keepassxc));
+        assert!(runs_through_systemd_run(
+            "exec /usr/bin/systemd-run --scope --user app\n"
+        ));
+        assert!(!runs_through_systemd_run(
+            "command -v systemd-run >/dev/null && echo yes\n"
+        ));
+        assert!(!runs_through_systemd_run(
+            "exec systemd-run --scope app --user\n"
+        ));
+        assert!(!runs_through_systemd_run(
+            "# exec systemd-run --user --scope app\n"
+        ));
+        assert!(!runs_through_systemd_run(
+            "exec my-systemd-run --user app\n"
+        ));
+    }
+
+    #[test]
     fn a_start_script_that_forces_x11_is_seen_in_it_and_in_the_scripts_it_names() {
         let dir = std::env::temp_dir().join(format!("panpak-startx11-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
@@ -12353,7 +12417,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             x11_doctor_line(&man),
-            Some("NOTE X11: this app has the x11 permission: it can see the windows of other X11 apps and what you type in them")
+            Some("NOTE X11: this app has the x11 permission: it can see the windows of other X11 apps and what you type in them, and control them")
         );
         man.permissions = None;
         assert_eq!(x11_doctor_line(&man), None);

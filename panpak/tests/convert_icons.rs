@@ -1213,3 +1213,37 @@ fn an_apprun_start_whose_hook_forces_x11_gets_x11_and_only_then() {
     assert!(o.status.success(), "{}", text(&o));
     assert!(!l.manifest(&pkg).contains("x11"));
 }
+
+/// An AppRun that starts the program through `systemd-run --user` (KeePassXC) is not the start of the conversion: the program that `Exec=` names
+/// starts, and `convert` says why. A commented line does not count.
+#[test]
+fn an_apprun_that_starts_through_systemd_run_user_is_not_the_start() {
+    let l = lab("apprun-systemd-run");
+    let with_apprun = |apprun: &'static [u8]| {
+        let mut nodes = real_layout();
+        nodes[0] = Node::File("AppRun", apprun.to_vec());
+        appimage(nodes)
+    };
+    let (o, _) = l.convert(
+        &with_apprun(b"#!/bin/bash\nEXEC=exec\nif command -v systemd-run &>/dev/null; then\n    EXEC=\"exec systemd-run --user --scope --unit=app-x.scope\"\nfi\n$EXEC \"$APPDIR/bin/app\" \"$@\"\n"),
+        &[],
+    );
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(
+        text(&o).contains("the AppImage's start script runs the app through systemd-run --user, which cannot work in the sandbox: the entry is bin/app, as Exec= names it"),
+        "{}",
+        text(&o)
+    );
+    assert!(!text(&o).contains("the entry is AppRun"), "{}", text(&o));
+    let (o, _) = l.convert(
+        &with_apprun(b"#!/bin/sh\n# exec systemd-run --user --scope \"$APPDIR/bin/app\"\nexec \"$APPDIR/bin/app\" \"$@\"\n"),
+        &[],
+    );
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(text(&o).contains("the entry is AppRun"), "{}", text(&o));
+    assert!(
+        !text(&o).contains("systemd-run --user, which"),
+        "{}",
+        text(&o)
+    );
+}

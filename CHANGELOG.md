@@ -11,7 +11,8 @@
     `QT_QPA_PLATFORM`); a Qt with a Wayland plugin starts with `QT_QPA_PLATFORM=wayland;xcb`.
   - An app started from its `AppRun` script gets `x11` when that script, or a small file of the tree whose name it holds (a hook it
     sources), sets `GDK_BACKEND=x11` or
-    `QT_QPA_PLATFORM=xcb` (Xournal++). `doctor <app>` names the `x11` permission of any app.
+    `QT_QPA_PLATFORM=xcb` (Xournal++). `doctor <app>` names the `x11` permission of any app: it can see the windows of other X11 apps
+    and what is typed in them, and control them.
   - The wrapper of fixed `Exec=` arguments sets `APPDIR` too; an entry reached through a folder link (`usr -> .`) is named by its real path.
   - The record of a start script leaves out a single variable with a path outside the tree (its value or an entry put in front), instead of
     refusing the whole record, and says so at each start (record version 3: every record is made again once, at the next start).
@@ -21,6 +22,8 @@
     A relative interpreter that leads to a file from the root of the tree counts as the tree's loader; one that leads nowhere is rewritten to
     `/t/.farm/loader` by `convert`, and with a tree that keeps its glibc that entry is the tree's own loader.
   - When the `AppRun` of the AppImage is a script, it is the start, as the AppImage starts; `doctor` says which is the start of a conversion.
+    An `AppRun` that runs the app through `systemd-run --user` (KeePassXC) is not the start: the program of `Exec=` starts, and `convert`
+    says why (docs/COMPATIBILITY.md lists what is lost).
   - The graphics libraries that come only from the system (`libdrm`, `libgbm`, Vulkan, the Wayland client) come from it also when a conversion
     with no glibc of its own carries them and no program of it asks for them.
 

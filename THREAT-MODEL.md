@@ -455,7 +455,9 @@ server alone. Explicit rule for `/tmp/.X11-unix`; `/tmp` is writable
 (without the view the machine's, in the view the folder of the app),
 so no per-path X11 deny is promised by default.
 Warning at install and at every start: X11 allows observing the input and
-the windows of the other apps of the same X server (X11 apps, not Wayland windows). Proven with real `xdpyinfo` on Xvfb and XWayland:
+the windows of the other apps of the same X server, and controlling them (X11 apps, not Wayland windows). Read in the sources, not measured
+here: XTEST is on in Xwayland by default and its fake keys and clicks reach the X11 clients as the user's own; `XSendEvent` has no check on
+the window it is sent to. Wayland windows get such input only through libei, after the RemoteDesktop portal (GNOME) or KWin asks the user. Proven with real `xdpyinfo` on Xvfb and XWayland:
 default refused, opt-in works; signals to the parent still denied.
 Known limit: an app with `x11 = true` and the network reaches the abstract
 sockets of the host, also in the isolated view, as Flatpak with
