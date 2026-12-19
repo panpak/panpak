@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """App by app, from results.jsonl next to this file: the model of #231 ("current"), parity 1 and parity 2, on Fedora Silverblue 45 and
 Bluefin 44. On Bluefin parity 2 ran only on the apps whose result can change; for the others the parity 2 column shows the parity 1 result
 marked '='. Run with python3 -I compare.py."""
