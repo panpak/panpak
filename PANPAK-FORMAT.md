@@ -2492,7 +2492,7 @@ observing the input and the windows of the other apps of the same X
 server (X11 apps; Wayland windows are not seen). An X11 app can also
 control the other X11 apps; Wayland windows get input from it only when
 the compositor or a portal allows it after asking (THREAT-MODEL.md §3).
-`doctor <app>` says both. `convert` declares the
+`doctor <app>` says that the app can see and control them. `convert` declares the
 permission by the rule of §7.9 ("X11 and Qt"). It is a signed
 concession to review before distributing the converted package.
 
