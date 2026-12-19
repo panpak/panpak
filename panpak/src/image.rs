@@ -219,16 +219,69 @@ fn plain_name(name: &str) -> Result<&str> {
     Ok(name)
 }
 
+/// The bounds of the walk of a DwarFS index, checked while the list is made, before the memory of a path is spent: the names of a DwarFS image are
+/// not unique and not bounded in length, so a small image could make a list of terabytes before the checks of `convert` on the whole list.
+struct WalkLimits {
+    /// Entries (as `treewriter::Limits::entries`).
+    entries: usize,
+    /// Names in a path (`treewriter::MAX_DEPTH`).
+    depth: usize,
+    /// Bytes of a path, and of a link target (`panpak_core::MAX_PATH_LEN`).
+    path_len: usize,
+    /// Bytes of all the paths and link targets together.
+    total: usize,
+}
+
+impl Default for WalkLimits {
+    fn default() -> Self {
+        WalkLimits {
+            entries: crate::treewriter::Limits::default().entries as usize,
+            depth: crate::treewriter::MAX_DEPTH,
+            path_len: panpak_core::MAX_PATH_LEN,
+            total: 256 << 20,
+        }
+    }
+}
+
 fn dwarfs_nodes(index: &dwarfs::ArchiveIndex) -> Result<Vec<Node>> {
+    dwarfs_nodes_within(index, &WalkLimits::default())
+}
+
+fn dwarfs_nodes_within(index: &dwarfs::ArchiveIndex, lim: &WalkLimits) -> Result<Vec<Node>> {
     let mut out = Vec::new();
+    let mut total = 0usize;
     // A folder is listed once: an image whose folders lead back to one of them (a loop) is refused, not walked for ever.
     let mut seen = std::collections::HashSet::new();
     let root = index.root();
     seen.insert(dwarfs::archive::IsInode::inode_num(&root));
     let mut stack: Vec<(PathBuf, dwarfs::Dir<'_>)> = vec![(PathBuf::new(), root)];
     while let Some((dir_path, dir)) = stack.pop() {
+        let depth = dir_path.components().count() + 1;
+        ensure!(
+            depth <= lim.depth,
+            "the DwarFS image has a path of more than {} names: it is refused",
+            lim.depth
+        );
         for entry in dir.entries() {
-            let path = dir_path.join(plain_name(entry.name())?);
+            ensure!(
+                out.len() < lim.entries,
+                "the DwarFS image has more than {} entries: it is refused",
+                lim.entries
+            );
+            let name = plain_name(entry.name())?;
+            let len = dir_path.as_os_str().len() + 1 + name.len();
+            ensure!(
+                len <= lim.path_len,
+                "the DwarFS image has a path of more than {} bytes: it is refused",
+                lim.path_len
+            );
+            total += len;
+            ensure!(
+                total <= lim.total,
+                "the paths of the DwarFS image take more than {} MiB: it is refused",
+                lim.total >> 20
+            );
+            let path = dir_path.join(name);
             let inode = entry.inode();
             let mode = dwarfs::archive::IsInode::metadata(&inode)
                 .file_type_mode()
@@ -255,7 +308,21 @@ fn dwarfs_nodes(index: &dwarfs::ArchiveIndex) -> Result<Vec<Node>> {
                         len: chunks.total_size(),
                     }
                 }
-                dwarfs::InodeKind::Symlink(s) => Kind::Symlink(PathBuf::from(s.target())),
+                dwarfs::InodeKind::Symlink(s) => {
+                    let target = s.target();
+                    ensure!(
+                        target.len() <= lim.path_len,
+                        "the DwarFS image has a link target of more than {} bytes: it is refused",
+                        lim.path_len
+                    );
+                    total += target.len();
+                    ensure!(
+                        total <= lim.total,
+                        "the paths of the DwarFS image take more than {} MiB: it is refused",
+                        lim.total >> 20
+                    );
+                    Kind::Symlink(PathBuf::from(target))
+                }
                 // A device, a pipe, a socket, and any kind that a later version of the reader may add.
                 _ => Kind::Other,
             };
@@ -375,6 +442,48 @@ mod tests {
                 e.to_string().starts_with("unreadable DwarFS image: "),
                 "{name}: {e}"
             );
+        }
+    }
+
+    #[test]
+    fn the_walk_of_a_dwarfs_index_stops_at_its_bounds_before_the_list_is_made() {
+        let img = Image::open(
+            &seed("seed-app-default"),
+            &panpak_core::appimage::Image::Dwarfs(0),
+        )
+        .unwrap();
+        let Image::Dwarfs { index, .. } = &img else {
+            unreachable!()
+        };
+        let all = dwarfs_nodes(index).unwrap();
+        let big = WalkLimits {
+            entries: all.len(),
+            depth: 128,
+            path_len: 4096,
+            total: 1 << 20,
+        };
+        assert_eq!(dwarfs_nodes_within(index, &big).unwrap().len(), all.len());
+        let cases = [
+            (
+                WalkLimits {
+                    entries: all.len() - 1,
+                    ..big
+                },
+                "more than",
+            ),
+            (WalkLimits { depth: 2, ..big }, "names"),
+            (
+                WalkLimits {
+                    path_len: 10,
+                    ..big
+                },
+                "bytes",
+            ),
+            (WalkLimits { total: 40, ..big }, "MiB"),
+        ];
+        for (lim, said) in cases {
+            let e = dwarfs_nodes_within(index, &lim).unwrap_err().to_string();
+            assert!(e.contains(said) && e.ends_with("it is refused"), "{e}");
         }
     }
 
