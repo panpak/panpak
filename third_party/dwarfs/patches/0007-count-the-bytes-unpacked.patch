@@ -1,0 +1,67 @@
+Subject: Count the bytes of the blocks unpacked, with a limit that the caller sets
+
+A chunk may be one byte long and the block cache may hold one block (a block of 256 MiB with the cache of 256 MiB that Panpak gives), so an
+image whose chunks go back and forth between two blocks makes the reader unpack a whole block for each byte: hours of work from a small
+file. The archive now counts the bytes of the blocks it unpacks (`unpacked_bytes`) and refuses a block past the limit that the caller sets
+(`set_unpack_limit`, no limit by default). Panpak sets four times the bytes of the files of the image plus 1 GiB; VSCodium 1.143 and
+RPCS3 0.0.44 unpack 0.88 and 1.10 times. Found by the security review of Panpak. Not reported upstream yet.
+
+---
+--- a/src/archive.rs
++++ b/src/archive.rs
+@@ -870,6 +870,9 @@
+     /// LRU cache of block idx -> block content.
+     cache: LruCache<u32, Vec<u8>>,
+     block_size: u32,
++    // Panpak: the bytes of the blocks unpacked so far, and the most that may be unpacked (`set_unpack_limit`).
++    unpacked: u64,
++    unpack_limit: u64,
+ 
+     rdr: SectionReader<R>,
+ }
+@@ -916,12 +919,25 @@
+         Ok(Self {
+             cache: LruCache::new(cache_len),
+             block_size,
++            unpacked: 0,
++            unpack_limit: u64::MAX,
+             rdr,
+         })
+     }
+ }
+ 
+ impl<R: ReadAt + ?Sized> Archive<R> {
++    /// Panpak: the bytes of the blocks unpacked so far, counted a whole block for each block unpacked.
++    pub fn unpacked_bytes(&self) -> u64 {
++        self.unpacked
++    }
++
++    /// Panpak: the most bytes of blocks that may be unpacked in all; a block past it is an error. Chunks may be one byte long and the cache may
++    /// hold one block, so without a limit a small image can make the reader unpack the same large blocks again and again for hours.
++    pub fn set_unpack_limit(&mut self, limit: u64) {
++        self.unpack_limit = limit;
++    }
++
+     /// Cache a block section's content if it's not available yet.
+     ///
+     /// Calculates file offset, handles cache miss and out-of-range errors on short read.
+@@ -934,6 +950,19 @@
+ 
+         trace_time!("block {section_idx}: cache miss");
+ 
++        // Panpak: the limit of the bytes unpacked (`set_unpack_limit`).
++        let unpacked = self.unpacked.saturating_add(u64::from(self.block_size));
++        if unpacked > self.unpack_limit {
++            bail!(ErrorInner::Section(
++                format!(
++                    "unpacking block {section_idx} would pass the limit of {} bytes unpacked",
++                    self.unpack_limit
++                ),
++                None
++            ));
++        }
++        self.unpacked = unpacked;
++
+         let section_offset = index.section_index()[section_idx as usize].offset();
+         let payload_offset = section_offset + HEADER_SIZE;
+ 

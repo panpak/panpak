@@ -5100,6 +5100,7 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
         }
     }
     treewriter::Limits::default().check_index(n_entries, n_bytes, n_largest)?;
+    img.limit_unpacking(n_bytes);
     let work = treewriter::work_dir(dirs::cache_dir().as_deref(), "convert")?;
     let tmp = treewriter::TempTree::new_in(&work, "unpack")?;
     let tree = tmp.path().to_path_buf();

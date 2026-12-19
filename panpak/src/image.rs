@@ -64,6 +64,17 @@ const DWARFS_METADATA_MAX: usize = 64 << 20;
 /// pieces lie in several blocks unpacks the same block again and again (the crate keeps 512 MiB by default).
 const DWARFS_CACHE_MAX: usize = 256 << 20;
 
+/// The most bytes of DwarFS blocks that `convert` unpacks: this many times the bytes of the files, plus `DWARFS_UNPACK_SLACK`. A chunk may be one byte
+/// and the cache may hold one block, so without it a small image can make the reader unpack the same large blocks for hours.
+const DWARFS_UNPACK_FACTOR: u64 = 4;
+const DWARFS_UNPACK_SLACK: u64 = 1 << 30;
+
+fn dwarfs_unpack_limit(file_bytes: u64) -> u64 {
+    file_bytes
+        .saturating_mul(DWARFS_UNPACK_FACTOR)
+        .saturating_add(DWARFS_UNPACK_SLACK)
+}
+
 /// Run a step of a reader of the image (`kind`: squashfs or DwarFS). The published DwarFS crate answers some malformed images with a panic
 /// (dwarfs-rs issue #5, fixed in the pinned copy, third_party/dwarfs/PANPAK-CHANGES.md); any panic that is left, in either reader, becomes an
 /// error that says so, never a crash of `convert`.
@@ -115,6 +126,22 @@ impl Image {
                     })
                 })
             }
+        }
+    }
+
+    /// Give the DwarFS reader its limit of bytes unpacked (`DWARFS_UNPACK_FACTOR`), from the bytes of the files that the index lists. Nothing for a
+    /// squashfs image, whose reader unpacks each block of a file once, in order.
+    pub fn limit_unpacking(&mut self, file_bytes: u64) {
+        if let Image::Dwarfs { archive, .. } = self {
+            archive.set_unpack_limit(dwarfs_unpack_limit(file_bytes));
+        }
+    }
+
+    /// The bytes of DwarFS blocks unpacked so far (0 for squashfs).
+    pub fn unpacked_bytes(&self) -> u64 {
+        match self {
+            Image::Dwarfs { archive, .. } => archive.unpacked_bytes(),
+            Image::Squashfs(_) => 0,
         }
     }
 
@@ -485,6 +512,47 @@ mod tests {
             let e = dwarfs_nodes_within(index, &lim).unwrap_err().to_string();
             assert!(e.contains(said) && e.ends_with("it is refused"), "{e}");
         }
+    }
+
+    #[test]
+    fn the_dwarfs_reader_stops_at_its_limit_of_bytes_unpacked() {
+        let read_all = |img: &mut Image| -> Result<()> {
+            for n in img
+                .nodes()?
+                .iter()
+                .filter(|n| matches!(n.kind, Kind::File { .. }))
+            {
+                img.read(n, |r| {
+                    std::io::copy(r, &mut std::io::sink())?;
+                    Ok(())
+                })?;
+            }
+            Ok(())
+        };
+        let mut img = Image::open(
+            &seed("seed-app-default"),
+            &panpak_core::appimage::Image::Dwarfs(0),
+        )
+        .unwrap();
+        img.limit_unpacking(1);
+        read_all(&mut img).unwrap();
+        assert!(img.unpacked_bytes() > 0);
+        let mut img = Image::open(
+            &seed("seed-app-default"),
+            &panpak_core::appimage::Image::Dwarfs(0),
+        )
+        .unwrap();
+        let Image::Dwarfs { archive, .. } = &mut img else {
+            unreachable!()
+        };
+        archive.set_unpack_limit(0);
+        let e = format!("{:#}", read_all(&mut img).unwrap_err());
+        assert!(
+            e.contains("would pass the limit of 0 bytes unpacked"),
+            "{e}"
+        );
+        assert_eq!(dwarfs_unpack_limit(1 << 20), (4 << 20) + (1 << 30));
+        assert_eq!(dwarfs_unpack_limit(u64::MAX), u64::MAX);
     }
 
     #[test]

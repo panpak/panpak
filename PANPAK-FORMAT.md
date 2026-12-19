@@ -2389,8 +2389,10 @@ here, so that they can go together with `convert`:
   of the AppImage finds it; nothing else of the runtime is read but the `.upd_info` section (§3.1.15). `convert` reads two kinds there:
   squashfs 4 (blocks up to 1 MiB, the size of PrismLauncher 11) and DwarFS (format 2.3 to 2.5, blocks compressed with zstd or not at all;
   VSCodium 1.143 and RPCS3 0.0.44 are DwarFS, 2026-12-19). Anything else is refused with what was found. The image is read as data, by
-  readers that run as the person who converts: the DwarFS reader keeps at most 64 MiB of metadata and 256 MiB of unpacked blocks, refuses a
-  name that is not one plain name or not UTF-8 and a folder found twice, and a malformed image stops `convert` with an error, never a crash
+  readers that run as the person who converts: the DwarFS reader keeps at most 64 MiB of metadata and 256 MiB of unpacked blocks, unpacks at
+  most four times the bytes of the files plus 1 GiB in all (VSCodium and RPCS3 unpack about once), stops the list of the image at
+  1,000,000 entries, 128 names or 4096 bytes in a path, and 256 MiB of paths, refuses a name that is not one plain name or not UTF-8 and
+  a folder found twice, and a malformed image stops `convert` with an error, never a crash
   (`third_party/dwarfs/PANPAK-CHANGES.md`).
 - **The version of the app.** `--version` gives it. Else `convert` takes the first of three sources, in this order, that says a version, and
   names in its output the one it took and what each said:

@@ -15,7 +15,7 @@
   - A static `AppRun` starts without `LD_LIBRARY_PATH` (bauh 0.10.7); an interpreter in a folder that the app writes (`/tmp`, `/dev/shm`, a
     home) is rewritten to the loader of the farm.
   - `convert` reads the image where the runtime ends, squashfs blocks up to 1 MiB (PrismLauncher), and DwarFS images compressed with zstd
-    (VSCodium, RPCS3), through a pinned copy of the crate `dwarfs` with five fixes (`third_party/dwarfs/`); a malformed image is an error,
+    (VSCodium, RPCS3), through a pinned copy of the crate `dwarfs` with five fixes and a limit of the bytes it unpacks (`third_party/dwarfs/`); a malformed image is an error,
     never a crash. A squashfs image is read through a window that checks every position (an overflow in backhand, found by fuzzing).
   - The version is the first of the file name, `X-AppImage-Version=` and the AppStream file (bauh said `089`); `convert` names the source.
   - An AppImage that carries a Chromium browser (`chrome-sandbox` and no Electron app) gets `inner_sandbox = "chromium"` (Thorium).
