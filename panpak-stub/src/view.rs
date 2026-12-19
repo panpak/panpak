@@ -31,7 +31,7 @@ pub struct Job {
     /// The capture devices that the view mounts (category `camera`, PANPAK-FORMAT.md §3.1.5): Landlock gives them read, write and the device ioctl right.
     #[serde(default)]
     pub cameras: Vec<PathBuf>,
-    /// `DISPLAY` as a path for an X11 app whose system's libxcb reads it: the inner stub keeps the scope of abstract sockets (PANPAK-FORMAT.md §9.2).
+    /// `DISPLAY` as a path for an X11 app whose system's libxcb reads it: the inner stub keeps the scope of abstract sockets (PANPAK-FORMAT.md §9).
     #[serde(default)]
     pub x11_path: Option<String>,
     /// Places inside a writable folder where the app may still execute: the names of the opener (`xdg-open`, the stub mounted read-only in the runtime folder).

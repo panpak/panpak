@@ -2362,7 +2362,7 @@ here, so that they can go together with `convert`:
   browsers of Panpak (§9.10) and nothing more, it starts only in the isolated view, and `convert` and `doctor <app>` say so. Without it
   such a browser stops before its window ("The SUID sandbox helper binary was found, but is not configured correctly"). The sign is chosen by
   the author of the AppImage: an app that imitates it gets the same shapes (THREAT-MODEL.md). `--no-sandbox` is never added, and `convert`
-  drops it (and `--no-sandbox=...`) from the arguments of `Exec=`; an `AppRun` that passes it itself cannot be seen by a conversion in one
+  drops it from the arguments of `Exec=` in every spelling that Chromium reads (`--no-sandbox`, `-no-sandbox`, with or without `=value`); an `AppRun` that passes it itself cannot be seen by a conversion in one
   pass, and then `inspect` says "off, turned off by the app" (§9.10). With
   `--permissions` the file decides, and `convert` warns when it does not declare `inner_sandbox` for such an AppImage. An Electron app keeps
   the rule of before: the person who converts declares it, and checks that the app does not turn its own sandbox off (`--no-sandbox` in its
@@ -2380,7 +2380,8 @@ here, so that they can go together with `convert`:
   sets the paths of its Python plug-ins), and the rules that guessed a better start from the files (the program of `Exec=`, a script next to
   `<name>.bin`, an `AppRun` that runs `systemd-run`) are gone: the measure of the 39 AppImages on Fedora Silverblue 45 and Bluefin 44
   (2026-12-19) started more of them from the `AppRun` with the rules below than with those guesses: 28 and 29 of 39 alive after 30 s,
-  against 27 and 28 (a prototype of these rules, `docs/bench-data/appimage-parity-2026-12-19/`).
+  against 27 and 28 (a prototype of these rules; on Bluefin 15 apps ran again with it and 24 keep the result of an earlier prototype;
+  `docs/bench-data/appimage-parity-2026-12-19/`).
 - **A static start program.** An `AppRun` that is an ELF program without an interpreter (a static program, as sharun and the `AppRun` of
   appimage-builder are) starts without `LD_LIBRARY_PATH` (§7.1): `bin/.panpak-run` unsets it, and `convert` says so. A static program reads
   the variable only with its own glibc, and an old one stops before `main` on `$ORIGIN` (the static `AppRun` of bauh 0.10.7, built with
@@ -2391,8 +2392,9 @@ here, so that they can go together with `convert`:
   squashfs 4 (blocks up to 1 MiB, the size of PrismLauncher 11) and DwarFS (format 2.3 to 2.5, blocks compressed with zstd or not at all;
   VSCodium 1.143 and RPCS3 0.0.44 are DwarFS, 2026-12-19). Anything else is refused with what was found. The image is read as data, by
   readers that run as the person who converts: the DwarFS reader keeps at most 64 MiB of metadata and 256 MiB of unpacked blocks, unpacks at
-  most four times the bytes of the files plus 1 GiB in all (VSCodium and RPCS3 unpack about once), stops the list of the image at
-  1,000,000 entries, 128 names or 4096 bytes in a path, and 256 MiB of paths, refuses a name that is not one plain name or not UTF-8 and
+  most four times the bytes of the files plus 1 GiB in all (VSCodium and RPCS3 unpack 0.88 and 1.10 times, `docs/bench-data/dwarfs-unpack-2026-12-19/`), stops the list of the image at
+  1,000,000 entries, 128 names or 4096 bytes in a path, 256 MiB of paths, and 2^24 chunks counted for the sizes of the files (a file
+  met again is not counted again), refuses a name that is not one plain name or not UTF-8 and
   a folder found twice, and a malformed image stops `convert` with an error, never a crash
   (`third_party/dwarfs/PANPAK-CHANGES.md`).
 - **The version of the app.** `--version` gives it. Else `convert` takes the first of three sources, in this order, that says a version, and
@@ -3290,7 +3292,7 @@ arguments of its children into one string); below
 the browser's PID namespace only renderers, zygotes (`--type=zygote`) and the utility processes with their own
 sandbox (`--type=utility`, started by the zygote; each MUST have a seccomp filter more than the browser, as a renderer) are placed, and the browser is placed by the structure of the
 view, not by what it writes: process 2 of the view, the child of the init of `bwrap`, with a seccomp filter more than that init (a process
-that leaves its parent goes to the init and is never taken for the browser). The app turned its own sandbox off when the browser or a renderer has `--no-sandbox`; in a browser whose `cmdline` was split at the
+that leaves its parent goes to the init and is never taken for the browser). The app turned its own sandbox off when the browser or a renderer has `--no-sandbox` (or `-no-sandbox`, alone or with `=value`); in a browser whose `cmdline` was split at the
 whitespace the parts may come from the person's arguments (a file name with spaces), so there only a renderer counts. `inspect` reads the same
 state from the running copies of the app; nothing is saved. A copy is the browser placed as above whose init has, in the environment that
 the stub gave `bwrap`, the id of the app (`PANPAK_APP_ID`): the environment of the browser is not read, since Chromium rewrites its area

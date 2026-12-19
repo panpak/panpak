@@ -3811,7 +3811,7 @@ fn real_main() -> Result<()> {
             stage("the recorded environment of the start script is used");
         }
     }
-    // The X11 app reaches the display by the path of its socket, with the scope of abstract sockets on (PANPAK-FORMAT.md §9.2).
+    // The X11 app reaches the display by the path of its socket, with the scope of abstract sockets on (PANPAK-FORMAT.md §9).
     if let Some(d) = access.x11_path.as_ref().filter(|d| !d.is_empty()) {
         cmd.env("DISPLAY", d);
     }

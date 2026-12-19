@@ -18,7 +18,11 @@
     (VSCodium, RPCS3), through a pinned copy of the crate `dwarfs` with five fixes and a limit of the bytes it unpacks (`third_party/dwarfs/`); a malformed image is an error,
     never a crash. A squashfs image is read through a window that checks every position (an overflow in backhand, found by fuzzing).
   - The version is the first of the file name, `X-AppImage-Version=` and the AppStream file (bauh said `089`); `convert` names the source.
-  - An AppImage that carries a Chromium browser (`chrome-sandbox` and no Electron app) gets `inner_sandbox = "chromium"` (Thorium).
+  - An AppImage that carries a Chromium browser (`chrome-sandbox` and no Electron app) gets `inner_sandbox = "chromium"` (Thorium), and
+    `convert` drops `--no-sandbox` (in each spelling that Chromium reads) from its `Exec=`; `panpak inspect` also counts `-no-sandbox` and
+    `--no-sandbox=...` as the switch that turns the browser's sandbox off.
+  - The list of a DwarFS image is bounded while it is made (entries, names and bytes of a path, bytes of all paths, chunks counted).
+  - An X11 app started where the session has no `DISPLAY` keeps the isolation of abstract sockets.
   - `origin.update_info` knows `electron-builder|github|<owner>|<repository>` and `electron-builder|generic|<https address>` (named, not yet
     read from the AppImage).
   - The record of a start script takes a path with `..` when, normalized, it stays in the tree through folders (ScreenCloud).

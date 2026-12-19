@@ -5608,7 +5608,7 @@ pub mod abi {
         "libwayland-client.so.0",
         "libwayland-egl.so.1",
         "libwayland-cursor.so.0",
-        // The X11 client library: the runtime gives `DISPLAY` as the path of the socket where the system's copy reads that form (PANPAK-FORMAT.md §9.2),
+        // The X11 client library: the runtime gives `DISPLAY` as the path of the socket where the system's copy reads that form (PANPAK-FORMAT.md §9),
         // and decides from the system's copy; a copy of the app's (Cura 5.14 carries an older one) would read the display otherwise.
         "libxcb.so.1",
     ];

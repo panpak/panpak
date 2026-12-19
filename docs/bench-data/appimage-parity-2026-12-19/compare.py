@@ -7,6 +7,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 res = {}
 for l in open(os.path.join(HERE, 'results.jsonl')):
     r = json.loads(l)
+    if 'superseded_by' in r: continue
     if r['convert_rc'] != '0': v = 'no-convert'
     elif r['install_rc'] not in ('0', '-'): v = 'no-install'
     elif r['alive'] != 'yes': v = 'dead'

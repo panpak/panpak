@@ -76,7 +76,7 @@ fake = [a for a in sys.argv[1:] if a.startswith('/var/tmp/')]
 if fake:
     out['sock_outside_run'] = conn(fake[0])
 disp = os.environ.get('DISPLAY', '')
-# DISPLAY is :N, or the path of the socket when the system's libxcb reads that form (PANPAK-FORMAT.md §9.2).
+# DISPLAY is :N, or the path of the socket when the system's libxcb reads that form (PANPAK-FORMAT.md §9).
 out['sock_x11'] = conn('/tmp/.X11-unix/X' + disp[1:].split('.')[0]) if disp.startswith(':') else conn(disp) if disp.startswith('/tmp/.X11-unix/') else 'nodisplay'
 out['env_DISPLAY'] = disp
 # The real home of the user: in the view it is HOME; without the view HOME is the private home of the app.
@@ -850,7 +850,7 @@ def main():
             _, rep = run_report(lab, [], mask=False)
             check(rep, x11_dir='empty', sock_x11='absent', home_xauthority='absent')
             p = lab.install('[permissions]\nx11 = true\n')
-            # The scope of abstract sockets stays on when the system's libxcb reads DISPLAY as a path (libxcb 1.16 and later, PANPAK-FORMAT.md §9.2).
+            # The scope of abstract sockets stays on when the system's libxcb reads DISPLAY as a path (libxcb 1.16 and later, PANPAK-FORMAT.md §9).
             reads_path = libxcb_reads_path()
             assert 'WARNING X11' in p.stdout, p.stdout
             assert ('Abstract-socket isolation will be disabled' in p.stdout) != reads_path, (reads_path, p.stdout)
