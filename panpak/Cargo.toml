@@ -23,7 +23,7 @@ http = "1.5.0"
 libc = "0.2"
 landlock = "0.4"
 backhand = "0.25"
-# The DwarFS image of some AppImages (PANPAK-FORMAT.md §7.1): a pinned copy, zstd only.
+# The DwarFS image of some AppImages (PANPAK-FORMAT.md §7.9): a pinned copy, zstd only.
 dwarfs = { path = "../third_party/dwarfs" }
 sha2 = "0.10"
 unicode-normalization = "0.1"

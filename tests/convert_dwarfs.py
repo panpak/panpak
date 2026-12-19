@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""`panpak convert` of an AppImage whose image is DwarFS (PANPAK-FORMAT.md section 7.1), with the real binaries.
+"""`panpak convert` of an AppImage whose image is DwarFS (PANPAK-FORMAT.md section 7.9, "The image of the AppImage"), with the real binaries.
 
 The image is a seed of fuzz_dwarfs made by mkdwarfs with all its metadata packed (fuzz/gen-dwarfs-seeds.py), after the smallest runtime
 (appimage_head.py). Checked: convert says it found a DwarFS image, the package installs, and the installed tree has the files, modes, links

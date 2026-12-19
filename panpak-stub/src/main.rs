@@ -1400,7 +1400,8 @@ struct Access {
     /// The capture devices of the category `camera` (PANPAK-FORMAT.md §3.1.5), asked at this start: read, write and the device ioctl right.
     cameras: Vec<PathBuf>,
     /// For an app with `x11 = true`: `DISPLAY` as a path, given when the system's libxcb reads that form; the scope of abstract sockets then stays
-    /// on (PANPAK-FORMAT.md §9.2). `None`: the scope is off for the X11 app, as without the sign.
+    /// on (PANPAK-FORMAT.md §9). `Some("")`: the session has no `DISPLAY`, so there is no display to reach: the scope stays on and `DISPLAY` is left
+    /// unset. `None`: the scope is off for the X11 app, as without the sign.
     x11_path: Option<String>,
 }
 
@@ -1864,7 +1865,7 @@ fn build_ruleset(
     if handle_net {
         b = b.handle_access(AccessNet::from_all(abi))?;
     }
-    // An X11 app keeps the scope when the system's libxcb reaches the display by its path (`x11_path`, PANPAK-FORMAT.md §9.2).
+    // An X11 app keeps the scope when the system's libxcb reaches the display by its path, or when there is no display (`x11_path`, PANPAK-FORMAT.md §9).
     let x11_scope_off = x11 && access.x11_path.is_none();
     if new_scope {
         let scopes = if x11_scope_off {
@@ -1877,7 +1878,7 @@ fn build_ruleset(
     let mut rs = b.create()?;
     if x11 {
         eprintln!(
-            "panpak: WARNING X11: the app can see the windows of other X11 apps and what you type in them, and control them (not Wayland windows), and read what you copy in any app, at any time{}",
+            "panpak: WARNING X11: the app can see the windows of other X11 apps and what you type in them, and control them (not Wayland windows), and read what you copy in any app, Wayland apps too, at any time{}",
             if x11_scope_off { "; abstract sockets are not isolated" } else { "" }
         );
         if let Some(fd) = rule_fd(Path::new("/tmp/.X11-unix")) {
@@ -2131,23 +2132,42 @@ fn build_ruleset(
     Ok(rs)
 }
 
-/// `DISPLAY` as a path for an X11 app, when the system's libxcb reads that form and `DISPLAY` is a local display (PANPAK-FORMAT.md §9);
-/// otherwise `None`, and the line that says why.
+/// The `x11_path` of an X11 app (`Access::x11_path`), from the `DISPLAY` of the session (PANPAK-FORMAT.md §9), and the line that says why the scope
+/// of abstract sockets is off, if it is.
 fn x11_path_display() -> Option<String> {
-    let sign = panpak_core::xcbpath::of_system(&panpak_core::abi::host_libs());
-    if !sign.reads_path() {
-        eprintln!(
-            "panpak: abstract sockets are not isolated for this X11 app: {}",
-            sign.why_not()
-        );
-        return None;
-    }
     let display = std::env::var("DISPLAY").unwrap_or_default();
-    let p = panpak_core::xcbpath::path_display(&display);
-    if p.is_none() {
-        eprintln!("panpak: abstract sockets are not isolated for this X11 app: DISPLAY is not a local display ({})", display.escape_debug());
+    let (path, why) = x11_display_choice(&display, || {
+        panpak_core::xcbpath::of_system(&panpak_core::abi::host_libs())
+    });
+    if let Some(why) = why {
+        eprintln!("panpak: abstract sockets are not isolated for this X11 app: {why}");
     }
-    p
+    path
+}
+
+/// No `DISPLAY`: no display to reach, the scope stays on and the library is not read. Else the path form when the system's libxcb reads it and
+/// `DISPLAY` is a local display; otherwise `None` and why.
+fn x11_display_choice(
+    display: &str,
+    sign: impl FnOnce() -> panpak_core::xcbpath::Sign,
+) -> (Option<String>, Option<String>) {
+    if display.is_empty() {
+        return (Some(String::new()), None);
+    }
+    let sign = sign();
+    if !sign.reads_path() {
+        return (None, Some(sign.why_not().to_string()));
+    }
+    match panpak_core::xcbpath::path_display(display) {
+        Some(p) => (Some(p), None),
+        None => (
+            None,
+            Some(format!(
+                "DISPLAY is not a local display ({})",
+                display.escape_debug()
+            )),
+        ),
+    }
 }
 
 /// Landlock from the manifest permissions (spec §3.1, policy in PANPAK-FORMAT.md §9):
@@ -3792,7 +3812,7 @@ fn real_main() -> Result<()> {
         }
     }
     // The X11 app reaches the display by the path of its socket, with the scope of abstract sockets on (PANPAK-FORMAT.md §9.2).
-    if let Some(d) = &access.x11_path {
+    if let Some(d) = access.x11_path.as_ref().filter(|d| !d.is_empty()) {
         cmd.env("DISPLAY", d);
     }
     let open_arg = open_file.as_ref().map(|(p, w)| (p.as_path(), *w));
@@ -5380,6 +5400,27 @@ fn run_inner(fd: i32) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_scope_of_an_x11_app_follows_display_and_the_library_of_the_system() {
+        use panpak_core::xcbpath::Sign;
+        // No DISPLAY: nothing to reach, the scope stays on, DISPLAY stays unset, and the library is not read.
+        assert_eq!(
+            x11_display_choice("", || panic!("read")),
+            (Some(String::new()), None)
+        );
+        assert_eq!(
+            x11_display_choice(":0", || Sign::ReadsPath),
+            (Some("/tmp/.X11-unix/X0".into()), None)
+        );
+        let (p, why) = x11_display_choice("remote:0", || Sign::ReadsPath);
+        assert!(p.is_none() && why.unwrap().starts_with("DISPLAY is not a local display"));
+        let (p, why) = x11_display_choice(":0", || Sign::NoLibrary);
+        assert_eq!(
+            (p, why),
+            (None, Some(Sign::NoLibrary.why_not().to_string()))
+        );
+    }
+
     #[test]
     fn a_runtime_folder_the_view_cannot_use_is_told_also_for_a_start_that_opens_a_file() {
         // PANPAK-E3003 and PANPAK-E3004 hold the runtime folder in their second line only: the first line, what the notification shows,

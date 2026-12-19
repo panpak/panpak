@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Where the image of an AppImage is (PANPAK-FORMAT.md §7.1). An AppImage of type 2 is an ELF program, the runtime, followed by the image of
+//! Where the image of an AppImage is (PANPAK-FORMAT.md §7.9, "The image of the AppImage"). An AppImage of type 2 is an ELF program, the runtime, followed by the image of
 //! the files: the image starts where the ELF ends, after its table of section headers, as the runtime itself computes it
 //! (`e_shoff + e_shnum * e_shentsize`). `panpak convert` reads the image there and only there, so a string in the runtime that looks like an
 //! image is never taken. The image is a squashfs 4 (most AppImages) or a DwarFS (some made with uruntime). The file is untrusted input:

@@ -2514,8 +2514,10 @@ supported), and the `AbstractUnixSocket` scope depends on the X11 library of the
   the file, never by running it: the bytes `unix:` with a NUL byte before and after, which libxcb holds since 1.16 for the form `unix:<path>`
   (1.15 has none); the file is read as data, at most 16 MiB (`docs/bench-data/libxcb-path-2026-12-19/`: with the scope on, 1.15 reaches no
   form, 1.17.0 reaches both path forms);
+- when the session has no `DISPLAY` there is no display to reach: the scope stays on, `DISPLAY` stays unset and the library is not read;
 - otherwise (no sign, a file that cannot be read, no `libxcb.so.1` on the system, or a `DISPLAY` that is not a local display) the scope is
-  not applied, as before: libxcb 1.15 tries the abstract socket first and stops on the error of Landlock.
+  not applied, as before: libxcb 1.15 tries the abstract socket first and stops on the error of Landlock. `install` cannot know the
+  `DISPLAY` of a later start: it says what the library allows.
 The signal scope stays active in both cases. `install`, `doctor <app>` and every start say which case holds, and `install` adds
 "Abstract-socket isolation will be disabled." only in the second. `install`, every start and `doctor <app>` MUST say that the app can see
 the windows of the other X11 apps of the same X server and what is typed in them, and control them, and that it can read what is copied in

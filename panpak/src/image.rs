@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The file system image of an AppImage, as `convert` reads it (PANPAK-FORMAT.md §7.1): squashfs 4, or DwarFS with zstd. The image is untrusted
+//! The file system image of an AppImage, as `convert` reads it (PANPAK-FORMAT.md §7.9, "The image of the AppImage"): squashfs 4, or DwarFS with zstd. The image is untrusted
 //! input, read as data: nothing of the AppImage runs. Both readers give the same list of nodes, in the order of their paths, so `convert` writes the
 //! tree in one way whatever the image.
 
@@ -138,6 +138,7 @@ impl Image {
     }
 
     /// The bytes of DwarFS blocks unpacked so far (0 for squashfs).
+    #[cfg(test)]
     pub fn unpacked_bytes(&self) -> u64 {
         match self {
             Image::Dwarfs { archive, .. } => archive.unpacked_bytes(),

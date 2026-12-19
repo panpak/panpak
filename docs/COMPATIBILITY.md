@@ -118,7 +118,7 @@ numbers. Known limits that come with it:
 - **Xournal++ 1.3** died on Silverblue twice of two with an error of uim, the input method library it carries; on Bluefin it dies native
   too. Cause not found.
 
-## Sizes (package / installed tree)## Sizes (package / installed tree)
+## Sizes (package / installed tree)
 
 MuseScore 219 MB / 942 MB; PCSX2 70 MB / 186 MB; qBittorrent 127 MB / 305 MB; Krita 435 MB / 1100 MB;
 Jitsi 140 MB / 336 MB; Obsidian 149 MB / 360 MB; Zulip 135 MB / 308 MB; Neovim 16 MB / 36 MB; PrusaSlicer 105 MB / 249 MB;

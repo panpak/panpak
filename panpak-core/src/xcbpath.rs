@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Whether the X11 client library of the system reads `DISPLAY` in the form of a path (PANPAK-FORMAT.md §9.2).
+//! Whether the X11 client library of the system reads `DISPLAY` in the form of a path (PANPAK-FORMAT.md §9).
 //!
 //! An app with `x11 = true` reaches the X server through its socket. libxcb 1.15 and older try the abstract socket of the display first
 //! (`@/tmp/.X11-unix/X<n>`) and stop on the error that the Landlock scope of abstract Unix sockets gives, whatever the form of `DISPLAY`;

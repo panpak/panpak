@@ -562,7 +562,7 @@ pub fn allows_desktop_bus(perms: Option<&crate::Permissions>) -> bool {
 /// The isolation of an app from local sockets: `abi` is the Landlock ABI of the kernel (None if
 /// Landlock is missing), `perms` the manifest permissions (None for the kernel alone) and `view`
 /// whether the isolated view can be built here (`view_status().usable()`), `x11_scope` whether an app with `x11 = true` keeps the scope of
-/// abstract sockets because the system's libxcb reaches the display by its path (`crate::xcbpath`, PANPAK-FORMAT.md §9.2).
+/// abstract sockets because the system's libxcb reaches the display by its path (`crate::xcbpath`, PANPAK-FORMAT.md §9).
 pub fn socket_isolation(
     abi: Option<landlock::ABI>,
     perms: Option<&crate::Permissions>,
@@ -875,7 +875,7 @@ mod tests {
             socket_isolation(Some(ABI::V8), x11.permissions.as_ref(), true, false).level,
             SocketIsolation::AbstractSocketsOpen
         );
-        // The system's libxcb reaches the display by its path: the X11 app keeps the scope (PANPAK-FORMAT.md §9.2).
+        // The system's libxcb reaches the display by its path: the X11 app keeps the scope (PANPAK-FORMAT.md §9).
         let r = socket_isolation(Some(ABI::V8), x11.permissions.as_ref(), true, true);
         assert_eq!(r.level, SocketIsolation::Isolated);
         assert!(r.landlock_abstract);

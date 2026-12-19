@@ -1,6 +1,6 @@
 # The pinned copy of dwarfs 0.2.1
 
-`panpak convert` reads the DwarFS image of some AppImages (PANPAK-FORMAT.md §7.1) with this copy of the crate
+`panpak convert` reads the DwarFS image of some AppImages (PANPAK-FORMAT.md §7.9) with this copy of the crate
 [dwarfs](https://github.com/oxalica/dwarfs-rs) 0.2.1, by Oxalica, under MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`).
 Only `panpak convert` uses it: not the runtime, not `panpak-core`.
 
@@ -35,7 +35,7 @@ Source: `https://static.crates.io/crates/dwarfs/dwarfs-0.2.1.crate`, sha256
    Each place that a patch changes carries a comment that starts with `// Panpak:`.
 2. **`Cargo.toml`**, written for this copy:
    - `cfg(fuzzing)` declared, for patch 0004;
-   - one feature, `zstd` (the only compression of the DwarFS AppImages measured, PANPAK-FORMAT.md §7.1); the features `log`, `lz4`, `lzma`
+   - one feature, `zstd` (the only compression of the DwarFS AppImages measured, PANPAK-FORMAT.md §7.9); the features `log`, `lz4`, `lzma`
      and `serialize` are gone, and their code is left in place, never compiled (`src/metadata/ser_frozen.rs` and `ser_thrift.rs` are
      compiled only with `serialize`);
    - `zstd-safe` 8 (the one of zstd 0.14, used by the rest of Panpak) instead of 7; the function used, `zstd_safe::decompress`, is the same;

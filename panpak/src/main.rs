@@ -5042,7 +5042,7 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
     }
     let mut f = File::open(src)?;
     let len = f.metadata()?.len();
-    // The image starts where the ELF of the runtime ends (PANPAK-FORMAT.md §7.1); the runtime is read whole, up to 64 MiB.
+    // The image starts where the ELF of the runtime ends (PANPAK-FORMAT.md §7.9); the runtime is read whole, up to 64 MiB.
     let mut probe = Vec::new();
     std::io::Read::by_ref(&mut f)
         .take(64 << 20)
@@ -5759,7 +5759,7 @@ fn x11_doctor_line(
     sign: panpak_core::xcbpath::Sign,
 ) -> Option<String> {
     has_x11(man).then(|| {
-        let base = "NOTE X11: this app has the x11 permission: it can see the windows of other X11 apps and what you type in them, and control them, and read what you copy in any app, at any time";
+        let base = "NOTE X11: this app has the x11 permission: it can see the windows of other X11 apps and what you type in them, and control them, and read what you copy in any app, Wayland apps too, at any time";
         if sign.reads_path() {
             format!("{base}; abstract sockets stay isolated (it reaches the display by the path of its socket)")
         } else {
@@ -8562,7 +8562,7 @@ fn cmd_install(
     });
     if let Some(sign) = x11_sign(&man) {
         println!(
-            "WARNING X11: this app can see the windows of other X11 apps and what you type in them, and control them (not Wayland windows), and it can read what you copy in any app, at any time.{}",
+            "WARNING X11: this app can see the windows of other X11 apps and what you type in them, and control them (not Wayland windows), and it can read what you copy in any app, Wayland apps too, at any time.{}",
             if sign.reads_path() { "" } else { " Abstract-socket isolation will be disabled." }
         );
     }
@@ -12265,7 +12265,7 @@ mod tests {
         )
         .unwrap();
         use panpak_core::xcbpath::Sign;
-        let base = "NOTE X11: this app has the x11 permission: it can see the windows of other X11 apps and what you type in them, and control them, and read what you copy in any app, at any time";
+        let base = "NOTE X11: this app has the x11 permission: it can see the windows of other X11 apps and what you type in them, and control them, and read what you copy in any app, Wayland apps too, at any time";
         assert_eq!(
             x11_doctor_line(&man, Sign::ReadsPath),
             Some(format!("{base}; abstract sockets stay isolated (it reaches the display by the path of its socket)"))
