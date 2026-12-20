@@ -327,7 +327,7 @@ fn watch_scope(runtime_dir: PathBuf, app_id: String, made: String, made_cg: Stri
     }
 }
 
-/// Write the note of a split (or of a sound server that did not answer): a new file of the user only (mode 0600), never through a link.
+/// Write the note of a split (or of a sound server that could not be used): a new file of the user only (mode 0600), never through a link.
 pub(crate) fn write_note(path: &Path, text: &str) -> std::io::Result<()> {
     use std::io::Write;
     let _ = std::fs::remove_file(path);

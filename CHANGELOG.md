@@ -22,7 +22,7 @@
     had the socket of the session. It now also asks the user's systemd whether `pipewire-pulse.socket` is listening, and starts nothing.
   - The description of `audio` follows what the app gets: with the socket of the session it says that the app can also change the volume
     and the output of other apps and make the sound system add components that run outside the protection of Panpak and use the network
-    for it; with the server of Panpak, that it can stop the sound of other apps, and with module loading open the second too. With `audio`,
+    for it (shown by `inspect`; `install` shows the first); with the server of Panpak, that it can stop the sound of other apps, and with module loading open the second too. With `audio`,
     "It cannot use the internet or the network." is shown only where the server of Panpak turns module loading off, and "It cannot control
     your other apps or the services of your desktop." never.
   - `doctor`: an OK line where the server of Panpak closes module loading; a NOTE below PipeWire 1.1.81, with PulseAudio, without the

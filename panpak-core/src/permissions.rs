@@ -1141,12 +1141,9 @@ mod tests {
         let it = i18n::catalogs().iter().find(|c| c.name == "it").unwrap();
         let mut its = items_with(Some(it), &m, false);
         set_audio_detail(Some(it), &mut its, ALL, &m);
-        assert!(its
-            .iter()
-            .find(|i| i.id == "audio")
-            .unwrap()
-            .detail
-            .starts_with("Può usare il sistema audio"));
+        let got = &its.iter().find(|i| i.id == "audio").unwrap().detail;
+        assert_eq!(got, &tr_in(Some(it), AUDIO_CONTAINED));
+        assert_ne!(got, AUDIO_CONTAINED, "the catalog translates it");
     }
 
     fn man(extra: &str) -> Manifest {

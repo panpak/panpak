@@ -9127,7 +9127,7 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
     } else {
         println!("NOTE GVfs: the file services of the system are not installed; an app that asks for the permission `gvfs` runs without network locations, shared folders and drives");
     }
-    // The PulseAudio socket of `audio` lets a client load modules into the sound server, outside the sandbox (THREAT-MODEL.md KL-30).
+    // Whether the apps with `audio` get the sound server of Panpak here, and what its clients can still do (THREAT-MODEL.md KL-30).
     for l in panpak_core::soundserver::doctor_lines() {
         println!("{l}");
     }
@@ -9475,7 +9475,7 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
                     println!("     {more}");
                 }
             }
-            // Its last start had the sound socket of the session because the sound server of Panpak did not answer (PANPAK-FORMAT.md §9.1); the
+            // Its last start had the sound socket of the session because the sound server of Panpak could not be used (PANPAK-FORMAT.md §9.2); the
             // stub removes the note at the next start that has the server.
             let sound = panpak_core::stalelocks::app_runtime_dir(&rt, &id)
                 .join(panpak_core::soundserver::FALLBACK_NOTE);

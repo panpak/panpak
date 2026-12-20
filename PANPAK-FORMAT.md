@@ -2819,8 +2819,9 @@ first client: the runtime asks, and starts nothing). It runs the program of the 
 pipewire-pulse, else `pipewire` found in `PATH`, and `pw-config` from the same folder, else from `PATH`. When the sound server of the session
 is PulseAudio, the user's systemd is not on the bus, or `pw-config` is not installed (PipeWire before 0.3.70, which only systems with a
 glibc older than the one Panpak needs have, or a distribution that ships it in a package of tools, `pipewire-utils` on Fedora), the app gets
-the socket of the session, and `panpak doctor` says so. `install` and `inspect` explain the row of `audio` for what the app gets there: the
-socket of the session, the server of Panpak with module loading open, or with module loading off.
+the socket of the session, and `panpak doctor` says so. `inspect` explains the row of `audio` for what the app gets there: the socket of the
+session, the server of Panpak with module loading open, or with module loading off (`install` shows the explanation of the socket of the
+session).
 `sockets_allow` is accepted when at least one of Landlock V9 and the view is available. An entry of `sockets_allow` MUST name a socket
 itself: the runtime puts an entry in the view and gives it a Landlock rule only when its last part, not followed if it is a link, is a
 socket. A folder (which would open every socket under it), a link or a file is left out with a warning, and the app does not get it. In the view the

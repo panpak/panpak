@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The sound server of the apps with `audio` (PANPAK-FORMAT.md §9.1, THREAT-MODEL.md KL-30), and what `panpak doctor` says about it.
+//! The sound server of the apps with `audio` (PANPAK-FORMAT.md §9.2, THREAT-MODEL.md KL-30), and what `panpak doctor` says about it.
 //!
 //! A client of the PulseAudio socket of the session can change the volume and the output of every program and load modules into the
 //! server, which runs outside the sandbox. Where the session's server is pipewire-pulse, the apps get a server of Panpak instead: a second
@@ -795,7 +795,7 @@ pub fn compose_config(sections: &[(String, Json)], socket: &Path) -> Result<Stri
     Ok(out)
 }
 
-/// The file the stub leaves in the folder of the app in the runtime folder when the server of Panpak did not answer at its last start, with the
+/// The file the stub leaves in the folder of the app in the runtime folder when the server of Panpak could not be used at its last start, with the
 /// reason; removed by the next start that has it. Read by doctor.
 pub const FALLBACK_NOTE: &str = "sound-fallback";
 
@@ -1081,10 +1081,10 @@ pub fn doctor_lines() -> Vec<String> {
 pub const PW_CONFIG_PACKAGES: &str =
     "Fedora: pipewire-utils; Debian and Ubuntu: pipewire-bin; openSUSE: pipewire-tools; Arch: pipewire";
 
-/// The line of doctor for an app whose last start used the socket of the session because the server of Panpak did not answer; `reason` is the
+/// The line of doctor for an app whose last start used the socket of the session because the server of Panpak could not be used; `reason` is the
 /// text of the note, cleaned by the caller.
 pub fn fallback_line(name: &str, reason: &str) -> String {
-    format!("NOTE {name}: at its last start the sound server of Panpak did not answer ({reason}): the app used the sound socket of the session, where it can change the volume and the output of other apps and load modules. Panpak tries again at the next start (THREAT-MODEL.md KL-30)")
+    format!("NOTE {name}: at its last start the sound server of Panpak could not be used ({reason}): the app used the sound socket of the session, where it can change the volume and the output of other apps and load modules. Panpak tries again at the next start (THREAT-MODEL.md KL-30)")
 }
 
 #[cfg(test)]

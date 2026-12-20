@@ -1403,8 +1403,8 @@ struct Access {
     /// on (PANPAK-FORMAT.md §9). `Some("")`: the session has no `DISPLAY`, so there is no display to reach: the scope stays on and `DISPLAY` is left
     /// unset. `None`: the scope is off for the X11 app, as without the sign.
     x11_path: Option<String>,
-    /// The folder of the socket of the sound server of Panpak (PANPAK-FORMAT.md §9.1): in the outer stub its place on the host, in the inner stub
-    /// its place in the view. None: the app has no `audio`, or the server did not answer and the app has the socket of the session.
+    /// The folder of the socket of the sound server of Panpak (PANPAK-FORMAT.md §9.2): in the outer stub its place on the host, in the inner stub
+    /// its place in the view. None: the app has no `audio`, or the server could not be used and the app has the socket of the session.
     sound_dir: Option<PathBuf>,
 }
 
@@ -1773,7 +1773,7 @@ fn sound_server(rt: &Path, app_id: &str) -> Option<PathBuf> {
             Some(p.socket_dir)
         }
         Err(ss::NotUsed::Failed(why)) => {
-            eprintln!("panpak: the sound server of Panpak did not answer ({why}); the app uses the sound socket of the session");
+            eprintln!("panpak: the sound server of Panpak could not be used ({why}); the app uses the sound socket of the session");
             if let Err(e) = dbus_layer::write_note(&note, &why) {
                 eprintln!("panpak: the note for doctor was not written: {e}");
             }
@@ -3708,7 +3708,7 @@ fn real_main() -> Result<()> {
     .into_iter()
     .filter(|p| p.exists())
     .collect();
-    // With `audio` in the view: the sound server of Panpak in place of the socket of the session (PANPAK-FORMAT.md §9.1, THREAT-MODEL.md KL-30).
+    // With `audio` in the view: the sound server of Panpak in place of the socket of the session (PANPAK-FORMAT.md §9.2, THREAT-MODEL.md KL-30).
     if in_view
         && man
             .permissions
@@ -4789,7 +4789,7 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
             cmd.env(k, v);
         }
     }
-    // The folder of the socket of the sound server of Panpak, read-only, where the client library looks for the socket (PANPAK-FORMAT.md §9.1). Its
+    // The folder of the socket of the sound server of Panpak, read-only, where the client library looks for the socket (PANPAK-FORMAT.md §9.2). Its
     // configuration and its pid file are in another folder, which the view does not show.
     let sound_dir = ctx
         .access
