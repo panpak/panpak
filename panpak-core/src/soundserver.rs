@@ -107,6 +107,17 @@ fn same_mount_ns(pid: u32, own: &Path) -> bool {
     std::fs::read_link(format!("/proc/{pid}/ns/mnt")).is_ok_and(|ns| ns == own)
 }
 
+/// Is the user's systemd on the bus of the runtime folder `rt`? `Some(false)` when there is no bus, or when the bus daemon says that nobody
+/// has the name of systemd (a session bus of its own, as `dbus-launch` makes): no user systemd, by design. `None` when the bus did not answer.
+pub fn user_systemd(rt: &Path) -> Option<bool> {
+    let bus = rt.join("bus");
+    if !bus.exists() {
+        return Some(false);
+    }
+    let mut c = crate::dbus::Connection::open(&bus, Duration::from_secs(2)).ok()?;
+    crate::dbus::manager_on_bus(&mut c).ok()
+}
+
 /// Does the user's systemd have `pipewire-pulse.socket` listening? A question only: nothing is started. `Some(false)` when there is no user
 /// systemd to ask; `None` when it is there and did not answer, so the answer is not known.
 fn socket_unit_listening() -> Option<bool> {
@@ -120,8 +131,11 @@ fn socket_unit_listening() -> Option<bool> {
     if !bus.exists() {
         return Some(false);
     }
-    crate::dbus::Connection::open(&bus, Duration::from_secs(2))
-        .and_then(|mut c| crate::dbus::unit_active_state(&mut c, SESSION_SOCKET_UNIT))
+    let mut c = crate::dbus::Connection::open(&bus, Duration::from_secs(2)).ok()?;
+    if !crate::dbus::manager_on_bus(&mut c).ok()? {
+        return Some(false);
+    }
+    crate::dbus::unit_active_state(&mut c, SESSION_SOCKET_UNIT)
         .ok()
         .map(|s| s.as_deref() == Some("active"))
 }
@@ -230,7 +244,7 @@ pub enum Sound {
 /// runtime folder has the bus of the user's systemd, and `pw-config` and `pipewire` are programs of the system. A start whose server is not
 /// ready never gets the socket of the session: the app gets the server when it answers, and a note for doctor when it does not (`LATE_NOTE`).
 pub fn sound_state(runtime_dir: Option<&Path>) -> Sound {
-    if !runtime_dir.is_some_and(|rt| rt.join("bus").exists()) {
+    if runtime_dir.and_then(user_systemd) != Some(true) {
         return Sound::Session;
     }
     let server = find_server();
@@ -1112,6 +1126,17 @@ fn ensure(
             crate::err_text(&e)
         ))
     })?;
+    // A session bus without the user's systemd (dbus-launch): nothing can start the server, so the socket of the session, by design.
+    match crate::dbus::manager_on_bus(&mut conn) {
+        Ok(true) => {}
+        Ok(false) => return Err(NotUsed::NoSystemd),
+        Err(e) => {
+            return Err(NotUsed::Failed(format!(
+                "the bus of the user's systemd: {}",
+                crate::err_text(&e)
+            )))
+        }
+    }
     let sections = merged_sections(&pw_config).map_err(NotUsed::Failed)?;
     let conf = compose_config(&sections, &p.socket).map_err(NotUsed::Failed)?;
     write_new(&p.config, &conf).map_err(NotUsed::Failed)?;
@@ -1259,7 +1284,8 @@ pub fn doctor_lines() -> Vec<String> {
     let systemd = std::env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
-        .is_some_and(|rt| rt.join("bus").exists());
+        .and_then(|rt| user_systemd(&rt))
+        == Some(true);
     lines(
         find_server(),
         systemd,
@@ -1890,6 +1916,53 @@ mod tests {
             |e| matches!(e, NotUsed::Failed(w) if w.contains("the bus of the user's systemd")),
             ensure_server(d.as_path(), || Ok(pw(Some(1611)))),
         );
+        std::env::remove_var("PANPAK_TEST_TOOLS_DIR");
+    }
+
+    #[test]
+    fn a_session_bus_without_systemd_gives_the_socket_of_the_session() {
+        // It may set the folder of fake programs of this process (`fake_sound_programs`).
+        if !crate::testutil::alone() {
+            return;
+        }
+        let Some(bin) = ["/usr/bin/dbus-daemon", "/bin/dbus-daemon"]
+            .into_iter()
+            .find(|p| Path::new(p).exists())
+        else {
+            eprintln!("skipped: no dbus-daemon");
+            return;
+        };
+        let Some(conf) = ["/usr/share/dbus-1/session.conf", "/etc/dbus-1/session.conf"]
+            .into_iter()
+            .find(|p| Path::new(p).exists())
+        else {
+            eprintln!("skipped: no session.conf");
+            return;
+        };
+        let d = scratch("dbuslaunch");
+        fake_sound_programs(&d);
+        // A bus of its own, as dbus-launch makes: the bus daemon answers, and nobody has the name of systemd.
+        let mut child = std::process::Command::new(bin)
+            .args(["--nofork", "--config-file", conf, "--address"])
+            .arg(format!("unix:path={}", d.join("bus").display()))
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        for _ in 0..100 {
+            if d.join("bus").exists() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(user_systemd(d.as_path()), Some(false));
+        assert_eq!(sound_state(Some(d.as_path())), Sound::Session);
+        expected(
+            |e| *e == NotUsed::NoSystemd,
+            ensure_server(d.as_path(), || Ok(pw(Some(1611)))),
+        );
+        let _ = child.kill();
+        let _ = child.wait();
         std::env::remove_var("PANPAK_TEST_TOOLS_DIR");
     }
 

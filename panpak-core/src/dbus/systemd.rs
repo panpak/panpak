@@ -258,6 +258,23 @@ pub fn start_service(
     Ok(())
 }
 
+/// Is the user's systemd on this bus (`NameHasOwner` of `org.freedesktop.systemd1`, which the bus daemon itself answers)? A session bus of its
+/// own, as `dbus-launch` makes, has none.
+pub fn manager_on_bus(conn: &mut Connection) -> Result<bool> {
+    let r = conn.call(
+        "org.freedesktop.DBus",
+        "/org/freedesktop/DBus",
+        "org.freedesktop.DBus",
+        "NameHasOwner",
+        vec![Value::str("org.freedesktop.systemd1")],
+        vec![],
+    )?;
+    match r.body.first() {
+        Some(Value::Bool(b)) => Ok(*b),
+        _ => bail!("NameHasOwner: unexpected reply"),
+    }
+}
+
 /// The name systemd gives the error of a unit that is not loaded.
 pub const NO_SUCH_UNIT: &str = "org.freedesktop.systemd1.NoSuchUnit";
 

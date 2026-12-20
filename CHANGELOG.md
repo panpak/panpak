@@ -23,7 +23,8 @@
   other apps' sound through a module. It can still stop the sound of other programs, as a Flatpak app can (measured on PipeWire 1.6.11).
   Only the folder of its socket is in the view, read-only; its configuration and pid file are in another folder of the runtime folder.
   Nothing is written in the configuration of PipeWire or of the user. A system without `pw-config` (PipeWire before 0.3.70, or Fedora
-  without `pipewire-utils`) or without `pipewire` among its programs has the socket of the session, as before.
+  without `pipewire-utils`) or without `pipewire` among its programs has the socket of the session, as before, and so has a session whose bus has no user systemd
+  (a bus of its own, as `dbus-launch` makes: the bus daemon says that nobody has the name of systemd).
   - A start whose server is not ready never has the socket of the session, also when the user's systemd does not answer. Only one start
     at a time waits for the server (a lock in its folder): about two seconds for the question to systemd, five for its bus, ten for
     `pw-config` and five for the socket (each a limit on one step); after that the app starts with the folder of the socket in the view,
