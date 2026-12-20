@@ -1203,7 +1203,9 @@ Status of the project: pre-beta.
   - below PipeWire 1.1.81 (Ubuntu 24.04 has 1.0.5) the clients of the server of Panpak can still make it load modules, with what they can
     do above; with PulseAudio, when the user's systemd is not on the bus, or when `pw-config` is not installed, the app has the socket of
     the session. `pw-config` came with PipeWire 0.3.70; Debian, Ubuntu, Arch and openSUSE install it with PipeWire, Fedora ships it in
-    `pipewire-utils`, which `pipewire-pulseaudio` does not pull in (read in the package lists, 2026-12-20);
+    `pipewire-utils`, which `pipewire-pulseaudio` does not pull in, but Fedora Workstation, Silverblue and Kinoite 45, Bluefin, Aurora
+    and Bazzite have it in their images (read in the comps file of Fedora 45 and in the images, and seen on Silverblue 45 and Bluefin,
+    2026-12-20);
   - a start whose server does not answer within a second has the socket of the session, so the app can again change other programs and
     load modules until a later start has the server;
   - an app that keeps its connection open does not always find the server again after a crash: Chromium did not, and it did not with the
