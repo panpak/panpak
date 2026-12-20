@@ -9832,8 +9832,13 @@ mod tests {
             return;
         }
         let (dir, panpak, tree, appdata) = fixture_tree("sound-dir", "");
-        let sound = dir.join("pulse");
-        let other = dir.join("other");
+        // Both folders outside /tmp, which the app may use whole (its rule includes connecting to sockets): in the working folder of the test.
+        let base = std::env::current_dir()
+            .unwrap()
+            .join(format!(".sound-rule-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let sound = base.join("pulse");
+        let other = base.join("other");
         fs::create_dir_all(&sound).unwrap();
         fs::create_dir_all(&other).unwrap();
         let _o = std::os::unix::net::UnixListener::bind(other.join("native")).unwrap();
@@ -9867,6 +9872,7 @@ mod tests {
         });
         let _listener = maker.join().unwrap();
         let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&base);
         assert_eq!(out, "sound=true\nother=false\n");
         let _ = (panpak, tree);
     }
