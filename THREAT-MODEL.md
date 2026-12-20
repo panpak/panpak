@@ -1189,7 +1189,8 @@ Status of the project: pre-beta.
   is the one of the user's pipewire-pulse as `pw-config` merges it (the shipped file and the folders `pipewire-pulse.conf.d`), so the
   quantum, the latency and the rules for the apps are the same, with only what keeps its clients apart changed: one socket whose clients
   have the access `restricted`, no name on the bus, and `pulse.allow-module-loading = false`, set last so that a file of the user cannot
-  change them. Below PipeWire 1.6.12 pipewire-pulse takes `pipewire.client.access` from the properties that a client sends (the filter came
+  change them (in `pulse.properties`, in a last rule whose match holds whatever the configuration sets, and at the end of `vm.overrides`,
+  which a server on a virtual machine applies after the rules). Below PipeWire 1.6.12 pipewire-pulse takes `pipewire.client.access` from the properties that a client sends (the filter came
   with 1.6.12, commit 77dd1f0888f1 on the 1.6 branch), and WirePlumber gives the client the access it names: measured 2026-12-20 on
   Silverblue 45 (PipeWire 1.6.11) with an earlier build of the server, an app that sent `default` or `unrestricted` itself changed the
   volume of another program's stream, the default output and the volume of an output, all refused without it (loading a module stayed

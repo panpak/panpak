@@ -2791,8 +2791,9 @@ not the socket of the session:
 - it differs from it only in what keeps its clients apart: one socket, `$XDG_RUNTIME_DIR/panpak-sound/socket/native`, whose clients have
   the access `restricted` (the access of a Flatpak app: WirePlumber gives them read access to the objects of other clients), no name on the
   bus, and `pulse.allow-module-loading = false`, which pipewire-pulse reads from PipeWire 1.1.81 (an older one ignores it, and its clients
-  can still load modules). The runtime sets these values last, also in a rule after the rules of the configuration, and takes them out of
-  `vm.overrides`, so a file of the user cannot change them. A last rule of `pulse.rules` sets the access `restricted` again for every
+  can still load modules). The runtime sets these values where pipewire-pulse applies them last: in `pulse.properties`, in a rule after the
+  rules of the configuration whose match holds whatever the configuration sets, and at the end of `vm.overrides` (which a server on a
+  virtual machine applies after the rules) in both, so a file of the user cannot change them. A last rule of `pulse.rules` sets the access `restricted` again for every
   client after the properties that the client sends: below PipeWire 1.6.12 pipewire-pulse takes `pipewire.client.access` from them, and
   WirePlumber gives a client the access it names there. `pulse.cmd` and `context.exec` are left out, and so are the modules that the
   configuration adds: the server of the session already runs them, and a second copy would add outputs, inputs or programs that other

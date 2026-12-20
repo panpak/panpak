@@ -677,11 +677,12 @@ fn set(obj: &mut Vec<(String, Json)>, key: &str, v: Json) {
 }
 
 /// The configuration of the server of Panpak from the merged sections (`SECTIONS`, in any order; a missing one counts as empty). The values
-/// of Panpak (`ours`) are set in the place that pipewire-pulse applies last for each: in `pulse.properties`, which it reads before its
-/// rules, after `config.ext` is taken away (`pw-config` already merged the section it names); in a rule added at the end of
-/// `pulse.properties.rules`, whose match holds on every server (it names a property that is never set); and they are taken out of
-/// `vm.overrides`, which pipewire-pulse applies after the rules (read in its source, 1.0.5 to 1.6.11). `context.exec` and `pulse.cmd` are
-/// empty. None when the path of the socket cannot be written in it, or the modules lack the native protocol or the pulse layer.
+/// of Panpak (`ours`) are set where pipewire-pulse applies them last (read in pulse-server.c, 1.0.5 and 1.6.11): in `pulse.properties`,
+/// which comes after the arguments of the module, without `config.ext` (`pw-config` already merged the section it names); in a last rule of
+/// `pulse.properties.rules` (1.1 and later), whose match holds whatever the configuration sets; and in `vm.overrides`, which a server on a
+/// virtual machine applies after the rules: it is set in both places to the user's (an object, or a string that holds one) without the keys
+/// of Panpak, then those keys. `context.exec` and `pulse.cmd` are empty. None when the path of the socket cannot be written in it, or the
+/// modules lack the native protocol or the pulse layer.
 pub fn compose_config(sections: &[(String, Json)], socket: &Path) -> Result<String, String> {
     let sock = plain(socket).ok_or("the runtime folder cannot be written in the configuration")?;
     let get = |name: &str| {
@@ -727,26 +728,23 @@ pub fn compose_config(sections: &[(String, Json)], socket: &Path) -> Result<Stri
     }
     let mut pulse = obj("pulse.properties");
     pulse.retain(|(k, _)| k != "config.ext");
-    if let Some((_, Json::Obj(vm))) = pulse.iter_mut().find(|(k, _)| k == "vm.overrides") {
-        vm.retain(|(k, _)| !mine.iter().any(|(m, _)| m == k));
-    }
-    for (k, v) in &mine {
+    let mut vm = match pulse.iter().find(|(k, _)| k == "vm.overrides") {
+        Some((_, Json::Obj(o))) => o.clone(),
+        Some((_, Json::Str(t))) => match parse_json(t) {
+            Ok(Json::Obj(o)) => o,
+            _ => Vec::new(),
+        },
+        _ => Vec::new(),
+    };
+    vm.retain(|(k, _)| !mine.iter().any(|(m, _)| m == k));
+    vm.extend(mine.iter().cloned());
+    let mut last = mine.clone();
+    last.push(("vm.overrides".into(), Json::Obj(vm)));
+    for (k, v) in &last {
         set(&mut pulse, k, v.clone());
     }
     let mut rules = arr("pulse.properties.rules");
-    rules.push(Json::Obj(vec![
-        (
-            "matches".into(),
-            Json::Arr(vec![Json::Obj(vec![(
-                "panpak.sound.never-set".into(),
-                Json::Null,
-            )])]),
-        ),
-        (
-            "actions".into(),
-            Json::Obj(vec![("update-props".into(), Json::Obj(mine.clone()))]),
-        ),
-    ]));
+    rules.push(rule_for_all("panpak.sound", last));
     let mut out = String::from(
         "# Written by Panpak at each start of its sound server (PANPAK-FORMAT.md 9.2), from the configuration of pipewire-pulse merged by\n\
          # pw-config: only the address, the access of its clients, the name on the bus and module loading differ. Not read by other programs.\n",
@@ -1169,7 +1167,7 @@ mod tests {
         if user {
             modules.push_str(r#", { "name": "libpipewire-module-protocol-pulse", "args": { "server.address": [ "unix:/tmp/x" ] } }, { "name": "libpipewire-module-zeroconf-discover" }"#);
             pulse.push_str(r#", "pulse.allow-module-loading": true, "server.dbus-name": "org.pulseaudio.Server", "pulse.min.quantum": "512/48000", "config.ext": "mine", "vm.overrides": { "server.address": [ "unix:/tmp/y" ], "pulse.min.req": "256/48000" }"#);
-            rules.push_str(r#", { "matches": [ { "a.b": null } ], "actions": { "update-props": { "pulse.allow-module-loading": true } } }"#);
+            rules.push_str(r#", { "matches": [ { "a.b": null } ], "actions": { "update-props": { "pulse.allow-module-loading": true, "vm.overrides": { "pulse.allow-module-loading": true, "server.address": [ "unix:/tmp/z" ] } } } }"#);
         }
         modules.push(']');
         pulse.push('}');
@@ -1179,6 +1177,7 @@ mod tests {
             ("pulse.properties", pulse),
             ("pulse.properties.rules", rules),
             ("pulse.rules", r#"[ { "matches": [ { "application.process.binary": "firefox" } ], "actions": { "quirks": [ "remove-capture-dont-move" ] } } ]"#.into()),
+            ("context.properties", if user { r#"{ "panpak.sound": "set by the user", "link.max-buffers": 16 }"# } else { "{}" }.into()),
             // A section that pw-config does not find comes out as an empty object.
             ("stream.rules", "{}".into()),
         ]
@@ -1202,6 +1201,30 @@ mod tests {
         match o {
             Json::Obj(v) => v.iter().find(|(x, _)| x == k).map(|(_, v)| v),
             _ => None,
+        }
+    }
+
+    #[test]
+    fn vm_overrides_written_as_a_string_keep_the_values_of_panpak_last() {
+        let sock = Path::new("/run/user/1000/panpak-sound/socket/native");
+        let mine = ours(sock.to_str().unwrap());
+        for (given, min_req) in [
+            (
+                r#""{ \"pulse.min.req\": \"128/48000\", \"pulse.allow-module-loading\": true }""#,
+                true,
+            ),
+            (r#""not an object""#, false),
+            ("17", false),
+        ] {
+            let mut sec = sections(false);
+            sec[1].1 = parse_json(&format!(r#"{{ "vm.overrides": {given} }}"#)).unwrap();
+            let got = read_back(&compose_config(&sec, sock).unwrap());
+            let pulse = &got.iter().find(|(n, _)| n == "pulse.properties").unwrap().1;
+            let Some(Json::Obj(vm)) = field(pulse, "vm.overrides") else {
+                panic!("{given}")
+            };
+            assert_eq!(vm[vm.len() - mine.len()..], mine[..], "{given}");
+            assert_eq!(vm.len(), mine.len() + usize::from(min_req), "{given}");
         }
     }
 
@@ -1262,10 +1285,25 @@ mod tests {
             let Json::Arr(rules) = sec("pulse.properties.rules") else {
                 panic!()
             };
+            // Panpak's values come last in `pulse.properties`, in `vm.overrides` and in a last rule that holds whatever the
+            // configuration sets, and that sets `vm.overrides` again.
+            let vm = field(&pulse, "vm.overrides").unwrap();
+            let Json::Obj(vm_keys) = vm else { panic!() };
+            assert_eq!(
+                vm_keys[vm_keys.len() - want_ours.len()..],
+                want_ours[..],
+                "{vm_keys:?}"
+            );
             let last = rules.last().unwrap();
+            let mut want_last = want_ours.clone();
+            want_last.push(("vm.overrides".into(), vm.clone()));
             assert_eq!(
                 field(field(last, "actions").unwrap(), "update-props").unwrap(),
-                &Json::Obj(want_ours.clone())
+                &Json::Obj(want_last)
+            );
+            assert_eq!(
+                field(last, "matches").unwrap(),
+                &parse_json(r#"[ { "panpak.sound": null }, { "panpak.sound": "~.*" } ]"#).unwrap()
             );
             if user {
                 // The values of the user stay; only those of Panpak are taken out of what comes after them.
@@ -1273,11 +1311,18 @@ mod tests {
                     field(&pulse, "pulse.min.quantum"),
                     Some(&Json::Str("512/48000".into()))
                 );
-                let vm = field(&pulse, "vm.overrides").unwrap();
-                assert_eq!(field(vm, "server.address"), None);
+                assert_eq!(
+                    field(vm, "server.address"),
+                    Some(&want_ours[0].1),
+                    "the address of Panpak, not the user's"
+                );
                 assert_eq!(
                     field(vm, "pulse.min.req"),
                     Some(&Json::Str("256/48000".into()))
+                );
+                assert_eq!(
+                    field(&sec("context.properties"), "link.max-buffers"),
+                    Some(&Json::Num("16".into()))
                 );
                 assert_eq!(
                     rules.len(),
