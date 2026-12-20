@@ -160,13 +160,14 @@ Totals:
   Obsidian, RawTherapee, ScreenCloud, Shotcut and Super Productivity (all eight native ones stop on the missing FUSE 2, which Silverblue
   does not have) and VSCodium; on Bluefin VSCodium.
 - The native columns of the 19 popular apps were measured again with this script. They differ from the table of #231 above in one cell:
-  LibreOffice native on Bluefin is "no" here (its first start exits with 81, see below), "yes" there, measured another way. With these
-  numbers the measure of #231 still has no app below the native one.
+  LibreOffice native on Bluefin is "no" here (see below), "yes" there, measured another way. With these numbers the measure of #231
+  still has no app below the native one.
 
 Known limits:
 
 - **15 apps open their window on X11** in Panpak on Silverblue, and the same apps less Xournal++ (which does not start there) on Bluefin;
-  where the native AppImage opens a window, it is on X11 too. Causes found for 12: Qt without a Wayland plugin in the AppImage (AppImageUpdate, Hydrogen,
+  where the native AppImage opens a window, it is on X11 too. Causes found for 12, from the logs (Audacity, MuseScore, FreeCAD and the four
+  Qt apps) and from reading the start scripts and toolkits in earlier work (the others): Qt without a Wayland plugin in the AppImage (AppImageUpdate, Hydrogen,
   Nextcloud, Whatsie); a program that forces xcb ("Gui platform: xcb": Audacity, MuseScore); a start script that forces X11 (FreeCAD reads
   `FREECAD_QT_QPA_PLATFORM`, not `QT_QPA_PLATFORM`; RawTherapee, the GTK hook of linuxdeploy); a toolkit that has only X11 (Cryptomator and
   Opal, JavaFX; Vision, Avalonia); Xournal++ (its start script sets `GDK_BACKEND=x11`). Cura, ScreenCloud and Thorium: cause not
@@ -175,11 +176,13 @@ Known limits:
   Launcher. For them the isolation of abstract sockets is off (PANPAK-FORMAT.md §9). Cura loads its own copy through its `AppRun`
   (appimage-builder puts the folders of the app first in `LD_LIBRARY_PATH`) and reaches the X server by its abstract socket, as native;
   with the rule it starts on both systems.
-- **LibreOffice 26.8** exits with 81 at its first start, native from its `AppRun` too (it asks to be started again, and the second start
-  stays open): the conversion does as the AppImage. A note for those who publish the AppImage: the first start of the profile restarts
+- **LibreOffice 26.8** is not alive after 30 s, native from its `AppRun` too on Bluefin (on Silverblue the native one stops on the
+  missing FUSE 2): the conversion does as the AppImage. With the start of #231 (its program, not the `AppRun`) it opened its window. An
+  earlier measure saw its first start exit with 81 and ask to be started again (CHANGELOG); this measure records no exit code. A note for those who publish the AppImage: the first start of the profile restarts
   itself through the `AppRun`, which a desktop entry does not do again.
-- **Xournal++ 1.3** dies on Bluefin with an error of uim, the input method library it carries, native and in Panpak; on Silverblue it
-  opens its X11 window in both (in a prototype run it had died there twice). Cause not found.
+- **Xournal++ 1.3** dies on Bluefin with an error of uim, the input method library it carries, native and in Panpak. On Silverblue it
+  opened its X11 window in both here, but of the four runs there in Panpak (#231, two prototypes, this one) two died and two opened a
+  window: not stable, one try each. Cause not found.
 - **KeePassXC** on Silverblue: the native AppImage does not start and the conversion is refused, for the same cause (`libcrypto.so.3` is
   not on the system).
 - **Built packages**: rofi (with and without the network) and GNOME Text Editor with `GDK_BACKEND=x11` open their X11 window with the
