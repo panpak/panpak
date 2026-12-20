@@ -132,6 +132,26 @@ pub const TOOLKITS: &[Toolkit] = &[
 /// first and X11 after, as for converted apps (docs/SOURCE-BUILD.md); without `x11` the app has only the Wayland plugins.
 const QT_X11_PLUGIN: &str = "libqxcb.so";
 
+/// The OpenGL integrations of the X11 plugin (GLX and EGL): without them an app that draws with OpenGL on X11 (Qt Quick, `QOpenGLWidget`) has no
+/// GL context. Collected with the X11 plugin, never without it.
+const QT_X11_GL: (&str, &str, &[&str]) = (
+    qt!("xcbglintegrations"),
+    "plugins/xcbglintegrations",
+    &["*.so"],
+);
+
+/// The plugin categories that only an app with `x11` gets, after those of the toolkit.
+fn x11_categories(
+    tk: &Toolkit,
+    x11: bool,
+) -> Vec<(&'static str, &'static str, &'static [&'static str])> {
+    if x11 && tk.name == "qt6" {
+        vec![QT_X11_GL]
+    } else {
+        Vec::new()
+    }
+}
+
 /// True when the recipe gives the app the `x11` permission.
 fn wants_x11(r: &Recipe) -> bool {
     r.permissions.as_ref().and_then(|p| p.x11) == Some(true)
@@ -829,7 +849,7 @@ pub fn collect(i: &Inputs) -> Result<Collected> {
     let image = panpak_core::treefs::Tree::open_in_root(i.root)?;
     let mut seeds_extra: Vec<PathBuf> = Vec::new();
     let x11 = wants_x11(r);
-    for (from, to, pats) in tk.plugins {
+    for (from, to, pats) in tk.plugins.iter().copied().chain(x11_categories(tk, x11)) {
         let pats = plugin_patterns(tk, to, pats, x11);
         seeds_extra.extend(copy_plugins(&image, from, &pats, i.tree, &i.tree.join(to))?);
     }
@@ -1646,6 +1666,16 @@ mod tests {
         assert_eq!(plugin_patterns(qt, to2, pats2, true), pats2.to_vec());
         let gtk = toolkit("gtk4").unwrap();
         assert_eq!(toolkit_env(gtk, true).get("QT_QPA_PLATFORM"), None);
+        // The OpenGL integrations of the X11 plugin come with it, for Qt only.
+        let extra = x11_categories(qt, true);
+        assert_eq!(extra.len(), 1);
+        assert_eq!(extra[0].1, "plugins/xcbglintegrations");
+        assert!(extra[0].0.ends_with("qt6/plugins/xcbglintegrations"));
+        assert!(extra[0]
+            .2
+            .iter()
+            .any(|g| glob(g, "libqxcb-glx-integration.so")));
+        assert!(x11_categories(gtk, true).is_empty());
     }
 
     #[test]
@@ -1664,6 +1694,7 @@ mod tests {
                 .map(String::as_str),
             Some("wayland")
         );
+        assert!(x11_categories(qt, false).is_empty());
     }
 
     #[test]

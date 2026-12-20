@@ -4,8 +4,8 @@
 
 - **A Qt app built from source with `x11` has the X11 plugin.** `collect` took only the Wayland platform plugins, so a Qt app with
   `permissions.x11` that ended up on X11 aborted (qBittorrent with `QT_QPA_PLATFORM=xcb`, 2026-12-19). With `x11` it now takes `libqxcb.so`
-  too, refuses a build that links Qt without it, and sets `QT_QPA_PLATFORM=wayland;xcb`, as for converted apps. Without `x11` nothing
-  changes (docs/SOURCE-BUILD.md).
+  and its OpenGL integrations (`plugins/xcbglintegrations`) too, refuses a build that links Qt without it, and sets
+  `QT_QPA_PLATFORM=wayland;xcb`, as for converted apps. Without `x11` nothing changes (docs/SOURCE-BUILD.md).
 
 - **A conversion runs as its AppImage runs** (PANPAK-FORMAT.md §7.9, §9; THREAT-MODEL.md §3, KL-1).
   - The start is always the `AppRun` of the AppImage, with the arguments of `Exec=` only when `Exec=` names the `AppRun`; an AppImage without
