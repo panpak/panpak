@@ -13,7 +13,7 @@ Everything happens in a scratch HOME.
   4. an entry that Panpak did not write is not replaced by `doctor --fix`;
   5. the start tells the person once: the mark `identity-told` is made at the first start that finds the problem, stays while it lasts, and goes when the entry
      is right again;
-  6. the question (a fake `zenity` in the debug build, with two extra buttons and no OK or Cancel): the first button hides the app from the menu, the second puts the
+  6. the question (a fake `zenity`, which the debug build with the feature test-fake-programs runs, with two extra buttons and no OK or Cancel): the first button hides the app from the menu, the second puts the
      entry back; a closed window, a tool that fails, no display and a display whose socket is gone write nothing; `inspect` and `doctor` still say what is wrong; nothing
      is asked when the entry is right, when there is no graphical session and no session bus, or when only the launcher is missing.
 """
@@ -30,7 +30,6 @@ DEBUG = ROOT / 'target/x86_64-unknown-linux-musl/debug'
 sys.path.insert(0, str(ROOT / 'tests'))
 import fake_programs  # noqa: E402
 fake_programs.require(DEBUG)
-sys.path.insert(0, str(ROOT / 'tests'))
 import isolation  # noqa: E402
 
 ID = 'org.example.menuhide'

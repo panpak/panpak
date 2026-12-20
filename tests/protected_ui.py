@@ -4,7 +4,7 @@
 the risk of the internet), the question of a program of the terminal, the menu action, and the actions that a front end of its own would call.
 
 Usage: python3 tests/protected_ui.py [work-directory]
-Build the debug binaries first (cargo build -p panpak -p panpak-stub --target x86_64-unknown-linux-musl): the tools that `panpak` calls (`zenity`,
+Build the debug binaries first, with the feature that reads fake programs (`fake_programs.DEBUG_BUILD`): the tools that `panpak` calls (`zenity`,
 `notify-send`) are looked for in `PANPAK_TEST_TOOLS_DIR` in a build for the tests (tests/fake_programs.py), where this script puts fakes that record what they are asked and answer as told. The
 notification service is a fake too (PyGObject owns `org.freedesktop.Notifications` on a private bus, records `Notify` and sends `ActionInvoked` when told).
 Everything runs in an isolated HOME. An update is made ready with `panpak update --stage` from a local server.
@@ -34,7 +34,6 @@ BIN = ROOT / 'target/x86_64-unknown-linux-musl/debug'
 sys.path.insert(0, str(ROOT / 'tests'))
 import fake_programs  # noqa: E402
 fake_programs.require(BIN)
-sys.path.insert(0, str(ROOT / 'tests'))
 import isolation  # noqa: E402
 
 ID = 'org.example.prui'

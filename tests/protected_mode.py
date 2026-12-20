@@ -3,7 +3,7 @@
 """End-to-end test of protected mode (PANPAK-FORMAT.md 3.1.10): an installed version below the floor its author set.
 
 Usage: python3 tests/protected_mode.py [work-directory]
-Build release first (cargo build --release --target x86_64-unknown-linux-musl).
+Build the release for the tests first, with the feature that reads fake programs (`fake_programs.RELEASE_BUILD`).
 Everything runs in an isolated HOME inside the work directory (see tests/isolation.py). The app asks for the network (a TCP port where this script
 listens, and one of its own to listen on) and for `exec_written`. It reports what it can do (TCP to the host, a server on its own loopback, a program it
 wrote), and it sends a UDP datagram, a DNS query and an IPv6 datagram to sockets of this script, and asks to open an address (a fake `xdg-open` records it):

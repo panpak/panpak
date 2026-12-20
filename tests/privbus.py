@@ -4,7 +4,7 @@
 
 Usage: python3 tests/privbus.py [work-directory]
        python3 tests/privbus.py --rawlat out.csv [work-directory]   (only the round trip of a Ping, with and without the layer; see docs/PRIVATE-BUS.md)
-Build release first (cargo build --release --target x86_64-unknown-linux-musl). Everything runs in a private session (tests/dbus_lab.py): a bus of
+Build the release for the tests first, with the feature that reads fake programs (`fake_programs.RELEASE_BUILD`). Everything runs in a private session (tests/dbus_lab.py): a bus of
 its own, the real xdg-desktop-portal, a fake backend, an isolated HOME. The only thing outside is the transient systemd scope of each start.
 
 Regression tests of the findings of docs/SOURCE-BUILD.md section 4 and docs/PRIVATE-BUS.md:

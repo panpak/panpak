@@ -217,6 +217,10 @@ jobs:
           PACKAGES: ${{ matrix.packages }}
         # Under the runner with the canary: a test that reaches the session bus fails the run (tests/bus_guard.py).
         run: python3 tests/with_timeout.py 600 cargo test --locked --no-fail-fast --target x86_64-unknown-linux-musl $PACKAGES
+      - name: The folder of fake programs is refused unless only its user can change it (the unit test of hostprog with the feature for the tests)
+        if: ${{ matrix.shard == 'unit' }}
+        timeout-minutes: 12
+        run: python3 tests/with_timeout.py 600 cargo test --locked --target x86_64-unknown-linux-musl -p panpak-core --features test-fake-programs --lib hostprog
       - name: Protected mode, the way it is shown (the notification and its button, the windows, the questions of the terminal; fakes of the tools and the service)
         if: ${{ matrix.shard == 'scripts' }}
         timeout-minutes: 3
