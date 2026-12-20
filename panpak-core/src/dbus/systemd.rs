@@ -258,8 +258,8 @@ pub fn start_service(
     Ok(())
 }
 
-/// Is the user's systemd on this bus (`NameHasOwner` of `org.freedesktop.systemd1`, which the bus daemon itself answers)? A session bus of its
-/// own, as `dbus-launch` makes, has none.
+/// Is the user's systemd on this bus (`NameHasOwner` of `org.freedesktop.systemd1`, which the bus daemon itself answers)? A bus that a system
+/// without systemd starts has none.
 pub fn manager_on_bus(conn: &mut Connection) -> Result<bool> {
     let r = conn.call(
         "org.freedesktop.DBus",

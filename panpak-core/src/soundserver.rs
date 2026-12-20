@@ -107,15 +107,23 @@ fn same_mount_ns(pid: u32, own: &Path) -> bool {
     std::fs::read_link(format!("/proc/{pid}/ns/mnt")).is_ok_and(|ns| ns == own)
 }
 
-/// Is the user's systemd on the bus of the runtime folder `rt`? `Some(false)` when there is no bus, or when the bus daemon says that nobody
-/// has the name of systemd (a session bus of its own, as `dbus-launch` makes): no user systemd, by design. `None` when the bus did not answer.
+/// The private socket that the user's systemd makes in its runtime folder when it starts, before it has a bus.
+fn systemd_private(rt: &Path) -> bool {
+    rt.join("systemd/private").exists()
+}
+
+/// Is there a user systemd for the runtime folder `rt`? `Some(false)` only when it has no `systemd/private` and either no bus or a bus
+/// where the bus daemon says that nobody has the name of systemd (a system without systemd that starts a bus there): no user systemd, by
+/// design. With `systemd/private`, systemd is there even when it is not on the bus yet (at login it takes its name after the bus answers).
+/// `None` when the bus did not answer.
 pub fn user_systemd(rt: &Path) -> Option<bool> {
     let bus = rt.join("bus");
     if !bus.exists() {
-        return Some(false);
+        return Some(systemd_private(rt));
     }
     let mut c = crate::dbus::Connection::open(&bus, Duration::from_secs(2)).ok()?;
-    crate::dbus::manager_on_bus(&mut c).ok()
+    let on_bus = crate::dbus::manager_on_bus(&mut c).ok()?;
+    Some(on_bus || systemd_private(rt))
 }
 
 /// Does the user's systemd have `pipewire-pulse.socket` listening? A question only: nothing is started. `Some(false)` when there is no user
@@ -127,13 +135,19 @@ fn socket_unit_listening() -> Option<bool> {
     else {
         return Some(false);
     };
+    socket_unit_listening_in(&rt)
+}
+
+/// `socket_unit_listening` for the runtime folder `rt`.
+fn socket_unit_listening_in(rt: &Path) -> Option<bool> {
+    // Without its bus or its name on the bus, a systemd that is there (`systemd/private`) cannot say: not known.
     let bus = rt.join("bus");
     if !bus.exists() {
-        return Some(false);
+        return (!systemd_private(rt)).then_some(false);
     }
     let mut c = crate::dbus::Connection::open(&bus, Duration::from_secs(2)).ok()?;
     if !crate::dbus::manager_on_bus(&mut c).ok()? {
-        return Some(false);
+        return (!systemd_private(rt)).then_some(false);
     }
     crate::dbus::unit_active_state(&mut c, SESSION_SOCKET_UNIT)
         .ok()
@@ -1110,7 +1124,11 @@ fn ensure(
     }
     let bus = runtime_dir.join("bus");
     if !bus.exists() {
-        return Err(NotUsed::NoSystemd);
+        return Err(if systemd_private(runtime_dir) {
+            NotUsed::Failed("the user's systemd has no bus yet".into())
+        } else {
+            NotUsed::NoSystemd
+        });
     }
     let exe = pipewire_program().ok_or(NotUsed::NoPipewire)?;
     let pw_config = pw_config_here().ok_or(NotUsed::NoPwConfig)?;
@@ -1126,9 +1144,15 @@ fn ensure(
             crate::err_text(&e)
         ))
     })?;
-    // A session bus without the user's systemd (dbus-launch): nothing can start the server, so the socket of the session, by design.
+    // A bus without the user's systemd (a system without systemd that starts a bus there): nothing can start the server, so the socket of
+    // the session, by design. A systemd that is there (`systemd/private`) and not on the bus yet is not ready.
     match crate::dbus::manager_on_bus(&mut conn) {
         Ok(true) => {}
+        Ok(false) if systemd_private(runtime_dir) => {
+            return Err(NotUsed::Failed(
+                "the user's systemd is not on its bus yet".into(),
+            ))
+        }
         Ok(false) => return Err(NotUsed::NoSystemd),
         Err(e) => {
             return Err(NotUsed::Failed(format!(
@@ -1285,7 +1309,7 @@ pub fn doctor_lines() -> Vec<String> {
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
         .and_then(|rt| user_systemd(&rt))
-        == Some(true);
+        != Some(false);
     lines(
         find_server(),
         systemd,
@@ -1941,7 +1965,7 @@ mod tests {
         };
         let d = scratch("dbuslaunch");
         fake_sound_programs(&d);
-        // A bus of its own, as dbus-launch makes: the bus daemon answers, and nobody has the name of systemd.
+        // A bus with no user systemd (a system without systemd that starts a bus here): the bus daemon answers, and nobody has the name.
         let mut child = std::process::Command::new(bin)
             .args(["--nofork", "--config-file", conf, "--address"])
             .arg(format!("unix:path={}", d.join("bus").display()))
@@ -1959,6 +1983,25 @@ mod tests {
         assert_eq!(sound_state(Some(d.as_path())), Sound::Session);
         expected(
             |e| *e == NotUsed::NoSystemd,
+            ensure_server(d.as_path(), || Ok(pw(Some(1611)))),
+        );
+        // With `systemd/private`, systemd is there and not on its bus yet (login): not ready, never the socket of the session.
+        std::fs::create_dir_all(d.join("systemd")).unwrap();
+        std::fs::write(d.join("systemd/private"), "").unwrap();
+        assert_eq!(user_systemd(d.as_path()), Some(true));
+        assert_eq!(socket_unit_listening_in(d.as_path()), None);
+        expected(
+            |e| matches!(e, NotUsed::Failed(w) if w.contains("not on its bus yet")),
+            ensure_server(d.as_path(), || Ok(pw(Some(1611)))),
+        );
+        let _ = child.kill();
+        let _ = child.wait();
+        // And without the bus at all.
+        std::fs::remove_file(d.join("bus")).unwrap();
+        assert_eq!(user_systemd(d.as_path()), Some(true));
+        assert_eq!(socket_unit_listening_in(d.as_path()), None);
+        expected(
+            |e| matches!(e, NotUsed::Failed(w) if w.contains("has no bus yet")),
             ensure_server(d.as_path(), || Ok(pw(Some(1611)))),
         );
         let _ = child.kill();

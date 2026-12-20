@@ -2826,7 +2826,8 @@ daemon at the first connection, that connection starts it). The runtime knows th
 of that name of the user in the runtime's own mount namespace (an app in the view runs in another one, so it cannot pass for it), or, when no PulseAudio runs, by `pipewire-pulse.socket` listening in the user's systemd (pipewire-pulse often waits for its
 first client: the runtime asks, and starts nothing). It runs `pipewire` and `pw-config` of the system, found as every program that Panpak
 runs outside the sandbox (THREAT-MODEL.md §2.7), never the program of a running process or one found in `PATH`. When the sound server of the session
-is PulseAudio, the user's systemd is not on the bus, `pipewire` is not among the programs of the system, or `pw-config` is not installed (PipeWire before 0.3.70, which only systems with a
+is PulseAudio, there is no user systemd (no `$XDG_RUNTIME_DIR/systemd/private`, which it makes when it starts, and no bus there or
+nobody with the name of systemd on it; with `systemd/private` the server is expected, also at login before systemd is on its bus), `pipewire` is not among the programs of the system, or `pw-config` is not installed (PipeWire before 0.3.70, which only systems with a
 glibc older than the one Panpak needs have, or a distribution that ships it in a package of tools, `pipewire-utils` on Fedora), the app gets
 the socket of the session, and `panpak doctor` says so. `inspect` explains the row of `audio` for what the app gets there: the socket of the
 session, the server of Panpak with module loading open, or with module loading off (`install` shows the rows without their

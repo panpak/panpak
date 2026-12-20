@@ -1238,7 +1238,8 @@ Status of the project: pre-beta.
   - below PipeWire 1.1.81 (Ubuntu 24.04 has 1.0.5) the clients of the server of Panpak can still make it load modules, with what they can
     do above; among them `module-native-protocol-tcp` with `auth-anonymous`, a TCP listener whose clients have the access `unrestricted`
     (read in 1.0.5), so an app with the network can connect to it and change the volume and the output of other apps as on the socket of
-    the session; with PulseAudio, when the user's systemd is not on the bus, or when `pw-config` is not installed, the app has the socket of
+    the session; with PulseAudio, when there is no user systemd (no
+    `$XDG_RUNTIME_DIR/systemd/private`, and nobody with the name of systemd on the bus, if there is one), or when `pw-config` is not installed, the app has the socket of
     the session. `pw-config` came with PipeWire 0.3.70; Debian, Ubuntu, Arch and openSUSE install it with PipeWire, Fedora ships it in
     `pipewire-utils`, which `pipewire-pulseaudio` does not pull in, but Fedora Workstation, Silverblue and Kinoite 45, Bluefin, Aurora
     and Bazzite have it in their images (read in the comps file of Fedora 45 and in the images, and seen on Silverblue 45 and Bluefin,
