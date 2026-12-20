@@ -27,7 +27,7 @@
   - A start whose server is not ready never has the socket of the session, also when the user's systemd does not answer. Only one start
     at a time waits for the server (a lock in its folder): about two seconds for the question to systemd, five for its bus, ten for
     `pw-config` and five for the socket (each a limit on one step); after that the app starts with the folder of the socket in the view,
-    where the socket appears when the server answers, and one process of the runtime keeps starting it for about a minute. Once the first
+    where the socket appears when the server answers, and one process of the runtime keeps starting it for about a minute after the last app that came. Once the first
     start has made the folder of the server, a start while either is at work does not wait. If the server does not answer by then, each
     app that started meanwhile gets a notification that it has no sound, and `doctor` shows it until the app starts again; when the
     server answers before that, their list and notes go.

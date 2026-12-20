@@ -2815,7 +2815,8 @@ not the socket of the session:
   process that waits (below) alive, does not wait and asks the system nothing. A check of the socket does not wait (a server whose queue of connections is full counts as not answering). A start whose server is
   not ready then never gets the socket of the session, also when the user's systemd did not answer whether `pipewire-pulse.socket` listens:
   the view shows the folder of the socket all the same, where the socket appears when the server answers, and the runtime says so on the
-  standard error. One process of the runtime a session keeps starting the server for about a minute; if it does not answer by then, each
+  standard error. One process of the runtime a session keeps starting the server for about a minute after its start and after the last app that
+  came meanwhile; if it does not answer by then, each
   app that started meanwhile gets a notification of the desktop that it has no sound and that a new start tries again, and `panpak doctor`
   shows it for the app until its next start; when the server answers before the process gives up, the list of those apps and their notes go. When the folder itself cannot be made, the app has no sound at all for that start, and
   the user is told the same way.

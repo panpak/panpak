@@ -1897,7 +1897,7 @@ fn sound_late(note: &Path, why: &str, name: &str) {
 }
 
 /// `panpak-stub --panpak-sound-wait <runtime dir>`: tries to have the sound server of Panpak until it answers or `soundserver::LATE_WAIT` has
-/// passed, then tells the apps that started meanwhile (`soundserver::take_late_apps`): a note for doctor and a notification for each. One such
+/// passed since its start and since the last app that came late, then tells the apps that started meanwhile (`soundserver::take_late_apps`): a note for doctor and a notification for each. One such
 /// process a session (`soundserver::WAITING_LOCK`); a second one leaves at once.
 fn sound_wait_main(args: &[String]) -> Result<()> {
     use panpak_core::soundserver as ss;
@@ -1943,7 +1943,8 @@ fn sound_wait_main(args: &[String]) -> Result<()> {
             // The sound of the session changed meanwhile (pipewire-pulse restarting, for example): try again until the end.
             Err(other) => why = other.text(),
         }
-        if std::time::Instant::now() >= until {
+        // An app that came late gets its own minute: the end moves while apps keep coming.
+        if std::time::Instant::now() >= until && !ss::late_app_added_within(rt, ss::LATE_WAIT) {
             for (id, name) in ss::take_late_apps(rt) {
                 sound_late(&ss::late_note(rt, &id), &why, &name);
             }

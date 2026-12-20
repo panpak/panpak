@@ -1244,7 +1244,7 @@ Status of the project: pre-beta.
     and Bazzite have it in their images (read in the comps file of Fedora 45 and in the images, and seen on Silverblue 45 and Bluefin,
     2026-12-20);
   - a start whose server is not ready, or whose user systemd does not answer, has no sound until the server answers, never the socket of
-    the session: the view shows the folder of the socket, one process of the runtime keeps starting the server for about a minute, then
+    the session: the view shows the folder of the socket, one process of the runtime keeps starting the server for about a minute after the last such start, then
     tells each app that started meanwhile that it has no sound; one start at a time waits for the server before the app starts (about 22
     seconds at most, each step with its own limit), and a start while it or that process is at work does not wait;
   - an app that keeps its connection open does not always find the server again after a crash: Chromium did not, and it did not with the

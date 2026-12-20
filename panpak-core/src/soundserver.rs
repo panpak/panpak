@@ -993,6 +993,16 @@ pub fn add_late_app(runtime_dir: &Path, app_id: &str, name: &str) -> Result<(), 
         .map_err(|e| format!("{}: {e}", path.display()))
 }
 
+/// Did an app add itself to `LATE_APPS` less than `within` ago? The process that waits gives each app that much time from its start, so a
+/// start that comes just before it would give up still gets a full try.
+pub fn late_app_added_within(runtime_dir: &Path, within: Duration) -> bool {
+    std::fs::symlink_metadata(sound_paths(runtime_dir).state_dir.join(LATE_APPS))
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.elapsed().ok())
+        .is_some_and(|age| age < within)
+}
+
 /// The apps of `LATE_APPS` (id and name, each id once, in their order), and the file removed. The file is first renamed, so that a line
 /// added meanwhile starts a new list; at most `LATE_APPS_MAX` bytes are read, and text that is not UTF-8 is read as well as it can be.
 pub fn take_late_apps(runtime_dir: &Path) -> Vec<(String, String)> {
@@ -1932,7 +1942,10 @@ mod tests {
         let d = scratch("late");
         make_dirs(d.as_path()).unwrap();
         assert!(take_late_apps(d.as_path()).is_empty());
+        assert!(!late_app_added_within(d.as_path(), LATE_WAIT));
         add_late_app(d.as_path(), "org.example.A", "App\tA\nnew line").unwrap();
+        assert!(late_app_added_within(d.as_path(), LATE_WAIT));
+        assert!(!late_app_added_within(d.as_path(), Duration::ZERO));
         add_late_app(d.as_path(), "org.example.B", "App B").unwrap();
         add_late_app(d.as_path(), "org.example.A", "App A again").unwrap();
         assert_eq!(
