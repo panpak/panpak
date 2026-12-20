@@ -2780,8 +2780,8 @@ KL-30). In the view, when the sound server of the session is pipewire-pulse and 
 with `audio` MUST get instead the socket of a sound server of Panpak, and not the socket of the session:
 
 - one server for the session, a second pipewire-pulse started by the first app with `audio` as the transient service `panpak-sound.service`
-  of the user's systemd (the name keeps it to one; systemd restarts it after a failure, at most five times a minute). It runs the program of
-  the pipewire-pulse of the session (`/proc/<pid>/exe`, else `/usr/bin/pipewire`) with a configuration of its own;
+  of the user's systemd (the name keeps it to one; systemd restarts it after a failure, at most five times a minute), with a configuration of
+  its own;
 - its configuration is written by the runtime at each start, in `$XDG_RUNTIME_DIR/panpak-sound/state/` (mode 0700, with its pid file): the
   client modules of the `pipewire-pulse.conf` that PipeWire ships, no command (`pulse.cmd` empty, so no output, input or module of its
   own), no name on the bus, one socket, `$XDG_RUNTIME_DIR/panpak-sound/socket/native`, whose clients have the access `restricted` (the
@@ -2794,8 +2794,12 @@ with `audio` MUST get instead the socket of a sound server of Panpak, and not th
 - a start waits for the socket for at most one second. When it does not answer, the app gets the socket of the session as before, the
   runtime says so on the standard error, and `panpak doctor` shows it for the app until a later start has the server.
 
-When the sound server of the session is PulseAudio, or the user's systemd is not on the bus, the app gets the socket of the session, and
-`panpak doctor` says so.
+The server of Panpak talks only to the PipeWire daemon of the session, through its socket `pipewire-0` (where the user's systemd starts the
+daemon at the first connection, that connection starts it). The runtime knows that the sound of the session is pipewire-pulse by a process
+of that name, or, when no PulseAudio runs, by `pipewire-pulse.socket` listening in the user's systemd (pipewire-pulse often waits for its
+first client: the runtime asks, and starts nothing). It runs the program of the user's PipeWire daemon (`/proc/<pid>/exe`), else the one of
+pipewire-pulse, else `pipewire` found in `PATH`. When the sound server of the session is
+PulseAudio, or the user's systemd is not on the bus, the app gets the socket of the session, and `panpak doctor` says so.
 `sockets_allow` is accepted when at least one of Landlock V9 and the view is available. An entry of `sockets_allow` MUST name a socket
 itself: the runtime puts an entry in the view and gives it a Landlock rule only when its last part, not followed if it is a link, is a
 socket. A folder (which would open every socket under it), a link or a file is left out with a warning, and the app does not get it. In the view the

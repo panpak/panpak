@@ -215,6 +215,52 @@ pub fn start_service(
     Ok(())
 }
 
+/// The name systemd gives the error of a unit that is not loaded.
+pub const NO_SUCH_UNIT: &str = "org.freedesktop.systemd1.NoSuchUnit";
+
+/// The `ActiveState` of the loaded unit `unit` ("active", "inactive", "failed", ...); None when no unit of that name is loaded.
+pub fn unit_active_state(conn: &mut Connection, unit: &str) -> Result<Option<String>> {
+    let r = conn.call(
+        "org.freedesktop.systemd1",
+        "/org/freedesktop/systemd1",
+        "org.freedesktop.systemd1.Manager",
+        "GetUnit",
+        vec![Value::str(unit)],
+        vec![],
+    );
+    let path = match r {
+        Ok(r) => match r.body.first() {
+            Some(Value::Path(p)) => p.clone(),
+            _ => bail!("GetUnit: unexpected reply"),
+        },
+        Err(e)
+            if e.downcast_ref::<super::DbusError>()
+                .is_some_and(|d| d.name == NO_SUCH_UNIT) =>
+        {
+            return Ok(None)
+        }
+        Err(e) => return Err(e),
+    };
+    let r = conn.call(
+        "org.freedesktop.systemd1",
+        &path,
+        "org.freedesktop.DBus.Properties",
+        "Get",
+        vec![
+            Value::str("org.freedesktop.systemd1.Unit"),
+            Value::str("ActiveState"),
+        ],
+        vec![],
+    )?;
+    match r.body.first() {
+        Some(Value::Variant(v)) => match v.as_ref() {
+            Value::Str(s) => Ok(Some(s.clone())),
+            _ => bail!("ActiveState: unexpected type"),
+        },
+        _ => bail!("ActiveState: unexpected reply"),
+    }
+}
+
 /// Move the processes `pids` into the cgroup of the active unit `unit` (`AttachProcessesToUnit`; an older manager answers that the method is unknown). The
 /// user's systemd accepts it only for a unit with `Delegate=yes` and processes of the same user.
 pub fn attach_processes(conn: &mut Connection, unit: &str, pids: &[u32]) -> Result<()> {

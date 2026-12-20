@@ -26,7 +26,7 @@ pub use rules::{
 };
 pub use systemd::{
     attach_processes, grant_document, portal_id_from_unit, scope_name, start_scope, start_service,
-    DocumentGrant, UNIT_EXISTS,
+    unit_active_state, DocumentGrant, NO_SUCH_UNIT, UNIT_EXISTS,
 };
 pub use wire::{
     check_elem, check_signature, check_single, encode_message, encode_with_body, message_len,

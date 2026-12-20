@@ -6,22 +6,20 @@
 //! pipewire-pulse, one for the session, started by the first app with `audio` as a transient unit of the user's systemd, with one socket
 //! whose clients have the access `restricted` (the one of a Flatpak app), no command of its own and, from PipeWire 1.1.81, no module
 //! loading. Nothing is written in the configuration of the user or of the system. Doctor does not read that configuration either: it names
-//! the server it finds among the processes of the user and reads the version of PipeWire from the name of the loaded libpipewire. It reads
-//! only `/proc` and runs no program of the sound server.
+//! the server of the session (by its processes, or by the socket unit of pipewire-pulse in the user's systemd) and reads the version of
+//! PipeWire from the name of the libpipewire that the PipeWire processes of the user load. It reads `/proc`, asks systemd, and starts nothing.
 
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-/// The sound server found among the processes of the user, by name.
+/// The sound server of the session (`find_server`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Server {
-    /// pipewire-pulse; `version` is the code of its libpipewire (major * 1000 + minor * 100 + micro, as in the file name
-    /// `libpipewire-0.3.so.0.<code>.0`, from meson.build of PipeWire), when it could be read.
+    /// pipewire-pulse; `version` is the code of the libpipewire of the user's PipeWire processes (major * 1000 + minor * 100 + micro, as in the
+    /// file name `libpipewire-0.3.so.0.<code>.0`, from meson.build of PipeWire), when it could be read.
     PipewirePulse {
         version: Option<u32>,
-        /// The process: the server of Panpak runs the same program (`/proc/<pid>/exe`).
-        pid: u32,
     },
     PulseAudio,
 }
@@ -52,11 +50,23 @@ pub fn libpipewire_code(maps: &str) -> Option<u32> {
     })
 }
 
-/// The first process of this user named `pipewire-pulse`, or else `pulseaudio`, found in `/proc`.
-pub fn find_server() -> Option<Server> {
+/// The processes of this user that tell the sound server of the session and the program of PipeWire: the first of each name.
+#[derive(Debug, Default)]
+struct Processes {
+    pipewire_pulse: Option<u32>,
+    pulseaudio: bool,
+    pipewire: Option<u32>,
+    wireplumber: Option<u32>,
+}
+
+fn user_processes() -> Processes {
+    let mut out = Processes::default();
+    // SAFETY: getuid cannot fail.
     let uid = unsafe { libc::getuid() };
-    let (mut pw, mut pulse) = (None, false);
-    for entry in std::fs::read_dir("/proc").ok()?.flatten() {
+    let Ok(dir) = std::fs::read_dir("/proc") else {
+        return out;
+    };
+    for entry in dir.flatten() {
         let Some(pid) = entry
             .file_name()
             .to_str()
@@ -68,29 +78,93 @@ pub fn find_server() -> Option<Server> {
         let Ok(meta) = std::fs::metadata(&dir) else {
             continue;
         };
-        if std::os::unix::fs::MetadataExt::uid(&meta) != uid {
+        if meta.uid() != uid {
             continue;
         }
         let Ok(comm) = std::fs::read_to_string(dir.join("comm")) else {
             continue;
         };
+        let first = |slot: &mut Option<u32>| *slot = slot.or(Some(pid));
         match comm.trim_end() {
-            "pipewire-pulse" if pw.is_none() => pw = Some(pid),
-            "pulseaudio" => pulse = true,
+            "pipewire-pulse" => first(&mut out.pipewire_pulse),
+            "pulseaudio" => out.pulseaudio = true,
+            "pipewire" => first(&mut out.pipewire),
+            "wireplumber" => first(&mut out.wireplumber),
             _ => {}
         }
     }
-    match pw {
-        Some(pid) => Some(Server::PipewirePulse {
-            version: std::fs::read_to_string(format!("/proc/{pid}/maps"))
-                .ok()
-                .as_deref()
-                .and_then(libpipewire_code),
-            pid,
-        }),
-        None if pulse => Some(Server::PulseAudio),
-        None => None,
+    out
+}
+
+/// Does the user's systemd have `pipewire-pulse.socket` listening? A question only: nothing is started.
+fn socket_unit_listening() -> bool {
+    let Some(rt) = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+    else {
+        return false;
+    };
+    let bus = rt.join("bus");
+    if !bus.exists() {
+        return false;
     }
+    crate::dbus::Connection::open(&bus, Duration::from_secs(2))
+        .and_then(|mut c| crate::dbus::unit_active_state(&mut c, SESSION_SOCKET_UNIT))
+        .is_ok_and(|s| s.as_deref() == Some("active"))
+}
+
+/// The socket unit of the user's systemd that starts pipewire-pulse at the first connection to the PulseAudio socket.
+pub const SESSION_SOCKET_UNIT: &str = "pipewire-pulse.socket";
+
+/// The sound server of the session: pipewire-pulse when a process of this user has that name, or when no PulseAudio runs and the user's systemd
+/// has `pipewire-pulse.socket` listening (pipewire-pulse often waits for its first client; it is not started here); else PulseAudio when a
+/// process of that name runs. The version of PipeWire comes from the libpipewire loaded by any PipeWire process of the user.
+pub fn find_server() -> Option<Server> {
+    from_processes(&user_processes(), socket_unit_listening, |pid| {
+        std::fs::read_to_string(format!("/proc/{pid}/maps"))
+            .ok()
+            .as_deref()
+            .and_then(libpipewire_code)
+    })
+}
+
+fn from_processes(
+    p: &Processes,
+    listening: impl FnOnce() -> bool,
+    version_of: impl Fn(u32) -> Option<u32>,
+) -> Option<Server> {
+    if p.pipewire_pulse.is_some() || (!p.pulseaudio && listening()) {
+        let version = [p.pipewire_pulse, p.pipewire, p.wireplumber]
+            .into_iter()
+            .flatten()
+            .find_map(version_of);
+        Some(Server::PipewirePulse { version })
+    } else if p.pulseaudio {
+        Some(Server::PulseAudio)
+    } else {
+        None
+    }
+}
+
+/// The program that runs the server of Panpak: the one of the user's PipeWire daemon (`pipewire`), else of pipewire-pulse (a name of the same
+/// program), else `pipewire` found in `PATH`.
+fn pipewire_program(p: &Processes) -> Option<PathBuf> {
+    let file = |e: PathBuf| e.is_absolute() && e.is_file();
+    [p.pipewire, p.pipewire_pulse]
+        .into_iter()
+        .flatten()
+        .filter_map(|pid| std::fs::read_link(format!("/proc/{pid}/exe")).ok())
+        .find(|e| file(e.clone()))
+        .or_else(|| {
+            std::env::var_os("PATH").and_then(|path| {
+                std::env::split_paths(&path)
+                    .filter(|d| d.is_absolute())
+                    .map(|d| d.join("pipewire"))
+                    .find(|e| {
+                        std::fs::metadata(e).is_ok_and(|m| m.is_file() && m.mode() & 0o111 != 0)
+                    })
+            })
+        })
 }
 
 /// The folder of the server of Panpak in the runtime folder of the user.
@@ -246,19 +320,28 @@ pub const START_WAIT: Duration = Duration::from_secs(1);
 /// only when it has to be started (a start that finds it running reads nothing in `/proc`).
 pub fn ensure_server(
     runtime_dir: &Path,
-    server: impl FnOnce() -> Option<Server>,
+    server: impl Fn() -> Option<Server>,
 ) -> Result<SoundPaths, NotUsed> {
     let p = sound_paths(runtime_dir);
     if answers(&p.socket) {
         return Ok(p);
     }
-    let Some(Server::PipewirePulse { pid, .. }) = server() else {
-        return Err(NotUsed::NotPipewire);
-    };
     let bus = runtime_dir.join("bus");
     if !bus.exists() {
-        return Err(NotUsed::NoSystemd);
+        return Err(match server() {
+            Some(Server::PipewirePulse { .. }) => NotUsed::NoSystemd,
+            _ => NotUsed::NotPipewire,
+        });
     }
+    let mut conn = crate::dbus::Connection::open(&bus, Duration::from_secs(5)).map_err(|e| {
+        NotUsed::Failed(format!(
+            "the bus of the user's systemd: {}",
+            crate::err_text(&e)
+        ))
+    })?;
+    let Some(Server::PipewirePulse { .. }) = server() else {
+        return Err(NotUsed::NotPipewire);
+    };
     let conf = config_text(&p.socket).ok_or_else(|| {
         NotUsed::Failed(format!(
             "the runtime folder {} cannot be written in its configuration",
@@ -269,23 +352,13 @@ pub fn ensure_server(
         own_dir(d).map_err(NotUsed::Failed)?;
     }
     write_new(&p.config, &conf).map_err(NotUsed::Failed)?;
-    // The program of the server of the session (pipewire-pulse is a name of `pipewire`), else the usual place.
-    let exe = std::fs::read_link(format!("/proc/{pid}/exe"))
-        .ok()
-        .filter(|e| e.is_absolute() && e.is_file())
-        .or_else(|| Some(PathBuf::from("/usr/bin/pipewire")).filter(|e| e.is_file()))
+    let exe = pipewire_program(&user_processes())
         .ok_or_else(|| NotUsed::Failed("the program pipewire was not found".into()))?;
     let (Some(exe), Some(config), Some(state)) =
         (exe.to_str(), p.config.to_str(), p.state_dir.to_str())
     else {
         return Err(NotUsed::Failed("a path is not text".into()));
     };
-    let mut conn = crate::dbus::Connection::open(&bus, Duration::from_secs(5)).map_err(|e| {
-        NotUsed::Failed(format!(
-            "the bus of the user's systemd: {}",
-            crate::err_text(&e)
-        ))
-    })?;
     match crate::dbus::start_service(
         &mut conn,
         SOUND_UNIT,
@@ -387,7 +460,7 @@ mod tests {
     }
 
     fn pw(version: Option<u32>) -> Option<Server> {
-        Some(Server::PipewirePulse { version, pid: 1 })
+        Some(Server::PipewirePulse { version })
     }
 
     #[test]
@@ -490,7 +563,50 @@ mod tests {
             ensure_server(d.as_path(), || pw(Some(1611))),
             Err(NotUsed::NoSystemd)
         );
+        // A bus that does not answer: the start goes on with the socket of the session, and says why.
+        std::fs::write(d.join("bus"), "").unwrap();
+        assert!(matches!(
+            ensure_server(d.as_path(), || pw(Some(1611))),
+            Err(NotUsed::Failed(_))
+        ));
+        std::fs::remove_file(d.join("bus")).unwrap();
         assert!(!d.as_path().join(SOUND_DIR).exists(), "nothing made");
+    }
+
+    #[test]
+    fn the_server_of_the_session_is_known_without_starting_it() {
+        let procs = |pp: bool, pa: bool, pw: bool| Processes {
+            pipewire_pulse: pp.then_some(10),
+            pulseaudio: pa,
+            pipewire: pw.then_some(20),
+            wireplumber: None,
+        };
+        let v = |pid: u32| (pid == 20).then_some(1611);
+        let never = || -> bool { panic!("systemd is not asked when a process tells") };
+        // A running pipewire-pulse; the version from the PipeWire daemon when pipewire-pulse gives none.
+        assert_eq!(
+            from_processes(&procs(true, false, true), never, v),
+            pw(Some(1611))
+        );
+        // pipewire-pulse waits for its first client: its socket unit listens.
+        assert_eq!(
+            from_processes(&procs(false, false, true), || true, v),
+            pw(Some(1611))
+        );
+        assert_eq!(
+            from_processes(&procs(false, false, true), || false, v),
+            None
+        );
+        // PulseAudio holds the socket: systemd is not asked.
+        assert_eq!(
+            from_processes(&procs(false, true, true), never, v),
+            Some(Server::PulseAudio)
+        );
+        // No PipeWire process to read: the version is unknown.
+        assert_eq!(
+            from_processes(&procs(false, false, false), || true, v),
+            pw(None)
+        );
     }
 
     #[test]

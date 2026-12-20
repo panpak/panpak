@@ -1205,14 +1205,14 @@ Status of the project: pre-beta.
   The row of `audio` says that the app can make the sound system add components that run outside the protection of Panpak and use the
   network for it. The list of what an app cannot do keeps "It cannot use the internet or the network." and "It cannot control your other
   apps or the services of your desktop." for an app with `audio` only where the server of Panpak turns module loading off: pipewire-pulse
-  from 1.1.81, read from the name of the loaded libpipewire, and the bus of the user's systemd, seen when `install` or `inspect` runs (a
-  start can still fall back, as above). `panpak doctor` names the sound server it finds among the processes of the user (`pipewire-pulse` or
-  `pulseaudio`): an OK line where the server of Panpak closes module loading; a NOTE where its clients can still load modules (PipeWire
+  from 1.1.81, read from the name of the libpipewire that the PipeWire processes of the user load, and the bus of the user's systemd, seen when `install` or `inspect` runs (a
+  start can still fall back, as above). `panpak doctor` names the sound server of the session (a process `pipewire-pulse` or `pulseaudio` of
+  the user, or `pipewire-pulse.socket` listening in the user's systemd, which it asks without starting anything): an OK line where the server of Panpak closes module loading; a NOTE where its clients can still load modules (PipeWire
   below 1.1.81, or a version that cannot be read), where the apps have the socket of the session (PulseAudio, no user systemd), and for each
   app whose last start fell back, with the reason. Doctor does not read the configuration of the server of the session. Where module
   loading stays open and PipeWire is below 1.6.3 it adds that the LADSPA route may be open, since a fix carried by a distribution cannot be
-  seen from the version. When no such process runs (a server started on demand that has not started yet), doctor says nothing about the
-  sound server.
+  seen from the version, which comes from the libpipewire loaded by any PipeWire process of the user. When none of these is there, doctor
+  says nothing about the sound server.
 
   To turn module loading off on the host, for pipewire-pulse a drop-in file such as
   `~/.config/pipewire/pipewire-pulse.conf.d/no-module-loading.conf` (or the same name under `/etc/pipewire/pipewire-pulse.conf.d/` for
