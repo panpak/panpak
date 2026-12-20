@@ -139,8 +139,10 @@ pub fn scope_cgroup(unit: &str) -> PathBuf {
 
 /// Can a scope be made here (`systemd-run --user`)?
 pub fn scope_available() -> bool {
-    Command::new("systemd-run")
-        .args(["--user", "--scope", "--quiet", "--collect", "--", "true"])
+    let Some(mut run) = panpak_core::hostprog::command("systemd-run") else {
+        return false;
+    };
+    run.args(["--user", "--scope", "--quiet", "--collect", "--", "true"])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status()
@@ -170,7 +172,8 @@ pub fn run_capped(
     );
     let mut cmd;
     if scoped {
-        cmd = Command::new("systemd-run");
+        cmd = panpak_core::hostprog::command("systemd-run")
+            .ok_or_else(|| anyhow::anyhow!(panpak_core::hostprog::not_found("systemd-run")))?;
         cmd.args([
             "--user",
             "--scope",

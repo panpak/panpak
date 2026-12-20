@@ -6,8 +6,10 @@
   outside the sandbox only from `/usr/bin`, `/bin`, `/usr/sbin`, `/sbin` and `/run/current-system/sw/bin`, and only when the file, after its
   links, and the folders on its way belong to root and only root can change them; never from `PATH` or from the program of a running
   process. A program installed elsewhere (`/usr/local/bin`, Homebrew, `~/.nix-profile`) is no longer used. `pipewire` and `pw-config` were
-  taken from the running PipeWire daemon or from `PATH`, `bwrap` of the builds from source, `xdg-open` of the links and `ldconfig` from `PATH`; `bwrap` of the view and
-  `xdg-dbus-proxy` were taken from fixed paths without a check of their owner. When `xdg-dbus-proxy` is missing, `doctor` now says how to
+  taken from the running PipeWire daemon or from `PATH`, `bwrap`, `git`, `systemd-run` and `chmod` of the builds from source, `xdg-open` of the links, `ldconfig`, `lpstat`,
+  `update-mime-database` and the file picker of `panpak open` (`zenity`, `kdialog`) from `PATH`; `bwrap` of the view and
+  `xdg-dbus-proxy`, `gsettings`, `systemctl`, `update-desktop-database` and the dialogs of `remove` from fixed paths without a check of
+  their owner. When `xdg-dbus-proxy` is missing, `doctor` now says how to
   install it, as for bubblewrap.
 - **Apps with `audio` get a sound server of Panpak** (PANPAK-FORMAT.md §9.2, THREAT-MODEL.md KL-30). Where the sound server of the session is
   pipewire-pulse, an app with `audio` in the view no longer has its socket: the first such app starts a second pipewire-pulse for the

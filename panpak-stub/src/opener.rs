@@ -131,14 +131,7 @@ fn user_manager_data_dirs() -> Option<String> {
 
 #[cfg(not(test))]
 fn user_manager_data_dirs_now() -> Option<String> {
-    let exe = [
-        "/usr/bin/systemctl",
-        "/bin/systemctl",
-        "/run/current-system/sw/bin/systemctl",
-    ]
-    .into_iter()
-    .find(|p| Path::new(p).exists())?;
-    let out = Command::new(exe)
+    let out = panpak_core::hostprog::command("systemctl")?
         .args(["--user", "show-environment"])
         .stdin(Stdio::null())
         .stderr(Stdio::null())

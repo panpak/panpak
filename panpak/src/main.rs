@@ -2478,7 +2478,10 @@ fn pick_host_file() -> Result<PathBuf> {
             vec!["--getopenfilename".to_string(), home_s.clone()],
         ),
     ] {
-        let out = std::process::Command::new(bin)
+        let Some(program) = crate::remove::find_tool(bin) else {
+            continue;
+        };
+        let out = std::process::Command::new(program)
             .args(&args)
             .env("HOME", &home)
             .output();
@@ -6192,7 +6195,7 @@ fn printable(b: &[u8]) -> String {
 /// The standard output of `lpstat` with these arguments, or `None` when it is not there, fails to start or takes more than 5 seconds (`-e` looks
 /// for printers on the network). `lpstat -v` with no queue fails and prints nothing: that is an empty list.
 fn lpstat_within(args: &[&str]) -> Option<String> {
-    let mut child = std::process::Command::new("lpstat")
+    let mut child = panpak_core::hostprog::command("lpstat")?
         .args(args)
         .env("LC_ALL", "C")
         .stdin(std::process::Stdio::null())
@@ -7419,23 +7422,15 @@ fn write_xdg_pin(appdir: &Path, found: &[ResolvedDir]) -> Result<()> {
     panpak_core::durable::write_file(&path, panpak_core::format_pin(&pairs).as_bytes(), 0o644)
 }
 
-/// Tell the desktop about the URL schemes of the entry (`update-desktop-database`, fixed path). A
+/// Tell the desktop about the URL schemes of the entry (`update-desktop-database` of the system, `hostprog`). A
 /// failure only means that the desktop learns about the schemes later.
 fn refresh_desktop_database(dir: &Path) {
-    for tool in [
-        "/usr/bin/update-desktop-database",
-        "/bin/update-desktop-database",
-    ] {
-        if Path::new(tool).is_file() {
-            let ok = std::process::Command::new(tool)
-                .arg(dir)
-                .output()
-                .is_ok_and(|o| o.status.success());
-            if !ok {
-                println!("NOTE: update-desktop-database failed; the URL schemes may be known to the desktop only after a new login");
-            }
-            return;
-        }
+    let Some(mut tool) = panpak_core::hostprog::command("update-desktop-database") else {
+        return;
+    };
+    let ok = tool.arg(dir).output().is_ok_and(|o| o.status.success());
+    if !ok {
+        println!("NOTE: update-desktop-database failed; the URL schemes may be known to the desktop only after a new login");
     }
 }
 
@@ -7520,13 +7515,16 @@ const MIME_XML: &str = include_str!("../../data/mime/panpak.xml");
 const MIME_MARKER: &str = "Installed by `panpak desktop-integration install`";
 const MIME_FILE: &str = "panpak.xml";
 
-/// Runs `update-mime-database` on `mime_dir`. Warns, without failing, if the
+/// Runs `update-mime-database` of the system (`hostprog`) on `mime_dir`. Warns, without failing, if the
 /// program is not installed.
 fn update_mime_database(mime_dir: &Path) -> Result<()> {
-    match std::process::Command::new("update-mime-database")
-        .arg(mime_dir)
-        .status()
-    {
+    let Some(mut tool) =
+        crate::remove::find_tool("update-mime-database").map(std::process::Command::new)
+    else {
+        eprintln!("panpak: update-mime-database not found; run it on {} to refresh the MIME database (package shared-mime-info)", mime_dir.display());
+        return Ok(());
+    };
+    match tool.arg(mime_dir).status() {
         Ok(st) if st.success() => Ok(()),
         Ok(st) => anyhow::bail!(
             "update-mime-database failed ({st}) on {}",

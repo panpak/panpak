@@ -259,6 +259,8 @@ translations of English and of the languages of the person (PANPAK-FORMAT.md §7
 A package of `debian-14` (glibc 2.43) therefore runs on Ubuntu 24.04 and AlmaLinux 10 (measured 2026-12-06 with Text Editor 51.0 and a probe:
 the family's glibc, the system's Mesa and conversion modules). Every built package needs the isolated view (`PANPAK-E2009` without it), on every
 system: on Ubuntu 24.04 that means the AppArmor profile of bubblewrap (docs/REQUIREMENTS.md).
+`panpak build` runs `bwrap`, `git`, `systemd-run` and `chmod` of the system only (THREAT-MODEL.md §2.7: `/usr/bin`, `/bin`, `/usr/sbin`, `/sbin`
+or `/run/current-system/sw/bin`, owned by root), never the ones of `PATH`: a `git` installed in `/usr/local/bin` or by Homebrew is not used.
 
 **Commands.**
 

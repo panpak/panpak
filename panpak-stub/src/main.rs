@@ -2294,15 +2294,10 @@ fn sandbox(
 /// How long the start waits for `gsettings` in total.
 const GSETTINGS_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(200);
 
-/// Where `gsettings` is looked for: system paths only, never `PATH`. The stub runs it outside
-/// the sandbox, so a program placed in a folder the user's `PATH` lists must not be picked.
-const GSETTINGS_PATHS: &[&str] = &["/usr/bin/gsettings", "/bin/gsettings"];
-
+/// `gsettings` of the system (`hostprog`, THREAT-MODEL.md §2.7), never `PATH`: the stub runs it outside the sandbox, so a program placed in a
+/// folder the user's `PATH` lists must not be picked.
 fn find_gsettings() -> Option<PathBuf> {
-    GSETTINGS_PATHS
-        .iter()
-        .map(PathBuf::from)
-        .find(|p| p.is_file())
+    panpak_core::hostprog::find("gsettings")
 }
 
 /// Variables that point an app at the user's agents; removed from every app's environment.
@@ -9630,12 +9625,9 @@ mod tests {
 
     #[test]
     fn gsettings_is_only_looked_for_in_system_paths() {
-        // The lookup reads no environment variable: the candidates are the whole input.
-        assert!(GSETTINGS_PATHS
-            .iter()
-            .all(|p| Path::new(p).is_absolute()
-                && (p.starts_with("/usr/") || p.starts_with("/bin/"))));
-        assert!(find_gsettings().is_none_or(|p| GSETTINGS_PATHS.iter().any(|g| Path::new(g) == p)));
+        // A program of root in a folder of the system (`hostprog`).
+        use std::os::unix::fs::MetadataExt;
+        assert!(find_gsettings().is_none_or(|p| fs::metadata(&p).is_ok_and(|m| m.uid() == 0)));
         // The end-to-end check, with a program planted in PATH, is in tests/app_dirs.py.
     }
 
