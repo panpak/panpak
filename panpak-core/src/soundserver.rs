@@ -786,7 +786,7 @@ pub fn compose_config(sections: &[(String, Json)], socket: &Path) -> Result<Stri
 }
 
 /// The file left in the folder of the app in the runtime folder when the server of Panpak did not answer within `LATE_WAIT` of a start, with the
-/// reason; removed when it answers. Read by doctor.
+/// reason; removed when the server answers for that app or a later start of the app gets sound. Read by doctor.
 pub const LATE_NOTE: &str = "sound-late";
 
 /// Why a start does not have the server of Panpak ready: the first four are the system as it is (the app gets the socket of the session), the

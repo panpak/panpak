@@ -1778,7 +1778,8 @@ enum SoundPlace {
 /// The sound server of Panpak for a start of `app_id` (`name` for the notification) in the view, started if it was not running
 /// (PANPAK-FORMAT.md §9.2). A server that is expected and not ready never gives the socket of the session: the app gets the folder, where the
 /// socket comes when the server answers. The app is added to the apps that the process that waits tells; the start that did the wait starts
-/// that process, which keeps trying for `soundserver::LATE_WAIT`, then tells them.
+/// that process, which keeps trying until `soundserver::LATE_WAIT` has passed since its start and since the last app
+/// that came, then tells them.
 fn sound_server(rt: &Path, app_id: &str, name: &str) -> SoundPlace {
     use panpak_core::soundserver as ss;
     let note = ss::late_note(rt, app_id);
