@@ -373,10 +373,10 @@ msgstr ""
 msgid "Run programs that it downloads"
 msgstr ""
 
-msgid "See the programs you run, with their commands, and end them"
+msgid "See and control other X11 apps, what you type in them, and what you copy (X11)"
 msgstr ""
 
-msgid "See and control other X11 apps, what you type in them, and what you copy (X11)"
+msgid "See the programs you run, with their commands, and end them"
 msgstr ""
 
 msgid "Show details"
@@ -685,6 +685,9 @@ msgstr ""
 msgid "it asks to run with full access to the computer, like a normally installed program"
 msgstr ""
 
+msgid "it can see and control other X11 apps and read what you copy"
+msgstr ""
+
 msgid "it can see and record every sound and video stream of your session"
 msgstr ""
 
@@ -692,9 +695,6 @@ msgid "it can talk to every service of your desktop"
 msgstr ""
 
 msgid "it can use your SSH keys"
-msgstr ""
-
-msgid "it can see and control other X11 apps and read what you copy"
 msgstr ""
 
 msgid "it has everything the app needs"

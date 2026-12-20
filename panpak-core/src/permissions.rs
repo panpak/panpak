@@ -1967,7 +1967,7 @@ mod tests {
         let col = |body: &str| {
             let line = render_item(None, Style::PLAIN, &items_in(None, &man(body)).remove(0));
             line.find("Use the network")
-                .or_else(|| line.find("See the windows"))
+                .or_else(|| line.find("See and control"))
                 .or_else(|| line.find("Asks to run"))
                 .or_else(|| line.find("Show notifications"))
                 .unwrap()
