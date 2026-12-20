@@ -467,8 +467,8 @@ the stub, the second only with Landlock V9); the paths of a recorded environment
   changes what Panpak does (bubblewrap, `xdg-dbus-proxy`, `pipewire`, `pw-config`, `xdg-open`, the programs of the builds), the message or
   `panpak doctor` names it; where it only skips a step (`update-desktop-database`, `gsettings`, `ldconfig`, `lpstat`, `systemctl`, the
   notifications of `remove`), nothing is said. A `bwrap` that is there and refused is named as refused, not as missing.
-  Each search reads the metadata of the file and of every folder on its way: measured 2026-12-20, 8 to 13 µs for one, warm (Ryzen 7
-  7735HS); a start of an app in the view makes about seven (`bwrap`, `xdg-dbus-proxy`, `gsettings`, `xdg-open`, `systemctl`), under 0.1 ms.
+  Each search reads the metadata of the file and of every folder on its way: measured 2026-12-20 on commit 56ade91c of this change, 8 to 14 µs for one,
+  warm (Ryzen 7 7735HS); a start of an app in the view makes about seven (`bwrap`, `xdg-dbus-proxy`, `gsettings`, `xdg-open`, `systemctl`), under 0.1 ms.
   A program installed elsewhere (in `/usr/local/bin`, by Homebrew in `/home/linuxbrew`, in `~/.nix-profile`) is not used.
 - **Not covered.** The programs of Panpak itself (`panpak` and the stubs of the runtimes in `~/.local/share/panpak`) belong to the user and
   are not checked: an app that can write there can already change Panpak, and only an app at the level Not isolated, or with the whole
@@ -1228,8 +1228,8 @@ Status of the project: pre-beta.
   and 1.6.2 and accepted on 1.0.5, which has no setting for module loading (it came with 1.1.81). With a file of the user that set the
   address, module loading, the name on the bus, `vm.overrides`, a rule, a `pulse.cmd` and a `context.exec`, the server had only its own
   socket and none of the user's, ran neither command, and kept the refusals, while a quantum that the file set was kept, as the server of
-  the session keeps it. Measured again on 2026-12-20 with the code of this change on Silverblue 45 and Ubuntu 24.04, where the first
-  app with audio starts the server: the refusals and the file of the user gave the same results, the stream had the same quantum as on
+  the session keeps it. Measured again on 2026-12-20 on an earlier commit of this change (dc714391) on Silverblue 45 and Ubuntu 24.04,
+  where the first app with audio starts the server: the refusals and the file of the user gave the same results, the stream had the same quantum as on
   the socket of the session (8192/44100, and 941/44100 at 20 ms), and one stream through the server of Panpak, with another program
   playing on the socket of the session, cost 0.23% (Silverblue) and 0.40% (Ubuntu 24.04) of one core more than both streams on the
   socket of the session. An app with audio took 52 to 74 ms to start when the server had to start too (72 to 98 ms on Ubuntu 24.04),
@@ -1253,8 +1253,9 @@ Status of the project: pre-beta.
     app can: WirePlumber gives `restricted`, like `flatpak`, read and execute access to the objects of other clients (read in its source,
     0.5.12), and pipewire-pulse turns the commands that end a stream or a client into a removal of the object without checking whose it
     is (read in pulse-server.c, 1.6.11), which PipeWire allows with that access (impl-core.c). Measured 2026-12-20 on Silverblue 45
-    (PipeWire 1.6.11, WirePlumber 0.5.19) with an earlier build of the server: an app ended the stream of a program on the socket of the
-    session, disconnected that program (which ended), and ended the stream of another app with `audio`. The server of Panpak is shared
+    (PipeWire 1.6.11, WirePlumber 0.5.19) and Ubuntu 24.04 (PipeWire 1.0.5, WirePlumber 0.4.17) on commit 56ade91c of this change: an
+    app ended the stream of a program on the socket of the session, disconnected that program (which ended), and ended the stream of
+    another app with `audio`. The server of Panpak is shared
     by the apps with `audio`, so this holds between them too. Panpak does not change the configuration of WirePlumber;
   - recording from the microphone and from what other apps play is unchanged (the row of `audio` says so), and the server of Panpak runs
     the same code as the server of the session, with the protections of systemd that the unit of PipeWire sets (PANPAK-FORMAT.md §9.2),
