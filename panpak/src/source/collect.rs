@@ -129,7 +129,7 @@ pub const TOOLKITS: &[Toolkit] = &[
 ];
 
 /// The X11 platform plugin of Qt. A Qt app with the `x11` permission gets it next to the Wayland plugins, and `QT_QPA_PLATFORM` tries Wayland
-/// first and X11 after, as for converted apps (PANPAK-FORMAT.md §7.1); without `x11` the app has only the Wayland plugins.
+/// first and X11 after, as for converted apps (docs/SOURCE-BUILD.md); without `x11` the app has only the Wayland plugins.
 const QT_X11_PLUGIN: &str = "libqxcb.so";
 
 /// True when the recipe gives the app the `x11` permission.

@@ -212,7 +212,7 @@ package = "libgtk4-layer-shell-dev"   # must be in build.packages
 why = "linked from the system by pkg-config"   # required
 
 [collect]
-toolkit = "gtk4"             # gtk4 | qt6 | none
+toolkit = "gtk4"             # gtk4 | qt6 | none (qt6 with permissions.x11 = true: the xcb plugin too, and QT_QPA_PLATFORM=wayland;xcb)
 # prefer_host = []   data = ["share/gtksourceview-5"]   exclude = ["include/*"]
 
 [desktop]                    # sizes default to [256, 128, 64, 48, 32]
@@ -466,8 +466,8 @@ What these three apps need, measured:
 | ELF closure (`ldd`, minus glibc family and graphics stack) | 108 libraries, 107 MB before `strip` | 86 libraries, 110 MB | 103 libraries, 70 MB |
 | Plugins loaded with `dlopen` | gdk-pixbuf SVG loader (`libpixbufloader_svg.so`) and the others of the image; a loader cache with a placeholder root, filled at start | `platforms` (Wayland: `libqwayland-egl`, `libqwayland-generic`), `wayland-shell-integration`, `wayland-decoration-client`, `wayland-graphics-integration-client`, `platformthemes/libqxdgdesktopportal`, `imageformats` (with `libqsvg`), `iconengines/libqsvgicon`, `tls`, `networkinformation` | same as Text Editor |
 | Data folders | compiled GSettings schemas (`glib-compile-schemas` of the schemas of the toolkits and of the app), Adwaita and hicolor icons, shared MIME database, GtkSourceView data, locale | the app's `share` (icons, translations) | the app's resources (`share/ghostty`: shell integration, themes, terminfo), locale, icons |
-| Environment set by the wrapper | `XDG_DATA_DIRS`, `GSETTINGS_SCHEMA_DIR`, `GSETTINGS_BACKEND=keyfile`, `GIO_MODULE_DIR`, `GDK_PIXBUF_MODULE_FILE` | `QT_PLUGIN_PATH`, `QT_QPA_PLATFORM=wayland`, `XDG_DATA_DIRS` | as Text Editor |
-| Not collected, on purpose | the dconf GIO module (needs a service the sandbox does not reach) | the X11 platform plugin | |
+| Environment set by the wrapper | `XDG_DATA_DIRS`, `GSETTINGS_SCHEMA_DIR`, `GSETTINGS_BACKEND=keyfile`, `GIO_MODULE_DIR`, `GDK_PIXBUF_MODULE_FILE` | `QT_PLUGIN_PATH`, `QT_QPA_PLATFORM=wayland` (`wayland;xcb` when the recipe gives `x11`), `XDG_DATA_DIRS` | as Text Editor |
+| Not collected, on purpose | the dconf GIO module (needs a service the sandbox does not reach) | the X11 platform plugin, unless the recipe gives `x11` (since 2026-12-20: before, an app with `x11` that chose X11 aborted, qBittorrent) | |
 
 The runtime refuses to take `GIO_MODULE_DIR`, `GTK_PATH`, `QT_PLUGIN_PATH`, `XDG_DATA_DIRS` from the manifest, so
 the entry has to be a small wrapper that sets them from its own location. That is what the prototype generates
