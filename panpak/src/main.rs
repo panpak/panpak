@@ -8083,7 +8083,7 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
     let (lang, style) = (panpak_core::i18n::current(), perm_style());
     let enf = perms::Enforced::detect();
     let mut items = perms::items_with(lang, &man, perms::documents_available());
-    perms::set_audio_detail(lang, &mut items, enf);
+    perms::set_audio_detail(lang, &mut items, enf, &man);
     let under_t = under_t_without_view(&opened.footer.root, &opened.raw_index);
     // Only for an installed app: the person took it out of the menu with `panpak hide`.
     let menu_hidden = !given.is_file()

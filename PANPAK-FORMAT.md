@@ -2827,7 +2827,9 @@ socket. A folder (which would open every socket under it), a link or a file is l
 rule is made at the place where the view mounts the socket, by the same test; a socket inside a folder that the app may write by a grant is not mounted
 on its own and gets no rule of its own (the grant gives it).
 Links in earlier parts of the path are followed (`/var/run` is a link on most systems), so the rows go by the file name, which is the
-socket's own: an entry whose last part is `native`, the name of the PulseAudio socket, is shown with the row of `audio`, once.
+socket's own: an entry whose last part is `native`, the name of the PulseAudio socket, is shown with the row of `audio`, once. Only
+`audio = true` gets the sound server of Panpak: such an entry alone is the socket of the session, and the row and the list of what the app
+cannot do say what that socket allows.
 
 The native socket of PipeWire (`$XDG_RUNTIME_DIR/pipewire-0`) is not part of `audio`: PipeWire takes an app of Panpak for a program of the
 host and shows it every node of the session, the cameras and the streams of other apps included (THREAT-MODEL.md, KL-30). An app that needs

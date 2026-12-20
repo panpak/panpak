@@ -193,9 +193,13 @@ pub const AUDIO_CONTAINED: &str = "It can use the sound system of your session: 
 /// The same where the clients of the server of Panpak can still make it load modules (`Sound::ModulesOpen`, PipeWire below 1.1.81).
 pub const AUDIO_MODULES_OPEN: &str = "It can use the sound system of your session: play sounds, record from the microphone, and capture what other apps are playing. It can also stop the sound of other apps, and make the sound system add components that run outside the protection of Panpak and can use the network for it.";
 
-/// The explanation of the row of `audio` for what the app gets on this system (`Enforced::sound_here`).
-pub fn set_audio_detail(lang: Option<&Catalog>, items: &mut [Item], enf: Enforced) {
+/// The explanation of the row of `audio` for what the app gets on this system (`Enforced::sound_here`). Only `audio = true` gets the sound
+/// server of Panpak: a PulseAudio socket named in `sockets_allow`, shown in the same row, is the socket of the session.
+pub fn set_audio_detail(lang: Option<&Catalog>, items: &mut [Item], enf: Enforced, man: &Manifest) {
     use crate::soundserver::Sound;
+    if man.permissions.as_ref().and_then(|p| p.audio) != Some(true) {
+        return;
+    }
     for it in items.iter_mut().filter(|i| i.id == "audio") {
         it.detail = match enf.sound_here() {
             Sound::Contained => tr_in(lang, AUDIO_CONTAINED).into_owned(),
@@ -796,7 +800,10 @@ pub fn cannot(lang: Option<&Catalog>, man: &Manifest, enf: Enforced) -> Vec<Stri
     // sandbox, load modules that can use the network; the sound server of Panpak closes both where it turns module loading off (`Enforced::sound`,
     // THREAT-MODEL.md KL-30), but its clients can still end the streams of other programs. The native socket of PipeWire lets a client change
     // the streams of other programs too.
-    let sound_network = pulse && enf.sound != crate::soundserver::Sound::Contained;
+    // Only `audio = true` gets the server of Panpak; a PulseAudio socket named in `sockets_allow` alone is the socket of the session.
+    let server =
+        has(&|p| p.audio == Some(true)) && enf.sound == crate::soundserver::Sound::Contained;
+    let sound_network = pulse && !server;
     let sound_control = audio;
     // In the view the path sockets that the app does not list are not there; with the abstract sockets closed by the Landlock scope too, the
     // session bus, the X server and the agents are out of reach.
@@ -1097,7 +1104,7 @@ mod tests {
         let m = man("[permissions]\naudio=true\n");
         let detail = |enf: Enforced| {
             let mut its = items_with(None, &m, false);
-            set_audio_detail(None, &mut its, enf);
+            set_audio_detail(None, &mut its, enf, &m);
             its.iter().find(|i| i.id == "audio").unwrap().detail.clone()
         };
         let volume = "change the volume and the output of other apps";
@@ -1122,10 +1129,18 @@ mod tests {
         );
         // Without the isolated view the app has the socket of the session, whatever the server of the session.
         assert_eq!(detail(Enforced { view: false, ..ALL }), session);
+        // So does the PulseAudio socket named in sockets_allow without audio = true.
+        let listed = man("[permissions]\nsockets_allow=[\"$XDG_RUNTIME_DIR/pulse/native\"]\n");
+        let mut its = items_with(None, &listed, false);
+        set_audio_detail(None, &mut its, ALL, &listed);
+        assert_eq!(
+            its.iter().find(|i| i.id == "audio").unwrap().detail,
+            session
+        );
         // In Italian too, from the catalog.
         let it = i18n::catalogs().iter().find(|c| c.name == "it").unwrap();
         let mut its = items_with(Some(it), &m, false);
-        set_audio_detail(Some(it), &mut its, ALL);
+        set_audio_detail(Some(it), &mut its, ALL, &m);
         assert!(its
             .iter()
             .find(|i| i.id == "audio")
@@ -1951,6 +1966,8 @@ mod tests {
         let pulse = full("[permissions]\nsockets_allow=[\"$XDG_RUNTIME_DIR/pulse/native\"]\n");
         assert!(!pulse.iter().any(|l| l == MIC), "{pulse:?}");
         assert!(pulse.iter().any(|l| l == APPS), "{pulse:?}");
+        // That socket is the one of the session even where the server of Panpak closes module loading: no sentence on the network.
+        assert!(!pulse.iter().any(|l| l == NET || l == DESKTOP), "{pulse:?}");
         // X11 turns the abstract-socket scope off: no claim about other apps, the desktop or the secrets any more.
         assert_eq!(
             full("[permissions]\nx11=true\n"),
