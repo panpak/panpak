@@ -1244,9 +1244,9 @@ Status of the project: pre-beta.
     and Bazzite have it in their images (read in the comps file of Fedora 45 and in the images, and seen on Silverblue 45 and Bluefin,
     2026-12-20);
   - a start whose server is not ready, or whose user systemd does not answer, has no sound until the server answers, never the socket of
-    the session: the view shows the folder of the socket, one process of the runtime keeps starting the server for a minute, then tells
-    each app that started meanwhile that it has no sound; one start at a time waits for the server before the app starts, up to about 22
-    seconds, and a start while it or that process is at work does not wait;
+    the session: the view shows the folder of the socket, one process of the runtime keeps starting the server for about a minute, then
+    tells each app that started meanwhile that it has no sound; one start at a time waits for the server before the app starts (about 22
+    seconds at most, each step with its own limit), and a start while it or that process is at work does not wait;
   - an app that keeps its connection open does not always find the server again after a crash: Chromium did not, and it did not with the
     server of the session either (measured 2026-12-20); an app that connects again does;
   - the clients of the server of Panpak can end the streams of other programs and disconnect them from the sound server, as a Flatpak

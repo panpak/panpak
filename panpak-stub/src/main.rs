@@ -1781,7 +1781,7 @@ enum SoundPlace {
 /// that process, which keeps trying for `soundserver::LATE_WAIT`, then tells them.
 fn sound_server(rt: &Path, app_id: &str, name: &str) -> SoundPlace {
     use panpak_core::soundserver as ss;
-    let note = panpak_core::stalelocks::app_runtime_dir(rt, app_id).join(ss::LATE_NOTE);
+    let note = ss::late_note(rt, app_id);
     let (place, late) = sound_place(ss::ensure_server(rt, ss::find_server_checked), || {
         ss::make_dirs(rt)
     });
@@ -1789,7 +1789,7 @@ fn sound_server(rt: &Path, app_id: &str, name: &str) -> SoundPlace {
         (SoundPlace::Ours(_), Some((why, waited))) => {
             eprintln!("panpak: Panpak's sound server is not ready ({why}); the app gets sound when the server starts");
             if let Err(e) = ss::add_late_app(rt, app_id, name) {
-                eprintln!("panpak: the app was not added to the apps to tell: {e}");
+                eprintln!("panpak: cannot add the app to the list to notify: {e}");
             }
             if waited {
                 spawn_sound_wait(rt);
@@ -1820,7 +1820,7 @@ fn sound_place(
     let (why, waited) = match got {
         Ok(p) => return (SoundPlace::Ours(p.socket_dir), None),
         Err(NotUsed::Failed(why)) => (why, true),
-        Err(NotUsed::Waiting) => ("it is being started".to_string(), false),
+        Err(NotUsed::Waiting) => (NotUsed::Waiting.text(), false),
         Err(
             NotUsed::NotPipewire | NotUsed::NoSystemd | NotUsed::NoPwConfig | NotUsed::NoPipewire,
         ) => return (SoundPlace::Session, None),
@@ -1915,32 +1915,37 @@ fn sound_wait_main(args: &[String]) -> Result<()> {
     }
     close_inherited_fds();
     let rt = Path::new(rt);
-    let Ok(Some(_waiting)) = ss::hold(&ss::sound_paths(rt).state_dir, ss::WAITING_LOCK) else {
+    let state = ss::sound_paths(rt).state_dir;
+    // A start checks this lock by taking it for a moment: try a few times before leaving to the process that holds it.
+    let mut waiting = None;
+    for _ in 0..20 {
+        match ss::hold(&state, ss::WAITING_LOCK) {
+            Ok(Some(l)) => {
+                waiting = Some(l);
+                break;
+            }
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(50)),
+            Err(_) => return Ok(()),
+        }
+    }
+    let Some(_waiting) = waiting else {
         return Ok(());
     };
-    let note = |id: &str| panpak_core::stalelocks::app_runtime_dir(rt, id).join(ss::LATE_NOTE);
     let until = std::time::Instant::now() + ss::LATE_WAIT;
     let mut why = String::from("it did not answer");
     loop {
+        // The list and the notes go when the server answers (`soundserver::ensure_server_for_waiter`).
         match ss::ensure_server_for_waiter(rt, ss::find_server_checked) {
-            Ok(_) => {
-                for (id, _) in ss::take_late_apps(rt) {
-                    let _ = fs::remove_file(note(&id));
-                }
-                return Ok(());
-            }
+            Ok(_) => return Ok(()),
             Err(ss::NotUsed::Failed(w)) => why = w,
             // A start holds the lock and is starting it: try again after it.
             Err(ss::NotUsed::Waiting) => {}
-            // The system changed (no user systemd any more, no pipewire-pulse): nothing to wait for.
-            Err(_) => {
-                ss::take_late_apps(rt);
-                return Ok(());
-            }
+            // The sound of the session changed meanwhile (pipewire-pulse restarting, for example): try again until the end.
+            Err(other) => why = other.text(),
         }
         if std::time::Instant::now() >= until {
             for (id, name) in ss::take_late_apps(rt) {
-                sound_late(&note(&id), &why, &name);
+                sound_late(&ss::late_note(rt, &id), &why, &name);
             }
             return Ok(());
         }

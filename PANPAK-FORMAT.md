@@ -2809,15 +2809,15 @@ not the socket of the session:
 - the view mounts the folder of the socket, read-only, at `$XDG_RUNTIME_DIR/pulse`, so `PULSE_SERVER` and the place where the client
   library looks are the same as before, and with Landlock V9 the app may connect to the sockets in that folder (and do nothing else
   there), so that it finds a server that restarted with a new socket. The folder of the configuration is never in the view;
-- a start that has to start the server holds a lock in the folder of its state, runs `pw-config` once for each section, all at the same
-  time, for at most ten seconds in all, then waits for the socket for at most five seconds (before that, up to two seconds for the
-  question to the user's systemd and five for its bus). A start that finds the lock held, or the process that waits (below) alive, does not
-  wait. A check of the socket does not wait (a server whose queue of connections is full counts as not answering). A start whose server is
+- a start that has to start the server holds a lock in the folder of its state, asks the user's systemd (about two seconds) and opens its
+  bus (about five), runs `pw-config` once for each section, all at the same time, for at most ten seconds in all, then waits for the socket
+  for at most five seconds; the times of the bus are limits on each read, not on the whole. A start that finds the lock held, or the
+  process that waits (below) alive, does not wait and asks the system nothing. A check of the socket does not wait (a server whose queue of connections is full counts as not answering). A start whose server is
   not ready then never gets the socket of the session, also when the user's systemd did not answer whether `pipewire-pulse.socket` listens:
   the view shows the folder of the socket all the same, where the socket appears when the server answers, and the runtime says so on the
-  standard error. One process of the runtime a session keeps starting the server for at most a minute; if it does not answer by then, each
+  standard error. One process of the runtime a session keeps starting the server for about a minute; if it does not answer by then, each
   app that started meanwhile gets a notification of the desktop that it has no sound and that a new start tries again, and `panpak doctor`
-  shows it for the app until the server answers. When the folder itself cannot be made, the app has no sound at all for that start, and
+  shows it for the app until the server answers; when the server answers, the list of those apps and their notes go. When the folder itself cannot be made, the app has no sound at all for that start, and
   the user is told the same way.
 
 The server of Panpak talks only to the PipeWire daemon of the session, through its socket `pipewire-0` (where the user's systemd starts the

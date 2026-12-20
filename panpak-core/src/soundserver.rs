@@ -807,6 +807,20 @@ pub enum NotUsed {
     Failed(String),
 }
 
+impl NotUsed {
+    /// Why, in a few words (for the note of doctor and the standard error).
+    pub fn text(&self) -> String {
+        match self {
+            NotUsed::NotPipewire => "the sound server of the session is not pipewire-pulse".into(),
+            NotUsed::NoSystemd => "the user's systemd is not on the bus".into(),
+            NotUsed::NoPwConfig => "pw-config is not installed".into(),
+            NotUsed::NoPipewire => crate::hostprog::not_found("pipewire"),
+            NotUsed::Waiting => "it is being started".into(),
+            NotUsed::Failed(why) => why.clone(),
+        }
+    }
+}
+
 /// Is a server listening on `socket`, with room for a new connection? A socket file left by a server that ended refuses the connection. The
 /// connection does not wait: a server whose queue of connections is full (it hangs) counts as not answering.
 pub fn answers(socket: &Path) -> bool {
@@ -934,6 +948,36 @@ pub fn hold(state_dir: &Path, name: &str) -> Result<Option<std::fs::File>, Strin
     }
 }
 
+/// The lock of a start that starts the server: `NotUsed::Waiting` when another start holds it or, for a start, while the process that waits
+/// lives (the process that waits checks only the first).
+fn take_locks(p: &SoundPaths, waiter: bool) -> Result<std::fs::File, NotUsed> {
+    if !waiter
+        && hold(&p.state_dir, WAITING_LOCK)
+            .map_err(NotUsed::Failed)?
+            .is_none()
+    {
+        return Err(NotUsed::Waiting);
+    }
+    hold(&p.state_dir, STARTING_LOCK)
+        .map_err(NotUsed::Failed)?
+        .ok_or(NotUsed::Waiting)
+}
+
+/// The note of `app_id` for doctor: its last start had no sound because the server of Panpak did not start.
+pub fn late_note(runtime_dir: &Path, app_id: &str) -> PathBuf {
+    crate::stalelocks::app_runtime_dir(runtime_dir, app_id).join(LATE_NOTE)
+}
+
+/// The server answers: the apps that started while it was not ready have it, so their list and their notes go (a later failure of the
+/// session must not tell them).
+fn clear_late(runtime_dir: &Path) {
+    if sound_paths(runtime_dir).state_dir.join(LATE_APPS).exists() {
+        for (id, _) in take_late_apps(runtime_dir) {
+            let _ = std::fs::remove_file(late_note(runtime_dir, &id));
+        }
+    }
+}
+
 /// Adds `app_id` (`name` for the notification) to the apps that the process that waits tells (`LATE_APPS`).
 pub fn add_late_app(runtime_dir: &Path, app_id: &str, name: &str) -> Result<(), String> {
     use std::io::Write;
@@ -949,24 +993,30 @@ pub fn add_late_app(runtime_dir: &Path, app_id: &str, name: &str) -> Result<(), 
         .map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// The apps of `LATE_APPS` (id and name, each id once, in their order), and the file removed.
+/// The apps of `LATE_APPS` (id and name, each id once, in their order), and the file removed. The file is first renamed, so that a line
+/// added meanwhile starts a new list; at most `LATE_APPS_MAX` bytes are read, and text that is not UTF-8 is read as well as it can be.
 pub fn take_late_apps(runtime_dir: &Path) -> Vec<(String, String)> {
     use std::io::Read;
     let path = sound_paths(runtime_dir).state_dir.join(LATE_APPS);
-    let mut text = String::new();
+    let taken = path.with_extension(format!("taken-{}", std::process::id()));
+    if std::fs::rename(&path, &taken).is_err() {
+        return Vec::new();
+    }
+    let mut bytes = Vec::new();
     let read = std::fs::OpenOptions::new()
         .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
-        .open(&path)
-        .and_then(|f| f.take(LATE_APPS_MAX).read_to_string(&mut text));
-    let _ = std::fs::remove_file(&path);
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
+        .open(&taken)
+        .and_then(|f| f.take(LATE_APPS_MAX).read_to_end(&mut bytes));
+    let _ = std::fs::remove_file(&taken);
     if read.is_err() {
         return Vec::new();
     }
+    let mut seen = std::collections::HashSet::new();
     let mut out: Vec<(String, String)> = Vec::new();
-    for line in text.lines() {
+    for line in String::from_utf8_lossy(&bytes).lines() {
         if let Some((id, name)) = line.split_once('\t') {
-            if !id.is_empty() && !out.iter().any(|(i, _)| i == id) {
+            if !id.is_empty() && seen.insert(id.to_string()) {
                 out.push((id.to_string(), name.to_string()));
             }
         }
@@ -1010,7 +1060,15 @@ fn ensure(
 ) -> Result<SoundPaths, NotUsed> {
     let p = sound_paths(runtime_dir);
     if answers(&p.socket) {
+        clear_late(runtime_dir);
         return Ok(p);
+    }
+    // A start that finds the server being started, by another start or by the process that waits, does not wait and asks the system
+    // nothing: the locks come before the question to systemd when the folder of the state is there.
+    let mut starting = None;
+    if p.state_dir.is_dir() {
+        make_dirs(runtime_dir).map_err(NotUsed::Failed)?;
+        starting = Some(take_locks(&p, waiter)?);
     }
     match server() {
         Ok(Some(Server::PipewirePulse { .. })) => {}
@@ -1034,16 +1092,10 @@ fn ensure(
     let pw_config = pw_config_here().ok_or(NotUsed::NoPwConfig)?;
     // The folders first: a start that does not find the server ready still shows its folder, where the socket comes later.
     make_dirs(runtime_dir).map_err(NotUsed::Failed)?;
-    if !waiter
-        && hold(&p.state_dir, WAITING_LOCK)
-            .map_err(NotUsed::Failed)?
-            .is_none()
-    {
-        return Err(NotUsed::Waiting);
-    }
-    let _starting = hold(&p.state_dir, STARTING_LOCK)
-        .map_err(NotUsed::Failed)?
-        .ok_or(NotUsed::Waiting)?;
+    let _starting = match starting {
+        Some(l) => l,
+        None => take_locks(&p, waiter)?,
+    };
     let mut conn = crate::dbus::Connection::open(&bus, Duration::from_secs(5)).map_err(|e| {
         NotUsed::Failed(format!(
             "the bus of the user's systemd: {}",
@@ -1082,6 +1134,7 @@ fn ensure(
     let until = Instant::now() + START_WAIT;
     while Instant::now() < until {
         if answers(&p.socket) {
+            clear_late(runtime_dir);
             return Ok(p);
         }
         std::thread::sleep(Duration::from_millis(10));
@@ -1780,6 +1833,24 @@ mod tests {
         assert!(!d.as_path().join(SOUND_DIR).exists(), "nothing made");
     }
 
+    /// In a build for the tests (`hostprog::READS_FAKE_PROGRAMS`), fake `pipewire` and `pw-config` for this process, so that a test of a server
+    /// that is expected checks the same on a machine without PipeWire. Only in a test that runs alone (it sets a variable of the process).
+    fn fake_sound_programs(d: &Path) {
+        if !crate::hostprog::READS_FAKE_PROGRAMS {
+            return;
+        }
+        use std::os::unix::fs::PermissionsExt;
+        let tools = d.join("tools");
+        std::fs::create_dir_all(&tools).unwrap();
+        std::fs::set_permissions(&tools, std::fs::Permissions::from_mode(0o700)).unwrap();
+        for name in ["pipewire", "pw-config"] {
+            let f = tools.join(name);
+            std::fs::write(&f, "#!/bin/sh\nexit 1\n").unwrap();
+            std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        std::env::set_var("PANPAK_TEST_TOOLS_DIR", &tools);
+    }
+
     /// What a start gets when every program is there and the server is expected: `Failed`, or, on a machine without them, the reason of the
     /// system as it is.
     fn expected(failed: impl Fn(&NotUsed) -> bool, got: Result<SoundPaths, NotUsed>) {
@@ -1792,7 +1863,12 @@ mod tests {
 
     #[test]
     fn a_systemd_or_a_bus_that_does_not_answer_never_gives_the_socket_of_the_session() {
+        // It may set the folder of fake programs of this process (`fake_sound_programs`).
+        if !crate::testutil::alone() {
+            return;
+        }
         let d = scratch("noanswer");
+        fake_sound_programs(&d);
         // The user's systemd did not say whether pipewire-pulse.socket listens: the server is not known, so it is expected.
         expected(
             |e| matches!(e, NotUsed::Failed(w) if w.contains("did not say")),
@@ -1813,17 +1889,18 @@ mod tests {
             return;
         }
         let d = scratch("locks");
+        fake_sound_programs(&d);
         std::fs::write(d.join("bus"), "").unwrap();
         let p = make_dirs(d.as_path()).unwrap();
         let server = || Ok(pw(Some(1611)));
-        let waiting = |got: Result<SoundPaths, NotUsed>| expected(|e| *e == NotUsed::Waiting, got);
-        // The process that waits lives: a start does not wait, and that process itself goes on.
+        let waiting = |got: Result<SoundPaths, NotUsed>| assert_eq!(got, Err(NotUsed::Waiting));
+        // The process that waits lives: a start does not wait and asks the system nothing, and that process itself goes on.
         let w = hold(&p.state_dir, WAITING_LOCK).unwrap().expect("free");
         assert!(
             hold(&p.state_dir, WAITING_LOCK).unwrap().is_none(),
             "held once"
         );
-        waiting(ensure_server(d.as_path(), server));
+        waiting(ensure_server(d.as_path(), || panic!("not asked")));
         expected(
             |e| matches!(e, NotUsed::Failed(w) if w.contains("the bus")),
             ensure_server_for_waiter(d.as_path(), server),
@@ -1831,8 +1908,10 @@ mod tests {
         drop(w);
         // A start is starting it: another start, and the process that waits, do not wait.
         let s = hold(&p.state_dir, STARTING_LOCK).unwrap().expect("free");
-        waiting(ensure_server(d.as_path(), server));
-        waiting(ensure_server_for_waiter(d.as_path(), server));
+        waiting(ensure_server(d.as_path(), || panic!("not asked")));
+        waiting(ensure_server_for_waiter(d.as_path(), || {
+            panic!("not asked")
+        }));
         drop(s);
         expected(
             |e| matches!(e, NotUsed::Failed(_)),
@@ -1865,6 +1944,28 @@ mod tests {
             take_late_apps(d.as_path()).is_empty(),
             "the file is removed"
         );
+        // More than the most that is read, and bytes that are not UTF-8: what fits is read, the rest is dropped with the file.
+        let file = sound_paths(d.as_path()).state_dir.join(LATE_APPS);
+        let mut big = b"org.example.C\tC\xff\xfe\n".to_vec();
+        while big.len() as u64 <= LATE_APPS_MAX {
+            big.extend_from_slice(b"org.example.C\tagain\n");
+        }
+        big.extend_from_slice(b"org.example.D\tD\n");
+        std::fs::write(&file, &big).unwrap();
+        assert_eq!(
+            take_late_apps(d.as_path()),
+            vec![("org.example.C".to_string(), "C\u{fffd}\u{fffd}".to_string())]
+        );
+        assert!(!file.exists());
+        // The server answers: the list and the notes of its apps go, so that a later failure does not tell them.
+        add_late_app(d.as_path(), "org.example.E", "E").unwrap();
+        let note = late_note(d.as_path(), "org.example.E");
+        std::fs::create_dir_all(note.parent().unwrap()).unwrap();
+        std::fs::write(&note, "old").unwrap();
+        let p = sound_paths(d.as_path());
+        let _l = std::os::unix::net::UnixListener::bind(&p.socket).unwrap();
+        assert_eq!(ensure_server(d.as_path(), || panic!("not asked")), Ok(p));
+        assert!(!file.exists() && !note.exists());
     }
 
     #[test]

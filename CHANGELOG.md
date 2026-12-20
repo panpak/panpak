@@ -10,7 +10,8 @@
   `update-mime-database` and the file picker of `panpak open` (`zenity`, `kdialog`) from `PATH`; `bwrap` of the view and
   `xdg-dbus-proxy`, `gsettings`, `systemctl`, `update-desktop-database` and the dialogs of `remove` from fixed paths without a check of
   their owner. When `xdg-dbus-proxy` is missing, `doctor` now says how to
-  install it, as for bubblewrap.
+  install it, as for bubblewrap. A `bwrap` that others can change, or that does not belong to root, is no longer reported as failing its
+  quick test with the advice to run it: Panpak says that it does not run it, and to reinstall bubblewrap.
 - **Apps with `audio` get a sound server of Panpak** (PANPAK-FORMAT.md §9.2, THREAT-MODEL.md KL-30). Where the sound server of the session is
   pipewire-pulse, an app with `audio` in the view no longer has its socket: the first such app starts a second pipewire-pulse for the
   session, as the transient service `panpak-sound.service` of the user's systemd (restarted after a failure, at most five times a minute).
@@ -24,12 +25,11 @@
   Nothing is written in the configuration of PipeWire or of the user. A system without `pw-config` (PipeWire before 0.3.70, or Fedora
   without `pipewire-utils`) or without `pipewire` among its programs has the socket of the session, as before.
   - A start whose server is not ready never has the socket of the session, also when the user's systemd does not answer. Only one start
-    at a time waits for the server (a lock in its folder), up to two seconds for the question to systemd, five for its bus, ten for
-    `pw-config` and five for the socket; after that the app starts with the folder of the socket in the view, where the socket appears
-    when the server answers, and one process of the runtime keeps starting it for a minute. A start meanwhile does not wait. If the server
-    does not answer by then, each app that started meanwhile gets a notification that it has no sound, and `doctor` shows it.
-  - A `bwrap` of the system that others can change is no longer reported as failing its quick test, with the advice to run it: `doctor`
-    says that it is not run, and to reinstall bubblewrap.
+    at a time waits for the server (a lock in its folder): about two seconds for the question to systemd, five for its bus, ten for
+    `pw-config` and five for the socket (each a limit on one step); after that the app starts with the folder of the socket in the view,
+    where the socket appears when the server answers, and one process of the runtime keeps starting it for about a minute. A start while
+    either is at work does not wait. If the server does not answer by then, each app that started meanwhile gets a notification that it
+    has no sound, and `doctor` shows it; when it answers, their list and notes go.
   - That server runs with the protections of systemd that the unit of PipeWire sets (`NoNewPrivileges`, `SystemCallFilter` and the
     others listed in PANPAK-FORMAT.md §9.2), with the values of the user's `pipewire-pulse.service` where it sets them, and with
     `PIPEWIRE_CONFIG_NAME` set to its own configuration. Other protections that a distribution adds to that unit are not copied.
