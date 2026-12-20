@@ -44,7 +44,7 @@ impl ViewProblem {
     /// One line: what is wrong.
     pub fn reason(&self) -> String {
         match self {
-            ViewProblem::Missing => "bubblewrap (bwrap) was not found as a program of the system, or cannot be run".to_string(),
+            ViewProblem::Missing => "bubblewrap (bwrap) is not installed as a system program, or cannot be run".to_string(),
             ViewProblem::UserNamespacesOff => "the kernel does not allow user namespaces for ordinary users".to_string(),
             ViewProblem::AppArmor => "AppArmor does not let bubblewrap create a user namespace (kernel.apparmor_restrict_unprivileged_userns=1)".to_string(),
             ViewProblem::Failed(e) => format!("bubblewrap failed its quick test: {e}"),

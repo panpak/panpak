@@ -191,7 +191,7 @@ pub const NO_VIEW_LINE: &str =
 /// one of the socket of the session (`Sound::Session`).
 pub const AUDIO_CONTAINED: &str = "It can use the sound system of your session: play sounds, record from the microphone, and capture what other apps are playing. It can also stop the sound of other apps.";
 /// The same where the clients of the server of Panpak can still make it load modules (`Sound::ModulesOpen`, PipeWire below 1.1.81).
-pub const AUDIO_MODULES_OPEN: &str = "It can use the sound system of your session: play sounds, record from the microphone, and capture what other apps are playing. It can also stop the sound of other apps, and make the sound system add components that run outside the protection of Panpak and can use the network for it; with network access it can get full control of the sound of other apps through them.";
+pub const AUDIO_MODULES_OPEN: &str = "It can use the sound system of your session: play sounds, record from the microphone, and capture what other apps are playing. It can also stop the sound of other apps, and make the sound system load components that run outside Panpak's protection and can use the network; with network access, it can take full control of other apps' sound.";
 
 /// The explanation of the row of `audio` for what the app gets on this system (`Enforced::sound_here`). Only `audio = true` gets the sound
 /// server of Panpak: a PulseAudio socket named in `sockets_allow`, shown in the same row, is the socket of the session.
@@ -1108,7 +1108,7 @@ mod tests {
             its.iter().find(|i| i.id == "audio").unwrap().detail.clone()
         };
         let volume = "change the volume and the output of other apps";
-        let modules = "add components that run outside the protection of Panpak";
+        let modules = "components that run outside";
         let stop = "stop the sound of other apps";
         let contained = detail(ALL);
         assert_eq!(contained, AUDIO_CONTAINED);

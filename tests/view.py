@@ -673,7 +673,7 @@ def main():
         assert 'like the AppImage it comes from. You will be asked at its first start.' in i, i
         assert 'What it cannot do:' not in i, i
         assert 'isolation layers: Landlock abstract-socket scope (V6)' in installed or 'Landlock path sockets' in installed, installed
-        assert 'NOTE: no isolated view: bubblewrap (bwrap) was not found as a program of the system, or cannot be run' in installed, installed
+        assert 'NOTE: no isolated view: bubblewrap (bwrap) is not installed as a system program, or cannot be run' in installed, installed
         assert 'session bus: not filtered (no isolated view)' in installed, installed
         # No terminal and no consent: refused, with what to do; nothing of the app ran.
         p, rep = run_report(lab, [], mask=True)
@@ -1251,7 +1251,7 @@ def main():
         dm = masked(lab, BIN_PANPAK(), 'doctor').stdout
         if view_here:
             assert 'OK   isolated view:' in d, d
-        assert 'NOTE isolated view: not available, bubblewrap (bwrap) was not found as a program of the system, or cannot be run' in dm, dm
+        assert 'NOTE isolated view: not available, bubblewrap (bwrap) is not installed as a system program, or cannot be run' in dm, dm
         assert 'install the bubblewrap package' in dm, dm
         print('doctor: ok')
         print('all view tests passed')

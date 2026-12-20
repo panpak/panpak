@@ -1021,11 +1021,11 @@ pub fn lines(server: Option<Server>, systemd: bool, pw_config: bool) -> Vec<Stri
     } else if !pw_config {
         vec![format!("NOTE sound: Panpak cannot start its sound server here: pw-config, the tool of PipeWire that reads the configuration of pipewire-pulse, is not installed ({PW_CONFIG_PACKAGES}): apps with audio use the sound socket of the session, so they can change the volume and the output of other apps and make pipewire-pulse load modules that run outside the sandbox {kl}")]
     } else if modules_closed(server) {
-        return vec![format!("OK   sound: apps with audio share a sound server of Panpak, started by the first of them: they cannot change the volume or the output of other apps or make it load modules, but they can stop the sound of other apps {kl}")];
+        return vec![format!("OK   sound: apps with audio share Panpak's sound server: they cannot change other apps' volume or output or load modules, but they can stop other apps' sound {kl}")];
     } else {
         vec![match version {
-            Some(code) => format!("NOTE sound: apps with audio share a sound server of Panpak, but PipeWire {} cannot turn off module loading (that came with 1.1.81): they can make it load modules that run outside the sandbox and use the network for them, and an app with network access can get full control of the sound of other apps through them {kl}", version_text(code)),
-            None => format!("NOTE sound: apps with audio share a sound server of Panpak, but Panpak could not read the version of PipeWire: they may be able to make it load modules that run outside the sandbox and use the network for them, and an app with network access could get full control of the sound of other apps through them {kl}"),
+            Some(code) => format!("NOTE sound: apps with audio share Panpak's sound server, but PipeWire {} cannot turn off module loading (added in 1.1.81): apps can load modules that run outside the sandbox and use the network, and an app with network access can take full control of other apps' sound {kl}", version_text(code)),
+            None => format!("NOTE sound: apps with audio share Panpak's sound server, but Panpak could not read the version of PipeWire: apps may be able to load modules that run outside the sandbox and use the network, and an app with network access could take full control of other apps' sound {kl}"),
         }]
     };
     // Module loading stays open on the socket of the session too, so the LADSPA route holds wherever the server of Panpak does not close it.
@@ -1109,7 +1109,7 @@ mod tests {
         assert!(
             old[0].starts_with("NOTE sound:")
                 && old[0].contains("PipeWire 1.0.5 cannot turn off module loading")
-                && old[0].contains("full control of the sound of other apps"),
+                && old[0].contains("full control of other apps' sound"),
             "{}",
             old[0]
         );

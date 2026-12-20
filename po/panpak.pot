@@ -184,7 +184,7 @@ msgstr ""
 msgid "It can use the sound system of your session: play sounds, record from the microphone, and capture what other apps are playing. It can also change the volume and the output of other apps, and make the sound system add components that run outside the protection of Panpak and can use the network for it."
 msgstr ""
 
-msgid "It can use the sound system of your session: play sounds, record from the microphone, and capture what other apps are playing. It can also stop the sound of other apps, and make the sound system add components that run outside the protection of Panpak and can use the network for it; with network access it can get full control of the sound of other apps through them."
+msgid "It can use the sound system of your session: play sounds, record from the microphone, and capture what other apps are playing. It can also stop the sound of other apps, and make the sound system load components that run outside Panpak's protection and can use the network; with network access, it can take full control of other apps' sound."
 msgstr ""
 
 msgid "It can use the sound system of your session: play sounds, record from the microphone, and capture what other apps are playing. It can also stop the sound of other apps."

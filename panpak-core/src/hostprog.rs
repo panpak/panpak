@@ -36,7 +36,7 @@ pub fn command(name: &str) -> Option<std::process::Command> {
 /// The text that says that `name` was not found as a program of the system.
 pub fn not_found(name: &str) -> String {
     format!(
-        "{name} was not found as a program of the system (in {}, owned by root)",
+        "{name} was not found among the system programs ({}, owned by root)",
         SYSTEM_DIRS.join(", ")
     )
 }
@@ -235,6 +235,9 @@ mod tests {
         let sh = find("sh").expect("sh");
         assert!(sh.is_absolute());
         assert!(command("sh").is_some());
-        assert!(not_found("bwrap").starts_with("bwrap was not found"));
+        assert_eq!(
+            not_found("bwrap"),
+            "bwrap was not found among the system programs (/usr/bin, /bin, /usr/sbin, /sbin, /run/current-system/sw/bin, owned by root)"
+        );
     }
 }
