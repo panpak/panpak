@@ -34,8 +34,10 @@ import sys
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-BIN = ROOT / 'target/x86_64-unknown-linux-musl/release'
 sys.path.insert(0, str(ROOT / 'tests'))
+import fake_programs  # noqa: E402
+# The release build that reads a folder of fake programs: the opener of addresses gets a fake xdg-open.
+BIN = fake_programs.require(fake_programs.RELEASE)
 import dbus_lab  # noqa: E402
 import isolation  # noqa: E402
 
@@ -397,13 +399,13 @@ class Lab:
         isolation.require_isolated_home(self.home, self.sess.home.parent)
         self.env = dict(self.sess.env)
         self.stub = BIN / 'panpak-stub'
-        # A stand-in for the system's xdg-open, first in the PATH of the stub: it records the address and fails for one that contains "fail".
-        fake = work / 'bin'
-        fake.mkdir(exist_ok=True)
+        # A stand-in for the system's xdg-open, in the folder of fake programs of the stub: it records the address and fails for one that
+        # contains "fail".
+        fake = fake_programs.folder(work / 'bin')
         self.opened = work / 'opened.txt'
-        (fake / 'xdg-open').write_text(f'#!/bin/sh\necho "$1" >> {self.opened}\ncase "$1" in *fail*) echo "no browser" >&2; exit 3;; esac\nexit 0\n')
-        (fake / 'xdg-open').chmod(0o755)
-        self.env['PATH'] = f'{fake}:' + self.env.get('PATH', '/usr/bin:/bin')
+        fake_programs.program(fake / 'xdg-open',
+                              f'#!/bin/sh\necho "$1" >> {self.opened}\ncase "$1" in *fail*) echo "no browser" >&2; exit 3;; esac\nexit 0\n')
+        self.env['PANPAK_TEST_TOOLS_DIR'] = str(fake)
         self.key = work / 'secret.key'
         out = self.cli('keygen', '-o', str(self.key)).stdout
         self.pub = next(line.split()[-1] for line in out.splitlines() if line.startswith('key:'))

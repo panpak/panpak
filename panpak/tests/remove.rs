@@ -955,6 +955,7 @@ fn a_data_folder_that_is_a_link_is_reported_and_left_for_the_user() {
 fn fake_tools(home: &Path, tools: &[(&str, i32)]) -> PathBuf {
     let dir = home.join("fake-tools");
     fs::create_dir_all(&dir).unwrap();
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
     for (name, status) in tools {
         let p = dir.join(name);
         fs::write(
@@ -970,15 +971,14 @@ fn fake_tools(home: &Path, tools: &[(&str, i32)]) -> PathBuf {
     dir
 }
 
-/// The folder of fake tools is read only by a debug build of `panpak`. A release build looks in `/usr/bin`, where a
-/// real dialog would open on the desktop of whoever runs the tests: those tests do not run then.
+/// The tests that need a stand-in tool need a build that reads `PANPAK_TEST_TOOLS_DIR` (the feature `test-fake-programs`, which
+/// `cargo test` turns on through the dev-dependencies of this crate). Without it a real tool would run on the desktop of whoever runs them.
 macro_rules! only_with_fake_tools {
     () => {
-        if !cfg!(debug_assertions) {
-            assert!(std::env::var_os("PANPAK_CI").is_none_or(|v| v != "1"), "PANPAK_CI=1 forbids a skip: run these tests without --release");
-            eprintln!("skipped: this build of panpak does not read PANPAK_TEST_TOOLS_DIR (run the tests without --release)");
-            return;
-        }
+        assert!(
+            panpak_core::hostprog::READS_FAKE_PROGRAMS,
+            "this build does not read PANPAK_TEST_TOOLS_DIR (the feature test-fake-programs)"
+        );
     };
 }
 

@@ -64,6 +64,9 @@ rustup target add "$TARGET" >/dev/null 2>&1 || rustup target add "$TARGET" || fa
 echo "build.sh: building (the first time takes a few minutes)"
 cargo build --locked --release --target "$TARGET" -p panpak -p panpak-stub ${args[@]+"${args[@]}"}
 bin="$PWD/target/$TARGET/release"
+# A build for the tests (the feature test-fake-programs, passed as an extra option) is never one that users run or that is installed.
+./scripts/check-no-fake-programs.sh "$bin/panpak" "$bin/panpak-stub" >/dev/null ||
+  fail "this build reads a folder of fake programs (the feature test-fake-programs, for the tests only): build without it."
 echo
 echo "built: $bin/panpak and $bin/panpak-stub"
 echo "put them on the PATH to use them:  export PATH=\"$bin:\$PATH\""

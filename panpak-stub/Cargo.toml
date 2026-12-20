@@ -6,6 +6,7 @@ license = "MIT OR Apache-2.0"
 
 [features]
 failpoints = ["panpak-core/failpoints"]
+test-fake-programs = ["panpak-core/test-fake-programs"]
 
 [dependencies]
 anyhow = "1"

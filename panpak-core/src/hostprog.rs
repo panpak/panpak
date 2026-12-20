@@ -20,7 +20,60 @@ pub const SYSTEM_DIRS: [&str; 5] = [
 
 /// The program `name` of the system: its real path, after the links, when it passes the checks of the module.
 pub fn find(name: &str) -> Option<PathBuf> {
+    #[cfg(feature = "test-fake-programs")]
+    match fake_dir() {
+        Some(Ok(d)) => {
+            if let Some(p) = fake(&d, name) {
+                return Some(p);
+            }
+        }
+        Some(Err(())) => return None,
+        None => {}
+    }
     find_in(name, &SYSTEM_DIRS, 0, None)
+}
+
+/// As `find`, but when a build for the tests is given a folder of fake programs, only that folder: a dialog or a notification that is not
+/// there is not shown at all, never the real one.
+pub fn find_only_fake_when_set(name: &str) -> Option<PathBuf> {
+    #[cfg(feature = "test-fake-programs")]
+    match fake_dir() {
+        Some(Ok(d)) => return fake(&d, name),
+        Some(Err(())) => return None,
+        None => {}
+    }
+    find(name)
+}
+
+/// Whether this build reads the folder of fake programs (`PANPAK_TEST_TOOLS_DIR`): only a build for the tests, with the feature
+/// `test-fake-programs`. `build.sh` and the reproducible build stop when a binary holds it (`scripts/check-no-fake-programs.sh`).
+pub const READS_FAKE_PROGRAMS: bool = cfg!(feature = "test-fake-programs");
+
+/// The folder of fake programs of the tests: None when it is not set, an error when it is set but is not a folder of the user who runs the
+/// tests that only that user can change. Then no program is taken at all, not even the system's, so a test cannot reach a real one by mistake.
+#[cfg(feature = "test-fake-programs")]
+fn fake_dir() -> Option<Result<PathBuf, ()>> {
+    let d = PathBuf::from(std::env::var_os("PANPAK_TEST_TOOLS_DIR")?);
+    // SAFETY: geteuid has no preconditions.
+    let me = unsafe { libc::geteuid() };
+    let ok =
+        std::fs::metadata(&d).is_ok_and(|m| m.is_dir() && m.uid() == me && m.mode() & 0o022 == 0);
+    if !ok {
+        eprintln!(
+            "PANPAK_TEST_TOOLS_DIR={} is not a folder of this user that only this user can change: no program is run",
+            d.display()
+        );
+        return Some(Err(()));
+    }
+    Some(d.canonicalize().map_err(|_| ()))
+}
+
+/// The fake program `name` in `d`, with the checks of the system programs but the user of the tests as the owner.
+#[cfg(feature = "test-fake-programs")]
+fn fake(d: &Path, name: &str) -> Option<PathBuf> {
+    // SAFETY: geteuid has no preconditions.
+    let me = unsafe { libc::geteuid() };
+    find_in(name, &[d.to_str()?], me, Some(d))
 }
 
 /// A command for the program `name` of the system, with `name` as its `argv[0]` (some programs choose what to do by the name they are
@@ -217,6 +270,39 @@ mod tests {
         for bad in ["", ".", "..", "a/tool", "../usr/tool", "to\nol"] {
             assert_eq!(find_here(bad, &d), None, "{bad:?}");
         }
+    }
+
+    #[test]
+    fn only_a_build_for_the_tests_reads_the_folder_of_fake_programs() {
+        if !crate::testutil::alone() {
+            return;
+        }
+        let base = scratch("fake");
+        let fake = base.join("fake");
+        std::fs::create_dir(&fake).unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let sh = program(&fake, "sh", 0o755).canonicalize().unwrap();
+        let system_sh = find("sh").expect("sh");
+        std::env::set_var("PANPAK_TEST_TOOLS_DIR", &fake);
+        if READS_FAKE_PROGRAMS {
+            assert_eq!(find("sh"), Some(sh.clone()));
+            // A program that is not in the folder: the system's for `find`, none at all where a real dialog must never show.
+            assert!(find("ls").is_some());
+            assert_eq!(find_only_fake_when_set("ls"), None);
+            // A fake program that others can change is not taken.
+            std::fs::set_permissions(&sh, std::fs::Permissions::from_mode(0o775)).unwrap();
+            assert_eq!(find("sh"), Some(system_sh.clone()));
+            std::fs::set_permissions(&sh, std::fs::Permissions::from_mode(0o755)).unwrap();
+            // A folder that others can change: no program at all, not even the system's.
+            std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o775)).unwrap();
+            assert_eq!(find("sh"), None);
+            assert_eq!(find_only_fake_when_set("ls"), None);
+        } else {
+            // A release: the variable changes nothing.
+            assert_eq!(find("sh"), Some(system_sh.clone()));
+            assert!(find_only_fake_when_set("ls").is_some());
+        }
+        std::env::remove_var("PANPAK_TEST_TOOLS_DIR");
     }
 
     #[test]

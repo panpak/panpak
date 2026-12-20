@@ -271,7 +271,7 @@ else
 fi
 
 if [ "$level" = round ]; then
-	step "build for the tests that start the programs (debug, musl)" lowrun cargo build --locked --target x86_64-unknown-linux-musl -p panpak -p panpak-stub
+	step "build for the tests that start the programs (debug, musl, with the fake programs of the tests)" lowrun cargo build --locked --target x86_64-unknown-linux-musl --features panpak/test-fake-programs,panpak-stub/test-fake-programs -p panpak -p panpak-stub
 	crates=()
 	for c in panpak-core panpak-stub panpak panpak-icon; do
 		# po/ is compiled into panpak-core, testsupport/ and data/ into every test binary.
@@ -283,6 +283,10 @@ if [ "$level" = round ]; then
 	fi
 	if [ "${#crates[@]}" -gt 0 ]; then
 		step "cargo test of the changed crates (${crates[*]}) (musl, with the canary bus)" lowrun python3 tests/with_timeout.py 600 cargo test --locked --no-fail-fast --target x86_64-unknown-linux-musl "${crates[@]}"
+	fi
+	# The release build that reads a folder of fake programs (tests/fake_programs.py), for the scripts that give the programs fakes.
+	if printf '%s\n' "$changed" | grep -q '^tests/.*\.py$'; then
+		step "build for the tests with fake programs (release, musl, target/fake-programs)" lowrun cargo build --locked --release --target x86_64-unknown-linux-musl --target-dir target/fake-programs --features panpak/test-fake-programs,panpak-stub/test-fake-programs -p panpak -p panpak-stub
 	fi
 	# The scripts of tests/ that changed in the round, each as the workflow runs it (its own timeout).
 	ran=""
@@ -309,9 +313,11 @@ if [ "$level" = docs ] && [ "$repro_changed" = true ]; then
 	step "reproducible build: the reference is what the script makes (REPRODUCIBLE-HASHES.md changed)" bash -c 'export XDG_CACHE_HOME="$PANPAK_CI_REAL_CACHE"; lowrun() { "$@"; }; out=$(./scripts/repro-build.sh --update); printf "%s\n" "$out" >&2; printf "%s\n" "$out" | grep -q IDENTICAL && git diff --exit-code -- REPRODUCIBLE-HASHES.md'
 fi
 if [ "$level" = full ]; then
-	step "build for the tests that start the programs (debug, musl)" lowrun cargo build --locked --target x86_64-unknown-linux-musl -p panpak -p panpak-stub
+	step "build for the tests that start the programs (debug, musl, with the fake programs of the tests)" lowrun cargo build --locked --target x86_64-unknown-linux-musl --features panpak/test-fake-programs,panpak-stub/test-fake-programs -p panpak -p panpak-stub
 	step "cargo test (musl, with the canary bus)" lowrun python3 tests/with_timeout.py 600 cargo test --locked --no-fail-fast --target x86_64-unknown-linux-musl
 	step "release build" lowrun cargo build --locked --release --target x86_64-unknown-linux-musl
+	step "a release never reads a folder of fake programs; the build for the tests does" bash -c './scripts/check-no-fake-programs.sh target/x86_64-unknown-linux-musl/release/panpak target/x86_64-unknown-linux-musl/release/panpak-stub && ./scripts/check-no-fake-programs.sh --expect target/x86_64-unknown-linux-musl/debug/panpak target/x86_64-unknown-linux-musl/debug/panpak-stub'
+	step "build for the tests with fake programs (release, musl, target/fake-programs)" lowrun cargo build --locked --release --target x86_64-unknown-linux-musl --target-dir target/fake-programs --features panpak/test-fake-programs,panpak-stub/test-fake-programs -p panpak -p panpak-stub
 	step "curve25519-dalek without its AVX-512 backend (the exception of RUSTSEC-2026-0620)" ./scripts/check-dalek-backend.sh
 	# The scripts that the workflow runs through the runner, in the order of the file, each once. The ones that need a tool this machine has not skip by themselves
 	# (the CI sets PANPAK_CI=1 and forbids that).

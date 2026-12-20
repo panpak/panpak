@@ -5,7 +5,7 @@ the risk of the internet), the question of a program of the terminal, the menu a
 
 Usage: python3 tests/protected_ui.py [work-directory]
 Build the debug binaries first (cargo build -p panpak -p panpak-stub --target x86_64-unknown-linux-musl): the tools that `panpak` calls (`zenity`,
-`notify-send`) are looked for in `PANPAK_TEST_TOOLS_DIR` in a debug build, where this script puts fakes that record what they are asked and answer as told. The
+`notify-send`) are looked for in `PANPAK_TEST_TOOLS_DIR` in a build for the tests (tests/fake_programs.py), where this script puts fakes that record what they are asked and answer as told. The
 notification service is a fake too (PyGObject owns `org.freedesktop.Notifications` on a private bus, records `Notify` and sends `ActionInvoked` when told).
 Everything runs in an isolated HOME. An update is made ready with `panpak update --stage` from a local server.
 
@@ -31,6 +31,9 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 BIN = ROOT / 'target/x86_64-unknown-linux-musl/debug'
+sys.path.insert(0, str(ROOT / 'tests'))
+import fake_programs  # noqa: E402
+fake_programs.require(BIN)
 sys.path.insert(0, str(ROOT / 'tests'))
 import isolation  # noqa: E402
 
@@ -105,21 +108,17 @@ class Lab:
         self.tmp = tmp
         isolation.require_isolated_home(tmp, tmp)
         self.runtime = isolation.owned_mkdtemp('prui-rt-')
-        self.tools = tmp / 'tools'
-        self.tools.mkdir()
+        self.tools = fake_programs.folder(tmp / 'tools')
         self.zlog, self.nlog, self.answer = tmp / 'zenity.log', tmp / 'notify.log', tmp / 'zenity.answer'
         self.zenity = self.tools / 'zenity'
         self.zenity.write_text(f'#!/bin/sh\nprintf "%s" "$*" | tr "\\n" " " >> {self.zlog}\necho >> {self.zlog}\nexit $(cat {self.answer} 2>/dev/null || echo 0)\n')
         self.zenity.chmod(0o755)
         (self.tools / 'notify-send').write_text(f'#!/bin/sh\necho "$@" >> {self.nlog}\n')
         (self.tools / 'notify-send').chmod(0o755)
-        # A fake `xdg-open` that the outer stub finds in its PATH: it records the address it is given.
+        # A fake `xdg-open` that the outer stub takes from the same folder: it records the address it is given.
         self.opened = tmp / 'opened.txt'
-        fakebin = tmp / 'fakebin'
-        fakebin.mkdir()
-        (fakebin / 'xdg-open').write_text(f'#!/bin/sh\necho "$1" >> {self.opened}\n')
-        (fakebin / 'xdg-open').chmod(0o755)
-        self.env = {'PATH': f'{fakebin}:{os.environ["PATH"]}', 'HOME': str(tmp), 'XDG_DATA_HOME': str(tmp / 'data'), 'XDG_CACHE_HOME': str(tmp / 'cache'), 'XDG_CONFIG_HOME': str(tmp / 'config'),
+        fake_programs.program(self.tools / 'xdg-open', f'#!/bin/sh\necho "$1" >> {self.opened}\n')
+        self.env = {'PATH': os.environ['PATH'], 'HOME': str(tmp), 'XDG_DATA_HOME': str(tmp / 'data'), 'XDG_CACHE_HOME': str(tmp / 'cache'), 'XDG_CONFIG_HOME': str(tmp / 'config'),
                     'XDG_RUNTIME_DIR': self.runtime, 'LC_ALL': 'C', 'PANPAK_TEST_REAL_HOME': str(tmp), 'PANPAK_TEST_TOOLS_DIR': str(self.tools), 'PANPAK_NO_BACKGROUND': '1'}
         out = self.cli('keygen', '-o', str(tmp / 'secret.key')).stdout
         self.pub = next(l.split()[-1] for l in out.splitlines() if l.startswith('key:'))

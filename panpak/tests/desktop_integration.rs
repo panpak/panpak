@@ -17,8 +17,8 @@ fn work(name: &str) -> PathBuf {
     d
 }
 
-/// Runs the CLI with `HOME` and `XDG_DATA_HOME` inside `dir` and its tools taken from `path_dir` (`PANPAK_TEST_TOOLS_DIR`, read by a debug
-/// build only), so the host's `update-mime-database` is never used.
+/// Runs the CLI with `HOME` and `XDG_DATA_HOME` inside `dir` and its tools taken from `path_dir` (`PANPAK_TEST_TOOLS_DIR`, read by a build
+/// for the tests only), so the host's `update-mime-database` is never used.
 fn cli(dir: &Path, path_dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_panpak"))
         .env(
@@ -43,17 +43,14 @@ fn text(o: &Output) -> String {
     )
 }
 
-/// The tests that need a stand-in tool run only with a debug build of panpak, which reads `PANPAK_TEST_TOOLS_DIR`.
+/// The tests that need a stand-in tool need a build that reads `PANPAK_TEST_TOOLS_DIR` (the feature `test-fake-programs`, which
+/// `cargo test` turns on through the dev-dependencies of this crate). Without it a real tool would run on the desktop of whoever runs them.
 macro_rules! only_with_fake_tools {
     () => {
-        if !cfg!(debug_assertions) {
-            assert!(
-                std::env::var_os("PANPAK_CI").is_none_or(|v| v != "1"),
-                "PANPAK_CI=1 forbids a skip: run these tests without --release"
-            );
-            eprintln!("skipped: this build of panpak does not read PANPAK_TEST_TOOLS_DIR (run the tests without --release)");
-            return;
-        }
+        assert!(
+            panpak_core::hostprog::READS_FAKE_PROGRAMS,
+            "this build does not read PANPAK_TEST_TOOLS_DIR (the feature test-fake-programs)"
+        );
     };
 }
 
@@ -61,6 +58,7 @@ macro_rules! only_with_fake_tools {
 fn fake_update(dir: &Path, exit: i32) -> PathBuf {
     let bin = dir.join("bin");
     fs::create_dir_all(&bin).unwrap();
+    fs::set_permissions(&bin, fs::Permissions::from_mode(0o755)).unwrap();
     let script = bin.join("update-mime-database");
     fs::write(
         &script,
@@ -116,6 +114,7 @@ fn missing_update_mime_database_only_warns() {
     let dir = work("nodb");
     let empty = dir.join("empty-path");
     fs::create_dir_all(&empty).unwrap();
+    fs::set_permissions(&empty, fs::Permissions::from_mode(0o755)).unwrap();
     let o = cli(&dir, &empty, &["desktop-integration", "install"]);
     assert!(o.status.success(), "{}", text(&o));
     assert!(
@@ -196,6 +195,7 @@ fn usage_errors_are_coded() {
     let dir = work("usage");
     let empty = dir.join("p");
     fs::create_dir_all(&empty).unwrap();
+    fs::set_permissions(&empty, fs::Permissions::from_mode(0o755)).unwrap();
     for (args, code) in [
         (vec!["desktop-integration"], "PANPAK-E5002"),
         (vec!["desktop-integration", "enable"], "PANPAK-E5001"),

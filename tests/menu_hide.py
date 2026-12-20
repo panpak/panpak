@@ -28,6 +28,9 @@ ROOT = Path(__file__).resolve().parents[1]
 BIN = ROOT / 'target/x86_64-unknown-linux-musl/release'
 DEBUG = ROOT / 'target/x86_64-unknown-linux-musl/debug'
 sys.path.insert(0, str(ROOT / 'tests'))
+import fake_programs  # noqa: E402
+fake_programs.require(DEBUG)
+sys.path.insert(0, str(ROOT / 'tests'))
 import isolation  # noqa: E402
 
 ID = 'org.example.menuhide'
@@ -188,10 +191,10 @@ def main():
         need(not legacy.exists(), 'the entry under the old name is replaced')
         launcher.write_text(mine)
 
-        # 6. the question, with a fake window tool (a debug build looks for the tools in PANPAK_TEST_TOOLS_DIR). The fake zenity is called as the real one is: two
+        # 6. the question, with a fake window tool (a build for the tests looks for the tools in PANPAK_TEST_TOOLS_DIR). The fake zenity is called as the real one is: two
         # `--extra-button` labels, no OK and no Cancel; it prints the label of the button that PANPAK_FAKE_PRESS names ("first", "second") and nothing for a closed window.
         tools = tmp / 'tools'
-        tools.mkdir()
+        fake_programs.folder(tools)
         zen = tools / 'zenity'
         zen.write_text(FAKE_ZENITY)
         zen.chmod(0o755)

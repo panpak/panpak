@@ -7,6 +7,9 @@ license = "MIT OR Apache-2.0"
 [features]
 # Test builds only: named points at which the program aborts when `PANPAK_FAILPOINT` names them (`panpak_core::failpoint!`). A release has none.
 failpoints = []
+# Test builds only: the programs that Panpak runs outside the sandbox may come from a folder of fake programs (`PANPAK_TEST_TOOLS_DIR`,
+# panpak_core::hostprog). A release has none: build.sh and the reproducible build stop when a binary holds it.
+test-fake-programs = []
 
 [dependencies]
 anyhow = "1"

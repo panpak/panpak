@@ -30,9 +30,11 @@ import sys
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-BIN = ROOT / 'target/x86_64-unknown-linux-musl/release'
 sys.path.insert(0, str(ROOT / 'tests'))
+import fake_programs  # noqa: E402
 import isolation  # noqa: E402
+# The release build that reads a folder of fake programs: the opener of addresses gets a fake xdg-open.
+BIN = fake_programs.require(fake_programs.RELEASE)
 
 ID = 'org.example.protected'
 VIEW = subprocess.run(['/usr/bin/bwrap', '--unshare-user', '--ro-bind', '/', '/', '/usr/bin/true'], capture_output=True).returncode == 0
@@ -95,13 +97,11 @@ class Lab:
         # Not below /tmp, as on a real system (/run/user/<uid>): a runtime folder below /tmp is a mount point in the /tmp of the view, which
         # then keeps a /tmp of its own and says so on stderr (tests/app_dirs.py does the same).
         self.runtime = isolation.short_runtime_dir('r')
-        # A fake `xdg-open` that the outer stub finds in its PATH: it records the address it is given.
+        # A fake `xdg-open` that the outer stub takes from the folder of fake programs: it records the address it is given.
         self.opened = work / 'opened.txt'
-        fake = work / 'fakebin'
-        fake.mkdir()
-        (fake / 'xdg-open').write_text(f'#!/bin/sh\necho "$1" >> {self.opened}\n')
-        (fake / 'xdg-open').chmod(0o755)
-        self.env = {'PATH': f'{fake}:{os.environ["PATH"]}', 'HOME': str(self.home), 'XDG_RUNTIME_DIR': self.runtime, 'PANPAK_TEST_REAL_HOME': str(self.home), 'LC_ALL': 'C',
+        fake = fake_programs.folder(work / 'fakebin')
+        fake_programs.program(fake / 'xdg-open', f'#!/bin/sh\necho "$1" >> {self.opened}\n')
+        self.env = {'PATH': os.environ['PATH'], 'PANPAK_TEST_TOOLS_DIR': str(fake), 'HOME': str(self.home), 'XDG_RUNTIME_DIR': self.runtime, 'PANPAK_TEST_REAL_HOME': str(self.home), 'LC_ALL': 'C',
                     # No work after a start ends: a later start must not see that work holding the lock of the copies.
                     'PANPAK_NO_BACKGROUND': '1'}
         self.key = work / 'secret.key'

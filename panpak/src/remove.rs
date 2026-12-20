@@ -1388,17 +1388,10 @@ fn cmd_remove_inner(id: &str, purge: bool, yes: bool) -> Result<()> {
     Ok(())
 }
 
-/// A dialog or notification tool of the system (`hostprog`, THREAT-MODEL.md §2.7): never `PATH`. A debug build of the tests may name a folder
-/// of fake tools instead.
+/// A dialog or notification tool of the system (`hostprog`, THREAT-MODEL.md §2.7): never `PATH`. A build for the tests may be given a
+/// folder of fake tools instead, and then a tool that is not there is not used at all.
 pub(crate) fn find_tool(name: &str) -> Option<PathBuf> {
-    #[cfg(debug_assertions)]
-    if let Some(d) = std::env::var_os("PANPAK_TEST_TOOLS_DIR") {
-        let p = PathBuf::from(d).join(name);
-        return std::fs::metadata(&p)
-            .is_ok_and(|m| m.is_file())
-            .then_some(p);
-    }
-    panpak_core::hostprog::find(name)
+    panpak_core::hostprog::find_only_fake_when_set(name)
 }
 
 /// Text for a dialog that reads markup: the characters that start markup are written as entities.

@@ -8,7 +8,8 @@ The AppImage of the test has an `AppRun` that runs `usr/bin/app` (a copy of the 
 Checked, with the real `panpak` and `panpak-stub`:
 - the converted app installs, and install names the program that will not work and the library it lacks;
 - doctor and inspect (text and JSON) say the same, and doctor does not call the library one that only modules ask for;
-- when the library arrives on the system (an `ldconfig` of the test lists it), doctor and inspect no longer name the program: nothing is installed again;
+- when the library arrives on the system (a fake `ldconfig` of the test lists it, tests/fake_programs.py), doctor and inspect no longer name the
+  program: nothing is installed again;
 - an `AppRun` that runs the helper makes it a main program: install fails and names the library, as before;
 - with the program as the entry, the files next to it that need the missing library (the helper and a plug-in) cannot load, so they are left out of the
   symbol check (PANPAK-FORMAT.md §7, rule 4): install does not say the app may stop, doctor says every symbol is defined and, with `--details`, names
@@ -28,7 +29,9 @@ import appimage_head
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tests'))
-from incremental import BIN  # noqa: E402
+import fake_programs  # noqa: E402
+# The release build that reads a folder of fake programs: the inventory of the libraries comes from a fake ldconfig.
+BIN = fake_programs.require(fake_programs.RELEASE)
 
 LIB = 'libpanpak-absent.so.1'
 APPRUN = '''#!/bin/sh
@@ -87,11 +90,9 @@ def main():
         # An `ldconfig` of the test: the system's inventory, and later the library too.
         inventory = subprocess.run(['ldconfig', '-p'], capture_output=True, check=True).stdout
         (tmp / 'inventory').write_bytes(inventory)
-        tools = tmp / 'tools'
-        tools.mkdir()
-        (tools / 'ldconfig').write_text(f'#!/bin/sh\nexec /bin/cat "{tmp}/inventory"\n')
-        (tools / 'ldconfig').chmod(0o755)
-        env['PATH'] = str(tools) + ':' + env['PATH']
+        tools = fake_programs.folder(tmp / 'tools')
+        fake_programs.program(tools / 'ldconfig', f'#!/bin/sh\nexec /bin/cat "{tmp}/inventory"\n')
+        env['PANPAK_TEST_TOOLS_DIR'] = str(tools)
 
         image = make_appimage(tmp, 'secprog', APPRUN, build)
         pkg = tmp / 'secprog.panpak'

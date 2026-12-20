@@ -6,6 +6,7 @@ license = "MIT OR Apache-2.0"
 
 [features]
 failpoints = ["panpak-core/failpoints"]
+test-fake-programs = ["panpak-core/test-fake-programs"]
 
 [dependencies]
 anyhow = "1"
@@ -30,3 +31,8 @@ unicode-normalization = "0.1"
 tar = "0.4"
 flate2 = "1"
 mimalloc = "0.1.52"
+
+[dev-dependencies]
+# The tests of the command line give it fake tools (panpak_core::hostprog): `cargo test` turns the feature on for its build, `cargo build`
+# does not.
+panpak-core = { path = "../panpak-core", features = ["test-fake-programs"] }

@@ -24,6 +24,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tests'))
 import app_dirs  # noqa: E402
+import fake_programs  # noqa: E402
 import isolation  # noqa: E402
 
 PROBE = r'''#!/usr/bin/python3
@@ -506,6 +507,8 @@ def main():
         isolation.safe_rmtree(work, work.parent)
     work.mkdir(parents=True)
     app_dirs.PROBE = PROBE
+    # The release build that reads a folder of fake programs: the opener of addresses gets a fake xdg-open (6c, 6f).
+    app_dirs.BIN = fake_programs.require(fake_programs.RELEASE)
     lab = app_dirs.Lab(work, runtime_beside=True)
     # The socket of the opener of addresses is made in the runtime folder (its name has the process number); a path too long for a Unix socket
     # turns the opener off, and the app then has no `mimeapps.list` of its own, which this test checks. Said here, not as a later unexpected
@@ -956,11 +959,9 @@ def main():
 
         # 6c. Addresses: xdg-open in the view reaches the real opener only for http, https and mailto.
         binlog = work / 'open.log'
-        fakebin = work / 'fakebin'
-        fakebin.mkdir()
-        (fakebin / 'xdg-open').write_text(f'#!/bin/sh\necho "$@" >> {binlog}\n')
-        (fakebin / 'xdg-open').chmod(0o755)
-        lab.env['PATH'] = f'{fakebin}:{lab.env["PATH"]}'
+        fakebin = fake_programs.folder(work / 'fakebin')
+        fake_programs.program(fakebin / 'xdg-open', f'#!/bin/sh\necho "$@" >> {binlog}\n')
+        lab.env['PANPAK_TEST_TOOLS_DIR'] = str(fakebin)
         lab.install('')
         if view_here:
             _, rep = run_report(lab, [], mask=False)
@@ -978,7 +979,7 @@ def main():
                 time.sleep(0.5)
                 assert 'https://example.org/gio' in binlog.read_text(), binlog.read_text()
             print('addresses: https and mailto pass, file: and attach are refused, GIO goes through the opener:', rep['gio_https'])
-        lab.env['PATH'] = lab.env['PATH'].split(':', 1)[1]
+        del lab.env['PANPAK_TEST_TOOLS_DIR']
 
         # 6d. Copies of one app that run together share TMPDIR (a folder on disk, outside the cache of the app), /dev/shm and /tmp (folders of the
         # system's /dev/shm). A start with no copy alive begins empty, and the last copy to end empties TMPDIR and /tmp.
@@ -1110,20 +1111,17 @@ def main():
         # inherited descriptors, and lives on when the app and the stub are gone.
         if view_here:
             lab.install('')
-            slow = work / 'slowbin'
-            slow.mkdir()
+            slow = fake_programs.folder(work / 'slowbin')
             pids = work / 'browser-pids'
             # The script starts a new shell with -c so that its own script descriptor is not in the list.
-            (slow / 'xdg-open').write_text(
+            fake_programs.program(slow / 'xdg-open',
                 '#!/bin/sh\nexec /bin/sh -c \'echo "$$ $(awk "{print \\$6}" /proc/$$/stat) $(ls /proc/$$/fd | tr "\\n" ,) $1" >> '
                 + str(pids) + '; exec sleep 300\' sh "$1"\n')
-            (slow / 'xdg-open').chmod(0o755)
-            saved = lab.env['PATH']
-            lab.env['PATH'] = f'{slow}:{saved}'
+            lab.env['PANPAK_TEST_TOOLS_DIR'] = str(slow)
             t0 = time.monotonic()
             p, rep = run_report(lab, [], mask=False)
             took = time.monotonic() - t0
-            lab.env['PATH'] = saved
+            del lab.env['PANPAK_TEST_TOOLS_DIR']
             started = [l.split() for l in pids.read_text().splitlines()] if pids.exists() else []
             try:
                 assert p.returncode == 0, p.stderr
