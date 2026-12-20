@@ -5356,8 +5356,11 @@ fn open_channel(
     let (Some(rt), Some(path)) = (runtime, std::env::var_os("PATH")) else {
         return none;
     };
-    let Some(real) = opener::find_in_path("xdg-open", &path) else {
-        eprintln!("panpak: no xdg-open found in PATH; the app cannot open addresses");
+    let Some(real) = panpak_core::hostprog::find("xdg-open") else {
+        eprintln!(
+            "panpak: {}; the app cannot open addresses",
+            panpak_core::hostprog::not_found("xdg-open")
+        );
         return none;
     };
     let dir = panpak_core::stalelocks::app_runtime_dir(Path::new(rt), &ctx.man.app.id);

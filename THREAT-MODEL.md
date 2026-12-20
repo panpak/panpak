@@ -454,7 +454,8 @@ the stub, the second only with Landlock V9); the paths of a recorded environment
 ### 2.7 Programs that Panpak runs outside the sandbox (tested in the unit tests of `panpak_core::hostprog`)
 
 - **Only programs of the system.** Panpak, its runtime and its stub run some programs of the system outside the sandbox: `bwrap` for the
-  isolated view and the builds from source, `xdg-dbus-proxy` for the bus, `pipewire` and `pw-config` for the sound server of Panpak. Each is taken only from the folders `/usr/bin`, `/bin`, `/usr/sbin`, `/sbin` and
+  isolated view and the builds from source, `xdg-dbus-proxy` for the bus, `pipewire` and `pw-config` for the sound server of Panpak,
+  `xdg-open` for the links an app opens, `ldconfig` to read the library cache. Each is taken only from the folders `/usr/bin`, `/bin`, `/usr/sbin`, `/sbin` and
   `/run/current-system/sw/bin` (NixOS), in this order, a folder that is the same as an earlier one looked in once, and only when the file,
   after its links, is a regular executable file that belongs to root and that neither its group nor others can write, in folders that
   belong to root and that others cannot write (a folder that others can write is accepted with the sticky bit, as `/nix/store`, where they

@@ -2876,7 +2876,7 @@ MUST make these go to one channel, and MUST NOT start a browser inside the sandb
   separated by `&`) are only `to`, `cc`, `bcc`, `subject` and `body`, each once, compared as written
   (a field name is not percent-decoded), with no second `?`, no `#`, no `;`; every `%` is followed by two hex
   digits; `%00` and other control codes are refused, and line breaks (`%0A`, `%0D`) only in `body`.
-- It then runs the `xdg-open` found in the `PATH` of the outer runtime at start, with the address as the only
+- It then runs `xdg-open` of the system (THREAT-MODEL.md §2.7, found by the outer runtime at start, never in `PATH`), with the address as the only
   argument, no shell, no input and no output, in its own process group, with the environment of the outer
   runtime and nothing from the app. At most 4 such processes live at once. The process is detached from the
   runtime and from the app: it leads a session of its own (`setsid`), every descriptor above 2 is closed

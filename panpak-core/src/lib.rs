@@ -4391,29 +4391,25 @@ pub mod abi {
         name.starts_with("ld-linux") || name == "ld.so"
     }
 
-    /// The output of `ldconfig -p`: from `PATH` first, then from the folders of the system tools,
-    /// which an ordinary user's `PATH` often lacks. In the C locale, as every output of another program that is read.
+    /// The output of `ldconfig -p`, from `ldconfig` of the system (`hostprog`, THREAT-MODEL.md §2.7; never `PATH`).
+    /// In the C locale, as every output of another program that is read.
     pub fn ldconfig_output() -> Option<String> {
         ldconfig_output_of(None)
     }
 
     /// `ldconfig_output` of the library cache `cache` (`ldconfig -p -C`), or of the system's when `None`. Only the cache file is read.
     fn ldconfig_output_of(cache: Option<&Path>) -> Option<String> {
-        ["ldconfig", "/sbin/ldconfig", "/usr/sbin/ldconfig"]
-            .iter()
-            .find_map(|c| {
-                let mut cmd = std::process::Command::new(c);
-                cmd.arg("-p");
-                if let Some(cache) = cache {
-                    cmd.arg("-C").arg(cache);
-                }
-                let out = cmd
-                    .env("LC_ALL", "C")
-                    .output()
-                    .ok()
-                    .filter(|o| o.status.success())?;
-                Some(String::from_utf8_lossy(&out.stdout).into_owned())
-            })
+        let mut cmd = crate::hostprog::command("ldconfig")?;
+        cmd.arg("-p");
+        if let Some(cache) = cache {
+            cmd.arg("-C").arg(cache);
+        }
+        let out = cmd
+            .env("LC_ALL", "C")
+            .output()
+            .ok()
+            .filter(|o| o.status.success())?;
+        Some(String::from_utf8_lossy(&out.stdout).into_owned())
     }
 
     /// Host map SONAME -> path: `ldconfig -p`, fallback to dir scan.
@@ -4850,20 +4846,17 @@ pub mod abi {
             fs::copy(m, lib.join("libm.so.6")).unwrap();
             fs::create_dir_all(r.join("etc")).unwrap();
             fs::write(d.join("empty.conf"), "").unwrap();
-            let made = ["ldconfig", "/sbin/ldconfig", "/usr/sbin/ldconfig"]
-                .iter()
-                .any(|c| {
-                    std::process::Command::new(c)
-                        // -X: no links made in `lib`; the cache also lists the folders of this machine, which the copy does not have.
-                        .arg("-X")
-                        .arg("-C")
-                        .arg(r.join("etc/ld.so.cache"))
-                        .arg("-f")
-                        .arg(d.join("empty.conf"))
-                        .arg(&lib)
-                        .output()
-                        .is_ok_and(|o| o.status.success())
-                });
+            let made = crate::hostprog::command("ldconfig").is_some_and(|mut c| {
+                // -X: no links made in `lib`; the cache also lists the folders of this machine, which the copy does not have.
+                c.arg("-X")
+                    .arg("-C")
+                    .arg(r.join("etc/ld.so.cache"))
+                    .arg("-f")
+                    .arg(d.join("empty.conf"))
+                    .arg(&lib)
+                    .output()
+                    .is_ok_and(|o| o.status.success())
+            });
             if !made {
                 let _ = fs::remove_dir_all(&d);
                 return; // No ldconfig here.

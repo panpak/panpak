@@ -62,7 +62,7 @@ The tests and the distributions behind these statements are in [COMPATIBILITY.md
   sound server of its own for the apps, where they cannot change the volume or the output of other programs and, from PipeWire 1.1.81,
   cannot load modules; without one of them the apps use the socket of the session. `panpak doctor` says which of the two the apps get
   (PANPAK-FORMAT.md §9.2, THREAT-MODEL.md KL-30).
-- **Also used:** `xdg-open` to open links (the app is told if it fails; on a system whose only browser is a Flatpak, `XDG_DATA_DIRS` must
+- **Also used:** `xdg-open` of the system (THREAT-MODEL.md §2.7) to open links (the app is told if it fails; on a system whose only browser is a Flatpak, `XDG_DATA_DIRS` must
   list the Flatpak export folders, which the runtime adds when the variable is unset), a Wayland or X11 session for graphical apps, and for `convert` an AppImage
   with a squashfs 4 image or a DwarFS image compressed with zstd (or not compressed).
 
