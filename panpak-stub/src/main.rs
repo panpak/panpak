@@ -1777,17 +1777,25 @@ enum SoundPlace {
 
 /// The sound server of Panpak for a start of `app_id` (`name` for the notification) in the view, started if it was not running
 /// (PANPAK-FORMAT.md §9.2). A server that is expected and not ready never gives the socket of the session: the app gets the folder, where the
-/// socket comes when the server answers, and a process of its own keeps trying for `soundserver::LATE_WAIT`, then tells the user.
+/// socket comes when the server answers. The app is added to the apps that the process that waits tells; the start that did the wait starts
+/// that process, which keeps trying for `soundserver::LATE_WAIT`, then tells them.
 fn sound_server(rt: &Path, app_id: &str, name: &str) -> SoundPlace {
     use panpak_core::soundserver as ss;
     let note = panpak_core::stalelocks::app_runtime_dir(rt, app_id).join(ss::LATE_NOTE);
-    let (place, late) = sound_place(ss::ensure_server(rt, ss::find_server), || ss::make_dirs(rt));
+    let (place, late) = sound_place(ss::ensure_server(rt, ss::find_server_checked), || {
+        ss::make_dirs(rt)
+    });
     match (&place, late) {
-        (SoundPlace::Ours(_), Some(why)) => {
-            eprintln!("panpak: Panpak's sound server is not ready ({why}); the app gets sound when it starts");
-            spawn_sound_wait(rt, app_id, name);
+        (SoundPlace::Ours(_), Some((why, waited))) => {
+            eprintln!("panpak: Panpak's sound server is not ready ({why}); the app gets sound when the server starts");
+            if let Err(e) = ss::add_late_app(rt, app_id, name) {
+                eprintln!("panpak: the app was not added to the apps to tell: {e}");
+            }
+            if waited {
+                spawn_sound_wait(rt);
+            }
         }
-        (SoundPlace::Off, Some(why)) => {
+        (SoundPlace::Off, Some((why, _))) => {
             eprintln!("panpak: Panpak's sound server is not ready and its folder cannot be made ({why}): the app has no sound");
             sound_late(&note, &why, name);
         }
@@ -1798,25 +1806,28 @@ fn sound_server(rt: &Path, app_id: &str, name: &str) -> SoundPlace {
     place
 }
 
-/// The place for sound from what `soundserver::ensure_server` gave, and the reason when the server is expected and not ready. Only the
-/// system as it is gives the socket of the session; a server that is not ready gives its folder (made by `dirs`), or no sound at all.
+/// The place for sound from what `soundserver::ensure_server` gave, and, when the server is expected and not ready, the reason and whether
+/// this start did the wait (then it starts the process that waits after it). Only the system as it is gives the socket of the session; a
+/// server that is not ready gives its folder (made by `dirs`), or no sound at all.
 fn sound_place(
     got: std::result::Result<
         panpak_core::soundserver::SoundPaths,
         panpak_core::soundserver::NotUsed,
     >,
     dirs: impl FnOnce() -> std::result::Result<panpak_core::soundserver::SoundPaths, String>,
-) -> (SoundPlace, Option<String>) {
+) -> (SoundPlace, Option<(String, bool)>) {
     use panpak_core::soundserver::NotUsed;
-    match got {
-        Ok(p) => (SoundPlace::Ours(p.socket_dir), None),
-        Err(NotUsed::Failed(why)) => match dirs() {
-            Ok(p) => (SoundPlace::Ours(p.socket_dir), Some(why)),
-            Err(e) => (SoundPlace::Off, Some(format!("{why}; {e}"))),
-        },
+    let (why, waited) = match got {
+        Ok(p) => return (SoundPlace::Ours(p.socket_dir), None),
+        Err(NotUsed::Failed(why)) => (why, true),
+        Err(NotUsed::Waiting) => ("it is being started".to_string(), false),
         Err(
             NotUsed::NotPipewire | NotUsed::NoSystemd | NotUsed::NoPwConfig | NotUsed::NoPipewire,
-        ) => (SoundPlace::Session, None),
+        ) => return (SoundPlace::Session, None),
+    };
+    match dirs() {
+        Ok(p) => (SoundPlace::Ours(p.socket_dir), Some((why, waited))),
+        Err(e) => (SoundPlace::Off, Some((format!("{why}; {e}"), waited))),
     }
 }
 
@@ -1842,7 +1853,7 @@ fn no_session_sound(access: &Access) -> bool {
 const SOUND_WAIT_FLAG: &str = "--panpak-sound-wait";
 
 /// Starts the process that keeps trying to have the sound server of Panpak, in a session of its own: the start does not wait for it.
-fn spawn_sound_wait(rt: &Path, app_id: &str, name: &str) {
+fn spawn_sound_wait(rt: &Path) {
     use std::os::unix::process::CommandExt as _;
     let Ok(me) = std::env::current_exe() else {
         return;
@@ -1850,8 +1861,6 @@ fn spawn_sound_wait(rt: &Path, app_id: &str, name: &str) {
     let mut c = Command::new(me);
     c.arg(SOUND_WAIT_FLAG)
         .arg(rt)
-        .arg(app_id)
-        .arg(name)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
@@ -1887,14 +1896,15 @@ fn sound_late(note: &Path, why: &str, name: &str) {
     );
 }
 
-/// `panpak-stub --panpak-sound-wait <runtime dir> <app id> <name>`: tries to have the sound server of Panpak until it answers or
-/// `soundserver::LATE_WAIT` has passed, then leaves the note for doctor and tells the user.
+/// `panpak-stub --panpak-sound-wait <runtime dir>`: tries to have the sound server of Panpak until it answers or `soundserver::LATE_WAIT` has
+/// passed, then tells the apps that started meanwhile (`soundserver::take_late_apps`): a note for doctor and a notification for each. One such
+/// process a session (`soundserver::WAITING_LOCK`); a second one leaves at once.
 fn sound_wait_main(args: &[String]) -> Result<()> {
     use panpak_core::soundserver as ss;
-    let (Some(rt), Some(app_id), Some(name)) = (args.first(), args.get(1), args.get(2)) else {
+    let Some(rt) = args.first() else {
         return Err(coded(
             ErrorCode::E5002,
-            "usage: panpak-stub --panpak-sound-wait <runtime dir> <app id> <name>",
+            "usage: panpak-stub --panpak-sound-wait <runtime dir>",
         ));
     };
     // SAFETY: this process has one thread here (the mode is chosen before anything else starts).
@@ -1903,24 +1913,54 @@ fn sound_wait_main(args: &[String]) -> Result<()> {
         0 => {}
         _ => std::process::exit(0),
     }
+    close_inherited_fds();
     let rt = Path::new(rt);
-    let note = panpak_core::stalelocks::app_runtime_dir(rt, app_id).join(ss::LATE_NOTE);
+    let Ok(Some(_waiting)) = ss::hold(&ss::sound_paths(rt).state_dir, ss::WAITING_LOCK) else {
+        return Ok(());
+    };
+    let note = |id: &str| panpak_core::stalelocks::app_runtime_dir(rt, id).join(ss::LATE_NOTE);
     let until = std::time::Instant::now() + ss::LATE_WAIT;
+    let mut why = String::from("it did not answer");
     loop {
-        let why = match ss::ensure_server(rt, ss::find_server) {
+        match ss::ensure_server_for_waiter(rt, ss::find_server_checked) {
             Ok(_) => {
-                let _ = fs::remove_file(&note);
+                for (id, _) in ss::take_late_apps(rt) {
+                    let _ = fs::remove_file(note(&id));
+                }
                 return Ok(());
             }
-            Err(ss::NotUsed::Failed(why)) => why,
+            Err(ss::NotUsed::Failed(w)) => why = w,
+            // A start holds the lock and is starting it: try again after it.
+            Err(ss::NotUsed::Waiting) => {}
             // The system changed (no user systemd any more, no pipewire-pulse): nothing to wait for.
-            Err(_) => return Ok(()),
-        };
+            Err(_) => {
+                ss::take_late_apps(rt);
+                return Ok(());
+            }
+        }
         if std::time::Instant::now() >= until {
-            sound_late(&note, &why, name);
+            for (id, name) in ss::take_late_apps(rt) {
+                sound_late(&note(&id), &why, &name);
+            }
             return Ok(());
         }
         std::thread::sleep(std::time::Duration::from_secs(2));
+    }
+}
+
+/// Closes every descriptor above the standard three that the process that waits got from the stub that started it: it lives up to a minute,
+/// and holds nothing of the app.
+fn close_inherited_fds() {
+    let Ok(dir) = fs::read_dir("/proc/self/fd") else {
+        return;
+    };
+    let fds: Vec<i32> = dir
+        .filter_map(|e| e.ok()?.file_name().to_str()?.parse().ok())
+        .filter(|&fd| fd > 2)
+        .collect();
+    for fd in fds {
+        // SAFETY: closing a descriptor number; the one of the folder listing is already closed, a second close fails harmlessly.
+        unsafe { libc::close(fd) };
     }
 }
 
@@ -9956,15 +9996,26 @@ mod tests {
             sound_place(Ok(p.clone()), ok),
             (SoundPlace::Ours(p.socket_dir.clone()), None)
         );
-        // Expected and not ready: the folder, where the socket comes later, and the reason for the wait.
+        // Expected and not ready: the folder, where the socket comes later, and the reason; the start that waited starts the process that
+        // waits after it, a later start does not.
         assert_eq!(
             sound_place(Err(NotUsed::Failed("slow".into())), ok),
-            (SoundPlace::Ours(p.socket_dir.clone()), Some("slow".into()))
+            (
+                SoundPlace::Ours(p.socket_dir.clone()),
+                Some(("slow".into(), true))
+            )
+        );
+        assert_eq!(
+            sound_place(Err(NotUsed::Waiting), ok),
+            (
+                SoundPlace::Ours(p.socket_dir.clone()),
+                Some(("it is being started".into(), false))
+            )
         );
         // Its folder cannot be made: no sound at all, never the session's.
         assert_eq!(
             sound_place(Err(NotUsed::Failed("slow".into())), || Err("a link".into())),
-            (SoundPlace::Off, Some("slow; a link".into()))
+            (SoundPlace::Off, Some(("slow; a link".into(), true)))
         );
         // The system as it is: the socket of the session, which doctor names.
         for n in [

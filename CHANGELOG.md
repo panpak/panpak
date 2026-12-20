@@ -23,10 +23,11 @@
   Only the folder of its socket is in the view, read-only; its configuration and pid file are in another folder of the runtime folder.
   Nothing is written in the configuration of PipeWire or of the user. A system without `pw-config` (PipeWire before 0.3.70, or Fedora
   without `pipewire-utils`) or without `pipewire` among its programs has the socket of the session, as before.
-  - A start whose server is not ready never has the socket of the session: only the first app with audio of a session waits for it, up to
-    ten seconds for `pw-config` and five for the socket; after that the app starts with the folder of the socket in the view, where the
-    socket appears when the server answers, and the runtime keeps starting it for a minute. If it does not answer by then, a notification
-    says that the app has no sound and `doctor` shows it.
+  - A start whose server is not ready never has the socket of the session, also when the user's systemd does not answer. Only one start
+    at a time waits for the server (a lock in its folder), up to two seconds for the question to systemd, five for its bus, ten for
+    `pw-config` and five for the socket; after that the app starts with the folder of the socket in the view, where the socket appears
+    when the server answers, and one process of the runtime keeps starting it for a minute. A start meanwhile does not wait. If the server
+    does not answer by then, each app that started meanwhile gets a notification that it has no sound, and `doctor` shows it.
   - That server runs with the protections of systemd that the unit of PipeWire sets (`NoNewPrivileges`, `SystemCallFilter` and the
     others listed in PANPAK-FORMAT.md §9.2), with the values of the user's `pipewire-pulse.service` where it sets them, and with
     `PIPEWIRE_CONFIG_NAME` set to its own configuration. Other protections that a distribution adds to that unit are not copied.

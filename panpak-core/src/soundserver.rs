@@ -107,21 +107,23 @@ fn same_mount_ns(pid: u32, own: &Path) -> bool {
     std::fs::read_link(format!("/proc/{pid}/ns/mnt")).is_ok_and(|ns| ns == own)
 }
 
-/// Does the user's systemd have `pipewire-pulse.socket` listening? A question only: nothing is started.
-fn socket_unit_listening() -> bool {
+/// Does the user's systemd have `pipewire-pulse.socket` listening? A question only: nothing is started. `Some(false)` when there is no user
+/// systemd to ask; `None` when it is there and did not answer, so the answer is not known.
+fn socket_unit_listening() -> Option<bool> {
     let Some(rt) = std::env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
     else {
-        return false;
+        return Some(false);
     };
     let bus = rt.join("bus");
     if !bus.exists() {
-        return false;
+        return Some(false);
     }
     crate::dbus::Connection::open(&bus, Duration::from_secs(2))
         .and_then(|mut c| crate::dbus::unit_active_state(&mut c, SESSION_SOCKET_UNIT))
-        .is_ok_and(|s| s.as_deref() == Some("active"))
+        .ok()
+        .map(|s| s.as_deref() == Some("active"))
 }
 
 /// The socket unit of the user's systemd that starts pipewire-pulse at the first connection to the PulseAudio socket.
@@ -129,8 +131,15 @@ pub const SESSION_SOCKET_UNIT: &str = "pipewire-pulse.socket";
 
 /// The sound server of the session: pipewire-pulse when a process of this user has that name, or when no PulseAudio runs and the user's systemd
 /// has `pipewire-pulse.socket` listening (pipewire-pulse often waits for its first client; it is not started here); else PulseAudio when a
-/// process of that name runs. The version of PipeWire comes from the libpipewire loaded by any PipeWire process of the user.
+/// process of that name runs. The version of PipeWire comes from the libpipewire loaded by any PipeWire process of the user. For what is shown
+/// (doctor, the explanation of `audio`): a systemd that does not answer counts as no server, so the text says the socket of the session.
 pub fn find_server() -> Option<Server> {
+    find_server_checked().unwrap_or(None)
+}
+
+/// `find_server`, with an error when the user's systemd had to be asked and did not answer: the server is not known, which never gives the
+/// socket of the session to a start.
+pub fn find_server_checked() -> Result<Option<Server>, String> {
     from_processes(&user_processes(), socket_unit_listening, |pid| {
         std::fs::read_to_string(format!("/proc/{pid}/maps"))
             .ok()
@@ -141,19 +150,28 @@ pub fn find_server() -> Option<Server> {
 
 fn from_processes(
     p: &Processes,
-    listening: impl FnOnce() -> bool,
+    listening: impl FnOnce() -> Option<bool>,
     version_of: impl Fn(u32) -> Option<u32>,
-) -> Option<Server> {
-    if p.pipewire_pulse.is_some() || (!p.pulseaudio && listening()) {
+) -> Result<Option<Server>, String> {
+    let pipewire = || {
         let version = [p.pipewire_pulse, p.pipewire, p.wireplumber]
             .into_iter()
             .flatten()
-            .find_map(version_of);
+            .find_map(&version_of);
         Some(Server::PipewirePulse { version })
-    } else if p.pulseaudio {
-        Some(Server::PulseAudio)
-    } else {
-        None
+    };
+    if p.pipewire_pulse.is_some() {
+        return Ok(pipewire());
+    }
+    if p.pulseaudio {
+        return Ok(Some(Server::PulseAudio));
+    }
+    match listening() {
+        Some(true) => Ok(pipewire()),
+        Some(false) => Ok(None),
+        None => Err(format!(
+            "the user's systemd did not say whether {SESSION_SOCKET_UNIT} listens"
+        )),
     }
 }
 
@@ -495,8 +513,7 @@ pub const MODULES: [&str; 6] = [
 
 /// Output of `pw-config` larger than this is refused.
 const PW_CONFIG_MAX: u64 = 1 << 20;
-/// `pw-config` reads a few files; one that does not end in this time is stopped. The first start of an app with audio in a session waits for
-/// it, at most once per session.
+/// `pw-config` reads a few files; one that does not end in this time is stopped. Only the start that holds `STARTING_LOCK` waits for it.
 const PW_CONFIG_WAIT: Duration = Duration::from_secs(10);
 
 /// A run of `pw-config` for one section of the configuration of pipewire-pulse of this user, started and not yet waited for. `pw-config`
@@ -773,7 +790,7 @@ pub fn compose_config(sections: &[(String, Json)], socket: &Path) -> Result<Stri
 pub const LATE_NOTE: &str = "sound-late";
 
 /// Why a start does not have the server of Panpak ready: the first four are the system as it is (the app gets the socket of the session), the
-/// last a server that is expected and not ready yet (the app never gets the socket of the session).
+/// last two a server that is expected and not ready yet (the app never gets the socket of the session).
 #[derive(Debug, PartialEq, Eq)]
 pub enum NotUsed {
     /// The sound server of the session is not pipewire-pulse (or none runs): the socket of the session, as before; doctor says it.
@@ -784,6 +801,8 @@ pub enum NotUsed {
     NoPwConfig,
     /// No `pipewire` among the programs of the system (`hostprog`); doctor says it.
     NoPipewire,
+    /// Another start, or the process that waits for the server, is starting it: this start does not wait, and the app gets the folder.
+    Waiting,
     /// What went wrong, for the note of doctor.
     Failed(String),
 }
@@ -875,13 +894,85 @@ fn write_new(path: &Path, text: &str) -> Result<(), String> {
     })
 }
 
-/// How long a start waits for the server it started, the first start of the session only (measured: the socket answers 38 to 52 ms after the
-/// start on an idle machine; see `PW_CONFIG_WAIT` for a busy one).
+/// How long a start waits for the server it started (only the start that holds `STARTING_LOCK`; measured: the socket answers 38 to 52 ms after
+/// the start on an idle machine; see `PW_CONFIG_WAIT` for a busy one).
 pub const START_WAIT: Duration = Duration::from_secs(5);
 
 /// How long after a start whose server was not ready Panpak keeps trying, in a process of its own, before it tells the user that the app has no
 /// sound (a notification, and a note for doctor).
 pub const LATE_WAIT: Duration = Duration::from_secs(60);
+
+/// Held by the start, or the process that waits, that is starting the server: another start does not wait for it (`NotUsed::Waiting`).
+const STARTING_LOCK: &str = "starting.lock";
+/// Held for its whole life by the process that waits for the server after a start that did not find it ready: one such process a session, and
+/// while it lives a start does not wait.
+pub const WAITING_LOCK: &str = "waiting.lock";
+/// The apps that started while the server was not ready, one `<app id>\t<name>` a line: the process that waits tells each of them when it gives
+/// up, and removes their notes when the server answers.
+const LATE_APPS: &str = "late-apps";
+/// The most of `LATE_APPS` that is read.
+const LATE_APPS_MAX: u64 = 64 * 1024;
+
+/// An exclusive lock on the file `name` of `state_dir` (made if missing: this user's, mode 0600, never through a link), held until it is
+/// dropped. `None` when another process holds it.
+pub fn hold(state_dir: &Path, name: &str) -> Result<Option<std::fs::File>, String> {
+    use std::os::fd::AsRawFd;
+    let path = state_dir.join(name);
+    let f = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(&path)
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    // SAFETY: flock on a descriptor that this function owns.
+    if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+        Ok(Some(f))
+    } else {
+        Ok(None)
+    }
+}
+
+/// Adds `app_id` (`name` for the notification) to the apps that the process that waits tells (`LATE_APPS`).
+pub fn add_late_app(runtime_dir: &Path, app_id: &str, name: &str) -> Result<(), String> {
+    use std::io::Write;
+    let path = sound_paths(runtime_dir).state_dir.join(LATE_APPS);
+    let clean = |t: &str| t.chars().filter(|c| !c.is_control()).collect::<String>();
+    std::fs::OpenOptions::new()
+        .append(true)
+        .create(true)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(&path)
+        .and_then(|mut f| writeln!(f, "{}\t{}", clean(app_id), clean(name)))
+        .map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// The apps of `LATE_APPS` (id and name, each id once, in their order), and the file removed.
+pub fn take_late_apps(runtime_dir: &Path) -> Vec<(String, String)> {
+    use std::io::Read;
+    let path = sound_paths(runtime_dir).state_dir.join(LATE_APPS);
+    let mut text = String::new();
+    let read = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(&path)
+        .and_then(|f| f.take(LATE_APPS_MAX).read_to_string(&mut text));
+    let _ = std::fs::remove_file(&path);
+    if read.is_err() {
+        return Vec::new();
+    }
+    let mut out: Vec<(String, String)> = Vec::new();
+    for line in text.lines() {
+        if let Some((id, name)) = line.split_once('\t') {
+            if !id.is_empty() && !out.iter().any(|(i, _)| i == id) {
+                out.push((id.to_string(), name.to_string()));
+            }
+        }
+    }
+    out
+}
 
 /// The folders of the server of Panpak, made when missing and checked (this user's, mode 0700, never through a link): the socket of a server
 /// that starts later is seen in the folder that the view already shows.
@@ -894,35 +985,71 @@ pub fn make_dirs(runtime_dir: &Path) -> Result<SoundPaths, String> {
 }
 
 /// The server of Panpak for this session, ready: its places when its socket answers, after starting it if it was not running. `server` is called
-/// only when it has to be started (a start that finds it running reads nothing in `/proc`).
+/// only when it has to be started (a start that finds it running reads nothing in `/proc`). Only the first start of a session that finds the
+/// server not running waits for it: while that start, or the process that waits after it (`ensure_server_for_waiter`), holds its lock in the
+/// folder of the server, a later start gets `NotUsed::Waiting` at once.
 pub fn ensure_server(
     runtime_dir: &Path,
-    server: impl Fn() -> Option<Server>,
+    server: impl Fn() -> Result<Option<Server>, String>,
+) -> Result<SoundPaths, NotUsed> {
+    ensure(runtime_dir, server, false)
+}
+
+/// `ensure_server` for the process that waits for the server after a start that did not find it ready: that process holds `WAITING_LOCK`.
+pub fn ensure_server_for_waiter(
+    runtime_dir: &Path,
+    server: impl Fn() -> Result<Option<Server>, String>,
+) -> Result<SoundPaths, NotUsed> {
+    ensure(runtime_dir, server, true)
+}
+
+fn ensure(
+    runtime_dir: &Path,
+    server: impl Fn() -> Result<Option<Server>, String>,
+    waiter: bool,
 ) -> Result<SoundPaths, NotUsed> {
     let p = sound_paths(runtime_dir);
     if answers(&p.socket) {
         return Ok(p);
     }
+    match server() {
+        Ok(Some(Server::PipewirePulse { .. })) => {}
+        Ok(_) => return Err(NotUsed::NotPipewire),
+        // Not known: a system that cannot have the server anyway still gets the socket of the session; else the server is expected.
+        Err(e) => {
+            return Err(if pipewire_program().is_none() {
+                NotUsed::NoPipewire
+            } else if pw_config_here().is_none() {
+                NotUsed::NoPwConfig
+            } else {
+                NotUsed::Failed(e)
+            });
+        }
+    }
     let bus = runtime_dir.join("bus");
     if !bus.exists() {
-        return Err(match server() {
-            Some(Server::PipewirePulse { .. }) => NotUsed::NoSystemd,
-            _ => NotUsed::NotPipewire,
-        });
+        return Err(NotUsed::NoSystemd);
     }
+    let exe = pipewire_program().ok_or(NotUsed::NoPipewire)?;
+    let pw_config = pw_config_here().ok_or(NotUsed::NoPwConfig)?;
+    // The folders first: a start that does not find the server ready still shows its folder, where the socket comes later.
+    make_dirs(runtime_dir).map_err(NotUsed::Failed)?;
+    if !waiter
+        && hold(&p.state_dir, WAITING_LOCK)
+            .map_err(NotUsed::Failed)?
+            .is_none()
+    {
+        return Err(NotUsed::Waiting);
+    }
+    let _starting = hold(&p.state_dir, STARTING_LOCK)
+        .map_err(NotUsed::Failed)?
+        .ok_or(NotUsed::Waiting)?;
     let mut conn = crate::dbus::Connection::open(&bus, Duration::from_secs(5)).map_err(|e| {
         NotUsed::Failed(format!(
             "the bus of the user's systemd: {}",
             crate::err_text(&e)
         ))
     })?;
-    let Some(Server::PipewirePulse { .. }) = server() else {
-        return Err(NotUsed::NotPipewire);
-    };
-    let exe = pipewire_program().ok_or(NotUsed::NoPipewire)?;
-    let pw_config = pw_config_here().ok_or(NotUsed::NoPwConfig)?;
-    // The folders first: a start that does not find the server ready still shows its folder, where the socket comes later.
-    make_dirs(runtime_dir).map_err(NotUsed::Failed)?;
     let sections = merged_sections(&pw_config).map_err(NotUsed::Failed)?;
     let conf = compose_config(&sections, &p.socket).map_err(NotUsed::Failed)?;
     write_new(&p.config, &conf).map_err(NotUsed::Failed)?;
@@ -1167,7 +1294,33 @@ mod tests {
         assert_eq!(no_tool.len(), 1);
         assert!(no_tool[0].contains("pw-config") && no_tool[0].contains(PW_CONFIG_PACKAGES));
         assert!(lines(None, true, false, true).is_empty());
-        for l in [old, unknown, no_systemd, pa, no_tool].concat() {
+        let no_program = lines(pw(Some(1611)), true, true, false);
+        assert_eq!(no_program.len(), 1);
+        assert!(
+            no_program[0].contains(&crate::hostprog::not_found("pipewire"))
+                && no_program[0].contains("sound socket of the session"),
+            "{}",
+            no_program[0]
+        );
+        let late = late_line("Org.Example", "the bus of the user's systemd: timed out");
+        assert!(
+            late.starts_with("NOTE Org.Example: ")
+                && late.contains("(the bus of the user's systemd: timed out)")
+                && late.contains("had no sound")
+                && late.ends_with("(THREAT-MODEL.md KL-30)"),
+            "{late}"
+        );
+        for l in [
+            old,
+            unknown,
+            no_systemd,
+            pa,
+            no_tool,
+            no_program,
+            vec![late],
+        ]
+        .concat()
+        {
             assert!(l.starts_with("NOTE "), "{l}");
         }
     }
@@ -1611,27 +1764,107 @@ mod tests {
     #[test]
     fn without_pipewire_pulse_or_systemd_the_socket_of_the_session_stays() {
         let d = scratch("nopw");
+        let ok = |v: Option<Server>| move || -> Result<Option<Server>, String> { Ok(v) };
         assert_eq!(
-            ensure_server(d.as_path(), || None),
+            ensure_server(d.as_path(), ok(None)),
             Err(NotUsed::NotPipewire)
         );
         assert_eq!(
-            ensure_server(d.as_path(), || Some(Server::PulseAudio)),
+            ensure_server(d.as_path(), ok(Some(Server::PulseAudio))),
             Err(NotUsed::NotPipewire)
         );
         assert_eq!(
-            ensure_server(d.as_path(), || pw(Some(1611))),
+            ensure_server(d.as_path(), ok(pw(Some(1611)))),
             Err(NotUsed::NoSystemd)
         );
-        // A bus that does not answer: a server that is expected and not ready, with the reason (the stub never gives the socket of the
-        // session then).
-        std::fs::write(d.join("bus"), "").unwrap();
-        assert!(matches!(
-            ensure_server(d.as_path(), || pw(Some(1611))),
-            Err(NotUsed::Failed(_))
-        ));
-        std::fs::remove_file(d.join("bus")).unwrap();
         assert!(!d.as_path().join(SOUND_DIR).exists(), "nothing made");
+    }
+
+    /// What a start gets when every program is there and the server is expected: `Failed`, or, on a machine without them, the reason of the
+    /// system as it is.
+    fn expected(failed: impl Fn(&NotUsed) -> bool, got: Result<SoundPaths, NotUsed>) {
+        match (pipewire_program(), pw_config_here()) {
+            (Some(_), Some(_)) => assert!(got.as_ref().is_err_and(&failed), "{got:?}"),
+            (None, _) => assert_eq!(got, Err(NotUsed::NoPipewire)),
+            (_, None) => assert_eq!(got, Err(NotUsed::NoPwConfig)),
+        }
+    }
+
+    #[test]
+    fn a_systemd_or_a_bus_that_does_not_answer_never_gives_the_socket_of_the_session() {
+        let d = scratch("noanswer");
+        // The user's systemd did not say whether pipewire-pulse.socket listens: the server is not known, so it is expected.
+        expected(
+            |e| matches!(e, NotUsed::Failed(w) if w.contains("did not say")),
+            ensure_server(d.as_path(), || Err("did not say".into())),
+        );
+        // A bus that does not answer (a file that is not a socket): expected and not ready, with the reason.
+        std::fs::write(d.join("bus"), "").unwrap();
+        expected(
+            |e| matches!(e, NotUsed::Failed(w) if w.contains("the bus of the user's systemd")),
+            ensure_server(d.as_path(), || Ok(pw(Some(1611)))),
+        );
+    }
+
+    #[test]
+    fn only_one_start_waits_for_the_server_and_one_process_after_it() {
+        // A child that another test forks meanwhile holds a copy of a lock until its exec (see `testutil::alone`).
+        if !crate::testutil::alone() {
+            return;
+        }
+        let d = scratch("locks");
+        std::fs::write(d.join("bus"), "").unwrap();
+        let p = make_dirs(d.as_path()).unwrap();
+        let server = || Ok(pw(Some(1611)));
+        let waiting = |got: Result<SoundPaths, NotUsed>| expected(|e| *e == NotUsed::Waiting, got);
+        // The process that waits lives: a start does not wait, and that process itself goes on.
+        let w = hold(&p.state_dir, WAITING_LOCK).unwrap().expect("free");
+        assert!(
+            hold(&p.state_dir, WAITING_LOCK).unwrap().is_none(),
+            "held once"
+        );
+        waiting(ensure_server(d.as_path(), server));
+        expected(
+            |e| matches!(e, NotUsed::Failed(w) if w.contains("the bus")),
+            ensure_server_for_waiter(d.as_path(), server),
+        );
+        drop(w);
+        // A start is starting it: another start, and the process that waits, do not wait.
+        let s = hold(&p.state_dir, STARTING_LOCK).unwrap().expect("free");
+        waiting(ensure_server(d.as_path(), server));
+        waiting(ensure_server_for_waiter(d.as_path(), server));
+        drop(s);
+        expected(
+            |e| matches!(e, NotUsed::Failed(_)),
+            ensure_server(d.as_path(), server),
+        );
+        let mode = std::os::unix::fs::PermissionsExt::mode(
+            &std::fs::metadata(p.state_dir.join(STARTING_LOCK))
+                .unwrap()
+                .permissions(),
+        );
+        assert_eq!(mode & 0o777, 0o600);
+    }
+
+    #[test]
+    fn the_apps_that_started_late_are_each_told_once() {
+        let d = scratch("late");
+        make_dirs(d.as_path()).unwrap();
+        assert!(take_late_apps(d.as_path()).is_empty());
+        add_late_app(d.as_path(), "org.example.A", "App\tA\nnew line").unwrap();
+        add_late_app(d.as_path(), "org.example.B", "App B").unwrap();
+        add_late_app(d.as_path(), "org.example.A", "App A again").unwrap();
+        assert_eq!(
+            take_late_apps(d.as_path()),
+            vec![
+                ("org.example.A".to_string(), "AppAnew line".to_string()),
+                ("org.example.B".to_string(), "App B".to_string()),
+            ]
+        );
+        assert!(
+            take_late_apps(d.as_path()).is_empty(),
+            "the file is removed"
+        );
     }
 
     #[test]
@@ -1643,30 +1876,33 @@ mod tests {
             wireplumber: None,
         };
         let v = |pid: u32| (pid == 20).then_some(1611);
-        let never = || -> bool { panic!("systemd is not asked when a process tells") };
+        let never = || -> Option<bool> { panic!("systemd is not asked when a process tells") };
         // A running pipewire-pulse; the version from the PipeWire daemon when pipewire-pulse gives none.
         assert_eq!(
             from_processes(&procs(true, false, true), never, v),
-            pw(Some(1611))
+            Ok(pw(Some(1611)))
         );
         // pipewire-pulse waits for its first client: its socket unit listens.
         assert_eq!(
-            from_processes(&procs(false, false, true), || true, v),
-            pw(Some(1611))
+            from_processes(&procs(false, false, true), || Some(true), v),
+            Ok(pw(Some(1611)))
         );
         assert_eq!(
-            from_processes(&procs(false, false, true), || false, v),
-            None
+            from_processes(&procs(false, false, true), || Some(false), v),
+            Ok(None)
         );
+        // systemd did not answer: not known, never taken for "no server".
+        assert!(from_processes(&procs(false, false, true), || None, v)
+            .is_err_and(|e| e.contains(SESSION_SOCKET_UNIT)));
         // PulseAudio holds the socket: systemd is not asked.
         assert_eq!(
             from_processes(&procs(false, true, true), never, v),
-            Some(Server::PulseAudio)
+            Ok(Some(Server::PulseAudio))
         );
         // No PipeWire process to read: the version is unknown.
         assert_eq!(
-            from_processes(&procs(false, false, false), || true, v),
-            pw(None)
+            from_processes(&procs(false, false, false), || Some(true), v),
+            Ok(pw(None))
         );
     }
 
