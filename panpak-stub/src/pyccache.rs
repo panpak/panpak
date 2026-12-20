@@ -549,7 +549,7 @@ fn command(c: &Compile) -> Result<(Command, OwnedFd)> {
         systemd_run: None,
     };
     plan.check()?;
-    let mut cmd = Command::new(panpak_core::BWRAP);
+    let mut cmd = panpak_core::bwrap_command()?;
     cmd.args(view::bwrap_args(&plan))
         .stdin(Stdio::piped())
         .stdout(Stdio::null())

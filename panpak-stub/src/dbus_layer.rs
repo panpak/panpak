@@ -835,10 +835,7 @@ pub fn describe_status(s: &dbus::ProxyStatus) -> String {
             version.2,
             path.display()
         ),
-        NotFound => format!(
-            "xdg-dbus-proxy not found (looked in {})",
-            dbus::PROXY_PATHS.join(", ")
-        ),
+        NotFound => panpak_core::hostprog::not_found("xdg-dbus-proxy"),
         TooOld { path, version } => format!(
             "{} is version {}.{}.{}, {}.{}.{} or newer is needed",
             path.display(),
@@ -972,7 +969,11 @@ mod tests {
     #[test]
     fn status_texts_name_what_is_missing() {
         use dbus::ProxyStatus::*;
-        assert!(describe_status(&NotFound).contains("/usr/bin/xdg-dbus-proxy"));
+        let missing = describe_status(&NotFound);
+        assert!(
+            missing.starts_with("xdg-dbus-proxy was not found") && missing.contains("/usr/bin"),
+            "{missing}"
+        );
         assert!(describe_status(&TooOld {
             path: "/x".into(),
             version: (0, 1, 4)

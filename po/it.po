@@ -940,6 +940,9 @@ msgstr "per averla: {remedy}"
 msgid "install the bubblewrap package (for example `apt install bubblewrap`, `dnf install bubblewrap` or `pacman -S bubblewrap`)"
 msgstr "installa il pacchetto bubblewrap (per esempio `apt install bubblewrap`, `dnf install bubblewrap` o `pacman -S bubblewrap`)"
 
+msgid "install the xdg-dbus-proxy package (for example `apt install xdg-dbus-proxy`, `dnf install xdg-dbus-proxy` or `pacman -S xdg-dbus-proxy`)"
+msgstr "installa il pacchetto xdg-dbus-proxy (per esempio `apt install xdg-dbus-proxy`, `dnf install xdg-dbus-proxy` o `pacman -S xdg-dbus-proxy`)"
+
 msgid "enable user namespaces: `sysctl -w user.max_user_namespaces=15000`, and on Debian kernels `sysctl -w kernel.unprivileged_userns_clone=1`"
 msgstr "attiva gli user namespace: `sysctl -w user.max_user_namespaces=15000`, e sui kernel Debian `sysctl -w kernel.unprivileged_userns_clone=1`"
 

@@ -846,7 +846,7 @@ mod tests {
             return None;
         }
         let me = std::env::current_exe().unwrap();
-        let mut c = std::process::Command::new(crate::BWRAP);
+        let mut c = crate::bwrap_command().unwrap();
         c.args([
             "--die-with-parent",
             "--unshare-user",

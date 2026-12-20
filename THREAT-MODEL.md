@@ -453,8 +453,8 @@ the stub, the second only with Landlock V9); the paths of a recorded environment
 
 ### 2.7 Programs that Panpak runs outside the sandbox (tested in the unit tests of `panpak_core::hostprog`)
 
-- **Only programs of the system.** Panpak, its runtime and its stub run some programs of the system outside the sandbox: `pipewire` and
-  `pw-config` for the sound server of Panpak. Each is taken only from the folders `/usr/bin`, `/bin`, `/usr/sbin`, `/sbin` and
+- **Only programs of the system.** Panpak, its runtime and its stub run some programs of the system outside the sandbox: `bwrap` for the
+  isolated view and the builds from source, `xdg-dbus-proxy` for the bus, `pipewire` and `pw-config` for the sound server of Panpak. Each is taken only from the folders `/usr/bin`, `/bin`, `/usr/sbin`, `/sbin` and
   `/run/current-system/sw/bin` (NixOS), in this order, a folder that is the same as an earlier one looked in once, and only when the file,
   after its links, is a regular executable file that belongs to root and that neither its group nor others can write, in folders that
   belong to root and that others cannot write (a folder that others can write is accepted with the sticky bit, as `/nix/store`, where they
@@ -642,7 +642,7 @@ properties filter and the category `camera` are implemented; `remote_desktop` is
 
   | Layer | Needs | Blocks | Does not block |
   |---|---|---|---|
-  | Isolated view (bubblewrap) | `/usr/bin/bwrap` that works (user namespaces allowed) | path sockets anywhere: the view holds only `/usr`, `/etc`, `/sys`, `/dev`, `/proc`, the Nix and Guix stores and the folders the app is granted, so the app sees only the sockets the policy names | abstract sockets (the network namespace is shared); a socket inside a folder the app is granted (the user's own choice) or inside `/usr`, `/etc` or `/dev` (root-owned system folders that hold none on the systems tested) |
+  | Isolated view (bubblewrap) | `bwrap` of the system that works (user namespaces allowed) | path sockets anywhere: the view holds only `/usr`, `/etc`, `/sys`, `/dev`, `/proc`, the Nix and Guix stores and the folders the app is granted, so the app sees only the sockets the policy names | abstract sockets (the network namespace is shared); a socket inside a folder the app is granted (the user's own choice) or inside `/usr`, `/etc` or `/dev` (root-owned system folders that hold none on the systems tested) |
   | Landlock V9 (Linux 7.1) | kernel | `connect()` to any path socket that the policy does not name, outside the folders the app may write | without the view, the sockets of the shared /tmp (the X server in /tmp/.X11-unix, the session manager in /tmp/.ICE-unix) |
   | Landlock V6 scope | kernel 6.12 | abstract Unix sockets and signals outside the sandbox (off with `x11 = true`) | |
   | none | | | everything: only a converted app starts here, at the level Not isolated (KL-4) |
@@ -655,8 +655,8 @@ properties filter and the category `camera` are implemented; `remote_desktop` is
   rules for the sockets every app may reach were dropped on the musl build (fixed; the stub now
   prints a warning when it leaves any rule out).
 
-  **The isolated view.** The stub runs `/usr/bin/bwrap` (a fixed path, never `PATH`, and it
-  must not be writable by others) with: a new tmpfs as `/` (read-only) in which only `/usr`, `/etc` and `/sys` of the host (read-only), the Nix and Guix stores, the top-level links (`/bin`, `/lib*`, `/home` when it is a link) and `/dev` as it is are put; `/var` is a new empty tmpfs with the links `/var/run` and `/var/lock`; `/opt`, `/srv`, `/mnt`, `/media`, `/root`, `/boot` and `/snap` do not exist; a new `/proc`; new
+  **The isolated view.** The stub runs `bwrap` of the system (§2.7: never `PATH`, owned by root
+  and not writable by others) with: a new tmpfs as `/` (read-only) in which only `/usr`, `/etc` and `/sys` of the host (read-only), the Nix and Guix stores, the top-level links (`/bin`, `/lib*`, `/home` when it is a link) and `/dev` as it is are put; `/var` is a new empty tmpfs with the links `/var/run` and `/var/lock`; `/opt`, `/srv`, `/mnt`, `/media`, `/root`, `/boot` and `/snap` do not exist; a new `/proc`; new
   tmpfs for `/run`; `/tmp` is the folder of the app that its copies share (§2.3), or a tmpfs of its own when that folder cannot be used; an empty tmpfs on `$HOME`, made read-only after the binds,
   with only these paths put back: the app folders (writable), the `home_paths` (as declared), the
   settings Landlock lets the app read (read-only, those that exist), with X11 the Xauthority file
@@ -1003,7 +1003,7 @@ Status of the project: pre-beta.
   managers out of reach, and the view is the only layer (§3, "Layers against local
   sockets"). The V9 rules were checked without the view on Fedora 45, kernel 7.2.15
   (`docs/bench-data/v9-bus-without-view-2026-12-15/`).
-- **KL-4 Without bubblewrap only a converted app starts, and it is not isolated.** If `/usr/bin/bwrap` is missing, user namespaces are
+- **KL-4 Without bubblewrap only a converted app starts, and it is not isolated.** If bubblewrap is missing, user namespaces are
   off, or AppArmor blocks it (Ubuntu 24.04 as installed, where the bubblewrap profile is off), the view is not used. Then a package that is
   not converted (built, or packed by hand) and an app with `inner_sandbox` do not start (`PANPAK-E2009`). A package converted from an
   AppImage starts, as the AppImage would, only after the person allowed it (a question on the terminal with No as the default, or `panpak

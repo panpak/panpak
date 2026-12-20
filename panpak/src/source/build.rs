@@ -288,7 +288,9 @@ pub fn cmd_build(a: BuildArgs) -> Result<PathBuf> {
             if *is_dep { "/work" } else { &cwd },
             net,
         );
-        let mut argv: Vec<OsString> = vec!["bwrap".into()];
+        let bwrap = panpak_core::bwrap()
+            .ok_or_else(|| anyhow::anyhow!(panpak_core::hostprog::not_found("bwrap")))?;
+        let mut argv: Vec<OsString> = vec![bwrap.into()];
         argv.extend(run.args());
         let _ = std::fs::write(&log, "");
         let (st, p) = memory::run_capped(&argv, plan.cap, swap, &log, scoped)?;

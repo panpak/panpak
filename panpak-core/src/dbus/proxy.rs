@@ -1,19 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Finding the system `xdg-dbus-proxy`, as bubblewrap is found: at fixed paths, never through
-//! `PATH` or the home folder.
+//! Finding the system `xdg-dbus-proxy`, as bubblewrap is found (`hostprog`, THREAT-MODEL.md §2.7):
+//! never through `PATH` or the home folder.
 
 use anyhow::{bail, ensure, Context, Result};
 use std::io::Read;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
-
-/// Where the proxy is looked for, in order.
-pub const PROXY_PATHS: [&str; 2] = [
-    "/usr/bin/xdg-dbus-proxy",
-    "/run/current-system/sw/bin/xdg-dbus-proxy",
-];
 
 /// The oldest version whose rule syntax this module relies on (`--call`, `--broadcast`, `.*` names).
 pub const MIN_PROXY: (u32, u32, u32) = (0, 1, 5);
@@ -36,12 +29,9 @@ pub enum ProxyStatus {
     },
 }
 
-/// The first executable regular file among `PROXY_PATHS`.
+/// `xdg-dbus-proxy` of the system (`hostprog`).
 pub fn find_proxy() -> Option<PathBuf> {
-    PROXY_PATHS.iter().map(PathBuf::from).find(|p| {
-        p.metadata()
-            .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-    })
+    crate::hostprog::find("xdg-dbus-proxy")
 }
 
 /// `xdg-dbus-proxy 0.1.7` -> (0, 1, 7).
@@ -260,7 +250,11 @@ mod tests {
         let mk = |name: &str, body: &str| {
             let p = dir.join(name);
             std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
-            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+            std::fs::set_permissions(
+                &p,
+                <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o755),
+            )
+            .unwrap();
             p
         };
         assert_eq!(

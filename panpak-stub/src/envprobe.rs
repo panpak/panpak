@@ -8,7 +8,7 @@ use std::{
     io::Read,
     os::fd::{AsRawFd, FromRawFd, OwnedFd},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Stdio,
     time::{Duration, Instant},
 };
 
@@ -275,7 +275,7 @@ fn run_inner(p: &Probe) -> Result<Result<Outcome, String>> {
     let args = view::bwrap_args(&plan);
     let mut inherit = vec![write_end.as_raw_fd(), job_fd.as_raw_fd()];
     inherit.extend(plan.systemd_run);
-    let mut cmd = Command::new(panpak_core::BWRAP);
+    let mut cmd = panpak_core::bwrap_command()?;
     cmd.args(&args).stdin(Stdio::null()).stdout(Stdio::null());
     // SAFETY: only fcntl, which is async-signal-safe, between fork and exec.
     unsafe {
@@ -289,9 +289,7 @@ fn run_inner(p: &Probe) -> Result<Result<Outcome, String>> {
             Ok(())
         });
     }
-    let mut child = cmd
-        .spawn()
-        .with_context(|| format!("cannot run {}", panpak_core::BWRAP))?;
+    let mut child = cmd.spawn().context("cannot run bwrap")?;
     drop(write_end);
     drop(job_fd);
     drop(systemd_run);

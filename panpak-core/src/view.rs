@@ -12,9 +12,17 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// The only place `bwrap` is taken from. Never `PATH`: the stub runs it outside the
-/// sandbox, so a program in a folder the user's `PATH` lists must not be picked.
-pub const BWRAP: &str = "/usr/bin/bwrap";
+/// `bwrap` of the system (`hostprog`, THREAT-MODEL.md §2.7). Never `PATH`: the stub runs it outside the sandbox, so a program in a folder
+/// the user's `PATH` lists must not be picked.
+pub fn bwrap() -> Option<PathBuf> {
+    crate::hostprog::find("bwrap")
+}
+
+/// A command for `bwrap` of the system, or the error that says it was not found.
+pub fn bwrap_command() -> anyhow::Result<Command> {
+    crate::hostprog::command("bwrap")
+        .ok_or_else(|| anyhow::anyhow!(crate::hostprog::not_found("bwrap")))
+}
 
 /// How long the quick test may take.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -22,7 +30,7 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 /// Why the view cannot be built.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ViewProblem {
-    /// `/usr/bin/bwrap` is not there or cannot be run.
+    /// `bwrap` is not a program of the system (`hostprog`) or cannot be run.
     Missing,
     /// The kernel has no user namespaces for ordinary users.
     UserNamespacesOff,
@@ -36,7 +44,7 @@ impl ViewProblem {
     /// One line: what is wrong.
     pub fn reason(&self) -> String {
         match self {
-            ViewProblem::Missing => format!("{BWRAP} is missing or cannot be run"),
+            ViewProblem::Missing => "bubblewrap (bwrap) was not found as a program of the system, or cannot be run".to_string(),
             ViewProblem::UserNamespacesOff => "the kernel does not allow user namespaces for ordinary users".to_string(),
             ViewProblem::AppArmor => "AppArmor does not let bubblewrap create a user namespace (kernel.apparmor_restrict_unprivileged_userns=1)".to_string(),
             ViewProblem::Failed(e) => format!("bubblewrap failed its quick test: {e}"),
@@ -398,25 +406,27 @@ fn runtime_cache_dir() -> Option<PathBuf> {
     d.is_absolute().then(|| d.join("panpak"))
 }
 
-/// Whether the view can be built here: the quick test of `/usr/bin/bwrap`.
+/// Whether the view can be built here: the quick test of `bwrap` of the system.
 pub fn view_status() -> ViewStatus {
-    view_status_at(Path::new(BWRAP), runtime_cache_dir().as_deref())
+    match bwrap() {
+        Some(b) => view_status_at(&b, runtime_cache_dir().as_deref()),
+        None => ViewStatus::Unusable(ViewProblem::Missing),
+    }
 }
 
 /// The quick test run now, whatever is kept (for `doctor`, which must say the state of this moment). A success
 /// is kept for the next starts; a failure removes the kept success.
 pub fn view_status_fresh() -> ViewStatus {
-    view_status_in(
-        Path::new(BWRAP),
-        runtime_cache_dir().as_deref(),
-        Path::new("/"),
-        false,
-    )
+    match bwrap() {
+        Some(b) => view_status_in(&b, runtime_cache_dir().as_deref(), Path::new("/"), false),
+        None => ViewStatus::Unusable(ViewProblem::Missing),
+    }
 }
 
 /// `bwrap --version` (for `doctor`), if it runs.
 pub fn bwrap_version() -> Option<String> {
-    let out = Command::new(BWRAP)
+    let out = bwrap_command()
+        .ok()?
         .arg("--version")
         .stdin(Stdio::null())
         .output()

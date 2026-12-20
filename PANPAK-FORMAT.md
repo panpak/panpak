@@ -2677,9 +2677,11 @@ replacement of a path by a link does not extend the access.
 The runtime keeps an app away from local Unix sockets (D-Bus, systemd of the user, gpg-agent,
 ssh-agent, audio servers) with independent layers, and uses every layer the machine offers:
 
-1. *Isolated view.* If `/usr/bin/bwrap` exists and works, the app runs in a view built by
-   bubblewrap. The runtime MUST take bubblewrap only from that fixed path (never from `PATH`)
-   and MUST NOT use it when it is writable by others. The view has: a new tmpfs as `/`, made read-only,
+1. *Isolated view.* If `bwrap` of the system exists and works, the app runs in a view built by
+   bubblewrap. The runtime MUST take bubblewrap, and every other program it runs outside the sandbox, only from `/usr/bin`, `/bin`,
+   `/usr/sbin`, `/sbin` and `/run/current-system/sw/bin` (never from `PATH` or from a running process), and only when the file, after its
+   links, belongs to root and neither its group nor others can write it, in folders of root that others cannot write or that have the
+   sticky bit (THREAT-MODEL.md §2.7). The view has: a new tmpfs as `/`, made read-only,
    with only these of the host put in it read-only: `/usr`, `/etc`, `/sys` (the folders Landlock lets the app read), `/nix/store` and
    `/gnu/store` when they exist, and the symbolic links at the top of the host's `/` (`/bin`, `/lib`, `/lib64`, and
    `/home` where the homes are in `/var/home`). Nothing else of the host's `/` is in the view: not `/var`

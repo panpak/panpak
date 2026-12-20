@@ -1380,11 +1380,11 @@ pub fn exec_bwrap(plan: &ViewPlan) -> Result<std::convert::Infallible> {
         args.iter().all(|a| !a.as_bytes().contains(&0)),
         "NUL in a bubblewrap argument"
     );
-    let err = Command::new(panpak_core::BWRAP)
+    let err = panpak_core::bwrap_command()?
         .args(&args)
         .envs(plan.env.iter().map(|(k, v)| (k, v)))
         .exec();
-    bail!("cannot run {}: {err}", panpak_core::BWRAP)
+    bail!("cannot run bwrap: {err}")
 }
 
 static CHILD: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
@@ -1430,14 +1430,12 @@ pub fn run_bwrap<K>(
     // The standard error of the app goes through a pipe to this process only when `capture` is asked and it is not a terminal (an app that writes to a terminal keeps its
     // real terminal: isatty, colours): every byte is copied to our own standard error at once (the journal gets what it got) and the last `TAIL_MAX` are kept.
     let capturing = capture && !stderr_is_terminal();
-    let mut cmd = Command::new(panpak_core::BWRAP);
+    let mut cmd = panpak_core::bwrap_command()?;
     cmd.args(&args).envs(plan.env.iter().map(|(k, v)| (k, v)));
     if capturing {
         cmd.stderr(std::process::Stdio::piped());
     }
-    let mut child = cmd
-        .spawn()
-        .with_context(|| format!("cannot run {}", panpak_core::BWRAP))?;
+    let mut child = cmd.spawn().context("cannot run bwrap")?;
     let tail = std::sync::Arc::new(std::sync::Mutex::new(Vec::<u8>::new()));
     let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
     if let Some(pipe) = child.stderr.take() {
@@ -3033,7 +3031,8 @@ mod tests {
     }
 
     fn sockets_in(bwrap_args: Vec<OsString>, roots: &[&str]) -> Vec<String> {
-        let out = Command::new(panpak_core::BWRAP)
+        let out = panpak_core::bwrap_command()
+            .unwrap()
             .args(bwrap_args)
             .args([
                 "--",
@@ -3292,7 +3291,8 @@ mod tests {
             echo ready\n\
             for i in $(seq 100); do if grep -q 'gtk-theme-name=Dark' .config/gtk-3.0/settings.ini && test -f .config/gtk-3.0/new.ini; then test \"$(cat .config/kdeglobals)\" = old; echo seen; exit 0; fi; sleep 0.1; done\n\
             exit 4\n";
-        let mut child = Command::new(panpak_core::BWRAP)
+        let mut child = panpak_core::bwrap_command()
+            .unwrap()
             .args(view_args(&p))
             .args(["--", "/usr/bin/sh", "-c", script])
             .stdout(std::process::Stdio::piped())

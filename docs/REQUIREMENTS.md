@@ -35,7 +35,7 @@ The tests and the distributions behind these statements are in [COMPATIBILITY.md
   the same refusal. An AppImage converted
   with `panpak convert` needs what the AppImage was built against (Cura needs 2.38 in the compatibility tests). Hosts with another libc
   (Alpine) run only packages that carry glibc and its loader, or static programs.
-- **bubblewrap** (`/usr/bin/bwrap`, optional) with unprivileged user namespaces. It provides the isolated view (needed by a package whose programs find their loader at `/t`: every package built from source, whose programs start from `/t/.farm/loader`, and a conversion of GIMP 3.2: PANPAK-FORMAT.md §7.4; `install` warns when it is missing), and any version will do: the view uses only options that bubblewrap 0.8 (Debian 12) already has, so Ubuntu 24.04 (0.9) and Debian 13 and Fedora (0.11) work the same; no overlay is used. Without it only an
+- **bubblewrap** (`bwrap`, a program of the system as THREAT-MODEL.md §2.7 says, optional) with unprivileged user namespaces. It provides the isolated view (needed by a package whose programs find their loader at `/t`: every package built from source, whose programs start from `/t/.farm/loader`, and a conversion of GIMP 3.2: PANPAK-FORMAT.md §7.4; `install` warns when it is missing), and any version will do: the view uses only options that bubblewrap 0.8 (Debian 12) already has, so Ubuntu 24.04 (0.9) and Debian 13 and Fedora (0.11) work the same; no overlay is used. Without it only an
   app converted from an AppImage starts, and only without isolation, after the person allowed it (PANPAK-FORMAT.md §7.9); every other app refuses
   to start (`PANPAK-E2009`). Such an app runs with Landlock and the seccomp filter and Panpak promises nothing about them: below Landlock 9 it
   can reach the session bus and the agents through their sockets, it sees the real `/proc`, `/sys`, `/run` and `/tmp`, it has no process and IPC
@@ -45,8 +45,8 @@ The tests and the distributions behind these statements are in [COMPATIBILITY.md
   `panpak doctor` gives (copy it into `/etc/apparmor.d/` and load it).
 - **The private D-Bus bus of each app** (step 13p) needs all of these, and `doctor` says which one is missing:
   - the isolated view (bubblewrap);
-  - `xdg-dbus-proxy` 0.1.5 or newer at `/usr/bin/xdg-dbus-proxy` or `/run/current-system/sw/bin/xdg-dbus-proxy` (a dependency of Flatpak, so
-    usually present where Flatpak is);
+  - `xdg-dbus-proxy` 0.1.5 or newer, a program of the system (THREAT-MODEL.md §2.7: in `/usr/bin`, `/bin`, `/usr/sbin`, `/sbin` or
+    `/run/current-system/sw/bin`, owned by root; a dependency of Flatpak, so usually present where Flatpak is);
   - a systemd user manager reachable on `$XDG_RUNTIME_DIR/bus`, which gives the app its own scope (the identity the portals read), and the
     session bus socket.
 

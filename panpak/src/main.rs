@@ -7990,7 +7990,10 @@ fn own_sandbox_probe_in_view() -> bool {
     let Ok(me) = std::env::current_exe() else {
         return false;
     };
-    std::process::Command::new(panpak_core::BWRAP)
+    let Ok(mut bwrap) = panpak_core::bwrap_command() else {
+        return false;
+    };
+    bwrap
         .args([
             "--unshare-user",
             "--unshare-pid",
@@ -9178,7 +9181,7 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
     match &view {
         panpak_core::ViewStatus::Usable => {
             let v = panpak_core::bwrap_version().unwrap_or_else(|| "version unknown".to_string());
-            println!("OK   isolated view: {v} at {} works (private /tmp and /run, only allowed sockets; the app has its own home, with your fonts, themes and settings in it, read-only)", panpak_core::BWRAP);
+            println!("OK   isolated view: {v} at {} works (private /tmp and /run, only allowed sockets; the app has its own home, with your fonts, themes and settings in it, read-only)", panpak_core::bwrap().unwrap_or_default().display());
             own_sandbox_doctor_line(true);
             if let Some(why) = runtime_dir_not_for_view() {
                 line(false, &why);
@@ -9236,7 +9239,12 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
                 }
             }
             Usable { .. } => println!("NOTE D-Bus filter: xdg-dbus-proxy is there but the isolated view is not available; {no_bus}"),
-            NotFound => println!("NOTE D-Bus filter: xdg-dbus-proxy not found ({}); {no_bus} (no portals, notifications or tray)", panpak_core::dbus::PROXY_PATHS.join(", ")),
+            NotFound => {
+                println!("NOTE D-Bus filter: {}; {no_bus} (no portals, notifications or tray)", panpak_core::hostprog::not_found("xdg-dbus-proxy"));
+                let tr = |id| panpak_core::i18n::tr(id).into_owned();
+                let remedy = tr(panpak_core::messages::PROXY_REMEDY_MISSING);
+                println!("     {}", panpak_core::i18n::fill(&tr(panpak_core::messages::VIEW_TO_GET_IT), &[("remedy", remedy)]));
+            }
             TooOld { path, version } => println!("NOTE D-Bus filter: {} is {}.{}.{}, {}.{}.{} or newer is needed; {no_bus}", path.display(), version.0, version.1, version.2, panpak_core::dbus::MIN_PROXY.0, panpak_core::dbus::MIN_PROXY.1, panpak_core::dbus::MIN_PROXY.2),
             Broken { path, why } => println!("NOTE D-Bus filter: {} does not work ({why}); {no_bus}", path.display()),
         }

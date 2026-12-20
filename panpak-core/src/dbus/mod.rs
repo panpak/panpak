@@ -14,7 +14,7 @@ pub use auth::{ServerAuth, Step as AuthStep};
 pub use conn::{address_path, guard_real_bus, Connection, DbusError, Reply};
 pub use proxy::{
     find_proxy, parse_version, proxy_status, proxy_status_cached, proxy_version,
-    session_bus_exists, session_bus_path, ProxyStatus, MIN_PROXY, PROXY_PATHS,
+    session_bus_exists, session_bus_path, ProxyStatus, MIN_PROXY,
 };
 pub use route::{
     mpris_alias, ClientId, Config as RouterConfig, Msg, Out, Router,

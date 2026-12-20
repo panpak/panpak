@@ -320,6 +320,7 @@ pub const DOCTOR_GLIBC_FAMILY_MANY: &str = "{n} apps use the C library that they
 // `panpak doctor` and `panpak inspect` when the isolated view does not work: how to get it (`view::ViewProblem`).
 pub const VIEW_TO_GET_IT: &str = "to get it: {remedy}";
 pub const VIEW_REMEDY_MISSING: &str = "install the bubblewrap package (for example `apt install bubblewrap`, `dnf install bubblewrap` or `pacman -S bubblewrap`)";
+pub const PROXY_REMEDY_MISSING: &str = "install the xdg-dbus-proxy package (for example `apt install xdg-dbus-proxy`, `dnf install xdg-dbus-proxy` or `pacman -S xdg-dbus-proxy`)";
 pub const VIEW_REMEDY_USERNS: &str = "enable user namespaces: `sysctl -w user.max_user_namespaces=15000`, and on Debian kernels `sysctl -w kernel.unprivileged_userns_clone=1`";
 pub const VIEW_REMEDY_FAILED: &str =
     "run `/usr/bin/bwrap --unshare-user --ro-bind / / /usr/bin/true` and read its error";
@@ -609,6 +610,7 @@ pub const ALL: &[&str] = &[
     DOCTOR_GLIBC_FAMILY_MANY,
     VIEW_TO_GET_IT,
     VIEW_REMEDY_MISSING,
+    PROXY_REMEDY_MISSING,
     VIEW_REMEDY_USERNS,
     VIEW_REMEDY_FAILED,
     VIEW_APPARMOR_STEPS,
