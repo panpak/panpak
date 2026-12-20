@@ -519,9 +519,16 @@ const PW_CONFIG_MAX: u64 = 1 << 20;
 /// `pw-config` reads a few files; one that does not end in this time is stopped.
 const PW_CONFIG_WAIT: Duration = Duration::from_secs(2);
 
-/// One section of the configuration of pipewire-pulse of this user, merged by `pw-config` as pipewire-pulse merges it (the same loader of
-/// libpipewire: the shipped file, then the folders `pipewire-pulse.conf.d` of the distribution, of `/etc` and of the user).
-pub fn merged_section(pw_config: &Path, section: &str) -> Result<Json, String> {
+/// A run of `pw-config` for one section of the configuration of pipewire-pulse of this user, started and not yet waited for. `pw-config`
+/// merges the section as pipewire-pulse merges it (the same loader of libpipewire: the shipped file, then the folders
+/// `pipewire-pulse.conf.d` of the distribution, of `/etc` and of the user).
+struct PwConfigRun {
+    section: &'static str,
+    child: std::process::Child,
+    reader: std::thread::JoinHandle<Vec<u8>>,
+}
+
+fn start_pw_config(pw_config: &Path, section: &'static str) -> Result<PwConfigRun, String> {
     use std::io::Read;
     let mut child = std::process::Command::new(pw_config)
         .args(["-N", "-r", "-n", "pipewire-pulse.conf", "merge", section])
@@ -536,34 +543,83 @@ pub fn merged_section(pw_config: &Path, section: &str) -> Result<Json, String> {
         let _ = (&mut out).take(PW_CONFIG_MAX + 1).read_to_end(&mut v);
         v
     });
-    let until = Instant::now() + PW_CONFIG_WAIT;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(st)) => break st,
-            Ok(None) if Instant::now() < until => std::thread::sleep(Duration::from_millis(5)),
-            Ok(None) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(format!(
-                    "pw-config did not end within {} ms",
-                    PW_CONFIG_WAIT.as_millis()
-                ));
+    Ok(PwConfigRun {
+        section,
+        child,
+        reader,
+    })
+}
+
+impl PwConfigRun {
+    /// Waits for the run until `until`, and stops it past that.
+    fn finish(mut self, until: Instant) -> Result<Json, String> {
+        let section = self.section;
+        let status = loop {
+            match self.child.try_wait() {
+                Ok(Some(st)) => break st,
+                Ok(None) if Instant::now() < until => std::thread::sleep(Duration::from_millis(2)),
+                other => {
+                    let _ = self.child.kill();
+                    let _ = self.child.wait();
+                    return Err(match other {
+                        Err(e) => format!("pw-config: {e}"),
+                        _ => format!(
+                            "pw-config did not end within {} ms",
+                            PW_CONFIG_WAIT.as_millis()
+                        ),
+                    });
+                }
             }
-            Err(e) => return Err(format!("pw-config: {e}")),
+        };
+        let bytes = self.reader.join().unwrap_or_default();
+        if !status.success() {
+            return Err(format!("pw-config merge {section}: {status}"));
         }
-    };
-    let bytes = reader.join().unwrap_or_default();
-    if !status.success() {
-        return Err(format!("pw-config merge {section}: {status}"));
+        if bytes.len() as u64 > PW_CONFIG_MAX {
+            return Err(format!(
+                "pw-config merge {section}: more than {PW_CONFIG_MAX} bytes"
+            ));
+        }
+        let text = String::from_utf8(bytes)
+            .map_err(|_| format!("pw-config merge {section}: not UTF-8"))?;
+        parse_json(&text).map_err(|e| format!("pw-config merge {section}: {e}"))
     }
-    if bytes.len() as u64 > PW_CONFIG_MAX {
-        return Err(format!(
-            "pw-config merge {section}: more than {PW_CONFIG_MAX} bytes"
-        ));
+}
+
+/// The sections of `SECTIONS`, merged by `pw-config`. The runs go at the same time and all must end within `PW_CONFIG_WAIT`; after a
+/// failure the runs still going are stopped, and every run is waited for.
+pub fn merged_sections(pw_config: &Path) -> Result<Vec<(String, Json)>, String> {
+    let until = Instant::now() + PW_CONFIG_WAIT;
+    let mut runs = Vec::new();
+    let mut failed = None;
+    for section in SECTIONS {
+        match start_pw_config(pw_config, section) {
+            Ok(r) => runs.push(r),
+            Err(e) => {
+                failed = Some(e);
+                break;
+            }
+        }
     }
-    let text =
-        String::from_utf8(bytes).map_err(|_| format!("pw-config merge {section}: not UTF-8"))?;
-    parse_json(&text).map_err(|e| format!("pw-config merge {section}: {e}"))
+    let mut out = Vec::new();
+    for r in runs {
+        let section = r.section;
+        let by = if failed.is_some() {
+            Instant::now()
+        } else {
+            until
+        };
+        match r.finish(by) {
+            Ok(j) => out.push((section.to_string(), j)),
+            Err(e) => {
+                failed.get_or_insert(e);
+            }
+        }
+    }
+    match failed {
+        Some(e) => Err(e),
+        None => Ok(out),
+    }
 }
 
 /// A path that can be written in the configuration as it is: absolute, short enough for a Unix socket, and only letters, digits and `/._-`.
@@ -799,13 +855,7 @@ pub fn ensure_server(
     let exe = pipewire_program(&user_processes())
         .ok_or_else(|| NotUsed::Failed("the program pipewire was not found".into()))?;
     let pw_config = pw_config_program(Some(&exe)).ok_or(NotUsed::NoPwConfig)?;
-    let mut sections = Vec::new();
-    for name in SECTIONS {
-        sections.push((
-            name.to_string(),
-            merged_section(&pw_config, name).map_err(NotUsed::Failed)?,
-        ));
-    }
+    let sections = merged_sections(&pw_config).map_err(NotUsed::Failed)?;
     let conf = compose_config(&sections, &p.socket).map_err(NotUsed::Failed)?;
     for d in [&runtime_dir.join(SOUND_DIR), &p.socket_dir, &p.state_dir] {
         own_dir(d).map_err(NotUsed::Failed)?;
@@ -1015,6 +1065,62 @@ mod tests {
             deep.as_str(),
         ] {
             assert!(parse_json(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    /// A stand-in for `pw-config`: a shell script in a new folder that runs `body` with the section in `$6`.
+    fn fake_pw_config(name: &str, body: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("panpak-pwc-{}-{name}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("pw-config");
+        std::fs::write(&f, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
+        f
+    }
+
+    #[test]
+    fn the_sections_are_read_at_the_same_time_within_one_wait() {
+        // Each run takes 0.6 s: nine in a row would pass the wait of 2 s.
+        let slow = fake_pw_config("slow", r#"sleep 0.6; printf '{ "section": "%s" }' "$6""#);
+        let t = Instant::now();
+        let got = merged_sections(&slow).unwrap();
+        assert!(
+            t.elapsed() < Duration::from_millis(1500),
+            "{:?}",
+            t.elapsed()
+        );
+        assert_eq!(got.len(), SECTIONS.len());
+        for (name, v) in &got {
+            assert_eq!(field(v, "section"), Some(&Json::Str(name.clone())));
+        }
+        // A run that does not end is stopped at the end of the wait, and the error says so.
+        let stuck = fake_pw_config(
+            "stuck",
+            r#"[ "$6" = pulse.rules ] && exec sleep 30; echo '{}'"#,
+        );
+        let t = Instant::now();
+        let e = merged_sections(&stuck).unwrap_err();
+        assert!(e.contains("did not end"), "{e}");
+        assert!(
+            t.elapsed() < Duration::from_millis(2900),
+            "{:?}",
+            t.elapsed()
+        );
+        // Text that is not JSON, and a failing run.
+        let bad = fake_pw_config(
+            "bad",
+            r#"[ "$6" = stream.rules ] && echo 'stream.rules = [' && exit 0; echo '{}'"#,
+        );
+        assert!(merged_sections(&bad)
+            .unwrap_err()
+            .contains("pw-config merge stream.rules"));
+        let fails = fake_pw_config("fails", "exit 3");
+        assert!(merged_sections(&fails)
+            .unwrap_err()
+            .contains("exit status: 3"));
+        for f in [slow, stuck, bad, fails] {
+            let _ = std::fs::remove_dir_all(f.parent().unwrap());
         }
     }
 

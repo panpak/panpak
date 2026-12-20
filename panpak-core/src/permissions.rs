@@ -1104,17 +1104,31 @@ mod tests {
         let contained = detail(ALL);
         assert_eq!(contained, AUDIO_CONTAINED);
         assert!(!contained.contains(volume) && !contained.contains(modules));
-        let open = detail(Enforced { sound: Sound::ModulesOpen, ..ALL });
+        let open = detail(Enforced {
+            sound: Sound::ModulesOpen,
+            ..ALL
+        });
         assert!(!open.contains(volume) && open.contains(modules), "{open}");
-        let session = detail(Enforced { sound: Sound::Session, ..ALL });
-        assert!(session.contains(volume) && session.contains(modules), "{session}");
+        let session = detail(Enforced {
+            sound: Sound::Session,
+            ..ALL
+        });
+        assert!(
+            session.contains(volume) && session.contains(modules),
+            "{session}"
+        );
         // Without the isolated view the app has the socket of the session, whatever the server of the session.
         assert_eq!(detail(Enforced { view: false, ..ALL }), session);
         // In Italian too, from the catalog.
         let it = i18n::catalogs().iter().find(|c| c.name == "it").unwrap();
         let mut its = items_with(Some(it), &m, false);
         set_audio_detail(Some(it), &mut its, ALL);
-        assert!(its.iter().find(|i| i.id == "audio").unwrap().detail.starts_with("Può usare il sistema audio"));
+        assert!(its
+            .iter()
+            .find(|i| i.id == "audio")
+            .unwrap()
+            .detail
+            .starts_with("Può usare il sistema audio"));
     }
 
     fn man(extra: &str) -> Manifest {
