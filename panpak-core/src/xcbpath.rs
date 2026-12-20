@@ -53,10 +53,10 @@ impl Sign {
     pub fn why_not(self) -> &'static str {
         match self {
             Sign::ReadsPath => "",
-            Sign::NoSign => "the X11 library of the system (libxcb older than 1.16) cannot reach the display by its path",
-            Sign::Unreadable => "the X11 library of the system could not be read",
-            Sign::NoLibrary => "the system has no X11 library (libxcb)",
-            Sign::AppCopy => "the app carries its own X11 library (libxcb), and not every copy of it shows that it reaches the display by its path (older than 1.16, unreadable, or more than 16 copies)",
+            Sign::NoSign => "system libxcb is older than 1.16 and cannot use the display socket path",
+            Sign::Unreadable => "system libxcb could not be read",
+            Sign::NoLibrary => "no system libxcb found",
+            Sign::AppCopy => "the app ships its own libxcb, and not every copy can use the display socket path (older than 1.16, unreadable, or more than 16 copies)",
         }
     }
 }

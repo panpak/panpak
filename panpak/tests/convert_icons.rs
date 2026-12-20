@@ -1244,7 +1244,7 @@ fn the_start_is_the_apprun_whatever_it_does_and_every_conversion_gets_x11() {
         let (o, pkg) = l.convert(&with(apprun, "app --flag %U"), &[]);
         assert!(o.status.success(), "{}", text(&o));
         assert!(
-            text(&o).contains("the entry is AppRun, as the AppImage starts (use --entry to choose another)"),
+            !text(&o).contains("convert: entry "),
             "{}",
             text(&o)
         );
@@ -1271,7 +1271,7 @@ fn the_start_is_the_apprun_whatever_it_does_and_every_conversion_gets_x11() {
     let (o, pkg) = l.convert(&appimage(browser), &[]);
     assert!(o.status.success(), "{}", text(&o));
     assert!(
-        text(&o).contains("convert: NOTE: --no-sandbox in Exec= is dropped"),
+        text(&o).contains("convert: NOTE: dropped --no-sandbox from Exec="),
         "{}",
         text(&o)
     );

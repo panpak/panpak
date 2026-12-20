@@ -61,7 +61,7 @@ def main():
         pkg = tmp / 'dwarfs.panpak'
         p = run([BIN / 'panpak', 'convert', app, '--id', ID, '--stub', BIN / 'panpak-stub', '--secret-file', key, '-o', pkg], env)
         assert 'convert: DwarFS image at the end of the runtime, offset 64' in p.stdout, p.stdout
-        assert 'convert: version 1.0, from the file name' in p.stdout, p.stdout
+        assert 'convert: version 1.0 (from the file name)' in p.stdout, p.stdout
         print('  convert: DwarFS image found at the end of the runtime, package made')
 
         run([BIN / 'panpak', 'install', '--yes', '--trust-first-key', '--runtime', BIN / 'panpak-stub', pkg], env)

@@ -376,7 +376,7 @@ msgstr ""
 msgid "See the programs you run, with their commands, and end them"
 msgstr ""
 
-msgid "See the windows of other X11 apps and what you type in them, control them, and read what you copy (X11)"
+msgid "See and control other X11 apps, what you type in them, and what you copy (X11)"
 msgstr ""
 
 msgid "Show details"
@@ -637,7 +637,7 @@ msgstr ""
 msgid "With \"no\" it does not start."
 msgstr ""
 
-msgid "X11 has no walls between X11 apps: this app can read the windows of the other X11 apps and what you type in them, and control them. It can also read what you copy in any app, Wayland apps too, at any time. Wayland windows are not seen."
+msgid "X11 has no walls between apps: this app can see the windows of other X11 apps, read what you type in them and control them. It can also read what you copy in any app, Wayland apps included, at any time. It cannot see Wayland windows."
 msgstr ""
 
 msgid "Yes, keep it hidden"
@@ -694,7 +694,7 @@ msgstr ""
 msgid "it can use your SSH keys"
 msgstr ""
 
-msgid "it can watch and control other X11 apps and read what you copy"
+msgid "it can see and control other X11 apps and read what you copy"
 msgstr ""
 
 msgid "it has everything the app needs"

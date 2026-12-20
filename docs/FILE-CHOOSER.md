@@ -359,7 +359,7 @@ Proposed rows (the owner decides the levels; the sentences are the English sourc
 | `home-path-write` | Attention, High risk for a secret place (`.ssh`, `.gnupg`, shell start files, `.local/bin`, autostart, user services) | home | Read, change and delete {path} in your home folder |
 | `socket` | Attention | plug | Talk to the local service {socket} |
 | `desktop-bus` | Not isolated | warning | Use the message bus of your whole desktop: it can talk to every service of your session |
-| `x11` | High risk | window | See the windows of other X11 apps and what you type in them, control them, and read what you copy (it uses X11) |
+| `x11` | High risk | window | See and control other X11 apps, what you type in them, and what you copy (it uses X11) |
 
 `files-chosen` is shown for an app that gets the portal's file window (always, once step 11 is in); `launch-files` for an app whose menu entry takes files (a `%U`/`%F`
 entry or a MIME type). Nothing is shown for what every app has (its own folders, the private bus, the sandbox itself) or for what has no effect (`dbus_own`). The

@@ -100,7 +100,7 @@ pub fn parse(s: &str) -> Result<UpdateInfo> {
             let (owner, repo, tag, file) = (fields[1], fields[2], fields[3], fields[4]);
             ensure!(
                 name_chars(owner, 100, b"") && name_chars(repo, 100, b""),
-                "the owner and the repository are 1 to 100 of A-Z, a-z, 0-9, ., _ and -"
+                "owner and repository must be 1 to 100 characters: A-Z, a-z, 0-9, '.', '_' or '-'"
             );
             ensure!(
                 name_chars(tag, 100, b""),
@@ -130,7 +130,7 @@ pub fn parse(s: &str) -> Result<UpdateInfo> {
                 let (owner, repo) = (fields[2], fields[3]);
                 ensure!(
                     name_chars(owner, 100, b"") && name_chars(repo, 100, b""),
-                    "the owner and the repository are 1 to 100 of A-Z, a-z, 0-9, ., _ and -"
+                    "owner and repository must be 1 to 100 characters: A-Z, a-z, 0-9, '.', '_' or '-'"
                 );
                 ensure!(
                     !owner.starts_with('.') && !repo.starts_with('.'),

@@ -253,7 +253,7 @@ pub fn systemd_run_memfd() -> Result<i32> {
             libc::F_SEAL_SEAL | libc::F_SEAL_SHRINK | libc::F_SEAL_GROW | libc::F_SEAL_WRITE;
         ensure!(
             libc::fcntl(fd, libc::F_ADD_SEALS, seals) == 0,
-            "seal the systemd-run of the view: {}",
+            "cannot seal systemd-run for the view: {}",
             std::io::Error::last_os_error()
         );
         Ok(std::os::unix::io::IntoRawFd::into_raw_fd(f))

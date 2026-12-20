@@ -8,6 +8,9 @@
 /// Bytes that must be readable after the start of the image to tell its kind.
 pub const HEAD_AFTER: usize = 96;
 
+/// How much of the file `panpak convert` reads to find the image: the whole runtime, which is 1 to 2 MB in a usual AppImage.
+pub const HEAD_MAX: u64 = 64 << 20;
+
 /// The kind of image, and where it starts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Image {
@@ -20,7 +23,9 @@ pub enum Image {
 pub enum NoImage {
     /// The file does not start with a little-endian ELF of 32 or 64 bits.
     NotElf,
-    /// The end of the ELF is past the bytes that were read (or past the end of the file).
+    /// The end of the ELF, with the bytes that tell the kind of image, is past the end of the file: the file is cut short.
+    PastEnd(u64),
+    /// The end of the ELF is inside the file but past the bytes that were read (`HEAD_MAX`).
     PastHead(u64),
     /// At the end of the ELF there is neither a squashfs 4 nor a DwarFS image.
     Unknown(u64),
@@ -30,7 +35,12 @@ impl std::fmt::Display for NoImage {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             NoImage::NotElf => write!(f, "not an AppImage of type 2: the file does not start with an ELF runtime"),
-            NoImage::PastHead(o) => write!(f, "the runtime of the AppImage ends at {o}, past the part of the file that is read (or the file)"),
+            NoImage::PastEnd(o) => write!(f, "the AppImage runtime ends at {o}, past the end of the file (truncated?)"),
+            NoImage::PastHead(o) => write!(
+                f,
+                "the AppImage runtime ends at {o}, past the {} MiB that convert reads: not a usual AppImage runtime",
+                HEAD_MAX >> 20
+            ),
             NoImage::Unknown(o) => write!(
                 f,
                 "no squashfs 4 or DwarFS image at the end of the runtime of the AppImage (offset {o})"
@@ -82,9 +92,12 @@ pub fn squashfs_superblock_ok(b: &[u8]) -> bool {
 /// the file.
 pub fn image_of(head: &[u8], len: u64) -> Result<Image, NoImage> {
     let end = runtime_end(head).ok_or(NoImage::NotElf)?;
+    if end.checked_add(HEAD_AFTER as u64).is_none_or(|e| e > len) {
+        return Err(NoImage::PastEnd(end));
+    }
     let at = usize::try_from(end)
         .ok()
-        .filter(|&a| a.checked_add(HEAD_AFTER).is_some_and(|e| e <= head.len()) && end < len)
+        .filter(|&a| a.checked_add(HEAD_AFTER).is_some_and(|e| e <= head.len()))
         .ok_or(NoImage::PastHead(end))?;
     let b = &head[at..at + HEAD_AFTER];
     if squashfs_superblock_ok(b) {
@@ -224,7 +237,16 @@ mod tests {
         assert_eq!(image_of(&f, 10_000), Err(NoImage::PastHead(392)));
         let mut g = elf64(200, 3, 392);
         g.extend_from_slice(&superblock(17));
-        assert_eq!(image_of(&g, 392), Err(NoImage::PastHead(392)));
+        assert_eq!(image_of(&g, 392), Err(NoImage::PastEnd(392)));
+        assert_eq!(image_of(&g, 392 + 95), Err(NoImage::PastEnd(392)));
+        assert_eq!(
+            NoImage::PastEnd(392).to_string(),
+            "the AppImage runtime ends at 392, past the end of the file (truncated?)"
+        );
+        assert_eq!(
+            NoImage::PastHead(392).to_string(),
+            "the AppImage runtime ends at 392, past the 64 MiB that convert reads: not a usual AppImage runtime"
+        );
         let h = elf64(u64::MAX - 10, 3, 392);
         assert_eq!(image_of(&h, u64::MAX), Err(NoImage::NotElf));
         // ELF32: the fields are at other offsets.

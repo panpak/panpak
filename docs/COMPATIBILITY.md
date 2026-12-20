@@ -172,7 +172,7 @@ Known limits:
   `FREECAD_QT_QPA_PLATFORM`, not `QT_QPA_PLATFORM`; RawTherapee, the GTK hook of linuxdeploy); a toolkit that has only X11 (Cryptomator and
   Opal, JavaFX; Vision, Avalonia); Xournal++ (its start script sets `GDK_BACKEND=x11`). Cura, ScreenCloud and Thorium: cause not
   studied. Krita opens on Wayland in Panpak and on X11 native. Each app on X11 can see and control the other X11 apps and read what is copied (THREAT-MODEL.md KL-1).
-- **3 apps carry a libxcb without the sign** (`doctor`: "the app carries its own X11 library"): Cura 5.14, Inkscape 1.4 and Prism
+- **3 apps carry a libxcb without the sign** (`doctor`: "the app ships its own libxcb"): Cura 5.14, Inkscape 1.4 and Prism
   Launcher. For them the isolation of abstract sockets is off (PANPAK-FORMAT.md §9). Cura loads its own copy through its `AppRun`
   (appimage-builder puts the folders of the app first in `LD_LIBRARY_PATH`) and reaches the X server by its abstract socket, as native;
   with the rule it starts on both systems.

@@ -2399,7 +2399,7 @@ here, so that they can go together with `convert`:
   a folder found twice, and a malformed image stops `convert` with an error, never a crash
   (`third_party/dwarfs/PANPAK-CHANGES.md`).
 - **The version of the app.** `--version` gives it. Else `convert` takes the first of three sources, in this order, that says a version, and
-  names in its output the one it took and what each said:
+  names in its output the one it took:
   1. the name of the AppImage file: the first part between `-` and `_`, after `.AppImage` is taken away, that is a version
      (`Inkscape-1.4.4.AppImage` gives `1.4.4`);
   2. `X-AppImage-Version=` of the desktop file;
@@ -2512,7 +2512,7 @@ kernel 6.7), erofs mounts.
 ## 9. Runtime sandbox (stub policy) [NORMATIVE for [permissions]; kernel details are INFORMATIVE]
 
 `[permissions].x11` is optional, default false. With `true` the runtime adds the explicit rule for `/tmp/.X11-unix` (also ResolveUnix if
-supported), and the `AbstractUnixSocket` scope depends on the X11 library of the system:
+supported), and the `AbstractUnixSocket` scope depends on the system libxcb:
 - when the system's `libxcb.so.1` and every copy of `libxcb.so.1` in the tree reach the display by the path of its socket (libxcb 1.16 and
   later), the scope stays on and the runtime sets `DISPLAY` to that path, `/tmp/.X11-unix/X<n>`, for a local display `:<n>` or `:<n>.0`. The sign is read from
   the file, never by running it: the bytes `unix:` with a NUL byte before and after, which libxcb holds since 1.16 for the form `unix:<path>`
@@ -2531,9 +2531,10 @@ supported), and the `AbstractUnixSocket` scope depends on the X11 library of the
   copies count as unreadable, and so does an index that cannot be read, so a line never says that the scope stays on without having read
   them.
 The signal scope stays active in both cases. `install`, `doctor <app>` and every start say which case holds, and `install` adds
-"Abstract-socket isolation will be disabled." only in the second. `install`, every start and `doctor <app>` MUST say that the app can see
-the windows of the other X11 apps of the same X server and what is typed in them, and control them, and that it can read what is copied in
-any app, Wayland apps too, at any time (Wayland windows are not seen; they get input from an X11 app only when the compositor or a portal
+"Abstract-socket isolation will be disabled." only in the second. `install` and `doctor <app>` MUST say that the app can see and control the
+other X11 apps of the same X server (not Wayland windows), read what is typed in them, and read what is copied in any app, at any time;
+every start MUST say, in a shorter form, that it can see and control the other X11 apps and read what is copied in any app (Wayland windows
+are not seen; they get input from an X11 app only when the compositor or a portal
 allows it after asking; THREAT-MODEL.md §3). `convert` declares the permission for every conversion (§7.9, "X11 and Wayland"). It is a
 signed concession to review before distributing the converted package.
 

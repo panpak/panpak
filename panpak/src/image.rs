@@ -81,7 +81,7 @@ pub(crate) fn dwarfs_unpack_limit(file_bytes: u64) -> u64 {
 fn guarded<T>(kind: &str, what: &str, f: impl FnOnce() -> Result<T>) -> Result<T> {
     catch_unwind(AssertUnwindSafe(f)).unwrap_or_else(|_| {
         Err(anyhow!(
-            "the {kind} image of the AppImage is malformed: its reader stopped while it {what}; nothing of it is kept"
+            "the {kind} image of the AppImage is malformed (while reading {what}); nothing was extracted"
         ))
     })
 }
@@ -90,20 +90,17 @@ impl Image {
     /// Open the image found at the end of the runtime (`panpak_core::appimage::image_of`).
     pub fn open(src: &Path, kind: &panpak_core::appimage::Image) -> Result<Image> {
         match *kind {
-            panpak_core::appimage::Image::Squashfs(off) => {
-                guarded("squashfs", "read its index", || {
-                    let window =
-                        panpak_core::appimage::Window::new(std::fs::File::open(src)?, off)?;
-                    let fs = backhand::FilesystemReader::from_reader_with_offset(
-                        std::io::BufReader::new(window),
-                        0,
-                    )
-                    .map_err(|e| anyhow!("unreadable squashfs: {e}"))?;
-                    Ok(Image::Squashfs(Box::new(fs)))
-                })
-            }
+            panpak_core::appimage::Image::Squashfs(off) => guarded("squashfs", "its index", || {
+                let window = panpak_core::appimage::Window::new(std::fs::File::open(src)?, off)?;
+                let fs = backhand::FilesystemReader::from_reader_with_offset(
+                    std::io::BufReader::new(window),
+                    0,
+                )
+                .map_err(|e| anyhow!("unreadable squashfs: {e}"))?;
+                Ok(Image::Squashfs(Box::new(fs)))
+            }),
             panpak_core::appimage::Image::Dwarfs(off) => {
-                guarded("DwarFS", "read its index", || {
+                guarded("DwarFS", "its index", || {
                     let file = std::fs::File::open(src)?;
                     // The image runs from the end of the runtime to the end of the file; the reader needs its size.
                     let len = file
@@ -188,7 +185,7 @@ impl Image {
                 Ok(out)
             }
             Image::Dwarfs { index, .. } => {
-                guarded("DwarFS", "listed its files", || dwarfs_nodes(index))
+                guarded("DwarFS", "its file list", || dwarfs_nodes(index))
             }
         }
     }
@@ -219,7 +216,7 @@ impl Image {
             node.path.display()
         );
         match self {
-            Image::Squashfs(fs) => guarded("squashfs", "read a file", || {
+            Image::Squashfs(fs) => guarded("squashfs", "a file", || {
                 // `files()` is this list, in this order (backhand 0.25): the node is taken by its place, not searched for.
                 let n = fs
                     .root
@@ -232,7 +229,7 @@ impl Image {
                 let mut r = fs.file(h).reader();
                 f(&mut r)
             }),
-            Image::Dwarfs { index, archive } => guarded("DwarFS", "read a file", || {
+            Image::Dwarfs { index, archive } => guarded("DwarFS", "a file", || {
                 let file = index
                     .get_inode(node.id)
                     .and_then(|i| i.as_file())
@@ -302,26 +299,26 @@ fn dwarfs_nodes_within(index: &dwarfs::ArchiveIndex, lim: &WalkLimits) -> Result
         let depth = dir_path.components().count() + 1;
         ensure!(
             depth <= lim.depth,
-            "the DwarFS image has a path of more than {} names: it is refused",
+            "the DwarFS image has a path of more than {} names: refused",
             lim.depth
         );
         for entry in dir.entries() {
             ensure!(
                 out.len() < lim.entries,
-                "the DwarFS image has more than {} entries: it is refused",
+                "the DwarFS image has more than {} entries: refused",
                 lim.entries
             );
             let name = plain_name(entry.name())?;
             let len = dir_path.as_os_str().len() + 1 + name.len();
             ensure!(
                 len <= lim.path_len,
-                "the DwarFS image has a path of more than {} bytes: it is refused",
+                "the DwarFS image has a path of more than {} bytes: refused",
                 lim.path_len
             );
             total += len;
             ensure!(
                 total <= lim.total,
-                "the paths of the DwarFS image take more than {} MiB: it is refused",
+                "the paths of the DwarFS image take more than {} MiB: refused",
                 lim.total >> 20
             );
             let path = dir_path.join(name);
@@ -336,7 +333,7 @@ fn dwarfs_nodes_within(index: &dwarfs::ArchiveIndex, lim: &WalkLimits) -> Result
                 dwarfs::InodeKind::Directory(d) => {
                     ensure!(
                         seen.insert(id),
-                        "the DwarFS image has a folder in more than one place ({}): it is refused",
+                        "the DwarFS image has a folder in more than one place ({}): refused",
                         path.display()
                     );
                     stack.push((path.clone(), d));
@@ -355,7 +352,7 @@ fn dwarfs_nodes_within(index: &dwarfs::ArchiveIndex, lim: &WalkLimits) -> Result
                                 steps += 1;
                                 ensure!(
                                     steps <= lim.chunks,
-                                    "the files of the DwarFS image have more than {} chunks: it is refused",
+                                    "the files of the DwarFS image have more than {} chunks: refused",
                                     lim.chunks
                                 );
                                 l = l.saturating_add(u64::from(c.size()));
@@ -370,13 +367,13 @@ fn dwarfs_nodes_within(index: &dwarfs::ArchiveIndex, lim: &WalkLimits) -> Result
                     let target = s.target();
                     ensure!(
                         target.len() <= lim.path_len,
-                        "the DwarFS image has a link target of more than {} bytes: it is refused",
+                        "the DwarFS image has a link target of more than {} bytes: refused",
                         lim.path_len
                     );
                     total += target.len();
                     ensure!(
                         total <= lim.total,
-                        "the paths of the DwarFS image take more than {} MiB: it is refused",
+                        "the paths of the DwarFS image take more than {} MiB: refused",
                         lim.total >> 20
                     );
                     Kind::Symlink(PathBuf::from(target))
@@ -543,7 +540,7 @@ mod tests {
         ];
         for (lim, said) in cases {
             let e = dwarfs_nodes_within(index, &lim).unwrap_err().to_string();
-            assert!(e.contains(said) && e.ends_with("it is refused"), "{e}");
+            assert!(e.contains(said) && e.ends_with(": refused"), "{e}");
         }
     }
 
@@ -597,24 +594,26 @@ mod tests {
         let kind = panpak_core::appimage::image_of(&head, head.len() as u64).unwrap();
         assert!(matches!(kind, panpak_core::appimage::Image::Squashfs(64)));
         let e = Image::open(&src, &kind).err().expect("a malformed image");
-        assert!(!e.to_string().contains("its reader stopped"), "{e}");
+        assert!(
+            !e.to_string().contains("is malformed (while reading"),
+            "{e}"
+        );
     }
 
     #[test]
     fn a_panic_of_the_reader_is_an_error_that_says_so() {
-        let e =
-            guarded::<()>("DwarFS", "read a file", || panic!("index out of bounds")).unwrap_err();
+        let e = guarded::<()>("DwarFS", "a file", || panic!("index out of bounds")).unwrap_err();
         assert_eq!(
             e.to_string(),
-            "the DwarFS image of the AppImage is malformed: its reader stopped while it read a file; nothing of it is kept"
+            "the DwarFS image of the AppImage is malformed (while reading a file); nothing was extracted"
         );
-        let e = guarded::<()>("squashfs", "read its index", || {
+        let e = guarded::<()>("squashfs", "its index", || {
             panic!("attempt to add with overflow")
         })
         .unwrap_err();
         assert_eq!(
             e.to_string(),
-            "the squashfs image of the AppImage is malformed: its reader stopped while it read its index; nothing of it is kept"
+            "the squashfs image of the AppImage is malformed (while reading its index); nothing was extracted"
         );
         assert_eq!(guarded("DwarFS", "x", || Ok(3)).unwrap(), 3);
         assert!(

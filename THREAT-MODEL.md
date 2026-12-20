@@ -468,8 +468,9 @@ granted, the permission screen never promises the scope to an app with `x11`, an
 download: the copies are read only from a complete tree of the new version already in the store, otherwise they count as unreadable;
 the start and `doctor <app>` say it afterwards.
 Proven with real `xdpyinfo` on Xvfb and XWayland: default refused, opt-in works; signals to the parent still denied.
-Warning at install, at every start and in `doctor <app>`: the app can see the windows of the other X11 apps of the same X server and what
-is typed in them, and control them (not Wayland windows), and it can read what is copied in any app, Wayland apps too, at any time.
+Warning at install and in `doctor <app>`: the app can see and control the other X11 apps of the same X server (not Wayland windows), read
+what is typed in them, and read what is copied in any app, at any time. At every start, a shorter warning: it can see and control the other
+X11 apps and read what is copied in any app.
 The clipboard, measured on GNOME (Fedora Silverblue 45, 2026-12-19, `docs/bench-data/x11-clipboard-2026-12-19/`): an X11 app in the
 view, never in front, read the clipboard and the primary selection that a Wayland app had set, at every try, through the selection
 bridge of Mutter, with the cookie of the session and with an untrusted cookie alike. Other compositors are not measured.

@@ -1878,8 +1878,7 @@ fn build_ruleset(
     let mut rs = b.create()?;
     if x11 {
         eprintln!(
-            "panpak: WARNING X11: the app can see the windows of other X11 apps and what you type in them, and control them (not Wayland windows), and read what you copy in any app, Wayland apps too, at any time{}",
-            if x11_scope_off { "; abstract sockets are not isolated" } else { "" }
+            "panpak: WARNING X11: this app can see and control other X11 apps and read what you copy in any app"
         );
         if let Some(fd) = rule_fd(Path::new("/tmp/.X11-unix")) {
             let mut access = AccessFs::from_read(abi);

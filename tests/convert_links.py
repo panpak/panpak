@@ -130,12 +130,13 @@ def main():
         p = run([BIN / 'panpak', 'convert', tmp / 'link.squashfs', *common, '--entry', 'opt/tool/program/tool.bin', '-o', out3], env)
         manifest = manifest_of(out3, tmp, env)
         assert 'entry = "opt/tool/program/tool.bin"' in manifest, f'--entry does not choose the file:\n{p.stdout}{p.stderr}\n{manifest}'
+        assert 'convert: entry opt/tool/program/tool.bin, set with --entry' in p.stdout, p.stdout
         p = run([BIN / 'panpak', 'convert', tmp / 'link.squashfs', *common, '--entry', 'usr/bin/tool', '-o', tmp / 'link-entry.panpak'], env, ok=False)
         assert p.returncode != 0 and 'app.entry not found as a file in tree: usr/bin/tool' in p.stderr, p.stdout + p.stderr
         out4 = tmp / 'link-apprun.panpak'
         p = run([BIN / 'panpak', 'convert', tmp / 'link.squashfs', '--version', '1.0', '--id', ID, '--stub', BIN / 'panpak-stub', '--secret-file', tmp / 'secret.key',
                  '-o', out4], env)
-        assert 'the entry is AppRun, as the AppImage starts' in p.stdout, f'without --entry the start is not the AppRun:\n{p.stdout}{p.stderr}'
+        assert 'convert: entry=bin/.panpak-run ' in p.stdout and 'set with --entry' not in p.stdout, f'without --entry the start is not the AppRun:\n{p.stdout}{p.stderr}'
         print('  the start is the AppRun; --entry chooses a file, and a link given to it is refused')
 
         # The version (PANPAK-FORMAT.md §7.9): the first with a dot of the name of the file, X-AppImage-Version= (cut after the numbers) and the
@@ -172,11 +173,11 @@ def main():
         for desktop in ('Version=1.5\n', 'X-AppImage-Version=autoUpdateMode.glibc2.17\n'):
             v, said = converted_version(desktop)
             assert v is not None and dated.fullmatch(v), (desktop, v, said)
-            assert 'the AppImage says no version with a dot' in said and 'made from the date of the conversion' in said, said
+            assert 'no version found in the file name, X-AppImage-Version or AppStream' in said and "from today's date" in said, said
         print('  no version said: one made from the date of the conversion, and said')
         meta = '<component><id>app</id><releases><release version="{}"/></releases></component>'
         v, said = converted_version('X-AppImage-Version=1.5\n', metainfo=meta.format('2.0.1'))
-        assert v == 'version = "1.5"' and 'from the X-AppImage-Version of the desktop file' in said and 'X-AppImage-Version 1.5, AppStream 2.0.1' in said, (v, said)
+        assert v == 'version = "1.5"' and 'convert: version 1.5 (from X-AppImage-Version in the desktop file)' in said, (v, said)
         v, said = converted_version('X-AppImage-Version=6.0.5\n', metainfo=meta.format('5.3.5'))
         assert v == 'version = "6.0.5"', (v, said)
         v, said = converted_version('', metainfo=meta.format('3.1'))

@@ -13,7 +13,9 @@
     `doctor <app>` and every start say which case holds. The farm gives the system's `libxcb.so.1`, but a start script can load the app's
     copy first (Cura 5.14's does), so the copies of `libxcb.so.1` in the tree are read too: one without the sign turns the isolation off
     for that app.
-  - The X11 texts add that the app can read what is copied in any app, Wayland apps too, at any time (measured on GNOME).
+  - The X11 texts add that the app can read what is copied in any app (measured on GNOME): the permission row says Wayland apps included,
+    at any time; `install` and `doctor <app>` say at any time; the warning at every start is shorter. Texts of `convert`, `doctor` and several errors
+    are reworded in plainer English.
   - A static `AppRun` starts without `LD_LIBRARY_PATH` (bauh 0.10.7); an interpreter in a folder that the app writes (`/tmp`, `/dev/shm`, a
     home) is rewritten to the loader of the farm.
   - `convert` reads the image where the runtime ends, squashfs blocks up to 1 MiB (PrismLauncher), and DwarFS images compressed with zstd
@@ -29,9 +31,9 @@
     read from the AppImage).
   - The record of a start script takes a path with `..` when, normalized, it stays in the tree through folders (ScreenCloud).
 
-- **The X11 warnings say what X11 allows.** The install screen, the warning of `install`, the warning at every start and the summary now say
-  that an app with `x11` can see the windows of the other X11 apps and what is typed in them, and control them, and that Wayland windows are
-  not seen (before: "other apps", without control). Two texts, in English and Italian, no longer say "sandbox" for the isolation of Panpak (the
+- **The X11 warnings say what X11 allows.** The install screen and the warning of `install` now say
+  that an app with `x11` can see and control the other X11 apps and what is typed in them, and that Wayland windows are not seen (before:
+  "other apps", without control); the summary and the warning at every start say it in a shorter form. Two texts, in English and Italian, no longer say "sandbox" for the isolation of Panpak (the
   session bus, GVfs).
 
 - **Conversions of AppImages start in more cases** (PANPAK-FORMAT.md §7.5, §7.9).

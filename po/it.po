@@ -200,8 +200,8 @@ msgstr "Rimuovi un'app"
 msgid "Remove {name}?"
 msgstr "Rimuovere {name}?"
 
-msgid "See the windows of other X11 apps and what you type in them, control them, and read what you copy (X11)"
-msgstr "Vedere le finestre delle altre app X11 e cosa scrivi in esse, comandarle e leggere ciò che copi (X11)"
+msgid "See and control other X11 apps, what you type in them, and what you copy (X11)"
+msgstr "Vedere e comandare le altre app X11, cosa ci scrivi e cosa copi (X11)"
 
 msgid "Show notifications"
 msgstr "Mostrare notifiche"
@@ -260,8 +260,8 @@ msgstr "Cosa non può fare:"
 msgid "When the app asks to open or save a file, your desktop shows its own window. The app gets only the files and folders you pick there, and keeps them until it is removed."
 msgstr "Quando l'app chiede di aprire o salvare un file, il tuo desktop mostra la sua finestra. L'app riceve solo i file e le cartelle che scegli lì, e li mantiene finché non viene rimossa."
 
-msgid "X11 has no walls between X11 apps: this app can read the windows of the other X11 apps and what you type in them, and control them. It can also read what you copy in any app, Wayland apps too, at any time. Wayland windows are not seen."
-msgstr "X11 non ha muri tra le app X11: questa app può leggere le finestre delle altre app X11 e cosa scrivi in esse, e comandarle. Può anche leggere ciò che copi in qualsiasi app, anche nelle app Wayland, in qualsiasi momento. Le finestre Wayland non le vede."
+msgid "X11 has no walls between apps: this app can see the windows of other X11 apps, read what you type in them and control them. It can also read what you copy in any app, Wayland apps included, at any time. It cannot see Wayland windows."
+msgstr "X11 non ha muri tra le app: questa app può vedere le finestre delle altre app X11, leggere cosa ci scrivi e comandarle. Può anche leggere ciò che copi in qualsiasi app, comprese quelle Wayland, in qualsiasi momento. Le finestre Wayland non le vede."
 
 msgid "Your settings and data are kept ({size}). If you install the app again, they are still there."
 msgstr "Le tue impostazioni e i tuoi dati restano ({size}). Se installi di nuovo l'app, li ritrovi."
@@ -326,8 +326,8 @@ msgstr "Può vedere e registrare ogni flusso audio e video della sessione, compr
 msgid "it can see and record every sound and video stream of your session"
 msgstr "può vedere e registrare ogni flusso audio e video della sessione"
 
-msgid "it can watch and control other X11 apps and read what you copy"
-msgstr "può osservare e comandare le altre app X11 e leggere ciò che copi"
+msgid "it can see and control other X11 apps and read what you copy"
+msgstr "può vedere e comandare le altre app X11 e leggere ciò che copi"
 
 msgid "it reaches passwords, keys or startup files"
 msgstr "raggiunge password, chiavi o file di avvio"

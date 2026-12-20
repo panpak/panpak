@@ -5058,7 +5058,7 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
     // The image starts where the ELF of the runtime ends (PANPAK-FORMAT.md §7.9); the runtime is read whole, up to 64 MiB.
     let mut probe = Vec::new();
     std::io::Read::by_ref(&mut f)
-        .take(64 << 20)
+        .take(panpak_core::appimage::HEAD_MAX)
         .read_to_end(&mut probe)?;
     let image_kind =
         panpak_core::appimage::image_of(&probe, len).map_err(|e| anyhow::anyhow!("{e}"))?;
@@ -5198,7 +5198,7 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
     }
     if let Some((_, old)) = interp_writable.first() {
         println!(
-            "convert: the interpreter of {} program(s) named a loader in a folder that the app writes ({old}: its start script puts one there at each start), which the isolated view does not run; it now names the loader of the glibc chosen at start, {}",
+            "convert: {} program(s) pointed to a loader that the app writes at each start ({old}), which the isolated view does not run; they now use {}",
             interp_writable.len(),
             panpak_core::abi::FARM_LOADER
         );
@@ -5277,17 +5277,15 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
         let before = dexec_args.len();
         dexec_args.retain(|a| !panpak_core::inner_sandbox::is_switch(a, "--no-sandbox"));
         if dexec_args.len() != before {
-            println!("convert: NOTE: --no-sandbox in Exec= is dropped: a Chromium browser runs its own sandbox for its pages in Panpak (PANPAK-FORMAT.md §7.9)");
+            println!("convert: NOTE: dropped --no-sandbox from Exec=: Chromium runs its own page sandbox in Panpak (PANPAK-FORMAT.md §7.9)");
         }
     }
     let mut entry = if let Some(e) = entry_ov {
+        println!("convert: entry {e}, set with --entry");
         e.to_string()
     } else if tree_fs.symlink_metadata(Path::new("AppRun")).is_ok()
         || dropped_links.iter().any(|(p, _)| p == Path::new("AppRun"))
     {
-        println!(
-            "convert: the entry is AppRun, as the AppImage starts (use --entry to choose another)"
-        );
         "AppRun".to_string()
     } else {
         anyhow::bail!("the AppImage has no AppRun at its root (use --entry)");
@@ -5335,7 +5333,7 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
                 .and_then(|f| panpak_core::interp::read(&f).ok())
                 .is_some_and(|i| i.is_none());
         if static_start {
-            println!("convert: NOTE: the AppRun is a static program: it starts without the library path of the runtime, as outside Panpak");
+            println!("convert: NOTE: the AppRun is statically linked: it runs without the runtime library path, as outside Panpak");
         }
         if !dexec_args.is_empty() {
             // Quote arguments for sh (no creative eval).
@@ -5374,12 +5372,12 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
             };
             match found.first() {
                 Some((v, source)) => {
-                    println!("convert: version {v}, from the {source} ({})", found.said());
+                    println!("convert: version {v} (from {source})");
                     v
                 }
                 None => {
                     let v = conversion_date_version(std::time::SystemTime::now());
-                    println!("convert: NOTE: the AppImage says no version with a dot (not in the file name, not in X-AppImage-Version, not in an AppStream release; {}): version {v}, made from the date of the conversion (give one with --version)", found.said());
+                    println!("convert: NOTE: no version found in the file name, X-AppImage-Version or AppStream; using {v}, from today's date (set one with --version)");
                     v
                 }
             }
@@ -5427,13 +5425,13 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
         // The converter says what the app is given: the file replaces the defaults below. An app that needs X11 and is given no x11 is said, not silently left to fail.
         let declared = read_permissions_file(file)?;
         if !declared.contains("x11") {
-            eprintln!("panpak convert: NOTE: {} does not declare x11, which a converted app gets by default: if the app uses X11 it will open no window", file.display());
+            eprintln!("panpak convert: NOTE: {} does not declare x11, which converted apps get by default: if the app uses X11 it will not open a window", file.display());
         }
         if printing && !declared.contains("printing") {
             eprintln!("panpak convert: WARNING: this app uses libcups and {} does not declare printing: it will not be able to print", file.display());
         }
         if chromium_browser(&nodes) && !declared.contains("inner_sandbox") {
-            eprintln!("panpak convert: NOTE: the AppImage carries a Chromium browser and {} does not declare inner_sandbox = \"chromium\": without it the browser stops before its window", file.display());
+            eprintln!("panpak convert: NOTE: the AppImage carries a Chromium browser and {} does not declare inner_sandbox = \"chromium\": without it the browser stops before opening a window", file.display());
         }
         toml.push_str(&declared);
     } else {
@@ -5441,10 +5439,9 @@ fn cmd_convert(a: ConvertArgs<'_>) -> Result<PathBuf> {
         // notifications and printing, as an AppImage that sees the home and the network would use them; the rest through the file dialog.
         // X11 too, as an AppImage has it: each toolkit chooses as it does outside Panpak, Wayland first where the environment below says so.
         toml.push_str(CONVERTED_DEFAULT_PERMISSIONS);
-        println!("convert: x11 = true, as for every converted app: the toolkit chooses Wayland or X11 as it does outside Panpak, Wayland first for Qt and SDL (PANPAK-FORMAT.md §7.9)");
         if chromium_browser(&nodes) {
             toml.push_str("inner_sandbox = \"chromium\"\n");
-            println!("convert: NOTE: the AppImage carries chrome-sandbox and no Electron app: it is taken as a Chromium browser, which runs its own sandbox for its pages (inner_sandbox = \"chromium\", the shapes of the browsers of Panpak, PANPAK-FORMAT.md §7.9); it starts only in the isolated view, and if its AppRun turns that sandbox off, `panpak inspect` says so");
+            println!("convert: NOTE: Chromium browser found (chrome-sandbox, no Electron): it runs its own page sandbox (inner_sandbox = \"chromium\", PANPAK-FORMAT.md §7.9), only in the isolated view; panpak inspect shows if its AppRun turns it off");
         }
         for d in ["documents", "pictures", "music", "videos", "download"] {
             toml.push_str(&format!(
@@ -5735,7 +5732,7 @@ fn toml_str(s: &str) -> String {
 fn converted_own_sandbox_line(man: &panpak_core::Manifest) -> Option<String> {
     let p = panpak_core::inner_sandbox::of(man)?;
     man.origin.is_some().then(|| format!(
-        "NOTE own sandbox: converted from an AppImage that carries a Chromium browser: it can run its own sandbox for its pages (inner_sandbox = \"{}\", the shapes of the browsers of Panpak), only in the isolated view; whether it does, while it runs, `panpak inspect` says",
+        "NOTE own sandbox: Chromium browser converted from an AppImage: it can run its own page sandbox (inner_sandbox = \"{}\"), only in the isolated view; panpak inspect shows whether it does",
         p.name
     ))
 }
@@ -5818,9 +5815,9 @@ fn x11_doctor_line(
     sign: panpak_core::xcbpath::Sign,
 ) -> Option<String> {
     has_x11(man).then(|| {
-        let base = "NOTE X11: this app has the x11 permission: it can see the windows of other X11 apps and what you type in them, and control them, and read what you copy in any app, Wayland apps too, at any time";
+        let base = "NOTE X11: this app can see and control other X11 apps (not Wayland windows), read what you type in them, and read what you copy in any app, at any time";
         if sign.reads_path() {
-            format!("{base}; abstract sockets stay isolated (it reaches the display by the path of its socket)")
+            format!("{base}; abstract sockets stay isolated (it uses the display socket path)")
         } else {
             format!("{base}; abstract sockets are not isolated: {}", sign.why_not())
         }
@@ -5862,7 +5859,7 @@ fn converted_start(tree: &panpak_core::treefs::Tree, entry: &str) -> String {
     if runs == "AppRun" {
         "start: the AppRun of the AppImage, as the AppImage starts".to_string()
     } else {
-        format!("start: {runs}, not the AppRun of the AppImage (given with --entry, or chosen from the desktop file by an older convert)")
+        format!("start: {runs}, not the AppImage's AppRun (set with --entry, or picked from the desktop file by an older convert)")
     }
 }
 
@@ -5968,9 +5965,9 @@ impl AppImageVersions {
     /// §3.1). Returns the version and the name of its source.
     fn first(&self) -> Option<(String, &'static str)> {
         [
-            (&self.file_name, "file name"),
-            (&self.desktop, "X-AppImage-Version of the desktop file"),
-            (&self.appstream, "AppStream file"),
+            (&self.file_name, "the file name"),
+            (&self.desktop, "X-AppImage-Version in the desktop file"),
+            (&self.appstream, "the AppStream file"),
         ]
         .into_iter()
         .find_map(|(v, source)| {
@@ -5978,16 +5975,6 @@ impl AppImageVersions {
                 .filter(|v| v.contains('.') && v.len() <= 64)
                 .map(|v| (v.clone(), source))
         })
-    }
-
-    fn said(&self) -> String {
-        let show = |v: &Option<String>| v.clone().unwrap_or_else(|| "none".into());
-        format!(
-            "file name {}, X-AppImage-Version {}, AppStream {}",
-            show(&self.file_name),
-            show(&self.desktop),
-            show(&self.appstream)
-        )
     }
 }
 
@@ -8684,7 +8671,7 @@ fn cmd_install(
     };
     if let Some(sign) = x11 {
         println!(
-            "WARNING X11: this app can see the windows of other X11 apps and what you type in them, and control them (not Wayland windows), and it can read what you copy in any app, Wayland apps too, at any time.{}",
+            "WARNING X11: this app can see and control other X11 apps (not Wayland windows), read what you type in them, and read what you copy in any app, at any time.{}",
             if sign.reads_path() { "" } else { " Abstract-socket isolation will be disabled." }
         );
     }
@@ -11590,32 +11577,32 @@ mod tests {
         // The name of the file first: bauh says 089 in X-AppImage-Version, a build counter; MuseScore's AppStream is behind (4.6.5).
         assert_eq!(
             v(Some("0.10.7"), Some("089"), None),
-            Some(("0.10.7".into(), "file name"))
+            Some(("0.10.7".into(), "the file name"))
         );
         assert_eq!(
             v(Some("4.7.8.261202124"), None, Some("4.6.5")),
-            Some(("4.7.8.261202124".into(), "file name"))
+            Some(("4.7.8.261202124".into(), "the file name"))
         );
         // Then X-AppImage-Version (Krita 6.0.5, whose AppStream says 5.3.5), then AppStream.
         assert_eq!(
             v(None, Some("6.0.5"), Some("5.3.5")),
-            Some(("6.0.5".into(), "X-AppImage-Version of the desktop file"))
+            Some(("6.0.5".into(), "X-AppImage-Version in the desktop file"))
         );
         assert_eq!(
             v(None, None, Some("1.2.6")),
-            Some(("1.2.6".into(), "AppStream file"))
+            Some(("1.2.6".into(), "the AppStream file"))
         );
         // A version without a dot is a build counter, not a version (bauh renamed, AppImageUpdate's 255): the next source, then the date.
         assert_eq!(v(None, Some("089"), None), None);
         assert_eq!(
             v(None, Some("255"), Some("2.0")),
-            Some(("2.0".into(), "AppStream file"))
+            Some(("2.0".into(), "the AppStream file"))
         );
         // A version longer than the manifest takes (64 bytes) is not chosen.
         let long = format!("1.{}", "1".repeat(70));
         assert_eq!(
             v(Some(&long), Some("2.0"), None),
-            Some(("2.0".into(), "X-AppImage-Version of the desktop file"))
+            Some(("2.0".into(), "X-AppImage-Version in the desktop file"))
         );
         assert_eq!(v(None, None, None), None);
         // The version made from the date of the conversion grows.
@@ -11737,7 +11724,7 @@ mod tests {
                 "start: the AppRun of the AppImage, as the AppImage starts"
             );
         }
-        let other = "start: usr/bin/app, not the AppRun of the AppImage (given with --entry, or chosen from the desktop file by an older convert)";
+        let other = "start: usr/bin/app, not the AppImage's AppRun (set with --entry, or picked from the desktop file by an older convert)";
         std::fs::write(
             dir.join("bin/.panpak-exec"),
             exec_wrapper("usr/bin/app", &["'-x'".to_string()], false),
@@ -12401,7 +12388,7 @@ mod tests {
         );
         let c = m("[origin]\nconverted_from = \"t.AppImage\"\nversion = \"1\"\nsha256 = \"00\"\nsigned_by_upstream = false\n");
         assert!(converted_own_sandbox_line(&c).unwrap().starts_with(
-            "NOTE own sandbox: converted from an AppImage that carries a Chromium browser"
+            "NOTE own sandbox: Chromium browser converted from an AppImage: it can run its own page sandbox"
         ));
     }
 
@@ -12500,22 +12487,26 @@ mod tests {
         )
         .unwrap();
         use panpak_core::xcbpath::Sign;
-        let base = "NOTE X11: this app has the x11 permission: it can see the windows of other X11 apps and what you type in them, and control them, and read what you copy in any app, Wayland apps too, at any time";
+        let base = "NOTE X11: this app can see and control other X11 apps (not Wayland windows), read what you type in them, and read what you copy in any app, at any time";
         assert_eq!(
             x11_doctor_line(&man, Sign::ReadsPath),
-            Some(format!("{base}; abstract sockets stay isolated (it reaches the display by the path of its socket)"))
+            Some(format!(
+                "{base}; abstract sockets stay isolated (it uses the display socket path)"
+            ))
         );
         assert_eq!(
             x11_doctor_line(&man, Sign::NoSign),
-            Some(format!("{base}; abstract sockets are not isolated: the X11 library of the system (libxcb older than 1.16) cannot reach the display by its path"))
+            Some(format!("{base}; abstract sockets are not isolated: system libxcb is older than 1.16 and cannot use the display socket path"))
         );
         assert_eq!(
             x11_doctor_line(&man, Sign::Unreadable),
-            Some(format!("{base}; abstract sockets are not isolated: the X11 library of the system could not be read"))
+            Some(format!(
+                "{base}; abstract sockets are not isolated: system libxcb could not be read"
+            ))
         );
         assert_eq!(
             x11_doctor_line(&man, Sign::AppCopy),
-            Some(format!("{base}; abstract sockets are not isolated: the app carries its own X11 library (libxcb), and not every copy of it shows that it reaches the display by its path (older than 1.16, unreadable, or more than 16 copies)"))
+            Some(format!("{base}; abstract sockets are not isolated: the app ships its own libxcb, and not every copy can use the display socket path (older than 1.16, unreadable, or more than 16 copies)"))
         );
         man.permissions = None;
         assert_eq!(x11_doctor_line(&man, Sign::ReadsPath), None);

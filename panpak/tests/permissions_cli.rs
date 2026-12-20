@@ -304,7 +304,7 @@ fn install_shows_the_summary_the_levels_in_words_and_what_it_cannot_do() {
             pkg.to_str().unwrap(),
         ],
     ));
-    assert!(t.contains(&format!("{}\n", first_line(sys, "Partial isolation: it can watch and control other X11 apps and read what you copy. The app can read the files in Notes."))), "{sys:?}: {t}");
+    assert!(t.contains(&format!("{}\n", first_line(sys, "Partial isolation: it can see and control other X11 apps and read what you copy. The app can read the files in Notes."))), "{sys:?}: {t}");
     assert!(
         t.contains("[!!] High risk") && t.contains("[!] Attention") && t.contains("[ ] Normal"),
         "{t}"
@@ -487,7 +487,7 @@ fn the_table_is_printed_for_the_readme() {
     let l = Lab::new("table");
     let md = text(&l.cli("it_IT.UTF-8", &["permissions", "--markdown"]));
     assert!(
-        md.starts_with("| Level |") && md.contains("See the windows of other X11 apps"),
+        md.starts_with("| Level |") && md.contains("See and control other X11 apps"),
         "the README table is in English whatever the locale: {md}"
     );
     let plain = text(&l.cli("C", &["permissions"]));
@@ -512,7 +512,7 @@ fn the_table_is_printed_for_the_readme() {
         "{plain}"
     );
     assert_eq!(
-        col("x11", "See the windows"),
+        col("x11", "See and control"),
         col("notifications", "Show notifications"),
         "{plain}"
     );
