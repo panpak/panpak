@@ -1,0 +1,50 @@
+| App | Group | Silverblue native | Silverblue Panpak | Bluefin native | Bluefin Panpak |
+|---|---|---|---|---|---|
+| audacity | popular | window (X11) | window (X11) | window (X11) | window (X11) |
+| bitwarden | popular | no | window (Wayland) | window (Wayland) | window (Wayland) |
+| cura | popular | window (X11) | window (X11) | window (X11) | window (X11) |
+| freecad | popular | window (X11) | window (X11) | window (X11) | window (X11) |
+| gimp | popular | window (Wayland) | window (Wayland) | window (Wayland) | window (Wayland) |
+| heroic | popular | no | window (Wayland) | window (Wayland) | window (Wayland) |
+| inkscape | popular | window (Wayland) | window (Wayland) | window (Wayland) | window (Wayland) |
+| joplin | popular | window (Wayland) | window (Wayland) | window (Wayland) | window (Wayland) |
+| kdenlive | popular | window (Wayland) | window (Wayland) | window (Wayland) | window (Wayland) |
+| keepassxc | popular | no | not installed | window (Wayland) | window (Wayland) |
+| krita | popular | window (X11) | window (Wayland) | window (X11) | window (Wayland) |
+| libreoffice | popular | no | no | no | no |
+| logseq | popular | window (Wayland) | window (Wayland) | window (Wayland) | window (Wayland) |
+| musescore | popular | window (X11) | window (X11) | window (X11) | window (X11) |
+| nextcloud | popular | window (X11) | window (X11) | window (X11) | window (X11) |
+| obsidian | popular | no | window (Wayland) | window (Wayland) | window (Wayland) |
+| shotcut | popular | no | window (Wayland) | window (Wayland) | window (Wayland) |
+| xournalpp | popular | window (X11) | window (X11) | no | no |
+| zettlr | popular | window (Wayland) | window (Wayland) | window (Wayland) | window (Wayland) |
+| appimagetool | hard | no | no | no | no |
+| appimageupdate | hard | window (X11) | window (X11) | window (X11) | window (X11) |
+| azahar | hard | window (Wayland) | window (Wayland) | window (Wayland) | window (Wayland) |
+| bauh | hard | no | window (Wayland) | window (Wayland) | window (Wayland) |
+| cryptomator | hard | window (X11) | window (X11) | window (X11) | window (X11) |
+| flameshot | hard | alive, no window | alive, no window | alive, no window | alive, no window |
+| hotspot | hard | window (Wayland) | window (Wayland) | window (Wayland) | window (Wayland) |
+| hydrogen | hard | window (X11) | window (X11) | window (X11) | window (X11) |
+| opal | hard | window (X11) | window (X11) | window (X11) | window (X11) |
+| prismlauncher | hard | window (Wayland) | window (Wayland) | window (Wayland) | window (Wayland) |
+| rawtherapee | hard | no | window (X11) | window (X11) | window (X11) |
+| rpcs3 | hard | window (Wayland) | window (Wayland) | window (Wayland) | window (Wayland) |
+| screencloud | hard | no | window (X11) | window (X11) | window (X11) |
+| superproductivity | hard | no | window (Wayland) | window (Wayland) | window (Wayland) |
+| thorium | hard | alive, no window | window (X11) | window (X11) | window (X11) |
+| tldraw | hard | window (Wayland) | window (Wayland) | window (Wayland) | window (Wayland) |
+| vision | hard | window (X11) | window (X11) | window (X11) | window (X11) |
+| vscodium | hard | no | window (Wayland) | no | window (Wayland) |
+| whatsie | hard | window (X11) | window (X11) | window (X11) | window (X11) |
+| zen | hard | window (Wayland) | window (Wayland) | window (Wayland) | window (Wayland) |
+| qbittorrent-x11 | built | - | no | - | no |
+| rofi-net-x11 | built | - | window (X11) | - | window (X11) |
+| rofi-x11 | built | - | window (X11) | - | window (X11) |
+| text-editor-x11 | built | - | window (X11) | - | window (X11) |
+
+Silverblue popular (19): native alive 13 (window 13), Panpak alive 17 (window 17); below native: none
+Silverblue hard (20): native alive 14 (window 12), Panpak alive 19 (window 18); below native: none
+Bluefin popular (19): native alive 17 (window 17), Panpak alive 17 (window 17); below native: none
+Bluefin hard (20): native alive 18 (window 17), Panpak alive 19 (window 18); below native: none

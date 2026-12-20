@@ -2521,7 +2521,8 @@ supported), and the `AbstractUnixSocket` scope depends on the X11 library of the
   `libxcb.so.1`, or whose name is `libxcb.so.1` or begins with `libxcb.so.1.`, read through the tree one at a time (with more than 16 of
   them none is read and the scope is off): a start script
   can put the folders of the app before the system's in `LD_LIBRARY_PATH` (the binary `AppRun` of appimage-builder does), and the process
-  then loads the app's copy (Cura 5.14: libxcb 1.15, which with `DISPLAY` as a path does not start, `docs/bench-data/final-parity-2026-12-19/`);
+  then loads the app's copy (Cura 5.14 carries a libxcb without the sign, which with `DISPLAY` as a path does not start,
+  `docs/bench-data/final-parity-2026-12-19/`);
 - when the session has no `DISPLAY` there is no display to reach: the scope stays on, `DISPLAY` stays unset and the library is not read;
 - otherwise (no sign, a file that cannot be read, no `libxcb.so.1` on the system, a copy of the tree without the sign or that cannot be
   read, more than 16 copies, or a `DISPLAY` that is not a local display) the scope is not applied, as before: libxcb 1.15 tries the

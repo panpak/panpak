@@ -98,28 +98,93 @@ conversion `systemd-run` is a small script of the runtime that runs the command 
 already puts every app in a scope of its own), and the copy of its icon and `.desktop` into the home, which in the sandbox lands in the
 private home of the app, where nothing reads it.
 
-## The parity model: 39 AppImages (2026-12-19)
+## The parity model: 39 AppImages (2026-12-19, final build)
 
-A local prototype of the parity model (the start is the `AppRun`, `x11` for every conversion with Wayland first, X11 by the path socket
-with the isolation of abstract sockets on, the `systemd-run` of the view) against the model of #231, on Fedora Silverblue 45 and Bluefin 44,
-in the same environment: 28 of 39 alive on Silverblue and 29 on Bluefin (15 apps run again
-there, the other 24 from the first prototype), against 27 and 28 (`docs/bench-data/appimage-parity-2026-12-19/`).
-The table of the final build replaces these numbers. Known limits that come with it:
+The build of the parity model (commit 74b45dc, the head of its pull request) on Fedora Silverblue 45 and Bluefin 44, test VMs, with no
+other load: the 39 AppImages (the 19 popular ones of #231 and 20 harder ones), each started native as downloaded and as a conversion
+(converted with `--id` only, installed, started from its launcher), looked at after 30 s, with the same script and the same session
+environment (`WAYLAND_DISPLAY=wayland-0`, `DISPLAY=:0`, `XDG_SESSION_TYPE=wayland`); and four packages built from source with `x11 = true`.
+"Window" means a Wayland toplevel acknowledged or a new X11 window. Data, method and the script of this table:
+`docs/bench-data/final-parity-2026-12-19/`.
 
-- **11 apps open their window on X11**, the same on both systems: Qt without a Wayland plugin in the AppImage (AppImageUpdate, Hydrogen,
+| App | Group | Silverblue native | Silverblue Panpak | Bluefin native | Bluefin Panpak |
+|---|---|---|---|---|---|
+| audacity | popular | window (X11) | window (X11) | window (X11) | window (X11) |
+| bitwarden | popular | no | window (Wayland) | window (Wayland) | window (Wayland) |
+| cura | popular | window (X11) | window (X11) | window (X11) | window (X11) |
+| freecad | popular | window (X11) | window (X11) | window (X11) | window (X11) |
+| gimp | popular | window (Wayland) | window (Wayland) | window (Wayland) | window (Wayland) |
+| heroic | popular | no | window (Wayland) | window (Wayland) | window (Wayland) |
+| inkscape | popular | window (Wayland) | window (Wayland) | window (Wayland) | window (Wayland) |
+| joplin | popular | window (Wayland) | window (Wayland) | window (Wayland) | window (Wayland) |
+| kdenlive | popular | window (Wayland) | window (Wayland) | window (Wayland) | window (Wayland) |
+| keepassxc | popular | no | not installed | window (Wayland) | window (Wayland) |
+| krita | popular | window (X11) | window (Wayland) | window (X11) | window (Wayland) |
+| libreoffice | popular | no | no | no | no |
+| logseq | popular | window (Wayland) | window (Wayland) | window (Wayland) | window (Wayland) |
+| musescore | popular | window (X11) | window (X11) | window (X11) | window (X11) |
+| nextcloud | popular | window (X11) | window (X11) | window (X11) | window (X11) |
+| obsidian | popular | no | window (Wayland) | window (Wayland) | window (Wayland) |
+| shotcut | popular | no | window (Wayland) | window (Wayland) | window (Wayland) |
+| xournalpp | popular | window (X11) | window (X11) | no | no |
+| zettlr | popular | window (Wayland) | window (Wayland) | window (Wayland) | window (Wayland) |
+| appimagetool | hard | no | no | no | no |
+| appimageupdate | hard | window (X11) | window (X11) | window (X11) | window (X11) |
+| azahar | hard | window (Wayland) | window (Wayland) | window (Wayland) | window (Wayland) |
+| bauh | hard | no | window (Wayland) | window (Wayland) | window (Wayland) |
+| cryptomator | hard | window (X11) | window (X11) | window (X11) | window (X11) |
+| flameshot | hard | alive, no window | alive, no window | alive, no window | alive, no window |
+| hotspot | hard | window (Wayland) | window (Wayland) | window (Wayland) | window (Wayland) |
+| hydrogen | hard | window (X11) | window (X11) | window (X11) | window (X11) |
+| opal | hard | window (X11) | window (X11) | window (X11) | window (X11) |
+| prismlauncher | hard | window (Wayland) | window (Wayland) | window (Wayland) | window (Wayland) |
+| rawtherapee | hard | no | window (X11) | window (X11) | window (X11) |
+| rpcs3 | hard | window (Wayland) | window (Wayland) | window (Wayland) | window (Wayland) |
+| screencloud | hard | no | window (X11) | window (X11) | window (X11) |
+| superproductivity | hard | no | window (Wayland) | window (Wayland) | window (Wayland) |
+| thorium | hard | alive, no window | window (X11) | window (X11) | window (X11) |
+| tldraw | hard | window (Wayland) | window (Wayland) | window (Wayland) | window (Wayland) |
+| vision | hard | window (X11) | window (X11) | window (X11) | window (X11) |
+| vscodium | hard | no | window (Wayland) | no | window (Wayland) |
+| whatsie | hard | window (X11) | window (X11) | window (X11) | window (X11) |
+| zen | hard | window (Wayland) | window (Wayland) | window (Wayland) | window (Wayland) |
+| qbittorrent-x11 | built | - | no | - | no |
+| rofi-net-x11 | built | - | window (X11) | - | window (X11) |
+| rofi-x11 | built | - | window (X11) | - | window (X11) |
+| text-editor-x11 | built | - | window (X11) | - | window (X11) |
+
+Totals:
+- Silverblue: popular, native 13 alive, Panpak 17 (17 with a window); hard, native 14, Panpak 19 (18 with a window).
+- Bluefin: popular, native 17, Panpak 17 (17 with a window); hard, native 18, Panpak 19 (18 with a window).
+- No app is alive native and not in Panpak, on either system. Alive in Panpak and not native: on Silverblue bauh, Bitwarden, Heroic,
+  Obsidian, RawTherapee, ScreenCloud, Shotcut and Super Productivity (all eight native ones stop on the missing FUSE 2, which Silverblue
+  does not have) and VSCodium; on Bluefin VSCodium.
+- The native columns of the 19 popular apps were measured again with this script. They differ from the table of #231 above in one cell:
+  LibreOffice native on Bluefin is "no" here (its first start exits with 81, see below), "yes" there, measured another way. With these
+  numbers the measure of #231 still has no app below the native one.
+
+Known limits:
+
+- **15 apps open their window on X11** in Panpak on Silverblue, and the same apps less Xournal++ (which does not start there) on Bluefin;
+  where the native AppImage opens a window, it is on X11 too. Causes found for 12: Qt without a Wayland plugin in the AppImage (AppImageUpdate, Hydrogen,
   Nextcloud, Whatsie); a program that forces xcb ("Gui platform: xcb": Audacity, MuseScore); a start script that forces X11 (FreeCAD reads
   `FREECAD_QT_QPA_PLATFORM`, not `QT_QPA_PLATFORM`; RawTherapee, the GTK hook of linuxdeploy); a toolkit that has only X11 (Cryptomator and
-  Opal, JavaFX; Vision, Avalonia). The Electron apps stay on Wayland. Each such app can see and control the other X11 apps and read what
-  is copied (THREAT-MODEL.md KL-1).
-- **Cura 5.14** died: its own libxcb is older than 1.16 and does not read `DISPLAY` as a path ("could not connect to display
-  /tmp/.X11-unix/X0"). Its `AppRun` (appimage-builder's) puts the folders of the app first in `LD_LIBRARY_PATH`, so it loads that copy
-  even though list 1a names the system's. The runtime now reads the copies of the tree too (PANPAK-FORMAT.md §9): for Cura the isolation
-  of abstract sockets is off and `DISPLAY` stays as the session gives it; to be measured in the final measure.
-- **LibreOffice 26.8** exits with 81 at its first start, also native from its `AppRun` (it asks to be started again, and the second start
-  stays open; Silverblue): the conversion does as the AppImage. A note for those who publish the AppImage: the first start of the profile
-  restarts itself through the `AppRun`, which a desktop entry does not do again.
-- **Xournal++ 1.3** died on Silverblue twice of two with an error of uim, the input method library it carries; on Bluefin it dies native
-  too. Cause not found.
+  Opal, JavaFX; Vision, Avalonia); Xournal++ (its start script sets `GDK_BACKEND=x11`). Cura, ScreenCloud and Thorium: cause not
+  studied. Krita opens on Wayland in Panpak and on X11 native. Each app on X11 can see and control the other X11 apps and read what is copied (THREAT-MODEL.md KL-1).
+- **3 apps carry a libxcb without the sign** (`doctor`: "the app carries its own X11 library"): Cura 5.14, Inkscape 1.4 and Prism
+  Launcher. For them the isolation of abstract sockets is off (PANPAK-FORMAT.md §9). Cura loads its own copy through its `AppRun`
+  (appimage-builder puts the folders of the app first in `LD_LIBRARY_PATH`) and reaches the X server by its abstract socket, as native;
+  with the rule it starts on both systems.
+- **LibreOffice 26.8** exits with 81 at its first start, native from its `AppRun` too (it asks to be started again, and the second start
+  stays open): the conversion does as the AppImage. A note for those who publish the AppImage: the first start of the profile restarts
+  itself through the `AppRun`, which a desktop entry does not do again.
+- **Xournal++ 1.3** dies on Bluefin with an error of uim, the input method library it carries, native and in Panpak; on Silverblue it
+  opens its X11 window in both (in a prototype run it had died there twice). Cause not found.
+- **KeePassXC** on Silverblue: the native AppImage does not start and the conversion is refused, for the same cause (`libcrypto.so.3` is
+  not on the system).
+- **Built packages**: rofi (with and without the network) and GNOME Text Editor with `GDK_BACKEND=x11` open their X11 window with the
+  system's libxcb and the isolation of abstract sockets on; rofi with the network reaches `/tmp/.X11-unix/X0`, the path socket. qBittorrent
+  with `QT_QPA_PLATFORM=xcb` does not start: the build from source does not collect the Qt xcb plugin (a known defect, to be fixed).
 
 ## Sizes (package / installed tree)
 
