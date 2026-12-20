@@ -128,6 +128,37 @@ pub const TOOLKITS: &[Toolkit] = &[
     },
 ];
 
+/// The X11 platform plugin of Qt. A Qt app with the `x11` permission gets it next to the Wayland plugins, and `QT_QPA_PLATFORM` tries Wayland
+/// first and X11 after, as for converted apps (PANPAK-FORMAT.md §7.1); without `x11` the app has only the Wayland plugins.
+const QT_X11_PLUGIN: &str = "libqxcb.so";
+
+/// True when the recipe gives the app the `x11` permission.
+fn wants_x11(r: &Recipe) -> bool {
+    r.permissions.as_ref().and_then(|p| p.x11) == Some(true)
+}
+
+/// The plugin patterns of one category of the toolkit (`to`: its folder in the tree) for an app with or without `x11`.
+fn plugin_patterns(tk: &Toolkit, to: &str, pats: &[&'static str], x11: bool) -> Vec<&'static str> {
+    let mut v = pats.to_vec();
+    if x11 && tk.name == "qt6" && to == "plugins/platforms" {
+        v.push(QT_X11_PLUGIN);
+    }
+    v
+}
+
+/// The `[env]` of the toolkit for an app with or without `x11`.
+fn toolkit_env(tk: &Toolkit, x11: bool) -> BTreeMap<String, String> {
+    let mut env: BTreeMap<String, String> = tk
+        .env
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+    if x11 && tk.name == "qt6" {
+        env.insert("QT_QPA_PLATFORM".into(), "wayland;xcb".into());
+    }
+    env
+}
+
 pub fn toolkit(name: &str) -> Result<&'static Toolkit> {
     TOOLKITS
         .iter()
@@ -797,8 +828,10 @@ pub fn collect(i: &Inputs) -> Result<Collected> {
     // call filter that refuses openat2 is PANPAK-E2010 now, not "missing" in the later steps (`lib_dirs`, `find_lib`), which take any failure as a missing file.
     let image = panpak_core::treefs::Tree::open_in_root(i.root)?;
     let mut seeds_extra: Vec<PathBuf> = Vec::new();
+    let x11 = wants_x11(r);
     for (from, to, pats) in tk.plugins {
-        seeds_extra.extend(copy_plugins(&image, from, pats, i.tree, &i.tree.join(to))?);
+        let pats = plugin_patterns(tk, to, pats, x11);
+        seeds_extra.extend(copy_plugins(&image, from, &pats, i.tree, &i.tree.join(to))?);
     }
     let collect_data = r
         .collect
@@ -944,7 +977,16 @@ pub fn collect(i: &Inputs) -> Result<Collected> {
         notes.push(format!("{} libraries that only modules ask for are not in the build image and are not in the package (the modules that ask for them will not load): {}", names.len(), names.join(", ")));
     }
     // 4. A plugin that a linked module needs must be there.
-    for (lib, plugin, package) in tk.requires {
+    let x11_requires: &[(&str, &str, &str)] = if x11 && tk.name == "qt6" {
+        &[(
+            "libQt6Core.so",
+            "plugins/platforms/libqxcb.so",
+            "libqt6gui6",
+        )]
+    } else {
+        &[]
+    };
+    for (lib, plugin, package) in tk.requires.iter().chain(x11_requires) {
         if have.iter().any(|n| n.starts_with(lib)) && !i.tree.join(plugin).exists() {
             bail!("the app links {lib} but {plugin} is not in the package: install {package} in the build image (build.packages) and build again");
         }
@@ -1109,11 +1151,7 @@ pub fn collect(i: &Inputs) -> Result<Collected> {
         }
     }
     // 9. The `[env]` table: the toolkit's, then the recipe's (which wins).
-    let mut env: BTreeMap<String, String> = tk
-        .env
-        .iter()
-        .map(|(k, v)| (k.to_string(), v.to_string()))
-        .collect();
+    let mut env = toolkit_env(tk, x11);
     for (k, v) in r.env.iter().flatten() {
         env.insert(k.clone(), v.clone());
     }
@@ -1579,6 +1617,67 @@ mod tests {
         );
         assert_eq!(image_data_folder(&image, "hostdoc"), None);
         assert_eq!(image_data_folder(&image, "missing"), None);
+    }
+
+    #[test]
+    fn a_qt_app_with_x11_gets_the_xcb_plugin_and_wayland_first() {
+        let qt = toolkit("qt6").unwrap();
+        let (_, to, pats) = qt
+            .plugins
+            .iter()
+            .find(|(_, to, _)| *to == "plugins/platforms")
+            .unwrap();
+        let with = plugin_patterns(qt, to, pats, true);
+        assert!(with.iter().any(|g| glob(g, "libqxcb.so")));
+        assert!(with.iter().any(|g| glob(g, "libqwayland-egl.so")));
+        assert_eq!(
+            toolkit_env(qt, true)
+                .get("QT_QPA_PLATFORM")
+                .map(String::as_str),
+            Some("wayland;xcb")
+        );
+        panpak_core::pkgenv::check(&toolkit_env(qt, true)).unwrap();
+        // Only the platforms category gets it, and only for Qt.
+        let (_, to2, pats2) = qt
+            .plugins
+            .iter()
+            .find(|(_, to, _)| *to == "plugins/imageformats")
+            .unwrap();
+        assert_eq!(plugin_patterns(qt, to2, pats2, true), pats2.to_vec());
+        let gtk = toolkit("gtk4").unwrap();
+        assert_eq!(toolkit_env(gtk, true).get("QT_QPA_PLATFORM"), None);
+    }
+
+    #[test]
+    fn a_qt_app_without_x11_keeps_only_wayland() {
+        let qt = toolkit("qt6").unwrap();
+        let (_, to, pats) = qt
+            .plugins
+            .iter()
+            .find(|(_, to, _)| *to == "plugins/platforms")
+            .unwrap();
+        let without = plugin_patterns(qt, to, pats, false);
+        assert!(!without.iter().any(|g| glob(g, "libqxcb.so")));
+        assert_eq!(
+            toolkit_env(qt, false)
+                .get("QT_QPA_PLATFORM")
+                .map(String::as_str),
+            Some("wayland")
+        );
+    }
+
+    #[test]
+    fn x11_is_read_from_the_permissions_of_the_recipe() {
+        let r = |perm: &str| -> Recipe {
+            Recipe::parse(&format!(
+                "[app]\nid = \"org.example.App\"\nname = \"App\"\nversion = \"1.0\"\nentry = \"bin/app\"\n[source]\ngit = \"https://example.org/app.git\"\ncommit = \"0123456789abcdef0123456789abcdef01234567\"\n[build]\nsystem = \"cmake\"\npackages = [\"cmake\"]\n{perm}"
+            ))
+            .unwrap()
+        };
+        assert!(wants_x11(&r("[permissions]\nx11 = true\n")));
+        assert!(!wants_x11(&r("[permissions]\nx11 = false\n")));
+        assert!(!wants_x11(&r("[permissions]\nnetwork = true\n")));
+        assert!(!wants_x11(&r("")));
     }
 
     #[test]
