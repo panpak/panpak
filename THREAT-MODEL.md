@@ -1198,7 +1198,12 @@ Status of the project: pre-beta.
   and 1.6.2 and accepted on 1.0.5, which has no setting for module loading (it came with 1.1.81). With a file of the user that set the
   address, module loading, the name on the bus, `vm.overrides`, a rule, a `pulse.cmd` and a `context.exec`, the server had only its own
   socket and none of the user's, ran neither command, and kept the refusals, while a quantum that the file set was kept, as the server of
-  the session keeps it. MEASURE-OF-THE-RUNTIME
+  the session keeps it. Measured again on 2026-12-20 with the code of this change on Silverblue 45 and Ubuntu 24.04, where the first
+  app with audio starts the server: the refusals and the file of the user gave the same results, the stream had the same quantum as on
+  the socket of the session (8192/44100, and 941/44100 at 20 ms), and one stream through the server of Panpak, with another program
+  playing on the socket of the session, cost 0.23% (Silverblue) and 0.40% (Ubuntu 24.04) of one core more than both streams on the
+  socket of the session. An app with audio took 52 to 74 ms to start when the server had to start too (72 to 98 ms on Ubuntu 24.04),
+  against 24 to 48 ms when the server was already running.
   What stays:
   - below PipeWire 1.1.81 (Ubuntu 24.04 has 1.0.5) the clients of the server of Panpak can still make it load modules, with what they can
     do above; with PulseAudio, when the user's systemd is not on the bus, or when `pw-config` is not installed, the app has the socket of
