@@ -234,6 +234,9 @@ Fixed, one commit each:
 
 Open, in the converter unless noted:
 
+- Medium, source builds (not the converter, issue #235): a Qt Quick app cannot be built yet. `panpak build` does not collect the QML modules
+  of the image (`qt6/qml`), so the QML engine of the app finds no `import QtQuick` and the app does not start. Widget apps are not affected.
+
 - Fixed (defect 57): a symbolic link that points outside the AppImage (absolute, or climbing above the root) is left out by `convert` and listed in a note; `convert` stops with a clear error when it is the entry or a library that a program of the tree asks for. `pack` and `build` refuse such a link and say which one and how to correct it.
 - Medium: libraries in directories that only `AppRun` adds to `LD_LIBRARY_PATH`, or `$ORIGIN` neighbours (`libffmpeg.so`), reported missing.
 - Medium: DwarFS AppImages compressed with another algorithm than zstd, and images other than squashfs 4 and DwarFS, are refused (since
