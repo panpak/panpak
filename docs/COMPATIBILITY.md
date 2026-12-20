@@ -187,7 +187,8 @@ Known limits:
   not on the system).
 - **Built packages**: rofi (with and without the network) and GNOME Text Editor with `GDK_BACKEND=x11` open their X11 window with the
   system's libxcb and the isolation of abstract sockets on; rofi with the network reaches `/tmp/.X11-unix/X0`, the path socket. qBittorrent
-  with `QT_QPA_PLATFORM=xcb` does not start: the build from source does not collect the Qt xcb plugin (a known defect, to be fixed).
+  with `QT_QPA_PLATFORM=xcb` did not start in that measure: the build from source did not collect the Qt xcb plugin. Since 2026-12-20 a
+  recipe with `x11 = true` carries `libqxcb.so`, and qBittorrent with forced xcb opens an X11 window (Silverblue 45, 2026-12-20).
 
 ## Sizes (package / installed tree)
 

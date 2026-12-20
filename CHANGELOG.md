@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **A Qt app built from source with `x11` has the X11 plugin.** `collect` took only the Wayland platform plugins, so a Qt app with
+  `permissions.x11` that ended up on X11 aborted (qBittorrent with `QT_QPA_PLATFORM=xcb`, 2026-12-19). With `x11` it now takes `libqxcb.so`
+  too, refuses a build that links Qt without it, and sets `QT_QPA_PLATFORM=wayland;xcb`, as for converted apps. Without `x11` nothing
+  changes (docs/SOURCE-BUILD.md).
+
 - **A conversion runs as its AppImage runs** (PANPAK-FORMAT.md §7.9, §9; THREAT-MODEL.md §3, KL-1).
   - The start is always the `AppRun` of the AppImage, with the arguments of `Exec=` only when `Exec=` names the `AppRun`; an AppImage without
     an `AppRun` needs `--entry`. The rules that chose another start (the program of `Exec=`, a script next to `<name>.bin`, an `AppRun` that runs
@@ -34,14 +39,6 @@
 - **The X11 warnings say what X11 allows.** The install screen and the warning of `install` now say
   that an app with `x11` can see and control the other X11 apps and what is typed in them, and that Wayland windows are not seen (before:
   "other apps", without control); the summary and the warning at every start say it in a shorter form. Two texts, in English and Italian, no longer say "sandbox" for the isolation of Panpak (the
-- **A Qt app built from source with `x11` has the X11 plugin.** `collect` took only the Wayland platform plugins, so a Qt app with
-  `permissions.x11` that ended up on X11 aborted (qBittorrent with `QT_QPA_PLATFORM=xcb`, 2026-12-19). With `x11` it now takes `libqxcb.so`
-  too, refuses a build that links Qt without it, and sets `QT_QPA_PLATFORM=wayland;xcb`, as for converted apps. Without `x11` nothing
-  changes (docs/SOURCE-BUILD.md).
-
-- **The X11 warnings say what X11 allows.** The install screen, the warning of `install`, the warning at every start and the summary now say
-  that an app with `x11` can see the windows of the other X11 apps and what is typed in them, and control them, and that Wayland windows are
-  not seen (before: "other apps", without control). Two texts, in English and Italian, no longer say "sandbox" for the isolation of Panpak (the
   session bus, GVfs).
 
 - **Conversions of AppImages start in more cases** (PANPAK-FORMAT.md §7.5, §7.9).
