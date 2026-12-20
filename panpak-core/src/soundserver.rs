@@ -898,13 +898,19 @@ pub fn ensure_server(
     else {
         return Err(NotUsed::Failed("a path is not text".into()));
     };
+    let installed = crate::dbus::service_properties(&mut conn, SESSION_SERVICE).unwrap_or_default();
+    // The environment of the user's systemd could name another configuration, which PipeWire reads before `-c`.
     match crate::dbus::start_service(
         &mut conn,
         SOUND_UNIT,
         "Panpak: sound server of the isolated apps",
         exe,
         &["pipewire", "-c", config],
-        &[format!("PULSE_RUNTIME_PATH={state}")],
+        &[
+            format!("PULSE_RUNTIME_PATH={state}"),
+            format!("PIPEWIRE_CONFIG_NAME={config}"),
+        ],
+        &hardening(&installed),
     ) {
         Ok(()) => {}
         // Another start made it a moment ago (or it is restarting): its socket comes.
@@ -924,6 +930,70 @@ pub fn ensure_server(
         "its socket did not answer within {} ms",
         START_WAIT.as_millis()
     )))
+}
+
+/// The unit of the user's systemd whose protections the server of Panpak takes.
+pub const SESSION_SERVICE: &str = "pipewire-pulse.service";
+
+/// Protections that the unit pipewire-pulse.service of PipeWire sets to yes (`pipewire-pulse.service.in`, the same in 1.0.5 and 1.6.11).
+const SHIPPED_YES: [&str; 3] = [
+    "LockPersonality",
+    "MemoryDenyWriteExecute",
+    "NoNewPrivileges",
+];
+
+/// Protections that the unit of the session may set besides them, taken when it does.
+const MORE_YES: [&str; 8] = [
+    "RestrictRealtime",
+    "RestrictSUIDSGID",
+    "ProtectClock",
+    "ProtectKernelTunables",
+    "ProtectKernelModules",
+    "ProtectKernelLogs",
+    "PrivateDevices",
+    "PrivateNetwork",
+];
+
+/// The protections of systemd for the unit of the server of Panpak, from those of the unit of the session (`installed`, as
+/// `service_properties` reads them; empty when it cannot be read), each at least as strict as in the unit that PipeWire ships:
+/// `SHIPPED_YES` and those of `MORE_YES` that the unit sets; `RestrictNamespaces` with no namespace allowed; its
+/// `SystemCallArchitectures`, else `native`; its `SystemCallFilter` when it is a list of the calls allowed, else `@system-service`, then
+/// the calls it denies when it is a list of those (systemd takes them out of the calls allowed). A value of another type counts as not
+/// set.
+pub fn hardening(installed: &[(String, crate::dbus::Value)]) -> Vec<(String, crate::dbus::Value)> {
+    use crate::dbus::Value;
+    let get = |k: &str| installed.iter().find(|(n, _)| n == k).map(|(_, v)| v);
+    let strings = |l: &[&str]| Value::Array("s".into(), l.iter().map(|s| Value::str(s)).collect());
+    let mut out: Vec<(String, Value)> = Vec::new();
+    for k in SHIPPED_YES {
+        out.push((k.into(), Value::Bool(true)));
+    }
+    for k in MORE_YES {
+        if matches!(get(k), Some(Value::Bool(true))) {
+            out.push((k.into(), Value::Bool(true)));
+        }
+    }
+    // The value is the set of namespace types the service may create: none.
+    out.push(("RestrictNamespaces".into(), Value::U64(0)));
+    out.push((
+        "SystemCallArchitectures".into(),
+        match get("SystemCallArchitectures") {
+            Some(v @ Value::Array(sig, l)) if sig == "s" && !l.is_empty() => v.clone(),
+            _ => strings(&["native"]),
+        },
+    ));
+    let shipped = Value::Struct(vec![Value::Bool(true), strings(&["@system-service"])]);
+    match get("SystemCallFilter") {
+        Some(v @ Value::Struct(f)) if matches!(f.as_slice(), [Value::Bool(_), Value::Array(sig, l)] if sig == "s" && !l.is_empty()) =>
+        {
+            if matches!(f[0], Value::Bool(false)) {
+                out.push(("SystemCallFilter".into(), shipped));
+            }
+            out.push(("SystemCallFilter".into(), v.clone()));
+        }
+        _ => out.push(("SystemCallFilter".into(), shipped)),
+    }
+    out
 }
 
 /// The lines of doctor for the sound server of the session; none when no sound server of this user is running. `systemd`: the bus of the user's
@@ -1202,6 +1272,74 @@ mod tests {
             Json::Obj(v) => v.iter().find(|(x, _)| x == k).map(|(_, v)| v),
             _ => None,
         }
+    }
+
+    #[test]
+    fn the_unit_is_at_least_as_protected_as_the_one_of_the_session() {
+        use crate::dbus::Value;
+        let names =
+            |l: &[&str]| Value::Array("s".into(), l.iter().map(|s| Value::str(s)).collect());
+        let keys = |h: &[(String, Value)]| h.iter().map(|(k, _)| k.clone()).collect::<Vec<_>>();
+        let shipped_filter = Value::Struct(vec![Value::Bool(true), names(&["@system-service"])]);
+        // Nothing read: the protections of the shipped unit.
+        let none = hardening(&[]);
+        assert_eq!(
+            keys(&none),
+            [
+                "LockPersonality",
+                "MemoryDenyWriteExecute",
+                "NoNewPrivileges",
+                "RestrictNamespaces",
+                "SystemCallArchitectures",
+                "SystemCallFilter"
+            ]
+        );
+        assert!(none.contains(&("RestrictNamespaces".into(), Value::U64(0))));
+        assert!(none.contains(&("SystemCallArchitectures".into(), names(&["native"]))));
+        assert!(none.contains(&("SystemCallFilter".into(), shipped_filter.clone())));
+        // A unit that turned protections off does not turn them off here; one that adds some gives them.
+        let theirs_allow = Value::Struct(vec![Value::Bool(true), names(&["read", "write"])]);
+        let read = vec![
+            ("NoNewPrivileges".to_string(), Value::Bool(false)),
+            ("RestrictNamespaces".to_string(), Value::U64(u64::MAX)),
+            ("ProtectClock".to_string(), Value::Bool(true)),
+            ("PrivateNetwork".to_string(), Value::Bool(false)),
+            ("ProtectKernelLogs".to_string(), Value::str("yes")),
+            (
+                "SystemCallArchitectures".to_string(),
+                names(&["native", "x86"]),
+            ),
+            ("SystemCallFilter".to_string(), theirs_allow.clone()),
+        ];
+        let h = hardening(&read);
+        assert!(h.contains(&("NoNewPrivileges".into(), Value::Bool(true))));
+        assert!(h.contains(&("ProtectClock".into(), Value::Bool(true))));
+        assert!(!keys(&h).contains(&"PrivateNetwork".to_string()));
+        assert!(
+            !keys(&h).contains(&"ProtectKernelLogs".to_string()),
+            "a value of another type"
+        );
+        assert!(h.contains(&("RestrictNamespaces".into(), Value::U64(0))));
+        assert!(h.contains(&("SystemCallArchitectures".into(), names(&["native", "x86"]))));
+        let filters: Vec<_> = h.iter().filter(|(k, _)| k == "SystemCallFilter").collect();
+        assert_eq!(filters, [&("SystemCallFilter".to_string(), theirs_allow)]);
+        // A list of denied calls comes after the shipped list of allowed ones, which it narrows; an empty one counts as not set.
+        let theirs_deny = Value::Struct(vec![Value::Bool(false), names(&["ptrace"])]);
+        let h = hardening(&[("SystemCallFilter".to_string(), theirs_deny.clone())]);
+        let filters: Vec<_> = h
+            .iter()
+            .filter(|(k, _)| k == "SystemCallFilter")
+            .map(|(_, v)| v)
+            .collect();
+        assert_eq!(filters, [&shipped_filter, &theirs_deny]);
+        let empty = Value::Struct(vec![Value::Bool(false), names(&[])]);
+        let h = hardening(&[("SystemCallFilter".to_string(), empty)]);
+        let filters: Vec<_> = h
+            .iter()
+            .filter(|(k, _)| k == "SystemCallFilter")
+            .map(|(_, v)| v)
+            .collect();
+        assert_eq!(filters, [&shipped_filter]);
     }
 
     #[test]

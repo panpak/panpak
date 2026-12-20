@@ -13,6 +13,8 @@
   file are in another folder of the runtime folder. Nothing is written in the configuration of PipeWire or of the user. A start whose
   server does not answer within a second has the socket of the session, as before; so does a system without `pw-config` (PipeWire before
   0.3.70, or Fedora without `pipewire-utils`).
+  - That server runs with the protections of systemd of the user's `pipewire-pulse.service` (`NoNewPrivileges`, `SystemCallFilter` and the
+    others), each at least as strict as in the unit that PipeWire ships, and with `PIPEWIRE_CONFIG_NAME` set to its own configuration.
   - Every client of that server gets the access `restricted`, whatever it asks for: below PipeWire 1.6.12 pipewire-pulse took
     `pipewire.client.access` from the properties a client sends, so a client could name its own access (measured on PipeWire 1.6.11).
   - The runtime knew pipewire-pulse only by its running process, which on Fedora waits for its first client, so the first app after login

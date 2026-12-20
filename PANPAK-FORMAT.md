@@ -2781,7 +2781,12 @@ KL-30). In the view, when the sound server of the session is pipewire-pulse, the
 not the socket of the session:
 
 - one server for the session, a second pipewire-pulse started by the first app with `audio` as the transient service `panpak-sound.service`
-  of the user's systemd (the name keeps it to one; systemd restarts it after a failure, at most five times a minute);
+  of the user's systemd (the name keeps it to one; systemd restarts it after a failure, at most five times a minute), with
+  `PIPEWIRE_CONFIG_NAME` set to its configuration (PipeWire reads that variable before its option `-c`) and the protections of systemd of
+  the user's `pipewire-pulse.service`, read from the user's systemd, each at least as strict as in the unit that PipeWire ships (1.0.5 to
+  1.6.11): `LockPersonality`, `MemoryDenyWriteExecute`, `NoNewPrivileges`, `RestrictNamespaces`, `SystemCallArchitectures=native` and
+  `SystemCallFilter=@system-service`, and the ones of a short list (`RestrictRealtime`, `RestrictSUIDSGID`, `ProtectClock`, the three
+  `ProtectKernel*`, `PrivateDevices`, `PrivateNetwork`) that the user's unit sets;
 - it behaves as the user's pipewire-pulse: its configuration, written by the runtime at each start in `$XDG_RUNTIME_DIR/panpak-sound/state/`
   (mode 0700, with its pid file), is made of the sections of the configuration of pipewire-pulse that `pw-config` merges, the shipped file
   and the folders `pipewire-pulse.conf.d` of the distribution, of `/etc` and of the user, as pipewire-pulse merges them: the properties of

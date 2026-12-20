@@ -157,12 +157,51 @@ pub fn start_scope(
     Err(last.context("StartTransientUnit failed")?)
 }
 
+/// The properties of the service `unit` (interface `org.freedesktop.systemd1.Service`), with their values out of the variants. The unit is
+/// loaded when it is not; nothing is started.
+pub fn service_properties(conn: &mut Connection, unit: &str) -> Result<Vec<(String, Value)>> {
+    let r = conn.call(
+        "org.freedesktop.systemd1",
+        "/org/freedesktop/systemd1",
+        "org.freedesktop.systemd1.Manager",
+        "LoadUnit",
+        vec![Value::str(unit)],
+        vec![],
+    )?;
+    let Some(Value::Path(path)) = r.body.first() else {
+        bail!("LoadUnit: unexpected reply");
+    };
+    let path = path.clone();
+    let r = conn.call(
+        "org.freedesktop.systemd1",
+        &path,
+        "org.freedesktop.DBus.Properties",
+        "GetAll",
+        vec![Value::str("org.freedesktop.systemd1.Service")],
+        vec![],
+    )?;
+    let Some(Value::Array(_, entries)) = r.body.first() else {
+        bail!("GetAll: unexpected reply");
+    };
+    Ok(entries
+        .iter()
+        .filter_map(|e| match e {
+            Value::Entry(k, v) => match (k.as_ref(), v.as_ref()) {
+                (Value::Str(k), Value::Variant(v)) => Some((k.clone(), v.as_ref().clone())),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect())
+}
+
 /// The name systemd gives the error of a transient unit whose name is taken.
 pub const UNIT_EXISTS: &str = "org.freedesktop.systemd1.UnitExists";
 
 /// Start the transient service `unit` that runs `exec` with `argv` and the variables `env`, restarted by systemd when it ends with an error, at most
-/// five times a minute (then the unit fails and is collected, so a later start may make it again). Returns when systemd has taken the job; the
-/// caller waits for what the service makes. A unit of the same name that is there already is the error `UNIT_EXISTS`.
+/// five times a minute (then the unit fails and is collected, so a later start may make it again), with the properties `more` after the
+/// others, in their order. Returns when systemd has taken the job; the caller waits for what the service makes. A unit of the same name that
+/// is there already is the error `UNIT_EXISTS`.
 pub fn start_service(
     conn: &mut Connection,
     unit: &str,
@@ -170,6 +209,7 @@ pub fn start_service(
     exec: &str,
     argv: &[&str],
     env: &[String],
+    more: &[(String, Value)],
 ) -> Result<()> {
     let prop = |k: &str, v: Value| Value::Struct(vec![Value::str(k), Value::variant(v)]);
     let strings = |l: &[&str]| Value::Array("s".into(), l.iter().map(|a| Value::str(a)).collect());
@@ -197,7 +237,10 @@ pub fn start_service(
         prop("StartLimitBurst", Value::U32(5)),
         prop("StartLimitIntervalUSec", Value::U64(60_000_000)),
         prop("CollectMode", Value::str("inactive-or-failed")),
-    ];
+    ]
+    .into_iter()
+    .chain(more.iter().map(|(k, v)| prop(k, v.clone())))
+    .collect();
     conn.call(
         "org.freedesktop.systemd1",
         "/org/freedesktop/systemd1",

@@ -1224,7 +1224,8 @@ Status of the project: pre-beta.
   - the server of Panpak is shared by the apps with `audio`: what one client can do to the streams of another is what `restricted` allows,
     read access;
   - recording from the microphone and from what other apps play is unchanged (the row of `audio` says so), and the server of Panpak runs
-    the same code as the server of the session, so a fault in it is the same surface as before.
+    the same code as the server of the session, with at least the same protections of systemd (read from the user's
+    `pipewire-pulse.service`, each at least as strict as in the unit that PipeWire ships), so a fault in it is the same surface as before.
 
   The explanation of `audio` that `install` and `inspect` show follows what the app gets there: with the socket of the session it says
   that the app can also change the volume and the output of other apps and make the sound system add components that run outside the
