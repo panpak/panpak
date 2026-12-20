@@ -766,6 +766,9 @@ msgstr ""
 msgid "protected mode: it runs without isolation"
 msgstr ""
 
+msgid "reinstall the bubblewrap package of your distribution, so that bwrap and its folders belong to root and only root can change them"
+msgstr ""
+
 msgid "run `/usr/bin/bwrap --unshare-user --ro-bind / / /usr/bin/true` and read its error"
 msgstr ""
 

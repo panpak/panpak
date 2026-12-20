@@ -38,6 +38,8 @@ pub enum ViewProblem {
     AppArmor,
     /// bubblewrap ran and failed for another reason (its first error line).
     Failed(String),
+    /// A `bwrap` of the system that is not run: others can change it, or it or a folder on its way does not belong to root (why).
+    Refused(String),
 }
 
 impl ViewProblem {
@@ -48,6 +50,7 @@ impl ViewProblem {
             ViewProblem::UserNamespacesOff => "the kernel does not allow user namespaces for ordinary users".to_string(),
             ViewProblem::AppArmor => "AppArmor does not let bubblewrap create a user namespace (kernel.apparmor_restrict_unprivileged_userns=1)".to_string(),
             ViewProblem::Failed(e) => format!("bubblewrap failed its quick test: {e}"),
+            ViewProblem::Refused(e) => format!("bubblewrap is not run: {e}"),
         }
     }
 
@@ -60,6 +63,7 @@ impl ViewProblem {
             ViewProblem::UserNamespacesOff => m::VIEW_REMEDY_USERNS,
             ViewProblem::AppArmor => m::VIEW_APPARMOR_OTHER,
             ViewProblem::Failed(_) => m::VIEW_REMEDY_FAILED,
+            ViewProblem::Refused(_) => m::VIEW_REMEDY_REFUSED,
         }
     }
 
@@ -370,10 +374,7 @@ fn view_status_in(
     };
     // bubblewrap must not be writable by others: it runs outside the sandbox.
     if meta.mode() & 0o022 != 0 {
-        return ViewStatus::Unusable(ViewProblem::Failed(format!(
-            "{} is writable by others",
-            bwrap.display()
-        )));
+        return ViewStatus::Unusable(ViewProblem::Refused(refused_text(bwrap)));
     }
     let line = cache_line(bwrap, root);
     let file = cache_dir.map(|d| d.join("view-probe"));
@@ -417,7 +418,7 @@ pub fn view_status() -> ViewStatus {
 /// No `bwrap` passed the checks of `hostprog`: missing, or there and refused (then installing it again would not help).
 fn no_bwrap() -> ViewStatus {
     match crate::hostprog::refused("bwrap") {
-        Some(p) => ViewStatus::Unusable(ViewProblem::Failed(refused_text(&p))),
+        Some(p) => ViewStatus::Unusable(ViewProblem::Refused(refused_text(&p))),
         None => ViewStatus::Unusable(ViewProblem::Missing),
     }
 }
@@ -842,10 +843,20 @@ mod tests {
         let d = temp("writable");
         let b = fake_bwrap(&d, "exit 0");
         fs::set_permissions(&b, fs::Permissions::from_mode(0o777)).unwrap();
-        assert!(matches!(
-            view_status_at(&b, None),
-            ViewStatus::Unusable(ViewProblem::Failed(_))
-        ));
+        let got = view_status_at(&b, None);
+        let ViewStatus::Unusable(problem) = &got else {
+            panic!("{got:?}")
+        };
+        assert!(matches!(problem, ViewProblem::Refused(_)), "{problem:?}");
+        // Not a failed test, and the remedy never says to run it.
+        assert_eq!(
+            problem.reason(),
+            format!(
+                "bubblewrap is not run: {} is writable by others",
+                b.display()
+            )
+        );
+        assert_eq!(problem.remedy(), crate::messages::VIEW_REMEDY_REFUSED);
         fs::remove_dir_all(&d).unwrap();
     }
 

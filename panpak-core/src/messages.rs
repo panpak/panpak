@@ -326,6 +326,8 @@ pub const SOUND_LATE_BODY: &str =
     "Panpak's sound server did not start, so {name} has no sound. Restart the app to try again.";
 pub const PROXY_REMEDY_MISSING: &str = "install the xdg-dbus-proxy package (for example `apt install xdg-dbus-proxy`, `dnf install xdg-dbus-proxy` or `pacman -S xdg-dbus-proxy`)";
 pub const VIEW_REMEDY_USERNS: &str = "enable user namespaces: `sysctl -w user.max_user_namespaces=15000`, and on Debian kernels `sysctl -w kernel.unprivileged_userns_clone=1`";
+// A bwrap of the system that Panpak does not run (others can change it): the fix is in the file, not in running it.
+pub const VIEW_REMEDY_REFUSED: &str = "reinstall the bubblewrap package of your distribution, so that bwrap and its folders belong to root and only root can change them";
 pub const VIEW_REMEDY_FAILED: &str =
     "run `/usr/bin/bwrap --unshare-user --ro-bind / / /usr/bin/true` and read its error";
 // AppArmor stops bubblewrap, and the system ships the profile for it (or apt can install it): the commands follow, one per line.
@@ -619,6 +621,7 @@ pub const ALL: &[&str] = &[
     SOUND_LATE_BODY,
     VIEW_REMEDY_USERNS,
     VIEW_REMEDY_FAILED,
+    VIEW_REMEDY_REFUSED,
     VIEW_APPARMOR_STEPS,
     VIEW_APPARMOR_DETAILS,
     VIEW_APPARMOR_OTHER,

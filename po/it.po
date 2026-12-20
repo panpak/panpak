@@ -952,6 +952,9 @@ msgstr "installa il pacchetto xdg-dbus-proxy (per esempio `apt install xdg-dbus-
 msgid "enable user namespaces: `sysctl -w user.max_user_namespaces=15000`, and on Debian kernels `sysctl -w kernel.unprivileged_userns_clone=1`"
 msgstr "attiva gli user namespace: `sysctl -w user.max_user_namespaces=15000`, e sui kernel Debian `sysctl -w kernel.unprivileged_userns_clone=1`"
 
+msgid "reinstall the bubblewrap package of your distribution, so that bwrap and its folders belong to root and only root can change them"
+msgstr "reinstalla il pacchetto bubblewrap della tua distribuzione, in modo che bwrap e le sue cartelle appartengano a root e solo root possa modificarli"
+
 msgid "run `/usr/bin/bwrap --unshare-user --ro-bind / / /usr/bin/true` and read its error"
 msgstr "esegui `/usr/bin/bwrap --unshare-user --ro-bind / / /usr/bin/true` e leggi il suo errore"
 

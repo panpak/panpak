@@ -28,6 +28,8 @@
     `pw-config` and five for the socket; after that the app starts with the folder of the socket in the view, where the socket appears
     when the server answers, and one process of the runtime keeps starting it for a minute. A start meanwhile does not wait. If the server
     does not answer by then, each app that started meanwhile gets a notification that it has no sound, and `doctor` shows it.
+  - A `bwrap` of the system that others can change is no longer reported as failing its quick test, with the advice to run it: `doctor`
+    says that it is not run, and to reinstall bubblewrap.
   - That server runs with the protections of systemd that the unit of PipeWire sets (`NoNewPrivileges`, `SystemCallFilter` and the
     others listed in PANPAK-FORMAT.md §9.2), with the values of the user's `pipewire-pulse.service` where it sets them, and with
     `PIPEWIRE_CONFIG_NAME` set to its own configuration. Other protections that a distribution adds to that unit are not copied.
