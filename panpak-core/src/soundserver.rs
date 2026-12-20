@@ -1227,6 +1227,11 @@ mod tests {
 
     #[test]
     fn the_sections_are_read_at_the_same_time_within_one_wait() {
+        // A script just written cannot be started while a child that another test forks holds it open for writing ("Text file
+        // busy"), and the time limit needs a machine that is not busy with other tests: it runs alone (see `testutil::alone`).
+        if !crate::testutil::alone() {
+            return;
+        }
         // Each run takes 0.6 s: nine in a row would pass the wait of 2 s.
         let slow = fake_pw_config("slow", r#"sleep 0.6; printf '{ "section": "%s" }' "$6""#);
         let t = Instant::now();
@@ -1642,6 +1647,10 @@ mod tests {
 
     #[test]
     fn a_dead_socket_does_not_answer() {
+        // A child that another test forks meanwhile holds the listener until its exec (see `testutil::alone`).
+        if !crate::testutil::alone() {
+            return;
+        }
         let d = scratch("dead");
         let s = d.as_path().join("s");
         drop(std::os::unix::net::UnixListener::bind(&s).unwrap());
@@ -1691,6 +1700,10 @@ mod tests {
 
     #[test]
     fn a_server_that_does_not_take_connections_does_not_answer() {
+        // As above: the queue and the closed listener are seen at once only when no other test forks meanwhile.
+        if !crate::testutil::alone() {
+            return;
+        }
         let d = scratch("answers");
         let sock = d.as_path().join("s");
         let listener = std::os::unix::net::UnixListener::bind(&sock).unwrap();
