@@ -9473,6 +9473,20 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
                     println!("     {more}");
                 }
             }
+            // Its last start had the sound socket of the session because the sound server of Panpak did not answer (PANPAK-FORMAT.md §9.1); the
+            // stub removes the note at the next start that has the server.
+            let sound = panpak_core::stalelocks::app_runtime_dir(&rt, &id)
+                .join(panpak_core::soundserver::FALLBACK_NOTE);
+            if let Some(why) = read_note(&sound) {
+                let name = background::installed_name_version(&store.join("apps").join(&id))
+                    .map(|(n, _)| n)
+                    .unwrap_or_else(|| id.clone());
+                let name: String = name.chars().filter(|c| !c.is_control()).collect();
+                println!(
+                    "{}",
+                    panpak_core::soundserver::fallback_line(&name, &clean_note(why.trim_end()))
+                );
+            }
         }
     }
     // A copy of panpak in the store newer than this one: the background jobs run that copy, and this one does not touch it.

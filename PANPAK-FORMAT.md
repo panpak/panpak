@@ -2617,7 +2617,7 @@ cache is `$XDG_CACHE_HOME/panpak/<id>`, and the rules of the earlier format appl
 | `XDG_CONFIG_DIRS`, `XDG_DATA_DIRS` | the existing value, or the XDG default (`/etc/xdg`; `/usr/local/share:/usr/share`); without the view then the user's real config or data folder. `XDG_DATA_DIRS` also gets the tree's `usr/share` first when it is a real folder of the tree, with neither `usr` nor `usr/share` a link (the layout of an AppImage; as Flatpak puts `/app/share` first); an equal entry of the existing value is dropped. The `[env]` list of the manifest (§3.1.6) goes in front of that, and a record of a start script (§7.5) puts its own entries in front at the starts that use it; the same folder can then appear twice, which changes nothing |
 | `GTK_THEME` | see below |
 | `CUPS_SERVER` | `/run/cups/cups.sock` in the view with `permissions.printing` when the user's environment names a path (the print socket, §3.1.5); unchanged otherwise |
-| `PULSE_SERVER` | `unix:$XDG_RUNTIME_DIR/pulse/native` in the view with `audio = true` when that socket exists, in place of any value of the user's environment (a client configuration that names another server would send the app past the view, as Flatpak also sets it); unchanged otherwise. A value of `[launch]` `env` comes after it |
+| `PULSE_SERVER` | `unix:$XDG_RUNTIME_DIR/pulse/native` in the view with `audio = true` when that socket exists (the socket of the sound server of Panpak when it answers, §9.2), in place of any value of the user's environment (a client configuration that names another server would send the app past the view, as Flatpak also sets it); unchanged otherwise. A value of `[launch]` `env` comes after it |
 | `GIO_USE_VFS` | `local` in the view when the app cannot reach GVfs: no `permissions.gvfs` and no session bus in `sockets_allow` (§3.1.5), in place of any value of the user's environment; a value of `[launch]` `env` replaces it; unchanged otherwise |
 | `SSH_AUTH_SOCK`, `GPG_AGENT_INFO`, `SSH_AGENT_PID` | removed |
 | `DBUS_SESSION_BUS_ADDRESS`, `DBUS_SYSTEM_BUS_ADDRESS` | `disabled:`, an address no D-Bus library can use, unless `sockets_allow` lists that bus (a socket named `system_bus_socket` is the system bus, any other D-Bus socket the session bus); then unchanged |
@@ -2772,7 +2772,30 @@ socket named by `WAYLAND_DISPLAY`, the journal sockets `/run/systemd/journal/soc
 `/run/systemd/journal/dev-log`, the resolver socket `/run/systemd/resolve/io.systemd.Resolve` (only for an app with network), and, with
 `audio = true`, `$XDG_RUNTIME_DIR/pulse/native`, the socket of the PulseAudio protocol (served by pipewire-pulse or by PulseAudio).
 That protocol carries no video: pipewire-pulse makes no object for a video node, so `audio` gives no camera and no stream of screen
-sharing. An app with it can also load modules into the sound server (THREAT-MODEL.md KL-30). In the view, when that socket exists, the runtime sets `PULSE_SERVER` to `unix:` and its path (§9.1).
+sharing. In the view, when that socket exists, the runtime sets `PULSE_SERVER` to `unix:` and its path (§9.1).
+
+The sound server of Panpak [NORMATIVE for what the app gets; the mechanism is INFORMATIVE]. A client of the PulseAudio socket of the session
+can change the volume and the output of every program and make the sound server, outside the sandbox, load modules (THREAT-MODEL.md
+KL-30). In the view, when the sound server of the session is pipewire-pulse and the runtime folder has the bus of the user's systemd, an app
+with `audio` MUST get instead the socket of a sound server of Panpak, and not the socket of the session:
+
+- one server for the session, a second pipewire-pulse started by the first app with `audio` as the transient service `panpak-sound.service`
+  of the user's systemd (the name keeps it to one; systemd restarts it after a failure, at most five times a minute). It runs the program of
+  the pipewire-pulse of the session (`/proc/<pid>/exe`, else `/usr/bin/pipewire`) with a configuration of its own;
+- its configuration is written by the runtime at each start, in `$XDG_RUNTIME_DIR/panpak-sound/state/` (mode 0700, with its pid file): the
+  client modules of the `pipewire-pulse.conf` that PipeWire ships, no command (`pulse.cmd` empty, so no output, input or module of its
+  own), no name on the bus, one socket, `$XDG_RUNTIME_DIR/panpak-sound/socket/native`, whose clients have the access `restricted` (the
+  access of a Flatpak app: WirePlumber gives them read access to the objects of other clients), and `pulse.allow-module-loading = false`,
+  which pipewire-pulse reads from PipeWire 1.1.81 (an older one ignores it, and its clients can still load modules). Nothing is written in
+  the configuration of PipeWire, of the user or of the system;
+- the view mounts the folder of the socket, read-only, at `$XDG_RUNTIME_DIR/pulse`, so `PULSE_SERVER` and the place where the client
+  library looks are the same as before, and with Landlock V9 the app may connect to the sockets in that folder (and do nothing else
+  there), so that it finds a server that restarted with a new socket. The folder of the configuration is never in the view;
+- a start waits for the socket for at most one second. When it does not answer, the app gets the socket of the session as before, the
+  runtime says so on the standard error, and `panpak doctor` shows it for the app until a later start has the server.
+
+When the sound server of the session is PulseAudio, or the user's systemd is not on the bus, the app gets the socket of the session, and
+`panpak doctor` says so.
 `sockets_allow` is accepted when at least one of Landlock V9 and the view is available. An entry of `sockets_allow` MUST name a socket
 itself: the runtime puts an entry in the view and gives it a Landlock rule only when its last part, not followed if it is a link, is a
 socket. A folder (which would open every socket under it), a link or a file is left out with a warning, and the app does not get it. In the view the

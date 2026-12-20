@@ -1403,6 +1403,9 @@ struct Access {
     /// on (PANPAK-FORMAT.md §9). `Some("")`: the session has no `DISPLAY`, so there is no display to reach: the scope stays on and `DISPLAY` is left
     /// unset. `None`: the scope is off for the X11 app, as without the sign.
     x11_path: Option<String>,
+    /// The folder of the socket of the sound server of Panpak (PANPAK-FORMAT.md §9.1): in the outer stub its place on the host, in the inner stub
+    /// its place in the view. None: the app has no `audio`, or the server did not answer and the app has the socket of the session.
+    sound_dir: Option<PathBuf>,
 }
 
 /// The writable roots that may be resolved (`canonicalize`) before the app starts: all but the roots of FUSE mounts (the stat of a stuck one cannot be ended).
@@ -1734,6 +1737,50 @@ fn socket_rule_fd(path: &Path) -> Option<std::os::fd::OwnedFd> {
                 "panpak: WARNING: socket {}: rule omitted ({e}); access remains denied",
                 path.display()
             );
+            None
+        }
+    }
+}
+
+/// The descriptor for the Landlock rule on the folder of the sound server of Panpak in the view: the folder itself, never through a link.
+fn sound_dir_rule_fd(path: &Path) -> Option<std::os::fd::OwnedFd> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let f = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(path);
+    match f {
+        Ok(f) => Some(f.into()),
+        Err(e) => {
+            eprintln!(
+                "panpak: WARNING: sound folder {}: rule omitted ({e}); the app has no sound",
+                path.display()
+            );
+            None
+        }
+    }
+}
+
+/// The sound server of Panpak for a start of `app_id` in the view: the folder of its socket on the host when it answers, after starting it if it
+/// was not running. When it cannot be had, None: the app gets the socket of the session, as before, and a note is left for doctor
+/// (`soundserver::FALLBACK_NOTE`) unless the session has no pipewire-pulse at all, which doctor says by itself.
+fn sound_server(rt: &Path, app_id: &str) -> Option<PathBuf> {
+    use panpak_core::soundserver as ss;
+    let note = panpak_core::stalelocks::app_runtime_dir(rt, app_id).join(ss::FALLBACK_NOTE);
+    match ss::ensure_server(rt, ss::find_server) {
+        Ok(p) => {
+            let _ = fs::remove_file(&note);
+            Some(p.socket_dir)
+        }
+        Err(ss::NotUsed::Failed(why)) => {
+            eprintln!("panpak: the sound server of Panpak did not answer ({why}); the app uses the sound socket of the session");
+            if let Err(e) = dbus_layer::write_note(&note, &why) {
+                eprintln!("panpak: the note for doctor was not written: {e}");
+            }
+            None
+        }
+        Err(_) => {
+            let _ = fs::remove_file(&note);
             None
         }
     }
@@ -2105,6 +2152,13 @@ fn build_ruleset(
             if let Some(fd) = fd {
                 let rights = AccessFs::ReadFile | AccessFs::WriteFile | AccessFs::ResolveUnix;
                 rs = rs.add_rule(PathBeneath::new(fd, rights))?;
+            }
+        }
+        // The folder of the sound server of Panpak, read-only in the view: connecting to the sockets below it, so that the socket of a server that
+        // restarted is reached too. The app cannot make a socket there (the mount is read-only) and the folder holds nothing else.
+        if let Some(d) = access.sound_dir.as_deref().filter(|_| access.in_view) {
+            if let Some(fd) = sound_dir_rule_fd(d) {
+                rs = rs.add_rule(PathBeneath::new(fd, AccessFs::ResolveUnix))?;
             }
         }
     }
@@ -3654,6 +3708,21 @@ fn real_main() -> Result<()> {
     .into_iter()
     .filter(|p| p.exists())
     .collect();
+    // With `audio` in the view: the sound server of Panpak in place of the socket of the session (PANPAK-FORMAT.md §9.1, THREAT-MODEL.md KL-30).
+    if in_view
+        && man
+            .permissions
+            .as_ref()
+            .is_some_and(|p| p.audio == Some(true))
+    {
+        if let Some(rt) = runtime_dir.as_deref() {
+            access.sound_dir = sound_server(rt, &man.app.id);
+            if access.sound_dir.is_some() {
+                let session = rt.join(panpak_core::PULSE_SOCKET);
+                access.sockets.retain(|s| *s != session);
+            }
+        }
+    }
     let (config_dirs, data_dirs) = panpak_core::xdg_search_dirs(
         std::env::var("XDG_CONFIG_DIRS").ok(),
         std::env::var("XDG_DATA_DIRS").ok(),
@@ -3735,11 +3804,18 @@ fn real_main() -> Result<()> {
     // With `audio` the view holds only the socket of the PulseAudio protocol: a client configuration of the user that names another server
     // would send the app past it (PANPAK-FORMAT.md §9.1). Set before `[launch]` `env`, like the name above.
     if view_usable {
-        if let Some(v) = panpak_core::pulse_server(
-            man.permissions.as_ref(),
-            runtime_dir.as_deref(),
-            &access.sockets,
-        ) {
+        let sound = access
+            .sound_dir
+            .as_ref()
+            .zip(runtime_dir.as_deref())
+            .map(|(_, rt)| format!("unix:{}", rt.join(panpak_core::PULSE_SOCKET).display()));
+        if let Some(v) = sound.or_else(|| {
+            panpak_core::pulse_server(
+                man.permissions.as_ref(),
+                runtime_dir.as_deref(),
+                &access.sockets,
+            )
+        }) {
             cmd.env("PULSE_SERVER", v);
         }
     }
@@ -4498,6 +4574,10 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         .into_iter()
         .flatten()
     {
+        // The PulseAudio socket of the session listed by the manifest: the app has the sound server of Panpak at that place instead.
+        if ctx.access.sound_dir.is_some() && panpak_core::is_pulse_socket(s) {
+            continue;
+        }
         let path = panpak_core::expand_socket_path(s)?;
         // Only a socket itself is put in the view (PANPAK-FORMAT.md §9.2).
         if panpak_core::is_socket_path(&path) {
@@ -4708,6 +4788,17 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         for (k, v) in &l.env {
             cmd.env(k, v);
         }
+    }
+    // The folder of the socket of the sound server of Panpak, read-only, where the client library looks for the socket (PANPAK-FORMAT.md §9.1). Its
+    // configuration and its pid file are in another folder, which the view does not show.
+    let sound_dir = ctx
+        .access
+        .sound_dir
+        .as_ref()
+        .zip(ctx.runtime_dir)
+        .map(|(d, rt)| (d.clone(), rt.join("pulse")));
+    if let Some((src, dest)) = &sound_dir {
+        mounts.push(view::Mount::ro(src.clone(), dest.clone()));
     }
     // /tmp, /dev/shm and TMPDIR are shared by the copies of this app that run together, and by no other app. /tmp only in the
     // system's /dev/shm: without it each copy keeps a tmpfs of its own, never a folder of the small runtime folder.
@@ -4921,6 +5012,11 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         home_list: ctx.access.home_list.clone(),
         cameras: ctx.access.cameras.clone(),
         x11_path: ctx.access.x11_path.clone(),
+        sound_dir: sound_dir
+            .as_ref()
+            .map(|(_, dest)| dest)
+            .filter(|d| plan.mounted(d))
+            .and_then(|d| seen(d)),
         exec: ctx
             .runtime_dir
             .map(|rt| vec![rt.join(opener::BIN_DIR)])
@@ -5376,6 +5472,7 @@ fn run_inner(fd: i32) -> Result<()> {
         exec: job.exec.clone(),
         cameras: job.cameras.clone(),
         x11_path: job.x11_path.clone(),
+        sound_dir: job.sound_dir.clone(),
         ..Access::default()
     };
     let open = job.open.as_ref().map(|o| {
@@ -9709,6 +9806,69 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
         assert!(sock);
         assert!(!folder && !link && !link_sock && !absent);
+    }
+
+    #[test]
+    fn the_rule_of_the_sound_folder_is_on_the_folder_itself() {
+        // A link at its place gets no rule: the rule would cover the folder it leads to.
+        let d = std::env::temp_dir().join(format!("sound-rule-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(d.join("pulse")).unwrap();
+        fs::write(d.join("file"), "").unwrap();
+        std::os::unix::fs::symlink(d.join("pulse"), d.join("link")).unwrap();
+        let got = |n: &str| sound_dir_rule_fd(&d.join(n)).is_some();
+        let (dir, link, file, absent) = (got("pulse"), got("link"), got("file"), got("absent"));
+        let _ = fs::remove_dir_all(&d);
+        assert!(dir);
+        assert!(!link && !file && !absent);
+    }
+
+    /// With Landlock V9 the app reaches a socket that a restarted sound server made in the folder after the start, and no socket outside it.
+    #[test]
+    fn the_sound_folder_lets_the_app_reach_a_new_socket_there_and_nothing_else() {
+        let abi = panpak_core::detect_abi().unwrap();
+        if abi < landlock::ABI::V9 {
+            eprintln!("SKIP: Landlock {abi:?}, the rule needs V9");
+            return;
+        }
+        let (dir, panpak, tree, appdata) = fixture_tree("sound-dir", "");
+        let sound = dir.join("pulse");
+        let other = dir.join("other");
+        fs::create_dir_all(&sound).unwrap();
+        fs::create_dir_all(&other).unwrap();
+        let _o = std::os::unix::net::UnixListener::bind(other.join("native")).unwrap();
+        let results = appdata.join("results");
+        // The socket comes after the rules, as from a server that restarted: a thread of the parent makes it while the child waits.
+        let late = sound.join("native");
+        let maker = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            std::os::unix::net::UnixListener::bind(late).unwrap()
+        });
+        let out = fork_lines(&results, |res| {
+            let mut f = File::open(&panpak).map_err(|_| "open")?;
+            let ft = read_footer(&mut f).map_err(|_| "footer")?;
+            let (man, _) = verify(&mut f, &ft).map_err(|_| "verify")?;
+            let access = Access {
+                rw: vec![appdata.clone()],
+                in_view: true,
+                sound_dir: Some(sound.clone()),
+                ..Access::default()
+            };
+            let st = apply_landlock(&tree, &access, &man, false, None).map_err(|_| "apply")?;
+            if st.ruleset == landlock::RulesetStatus::NotEnforced {
+                return Err("notenforced");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            let ok = std::os::unix::net::UnixStream::connect(sound.join("native")).is_ok();
+            res.push(format!("sound={ok}\n"));
+            let ok = std::os::unix::net::UnixStream::connect(other.join("native")).is_ok();
+            res.push(format!("other={ok}\n"));
+            Ok(())
+        });
+        let _listener = maker.join().unwrap();
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(out, "sound=true\nother=false\n");
+        let _ = (panpak, tree);
     }
 
     #[test]

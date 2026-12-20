@@ -495,6 +495,7 @@ fn command(c: &Compile) -> Result<(Command, OwnedFd)> {
         cameras: Vec::new(),
         // No display in the view of the compile (no X11, no network): the scope of abstract sockets stays on (PANPAK-FORMAT.md §9).
         x11_path: Some(String::new()),
+        sound_dir: None,
         exec: Vec::new(),
         open: None,
         program: at(&c.python),

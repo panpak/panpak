@@ -25,7 +25,8 @@ pub use rules::{
     router_config, BusNeeds, MAX_OWN, PORTAL, TRAY_WATCHER,
 };
 pub use systemd::{
-    attach_processes, grant_document, portal_id_from_unit, scope_name, start_scope, DocumentGrant,
+    attach_processes, grant_document, portal_id_from_unit, scope_name, start_scope, start_service,
+    DocumentGrant, UNIT_EXISTS,
 };
 pub use wire::{
     check_elem, check_signature, check_single, encode_message, encode_with_body, message_len,

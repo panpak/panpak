@@ -181,7 +181,7 @@ msgstr ""
 msgid "It can talk to every service of your session, also to start programs and to read what other apps publish. Panpak no longer isolates it."
 msgstr ""
 
-msgid "It can use the sound system of your session: play sounds, record from the microphone, and capture what other apps are playing. Through the sound system it can also add components that run outside the protection of Panpak."
+msgid "It can use the sound system of your session: play sounds, record from the microphone, and capture what other apps are playing. It can also make the sound system add components that run outside the protection of Panpak and can use the network for it."
 msgstr ""
 
 msgid "It cannot control your other apps or the services of your desktop."

@@ -210,7 +210,7 @@ below is printed by `panpak permissions --markdown`, and a test fails when it is
 | \[!\] Attention | Accept connections from the network on the ports *x* | Other computers can connect to this app on these TCP ports. |
 | \[!\] Attention | Other network traffic, such as UDP, is not limited. |  |
 | \[!\] Attention | Use the network | Can use the network without limits. |
-| \[!\] Attention | Play sound and use the microphone | It can use the sound system of your session: play sounds, record from the microphone, and capture what other apps are playing. Through the sound system it can also add components that run outside the protection of Panpak. |
+| \[!\] Attention | Play sound and use the microphone | It can use the sound system of your session: play sounds, record from the microphone, and capture what other apps are playing. It can also make the sound system add components that run outside the protection of Panpak and can use the network for it. |
 | \[!\] Attention | Read, change and delete the files in your *x* folder | The folder is the one of your user-dirs.dirs, not a copy. |
 | \[!\] Attention | Read the files in your *x* folder | The folder is the one of your user-dirs.dirs. The app cannot change it. |
 | \[!\] Attention | Read, change and delete *x* in your home folder | A place in your home folder that belongs to you, not to the app, is open to it for reading and writing. |

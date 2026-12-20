@@ -121,7 +121,7 @@ pub static ROWS: &[Row] = &[
     row("network-any", Level::Attention, "network-wireless-symbolic", "\u{21c4}", "Use the network",
         "Can use the network without limits.", ""),
     row("audio", Level::Attention, "audio-input-microphone-symbolic", "\u{266a}", "Play sound and use the microphone",
-        "It can use the sound system of your session: play sounds, record from the microphone, and capture what other apps are playing. Through the sound system it can also add components that run outside the protection of Panpak.", ""),
+        "It can use the sound system of your session: play sounds, record from the microphone, and capture what other apps are playing. It can also make the sound system add components that run outside the protection of Panpak and can use the network for it.", ""),
     row("folder-write", Level::Attention, "folder-symbolic", "\u{25a3}", "Read, change and delete the files in your {subject} folder",
         "The folder is the one of your user-dirs.dirs, not a copy.", ""),
     row("folder-read", Level::Attention, "folder-symbolic", "\u{25a3}", "Read the files in your {subject} folder",
@@ -662,6 +662,9 @@ pub struct Enforced {
     pub abi: Option<landlock::ABI>,
     /// The kernel can install a seccomp filter; without it apps do not start (PANPAK-E3002).
     pub seccomp: bool,
+    /// The apps with `audio` get the sound server of Panpak, which keeps them from the streams of other programs and from module loading
+    /// (`soundserver::sound_contained`, PANPAK-FORMAT.md §9.1).
+    pub sound: bool,
 }
 
 /// What this system takes away from the isolation that the permissions describe, the first case that holds.
@@ -684,6 +687,12 @@ impl Enforced {
             view: crate::view_status().usable(),
             abi: crate::detect_abi().ok(),
             seccomp: crate::seccomp::kernel_supports(),
+            sound: crate::soundserver::sound_contained(
+                std::env::var_os("XDG_RUNTIME_DIR")
+                    .map(std::path::PathBuf::from)
+                    .filter(|p| p.is_absolute())
+                    .as_deref(),
+            ),
         }
     }
     /// What this system takes away; the order is the order of the summary.
@@ -749,19 +758,24 @@ pub fn cannot(lang: Option<&Catalog>, man: &Manifest, enf: Enforced) -> Vec<Stri
             .any(|s| crate::is_pipewire_socket(s))
     });
     // The PulseAudio socket named in `sockets_allow` and the native socket of PipeWire record sound too.
-    let audio = pipewire
-        || has(&|p| {
-            p.audio == Some(true)
-                || p.sockets_allow
-                    .iter()
-                    .flatten()
-                    .any(|s| crate::is_pulse_socket(s))
-        });
+    let pulse = has(&|p| {
+        p.audio == Some(true)
+            || p.sockets_allow
+                .iter()
+                .flatten()
+                .any(|s| crate::is_pulse_socket(s))
+    });
+    let audio = pipewire || pulse;
+    // The sound socket of the session lets a client change the volume and the output of other programs and make the sound server, outside the
+    // sandbox, load modules that can use the network; the sound server of Panpak closes both where it turns module loading off (`Enforced::sound`,
+    // THREAT-MODEL.md KL-30). The native socket of PipeWire lets a client change the streams of other programs too.
+    let sound_network = pulse && !enf.sound;
+    let sound_control = sound_network || pipewire;
     // In the view the path sockets that the app does not list are not there; with the abstract sockets closed by the Landlock scope too, the
     // session bus, the X server and the agents are out of reach.
     let sockets_closed = enf.abstract_blocked(x11);
     let mut out = Vec::new();
-    if !net {
+    if !net && !sound_network {
         // The view puts the app in a network namespace of its own, so nothing leaves.
         out.push("It cannot use the internet or the network.");
     }
@@ -776,7 +790,7 @@ pub fn cannot(lang: Option<&Catalog>, man: &Manifest, enf: Enforced) -> Vec<Stri
     if !x11 && !pipewire && !processes && sockets_closed {
         out.push("It cannot watch other apps or read what you type in them.");
     }
-    if !bus && !processes && sockets_closed {
+    if !bus && !processes && sockets_closed && !sound_control {
         out.push("It cannot control your other apps or the services of your desktop.");
     }
     if !audio {
@@ -1045,6 +1059,7 @@ mod tests {
         view: true,
         abi: Some(landlock::ABI::V9),
         seccomp: true,
+        sound: true,
     };
 
     fn man(extra: &str) -> Manifest {
@@ -1095,6 +1110,7 @@ mod tests {
             view: false,
             abi: Some(landlock::ABI::V9),
             seccomp: true,
+            sound: true,
         };
         // Without the view a package that is not converted does not start, whatever it asks for; a converted one starts without isolation.
         assert!(summary(None, &its, no_view, false).starts_with("Does not start on this system"));
@@ -1292,6 +1308,7 @@ mod tests {
                 view: true,
                 abi: None,
                 seccomp: true,
+                sound: true,
             },
         );
         assert!(
@@ -1473,8 +1490,12 @@ mod tests {
 
     #[test]
     fn the_first_line_says_what_the_system_keeps_with_the_view_without_it_and_without_landlock() {
-        let v =
-            |view: bool, abi: Option<landlock::ABI>, seccomp: bool| Enforced { view, abi, seccomp };
+        let v = |view: bool, abi: Option<landlock::ABI>, seccomp: bool| Enforced {
+            view,
+            abi,
+            seccomp,
+            sound: true,
+        };
         let plain = items_in(
             None,
             &man("[permissions]\nnetwork=true\nnetwork_allow_tcp=[443]\n"),
@@ -1665,6 +1686,7 @@ mod tests {
                 view: true,
                 abi: Some(ABI::V9),
                 seccomp: true,
+                sound: true,
             },
             true,
             0,
@@ -1759,6 +1781,7 @@ mod tests {
                 view,
                 abi,
                 seccomp: true,
+                sound: true,
             },
         )
     }
@@ -1819,10 +1842,36 @@ mod tests {
             without(&[NET])
         );
         assert_eq!(full("[permissions]\naudio=true\n"), without(&[MIC]));
+        // Where the sound server of Panpak cannot close module loading (an older PipeWire, PulseAudio, no user systemd), the sound server of the
+        // session can reach the network and the streams of other programs for the app.
+        let open = |extra: &str| {
+            cannot(
+                None,
+                &man(extra),
+                Enforced {
+                    sound: false,
+                    ..ALL
+                },
+            )
+        };
+        assert_eq!(
+            open("[permissions]\naudio=true\n"),
+            without(&[MIC, NET, DESKTOP])
+        );
+        assert_eq!(
+            open("[permissions]\nsockets_allow=[\"$XDG_RUNTIME_DIR/pulse/native\"]\n"),
+            // Any listed socket takes away the sentence on secrets too.
+            without(&[MIC, NET, DESKTOP, SECRETS])
+        );
+        assert_eq!(open(""), without(&[]), "no audio: nothing changes");
         // The native socket of PipeWire records sound and shows the screens that other apps share; the PulseAudio socket named in
         // sockets_allow records sound.
         let pw = full("[permissions]\nsockets_allow=[\"$XDG_RUNTIME_DIR/pipewire-0\"]\n");
-        assert!(!pw.iter().any(|l| l == MIC || l == APPS), "{pw:?}");
+        assert!(
+            !pw.iter().any(|l| l == MIC || l == APPS || l == DESKTOP),
+            "{pw:?}"
+        );
+        assert!(pw.iter().any(|l| l == NET), "{pw:?}");
         let pulse = full("[permissions]\nsockets_allow=[\"$XDG_RUNTIME_DIR/pulse/native\"]\n");
         assert!(!pulse.iter().any(|l| l == MIC), "{pulse:?}");
         assert!(pulse.iter().any(|l| l == APPS), "{pulse:?}");

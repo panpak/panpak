@@ -37,6 +37,10 @@ pub struct Job {
     /// Places inside a writable folder where the app may still execute: the names of the opener (`xdg-open`, the stub mounted read-only in the runtime folder).
     #[serde(default)]
     pub exec: Vec<PathBuf>,
+    /// The folder of the socket of the sound server of Panpak, as the view shows it (`$XDG_RUNTIME_DIR/pulse`, read-only): Landlock lets the app
+    /// connect to the sockets below it, so that a server that restarted, with a new socket, is reached again (PANPAK-FORMAT.md §9.1).
+    #[serde(default)]
+    pub sound_dir: Option<PathBuf>,
     pub open: Option<JobOpen>,
     pub program: PathBuf,
     pub args: Vec<String>,
@@ -3652,6 +3656,7 @@ mod tests {
             cameras: Vec::new(),
             x11_path: None,
             exec: vec![],
+            sound_dir: None,
             open: Some(JobOpen {
                 path: "/f".into(),
                 write: true,
