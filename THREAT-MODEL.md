@@ -1189,7 +1189,12 @@ Status of the project: pre-beta.
   is the one of the user's pipewire-pulse as `pw-config` merges it (the shipped file and the folders `pipewire-pulse.conf.d`), so the
   quantum, the latency and the rules for the apps are the same, with only what keeps its clients apart changed: one socket whose clients
   have the access `restricted`, no name on the bus, and `pulse.allow-module-loading = false`, set last so that a file of the user cannot
-  change them. `pulse.cmd`, `context.exec` and the modules beyond the six of the shipped file are left out: they run in the server of the
+  change them. Below PipeWire 1.6.12 pipewire-pulse takes `pipewire.client.access` from the properties that a client sends (the filter came
+  with 1.6.12, commit 77dd1f0888f1 on the 1.6 branch), and WirePlumber gives the client the access it names: measured 2026-12-20 on
+  Silverblue 45 (PipeWire 1.6.11) with an earlier build of the server, an app that sent `default` or `unrestricted` itself changed the
+  volume of another program's stream, the default output and the volume of an output, all refused without it (loading a module stayed
+  refused). The runtime adds a last rule of `pulse.rules`, which pipewire-pulse applies after the client's properties and before it
+  connects the client to PipeWire, that sets `restricted` again for every client; PipeWire then refuses a later change of that property. `pulse.cmd`, `context.exec` and the modules beyond the six of the shipped file are left out: they run in the server of the
   session. Nothing is written in the configuration of PipeWire or of the user. Measured 2026-12-20 with a configuration made that way by
   hand from the output of `pw-config`, on Fedora Silverblue 45 (PipeWire 1.6.11, WirePlumber 0.5.19), Ubuntu 24.04 (PipeWire 1.0.5,
   WirePlumber 0.4.17) and Ubuntu 26.04 (PipeWire 1.6.2, WirePlumber 0.5.13): the same stream had the same quantum, latency and buffer

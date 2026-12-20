@@ -13,6 +13,8 @@
   file are in another folder of the runtime folder. Nothing is written in the configuration of PipeWire or of the user. A start whose
   server does not answer within a second has the socket of the session, as before; so does a system without `pw-config` (PipeWire before
   0.3.70, or Fedora without `pipewire-utils`).
+  - Every client of that server gets the access `restricted`, whatever it asks for: below PipeWire 1.6.12 pipewire-pulse took
+    `pipewire.client.access` from the properties a client sends, so a client could name its own access (measured on PipeWire 1.6.11).
   - The runtime knew pipewire-pulse only by its running process, which on Fedora waits for its first client, so the first app after login
     had the socket of the session. It now also asks the user's systemd whether `pipewire-pulse.socket` is listening, and starts nothing.
   - The description of `audio` follows what the app gets: with the socket of the session it says that the app can also change the volume

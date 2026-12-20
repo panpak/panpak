@@ -632,6 +632,9 @@ fn plain(path: &Path) -> Option<&str> {
     .then_some(s)
 }
 
+/// The access that the clients of the server of Panpak get: the one of a Flatpak app for WirePlumber.
+const CLIENT_ACCESS: &str = "restricted";
+
 /// The values of Panpak, the only ones that differ from the server of the session.
 fn ours(socket: &str) -> Vec<(String, Json)> {
     vec![
@@ -639,12 +642,30 @@ fn ours(socket: &str) -> Vec<(String, Json)> {
             "server.address".into(),
             Json::Arr(vec![Json::Obj(vec![
                 ("address".into(), Json::Str(format!("unix:{socket}"))),
-                ("client.access".into(), Json::Str("restricted".into())),
+                ("client.access".into(), Json::Str(CLIENT_ACCESS.into())),
             ])]),
         ),
         ("server.dbus-name".into(), Json::Str(String::new())),
         ("pulse.allow-module-loading".into(), Json::Bool(false)),
     ]
+}
+
+/// A rule whose match holds for any properties: `key` is either missing (`null`) or has a value that the regular expression `.*`
+/// matches. Read in `find_match` of `conf.c`, PipeWire 1.0.5 and 1.6.11.
+fn rule_for_all(key: &str, update: Vec<(String, Json)>) -> Json {
+    Json::Obj(vec![
+        (
+            "matches".into(),
+            Json::Arr(vec![
+                Json::Obj(vec![(key.into(), Json::Null)]),
+                Json::Obj(vec![(key.into(), Json::Str("~.*".into()))]),
+            ]),
+        ),
+        (
+            "actions".into(),
+            Json::Obj(vec![("update-props".into(), Json::Obj(update))]),
+        ),
+    ])
 }
 
 /// Sets `key` in an object: in its place when it is there, else at the end.
@@ -743,9 +764,22 @@ pub fn compose_config(sections: &[(String, Json)], socket: &Path) -> Result<Stri
     ] {
         line(name, Json::Obj(obj(name)));
     }
-    for name in ["context.properties.rules", "stream.rules", "pulse.rules"] {
+    for name in ["context.properties.rules", "stream.rules"] {
         line(name, Json::Arr(arr(name)));
     }
+    // pipewire-pulse applies `pulse.rules` to the properties of a client after it has taken those the client sends, and before it connects
+    // the client to PipeWire, which keeps the first value of `pipewire.client.access` (read in pulse-server.c and impl-client.c, 1.0.5 and
+    // 1.6.11). Below 1.6.12 a client can send that property itself and WirePlumber then gives it the access it named, so a last rule sets
+    // the access again for every client.
+    let mut clients = arr("pulse.rules");
+    clients.push(rule_for_all(
+        "pipewire.client.access",
+        vec![(
+            "pipewire.client.access".into(),
+            Json::Str(CLIENT_ACCESS.into()),
+        )],
+    ));
+    line("pulse.rules", Json::Arr(clients));
     line("context.modules", Json::Arr(modules));
     line("context.exec", Json::Arr(Vec::new()));
     line("pulse.cmd", Json::Arr(Vec::new()));
@@ -1197,7 +1231,29 @@ mod tests {
             assert_eq!(sec("context.exec"), Json::Arr(vec![]));
             assert_eq!(sec("pulse.cmd"), Json::Arr(vec![]));
             assert_eq!(sec("stream.rules"), Json::Arr(vec![]));
-            assert_eq!(sec("pulse.rules"), sections(user)[3].1);
+            // The rules of the configuration, then one that gives every client the access `restricted`, whatever it asked for.
+            let Json::Arr(theirs) = sections(user)[3].1.clone() else {
+                panic!()
+            };
+            let Json::Arr(clients) = sec("pulse.rules") else {
+                panic!()
+            };
+            assert_eq!(clients[..clients.len() - 1], theirs[..]);
+            let last = clients.last().unwrap();
+            assert_eq!(
+                field(field(last, "actions").unwrap(), "update-props").unwrap(),
+                &Json::Obj(vec![(
+                    "pipewire.client.access".into(),
+                    Json::Str("restricted".into())
+                )])
+            );
+            assert_eq!(
+                field(last, "matches").unwrap(),
+                &parse_json(
+                    r#"[ { "pipewire.client.access": null }, { "pipewire.client.access": "~.*" } ]"#
+                )
+                .unwrap()
+            );
             let pulse = sec("pulse.properties");
             for (k, v) in &want_ours {
                 assert_eq!(field(&pulse, k), Some(v), "{k}");

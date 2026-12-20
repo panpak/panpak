@@ -2792,7 +2792,9 @@ not the socket of the session:
   the access `restricted` (the access of a Flatpak app: WirePlumber gives them read access to the objects of other clients), no name on the
   bus, and `pulse.allow-module-loading = false`, which pipewire-pulse reads from PipeWire 1.1.81 (an older one ignores it, and its clients
   can still load modules). The runtime sets these values last, also in a rule after the rules of the configuration, and takes them out of
-  `vm.overrides`, so a file of the user cannot change them. `pulse.cmd` and `context.exec` are left out, and so are the modules that the
+  `vm.overrides`, so a file of the user cannot change them. A last rule of `pulse.rules` sets the access `restricted` again for every
+  client after the properties that the client sends: below PipeWire 1.6.12 pipewire-pulse takes `pipewire.client.access` from them, and
+  WirePlumber gives a client the access it names there. `pulse.cmd` and `context.exec` are left out, and so are the modules that the
   configuration adds: the server of the session already runs them, and a second copy would add outputs, inputs or programs that other
   programs see. Nothing is written in the configuration of PipeWire, of the user or of the system;
 - the view mounts the folder of the socket, read-only, at `$XDG_RUNTIME_DIR/pulse`, so `PULSE_SERVER` and the place where the client
