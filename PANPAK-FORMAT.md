@@ -2807,7 +2807,8 @@ not the socket of the session:
   library looks are the same as before, and with Landlock V9 the app may connect to the sockets in that folder (and do nothing else
   there), so that it finds a server that restarted with a new socket. The folder of the configuration is never in the view;
 - a start that has to start the server runs `pw-config` once for each section, all at the same time, for at most two seconds in all,
-  then waits for the socket for at most one second. When either fails, the app gets the socket of the session as before, the runtime
+  then waits for the socket for at most one second. A check of the socket does not wait (a server whose queue of connections is full
+  counts as not answering), and two apps that start the server at the same time both get it. When either fails, the app gets the socket of the session as before, the runtime
   says so on the standard error, and `panpak doctor` shows it for the app until a later start has the server.
 
 The server of Panpak talks only to the PipeWire daemon of the session, through its socket `pipewire-0` (where the user's systemd starts the

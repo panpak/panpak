@@ -812,37 +812,72 @@ pub enum NotUsed {
     Failed(String),
 }
 
-/// Is a server listening on `socket`? A socket file left by a server that ended refuses the connection.
+/// Is a server listening on `socket`, with room for a new connection? A socket file left by a server that ended refuses the connection. The
+/// connection does not wait: a server whose queue of connections is full (it hangs) counts as not answering.
 pub fn answers(socket: &Path) -> bool {
-    std::os::unix::net::UnixStream::connect(socket).is_ok()
+    connect_now(socket).is_some()
 }
 
-/// A folder of ours with mode 0700: made when it is not there; refused when the place is a link, a file or a folder of another user.
-fn own_dir(dir: &Path) -> Result<(), String> {
-    // SAFETY: geteuid cannot fail.
-    let me = unsafe { libc::geteuid() };
-    let check = |m: &std::fs::Metadata| m.file_type().is_dir() && m.uid() == me;
-    match std::fs::symlink_metadata(dir) {
-        Ok(m) if check(&m) => {
-            if m.mode() & 0o777 != 0o700 {
-                std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
-                    .map_err(|e| format!("{}: {e}", dir.display()))?;
-            }
-            Ok(())
-        }
-        Ok(_) => Err(format!("{} is not a folder of this user", dir.display())),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            std::fs::DirBuilder::new()
-                .mode(0o700)
-                .create(dir)
-                .map_err(|e| format!("{}: {e}", dir.display()))?;
-            match std::fs::symlink_metadata(dir) {
-                Ok(m) if check(&m) => Ok(()),
-                _ => Err(format!("{} is not a folder of this user", dir.display())),
-            }
-        }
-        Err(e) => Err(format!("{}: {e}", dir.display())),
+/// A connection to `socket` made without waiting, or None.
+fn connect_now(socket: &Path) -> Option<std::os::fd::OwnedFd> {
+    use std::os::fd::FromRawFd;
+    use std::os::unix::ffi::OsStrExt;
+    let bytes = socket.as_os_str().as_bytes();
+    // SAFETY: an address of all zeros is a valid sockaddr_un.
+    let mut addr: libc::sockaddr_un = unsafe { std::mem::zeroed() };
+    if bytes.is_empty() || bytes.len() >= addr.sun_path.len() || bytes.contains(&0) {
+        return None;
     }
+    addr.sun_family = libc::AF_UNIX as libc::sa_family_t;
+    for (d, b) in addr.sun_path.iter_mut().zip(bytes) {
+        *d = *b as libc::c_char;
+    }
+    // SAFETY: a new socket, owned at once; the address lives on the stack for the call.
+    unsafe {
+        let fd = libc::socket(
+            libc::AF_UNIX,
+            libc::SOCK_STREAM | libc::SOCK_NONBLOCK | libc::SOCK_CLOEXEC,
+            0,
+        );
+        if fd < 0 {
+            return None;
+        }
+        let fd = std::os::fd::OwnedFd::from_raw_fd(fd);
+        use std::os::fd::AsRawFd;
+        let r = libc::connect(
+            fd.as_raw_fd(),
+            (&addr as *const libc::sockaddr_un).cast(),
+            std::mem::size_of::<libc::sockaddr_un>() as libc::socklen_t,
+        );
+        (r == 0).then_some(fd)
+    }
+}
+
+/// A folder of ours with mode 0700: made when it is not there (also when another start makes it at the same time); refused when the place
+/// is a link, a file or a folder of another user. The mode is set through the folder opened without following a link.
+fn own_dir(dir: &Path) -> Result<(), String> {
+    use std::os::fd::AsRawFd;
+    let fail = |e: std::io::Error| format!("{}: {e}", dir.display());
+    match std::fs::DirBuilder::new().mode(0o700).create(dir) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(e) => return Err(fail(e)),
+    }
+    let f = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+        .open(dir)
+        .map_err(|_| format!("{} is not a folder of this user", dir.display()))?;
+    let m = f.metadata().map_err(fail)?;
+    // SAFETY: geteuid cannot fail.
+    if !m.file_type().is_dir() || m.uid() != unsafe { libc::geteuid() } {
+        return Err(format!("{} is not a folder of this user", dir.display()));
+    }
+    // SAFETY: fchmod on a descriptor of our own.
+    if m.mode() & 0o777 != 0o700 && unsafe { libc::fchmod(f.as_raw_fd(), 0o700) } != 0 {
+        return Err(fail(std::io::Error::last_os_error()));
+    }
+    Ok(())
 }
 
 /// Write `text` to `path` through a new file of the user (mode 0600) renamed over it, never through a link.
@@ -1632,6 +1667,48 @@ mod tests {
         let file = d.as_path().join("f");
         std::fs::write(&file, "").unwrap();
         assert!(own_dir(&file).is_err());
+    }
+
+    #[test]
+    fn two_starts_make_the_same_folder_at_once() {
+        let d = scratch("race");
+        for i in 0..200 {
+            let dir = d.as_path().join(i.to_string());
+            let go = std::sync::Arc::new(std::sync::Barrier::new(2));
+            let other = {
+                let (dir, go) = (dir.clone(), go.clone());
+                std::thread::spawn(move || {
+                    go.wait();
+                    own_dir(&dir)
+                })
+            };
+            go.wait();
+            let mine = own_dir(&dir);
+            assert_eq!(mine, Ok(()), "{i}");
+            assert_eq!(other.join().unwrap(), Ok(()), "{i}");
+        }
+    }
+
+    #[test]
+    fn a_server_that_does_not_take_connections_does_not_answer() {
+        let d = scratch("answers");
+        let sock = d.as_path().join("s");
+        let listener = std::os::unix::net::UnixListener::bind(&sock).unwrap();
+        assert!(answers(&sock));
+        // The queue of connections fills while nobody accepts them; then a check returns at once.
+        let mut held = Vec::new();
+        while let Some(fd) = connect_now(&sock) {
+            held.push(fd);
+            assert!(held.len() < 100_000, "the queue never filled");
+        }
+        let t = Instant::now();
+        assert!(!answers(&sock));
+        assert!(t.elapsed() < Duration::from_millis(200));
+        drop(listener);
+        drop(held);
+        assert!(!answers(&sock), "a socket file whose server ended");
+        assert!(!answers(&d.as_path().join("none")));
+        assert!(!answers(&d.as_path().join("x".repeat(200))));
     }
 
     #[test]
