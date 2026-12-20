@@ -231,9 +231,9 @@ below is printed by `panpak permissions --markdown`, and a test fails when it is
 | \[ \] Normal | Be controlled by the media keys | The shell of your desktop and the media keys of your keyboard can play, pause and skip in it. |
 <!-- permissions:end -->
 
-The row of sound is the one of the socket of the session. Where Panpak gives the app a sound server of its own (pipewire-pulse with
-`pw-config` and the user's systemd), `install` and `inspect` show a shorter explanation: the app cannot change the volume or the output of
-other apps, and from PipeWire 1.1.81 it cannot make the sound system add components (PANPAK-FORMAT.md §9.2).
+The row of sound is the one of the socket of the session. Where Panpak gives the app its sound server (pipewire-pulse with `pw-config`
+and the user's systemd), `inspect` shows a shorter explanation: the app can stop the sound of other apps, but it cannot change their volume
+or output, and from PipeWire 1.1.81 it cannot make the sound system add components (PANPAK-FORMAT.md §9.2).
 
 A new language is a file `po/<language>.po`: no code changes. A sentence without a translation is shown in English.
 

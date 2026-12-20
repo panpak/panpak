@@ -189,9 +189,9 @@ pub const NO_VIEW_LINE: &str =
 
 /// The explanation of `audio` where the app has the sound server of Panpak with module loading off (`Sound::Contained`); the row has the
 /// one of the socket of the session (`Sound::Session`).
-pub const AUDIO_CONTAINED: &str = "It can use the sound system of your session: play sounds, record from the microphone, and capture what other apps are playing.";
+pub const AUDIO_CONTAINED: &str = "It can use the sound system of your session: play sounds, record from the microphone, and capture what other apps are playing. It can also stop the sound of other apps.";
 /// The same where the clients of the server of Panpak can still make it load modules (`Sound::ModulesOpen`, PipeWire below 1.1.81).
-pub const AUDIO_MODULES_OPEN: &str = "It can use the sound system of your session: play sounds, record from the microphone, and capture what other apps are playing. It can also make the sound system add components that run outside the protection of Panpak and can use the network for it.";
+pub const AUDIO_MODULES_OPEN: &str = "It can use the sound system of your session: play sounds, record from the microphone, and capture what other apps are playing. It can also stop the sound of other apps, and make the sound system add components that run outside the protection of Panpak and can use the network for it.";
 
 /// The explanation of the row of `audio` for what the app gets on this system (`Enforced::sound_here`).
 pub fn set_audio_detail(lang: Option<&Catalog>, items: &mut [Item], enf: Enforced) {
@@ -794,9 +794,10 @@ pub fn cannot(lang: Option<&Catalog>, man: &Manifest, enf: Enforced) -> Vec<Stri
     let audio = pipewire || pulse;
     // The sound socket of the session lets a client change the volume and the output of other programs and make the sound server, outside the
     // sandbox, load modules that can use the network; the sound server of Panpak closes both where it turns module loading off (`Enforced::sound`,
-    // THREAT-MODEL.md KL-30). The native socket of PipeWire lets a client change the streams of other programs too.
+    // THREAT-MODEL.md KL-30), but its clients can still end the streams of other programs. The native socket of PipeWire lets a client change
+    // the streams of other programs too.
     let sound_network = pulse && enf.sound != crate::soundserver::Sound::Contained;
-    let sound_control = sound_network || pipewire;
+    let sound_control = audio;
     // In the view the path sockets that the app does not list are not there; with the abstract sockets closed by the Landlock scope too, the
     // session bus, the X server and the agents are out of reach.
     let sockets_closed = enf.abstract_blocked(x11);
@@ -1101,14 +1102,16 @@ mod tests {
         };
         let volume = "change the volume and the output of other apps";
         let modules = "add components that run outside the protection of Panpak";
+        let stop = "stop the sound of other apps";
         let contained = detail(ALL);
         assert_eq!(contained, AUDIO_CONTAINED);
         assert!(!contained.contains(volume) && !contained.contains(modules));
+        assert!(contained.contains(stop));
         let open = detail(Enforced {
             sound: Sound::ModulesOpen,
             ..ALL
         });
-        assert!(!open.contains(volume) && open.contains(modules), "{open}");
+        assert!(open.contains(stop) && open.contains(modules), "{open}");
         let session = detail(Enforced {
             sound: Sound::Session,
             ..ALL
@@ -1910,7 +1913,11 @@ mod tests {
             full("[permissions]\nnetwork_bind_tcp=[8080]\n"),
             without(&[NET])
         );
-        assert_eq!(full("[permissions]\naudio=true\n"), without(&[MIC]));
+        // The sound server of Panpak: no network, but the app can stop the sound of other apps.
+        assert_eq!(
+            full("[permissions]\naudio=true\n"),
+            without(&[MIC, DESKTOP])
+        );
         // Where the sound server of Panpak cannot close module loading (an older PipeWire, PulseAudio, no user systemd), the sound server of the
         // session can reach the network and the streams of other programs for the app.
         let open = |extra: &str| {

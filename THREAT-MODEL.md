@@ -1221,17 +1221,23 @@ Status of the project: pre-beta.
     load modules until a later start has the server;
   - an app that keeps its connection open does not always find the server again after a crash: Chromium did not, and it did not with the
     server of the session either (measured 2026-12-20); an app that connects again does;
-  - the server of Panpak is shared by the apps with `audio`: what one client can do to the streams of another is what `restricted` allows,
-    read access;
+  - the clients of the server of Panpak can end the streams of other programs and disconnect them from the sound server, as a Flatpak
+    app can: WirePlumber gives `restricted`, like `flatpak`, read and execute access to the objects of other clients (read in its source,
+    0.5.12), and pipewire-pulse turns the commands that end a stream or a client into a removal of the object without checking whose it
+    is (read in pulse-server.c, 1.6.11), which PipeWire allows with that access (impl-core.c). Measured 2026-12-20 on Silverblue 45
+    (PipeWire 1.6.11, WirePlumber 0.5.19) with an earlier build of the server: an app ended the stream of a program on the socket of the
+    session, disconnected that program (which ended), and ended the stream of another app with `audio`. The server of Panpak is shared
+    by the apps with `audio`, so this holds between them too. Panpak does not change the configuration of WirePlumber;
   - recording from the microphone and from what other apps play is unchanged (the row of `audio` says so), and the server of Panpak runs
     the same code as the server of the session, with at least the same protections of systemd (read from the user's
     `pipewire-pulse.service`, each at least as strict as in the unit that PipeWire ships), so a fault in it is the same surface as before.
 
   The explanation of `audio` that `install` and `inspect` show follows what the app gets there: with the socket of the session it says
   that the app can also change the volume and the output of other apps and make the sound system add components that run outside the
-  protection of Panpak and use the network for it; with the server of Panpak and module loading open, only the second; with module loading
-  off, neither. The list of what an app cannot do keeps "It cannot use the internet or the network." and "It cannot control your other
-  apps or the services of your desktop." for an app with `audio` only where the server of Panpak turns module loading off: pipewire-pulse
+  protection of Panpak and use the network for it; with the server of Panpak, that it can stop the sound of other apps, and with module
+  loading open the second too. The list of what an app cannot do never says "It cannot control your other apps or the services of your
+  desktop." for an app with `audio`, and keeps "It cannot use the internet or the network." only where the server of Panpak turns module
+  loading off: pipewire-pulse
   from 1.1.81, read from the name of the libpipewire that the PipeWire processes of the user load, `pw-config`, and the bus of the user's
   systemd, seen when `install` or `inspect` runs (a start can still fall back, as above). `panpak doctor` names the sound server of the
   session (a process `pipewire-pulse` or `pulseaudio` of the user in its own mount namespace, so not one in the view, or `pipewire-pulse.socket` listening in the user's systemd, which it

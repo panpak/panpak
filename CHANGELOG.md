@@ -9,7 +9,8 @@
   one socket, which gives its clients the access `restricted` as for a Flatpak app, its name on the bus and module loading (off from
   PipeWire 1.1.81) differ, and it runs none of the commands and extra modules of that configuration. The app can no longer change the
   volume or the output of other programs and, from 1.1.81, can no longer make the sound server load modules (with a tunnel, the server
-  reached the network for an app without network). Only the folder of its socket is in the view, read-only; its configuration and pid
+  reached the network for an app without network). It can still stop the sound of other programs, as a Flatpak app can (measured on
+  PipeWire 1.6.11). Only the folder of its socket is in the view, read-only; its configuration and pid
   file are in another folder of the runtime folder. Nothing is written in the configuration of PipeWire or of the user. A start whose
   server does not answer within a second has the socket of the session, as before; so does a system without `pw-config` (PipeWire before
   0.3.70, or Fedora without `pipewire-utils`).
@@ -21,9 +22,9 @@
     had the socket of the session. It now also asks the user's systemd whether `pipewire-pulse.socket` is listening, and starts nothing.
   - The description of `audio` follows what the app gets: with the socket of the session it says that the app can also change the volume
     and the output of other apps and make the sound system add components that run outside the protection of Panpak and use the network
-    for it; with the server of Panpak and module loading open, only the second; with module loading off, neither. With `audio`, "It cannot
-    use the internet or the network." and "It cannot control your other apps or the services of your desktop." are shown only where the
-    server of Panpak turns module loading off.
+    for it; with the server of Panpak, that it can stop the sound of other apps, and with module loading open the second too. With `audio`,
+    "It cannot use the internet or the network." is shown only where the server of Panpak turns module loading off, and "It cannot control
+    your other apps or the services of your desktop." never.
   - `doctor`: an OK line where the server of Panpak closes module loading; a NOTE below PipeWire 1.1.81, with PulseAudio, without the
     user's systemd, without `pw-config` (with the packages that hold it), and for an app whose last start had the socket of the session.
     The LADSPA note of CVE-2026-5674 stays only where module loading stays open.

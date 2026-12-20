@@ -1051,7 +1051,7 @@ pub fn lines(server: Option<Server>, systemd: bool, pw_config: bool) -> Vec<Stri
         Some(Server::PipewirePulse { .. }) if !pw_config => vec![format!("NOTE sound: Panpak cannot start its sound server here: pw-config, the tool of PipeWire that reads the configuration of pipewire-pulse, is not installed ({PW_CONFIG_PACKAGES}): apps with audio use the sound socket of the session, so they can change the volume and the output of other apps and make pipewire-pulse load modules that run outside the sandbox {kl}")],
         Some(Server::PipewirePulse { version, .. }) => {
             if modules_closed(server) {
-                return vec![format!("OK   sound: apps with audio get a sound server of their own from Panpak, started with the first of them: they cannot change the volume or the output of other apps, or load modules into the sound server {kl}")];
+                return vec![format!("OK   sound: apps with audio share a sound server of Panpak, started by the first of them: they cannot change the volume or the output of other apps or make it load modules, but they can stop the sound of other apps {kl}")];
             }
             let first = match version {
                 Some(code) => format!("NOTE sound: apps with audio get a sound server of their own from Panpak, so they cannot change the volume or the output of other apps, but PipeWire {} has no setting to stop module loading (it came with 1.2), so they can make it load modules that run outside the sandbox {kl}", version_text(code)),
