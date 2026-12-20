@@ -2776,18 +2776,25 @@ sharing. In the view, when that socket exists, the runtime sets `PULSE_SERVER` t
 
 The sound server of Panpak [NORMATIVE for what the app gets; the mechanism is INFORMATIVE]. A client of the PulseAudio socket of the session
 can change the volume and the output of every program and make the sound server, outside the sandbox, load modules (THREAT-MODEL.md
-KL-30). In the view, when the sound server of the session is pipewire-pulse and the runtime folder has the bus of the user's systemd, an app
-with `audio` MUST get instead the socket of a sound server of Panpak, and not the socket of the session:
+KL-30). In the view, when the sound server of the session is pipewire-pulse, the runtime folder has the bus of the user's systemd and
+`pw-config` (a tool of PipeWire, from 0.3.70) is installed, an app with `audio` MUST get instead the socket of a sound server of Panpak, and
+not the socket of the session:
 
 - one server for the session, a second pipewire-pulse started by the first app with `audio` as the transient service `panpak-sound.service`
-  of the user's systemd (the name keeps it to one; systemd restarts it after a failure, at most five times a minute), with a configuration of
-  its own;
-- its configuration is written by the runtime at each start, in `$XDG_RUNTIME_DIR/panpak-sound/state/` (mode 0700, with its pid file): the
-  client modules of the `pipewire-pulse.conf` that PipeWire ships, no command (`pulse.cmd` empty, so no output, input or module of its
-  own), no name on the bus, one socket, `$XDG_RUNTIME_DIR/panpak-sound/socket/native`, whose clients have the access `restricted` (the
-  access of a Flatpak app: WirePlumber gives them read access to the objects of other clients), and `pulse.allow-module-loading = false`,
-  which pipewire-pulse reads from PipeWire 1.1.81 (an older one ignores it, and its clients can still load modules). Nothing is written in
-  the configuration of PipeWire, of the user or of the system;
+  of the user's systemd (the name keeps it to one; systemd restarts it after a failure, at most five times a minute);
+- it behaves as the user's pipewire-pulse: its configuration, written by the runtime at each start in `$XDG_RUNTIME_DIR/panpak-sound/state/`
+  (mode 0700, with its pid file), is made of the sections of the configuration of pipewire-pulse that `pw-config` merges, the shipped file
+  and the folders `pipewire-pulse.conf.d` of the distribution, of `/etc` and of the user, as pipewire-pulse merges them: the properties of
+  the context, of the streams and of the pulse layer with their rules, the quirks of `pulse.rules`, the names of the SPA libraries, and of
+  the modules only the six of the shipped file (the native protocol, rt, client-node, adapter, metadata and the pulse layer), the first
+  entry of each with its arguments;
+- it differs from it only in what keeps its clients apart: one socket, `$XDG_RUNTIME_DIR/panpak-sound/socket/native`, whose clients have
+  the access `restricted` (the access of a Flatpak app: WirePlumber gives them read access to the objects of other clients), no name on the
+  bus, and `pulse.allow-module-loading = false`, which pipewire-pulse reads from PipeWire 1.1.81 (an older one ignores it, and its clients
+  can still load modules). The runtime sets these values last, also in a rule after the rules of the configuration, and takes them out of
+  `vm.overrides`, so a file of the user cannot change them. `pulse.cmd` and `context.exec` are left out, and so are the modules that the
+  configuration adds: the server of the session already runs them, and a second copy would add outputs, inputs or programs that other
+  programs see. Nothing is written in the configuration of PipeWire, of the user or of the system;
 - the view mounts the folder of the socket, read-only, at `$XDG_RUNTIME_DIR/pulse`, so `PULSE_SERVER` and the place where the client
   library looks are the same as before, and with Landlock V9 the app may connect to the sockets in that folder (and do nothing else
   there), so that it finds a server that restarted with a new socket. The folder of the configuration is never in the view;
@@ -2798,8 +2805,11 @@ The server of Panpak talks only to the PipeWire daemon of the session, through i
 daemon at the first connection, that connection starts it). The runtime knows that the sound of the session is pipewire-pulse by a process
 of that name, or, when no PulseAudio runs, by `pipewire-pulse.socket` listening in the user's systemd (pipewire-pulse often waits for its
 first client: the runtime asks, and starts nothing). It runs the program of the user's PipeWire daemon (`/proc/<pid>/exe`), else the one of
-pipewire-pulse, else `pipewire` found in `PATH`. When the sound server of the session is
-PulseAudio, or the user's systemd is not on the bus, the app gets the socket of the session, and `panpak doctor` says so.
+pipewire-pulse, else `pipewire` found in `PATH`, and `pw-config` from the same folder, else from `PATH`. When the sound server of the session
+is PulseAudio, the user's systemd is not on the bus, or `pw-config` is not installed (PipeWire before 0.3.70, which only systems with a
+glibc older than the one Panpak needs have, or a distribution that ships it in a package of tools, `pipewire-utils` on Fedora), the app gets
+the socket of the session, and `panpak doctor` says so. `install` and `inspect` explain the row of `audio` for what the app gets there: the
+socket of the session, the server of Panpak with module loading open, or with module loading off.
 `sockets_allow` is accepted when at least one of Landlock V9 and the view is available. An entry of `sockets_allow` MUST name a socket
 itself: the runtime puts an entry in the view and gives it a Landlock rule only when its last part, not followed if it is a link, is a
 socket. A folder (which would open every socket under it), a link or a file is left out with a warning, and the app does not get it. In the view the

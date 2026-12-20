@@ -68,6 +68,12 @@ msgstr "Può parlare con ogni servizio della tua sessione, anche per avviare pro
 msgid "It can use the sound system of your session: play sounds, record from the microphone, and capture what other apps are playing. It can also make the sound system add components that run outside the protection of Panpak and can use the network for it."
 msgstr "Può usare il sistema audio della tua sessione: riprodurre suoni, registrare dal microfono e catturare ciò che riproducono le altre app. Può anche far aggiungere al sistema audio componenti che funzionano fuori dalla protezione di Panpak e possono usare la rete per suo conto."
 
+msgid "It can use the sound system of your session: play sounds, record from the microphone, and capture what other apps are playing."
+msgstr "Può usare il sistema audio della tua sessione: riprodurre suoni, registrare dal microfono e catturare ciò che riproducono le altre app."
+
+msgid "It can use the sound system of your session: play sounds, record from the microphone, and capture what other apps are playing. It can also change the volume and the output of other apps, and make the sound system add components that run outside the protection of Panpak and can use the network for it."
+msgstr "Può usare il sistema audio della tua sessione: riprodurre suoni, registrare dal microfono e catturare ciò che riproducono le altre app. Può anche cambiare il volume e l'uscita delle altre app, e far aggiungere al sistema audio componenti che funzionano fuori dalla protezione di Panpak e possono usare la rete per suo conto."
+
 msgid "It cannot control your other apps or the services of your desktop."
 msgstr "Non può controllare le altre app né i servizi del tuo desktop."
 

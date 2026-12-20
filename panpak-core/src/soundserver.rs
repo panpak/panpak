@@ -3,9 +3,11 @@
 //!
 //! A client of the PulseAudio socket of the session can change the volume and the output of every program and load modules into the
 //! server, which runs outside the sandbox. Where the session's server is pipewire-pulse, the apps get a server of Panpak instead: a second
-//! pipewire-pulse, one for the session, started by the first app with `audio` as a transient unit of the user's systemd, with one socket
-//! whose clients have the access `restricted` (the one of a Flatpak app), no command of its own and, from PipeWire 1.1.81, no module
-//! loading. Nothing is written in the configuration of the user or of the system. Doctor does not read that configuration either: it names
+//! pipewire-pulse, one for the session, started by the first app with `audio` as a transient unit of the user's systemd. Its configuration
+//! is the one of the user's pipewire-pulse, as `pw-config` (a tool of PipeWire) merges it, with only the values of Panpak changed: one
+//! socket whose clients have the access `restricted` (the one of a Flatpak app), no name on the bus and, from PipeWire 1.1.81, no module
+//! loading; it takes the six modules of the shipped file and no command of the configuration. Nothing is written in the configuration of
+//! the user or of the system. Doctor does not read that configuration: it names
 //! the server of the session (by its processes, or by the socket unit of pipewire-pulse in the user's systemd) and reads the version of
 //! PipeWire from the name of the libpipewire that the PipeWire processes of the user load. It reads `/proc`, asks systemd, and starts nothing.
 
@@ -201,49 +203,499 @@ pub fn modules_closed(server: Option<Server>) -> bool {
     matches!(server, Some(Server::PipewirePulse { version: Some(v), .. }) if v >= PIPEWIRE_MODULE_SWITCH)
 }
 
-/// What the apps with `audio` get on this system, for the list of what an app cannot do: true when the server of Panpak can be started here
-/// (pipewire-pulse runs and the runtime folder has the bus of the user's systemd) and it turns module loading off. A start whose server does
-/// not answer uses the socket of the session and leaves a note for doctor (`FALLBACK_NOTE`).
-pub fn sound_contained(runtime_dir: Option<&Path>) -> bool {
-    runtime_dir.is_some_and(|rt| rt.join("bus").exists()) && modules_closed(find_server())
+/// What an app with `audio` in the isolated view gets on this system.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sound {
+    /// The server of Panpak, with module loading off (pipewire-pulse from 1.1.81).
+    Contained,
+    /// The server of Panpak, whose clients can still make it load modules (pipewire-pulse below 1.1.81, or a version that cannot be read).
+    ModulesOpen,
+    /// The socket of the session: PulseAudio, no user systemd on the bus, no `pw-config`, or no sound server found.
+    Session,
 }
 
-/// The configuration of the server of Panpak: the client modules of the `pipewire-pulse.conf` that PipeWire ships, no command of its own (so
-/// no sink, source or module of its own), one address whose clients have the access `restricted`, no name on the bus, and no module loading
-/// (a key that PipeWire before 1.1.81 ignores). None when the path of the socket cannot be written in it as it is.
-pub fn config_text(socket: &Path) -> Option<String> {
-    let s = socket.to_str()?;
-    let plain = s.starts_with('/')
+/// `Sound` here, for the explanation of `audio` and the list of what an app cannot do: the server of Panpak when pipewire-pulse runs, the
+/// runtime folder has the bus of the user's systemd and `pw-config` is there. A start whose server does not answer uses the socket of the
+/// session and leaves a note for doctor (`FALLBACK_NOTE`).
+pub fn sound_state(runtime_dir: Option<&Path>) -> Sound {
+    if !runtime_dir.is_some_and(|rt| rt.join("bus").exists()) {
+        return Sound::Session;
+    }
+    let server = find_server();
+    if !matches!(server, Some(Server::PipewirePulse { .. })) || pw_config_here().is_none() {
+        return Sound::Session;
+    }
+    if modules_closed(server) {
+        Sound::Contained
+    } else {
+        Sound::ModulesOpen
+    }
+}
+
+/// `pw-config` next to the program `pipewire` of the user, else in `PATH`.
+fn pw_config_here() -> Option<PathBuf> {
+    let exe = pipewire_program(&user_processes());
+    pw_config_program(exe.as_deref())
+}
+
+/// `pw-config` in the folder of `pipewire` (an executable file), else the first in `PATH`. It came with PipeWire 0.3.70.
+pub fn pw_config_program(pipewire: Option<&Path>) -> Option<PathBuf> {
+    let exec = |e: &Path| std::fs::metadata(e).is_ok_and(|m| m.is_file() && m.mode() & 0o111 != 0);
+    pipewire
+        .and_then(Path::parent)
+        .map(|d| d.join("pw-config"))
+        .filter(|e| exec(e))
+        .or_else(|| {
+            std::env::var_os("PATH").and_then(|path| {
+                std::env::split_paths(&path)
+                    .filter(|d| d.is_absolute())
+                    .map(|d| d.join("pw-config"))
+                    .find(|e| exec(e))
+            })
+        })
+}
+
+/// A JSON value as `pw-config` prints it; objects keep the order of their keys and numbers their text.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Json {
+    Null,
+    Bool(bool),
+    Num(String),
+    Str(String),
+    Arr(Vec<Json>),
+    Obj(Vec<(String, Json)>),
+}
+
+/// Deeper nesting than this is refused (a configuration of PipeWire has a few levels).
+const JSON_DEPTH: usize = 32;
+
+/// Reads one JSON value that fills `text` (spaces around it allowed).
+pub fn parse_json(text: &str) -> Result<Json, String> {
+    struct P<'a> {
+        b: &'a [u8],
+        i: usize,
+    }
+    impl P<'_> {
+        fn ws(&mut self) {
+            while self.i < self.b.len() && matches!(self.b[self.i], b' ' | b'\t' | b'\n' | b'\r') {
+                self.i += 1;
+            }
+        }
+        fn err<T>(&self, what: &str) -> Result<T, String> {
+            Err(format!("{what} at byte {}", self.i))
+        }
+        fn lit(&mut self, w: &str, v: Json) -> Result<Json, String> {
+            if self.b[self.i..].starts_with(w.as_bytes()) {
+                self.i += w.len();
+                Ok(v)
+            } else {
+                self.err("unknown word")
+            }
+        }
+        fn string(&mut self) -> Result<String, String> {
+            self.i += 1;
+            let mut out: Vec<u8> = Vec::new();
+            loop {
+                let Some(&c) = self.b.get(self.i) else {
+                    return self.err("unterminated string");
+                };
+                self.i += 1;
+                match c {
+                    b'"' => return String::from_utf8(out).or_else(|_| self.err("not UTF-8")),
+                    b'\\' => {
+                        let Some(&e) = self.b.get(self.i) else {
+                            return self.err("unterminated string");
+                        };
+                        self.i += 1;
+                        match e {
+                            b'"' | b'\\' | b'/' => out.push(e),
+                            b'b' => out.push(8),
+                            b'f' => out.push(12),
+                            b'n' => out.push(b'\n'),
+                            b'r' => out.push(b'\r'),
+                            b't' => out.push(b'\t'),
+                            b'u' => {
+                                let hex = |p: &mut Self| -> Result<u32, String> {
+                                    let h =
+                                        p.b.get(p.i..p.i + 4)
+                                            .and_then(|h| std::str::from_utf8(h).ok());
+                                    let v = h.and_then(|h| u32::from_str_radix(h, 16).ok());
+                                    p.i += 4;
+                                    v.ok_or_else(|| format!("bad escape at byte {}", p.i))
+                                };
+                                let mut u = hex(self)?;
+                                if (0xD800..0xDC00).contains(&u)
+                                    && self.b[self.i..].starts_with(b"\\u")
+                                {
+                                    self.i += 2;
+                                    let lo = hex(self)?;
+                                    u = 0x10000
+                                        + ((u - 0xD800) << 10)
+                                        + (lo.wrapping_sub(0xDC00) & 0x3FF);
+                                }
+                                let ch = char::from_u32(u).unwrap_or('\u{FFFD}');
+                                out.extend_from_slice(ch.encode_utf8(&mut [0; 4]).as_bytes());
+                            }
+                            _ => return self.err("bad escape"),
+                        }
+                    }
+                    c if c < 0x20 => return self.err("control character in a string"),
+                    c => out.push(c),
+                }
+            }
+        }
+        fn value(&mut self, depth: usize) -> Result<Json, String> {
+            if depth > JSON_DEPTH {
+                return self.err("too deep");
+            }
+            self.ws();
+            match self.b.get(self.i) {
+                None => self.err("missing value"),
+                Some(b'{') => {
+                    self.i += 1;
+                    let mut v = Vec::new();
+                    self.ws();
+                    if self.b.get(self.i) == Some(&b'}') {
+                        self.i += 1;
+                        return Ok(Json::Obj(v));
+                    }
+                    loop {
+                        self.ws();
+                        if self.b.get(self.i) != Some(&b'"') {
+                            return self.err("expected a key");
+                        }
+                        let k = self.string()?;
+                        self.ws();
+                        if self.b.get(self.i) != Some(&b':') {
+                            return self.err("expected ':'");
+                        }
+                        self.i += 1;
+                        v.push((k, self.value(depth + 1)?));
+                        self.ws();
+                        match self.b.get(self.i) {
+                            Some(b',') => self.i += 1,
+                            Some(b'}') => {
+                                self.i += 1;
+                                return Ok(Json::Obj(v));
+                            }
+                            _ => return self.err("expected ',' or '}'"),
+                        }
+                    }
+                }
+                Some(b'[') => {
+                    self.i += 1;
+                    let mut v = Vec::new();
+                    self.ws();
+                    if self.b.get(self.i) == Some(&b']') {
+                        self.i += 1;
+                        return Ok(Json::Arr(v));
+                    }
+                    loop {
+                        v.push(self.value(depth + 1)?);
+                        self.ws();
+                        match self.b.get(self.i) {
+                            Some(b',') => self.i += 1,
+                            Some(b']') => {
+                                self.i += 1;
+                                return Ok(Json::Arr(v));
+                            }
+                            _ => return self.err("expected ',' or ']'"),
+                        }
+                    }
+                }
+                Some(b'"') => self.string().map(Json::Str),
+                Some(b't') => self.lit("true", Json::Bool(true)),
+                Some(b'f') => self.lit("false", Json::Bool(false)),
+                Some(b'n') => self.lit("null", Json::Null),
+                Some(c) if *c == b'-' || c.is_ascii_digit() => {
+                    let st = self.i;
+                    while self.i < self.b.len()
+                        && matches!(
+                            self.b[self.i],
+                            b'0'..=b'9' | b'-' | b'+' | b'.' | b'e' | b'E'
+                        )
+                    {
+                        self.i += 1;
+                    }
+                    Ok(Json::Num(
+                        String::from_utf8_lossy(&self.b[st..self.i]).into_owned(),
+                    ))
+                }
+                Some(_) => self.err("unexpected character"),
+            }
+        }
+    }
+    let mut p = P {
+        b: text.as_bytes(),
+        i: 0,
+    };
+    let v = p.value(0)?;
+    p.ws();
+    if p.i != p.b.len() {
+        return p.err("text after the value");
+    }
+    Ok(v)
+}
+
+impl Json {
+    /// JSON text, which PipeWire reads too (its format is a superset of JSON).
+    pub fn write(&self, out: &mut String) {
+        match self {
+            Json::Null => out.push_str("null"),
+            Json::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+            Json::Num(n) => out.push_str(n),
+            Json::Str(s) => {
+                out.push('"');
+                for c in s.chars() {
+                    match c {
+                        '"' => out.push_str("\\\""),
+                        '\\' => out.push_str("\\\\"),
+                        '\n' => out.push_str("\\n"),
+                        '\r' => out.push_str("\\r"),
+                        '\t' => out.push_str("\\t"),
+                        c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+                        c => out.push(c),
+                    }
+                }
+                out.push('"');
+            }
+            Json::Arr(v) => {
+                out.push('[');
+                for (i, x) in v.iter().enumerate() {
+                    out.push_str(if i == 0 { " " } else { ", " });
+                    x.write(out);
+                }
+                out.push_str(" ]");
+            }
+            Json::Obj(v) => {
+                out.push('{');
+                for (i, (k, x)) in v.iter().enumerate() {
+                    out.push_str(if i == 0 { " " } else { ", " });
+                    Json::Str(k.clone()).write(out);
+                    out.push_str(": ");
+                    x.write(out);
+                }
+                out.push_str(" }");
+            }
+        }
+    }
+    #[cfg(test)]
+    fn text(&self) -> String {
+        let mut s = String::new();
+        self.write(&mut s);
+        s
+    }
+}
+
+/// The sections of the configuration of pipewire-pulse that the server of Panpak takes from `pw-config`: the values (properties of the
+/// context, of the streams and of the pulse layer, with their rules, and the quirks of `pulse.rules`), the names of the SPA libraries, and
+/// the modules, of which only those of `MODULES` are kept. `pulse.cmd` and `context.exec` are not taken: they would make a second copy of
+/// the modules and programs that the server of the session already started.
+pub const SECTIONS: [&str; 9] = [
+    "context.properties",
+    "context.properties.rules",
+    "context.spa-libs",
+    "context.modules",
+    "stream.properties",
+    "stream.rules",
+    "pulse.properties",
+    "pulse.properties.rules",
+    "pulse.rules",
+];
+
+/// The modules of the `pipewire-pulse.conf` that PipeWire ships; of each the first entry of the merged configuration is kept, with its
+/// arguments, and any other module is left out.
+pub const MODULES: [&str; 6] = [
+    "libpipewire-module-rt",
+    "libpipewire-module-protocol-native",
+    "libpipewire-module-client-node",
+    "libpipewire-module-adapter",
+    "libpipewire-module-metadata",
+    "libpipewire-module-protocol-pulse",
+];
+
+/// Output of `pw-config` larger than this is refused.
+const PW_CONFIG_MAX: u64 = 1 << 20;
+/// `pw-config` reads a few files; one that does not end in this time is stopped.
+const PW_CONFIG_WAIT: Duration = Duration::from_secs(2);
+
+/// One section of the configuration of pipewire-pulse of this user, merged by `pw-config` as pipewire-pulse merges it (the same loader of
+/// libpipewire: the shipped file, then the folders `pipewire-pulse.conf.d` of the distribution, of `/etc` and of the user).
+pub fn merged_section(pw_config: &Path, section: &str) -> Result<Json, String> {
+    use std::io::Read;
+    let mut child = std::process::Command::new(pw_config)
+        .args(["-N", "-r", "-n", "pipewire-pulse.conf", "merge", section])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|e| format!("{}: {e}", pw_config.display()))?;
+    let mut out = child.stdout.take().expect("piped");
+    let reader = std::thread::spawn(move || {
+        let mut v = Vec::new();
+        let _ = (&mut out).take(PW_CONFIG_MAX + 1).read_to_end(&mut v);
+        v
+    });
+    let until = Instant::now() + PW_CONFIG_WAIT;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break st,
+            Ok(None) if Instant::now() < until => std::thread::sleep(Duration::from_millis(5)),
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!(
+                    "pw-config did not end within {} ms",
+                    PW_CONFIG_WAIT.as_millis()
+                ));
+            }
+            Err(e) => return Err(format!("pw-config: {e}")),
+        }
+    };
+    let bytes = reader.join().unwrap_or_default();
+    if !status.success() {
+        return Err(format!("pw-config merge {section}: {status}"));
+    }
+    if bytes.len() as u64 > PW_CONFIG_MAX {
+        return Err(format!(
+            "pw-config merge {section}: more than {PW_CONFIG_MAX} bytes"
+        ));
+    }
+    let text =
+        String::from_utf8(bytes).map_err(|_| format!("pw-config merge {section}: not UTF-8"))?;
+    parse_json(&text).map_err(|e| format!("pw-config merge {section}: {e}"))
+}
+
+/// A path that can be written in the configuration as it is: absolute, short enough for a Unix socket, and only letters, digits and `/._-`.
+fn plain(path: &Path) -> Option<&str> {
+    let s = path.to_str()?;
+    (s.starts_with('/')
         && s.len() < 100
         && s.bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"/._-".contains(&b));
-    plain.then(|| {
-        format!(
-            r#"# Written by Panpak at each start of its sound server (PANPAK-FORMAT.md 9.1). Not read by any other program.
-context.properties = {{ }}
-context.spa-libs = {{
-    audio.convert.* = audioconvert/libspa-audioconvert
-    support.*       = support/libspa-support
-}}
-context.modules = [
-    {{ name = libpipewire-module-rt args = {{ nice.level = -11 rtportal.enabled = false }} flags = [ ifexists nofail ] }}
-    {{ name = libpipewire-module-protocol-native }}
-    {{ name = libpipewire-module-client-node }}
-    {{ name = libpipewire-module-adapter }}
-    {{ name = libpipewire-module-metadata }}
-    {{ name = libpipewire-module-protocol-pulse args = {{ }} }}
-]
-context.exec = [ ]
-pulse.cmd = [ ]
-stream.properties = {{ }}
-pulse.properties = {{
-    server.address = [ {{ address = "unix:{s}" client.access = "restricted" }} ]
-    server.dbus-name = ""
-    pulse.allow-module-loading = false
-}}
-"#
-        )
-    })
+            .all(|b| b.is_ascii_alphanumeric() || b"/._-".contains(&b)))
+    .then_some(s)
+}
+
+/// The values of Panpak, the only ones that differ from the server of the session.
+fn ours(socket: &str) -> Vec<(String, Json)> {
+    vec![
+        (
+            "server.address".into(),
+            Json::Arr(vec![Json::Obj(vec![
+                ("address".into(), Json::Str(format!("unix:{socket}"))),
+                ("client.access".into(), Json::Str("restricted".into())),
+            ])]),
+        ),
+        ("server.dbus-name".into(), Json::Str(String::new())),
+        ("pulse.allow-module-loading".into(), Json::Bool(false)),
+    ]
+}
+
+/// Sets `key` in an object: in its place when it is there, else at the end.
+fn set(obj: &mut Vec<(String, Json)>, key: &str, v: Json) {
+    match obj.iter_mut().find(|(k, _)| k == key) {
+        Some(slot) => slot.1 = v,
+        None => obj.push((key.into(), v)),
+    }
+}
+
+/// The configuration of the server of Panpak from the merged sections (`SECTIONS`, in any order; a missing one counts as empty). The values
+/// of Panpak (`ours`) are set in the place that pipewire-pulse applies last for each: in `pulse.properties`, which it reads before its
+/// rules, after `config.ext` is taken away (`pw-config` already merged the section it names); in a rule added at the end of
+/// `pulse.properties.rules`, whose match holds on every server (it names a property that is never set); and they are taken out of
+/// `vm.overrides`, which pipewire-pulse applies after the rules (read in its source, 1.0.5 to 1.6.11). `context.exec` and `pulse.cmd` are
+/// empty. None when the path of the socket cannot be written in it, or the modules lack the native protocol or the pulse layer.
+pub fn compose_config(sections: &[(String, Json)], socket: &Path) -> Result<String, String> {
+    let sock = plain(socket).ok_or("the runtime folder cannot be written in the configuration")?;
+    let get = |name: &str| {
+        sections
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| v.clone())
+    };
+    let obj = |name: &str| match get(name) {
+        Some(Json::Obj(o)) => o,
+        _ => Vec::new(),
+    };
+    let arr = |name: &str| match get(name) {
+        Some(Json::Arr(a)) => a,
+        _ => Vec::new(),
+    };
+    let mine = ours(sock);
+    let mut modules: Vec<Json> = Vec::new();
+    let mut have: Vec<String> = Vec::new();
+    for m in arr("context.modules") {
+        let name = match &m {
+            Json::Obj(o) => o
+                .iter()
+                .find(|(k, _)| k == "name")
+                .and_then(|(_, v)| match v {
+                    Json::Str(s) => Some(s.clone()),
+                    _ => None,
+                }),
+            _ => None,
+        };
+        if let Some(n) = name.filter(|n| MODULES.contains(&n.as_str()) && !have.contains(n)) {
+            have.push(n);
+            modules.push(m);
+        }
+    }
+    for need in [
+        "libpipewire-module-protocol-native",
+        "libpipewire-module-protocol-pulse",
+    ] {
+        if !have.iter().any(|h| h == need) {
+            return Err(format!("the configuration of pipewire-pulse has no {need}"));
+        }
+    }
+    let mut pulse = obj("pulse.properties");
+    pulse.retain(|(k, _)| k != "config.ext");
+    if let Some((_, Json::Obj(vm))) = pulse.iter_mut().find(|(k, _)| k == "vm.overrides") {
+        vm.retain(|(k, _)| !mine.iter().any(|(m, _)| m == k));
+    }
+    for (k, v) in &mine {
+        set(&mut pulse, k, v.clone());
+    }
+    let mut rules = arr("pulse.properties.rules");
+    rules.push(Json::Obj(vec![
+        (
+            "matches".into(),
+            Json::Arr(vec![Json::Obj(vec![(
+                "panpak.sound.never-set".into(),
+                Json::Null,
+            )])]),
+        ),
+        (
+            "actions".into(),
+            Json::Obj(vec![("update-props".into(), Json::Obj(mine.clone()))]),
+        ),
+    ]));
+    let mut out = String::from(
+        "# Written by Panpak at each start of its sound server (PANPAK-FORMAT.md 9.2), from the configuration of pipewire-pulse merged by\n\
+         # pw-config: only the address, the access of its clients, the name on the bus and module loading differ. Not read by other programs.\n",
+    );
+    let mut line = |name: &str, v: Json| {
+        out.push_str(name);
+        out.push_str(" = ");
+        v.write(&mut out);
+        out.push('\n');
+    };
+    for name in [
+        "context.properties",
+        "context.spa-libs",
+        "stream.properties",
+    ] {
+        line(name, Json::Obj(obj(name)));
+    }
+    for name in ["context.properties.rules", "stream.rules", "pulse.rules"] {
+        line(name, Json::Arr(arr(name)));
+    }
+    line("context.modules", Json::Arr(modules));
+    line("context.exec", Json::Arr(Vec::new()));
+    line("pulse.cmd", Json::Arr(Vec::new()));
+    line("pulse.properties", Json::Obj(pulse));
+    line("pulse.properties.rules", Json::Arr(rules));
+    Ok(out)
 }
 
 /// The file the stub leaves in the folder of the app in the runtime folder when the server of Panpak did not answer at its last start, with the
@@ -257,6 +709,8 @@ pub enum NotUsed {
     NotPipewire,
     /// No bus of the user's systemd in the runtime folder.
     NoSystemd,
+    /// No `pw-config` (PipeWire before 0.3.70, or a distribution that ships it in a package of tools that is not installed); doctor says it.
+    NoPwConfig,
     /// What went wrong, for the note of doctor.
     Failed(String),
 }
@@ -342,18 +796,21 @@ pub fn ensure_server(
     let Some(Server::PipewirePulse { .. }) = server() else {
         return Err(NotUsed::NotPipewire);
     };
-    let conf = config_text(&p.socket).ok_or_else(|| {
-        NotUsed::Failed(format!(
-            "the runtime folder {} cannot be written in its configuration",
-            runtime_dir.display()
-        ))
-    })?;
+    let exe = pipewire_program(&user_processes())
+        .ok_or_else(|| NotUsed::Failed("the program pipewire was not found".into()))?;
+    let pw_config = pw_config_program(Some(&exe)).ok_or(NotUsed::NoPwConfig)?;
+    let mut sections = Vec::new();
+    for name in SECTIONS {
+        sections.push((
+            name.to_string(),
+            merged_section(&pw_config, name).map_err(NotUsed::Failed)?,
+        ));
+    }
+    let conf = compose_config(&sections, &p.socket).map_err(NotUsed::Failed)?;
     for d in [&runtime_dir.join(SOUND_DIR), &p.socket_dir, &p.state_dir] {
         own_dir(d).map_err(NotUsed::Failed)?;
     }
     write_new(&p.config, &conf).map_err(NotUsed::Failed)?;
-    let exe = pipewire_program(&user_processes())
-        .ok_or_else(|| NotUsed::Failed("the program pipewire was not found".into()))?;
     let (Some(exe), Some(config), Some(state)) =
         (exe.to_str(), p.config.to_str(), p.state_dir.to_str())
     else {
@@ -389,12 +846,13 @@ pub fn ensure_server(
 
 /// The lines of doctor for the sound server of the session; none when no sound server of this user is running. `systemd`: the bus of the user's
 /// systemd is in the runtime folder, so the server of Panpak can be started.
-pub fn lines(server: Option<Server>, systemd: bool) -> Vec<String> {
+pub fn lines(server: Option<Server>, systemd: bool, pw_config: bool) -> Vec<String> {
     let kl = "(THREAT-MODEL.md KL-30)";
     match server {
         None => Vec::new(),
         Some(Server::PulseAudio) => vec![format!("NOTE sound: the sound server is PulseAudio, not PipeWire: apps with audio use its socket, as with Flatpak, so they can change the volume and the output of other apps and make it load modules that run outside the sandbox, unless module loading is turned off there (allow-module-loading = no in the daemon.conf that PulseAudio reads, which also stops the programs that need it); doctor does not check this setting {kl}")],
         Some(Server::PipewirePulse { .. }) if !systemd => vec![format!("NOTE sound: Panpak cannot start its sound server here (the user's systemd is not on the bus): apps with audio use the sound socket of the session, so they can change the volume and the output of other apps and make pipewire-pulse load modules that run outside the sandbox {kl}")],
+        Some(Server::PipewirePulse { .. }) if !pw_config => vec![format!("NOTE sound: Panpak cannot start its sound server here: pw-config, the tool of PipeWire that reads the configuration of pipewire-pulse, is not installed ({PW_CONFIG_PACKAGES}): apps with audio use the sound socket of the session, so they can change the volume and the output of other apps and make pipewire-pulse load modules that run outside the sandbox {kl}")],
         Some(Server::PipewirePulse { version, .. }) => {
             if modules_closed(server) {
                 return vec![format!("OK   sound: apps with audio get a sound server of their own from Panpak, started with the first of them: they cannot change the volume or the output of other apps, or load modules into the sound server {kl}")];
@@ -418,8 +876,12 @@ pub fn doctor_lines() -> Vec<String> {
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
         .is_some_and(|rt| rt.join("bus").exists());
-    lines(find_server(), systemd)
+    lines(find_server(), systemd, pw_config_here().is_some())
 }
+
+/// Where `pw-config` is, for the line of doctor when it is missing.
+pub const PW_CONFIG_PACKAGES: &str =
+    "Fedora: pipewire-utils; Debian and Ubuntu: pipewire-bin; openSUSE: pipewire-tools; Arch: pipewire";
 
 /// The line of doctor for an app whose last start used the socket of the session because the server of Panpak did not answer; `reason` is the
 /// text of the note, cleaned by the caller.
@@ -465,34 +927,38 @@ mod tests {
 
     #[test]
     fn doctor_says_ok_only_where_the_server_of_panpak_closes_module_loading() {
-        assert!(lines(None, true).is_empty());
-        let new = lines(pw(Some(1611)), true);
+        assert!(lines(None, true, true).is_empty());
+        let new = lines(pw(Some(1611)), true, true);
         assert_eq!(new.len(), 1);
         assert!(
             new[0].starts_with("OK   sound:") && new[0].contains("KL-30"),
             "{}",
             new[0]
         );
-        let first = lines(pw(Some(PIPEWIRE_MODULE_SWITCH)), true);
+        let first = lines(pw(Some(PIPEWIRE_MODULE_SWITCH)), true, true);
         // The LADSPA route needs module loading, which the server of Panpak closes: no line for it.
         assert_eq!(first.len(), 1);
         assert!(first[0].starts_with("OK "));
-        let old = lines(pw(Some(1005)), true);
+        let old = lines(pw(Some(1005)), true, true);
         assert_eq!(old.len(), 2);
         assert!(
             old[0].starts_with("NOTE sound:") && old[0].contains("PipeWire 1.0.5 has no setting")
         );
         assert!(old[1].contains("PipeWire 1.0.5 is below 1.6.3"));
-        let unknown = lines(pw(None), true);
+        let unknown = lines(pw(None), true, true);
         assert_eq!(unknown.len(), 1);
         assert!(unknown[0].contains("could not read the version"));
-        let no_systemd = lines(pw(Some(1611)), false);
+        let no_systemd = lines(pw(Some(1611)), false, true);
         assert_eq!(no_systemd.len(), 1);
         assert!(no_systemd[0].contains("cannot start its sound server"));
-        let pa = lines(Some(Server::PulseAudio), true);
+        let pa = lines(Some(Server::PulseAudio), true, true);
         assert_eq!(pa.len(), 1);
         assert!(pa[0].contains("PulseAudio") && pa[0].contains("allow-module-loading = no"));
-        for l in [old, unknown, no_systemd, pa].concat() {
+        let no_tool = lines(pw(Some(1611)), true, false);
+        assert_eq!(no_tool.len(), 1);
+        assert!(no_tool[0].contains("pw-config") && no_tool[0].contains(PW_CONFIG_PACKAGES));
+        assert!(lines(None, true, false).is_empty());
+        for l in [old, unknown, no_systemd, pa, no_tool].concat() {
             assert!(l.starts_with("NOTE "), "{l}");
         }
     }
@@ -521,22 +987,163 @@ mod tests {
     }
 
     #[test]
-    fn the_configuration_has_one_restricted_address_no_commands_and_no_module_loading() {
-        let c = config_text(Path::new("/run/user/1000/panpak-sound/socket/native")).unwrap();
-        assert!(c.contains(r#"server.address = [ { address = "unix:/run/user/1000/panpak-sound/socket/native" client.access = "restricted" } ]"#));
-        assert!(c.contains("pulse.cmd = [ ]"));
-        assert!(c.contains("pulse.allow-module-loading = false"));
-        assert!(c.contains(r#"server.dbus-name = """#));
-        assert_eq!(c.matches("address").count(), 2, "one address only");
+    fn the_reader_takes_what_pw_config_prints_and_refuses_the_rest() {
+        let v = parse_json("{\n  \"a\": [ 1, -2.5e3, true, false, null ],\n  \"b\": \"x\\\"\\u00e8\\ud83d\\ude00\\n\",\n  \"c\": { }\n}\n").unwrap();
+        let Json::Obj(o) = &v else { panic!() };
+        assert_eq!(o[0].0, "a");
+        assert_eq!(o[1].1, Json::Str("x\"\u{e8}\u{1f600}\n".into()));
+        assert_eq!(
+            parse_json(&v.text()).unwrap(),
+            v,
+            "what it writes it reads back"
+        );
+        let deep = format!(
+            "{}{}",
+            "[".repeat(JSON_DEPTH + 2),
+            "]".repeat(JSON_DEPTH + 2)
+        );
+        for bad in [
+            "",
+            "{",
+            "[1,]",
+            "{\"a\" 1}",
+            "\"a",
+            "\"\u{1}\"",
+            "{} x",
+            "nul",
+            "{a: 1}",
+            deep.as_str(),
+        ] {
+            assert!(parse_json(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    /// The sections as pw-config printed them on Fedora 45 (2026-12-20), with what a user file can add.
+    fn sections(user: bool) -> Vec<(String, Json)> {
+        let mut modules = r#"[ { "name": "libpipewire-module-rt", "args": { "nice.level": -11, "rtportal.enabled": false }, "flags": [ "ifexists", "nofail" ] },
+            { "name": "libpipewire-module-protocol-native" }, { "name": "libpipewire-module-client-node" },
+            { "name": "libpipewire-module-adapter" }, { "name": "libpipewire-module-metadata" },
+            { "name": "libpipewire-module-protocol-pulse", "args": { } }"#.to_string();
+        let mut pulse = r#"{ "server.address": [ "unix:native" ]"#.to_string();
+        let mut rules = r#"[ { "matches": [ { "cpu.vm.name": "!null" } ], "actions": { "update-props": { "pulse.min.quantum": "1024/48000" } } }"#.to_string();
+        if user {
+            modules.push_str(r#", { "name": "libpipewire-module-protocol-pulse", "args": { "server.address": [ "unix:/tmp/x" ] } }, { "name": "libpipewire-module-zeroconf-discover" }"#);
+            pulse.push_str(r#", "pulse.allow-module-loading": true, "server.dbus-name": "org.pulseaudio.Server", "pulse.min.quantum": "512/48000", "config.ext": "mine", "vm.overrides": { "server.address": [ "unix:/tmp/y" ], "pulse.min.req": "256/48000" }"#);
+            rules.push_str(r#", { "matches": [ { "a.b": null } ], "actions": { "update-props": { "pulse.allow-module-loading": true } } }"#);
+        }
+        modules.push(']');
+        pulse.push('}');
+        rules.push(']');
+        [
+            ("context.modules", modules),
+            ("pulse.properties", pulse),
+            ("pulse.properties.rules", rules),
+            ("pulse.rules", r#"[ { "matches": [ { "application.process.binary": "firefox" } ], "actions": { "quirks": [ "remove-capture-dont-move" ] } } ]"#.into()),
+            // A section that pw-config does not find comes out as an empty object.
+            ("stream.rules", "{}".into()),
+        ]
+        .into_iter()
+        .map(|(n, t)| (n.to_string(), parse_json(&t).unwrap()))
+        .collect()
+    }
+
+    /// The configuration as sections, read back.
+    fn read_back(conf: &str) -> Vec<(String, Json)> {
+        conf.lines()
+            .filter(|l| !l.starts_with('#'))
+            .map(|l| {
+                let (n, v) = l.split_once(" = ").unwrap();
+                (n.to_string(), parse_json(v).unwrap())
+            })
+            .collect()
+    }
+
+    fn field<'a>(o: &'a Json, k: &str) -> Option<&'a Json> {
+        match o {
+            Json::Obj(v) => v.iter().find(|(x, _)| x == k).map(|(_, v)| v),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn the_configuration_is_the_user_s_with_only_the_values_of_panpak_changed() {
+        let sock = Path::new("/run/user/1000/panpak-sound/socket/native");
+        let want_ours = ours(sock.to_str().unwrap());
+        for user in [false, true] {
+            let conf = compose_config(&sections(user), sock).unwrap();
+            let got = read_back(&conf);
+            let sec = |n: &str| {
+                got.iter()
+                    .find(|(x, _)| x == n)
+                    .map(|(_, v)| v.clone())
+                    .unwrap()
+            };
+            // The six modules, the first entry of each with its arguments; nothing the user added.
+            let Json::Arr(mods) = sec("context.modules") else {
+                panic!()
+            };
+            let names: Vec<_> = mods
+                .iter()
+                .map(|m| field(m, "name").unwrap().text())
+                .collect();
+            assert_eq!(names.len(), 6, "{names:?}");
+            assert_eq!(field(&mods[5], "args").unwrap(), &Json::Obj(vec![]));
+            assert_eq!(sec("context.exec"), Json::Arr(vec![]));
+            assert_eq!(sec("pulse.cmd"), Json::Arr(vec![]));
+            assert_eq!(sec("stream.rules"), Json::Arr(vec![]));
+            assert_eq!(sec("pulse.rules"), sections(user)[3].1);
+            let pulse = sec("pulse.properties");
+            for (k, v) in &want_ours {
+                assert_eq!(field(&pulse, k), Some(v), "{k}");
+            }
+            assert_eq!(field(&pulse, "config.ext"), None);
+            let Json::Arr(rules) = sec("pulse.properties.rules") else {
+                panic!()
+            };
+            let last = rules.last().unwrap();
+            assert_eq!(
+                field(field(last, "actions").unwrap(), "update-props").unwrap(),
+                &Json::Obj(want_ours.clone())
+            );
+            if user {
+                // The values of the user stay; only those of Panpak are taken out of what comes after them.
+                assert_eq!(
+                    field(&pulse, "pulse.min.quantum"),
+                    Some(&Json::Str("512/48000".into()))
+                );
+                let vm = field(&pulse, "vm.overrides").unwrap();
+                assert_eq!(field(vm, "server.address"), None);
+                assert_eq!(
+                    field(vm, "pulse.min.req"),
+                    Some(&Json::Str("256/48000".into()))
+                );
+                assert_eq!(
+                    rules.len(),
+                    3,
+                    "the two rules of the configuration, then the one of Panpak"
+                );
+            }
+        }
+        let mut no_pulse = sections(false);
+        no_pulse[0].1 =
+            parse_json(r#"[ { "name": "libpipewire-module-protocol-native" } ]"#).unwrap();
+        assert!(compose_config(&no_pulse, sock)
+            .unwrap_err()
+            .contains("protocol-pulse"));
         for bad in [
             "run/user/1000/s",
             "/run/user/1000/a b/s",
             "/run/user/1000/\"/s",
             "/run/user/1000/{x}/s",
         ] {
-            assert_eq!(config_text(Path::new(bad)), None, "{bad}");
+            assert!(
+                compose_config(&sections(false), Path::new(bad)).is_err(),
+                "{bad}"
+            );
         }
-        assert_eq!(config_text(&Path::new("/run").join("x".repeat(100))), None);
+        assert!(
+            compose_config(&sections(false), &Path::new("/run").join("x".repeat(100))).is_err()
+        );
     }
 
     #[test]

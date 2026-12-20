@@ -121,7 +121,7 @@ pub static ROWS: &[Row] = &[
     row("network-any", Level::Attention, "network-wireless-symbolic", "\u{21c4}", "Use the network",
         "Can use the network without limits.", ""),
     row("audio", Level::Attention, "audio-input-microphone-symbolic", "\u{266a}", "Play sound and use the microphone",
-        "It can use the sound system of your session: play sounds, record from the microphone, and capture what other apps are playing. It can also make the sound system add components that run outside the protection of Panpak and can use the network for it.", ""),
+        "It can use the sound system of your session: play sounds, record from the microphone, and capture what other apps are playing. It can also change the volume and the output of other apps, and make the sound system add components that run outside the protection of Panpak and can use the network for it.", ""),
     row("folder-write", Level::Attention, "folder-symbolic", "\u{25a3}", "Read, change and delete the files in your {subject} folder",
         "The folder is the one of your user-dirs.dirs, not a copy.", ""),
     row("folder-read", Level::Attention, "folder-symbolic", "\u{25a3}", "Read the files in your {subject} folder",
@@ -186,6 +186,24 @@ pub const NO_VIEW_ALLOWED_TEXT: &str =
 /// The line under the summary of that package: what Panpak still does there, in words that the measures hold (THREAT-MODEL.md KL-4).
 pub const NO_VIEW_LINE: &str =
     "Panpak still limits direct access to your home folder, but the app can reach other programs on this computer.";
+
+/// The explanation of `audio` where the app has the sound server of Panpak with module loading off (`Sound::Contained`); the row has the
+/// one of the socket of the session (`Sound::Session`).
+pub const AUDIO_CONTAINED: &str = "It can use the sound system of your session: play sounds, record from the microphone, and capture what other apps are playing.";
+/// The same where the clients of the server of Panpak can still make it load modules (`Sound::ModulesOpen`, PipeWire below 1.1.81).
+pub const AUDIO_MODULES_OPEN: &str = "It can use the sound system of your session: play sounds, record from the microphone, and capture what other apps are playing. It can also make the sound system add components that run outside the protection of Panpak and can use the network for it.";
+
+/// The explanation of the row of `audio` for what the app gets on this system (`Enforced::sound_here`).
+pub fn set_audio_detail(lang: Option<&Catalog>, items: &mut [Item], enf: Enforced) {
+    use crate::soundserver::Sound;
+    for it in items.iter_mut().filter(|i| i.id == "audio") {
+        it.detail = match enf.sound_here() {
+            Sound::Contained => tr_in(lang, AUDIO_CONTAINED).into_owned(),
+            Sound::ModulesOpen => tr_in(lang, AUDIO_MODULES_OPEN).into_owned(),
+            Sound::Session => continue,
+        };
+    }
+}
 
 /// A permission a package asks for, ready to show.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -662,9 +680,9 @@ pub struct Enforced {
     pub abi: Option<landlock::ABI>,
     /// The kernel can install a seccomp filter; without it apps do not start (PANPAK-E3002).
     pub seccomp: bool,
-    /// The apps with `audio` get the sound server of Panpak, which keeps them from the streams of other programs and from module loading
-    /// (`soundserver::sound_contained`, PANPAK-FORMAT.md §9.1).
-    pub sound: bool,
+    /// What the apps with `audio` get in the isolated view: the sound server of Panpak, which keeps them from the streams of other programs
+    /// and, where it can, from module loading, or the socket of the session (`soundserver::sound_state`, PANPAK-FORMAT.md §9.2).
+    pub sound: crate::soundserver::Sound,
 }
 
 /// What this system takes away from the isolation that the permissions describe, the first case that holds.
@@ -687,7 +705,7 @@ impl Enforced {
             view: crate::view_status().usable(),
             abi: crate::detect_abi().ok(),
             seccomp: crate::seccomp::kernel_supports(),
-            sound: crate::soundserver::sound_contained(
+            sound: crate::soundserver::sound_state(
                 std::env::var_os("XDG_RUNTIME_DIR")
                     .map(std::path::PathBuf::from)
                     .filter(|p| p.is_absolute())
@@ -703,6 +721,14 @@ impl Enforced {
             _ if !self.view => SystemLimit::NoView,
             Some(a) if a < landlock::ABI::V6 => SystemLimit::FewerProtections,
             Some(_) => SystemLimit::None,
+        }
+    }
+    /// What an app with `audio` gets: without the isolated view, the socket of the session.
+    pub fn sound_here(self) -> crate::soundserver::Sound {
+        if self.view {
+            self.sound
+        } else {
+            crate::soundserver::Sound::Session
         }
     }
     /// Abstract Unix sockets outside the sandbox cannot be reached (Landlock V6 scope; `x11 = true` turns it off).
@@ -769,7 +795,7 @@ pub fn cannot(lang: Option<&Catalog>, man: &Manifest, enf: Enforced) -> Vec<Stri
     // The sound socket of the session lets a client change the volume and the output of other programs and make the sound server, outside the
     // sandbox, load modules that can use the network; the sound server of Panpak closes both where it turns module loading off (`Enforced::sound`,
     // THREAT-MODEL.md KL-30). The native socket of PipeWire lets a client change the streams of other programs too.
-    let sound_network = pulse && !enf.sound;
+    let sound_network = pulse && enf.sound != crate::soundserver::Sound::Contained;
     let sound_control = sound_network || pipewire;
     // In the view the path sockets that the app does not list are not there; with the abstract sockets closed by the Landlock scope too, the
     // session bus, the X server and the agents are out of reach.
@@ -1013,6 +1039,8 @@ pub fn msgids() -> Vec<&'static str> {
         NO_VIEW_LINE,
         NO_VIEW_ROW.text,
         NO_VIEW_ALLOWED_TEXT,
+        AUDIO_CONTAINED,
+        AUDIO_MODULES_OPEN,
         "The app can read and change the files in {folders}.",
         "The app can read the files in {folders}.",
         "It asks for nothing beyond its own private folders.",
@@ -1059,8 +1087,35 @@ mod tests {
         view: true,
         abi: Some(landlock::ABI::V9),
         seccomp: true,
-        sound: true,
+        sound: crate::soundserver::Sound::Contained,
     };
+
+    #[test]
+    fn the_explanation_of_audio_says_what_the_app_gets_on_this_system() {
+        use crate::soundserver::Sound;
+        let m = man("[permissions]\naudio=true\n");
+        let detail = |enf: Enforced| {
+            let mut its = items_with(None, &m, false);
+            set_audio_detail(None, &mut its, enf);
+            its.iter().find(|i| i.id == "audio").unwrap().detail.clone()
+        };
+        let volume = "change the volume and the output of other apps";
+        let modules = "add components that run outside the protection of Panpak";
+        let contained = detail(ALL);
+        assert_eq!(contained, AUDIO_CONTAINED);
+        assert!(!contained.contains(volume) && !contained.contains(modules));
+        let open = detail(Enforced { sound: Sound::ModulesOpen, ..ALL });
+        assert!(!open.contains(volume) && open.contains(modules), "{open}");
+        let session = detail(Enforced { sound: Sound::Session, ..ALL });
+        assert!(session.contains(volume) && session.contains(modules), "{session}");
+        // Without the isolated view the app has the socket of the session, whatever the server of the session.
+        assert_eq!(detail(Enforced { view: false, ..ALL }), session);
+        // In Italian too, from the catalog.
+        let it = i18n::catalogs().iter().find(|c| c.name == "it").unwrap();
+        let mut its = items_with(Some(it), &m, false);
+        set_audio_detail(Some(it), &mut its, ALL);
+        assert!(its.iter().find(|i| i.id == "audio").unwrap().detail.starts_with("Può usare il sistema audio"));
+    }
 
     fn man(extra: &str) -> Manifest {
         toml::from_str(&format!(
@@ -1110,7 +1165,7 @@ mod tests {
             view: false,
             abi: Some(landlock::ABI::V9),
             seccomp: true,
-            sound: true,
+            sound: crate::soundserver::Sound::Contained,
         };
         // Without the view a package that is not converted does not start, whatever it asks for; a converted one starts without isolation.
         assert!(summary(None, &its, no_view, false).starts_with("Does not start on this system"));
@@ -1308,7 +1363,7 @@ mod tests {
                 view: true,
                 abi: None,
                 seccomp: true,
-                sound: true,
+                sound: crate::soundserver::Sound::Contained,
             },
         );
         assert!(
@@ -1494,7 +1549,7 @@ mod tests {
             view,
             abi,
             seccomp,
-            sound: true,
+            sound: crate::soundserver::Sound::Contained,
         };
         let plain = items_in(
             None,
@@ -1686,7 +1741,7 @@ mod tests {
                 view: true,
                 abi: Some(ABI::V9),
                 seccomp: true,
-                sound: true,
+                sound: crate::soundserver::Sound::Contained,
             },
             true,
             0,
@@ -1781,7 +1836,7 @@ mod tests {
                 view,
                 abi,
                 seccomp: true,
-                sound: true,
+                sound: crate::soundserver::Sound::Contained,
             },
         )
     }
@@ -1849,7 +1904,7 @@ mod tests {
                 None,
                 &man(extra),
                 Enforced {
-                    sound: false,
+                    sound: crate::soundserver::Sound::ModulesOpen,
                     ..ALL
                 },
             )

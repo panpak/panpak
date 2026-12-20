@@ -8081,7 +8081,9 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
         .map(|vk| panpak_core::fingerprint(&vk))
         .unwrap_or_else(|_| "?".into());
     let (lang, style) = (panpak_core::i18n::current(), perm_style());
-    let items = perms::items_with(lang, &man, perms::documents_available());
+    let enf = perms::Enforced::detect();
+    let mut items = perms::items_with(lang, &man, perms::documents_available());
+    perms::set_audio_detail(lang, &mut items, enf);
     let under_t = under_t_without_view(&opened.footer.root, &opened.raw_index);
     // Only for an installed app: the person took it out of the menu with `panpak hide`.
     let menu_hidden = !given.is_file()
@@ -8116,7 +8118,7 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
             q(&man.app.name),
             q(&man.app.version),
             q(&fp),
-            q(perms::isolation_word(&items, perms::Enforced::detect(), panpak_core::outside::starts_without_view(&man, under_t))),
+            q(perms::isolation_word(&items, enf, panpak_core::outside::starts_without_view(&man, under_t))),
             perms::items_json(&items),
             unavailable.iter().map(|u| q(&u.lib)).collect::<Vec<_>>().join(","),
             not_working
@@ -8205,7 +8207,7 @@ fn cmd_inspect(arg: &str, json: bool) -> Result<()> {
         lang,
         style,
         &man,
-        perms::Enforced::detect(),
+        enf,
         perms::documents_available(),
         under_t,
         // The consent is the installed app's: a package file asks at its own start (PANPAK-FORMAT.md §7.9), so only `inspect <id>` uses it.

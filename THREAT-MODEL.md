@@ -1185,34 +1185,48 @@ Status of the project: pre-beta.
   no such mark.
 
   Since 2026-12 an app with `audio` in the view gets the sound server of Panpak instead of the socket of the session (PANPAK-FORMAT.md
-  §9.2): a second pipewire-pulse for the session, started by the runtime as a transient service of the user's systemd, with one socket
-  whose clients have the access `restricted`, no command of its own, and `pulse.allow-module-loading = false`. Nothing is written in the
-  configuration of PipeWire or of the user. Measured 2026-12-20 with that configuration started by hand, on Fedora Silverblue 45 (PipeWire
-  1.6.11, WirePlumber 0.5.19) and Ubuntu 24.04 (PipeWire 1.0.5, WirePlumber 0.4.17): the four operations above gave "Access denied" on
-  both, and the stream of another client could not be changed; playing and recording worked; the outputs, inputs and modules that other
-  programs list were the same before and after it started. Loading `module-tunnel-sink` was refused on 1.6.11 and accepted on 1.0.5, which
-  has no setting for module loading (it came with 1.1.81). MEASURE-OF-THE-RUNTIME
+  §9.2): a second pipewire-pulse for the session, started by the runtime as a transient service of the user's systemd. Its configuration
+  is the one of the user's pipewire-pulse as `pw-config` merges it (the shipped file and the folders `pipewire-pulse.conf.d`), so the
+  quantum, the latency and the rules for the apps are the same, with only what keeps its clients apart changed: one socket whose clients
+  have the access `restricted`, no name on the bus, and `pulse.allow-module-loading = false`, set last so that a file of the user cannot
+  change them. `pulse.cmd`, `context.exec` and the modules beyond the six of the shipped file are left out: they run in the server of the
+  session. Nothing is written in the configuration of PipeWire or of the user. Measured 2026-12-20 with a configuration made that way by
+  hand from the output of `pw-config`, on Fedora Silverblue 45 (PipeWire 1.6.11, WirePlumber 0.5.19), Ubuntu 24.04 (PipeWire 1.0.5,
+  WirePlumber 0.4.17) and Ubuntu 26.04 (PipeWire 1.6.2, WirePlumber 0.5.13): the same stream had the same quantum, latency and buffer
+  sizes on the socket of the session and on that server, at the default latency and at 20 ms, and the server used as much CPU time as the
+  server of the session for it; changing the volume of another program was refused on all three; loading a module was refused on 1.6.11
+  and 1.6.2 and accepted on 1.0.5, which has no setting for module loading (it came with 1.1.81). With a file of the user that set the
+  address, module loading, the name on the bus, `vm.overrides`, a rule, a `pulse.cmd` and a `context.exec`, the server had only its own
+  socket and none of the user's, ran neither command, and kept the refusals, while a quantum that the file set was kept, as the server of
+  the session keeps it. MEASURE-OF-THE-RUNTIME
   What stays:
   - below PipeWire 1.1.81 (Ubuntu 24.04 has 1.0.5) the clients of the server of Panpak can still make it load modules, with what they can
-    do above; with PulseAudio, or when the user's systemd is not on the bus, the app has the socket of the session;
+    do above; with PulseAudio, when the user's systemd is not on the bus, or when `pw-config` is not installed, the app has the socket of
+    the session. `pw-config` came with PipeWire 0.3.70; Debian, Ubuntu, Arch and openSUSE install it with PipeWire, Fedora ships it in
+    `pipewire-utils`, which `pipewire-pulseaudio` does not pull in (read in the package lists, 2026-12-20);
   - a start whose server does not answer within a second has the socket of the session, so the app can again change other programs and
     load modules until a later start has the server;
+  - an app that keeps its connection open does not always find the server again after a crash: Chromium did not, and it did not with the
+    server of the session either (measured 2026-12-20); an app that connects again does;
   - the server of Panpak is shared by the apps with `audio`: what one client can do to the streams of another is what `restricted` allows,
     read access;
   - recording from the microphone and from what other apps play is unchanged (the row of `audio` says so), and the server of Panpak runs
     the same code as the server of the session, so a fault in it is the same surface as before.
 
-  The row of `audio` says that the app can make the sound system add components that run outside the protection of Panpak and use the
-  network for it. The list of what an app cannot do keeps "It cannot use the internet or the network." and "It cannot control your other
+  The explanation of `audio` that `install` and `inspect` show follows what the app gets there: with the socket of the session it says
+  that the app can also change the volume and the output of other apps and make the sound system add components that run outside the
+  protection of Panpak and use the network for it; with the server of Panpak and module loading open, only the second; with module loading
+  off, neither. The list of what an app cannot do keeps "It cannot use the internet or the network." and "It cannot control your other
   apps or the services of your desktop." for an app with `audio` only where the server of Panpak turns module loading off: pipewire-pulse
-  from 1.1.81, read from the name of the libpipewire that the PipeWire processes of the user load, and the bus of the user's systemd, seen when `install` or `inspect` runs (a
-  start can still fall back, as above). `panpak doctor` names the sound server of the session (a process `pipewire-pulse` or `pulseaudio` of
-  the user, or `pipewire-pulse.socket` listening in the user's systemd, which it asks without starting anything): an OK line where the server of Panpak closes module loading; a NOTE where its clients can still load modules (PipeWire
-  below 1.1.81, or a version that cannot be read), where the apps have the socket of the session (PulseAudio, no user systemd), and for each
-  app whose last start fell back, with the reason. Doctor does not read the configuration of the server of the session. Where module
-  loading stays open and PipeWire is below 1.6.3 it adds that the LADSPA route may be open, since a fix carried by a distribution cannot be
-  seen from the version, which comes from the libpipewire loaded by any PipeWire process of the user. When none of these is there, doctor
-  says nothing about the sound server.
+  from 1.1.81, read from the name of the libpipewire that the PipeWire processes of the user load, `pw-config`, and the bus of the user's
+  systemd, seen when `install` or `inspect` runs (a start can still fall back, as above). `panpak doctor` names the sound server of the
+  session (a process `pipewire-pulse` or `pulseaudio` of the user, or `pipewire-pulse.socket` listening in the user's systemd, which it
+  asks without starting anything): an OK line where the server of Panpak closes module loading; a NOTE where its clients can still load
+  modules (PipeWire below 1.1.81, or a version that cannot be read), where the apps have the socket of the session (PulseAudio, no user
+  systemd, no `pw-config`, with the packages that hold it), and for each app whose last start fell back, with the reason. Doctor does not
+  read the configuration of the server of the session. Where module loading stays open and PipeWire is below 1.6.3 it adds that the
+  LADSPA route may be open, since a fix carried by a distribution cannot be seen from the version, which comes from the libpipewire loaded
+  by any PipeWire process of the user. When none of these is there, doctor says nothing about the sound server.
 
   To turn module loading off on the host, for pipewire-pulse a drop-in file such as
   `~/.config/pipewire/pipewire-pulse.conf.d/no-module-loading.conf` (or the same name under `/etc/pipewire/pipewire-pulse.conf.d/` for

@@ -4,18 +4,25 @@
 
 - **Apps with `audio` get a sound server of Panpak** (PANPAK-FORMAT.md §9.2, THREAT-MODEL.md KL-30). Where the sound server of the session is
   pipewire-pulse, an app with `audio` in the view no longer has its socket: the first such app starts a second pipewire-pulse for the
-  session, as the transient service `panpak-sound.service` of the user's systemd (restarted after a failure, at most five times a minute),
-  whose one socket gives its clients the access `restricted`, as for a Flatpak app, with no command of its own and with module loading
-  off from PipeWire 1.1.81. The app can no longer change the volume or the output of other programs and, from 1.1.81, can no longer make
-  the sound server load modules (with a tunnel, the server reached the network for an app without network). Only the folder of its
-  socket is in the view, read-only; its configuration and pid file are in another folder of the runtime folder. Nothing is written in the
-  configuration of PipeWire or of the user. A start whose server does not answer within a second has the socket of the session, as before.
-  - The description of `audio` now reads: "It can also make the sound system add components that run outside the protection of Panpak and
-    can use the network for it." With `audio`, "It cannot use the internet or the network." and "It cannot control your other apps or the
-    services of your desktop." are shown only where the server of Panpak turns module loading off.
+  session, as the transient service `panpak-sound.service` of the user's systemd (restarted after a failure, at most five times a minute).
+  It has the configuration of the user's pipewire-pulse, as `pw-config` merges it, so quantum, latency and rules are the same; only its
+  one socket, which gives its clients the access `restricted` as for a Flatpak app, its name on the bus and module loading (off from
+  PipeWire 1.1.81) differ, and it runs none of the commands and extra modules of that configuration. The app can no longer change the
+  volume or the output of other programs and, from 1.1.81, can no longer make the sound server load modules (with a tunnel, the server
+  reached the network for an app without network). Only the folder of its socket is in the view, read-only; its configuration and pid
+  file are in another folder of the runtime folder. Nothing is written in the configuration of PipeWire or of the user. A start whose
+  server does not answer within a second has the socket of the session, as before; so does a system without `pw-config` (PipeWire before
+  0.3.70, or Fedora without `pipewire-utils`).
+  - The runtime knew pipewire-pulse only by its running process, which on Fedora waits for its first client, so the first app after login
+    had the socket of the session. It now also asks the user's systemd whether `pipewire-pulse.socket` is listening, and starts nothing.
+  - The description of `audio` follows what the app gets: with the socket of the session it says that the app can also change the volume
+    and the output of other apps and make the sound system add components that run outside the protection of Panpak and use the network
+    for it; with the server of Panpak and module loading open, only the second; with module loading off, neither. With `audio`, "It cannot
+    use the internet or the network." and "It cannot control your other apps or the services of your desktop." are shown only where the
+    server of Panpak turns module loading off.
   - `doctor`: an OK line where the server of Panpak closes module loading; a NOTE below PipeWire 1.1.81, with PulseAudio, without the
-    user's systemd, and for an app whose last start had the socket of the session. The LADSPA note of CVE-2026-5674 stays only where module
-    loading stays open.
+    user's systemd, without `pw-config` (with the packages that hold it), and for an app whose last start had the socket of the session.
+    The LADSPA note of CVE-2026-5674 stays only where module loading stays open.
 
 - **A Qt app built from source with `x11` has the X11 plugin.** `collect` took only the Wayland platform plugins, so a Qt app with
   `permissions.x11` that ended up on X11 aborted (qBittorrent with `QT_QPA_PLATFORM=xcb`, 2026-12-19). With `x11` it now takes `libqxcb.so`

@@ -210,7 +210,7 @@ below is printed by `panpak permissions --markdown`, and a test fails when it is
 | \[!\] Attention | Accept connections from the network on the ports *x* | Other computers can connect to this app on these TCP ports. |
 | \[!\] Attention | Other network traffic, such as UDP, is not limited. |  |
 | \[!\] Attention | Use the network | Can use the network without limits. |
-| \[!\] Attention | Play sound and use the microphone | It can use the sound system of your session: play sounds, record from the microphone, and capture what other apps are playing. It can also make the sound system add components that run outside the protection of Panpak and can use the network for it. |
+| \[!\] Attention | Play sound and use the microphone | It can use the sound system of your session: play sounds, record from the microphone, and capture what other apps are playing. It can also change the volume and the output of other apps, and make the sound system add components that run outside the protection of Panpak and can use the network for it. |
 | \[!\] Attention | Read, change and delete the files in your *x* folder | The folder is the one of your user-dirs.dirs, not a copy. |
 | \[!\] Attention | Read the files in your *x* folder | The folder is the one of your user-dirs.dirs. The app cannot change it. |
 | \[!\] Attention | Read, change and delete *x* in your home folder | A place in your home folder that belongs to you, not to the app, is open to it for reading and writing. |
@@ -230,6 +230,10 @@ below is printed by `panpak permissions --markdown`, and a test fails when it is
 | \[ \] Normal | Put an icon in the notification area | It can show an icon and a menu there, and it sees which icons are there. |
 | \[ \] Normal | Be controlled by the media keys | The shell of your desktop and the media keys of your keyboard can play, pause and skip in it. |
 <!-- permissions:end -->
+
+The row of sound is the one of the socket of the session. Where Panpak gives the app a sound server of its own (pipewire-pulse with
+`pw-config` and the user's systemd), `install` and `inspect` show a shorter explanation: the app cannot change the volume or the output of
+other apps, and from PipeWire 1.1.81 it cannot make the sound system add components (PANPAK-FORMAT.md §9.2).
 
 A new language is a file `po/<language>.po`: no code changes. A sentence without a translation is shown in English.
 
