@@ -2817,7 +2817,7 @@ not the socket of the session:
   the view shows the folder of the socket all the same, where the socket appears when the server answers, and the runtime says so on the
   standard error. One process of the runtime a session keeps starting the server for about a minute; if it does not answer by then, each
   app that started meanwhile gets a notification of the desktop that it has no sound and that a new start tries again, and `panpak doctor`
-  shows it for the app until the server answers; when the server answers, the list of those apps and their notes go. When the folder itself cannot be made, the app has no sound at all for that start, and
+  shows it for the app until its next start; when the server answers before the process gives up, the list of those apps and their notes go. When the folder itself cannot be made, the app has no sound at all for that start, and
   the user is told the same way.
 
 The server of Panpak talks only to the PipeWire daemon of the session, through its socket `pipewire-0` (where the user's systemd starts the

@@ -1880,6 +1880,7 @@ mod tests {
             |e| matches!(e, NotUsed::Failed(w) if w.contains("the bus of the user's systemd")),
             ensure_server(d.as_path(), || Ok(pw(Some(1611)))),
         );
+        std::env::remove_var("PANPAK_TEST_TOOLS_DIR");
     }
 
     #[test]
@@ -1917,6 +1918,7 @@ mod tests {
             |e| matches!(e, NotUsed::Failed(_)),
             ensure_server(d.as_path(), server),
         );
+        std::env::remove_var("PANPAK_TEST_TOOLS_DIR");
         let mode = std::os::unix::fs::PermissionsExt::mode(
             &std::fs::metadata(p.state_dir.join(STARTING_LOCK))
                 .unwrap()
