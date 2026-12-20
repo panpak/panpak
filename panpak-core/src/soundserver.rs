@@ -1044,26 +1044,28 @@ pub fn hardening(installed: &[(String, crate::dbus::Value)]) -> Vec<(String, cra
 /// systemd is in the runtime folder, so the server of Panpak can be started.
 pub fn lines(server: Option<Server>, systemd: bool, pw_config: bool) -> Vec<String> {
     let kl = "(THREAT-MODEL.md KL-30)";
-    match server {
-        None => Vec::new(),
-        Some(Server::PulseAudio) => vec![format!("NOTE sound: the sound server is PulseAudio, not PipeWire: apps with audio use its socket, as with Flatpak, so they can change the volume and the output of other apps and make it load modules that run outside the sandbox, unless module loading is turned off there (allow-module-loading = no in the daemon.conf that PulseAudio reads, which also stops the programs that need it); doctor does not check this setting {kl}")],
-        Some(Server::PipewirePulse { .. }) if !systemd => vec![format!("NOTE sound: Panpak cannot start its sound server here (the user's systemd is not on the bus): apps with audio use the sound socket of the session, so they can change the volume and the output of other apps and make pipewire-pulse load modules that run outside the sandbox {kl}")],
-        Some(Server::PipewirePulse { .. }) if !pw_config => vec![format!("NOTE sound: Panpak cannot start its sound server here: pw-config, the tool of PipeWire that reads the configuration of pipewire-pulse, is not installed ({PW_CONFIG_PACKAGES}): apps with audio use the sound socket of the session, so they can change the volume and the output of other apps and make pipewire-pulse load modules that run outside the sandbox {kl}")],
-        Some(Server::PipewirePulse { version, .. }) => {
-            if modules_closed(server) {
-                return vec![format!("OK   sound: apps with audio share a sound server of Panpak, started by the first of them: they cannot change the volume or the output of other apps or make it load modules, but they can stop the sound of other apps {kl}")];
-            }
-            let first = match version {
-                Some(code) => format!("NOTE sound: apps with audio get a sound server of their own from Panpak, so they cannot change the volume or the output of other apps, but PipeWire {} has no setting to stop module loading (it came with 1.2), so they can make it load modules that run outside the sandbox {kl}", version_text(code)),
-                None => format!("NOTE sound: apps with audio get a sound server of their own from Panpak, so they cannot change the volume or the output of other apps; Panpak could not read the version of PipeWire, so they may still be able to make it load modules that run outside the sandbox {kl}"),
-            };
-            let mut out = vec![first];
-            if let Some(code) = version.filter(|c| *c < PIPEWIRE_LADSPA_LIMIT) {
-                out.push(format!("NOTE sound server: PipeWire {} is below 1.6.3: the LADSPA route of CVE-2026-5674 may be open, unless the package of your distribution carries the fix", version_text(code)));
-            }
-            out
-        }
+    let version = match server {
+        None => return Vec::new(),
+        Some(Server::PulseAudio) => return vec![format!("NOTE sound: the sound server is PulseAudio, not PipeWire: apps with audio use its socket, as with Flatpak, so they can change the volume and the output of other apps and make it load modules that run outside the sandbox, unless module loading is turned off there (allow-module-loading = no in the daemon.conf that PulseAudio reads, which also stops the programs that need it); doctor does not check this setting {kl}")],
+        Some(Server::PipewirePulse { version }) => version,
+    };
+    let mut out = if !systemd {
+        vec![format!("NOTE sound: Panpak cannot start its sound server here (the user's systemd is not on the bus): apps with audio use the sound socket of the session, so they can change the volume and the output of other apps and make pipewire-pulse load modules that run outside the sandbox {kl}")]
+    } else if !pw_config {
+        vec![format!("NOTE sound: Panpak cannot start its sound server here: pw-config, the tool of PipeWire that reads the configuration of pipewire-pulse, is not installed ({PW_CONFIG_PACKAGES}): apps with audio use the sound socket of the session, so they can change the volume and the output of other apps and make pipewire-pulse load modules that run outside the sandbox {kl}")]
+    } else if modules_closed(server) {
+        return vec![format!("OK   sound: apps with audio share a sound server of Panpak, started by the first of them: they cannot change the volume or the output of other apps or make it load modules, but they can stop the sound of other apps {kl}")];
+    } else {
+        vec![match version {
+            Some(code) => format!("NOTE sound: apps with audio share a sound server of Panpak, but PipeWire {} cannot turn off module loading (that came with 1.1.81): they can make it load modules that run outside the sandbox and use the network for them, and an app with network access can get full control of the sound of other apps through them {kl}", version_text(code)),
+            None => format!("NOTE sound: apps with audio share a sound server of Panpak, but Panpak could not read the version of PipeWire: they may be able to make it load modules that run outside the sandbox and use the network for them, and an app with network access could get full control of the sound of other apps through them {kl}"),
+        }]
+    };
+    // Module loading stays open on the socket of the session too, so the LADSPA route holds wherever the server of Panpak does not close it.
+    if let Some(code) = version.filter(|c| *c < PIPEWIRE_LADSPA_LIMIT) {
+        out.push(format!("NOTE sound server: PipeWire {} is below 1.6.3: the LADSPA route of CVE-2026-5674 may be open, unless the package of your distribution carries the fix", version_text(code)));
     }
+    out
 }
 
 /// The lines of doctor for the sound server of this session.
@@ -1138,7 +1140,11 @@ mod tests {
         let old = lines(pw(Some(1005)), true, true);
         assert_eq!(old.len(), 2);
         assert!(
-            old[0].starts_with("NOTE sound:") && old[0].contains("PipeWire 1.0.5 has no setting")
+            old[0].starts_with("NOTE sound:")
+                && old[0].contains("PipeWire 1.0.5 cannot turn off module loading")
+                && old[0].contains("full control of the sound of other apps"),
+            "{}",
+            old[0]
         );
         assert!(old[1].contains("PipeWire 1.0.5 is below 1.6.3"));
         let unknown = lines(pw(None), true, true);
@@ -1147,6 +1153,12 @@ mod tests {
         let no_systemd = lines(pw(Some(1611)), false, true);
         assert_eq!(no_systemd.len(), 1);
         assert!(no_systemd[0].contains("cannot start its sound server"));
+        // The socket of the session keeps module loading open: below 1.6.3 the LADSPA line comes with it.
+        for (sd, pc) in [(false, true), (true, false)] {
+            let l = lines(pw(Some(1005)), sd, pc);
+            assert_eq!(l.len(), 2, "{l:?}");
+            assert!(l[1].contains("PipeWire 1.0.5 is below 1.6.3"));
+        }
         let pa = lines(Some(Server::PulseAudio), true, true);
         assert_eq!(pa.len(), 1);
         assert!(pa[0].contains("PulseAudio") && pa[0].contains("allow-module-loading = no"));
