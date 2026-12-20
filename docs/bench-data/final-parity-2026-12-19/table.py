@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """Counts and table of the final parity measure from results.jsonl (python3 -I table.py)."""
 import json
 import os
