@@ -5477,9 +5477,10 @@ fn start_host_check(man: &panpak_core::Manifest, forced: bool) -> Result<()> {
 
 /// Set up the way to open addresses from the view: the socket and the server (outer side), the stub
 /// as `xdg-open` and its relatives (links first in `PATH`, and over the system's own `xdg-open`, so
-/// that a full path is covered too), `BROWSER`, and a private `mimeapps.list` for GIO. Needs the
-/// real `xdg-open` in the `PATH` of this process and a plain runtime folder; otherwise nothing is set
-/// up and the view has no `xdg-open` that works. Failures only turn the channel off.
+/// that a full path is covered too), `BROWSER`, and a private `mimeapps.list` for GIO. Needs
+/// `xdg-open` of the system (`hostprog`), a `PATH` (the one of the view is made from it) and a plain
+/// runtime folder; otherwise nothing is set up and the view has no `xdg-open` that works. Failures
+/// only turn the channel off.
 fn open_channel(
     ctx: &ViewStart,
     cmd: &mut Command,

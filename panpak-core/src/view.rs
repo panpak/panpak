@@ -410,7 +410,27 @@ fn runtime_cache_dir() -> Option<PathBuf> {
 pub fn view_status() -> ViewStatus {
     match bwrap() {
         Some(b) => view_status_at(&b, runtime_cache_dir().as_deref()),
+        None => no_bwrap(),
+    }
+}
+
+/// No `bwrap` passed the checks of `hostprog`: missing, or there and refused (then installing it again would not help).
+fn no_bwrap() -> ViewStatus {
+    match crate::hostprog::refused("bwrap") {
+        Some(p) => ViewStatus::Unusable(ViewProblem::Failed(refused_text(&p))),
         None => ViewStatus::Unusable(ViewProblem::Missing),
+    }
+}
+
+/// Why a `bwrap` of the system is not run: others can change it, or it (or a folder on its way) does not belong to root.
+fn refused_text(p: &Path) -> String {
+    if fs::metadata(p).is_ok_and(|m| m.mode() & 0o022 != 0) {
+        format!("{} is writable by others", p.display())
+    } else {
+        format!(
+            "{} or a folder on its way does not belong to root, or others can change it",
+            p.display()
+        )
     }
 }
 
@@ -419,7 +439,7 @@ pub fn view_status() -> ViewStatus {
 pub fn view_status_fresh() -> ViewStatus {
     match bwrap() {
         Some(b) => view_status_in(&b, runtime_cache_dir().as_deref(), Path::new("/"), false),
-        None => ViewStatus::Unusable(ViewProblem::Missing),
+        None => no_bwrap(),
     }
 }
 
@@ -826,6 +846,23 @@ mod tests {
             view_status_at(&b, None),
             ViewStatus::Unusable(ViewProblem::Failed(_))
         ));
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_refused_bwrap_says_why_and_is_not_called_missing() {
+        let d = temp("refused");
+        let b = fake_bwrap(&d, "exit 0");
+        fs::set_permissions(&b, fs::Permissions::from_mode(0o777)).unwrap();
+        assert_eq!(
+            refused_text(&b),
+            format!("{} is writable by others", b.display())
+        );
+        fs::set_permissions(&b, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(refused_text(&b).ends_with("does not belong to root, or others can change it"));
+        // A program of the system that passes the checks is not called refused.
+        assert_eq!(crate::hostprog::refused("sh"), None);
+        assert_eq!(crate::hostprog::refused("no-such-program-here"), None);
         fs::remove_dir_all(&d).unwrap();
     }
 

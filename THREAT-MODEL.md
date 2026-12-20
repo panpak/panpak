@@ -463,7 +463,12 @@ the stub, the second only with Landlock V9); the paths of a recorded environment
   belong to root and that others cannot write (a folder that others can write is accepted with the sticky bit, as `/nix/store`, where they
   cannot remove or rename a file of root). Never from `PATH`, from the program of a running process or from a folder of the user: an app
   that can write the hidden folders of the home could put a program in `~/.local/bin` or make a process of its own look like the one
-  Panpak looks for, and Panpak would run it outside the sandbox. A program that is not found this way is not run, and the message names it.
+  Panpak looks for, and Panpak would run it outside the sandbox. A program that is not found this way is not run. Where its absence
+  changes what Panpak does (bubblewrap, `xdg-dbus-proxy`, `pipewire`, `pw-config`, `xdg-open`, the programs of the builds), the message or
+  `panpak doctor` names it; where it only skips a step (`update-desktop-database`, `gsettings`, `ldconfig`, `lpstat`, `systemctl`, the
+  notifications of `remove`), nothing is said. A `bwrap` that is there and refused is named as refused, not as missing.
+  Each search reads the metadata of the file and of every folder on its way: measured 2026-12-20, 8 to 13 µs for one, warm (Ryzen 7
+  7735HS); a start of an app in the view makes about seven (`bwrap`, `xdg-dbus-proxy`, `gsettings`, `xdg-open`, `systemctl`), under 0.1 ms.
   A program installed elsewhere (in `/usr/local/bin`, by Homebrew in `/home/linuxbrew`, in `~/.nix-profile`) is not used.
 - **Not covered.** The programs of Panpak itself (`panpak` and the stubs of the runtimes in `~/.local/share/panpak`) belong to the user and
   are not checked: an app that can write there can already change Panpak, and only an app at the level Not isolated, or with the whole

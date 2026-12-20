@@ -2962,8 +2962,8 @@ there is no lock and nothing is removed.
 Without a bus the app has no portals (appearance, inhibit), no notifications and no tray icon. The runtime
 gives it a filtered bus when all of these hold: the isolated view is used; the manifest does not list the session
 bus in `sockets_allow` (then the app has the whole bus and nothing is filtered); a systemd user manager is
-reachable on `$XDG_RUNTIME_DIR/bus`; the session bus socket exists; and `xdg-dbus-proxy` 0.1.5 or newer is at
-`/usr/bin/xdg-dbus-proxy` or `/run/current-system/sw/bin/xdg-dbus-proxy` (never from `PATH`, as for bubblewrap).
+reachable on `$XDG_RUNTIME_DIR/bus`; the session bus socket exists; and `xdg-dbus-proxy` 0.1.5 or newer is a program
+of the system, found as every program that Panpak runs outside the sandbox (THREAT-MODEL.md §2.7; never from `PATH`, as for bubblewrap).
 When one is missing the app is given no bus and `doctor` says which. Without the isolated view the bus is not filtered (§9.2, layer 3): the
 app may reach the whole bus by its socket path (THREAT-MODEL.md KL-4, KL-5). For diagnosis, `PANPAK_DBUS_LOG=<absolute file>` in the environment of the outer runtime makes the proxy log what it forwards and filters (the app cannot set it). A failure of the user's systemd or of the proxy
 that is not a missing component MUST be printed at the start.

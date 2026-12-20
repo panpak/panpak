@@ -76,6 +76,18 @@ fn fake(d: &Path, name: &str) -> Option<PathBuf> {
     find_in(name, &[d.to_str()?], me, Some(d))
 }
 
+/// A file `name` in the folders of the system that is not taken because it, or a folder on its way, does not pass the checks (its real path):
+/// a program that is there and is refused, not one that is missing.
+pub fn refused(name: &str) -> Option<PathBuf> {
+    if !plain(name) || find(name).is_some() {
+        return None;
+    }
+    SYSTEM_DIRS
+        .iter()
+        .filter_map(|d| std::fs::canonicalize(Path::new(d).join(name)).ok())
+        .find(|p| p.is_file())
+}
+
 /// A command for the program `name` of the system, with `name` as its `argv[0]` (some programs choose what to do by the name they are
 /// started with), or None when it is not there.
 pub fn command(name: &str) -> Option<std::process::Command> {
