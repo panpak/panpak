@@ -1234,7 +1234,7 @@ Status of the project: pre-beta.
   apps or the services of your desktop." for an app with `audio` only where the server of Panpak turns module loading off: pipewire-pulse
   from 1.1.81, read from the name of the libpipewire that the PipeWire processes of the user load, `pw-config`, and the bus of the user's
   systemd, seen when `install` or `inspect` runs (a start can still fall back, as above). `panpak doctor` names the sound server of the
-  session (a process `pipewire-pulse` or `pulseaudio` of the user, or `pipewire-pulse.socket` listening in the user's systemd, which it
+  session (a process `pipewire-pulse` or `pulseaudio` of the user in its own mount namespace, so not one in the view, or `pipewire-pulse.socket` listening in the user's systemd, which it
   asks without starting anything): an OK line where the server of Panpak closes module loading; a NOTE where its clients can still load
   modules (PipeWire below 1.1.81, or a version that cannot be read), where the apps have the socket of the session (PulseAudio, no user
   systemd, no `pw-config`, with the packages that hold it), and for each app whose last start fell back, with the reason. Doctor does not

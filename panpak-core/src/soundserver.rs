@@ -52,7 +52,8 @@ pub fn libpipewire_code(maps: &str) -> Option<u32> {
     })
 }
 
-/// The processes of this user that tell the sound server of the session and the program of PipeWire: the first of each name.
+/// The processes of this user that tell the sound server of the session and the version of PipeWire: the first of each name, among those
+/// in the same mount namespace as this process. An app in the view runs in a namespace of its own, so it cannot pass for one of them.
 #[derive(Debug, Default)]
 struct Processes {
     pipewire_pulse: Option<u32>,
@@ -65,6 +66,9 @@ fn user_processes() -> Processes {
     let mut out = Processes::default();
     // SAFETY: getuid cannot fail.
     let uid = unsafe { libc::getuid() };
+    let Ok(own) = std::fs::read_link("/proc/self/ns/mnt") else {
+        return out;
+    };
     let Ok(dir) = std::fs::read_dir("/proc") else {
         return out;
     };
@@ -80,7 +84,7 @@ fn user_processes() -> Processes {
         let Ok(meta) = std::fs::metadata(&dir) else {
             continue;
         };
-        if meta.uid() != uid {
+        if meta.uid() != uid || !same_mount_ns(pid, &own) {
             continue;
         }
         let Ok(comm) = std::fs::read_to_string(dir.join("comm")) else {
@@ -96,6 +100,11 @@ fn user_processes() -> Processes {
         }
     }
     out
+}
+
+/// Is the process `pid` in the mount namespace `own` (the text of the link `/proc/self/ns/mnt`)? No when it cannot be read.
+fn same_mount_ns(pid: u32, own: &Path) -> bool {
+    std::fs::read_link(format!("/proc/{pid}/ns/mnt")).is_ok_and(|ns| ns == own)
 }
 
 /// Does the user's systemd have `pipewire-pulse.socket` listening? A question only: nothing is started.
@@ -1272,6 +1281,41 @@ mod tests {
             Json::Obj(v) => v.iter().find(|(x, _)| x == k).map(|(_, v)| v),
             _ => None,
         }
+    }
+
+    #[test]
+    fn a_process_in_another_mount_namespace_is_not_counted() {
+        use std::os::unix::process::CommandExt;
+        let own = std::fs::read_link("/proc/self/ns/mnt").unwrap();
+        let mut here = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        assert!(same_mount_ns(here.id(), &own));
+        let _ = here.kill();
+        let _ = here.wait();
+        let mut cmd = std::process::Command::new("sleep");
+        cmd.arg("30");
+        // SAFETY: unshare only, between fork and exec.
+        unsafe {
+            cmd.pre_exec(|| {
+                if libc::unshare(libc::CLONE_NEWUSER | libc::CLONE_NEWNS) != 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+        let Ok(mut there) = cmd.spawn() else {
+            eprintln!("skipped: no user namespaces here");
+            return;
+        };
+        assert!(!same_mount_ns(there.id(), &own));
+        let _ = there.kill();
+        let _ = there.wait();
+        assert!(
+            !same_mount_ns(u32::MAX, &own),
+            "a process that is not there"
+        );
     }
 
     #[test]

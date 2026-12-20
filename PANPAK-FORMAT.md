@@ -2812,7 +2812,7 @@ not the socket of the session:
 
 The server of Panpak talks only to the PipeWire daemon of the session, through its socket `pipewire-0` (where the user's systemd starts the
 daemon at the first connection, that connection starts it). The runtime knows that the sound of the session is pipewire-pulse by a process
-of that name, or, when no PulseAudio runs, by `pipewire-pulse.socket` listening in the user's systemd (pipewire-pulse often waits for its
+of that name of the user in the runtime's own mount namespace (an app in the view runs in another one, so it cannot pass for it), or, when no PulseAudio runs, by `pipewire-pulse.socket` listening in the user's systemd (pipewire-pulse often waits for its
 first client: the runtime asks, and starts nothing). It runs the program of the user's PipeWire daemon (`/proc/<pid>/exe`), else the one of
 pipewire-pulse, else `pipewire` found in `PATH`, and `pw-config` from the same folder, else from `PATH`. When the sound server of the session
 is PulseAudio, the user's systemd is not on the bus, or `pw-config` is not installed (PipeWire before 0.3.70, which only systems with a
