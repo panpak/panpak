@@ -9481,10 +9481,10 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
                     println!("     {more}");
                 }
             }
-            // Its last start had the sound socket of the session because the sound server of Panpak could not be used (PANPAK-FORMAT.md §9.2); the
-            // stub removes the note at the next start that has the server.
+            // Its last start had no sound: the sound server of Panpak did not start within a minute (PANPAK-FORMAT.md §9.2); the note goes when
+            // the server answers.
             let sound = panpak_core::stalelocks::app_runtime_dir(&rt, &id)
-                .join(panpak_core::soundserver::FALLBACK_NOTE);
+                .join(panpak_core::soundserver::LATE_NOTE);
             if let Some(why) = read_note(&sound) {
                 let name = background::installed_name_version(&store.join("apps").join(&id))
                     .map(|(n, _)| n)
@@ -9492,7 +9492,7 @@ fn cmd_doctor(pkg: Option<&Path>, fix: bool, details: bool) -> Result<bool> {
                 let name: String = name.chars().filter(|c| !c.is_control()).collect();
                 println!(
                     "{}",
-                    panpak_core::soundserver::fallback_line(&name, &clean_note(why.trim_end()))
+                    panpak_core::soundserver::late_line(&name, &clean_note(why.trim_end()))
                 );
             }
         }

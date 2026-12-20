@@ -2809,21 +2809,25 @@ not the socket of the session:
 - the view mounts the folder of the socket, read-only, at `$XDG_RUNTIME_DIR/pulse`, so `PULSE_SERVER` and the place where the client
   library looks are the same as before, and with Landlock V9 the app may connect to the sockets in that folder (and do nothing else
   there), so that it finds a server that restarted with a new socket. The folder of the configuration is never in the view;
-- a start that has to start the server runs `pw-config` once for each section, all at the same time, for at most two seconds in all,
-  then waits for the socket for at most one second. A check of the socket does not wait (a server whose queue of connections is full
-  counts as not answering), and two apps that start the server at the same time both get it. When either fails, the app gets the socket of the session as before, the runtime
-  says so on the standard error, and `panpak doctor` shows it for the app until a later start has the server.
+- a start that has to start the server runs `pw-config` once for each section, all at the same time, for at most ten seconds in all,
+  then waits for the socket for at most five seconds; only the first app with audio of a session waits so. A check of the socket does not
+  wait (a server whose queue of connections is full counts as not answering), and two apps that start the server at the same time both get
+  it. A start whose server is not ready then never gets the socket of the session: the view shows the folder of the socket all the same,
+  where the socket appears when the server answers, the runtime says so on the standard error, and a process of the runtime keeps starting
+  the server for at most a minute. If it does not answer by then, a notification of the desktop says that the app has no sound and that a
+  new start tries again, and `panpak doctor` shows it for the app until the server answers. When the folder itself cannot be made, the app
+  has no sound at all for that start, and the user is told the same way.
 
 The server of Panpak talks only to the PipeWire daemon of the session, through its socket `pipewire-0` (where the user's systemd starts the
 daemon at the first connection, that connection starts it). The runtime knows that the sound of the session is pipewire-pulse by a process
 of that name of the user in the runtime's own mount namespace (an app in the view runs in another one, so it cannot pass for it), or, when no PulseAudio runs, by `pipewire-pulse.socket` listening in the user's systemd (pipewire-pulse often waits for its
 first client: the runtime asks, and starts nothing). It runs `pipewire` and `pw-config` of the system, found as every program that Panpak
 runs outside the sandbox (THREAT-MODEL.md §2.7), never the program of a running process or one found in `PATH`. When the sound server of the session
-is PulseAudio, the user's systemd is not on the bus, or `pw-config` is not installed (PipeWire before 0.3.70, which only systems with a
+is PulseAudio, the user's systemd is not on the bus, `pipewire` is not among the programs of the system, or `pw-config` is not installed (PipeWire before 0.3.70, which only systems with a
 glibc older than the one Panpak needs have, or a distribution that ships it in a package of tools, `pipewire-utils` on Fedora), the app gets
 the socket of the session, and `panpak doctor` says so. `inspect` explains the row of `audio` for what the app gets there: the socket of the
-session, the server of Panpak with module loading open, or with module loading off (`install` shows the explanation of the socket of the
-session).
+session, the server of Panpak with module loading open, or with module loading off (`install` shows the rows without their
+explanations).
 `sockets_allow` is accepted when at least one of Landlock V9 and the view is available. An entry of `sockets_allow` MUST name a socket
 itself: the runtime puts an entry in the view and gives it a Landlock rule only when its last part, not followed if it is a link, is a
 socket. A folder (which would open every socket under it), a link or a file is left out with a warning, and the app does not get it. In the view the

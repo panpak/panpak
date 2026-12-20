@@ -204,19 +204,22 @@ pub enum Sound {
     Contained,
     /// The server of Panpak, whose clients can still make it load modules (pipewire-pulse below 1.1.81, or a version that cannot be read).
     ModulesOpen,
-    /// The socket of the session: PulseAudio, no user systemd on the bus, no `pw-config`, or no sound server found.
+    /// The socket of the session: PulseAudio, no user systemd on the bus, no `pw-config` or `pipewire` of the system, or no sound server found.
     Session,
 }
 
 /// `Sound` here, for the explanation of `audio` and the list of what an app cannot do: the server of Panpak when pipewire-pulse runs, the
-/// runtime folder has the bus of the user's systemd and `pw-config` is there. A start whose server does not answer uses the socket of the
-/// session and leaves a note for doctor (`FALLBACK_NOTE`).
+/// runtime folder has the bus of the user's systemd, and `pw-config` and `pipewire` are programs of the system. A start whose server is not
+/// ready never gets the socket of the session: the app gets the server when it answers, and a note for doctor when it does not (`LATE_NOTE`).
 pub fn sound_state(runtime_dir: Option<&Path>) -> Sound {
     if !runtime_dir.is_some_and(|rt| rt.join("bus").exists()) {
         return Sound::Session;
     }
     let server = find_server();
-    if !matches!(server, Some(Server::PipewirePulse { .. })) || pw_config_here().is_none() {
+    if !matches!(server, Some(Server::PipewirePulse { .. }))
+        || pw_config_here().is_none()
+        || pipewire_program().is_none()
+    {
         return Sound::Session;
     }
     if modules_closed(server) {
@@ -492,8 +495,9 @@ pub const MODULES: [&str; 6] = [
 
 /// Output of `pw-config` larger than this is refused.
 const PW_CONFIG_MAX: u64 = 1 << 20;
-/// `pw-config` reads a few files; one that does not end in this time is stopped.
-const PW_CONFIG_WAIT: Duration = Duration::from_secs(2);
+/// `pw-config` reads a few files; one that does not end in this time is stopped. The first start of an app with audio in a session waits for
+/// it, at most once per session.
+const PW_CONFIG_WAIT: Duration = Duration::from_secs(10);
 
 /// A run of `pw-config` for one section of the configuration of pipewire-pulse of this user, started and not yet waited for. `pw-config`
 /// merges the section as pipewire-pulse merges it (the same loader of libpipewire: the shipped file, then the folders
@@ -528,7 +532,7 @@ fn start_pw_config(pw_config: &Path, section: &'static str) -> Result<PwConfigRu
 
 impl PwConfigRun {
     /// Waits for the run until `until`, and stops it past that.
-    fn finish(mut self, until: Instant) -> Result<Json, String> {
+    fn finish(mut self, until: Instant, wait: Duration) -> Result<Json, String> {
         let section = self.section;
         let status = loop {
             match self.child.try_wait() {
@@ -539,10 +543,7 @@ impl PwConfigRun {
                     let _ = self.child.wait();
                     return Err(match other {
                         Err(e) => format!("pw-config: {e}"),
-                        _ => format!(
-                            "pw-config did not end within {} ms",
-                            PW_CONFIG_WAIT.as_millis()
-                        ),
+                        _ => format!("pw-config did not end within {} ms", wait.as_millis()),
                     });
                 }
             }
@@ -565,7 +566,12 @@ impl PwConfigRun {
 /// The sections of `SECTIONS`, merged by `pw-config`. The runs go at the same time and all must end within `PW_CONFIG_WAIT`; after a
 /// failure the runs still going are stopped, and every run is waited for.
 pub fn merged_sections(pw_config: &Path) -> Result<Vec<(String, Json)>, String> {
-    let until = Instant::now() + PW_CONFIG_WAIT;
+    merged_sections_within(pw_config, PW_CONFIG_WAIT)
+}
+
+/// `merged_sections` with the wait as a parameter, for the tests.
+fn merged_sections_within(pw_config: &Path, wait: Duration) -> Result<Vec<(String, Json)>, String> {
+    let until = Instant::now() + wait;
     let mut runs = Vec::new();
     let mut failed = None;
     for section in SECTIONS {
@@ -585,7 +591,7 @@ pub fn merged_sections(pw_config: &Path) -> Result<Vec<(String, Json)>, String> 
         } else {
             until
         };
-        match r.finish(by) {
+        match r.finish(by, wait) {
             Ok(j) => out.push((section.to_string(), j)),
             Err(e) => {
                 failed.get_or_insert(e);
@@ -762,11 +768,12 @@ pub fn compose_config(sections: &[(String, Json)], socket: &Path) -> Result<Stri
     Ok(out)
 }
 
-/// The file the stub leaves in the folder of the app in the runtime folder when the server of Panpak could not be used at its last start, with the
-/// reason; removed by the next start that has it. Read by doctor.
-pub const FALLBACK_NOTE: &str = "sound-fallback";
+/// The file left in the folder of the app in the runtime folder when the server of Panpak did not answer within `LATE_WAIT` of a start, with the
+/// reason; removed when it answers. Read by doctor.
+pub const LATE_NOTE: &str = "sound-late";
 
-/// Why a start uses the socket of the session.
+/// Why a start does not have the server of Panpak ready: the first four are the system as it is (the app gets the socket of the session), the
+/// last a server that is expected and not ready yet (the app never gets the socket of the session).
 #[derive(Debug, PartialEq, Eq)]
 pub enum NotUsed {
     /// The sound server of the session is not pipewire-pulse (or none runs): the socket of the session, as before; doctor says it.
@@ -775,6 +782,8 @@ pub enum NotUsed {
     NoSystemd,
     /// No `pw-config` (PipeWire before 0.3.70, or a distribution that ships it in a package of tools that is not installed); doctor says it.
     NoPwConfig,
+    /// No `pipewire` among the programs of the system (`hostprog`); doctor says it.
+    NoPipewire,
     /// What went wrong, for the note of doctor.
     Failed(String),
 }
@@ -866,8 +875,23 @@ fn write_new(path: &Path, text: &str) -> Result<(), String> {
     })
 }
 
-/// How long a start waits for the server it started (measured: the socket answers 38 to 52 ms after the start, results of 2026-12-20).
-pub const START_WAIT: Duration = Duration::from_secs(1);
+/// How long a start waits for the server it started, the first start of the session only (measured: the socket answers 38 to 52 ms after the
+/// start on an idle machine; see `PW_CONFIG_WAIT` for a busy one).
+pub const START_WAIT: Duration = Duration::from_secs(5);
+
+/// How long after a start whose server was not ready Panpak keeps trying, in a process of its own, before it tells the user that the app has no
+/// sound (a notification, and a note for doctor).
+pub const LATE_WAIT: Duration = Duration::from_secs(60);
+
+/// The folders of the server of Panpak, made when missing and checked (this user's, mode 0700, never through a link): the socket of a server
+/// that starts later is seen in the folder that the view already shows.
+pub fn make_dirs(runtime_dir: &Path) -> Result<SoundPaths, String> {
+    let p = sound_paths(runtime_dir);
+    for d in [&runtime_dir.join(SOUND_DIR), &p.socket_dir, &p.state_dir] {
+        own_dir(d)?;
+    }
+    Ok(p)
+}
 
 /// The server of Panpak for this session, ready: its places when its socket answers, after starting it if it was not running. `server` is called
 /// only when it has to be started (a start that finds it running reads nothing in `/proc`).
@@ -895,14 +919,12 @@ pub fn ensure_server(
     let Some(Server::PipewirePulse { .. }) = server() else {
         return Err(NotUsed::NotPipewire);
     };
-    let exe = pipewire_program()
-        .ok_or_else(|| NotUsed::Failed(crate::hostprog::not_found("pipewire")))?;
+    let exe = pipewire_program().ok_or(NotUsed::NoPipewire)?;
     let pw_config = pw_config_here().ok_or(NotUsed::NoPwConfig)?;
+    // The folders first: a start that does not find the server ready still shows its folder, where the socket comes later.
+    make_dirs(runtime_dir).map_err(NotUsed::Failed)?;
     let sections = merged_sections(&pw_config).map_err(NotUsed::Failed)?;
     let conf = compose_config(&sections, &p.socket).map_err(NotUsed::Failed)?;
-    for d in [&runtime_dir.join(SOUND_DIR), &p.socket_dir, &p.state_dir] {
-        own_dir(d).map_err(NotUsed::Failed)?;
-    }
     write_new(&p.config, &conf).map_err(NotUsed::Failed)?;
     let (Some(exe), Some(config), Some(state)) =
         (exe.to_str(), p.config.to_str(), p.state_dir.to_str())
@@ -1009,7 +1031,12 @@ pub fn hardening(installed: &[(String, crate::dbus::Value)]) -> Vec<(String, cra
 
 /// The lines of doctor for the sound server of the session; none when no sound server of this user is running. `systemd`: the bus of the user's
 /// systemd is in the runtime folder, so the server of Panpak can be started.
-pub fn lines(server: Option<Server>, systemd: bool, pw_config: bool) -> Vec<String> {
+pub fn lines(
+    server: Option<Server>,
+    systemd: bool,
+    pw_config: bool,
+    pipewire: bool,
+) -> Vec<String> {
     let kl = "(THREAT-MODEL.md KL-30)";
     let version = match server {
         None => return Vec::new(),
@@ -1020,6 +1047,8 @@ pub fn lines(server: Option<Server>, systemd: bool, pw_config: bool) -> Vec<Stri
         vec![format!("NOTE sound: Panpak cannot start its sound server here (the user's systemd is not on the bus): apps with audio use the sound socket of the session, so they can change the volume and the output of other apps and make pipewire-pulse load modules that run outside the sandbox {kl}")]
     } else if !pw_config {
         vec![format!("NOTE sound: Panpak cannot start its sound server here: pw-config, the tool of PipeWire that reads the configuration of pipewire-pulse, is not installed ({PW_CONFIG_PACKAGES}): apps with audio use the sound socket of the session, so they can change the volume and the output of other apps and make pipewire-pulse load modules that run outside the sandbox {kl}")]
+    } else if !pipewire {
+        vec![format!("NOTE sound: Panpak cannot start its sound server here: {}: apps with audio use the sound socket of the session, so they can change the volume and the output of other apps and make pipewire-pulse load modules that run outside the sandbox {kl}", crate::hostprog::not_found("pipewire"))]
     } else if modules_closed(server) {
         return vec![format!("OK   sound: apps with audio share Panpak's sound server: they cannot change other apps' volume or output or load modules, but they can stop other apps' sound {kl}")];
     } else {
@@ -1041,17 +1070,22 @@ pub fn doctor_lines() -> Vec<String> {
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
         .is_some_and(|rt| rt.join("bus").exists());
-    lines(find_server(), systemd, pw_config_here().is_some())
+    lines(
+        find_server(),
+        systemd,
+        pw_config_here().is_some(),
+        pipewire_program().is_some(),
+    )
 }
 
 /// Where `pw-config` is, for the line of doctor when it is missing.
 pub const PW_CONFIG_PACKAGES: &str =
     "Fedora: pipewire-utils; Debian and Ubuntu: pipewire-bin; openSUSE: pipewire-tools; Arch: pipewire";
 
-/// The line of doctor for an app whose last start used the socket of the session because the server of Panpak could not be used; `reason` is the
-/// text of the note, cleaned by the caller.
-pub fn fallback_line(name: &str, reason: &str) -> String {
-    format!("NOTE {name}: at its last start the sound server of Panpak could not be used ({reason}): the app used the sound socket of the session, where it can change the volume and the output of other apps and load modules. Panpak tries again at the next start (THREAT-MODEL.md KL-30)")
+/// The line of doctor for an app whose last start did not get the server of Panpak within `LATE_WAIT`; `reason` is the text of the note,
+/// cleaned by the caller.
+pub fn late_line(name: &str, reason: &str) -> String {
+    format!("NOTE {name}: at its last start Panpak's sound server did not start ({reason}), so the app had no sound. Panpak starts it again at the next start of an app with audio (THREAT-MODEL.md KL-30)")
 }
 
 #[cfg(test)]
@@ -1092,19 +1126,19 @@ mod tests {
 
     #[test]
     fn doctor_says_ok_only_where_the_server_of_panpak_closes_module_loading() {
-        assert!(lines(None, true, true).is_empty());
-        let new = lines(pw(Some(1611)), true, true);
+        assert!(lines(None, true, true, true).is_empty());
+        let new = lines(pw(Some(1611)), true, true, true);
         assert_eq!(new.len(), 1);
         assert!(
             new[0].starts_with("OK   sound:") && new[0].contains("KL-30"),
             "{}",
             new[0]
         );
-        let first = lines(pw(Some(PIPEWIRE_MODULE_SWITCH)), true, true);
+        let first = lines(pw(Some(PIPEWIRE_MODULE_SWITCH)), true, true, true);
         // The LADSPA route needs module loading, which the server of Panpak closes: no line for it.
         assert_eq!(first.len(), 1);
         assert!(first[0].starts_with("OK "));
-        let old = lines(pw(Some(1005)), true, true);
+        let old = lines(pw(Some(1005)), true, true, true);
         assert_eq!(old.len(), 2);
         assert!(
             old[0].starts_with("NOTE sound:")
@@ -1114,25 +1148,25 @@ mod tests {
             old[0]
         );
         assert!(old[1].contains("PipeWire 1.0.5 is below 1.6.3"));
-        let unknown = lines(pw(None), true, true);
+        let unknown = lines(pw(None), true, true, true);
         assert_eq!(unknown.len(), 1);
         assert!(unknown[0].contains("could not read the version"));
-        let no_systemd = lines(pw(Some(1611)), false, true);
+        let no_systemd = lines(pw(Some(1611)), false, true, true);
         assert_eq!(no_systemd.len(), 1);
         assert!(no_systemd[0].contains("cannot start its sound server"));
         // The socket of the session keeps module loading open: below 1.6.3 the LADSPA line comes with it.
         for (sd, pc) in [(false, true), (true, false)] {
-            let l = lines(pw(Some(1005)), sd, pc);
+            let l = lines(pw(Some(1005)), sd, pc, true);
             assert_eq!(l.len(), 2, "{l:?}");
             assert!(l[1].contains("PipeWire 1.0.5 is below 1.6.3"));
         }
-        let pa = lines(Some(Server::PulseAudio), true, true);
+        let pa = lines(Some(Server::PulseAudio), true, true, true);
         assert_eq!(pa.len(), 1);
         assert!(pa[0].contains("PulseAudio") && pa[0].contains("allow-module-loading = no"));
-        let no_tool = lines(pw(Some(1611)), true, false);
+        let no_tool = lines(pw(Some(1611)), true, false, true);
         assert_eq!(no_tool.len(), 1);
         assert!(no_tool[0].contains("pw-config") && no_tool[0].contains(PW_CONFIG_PACKAGES));
-        assert!(lines(None, true, false).is_empty());
+        assert!(lines(None, true, false, true).is_empty());
         for l in [old, unknown, no_systemd, pa, no_tool].concat() {
             assert!(l.starts_with("NOTE "), "{l}");
         }
@@ -1211,10 +1245,11 @@ mod tests {
         if !crate::testutil::alone() {
             return;
         }
-        // Each run takes 0.6 s: nine in a row would pass the wait of 2 s.
+        // Each run takes 0.6 s: nine in a row would pass a wait of 2 s.
+        let wait = Duration::from_secs(2);
         let slow = fake_pw_config("slow", r#"sleep 0.6; printf '{ "section": "%s" }' "$6""#);
         let t = Instant::now();
-        let got = merged_sections(&slow).unwrap();
+        let got = merged_sections_within(&slow, wait).unwrap();
         assert!(
             t.elapsed() < Duration::from_millis(1500),
             "{:?}",
@@ -1230,8 +1265,8 @@ mod tests {
             r#"[ "$6" = pulse.rules ] && exec sleep 30; echo '{}'"#,
         );
         let t = Instant::now();
-        let e = merged_sections(&stuck).unwrap_err();
-        assert!(e.contains("did not end"), "{e}");
+        let e = merged_sections_within(&stuck, wait).unwrap_err();
+        assert!(e.contains("did not end within 2000 ms"), "{e}");
         assert!(
             t.elapsed() < Duration::from_millis(2900),
             "{:?}",
@@ -1242,14 +1277,24 @@ mod tests {
             "bad",
             r#"[ "$6" = stream.rules ] && echo 'stream.rules = [' && exit 0; echo '{}'"#,
         );
-        assert!(merged_sections(&bad)
+        assert!(merged_sections_within(&bad, wait)
             .unwrap_err()
             .contains("pw-config merge stream.rules"));
         let fails = fake_pw_config("fails", "exit 3");
-        assert!(merged_sections(&fails)
+        assert!(merged_sections_within(&fails, wait)
             .unwrap_err()
             .contains("exit status: 3"));
-        for f in [slow, stuck, bad, fails] {
+        // Output past the cap is refused, not read to its end.
+        let big = fake_pw_config(
+            "big",
+            r#"[ "$6" = pulse.rules ] && exec head -c 1048577 /dev/zero; echo '{}'"#,
+        );
+        let e = merged_sections_within(&big, wait).unwrap_err();
+        assert!(
+            e.contains("pw-config merge pulse.rules: more than 1048576 bytes"),
+            "{e}"
+        );
+        for f in [slow, stuck, bad, fails, big] {
             let _ = std::fs::remove_dir_all(f.parent().unwrap());
         }
     }
@@ -1578,7 +1623,8 @@ mod tests {
             ensure_server(d.as_path(), || pw(Some(1611))),
             Err(NotUsed::NoSystemd)
         );
-        // A bus that does not answer: the start goes on with the socket of the session, and says why.
+        // A bus that does not answer: a server that is expected and not ready, with the reason (the stub never gives the socket of the
+        // session then).
         std::fs::write(d.join("bus"), "").unwrap();
         assert!(matches!(
             ensure_server(d.as_path(), || pw(Some(1611))),
@@ -1659,6 +1705,26 @@ mod tests {
         let file = d.as_path().join("f");
         std::fs::write(&file, "").unwrap();
         assert!(own_dir(&file).is_err());
+        // The three folders of the server, for a start that does not find it ready; a link in their place is refused.
+        let rt = d.as_path().join("rt");
+        std::fs::create_dir(&rt).unwrap();
+        let p = make_dirs(&rt).unwrap();
+        for f in [
+            rt.join(SOUND_DIR),
+            p.socket_dir.clone(),
+            p.state_dir.clone(),
+        ] {
+            assert_eq!(
+                std::fs::metadata(&f).unwrap().mode() & 0o777,
+                0o700,
+                "{}",
+                f.display()
+            );
+        }
+        let rt2 = d.as_path().join("rt2");
+        std::fs::create_dir(&rt2).unwrap();
+        std::os::unix::fs::symlink(&made, rt2.join(SOUND_DIR)).unwrap();
+        assert!(make_dirs(&rt2).is_err());
     }
 
     #[test]

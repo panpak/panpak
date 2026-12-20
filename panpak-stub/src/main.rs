@@ -1404,8 +1404,10 @@ struct Access {
     /// unset. `None`: the scope is off for the X11 app, as without the sign.
     x11_path: Option<String>,
     /// The folder of the socket of the sound server of Panpak (PANPAK-FORMAT.md §9.2): in the outer stub its place on the host, in the inner stub
-    /// its place in the view. None: the app has no `audio`, or the server could not be used and the app has the socket of the session.
+    /// its place in the view. None: the app has no `audio`, or this system has no server of Panpak and the app has the socket of the session.
     sound_dir: Option<PathBuf>,
+    /// The server of Panpak was expected but its folder could not be made: the app has no sound at all, never the socket of the session.
+    sound_off: bool,
 }
 
 /// The writable roots that may be resolved (`canonicalize`) before the app starts: all but the roots of FUSE mounts (the stat of a stuck one cannot be ended).
@@ -1761,28 +1763,164 @@ fn sound_dir_rule_fd(path: &Path) -> Option<std::os::fd::OwnedFd> {
     }
 }
 
-/// The sound server of Panpak for a start of `app_id` in the view: the folder of its socket on the host when it answers, after starting it if it
-/// was not running. When it cannot be had, None: the app gets the socket of the session, as before, and a note is left for doctor
-/// (`soundserver::FALLBACK_NOTE`) unless the session has no pipewire-pulse at all, which doctor says by itself.
-fn sound_server(rt: &Path, app_id: &str) -> Option<PathBuf> {
+/// What the start of an app with `audio` in the view gets for sound.
+#[derive(Debug, PartialEq, Eq)]
+enum SoundPlace {
+    /// The folder of the socket of the server of Panpak on the host. Its socket may come later: a server that is not ready yet.
+    Ours(PathBuf),
+    /// The socket of the session: this system has no server of Panpak (PulseAudio, no user systemd, no `pw-config` or `pipewire`), as doctor
+    /// says.
+    Session,
+    /// No sound at all: the server was expected and its folder could not be made.
+    Off,
+}
+
+/// The sound server of Panpak for a start of `app_id` (`name` for the notification) in the view, started if it was not running
+/// (PANPAK-FORMAT.md §9.2). A server that is expected and not ready never gives the socket of the session: the app gets the folder, where the
+/// socket comes when the server answers, and a process of its own keeps trying for `soundserver::LATE_WAIT`, then tells the user.
+fn sound_server(rt: &Path, app_id: &str, name: &str) -> SoundPlace {
     use panpak_core::soundserver as ss;
-    let note = panpak_core::stalelocks::app_runtime_dir(rt, app_id).join(ss::FALLBACK_NOTE);
-    match ss::ensure_server(rt, ss::find_server) {
-        Ok(p) => {
-            let _ = fs::remove_file(&note);
-            Some(p.socket_dir)
+    let note = panpak_core::stalelocks::app_runtime_dir(rt, app_id).join(ss::LATE_NOTE);
+    let (place, late) = sound_place(ss::ensure_server(rt, ss::find_server), || ss::make_dirs(rt));
+    match (&place, late) {
+        (SoundPlace::Ours(_), Some(why)) => {
+            eprintln!("panpak: Panpak's sound server is not ready ({why}); the app gets sound when it starts");
+            spawn_sound_wait(rt, app_id, name);
         }
-        Err(ss::NotUsed::Failed(why)) => {
-            eprintln!("panpak: the sound server of Panpak could not be used ({why}); the app uses the sound socket of the session");
-            if let Err(e) = dbus_layer::write_note(&note, &why) {
-                eprintln!("panpak: the note for doctor was not written: {e}");
+        (SoundPlace::Off, Some(why)) => {
+            eprintln!("panpak: Panpak's sound server is not ready and its folder cannot be made ({why}): the app has no sound");
+            sound_late(&note, &why, name);
+        }
+        _ => {
+            let _ = fs::remove_file(&note);
+        }
+    }
+    place
+}
+
+/// The place for sound from what `soundserver::ensure_server` gave, and the reason when the server is expected and not ready. Only the
+/// system as it is gives the socket of the session; a server that is not ready gives its folder (made by `dirs`), or no sound at all.
+fn sound_place(
+    got: std::result::Result<
+        panpak_core::soundserver::SoundPaths,
+        panpak_core::soundserver::NotUsed,
+    >,
+    dirs: impl FnOnce() -> std::result::Result<panpak_core::soundserver::SoundPaths, String>,
+) -> (SoundPlace, Option<String>) {
+    use panpak_core::soundserver::NotUsed;
+    match got {
+        Ok(p) => (SoundPlace::Ours(p.socket_dir), None),
+        Err(NotUsed::Failed(why)) => match dirs() {
+            Ok(p) => (SoundPlace::Ours(p.socket_dir), Some(why)),
+            Err(e) => (SoundPlace::Off, Some(format!("{why}; {e}"))),
+        },
+        Err(
+            NotUsed::NotPipewire | NotUsed::NoSystemd | NotUsed::NoPwConfig | NotUsed::NoPipewire,
+        ) => (SoundPlace::Session, None),
+    }
+}
+
+/// Sets the sound of `access` from `place`: with the server of Panpak, or with no sound, the socket of the session is not in the view.
+fn set_sound(access: &mut Access, rt: &Path, place: SoundPlace) {
+    match place {
+        SoundPlace::Ours(d) => access.sound_dir = Some(d),
+        SoundPlace::Off => access.sound_off = true,
+        SoundPlace::Session => {}
+    }
+    if no_session_sound(access) {
+        let session = rt.join(panpak_core::PULSE_SOCKET);
+        access.sockets.retain(|s| *s != session);
+    }
+}
+
+/// The socket of the session is kept out of the view: the app has the server of Panpak, or no sound.
+fn no_session_sound(access: &Access) -> bool {
+    access.sound_dir.is_some() || access.sound_off
+}
+
+/// The first argument of the process that waits for a sound server that was not ready at a start (`sound_wait_main`).
+const SOUND_WAIT_FLAG: &str = "--panpak-sound-wait";
+
+/// Starts the process that keeps trying to have the sound server of Panpak, in a session of its own: the start does not wait for it.
+fn spawn_sound_wait(rt: &Path, app_id: &str, name: &str) {
+    use std::os::unix::process::CommandExt as _;
+    let Ok(me) = std::env::current_exe() else {
+        return;
+    };
+    let mut c = Command::new(me);
+    c.arg(SOUND_WAIT_FLAG)
+        .arg(rt)
+        .arg(app_id)
+        .arg(name)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    // SAFETY: setsid is async-signal-safe and touches no memory of this process.
+    unsafe {
+        c.pre_exec(|| {
+            libc::setsid();
+            Ok(())
+        });
+    }
+    // The child forks at once and its first process ends: nothing is left for this process to wait for later.
+    match c.spawn() {
+        Ok(mut child) => {
+            let _ = child.wait();
+        }
+        Err(e) => eprintln!("panpak: the wait for the sound server did not start: {e}"),
+    }
+}
+
+/// The note for doctor and the notification: the app has no sound because the server of Panpak did not start.
+fn sound_late(note: &Path, why: &str, name: &str) {
+    use panpak_core::{i18n, messages};
+    if let Err(e) = dbus_layer::write_note(note, why) {
+        eprintln!("panpak: the note for doctor was not written: {e}");
+    }
+    let vals = [(
+        "name",
+        name.chars().filter(|c| !c.is_control()).collect::<String>(),
+    )];
+    panpak_core::chooserhost::notify(
+        &i18n::fill(&i18n::tr(messages::SOUND_LATE_TITLE), &vals),
+        &i18n::fill(&i18n::tr(messages::SOUND_LATE_BODY), &vals),
+    );
+}
+
+/// `panpak-stub --panpak-sound-wait <runtime dir> <app id> <name>`: tries to have the sound server of Panpak until it answers or
+/// `soundserver::LATE_WAIT` has passed, then leaves the note for doctor and tells the user.
+fn sound_wait_main(args: &[String]) -> Result<()> {
+    use panpak_core::soundserver as ss;
+    let (Some(rt), Some(app_id), Some(name)) = (args.first(), args.get(1), args.get(2)) else {
+        return Err(coded(
+            ErrorCode::E5002,
+            "usage: panpak-stub --panpak-sound-wait <runtime dir> <app id> <name>",
+        ));
+    };
+    // SAFETY: this process has one thread here (the mode is chosen before anything else starts).
+    match unsafe { libc::fork() } {
+        -1 => return Ok(()),
+        0 => {}
+        _ => std::process::exit(0),
+    }
+    let rt = Path::new(rt);
+    let note = panpak_core::stalelocks::app_runtime_dir(rt, app_id).join(ss::LATE_NOTE);
+    let until = std::time::Instant::now() + ss::LATE_WAIT;
+    loop {
+        let why = match ss::ensure_server(rt, ss::find_server) {
+            Ok(_) => {
+                let _ = fs::remove_file(&note);
+                return Ok(());
             }
-            None
+            Err(ss::NotUsed::Failed(why)) => why,
+            // The system changed (no user systemd any more, no pipewire-pulse): nothing to wait for.
+            Err(_) => return Ok(()),
+        };
+        if std::time::Instant::now() >= until {
+            sound_late(&note, &why, name);
+            return Ok(());
         }
-        Err(_) => {
-            let _ = fs::remove_file(&note);
-            None
-        }
+        std::thread::sleep(std::time::Duration::from_secs(2));
     }
 }
 
@@ -3403,6 +3541,10 @@ fn real_main() -> Result<()> {
     if args.get(1).map(|s| s.as_str()) == Some(busrouter::FLAG) {
         return busrouter::main_router(&args[2..]);
     }
+    // The wait for a sound server that was not ready at a start (see `sound_server`).
+    if args.get(1).map(|s| s.as_str()) == Some(SOUND_WAIT_FLAG) {
+        return sound_wait_main(&args[2..]);
+    }
     // Inside the isolated view: the outer stub already verified the package (see view.rs).
     if args.get(1).map(|s| s.as_str()) == Some("--panpak-inner") {
         let fd: i32 = args
@@ -3711,11 +3853,11 @@ fn real_main() -> Result<()> {
             .is_some_and(|p| p.audio == Some(true))
     {
         if let Some(rt) = runtime_dir.as_deref() {
-            access.sound_dir = sound_server(rt, &man.app.id);
-            if access.sound_dir.is_some() {
-                let session = rt.join(panpak_core::PULSE_SOCKET);
-                access.sockets.retain(|s| *s != session);
-            }
+            set_sound(
+                &mut access,
+                rt,
+                sound_server(rt, &man.app.id, &man.app.name),
+            );
         }
     }
     let (config_dirs, data_dirs) = panpak_core::xdg_search_dirs(
@@ -4570,7 +4712,7 @@ fn enter_view(ctx: &ViewStart, cmd: &mut Command) -> Result<()> {
         .flatten()
     {
         // The PulseAudio socket of the session listed by the manifest: the app has the sound server of Panpak at that place instead.
-        if ctx.access.sound_dir.is_some() && panpak_core::is_pulse_socket(s) {
+        if no_session_sound(ctx.access) && panpak_core::is_pulse_socket(s) {
             continue;
         }
         let path = panpak_core::expand_socket_path(s)?;
@@ -9801,6 +9943,57 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
         assert!(sock);
         assert!(!folder && !link && !link_sock && !absent);
+    }
+
+    #[test]
+    fn a_sound_server_that_is_not_ready_never_gives_the_socket_of_the_session() {
+        use panpak_core::soundserver::{sound_paths, NotUsed};
+        let rt = Path::new("/run/user/1000");
+        let p = sound_paths(rt);
+        let ok = || Ok(sound_paths(rt));
+        assert_eq!(
+            sound_place(Ok(p.clone()), ok),
+            (SoundPlace::Ours(p.socket_dir.clone()), None)
+        );
+        // Expected and not ready: the folder, where the socket comes later, and the reason for the wait.
+        assert_eq!(
+            sound_place(Err(NotUsed::Failed("slow".into())), ok),
+            (SoundPlace::Ours(p.socket_dir.clone()), Some("slow".into()))
+        );
+        // Its folder cannot be made: no sound at all, never the session's.
+        assert_eq!(
+            sound_place(Err(NotUsed::Failed("slow".into())), || Err("a link".into())),
+            (SoundPlace::Off, Some("slow; a link".into()))
+        );
+        // The system as it is: the socket of the session, which doctor names.
+        for n in [
+            NotUsed::NotPipewire,
+            NotUsed::NoSystemd,
+            NotUsed::NoPwConfig,
+            NotUsed::NoPipewire,
+        ] {
+            assert_eq!(
+                sound_place(Err(n), || panic!("no folder")),
+                (SoundPlace::Session, None)
+            );
+        }
+        // The socket of the session leaves the view with the server of Panpak and with no sound; it stays only for the session.
+        let session = rt.join(panpak_core::PULSE_SOCKET);
+        let other = rt.join("wayland-0");
+        for (place, kept) in [
+            (SoundPlace::Ours(p.socket_dir.clone()), false),
+            (SoundPlace::Off, false),
+            (SoundPlace::Session, true),
+        ] {
+            let mut a = Access {
+                sockets: vec![session.clone(), other.clone()],
+                ..Access::default()
+            };
+            set_sound(&mut a, rt, place);
+            assert_eq!(a.sockets.contains(&session), kept, "{a:?}");
+            assert!(a.sockets.contains(&other));
+            assert_eq!(no_session_sound(&a), !kept);
+        }
     }
 
     #[test]

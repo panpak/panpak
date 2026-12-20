@@ -940,6 +940,12 @@ msgstr "per averla: {remedy}"
 msgid "install the bubblewrap package (for example `apt install bubblewrap`, `dnf install bubblewrap` or `pacman -S bubblewrap`)"
 msgstr "installa il pacchetto bubblewrap (per esempio `apt install bubblewrap`, `dnf install bubblewrap` o `pacman -S bubblewrap`)"
 
+msgid "Panpak: no sound for {name}"
+msgstr "Panpak: niente suono per {name}"
+
+msgid "Panpak's sound server did not start, so {name} has no sound. Restart the app to try again."
+msgstr "Il server audio di Panpak non è partito, quindi {name} non ha suono. Riavvia l'app per riprovare."
+
 msgid "install the xdg-dbus-proxy package (for example `apt install xdg-dbus-proxy`, `dnf install xdg-dbus-proxy` or `pacman -S xdg-dbus-proxy`)"
 msgstr "installa il pacchetto xdg-dbus-proxy (per esempio `apt install xdg-dbus-proxy`, `dnf install xdg-dbus-proxy` o `pacman -S xdg-dbus-proxy`)"
 

@@ -301,7 +301,13 @@ msgstr ""
 msgid "Panpak will download the fixed version as soon as it can, and the mode will end by itself."
 msgstr ""
 
+msgid "Panpak's sound server did not start, so {name} has no sound. Restart the app to try again."
+msgstr ""
+
 msgid "Panpak: app removed"
+msgstr ""
+
+msgid "Panpak: no sound for {name}"
 msgstr ""
 
 msgid "Panpak: nothing was removed"

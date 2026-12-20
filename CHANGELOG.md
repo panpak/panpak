@@ -16,26 +16,32 @@
   session, as the transient service `panpak-sound.service` of the user's systemd (restarted after a failure, at most five times a minute).
   It has the configuration of the user's pipewire-pulse, as `pw-config` merges it, so quantum, latency and rules are the same; only its
   one socket, which gives its clients the access `restricted` as for a Flatpak app, its name on the bus and module loading (off from
-  PipeWire 1.1.81) differ, and it runs none of the commands and extra modules of that configuration. The app can no longer change the
-  volume or the output of other programs and, from 1.1.81, can no longer make the sound server load modules (with a tunnel, the server
-  reached the network for an app without network). It can still stop the sound of other programs, as a Flatpak app can (measured on
-  PipeWire 1.6.11). Only the folder of its socket is in the view, read-only; its configuration and pid
-  file are in another folder of the runtime folder. Nothing is written in the configuration of PipeWire or of the user. A start whose
-  server does not answer within a second has the socket of the session, as before; so does a system without `pw-config` (PipeWire before
-  0.3.70, or Fedora without `pipewire-utils`).
-  - That server runs with the protections of systemd of the user's `pipewire-pulse.service` (`NoNewPrivileges`, `SystemCallFilter` and the
-    others), each at least as strict as in the unit that PipeWire ships, and with `PIPEWIRE_CONFIG_NAME` set to its own configuration.
+  PipeWire 1.1.81) differ, and it runs none of the commands and extra modules of that configuration. From PipeWire 1.1.81 the app can no
+  longer change the volume or the output of other programs or make the sound server load modules (with a tunnel, the server reached the
+  network for an app without network); below 1.1.81 module loading stays open, and an app with network access can take full control of
+  other apps' sound through a module. It can still stop the sound of other programs, as a Flatpak app can (measured on PipeWire 1.6.11).
+  Only the folder of its socket is in the view, read-only; its configuration and pid file are in another folder of the runtime folder.
+  Nothing is written in the configuration of PipeWire or of the user. A system without `pw-config` (PipeWire before 0.3.70, or Fedora
+  without `pipewire-utils`) or without `pipewire` among its programs has the socket of the session, as before.
+  - A start whose server is not ready never has the socket of the session: only the first app with audio of a session waits for it, up to
+    ten seconds for `pw-config` and five for the socket; after that the app starts with the folder of the socket in the view, where the
+    socket appears when the server answers, and the runtime keeps starting it for a minute. If it does not answer by then, a notification
+    says that the app has no sound and `doctor` shows it.
+  - That server runs with the protections of systemd that the unit of PipeWire sets (`NoNewPrivileges`, `SystemCallFilter` and the
+    others listed in PANPAK-FORMAT.md §9.2), with the values of the user's `pipewire-pulse.service` where it sets them, and with
+    `PIPEWIRE_CONFIG_NAME` set to its own configuration. Other protections that a distribution adds to that unit are not copied.
   - Every client of that server gets the access `restricted`, whatever it asks for: below PipeWire 1.6.12 pipewire-pulse took
     `pipewire.client.access` from the properties a client sends, so a client could name its own access (measured on PipeWire 1.6.11).
   - The runtime knew pipewire-pulse only by its running process, which on Fedora waits for its first client, so the first app after login
     had the socket of the session. It now also asks the user's systemd whether `pipewire-pulse.socket` is listening, and starts nothing.
   - The description of `audio` follows what the app gets: with the socket of the session it says that the app can also change the volume
     and the output of other apps and make the sound system add components that run outside the protection of Panpak and use the network
-    for it (shown by `inspect`; `install` shows the first); with the server of Panpak, that it can stop the sound of other apps, and with module loading open the second too. With `audio`,
+    for it (shown by `inspect`; `install` shows the rows without their explanations); with the server of Panpak, that it can stop the sound of other apps, and with module loading open the second too. With `audio`,
     "It cannot use the internet or the network." is shown only where the server of Panpak turns module loading off, and "It cannot control
     your other apps or the services of your desktop." never.
   - `doctor`: an OK line where the server of Panpak closes module loading; a NOTE below PipeWire 1.1.81, with PulseAudio, without the
-    user's systemd, without `pw-config` (with the packages that hold it), and for an app whose last start had the socket of the session.
+    user's systemd, without `pw-config` (with the packages that hold it) or `pipewire` among the programs of the system, and for an app
+    whose last start had no sound because the server did not start.
     The LADSPA note of CVE-2026-5674 stays only where module loading stays open.
 
 - **A Qt app built from source with `x11` has the X11 plugin.** `collect` took only the Wayland platform plugins, so a Qt app with
