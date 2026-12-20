@@ -11,7 +11,7 @@
 //! the server of the session (by its processes, or by the socket unit of pipewire-pulse in the user's systemd) and reads the version of
 //! PipeWire from the name of the libpipewire that the PipeWire processes of the user load. It reads `/proc`, asks systemd, and starts nothing.
 
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -157,25 +157,10 @@ fn from_processes(
     }
 }
 
-/// The program that runs the server of Panpak: the one of the user's PipeWire daemon (`pipewire`), else of pipewire-pulse (a name of the same
-/// program), else `pipewire` found in `PATH`.
-fn pipewire_program(p: &Processes) -> Option<PathBuf> {
-    let file = |e: PathBuf| e.is_absolute() && e.is_file();
-    [p.pipewire, p.pipewire_pulse]
-        .into_iter()
-        .flatten()
-        .filter_map(|pid| std::fs::read_link(format!("/proc/{pid}/exe")).ok())
-        .find(|e| file(e.clone()))
-        .or_else(|| {
-            std::env::var_os("PATH").and_then(|path| {
-                std::env::split_paths(&path)
-                    .filter(|d| d.is_absolute())
-                    .map(|d| d.join("pipewire"))
-                    .find(|e| {
-                        std::fs::metadata(e).is_ok_and(|m| m.is_file() && m.mode() & 0o111 != 0)
-                    })
-            })
-        })
+/// The program that runs the server of Panpak: `pipewire` of the system (pipewire-pulse is a name of the same program), never one chosen by a
+/// running process or by `PATH` (`hostprog`).
+fn pipewire_program() -> Option<PathBuf> {
+    crate::hostprog::find("pipewire")
 }
 
 /// The folder of the server of Panpak in the runtime folder of the user.
@@ -241,27 +226,9 @@ pub fn sound_state(runtime_dir: Option<&Path>) -> Sound {
     }
 }
 
-/// `pw-config` next to the program `pipewire` of the user, else in `PATH`.
+/// `pw-config` of the system (`hostprog`). It came with PipeWire 0.3.70.
 fn pw_config_here() -> Option<PathBuf> {
-    let exe = pipewire_program(&user_processes());
-    pw_config_program(exe.as_deref())
-}
-
-/// `pw-config` in the folder of `pipewire` (an executable file), else the first in `PATH`. It came with PipeWire 0.3.70.
-pub fn pw_config_program(pipewire: Option<&Path>) -> Option<PathBuf> {
-    let exec = |e: &Path| std::fs::metadata(e).is_ok_and(|m| m.is_file() && m.mode() & 0o111 != 0);
-    pipewire
-        .and_then(Path::parent)
-        .map(|d| d.join("pw-config"))
-        .filter(|e| exec(e))
-        .or_else(|| {
-            std::env::var_os("PATH").and_then(|path| {
-                std::env::split_paths(&path)
-                    .filter(|d| d.is_absolute())
-                    .map(|d| d.join("pw-config"))
-                    .find(|e| exec(e))
-            })
-        })
+    crate::hostprog::find("pw-config")
 }
 
 /// A JSON value as `pw-config` prints it; objects keep the order of their keys and numbers their text.
@@ -928,9 +895,9 @@ pub fn ensure_server(
     let Some(Server::PipewirePulse { .. }) = server() else {
         return Err(NotUsed::NotPipewire);
     };
-    let exe = pipewire_program(&user_processes())
-        .ok_or_else(|| NotUsed::Failed("the program pipewire was not found".into()))?;
-    let pw_config = pw_config_program(Some(&exe)).ok_or(NotUsed::NoPwConfig)?;
+    let exe = pipewire_program()
+        .ok_or_else(|| NotUsed::Failed(crate::hostprog::not_found("pipewire")))?;
+    let pw_config = pw_config_here().ok_or(NotUsed::NoPwConfig)?;
     let sections = merged_sections(&pw_config).map_err(NotUsed::Failed)?;
     let conf = compose_config(&sections, &p.socket).map_err(NotUsed::Failed)?;
     for d in [&runtime_dir.join(SOUND_DIR), &p.socket_dir, &p.state_dir] {
@@ -1675,7 +1642,11 @@ mod tests {
         let made = d.as_path().join("a");
         own_dir(&made).unwrap();
         assert_eq!(std::fs::metadata(&made).unwrap().mode() & 0o777, 0o700);
-        std::fs::set_permissions(&made, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::set_permissions(
+            &made,
+            <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o755),
+        )
+        .unwrap();
         own_dir(&made).unwrap();
         assert_eq!(
             std::fs::metadata(&made).unwrap().mode() & 0o777,

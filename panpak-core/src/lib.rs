@@ -21,6 +21,7 @@ pub mod failpoint;
 pub mod filechooser;
 pub mod frames;
 pub mod host;
+pub mod hostprog;
 pub mod i18n;
 pub mod iconcache;
 pub mod inner_sandbox;

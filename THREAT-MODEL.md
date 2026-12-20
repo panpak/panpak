@@ -451,6 +451,22 @@ the rule is on the folder itself, never through a link, and reaches a socket mad
 the stub, the second only with Landlock V9); the paths of a recorded environment compared with the tree as the view showed it (unit test of
 `envrecord.rs`); the programs of the probe found inside the tree and within its time limit (unit test of `envprobe.rs`). What remains: KL-47.
 
+### 2.7 Programs that Panpak runs outside the sandbox (tested in the unit tests of `panpak_core::hostprog`)
+
+- **Only programs of the system.** Panpak, its runtime and its stub run some programs of the system outside the sandbox: `pipewire` and
+  `pw-config` for the sound server of Panpak. Each is taken only from the folders `/usr/bin`, `/bin`, `/usr/sbin`, `/sbin` and
+  `/run/current-system/sw/bin` (NixOS), in this order, a folder that is the same as an earlier one looked in once, and only when the file,
+  after its links, is a regular executable file that belongs to root and that neither its group nor others can write, in folders that
+  belong to root and that others cannot write (a folder that others can write is accepted with the sticky bit, as `/nix/store`, where they
+  cannot remove or rename a file of root). Never from `PATH`, from the program of a running process or from a folder of the user: an app
+  that can write the hidden folders of the home could put a program in `~/.local/bin` or make a process of its own look like the one
+  Panpak looks for, and Panpak would run it outside the sandbox. A program that is not found this way is not run, and the message names it.
+  A program installed elsewhere (in `/usr/local/bin`, by Homebrew in `/home/linuxbrew`, in `~/.nix-profile`) is not used.
+- **Not covered.** The programs of Panpak itself (`panpak` and the stubs of the runtimes in `~/.local/share/panpak`) belong to the user and
+  are not checked: an app that can write there can already change Panpak, and only an app at the level Not isolated, or with the whole
+  home, can (KL-18). The programs of the system run with what the user's files tell them: `xdg-open` and the portals choose the program
+  that opens a link from the `.desktop` files and `mimeapps.list` of the user, so an app that can write `~/.local/share/applications` or
+  `~/.config` (the hidden folders of the home, or the whole home) can choose what opens the next link outside the sandbox.
 ## 3. What the sandbox does NOT guarantee
 
 **X11 opt-in (`[permissions] x11 = true`)**: default false. Explicit rule for `/tmp/.X11-unix`; `/tmp` is writable (without the view the
