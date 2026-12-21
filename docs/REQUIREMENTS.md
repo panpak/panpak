@@ -72,7 +72,8 @@ The tests and the distributions behind these statements are in [COMPATIBILITY.md
 
 - `build.sh` (run as ./build.sh) does everything below and says what is missing. It needs `rustup` (the Rust toolchain of `rust-toolchain.toml`, 1.99.1, and the target
   `x86_64-unknown-linux-musl` are installed by it), `python3` with `venv` (Debian and Ubuntu: `python3-venv`) and network access (PyPI for Zig,
-  `static.rust-lang.org` for the toolchain, crates.io). It prepares Zig 0.17.0, the C compiler and linker, from the pinned wheel in `target/zig-venv`
+  `static.rust-lang.org` for the toolchain, crates.io). It prepares Zig 0.17.0, the C compiler and linker: the pinned one that
+  `scripts/zig-env.sh` finds (the one place that looks for it for every script), else the pinned wheel installed in `target/zig-venv`
   (`pip install --require-hashes -r ../tools/requirements-zig.txt`). `scripts/repro-build.sh` builds twice and compares the bytes; the
   reference hashes are in [../REPRODUCIBLE-HASHES.md](../REPRODUCIBLE-HASHES.md).
   At its end `build.sh` updates the panpak and the runtime installed for the user; `./build.sh --no-install` builds and leaves them as they are.

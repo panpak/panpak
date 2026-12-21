@@ -9,7 +9,8 @@
 #   3. the ziglang wheel in the venv `.venv-zig` at the root of the repository;
 #   4. the ziglang wheel in the venv `target/zig-venv` at the root (the one build.sh makes);
 #   5. the ziglang wheel of `python3`.
-# The Zig found is exported as PANPAK_ZIG, so the programs started after (cargo, scripts/zig-cc) do not look again.
+# The Zig found is exported as PANPAK_ZIG, so the programs that a script sourcing this file starts (cargo, scripts/zig-cc) do not look again;
+# a cargo started by hand runs this search at each call of scripts/zig-cc, and stops at the first place that holds the pinned version.
 # Its caches live inside the build tree: $ZIG_GLOBAL_CACHE_DIR and $ZIG_LOCAL_CACHE_DIR if set, else <repo>/target/zig-cache.
 PANPAK_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # The version of Zig itself: the three numbers of the wheel's version ("0.17.0.post0" is a re-upload of Zig 0.17.0).
@@ -38,20 +39,23 @@ _panpak_zig_try() {
 
 PANPAK_ZIG_SEEN=""
 PANPAK_ZIG_VENV_BAD=""
+# A venv named by PANPAK_ZIG_VENV must hold the wheel, also when PANPAK_ZIG is given (as ci-local.sh exports it to its steps).
+_panpak_z=""
+if [ -n "${PANPAK_ZIG_VENV:-}" ]; then
+  _panpak_z="$(_panpak_zig_of_python "$PANPAK_ZIG_VENV/bin/python")"
+  [ -n "$_panpak_z" ] || PANPAK_ZIG_VENV_BAD=1
+fi
 if [ -n "${PANPAK_ZIG:-}" ]; then
   PANPAK_ZIG_GIVEN=1
 else
   PANPAK_ZIG_GIVEN=""
   PANPAK_ZIG=""
-  if [ -n "${PANPAK_ZIG_VENV:-}" ]; then
-    _panpak_z="$(_panpak_zig_of_python "$PANPAK_ZIG_VENV/bin/python")"
-    [ -n "$_panpak_z" ] || PANPAK_ZIG_VENV_BAD=1
-    _panpak_zig_try "$_panpak_z"
-  fi
-  _panpak_zig_try "$(command -v zig 2>/dev/null || true)"
-  _panpak_zig_try "$(_panpak_zig_of_python "$PANPAK_ROOT/.venv-zig/bin/python")"
-  _panpak_zig_try "$(_panpak_zig_of_python "$PANPAK_ROOT/target/zig-venv/bin/python")"
-  _panpak_zig_try "$(_panpak_zig_of_python python3)"
+  # Each place is looked at only while none of the pinned version is found.
+  _panpak_zig_try "$_panpak_z"
+  [ -n "$PANPAK_ZIG" ] || _panpak_zig_try "$(command -v zig 2>/dev/null || true)"
+  [ -n "$PANPAK_ZIG" ] || _panpak_zig_try "$(_panpak_zig_of_python "$PANPAK_ROOT/.venv-zig/bin/python")"
+  [ -n "$PANPAK_ZIG" ] || _panpak_zig_try "$(_panpak_zig_of_python "$PANPAK_ROOT/target/zig-venv/bin/python")"
+  [ -n "$PANPAK_ZIG" ] || _panpak_zig_try "$(_panpak_zig_of_python python3)"
 fi
 export PANPAK_ZIG
 
@@ -76,7 +80,7 @@ zig_check() {
     have="$("$PANPAK_ZIG" version 2>/dev/null || true)"
     [ "$have" = "$PANPAK_ZIG_PINNED" ] && return 0
     echo "error: Zig ${PANPAK_ZIG_PINNED} is required (tools/requirements-zig.txt), found '${have:-none}' (PANPAK_ZIG=$PANPAK_ZIG)." >&2
-    echo "Make it with: $PANPAK_ZIG_MAKE" >&2
+    echo "Unset PANPAK_ZIG to let the other places be searched, or make the pinned one with: $PANPAK_ZIG_MAKE" >&2
     return 1
   fi
   [ -n "$PANPAK_ZIG" ] && return 0

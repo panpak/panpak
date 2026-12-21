@@ -8,7 +8,8 @@
   pinned version. Before, `scripts/repro-build.sh` and `scripts/zig-cc` did not look in the venvs, and `scripts/ci-local.sh` did not look in
   `target/zig-venv`, so a run stopped for a Zig that `build.sh` had installed. When none is found, the run says where it looked and the
   command that makes it. `scripts/ci-local.sh` skips `tests/domain_confirm.py`, which needs the build with the test points, as it skips
-  `tests/failpoints.py`; the CI runs both. Test: `tests/ci_local_levels.py`.
+  `tests/failpoints.py`; the CI runs both. It builds the debug `panpak` that `tests/remove_race.py` needs, as the workflow does in the
+  step before it: in a new worktree the script failed for a missing `target/debug/panpak`. Test: `tests/ci_local_levels.py`.
 
 - **Programs run outside the sandbox come only from the system** (THREAT-MODEL.md §2.7). Panpak runs the programs of the system it needs
   outside the sandbox only from `/usr/bin`, `/bin`, `/usr/sbin`, `/sbin` and `/run/current-system/sw/bin`, and only when the file, after its

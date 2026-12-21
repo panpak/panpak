@@ -274,6 +274,9 @@ if [ "$level" = round ]; then
 	if printf '%s\n' "$changed" | grep -q '^tests/.*\.py$'; then
 		step "build for the tests with fake programs (release, musl, target/fake-programs)" lowrun cargo build --locked --release --target x86_64-unknown-linux-musl --target-dir target/fake-programs --features panpak/test-fake-programs,panpak-stub/test-fake-programs -p panpak -p panpak-stub
 	fi
+	if printf '%s\n' "$changed" | grep -qx 'tests/remove_race.py'; then
+		step "debug build of panpak, for tests/remove_race.py" lowrun cargo build --locked -p panpak
+	fi
 	# The scripts of tests/ that changed in the round, each as the workflow runs it (its own timeout).
 	ran=""
 	for t in $(grep -oE 'python3 tests/with_timeout\.py [0-9]+ tests/[a-z_0-9]+\.py' .github/workflows/ci.yml | awk '{print $3" "$4}' | awk '!seen[$2]++' | tr ' ' ':'); do
@@ -305,6 +308,8 @@ if [ "$level" = full ]; then
 	step "a release never reads a folder of fake programs; the build for the tests does" bash -c './scripts/check-no-fake-programs.sh target/x86_64-unknown-linux-musl/release/panpak target/x86_64-unknown-linux-musl/release/panpak-stub && ./scripts/check-no-fake-programs.sh --expect target/x86_64-unknown-linux-musl/debug/panpak target/x86_64-unknown-linux-musl/debug/panpak-stub'
 	step "build for the tests with fake programs (release, musl, target/fake-programs)" lowrun cargo build --locked --release --target x86_64-unknown-linux-musl --target-dir target/fake-programs --features panpak/test-fake-programs,panpak-stub/test-fake-programs -p panpak -p panpak-stub
 	step "curve25519-dalek without its AVX-512 backend (the exception of RUSTSEC-2026-0620)" ./scripts/check-dalek-backend.sh
+	# tests/remove_race.py needs the debug panpak of the host target (its test hook); the workflow builds it in the step before the script.
+	step "debug build of panpak, for tests/remove_race.py" lowrun cargo build --locked -p panpak
 	# The scripts that the workflow runs through the runner, in the order of the file, each once. The ones that need a tool this machine has not skip by themselves
 	# (the CI sets PANPAK_CI=1 and forbids that).
 	for t in $(grep -oE 'python3 tests/with_timeout\.py [0-9]+ tests/[a-z_0-9]+\.py' .github/workflows/ci.yml | awk '{print $3" "$4}' | awk '!seen[$2]++' | tr ' ' ':'); do

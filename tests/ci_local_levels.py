@@ -197,8 +197,8 @@ def main():
         def find(extra=None):
             return subprocess.run(['bash', '-c', '. scripts/zig-env.sh && zig_check && printf %s "$PANPAK_ZIG"', str(repo / 'scripts/x')],
                                   capture_output=True, text=True, cwd=repo, env=dict(bare, **(extra or {})), timeout=60)
-        if subprocess.run(['python3', '-c', 'import ziglang'], env=bare, capture_output=True).returncode == 0:
-            print('skipped: the finder of Zig with fake venvs (python3 of this machine has the ziglang wheel)')
+        if subprocess.run(['python3', '-c', 'import ziglang'], env=bare, capture_output=True).returncode == 0 or shutil.which('zig', path=bare['PATH']):
+            print('skipped: the finder of Zig with fake venvs (this machine has a Zig on PATH or the ziglang wheel of python3, which come first)')
         else:
             good, old = repo / 'zig-good', repo / 'zig-old'
             zig(good, pinned)
@@ -216,6 +216,11 @@ def main():
     # The output of the double build is written after it, through the descriptor of the run: `tee /dev/stderr` opened the file again from its
     # start and cut a log given with `2>log`.
     text = (ROOT / 'scripts/ci-local.sh').read_text()
+    # tests/domain_confirm.py needs the build with the test points, which ci-local does not make: it is skipped at both levels, as failpoints.py.
+    need(text.count('tests/failpoints.py | tests/domain_confirm.py | tests/apps/*) skip "$script" "needs the build with test points, run by the CI" ;;') == 2,
+         'ci-local must skip tests/domain_confirm.py at the round and the full level')
+    # tests/remove_race.py needs target/debug/panpak, which the workflow builds in the step before it.
+    need(text.count('lowrun cargo build --locked -p panpak\n') == 2, 'ci-local must build the debug panpak for tests/remove_race.py')
     need('/dev/stderr' not in text and text.count('out=$(./scripts/repro-build.sh --update); printf "%s\\n" "$out" >&2;') == 2,
          'the double build must not reopen /dev/stderr')
     print('the levels of ci-local.sh: ok')
