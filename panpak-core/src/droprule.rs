@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0 OR MIT
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The rule of the destination of a drag or a paste (PANPAK-FORMAT.md 9.5, THREAT-MODEL.md KL-7, docs/FILE-CHOOSER.md 11): which files and
 //! folders the actor gives to an app that does not reach them yet. It is decided on the real path of the object that was opened (a path with no
 //! link in it: the actor opens the path that the portal gave with no link followed). The places and the order of the checks follow the table
