@@ -307,6 +307,9 @@ msgstr ""
 msgid "Panpak cannot find your home folder"
 msgstr ""
 
+msgid "Panpak cannot find your user name"
+msgstr ""
+
 msgid "Panpak cannot open one of the files"
 msgstr ""
 

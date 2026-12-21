@@ -369,7 +369,7 @@ pub enum Dropped {
 }
 
 /// The files of a drag, for the app: `RetrieveFiles` with the key, asked on the host as a host program (the portal then answers with the real paths,
-/// and stops the transfer when it was started with `autostop`, as GTK, Qt and Chromium do), then each file opened here and shared with the app for the
+/// and stops the transfer when it was started with `autostop`, as GTK, Qt 6.12 and Chromium do and KDE Frameworks does not), then each file opened here and shared with the app for the
 /// session, as the file dialog does. A file the app can already reach (under a folder it can write) is given as its real path. Never panics on what the
 /// portal says.
 pub fn retrieve(ctx: &HostCtx, key: &str) -> Dropped {

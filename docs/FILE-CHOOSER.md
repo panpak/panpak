@@ -473,9 +473,12 @@ settings panels of the desktops.
 
 ## 11. Files dropped on the app (drag and drop)
 
-**What a toolkit does.** When a file is dropped on a window, GTK 4, Qt and Chromium read the MIME type `application/vnd.portal.filetransfer`
+**What a toolkit does.** When a file is dropped on a window, GTK 4, Chromium, the apps of KDE Frameworks and Qt from 6.12 (on Wayland) read the MIME type `application/vnd.portal.filetransfer`
 (or `application/vnd.portal.files`) of the drop: a key. With it they call `RetrieveFiles` of `org.freedesktop.portal.FileTransfer` on the
-document portal and get the paths. The sender (Files, Dolphin, a browser) made the key with `StartTransfer` and `AddFiles`. Without an answer
+document portal and get the paths. The sender (Files, Dolphin, a browser) made the key with `StartTransfer` and `AddFiles`.
+A Qt app without KDE Frameworks and with Qt up to 6.11 does not ask the portal: it reads the addresses of the files, which
+lead somewhere only in the folders the app reaches, as in Flatpak. Qt 6.12.0 and 6.12.1 wait only 10 ms for the answer, so a drop on such an app may give nothing (a later fix waits
+5 s). All this on Qt and KDE is read in the sources, not measured. Without an answer
 the app gets nothing: before this, Chromium in Panpak did nothing on a drop (the app had no document portal on the bus).
 
 **What the runtime does.** The router answers for the document portal on the bus where it serves the file dialog, serves only
@@ -493,8 +496,8 @@ decides from the destination (**Destination**, below).
 | a file the user cannot write | the same path, read only; a write is refused | G; the VM |
 | a folder | its document folder; the app lists it and makes a file in it | G; the VM |
 | many files in one drag | all, in order (in parts of at most 64 addresses between the actor and the router) | G (300: the first and the last read); the VM (500: the first and the last in place, the last read; 0.198 s for the call, the start of a copy included, n = 1, host load 1.87 with the VM on) |
-| the same key a second time | `Invalid transfer` (the senders start the transfer with `autostop`) | G; the VM |
-| a key of a drag meant for another app | whoever retrieves it first gets the files; the other gets `Invalid transfer`; the app of Panpak cannot read the document of the Flatpak app that took the drag first (the other direction was not shown: the two apps got the same document) | the VM |
+| the same key a second time | `Invalid transfer` when the sender uses `autostop` (GTK, Chromium, Qt from 6.12); with KDE Frameworks the key works until the drag ends (read, not measured) | G; the VM |
+| a key of a drag meant for another app | with a sender that uses `autostop`, whoever retrieves it first gets the files; the other gets `Invalid transfer`; the app of Panpak cannot read the document of the Flatpak app that took the drag first (the other direction was not shown: the two apps got the same document) | the VM |
 | an invented key | an error; no document is made | G; the VM |
 | `StartTransfer`, `AddFiles`, `StopTransfer` | refused by the router | G; the VM |
 | 25 calls with invented keys from one copy in a minute | 20 reach the portal, 5 are refused | the VM |
@@ -529,10 +532,10 @@ decides from the destination (**Destination**, below).
 | `List`, `Lookup`, `Info`, `GetMountPoint`, `Add`, `AddNamed`, `AddFull` of the document portal | `ServiceUnknown` from the proxy | G |
 
 **Write.** The portal does not tell a host caller whether the sender opened the transfer for writing: it applies that flag only when it gives
-the files to a Flatpak or Snap app itself (`document-portal/file-transfer.c`, xdg-desktop-portal 1.22.1). GTK 4 and Qt open every transfer for
-writing; Chromium as a sender does not, nor do the apps of KDE Frameworks such as Dolphin (`kurlmimedata.cpp`, read, not measured). So the
-actor gives write where the user can write the file, as the dialog does: the same as Flatpak for a drag from Files and the other GTK and Qt
-apps, more than Flatpak for a read-only transfer (a download dragged out of Chromium, a file dragged from Dolphin: a Flatpak app would get it
+the files to a Flatpak or Snap app itself (`document-portal/file-transfer.c`, xdg-desktop-portal 1.22.1). GTK 4 opens every transfer for
+writing, and so does Qt from 6.12, on Wayland (read; Qt up to 6.11 starts none itself). Chromium as a sender does not, nor do the apps of KDE
+Frameworks such as Dolphin (`kurlmimedata.cpp`, read, not measured). So the actor gives write where the user can write the file, as the
+dialog does: the same as Flatpak for a drag from Files and the other GTK apps, more than Flatpak for a read-only transfer (a download dragged out of Chromium, a file dragged from Dolphin: a Flatpak app would get it
 read only). Owner decision of 2026-12-21; known limit in THREAT-MODEL.md KL-7.
 
 **Destination.** The portal stores the path of what the sender opened as the kernel shows it, with no link in it. The actor opens that path
@@ -557,7 +560,7 @@ the table on 2026-12-21, before the code; "Flatpak" is what a Flatpak app gets f
 | a folder of the user in `/tmp` or `/var/tmp` that holds a socket (`ssh-XXXX`, `tmux-<uid>`) | refused | given |
 | `/proc`, `/sys`, `/dev`, the runtime folder of the user and `/run/user/<uid>`, the rest of `/run` apart from `/run/media` | refused | given |
 | a share of another machine in GVfs (`$XDG_RUNTIME_DIR/gvfs`, `~/.gvfs`) or kio-fuse (`$XDG_RUNTIME_DIR/kio-fuse-*`), when the table of mounts shows a FUSE mount of the user there: its files and folders | given | given |
-| a share of this machine as any user (sftp of GVfs; sftp, fish or `file` of kio-fuse; host `localhost`, the host name or a full name that starts with it, a loopback or unspecified address, an address of an interface), or `admin:` | refused, files too: drag them from their own folder | given |
+| a share of this machine as any user (sftp of GVfs; sftp, fish or `file` of kio-fuse; host `localhost`, a name of the machine as the system knows it, a loopback or unspecified address, an address of an interface), or `admin:` | refused, files too: drag them from their own folder | given |
 | a document of the portal (`$XDG_RUNTIME_DIR/doc/<id>/...`, as a drag from a Flatpak app) | judged as its real file, given read only; refused with a portal older than 1.19 | a grant of the real file: the same document for a document of one file, a new document for a file inside a document of a folder (read in the portal's sources, not measured) |
 | the folders of the portal's own tree (`doc`, `doc/<id>`, `doc/by-app/...`) | refused | given (deduced) |
 | a file or folder swapped for a link after the sender offered it | refused | a link to a file of the same folder is given |

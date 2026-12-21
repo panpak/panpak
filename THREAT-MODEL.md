@@ -1079,10 +1079,12 @@ Status of the project: pre-beta.
   Files dropped on the app (drag and drop) take the same way (docs/FILE-CHOOSER.md §11): the router serves only `RetrieveFiles` of the
   document portal, and the actor gives each file of the drag to the app as the dialog does, for the session. Residual: the portal does not
   tell the actor whether the sender opened the transfer for writing, so the app gets write on every file of a drag that the user can write,
-  also when the sender asked for read only (Chromium as a sender does, and so do the apps of KDE Frameworks such as Dolphin:
-  `kurlmimedata.cpp`, read, not measured; GTK and Qt open every transfer for writing): there Panpak gives more
-  than Flatpak (owner decision of 2026-12-21). The key of a drag is a secret only as long as it travels between the two windows: an app
-  that reads it first can take the files (whoever retrieves first gets them, measured on a VM). On Wayland the compositor offers the data of a drag
+  also when the sender asked for read only. Chromium as a sender does, and so do the apps of KDE Frameworks such as Dolphin
+  (`kurlmimedata.cpp`, read, not measured): there Panpak gives more than Flatpak (owner decision of 2026-12-21). GTK opens every transfer
+  for writing, and so does Qt from 6.12, on Wayland (read; Qt up to 6.11 starts none itself). The key of a drag is a secret only as long as it travels between the two windows: an app
+  that reads it first can take the files (whoever retrieves first gets them, measured on a VM with a sender that uses `autostop`, as GTK does). KDE Frameworks starts a transfer
+  without `autostop`: its key gives the files to every app that has it until the drag, or the content of the clipboard, ends (read, not
+  measured; the same for Flatpak apps). On Wayland the compositor offers the data of a drag
   to the window under the pointer (the `wl_data_device` protocol; read, not measured). The clipboard is a second way to a key: GTK 4 offers
   a copied file also as a transfer of the portal, and makes a new writable key each time the type is read (`gdk/filetransferportal.c`,
   read, not measured). So when the user copies a file in a GTK 4 file manager, an app that reads the clipboard while it is in front (KL-7
@@ -1139,7 +1141,8 @@ Status of the project: pre-beta.
   same. An sftp share of `localhost` on a port forwarded to a VM, a container or another machine is refused too, though its files are not of this
   machine (a loss against Flatpak): copy the file to an ordinary folder first, or choose it with the file dialog. The rule goes by path: the same files reached another way are not known as
   such (an SMB or NFS export of the home from this machine, a loopback NFS mount, a bind mount, a hard link, a copy of the home on a drive, a
-  name of the network that leads to this machine without being one of its names or addresses, such as one forwarded to it); hidden
+  name of the network that leads to this machine without being one of the names or addresses that the system itself knows, such as an alias
+  or a full name only in the DNS, or an address forwarded to it); hidden
   names stay refused there. `~/.var/app` is refused whole, also its
   visible parts, where Flatpak apps without access to the home keep the user's work: such a file cannot be dragged onto a Panpak app (a loss
   against Flatpak). With a portal older than 1.19 (Ubuntu 24.04 and its family have 1.18.4) a document of the portal is refused, since the

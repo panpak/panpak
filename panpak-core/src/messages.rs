@@ -42,6 +42,7 @@ pub const DROP_DOC_OLD: &str =
     "{name} cannot receive {place}: it was shared through the document portal, and this version of the portal does not say which real file it is.";
 pub const DROP_NOT_RECEIVED: &str = "{name} did not receive the files: {reason}.";
 pub const DROP_WHY_HOME: &str = "Panpak cannot find your home folder";
+pub const DROP_WHY_USER: &str = "Panpak cannot find your user name";
 pub const DROP_WHY_SESSION: &str = "Panpak cannot find the folder of your session";
 pub const DROP_WHY_TOO_MANY: &str = "there are more than 4096 of them";
 pub const DROP_WHY_NO_FOLDERS: &str = "the document portal of this system cannot pass folders";
@@ -664,6 +665,7 @@ pub const ALL: &[&str] = &[
     DROP_DOC_OLD,
     DROP_NOT_RECEIVED,
     DROP_WHY_HOME,
+    DROP_WHY_USER,
     DROP_WHY_SESSION,
     DROP_WHY_TOO_MANY,
     DROP_WHY_NO_FOLDERS,

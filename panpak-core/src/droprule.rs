@@ -305,8 +305,8 @@ impl Rules {
     }
 
     /// A host name or address of a share is this machine: a loopback or unspecified address, an address of its interfaces (IPv4 also as
-    /// `::ffff:a.b.c.d` and in the short forms of inet_aton), a name below `.localhost`, or one of its names (a name that starts with one and a dot
-    /// counts too: the full name).
+    /// `::ffff:a.b.c.d` and in the short forms of inet_aton), a name below `.localhost`, or one of its names, compared whole: `www.other.org`
+    /// is another machine than `www.example.org`.
     fn is_here(&self, host: &str) -> bool {
         let host = host
             .trim_start_matches('[')
@@ -319,20 +319,9 @@ impl Rules {
             .ok()
             .or_else(|| short_ipv4(host).map(IpAddr::from));
         if let Some(ip) = ip {
-            let ip = ip.to_canonical();
-            return ip.is_loopback()
-                || ip.is_unspecified()
-                || self.local_addrs.iter().any(|a| a.to_canonical() == ip);
+            return address_of_here(ip, &self.local_addrs);
         }
-        if host.ends_with(".localhost") {
-            return true;
-        }
-        self.local_names.iter().any(|n| {
-            host == *n
-                || (host.len() > n.len()
-                    && host.starts_with(n.as_str())
-                    && host.as_bytes()[n.len()] == b'.')
-        })
+        host.ends_with(".localhost") || self.local_names.iter().any(|n| host == *n)
     }
 
     /// Why a share is refused with all it holds, from the name of its folder in the tree: an sftp share of this machine (also fish and `file` of
@@ -472,6 +461,75 @@ fn host_name() -> Option<String> {
         .map(|h| h.trim_end_matches('.').to_ascii_lowercase())
 }
 
+/// The names of this machine, lower case, with no final dot: those of the loopback address; the host name; when it is a full one, the name up to
+/// its first dot too; when it is a short one, that name in each search domain of `resolv` (the text of resolv.conf); the short name in `.local`
+/// (mDNS); the names that `hosts` (the text of /etc/hosts) gives to an address of this machine.
+fn names_of_here(host: Option<&str>, hosts: &str, resolv: &str, addrs: &[IpAddr]) -> Vec<String> {
+    let clean = |n: &str| n.trim_end_matches('.').to_ascii_lowercase();
+    let mut names: Vec<String> = [
+        "localhost",
+        "localhost.localdomain",
+        "localhost4",
+        "localhost4.localdomain4",
+        "localhost6",
+        "localhost6.localdomain6",
+        "ip6-localhost",
+        "ip6-loopback",
+    ]
+    .iter()
+    .map(|s| (*s).to_string())
+    .collect();
+    if let Some(host) = host.map(clean).filter(|h| !h.is_empty()) {
+        let short = host.split('.').next().unwrap_or_default().to_string();
+        if short == host {
+            // The last `search` or `domain` line counts (resolv.conf(5)).
+            let domains = resolv.lines().rev().find_map(|l| {
+                let mut words = l.split_whitespace();
+                matches!(words.next(), Some("search" | "domain")).then_some(words)
+            });
+            names.extend(
+                domains
+                    .into_iter()
+                    .flatten()
+                    .map(|d| clean(d.trim_start_matches('.')))
+                    .filter(|d| !d.is_empty())
+                    .map(|d| format!("{short}.{d}")),
+            );
+        }
+        names.push(format!("{short}.local"));
+        names.push(short);
+        names.push(host);
+    }
+    for line in hosts.lines() {
+        let mut words = line
+            .split('#')
+            .next()
+            .unwrap_or_default()
+            .split_whitespace();
+        let Some(ip) = words.next().and_then(|a| a.parse::<IpAddr>().ok()) else {
+            continue;
+        };
+        if address_of_here(ip, addrs) {
+            names.extend(words.map(clean));
+        }
+    }
+    names
+}
+
+/// A loopback or unspecified address, or one of `addrs`, the addresses of the interfaces.
+fn address_of_here(ip: IpAddr, addrs: &[IpAddr]) -> bool {
+    let ip = ip.to_canonical();
+    ip.is_loopback() || ip.is_unspecified() || addrs.iter().any(|a| a.to_canonical() == ip)
+}
+
+/// The name of the user, of the password database or else of `$USER`: never empty, or the reason why nothing is given.
+fn user_name(passwd: Option<String>, env: Option<String>) -> Result<String, &'static str> {
+    passwd
+        .or(env)
+        .filter(|u| !u.is_empty())
+        .ok_or(m::DROP_WHY_USER)
+}
+
 /// The addresses of this machine's interfaces (`getifaddrs`); empty when they cannot be read.
 fn interface_addresses() -> Vec<IpAddr> {
     let mut out = Vec::new();
@@ -560,12 +618,10 @@ impl Rules {
         if homes.is_empty() {
             return Err(m::DROP_WHY_HOME);
         }
-        let user = passwd
-            .as_ref()
-            .map(|p| p.1.clone())
-            .or_else(|| std::env::var("USER").ok())
-            .filter(|u| !u.is_empty())
-            .ok_or(m::DROP_WHY_HOME)?;
+        let user = user_name(
+            passwd.as_ref().map(|p| p.1.clone()),
+            std::env::var("USER").ok(),
+        )?;
         let runtime = std::fs::canonicalize(runtime_dir).map_err(|_| m::DROP_WHY_SESSION)?;
         let first = homes[0].clone();
         let config = env_dir("XDG_CONFIG_HOME", first.join(".config"));
@@ -668,23 +724,20 @@ impl Rules {
             }
             wide.push(w);
         }
-        let mut local_names: Vec<String> = [
-            "localhost",
-            "localhost4",
-            "localhost6",
-            "ip6-localhost",
-            "ip6-loopback",
-        ]
-        .iter()
-        .map(|s| (*s).to_string())
-        .collect();
-        if let Some(h) = host_name() {
-            // The short name too, when the host name is a full one.
-            if let Some((short, _)) = h.split_once('.') {
-                local_names.push(short.to_string());
-            }
-            local_names.push(h);
-        }
+        let local_addrs = interface_addresses();
+        // A file that cannot be read gives no names.
+        let text = |path: &str| {
+            read_small(Path::new(path), 1 << 20)
+                .ok()
+                .flatten()
+                .unwrap_or_default()
+        };
+        let local_names = names_of_here(
+            host_name().as_deref(),
+            &text("/etc/hosts"),
+            &text("/etc/resolv.conf"),
+            &local_addrs,
+        );
         Ok(Rules {
             homes,
             runtime,
@@ -695,7 +748,7 @@ impl Rules {
             path_dirs,
             wide,
             local_names,
-            local_addrs: interface_addresses(),
+            local_addrs,
             cache: Some(cache),
         })
     }
@@ -880,7 +933,7 @@ mod tests {
                 home.join("src/tools/bin"),
             ],
             wide,
-            local_names: vec!["localhost".into(), "box".into()],
+            local_names: names_of_here(Some("box.example.org"), "", "", &[]),
             local_addrs: vec!["192.168.1.20".parse().unwrap(), "fe80::1".parse().unwrap()],
             cache: Some(home.join(".cache")),
         }
@@ -1162,6 +1215,8 @@ mod tests {
         // Other machines whose name or address only looks like this one.
         for host in [
             "boxer",
+            "box.other.org",
+            "localhost.other.org",
             "localhosts",
             "notlocalhost",
             "192.168.1.2",
@@ -1170,6 +1225,70 @@ mod tests {
         ] {
             given(&format!("/run/user/1000/gvfs/sftp:host={host}/srv/a.txt"));
         }
+    }
+
+    #[test]
+    fn the_names_of_this_machine_are_whole_names() {
+        let addrs: Vec<IpAddr> = vec!["192.168.1.20".parse().unwrap()];
+        let hosts = "127.0.1.1 Web.corp.test web # web.comment.test\n192.168.1.20\tlan-name\n192.168.1.2 other\n::1 six\nbad line\n";
+        let resolv =
+            "nameserver 127.0.0.53\nsearch old.test\n# search no.test\nsearch lan. . corp.test\n";
+        let here = |host: Option<&str>, name: &str| {
+            let mut r = rules();
+            r.local_names = names_of_here(host, hosts, resolv, &addrs);
+            r.local_addrs.clear();
+            r.is_here(name)
+        };
+        // A full host name: itself, its short form and that form in mDNS; the search domains are not joined to it.
+        for n in ["www.example.org", "WWW.Example.org.", "www", "www.local"] {
+            assert!(here(Some("www.example.org"), n), "{n}");
+        }
+        for n in [
+            "www.other.org",
+            "www.lan",
+            "www.example.org.other.org",
+            "example.org",
+        ] {
+            assert!(!here(Some("www.example.org"), n), "{n}");
+        }
+        // A short one: also in the search domains of the last line, and no other domain.
+        for n in ["www", "www.lan", "www.corp.test", "www.local"] {
+            assert!(here(Some("www"), n), "{n}");
+        }
+        for n in ["www.other.org", "www.old.test", "www.no.test", "www."] {
+            assert_eq!(here(Some("www"), n), n == "www.", "{n}");
+        }
+        // The names of /etc/hosts for an address of this machine, and the loopback names, also without a host name.
+        for n in [
+            "web.corp.test",
+            "web",
+            "lan-name",
+            "six",
+            "localhost",
+            "localhost.localdomain",
+        ] {
+            assert!(here(None, n), "{n}");
+        }
+        for n in [
+            "other",
+            "web.comment.test",
+            "localhost.other.org",
+            "line",
+            "",
+        ] {
+            assert!(!here(None, n), "{n}");
+        }
+    }
+
+    #[test]
+    fn a_missing_user_name_has_its_own_reason() {
+        let s = |t: &str| Some(t.to_string());
+        assert_eq!(user_name(s("ann"), s("bob")).as_deref(), Ok("ann"));
+        assert_eq!(user_name(None, s("bob")).as_deref(), Ok("bob"));
+        for (p, e) in [(None, None), (s(""), None), (None, s(""))] {
+            assert_eq!(user_name(p, e), Err(m::DROP_WHY_USER));
+        }
+        assert_eq!(m::DROP_WHY_USER, "Panpak cannot find your user name");
     }
 
     #[test]

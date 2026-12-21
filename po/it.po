@@ -335,6 +335,9 @@ msgstr "{name} non ha ricevuto i file: {reason}."
 msgid "Panpak cannot find your home folder"
 msgstr "Panpak non trova la tua cartella home"
 
+msgid "Panpak cannot find your user name"
+msgstr "Panpak non trova il tuo nome utente"
+
 msgid "Panpak cannot find the folder of your session"
 msgstr "Panpak non trova la cartella della tua sessione"
 

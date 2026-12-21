@@ -3131,7 +3131,7 @@ not 1 to 64 letters, digits or `_`, a call with descriptors, and more than 4 cal
 (kind 4, below), which retrieves the files on the host as a host caller and gives each to the app as the file dialog does: a file under a
 folder the app can write as its own path, any other as a document of `panpak.<id>` for the session (`AddFull` with `reuse_existing`, without
 `persistent`), `read`, and `write` where the user can write the file. The portal does not tell a host caller whether the sender opened the
-transfer for writing (GTK and Qt do; Chromium and the apps of KDE Frameworks, such as Dolphin, do not), so a read-only transfer is given as
+transfer for writing (GTK does, and Qt from 6.12; Chromium and the apps of KDE Frameworks, such as Dolphin, do not), so a read-only transfer is given as
 writable too (THREAT-MODEL.md, KL-7).
 
 The portal gives the path of what the sender opened, as the kernel shows it, with no link in it. The actor MUST open that path with no link
@@ -3168,10 +3168,11 @@ folders pass; the tree itself is a place of the system, the root of each share (
 `smb/<host>/<share>` for SMB) is too wide, and hidden names are refused at any depth. A share of this machine is refused with all it
 holds, as any user and on any port: the share follows links on the other side without showing them, so its paths do not say where they lead,
 and the same files can be dragged from their own folder. It is an sftp share of GVfs, or an sftp, fish or `file` share of kio-fuse, whose
-host is `localhost` or a name below `.localhost`, another name of the loopback address (`localhost4`, `localhost6`, `ip6-localhost`,
-`ip6-loopback`), the host name (whole or up to its first dot) or a name that starts with one of these and a dot, a loopback or unspecified
-address (also as `::ffff:a.b.c.d` and in the short forms of inet_aton, `127.1`), or an address of an interface of the machine, read at the
-drag. The values of a GVfs mount name are decoded first (`%XX`). An `admin` share is a place of the system. A document of the portal stands for its real file:
+host is `localhost` or a name below `.localhost`, another name of the loopback address (`localhost4`, `localhost6`, each also with its
+`localdomain`, `ip6-localhost`, `ip6-loopback`), a name of the machine, a loopback or unspecified address (also as `::ffff:a.b.c.d` and in the short forms of inet_aton, `127.1`), or an address of an interface of the machine, read at the
+drag. The names of the machine are compared whole, with no regard to case or to a final dot: the host name, whole and up to its first dot;
+that short name in `.local`; when the host name has no dot, that name in each search domain of `/etc/resolv.conf`; and the names that
+`/etc/hosts` gives to an address of the machine. The values of a GVfs mount name are decoded first (`%XX`). An `admin` share is a place of the system. A document of the portal stands for its real file:
 the tree of documents counts when the table of mounts shows `$XDG_RUNTIME_DIR/doc` as a FUSE mount of the user of type `fuse.portal`, and a file
 on its device is a document only below `doc/<id>/` or `doc/by-app/<app>/<id>/` (the folders of the tree itself are places of the system: the portal
 would name for them the folder that holds the file). The actor MUST read the real path from the attribute `user.document-portal.host-path` of the
@@ -3180,8 +3181,8 @@ other destination, and give it read only. Without that attribute it MUST give no
 folder it MUST give nothing. A drag that gives nothing for another reason (more than 4096 files, a file deleted, moved or that the user cannot
 read meanwhile, a folder with a portal that cannot pass folders, an error or no answer of the portal) SHOULD also be told in a notification;
 a key that the portal does not know is not. At most 4096 files per drag; the actor shares 16 descriptors per call, as GTK sends them. The
-same key works once: the senders start the transfer with
-`autostop`, so the first caller that retrieves the files ends it.
+same key works once when the sender starts the transfer with `autostop` (GTK, Chromium, Qt from 6.12): the first caller that retrieves the
+files ends it. KDE Frameworks starts it without, and ends it when the data of the drag or of the clipboard goes away.
 
 The runtime reports the state of this layer in `doctor`.
 

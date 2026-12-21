@@ -490,7 +490,7 @@ impl Docs<'_> {
     }
 
     /// Share the files of a drag for the session, as the document portal does for a sandboxed app (`REUSE` without `PERSISTENT`), with `write` where
-    /// the user can write. The portal does not tell a host caller whether the transfer was opened for writing (GTK and Qt open it so, Chromium does not),
+    /// the user can write. The portal does not tell a host caller whether the transfer was opened for writing (GTK and Qt 6.12 open it so; Chromium and KDE Frameworks do not),
     /// so this follows the file dialog (THREAT-MODEL.md, the files of a drag).
     pub fn share_dropped(&mut self, items: &[Opened]) -> Result<Vec<String>> {
         self.share_existing_flags(items, true, REUSE)

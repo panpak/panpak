@@ -886,7 +886,7 @@ def scenario_dialog(lab):
 
 
 SENDER = r'''
-# A file manager that starts a drag, as GTK 4 and Qt do: StartTransfer (writable, autostop), AddFiles in groups of 16 descriptors; then it keeps its
+# A file manager that starts a drag, as GTK 4 and Qt 6.12 do: StartTransfer (writable, autostop), AddFiles in groups of 16 descriptors; then it keeps its
 # connection (the portal ends a transfer whose sender is gone) until its standard input closes. Prints the key. argv: writable (0 or 1), the paths.
 import os, sys
 import gi
@@ -964,7 +964,7 @@ def scenario_drag(lab):
         p.wait(timeout=10)
 
     # One file outside the view: the app gets a path in its document folder, reads the file and, since the user can write it, saves into it (as an
-    # app of Flatpak may with a drag of GTK or Qt; the portal does not tell the runtime what the transfer asked, THREAT-MODEL.md).
+    # app of Flatpak may with a drag of GTK or Qt 6.12; the portal does not tell the runtime what the transfer asked, THREAT-MODEL.md).
     p, key = drag(True, src / 'a.txt')
     # The shape of the key says which portal this is: decimal digits before xdg-desktop-portal 1.22.1, 22 characters of base64 from it (THREAT-MODEL.md KL-7).
     print(f'G   the key of a drag on this portal: {len(key)} characters, {"decimal digits only" if key.isdigit() else "not only digits"}')
