@@ -3172,7 +3172,7 @@ host is `localhost` or a name below `.localhost`, another name of the loopback a
 `localdomain`, `ip6-localhost`, `ip6-loopback`), a name of the machine, a loopback or unspecified address (also as `::ffff:a.b.c.d` and in the short forms of inet_aton, `127.1`), or an address of an interface of the machine, read at the
 drag. The names of the machine are compared whole, with no regard to case or to a final dot: the host name, whole and up to its first dot;
 that short name in `.local`; when the host name has no dot, that name in each search domain of `/etc/resolv.conf`; and the names that
-`/etc/hosts` gives to an address of the machine. The values of a GVfs mount name are decoded first (`%XX`). An `admin` share is a place of the system. A document of the portal stands for its real file:
+`/etc/hosts` gives to an address of the machine (one of these two files that is not text, or is over 1 MiB, gives no names). The values of a GVfs mount name are decoded first (`%XX`). An `admin` share is a place of the system. A document of the portal stands for its real file:
 the tree of documents counts when the table of mounts shows `$XDG_RUNTIME_DIR/doc` as a FUSE mount of the user of type `fuse.portal`, and a file
 on its device is a document only below `doc/<id>/` or `doc/by-app/<app>/<id>/` (the folders of the tree itself are places of the system: the portal
 would name for them the folder that holds the file). The actor MUST read the real path from the attribute `user.document-portal.host-path` of the

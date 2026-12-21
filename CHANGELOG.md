@@ -8,7 +8,8 @@
   serves the file dialog; the outer runtime retrieves the files on the host and gives each to the app as the file dialog does, for the
   session: read, and write where the user can write it. The portal does not say whether the sender asked for read only, so such a drag is
   given as writable too (more than Flatpak, for a drag out of Chromium or Dolphin). The app still cannot start a drag through the portal or
-  add files to one. The runtime opens each file with no link followed, so a file swapped for a link after the sender offered it gives
+  add files to one. A Qt app up to 6.11 without KDE Frameworks does not ask the portal: it gets only the addresses of the files, which work in
+  the folders it reaches, as in Flatpak (read in the sources, not measured). The runtime opens each file with no link followed, so a file swapped for a link after the sender offered it gives
   nothing, and decides from the destination: of what the app does not reach in a folder it can write, a drag never gives a place of the
   system (`/proc`, `/sys`, `/dev`, the runtime folder of the user, the rest of `/run` apart from removable drives, a folder of sockets in
   `/tmp`), a hidden name anywhere in the path, the folders where programs keep their settings and data (`~/.var/app` too), the folders of

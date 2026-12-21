@@ -478,8 +478,8 @@ settings panels of the desktops.
 document portal and get the paths. The sender (Files, Dolphin, a browser) made the key with `StartTransfer` and `AddFiles`.
 A Qt app without KDE Frameworks and with Qt up to 6.11 does not ask the portal: it reads the addresses of the files, which
 lead somewhere only in the folders the app reaches, as in Flatpak. Qt 6.12.0 and 6.12.1 wait only 10 ms for the answer, so a drop on such an app may give nothing (a later fix waits
-5 s). All this on Qt and KDE is read in the sources, not measured. Without an answer
-the app gets nothing: before this, Chromium in Panpak did nothing on a drop (the app had no document portal on the bus).
+5 s). All this on Qt and KDE is read in the sources (Qt 6.8.3, 6.11.0 and 6.12.0), not measured. Without an answer
+of the portal the app gets nothing: before this, Chromium in Panpak did nothing on a drop (the app had no document portal on the bus).
 
 **What the runtime does.** The router answers for the document portal on the bus where it serves the file dialog, serves only
 `RetrieveFiles`, and passes the key to the actor (PANPAK-FORMAT.md §9.5, *Files dropped on the app*). The actor calls `RetrieveFiles` as a
@@ -496,7 +496,7 @@ decides from the destination (**Destination**, below).
 | a file the user cannot write | the same path, read only; a write is refused | G; the VM |
 | a folder | its document folder; the app lists it and makes a file in it | G; the VM |
 | many files in one drag | all, in order (in parts of at most 64 addresses between the actor and the router) | G (300: the first and the last read); the VM (500: the first and the last in place, the last read; 0.198 s for the call, the start of a copy included, n = 1, host load 1.87 with the VM on) |
-| the same key a second time | `Invalid transfer` when the sender uses `autostop` (GTK, Chromium, Qt from 6.12); with KDE Frameworks the key works until the drag ends (read, not measured) | G; the VM |
+| the same key a second time | `Invalid transfer` when the sender uses `autostop` (GTK, Chromium, Qt from 6.12); with KDE Frameworks the key works until the data of the drag or of the clipboard goes away (read, not measured) | G; the VM |
 | a key of a drag meant for another app | with a sender that uses `autostop`, whoever retrieves it first gets the files; the other gets `Invalid transfer`; the app of Panpak cannot read the document of the Flatpak app that took the drag first (the other direction was not shown: the two apps got the same document) | the VM |
 | an invented key | an error; no document is made | G; the VM |
 | `StartTransfer`, `AddFiles`, `StopTransfer` | refused by the router | G; the VM |
@@ -528,7 +528,7 @@ decides from the destination (**Destination**, below).
 | a `.desktop` file directly on the desktop; another file there | nothing for the launcher, with a notification; the file | G |
 | a file in a work folder of File Roller (`~/.fr-XXXXXX`), and a hidden file in it | the file; nothing for the hidden one, with a notification | G (the folder made by the test, not by File Roller) |
 | `/tmp`, `/media`, `/run/media` and `/media/<user>`, `/run/media/<user>` as a whole (those that exist); a file of `/var/tmp` | nothing for the folders, with a notification; the file | G |
-| a file or folder of an sftp share of this machine, as any user, by any of its names and addresses (`localhost`, its full name, an address of an interface, `127.1`, `0.0.0.0`, `[::1]` as GVfs writes it), through GVfs and kio-fuse; `admin:` | nothing; a notification says why | unit tests of `droprule.rs`; the VM, with the mouse where a share can be made (to do before the merge) |
+| a file or folder of an sftp share of this machine, as any user, by the names and addresses that the system itself knows (`localhost`, its host name, an address of an interface, `127.1`, `0.0.0.0`, `[::1]` as GVfs writes it), through GVfs and kio-fuse; `admin:` | nothing; a notification says why | unit tests of `droprule.rs`; the VM, with the mouse where a share can be made (to do before the merge) |
 | `List`, `Lookup`, `Info`, `GetMountPoint`, `Add`, `AddNamed`, `AddFull` of the document portal | `ServiceUnknown` from the proxy | G |
 
 **Write.** The portal does not tell a host caller whether the sender opened the transfer for writing: it applies that flag only when it gives
@@ -574,7 +574,7 @@ a connection to it is refused (measured from the host, on both paths of the docu
 (THREAT-MODEL.md KL-7): a link that the app made in a folder it can write, to a single file or an ordinary subfolder that it does not reach,
 gives it that file or folder if the user drags the link onto it; a folder that is given brings what it holds, hidden names inside it too; the
 rule goes by path, so the same files reached another way (an SMB or NFS export of the home from this machine, a bind mount, a hard link, a
-port of another machine forwarded to this one) are not known as such; a share of `localhost` on a port forwarded to a VM or a container is
+port of another machine forwarded to this one, a share by a name of this machine that only the DNS knows) are not known as such; a share of `localhost` on a port forwarded to a VM or a container is
 refused (copy the file to an ordinary folder, or choose it with the dialog); in a folder given from a GVfs share of another machine the app
 may reach, through links, all that the remote account reaches (deduced, as for a Flatpak app; not measured); `~/.var/app` is refused also where a Flatpak app keeps the user's work; with a portal
 older than 1.19 a document of the portal is refused.
