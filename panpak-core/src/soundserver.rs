@@ -133,14 +133,18 @@ fn socket_unit_listening() -> Option<bool> {
 
 /// `socket_unit_listening` for the runtime folder `rt`.
 fn socket_unit_listening_in(rt: &Path) -> Option<bool> {
-    // Without its bus or its name on the bus, a systemd that is there (`systemd/private`) cannot say: not known.
+    // Without `systemd/private` there is no user systemd (as for `user_systemd`): nothing listens, and the bus is not asked. With it, a
+    // systemd without its bus or its name on the bus yet cannot say: not known.
+    if !systemd_private(rt) {
+        return Some(false);
+    }
     let bus = rt.join("bus");
     if !bus.exists() {
-        return (!systemd_private(rt)).then_some(false);
+        return None;
     }
     let mut c = crate::dbus::Connection::open(&bus, Duration::from_secs(2)).ok()?;
     if !crate::dbus::manager_on_bus(&mut c).ok()? {
-        return (!systemd_private(rt)).then_some(false);
+        return None;
     }
     crate::dbus::unit_active_state(&mut c, SESSION_SOCKET_UNIT)
         .ok()
@@ -1115,6 +1119,9 @@ fn ensure(
             });
         }
     }
+    // What the system lacks by design comes before what is not ready: a system without the programs gets the socket of the session.
+    let exe = pipewire_program().ok_or(NotUsed::NoPipewire)?;
+    let pw_config = pw_config_here().ok_or(NotUsed::NoPwConfig)?;
     let bus = runtime_dir.join("bus");
     if !bus.exists() {
         return Err(if systemd_private(runtime_dir) {
@@ -1123,8 +1130,6 @@ fn ensure(
             NotUsed::NoSystemd
         });
     }
-    let exe = pipewire_program().ok_or(NotUsed::NoPipewire)?;
-    let pw_config = pw_config_here().ok_or(NotUsed::NoPwConfig)?;
     // The folders first: a start that does not find the server ready still shows its folder, where the socket comes later.
     make_dirs(runtime_dir).map_err(NotUsed::Failed)?;
     let _starting = match starting {
@@ -1999,6 +2004,20 @@ mod tests {
         let _ = child.kill();
         let _ = child.wait();
         std::env::remove_var("PANPAK_TEST_TOOLS_DIR");
+    }
+
+    #[test]
+    fn without_systemd_private_the_bus_is_not_asked() {
+        // A socket named `bus` that only counts connections, as the canary of the tests: without `systemd/private`, inspect, install and
+        // doctor learn that nothing listens without connecting to it.
+        let d = scratch("nobusask");
+        let l = std::os::unix::net::UnixListener::bind(d.join("bus")).unwrap();
+        l.set_nonblocking(true).unwrap();
+        assert_eq!(socket_unit_listening_in(d.as_path()), Some(false));
+        assert!(
+            matches!(l.accept(), Err(e) if e.kind() == std::io::ErrorKind::WouldBlock),
+            "the bus was asked"
+        );
     }
 
     #[test]

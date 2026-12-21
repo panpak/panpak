@@ -8,7 +8,9 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/repo" "$tmp/fake"
+mkdir -p "$tmp/repo/scripts"
 cp "$here/build.sh" "$tmp/repo/build.sh"
+cp "$here/scripts/check-no-fake-programs.sh" "$tmp/repo/scripts/"
 printf '#!/bin/sh\nexit 0\n' >"$tmp/zig"
 printf '#!/bin/sh\nexit 0\n' >"$tmp/fake/rustup"
 # The fake cargo writes its arguments, and a fake panpak that writes how it was called (the arguments and PANPAK_REFRESH_STORE).
