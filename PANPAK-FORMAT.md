@@ -3071,7 +3071,9 @@ listening socket is NOT in the view; the app's socket (`$XDG_RUNTIME_DIR/bus`) i
 the calls below and the `Properties` calls on the portal object) and passes each one on unchanged, except as below, to the proxy of the copy, or answers
 it from the state it keeps:
 
-- `RequestName`, `ReleaseName`, `GetNameOwner`, `NameHasOwner`, `ListQueuedOwners`, `StartServiceByName`, `AddMatch`, `RemoveMatch` for names that are not the host's;
+- `RequestName`, `ReleaseName`, `GetNameOwner`, `NameHasOwner`, `ListQueuedOwners`, `StartServiceByName`, `AddMatch`, `RemoveMatch` for names that are not the host's,
+  and `GetNameOwner`, `NameHasOwner` and `StartServiceByName` for `org.freedesktop.portal.Documents` where it serves the file dialog, with the calls of
+  `org.freedesktop.portal.FileTransfer` to it, whose body it reads (*Files dropped on the app*, below);
   delivery of calls, replies and signals between the connections of all copies (a second launch finds the first by the app's id);
 - the identity: after `Hello` the router calls `org.freedesktop.host.portal.Registry.Register("panpak.<id>", {})` on that connection, as the first call, and
   keeps the reply from the app. A call of the app to that interface MUST be refused (`AccessDenied`). The portal accepts the identity only when
@@ -3116,8 +3118,9 @@ cannot read or command other applications); `AT_SPI_BUS_ADDRESS` points to it. I
 
 *Documents.* When `$XDG_RUNTIME_DIR/doc/by-app` exists the runtime mounts `$XDG_RUNTIME_DIR/doc/by-app/panpak.<id>` in the
 view as `$XDG_RUNTIME_DIR/doc`, from the start, read-write. The Landlock rule for the runtime folder covers
-documents added later. The app never gets the document portal on the bus and never gets another folder of `doc`: the outer runtime
-grants a file with `Documents.AddFull` for the app id `panpak.<id>`.
+documents added later. The app never reaches the document portal of the host on the bus (the router answers for it and serves only
+`RetrieveFiles`, *Files dropped on the app*, below) and never gets another folder of `doc`: the outer runtime grants a file with
+`Documents.AddFull` for the app id `panpak.<id>`.
 
 *Files dropped on the app.* A toolkit takes the files of a drag and drop with `RetrieveFiles` of `org.freedesktop.portal.FileTransfer` on the
 document portal, with the key that the drop gave it. Where the router serves the file dialog (the folder `by-app` exists), it serves that one

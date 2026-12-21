@@ -279,7 +279,7 @@ The actor receives a path from the portal and does not follow what it did not me
 | Grants outlive the app | `remove` revokes them; `--purge-data` deletes them (3.5) |
 | Another local process calls the document portal | out of scope, same as any Flatpak desktop: the portal trusts the user's session |
 | The portal's answer is not the portal's | the actor takes the owner's unique name from `GetNameOwner` and checks the sender of the `Response` |
-| The app asks for the files of a drag that was not dropped on it | it needs the key; the router passes only `RetrieveFiles` with a key, and whoever retrieves first gets the files (§11); an app with `x11` could read a key that travels over X11 (THREAT-MODEL.md KL-7, deduced) |
+| The app asks for the files of a drag that was not dropped on it | it needs the key; the router passes only `RetrieveFiles` with a key, and whoever retrieves first gets the files (§11); an app with `x11` could read a key that travels over X11, and an app in front could read the key of a file copied in a GTK 4 file manager from the clipboard (THREAT-MODEL.md KL-7, read in the sources, not measured; the same for Flatpak) |
 | The app starts a drag through the portal, or adds files to one | refused by the router (`StartTransfer`, `AddFiles`, `StopTransfer`) |
 
 Residual: a dialog the user confirms for a folder gives the app that folder for as long as the grant stays. The note in the install text and
@@ -348,6 +348,7 @@ Proposed rows (the owner decides the levels; the sentences are the English sourc
 |---|---|---|---|
 | `files-chosen` | Normal | file | Open and save the files you choose in the file window of your desktop |
 | `launch-files` | Normal | file | Open the files you start it with (Open with, double click, command line) |
+| `files-dropped` | Normal | file | Get the files you drag onto it (§11) |
 | `notifications` | Normal | bell | Show notifications |
 | `tray` | Normal | pin | Put an icon in the notification area |
 | `media-keys` | Normal | music | Be controlled by the media keys of your desktop |
@@ -481,18 +482,21 @@ the app gets nothing: before this, Chromium in Panpak did nothing on a drop (the
 `RetrieveFiles`, and passes the key to the actor (PANPAK-FORMAT.md §9.5, *Files dropped on the app*). The actor calls `RetrieveFiles` as a
 host program, so the portal answers with the real paths, and gives each file to the app the way the dialog does (4.3, 4.4): under a folder the
 app can write, the real path; any other file or folder as a document of `panpak.<id>` for the session, read, and write where the user can
-write it. A link is followed by the rules of the dialog (in a folder the app can write, only by the kernel in the view).
+write it. The rules of the dialog for links cannot hold: a sender such as GTK 4 opens the dragged file following its links, so the portal
+gives the actor the file a link points to, and a link the app made is not seen (THREAT-MODEL.md KL-7, measured).
 
 | Case | What the app gets | Measured |
 |---|---|---|
-| a file of the home outside the view | `/run/user/<uid>/doc/<id>/<name>`, read and write; the app saved into it and the file on the host changed | `tests/privbus.py` G; the VM below |
-| a file the user cannot write | the same path, read only; a write is refused | G |
+| a file of the home outside the view | `/run/user/<uid>/doc/<id>/<name>`, read and write; the app saved into it and the file on the host changed | `tests/privbus.py` G; the VM |
+| a transfer the sender opened read only, of a file the user can write | the same, read and write (**Write**, below) | G |
+| a file the user cannot write | the same path, read only; a write is refused | G; the VM |
 | a folder | its document folder; the app lists it and makes a file in it | G; the VM |
-| 300 files in one drag | all, in order, in 5 parts of at most 64 | G (0.2 s for the start of the app and the retrieval); the VM |
+| many files in one drag | all, in order (in parts of at most 64 addresses between the actor and the router) | G (300); the VM (500, 0.198 s for the call, the start of a copy included, n = 1) |
 | the same key a second time | `Invalid transfer` (the senders start the transfer with `autostop`) | G; the VM |
 | a key of a drag meant for another app | whoever retrieves it first gets the files; the other gets `Invalid transfer`; neither reads the documents of the other | the VM |
 | an invented key | an error; no document is made | G; the VM |
 | `StartTransfer`, `AddFiles`, `StopTransfer` | refused by the router | G; the VM |
+| 25 drags of one copy in a minute | 20 reach the portal, 5 are refused | the VM |
 
 **Write.** The portal does not tell a host caller whether the sender opened the transfer for writing: it applies that flag only when it gives
 the files to a Flatpak or Snap app itself (`document-portal/file-transfer.c`, xdg-desktop-portal 1.22.1). GTK 4 and Qt open every transfer for
@@ -500,9 +504,15 @@ writing, Chromium as a sender does not. So the actor gives write where the user 
 for a drag from Files, Dolphin and the other GTK and Qt apps, more than Flatpak for a read-only transfer (a download dragged out of Chromium:
 a Flatpak app would get it read only). Owner decision of 2026-12-21; known limit in THREAT-MODEL.md KL-7.
 
+**Copied files.** GTK 4 offers a copied file on the clipboard also as a transfer of the portal, so an app that reads the clipboard while it is
+in front can take a file copied in a GTK 4 file manager in the same way, without a paste (read in the GTK sources, not measured; Flatpak apps
+can do the same). The permission screen says it in the row `files-dropped`.
+
 **Limits.** At most 4096 files per drag, only against abuse; one drag of a copy at a time and 20 a minute, apart from the dialogs; at most 4
 calls of one connection waiting in the router. The documents are for the session (no `persistent`), as the portal makes them for a Flatpak app.
 
-**Measured on a VM** (Fedora Silverblue 45, xdg-desktop-portal 1.22.1, Flatpak 1.18.4, 2026-12-21; results kept outside the repository with
-the prototype): every row above with two probe apps and a Flatpak app, and a drag from a GTK sender. Not measured: a drag with the mouse from
-Files to Chromium (planned with the maintainer before the merge), a drag on X11 (XDND), a Flatpak app as the sender.
+**The VM** is Fedora Silverblue 45 with xdg-desktop-portal 1.22.1 and Flatpak 1.18.4, on 2026-12-21, with two probe apps and a Flatpak app and
+a script that plays a GTK 4 sender (`docs/bench-data/drag-and-drop-2026-12-21/`). G is the private bus lab with the real document portal of
+the machine. Not measured: a real file manager as the sender and a real toolkit as the receiver (the drag with the mouse from Files to
+Chromium is planned with the maintainer before the merge), the end of a transfer when its sender goes away, a drag on X11 (XDND), a Flatpak
+app as the sender.
