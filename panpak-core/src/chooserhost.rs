@@ -435,32 +435,55 @@ fn retrieve_inner(ctx: &HostCtx, key: &str) -> Result<Vec<String>> {
             docshare::granted_dirs(&mut conn, &ctx.app_id)
                 .context("cannot read the folders given to the app")?,
         );
-        // A few at a time: the descriptors of one call stay below the limit of the bus, and only those are open.
-        for part in to_share.chunks(FDS_PER_CALL) {
-            let items: Vec<docshare::Opened> = part
-                .iter()
-                .map(|&i| docshare::open_existing(&paths[i], &link_roots))
-                .collect::<Result<_>>()?;
-            for it in &items {
-                let real = opened_path(it)?;
-                if let Some(why) =
-                    drop_problem(&ctx.app_name, &real, it.is_dir, Some(&home), &mains)
-                {
-                    return Err(Refused(why).into());
-                }
+        // Every file is opened and checked before any is shared: a drag that is refused gives nothing, not the files before the refused one. Each
+        // object is shared through the descriptor that was checked, so nothing is looked up again.
+        ensure_descriptors(to_share.len());
+        let mut items: Vec<docshare::Opened> = Vec::with_capacity(to_share.len());
+        for &i in &to_share {
+            let it = docshare::open_existing(&paths[i], &link_roots)?;
+            let real = opened_path(&it)?;
+            if let Some(why) = drop_problem(&ctx.app_name, &real, it.is_dir, Some(&home), &mains) {
+                return Err(Refused(why).into());
             }
+            items.push(it);
+        }
+        // A few at a time: the descriptors of one call stay below the limit of the bus.
+        for (part, opened) in to_share
+            .chunks(FDS_PER_CALL)
+            .zip(items.chunks(FDS_PER_CALL))
+        {
             let mut docs = Docs {
                 conn: &mut conn,
                 version: dv,
                 app_id: &ctx.app_id,
             };
-            let ids = docs.share_dropped(&items)?;
-            for ((&i, it), id) in part.iter().zip(&items).zip(&ids) {
+            let ids = docs.share_dropped(opened)?;
+            for ((&i, it), id) in part.iter().zip(opened).zip(&ids) {
                 out[i] = filechooser::document_uri(&ctx.runtime_dir, id, &it.name);
             }
         }
     }
     Ok(out)
+}
+
+/// Room for `n` more descriptors: the soft limit of this process is raised towards its hard limit when it is lower than what a drag of `n`
+/// files holds open at once (an O_PATH descriptor for each, while all are checked). Best effort: when it cannot be raised, an open fails with
+/// an error and nothing of the drag is given.
+fn ensure_descriptors(n: usize) {
+    let mut lim = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: getrlimit writes into the struct given.
+    if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut lim) } != 0 {
+        return;
+    }
+    let want = (n as libc::rlim_t).saturating_add(256);
+    if lim.rlim_cur < want {
+        lim.rlim_cur = want.min(lim.rlim_max);
+        // SAFETY: setrlimit reads the struct given; a soft limit at most the hard one is always allowed.
+        unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &lim) };
+    }
 }
 
 /// Where an opened file or folder is, from its descriptor (`/proc/self/fd`): the object that will be shared, whatever links led to it.

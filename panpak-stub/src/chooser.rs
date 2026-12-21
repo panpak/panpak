@@ -222,6 +222,8 @@ impl Actor {
                         chooserhost::Dropped::Files(uris) => write_parts(&writer, token, &uris),
                         chooserhost::Dropped::Ended { log, user } => {
                             eprintln!("panpak: drag: {log}");
+                            // The app gets its answer first: a toolkit waits for it only a few seconds (Qt, 5), and a notification may take longer.
+                            write_answer(&writer, token, 2, None);
                             if let (Some(u), true) = (user, notify) {
                                 chooserhost::notify(
                                     &panpak_core::i18n::tr(
@@ -230,7 +232,6 @@ impl Actor {
                                     &u,
                                 );
                             }
-                            write_answer(&writer, token, 2, None);
                         }
                     }
                 }

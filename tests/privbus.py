@@ -345,7 +345,9 @@ elif mode == "drag":
 
     def call_fd(member, args, sig):
         fds = Gio.UnixFDList.new()
-        fds.append(os.open("/etc/hostname", os.O_RDONLY))
+        fd = os.open("/etc/hostname", os.O_RDONLY)
+        fds.append(fd)
+        os.close(fd)
         try:
             c.call_with_unix_fd_list_sync(D, DP, DI, member, GLib.Variant(sig, args), None, Gio.DBusCallFlags.NONE, 3000, fds, None)
             return "ok"
@@ -1013,13 +1015,36 @@ def scenario_drag(lab):
     r = lab.run('org.panpaktest.DropPics', 'drag', '-', 0, 'k:' + key, '')
     need(r.get('count') == 1 and r.get('listing') == ['p.txt'], f'G: Pictures for an app that can write it: {r}; the runtime said: {lab.last_out[-400:]}')
     end(p)
+    # A drag of 20 files whose 18th is refused (a link to a hidden file) gives nothing: not even the first 17, though the files go to the portal
+    # 16 at a time.
+    part = src / 'part'
+    part.mkdir(exist_ok=True)
+    for k in range(20):
+        f = part / f'p{k:02}.txt'
+        if k == 17:
+            if not f.is_symlink():
+                f.symlink_to(lab.home / '.hidden-g' / 'secret.txt')
+        else:
+            f.write_text(f'part {k}\n')
+    docs_before = sorted(x.name for x in (rt / 'doc/by-app' / f'panpak.{app}').iterdir())
+    p, key = drag(True, *sorted(part.iterdir()))
+    r = lab.run(app, 'drag', '-', 0, 'k:' + key, '')
+    need('count' not in r and 'error' in r, f'G: a drag with a refused 18th file gave files: {r}')
+    need(sorted(x.name for x in (rt / 'doc/by-app' / f'panpak.{app}').iterdir()) == docs_before, 'G: a refused drag left documents for the app')
+    end(p)
+    # A folder the app has read only is refused whole: the drag would give it write.
+    lab.install('org.panpaktest.DropPicsRo', '[[permissions.xdg_dirs]]\nname = "pictures"\naccess = "ro"\n')
+    p, key = drag(True, lab.home / 'Pictures')
+    r = lab.run('org.panpaktest.DropPicsRo', 'drag', '-', 0, 'k:' + key, '')
+    need('count' not in r and 'whole Pictures folder' in lab.last_out, f'G: Pictures for an app that has it read only: {r}; {lab.last_out[-300:]}')
+    end(p)
     # A file inside a main folder passes.
     p, key = drag(True, lab.home / 'Pictures' / 'p.txt')
     r = lab.run(app, 'drag', '-', 0, 'k:' + key, '')
     need(r.get('count') == 1 and r.get('content') == 'a picture\n', f'G: a file in a main folder: {r}; the runtime said: {lab.last_out[-400:]}')
     end(p)
     print('G   drag and drop: a file saved into, a read-only transfer, a read-only file, a folder, 300 files, the key used twice, an invented key, the calls that start a drag,'
-          ' links to hidden places and to a main folder, a main folder and the home refused, a main folder given to an app that can write it, a file in a main folder given')
+          ' links to hidden places and to a main folder, a main folder and the home refused, a main folder given to an app that can write it and refused to one that reads it, a refused 18th file that gives nothing, a file in a main folder given')
 
 
 def scenario_editor(lab):

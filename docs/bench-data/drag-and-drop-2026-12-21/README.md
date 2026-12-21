@@ -34,6 +34,7 @@ The same cases, without the Flatpak app, are in `tests/privbus.py` scenario G, w
 Two more files, from the private-bus lab of the maintainer's computer (Ubuntu 26.04, xdg-desktop-portal 1.21.1), not the VM:
 `link-lab.txt`, a link to a hidden file that the app could have planted, given to the app before the rule of the destination (an
 uncommitted tree); and `destination-rule.txt`, the cases of that rule before (bbe3473f) and after (9164ebe9) it, with the notifications
-that the runtime sent.
+that the runtime sent. Its texts are those of the first version of the rule, before the approved ones; its after run checked the
+path, before the rule moved to the opened object (f0e8a850). privbus-G.txt has the same cases with the final code.
 `privbus-G.txt` is a run of `tests/privbus.py` D and G on the same computer at f0e8a850: the shape of the key of its portal (1.21.1), and
 `ServiceUnknown` for the methods of the document portal that name or add documents.
